@@ -3,9 +3,10 @@
 //! inspection its spec reporter prints.
 use super::report::{Failure, Yaml};
 use super::{get, Context};
+use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
 use quench_runtime::{BuiltinBrand, RootId, RootedError};
 
-const TEST_FAILURE_CODE: &str = crate::modules::codes::TEST_FAILURE;
+const TEST_FAILURE_CODE: crate::modules::codes::Code = crate::modules::codes::TEST_FAILURE;
 const FRAME_START: &str = "    at ";
 const ERROR_NAME: &str = "Error";
 
@@ -143,7 +144,10 @@ fn code_field(
             Ok(yaml(c, code, &mut Vec::new())?.map(|code| ("code".to_owned(), code)))
         }
         Some(_) => Ok(None),
-        None => Ok(Some(("code".to_owned(), text_yaml(c, TEST_FAILURE_CODE)?))),
+        None => Ok(Some((
+            "code".to_owned(),
+            text_yaml(c, TEST_FAILURE_CODE.as_str())?,
+        ))),
     }
 }
 
@@ -249,9 +253,24 @@ fn inspect(c: &mut Context<'_>, value: &Value<'_>, colors: bool) -> Result<Strin
     let inspect = get(c, util, "inspect")?;
     let options = c.object_rooted()?;
     let colors = c.boolean(colors);
-    crate::modules::js::define(c, options, "colors", colors)?;
+    install_members(
+        c,
+        options,
+        &[Member::Data(Key::Name("colors"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[colors],
+    )?;
     let unbounded = c.number(f64::INFINITY);
-    crate::modules::js::define(c, options, "breakLength", unbounded)?;
+    install_members(
+        c,
+        options,
+        &[Member::Data(
+            Key::Name("breakLength"),
+            DataValue::Capture(0),
+        )],
+        Attrs::ENUMERABLE,
+        &[unbounded],
+    )?;
     let text = c.call_rooted(inspect, util, &[value, options])?;
     c.to_string(text)
 }

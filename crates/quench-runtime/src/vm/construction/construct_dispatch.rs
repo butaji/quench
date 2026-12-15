@@ -30,7 +30,9 @@ impl Vm {
                 self.programs.get(program_id).is_some_and(|program| {
                     program.functions.get(id as usize).is_some_and(|function| {
                         let header = function.header();
-                        header.constructible && !header.is_async && !header.is_generator
+                        header.kind.constructible()
+                            && !header.kind.is_async()
+                            && !header.kind.is_generator()
                     })
                 })
             }
@@ -126,7 +128,7 @@ impl Vm {
             ));
         }
         if !self.is_constructable(new_target) {
-            return Err(self.type_error(p, "newTarget is not a constructor".into()));
+            return Err(self.expected_error(p, Expected::NewTargetIsNotAConstructor));
         }
         Ok(())
     }
@@ -140,7 +142,7 @@ impl Vm {
                         self.programs.get(program_id).is_some_and(|program| {
                             program
                                 .function_get(id as usize)
-                                .is_some_and(|function| function.derived_constructor)
+                                .is_some_and(|function| function.kind.derived())
                         })
                     }
                     _ => false,
@@ -162,21 +164,21 @@ impl Vm {
         id: u32,
     ) -> Result<(), JsError> {
         let Some(program) = self.programs.get(program_id) else {
-            return Err(self.type_error(p, "function belongs to an unavailable program".into()));
+            return Err(self.expected_error(p, Expected::FunctionBelongsToAnUnavailableProgram));
         };
         let Some(function) = program.function_get(id as usize) else {
-            return Err(self.type_error(p, "function index is outside its program".into()));
+            return Err(self.expected_error(p, Expected::FunctionIndexIsOutsideItsProgram));
         };
-        if !function.constructible {
+        if !function.kind.constructible() {
             return Err(self.type_error(
                 p,
                 super::super::call_printer::NOT_CONSTRUCTOR_MESSAGE.into(),
             ));
         }
-        if function.is_async {
+        if function.kind.is_async() {
             return Err(JsError("async function is not a constructor".into()));
         }
-        if function.is_generator {
+        if function.kind.is_generator() {
             return Err(JsError("generator function is not a constructor".into()));
         }
         if self
@@ -199,13 +201,13 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let env = match self.heap.function(callee) {
             Some(record) => record.env,
-            _ => return Err(self.type_error(p, "invalid bound function".into())),
+            _ => return Err(self.expected_error(p, Expected::InvalidBoundFunction)),
         };
         let target_atom = self.atom.runtime.bound_target;
         let args_atom = self.atom.runtime.bound_args;
         let target = self
             .own_property(env, target_atom)
-            .ok_or_else(|| self.type_error(p, "invalid bound function".into()))?;
+            .ok_or_else(|| self.expected_error(p, Expected::InvalidBoundFunction))?;
         let bound_args = self
             .own_property(env, args_atom)
             .and_then(|value| {
@@ -259,7 +261,7 @@ impl Vm {
         new_target: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        let takes_new_target_prototype = self.intl_constructor_prototypes(native).is_none()
+        let takes_new_target_prototype = Self::intl_constructor_prototype(native).is_none()
             && !native.constructs_from_new_target()
             && native != Native::Proxy
             && !(native == Native::Object
@@ -342,10 +344,7 @@ impl Vm {
             return Ok(value);
         }
         if !value.is_undefined() {
-            return Err(self.type_error(
-                p,
-                "derived constructor may only return an object or undefined".into(),
-            ));
+            return Err(self.expected_error(p, Expected::DerivedConstructorMayOnlyReturnAnObjectOrUndefined));
         }
         if this.is_deleted() {
             return Err(self.reference_error(
@@ -363,17 +362,17 @@ impl Vm {
     }
 
     /// The `new` classification of `function`, which the call target cache stores with the entry
-    /// it fills for the function: `Base` for `inline_constructible`, `Derived` for
-    /// `inline_derived_constructible`, otherwise `No`.
+    /// it fills for the function: `Derived` for a derived constructor, `Base` for any other
+    /// `inline_constructible` function, otherwise `No`.
     pub(in crate::vm) fn construct_kind(
         function: &crate::bytecode::Function,
     ) -> super::super::ConstructKind {
-        if Self::inline_constructible(function) {
-            super::super::ConstructKind::Base
-        } else if Self::inline_derived_constructible(function) {
+        if !Self::inline_constructible(function) {
+            super::super::ConstructKind::No
+        } else if function.kind.derived() {
             super::super::ConstructKind::Derived
         } else {
-            super::super::ConstructKind::No
+            super::super::ConstructKind::Base
         }
     }
 
@@ -384,7 +383,7 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         if !self.is_constructable(superclass) {
-            return Err(self.type_error(p, "superclass is not a constructor".into()));
+            return Err(self.expected_error(p, Expected::SuperclassIsNotAConstructor));
         }
         let new_target_atom = self.atom.runtime.new_target;
         let new_target = self

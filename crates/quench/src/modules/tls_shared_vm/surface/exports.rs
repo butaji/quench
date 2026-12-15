@@ -2,6 +2,7 @@
 //! hands out, and the key log listeners the facade keeps.
 
 use super::*;
+use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
 use crate::modules::host_members::{constructor, function, methods};
 
 /// The `TLSSocket` class, inheriting `net.Socket`, with the methods its session drives.
@@ -44,7 +45,13 @@ pub(super) fn server_class(c: &mut Context<'_>, net: RootId) -> Outcome {
         call_method(c, symbol, "for", &[key])?
     };
     let handler = function(c, Surface::ServerRejection, "", &[])?;
-    c.define_data_property_rooted(prototype, rejection, handler, true, true, true)?;
+    install_members(
+        c,
+        prototype,
+        &[Member::Data(Key::Rooted(rejection), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[handler],
+    )?;
     methods(
         c,
         prototype,

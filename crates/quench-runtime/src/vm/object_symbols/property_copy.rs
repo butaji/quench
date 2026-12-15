@@ -1,7 +1,11 @@
 //! Object symbol-keyed property: property copy.
 
+use crate::vm::shape_memo::CopySite;
+
 use super::*;
 use crate::api::DescriptorFields;
+use quench_edge::ShapeId;
+use crate::staged::Strict;
 
 #[path = "property_copy/memo.rs"]
 mod memo;
@@ -11,9 +15,7 @@ mod memo;
 /// no excluded key).
 #[derive(Clone, Copy)]
 struct PlainCopyShapes {
-    target_shape: u32,
-    target_proto: Value,
-    source_shape: u32,
+    site: CopySite,
     memoizes: bool,
 }
 
@@ -163,7 +165,7 @@ impl Vm {
         value: Value,
     ) -> Result<(), JsError> {
         match kind {
-            PropertyCopyKind::Set => self.set_index_mode(p, target, key, value, true)?,
+            PropertyCopyKind::Set => self.set_index_mode::<Strict>(p, target, key, value)?,
             PropertyCopyKind::CreateDataProperty => self.define_property_or_throw(
                 p,
                 target,
@@ -191,7 +193,7 @@ impl Vm {
         if self.holds_index_keys(source) {
             return false;
         }
-        if self.adopt_source_shape_of_copy(target, source, excluded, kind) {
+        if kind == PropertyCopyKind::Set && excluded.is_empty() && self.adopt_source_shape_for_set(target, source) {
             return true;
         }
         let Some(slots) = self.shape_enumerable_slots(source) else {
@@ -210,29 +212,6 @@ impl Vm {
         self.copy_plain_slots(target, source, &slots, excluded, kind, shapes)
     }
 
-    /// `Object.assign` onto an empty target takes the source's shape when no key could meet
-    /// `__proto__`, an accessor or a read-only property on the target's chain; the adoption
-    /// memoizes the copy (`memoize_adopted_set_copy`).
-    fn adopt_source_shape_of_copy(
-        &mut self,
-        target: Value,
-        source: Value,
-        excluded: &[Value],
-        kind: PropertyCopyKind,
-    ) -> bool {
-        let before = self
-            .heap
-            .object_record(target)
-            .map(|data| (data.shape(), data.proto(), self.heap.object_was_used_as_prototype(target)));
-        let adopts = matches!(kind, PropertyCopyKind::Set)
-            && excluded.is_empty()
-            && self.adopt_source_shape_for_set(target, source);
-        if adopts {
-            self.memoize_adopted_set_copy(target, source, before);
-        }
-        adopts
-    }
-
     /// The shapes of a plain copy of a source of `source_shape` into `target_data`. The copy
     /// memoizes when the target is empty and no key is excluded: an empty target reaching the
     /// shape its first copy of such a source reached takes its storage at once (`plain_copy_shapes`),
@@ -241,16 +220,14 @@ impl Vm {
     fn plain_copy_shapes_of(
         &self,
         target_data: &Object,
-        source_shape: u32,
+        source_shape: ShapeId,
         excluded: &[Value],
     ) -> PlainCopyShapes {
         let target_shape = target_data.shape();
         PlainCopyShapes {
-            target_shape,
-            target_proto: target_data.proto(),
-            source_shape,
+            site: CopySite { target: target_shape, source: source_shape, prototype: target_data.proto() },
             memoizes: excluded.is_empty()
-                && self.shapes[target_shape as usize].storage_len() == 0
+                && self.shapes[target_shape.index()].storage_len() == 0
                 && !target_data.was_used_as_prototype(self.heap.extras_arena()),
         }
     }
@@ -273,7 +250,7 @@ impl Vm {
             return self.initialize_memoized_copy(target, source, slots, shape);
         }
         // One shape fact, not a scan of its keys (private names count too, which only declines more).
-        if self.shape_may_have_symbol_keys(shapes.source_shape) {
+        if self.shape_may_have_symbol_keys(shapes.site.source) {
             return false;
         }
         let Some(copies) = self.plain_copy_writes(target, source, slots, excluded, kind, shapes)
@@ -284,7 +261,7 @@ impl Vm {
             && let Some(shape) = self
                 .shape
                 .plain_copy
-                .get(shapes.target_shape, shapes.source_shape)
+                .get(shapes.site.target, shapes.site.source)
         {
             self.initialize_recorded_copy(target, shape, &copies);
             return true;
@@ -313,20 +290,16 @@ impl Vm {
         &self,
         kind: PropertyCopyKind,
         shapes: PlainCopyShapes,
-    ) -> Option<u32> {
+    ) -> Option<ShapeId> {
         match kind {
             PropertyCopyKind::CreateDataProperty => self
                 .shape
                 .plain_copy
-                .get(shapes.target_shape, shapes.source_shape),
+                .get(shapes.site.target, shapes.site.source),
             PropertyCopyKind::Set => self
                 .shape
                 .plain_assign
-                .get(
-                    shapes.target_shape,
-                    (shapes.source_shape, shapes.target_proto),
-                )
-                .filter(|entry| entry.cell.holds())
+                .get(shapes.site)
                 .map(|entry| entry.shape),
         }
     }
@@ -338,7 +311,7 @@ impl Vm {
         target: Value,
         source: Value,
         slots: &EnumerableSlots,
-        shape: u32,
+        shape: ShapeId,
     ) -> bool {
         let Some(data) = self.object_data(source) else {
             return false;
@@ -374,14 +347,14 @@ impl Vm {
             if excluded.contains(&Some(*atom)) {
                 continue;
             }
-            let slot = *slot as usize;
+            let slot = *slot;
             if self
                 .slot_attributes(data, slot)
                 .is_none_or(|attributes| attributes.accessor)
             {
                 return None;
             }
-            let value = self.heap.property_get(data, slot)?;
+            let value = self.heap.property_get(data, slot.index())?;
             let write = self.plain_copy_write(target_object, shapes, kind, *atom)?;
             copies.push((*atom, value, write));
         }
@@ -413,7 +386,7 @@ impl Vm {
         atom: Atom,
     ) -> Option<PlainCopyWrite> {
         let key = PropertyKey::string(atom);
-        match self.property_shape_slot(shapes.target_shape, key) {
+        match self.property_shape_slot(shapes.site.target, key) {
             Some(slot) => {
                 let attributes =
                     target_object.and_then(|object| self.slot_attributes(object, slot))?;
@@ -429,7 +402,7 @@ impl Vm {
             }
             None => {
                 if kind == PropertyCopyKind::Set
-                    && self.chain_intercepts_set(shapes.target_proto, key)
+                    && self.chain_intercepts_set(shapes.site.prototype, key)
                 {
                     return None;
                 }
@@ -441,7 +414,7 @@ impl Vm {
     /// Writes one entry of a plain copy into `target`: over its slot, or as a data add.
     fn write_plain_copy(&mut self, target: Value, atom: Atom, value: Value, write: PlainCopyWrite) {
         match write {
-            PlainCopyWrite::Slot(slot) => self.heap.property_set(target, slot, value),
+            PlainCopyWrite::Slot(slot) => self.heap.property_set(target, slot.index(), value),
             PlainCopyWrite::Add => {
                 if self
                     .create_shape_data_property(
@@ -473,7 +446,7 @@ impl Vm {
             let slot = if slots.contiguous() {
                 index
             } else {
-                slots[index].1 as usize
+                slots[index].1.index()
             };
             // SAFETY: `slots` lists slots of `data`'s non-dictionary shape, which the shape
             // guarantees exist, so the shaped read is in bounds and undeleted.

@@ -293,7 +293,7 @@ fn array_complete_in_lane(
     let Some(value) = value else {
         return Resumed::Exit(exit(cx, LaneExit::At((ip) as usize)));
     };
-    unsafe { (*cx).registers }.set(i.a, value);
+    unsafe { (*cx).registers }.set(Register::from_raw(i.a), value);
     unsafe { vm(cx) }
         .lane
         .completion
@@ -322,7 +322,7 @@ fn run_array_iteration_from_frame_in_lane(
     let Some(value) = value else {
         return Resumed::Exit(exit(cx, LaneExit::At((ip) as usize)));
     };
-    unsafe { (*cx).registers }.set(i.a, value);
+    unsafe { (*cx).registers }.set(Register::from_raw(i.a), value);
     Resumed::Exit(exit(cx, LaneExit::At((following(ip)) as usize)))
 }
 

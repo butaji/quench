@@ -5,10 +5,14 @@
 //! output window in `_outBuffer`/`_outOffset`, and the handle's progress (`availInBefore`,
 //! `availOutBefore`, `inOff`, `flushFlag`) on the handle itself.
 
-use crate::modules::js::{Context, Outcome, call_method, closure, get, put};
+use crate::modules::event_target_shared_vm::{
+    Accessor, AccessorName, Attr, Attrs, DataValue, FunctionName, Key, Member, Method, MethodData,
+    install_members,
+};
+use crate::modules::js::{Context, Outcome, call_method, get, put};
 use crate::modules::stream_shared_vm::inherit;
 use crate::modules::zlib_constants as constants;
-use quench_runtime::{DescriptorFields, RootId, RootedError};
+use quench_runtime::{RootId, RootedError};
 
 use self::buffers::flush_buffers;
 use self::families::Family;
@@ -138,38 +142,6 @@ fn internal(c: &mut Context<'_>, which: Internal) -> Outcome {
 // The module
 // ---------------------------------------------------------------------------------------
 
-fn method(
-    c: &mut Context<'_>,
-    target: RootId,
-    name: &str,
-    operation: quench_runtime::HostFunctionId,
-    function_name: &str,
-) -> Result<(), RootedError> {
-    let function = c.host_function_named(operation, function_name)?;
-    let key = c.string_rooted(name);
-    c.define_data_property_rooted(target, key, function, true, true, true)?;
-    Ok(())
-}
-
-fn accessor(
-    c: &mut Context<'_>,
-    target: RootId,
-    name: &str,
-    getter: RootId,
-    setter: Option<RootId>,
-) -> Result<(), RootedError> {
-    let key = c.string_rooted(name);
-    let fields = DescriptorFields {
-        get: Some(getter),
-        set: Some(setter.unwrap_or_else(|| c.undefined())),
-        enumerable: Some(true),
-        configurable: Some(true),
-        ..DescriptorFields::default()
-    };
-    c.define_property_fields_rooted(target, key, fields)?;
-    Ok(())
-}
-
 fn abstract_class(c: &mut Context<'_>, name: &str, parent: RootId) -> Outcome {
     let constructor =
         c.host_constructor_named(crate::host::shared_vm::operation!("zlibAbstract"), name)?;
@@ -186,53 +158,104 @@ fn base_class(c: &mut Context<'_>, transform: RootId) -> Outcome {
     Ok(base)
 }
 
+/// `ZlibBase.prototype._closed`: a getter named `get`.
+const CLOSED_ACCESSOR: [Member; 1] = [Member::Accessor(Accessor {
+    key: Key::Name("_closed"),
+    getter: crate::host::shared_vm::marked_operation!("zlibClosed"),
+    setter: None,
+    getter_data: MethodData::Plain,
+    setter_data: MethodData::Plain,
+    naming: AccessorName::Bare,
+})];
+
+/// The deprecated `bytesRead` accessor; its getter and setter are both named `deprecated`.
+const BYTES_READ_ACCESSOR: [Member; 1] = [Member::Accessor(Accessor {
+    key: Key::Name("bytesRead"),
+    getter: crate::host::shared_vm::marked_operation!("zlibBytesRead"),
+    setter: Some(crate::host::shared_vm::marked_operation!(
+        "zlibSetBytesRead"
+    )),
+    getter_data: MethodData::Capture(0),
+    setter_data: MethodData::Capture(1),
+    naming: AccessorName::Exact("deprecated"),
+})];
+
+/// `Zlib.prototype.params`, `zlib.crc32` and the other functions named as their keys.
+const PARAMS_METHOD: [Member; 1] = [Member::method(
+    "params",
+    crate::host::shared_vm::marked_operation!("zlibParams"),
+    MethodData::Plain,
+)];
+
+/// `zlib.crc32`.
+const CRC32_METHOD: [Member; 1] = [Member::method(
+    "crc32",
+    crate::host::shared_vm::marked_operation!("zlibCrc32"),
+    MethodData::Plain,
+)];
+
 /// The `_closed` getter and the deprecated `bytesRead` accessor of `ZlibBase.prototype`.
 fn base_accessors(c: &mut Context<'_>, prototype: RootId) -> Result<(), RootedError> {
-    let getter = c.host_function_named(crate::host::shared_vm::operation!("zlibClosed"), "get")?;
-    accessor(c, prototype, "_closed", getter, None)?;
+    install_members(c, prototype, &CLOSED_ACCESSOR, Attrs::ENUMERABLE, &[])?;
+    // The getter and the setter each warn once, so each closes over its own `[warned]`.
     let warned = c.boolean(false);
-    let getter = closure(
+    let getter_warned = c.array_rooted(&[warned])?;
+    let setter_warned = c.array_rooted(&[warned])?;
+    install_members(
         c,
-        crate::host::shared_vm::operation!("zlibBytesRead"),
-        "deprecated",
-        &[warned],
-    )?;
-    let setter = closure(
-        c,
-        crate::host::shared_vm::operation!("zlibSetBytesRead"),
-        "deprecated",
-        &[warned],
-    )?;
-    accessor(c, prototype, "bytesRead", getter, Some(setter))
+        prototype,
+        &BYTES_READ_ACCESSOR,
+        Attrs::ENUMERABLE,
+        &[getter_warned, setter_warned],
+    )
 }
 
-/// The methods of `ZlibBase.prototype`, each bound to its host operation.
+/// The methods of `ZlibBase.prototype`, each bound to its host operation and named by the
+/// empty string.
 fn base_methods(c: &mut Context<'_>, prototype: RootId) -> Result<(), RootedError> {
-    for (name, operation) in [
-        ("reset", crate::host::shared_vm::operation!("zlibReset")),
+    let members: Vec<Member> = [
+        (
+            "reset",
+            crate::host::shared_vm::marked_operation!("zlibReset"),
+        ),
         (
             "_flush",
-            crate::host::shared_vm::operation!("zlibFlushLast"),
+            crate::host::shared_vm::marked_operation!("zlibFlushLast"),
         ),
-        ("_final", crate::host::shared_vm::operation!("zlibFinal")),
-        ("flush", crate::host::shared_vm::operation!("zlibFlush")),
-        ("close", crate::host::shared_vm::operation!("zlibClose")),
+        (
+            "_final",
+            crate::host::shared_vm::marked_operation!("zlibFinal"),
+        ),
+        (
+            "flush",
+            crate::host::shared_vm::marked_operation!("zlibFlush"),
+        ),
+        (
+            "close",
+            crate::host::shared_vm::marked_operation!("zlibClose"),
+        ),
         (
             "_destroy",
-            crate::host::shared_vm::operation!("zlibDestroy"),
+            crate::host::shared_vm::marked_operation!("zlibDestroy"),
         ),
         (
             "_transform",
-            crate::host::shared_vm::operation!("zlibTransform"),
+            crate::host::shared_vm::marked_operation!("zlibTransform"),
         ),
         (
             "_processChunk",
-            crate::host::shared_vm::operation!("zlibProcessChunk"),
+            crate::host::shared_vm::marked_operation!("zlibProcessChunk"),
         ),
-    ] {
-        method(c, prototype, name, operation, "")?;
-    }
-    Ok(())
+    ]
+    .into_iter()
+    .map(|(name, operation)| {
+        Member::Method(
+            Method::named(name, operation, MethodData::Plain)
+                .with_function_name(FunctionName::Empty),
+        )
+    })
+    .collect();
+    install_members(c, prototype, &members, Attrs::ENUMERABLE, &[])
 }
 
 pub(crate) fn module(c: &mut Context<'_>) -> Outcome {
@@ -271,23 +294,11 @@ fn build(c: &mut Context<'_>) -> Outcome {
     let base = base_class(c, transform)?;
     let zlib = abstract_class(c, "Zlib", base)?;
     let zlib_prototype = get(c, zlib, "prototype")?;
-    method(
-        c,
-        zlib_prototype,
-        "params",
-        crate::host::shared_vm::operation!("zlibParams"),
-        "params",
-    )?;
+    install_members(c, zlib_prototype, &PARAMS_METHOD, Attrs::ENUMERABLE, &[])?;
     let brotli = abstract_class(c, "Brotli", zlib)?;
     let zstd = abstract_class(c, "Zstd", base)?;
     let module = c.object_rooted()?;
-    method(
-        c,
-        module,
-        "crc32",
-        crate::host::shared_vm::operation!("zlibCrc32"),
-        "crc32",
-    )?;
+    install_members(c, module, &CRC32_METHOD, Attrs::ENUMERABLE, &[])?;
     let classes = public_classes(c, module, [zlib, brotli, zstd])?;
     convenience_methods(c, module, &classes)?;
     factory_methods(c, module, &classes)?;
@@ -318,8 +329,8 @@ fn public_classes(
             Family::Zstd => zstd,
         };
         inherit(c, constructor, parent)?;
-        let key = c.string_rooted(name);
-        c.define_data_property_rooted(module, key, constructor, true, true, true)?;
+        let member = Member::Data(Key::Name(name), DataValue::Capture(0));
+        install_members(c, module, &[member], Attrs::ENUMERABLE, &[constructor])?;
         classes.push((name, constructor));
     }
     Ok(classes)
@@ -342,22 +353,25 @@ fn convenience_methods(
     for (asynchronous, synchronous, class) in CONVENIENCE {
         let class = class_named(classes, class)
             .ok_or_else(|| RootedError::host("zlib convenience class missing"))?;
-        for (name, operation, function_name) in [
-            (
-                asynchronous,
-                crate::host::shared_vm::operation!("zlibAsyncWrapper"),
-                "asyncBufferWrapper",
+        let members = [
+            Member::Method(
+                Method::named(
+                    asynchronous,
+                    crate::host::shared_vm::marked_operation!("zlibAsyncWrapper"),
+                    MethodData::Capture(0),
+                )
+                .with_function_name(FunctionName::Exact("asyncBufferWrapper")),
             ),
-            (
-                synchronous,
-                crate::host::shared_vm::operation!("zlibSyncWrapper"),
-                "syncBufferWrapper",
+            Member::Method(
+                Method::named(
+                    synchronous,
+                    crate::host::shared_vm::marked_operation!("zlibSyncWrapper"),
+                    MethodData::Capture(0),
+                )
+                .with_function_name(FunctionName::Exact("syncBufferWrapper")),
             ),
-        ] {
-            let function = c.host_function_named_with_data(operation, function_name, class)?;
-            let key = c.string_rooted(name);
-            c.define_data_property_rooted(module, key, function, true, true, true)?;
-        }
+        ];
+        install_members(c, module, &members, Attrs::ENUMERABLE, &[class])?;
     }
     Ok(())
 }
@@ -371,13 +385,21 @@ fn factory_methods(
     for (name, class) in FACTORIES {
         let class = class_named(classes, class)
             .ok_or_else(|| RootedError::host("zlib factory class missing"))?;
-        let function = c.host_function_named_with_data(
-            crate::host::shared_vm::operation!("zlibFactory"),
-            "value",
-            class,
+        let factory = Member::Method(
+            Method::named(
+                name,
+                crate::host::shared_vm::marked_operation!("zlibFactory"),
+                MethodData::Capture(0),
+            )
+            .with_function_name(FunctionName::Exact("value")),
+        );
+        install_members(
+            c,
+            module,
+            &[factory],
+            Attrs::of(&[Attr::Enumerable, Attr::Configurable]),
+            &[class],
         )?;
-        let key = c.string_rooted(name);
-        c.define_data_property_rooted(module, key, function, false, true, true)?;
     }
     Ok(())
 }
@@ -385,11 +407,20 @@ fn factory_methods(
 /// `zlib.constants`, `zlib.codes`, and each constant that is not a Brotli one re-exported at the top.
 fn exported_constants(c: &mut Context<'_>, module: RootId) -> Result<(), RootedError> {
     let constants = constants::constants(c)?;
-    let key = c.string_rooted("constants");
-    c.define_data_property_rooted(module, key, constants, false, true, false)?;
     let codes = codes(c, constants)?;
-    let key = c.string_rooted("codes");
-    c.define_data_property_rooted(module, key, codes, false, true, false)?;
+    let members = [
+        Member::Data(Key::Name("constants"), DataValue::Capture(0)),
+        Member::Data(Key::Name("codes"), DataValue::Capture(1)),
+    ];
+    install_members(
+        c,
+        module,
+        &members,
+        Attrs::of(&[Attr::Enumerable]),
+        &[constants, codes],
+    )?;
+    let mut members = Vec::new();
+    let mut values = Vec::new();
     for key in c.own_keys_rooted(constants)? {
         if c.string_text(key)?
             .is_some_and(|name| name.starts_with(UNEXPORTED_CONSTANTS))
@@ -397,9 +428,13 @@ fn exported_constants(c: &mut Context<'_>, module: RootId) -> Result<(), RootedE
             continue;
         }
         let value = c.get_property_rooted(constants, key)?;
-        c.define_data_property_rooted(module, key, value, false, false, false)?;
+        members.push(Member::Data(
+            Key::Rooted(key),
+            DataValue::Capture(values.len()),
+        ));
+        values.push(value);
     }
-    Ok(())
+    install_members(c, module, &members, Attrs::of(&[]), &values)
 }
 
 /// `zlib.codes`: each return code by name and each name by code, frozen.

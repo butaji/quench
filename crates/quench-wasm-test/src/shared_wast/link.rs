@@ -5,12 +5,19 @@ use wasmparser::{Encoding, Parser, Payload};
 
 use super::*;
 
+/// Whether instantiation has state beyond the stateless path: memories, tables, segments,
+/// imports, tags or a start function.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum Lifecycle {
+    #[default]
+    Stateless,
+    Stateful,
+}
+
 /// What a module's sections establish before it is lowered.
 #[derive(Default)]
 struct ModuleScan {
-    /// Whether instantiation has state beyond the stateless path: memories, tables, segments,
-    /// imports, tags or a start function.
-    has_instance_state: bool,
+    lifecycle: Lifecycle,
     declaration_types: quench_runtime::WasmTypes,
     exports: HashMap<String, Export>,
 }
@@ -19,7 +26,7 @@ fn unsupported(error: impl std::fmt::Display) -> LinkError {
     LinkError::Unsupported(error.to_string())
 }
 
-fn scan_module(module: &Module<'static>) -> Result<ModuleScan, LinkError> {
+fn scan_module(module: &Validated<Module<'static>>) -> Result<ModuleScan, LinkError> {
     let mut scan = ModuleScan::default();
     for payload in Parser::new(0).parse_all(module.bytes()) {
         scan.admit(payload.map_err(unsupported)?)?;
@@ -33,7 +40,7 @@ impl ModuleScan {
             Payload::TypeSection(reader) => self.admit_types(reader),
             Payload::ElementSection(reader) => self.admit_elements(reader),
             // Preserve initializer admission on the lazy, stateless path.
-            Payload::GlobalSection(reader) if !self.has_instance_state => {
+            Payload::GlobalSection(reader) if self.lifecycle == Lifecycle::Stateless => {
                 self.admit_globals(reader)
             }
             // Stateful modules lower all declarations together, including imports.
@@ -44,7 +51,7 @@ impl ModuleScan {
             | Payload::TagSection(_)
             | Payload::DataSection(_)
             | Payload::StartSection { .. } => {
-                self.has_instance_state = true;
+                self.lifecycle = Lifecycle::Stateful;
                 Ok(())
             }
             Payload::ExportSection(reader) => self.admit_exports(reader),
@@ -80,7 +87,9 @@ impl ModuleScan {
     ) -> Result<(), LinkError> {
         for element in reader {
             let element = element.map_err(unsupported)?;
-            self.has_instance_state |= !matches!(element.kind, wasmparser::ElementKind::Declared);
+            if !matches!(element.kind, wasmparser::ElementKind::Declared) {
+                self.lifecycle = Lifecycle::Stateful;
+            }
         }
         Ok(())
     }
@@ -106,12 +115,15 @@ impl ModuleScan {
 }
 
 impl Store {
-    pub(super) fn prepare(&mut self, module: Rc<Module<'static>>) -> Result<Instance, LinkError> {
+    pub(super) fn prepare(
+        &mut self,
+        module: Rc<Validated<Module<'static>>>,
+    ) -> Result<Ready, LinkError> {
         let scan = scan_module(&module)?;
         // State and start functions are instantiated now, not on first invoke.
         // Keep the preexisting lazy path for modules without memory, table or segment state until their
         // remaining unsupported operators are ported.
-        let lowered = if scan.has_instance_state {
+        let lowered = if scan.lifecycle == Lifecycle::Stateful {
             let definition = module
                 .lower_shared_module_for(self.runtime.execution_mode())
                 .map_err(unsupported)?;
@@ -119,7 +131,7 @@ impl Store {
         } else {
             None
         };
-        Ok(Instance::Ready {
+        Ok(Ready {
             module,
             exports: scan.exports,
             lowered,
@@ -169,17 +181,12 @@ impl Store {
             LinkError::Unlinkable(format!("unknown import module: {}", name.module))
         })?;
         let mut source = source.borrow_mut();
-        let Instance::Ready {
-            module,
-            exports,
-            lowered,
-        } = &mut *source
-        else {
+        let Ok(ready) = &mut *source else {
             return Err(LinkError::Unlinkable(
                 "import module has no valid instance".into(),
             ));
         };
-        let Some(&export) = exports.get(&name.name) else {
+        let Some(&export) = ready.exports.get(&name.name) else {
             return Err(LinkError::Unlinkable(format!(
                 "unknown import: {}",
                 name.name
@@ -191,8 +198,12 @@ impl Store {
                 None => return Err(LinkError::Unlinkable("invalid host function root".into())),
             },
             Export::Wasm(kind, index) => {
-                let instance = Self::instantiate_bindings(&mut self.runtime, module, lowered)
-                    .map_err(LinkError::Unsupported)?;
+                let instance = Self::instantiate_bindings(
+                    &mut self.runtime,
+                    &ready.module,
+                    &mut ready.lowered,
+                )
+                .map_err(LinkError::Unsupported)?;
                 self.imported_export(kind, instance, index)?
             }
         };
@@ -222,31 +233,24 @@ impl Store {
         bytes: &[u8],
         features: WasmFeatures,
     ) -> Result<(), LinkError> {
-        match quench_wasm::inspect_binary_with(bytes, features) {
-            quench_wasm::ModuleStatus::Valid => {}
-            quench_wasm::ModuleStatus::ParseError(error)
-            | quench_wasm::ModuleStatus::ValidateError(error) => {
-                return Err(LinkError::Unsupported(format!(
-                    "invalid instantiation input: {error}"
-                )));
-            }
-        }
-        let instance = self.prepare(Rc::new(Module::from_validated(bytes.to_vec())))?;
-        if let Instance::Ready {
+        let module = Engine::new()
+            .compile_with_features(bytes, features)
+            .map_err(|error| {
+                LinkError::Unsupported(format!("invalid instantiation input: {error}"))
+            })?;
+        let Ready {
             lowered, module, ..
-        } = instance
-        {
-            let instance = match lowered {
-                Some(instance) => instance,
-                None => {
-                    let definition = module
-                        .lower_shared_module_for(self.runtime.execution_mode())
-                        .map_err(|error| LinkError::Unsupported(error.to_string()))?;
-                    self.instantiate_definition(&definition)?
-                }
-            };
-            self.runtime.release_wasm(instance);
-        }
+        } = self.prepare(Rc::new(module.into_owned()))?;
+        let instance = match lowered {
+            Some(instance) => instance,
+            None => {
+                let definition = module
+                    .lower_shared_module_for(self.runtime.execution_mode())
+                    .map_err(|error| LinkError::Unsupported(error.to_string()))?;
+                self.instantiate_definition(&definition)?
+            }
+        };
+        self.runtime.release_wasm(instance);
         Ok(())
     }
 }

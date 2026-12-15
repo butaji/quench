@@ -60,48 +60,47 @@ use quench_runtime::{RootId, RootedError};
 crate::modules::host_members::members!(
     Member,
     "httpServer",
-    [
-        ResponseConstruct,
-        ResponseFinish,
-        AssignSocket,
-        DetachSocket,
-        WriteContinue,
-        WriteProcessing,
-        WriteEarlyHints,
-        ImplicitHeader,
-        WriteHead,
-        ServerConstruct,
-        Close,
-        CloseAllConnections,
-        CloseIdleConnections,
-        SetTimeout,
-        /// `[Symbol.asyncDispose]()`: the promise of `close`.
-        AsyncDispose,
-        /// `onServerResponseClose`, on the socket.
-        OnResponseClose,
-        /// `emitCloseNT(res)`.
-        EmitClose,
-        /// `socketOnData`, `socketOnEnd`, `socketOnClose`, `socketOnDrain`, `socketOnError` and
-        /// `socketOnTimeout`, each over its connection's server, socket and state.
-        SocketData,
-        SocketEnd,
-        SocketClose,
-        SocketDrain,
-        SocketError,
-        SocketTimeout,
-        /// `updateOutgoingData(socket, state, delta)`.
-        PendingData,
-        /// `resOnFinish(req, res, socket, state, server)`.
-        ResponseFinished,
-        /// `clearIncoming(req)`, on the request's `end`.
-        ClearIncoming,
-        /// `setupConnectionsTracking`, on `listening`.
-        TrackConnections,
-        /// `checkConnections`, on the tracking interval.
-        CheckConnections,
-        /// The default `shouldUpgradeCallback`: whether the server listens for `upgrade`.
-        ShouldUpgrade,
-    ]
+    ServerRoute,
+    {
+        Response(ResponseMember) [ResponseConstruct, ResponseFinish, AssignSocket, DetachSocket, WriteContinue, WriteProcessing, WriteEarlyHints, ImplicitHeader, WriteHead],
+        Server(ServerMember) [
+            ServerConstruct,
+            Close,
+            CloseAllConnections,
+            CloseIdleConnections,
+            SetTimeout,
+            /// `[Symbol.asyncDispose]()`: the promise of `close`.
+            AsyncDispose,
+            /// `setupConnectionsTracking`, on `listening`.
+            TrackConnections,
+            /// `checkConnections`, on the tracking interval.
+            CheckConnections,
+            /// The default `shouldUpgradeCallback`: whether the server listens for `upgrade`.
+            ShouldUpgrade,
+        ],
+        Socket(SocketMember) [
+            /// `onServerResponseClose`, on the socket.
+            OnResponseClose,
+            /// `emitCloseNT(res)`.
+            EmitClose,
+            /// `socketOnData`, `socketOnEnd`, `socketOnClose`, `socketOnDrain`, `socketOnError` and
+            /// `socketOnTimeout`, each over its connection's server, socket and state.
+            SocketData,
+            SocketEnd,
+            SocketClose,
+            SocketDrain,
+            SocketError,
+            SocketTimeout,
+            /// `updateOutgoingData(socket, state, delta)`.
+            PendingData,
+        ],
+        Unit(UnitMember) [
+            /// `resOnFinish(req, res, socket, state, server)`.
+            ResponseFinished,
+            /// `clearIncoming(req)`, on the request's `end`.
+            ClearIncoming,
+        ],
+    }
 );
 
 /// The connection's bookkeeping fields (`connectionListenerInternal`'s `state`).
@@ -191,86 +190,57 @@ fn unit(
     Ok(c.undefined())
 }
 
-/// The member the running function is, routed to its family.
 pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
-    let member = current::<Member>(c)?;
-    match member {
-        Member::ResponseConstruct
-        | Member::ResponseFinish
-        | Member::AssignSocket
-        | Member::DetachSocket
-        | Member::WriteContinue
-        | Member::WriteProcessing
-        | Member::WriteEarlyHints
-        | Member::ImplicitHeader
-        | Member::WriteHead => response_member(c, this, args, member),
-        Member::ServerConstruct
-        | Member::Close
-        | Member::CloseAllConnections
-        | Member::CloseIdleConnections
-        | Member::SetTimeout
-        | Member::AsyncDispose
-        | Member::TrackConnections
-        | Member::CheckConnections
-        | Member::ShouldUpgrade => server_member(c, this, args, member),
-        Member::OnResponseClose
-        | Member::EmitClose
-        | Member::SocketData
-        | Member::SocketEnd
-        | Member::SocketClose
-        | Member::SocketDrain
-        | Member::SocketError
-        | Member::SocketTimeout
-        | Member::PendingData => socket_member(c, this, args, member),
-        Member::ResponseFinished => unit(c, finished_captured),
-        Member::ClearIncoming => unit(c, |c| clear_incoming(c, this)),
+    match current::<Member>(c)?.route() {
+        ServerRoute::Response(member) => response_member(c, this, args, member),
+        ServerRoute::Server(member) => server_member(c, this, args, member),
+        ServerRoute::Socket(member) => socket_member(c, this, args, member),
+        ServerRoute::Unit(UnitMember::ResponseFinished) => unit(c, finished_captured),
+        ServerRoute::Unit(UnitMember::ClearIncoming) => unit(c, |c| clear_incoming(c, this)),
     }
 }
 
 /// The `ServerResponse` members.
-fn response_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: Member) -> Outcome {
+fn response_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: ResponseMember) -> Outcome {
     match member {
-        Member::ResponseConstruct => unit(c, |c| construct_response(c, this, args)),
-        Member::ResponseFinish => unit(c, |c| emit(c, this, "prefinish", &[]).map(drop)),
-        Member::AssignSocket => unit(c, |c| assign_socket(c, this, args)),
-        Member::DetachSocket => unit(c, |c| detach_socket(c, this, args)),
-        Member::WriteContinue => unit(c, |c| write_continue(c, this, args)),
-        Member::WriteProcessing => unit(c, |c| write_processing(c, this, args)),
-        Member::WriteEarlyHints => unit(c, |c| write_early_hints(c, this, args)),
-        Member::ImplicitHeader => unit(c, |c| implicit_header(c, this)),
-        Member::WriteHead => write_head(c, this, args),
-        _ => unreachable!("member routed to another family"),
+        ResponseMember::ResponseConstruct => unit(c, |c| construct_response(c, this, args)),
+        ResponseMember::ResponseFinish => unit(c, |c| emit(c, this, "prefinish", &[]).map(drop)),
+        ResponseMember::AssignSocket => unit(c, |c| assign_socket(c, this, args)),
+        ResponseMember::DetachSocket => unit(c, |c| detach_socket(c, this, args)),
+        ResponseMember::WriteContinue => unit(c, |c| write_continue(c, this, args)),
+        ResponseMember::WriteProcessing => unit(c, |c| write_processing(c, this, args)),
+        ResponseMember::WriteEarlyHints => unit(c, |c| write_early_hints(c, this, args)),
+        ResponseMember::ImplicitHeader => unit(c, |c| implicit_header(c, this)),
+        ResponseMember::WriteHead => write_head(c, this, args),
     }
 }
 
 /// The `Server` members.
-fn server_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: Member) -> Outcome {
+fn server_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: ServerMember) -> Outcome {
     match member {
-        Member::ServerConstruct => construct_server(c, this, args),
-        Member::Close => close_server(c, this, args),
-        Member::CloseAllConnections => unit(c, |c| close_all_connections(c, this)),
-        Member::CloseIdleConnections => unit(c, |c| close_idle_connections(c, this)),
-        Member::SetTimeout => set_timeout(c, this, args),
-        Member::AsyncDispose => crate::modules::util_module_shared_vm::close_promise(c, this),
-        Member::TrackConnections => unit(c, |c| track_connections(c, this)),
-        Member::CheckConnections => unit(c, check_captured),
-        Member::ShouldUpgrade => should_upgrade(c, this),
-        _ => unreachable!("member routed to another family"),
+        ServerMember::ServerConstruct => construct_server(c, this, args),
+        ServerMember::Close => close_server(c, this, args),
+        ServerMember::CloseAllConnections => unit(c, |c| close_all_connections(c, this)),
+        ServerMember::CloseIdleConnections => unit(c, |c| close_idle_connections(c, this)),
+        ServerMember::SetTimeout => set_timeout(c, this, args),
+        ServerMember::AsyncDispose => crate::modules::util_module_shared_vm::close_promise(c, this),
+        ServerMember::TrackConnections => unit(c, |c| track_connections(c, this)),
+        ServerMember::CheckConnections => unit(c, check_captured),
+        ServerMember::ShouldUpgrade => should_upgrade(c, this),
     }
 }
 
 /// The connection's socket members.
-fn socket_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: Member) -> Outcome {
+fn socket_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: SocketMember) -> Outcome {
     match member {
-        Member::OnResponseClose => unit(c, |c| response_closed(c, this)),
-        Member::EmitClose => unit(c, emit_captured_close),
-        Member::SocketData => unit(c, |c| socket_data_captured(c, args)),
-        Member::SocketEnd => unit(c, socket_end_captured),
-        Member::SocketClose => unit(c, socket_close_captured),
-        Member::SocketDrain => unit(c, socket_drain_captured),
-        Member::SocketError => unit(c, |c| socket_error_captured(c, args)),
-        Member::SocketTimeout => unit(c, socket_timeout_captured),
-        Member::PendingData => unit(c, |c| pending_data(c, args)),
-        _ => unreachable!("member routed to another family"),
+        SocketMember::OnResponseClose => unit(c, |c| response_closed(c, this)),
+        SocketMember::EmitClose => unit(c, emit_captured_close),
+        SocketMember::SocketData => unit(c, |c| socket_data_captured(c, args)),
+        SocketMember::SocketEnd => unit(c, socket_end_captured),
+        SocketMember::SocketClose => unit(c, socket_close_captured),
+        SocketMember::SocketDrain => unit(c, socket_drain_captured),
+        SocketMember::SocketError => unit(c, |c| socket_error_captured(c, args)),
+        SocketMember::SocketTimeout => unit(c, socket_timeout_captured),
+        SocketMember::PendingData => unit(c, |c| pending_data(c, args)),
     }
 }

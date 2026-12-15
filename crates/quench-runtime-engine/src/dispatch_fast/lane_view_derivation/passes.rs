@@ -1,6 +1,7 @@
 //! The passes of `derive_lane_view`, run in order on one [`Lane`]: the record scan's state,
 //! which each pass reads and rewrites until the lane view takes it.
 use super::*;
+use crate::dispatch_fast::proof::Why;
 use crate::dispatch_fast::rewrite;
 
 #[path = "passes/allocations.rs"]
@@ -47,8 +48,9 @@ impl<'a, 'live> Lane<'a, 'live> {
         kind: quench_runtime::bytecode::ProgramKind,
         plan: crate::compiled::admission::RecordPlan,
         proper_tail_calls: bool,
+        typed: bool,
     ) -> Self {
-        let facts = FunctionFacts::of(function, constants, live, kind, plan, proper_tail_calls);
+        let facts = FunctionFacts::of(function, constants, live, kind, plan, proper_tail_calls, typed);
         // One function-wide fact, consulted per local load; it scans the whole body.
         let kept_arguments = std::cell::OnceCell::new();
         let scanned = scan_records(facts.scan(&kept_arguments));
@@ -77,7 +79,7 @@ impl<'a, 'live> Lane<'a, 'live> {
                     &self.facts.decoded,
                     self.facts.constants,
                     heap,
-                    self.facts.memory_register,
+                    self.facts.memory_register.map(quench_runtime::bytecode::Register::raw),
                     live,
                     &self.facts.entered,
                     &self.scanned.exits,
@@ -89,7 +91,8 @@ impl<'a, 'live> Lane<'a, 'live> {
         for region in &regions {
             rewrite::draft(
                 &mut self.scanned.records[region.first()],
-                vector_region::region_handler(), rewrite::Rule::Install,
+                vector_region::region_handler(),
+                Why::INSTALL.rule(),
             );
             self.scanned.records[region.first()].operand = LaneOperand { region };
         }
@@ -106,7 +109,7 @@ impl<'a, 'live> Lane<'a, 'live> {
                 && quench_runtime::bytecode::branch_table_entries(pc, instruction)
                     .any(|entry| self.scanned.exits.contains(entry))
             {
-                rewrite::draft(&mut self.scanned.records[pc], lane_row!(exit_lane), rewrite::Rule::Install);
+                rewrite::draft(&mut self.scanned.records[pc], lane_row!(exit_lane), Why::INSTALL.rule());
                 self.scanned.exits.insert(pc);
                 self.scanned.accumulator_registers[pc] = NO_ACCUMULATOR;
             }
@@ -120,7 +123,7 @@ impl<'a, 'live> Lane<'a, 'live> {
         &mut self,
         function_id: u32,
         sites: &[quench_runtime::bytecode::FieldSite],
-        (diagnostics, tiers): (bool, &'static Tiers),
+        tiers: &'static Tiers,
         specializations: &std::cell::RefCell<quench_runtime::vm::specializations::Specializations>,
     ) {
         specialize_returning_binaries(
@@ -145,7 +148,7 @@ impl<'a, 'live> Lane<'a, 'live> {
                 &mut self.scanned.records,
             )
         };
-        self.spec.loops = self.loop_sites(function_id, sites, (diagnostics, tiers), specializations);
+        self.spec.loops = self.loop_sites(function_id, sites, tiers, specializations);
     }
 
     fn native_sites(&self) -> bool {
@@ -157,7 +160,7 @@ impl<'a, 'live> Lane<'a, 'live> {
         &mut self,
         function_id: u32,
         sites: &[quench_runtime::bytecode::FieldSite],
-        (diagnostics, tiers): (bool, &'static Tiers),
+        tiers: &'static Tiers,
         specializations: &std::cell::RefCell<quench_runtime::vm::specializations::Specializations>,
     ) -> Box<[LoopSite]> {
         if !self.native_sites() {
@@ -170,7 +173,7 @@ impl<'a, 'live> Lane<'a, 'live> {
             self.facts.constants,
             sites,
             self.facts.live,
-            (diagnostics, tiers),
+            tiers,
             specializations,
             &mut self.scanned.records,
         )
@@ -186,7 +189,7 @@ impl<'a, 'live> Lane<'a, 'live> {
                 self.facts.function.undefined_register,
                 self.facts.admits_returns,
             );
-            specialize_proved_arrays(&self.facts.decoded, &mut self.scanned.records);
+            specialize_proved_arrays(&self.facts.decoded, &mut self.scanned.records, self.facts.typed);
         }
     }
 
@@ -264,14 +267,15 @@ impl<'a, 'live> Lane<'a, 'live> {
             }
             let op = self.facts.decoded[pc].op() as u16;
             let Some((backward, _)) = plain_served(
+                self.facts.typed,
                 self.scanned.records[pc].kind(),
                 op,
                 &[ACC_A, ACC_B, ACC_C, ACC_PAIR],
             ) else {
                 continue;
             };
-            if let Some(plain) = handler_in_lane(backward, ACC_NONE, usize::from(op)) {
-                rewrite::draft(&mut self.scanned.records[pc], plain.handler, rewrite::Rule::Install);
+            if let Some(plain) = handler_in_lane(self.facts.typed, backward, ACC_NONE, usize::from(op)) {
+                rewrite::draft(&mut self.scanned.records[pc], plain.handler, Why::INSTALL.rule());
             }
         }
     }
@@ -372,29 +376,40 @@ impl<'a, 'live> Lane<'a, 'live> {
         heap: quench_runtime::vm::tier_queries::HeapReads<'_>,
         sites: &[quench_runtime::bytecode::FieldSite],
         tiers: &'static Tiers,
+        function_id: u32,
     ) -> LaneView {
         let (records, string_case_filters) = self.finish_records(heap);
         LaneView {
+            function: quench_rows::FunctionId::from_raw(function_id),
             start: std::cell::Cell::new(records.base()),
             loop_at_backedge: loop_backedge_index(&self.spec.loops),
             field_records: hinted_records(&self.facts.decoded, &self.spec.loops, false),
             name_records: hinted_records(&self.facts.decoded, &self.spec.loops, true),
             this_rows: reads_through_this(&self.facts.decoded, sites),
             activation: ActivationShape::of(self.facts.function),
-            memory_register: self.facts.memory_register,
+            memory_register: self.facts.memory_register.map(quench_runtime::bytecode::Register::raw),
             plain_backward_jump_sites: plain_backward_jump_count(&self.facts.decoded),
             speculative_registers: self.spec.speculative_registers(),
+            keyed: Default::default(),
+            keyed_retired: Default::default(),
+            keyed_demands: Default::default(),
+            keyed_calls: Default::default(),
             records,
             tiers,
+            cap: quench_rows::depth_state::CapFor::of(quench_runtime::jit_mode::process()),
             target_body: std::cell::OnceCell::new(),
             _string_case_filters: string_case_filters,
             prologue: SpecializedRegion::fresh_prologue(),
-            tier_direct: std::cell::Cell::new(None),
+
+            record_hints: Default::default(),
+            baked_hints: Default::default(),
+            baked_arms: Default::default(),
             tier: std::cell::OnceCell::new(),
             entry: crate::compiled::entry_cell::EntryCell::new(),
             accumulator_registers: self.scanned.accumulator_registers.into_boxed_slice(),
             int_speculating: self.spec.int_speculating.into_boxed_slice(),
             allocations: self.spec.allocations.into_boxed_slice(),
+            placements: std::cell::UnsafeCell::new(self.spec.placements.into_boxed_slice()),
             entries: self.spec.entries,
             environment_window: self.spec.environment_window,
             returns_from_entry: self.spec.returns_from_entry,

@@ -1,6 +1,7 @@
 //! The alias region and mutability of a memory access, as data. Its own file, so the b-jit
 //! stencil build (`quench-bjit/stencils`) includes the same vocabulary the interpreter and the
 //! specializers use: a specializer tags each access with it, the interpreter ignores it.
+use crate::bytecode::Atom;
 
 /// An alias region of memory: an access to one never aliases an access to another, so two
 /// regions own disjoint words. A word has one region wherever it is read or written.
@@ -43,7 +44,7 @@ pub enum Region {
     /// The dispatch's record-reservation bases: set when a native run is entered, and a
     /// reservation never moves while the run executes.
     RecordBases,
-    /// A sealed record's field word (`sealed::read`, `sealed::write`): its region is the property
+    /// A sealed record's field word (`optic::PlaceLens`): its region is the property
     /// the word holds where the access names one (`Access::property`), else its byte offset in the
     /// record, so a field of one word never aliases a field of another, whatever the record.
     Fields,
@@ -65,13 +66,13 @@ pub struct Access {
     pub mutability: Mutability,
     /// The property atom a field word holds (`Region::Fields`): a sealed object's class is fixed at
     /// its allocation and holds one property per word, so words of two properties never alias.
-    pub property: Option<u32>,
+    pub property: Option<Atom>,
 }
 
 impl Access {
     /// This access, of the word that holds `property` (`Access::property`).
     #[inline]
-    pub const fn holding(self, property: Option<u32>) -> Access {
+    pub const fn holding(self, property: Option<Atom>) -> Access {
         Access { property, ..self }
     }
 }
@@ -118,5 +119,5 @@ impl Region {
     }
 }
 
-/// A `RegionSet` holds one bit per region in a `u16`.
-const _: () = assert!(Region::ALL.len() <= u16::BITS as usize);
+/// An effect holds one read and one write bit per region, so the regions fit its region bits.
+const _: () = assert!(Region::ALL.len() <= quench_facts::regions::REGION_SLOTS as usize);

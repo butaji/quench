@@ -29,14 +29,14 @@ struct Scalars<'a, M> {
     failed: bool,
 }
 
-impl<S: NumericStage> Inputs<S> for Scalars<'_, S::Miss> {
+impl<S: NumericStage + crate::staged::ArenaStage> Inputs<S> for Scalars<'_, S::Miss> {
     type Control = Option<S::Cond>;
     fn constant(&self, operand: Operand) -> Option<Value> {
         self.entry.pooled(operand)?.immediate()
     }
     fn pair(&self, [left, right]: [Operand; 2]) -> Option<PairFact> {
         let slots = &self.before?.slots;
-        let ty = |operand: Operand| Some(slots.get(usize::from(operand.register_index()?))?.ty);
+        let ty = |operand: Operand| Some(slots.get(operand.register_index()?.index())?.ty);
         abstract_arith::comparison(ty(left)?, ty(right)?)
     }
     fn observe(&mut self, stage: &mut S, word: S::Word) {
@@ -56,7 +56,7 @@ impl<S: NumericStage> Inputs<S> for Scalars<'_, S::Miss> {
         Some(truth)
     }
 }
-impl<S: NumericStage> AllocationFrame<S> for Registers<Scalars<'_, S::Miss>, S::Word> {}
+impl<S: NumericStage + crate::staged::ArenaStage> AllocationFrame<S> for Registers<Scalars<'_, S::Miss>, S::Word> {}
 
 /// Only the solver constructs a closed kernel. The provider supplies
 /// storage for block parameters, code and the common miss continuation.
@@ -131,7 +131,7 @@ struct Block<'a> {
 }
 pub(super) type Exit<W, C> = ControlFlow<W, (Option<C>, usize, Vec<W>)>;
 
-impl<S: NumericStage> StagedRow<S> for Block<'_> {
+impl<S: NumericStage + crate::staged::ArenaStage> StagedRow<S> for Block<'_> {
     type Input = Vec<S::Word>;
     type Output = Option<Exit<S::Word, S::Cond>>;
     type Effects = S::Miss;
@@ -151,7 +151,7 @@ impl<S: NumericStage> StagedRow<S> for Block<'_> {
             let ins = k.code[pc];
             let row = Operation::decode(ins, k.context)?;
             if let Operation::Return { source } = row {
-                let word = frame.registers[usize::from(source)];
+                let word = frame.registers[(source).index()];
                 return result(stage, word, rest, *miss).map(ControlFlow::Break);
             }
             frame.inputs.before = k.before.get(pc)?.as_ref();
@@ -180,7 +180,8 @@ impl<S: NumericStage> StagedRow<S> for Block<'_> {
 /// Success carries a positive row balance above the exact signed low word.
 /// Zero denotes a failed proof, even when every result bit is zero.
 fn result<S: Stage>(stage: &mut S, word: S::Word, rest: S::Word, miss: S::Miss) -> Option<S::Word> {
-    let int = crate::staged::value::is_int(stage, word);
+    let upper = crate::staged::value::upper_word(stage, word);
+    let int = crate::staged::value::upper_is_int(stage, upper);
     stage.guard(int, miss)?;
     let high = stage.mul_imm(rest, 1u64 << u32::BITS);
     let low = stage.and_imm(word, u64::from(u32::MAX));
@@ -188,7 +189,7 @@ fn result<S: Stage>(stage: &mut S, word: S::Word, rest: S::Word, miss: S::Miss) 
 }
 
 impl Scalar<'_> {
-    fn frame<S: NumericStage>(
+    fn frame<S: NumericStage + crate::staged::ArenaStage>(
         &self,
         registers: Vec<S::Word>,
         miss: S::Miss,
@@ -246,7 +247,8 @@ impl<'a> Kernel<'a> {
     }
 
     pub fn concrete(&self) -> Option<u64> {
-        let mut stage = Concrete::new(std::ptr::null());
+        let heap = crate::heap::Heap::new();
+        let mut stage = Concrete::reading(&heap);
         let mut words = self.initial(&mut stage);
         let mut index = 0;
         loop {
@@ -268,7 +270,7 @@ impl<'a> Kernel<'a> {
         }
     }
 
-    pub fn emit<S: NumericStage + FlowStage>(
+    pub fn emit<S: NumericStage + crate::staged::ArenaStage + FlowStage>(
         &self,
         s: &mut S,
         blocks: &[S::Block],

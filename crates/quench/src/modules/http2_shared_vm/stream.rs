@@ -102,59 +102,37 @@ impl Args<'_> {
 members!(
     Member,
     "http2Stream",
-    [
-        Construct,
-        ServerConstruct,
-        ClientConstruct,
-        BufferSize,
-        EndAfterHeaders,
-        SentHeaders,
-        SentTrailers,
-        SentInfoHeaders,
-        Pending,
-        Id,
-        Session,
-        HeadersSent,
-        Aborted,
-        HeadRequest,
-        RstCode,
-        State,
-        Closed,
-        PushAllowed,
-        Write,
-        Writev,
-        Final,
-        Read,
-        SendTrailers,
-        Close,
-        Destroy,
-        Priority,
-        SetTimeout,
-        OnTimeout,
-        PushStream,
-        Respond,
-        RespondWithFd,
-        RespondWithFile,
-        AdditionalHeaders,
-        /// A write or `_final` deferred until the stream has its id.
-        WriteWhenReady,
-        FinalWhenReady,
-        /// `kMaybeDestroy`, as an `end` or `finish` listener.
-        MaybeDestroy,
-        /// `finishSendTrailers(stream, headersList)`.
-        FinishSendTrailers,
-        /// `finishCloseStream(code)` on `finish`, and its RST_STREAM on `ready`.
-        FinishClose,
-        SubmitRst,
-        /// `handleHeaderContinue(headers)`.
-        HeadersContinue,
-        /// `callStreamClose(stream)`.
-        CallStreamClose,
-        /// `respondWithFile`'s `fs.open` and both responses' `fs.fstat` callbacks.
-        FileOpened,
-        FileStat,
-        Inspect,
-    ]
+    StreamRoute,
+    {
+        Construct(ConstructMember) [Construct, ServerConstruct, ClientConstruct],
+        Read(ReadMember) [BufferSize, EndAfterHeaders, SentHeaders, SentTrailers, SentInfoHeaders, Pending, Id, Session],
+        State(StateMember) [HeadersSent, Aborted, HeadRequest, RstCode, State, Closed, PushAllowed],
+        Io(IoMember) [Write, Writev, Final, Read, SendTrailers],
+        Lifecycle(LifecycleMember) [Close, Destroy, Priority, SetTimeout, OnTimeout],
+        Respond(RespondMember) [PushStream, Respond, RespondWithFd, RespondWithFile, AdditionalHeaders],
+        Deferred(DeferredMember) [
+            /// A write or `_final` deferred until the stream has its id.
+            WriteWhenReady,
+            FinalWhenReady,
+            /// `kMaybeDestroy`, as an `end` or `finish` listener.
+            MaybeDestroy,
+            /// `finishSendTrailers(stream, headersList)`.
+            FinishSendTrailers,
+            /// `finishCloseStream(code)` on `finish`, and its RST_STREAM on `ready`.
+            FinishClose,
+            SubmitRst,
+        ],
+        Callback(CallbackMember) [
+            /// `handleHeaderContinue(headers)`.
+            HeadersContinue,
+            /// `callStreamClose(stream)`.
+            CallStreamClose,
+            /// `respondWithFile`'s `fs.open` and both responses' `fs.fstat` callbacks.
+            FileOpened,
+            FileStat,
+            Inspect,
+        ],
+    }
 );
 
 pub(super) fn build(c: &mut Context<'_>) -> Result<(), RootedError> {

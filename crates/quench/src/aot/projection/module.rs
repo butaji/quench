@@ -1,60 +1,48 @@
-//! The program's object: the one solve of the closed program, each function it reaches declared with the
-//! signature its facts name, then each defined by its rows (`function`), the support object's edges imported.
+//! The program's object: the image's shared state (`Image`: the calling convention, the data objects and the support
+//! edges every function imports) and the one unit of the image's set of files (`Unit`: the set's one solve, the storage
+//! and facts it proves, the functions it reaches with their declarations, and the module cells). Every function is
+//! numbered and named by its global id in the set, and defined by its rows (`function`). A single file is a set of one.
+use super::files::Closed;
 use super::function::{self, Signature};
 use super::refusal::{FunctionRefusal, ProgramRefusal, Refused, Rule};
-use quench_layers::engine::closed::{Global, Residual, Storage};
-use quench_runtime::vm::specializer::Specializer;
+use super::statics::{Data, RootedData};
+use super::temperature;
+use quench_emit::call_signature::typed_signature;
+use quench_emit::jit_backend::CompileLevel;
+use quench_layers::engine::closed::{Global, Storage};
+use quench_layers::engine::closed_code as code;
 use quench_layers::engine::closed_code::frontend::{Builder, FunctionBuilderContext};
-use quench_layers::engine::closed_code::ir::{self, AbiParam, types};
-use quench_layers::engine::{NativeData, NativeFunction, emit_native_module_with_sites};
+use quench_layers::engine::closed_code::ir::{self, types};
+use quench_layers::engine::{NATIVE_FUNCTION_NAMESPACE, NativeFunction, Temperature, emit_native_module_with_sites};
 use quench_runtime::ResidualProgram;
-use quench_runtime::bytecode::Constant;
-use quench_runtime::staged::abstract_flow::Solved;
-use quench_runtime::staged::abstract_stage::{Abstract, Site};
-use quench_runtime::staged::lifetime::AllocationPlan;
-use quench_runtime::staged::value_encoding::ValueLayout;
-use quench_runtime::staged::{self, DecodeContext};
-use std::collections::HashMap;
+use quench_runtime::staged::abstract_modules::{LinkedFile, ModuleLinks};
+use quench_facts::host_edges::Wire;
+use quench_runtime::staged::closed_world::ClosedWorld;
+use quench_runtime::staged::lifetime::StaticProof;
+use quench_runtime::staged::program_set::{ProgramSet};
+use quench_facts::ids::{TextId};
+use quench_runtime::staged::proofs::Site;
 use quench_runtime::vm::native_code::NativeTarget;
+use std::collections::HashMap;
 
 const WORD: ir::Type = types::I64;
-type Abi = (&'static str, &'static [ir::Type], &'static [ir::Type]);
+/// The file whose symbols are the single-file image's own names: its root is `main`, and it registers the roots.
+pub(super) const FIRST_FILE: u32 = 0;
+/// The status a `main` of several files returns when every file's body returns zero.
+const STATUS_OK: i64 = 0;
 
-// The order of the support imports is the order of their declarations.
-// Keep symbol, signature and declaration index together.
-macro_rules! support_edges {
-    ($($name:ident => $abi:expr),+ $(,)?) => {
-        #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-        #[repr(u32)]
-        pub(super) enum Edge { $($name),+ }
+// The support imports are the shared table's rows (`host_edges::HostEdge`), in its declaration order: each is called
+// plain, or under its handler where it may throw (`Image::call_edge_at`), with its throws the solve's exits.
+pub(super) use quench_facts::host_edges::HostEdge as Edge;
 
-        impl Edge {
-            const ALL: &'static [Self] = &[$(Self::$name),+];
-
-            fn row(self) -> Abi {
-                const ROWS: &[Abi] = &[$($abi),+];
-                ROWS[self as usize]
-            }
-        }
-    };
-}
-
-support_edges! {
-    LineInteger => ("quench_line_integer", &[types::I64], &[]),
-    LineNumber => ("quench_line_number", &[types::F64], &[]),
-    LineString => ("quench_line_string", &[WORD], &[]),
-    LineSpace => ("quench_line_space", &[], &[]),
-    LineEnd => ("quench_line_end", &[], &[]),
-    ArgumentCount => ("quench_argument_count", &[], &[types::I32]),
-    ArgumentString => ("quench_argument_string", &[types::F64], &[WORD]),
-    StringsEqual => ("quench_strings_equal", &[WORD, WORD], &[types::I8]),
-    StringNumber => ("quench_string_value_number", &[WORD], &[types::F64]),
-    TextBegin => ("quench_text_begin", &[], &[]),
-    TextString => ("quench_text_string_value", &[WORD], &[]),
-    TextNumber => ("quench_text_number", &[types::F64], &[]),
-    TextValue => ("quench_text_string", &[], &[WORD]),
-    Allocate => ("quench_arena_allocate", &[WORD], &[WORD]),
-    TimeValue => ("quench_time_value", &[], &[types::F64]),
+/// The Cranelift type of an edge's wire.
+fn wire_type(wire: Wire) -> ir::Type {
+    match wire {
+        Wire::I8 => types::I8,
+        Wire::I32 => types::I32,
+        Wire::I64 => WORD,
+        Wire::F64 => types::F64,
+    }
 }
 
 /// The address of the image's data symbol.
@@ -64,86 +52,53 @@ pub(super) fn data_address(builder: &mut Builder<'_>, data: u32) -> ir::Value {
     quench_layers::engine::closed_code::data_address(builder, types::I64, symbol)
 }
 
-/// The data symbol of the entry's path, a string value: `process.argv[1]`.
-pub(super) const ENTRY_PATH: &str = "quench_entry_path";
-
-/// A string's bytes as a string value: its length word, then its bytes (`replay_support::text`'s layout).
-fn string_value(name: String, text: &str) -> NativeData {
-    let word = ValueLayout::string_length_word(text.len() as u64, !text.is_ascii());
-    let mut bytes = word.to_le_bytes().to_vec();
-    bytes.extend_from_slice(text.as_bytes());
-    word_data(name, bytes, false)
-}
-
-fn word_data(name: String, bytes: Vec<u8>, writable: bool) -> NativeData {
-    NativeData {
-        name,
-        bytes,
-        alignment: quench_runtime::staged::sealed::FIELD_BYTES as u64,
-        writable,
-        function_addresses: Vec::new(),
-        data_addresses: Vec::new(),
+/// The symbol of `name` in file `file`: the first file keeps the single-file image's names, and each other file's is
+/// suffixed by its index.
+pub(super) fn symbol(file: u32, name: &str) -> String {
+    match file {
+        FIRST_FILE => name.to_owned(),
+        _ => format!("{name}_f{file}"),
     }
 }
 
-impl Module<'_> {
-    /// The solve's stage.
-    pub(super) fn stage(&self) -> std::cell::Ref<'_, Abstract> {
-        self.facts.borrow()
-    }
-}
-
-/// What the program's functions know of each other while one is defined.
-pub(super) struct Module<'a> {
-    pub(super) program: &'a ResidualProgram,
-    pub(super) solved: Vec<Option<Solved>>,
-    /// The solve's stage: its sites and store, which the closed rows read their facts from.
-    pub(super) facts: std::cell::RefCell<Abstract>,
-    /// Each reached body’s declaration and signature, indexed by its residual call target.
-    pub(super) declared: Vec<Option<(u32, Signature)>>,
-    pub(super) entry: u32,
-    pub(super) call_conv: ir::CallConv,
-    pub(super) context: DecodeContext<'a>,
+/// What the whole image shares: its calling convention and frontend, its data objects, and whether it holds several
+/// files, each of whose roots is a body `main` calls in initialization order.
+pub(super) struct Image {
+    call_conv: ir::CallConv,
     pub(super) frontend: ir::TargetFrontendConfig,
-    /// The storage proved by the rows and the data index of the environment, if any.
+    /// The image's data objects (`statics`): each writable one is declared as a root.
+    data: std::cell::RefCell<Data>,
+    several: bool,
+}
+
+/// The image's one unit: the closed solve of its set of files (its facts, reached bodies, placements and storage), the
+/// storage laid out from it, each reached function's declaration, and the module cells every file's bindings are stored in.
+pub(super) struct Unit<'a> {
+    pub(super) image: &'a Image,
+    /// The files of the image, numbered as one: every function is read through it by its global id.
+    pub(super) set: &'a ProgramSet<'a>,
+    /// Each file's root body, in initialization order: the entry's is last.
+    pub(super) roots: Vec<u32>,
+    /// The sealed solve: every answer the closed rows read about the program, by function, row, cell or site.
+    pub(super) world: ClosedWorld,
+    /// Each reached body's declaration and signature, indexed by its global function id.
+    pub(super) declared: Vec<Option<(u32, Signature)>>,
+    /// The storage proved by the rows and the module cells' data object, if any.
     pub(super) storage: Storage,
-    pub(super) cells: Option<u32>,
-    /// The lifetime each site's records have, proven from the solve, indexed by site (`lifetime::plans`).
-    pub(super) plans: Vec<AllocationPlan>,
-    /// The image's data: the entry's path, then each string constant a function reads, by first read.
-    data: std::cell::RefCell<(Vec<NativeData>, Vec<Option<u32>>)>,
-    /// The data index of each `Lifetime::Static` site's record, declared at its first make.
+    pub(super) cells: Option<RootedData>,
+    /// The data index of each `Placed::Static` site's record, declared at its first make.
     statics: std::cell::RefCell<HashMap<Site, u32>>,
 }
 
-impl Module<'_> {
-    /// The data index of the static record of `site`, `bytes` long, declared at its first make: zeroed and writable,
-    /// so the collector scans its words as the image's writable records.
-    pub(super) fn static_record(&self, site: Site, bytes: usize) -> u32 {
-        if let Some(&known) = self.statics.borrow().get(&site) {
-            return known;
-        }
-        let mut data = self.data.borrow_mut();
-        let at = data.0.len() as u32;
-        data.0.push(word_data(format!("quench_site_{site}"), vec![0; bytes], true));
-        self.statics.borrow_mut().insert(site, at);
-        at
+impl Image {
+    /// The ABI signature of an entry body: no parameters, and the process status returned.
+    fn status_abi(&self) -> ir::Signature {
+        typed_signature(self.call_conv, &[], &[types::I32])
     }
 
     /// The ABI signature of a reached function's `signature`: the entry is `main`, returning its status.
     pub(super) fn abi(&self, signature: &Signature) -> ir::Signature {
-        let mut abi = ir::Signature::new(self.call_conv);
-        abi.params = signature
-            .params
-            .iter()
-            .map(|&ty| AbiParam::new(ty))
-            .collect();
-        abi.returns = signature
-            .returns
-            .iter()
-            .map(|&ty| AbiParam::new(ty))
-            .collect();
-        abi
+        typed_signature(self.call_conv, &signature.params, &signature.returns)
     }
 
     /// Import a support symbol in the function being defined.
@@ -154,47 +109,83 @@ impl Module<'_> {
         arguments: &[ir::Value],
     ) -> Vec<ir::Value> {
         let reference = import(builder, edge as u32, self.edge_abi(edge));
-        quench_layers::engine::closed::emit(builder).invoke_target(reference, arguments)
+        quench_layers::engine::closed_code::call(builder, reference, arguments)
     }
 
-    /// The ABI signature of `edge`.
-    pub(super) fn edge_abi(&self, edge: Edge) -> ir::Signature {
-        let (_, params, returns) = edge.row();
-        let mut abi = ir::Signature::new(self.call_conv);
-        abi.params = params.iter().map(|&ty| AbiParam::new(ty)).collect();
-        abi.returns = returns.iter().map(|&ty| AbiParam::new(ty)).collect();
-        abi
-    }
-
-    /// The data index of string constant `index` as a string value, declared at its first read; `None` where the
-    /// constant is no string.
-    pub(super) fn string_data(&self, index: usize) -> Option<u32> {
-        let Some(Constant::String(text)) = self.program.constants.get(index) else {
-            return None;
+    /// `call_edge`, under the handler `handler` where the row lies in a try and the edge may throw (`Edge::throws`): the
+    /// edge's throw resumes there. An edge that throws nothing is called plain.
+    pub(super) fn call_edge_at(
+        &self,
+        builder: &mut Builder<'_>,
+        edge: Edge,
+        arguments: &[ir::Value],
+        handler: Option<ir::Block>,
+    ) -> Vec<ir::Value> {
+        let Some(handler) = handler.filter(|_| !edge.row().throws.is_empty()) else {
+            return self.call_edge(builder, edge, arguments);
         };
-        let mut data = self.data.borrow_mut();
-        if let Some(Some(known)) = data.1.get(index) {
-            return Some(*known);
+        let reference = import(builder, edge as u32, self.edge_abi(edge));
+        quench_layers::engine::closed_code::call_protected(builder, reference, arguments, handler)
+    }
+
+    /// The ABI signature of `edge`, from its declared wires.
+    fn edge_abi(&self, edge: Edge) -> ir::Signature {
+        let row = edge.row();
+        let params: Vec<ir::Type> = row.params.iter().map(|&wire| wire_type(wire)).collect();
+        let returns: Vec<ir::Type> = row.returns.iter().map(|&wire| wire_type(wire)).collect();
+        typed_signature(self.call_conv, &params, &returns)
+    }
+}
+
+impl Unit<'_> {
+    /// Whether global function `index` is a file's root: its body, which returns the process's status.
+    pub(super) fn is_root(&self, index: u32) -> bool {
+        self.roots.contains(&index)
+    }
+
+    /// The declared number of reached function `index`.
+    pub(super) fn number(&self, index: u32) -> u32 {
+        self.declared[index as usize].as_ref().expect("a reached function is declared").0
+    }
+
+    /// The name of global atom `atom`, as the set names it (`ProgramSet::names`).
+    pub(super) fn atom_name(&self, atom: u32) -> &str {
+        self.set.names().get(atom as usize).map_or("?", |name| &**name)
+    }
+
+    /// The data index of the static record of `site`, `bytes` long, declared at its first make: zeroed and a root,
+    /// so the collector scans its words as the image's writable records.
+    pub(super) fn static_record(&self, proof: &StaticProof, bytes: usize) -> u32 {
+        let site = proof.site();
+        if let Some(&known) = self.statics.borrow().get(&site) {
+            return known;
         }
-        let at = data.0.len() as u32;
-        data.0
-            .push(string_value(format!("quench_string_{index}"), text));
-        if data.1.len() <= index {
-            data.1.resize(index + 1, None);
-        }
-        data.1[index] = Some(at);
-        Some(at)
+        let at = self.image.data.borrow_mut().pinned(proof, vec![0; bytes]);
+        self.statics.borrow_mut().insert(site, at);
+        at
+    }
+
+    /// The data index of the string value of global text `text`, declared at its first read; `None` where the text is
+    /// no string.
+    pub(super) fn string_data(&self, text: TextId) -> Option<u32> {
+        let contents = self.set.text_of(text)?;
+        Some(self.image.data.borrow_mut().string(text.index(), contents))
     }
 }
 
 pub(super) fn import(builder: &mut Builder<'_>, declared: u32, abi: ir::Signature) -> ir::FuncRef {
-    use quench_layers::engine::NATIVE_FUNCTION_NAMESPACE;
     let signature = builder.import_signature(abi);
     builder.import_user_function(ir::UserExternalName::new(NATIVE_FUNCTION_NAMESPACE, declared), signature)
 }
 
-/// The function a CommonJS wrapper's program makes and returns as its module body
-/// (`commonjs::WRAPPER_PREFIX`); a program no wrapper made is its own body.
+/// The global id of each file's body: a CommonJS file's module body is the closure its wrapper makes and returns
+/// (`module_body`); an ES module's is its root.
+fn roots(set: &ProgramSet<'_>, files: usize) -> Vec<u32> {
+    (0..files).map(|file| set.global(file, module_body(set.function(set.global(file, 0)).0))).collect()
+}
+
+/// The function that runs a CommonJS file's module body: the closure the wrapper's first instruction makes, when
+/// the wrapper only returns it; else the root.
 fn module_body(program: &ResidualProgram) -> u32 {
     use quench_runtime::staged::meaning_facts::made_closure_function;
     use quench_runtime::staged::row_facts::RowFacts;
@@ -205,88 +196,85 @@ fn module_body(program: &ResidualProgram) -> u32 {
     let Some(body) = code.next().and_then(made_closure_function) else {
         return 0;
     };
-    if code.all(|instruction| {
+    let wrapper_only = code.all(|instruction| {
         let facts = RowFacts::of(instruction);
         facts.load_constant || facts.return_record
-    }) {
-        body
-    } else {
-        0
-    }
+    });
+    if wrapper_only { body } else { 0 }
 }
 
-/// The object of `program` for `target`, or why the projection refuses it.
-pub(super) fn object(
-    program: &ResidualProgram,
-    target: &NativeTarget,
-    entry_path: &str,
-    stage: Abstract,
-) -> Result<Vec<u8>, ProgramRefusal> {
+/// The programs of `closed` numbered as one set, with each import bound to its exporter's cell (`ModuleLinks::of`).
+fn program_set(closed: &Closed) -> Result<ProgramSet<'_>, Rule> {
+    let programs: Vec<&ResidualProgram> = closed.files().iter().map(|file| &file.program).collect();
+    let linked: Vec<LinkedFile> = closed.files().iter().map(|file| file.linked.clone()).collect();
+    let links = ModuleLinks::of(&linked).map_err(|gap| Rule::Link(format!("{gap:?}")))?;
+    let set = ProgramSet::new(programs).map_err(|error| Rule::Link(format!("{error:?}")))?;
+    Ok(set.with_links(links))
+}
+
+/// The object of the image of `closed` for `target`, or why the projection refuses it.
+pub(super) fn object(closed: &Closed, target: &NativeTarget) -> Result<Vec<u8>, ProgramRefusal> {
     let isa = quench_emit::jit_backend::relocatable_isa(target).map_err(Rule::Isa)?;
-    let constants = |index| staged::Constant::from_pool(program, index);
-    let context = DecodeContext {
-        constant_at: Some(&constants),
-        ..DecodeContext::of(program)
+    let quick = quench_emit::jit_backend::relocatable_isa_level(target, CompileLevel::Quick).map_err(Rule::Isa)?;
+    let entry = closed.entry();
+    let image = Image {
+        call_conv: isa.default_call_conv(),
+        frontend: isa.frontend_config(),
+        data: std::cell::RefCell::new(Data::new(&entry.path)),
+        several: closed.files().len() > 1,
     };
-    let entry = module_body(program);
-    let residual = Global { entry, stage, context }.specialize(program).map_err(Rule::Storage)?;
-    let mut module = Module::new(
-        program, context, (entry, entry_path), residual,
-        isa.default_call_conv(), isa.frontend_config(),
-    );
-    let reached = declare(&mut module)?;
-    let functions = define(&module, &reached)?;
-    let data = module.data.into_inner().0;
-    emit_native_module_with_sites("quench_image", functions, data, isa, None)
+    let set = program_set(closed)?;
+    let roots = roots(&set, closed.files().len());
+    let world = Global { stage: (entry.realm)(&entry.path), set: &set, roots: &roots }.specialize().map_err(Rule::Storage)?;
+    import_stores(&world)?;
+    let storage = Storage::of(world.storage());
+    let unit = Unit {
+        image: &image,
+        set: &set,
+        roots,
+        world,
+        declared: vec![None; set.function_count()],
+        storage,
+        cells: None,
+        statics: std::cell::RefCell::new(HashMap::new()),
+    };
+    let mut functions = edge_imports(&image);
+    functions.extend(lower(unit)?);
+    let data = image.data.into_inner().finish();
+    emit_native_module_with_sites("quench_image", functions, data, isa, quick, None)
         .map_err(|error| ProgramRefusal::from(Rule::Emit(error)))
 }
 
-impl<'a> Module<'a> {
-    /// Publication owns the residual for as long as its declarations and
-    /// data addresses are live. No entry facts are reconstructed here.
-    fn new(
-        program: &'a ResidualProgram,
-        context: DecodeContext<'a>,
-        (entry, entry_path): (u32, &str),
-        residual: Residual,
-        call_conv: ir::CallConv,
-        frontend: ir::TargetFrontendConfig,
-    ) -> Self {
-        let path = string_value(ENTRY_PATH.to_owned(), entry_path);
-        Self {
-            program,
-            declared: vec![None; residual.solved.len()],
-            solved: residual.solved,
-            storage: residual.storage,
-            cells: None,
-            facts: std::cell::RefCell::new(residual.stage),
-            entry,
-            call_conv,
-            context,
-            frontend,
-            plans: residual.plans,
-            data: std::cell::RefCell::new((vec![path], Vec::new())),
-            statics: std::cell::RefCell::new(HashMap::new()),
-        }
+/// Declares and defines the image's one unit, then `main` of several files, which calls each root in order.
+fn lower(mut unit: Unit<'_>) -> Result<Vec<NativeFunction>, ProgramRefusal> {
+    let reached = declare(&mut unit)?;
+    let mut functions = define(&unit, &reached)?;
+    if unit.image.several {
+        let number = Edge::ALL.len() as u32 + reached.len() as u32;
+        let bodies: Vec<u32> = unit.roots.iter().map(|&root| unit.number(root)).collect();
+        functions.push(main_definition(unit.image, number, &bodies));
     }
+    Ok(functions)
 }
 
 /// Fix storage layouts and the ABI of every reached function before emitting any body. A function whose signature
 /// refuses is recorded and the others are still declared.
-fn declare(module: &mut Module<'_>) -> Result<Vec<u32>, ProgramRefusal> {
-    if let Some(bytes) = module.storage.cell_bytes() {
-        let mut data = module.data.borrow_mut();
-        module.cells = Some(data.0.len() as u32);
-        data.0.push(word_data("quench_module_slots".to_owned(), bytes, true));
+fn declare(unit: &mut Unit<'_>) -> Result<Vec<u32>, ProgramRefusal> {
+    if let Some(bytes) = unit.storage.cell_bytes() {
+        let cells = unit.image.data.borrow_mut().rooted("quench_module_slots".to_owned(), bytes);
+        unit.cells = Some(cells);
     }
-    let reached: Vec<u32> = (0..module.solved.len() as u32)
-        .filter(|&index| module.solved[index as usize].is_some())
+    let reached: Vec<u32> = (0..unit.set.function_count() as u32)
+        .filter(|&index| unit.world.reached(index))
         .collect();
     let mut refusals = Vec::new();
     for (order, &index) in reached.iter().enumerate() {
-        match function::signature(module, index) {
-            Ok(signature) => module.declared[index as usize] = Some(((Edge::ALL.len() + order) as u32, signature)),
-            Err(refused) => refusals.push(refuse(module, index, refused)),
+        match function::signature(unit, index) {
+            Ok(signature) => {
+                let number = Edge::ALL.len() as u32 + order as u32;
+                unit.declared[index as usize] = Some((number, signature));
+            }
+            Err(refused) => refusals.push(refuse(unit, index, refused)),
         }
     }
     match refusals.is_empty() {
@@ -295,26 +283,32 @@ fn declare(module: &mut Module<'_>) -> Result<Vec<u32>, ProgramRefusal> {
     }
 }
 
-/// Define each reached function by its rows; a function whose rows refuse is recorded and the others still defined.
-fn define(module: &Module<'_>, reached: &[u32]) -> Result<Vec<NativeFunction>, ProgramRefusal> {
-    let mut functions: Vec<NativeFunction> = Edge::ALL
+/// The support imports every image declares, in declaration order.
+fn edge_imports(image: &Image) -> Vec<NativeFunction> {
+    Edge::ALL
         .iter()
         .map(|&edge| NativeFunction::Import {
-            name: edge.row().0.to_owned(),
-            signature: module.edge_abi(edge),
+            name: edge.row().symbol.to_owned(),
+            signature: image.edge_abi(edge),
         })
-        .collect();
+        .collect()
+}
+
+/// Define each reached function by its rows; a function whose rows refuse is recorded and the others still defined.
+fn define(unit: &Unit<'_>, reached: &[u32]) -> Result<Vec<NativeFunction>, ProgramRefusal> {
+    let mut functions = Vec::new();
     let mut builder_context = FunctionBuilderContext::new();
     let mut refusals = Vec::new();
     for &index in reached {
-        match function::define(module, &mut builder_context, index) {
+        match function::define(unit, &mut builder_context, index) {
             Ok(defined) => functions.push(NativeFunction::Definition {
-                name: symbol(module, index),
+                name: function_symbol(unit, index),
                 function: defined,
+                temperature: temperature_of(unit, index),
             }),
             Err(refused) => {
                 builder_context = FunctionBuilderContext::new();
-                refusals.push(refuse(module, index, refused));
+                refusals.push(refuse(unit, index, refused));
             }
         }
     }
@@ -324,31 +318,79 @@ fn define(module: &Module<'_>, reached: &[u32]) -> Result<Vec<NativeFunction>, P
     }
 }
 
-/// A reached function's symbol: `main` for the entry, else its index.
-fn symbol(module: &Module<'_>, index: u32) -> String {
-    match index == module.entry {
-        true => "main".to_owned(),
-        false => format!("quench_function_{index}"),
+/// A file whose solve stores one of its import bindings refuses: an import is never stored, a TypeError at run time.
+/// A read of one is an ordinary read of its exporter's cell, which the solve binds.
+fn import_stores(world: &ClosedWorld) -> Result<(), ProgramRefusal> {
+    match world.proven(|proofs| proofs.stored_import()) {
+        Some(_) => Err(Rule::Link("a store to an import binding: a TypeError at run time".to_owned()).into()),
+        None => Ok(()),
+    }
+}
+
+/// The temperature the solve proves of body `index` (`Proofs::frequency`).
+fn temperature_of(unit: &Unit<'_>, index: u32) -> Temperature {
+    unit.world.proven(|proofs| temperature::of(proofs, index))
+}
+
+/// `main` of several files: each root's body in initialization order, then status zero. A root's body returns status
+/// zero on every run (`Definer::ret` returns the constant of a root), so `main` reads no status and tests none.
+fn main_definition(image: &Image, number: u32, bodies: &[u32]) -> NativeFunction {
+    let name = ir::UserFuncName::user(NATIVE_FUNCTION_NAMESPACE, number);
+    let mut function = ir::Function::with_name_signature(name, image.status_abi());
+    let mut context = FunctionBuilderContext::new();
+    let mut builder = Builder::new(&mut function, &mut context);
+    let entry = builder.create_block();
+    builder.switch_to_block(entry);
+    for &body in bodies {
+        run_body(&mut builder, image, body);
+    }
+    let zero = code::constant(&mut builder, types::I32, STATUS_OK);
+    code::ret(&mut builder, &[zero]);
+    builder.seal_all_blocks();
+    builder.finalize(image.frontend);
+    NativeFunction::Definition {
+        name: "main".to_owned(),
+        function,
+        temperature: Temperature::Once,
+    }
+}
+
+/// Calls the root body declared as `number`. Its status is zero on every run, so the call's result is not read.
+fn run_body(builder: &mut Builder<'_>, image: &Image, number: u32) {
+    let reference = import(builder, number, image.status_abi());
+    code::call(builder, reference, &[]);
+}
+
+/// A reached function's symbol: `main` for the only file's root, `quench_body` of its file for a root of several files,
+/// or else its file-local index under its file's symbol.
+fn function_symbol(unit: &Unit<'_>, index: u32) -> String {
+    let file = unit.set.file(index) as u32;
+    let (_, local) = unit.set.function(index);
+    match (unit.is_root(index), unit.image.several) {
+        (true, false) => "main".to_owned(),
+        (true, true) => symbol(file, "quench_body"),
+        (false, _) => symbol(file, &format!("quench_function_{local}")),
     }
 }
 
 /// The refusal of reached function `index`, named by its source name or else its inferred one.
-fn refuse(module: &Module<'_>, index: u32, refused: Refused) -> FunctionRefusal {
+fn refuse(unit: &Unit<'_>, index: u32, refused: Refused) -> FunctionRefusal {
     FunctionRefusal {
         function: index,
-        name: function_name(module, index),
+        name: function_name(unit, index),
         pc: refused.pc,
         reason: refused.reason,
     }
 }
 
-fn function_name(module: &Module<'_>, index: u32) -> Option<String> {
-    let program = module.program;
-    let source = module.solved[index as usize].as_ref().expect("reached body").source;
-    let function = program.function(source as usize);
+/// The source name of reached function `index` (or else its inferred one), read from its own file's atoms.
+fn function_name(unit: &Unit<'_>, index: u32) -> Option<String> {
+    let source = unit.world.proven(|proofs| proofs.source_of(index)).expect("reached body");
+    let (program, local) = unit.set.function(source);
+    let function = program.function(local as usize);
     function
         .name
         .or(function.inferred_name)
-        .and_then(|atom| program.atoms.get(atom as usize))
+        .and_then(|atom| program.atoms.get(atom.index()))
         .map(ToString::to_string)
 }

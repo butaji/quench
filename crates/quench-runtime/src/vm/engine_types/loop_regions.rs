@@ -1,6 +1,7 @@
 //! Loop regions: loop sites, the regions compiled from them and the loop tier.
 
 use super::*;
+use crate::vm::memo_entry::MemoEntry;
 
 /// The row a loop site's header record holds. Written only through `rewrite::loop_header` and
 /// `rewrite::loop_header_take`; read through `get`.
@@ -71,10 +72,6 @@ pub struct LoopSite {
     /// The attempts that entered nothing, by reason (`count_decline`, `RegionDecline`).
     pub declines: [std::cell::Cell<u64>; RegionDecline::COUNT],
     pub skipped_entries: std::cell::Cell<u32>,
-    /// Whether this VM requested OSR diagnostics when its lane view was derived.
-    pub diagnostics: bool,
-    /// The counts the site keeps for the diagnostics report (`LoopSiteCounters`).
-    pub counters: LoopSiteCounters,
     /// The thresholds its VM's tier controllers read.
     pub tiers: &'static Tiers,
     pub tier: std::cell::RefCell<LoopTier>,
@@ -85,30 +82,11 @@ pub struct LoopSite {
     /// body is planned again (`loop_model::body_taken`, at the size its last plan had).
     pub body_seen: std::cell::Cell<u64>,
     /// The header dispatches an idle body still waits for before its plan (`LoopSite::body_waits`).
-    pub body_wait: std::cell::Cell<u64>,
+    pub body_wait: std::cell::Cell<quench_rows::cost::Runs>,
     /// Whether a call boundary no region runs made the loop a body's (`loop_body::offer_body`).
     pub body_offered: std::cell::Cell<bool>,
-    /// The compile this site was last refused under (`LoopSite::refuse_warming`).
-    pub refusal: LoopRefusal,
     /// Whether an enclosing admitted loop still enters (`LoopSite::inside_admitted_loop`); false once none does.
     pub enclosed: std::cell::Cell<bool>,
-}
-
-/// The counts a loop site keeps for the diagnostics report, made only where diagnostics run.
-#[derive(Default)]
-pub struct LoopSiteCounters {
-    /// Visits to the jump handler that did not advance the site's admission count.
-    pub uncounted_backedges: std::cell::Cell<u64>,
-}
-
-/// The body epoch (`LaneView::body_epoch`) a refused compile was refused under, the back edges
-/// still plain under it, and the wait that last refusal set.
-pub struct LoopRefusal {
-    pub epoch: std::cell::Cell<u32>,
-    /// The view that refused it: the site lies in that view, so its epoch is read through this pointer.
-    pub view: std::cell::Cell<*const LaneView>,
-    pub wait: std::cell::Cell<u32>,
-    pub span: std::cell::Cell<u32>,
 }
 
 /// A loop's admissible region and the facts its entry needs.
@@ -181,17 +159,29 @@ pub enum LoopBody {
     Declined,
 }
 
-/// A loop site's compilations: the current code, if any, the compile under way, the element
-/// views both assume (those the latest entry found), and the values earlier code found were
-/// no `i32`, which the next compilation holds as `f64`s.
-#[derive(Default)] // AUDIT(TOD-2542 #64) open work order (do it, then delete this comment; never delete it unfixed): fold this struct into LoopSite's variants.
-pub struct LoopTier {
-    pub views: ElementViews,
-    pub code: Option<Rc<crate::code_dependencies::PublishedCode<CompiledOsrRegion>>>,
-    /// The compile under way, and the entries left before the next look for its code
-    /// (`Tiers::lane_body`'s `compile_poll_interval`).
-    pub pending: Option<Box<dyn std::any::Any>>,
+/// The published code of a loop region: the residual a loop's memo installs.
+pub type LoopResidual = Rc<crate::code_dependencies::PublishedCode<CompiledOsrRegion>>;
+
+/// A loop region's compile under way: its handle, and the entries left before the next look for its code
+/// (`Tiers::lane_body`'s `compile_poll_interval`). It is the work its memo's `Compiling` state holds.
+pub struct LoopPending {
+    pub pending: Box<dyn std::any::Any>,
     pub wait: u16,
+}
+
+/// A loop's memo: no code (`Zero`), a compile decided and in flight (`Compiling`, under its `LoopPending`), or the
+/// region's code installed (`Stencil`). A loop's region runs at stencil depth only, so no full residual exists. The
+/// code the memo's stencil stands for is the site's (`LoopTier::resident`).
+pub type LoopMemo = MemoEntry<LoopPending>;
+
+/// A loop site's compilations: its memo (`LoopMemo`, which holds the compile under way), the element views both assume
+/// (those the latest entry found), and the values earlier code found were no `i32`, which the next compilation holds as `f64`s.
+pub struct LoopTier { // AUDIT(TOD-2542 #64) open work order (do it, then delete this comment; never delete it unfixed): fold this struct into LoopSite's variants.
+    pub views: ElementViews,
+    pub memo: LoopMemo,
+    /// The installed region's residual in the code memo (`tier_machine::Codes`), held beside the memo: the memo writes
+    /// it where it installs or evicts the code, and it is set exactly where the memo stands at stencil depth.
+    pub resident: Option<std::rc::Rc<crate::vm::tier_machine::CodeResidual>>,
     pub compilations: u32,
     /// Native runs of the region and the iterations they took: the loop's mean trip count.
     pub runs: u32,
@@ -248,10 +238,16 @@ impl LoopSite {
 }
 
 impl LoopSite {
-    /// Warm jumps already advance `taken` on the fast path. Only the remaining
-    /// jumps need a separate count once diagnostics are requested.
-    pub fn lane_backedges(&self) -> u64 {
-        u64::from(self.taken.get()).saturating_add(self.counters.uncounted_backedges.get())
+    /// The function whose lane view owns this loop: the owner its code's memo entry rests on (`Codes::insert`).
+    #[inline]
+    pub fn owner(&self) -> quench_rows::FunctionId {
+        quench_rows::FunctionId::from_raw(self.function)
+    }
+
+    /// The code memo's key of this loop's region (`tier_machine::loop_id`).
+    #[inline]
+    pub fn code_id(&self) -> crate::vm::tier_machine::CodeId {
+        crate::vm::tier_machine::loop_id(self.owner(), self.header)
     }
 
     /// Whether the model has admitted the compile.
@@ -262,8 +258,48 @@ impl LoopSite {
 }
 
 impl LoopTier {
+    /// A loop with no code, no compile under way and no counts.
+    pub fn start() -> Self {
+        Self {
+            views: ElementViews::default(),
+            memo: LoopMemo::start(),
+            resident: None,
+            compilations: 0,
+            runs: 0,
+            iterations: 0,
+            declined: 0,
+            unbounded: false,
+            settle_at: 0,
+        }
+    }
+
+    /// The installed code, published or not.
+    pub fn code(&self) -> Option<&LoopResidual> {
+        self.resident.as_deref().and_then(crate::vm::tier_machine::CodeResidual::loop_code)
+    }
+
+    /// Retires the installed code through the code memo, if any (`Codes::remove`): the memo leaves at zero facts and the
+    /// cell withdraws. The code retires for the runs already inside it to finish.
+    pub fn retire_code(&mut self, codes: &mut crate::vm::tier_machine::Codes, id: crate::vm::tier_machine::CodeId) {
+        if let Some(code) = codes.remove(&id) {
+            code.retire();
+        }
+        self.evicted();
+    }
+
+    /// The memo evicted this loop's code (`LaneView::retire_body`), which the caller has retired: the memo leaves at
+    /// zero facts and the cell withdraws.
+    pub fn evicted(&mut self) {
+        let memo = std::mem::replace(&mut self.memo, LoopMemo::start());
+        self.memo = match memo.retire() {
+            Ok((_, memo)) => memo,
+            Err(memo) => memo,
+        };
+        self.resident = None;
+    }
+
     #[inline]
     pub fn is_published(&self) -> bool {
-        self.code.as_ref().is_some_and(|code| code.is_published())
+        self.code().is_some_and(|code| code.is_published())
     }
 }

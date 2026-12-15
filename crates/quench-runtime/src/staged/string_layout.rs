@@ -6,8 +6,8 @@
 // either crate compiles it.
 //
 // A flat string's units live in a run of a string arena (`heap::string_arena`): the run's id is the
-// text's `run`, and its address is the arena's base plus the id times the unit size. The bases
-// reach native code as `StringBases`, through `JsStepHead` for the stencils.
+// text's `run`, and its address is the arena's base plus the id times the unit size. The arena
+// bases are the `LatinUnits` and `WideUnits` families' tables (`Table::LatinUnits`, `Table::WideUnits`).
 #![allow(dead_code)]
 
 use core::mem::{offset_of, size_of};
@@ -85,13 +85,3 @@ pub(crate) const STRING_ASCII_OFFSET: i32 = offset_of!(StringRecordHead, ascii) 
 pub(crate) const STRING_LATIN1_UNIT_BYTES: u64 = size_of::<u8>() as u64;
 pub(crate) const STRING_WIDE_UNIT_BYTES: u64 = size_of::<u16>() as u64;
 
-/// The bases native code addresses the string records and their arenas by: the record range, and
-/// the Latin-1 and wide arenas (`heap::string_arena`). Each is a word, so a stencil holds them in
-/// its payload and the interpreter in its call.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[repr(C)]
-pub struct StringBases<W> {
-    pub records: W,
-    pub latin1: W,
-    pub wide: W,
-}

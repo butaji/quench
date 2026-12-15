@@ -1,7 +1,10 @@
 //! `Server` construction and options (lib/_http_server.js and `storeHTTPOptions`): the options
 //! validated and stored on the server, the net server it is made on, and its listeners.
 
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::*;
+use crate::modules::util_shared_vm::validate_optional_boolean;
 
 /// `storeHTTPOptions.call(server, options)`.
 pub(crate) fn store_options(
@@ -43,7 +46,7 @@ fn store_parser_options(
     let max_header_size = crate::modules::http_shared_vm::validated_max_header_size(c, options)?;
     put(c, server, "maxHeaderSize", max_header_size)?;
     let insecure = get(c, options, "insecureHTTPParser")?;
-    validate_boolean(c, insecure, "options.insecureHTTPParser")?;
+    validate_optional_boolean(c, insecure, "options.insecureHTTPParser")?;
     put(c, server, "insecureHTTPParser", insecure)
 }
 
@@ -90,23 +93,15 @@ fn store_timeouts(c: &mut Context<'_>, server: RootId, options: RootId) -> Resul
 /// on their Node values; `joinDuplicateHeaders` is stored as given.
 fn store_flags(c: &mut Context<'_>, server: RootId, options: RootId) -> Result<(), RootedError> {
     let require_host = get(c, options, "requireHostHeader")?;
-    validate_boolean(c, require_host, "options.requireHostHeader")?;
-    let require_host = if is_undefined(c, require_host) {
-        c.boolean(true)
-    } else {
-        require_host
-    };
+    let require_host = validate_optional_boolean(c, require_host, "options.requireHostHeader")?;
+    let require_host = c.boolean(require_host.unwrap_or(true));
     put(c, server, "requireHostHeader", require_host)?;
     let join = get(c, options, "joinDuplicateHeaders")?;
-    validate_boolean(c, join, "options.joinDuplicateHeaders")?;
+    validate_optional_boolean(c, join, "options.joinDuplicateHeaders")?;
     put(c, server, "joinDuplicateHeaders", join)?;
     let reject = get(c, options, "rejectNonStandardBodyWrites")?;
-    validate_boolean(c, reject, "options.rejectNonStandardBodyWrites")?;
-    let reject = if is_undefined(c, reject) {
-        c.boolean(false)
-    } else {
-        reject
-    };
+    let reject = validate_optional_boolean(c, reject, "options.rejectNonStandardBodyWrites")?;
+    let reject = c.boolean(reject.unwrap_or(false));
     put(c, server, "rejectNonStandardBodyWrites", reject)
 }
 
@@ -149,20 +144,6 @@ fn validate_milliseconds(
     let maximum = c.number(MAX_SAFE_INTEGER);
     crate::modules::util_shared_vm::validate_integer(c, value, name, 0.0, maximum)?;
     Ok(value)
-}
-
-fn validate_boolean(c: &mut Context<'_>, value: RootId, name: &str) -> Result<(), RootedError> {
-    if is_undefined(c, value)
-        || c.rooted_value(value)
-            .is_some_and(|value| value.as_bool().is_some())
-    {
-        return Ok(());
-    }
-    Err(
-        match crate::modules::util_shared_vm::argument_type_error(c, value, name, "boolean") {
-            Ok(error) | Err(error) => error,
-        },
-    )
 }
 
 /// The HTTP fields a server takes after its socket server is made.
@@ -267,7 +248,7 @@ pub(crate) fn install_server_methods(
         "asyncDispose",
         "nodejs.asyncDispose",
     )?;
-    c.define_data_property_rooted(prototype, key, dispose, true, true, true)?;
+    define_data(c, prototype, &[(Key::Rooted(key), dispose)], Attrs::ENUMERABLE)?;
     Ok(())
 }
 

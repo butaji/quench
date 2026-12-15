@@ -85,7 +85,7 @@ crate::snapshot::snap_struct!(PrivateClasses {
 
 /// The owner slot of private name `name`, grown to cover it.
 fn owner_slot(owners: &mut Vec<Option<u32>>, name: Atom) -> &mut Option<u32> {
-    let index = name as usize;
+    let index = name.index();
     if owners.len() <= index {
         owners.resize(index + 1, None);
     }
@@ -125,7 +125,7 @@ impl PrivateClasses {
                     .flatten()
                 {
                     *owner_slot(&mut self.owners, name) = Some(SHARED_NAME);
-                    self.unique.remove(name as usize);
+                    self.unique.remove(name.index());
                 }
                 homes.for_each(|home| {
                     self.homes.remove(&home);
@@ -149,13 +149,13 @@ impl PrivateClasses {
             None => {
                 *owner = Some(class);
                 names.push(name);
-                self.unique.insert_growing(name as usize);
+                self.unique.insert_growing(name.index());
                 true
             }
             Some(current) => {
                 if current != class && current != SHARED_NAME {
                     *owner = Some(SHARED_NAME);
-                    self.unique.remove(name as usize);
+                    self.unique.remove(name.index());
                 }
                 current == class
             }
@@ -167,7 +167,7 @@ impl PrivateClasses {
     fn share(&mut self, name: Atom) {
         let previous = owner_slot(&mut self.owners, name).replace(SHARED_NAME);
         if previous.is_some_and(|owner| owner != SHARED_NAME) {
-            self.unique.remove(name as usize);
+            self.unique.remove(name.index());
         }
     }
 
@@ -176,7 +176,7 @@ impl PrivateClasses {
     /// one, then answers from the receiver's shape alone.
     #[inline(always)]
     pub fn unique_name(&self, name: Atom) -> bool {
-        self.unique.contains(name as usize)
+        self.unique.contains(name.index())
     }
 
     /// Drops the homes `live` reports freed: no site meets them again, and a cell that takes

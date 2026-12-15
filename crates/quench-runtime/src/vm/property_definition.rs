@@ -56,9 +56,7 @@ impl Vm {
         let start = self.active.call_roots.len();
         self.active.call_roots.extend([target, key, descriptor]);
         let outcome = (|| {
-            if !self.is_object_like(target) {
-                return Err(self.type_error(p, "defineProperty target is not an object".into()));
-            }
+            self.require_object(p, target, Expected::DefinePropertyTargetIsNotAnObject)?;
             let key = self.to_property_key(p, key)?;
             self.active.call_roots.push(key);
             let record = self.property_descriptor_fields(p, descriptor)?;
@@ -87,7 +85,7 @@ impl Vm {
         if self.define_own_property_record(p, target, key, descriptor)? {
             Ok(())
         } else {
-            Err(self.type_error(p, "cannot define property".into()))
+            Err(self.expected_error(p, Expected::CannotDefineProperty))
         }
     }
 
@@ -183,6 +181,7 @@ impl Vm {
             _ => unreachable!("DefineOwnProperty receives a property key"),
         };
         if let PropertyKey::String(atom) = property {
+            self.retire_on_integrity_break(object, atom, &descriptor);
             if let Some(defined) = self.define_exotic_index(p, object, atom, descriptor)? {
                 return Ok(defined);
             }
@@ -194,6 +193,27 @@ impl Vm {
         }
         self.materialize_watched_member(p, object, property, descriptor)?;
         self.define_ordinary_property_key(object, property, descriptor)
+    }
+
+    /// A definition that breaks the array-integrity fact (`code_dependencies::space::INTEGRITY`): a
+    /// non-writable `length` of an array, or an index made an accessor or setter on any object (an
+    /// index accessor on `Array.prototype` or `Object.prototype`, or anywhere in an array's chain).
+    /// It retires the readers before the definition is applied; a refused one over-retires, which
+    /// is safe.
+    fn retire_on_integrity_break(
+        &self,
+        object: Value,
+        atom: Atom,
+        descriptor: &DescriptorFields<Value>,
+    ) {
+        let read_only_length = atom == self.atom.length
+            && descriptor.writable == Some(false)
+            && self.heap.array(object).is_some();
+        let indexed_accessor = (descriptor.get.is_some() || descriptor.set.is_some())
+            && super::object_static::array_index(self.atom_name(atom)).is_some();
+        if read_only_length || indexed_accessor {
+            crate::code_dependencies::retire_integrity();
+        }
     }
 
     /// The answer of a string key that the array's length, an array index or a module
@@ -332,7 +352,7 @@ impl Vm {
             );
         }
         if !self.is_function(trap) {
-            return Err(self.type_error(p, "proxy defineProperty trap is not callable".into()));
+            return Err(self.expected_error(p, Expected::ProxyDefinePropertyTrapIsNotCallable));
         }
         let trap = self.heap.root(trap);
         let result = self.run_define_trap(p, trap, handler, target, key, record);

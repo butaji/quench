@@ -2,13 +2,18 @@
 //!
 //! Every builder of the b-jit path (`base_region`, `base_body`) answers `Result<_, Refusal>`; a
 //! refusal names its cause and, where one instruction caused it, that instruction's opcode, so the
-//! site that asked for the code records it (`LoopTier::refused`) and the reports count refusals by
+//! site that asked for the code records it (`LoopTier::refuse`) and the reports count refusals by
 //! cause and opcode instead of dropping a message. A refusal is `Copy` and allocates nothing.
 
+use super::lane_interface::{Miss, miss};
+use super::osr_loop::RegionRejection;
 use quench_emit::jit_backend::NativeCompileRejection;
 use quench_runtime::bytecode::Op;
+use quench_runtime::vm::Vm;
 
-/// The cause of a refused build.
+/// The cause of a refused build, or of a refused compile admission: one sum, so every refusal is named,
+/// counted and displayed the same way.
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Refusal {
     /// A row on the loop would run the interpreter's general step (a helper without packed words,
@@ -42,17 +47,36 @@ pub enum Refusal {
     /// The native compile failed to produce code: its Cranelift lowering, its relocations, its
     /// size or its publication (`NativeCompileRejection`).
     Rejected(NativeCompileRejection),
+    /// The compile does not repay its entries (`PlanNotAmortized`).
+    NotAmortized,
+    /// The callee may not run inline (`admission::admit_callee`).
+    CalleeNotEligible,
+    /// The loop region is excluded before code generation (`RegionRejection`), held whole.
+    Region(RegionRejection),
+}
+
+impl From<RegionRejection> for Refusal {
+    fn from(reason: RegionRejection) -> Self {
+        Self::Region(reason)
+    }
 }
 
 impl Refusal {
     /// The name reports give the cause.
-    pub const fn name(self) -> &'static str {
+    pub fn name(self) -> &'static str {
         match self {
             Self::Interprets(_) => "interprets",
             Self::Unlowered(_) => "unlowered",
             Self::Operand(_) => "operand",
             Self::Type(_) => "type",
             Self::NoPlan(_) => "no-plan",
+            Self::Rejected(why) => why.reason(),
+            _ => self.unit_name(),
+        }
+    }
+
+    fn unit_name(self) -> &'static str {
+        match self {
             Self::Control => "control",
             Self::NoHelper => "no-helper",
             Self::Link => "link",
@@ -60,7 +84,18 @@ impl Refusal {
             Self::NoUnit => "no-unit",
             Self::NoJit => "no-jit",
             Self::NoTier => "no-tier",
-            Self::Rejected(why) => why.reason(),
+            Self::NotAmortized => "not-amortized",
+            Self::CalleeNotEligible => "callee-not-eligible",
+            Self::Region(reason) => region_name(reason),
+            _ => unreachable!(),
+        }
+    }
+
+    /// The plan-stage miss the lane diagnostics count this refusal as, if it has one.
+    pub fn miss(self) -> Option<Miss> {
+        match self {
+            Self::NotAmortized => Some(Miss::PlanNotAmortized),
+            _ => None,
         }
     }
 
@@ -79,9 +114,40 @@ impl Refusal {
 
 impl std::fmt::Display for Refusal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self.op() {
-            Some(op) => write!(f, "{} {op:?}", self.name()),
-            None => f.write_str(self.name()),
+        let name = self.name();
+        match *self {
+            Self::Region(RegionRejection::UnsupportedInstruction(raw)) => match Op::from_index(usize::from(raw)) {
+                Some(op) => write!(f, "{name} {op:?}"),
+                None => write!(f, "{name} {raw}"),
+            },
+            _ => match self.op() {
+                Some(op) => write!(f, "{name} {op:?}"),
+                None => f.write_str(name),
+            },
         }
+    }
+}
+
+/// The report name of an OSR region's reason.
+fn region_name(reason: RegionRejection) -> &'static str {
+    use RegionRejection as R;
+    match reason {
+        R::RegionTooLarge => "region-too-large",
+        R::UnsupportedInstruction(_) => "unsupported-instruction",
+        R::RegisterLimit => "register-limit",
+        R::CaptureLimit => "capture-limit",
+        R::ArrayLimit => "array-limit",
+        R::FieldLimit => "field-limit",
+        R::FieldStoreLimit => "field-store-limit",
+        R::FieldMutation => "field-mutation",
+        R::ArrayRedefined => "array-redefined",
+    }
+}
+
+/// Counts `refusal` and, where the lane diagnostics name it as a plan miss, counts that too
+/// (`lane_body_stats::miss`, which also names the decline reason).
+pub fn refuse(vm: &Vm, refusal: Refusal) {
+    if let Some(reason) = refusal.miss() {
+        miss(vm, reason);
     }
 }

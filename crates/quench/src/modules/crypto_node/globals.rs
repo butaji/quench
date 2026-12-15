@@ -2,6 +2,10 @@
 //! setters, and the globals installed at startup.
 
 use super::*;
+use crate::modules::event_target_shared_vm::{
+    Accessor, AccessorName, Attrs, Key, Member, MethodData, install_members,
+};
+use crate::modules::host_members::define_data;
 
 pub(crate) fn webcrypto(c: &mut Context<'_>) -> Outcome {
     Ok(intrinsics(c)?.webcrypto)
@@ -87,20 +91,15 @@ pub(crate) fn install_global(c: &mut Context<'_>) -> Result<(), RootedError> {
         false,
         initialize,
     )?;
-    let getter = c.host_function_named(
-        crate::host::shared_vm::operation!("get crypto"),
-        "get crypto",
-    )?;
-    let key = c.string_rooted("crypto");
-    let fields = DescriptorFields {
-        get: Some(getter),
-        set: Some(c.undefined()),
-        enumerable: Some(true),
-        configurable: Some(true),
-        ..DescriptorFields::default()
-    };
-    c.define_property_fields_rooted(global, key, fields)?;
-    Ok(())
+    let crypto = Member::Accessor(Accessor {
+        key: Key::Name("crypto"),
+        getter: crate::host::shared_vm::marked_operation!("get crypto"),
+        setter: None,
+        getter_data: MethodData::Plain,
+        setter_data: MethodData::Plain,
+        naming: AccessorName::Keyed,
+    });
+    install_members(c, global, &[crypto], Attrs::ENUMERABLE, &[])
 }
 
 /// The lazy `Crypto`, `SubtleCrypto` and `CryptoKey` globals' initializer.
@@ -113,7 +112,7 @@ pub(crate) fn web_class_globals(c: &mut Context<'_>, _: RootId, _: &[RootId]) ->
     ] {
         let constructor = class(c, class_id)?;
         let key = c.string_rooted(name);
-        c.define_data_property_rooted(global, key, constructor, true, false, true)?;
+        define_data(c, global, &[(Key::Rooted(key), constructor)], Attrs::HIDDEN)?;
     }
     Ok(c.undefined())
 }

@@ -1,16 +1,16 @@
 //! Source normalization and validation: the escapes and quantifiers the IR does not take as written.
 use super::*;
 
-pub fn validate_property_escapes(source: &str, flags_text: &str) -> Result<(), String> {
-    let flags = Flags::from(flags_text);
+pub fn validate_property_escapes(source: &str, flags: RegExpFlags) -> Result<(), RegExpError> {
     let allocator = oxc::allocator::Allocator::default();
     let source = normalize_new_unicode_scripts(source);
-    let parsed = LiteralParser::new(&allocator, &source, Some(flags_text), Options::default())
+    let flags_text = flags.to_source_string();
+    let parsed = LiteralParser::new(&allocator, &source, Some(&flags_text), Options::default())
         .parse()
         .map_err(|error| error.to_string())?;
     stack::validate(&parsed)?;
     if contains_invalid_string_property(&parsed.body, flags) {
-        return Err("invalid regular expression property of strings".into());
+        return Err(RegExpError::Syntax("invalid regular expression property of strings".into()));
     }
     Ok(())
 }
@@ -207,7 +207,7 @@ fn script_classes(ranges: &[(u32, u32)]) -> (String, String) {
 
 pub(super) fn contains_invalid_string_property(
     disjunction: &ast::Disjunction<'_>,
-    flags: Flags,
+    flags: RegExpFlags,
 ) -> bool {
     disjunction.body.iter().any(|alternative| {
         alternative
@@ -219,12 +219,12 @@ pub(super) fn contains_invalid_string_property(
 
 /// Whether a property escape of strings is invalid under `flags`: `u` rejects it, and `v` rejects
 /// its negation.
-fn invalid_string_property(strings: bool, name: &str, negative: bool, flags: Flags) -> bool {
+fn invalid_string_property(strings: bool, name: &str, negative: bool, flags: RegExpFlags) -> bool {
     let is_string = strings || is_string_property(name);
-    is_string && (flags.unicode && !flags.unicode_sets || flags.unicode_sets && negative)
+    is_string && (flags.contains(RegExpFlags::UNICODE) && !flags.contains(RegExpFlags::UNICODE_SETS) || flags.contains(RegExpFlags::UNICODE_SETS) && negative)
 }
 
-pub(super) fn term_contains_invalid_string_property(term: &ast::Term<'_>, flags: Flags) -> bool {
+pub(super) fn term_contains_invalid_string_property(term: &ast::Term<'_>, flags: RegExpFlags) -> bool {
     match term {
         ast::Term::UnicodePropertyEscape(property) => {
             invalid_string_property(property.strings, &property.name, property.negative, flags)
@@ -244,13 +244,13 @@ pub(super) fn term_contains_invalid_string_property(term: &ast::Term<'_>, flags:
 
 pub(super) fn class_contains_invalid_string_property(
     class: &ast::CharacterClass<'_>,
-    flags: Flags,
+    flags: RegExpFlags,
 ) -> bool {
     class.body.iter().any(|item| match item {
         ast::CharacterClassContents::UnicodePropertyEscape(property) => {
             let is_string = property.strings || is_string_property(&property.name);
             is_string
-                && (flags.unicode && !flags.unicode_sets || flags.unicode_sets && property.negative)
+                && (flags.contains(RegExpFlags::UNICODE) && !flags.contains(RegExpFlags::UNICODE_SETS) || flags.contains(RegExpFlags::UNICODE_SETS) && property.negative)
         }
         ast::CharacterClassContents::NestedCharacterClass(nested) => {
             class_contains_invalid_string_property(nested, flags)
@@ -259,22 +259,3 @@ pub(super) fn class_contains_invalid_string_property(
     })
 }
 
-pub(super) fn flag_text(flags: Flags) -> String {
-    let mut text = String::new();
-    if flags.ignore_case {
-        text.push('i');
-    }
-    if flags.multiline {
-        text.push('m');
-    }
-    if flags.dot_all {
-        text.push('s');
-    }
-    if flags.unicode {
-        text.push('u');
-    }
-    if flags.unicode_sets {
-        text.push('v');
-    }
-    text
-}

@@ -147,6 +147,7 @@ mod maintenance;
 mod reset;
 mod sparse;
 mod sweep;
+mod trace_walk;
 mod tracing_children;
 pub(crate) use dense_growth::dense_write_gap_limit;
 mod store_gate;
@@ -165,21 +166,22 @@ pub use typed_view::{NATIVE_TYPED_ARRAY_LAYOUT, NO_KIND, NativeView};
 pub(crate) use array_elements::NARROW_LEN;
 mod array_proofs;
 pub use array_proofs::{
-    ArrayStorageProofs, LaneProofScope, NO_INDEX_FREE_CHAIN_LINK, armed_proofs_address,
-    index_free_chain_link, index_free_chain_link_address, retire_array_storage_proofs,
-    set_index_free_chain_link,
+    ArrayStorageProofs, LaneProofScope, NO_INDEX_FREE_CHAIN_LINK,
+    armed_proofs_address, index_free_chain_link,
+    index_free_chain_link_address,
+    retire_array_storage_proofs, set_index_free_chain_link,
 };
 mod cell;
 mod dependencies;
-#[quench_macros::test_visible]
-pub(crate) use dependencies::ChainCell;
 pub(crate) use dependencies::{
-    Dependencies, FactStore, IndexFreeChainProof, InternedChains, NO_PROVED_LAYOUT, ProofKind,
+    ChainCell, FactStore, InternedChains, NO_INHERITED_LAYOUT, ProofKind,
 };
 pub use dependencies::{
     INHERITED_FIELD_CACHE_MAX_DEPTH, InheritedFieldAnswer, InheritedFieldCache,
 };
 mod buffer_bytes;
+mod buffer_state;
+pub use buffer_state::BufferState;
 mod cell_access;
 mod collection_entries;
 mod environment_scopes;
@@ -237,6 +239,7 @@ pub use record_layouts::{
 };
 mod small_strings;
 mod string_parts;
+pub use quench_facts::collection::ArenaEntries;
 pub use small_strings::{
     FlatText, SMALL_STRING_ID_BASE, SMALL_STRING_ID_MASK, SmallParts, is_small_string,
 };
@@ -246,7 +249,7 @@ mod weak;
 pub use buffer_bytes::{BufferBytes, BufferRead, buffer_relocations_address, view_epoch};
 pub use cell::*;
 pub(crate) use collection_entries::{
-    ArenaEntries, ArenaEntry, EntriesView, EntriesViewMut, WeakMapEntries,
+    ArenaEntry, EntriesView, EntriesViewMut, WeakMapEntries,
     WeakSetEntries, number_key_hash,
 };
 pub(crate) use element_arena::{ElementArena, ElementRead};
@@ -261,9 +264,9 @@ use records::{
 pub use root::RootId;
 pub use root::{RootTable, WeakHandle};
 use slots::{FREE_SLOT_WORDS, FreeSlotBitmap, SLOTS_PER_SLAB, SlotArena};
-pub use this_holders::{retire_this_holders, subscribe_this_trust};
+pub use this_holders::{record_this_trust, retire_this_holders};
 pub(crate) use view_holders::live_view_changed;
-pub use view_holders::{subscribe_typed_views, typed_views_stable};
+pub use view_holders::{record_typed_views, typed_views_stable};
 mod young;
 use young::YoungSlots;
 mod alloc_arrays;
@@ -282,7 +285,6 @@ pub mod mutation;
 mod object_storage;
 mod property_adds;
 mod property_reads;
-pub use property_reads::PropertyTables;
 mod property_stores;
 mod property_writes;
 mod setup;
@@ -291,6 +293,11 @@ mod triggers;
 mod word_runs;
 pub use cell_kinds::CellKind;
 pub use heap_state::Heap;
+pub(crate) mod field_lens;
+#[cfg(feature = "test-support")]
+pub use field_lens::FieldLens;
+#[cfg(feature = "test-support")]
+pub use crate::staged::layout_offsets::CollectionLayout;
 pub use mark_state::GcTraceKind;
 use mark_state::{CollectionState, ENVIRONMENT_TRIM_GROWTH, MarkCtx, mark_word_if_new};
 pub(crate) use mark_state::{ParallelObjectRootTrace, PushedProtos};

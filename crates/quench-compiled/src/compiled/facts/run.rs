@@ -8,6 +8,7 @@ use super::{
     meet_relations, set, transfer_observed,
 };
 use crate::compiled_ext_traits::*;
+use quench_edge::ShapeId;
 
 #[path = "run/enter.rs"]
 mod enter;
@@ -73,7 +74,7 @@ pub struct Text<'a> {
     pub leaders: &'a quench_runtime::bitset::BitSet,
     pub constants: &'a [Constant],
     pub written: &'a dyn Fn(WideInstruction) -> super::Writes,
-    pub own_shape: &'a dyn Fn(usize) -> Option<(Register, u32)>,
+    pub own_shape: &'a dyn Fn(usize) -> Option<(Register, ShapeId)>,
     pub native_calls: bool,
     /// The exception edges native code takes (`lane_region::catches`), ascending by PC.
     pub raises: &'a [Raise],
@@ -91,7 +92,7 @@ impl Point {
         let mut types: smallvec::SmallVec<[Type; INLINE_ANALYSIS_ITEMS]> =
             initial.iter().copied().collect();
         for &(register, range) in seeds.entering {
-            if let Some(slot) = types.get_mut(usize::from(register))
+            if let Some(slot) = types.get_mut(register.index())
                 && let Some(narrowed) = slot.int_range().and_then(|known| known.intersect(range))
             {
                 *slot = Type::int(narrowed);
@@ -142,14 +143,14 @@ impl Point {
     /// Whether `register` holds a Number at this point on every path into it (`Type::NUMBER`).
     pub fn holds_number(&self, register: Register) -> bool {
         self.types
-            .get(usize::from(register))
+            .get(register.index())
             .is_some_and(|ty| ty.is_subtype(Type::NUMBER))
     }
 
     /// Whether `register` holds an int32 at this point on every path into it (`Type::INT32`).
     pub fn holds_int32(&self, register: Register) -> bool {
         self.types
-            .get(usize::from(register))
+            .get(register.index())
             .is_some_and(|ty| ty.is_subtype(Type::INT32))
     }
 }
@@ -167,7 +168,7 @@ impl Model<'_> {
         else {
             return;
         };
-        for register in frame.base..frame.base + frame.registers {
+        for register in (frame.base.raw()..frame.base.raw() + frame.registers).map(Register::from_raw) {
             set(&mut point.types, register, Type::ANY);
             point.relations.kill(register);
         }
@@ -176,7 +177,7 @@ impl Model<'_> {
         {
             let copied = point
                 .types
-                .get(usize::from(from))
+                .get(from.index())
                 .copied()
                 .unwrap_or(Type::ANY);
             set(&mut point.types, to, copied);

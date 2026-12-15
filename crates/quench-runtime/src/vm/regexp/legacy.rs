@@ -113,7 +113,7 @@ impl Vm {
         has_setter: bool,
     ) -> Result<(), JsError> {
         let atom = self.intern_atom(name);
-        let selector = Value::number(atom as f64);
+        let selector = Value::number(atom.raw() as f64);
         let getter = self.native_with_realm(Native::RegExpLegacyGetter, selector, realm);
         self.set_builtin_function_name(getter, &format!("get RegExp.{name}"))?;
         let setter =
@@ -146,11 +146,11 @@ impl Vm {
         let selector = self
             .active_native_env()
             .and_then(Value::as_number)
-            .ok_or_else(|| JsError("missing RegExp legacy property selector".into()))?
-            as Atom;
+            .ok_or_else(|| JsError("missing RegExp legacy property selector".into()))?;
+        let selector = Atom::from_raw(selector as u32);
         match self.regexp_legacy_text(selector) {
             Some(value) => Ok(self.heap.alloc_string(value)),
-            None => Err(self.type_error(p, "RegExp legacy match state is unavailable".into())),
+            None => Err(self.expected_error(p, Expected::RegExpLegacyMatchStateIsUnavailable)),
         }
     }
 
@@ -170,7 +170,7 @@ impl Vm {
         {
             return None;
         }
-        let selector = env.as_number()? as Atom;
+        let selector = Atom::from_raw(env.as_number()? as u32);
         let text = self.regexp_legacy_text(selector)?;
         Some(self.heap.alloc_string(text))
     }

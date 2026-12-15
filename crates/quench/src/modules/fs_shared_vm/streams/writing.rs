@@ -7,7 +7,8 @@ use super::options::{
     auto_close, custom_operation, initialize_position, initialize_source, options_copy,
     require_operation,
 };
-use super::{invalid_type, performing_io, require_function, Slot};
+use super::{invalid_type, performing_io, Slot};
+use crate::modules::util_shared_vm::validate_function;
 use crate::modules::fs_shared_vm::ops;
 use crate::modules::js::{
     arg, call_method, captures, closure, get, get_slot, is_nullish, is_undefined, put, Context,
@@ -65,7 +66,7 @@ fn require_write_operations(c: &mut Context<'_>, this: RootId) -> Result<(), Roo
     }
     for (name, value) in [("write", write), ("writev", writev)] {
         if c.truthy_rooted(value)? {
-            require_function(c, value, &format!("options.fs.{name}"))?;
+            validate_function(c, value, &format!("options.fs.{name}"))?;
         }
     }
     Ok(())

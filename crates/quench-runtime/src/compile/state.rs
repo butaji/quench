@@ -38,7 +38,7 @@ pub(super) enum NameSharedSites<'a> {
     Chunk(&'a NameSharedSiteMap, &'a replay::ChunkNameSites),
 }
 
-pub(super) type NameSharedSiteMap = FxHashMap<(NamedAccess, u32), u16>;
+pub(super) type NameSharedSiteMap = FxHashMap<(NamedAccess, Atom), u16>;
 
 pub(super) struct Compiler<'a> {
     pub(super) source: &'a str,
@@ -252,7 +252,7 @@ impl crate::bytecode::FactTables for LoadTables<'_, '_> {
     }
 }
 
-pub(super) type MethodSiteSpec = (Atom, u16, Vec<Register>, Option<(Atom, u16)>);
+pub(crate) type MethodSiteSpec = (Atom, u16, Vec<Register>, Option<(Atom, u16)>);
 
 /// The name prefix of a catch parameter's capture marker (`Compiler::capture_marker`).
 pub(super) const CATCH_CAPTURE_PREFIX: &str = "\0quench:catch-capture:";
@@ -280,14 +280,9 @@ pub(super) struct FunctionOptions<'a> {
     pub(super) directive_completion: Option<&'a StringLiteral<'a>>,
     pub(super) source_span: Option<crate::bytecode::SourceSpan>,
     pub(super) name_binding: Option<Atom>,
-    pub(super) async_function: bool,
-    pub(super) generator: bool,
-    pub(super) class_constructor: bool,
-    pub(super) derived_constructor: bool,
-    pub(super) non_constructible: bool,
+    pub(super) kind: FunctionKind,
     /// `Function::prototype_unobservable`.
     pub(super) prototype_unobservable: bool,
-    pub(super) class_initializer: bool,
     pub(super) instance_fields: Option<&'a [ClassField<'a>]>,
     pub(super) instance_private_methods: Option<&'a [Atom]>,
     pub(super) super_static: bool,
@@ -295,7 +290,7 @@ pub(super) struct FunctionOptions<'a> {
     pub(super) super_home_atom: Option<Atom>,
     pub(super) rest_override: bool,
     pub(super) implicit_body: Option<first_call::ImplicitBody>,
-    pub(super) strict: bool,
+    pub(super) strictness: Strictness,
     pub(super) with_depth: u16,
 }
 
@@ -413,13 +408,16 @@ impl IntoIterator for StartSet {
 pub(super) fn atom_set(atoms: impl IntoIterator<Item = Atom>) -> crate::bitset::BitSet {
     let mut set = crate::bitset::BitSet::default();
     atoms.into_iter().for_each(|atom| {
-        set.insert_growing(atom as usize);
+        set.insert_growing(atom.index());
     });
     set
 }
 
 /// Keeps the atoms of `set` that `keep` accepts.
 pub(super) fn retain_atoms(set: &mut crate::bitset::BitSet, mut keep: impl FnMut(Atom) -> bool) {
-    let dropped: Vec<usize> = set.iter().filter(|&index| !keep(index as Atom)).collect();
+    let dropped: Vec<usize> = set
+        .iter()
+        .filter(|&index| !keep(Atom::from_raw(index as u32)))
+        .collect();
     dropped.into_iter().for_each(|index| set.remove(index));
 }

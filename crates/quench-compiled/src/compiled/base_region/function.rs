@@ -25,6 +25,7 @@ use quench_runtime::bitset::BitSet;
 use quench_runtime::bytecode::Function;
 use quench_runtime::tier_surface::GlobalFact;
 use quench_runtime::vm::pinned::Pinned;
+use quench_edge::{ShapeId, LayoutId};
 
 pub mod calls;
 pub mod planning;
@@ -73,7 +74,7 @@ pub struct Body {
     pub slot_types: Box<[quench_runtime::code_dependencies::SlotDependency]>,
     /// The exact shapes of the objects its typed object reads hold (`globals::held_object_shapes`): a departure of one
     /// retires the body (`StableFacts::shapes`).
-    pub shapes: Box<[u32]>,
+    pub shapes: Box<[ShapeId]>,
     /// Where a run that left a loop region at a PC re-enters it (`resume`); none for a body.
     pub resumes: ResumeTable,
     /// The registers its rows name past the function's own: its inlined callees' windows and the scratch of its
@@ -96,6 +97,23 @@ pub struct Body {
     /// The feedback owners of the PCs whose operand feedback the body's plan read (`StableFacts::sites`), a gained
     /// bit retiring it.
     pub sites: Box<[u32]>,
+    /// Whether its fast array appends hold the array-integrity fact (`StableFacts::integrity`).
+    pub integrity: bool,
+    /// What its completing rows prove of the value it returns (`proofs::returns`), which its publication carries
+    /// (`LaneMethod::returns`).
+    pub returns: quench_facts::call_facts::ReturnFact,
+    /// The frame facts each reached row of the body's own function that leaves holds before it, by PC, ascending
+    /// (`assembly::leave_facts`); the leave at that PC carries them (`ExitTable::of_code`).
+    pub leaves: Box<[(u32, quench_runtime::vm::engine_types::FrameFacts)]>,
+    /// The facts the body's entry assumes of its receivers (`link::entry::entry_facts`).
+    pub entry: quench_runtime::vm::engine_types::FrameFacts,
+    /// The code offset of a loop region's proven entry, past its shape checks (`link::region_proven_offset`).
+    pub proven_entry: Option<usize>,
+    /// The exit census of the body's classified residual (`link::certify_exits`): the exits the installed code keeps.
+    pub certificate: quench_rows::residual::Certificate,
+    /// The Dep of each call site observation its plans keyed by, which its publication subscribes: a widened
+    /// observation retires the body (`StableFacts::arguments`).
+    pub arguments: Box<[quench_rows::Dep]>,
 }
 
 impl Body {
@@ -109,8 +127,10 @@ impl Body {
             instanceofs: std::mem::take(&mut self.instanceofs),
             layouts: std::mem::take(&mut self.layouts),
             slots: std::mem::take(&mut self.slot_types),
-            shapes: std::mem::take(&mut self.shapes),
+            shapes: std::mem::take(&mut self.shapes).iter().map(|shape| shape.raw()).collect(),
             sites: std::mem::take(&mut self.sites),
+            integrity: std::mem::take(&mut self.integrity),
+            arguments: std::mem::take(&mut self.arguments),
             ..Default::default()
         }
     }
@@ -149,14 +169,15 @@ pub fn skipped() -> Planned {
 
 /// What a body is built for: its function and registers, the rows whose int32 speculation failed
 /// (`widened`, by caller PC), the types its entry held by register (`seen`, its declared Numbers joining as Number types), and what
-/// the program holds Stable (`Known`), whose invalidation word its code reads where a call may
-/// have changed a fact it folded, and the realm its inlined callees belong to (`RealmProof`).
+/// the program holds Stable (`Known`), and the realm its inlined callees belong to (`RealmProof`).
 pub struct BodySpec<'a> {
     pub function: u32,
     pub registers: u16,
     pub known: Known<'a>,
     /// The realm the body proves active at its entry; none where it folds nothing realm-bound (an image's body).
     pub realm: Option<RealmProof>,
+    /// The argument facts the body's callers prove, which its entry need not test (`ArgFacts`); `UNKNOWN` for the generic body.
+    pub key: super::arg_facts::ArgFacts,
     pub widened: &'a [usize],
     /// The type each entry register held when the compile observed it, by register (a register past the slice
     /// is no observation: `Type::ANY`).
@@ -168,30 +189,43 @@ pub struct BodySpec<'a> {
     /// The typed array kind each spanned instruction's interpreter record observed, from the header
     /// (`Observation::typed_rows`); empty where nothing was recorded.
     pub typed: &'a [Option<quench_runtime::tier_surface::TypedArrayKind>],
+    /// The argument observations of the function's call sites, by PC, read through the registry (`Vm::observed_calls`).
+    pub observed_args: &'a [(u32, quench_rows::specialization::Specialization)],
+    /// The frame register each parameter enters in, by parameter index (`parameter_register`); the argument `k` of a
+    /// call is the parameter `k`'s, so `ArgFacts`' positions name these registers.
+    pub param_registers: &'a [quench_runtime::bytecode::Register],
 }
 
 /// A class-typed parameter's prototype as the entry observed it: the parameter's register, the receiver's exact shape
 /// and prototype link (the receiver check of `PrototypeProof::Linked`, `entry::shape_link_matches`), the prototype's
 /// exact shape (`holder`, which the body subscribes to, so a change of its values retires the body), and the prototype's
-/// own data values of the named reads the body makes of the parameter (`members`, by atom, as bits).
+/// own data values of the named reads the body makes of the parameter (`members`, by atom, as bits). `layout`: the instance's
+/// layout id where its values are a flat arena run and every site the body makes of the parameter holds its shape, so the
+/// flat rows read the slot the shape gives (`class_protos::flat_layout`); a caller that proves this layout guarantees it
+/// (`ExactShape::layout`), and the body seeds the proof with it (`Proved::layouts`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ClassProto {
     pub register: quench_runtime::bytecode::Register,
-    pub shape: u32,
+    pub param: usize,
+    pub shape: ShapeId,
     pub link: u32,
     pub holder: u32,
     pub members: Vec<(quench_runtime::bytecode::Atom, u64)>,
+    pub layout: Option<LayoutId>,
 }
 
 /// A loop-invariant receiver and the exact shape its field accesses saw at the region's entry: the entry checks the shape
 /// once (`Heap::Shape`), and every access of the register the proofs carry takes its known-shape row (`proofs::prove`).
-/// `flat`: every access saw the shape in flat form too, so the entry checks the form (`Heap::ShapeFlat`) and the accesses
-/// take the flat rows.
+/// `layout`: the layout id every access's loads observed on the receiver (`NativeFieldLoad::formed`), where they all agree; the
+/// entry checks it (`Heap::ShapeFlat`, which compares the layout id itself), and the accesses whose site expects it take the flat
+/// rows (`Proved::layouts`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ShapeProto {
     pub register: quench_runtime::bytecode::Register,
-    pub shape: u32,
-    pub flat: bool,
+    /// The parameter the receiver is, where it is one (`None` for a loop's receiver).
+    pub param: Option<usize>,
+    pub shape: ShapeId,
+    pub layout: Option<LayoutId>,
 }
 
 /// The body of the function `spec` names that `region` spans, over the callees its call sites
@@ -250,10 +284,14 @@ unsafe fn build(
     // SAFETY: the caller's contract.
     let targets = unsafe { callees.targets() };
     let function = spec.known.program.function(spec.function as usize);
-    // The prototypes the entry may check and the rows may fold on: none where the function's rows reshape an object.
-    let classes = super::declared::class_prototypes(function, spec.known.classes);
+    // The prototypes and declared languages the entry may seed and the rows may fold on: only those the caller's key guarantees.
+    let classes = super::declared::class_prototypes(function, &spec.key, spec.known.classes);
+    let shapes = super::declared::shape_protos(&spec.key, spec.known.shapes);
+    let guards = super::declared::entry_guards(function, &spec.key);
     let known = Known {
         classes: &classes,
+        shapes: &shapes,
+        guards: &guards,
         ..spec.known
     };
     let window_base = inline_base(function, spec.registers);
@@ -264,7 +302,7 @@ unsafe fn build(
         targets: &targets,
         context: Context::root(spec.function, window_base, spec.known.stitch),
         registers: spec.registers,
-        scratch: window_base,
+        scratch: Register::from_raw(window_base),
         known,
         ending,
         views,
@@ -311,17 +349,14 @@ pub fn inlined_exit_key(call: u32, pc: u32) -> usize {
 
 /// The facts a body keeps once its rows are proved (`entry_facts`): what it checks at entry and what its rows rely on.
 struct EntryFacts {
-    invalidation: Option<usize>,
     realm: Option<RealmProof>,
     relies: BitSet,
-    guards: Vec<super::declared::EntryGuard>,
     numbers: Vec<Register>,
     entry_reads: super::numbers::EntryReads,
     number_held: BitSet,
-    facts_fresh: BitSet,
 }
 
-/// The facts a body keeps once its rows are proved (`EntryFacts`): its invalidation and realm, the entry guards and Numbers
+/// The facts a body keeps once its rows are proved (`EntryFacts`): its realm, the Numbers
 /// its rows rely on (a declared Number's rows rely on its entry guard, and an inlined frame's copies run at a leave), and
 /// the operand proofs over the span, whose int bounds the rows take.
 fn entry_facts(
@@ -331,29 +366,19 @@ fn entry_facts(
     kinds: &[Option<OperandKinds>],
 ) -> EntryFacts {
     let (spec, stitched) = (ctx.spec, ctx.stitched);
-    let invalidation = spec.known.invalidation.filter(|_| {
-        decoded.iter().any(Decoded::holds_stable) && decoded.iter().any(Decoded::makes_calls)
-    });
     // A body proves the realm it was compiled in at its entry, whatever it folds: a program shared by
     // realms enters it only in that one, so a realm switch need not retire it (`LaneMethod::realm_bound`).
     let realm = (ctx.ending == Ending::Body || !stitched.frames.is_empty())
-        .then_some(spec.realm)
+        .then_some(spec.realm.as_ref().map(RealmProof::share))
         .flatten()
         .or_else(|| held_realm(decoded));
     let relies = BitSet::from_fn(decoded.len(), |row| decoded[row].relies);
-    let (guards, numbers) = (
-        super::declared::entry_guards(ctx.function),
-        super::declared::entry_numbers(ctx.function),
-    );
+    let numbers = super::declared::entry_numbers(ctx.function);
     let (entry_reads, number_held) = number_proofs(ctx, decoded, (homes, webs), kinds, &numbers);
     assign_int_bounds(ctx, decoded, (homes, webs));
-    let facts_fresh = numbers::facts_fresh(ctx.span, decoded, ctx.ending, &ctx.stitched.entries);
     EntryFacts {
-        facts_fresh,
-        invalidation,
         realm,
         relies,
-        guards,
         numbers,
         entry_reads,
         number_held,
@@ -427,7 +452,7 @@ fn process_statics() -> [(u64, crate::aot_image::Symbol); 2] {
 
     [
         (
-            quench_runtime::value::NarrowLayout::upper_words() as u64,
+            quench_runtime::value::narrow_upper_words() as u64,
             Symbol::NarrowUpperWords,
         ),
         (

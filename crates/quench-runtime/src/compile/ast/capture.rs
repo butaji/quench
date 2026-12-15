@@ -35,8 +35,8 @@ pub(super) struct CaptureMemos {
 impl CaptureMemos {
     /// `hidden_local` gave `atom` a slot.
     pub(super) fn slot_given(&mut self, atom: Atom) {
-        if self.unslotted_targets.contains(atom as usize) {
-            self.unslotted_targets.remove(atom as usize);
+        if self.unslotted_targets.contains(atom.index()) {
+            self.unslotted_targets.remove(atom.index());
             self.unslotted_epoch += 1;
         }
     }
@@ -66,7 +66,7 @@ impl FunctionCompiler<'_, '_> {
                     scope
                         .iter()
                         .filter_map(|(atom, slot)| {
-                            let name = &self.owner.atoms[atom as usize];
+                            let name = &self.owner.atoms[atom.index()];
                             (self.is_compiler_binding(atom)
                                 && !LexicalBindingKind::ALL.into_iter().any(|kind| {
                                     kind != LexicalBindingKind::PrivateName
@@ -139,7 +139,7 @@ impl FunctionCompiler<'_, '_> {
             let Some(&slot) = self.regs.local_slots.get(&atom) else {
                 continue;
             };
-            let declared = !self.modes.dynamic_eval && self.function_scope.contains(atom as usize);
+            let declared = !self.modes.dynamic_eval && self.function_scope.contains(atom.index());
             let visible = !self.parameters.context
                 || usize::from(slot) < self.parameters.local_count
                 || Some(slot) == self.parameters.arguments_slot;
@@ -209,7 +209,7 @@ impl FunctionCompiler<'_, '_> {
             let Some(slot) = self.regs.local_slots.get(&target).copied() else {
                 self.capture_memo
                     .unslotted_targets
-                    .insert_growing(target as usize);
+                    .insert_growing(target.index());
                 continue;
             };
             layer.insert(source, Some(slot));
@@ -244,7 +244,7 @@ impl FunctionCompiler<'_, '_> {
             .iter()
             .filter(|binding| binding.kind == LexicalBindingKind::PrivateName)
             .filter_map(|binding| {
-                crate::bytecode::private_identity_label(&atoms[binding.source as usize])
+                crate::bytecode::private_identity_label(&atoms[binding.source.index()])
             })
             .collect::<Vec<_>>();
         if labels.is_empty() {
@@ -254,7 +254,7 @@ impl FunctionCompiler<'_, '_> {
         }
         labels.sort_unstable();
         for atom in outer.keys() {
-            let text: &str = atoms[atom as usize].as_ref();
+            let text: &str = atoms[atom.index()].as_ref();
             let identity = text
                 .strip_prefix(LexicalBindingKind::PrivateName.capture_prefix())
                 .unwrap_or(text);

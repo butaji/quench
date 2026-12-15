@@ -14,7 +14,7 @@ pub trait AllocationFrame<S: Stage>: Frame<S> {
     fn activation_bytes(
         &mut self,
         _stage: &mut S,
-        _proof: crate::staged::lifetime::Alloc<crate::staged::lifetime::Region>,
+        _proof: crate::staged::lifetime::Region,
         _bytes: u32,
     ) -> Option<S::Word> {
         None

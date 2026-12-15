@@ -32,7 +32,7 @@ impl Invocation {
         let Arguments::Window { first, count } = self.arguments else {
             return None;
         };
-        let last = first.checked_add(count.checked_sub(1)?)?;
+        let last = Register::from_raw(first.raw().checked_add(count.checked_sub(1)?)?);
         if self.forwards
             || self.receiver == Receiver::Allocated
             || (first..=last).contains(&self.result)
@@ -66,13 +66,20 @@ impl Flow<'_> {
             }
             HostRow::AppendTrailing => {
                 let (program, _, _) = self.program.as_ref()?;
-                let [target, key, value] =
-                    frame.arguments(site.arguments, &program.method_arguments)?;
+                let [target, key, value] = frame.arguments(
+                    site.arguments,
+                    &program.function(frame.at.0).0.method_arguments,
+                )?;
                 self.append(frame, callee, (target, key, value), producer)?
             }
             _ => return None,
         };
-        frame.write(self.stage.get_mut(), site.result, output.value, output.ty);
+        frame.write(
+            &mut **self.stage.get_mut(),
+            site.result,
+            output.value,
+            output.ty,
+        );
         Some(effect)
     }
 

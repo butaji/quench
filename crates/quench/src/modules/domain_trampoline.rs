@@ -3,6 +3,7 @@
 //! registers, once it is loaded. None scheduler carriers are never classified as legacy
 //! AsyncWrap callbacks.
 use crate::host::shared_vm::commonjs;
+use crate::modules::event_target_shared_vm::{Attrs, Key, Member, MethodData, install_members};
 use crate::modules::js::Context;
 use quench_runtime::{RootId, RootedError};
 /// Node AsyncWrap legacy async_context{0,0}, not the startup resource ID.
@@ -62,31 +63,31 @@ pub(crate) fn internal_hooks(c: &mut Context<'_>) -> Result<RootId, RootedError>
     commonjs::cached_native_binding(c, "\0native:internal-async-hooks", |c| {
         let public = super::async_hooks_shared_vm::module(c)?;
         let internal = c.object_rooted()?;
-        for key in c.own_keys_rooted(public)? {
-            let descriptor = c.own_property_descriptor_rooted(public, key)?;
-            c.define_property_descriptor_rooted(internal, key, descriptor)?;
-        }
+        // Each public export keeps its own descriptor, then the two internal hooks follow.
+        let copies: Vec<Member> = c
+            .own_keys_rooted(public)?
+            .into_iter()
+            .map(|key| Member::Copy {
+                from: 0,
+                key: Key::Rooted(key),
+            })
+            .collect();
+        install_members(c, internal, &copies, Attrs::of(&[]), &[public])?;
         let symbols = c.get_named_property_rooted(public, "symbols")?;
         let async_id_symbol = c.get_named_property_rooted(symbols, "async_id_symbol")?;
-        for (name, operation, data) in [
-            (
+        let hooks = [
+            Member::method(
                 "getOrSetAsyncId",
-                crate::host::shared_vm::operation!("asyncGetOrSetAsyncId"),
-                Some(async_id_symbol),
+                crate::host::shared_vm::marked_operation!("asyncGetOrSetAsyncId"),
+                MethodData::Capture(0),
             ),
-            (
+            Member::method(
                 "useDomainTrampoline",
-                crate::host::shared_vm::operation!("asyncUseDomainTrampoline"),
-                None,
+                crate::host::shared_vm::marked_operation!("asyncUseDomainTrampoline"),
+                MethodData::Plain,
             ),
-        ] {
-            let function = match data {
-                Some(data) => c.host_function_named_with_data(operation, name, data)?,
-                None => c.host_function_named(operation, name)?,
-            };
-            let key = c.string_rooted(name);
-            c.define_data_property_rooted(internal, key, function, true, true, true)?;
-        }
+        ];
+        install_members(c, internal, &hooks, Attrs::ENUMERABLE, &[async_id_symbol])?;
         Ok(internal)
     })
 }

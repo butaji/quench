@@ -1,6 +1,9 @@
 //! Native UTF-8 operations used by Node's encoding algorithms.
-use crate::host::shared_vm::marked_operation;
-use crate::modules::js::{Context, THIRD_ARGUMENT, define, get, node_state};
+use crate::host::shared_vm::{MarkedOperation, marked_operation};
+use crate::modules::event_target_shared_vm::{
+    Attrs, DataValue, Key, Member, install_members,
+};
+use crate::modules::js::{Context, THIRD_ARGUMENT, get, node_state};
 use quench_runtime::{BuiltinData, RootId, RootedError};
 pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     const CACHE_KEY: &str = "\0binding:encoding";
@@ -38,11 +41,15 @@ fn build_binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let descriptor = c.own_property_descriptor_rooted(typed, key)?;
     let length = get(c, descriptor, "get")?;
     let data = c.object_rooted()?;
-    define(c, data, "set", set)?;
-    define(c, data, "length", length)?;
-    define(c, data, "results", results)?;
+    let data_members = [
+        Member::Data(Key::Name("set"), DataValue::Capture(0)),
+        Member::Data(Key::Name("length"), DataValue::Capture(1)),
+        Member::Data(Key::Name("results"), DataValue::Capture(2)),
+    ];
+    install_members(c, data, &data_members, Attrs::ENUMERABLE, &[set, length, results])?;
     let binding = c.object_rooted()?;
-    define(c, binding, "encodeIntoResults", results)?;
+    let encode_into = Member::Data(Key::Name("encodeIntoResults"), DataValue::Capture(0));
+    install_members(c, binding, &[encode_into], Attrs::ENUMERABLE, &[results])?;
     define_operations(c, binding, data)?;
     Ok(binding)
 }
@@ -52,21 +59,28 @@ fn define_operations(
     binding: RootId,
     data: RootId,
 ) -> Result<(), RootedError> {
-    for (name, operation) in [
-        ("encodeUtf8String", marked_operation!("encodingUtf8")),
-        ("encodeInto", marked_operation!("encodingInto")),
-        ("decodeUTF8", marked_operation!("encodingDecodeUtf8")),
-        ("toASCII", marked_operation!("encodingToAscii")),
-        ("toUnicode", marked_operation!("encodingToUnicode")),
-    ] {
+    let mut members = Vec::with_capacity(OPERATIONS.len());
+    let mut functions = Vec::with_capacity(OPERATIONS.len());
+    for (name, operation) in OPERATIONS {
         let function = c.host_function_with_data(operation.id(), data)?;
-        let key = c.string_rooted("name");
-        let value = c.string_rooted(name);
-        c.define_data_property_rooted(function, key, value, false, false, true)?;
-        define(c, binding, name, function)?;
+        let function_name = c.string_rooted(name);
+        let name_member = Member::Data(Key::Name("name"), DataValue::Capture(0));
+        install_members(c, function, &[name_member], Attrs::CONFIGURABLE, &[function_name])?;
+        members.push(Member::Data(Key::Name(name), DataValue::Capture(functions.len())));
+        functions.push(function);
     }
-    Ok(())
+    install_members(c, binding, &members, Attrs::ENUMERABLE, &functions)
 }
+
+/// The binding's operations, each named by its property.
+const OPERATIONS: [(&str, MarkedOperation); 5] = [
+    ("encodeUtf8String", marked_operation!("encodingUtf8")),
+    ("encodeInto", marked_operation!("encodingInto")),
+    ("decodeUTF8", marked_operation!("encodingDecodeUtf8")),
+    ("toASCII", marked_operation!("encodingToAscii")),
+    ("toUnicode", marked_operation!("encodingToUnicode")),
+];
+
 
 pub(crate) fn encode(
     c: &mut Context<'_>,

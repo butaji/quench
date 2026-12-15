@@ -78,7 +78,7 @@ pub fn set_body_top<S: Stage>(stage: &mut S, tops: &impl LaneWords<S>, depth: S:
 }
 
 /// A direct call's native frame, as every tier pushes it: the callee's header below its `window`, its body and
-/// descriptor at `index` (the frame count before the push) in the lane's body and descriptor tables, the plain
+/// descriptor at `index` (the frame count before the push) in the lane's body, invalidation and descriptor tables, the plain
 /// frames one deeper with `window` innermost, and the values' top at `next`. The receiver, captures, environment
 /// and capture words are the caller's.
 #[derive(Clone, Copy)]
@@ -86,6 +86,8 @@ pub struct NativeFrame<W> {
     pub window: W,
     pub header: BodyHeader<W>,
     pub body: W,
+    /// The body's invalidation word address (`EntryCell::invalidation`), which the frame's return reads.
+    pub invalidation: W,
     pub descriptor: W,
     pub index: W,
     pub next: W,
@@ -96,6 +98,7 @@ pub struct NativeFrame<W> {
 #[derive(Clone, Copy)]
 pub struct NativePlaces<W> {
     pub bodies: W,
+    pub invalidations: W,
     pub descriptors: W,
     pub plain_at: W,
     pub depth: W,
@@ -114,6 +117,7 @@ pub fn push_native_frame<S: Stage>(
     push_body_header(stage, frame.window, frame.header);
     let NativePlaces {
         bodies,
+        invalidations,
         descriptors,
         plain_at,
         depth,
@@ -121,6 +125,8 @@ pub fn push_native_frame<S: Stage>(
     let offset = stage.mul_imm(frame.index, word_bytes(1));
     let body_at = stage.add(bodies, offset);
     stage.store_u64(Region::Frame.mutable(), body_at, 0, frame.body);
+    let invalidation_at = stage.add(invalidations, offset);
+    stage.store_u64(Region::Frame.mutable(), invalidation_at, 0, frame.invalidation);
     let descriptor_at = stage.add(descriptors, offset);
     stage.store_u64(Region::Frame.mutable(), descriptor_at, 0, frame.descriptor);
     let depth = stage.add_imm(depth, 1_u64);
@@ -135,13 +141,14 @@ pub fn push_native_frame<S: Stage>(
 /// (the depth and innermost window, `None` for one less than the depth and the header's caller registers); else
 /// Rust observed the frame (`LaneStack::spill_plain`, `native_frames::link_header`) and `observed`, the cold path,
 /// pops it where Rust keeps it (`LaneStack::pop_observed_header`). The body top returns to `index` and the values'
-/// top to `window`.
+/// top to `window`; the popped frame's invalidation slot (`invalidations`, at `index`) is zeroed.
 #[inline(always)]
 pub fn pop_native_frame<S: Stage>(
     stage: &mut S,
     tops: &impl LaneWords<S>,
     window: S::Word,
     index: S::Word,
+    invalidations: S::Word,
     restore: Option<(S::Word, S::Word)>,
     observed: impl FnOnce(&mut S),
 ) {
@@ -158,7 +165,18 @@ pub fn pop_native_frame<S: Stage>(
         observed,
     );
     set_body_top(stage, tops, index);
+    clear_invalidation(stage, invalidations, index);
     set_values(stage, tops, window);
+}
+
+/// Zeroes the invalidation slot of the frame at `index` (`LaneStack::invalidation_table`) as it pops, so no index
+/// reads the word of a frame that is gone.
+#[inline(always)]
+fn clear_invalidation<S: Stage>(stage: &mut S, invalidations: S::Word, index: S::Word) {
+    let offset = stage.mul_imm(index, word_bytes(1));
+    let at = stage.add(invalidations, offset);
+    let zero = stage.imm_word(0_u64.into());
+    stage.store_u64(Region::Frame.mutable(), at, 0, zero);
 }
 
 /// Whether the frame at `window` carries `NATIVE_FLAG` in its packed context word.

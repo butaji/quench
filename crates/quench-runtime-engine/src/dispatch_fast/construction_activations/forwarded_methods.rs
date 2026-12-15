@@ -1,5 +1,6 @@
 //! The forwarding resolutions of a forwarding constructor: the method its body reads on `this`
 //! and its `apply`, resolved under the holding plan.
+use quench_rows::SlotIndex;
 use super::*;
 
 /// Where a forwarding constructor's reads of `this.<method>` and its `apply`, which gave
@@ -31,9 +32,9 @@ pub(super) fn forwarded_resolution(
             vm,
             plan.prototype,
             method.method.0,
-            usize::from(method_slot),
+            method_slot,
         )
-        && own_data_at(vm, apply_holder, method.apply.0, usize::from(apply_slot)))
+        && own_data_at(vm, apply_holder, method.apply.0, apply_slot))
     .then_some(ForwardedResolution {
         method: function,
         apply_holder,
@@ -42,7 +43,7 @@ pub(super) fn forwarded_resolution(
 }
 
 /// Whether `owner` has the own data property `atom` in the shape slot `slot`, not an accessor.
-fn own_data_at(vm: &Vm, owner: Value, atom: quench_runtime::bytecode::Atom, slot: usize) -> bool {
+fn own_data_at(vm: &Vm, owner: Value, atom: quench_runtime::bytecode::Atom, slot: SlotIndex) -> bool {
     let key = quench_runtime::vm::PropertyKey::string(atom);
     vm.property_attributes(owner, key)
         .is_some_and(|attributes| !attributes.accessor)
@@ -56,15 +57,15 @@ fn data_slot(
     vm: &Vm,
     owner: &quench_runtime::tier_surface::Object,
     atom: quench_runtime::bytecode::Atom,
-) -> Option<(u16, Value)> {
+) -> Option<(SlotIndex, Value)> {
     let shape = owner.shape();
     if vm.shape_is_dictionary(shape) {
         return None;
     }
     let slot = vm.shape_slot(shape, atom)?;
     // SAFETY: the slot exists in the non-dictionary shape that names it.
-    let value = unsafe { vm.heap_reads().property_get_shaped(owner, slot) }?;
-    (!value.is_deleted()).then_some((u16::try_from(slot).ok()?, value))
+    let value = unsafe { vm.heap_reads().property_get_shaped(owner, slot.index()) }?;
+    (!value.is_deleted()).then_some((slot, value))
 }
 
 /// The method a forwarding constructor's construction activates, from `callee`'s plan's

@@ -13,7 +13,7 @@ mod record;
 pub(super) use admission::Repeat;
 pub(super) use record::Recording;
 
-type Field = (Site, u32);
+type Field = (Site, crate::bytecode::Atom);
 
 #[derive(Clone, Copy)]
 enum Source {

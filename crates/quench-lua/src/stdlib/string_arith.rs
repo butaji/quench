@@ -14,32 +14,47 @@ enum StrArithOp {
     Pow,
 }
 
+impl StrArithOp {
+    /// The metamethod field this operator is looked up under.
+    const fn meta_name(self) -> &'static str {
+        match self {
+            Self::Add => "__add",
+            Self::Sub => "__sub",
+            Self::Mul => "__mul",
+            Self::Div => "__div",
+            Self::Idiv => "__idiv",
+            Self::Mod => "__mod",
+            Self::Pow => "__pow",
+        }
+    }
+}
+
 pub(crate) fn host_str_add(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    str_arith_bin(cx, args, StrArithOp::Add, "__add")
+    str_arith_bin(cx, args, StrArithOp::Add)
 }
 
 pub(crate) fn host_str_sub(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    str_arith_bin(cx, args, StrArithOp::Sub, "__sub")
+    str_arith_bin(cx, args, StrArithOp::Sub)
 }
 
 pub(crate) fn host_str_mul(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    str_arith_bin(cx, args, StrArithOp::Mul, "__mul")
+    str_arith_bin(cx, args, StrArithOp::Mul)
 }
 
 pub(crate) fn host_str_div(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    str_arith_bin(cx, args, StrArithOp::Div, "__div")
+    str_arith_bin(cx, args, StrArithOp::Div)
 }
 
 pub(crate) fn host_str_idiv(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    str_arith_bin(cx, args, StrArithOp::Idiv, "__idiv")
+    str_arith_bin(cx, args, StrArithOp::Idiv)
 }
 
 pub(crate) fn host_str_mod(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    str_arith_bin(cx, args, StrArithOp::Mod, "__mod")
+    str_arith_bin(cx, args, StrArithOp::Mod)
 }
 
 pub(crate) fn host_str_pow(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    str_arith_bin(cx, args, StrArithOp::Pow, "__pow")
+    str_arith_bin(cx, args, StrArithOp::Pow)
 }
 
 pub(crate) fn host_str_unm(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
@@ -55,8 +70,8 @@ fn str_arith_bin(
     cx: &mut NativeContext<'_>,
     args: &[RootId],
     op: StrArithOp,
-    mm_name: &str,
 ) -> Result<RootId, RootedError> {
+    let mm_name = op.meta_name();
     let a = check_arg(args, cx, mm_name, 1)?;
     let b = check_arg(args, cx, mm_name, super::helpers::ARG_2)?;
     let (Some(na), Some(nb)) = (opt_lua_num(cx, a)?, opt_lua_num(cx, b)?) else {

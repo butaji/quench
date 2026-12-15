@@ -1,6 +1,7 @@
 //! Starting a handle (`init`): builds its engine from the initialization arguments and binds
 //! the write state and callback the JavaScript side passed with them.
 use super::*;
+use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
 use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
 
 pub(crate) fn initialize(
@@ -112,8 +113,20 @@ fn bind_callbacks(
     let callback = *args
         .get(callback_index)
         .ok_or_else(|| RootedError::host("compression callback missing"))?;
-    define(c, data, "state", state)?;
-    define(c, data, "callback", callback)?;
+    install_members(
+        c,
+        data,
+        &[Member::Data(Key::Name("state"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[state],
+    )?;
+    install_members(
+        c,
+        data,
+        &[Member::Data(Key::Name("callback"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[callback],
+    )?;
     Ok(())
 }
 

@@ -2,6 +2,7 @@
 //! so the b-jit stencil build (`quench-bjit/build.rs`) compiles the same trait the interpreter
 //! and the specializers use.
 
+use crate::bytecode::Atom;
 use super::value::TypeofKind;
 use super::{Edge, GatheredCall, GlobalName, LocalStep, Protocol, Stage};
 use crate::bytecode::Register;
@@ -29,6 +30,11 @@ pub use allocation_frame::AllocationFrame;
 #[path = "register_frame/host_step_frame.rs"]
 mod host_step_frame;
 pub use host_step_frame::HostStepFrame;
+#[cfg(not(stencil_build))]
+#[path = "register_frame/slots.rs"]
+mod slots;
+#[cfg(not(stencil_build))]
+pub use slots::{Slots, slot_define_this, slot_read, slot_write};
 
 /// A register frame: each register's word and the static fact the stage keeps about it. A
 /// stage with no register facts uses `()`.
@@ -163,12 +169,6 @@ pub trait Frame<S: Stage> {
         Some(())
     }
 
-    /// The code's invalidation word (`code_dependencies::Invalidation`), zero while the facts it holds
-    /// still hold (`guard::live`); `None` where the frame has none to read.
-    fn invalidation(&mut self, _stage: &mut S) -> Option<S::Word> {
-        None
-    }
-
     /// The active realm's global object word the code folded facts of (`guard::realm`); `None` where the
     /// frame does not hold the realm.
     fn realm_globals(&mut self, _stage: &mut S) -> Option<S::Word> {
@@ -181,17 +181,10 @@ pub trait Frame<S: Stage> {
         None
     }
 
-    /// The heap's array and object record tables and its collection epoch, where the frame reads
-    /// live records (the interpreter's lane); `None` where it does not, leaving a row that needs
-    /// them to its call-out.
+    /// The heap's for-in valid-flag table, where the frame reads its live for-in states (the
+    /// interpreter's lane); `None` where it does not, leaving a row that needs it to its call-out.
     #[inline]
-    fn heap_records(&mut self, _stage: &mut S) -> Option<(S::Word, S::Word, S::Word)> {
-        None
-    }
-
-    /// The base of the object record table, which prototype reads (an `instanceof` walk) and stores address.
-    #[inline]
-    fn object_records(&mut self, _stage: &mut S) -> Option<S::Word> {
+    fn for_in_valid_flags(&mut self, _stage: &mut S) -> Option<S::Word> {
         None
     }
 
@@ -214,7 +207,7 @@ pub trait Frame<S: Stage> {
         &mut self,
         _stage: &mut S,
         _object: S::Word,
-        _atom: u32,
+        _atom: Atom,
         _site: u16,
         _value: S::Word,
         _proof: S::Proof,
@@ -306,7 +299,7 @@ pub trait Frame<S: Stage> {
         &mut self,
         _stage: &mut S,
         _function: S::Word,
-        _name: u32,
+        _name: Atom,
         _site: u16,
     ) -> Option<()> {
         None
@@ -328,8 +321,8 @@ pub trait Frame<S: Stage> {
         None
     }
 
-    /// Store `value` to the capture `slot`, `depth` scopes out; `None` where the binding does
-    /// not take the direct store (a `const`, an uninitialized `let`).
+    /// Store `value`, carrying `fact` (the fact its tagged word holds, as `write` takes it), to the capture `slot`,
+    /// `depth` scopes out; `None` where the binding does not take the direct store (a `const`, an uninitialized `let`).
     #[inline]
     fn store_capture(
         &mut self,
@@ -337,6 +330,7 @@ pub trait Frame<S: Stage> {
         _depth: u16,
         _slot: u16,
         _value: S::Word,
+        _fact: Self::Fact,
     ) -> Option<()> {
         None
     }

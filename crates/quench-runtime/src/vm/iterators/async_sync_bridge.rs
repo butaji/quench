@@ -15,14 +15,10 @@ impl Vm {
             let method = self.get_index(p, source, symbol)?;
             if !method.is_undefined() && !method.is_null() {
                 if !self.is_function(method) {
-                    return Err(self.type_error(p, "async iterator method is not callable".into()));
+                    return Err(self.expected_error(p, Expected::AsyncIteratorMethodIsNotCallable));
                 }
                 let iterator = self.call_value(p, method, source, &[])?;
-                if !self.is_object_like(iterator) {
-                    return Err(
-                        self.type_error(p, "async iterator method did not return an object".into())
-                    );
-                }
+                self.require_object(p, iterator, Expected::AsyncIteratorMethodDidNotReturnAnObject)?;
                 return Ok(iterator);
             }
         }
@@ -44,7 +40,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         if !self.is_object_like(result) {
             let error =
-                self.type_error(p, "async-from-sync iterator result is not an object".into());
+                self.expected_error(p, Expected::AsyncFromSyncIteratorResultIsNotAnObject);
             return self.async_from_sync_reject(p, iterator, error, close_on_rejection);
         }
         let (done, value) = match self.sync_result_parts(p, result) {

@@ -178,7 +178,7 @@ impl Vm {
                     id: run.executing.id,
                     retained: run.executing.retained.take(),
                 };
-                let exited = quench_runtime::vm::dispatch_frame::LaneExit { executing, raised };
+                let exited = quench_runtime::vm::dispatch_frame::LaneStop { executing, raised };
                 let result = self.run_frames_after_lane_exit(code, frame, &mut run.pending, exited);
                 self.complete_user_frame(result, false)
                     .and_then(FrameOutcome::into_value)

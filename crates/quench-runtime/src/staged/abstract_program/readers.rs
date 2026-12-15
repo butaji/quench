@@ -1,5 +1,6 @@
 //! Dependencies of closed program summaries on shared abstract storage.
 use super::{Abstract, BitSet, Solved};
+use crate::bytecode::Atom;
 use crate::staged::abstract_stage::Site;
 use std::collections::HashMap;
 
@@ -12,7 +13,7 @@ pub(in crate::staged) enum Location {
     Activation(u32),
     Object(Site),
     Structure(Site),
-    Field(Site, u32),
+    Field(Site, Atom),
     Binding(crate::staged::abstract_bindings::Binding),
 }
 
@@ -24,7 +25,7 @@ pub(in crate::staged) struct Readers {
     pub(super) current: Option<usize>,
     field_read: Option<usize>,
     field_write: Option<u32>,
-    writers: HashMap<(Site, u32), Option<(usize, u32)>>,
+    writers: HashMap<(Site, Atom), Option<(usize, u32)>>,
     by_location: HashMap<Location, Subscription>,
     pub(super) pending: BitSet,
 }
@@ -79,7 +80,7 @@ impl Abstract {
 
     /// A second writer invalidates the order proof even when it stores
     /// the same value. Initialization and implicit writes have no point.
-    pub(in crate::staged) fn observe_writer(&mut self, site: Site, atom: u32) {
+    pub(in crate::staged) fn observe_writer(&mut self, site: Site, atom: Atom) {
         if self.bare.is_none() || !self.typed_table(site) {
             return;
         }
@@ -96,7 +97,7 @@ impl Abstract {
     pub(in crate::staged) fn before_write(
         &mut self,
         base: super::Slot,
-        atom: u32,
+        atom: Atom,
         at: (u32, u32),
     ) -> bool {
         let Some(site) = super::views::single(self, base) else {
@@ -107,13 +108,13 @@ impl Abstract {
         };
         if self.readers.current != Some(summary)
             || at.1 >= write
-            || !self.once_per_frame(at.0, at.1)
+            || !self.allocated_per_activation(at.0, at.1)
         {
             return false;
         }
         self.watch_field(site, atom);
         !self.escaped()
-            && self.single_entry(summary as u32)
+            && self.runs_once(summary as u32)
             && !self.objects.released.contains(site as usize)
             && !self.objects.links.contains_key(&site)
             && !self
@@ -122,7 +123,7 @@ impl Abstract {
                 .contains_key(&(site, crate::staged::abstract_keys::ANY_KEY))
     }
 
-    pub(in crate::staged) fn watch_field(&mut self, site: Site, atom: u32) {
+    pub(in crate::staged) fn watch_field(&mut self, site: Site, atom: Atom) {
         self.watch(Location::Structure(site));
         self.watch(Location::Field(site, atom));
     }
@@ -136,7 +137,7 @@ impl Abstract {
         self.wake(location);
     }
 
-    pub(in crate::staged) fn changed_field(&mut self, site: Site, atom: u32) {
+    pub(in crate::staged) fn changed_field(&mut self, site: Site, atom: Atom) {
         if atom == crate::staged::abstract_keys::ANY_KEY {
             self.changed(Location::Object(site));
         } else {
@@ -176,7 +177,7 @@ impl Readers {
             .is_some_and(|r| r.bodies.iter().any(|i| live.contains(i)))
     }
 
-    pub(super) fn retire_read(&mut self, site: Site, atom: u32, point: (usize, usize)) {
+    pub(super) fn retire_read(&mut self, site: Site, atom: Atom, point: (usize, usize)) {
         let key = Location::Field(site, atom);
         if self
             .by_location
@@ -188,7 +189,7 @@ impl Readers {
     }
 
     /// A whole-record read can observe any of its fields.
-    pub(super) fn observers(&self, site: Site, atom: u32) -> impl Iterator<Item = usize> + '_ {
+    pub(super) fn observers(&self, site: Site, atom: Atom) -> impl Iterator<Item = usize> + '_ {
         [Location::Field(site, atom), Location::Object(site)]
             .into_iter()
             .filter_map(|key| self.by_location.get(&key))

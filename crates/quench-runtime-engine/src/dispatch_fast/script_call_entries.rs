@@ -1,6 +1,31 @@
 //! Script call entries: the linked call entries of a call site and their cross-program variants.
 
 use super::*;
+use crate::dispatch_fast::proof::Why;
+
+/// Linked call records the list holds before a retirement, so a long generation's links stay bounded.
+pub const LINKED_CALLS: usize = 1 << 12;
+
+/// Lists the call record `ip` of the running view as linked under `unlinked`, the row its link proof installs
+/// (`RowOutcome::Requicken`): `retire_linked_calls` restores that row when the link's facts retire.
+pub(super) fn hold_linked_call(cx: *mut LaneContext, ip: Ip, unlinked: LaneRow) {
+    let vm = unsafe { vm(cx) };
+    if vm.lane_stack.resolved.linked_calls.len() >= LINKED_CALLS {
+        retire_linked_calls(&mut vm.lane_stack.resolved.linked_calls);
+    }
+    // SAFETY: `cx` is the running lane's context, whose base is the first record of the view holding `ip`.
+    let view = unsafe { (*cx).base };
+    vm.lane_stack.resolved.linked_calls.push(quench_runtime::vm::engine_types::LinkedCall { view, site: ip, unlinked });
+}
+
+/// Requickens each linked call record to its unlinked row and empties the list (`LaneStack::retire_linked_calls`).
+pub(crate) fn retire_linked_calls(calls: &mut Vec<quench_runtime::vm::engine_types::LinkedCall>) {
+    for call in calls.drain(..) {
+        // SAFETY: a linked call's view is alive while the list holds it: a collection retires the list before it
+        // frees any view (`Vm::finish_collection`).
+        unsafe { requicken_at(call.view, call.site, call.unlinked, Why::RETIRE) };
+    }
+}
 
 #[quench_macros::ext(DispatchFastScriptCalls)]
 impl Vm {
@@ -57,7 +82,7 @@ impl Vm {
     fn relink_site_closure(&mut self, callee: Value, linked: usize) -> Option<usize> {
         // The only entry creation a run with no script host could reach: refused here, so a
         // linked entry never reaches a handler while the lane admits no script calls
-        // (`set_script_host_condition` sets `Admission::NO_SCRIPT_HOST`, which `script_call_holds` tests).
+        // (`set_script_host_condition` sets `Admission::NO_SCRIPT_HOST`, whose change empties the targets).
         if !self.lane_stack.hosts_script_calls_allowed() {
             return None;
         }
@@ -161,7 +186,7 @@ impl Vm {
 
     /// `cross_call_index`'s entry, in place.
     #[inline(always)]
-    fn cross_call_entry(&self, callee: Value) -> Option<*const ScriptCallTarget> {
+    pub(crate) fn cross_call_entry(&self, callee: Value) -> Option<*const ScriptCallTarget> {
         self.cross_call_index(callee)
             .map(|index| &self.lane_stack.resolved.cross_targets[index] as *const ScriptCallTarget)
     }

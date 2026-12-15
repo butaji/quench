@@ -157,15 +157,21 @@ pub(super) fn reads_hidden_name(
     tables: &impl super::FactTables,
 ) -> bool {
     (instruction.op().loads_name() || instruction.op().stores_name())
-        && usize::try_from(instruction.atom_index()).is_ok_and(|atom| {
-            tables
-                .atom_name(atom)
-                .is_none_or(|name| {
-                    name.starts_with('\0')
-                        && !super::is_intrinsic_name(name)
-                        && !super::is_host_global_binding(name)
-                })
-        })
+        && tables
+            .atom_name(instruction.atom_index().index())
+            .is_none_or(|name| {
+                name.starts_with('\0')
+                    && !super::is_intrinsic_name(name)
+                    && !super::is_host_global_binding(name)
+            })
+}
+
+/// Whether a load or store by name is of `new.target`'s hidden name (`NEW_TARGET_BINDING`).
+pub(super) fn names_new_target(
+    instruction: super::WideInstruction,
+    tables: &impl super::FactTables,
+) -> bool {
+    tables.atom_name(instruction.atom_index().index()) == Some(crate::bytecode::NEW_TARGET_BINDING)
 }
 
 /// The ops that read the implicit bindings an environment holds, by their form.

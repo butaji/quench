@@ -7,7 +7,7 @@ pub use super::wasm_simd_rules::{Lanes, Native, NativeOp, WasmSimd, native_of, s
 
 // The vector steps' classes and operands read bytecode and the Wasm kernels: runtime only.
 #[cfg(not(stencil_build))]
-use crate::bytecode::{Class, InstructionField, Op, WideInstruction};
+use crate::bytecode::{Class, InstructionField, Op, Register, WideInstruction};
 #[cfg(not(stencil_build))]
 use crate::wasm::memory::{MemoryLoad, MemoryStore};
 #[cfg(not(stencil_build))]
@@ -57,20 +57,20 @@ impl Simd {
     }
 
     /// The register naming the memory the step reads, where it reads one.
-    pub fn memory(self, instruction: WideInstruction) -> Option<u16> {
+    pub fn memory(self, instruction: WideInstruction) -> Option<Register> {
         match self {
-            Self::Address => Some(instruction.c()),
-            Self::Load | Self::Store => Some(instruction.b()),
+            Self::Address => Some(instruction.register_c()),
+            Self::Load | Self::Store => Some(instruction.register_b()),
             Self::Operator { .. } | Self::Shuffle => None,
         }
     }
 
     /// The register whose slot the plan records for the step: the address of an access, else
     /// the first operand.
-    pub(crate) fn operand(self, instruction: WideInstruction) -> u16 {
+    pub(crate) fn operand(self, instruction: WideInstruction) -> Register {
         match self {
-            Self::Load | Self::Store => instruction.c(),
-            _ => instruction.b(),
+            Self::Load | Self::Store => instruction.register_c(),
+            _ => instruction.register_b(),
         }
     }
 
@@ -93,12 +93,13 @@ impl Simd {
 pub use operation::{VectorOperation, step};
 #[cfg(not(stencil_build))]
 pub mod operation {
+    use crate::staged::Arenas;
     use crate::WasmType;
     use crate::bytecode::{Op, Register};
     use crate::staged::register_frame::WasmRep;
     use crate::staged::wasm_simd_concrete::ConcreteSimd;
     use crate::staged::wasm_simd_rules::{Native, WasmSimd, native_of, simd};
-    use crate::staged::{Concrete, Constant, DecodeContext, Fields, Operation, Step, WasmFrame};
+    use crate::staged::{AllocKind, Concrete, Constant, DecodeContext, Fields, Operation, Stage, Step, WasmFrame};
     use crate::wasm::simd::SimdKernel;
 
     /// A Wasm vector operation on the lane's registers: a SIMD operator on its operands, or a byte
@@ -136,16 +137,16 @@ pub mod operation {
             let wide = instruction.wide();
             Some(match op {
                 Op::WasmSimd => Self::Operator {
-                    destination: wide.a(),
-                    left: wide.b(),
-                    right: wide.c(),
+                    destination: Register::from_raw(wide.a()),
+                    left: Register::from_raw(wide.b()),
+                    right: Register::from_raw(wide.c()),
                     selector: wide.imm(),
                     native: native_of(wide.imm()),
                 },
                 Op::WasmSimdShuffle => Self::Shuffle {
-                    destination: wide.a(),
-                    left: wide.b(),
-                    right: wide.c(),
+                    destination: Register::from_raw(wide.a()),
+                    left: Register::from_raw(wide.b()),
+                    right: Register::from_raw(wide.c()),
                     indices: instruction.constant(context)?,
                 },
                 _ => return None,
@@ -167,8 +168,8 @@ pub mod operation {
     /// result (an extract, a bitmask) and an operand of another representation are left to the
     /// general step, which computes or raises them.
     #[inline(always)]
-    pub fn step<F: WasmFrame<Concrete>>(
-        stage: &mut Concrete,
+    pub fn step<F: WasmFrame<Concrete<Arenas>>>(
+        stage: &mut Concrete<Arenas>,
         frame: &mut F,
         operation: VectorOperation,
     ) -> Step<u64, F::Control> {
@@ -192,8 +193,8 @@ pub mod operation {
     /// A SIMD operator on its operands: the kernel's operands are read at its static types, then
     /// the operator's vector is defined in `destination`. A scalar result is left to the general step.
     #[inline(always)]
-    fn operator_step<F: WasmFrame<Concrete>>(
-        stage: &mut Concrete,
+    fn operator_step<F: WasmFrame<Concrete<Arenas>>>(
+        stage: &mut Concrete<Arenas>,
         frame: &mut F,
         destination: Register,
         left: Register,
@@ -223,8 +224,8 @@ pub mod operation {
 
     /// A byte shuffle of two vectors by the lane indices of the constant `indices`.
     #[inline(always)]
-    fn shuffle_step<F: WasmFrame<Concrete>>(
-        stage: &mut Concrete,
+    fn shuffle_step<F: WasmFrame<Concrete<Arenas>>>(
+        stage: &mut Concrete<Arenas>,
         frame: &mut F,
         destination: Register,
         left: Register,
@@ -249,8 +250,8 @@ pub mod operation {
     /// A SIMD operand of static type `ty` read from `register` as its bits: a vector whole, or an
     /// i32 in its low word as the frame holds it; any other scalar type is `None`, which leaves the
     /// row to its miss.
-    fn vector_bits<F: WasmFrame<Concrete>>(
-        stage: &mut Concrete,
+    fn vector_bits<F: WasmFrame<Concrete<Arenas>>>(
+        stage: &mut Concrete<Arenas>,
         frame: &mut F,
         register: Register,
         ty: WasmType,
@@ -265,12 +266,13 @@ pub mod operation {
     }
 
     /// Define `destination` with the vector `bits` in a fresh cell, answering its word.
-    fn store_vector<F: WasmFrame<Concrete>>(
-        stage: &mut Concrete,
+    fn store_vector<F: WasmFrame<Concrete<Arenas>>>(
+        stage: &mut Concrete<Arenas>,
         frame: &mut F,
         destination: Register,
         bits: u128,
     ) -> Step<u64, F::Control> {
+        stage.allocate(AllocKind::Storage);
         match frame.set_vector(stage, destination, bits.to_le_bytes()) {
             Some(word) => Step::Value(word),
             None => Step::Unresolved,

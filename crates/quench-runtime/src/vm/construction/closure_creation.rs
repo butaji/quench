@@ -1,6 +1,7 @@
 //! Function construction: closure creation.
 
 use super::*;
+use quench_edge::ShapeId;
 
 impl Vm {
     pub fn closure(&mut self, p: &ResidualProgram, id: u32, env: Value) -> Result<Value, JsError> {
@@ -113,7 +114,7 @@ impl Vm {
     pub(in crate::vm) fn finished_closure_object(
         &mut self,
         function_prototype: Value,
-        shape: u32,
+        shape: ShapeId,
         named: [Value; FINISHED_CLOSURE_NAMED_SLOTS],
         prototype: Option<Value>,
     ) -> crate::heap::Object {
@@ -284,7 +285,7 @@ impl Vm {
     }
 
     /// The shape of an object `closure_in_realm` just made.
-    pub(super) fn closure_shape(&self, object: Value) -> u32 {
+    pub(super) fn closure_shape(&self, object: Value) -> ShapeId {
         self.object_data(object)
             .expect("a new closure or prototype is an object")
             .shape()

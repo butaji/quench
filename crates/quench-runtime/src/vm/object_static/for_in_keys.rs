@@ -2,13 +2,20 @@
 //! `ForInNext` steps through it (`Vm::for_in_next`), and the shape memo that lets a step
 //! skip its key's lookup (`ForInOwnKeys`).
 
+
 use super::*;
 use crate::heap::ArrayElements;
+use crate::code_dependencies::{DependentCode, space, subscribe};
 use crate::staged::iteration::{
-    FOR_IN_CURSOR, FOR_IN_EPOCH, FOR_IN_KEYS, FOR_IN_NO_MEMO, FOR_IN_OBJECT, FOR_IN_SHAPE,
-    FOR_IN_SLOTS, FOR_IN_STATE_LEN, concrete_for_in_next,
+    FOR_IN_CURSOR, FOR_IN_KEYS, FOR_IN_NO_MEMO, FOR_IN_OBJECT, FOR_IN_SLOTS, FOR_IN_STATE_LEN,
+    FOR_IN_VALID, concrete_for_in_next,
 };
+use crate::vm::cache_dependents::HeldCache;
 use crate::vm::enumerable_key_memo::EnumerableSlots;
+use quench_edge::ShapeId;
+use crate::vm::for_in_valid::{self, Valid};
+use std::cell::RefCell;
+use std::rc::Rc;
 
 mod chain_walk;
 
@@ -16,7 +23,7 @@ mod chain_walk;
 /// the last loop that ran out of keys with the collection epoch then (`Vm::for_in_state`).
 #[derive(Default)]
 pub(in crate::vm) struct ForInMemo {
-    own_keys: Option<ForInOwnKeys>,
+    own_keys: Option<HeldCache<ForInOwnKeys>>,
     spare_state: Option<(Value, u64)>,
     /// The loop that stepped last: its state with its object, snapshot and snapshot length, so a
     /// step reads them without decoding the state. The cursor stays the state's own
@@ -29,7 +36,7 @@ pub(in crate::vm) struct ForInMemo {
 
 /// The chain `shape_for_in_keys` walks from its receiver, see `Vm::collect_for_in_chain`.
 struct ForInChain {
-    chain: smallvec::SmallVec<[(Value, u32); 4]>,
+    chain: smallvec::SmallVec<[(Value, ShapeId); 4]>,
     last: Option<usize>,
     receiver_slots: Option<EnumerableSlots>,
     slots_known: bool,
@@ -52,11 +59,11 @@ struct ActiveForIn {
 struct ForInWalk {
     keys: Option<Value>,
     epoch: u64,
-    chain: Vec<(Value, u32)>,
+    chain: Vec<(Value, ShapeId)>,
 }
 
 impl ForInWalk {
-    fn record(&mut self, keys: Value, epoch: u64, chain: &[(Value, u32)]) {
+    fn record(&mut self, keys: Value, epoch: u64, chain: &[(Value, ShapeId)]) {
         self.keys = Some(keys);
         self.epoch = epoch;
         self.chain.clear();
@@ -85,7 +92,7 @@ impl ForInMemo {
 /// over such a receiver needs no lookup (`Vm::for_in_snapshot_current`). No script reaches
 /// the array, so loops share it.
 struct ForInOwnKeys {
-    shape: u32,
+    shape: ShapeId,
     epoch: u64,
     keys: Value,
     /// The array of each snapshot key's slot in `shape` (`staged::iteration::FOR_IN_SLOTS`): an int,
@@ -93,23 +100,27 @@ struct ForInOwnKeys {
     slot_words: Value,
     /// Each key's atom and slot in `shape`, in snapshot order.
     slots: EnumerableSlots,
-    /// The receiver's prototype when listed.
+    /// The receiver's prototype when listed. The snapshot is held on the chain from it to its
+    /// end (`Vm::hold_chain_to_end`): a link that changes its layout or dies empties it, so each
+    /// of them still has the shape it had when listed, with no side descriptors and no
+    /// enumerable key.
     prototype: Value,
-    /// The cell of the chain from `prototype` to its end (`Vm::chain_cell_to_end`), made when
-    /// listed: it holds while no link changes its layout or dies, so each of them still has
-    /// the shape it had then, with no side descriptors and no enumerable key.
-    chain: crate::heap::ChainCell,
     /// The key the last step over a receiver of `shape` yielded, with its snapshot index: a
     /// read of that key from such a receiver is a slot read (`Vm::enumerated_key_get`), as
     /// V8 loads a property with an enumerated key.
-    stepped: Option<(Value, usize)>,
+    stepped: std::cell::Cell<Option<(Value, usize)>>,
+    /// The valid slot of the states listed from this snapshot (`vm::for_in_valid`): current while the listed shape
+    /// departs no object, the prototype chain keeps its layouts and no collection has finished. Reopened by
+    /// `Vm::listed_valid_memo` where a write or a collection retired it.
+    valid: RefCell<Option<Valid>>,
 }
 
 impl ForInOwnKeys {
     /// The snapshot array, while it holds the keys of `shape` in `epoch`.
-    fn keys(&self, shape: u32, epoch: u64) -> Option<Value> {
+    fn keys(&self, shape: ShapeId, epoch: u64) -> Option<Value> {
         (self.shape == shape && self.epoch == epoch).then_some(self.keys)
     }
+
 }
 
 impl Vm {
@@ -158,35 +169,25 @@ impl Vm {
         state
     }
 
-    /// The state record of a new loop: its object, snapshot and first cursor, with the memo of
-    /// the snapshot's validity where `keys` is the one last listed (`staged::iteration`: its
-    /// shape and epoch as raw words, else `FOR_IN_NO_MEMO`).
+    /// The state record of a new loop: its object, snapshot and first cursor, with the memo of the snapshot's
+    /// validity where `keys` is the one last listed for the object's shape (`for_in_memo`).
     fn for_in_state_record(&mut self, object: Value, keys: Value) -> Value {
-        let (shape, listed_epoch, slot_words) = self
-            .shape
-            .for_in
-            .own_keys
-            .as_ref()
-            .filter(|listed| listed.keys == keys)
-            .map_or(
-                (FOR_IN_NO_MEMO, FOR_IN_NO_MEMO, Value::UNDEFINED),
-                |listed| (u64::from(listed.shape), listed.epoch, listed.slot_words),
-            );
+        let (slot, slot_words) = self
+            .for_in_memo(object, keys)
+            .unwrap_or((FOR_IN_NO_MEMO, Value::UNDEFINED));
         let mut elements = [Value::integer(0); FOR_IN_STATE_LEN];
         elements[FOR_IN_OBJECT] = object;
         elements[FOR_IN_KEYS] = keys;
-        elements[FOR_IN_SHAPE] = Value::from_bits(shape);
-        elements[FOR_IN_EPOCH] = Value::from_bits(listed_epoch);
+        elements[FOR_IN_VALID] = Value::from_bits(slot);
         elements[FOR_IN_SLOTS] = slot_words;
         let epoch = self.heap.collection_epoch();
         if let Some(state) = self.take_spared_state(epoch) {
-            let (backing, arena) = self
+            let mut edge = self
                 .heap
-                .array_elements_and_arena(state)
+                .array_mutation(state)
                 .expect("spared for-in state");
-            let values = backing.make_mut(arena);
             for (index, value) in elements.into_iter().enumerate() {
-                values.set(arena, index, value);
+                edge.write_element(index, value);
             }
             return state;
         }
@@ -194,6 +195,48 @@ impl Vm {
         let backing = ArrayElements::from_slice(&mut self.heap.element_arena, &elements);
         let object = self.heap.fresh_array(self.proto.array, backing);
         self.heap.alloc_array(object)
+    }
+
+    /// The memo of a state over `object` and `keys` (`for_in_state_record`): the flag's slot and the listed slot words,
+    /// where `keys` is the snapshot listed for `object`'s shape. `None` where it is not, or `object` is no ordinary object.
+    fn for_in_memo(&mut self, object: Value, keys: Value) -> Option<(u64, Value)> {
+        let shape = self.object_data(object)?.shape();
+        let (prototype, slot_words) = self.shape.for_in.own_keys.as_ref()?.with(|listed| {
+            (listed.keys == keys && listed.shape == shape)
+                .then_some((listed.prototype, listed.slot_words))
+        })??;
+        let memo = self.listed_valid_memo(shape, prototype)?;
+        Some((memo, slot_words))
+    }
+
+    /// The memo of the listed snapshot's valid slot while it is current; otherwise a new slot, held on the listed
+    /// `shape`'s departure, the collection event and the chain from `prototype` (`hold_chain_to_end`), which
+    /// retire it at the write that breaks the listing. `None` where a reader table is full.
+    fn listed_valid_memo(&mut self, shape: ShapeId, prototype: Value) -> Option<u64> {
+        let current = self.shape.for_in.own_keys.as_ref()?.with(|listed| {
+            listed
+                .valid
+                .borrow()
+                .as_ref()
+                .filter(|valid| valid.is_set())
+                .map(Valid::memo)
+        });
+        if let Some(memo) = current.flatten() {
+            return Some(memo);
+        }
+        let valid = Valid::hold(|dependent| {
+            let code: Rc<dyn DependentCode> = dependent.clone();
+            self.heap.record_shape(shape).is_some_and(|stamp| {
+                crate::code_dependencies::subscribe_stamps(&[stamp], &code)
+            })
+                && subscribe(space::FOR_IN_GC, 0, &code)
+                && self.hold_chain_to_end(prototype, dependent)
+        })?;
+        let memo = valid.memo();
+        self.shape.for_in.own_keys.as_ref()?.with(|listed| {
+            *listed.valid.borrow_mut() = Some(valid);
+        });
+        Some(memo)
     }
 
     /// Takes the spared state of a finished loop, if its record no collection has passed since
@@ -251,16 +294,16 @@ impl Vm {
         if let Some(key) = self.for_in_staged_step(state) {
             return Some(Some(key));
         }
-        let Some((object, keys, key, cursor)) = self.for_in_peek(state) else {
+        let Some((object, _, key, cursor)) = self.for_in_peek(state) else {
             self.shape.for_in.spare_state = Some((state, self.heap.collection_epoch()));
             return Some(None);
         };
-        if !self.for_in_snapshot_current(object, keys) {
+        if !self.for_in_snapshot_current(object, state) {
             return None;
         }
         self.for_in_advance(state, cursor);
-        if let Some(listed) = self.shape.for_in.own_keys.as_mut() {
-            listed.stepped = Some((key, cursor));
+        if let Some(held) = self.shape.for_in.own_keys.as_ref() {
+            held.with(|listed| listed.stepped.set(Some((key, cursor))));
         }
         Some(Some(key))
     }
@@ -271,7 +314,7 @@ impl Vm {
     /// object and the last key's exhaustion take.
     #[inline(always)]
     fn for_in_staged_step(&self, state: Value) -> Option<Value> {
-        concrete_for_in_next(&self.heap, state, self.heap.collection_epoch())
+        concrete_for_in_next(&self.heap, state, crate::vm::for_in_valid::base())
     }
 
     /// The state's object, snapshot, key at the cursor and cursor; `None` past the last key.
@@ -331,11 +374,11 @@ impl Vm {
 
     fn for_in_store_cursor(&mut self, state: Value, cursor: usize) {
         let next = Value::integer(i32::try_from(cursor).expect("for-in snapshot fits an index"));
-        let Some((array, extras, arena)) = self.heap.unlogged_array_mut(state, next) else {
+        let Some(mut edge) = self.heap.unlogged_array_mutation(state, next) else {
             return;
         };
-        if !array.replace_in_place(FOR_IN_CURSOR, next, extras, arena) {
-            array.elements_mut(extras, arena).make_mut(arena).set(arena, FOR_IN_CURSOR, next);
+        if !edge.replace_array_element_in_place(FOR_IN_CURSOR, next) {
+            edge.write_element(FOR_IN_CURSOR, next);
         }
     }
 
@@ -345,18 +388,20 @@ impl Vm {
         self.for_in_store_cursor(state, cursor + 1);
     }
 
-    /// Whether `keys` is the snapshot of `object`'s current shape (`ForInOwnKeys`) while it
-    /// stores no attributes beside it: then each of its keys is still an own enumerable
-    /// property of `object`, as a step asks, without a lookup.
+    /// Whether the memo of `state` still holds (`vm::for_in_valid`): its listed snapshot is current for `object`,
+    /// whose keys are then each still an own enumerable property, as a step asks, without a lookup. `object` must
+    /// store no attributes beside its shape.
     #[inline(always)]
-    fn for_in_snapshot_current(&self, object: Value, keys: Value) -> bool {
-        let Some(listed) = self.shape.for_in.own_keys.as_ref() else {
-            return false;
-        };
-        self.object_data(object)
-            .filter(|data| !data.has_side_descriptors(self.heap.extras_arena()))
-            .and_then(|data| listed.keys(data.shape(), self.heap.collection_epoch()))
-            == Some(keys)
+    fn for_in_snapshot_current(&self, object: Value, state: Value) -> bool {
+        let memo = self.heap.array(state).and_then(|array| {
+            array
+                .elements(self.heap.extras_arena())
+                .get(self.heap.element_arena(), FOR_IN_VALID)
+        });
+        memo.is_some_and(|memo| for_in_valid::holds(memo.to_bits()))
+            && self
+                .object_data(object)
+                .is_some_and(|data| !data.has_side_descriptors(self.heap.extras_arena()))
     }
 
     /// `object` as an ordinary object whose own keys and attributes its shape alone decides:
@@ -373,13 +418,18 @@ impl Vm {
     }
 
     /// The memo's snapshot (`ForInOwnKeys`) for `receiver`: a shape-keyed object of its shape
-    /// whose prototype is the one listed, with the chain from it still holding its cell, in the
-    /// same epoch. None of the prototypes has an enumerable key then, as when listed.
+    /// whose prototype is the one listed, while the snapshot stands (its chain from the prototype
+    /// keeps its layouts), in the same epoch. None of the prototypes has an enumerable key then,
+    /// as when listed.
     pub fn listed_for_in_keys(&self, receiver: Value) -> Option<Value> {
-        let listed = self.shape.for_in.own_keys.as_ref()?;
+        let held = self.shape.for_in.own_keys.as_ref()?;
         let data = self.shape_keyed_object(receiver)?;
-        let keys = listed.keys(data.shape(), self.heap.collection_epoch())?;
-        (data.proto() == listed.prototype && listed.chain.holds()).then_some(keys)
+        held.with(|listed| {
+            (data.proto() == listed.prototype)
+                .then(|| listed.keys(data.shape(), self.heap.collection_epoch()))
+                .flatten()
+        })
+        .flatten()
     }
 
     /// Whether the walk recorded for the snapshot `keys` still holds over `object`: `object` is the
@@ -432,17 +482,25 @@ impl Vm {
     /// as the shape has no accessor, holds the value. `None` for any other read.
     #[inline(always)]
     pub(in crate::vm) fn enumerated_key_get(&self, base: Value, key: Value) -> Option<Value> {
-        let listed = self.shape.for_in.own_keys.as_ref()?;
-        let (_, index) = listed.stepped.filter(|&(stepped, _)| stepped == key)?;
+        let held = self.shape.for_in.own_keys.as_ref()?;
+        let (_, index) = held
+            .with(|listed| listed.stepped.get())
+            .flatten()
+            .filter(|&(stepped, _)| stepped == key)?;
         let data = self.shape_keyed_object(base)?;
         let shape = data.shape();
-        listed.keys(shape, self.heap.collection_epoch())?;
-        let (atom, slot) = *listed.slots.get(index)?;
+        let epoch = self.heap.collection_epoch();
+        let (atom, slot) = held
+            .with(|listed| {
+                listed.keys(shape, epoch)?;
+                listed.slots.get(index).copied()
+            })
+            .flatten()?;
         if self.shape_may_have_accessors(shape) || !self.plain_named_key(atom) {
             return None;
         }
         // SAFETY: the snapshot recorded this slot of `shape`, the receiver's shape.
-        Some(unsafe { self.heap.property_get_unchecked(data, slot as usize) })
+        Some(unsafe { self.heap.property_get_unchecked(data, slot.index()) })
     }
 
     /// `base[key]` of a string `key` that names no array index, where the shapes alone answer:

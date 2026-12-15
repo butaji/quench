@@ -16,28 +16,22 @@ use crate::layout::{
     JS_STEP_TYPED_VIEW_PAGES, LOOP_ENTRY_ARRAY_COUNT_AT, STORE_WATCH_COUNTS,
 };
 use crate::places::on_place;
-use crate::places::{LEFT, Places, RIGHT, index_of};
+use crate::places::{LEFT, Places, RIGHT, View, index_of};
 use crate::staged::barrier::{MarkList, counted_store_unlogged};
 use crate::staged::element_rows::ElementView;
 use crate::staged::typed_view::{TypedRecords, ViewAccess, prove_typed_view, prove_viewed};
 use crate::staged::{Concrete, ElementFrame, Frame, elements, entry, value};
-use crate::typed_ir::Representation;
-use crate::words::{HOLE_A, HOLE_B, int_bits, is_double_bits, is_int_bits, payload, word_at};
+use crate::typed_ir::Rep;
+use crate::words::{HOLE_A, HOLE_B, int_bits, payload, word_at};
 
-/// The table of array records the dispatch payload holds, where one is reserved.
-#[inline(always)]
-fn record_table(payload_base: usize) -> Option<u64> {
-    let records = word_at(payload_base, JS_STEP_ARRAY_RECORD_BASE);
-    (records != 0).then_some(records)
-}
-
-impl ElementFrame<Concrete> for Places {
-    /// The array record table the activation's dispatch payload holds.
+impl<V: View> ElementFrame<Concrete> for Places<V> {
+    /// The array records the activation's dispatch payload holds, where one is reserved: the stage
+    /// binds to the payload, and its ids resolve through the reserved base (`JS_STEP_ARRAY_RECORD_BASE`).
     #[inline(always)]
-    fn array_records(&mut self, stage: &mut Concrete) -> Option<u64> {
+    fn array_records(&mut self, stage: &mut Concrete) -> Option<()> {
         let dispatch = payload(&self.s);
         stage.bind_dispatch(dispatch);
-        record_table(dispatch)
+        (word_at(dispatch, JS_STEP_ARRAY_RECORD_BASE) != 0).then_some(())
     }
 
     /// The int32 index of the key register: the place's int32 (`places::index_of`), as its low
@@ -86,6 +80,12 @@ impl ElementFrame<Concrete> for Places {
     /// A typed array's element reads deliver the element's Value word (`typed_read_value`), as the rows' places hold.
     #[inline(always)]
     fn typed_values(&self) -> bool {
+        self.view.typed_values()
+    }
+
+    /// Every b-jit body with an append row is enrolled on `space::INTEGRITY` (`Input::Integrity`), so its code retires when the ordinary-elements fact breaks.
+    #[inline(always)]
+    fn rests_on_ordinary(&self) -> bool {
         true
     }
 
@@ -99,7 +99,10 @@ impl ElementFrame<Concrete> for Places {
         base: u64,
         writable: bool,
     ) -> Option<ElementView<u64>> {
-        if value::is_direct_array(stage, base) {
+        if let Some(view) = self.view.entry_view() {
+            return Some(view);
+        }
+        if value::is_kind(stage, base, value::Kind::DirectArray) {
             return None;
         }
         let payload = payload(&self.s);
@@ -123,7 +126,7 @@ impl ElementFrame<Concrete> for Places {
     }
 }
 
-impl Places {
+impl<V: View> Places<V> {
     /// The typed view of the array in `register`, proved for the kind `native` the interpreter's record
     /// observed (`prove_typed_view` with the kind fixed): a value of another kind, or no typed array,
     /// leaves (`None`). An element row then reads or stores in place with no dispatch on the kind.
@@ -148,7 +151,7 @@ impl Places {
     }
 }
 
-impl Places {
+impl<V: View> Places<V> {
     /// `Frame::direct_array`: whether the register `source` holds a direct array.
     #[inline(always)]
     pub(crate) fn heap_direct_array(
@@ -157,7 +160,7 @@ impl Places {
         source: Register,
     ) -> Option<()> {
         let base = self.tagged(stage, source);
-        value::is_direct_array(stage, base).then_some(())
+        value::is_kind(stage, base, value::Kind::DirectArray).then_some(())
     }
 
     /// `Frame::array_length`: the length of the direct array in `source`, as its int32 word, where
@@ -167,11 +170,11 @@ impl Places {
         &mut self,
         stage: &mut Concrete,
         source: Register,
-    ) -> Option<(u64, Representation)> {
-        let records = self.array_records(stage)?;
+    ) -> Option<(u64, Rep)> {
+        self.array_records(stage)?;
         let base = self.tagged(stage, source);
-        let length = elements::array_length(stage, records, base, ())?;
-        Some((length, Representation::Tagged))
+        let length = elements::array_length(stage, base, ())?;
+        Some((length, Rep::Tagged))
     }
 
     /// `Frame::typed_length`: the count of the typed array the loop's entry proved, whose entry
@@ -182,16 +185,16 @@ impl Places {
         &mut self,
         stage: &mut Concrete,
         _source: Register,
-    ) -> Option<(u64, Representation)> {
+    ) -> Option<(u64, Rep)> {
         let offset = stage_site(stage);
         let record = word_at(payload(&self.s), JS_STEP_LOOP_ENTRY);
         let length = entry::entry_word(stage, record, offset + LOOP_ENTRY_ARRAY_COUNT_AT);
-        Some((int_bits(length as u32 as i32), Representation::Tagged))
+        Some((int_bits(length as u32 as i32), Rep::Tagged))
     }
 
-    /// `Frame::array_append`: appends the Number `value` to the array in `array` where its backing
-    /// is writable and its capacity has room (`elements::append_in_room`). A heap value, which the
-    /// barrier logs, is the VM's append.
+    /// `Frame::array_append`: `value` appended to the array in `array` as the element at its length, through
+    /// the staged addition (`elements::store_added`), which reads no integrity bit. The gate admits the value's barrier log,
+    /// and the row rests on the ordinary-elements proof (`rests_on_ordinary`).
     #[inline(always)]
     pub(crate) fn heap_array_append(
         &mut self,
@@ -199,14 +202,11 @@ impl Places {
         array: Register,
         value: u64,
     ) -> Option<()> {
-        if !(is_int_bits(value) || is_double_bits(value)) {
-            return None;
-        }
-        let records = self.array_records(stage)?;
+        self.addition_records(stage)?;
         let base = self.tagged(stage, array);
-        let backing = elements::array_backing(stage, records, base, ())?;
-        elements::writable_backing(stage, backing, ())?;
-        elements::append_in_room(stage, backing, value, ())?;
-        Some(())
+        let length = elements::array_length(stage, base, ())?;
+        self.array_store_gate(stage, base, value, ())?;
+        let chain = self.index_free_chain(stage)?;
+        elements::store_added(stage, chain, (base, length, value), ())
     }
 }

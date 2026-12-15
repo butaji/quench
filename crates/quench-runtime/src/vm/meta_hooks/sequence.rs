@@ -20,7 +20,7 @@ impl Vm {
             return self.call_value(p, method, Value::UNDEFINED, &[value, value]);
         }
         if self.object_data(value).is_none() {
-            return Err(self.type_error(p, "attempt to get length of value".into()));
+            return Err(self.expected_error(p, Expected::AttemptToGetLengthOfValue));
         }
         let border = self.table_border(value);
         Ok(self.exact_int64(border))

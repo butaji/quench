@@ -4,6 +4,7 @@
 //! [[Get]], which calls the getter.
 
 use super::*;
+use crate::staged::Arenas;
 use crate::staged::Concrete;
 use crate::staged::call_getter::{GetterAnswer, GetterCall, GetterKind, step_getter_call_of};
 
@@ -37,34 +38,34 @@ impl InterpreterGetter<'_> {
     }
 }
 
-impl GetterAnswer<Concrete> for InterpreterGetter<'_> {
+impl GetterAnswer<Concrete<Arenas>> for InterpreterGetter<'_> {
     type Target = (ProgramId, u32, Value);
     type Value = Value;
 
-    fn kind(&mut self, _: &mut Concrete, getter: Value) -> GetterKind {
+    fn kind(&mut self, _: &mut Concrete<Arenas>, getter: Value) -> GetterKind {
         match self.vm.function_record(getter) {
             Some(record) if matches!(record.kind(), FunctionKind::Native(_)) => GetterKind::Native,
             _ => GetterKind::Script,
         }
     }
 
-    fn target(&mut self, _: &mut Concrete, getter: Value) -> Option<Self::Target> {
+    fn target(&mut self, _: &mut Concrete<Arenas>, getter: Value) -> Option<Self::Target> {
         self.vm.in_loop_call_target(self.p, getter)
     }
 
-    fn pure_native(&mut self, _: &mut Concrete, getter: Value, base: Value) -> Option<Value> {
+    fn pure_native(&mut self, _: &mut Concrete<Arenas>, getter: Value, base: Value) -> Option<Value> {
         self.vm.pure_native_getter_value(getter, base)
     }
 
     /// The interpreter runs no frameless body, so only the call answers a script getter.
-    fn read_answer(&mut self, _: &mut Concrete, _: &Self::Target, _: Value) -> Option<Value> {
+    fn read_answer(&mut self, _: &mut Concrete<Arenas>, _: &Self::Target, _: Value) -> Option<Value> {
         None
     }
 
-    fn memoize(&mut self, _: &mut Concrete, _: &Self::Target, _: Value, _: Value) {}
+    fn memoize(&mut self, _: &mut Concrete<Arenas>, _: &Self::Target, _: Value, _: Value) {}
 }
 
-impl GetterCall<Concrete> for InterpreterGetter<'_> {
+impl GetterCall<Concrete<Arenas>> for InterpreterGetter<'_> {
     type Answer = Self;
     type Out = Result<Loaded, JsError>;
 
@@ -72,11 +73,11 @@ impl GetterCall<Concrete> for InterpreterGetter<'_> {
         self
     }
 
-    fn answer(&mut self, _: &mut Concrete, value: Value) -> Self::Out {
+    fn answer(&mut self, _: &mut Concrete<Arenas>, value: Value) -> Self::Out {
         Ok(Loaded::Value(value))
     }
 
-    fn call_native(&mut self, _: &mut Concrete, _: Value, base: Value) -> Self::Out {
+    fn call_native(&mut self, _: &mut Concrete<Arenas>, _: Value, base: Value) -> Self::Out {
         self.get(base)
     }
 
@@ -84,7 +85,7 @@ impl GetterCall<Concrete> for InterpreterGetter<'_> {
     /// register on its return; any other getter is called by the read's [[Get]].
     fn call(
         &mut self,
-        _: &mut Concrete,
+        _: &mut Concrete<Arenas>,
         getter: Value,
         base: Value,
         target: Option<(ProgramId, u32, Value)>,
@@ -120,6 +121,7 @@ impl Vm {
         destination: Register,
         read: GetterRead,
     ) -> Result<Loaded, JsError> {
+        let mut stage = self.heap_reads().reading_stage();
         let mut call = InterpreterGetter {
             vm: self,
             p,
@@ -129,7 +131,7 @@ impl Vm {
             read,
         };
         step_getter_call_of(
-            &mut Concrete::new(std::ptr::null()),
+            &mut stage,
             &mut call,
             getter,
             base,

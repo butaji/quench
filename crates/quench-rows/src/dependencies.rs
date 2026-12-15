@@ -5,6 +5,7 @@
 
 use crate::binding::{Dep, Generation, Space, Stamp};
 use crate::registry::{FrameId, Registry};
+use quench_edge::FrameMint;
 
 /// A frame slot: its occupant's epoch and whether it is live. A retired slot is reused with the next epoch, so a
 /// stale mention of the slot in another dependency's list (an older epoch) names no one.
@@ -34,6 +35,7 @@ pub struct Dependencies {
     spaces: Vec<Owners>,
     slots: Vec<Slot>,
     free: Vec<FrameId>,
+    frames: FrameMint,
 }
 
 impl Dependencies {
@@ -45,11 +47,11 @@ impl Dependencies {
 
     /// Whether `frame` is still live (no dependency it rests on changed, and it was not released).
     pub fn live(&self, frame: FrameId) -> bool {
-        self.slots[frame.0 as usize].live
+        self.slots[frame.index()].live
     }
 
     fn current(slots: &[Slot], mention: Mention) -> bool {
-        let slot = slots[mention.frame.0 as usize];
+        let slot = slots[mention.frame.index()];
         slot.live && slot.epoch == mention.epoch
     }
 
@@ -76,15 +78,15 @@ impl Dependencies {
         })
     }
 
+    /// Every dependency of `space` some frame rests on.
+    pub fn rested_in(&self, space: Space) -> impl Iterator<Item = Dep> + '_ {
+        let owners = self.spaces.get(space.index()).map_or(0, |owners| owners.resting.len());
+        (0..owners as u32).map(move |index| Dep::owner(space, index)).filter(|dependency| self.rests(*dependency))
+    }
+
     /// Every dependency some frame rests on.
     pub fn rested(&self) -> impl Iterator<Item = Dep> + '_ {
-        self.spaces
-            .iter()
-            .enumerate()
-            .flat_map(|(space, owners)| {
-                (0..owners.resting.len() as u32).map(move |index| Dep::owner(Space(space as u8), index))
-            })
-            .filter(|dependency| self.rests(*dependency))
+        (0..self.spaces.len() as u32).flat_map(|space| self.rested_in(Space::from_raw(space)))
     }
 
     /// The frames enrolled on `dependency` since its last change, stale mentions included.
@@ -95,7 +97,7 @@ impl Dependencies {
 
     /// Frees `frame` whose consumer is gone (its code was dropped), so the slot is reused; no change retires it.
     pub fn release(&mut self, frame: FrameId) {
-        let slot = &mut self.slots[frame.0 as usize];
+        let slot = &mut self.slots[frame.index()];
         if slot.live {
             slot.live = false;
             self.free.push(frame);
@@ -108,12 +110,12 @@ impl Dependencies {
     }
 
     fn list(&self, dependency: Dep) -> Option<&Vec<Mention>> {
-        self.spaces.get(dependency.space().0 as usize)?.resting.get(dependency.index() as usize)
+        self.spaces.get(dependency.space().index())?.resting.get(dependency.index() as usize)
     }
 
     /// The dependency's slot in its space's tables, made on first use: (space, index).
     fn grow(&mut self, dependency: Dep) -> (usize, usize) {
-        let (space, index) = (dependency.space().0 as usize, dependency.index() as usize);
+        let (space, index) = (dependency.space().index(), dependency.index() as usize);
         if space >= self.spaces.len() {
             self.spaces.resize_with(space + 1, Owners::default);
         }
@@ -128,9 +130,9 @@ impl Dependencies {
     fn occupy(&mut self) -> Mention {
         let frame = self.free.pop().unwrap_or_else(|| {
             self.slots.push(Slot::default());
-            FrameId(self.slots.len() as u32 - 1)
+            self.frames.mint()
         });
-        let slot = &mut self.slots[frame.0 as usize];
+        let slot = &mut self.slots[frame.index()];
         slot.epoch = slot.epoch.wrapping_add(1);
         slot.live = true;
         Mention { frame, epoch: slot.epoch }
@@ -153,7 +155,7 @@ impl Dependencies {
 
 impl Registry for Dependencies {
     fn generation(&self, dependency: Dep) -> Generation {
-        let owners = self.spaces.get(dependency.space().0 as usize);
+        let owners = self.spaces.get(dependency.space().index());
         owners
             .and_then(|owners| owners.generations.get(dependency.index() as usize))
             .copied()

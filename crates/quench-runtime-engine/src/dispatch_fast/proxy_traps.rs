@@ -2,10 +2,11 @@
 //! `AccessorCall`'s (`accessor_protocol.rs`); this file decides which trap a read calls.
 use super::*;
 use quench_runtime::vm::object_get::ordinary_chain::ChainRead;
+use quench_runtime::staged::{Sloppy, Strict};
 
 /// The values a `get` trap is called with: the target, the key and the receiver.
 const GET_TRAP_ARGUMENTS: usize = 3;
-
+use super::dispatch_frame::CallRecord;
 /// What a read of `atom` of the proxy `object` calls where the trap's call is the whole
 /// read: the `get` trap, a plain data property of an ordinary handler up its chain (so
 /// finding it runs no guest code), the handler it is called on, and the values it is called
@@ -55,9 +56,9 @@ pub(crate) fn owe_invariants(
                 .atom_class(atom)
                 .contains(quench_runtime::vm::object::AtomClass::ARRAY_INDEX));
     let layout = if by_layout {
-        vm.object_data(target).map_or(0, |data| data.layout_id())
+        vm.object_data(target).map_or(quench_edge::LayoutId::from_raw(0), |data| data.layout_id())
     } else {
-        0
+        quench_edge::LayoutId::from_raw(0)
     };
     let check = TrapCheck {
         target,
@@ -85,7 +86,7 @@ pub(crate) fn trap_result_needs_general_path(vm: &Vm, payload: SidePayload, valu
         TrapAccess::Store | TrapAccess::StrictStore if !vm.truthy(value) => false,
         // A target whose layout the trap left as it was leaves the key unconstrained still.
         _ => {
-            !(check.layout != 0
+            !(check.layout != quench_edge::LayoutId::from_raw(0)
                 && vm
                     .object_data(check.target)
                     .is_some_and(|data| data.layout_id() == check.layout))
@@ -104,7 +105,7 @@ impl Vm {
     pub(crate) fn trap_result_error(
         &mut self,
         p: &ResidualProgram,
-        pending: &PendingGeneralCall,
+        pending: &CallRecord,
         frame: usize,
         value: Value,
     ) -> Option<(u32, JsError)> {
@@ -120,10 +121,10 @@ impl Vm {
             match check.access {
                 TrapAccess::Read => vm.validate_proxy_get(p, check.target, key, value),
                 TrapAccess::Store => {
-                    vm.validate_proxy_store(p, check.target, key, stored, false, value)
+                    vm.validate_proxy_store::<Sloppy>(p, check.target, key, stored, value)
                 }
                 TrapAccess::StrictStore => {
-                    vm.validate_proxy_store(p, check.target, key, stored, true, value)
+                    vm.validate_proxy_store::<Strict>(p, check.target, key, stored, value)
                 }
             }
         });

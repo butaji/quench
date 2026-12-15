@@ -131,6 +131,13 @@ impl ResidualProgram {
         (index < self.functions.len()).then(|| self.function(index))
     }
 
+    /// What a call of `function` may do to a caller's proofs (`Function::call_effects`): unknown where the program holds
+    /// no such function.
+    pub fn call_effects(&self, function: u32) -> quench_rows::effects::CallEffects {
+        self.function_get(function as usize)
+            .map_or(quench_rows::effects::CallEffects::UNKNOWN, Function::call_effects)
+    }
+
     /// The atom of the root's global lexical declaration `declaration` (`GlobalLexicalIndex`), which
     /// a record that reaches the binding by index names (`staged::global_lexical_access`).
     #[inline]

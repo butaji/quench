@@ -33,7 +33,7 @@ pub(in crate::vm) enum CallbackProof {
 #[derive(Clone)]
 pub struct Frame {
     // Actual callable identity is distinct from the code ID and captured environment.
-    pub context: CallContext,
+    pub context: CallOrigin,
     /// Leading actual arguments that legacy `f.arguments` reflects live from the parameter
     /// storage; `original_arguments` holds the arguments after them.
     pub(in crate::vm) reflected_parameters: u16,
@@ -43,9 +43,6 @@ pub struct Frame {
     pub pc: usize,
     /// Whether pc is a saved continuation after a call rather than the executing operation.
     pub pc_is_resume: bool,
-    /// Skip one function-entry tier attempt after a native continuation stopped
-    /// on an already-executed backedge to PC zero.
-    pub js_jit_skip_entry_once: bool,
     pub(in crate::vm) source_field: Option<(usize, crate::bytecode::FieldPart)>,
     // The current operation's lexical projection, independent of the PC
     // published for GC roots or saved as the continuation after a call.
@@ -64,9 +61,6 @@ pub struct Frame {
     // Empty while active; owns the transferred scope stack while detached.
     pub with_objects: Vec<Value>,
     pub with_base: usize,
-    /// Opt-in interpreter time for a synchronous JIT-diagnostic activation.
-    /// Excludes compile work, native execution, suspended and exceptional exits.
-    pub js_jit_interpreter_started: Option<std::time::Instant>,
     /// The frame pushed its own `this` binding with a live value. Only `super()` rebinds
     /// `this`, and only in derived constructors, whose binding starts deleted; so for these
     /// frames `this` is authoritative and the binding lookup can be skipped.
@@ -151,14 +145,13 @@ impl Frame {
     #[quench_macros::test_visible]
     pub(in crate::vm) fn empty(program: ProgramId, with_base: usize, region_base: usize) -> Self {
         Self {
-            context: CallContext::Internal,
+            context: CallOrigin::Internal,
             reflected_parameters: 0,
             original_arguments: vec![],
             program,
             function: 0,
             pc: 0,
             pc_is_resume: true,
-            js_jit_skip_entry_once: false,
             source_field: None,
             binding_site_pc: None,
             env: Value::NULL,
@@ -172,7 +165,6 @@ impl Frame {
             active_iterators: vec![],
             with_objects: Vec::new(),
             with_base,
-            js_jit_interpreter_started: None,
             fixed_this: false,
             region_base,
         }
@@ -186,7 +178,6 @@ impl Frame {
         function: &crate::bytecode::Function,
         arguments: &[Value],
     ) {
-        self.js_jit_skip_entry_once = false;
         let initial = function.initial_register.value();
         let count = usize::from(function.registers);
         let (base, parameters) = wasm_parameter_window(function, arguments);
@@ -250,7 +241,7 @@ impl Frame {
         &mut self,
         function: &crate::bytecode::Function,
     ) {
-        if function.is_generator || function.is_async {
+        if function.kind.is_generator() || function.kind.is_async() {
             self.registers.clear();
             self.registers.reserve(
                 usize::from(function.registers)
@@ -270,11 +261,10 @@ impl Frame {
     #[quench_macros::test_visible]
     #[inline(always)]
     pub(in crate::vm) fn prepare_registers_for(&mut self, function: &crate::bytecode::Function) {
-        self.js_jit_skip_entry_once = false;
         let register_count = usize::from(function.registers);
         if !function.register_roots.covered()
-            || function.is_generator
-            || function.is_async
+            || function.kind.is_generator()
+            || function.kind.is_async()
             || function.initial_register != crate::bytecode::InitialRegister::Undefined
         {
             self.reserve_suspension_window(function);
@@ -290,7 +280,7 @@ impl Frame {
             }
             if let Some(register) = function.undefined_register {
                 // Validation bounds the register by the function's register count.
-                self.registers[usize::from(register)] = Value::UNDEFINED;
+                self.registers[register.index()] = Value::UNDEFINED;
             }
         }
     }
@@ -305,7 +295,6 @@ impl Frame {
         registers: &[Value],
     ) {
         debug_assert_eq!(registers.len(), usize::from(function.registers));
-        self.js_jit_skip_entry_once = false;
         self.reserve_suspension_window(function);
         self.registers.clear();
         self.registers.extend_from_slice(registers);
@@ -338,7 +327,7 @@ impl Frame {
                 .local_registers
                 .iter()
                 .enumerate()
-                .all(|(index, entry)| usize::from(entry.register) == index)
+                .all(|(index, entry)| entry.register.index() == index)
         );
         let promoted = function.local_registers.len();
         let supplied = usize::from(function.params).min(args.len());
@@ -390,7 +379,7 @@ impl Frame {
                 *self.locals.get_unchecked_mut(usize::from(entry.local)) = Value::UNDEFINED;
                 *self
                     .registers
-                    .get_unchecked_mut(usize::from(entry.register)) = initial;
+                    .get_unchecked_mut(entry.register.index()) = initial;
             }
         }
     }
@@ -400,12 +389,12 @@ impl Frame {
     pub(in crate::vm) fn place_parameter_registers(
         &mut self,
         function: &crate::bytecode::Function,
-        base: u16,
+        base: Register,
         args: &[Value],
     ) {
         for offset in 0..function.params {
             if function.promoted_register(offset).is_none() {
-                self.registers[usize::from(base + offset)] = args
+                self.registers[base.offset(offset).index()] = args
                     .get(usize::from(offset))
                     .copied()
                     .unwrap_or(Value::UNDEFINED);
@@ -422,7 +411,7 @@ pub(in crate::vm) fn wasm_parameter_window<'a>(
 ) -> (usize, &'a [Value]) {
     match function.parameter_registers {
         Some(base) => (
-            usize::from(base),
+            base.index(),
             &arguments[..arguments.len().min(usize::from(function.params))],
         ),
         None => (0, &[][..]),

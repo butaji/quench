@@ -210,7 +210,7 @@ fn numeric_default_is_consumed_only_by_the_absent_edge() {
         assert_eq!(entry.count, Count::One);
         assert_eq!(entry.returned.ty, Type::NUMBER);
         assert!(effects(entry).any(|effect| matches!(effect, Effect::Branch(true))));
-        let mut stage = Concrete::new(std::ptr::null());
+        let mut stage = Concrete::new();
         for (input, expected) in [
             ("bad", default), ("0", 0), ("", default), ("-2", -2),
             ("0xffffffffffffffff", -1), ("1.25", i64::MIN),

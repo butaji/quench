@@ -9,9 +9,7 @@ impl Flow<'_> {
         let Some((program, ..)) = self.program.as_ref() else {
             return false;
         };
-        if !program.function(source as usize).handlers.is_empty()
-            || self.code[pc].returns_from_frame()
-        {
+        if !program.record(source).handlers.is_empty() || self.code[pc].returns_from_frame() {
             return false;
         }
         for (at, &row) in self.code.iter().enumerate().skip(pc + 1) {
@@ -52,7 +50,7 @@ impl Flow<'_> {
         let body = frame.at.0;
         if self.dead_after(body, present, result) && self.dead_after(body, missing, result) {
             let ty = crate::typed_ir::Type::language(crate::ValueType::Boolean);
-            frame.write(self.stage.get_mut(), result, AbstractValue::TOP, ty);
+            frame.write(&mut **self.stage.get_mut(), result, AbstractValue::TOP, ty);
             return Some(Effect::Recognize {
                 source,
                 grammar: &grammar.syntax,
@@ -64,7 +62,7 @@ impl Flow<'_> {
         };
         let row = crate::staged::host_rows::NumberOr::new(grammar, default);
         frame.write(
-            self.stage.get_mut(),
+            &mut **self.stage.get_mut(),
             result,
             AbstractValue::TOP,
             crate::typed_ir::Type::NUMBER,

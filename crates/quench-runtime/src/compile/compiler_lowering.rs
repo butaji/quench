@@ -40,7 +40,7 @@ impl<'a> Compiler<'a> {
             parameters.iter().any(|atom| {
                 register_local_facts
                     .bound_names
-                    .contains(&self.atoms[*atom as usize])
+                    .contains(&self.atoms[atom.index()])
             })
         };
         // A strict `arguments` object is a copy of the values passed, which no parameter
@@ -52,7 +52,7 @@ impl<'a> Compiler<'a> {
                 !strict
                     && !rebinds_parameter(parameters)
                     && register_local_facts.arguments_mapping_unobserved(
-                        parameters.iter().map(|atom| &self.atoms[*atom as usize]),
+                        parameters.iter().map(|atom| &self.atoms[atom.index()]),
                     )
             })
     }
@@ -84,7 +84,7 @@ impl<'a> Compiler<'a> {
             .filter(|&slot| {
                 register_local_facts
                     .nested_written_names
-                    .contains(&self.atoms[locals[usize::from(slot)] as usize])
+                    .contains(&self.atoms[locals[usize::from(slot)].index()])
             })
             .collect()
     }
@@ -203,10 +203,10 @@ impl<'a> Compiler<'a> {
         id: u32,
     ) -> Option<(Atom, Atom)> {
         name_binding.and_then(|source_name| {
-            if function_scope.contains(source_name as usize) {
+            if function_scope.contains(source_name.index()) {
                 None
             } else {
-                let name = self.atoms[source_name as usize].to_string();
+                let name = self.atoms[source_name.index()].to_string();
                 let binding = self.atom(&format!(
                     "{name}{}{id}",
                     crate::bytecode::SELF_BINDING_MARKER
@@ -266,7 +266,7 @@ impl<'a> Compiler<'a> {
             let nameable = unnamed_definition(
                 function.name,
                 function.inferred_name,
-                function.is_class_constructor,
+                function.kind.is_class_constructor(),
             );
             if nameable {
                 function.inferred_name = Some(name);
@@ -284,12 +284,12 @@ impl<'a> Compiler<'a> {
         let nameable = unnamed_definition(
             header.name,
             header.inferred_name,
-            header.is_class_constructor,
+            header.kind.is_class_constructor(),
         );
         if nameable {
             self.functions.name_released(id, name);
             if let Some(encoding) = &mut self.replays.load_encoding {
-                encoding.name(id, name);
+                encoding.name(id, name.raw());
             }
         }
         nameable
@@ -470,7 +470,9 @@ fn unnamed_definition(
 
 /// Whether a replayed definition, which the load named when it could, takes `name` as its name.
 fn replayed_name_fits(header: &crate::bytecode::FunctionHeader, name: Atom) -> bool {
-    header.name.is_none() && !header.is_class_constructor && header.inferred_name == Some(name)
+    header.name.is_none()
+        && !header.kind.is_class_constructor()
+        && header.inferred_name == Some(name)
 }
 
 /// Whether a body's locals may be promoted to registers at all.

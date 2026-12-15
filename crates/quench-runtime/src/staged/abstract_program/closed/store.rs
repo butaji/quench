@@ -60,7 +60,7 @@ impl Store {
     /// exact key on a fresh table has one stronger reaching definition.
     pub(super) fn refine(&mut self, frame: &mut AbstractFrame) {
         if let Some((register, slot)) = self.read.take() {
-            frame.slots[usize::from(register)] = slot;
+            frame.slots[(register).index()] = slot;
         }
     }
 
@@ -117,7 +117,7 @@ impl Store {
             } => self.reserve(next),
             Allocation::ObjectLiteral { window, .. }
                 if (0..window.count)
-                    .all(|i| self.local(stage, frame.slot(window.base + i)).is_some()) =>
+                    .all(|i| self.local(stage, frame.slot(window.base.offset(i))).is_some()) =>
             {
                 self.reserve(next);
             }
@@ -152,7 +152,7 @@ impl Store {
         &mut self,
         stage: &mut Abstract,
         object: Slot,
-        atom: u32,
+        atom: crate::bytecode::Atom,
         value: Slot,
     ) -> Option<()> {
         let site = single(stage, object)?;
@@ -161,7 +161,7 @@ impl Store {
         }
         match stage.allocation(site) {
             Allocation::Empty => {
-                self.writes.insert_growing(atom as usize);
+                self.writes.insert_growing(atom.index());
             }
             Allocation::ObjectPair { .. } | Allocation::ObjectLiteral { .. }
                 if self.record(site) => {}
@@ -180,7 +180,7 @@ impl Store {
         stage: &mut Abstract,
         frame: &AbstractFrame,
         row: &Row,
-        atom: u32,
+        atom: crate::bytecode::Atom,
     ) -> Option<()> {
         let base = match *row {
             Row::GetField { base, .. } => frame.slot(base.register_index()?),

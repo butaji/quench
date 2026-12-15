@@ -11,8 +11,11 @@ pub(crate) mod spelling;
 pub use grammar::{Grammar, NumberGrammar, NumberOr};
 
 use super::Stage;
-use super::value::is_direct_string;
+use super::value::{Kind, is_kind};
 use crate::Value;
+#[cfg(not(stencil_build))]
+use super::program_set::{ProgramSet};
+use quench_facts::ids::{TextId};
 
 /// Preserve the integer subtype until the consumer chooses its representation.
 #[derive(Clone, Copy, Debug)]
@@ -56,7 +59,7 @@ impl ExactUnary {
     pub fn apply(self, number: ParsedNumber) -> ParsedNumber {
         use super::math::{FloatUnary, unary};
         let apply = |op, x: f64| {
-            let mut stage = super::Concrete::new(std::ptr::null());
+            let mut stage = super::Concrete::new();
             f64::from_bits(unary(&mut stage, op, x.to_bits()))
         };
         use ParsedNumber::{Float, Int};
@@ -252,7 +255,21 @@ impl HostRow {
             HostIntrinsic::ReturnMultiIfFirstHolds => Self::ReturnMultiIfFirstHolds,
             HostIntrinsic::PackTrailingReturns => Self::PackTrailingReturns,
             HostIntrinsic::TakeFirstExtraReturn => Self::TakeFirstExtraReturn,
-            _ => return None,
+            HostIntrinsic::FloatSqrt { .. } | HostIntrinsic::ExactFloor { .. } |
+            HostIntrinsic::ExactCeil { .. } | HostIntrinsic::ExactAbs { .. } |
+            HostIntrinsic::TakeExtraReturns { .. } | HostIntrinsic::RawNext { .. } |
+            HostIntrinsic::SequenceConcatOneBased { .. } |
+            HostIntrinsic::SequenceAppendOneBased { .. } |
+            HostIntrinsic::SequenceRemoveOneBased { .. } |
+            HostIntrinsic::SequenceUnpackOneBased { .. } |
+            HostIntrinsic::StringSliceOneBased { .. } |
+            HostIntrinsic::FloatRemainderTruncated { .. } | HostIntrinsic::FloatSplit { .. } |
+            HostIntrinsic::RestCount { .. } | HostIntrinsic::RestFrom { .. } |
+            HostIntrinsic::StringLen | HostIntrinsic::StringFind |
+            HostIntrinsic::StringByte | HostIntrinsic::StringChar | HostIntrinsic::StringRep |
+            HostIntrinsic::StringMatch | HostIntrinsic::StringGmatch | HostIntrinsic::StringGsub |
+            HostIntrinsic::StringFormat |
+            HostIntrinsic::SetMetaDescriptor { .. } => return None,
         })
     }
 
@@ -272,7 +289,7 @@ pub fn admit_plain_text<S: Stage>(
     miss: S::Miss,
 ) -> Option<()> {
     for argument in arguments {
-        let string = is_direct_string(stage, argument);
+        let string = is_kind(stage, argument, Kind::DirectString);
         stage.guard(string, miss)?;
     }
     Some(())
@@ -289,19 +306,21 @@ pub fn concrete_plain(row: Option<HostRow>, arguments: &[Value]) -> Option<u32> 
         .iter()
         .skip(usize::from(bound))
         .map(|value| value.to_bits());
-    admit_plain_text(&mut super::Concrete::new(std::ptr::null()), words, ()).map(|()| plain)
+    admit_plain_text(&mut super::Concrete::new(), words, ()).map(|()| plain)
 }
 
 #[cfg(not(stencil_build))]
 #[cold]
-/// The function `program` compiled for the chunk of literal text `text`: the
-/// closure runtime `load(text)` answers, its `_ENV` the realm's global table.
-pub fn literal_chunk(program: &crate::ResidualProgram, text: &str) -> Option<u32> {
+/// The global function of file `file` compiled for the chunk of literal text `text` (a text id of
+/// `set`): the closure runtime `load(text)` answers, its `_ENV` the realm's global table.
+pub fn literal_chunk(set: &ProgramSet<'_>, file: usize, text: TextId) -> Option<u32> {
+    let text = set.text_of(text)?;
+    let program = set.program(file);
     (0..program.function_count())
         .find(|&index| {
             let function = program.function(index);
             function.parent.is_none()
-                && function.name.and_then(|atom| program.atoms.get(atom as usize)) == Some(text)
+                && function.name.and_then(|atom| program.atoms.get(atom.index())) == Some(text)
         })
-        .map(|index| index as u32)
+        .map(|index| set.global(file, index as u32))
 }

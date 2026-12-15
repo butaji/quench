@@ -5,29 +5,32 @@ use super::{Value, Vm};
 impl Vm {
     /// Append an own data element to an unexposed dense array. No guest code runs.
     pub(super) fn append_fresh_array_element(&mut self, array: Value, value: Value) -> usize {
-        let Some(length) = self.heap.grow_array_elements(array, |elements, arena| {
-            elements.push(arena, value);
-            elements.len(arena)
-        }) else {
+        let Some(grown) = self.heap.array_mutation(array).map(|mut edge| edge.push_element(value)) else {
             unreachable!("fresh array owner remains an array");
         };
-        length
+        self.heap.charge_grown_elements(grown);
+        self.heap
+            .indexed_element_len(array)
+            .expect("fresh array owner remains an array")
     }
 
     /// Store element `index` of a dense array no guest code reaches, at most one past its
     /// end: its own data property, every element a default one. The store passes the write
     /// barrier, since the array may have been promoted while guest code ran.
     ///
-    /// An element inside the array's storage is one store (`UniqueElements::set`), inlined into
+    /// An element inside the array's storage is one store (`Mutation::write_element`), inlined into
     /// each step; only the growth past the end (`grow_fresh_array_element`) is out of line.
     #[inline(always)]
     pub(super) fn store_fresh_array_element(&mut self, array: Value, index: usize, value: Value) {
-        let Some((elements, arena)) = self.heap.array_elements_and_arena(array) else {
+        let Some(len) = self.heap.indexed_element_len(array) else {
             unreachable!("fresh array owner remains an array");
         };
-        if index < elements.len(arena) {
+        if index < len {
             // In place where the backing takes it: `hole_array`'s double holes stay unwidened.
-            super::index::set_dense_element(elements, arena, index, value);
+            let Some(mut edge) = self.heap.array_mutation(array) else {
+                unreachable!("fresh array owner remains an array");
+            };
+            edge.write_element(index, value);
         } else {
             self.grow_fresh_array_element(array, index, value);
         }
@@ -38,18 +41,14 @@ impl Vm {
     #[cold]
     #[inline(never)]
     fn grow_fresh_array_element(&mut self, array: Value, index: usize, value: Value) {
-        let Some((elements, arena)) = self.heap.array_elements_and_arena(array) else {
-            unreachable!("fresh array owner remains an array");
-        };
-        let elements = super::index::mutable_array_elements(elements, arena);
         debug_assert_eq!(
-            index,
-            elements.len(arena),
+            Some(index),
+            self.heap.indexed_element_len(array),
             "a fresh array grows by one element at a time"
         );
-        let capacity = elements.capacity(arena);
-        elements.push(arena, value);
-        let grown = elements.capacity(arena) - capacity;
-        self.heap.charge_payload_growth(grown * size_of::<Value>());
+        let Some(grown) = self.heap.array_mutation(array).map(|mut edge| edge.push_element(value)) else {
+            unreachable!("fresh array owner remains an array");
+        };
+        self.heap.charge_grown_elements(grown);
     }
 }

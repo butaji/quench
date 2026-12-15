@@ -1,10 +1,10 @@
 //! A fresh, uniformly filled sequence has no observable identity if all
 //! its uses are local element operations. A sole terminal call may transfer
 //! this ownership before the first access, including the initial contents.
+use super::prepared::isolated;
 use super::{
     Abstract, Body, DecodeContext, Effect, ResidualProgram, Slot, Solved, Type, views::single,
 };
-use super::prepared::isolated;
 use crate::ValueType;
 use crate::bytecode::{Op, Register, WideInstruction};
 use crate::compile::liveness::{RegisterSet, transfer};
@@ -84,7 +84,7 @@ fn candidate<'a>(
         return None;
     }
     let local = crate::staged::lifetime::activation(stage, solved, site)?;
-    let owner = local.owner();
+    let (owner, _) = local.origin()?;
     let creator = unique_owner(solved, owner)?;
     let start = pc as usize;
     let function = program.function(owner as usize);
@@ -142,18 +142,17 @@ impl Sequence<'_> {
         };
         let f = program.function(body.source as usize);
         let pc = self.fill.end - 1;
-        let Some(Row::CountedLoop {
-            window, register, ..
-        }) = Row::decode(f.instruction_at(pc), DecodeContext::EMPTY)
-        else {
+        use crate::staged::counted_loop::{CountedLoop, LoopPhase};
+        let Some(edge) = CountedLoop::decode(f.instruction_at(pc)) else {
+            return;
+        };
+        let LoopPhase::Step { register } = edge.phase else {
             return;
         };
         let Some(source) = &self.sources[body.source as usize] else {
             return;
         };
-        let mut changed = (0..crate::bytecode::LOOP_WINDOW_LEN)
-            .map(|offset| window + offset)
-            .chain([register]);
+        let mut changed = edge.window.registers().into_iter().chain([register]);
         if changed.all(|r| source.dead_at(program, body.source, self.fill.end, r)) {
             uses.edits.push((self.creator, pc, Effect::Virtual));
         }
@@ -181,7 +180,7 @@ impl Sequence<'_> {
         let function = program.function(body.source as usize);
         if function.instruction_at(pc).op() != Op::LoadConst
             || body.before[pc].as_ref()?.effect.is_some()
-            || !stage.once_per_frame(body.source, pc as u32)
+            || !stage.allocated_per_activation(body.source, pc as u32)
         {
             return None;
         }
@@ -241,7 +240,7 @@ impl Scan<'_> {
                 if single(self.stage, slot)? != self.seq.site {
                     return None;
                 }
-                self.accept(uses, pc, instruction, row, r.try_into().ok()?)?;
+                self.accept(uses, pc, instruction, row, Register::from_raw(r.try_into().ok()?))?;
             }
         }
         Some(())
@@ -292,7 +291,7 @@ impl Scan<'_> {
         row: &Snapshot,
         reg: Register,
     ) -> Option<Effect> {
-        let slot = |r: Register| row.slots[usize::from(r)];
+        let slot = |r: Register| row.slots[(r).index()];
         let (key, write) = match op {
             Row::ElementWrite {
                 base, key, value, ..
@@ -339,7 +338,7 @@ impl Scan<'_> {
         if register != dst
             || self.body.leaders.contains(pc)
             || row.effect.is_some()
-            || row.slots[usize::from(dst)].ty != Type::language(ValueType::Boolean)
+            || row.slots[(dst).index()].ty != Type::language(ValueType::Boolean)
         {
             return None;
         }
@@ -364,7 +363,7 @@ impl Uses {
         for (index, pc, effect) in self.edits {
             let body = solved[index].as_mut().unwrap();
             if let Effect::Predicate(dst) = effect {
-                body.before[pc].as_mut().unwrap().slots[usize::from(dst)] =
+                body.before[pc].as_mut().unwrap().slots[(dst).index()] =
                     Slot::of_ints(IntRange { min: 0, max: 1 });
             }
             body.before[pc].as_mut().unwrap().effect = Some(effect);

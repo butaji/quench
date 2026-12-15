@@ -2,13 +2,17 @@ use super::*;
 
 /// The seeds at one core (`CompileWallShare` a whole compile), no invalidations, λ at its prior, μ at 1.
 fn seeds() -> (CostTable, Prices) {
-    let table = CALIBRATED.with(CostKind::CompileWallShare, PER_MILLE);
+    let table = CALIBRATED.with_per_mille(CostKind::CompileWallShare, PER_MILLE);
     let prices = Prices {
-        lambda_milli: 43 * PER_MILLE,
+        lambda: IrPerByte::measured_milli(43 * PER_MILLE),
         mu_milli: PER_MILLE,
         p_permille: [0; DependencyClass::COUNT],
     };
     (table, prices)
+}
+
+fn runs(count: u64) -> Runs {
+    Runs::measured(count)
 }
 
 #[test]
@@ -17,10 +21,10 @@ fn a_body_pays_its_entry_from_its_saving() {
     // n = 100: saving = 20 x 100 - 1320 = 680; R = 92032 x 100 / 680 = 13534.1, rounded up.
     let (table, prices) = seeds();
     let body = |ops| Unit::body(ops, DependencyClass::Shape);
-    assert_eq!(threshold(&table, &prices, body(100), Depth::Zero, Depth::Stencil), 13535);
+    assert_eq!(threshold(&table, &prices, body(100), Depth::Zero, Depth::Stencil), runs(13535));
     // n = 66: 20 x 66 = 1320 is exactly the entry, so nothing is saved; n = 65 saves less than its entry.
-    assert_eq!(threshold(&table, &prices, body(66), Depth::Zero, Depth::Stencil), u64::MAX);
-    assert_eq!(threshold(&table, &prices, body(65), Depth::Zero, Depth::Stencil), u64::MAX);
+    assert_eq!(threshold(&table, &prices, body(66), Depth::Zero, Depth::Stencil), Runs::MAX);
+    assert_eq!(threshold(&table, &prices, body(65), Depth::Zero, Depth::Stencil), Runs::MAX);
 }
 
 #[test]
@@ -31,9 +35,9 @@ fn the_full_depth_threshold_is_the_formula_at_the_seeds() {
     // = 7299.5, rounded up.
     let (table, prices) = seeds();
     let body = |ops| Unit::body(ops, DependencyClass::Shape);
-    assert_eq!(threshold(&table, &prices, body(1000), Depth::Stencil, Depth::Full), 16173);
-    assert_eq!(threshold(&table, &prices, body(100), Depth::Zero, Depth::Full), 7300);
-    assert_eq!(threshold(&table, &prices, body(100), Depth::Full, Depth::Zero), 0);
+    assert_eq!(threshold(&table, &prices, body(1000), Depth::Stencil, Depth::Full), runs(16173));
+    assert_eq!(threshold(&table, &prices, body(100), Depth::Zero, Depth::Full), runs(7300));
+    assert_eq!(threshold(&table, &prices, body(100), Depth::Full, Depth::Zero), Runs::ZERO);
 }
 
 #[test]
@@ -41,8 +45,8 @@ fn a_region_pays_its_entry_from_its_trips() {
     // Zero->Stencil, n = 10: one trip saves 20 x 10 = 200 < RegionEntry 560, so the region never pays; eight trips
     // save 20 x 10 x 8 - 560 = 1040 per entry: R = 92032 x 10 / 1040 = 884.9, rounded up.
     let (table, prices) = seeds();
-    assert_eq!(threshold(&table, &prices, Unit::region(10, 1), Depth::Zero, Depth::Stencil), u64::MAX);
-    assert_eq!(threshold(&table, &prices, Unit::region(10, 8), Depth::Zero, Depth::Stencil), 885);
+    assert_eq!(threshold(&table, &prices, Unit::region(10, runs(1)), Depth::Zero, Depth::Stencil), Runs::MAX);
+    assert_eq!(threshold(&table, &prices, Unit::region(10, runs(8)), Depth::Zero, Depth::Stencil), runs(885));
 }
 
 #[test]
@@ -50,7 +54,8 @@ fn the_seeds_skip_the_stencil_when_the_full_depth_is_allowed() {
     // 2 x 13535 >= 7300: a body with 7300 entries goes straight to full facts (n = 100).
     let (table, prices) = seeds();
     let unit = Unit::body(100, DependencyClass::Shape);
-    let next = |runs, cap| next_depth(&table, &prices, unit, Depth::Zero, runs, cap);
+    let gate = Gate::of(&table, &prices, unit);
+    let next = |count, cap| gate.next(Depth::Zero, runs(count), cap);
     assert_eq!(next(7299, DepthCap(Depth::Full)), Depth::Zero);
     assert_eq!(next(7300, DepthCap(Depth::Full)), Depth::Full);
 }
@@ -59,7 +64,8 @@ fn the_seeds_skip_the_stencil_when_the_full_depth_is_allowed() {
 fn a_cap_below_full_keeps_the_stencil_step() {
     let (table, prices) = seeds();
     let unit = Unit::body(100, DependencyClass::Shape);
-    let next = |runs| next_depth(&table, &prices, unit, Depth::Zero, runs, DepthCap::B_JIT);
+    let gate = Gate::of(&table, &prices, unit);
+    let next = |count| gate.next(Depth::Zero, runs(count), DepthCap::B_JIT);
     assert_eq!(next(13534), Depth::Zero);
     assert_eq!(next(13535), Depth::Stencil);
 }
@@ -68,7 +74,8 @@ fn a_cap_below_full_keeps_the_stencil_step() {
 fn a_stencil_moves_to_full_at_its_own_threshold() {
     let (table, prices) = seeds();
     let unit = Unit::body(1000, DependencyClass::Shape);
-    let next = |runs| next_depth(&table, &prices, unit, Depth::Stencil, runs, DepthCap::DEFAULT);
+    let gate = Gate::of(&table, &prices, unit);
+    let next = |count| gate.next(Depth::Stencil, runs(count), DepthCap::DEFAULT);
     assert_eq!(next(16172), Depth::Stencil);
     assert_eq!(next(16173), Depth::Full);
 }
@@ -80,10 +87,10 @@ fn invalidations_of_a_class_raise_its_threshold() {
     let (table, prices) = seeds();
     let feedback = Prices { p_permille: [PER_MILLE, 0, 0], ..prices };
     let unit = Unit::body(100, DependencyClass::Feedback);
-    assert_eq!(threshold(&table, &prices, unit, Depth::Zero, Depth::Stencil), 13535);
-    assert_eq!(threshold(&table, &feedback, unit, Depth::Zero, Depth::Stencil), 20593);
+    assert_eq!(threshold(&table, &prices, unit, Depth::Zero, Depth::Stencil), runs(13535));
+    assert_eq!(threshold(&table, &feedback, unit, Depth::Zero, Depth::Stencil), runs(20593));
     let shaped = Unit::body(100, DependencyClass::Shape);
-    assert_eq!(threshold(&table, &feedback, shaped, Depth::Zero, Depth::Stencil), 13535);
+    assert_eq!(threshold(&table, &feedback, shaped, Depth::Zero, Depth::Stencil), runs(13535));
 }
 
 #[test]
@@ -92,5 +99,21 @@ fn a_startup_multiplier_delays_the_promotion() {
     let (table, prices) = seeds();
     let unit = Unit::body(100, DependencyClass::Shape);
     let startup = Prices { mu_milli: 2 * PER_MILLE, ..prices };
-    assert_eq!(threshold(&table, &startup, unit, Depth::Zero, Depth::Stencil), 27069);
+    assert_eq!(threshold(&table, &startup, unit, Depth::Zero, Depth::Stencil), runs(27069));
+}
+
+#[test]
+fn more_work_never_revokes_entry_repayment() {
+    let (table, _) = seeds();
+    let body = |ops| Unit::body(ops, DependencyClass::Shape);
+    let saving = |ops| entry_saving(&table, body(ops), Depth::Zero, Depth::Stencil);
+    assert_eq!(saving(66), None);
+    assert_eq!(saving(67), Some(Ir(20)));
+    let boundary = u64::MAX / 20;
+    assert_eq!(saving(boundary + 1), Some(Ir(boundary * 20 - 1300)));
+    assert_eq!(saving(u64::MAX), Some(Ir(u64::MAX)));
+    let mut unit = body(u64::MAX);
+    unit.trips = Runs::MAX;
+    assert_eq!(entry_saving(&table, unit, Depth::Zero, Depth::Full), Some(Ir(u64::MAX)));
+    assert_eq!(entry_saving(&table, unit, Depth::Full, Depth::Zero), None);
 }

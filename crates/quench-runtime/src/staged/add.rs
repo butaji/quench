@@ -13,13 +13,12 @@
 //! planner (`add_plan`) decides which form can take the add and the row never grows storage. Any
 //! other add is the VM's, which allocates and grows.
 
-use super::entry::direct_record;
-use super::object::{Form, plain_payload, proto_link};
+use super::object::{Form, direct_object_record, plain_payload, proto_link};
 use super::region::Region;
 use super::slot_store::store_slot;
-use super::{Stage, StagedRecordSpace};
+use super::{ArenaStage, Stage, StagedRecordSpace};
 use crate::heap::NATIVE_OBJECT_LAYOUT as OBJECT;
-use crate::typed_ir::Representation;
+use crate::typed_ir::{Rep, Type};
 
 /// One resolved transition as the words a stage computes on: the layout id the object must hold,
 /// the layout id it moves to, and the slot the value takes, which is the storage length of the
@@ -85,17 +84,17 @@ fn admitted_gated<S: Stage, const HELD: bool>(
     Some(payload)
 }
 
-/// Writes `value` at the slot of `edge` in the admitted object `record` (whose payload is
-/// `payload`) and moves it to the edge's after-shape. The value is written before the shape, so no
+/// Writes `value`, of type `fact`, at the slot of `edge` in the admitted object `record` (whose payload
+/// is `payload`) and moves it to the edge's after-shape. The value is written before the shape, so no
 /// reader sees a shape without its slot; the transition retires no shape reader because only an
 /// object with extras, which a prototype or holder has, is read through one.
 #[inline(always)]
-pub(super) fn write_added<S: Stage>(
+pub(super) fn write_added<S: ArenaStage>(
     stage: &mut S,
     record: S::Word,
     payload: S::Word,
     edge: Edge<S::Word>,
-    form: Form,
+    (form, fact): (Form, Type),
     value: S::Word,
     miss: S::Miss,
 ) -> Option<()> {
@@ -105,7 +104,8 @@ pub(super) fn write_added<S: Stage>(
         payload,
         edge.slot,
         form,
-        (value, Representation::Tagged),
+        fact,
+        (value, Rep::Tagged),
         miss,
     )?;
     stage.store_u32(
@@ -117,18 +117,18 @@ pub(super) fn write_added<S: Stage>(
     Some(())
 }
 
-/// Adds `value` at the slot of `edge` to the object record at `record` (id `record_id`) and moves
-/// it to the edge's after-shape, where it holds the before-shape, is extensible and plain, the
+/// Adds `value`, of type `fact`, at the slot of `edge` to the object record at `record` (id `record_id`)
+/// and moves it to the edge's after-shape, where it holds the before-shape, is extensible and plain, the
 /// store gate admits the write and `form` holds its values; `None` (leaving at `miss`, before any
 /// write) otherwise. Where `HELD`, the after-shape's slot observation already holds the value
 /// (`Heap::add_observation_holds`), so the barrier's log alone gates the write (`admitted_gated`).
 #[inline(always)]
-pub(crate) fn add_property<S: Stage, const HELD: bool>(
+pub(crate) fn add_property<S: ArenaStage, const HELD: bool>(
     stage: &mut S,
     record: S::Word,
     record_id: S::Word,
     edge: Edge<S::Word>,
-    form: Form,
+    (form, fact): (Form, Type),
     value: S::Word,
     miss: S::Miss,
 ) -> Option<()> {
@@ -141,33 +141,30 @@ pub(crate) fn add_property<S: Stage, const HELD: bool>(
         value,
         miss,
     )?;
-    write_added(stage, record, payload, edge, form, value, miss)
+    write_added(stage, record, payload, edge, (form, fact), value, miss)
 }
 
-/// `add_property` for the object word `object` of the record table at `records`, the way a
-/// compiled site holds it: the word is a direct object (else `None`, leaving at `miss`), and where
+/// `add_property` for the object word `object`, the way a compiled site holds it: the word is a direct object (else `None`, leaving at `miss`), and where
 /// `link` is given (an add the prototype chain can intercept, whose chain proof the code holds as
 /// a Stable fact for exactly that prototype) the object's prototype link is it. The chain's own
 /// shapes are not read: a change to the layout of a prototype on it retires the code
-/// (`Heap::subscribe_prototype_chain`), so only what varies per receiver, its link, is tested.
+/// (`Heap::record_prototype_chain`), so only what varies per receiver, its link, is tested.
 #[inline(always)]
-pub(crate) fn site_add<S: Stage>(
+pub(crate) fn site_add<S: ArenaStage>(
     stage: &mut S,
-    records: S::Word,
     object: S::Word,
     (edge, link): (Edge<S::Word>, Option<S::Word>),
     form: Form,
     value: S::Word,
     miss: S::Miss,
 ) -> Option<()> {
-    let present = stage.ne_imm(records, 0u32);
-    stage.guard(present, miss)?;
-    let (id, record) = direct_record(stage, records, object, miss)?;
+    let (id, record) = direct_object_record(stage, object, miss)?;
     if let Some(link) = link {
         let held = proto_link(stage, record);
         let moved = stage.sub(held, link);
         let same = stage.eq_imm(moved, 0u32);
         stage.guard(same, miss)?;
     }
-    add_property::<S, false>(stage, record, id, edge, form, value, miss)
+    // A row holds no slot type: its edge is words, and a stencil's fact must be a constant (`Type::ANY`).
+    add_property::<S, false>(stage, record, id, edge, (form, Type::ANY), value, miss)
 }

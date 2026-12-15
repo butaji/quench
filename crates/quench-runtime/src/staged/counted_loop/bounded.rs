@@ -52,7 +52,7 @@ struct Counter<W> {
 fn counter<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
-    window: Window,
+    window: LoopWindow,
 ) -> Option<Counter<S::Word>> {
     let current = frame.available_int(stage, Operand::register(window.counter()))?;
     let remaining = if frame.tagged_number_fact().is_some() {
@@ -70,27 +70,26 @@ fn counter<S: NumericStage, F: ArithFrame<S>>(
 
 #[cfg_attr(stencil_build, inline(always))]
 #[cfg_attr(not(stencil_build), inline)]
-pub(super) fn integer_window<S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn integer_window<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     phase: LoopPhase,
-    visible: Register,
-    window: Window,
+    window: LoopWindow,
 ) -> Option<Step<S::Word, F::Control>> {
     let counter = counter(stage, frame, window)?;
     let limit = frame.available_int(stage, Operand::register(window.limit()))?;
     let stride = frame.available_int(stage, Operand::register(window.step()))?;
     let (next, within) = bounded(stage, phase, counter.current, limit, stride)?;
-    refine_counter::<S, F>(frame, phase, visible, window);
-    if phase == LoopPhase::Step {
+    refine_counter::<S, F>(frame, phase, window);
+    if let LoopPhase::Step { register } = phase {
         if let Some(count) = counter.remaining {
             decrement(stage, frame, window.remaining(), count);
         }
         let value = frame.int_result(stage, next.word());
         frame.write(stage, window.counter(), value, frame.int_fact());
-        frame.write(stage, visible, value, frame.int_fact());
+        frame.write(stage, register, value, frame.int_fact());
     }
-    let taken = if phase == LoopPhase::Prep {
+    let taken = if matches!(phase, LoopPhase::Prep { .. }) {
         stage.not(within)
     } else {
         within
@@ -156,8 +155,8 @@ fn evaluate<S: NumericStage, const UP: bool>(
     test: Within<S::Word, UP>,
 ) -> (IntOf<S>, S::Cond) {
     match phase {
-        LoopPhase::Prep => test.run(stage, current, &mut ()),
-        LoopPhase::Step => seq(Advance(stride), test).run(stage, current, &mut ()),
+        LoopPhase::Prep { .. } => test.run(stage, current, &mut ()),
+        LoopPhase::Step { .. } => seq(Advance(stride), test).run(stage, current, &mut ()),
     }
 }
 
@@ -204,7 +203,7 @@ mod tests {
     }
 
     fn check<const UP: bool>(initial: i32, step: i32, stop: i32) {
-        let mut concrete = Concrete::new(std::ptr::null());
+        let mut concrete = Concrete::new();
         let mut facts = Abstract::default();
         let (value, taken) = observe::<_, UP>(&mut concrete, initial, step, stop);
         let (word, branch) = observe::<_, UP>(&mut facts, initial, step, stop);
@@ -231,11 +230,11 @@ mod tests {
 
     #[test]
     fn admission_rejects_zero_stride_and_an_overflowing_last_increment() {
-        let mut stage = Concrete::new(std::ptr::null());
+        let mut stage = Concrete::new();
         for (end, stride) in [(0, 0), (i32::MAX, 1), (i32::MIN, -1)] {
             let bound = Int32::constant(&mut stage, end);
             let step = Int32::constant(&mut stage, stride);
-            assert!(bounded(&mut stage, LoopPhase::Step, bound, bound, step).is_none());
+            assert!(bounded(&mut stage, LoopPhase::Step { register: Register::from_raw(0) }, bound, bound, step).is_none());
         }
     }
 }

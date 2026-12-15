@@ -45,7 +45,7 @@ impl Local {
             return None;
         }
         let base = self.data.as_mut_ptr() as u64;
-        let mut concrete = Concrete::new(std::ptr::null());
+        let mut concrete = Concrete::new();
         let index = u64::from(index);
         if access.write() {
             let slot = frame.slot(reg);
@@ -55,7 +55,7 @@ impl Local {
             bits.write(&mut concrete, base, index, slot.presence().known()?);
         } else {
             let bit = bits.read(&mut concrete, base, index);
-            frame.slots[usize::from(reg)] = Slot::of_ints(IntRange::singleton(bit as i32));
+            frame.slots[(reg).index()] = Slot::of_ints(IntRange::singleton(bit as i32));
         }
         Some(())
     }
@@ -202,8 +202,8 @@ impl Run {
                 singleton(self.frame.operand_slot(operand)?)?;
             }
         }
-        if let Row::CountedLoop { window, .. } = &row {
-            let range = crate::staged::counted_loop::Window(*window);
+        if let Row::CountedLoop(edge) = &row {
+            let range = edge.window;
             for register in [range.counter(), range.limit(), range.step()] {
                 singleton(self.frame.slot(register))?;
             }
@@ -233,7 +233,7 @@ impl Run {
         for operand in operands {
             singleton(self.frame.operand_slot(operand)?)?;
         }
-        Some(Row::Number(op.by_facts(|_| true, false)))
+        Some(Row::Number(op.by_facts(|_| true, None)))
     }
 
     fn result(&self, register: Register) -> Option<Slot> {
@@ -261,7 +261,7 @@ fn admitted(row: &Row, effect: Option<Effect>, pc: usize) -> bool {
                 | Row::Move { .. }
                 | Row::Number(_)
                 | Row::Equality { .. }
-                | Row::CountedLoop { .. }
+                | Row::CountedLoop(_)
                 | Row::Jump
                 | Row::CompareJump { .. }
                 | Row::Return { .. }
@@ -332,7 +332,12 @@ pub(super) fn narrow<R: Reduction>(
     fresh.host_names = stage.host_names.clone();
     let mut calls = super::Calls::new(program.functions.len(), true);
     calls.fixed.clone_from(&constants);
-    let mut next = super::propagate(&mut fresh, program, context, entry, calls);
+    let mut next = super::propagate(
+        &mut fresh,
+        &super::ProgramSet::single(program, context),
+        entry,
+        calls,
+    );
     super::sequences::scalarize(&mut fresh, program, context, &next.bodies, &mut next.solved);
     replace_calls(program, context, &mut next.solved, &constants);
     if !fresh.escaped() {
@@ -394,7 +399,7 @@ impl Memory {
         else {
             return false;
         };
-        let Some(receiver) = super::views::single(stage, entry.slot(0)) else {
+        let Some(receiver) = super::views::single(stage, entry.slot(Register::from_raw(0))) else {
             return false;
         };
         let inside = |body| store.visited.contains(body);
@@ -410,7 +415,7 @@ impl Memory {
             && store.writes.iter().all(|atom| {
                 solution
                     .readers
-                    .observers(receiver, atom as u32)
+                    .observers(receiver, crate::bytecode::Atom::from_raw(atom as u32))
                     .all(inside)
             })
     }

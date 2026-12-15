@@ -1,6 +1,7 @@
 //! Lane metadata made only once a reader needs it: interpreted execution keeps what the
 //! interpreter reads, not what a tier it never runs would.
 use super::*;
+use crate::compiled::lane_words::code_memo;
 
 #[quench_macros::ext(DispatchFastOnDemandMetadataVm)]
 impl Vm {
@@ -22,20 +23,19 @@ impl Vm {
 /// (`PendingGeneralCall::completion`), and a caller the general path runs without a view
 /// (`ProgramStore::entry_lane_view` deferred it) resumes there, rather than deriving a view of
 /// every instruction of a function that may run once (mandreel's `global_init`: 614K records,
-/// 14 MB; babylonjs's module scope: 124K records, each iteration). Where a return already
-/// `retired`, only a caller that loops takes its view here; any other frame returns at its
-/// call record on the general path (`frame_return`).
+/// 14 MB; babylonjs's module scope: 124K records, each iteration). Only a caller that loops
+/// takes its view here; any other frame returns at its call record on the general path
+/// (`frame_return`).
 pub(crate) fn completes_return_in_lane(
     cx: *mut LaneContext,
     call: &PendingGeneralCall,
     frame: usize,
-    retired: bool,
 ) -> bool {
     let vm = unsafe { vm(cx) };
     call.caller + 1 == frame
         && frame + 1 == vm.frames.len()
         && !call.completion.completes_on_general_path()
-        && (!caller_runs_general(cx, call) || retired && caller_loops(cx, call))
+        && (!caller_runs_general(cx, call) || caller_loops(cx, call))
 }
 
 /// Whether `call`'s caller runs without a derived view, so the general path runs it. A caller
@@ -143,7 +143,8 @@ fn late_callee_in_loops(
     if direct_callee_in_lane(vm, caller, function, 0, argc, *target).is_none() {
         return false;
     }
-    caller.respecialize();
+    // SAFETY: the context's code memo is read and moved on this thread, as `LaneView::respecialize` requires.
+    caller.respecialize(unsafe { code_memo(cx) });
     let (pc, region) = (
         unsafe { pc_in_view(caller.records(), ip) } as u32,
         unsafe { (*cx).region_payload } != 0,
@@ -153,6 +154,7 @@ fn late_callee_in_loops(
         .iter()
         .filter(|site| region && (site.header..=site.backedge).contains(&pc))
         .fold(false, |left, site| {
-            site.tier.borrow_mut().late_callee(site.tiers) | left
+            // SAFETY: as `caller.respecialize`; each transition borrows the code memo alone.
+            site.tier.borrow_mut().late_callee(unsafe { code_memo(cx) }, site) | left
         })
 }

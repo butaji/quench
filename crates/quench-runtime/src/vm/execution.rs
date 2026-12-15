@@ -208,7 +208,7 @@ impl Vm {
     /// The VM is never used or dropped again, so each field read here is dropped exactly once
     /// and the rest are never dropped.
     pub(crate) unsafe fn end_for_process_exit(&mut self) {
-        if self.programs.js_jit_diagnostics_enabled() {
+        if self.programs.js_jit_diagnostics_enabled().is_on() {
             eprintln!("{}", self.field_site_report());
             self.report_js_jit();
             // SAFETY: the caller never accesses the ended VM again.

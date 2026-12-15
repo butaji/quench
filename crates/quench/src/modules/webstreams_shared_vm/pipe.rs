@@ -11,6 +11,7 @@ use super::{
     settle_undefined, slots, state_of, this_state, throw, upon,
 };
 use crate::modules::host_members::members;
+use crate::modules::util_shared_vm::validate_abort_signal;
 use quench_runtime::{RootId, RootedError};
 
 #[path = "pipe/dispatch.rs"]
@@ -30,26 +31,14 @@ use watchers::*;
 members!(
     Member,
     "webPipe",
-    [
-        StepReady,
-        StepFailed,
-        Stepped,
-        RunFailed,
-        WaitWritten,
-        WaitSettled,
-        WaitFailed,
-        ShutdownWritten,
-        ShutdownFailed,
-        ActionDone,
-        ActionFailed,
-        SourceErrored,
-        DestErrored,
-        SourceClosed,
-        Nop,
-        Abort,
-        AllFulfilled,
-        AllRejected,
-    ]
+    PipeRoute,
+    {
+        Step(StepMember) [StepReady, StepFailed, Stepped, RunFailed],
+        Wait(WaitMember) [WaitWritten, WaitSettled, WaitFailed],
+        Shutdown(ShutdownMember) [ShutdownWritten, ShutdownFailed, ActionDone, ActionFailed],
+        Watch(WatchMember) [SourceErrored, DestErrored, SourceClosed, Nop, Abort],
+        All(AllMember) [AllFulfilled, AllRejected],
+    }
 );
 
 /// A pipe's state: Node's `readableStreamPipeTo` closure variables.
@@ -89,10 +78,6 @@ impl Action {
     ];
 }
 
-fn validate_signal(c: &mut Context<'_>, signal: RootId) -> Done {
-    crate::modules::util_shared_vm::validate_abort_signal(c, signal, "options.signal")
-}
-
 /// The validated `(preventClose, preventAbort, preventCancel, signal)` of pipe options.
 fn pipe_options(
     c: &mut Context<'_>,
@@ -104,7 +89,7 @@ fn pipe_options(
     let prevent_cancel = optional(c, options, PREVENT_CANCEL)?;
     let prevent_close = optional(c, options, PREVENT_CLOSE)?;
     let signal = optional(c, options, SIGNAL)?;
-    validate_signal(c, signal)?;
+    validate_abort_signal(c, signal, "options.signal")?;
     let prevent_abort = c.truthy_rooted(prevent_abort)?;
     let prevent_cancel = c.truthy_rooted(prevent_cancel)?;
     let prevent_close = c.truthy_rooted(prevent_close)?;

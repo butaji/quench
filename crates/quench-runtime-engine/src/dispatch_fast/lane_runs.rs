@@ -10,13 +10,13 @@ impl Vm {
         let Some(code) = self.programs.residual(program) else {
             return std::ptr::null();
         };
-        if !self.execution.runs_lane || !self.may_run_in_lane(program, code) {
+        if !self.profile.runs_lane || !self.may_run_in_lane(program, code) {
             return std::ptr::null();
         }
         // A Wasm function that may loop, or one of a program with an AOT image, gets its view at entry; any
         // other derives it once a loop turns hot (`Vm::note_back_edge`).
         let image = self.holds_ahead_image(program, code);
-        self.programs.entry_lane_view(program, function, |code| image || may_loop(code), |code, constants, kind, live, sites| crate::ahead_runner::view_in_lane(self, function, code, constants, kind, live, sites, image, &|pc| self.site_placement(program, function, pc), &|columns| self.queue_placements(program, function, columns)))
+        self.programs.entry_lane_view(program, function, |code| image || may_loop(code), |code, constants, kind, typed, live, sites| crate::ahead_runner::view_in_lane(self, function, code, constants, kind, typed, live, sites, image, &|pc| self.site_placed(program, function, pc), &|columns| self.queue_placements(program, function, columns)))
             .unwrap_or(std::ptr::null())
     }
 
@@ -189,7 +189,7 @@ impl Vm {
         let _stack = quench_runtime::stack::StackGuard::enter().ok()?;
         // A collection since the lane entered retires the targets it resolved.
         self.lane_stack
-            .enter_generation((self.cache_epochs.gc, self.realm.globals));
+            .enter_generation(self.realm.globals);
         let (target, crosses) = native_callback_target_in_lane(cx, callee)?;
         let this = call_this_in_lane(self, &target, receiver)?;
         // SAFETY: as the refusal above: the site's context lives while its native runs.
@@ -243,7 +243,7 @@ impl Vm {
         }
         let _stack = quench_runtime::stack::StackGuard::enter().ok()?;
         self.lane_stack
-            .enter_generation((self.cache_epochs.gc, self.realm.globals));
+            .enter_generation(self.realm.globals);
         let target = script_target_in_lane(cx, callee)?;
         // A callback of another program would enter it from the native's caller's view.
         if target.program() != unsafe { (*cx).program } {

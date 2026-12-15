@@ -17,6 +17,7 @@ use crate::compiled::wasm_stitch::HIGH_HALF_SHIFT;
 use crate::compiled::{CONTEXT_NATIVE_ROOTS, NativeRoots};
 use crate::compiled_ext_traits::*;
 use quench_bjit::padded_holes;
+use quench_runtime::bytecode::Register;
 use quench_bjit::wasm as codes;
 use quench_runtime::bytecode::WideInstruction;
 use quench_runtime::staged::wasm_step::Step;
@@ -48,14 +49,14 @@ fn root_offsets() -> Option<(u32, u32, u32, u32)> {
 }
 
 /// The `ROOT_PUSH` rows holding `registers`, four to a row.
-fn pushes(registers: &[u16]) -> Option<Vec<Planned>> {
+fn pushes(registers: &[Register]) -> Option<Vec<Planned>> {
     let (context, depth, capacity, slots) = root_offsets()?;
     registers
         .chunks(CHUNK)
         .map(|chunk| {
             let mut packed = 0u64;
             for (index, register) in chunk.iter().enumerate() {
-                packed |= u64::from(*register) << (REGISTER_LANE_BITS * index as u32);
+                packed |= u64::from(register.raw()) << (REGISTER_LANE_BITS * index as u32);
             }
             // Holes: the packed registers; the count and the context's pointer to the roots; the
             // depth's and the capacity's offsets; the slots' offset.

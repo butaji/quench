@@ -64,7 +64,13 @@ impl FunctionCompiler<'_, '_> {
             self.emit_with_exits_to(target_depth);
         }
         self.record_finalizer_abrupt_completion();
-        let edge = self.emit(Op::Jump, 0, 0, 0, 0);
+        let edge = self.emit(
+            Op::Jump,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
         let Some(context_index) = context_index else {
             let control = &mut self.controls[index];
             if continue_edge {
@@ -152,9 +158,9 @@ impl FunctionCompiler<'_, '_> {
         }
     }
 
-    pub(in crate::compile::ast) fn patch_edges(&mut self, edges: &[usize], target: u32) {
+    pub(in crate::compile::ast) fn patch_edges(&mut self, edges: &[impl Copy + Into<usize>], target: u32) {
         for edge in edges {
-            self.patch_to(*edge, target);
+            self.patch_to((*edge).into(), target);
         }
     }
 

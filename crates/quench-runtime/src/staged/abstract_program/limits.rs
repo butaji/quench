@@ -4,8 +4,8 @@ use super::{Body, Effect, ResidualProgram, Slot, Solved, prepared::isolated};
 use crate::bytecode::{Op, Register};
 use crate::compile::liveness::{RegisterSet, transfer};
 use crate::staged::abstract_frame::TextPart;
-use crate::staged::counted_loop::{Trips, Window};
-use crate::staged::lifetime::Alloc;
+use crate::staged::counted_loop::{CountedLoop, LoopPhase, LoopWindow, Trips};
+use crate::staged::lifetime::Region;
 use crate::typed_ir::IntRange;
 use crate::vm::operations::BINARY_OP_CONCAT;
 
@@ -43,7 +43,7 @@ struct Plan {
     text: Slot,
     prep: usize,
     copy: usize,
-    window: Window,
+    window: LoopWindow,
     step: usize,
     count: Trips,
     output: Option<(usize, Effect)>,
@@ -65,14 +65,17 @@ impl Proof<'_> {
             return None;
         };
         let result = self.source.code[call].result_register();
-        let text = before.slots[usize::from(input)];
+        let text = before.slots[(input).index()];
         let copy = self.copy(body, call, result)?;
         let stride = copy + 1;
         let prep = stride + 1;
         let code = &self.source.code;
         let start = *code.get(prep)?;
-        let window = Window(start.a());
-        if start.op() != Op::CountedLoopPrep || code[copy].a() != window.limit() {
+        let edge = CountedLoop::decode(start)?;
+        let window = edge.window;
+        if !matches!(edge.phase, LoopPhase::Prep { .. })
+            || code[copy].register_a() != window.limit()
+        {
             return None;
         }
         let step = (start.imm() as usize).checked_sub(1)?;
@@ -106,7 +109,7 @@ impl Proof<'_> {
             .dead_at(self.program, body.source, stride, result)
         {
             plan.output = Some(self.output(body, &plan)?);
-            plan.count.spelling = Some((result, Alloc::of(body.source)));
+            plan.count.spelling = Some((result, Region));
         }
         Some(plan)
     }
@@ -120,14 +123,14 @@ impl Proof<'_> {
         }
         for pc in p.copy + 1..self.source.code.len() {
             let (reads, writes) = self.access(pc);
-            if reads.contains(usize::from(p.result)) {
+            if reads.contains((p.result).index()) {
                 if pc <= p.step || !isolated(self.source, p.call, pc + 1) {
                     return None;
                 }
                 let parts = self.text_parts(body, pc, p.result)?;
                 return Some((pc, Effect::Concatenate(parts)));
             }
-            if writes.contains(usize::from(p.result)) {
+            if writes.contains((p.result).index()) {
                 return None;
             }
             if pc > p.step
@@ -181,10 +184,10 @@ impl Proof<'_> {
         for pc in present..code.len() {
             let ins = code[pc];
             let (reads, writes) = self.access(pc);
-            if reads.contains(usize::from(result)) {
+            if reads.contains((result).index()) {
                 return (ins.op() == Op::Move && ins.register_b() == result).then_some(pc);
             }
-            if writes.contains(usize::from(result))
+            if writes.contains((result).index())
                 || ins.returns_from_frame()
                 || crate::bytecode::instruction_successors(pc, ins).as_slice() != [pc + 1]
             {
@@ -199,14 +202,15 @@ impl Proof<'_> {
         let end = *code.get(p.step)?;
         let head = p.head();
         if p.step < head
-            || end.op() != Op::CountedLoopStep
-            || end.b() != p.window.counter()
+            || !CountedLoop::decode(end).is_some_and(|edge| {
+                matches!(edge.phase, LoopPhase::Step { .. }) && edge.window == p.window
+            })
             || end.imm() as usize != head
             || !isolated(self.source, p.call, p.step + 1)
         {
             return None;
         }
-        self.initialization(body, p, end.a())
+        self.initialization(body, p, end.register_a())
     }
 
     fn initialization(&self, body: &Solved, p: &Plan, visible: Register) -> Option<()> {
@@ -214,16 +218,16 @@ impl Proof<'_> {
         let init = code[p.prep + 1];
         let stride = code[p.prep - 1];
         if init.op() != Op::Move
-            || init.a() != visible
+            || init.register_a() != visible
             || init.register_b() != p.window.counter()
             || stride.op() != Op::LoadConst
-            || stride.a() != p.window.step()
+            || stride.register_a() != p.window.step()
         {
             return None;
         }
         let before = body.before[p.prep].as_ref()?;
         for reg in p.window.halves() {
-            if before.slots[usize::from(reg)].integer_range()? != (IntRange { min: 1, max: 1 }) {
+            if before.slots[(reg).index()].integer_range()? != (IntRange { min: 1, max: 1 }) {
                 return None;
             }
         }
@@ -238,7 +242,7 @@ impl Proof<'_> {
     #[cold]
     fn private(&self, body: &Solved, p: &Plan) -> bool {
         let head = p.head();
-        let visible = self.source.code[p.step].a();
+        let visible = self.source.code[p.step].register_a();
         let dead = |pc, r| self.source.dead_at(self.program, body.source, pc, r);
         if p.window.registers().contains(&visible) || !dead(head, visible) {
             return false;
@@ -247,8 +251,8 @@ impl Proof<'_> {
         for pc in head..p.step {
             let (read, written) = self.access(pc);
             if window
-                .clone()
-                .any(|r| (read | written).contains(usize::from(r)))
+                .into_iter()
+                .any(|r| (read | written).contains((r).index()))
             {
                 return false;
             }
@@ -275,7 +279,7 @@ impl Proof<'_> {
                     return false;
                 }
                 if !(p.prep + 1..=p.step).contains(&pc)
-                    && p.window.registers().chain([visible]).any(|r| !dead(pc, r))
+                    && p.window.registers().into_iter().chain([visible]).any(|r| !dead(pc, r))
                 {
                     return false;
                 }
@@ -313,14 +317,14 @@ impl Plan {
             copy
         };
         for row in rows[call + 1..=last].iter_mut().flatten() {
-            row.slots[usize::from(result)] = text;
+            row.slots[(result).index()] = text;
         }
         for row in rows[prep - 1..=step].iter_mut().flatten() {
-            row.slots[usize::from(window.limit())] = text;
+            row.slots[window.limit().index()] = text;
         }
         for row in rows[prep + 1..=step].iter_mut().flatten() {
             for reg in window.halves() {
-                row.slots[usize::from(reg)] = Slot::of_ints(IntRange::FULL);
+                row.slots[(reg).index()] = Slot::of_ints(IntRange::FULL);
             }
         }
         rows[prep + 1].as_mut().unwrap().effect = Some(Effect::Virtual);

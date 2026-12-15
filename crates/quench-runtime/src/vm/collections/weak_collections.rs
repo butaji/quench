@@ -1,5 +1,6 @@
 //! Map and Set builtins: weak collections.
 
+use super::collection_construction::KeyedCtor;
 use super::*;
 
 impl Vm {
@@ -24,27 +25,34 @@ impl Vm {
         args: &[Value],
         new_target: Value,
     ) -> Result<Value, JsError> {
+        let ctor = match native {
+            Native::WeakMap => KeyedCtor::WeakMap,
+            Native::WeakSet => KeyedCtor::WeakSet,
+            _ => return Err(JsError("invalid weak collection constructor".into())),
+        };
         let prototype = self.prototype_from_new_target(p, new_target, |vm, p, realm| {
-            let (name, intrinsic) = if native == Native::WeakMap {
+            let (name, intrinsic) = if ctor == KeyedCtor::WeakMap {
                 ("WeakMap", vm.proto.weak_map)
             } else {
                 ("WeakSet", vm.proto.weak_set)
             };
             vm.realm_constructor_prototype(p, realm, name, Some(intrinsic))
         })?;
-        let cell = match native {
-            Native::WeakMap => Cell::WeakMap {
+        let cell = match ctor {
+            KeyedCtor::WeakMap => Cell::WeakMap {
                 object: Box::new(Self::empty_object(prototype)),
                 entries: Box::default(),
             },
-            Native::WeakSet => Cell::WeakSet {
+            KeyedCtor::WeakSet => Cell::WeakSet {
                 object: Box::new(Self::empty_object(prototype)),
                 entries: Box::default(),
             },
-            _ => return Err(JsError("invalid weak collection constructor".into())),
+            KeyedCtor::Map | KeyedCtor::Set => {
+                return Err(JsError("invalid weak collection constructor".into()));
+            }
         };
         let collection = self.heap.alloc(cell);
-        self.initialize_collection_iterable(p, native, collection, args)
+        self.initialize_collection_iterable(p, ctor, collection, args)
     }
 
     pub(in crate::vm) fn construct_weak_ref_native(

@@ -18,9 +18,10 @@
 use std::{collections::BTreeMap, fs};
 
 use crate::{
-    cost_law::row_bound,
     config::Config,
+    cost_law::row_bound,
     ir_budget::{SAME_COUNT, above, tolerance},
+    ledger::LedgerMode,
 };
 
 /// Every staged row and its twin, generated from the code.
@@ -101,18 +102,19 @@ pub struct Judgement {
 }
 
 /// Holds `rows` to the bound: `c` is each kernel's C count, `predicted` each row's static prediction,
-/// `measured` each op's default-mode count in this run, `allowed` the allowance file's counts. With `write`, a shrink lowers or removes its line and an empty
-/// allowance is seeded with the rows over the bound; nothing is ever added to an allowance with lines.
+/// `measured` each op's default-mode count in this run, `allowed` the allowance file's counts. A
+/// writing `mode` lowers or removes a shrunk line; a writing mode on an empty allowance is `Seed`,
+/// which lists the rows over the bound. Nothing is ever added to an allowance with lines.
 pub fn judge(
     rows: &[(String, Twin)],
     c: &BTreeMap<String, f64>,
     predicted: &BTreeMap<String, f64>,
     measured: &BTreeMap<String, f64>,
     allowed: &BTreeMap<String, f64>,
-    write: bool,
+    mode: LedgerMode,
 ) -> Judgement {
     let mut judgement = Judgement::default();
-    let seed = write && allowed.is_empty();
+    let mode = mode.for_ledger(allowed.is_empty());
     for (row, twin) in rows {
         match checked(row, twin, c, measured, predicted.get(row).copied()) {
             Ok(checked) if checked.predicted => {
@@ -120,7 +122,7 @@ pub fn judge(
                 judgement.checked.push(checked);
             }
             Ok(checked) => {
-                judgement.hold(&checked, allowed.get(row).copied(), write, seed);
+                judgement.hold(&checked, allowed.get(row).copied(), mode);
                 judgement.checked.push(checked);
             }
             Err((why, bound)) => {
@@ -132,7 +134,7 @@ pub fn judge(
             }
         }
     }
-    fail_unknown_allowances(&mut judgement, rows, allowed, write);
+    fail_unknown_allowances(&mut judgement, rows, allowed, mode);
     judgement
 }
 
@@ -141,13 +143,13 @@ fn fail_unknown_allowances(
     judgement: &mut Judgement,
     rows: &[(String, Twin)],
     allowed: &BTreeMap<String, f64>,
-    write: bool,
+    mode: LedgerMode,
 ) {
     let known: std::collections::BTreeSet<&str> =
         rows.iter().map(|(row, _)| row.as_str()).collect();
     for (row, &allowance) in allowed
         .iter()
-        .filter(|(row, _)| !write && !known.contains(row.as_str()))
+        .filter(|(row, _)| mode == LedgerMode::Hold && !known.contains(row.as_str()))
     {
         judgement.failures.push(format!(
             "{row}: not a staged row ({ROWS}); remove it from {ALLOWANCE}"
@@ -213,7 +215,8 @@ impl Judgement {
     }
 
     /// Holds one measured row to its allowance (`None`: not listed).
-    fn hold(&mut self, checked: &Checked, allowance: Option<f64>, write: bool, seed: bool) {
+    fn hold(&mut self, checked: &Checked, allowance: Option<f64>, mode: LedgerMode) {
+        let writes = mode != LedgerMode::Hold;
         let Checked {
             row,
             kernel,
@@ -226,11 +229,11 @@ impl Judgement {
             self.kept.insert(row.clone(), (allowance, *bound));
         };
         match allowance {
-            None if checked.over() && seed => keep(*count),
+            None if checked.over() && mode == LedgerMode::Seed => keep(*count),
             None if checked.over() => self.failures.push(format!("{row}: {count:.1} Ir/iter default, over 3C+6 = {bound:.1} ({kernel}, C {c}); not in {ALLOWANCE}")),
             None => {}
             Some(allowance) if !checked.over() => {
-                if !write { keep(allowance) }
+                if !writes { keep(allowance) }
                 self.shrinks.push(format!("shrink {row}: {count:.1} Ir/iter, within 3C+6 = {bound:.1}; remove it from {ALLOWANCE}"));
             }
             Some(allowance) if above(allowance, *count) => {
@@ -238,7 +241,7 @@ impl Judgement {
                 self.failures.push(format!("{row}: {count:.1} Ir/iter default, past its allowance {allowance:.1} (3C+6 = {bound:.1}, {kernel})"));
             }
             Some(allowance) if *count < allowance - tolerance(allowance) => {
-                keep(if write { *count } else { allowance });
+                keep(if writes { *count } else { allowance });
                 self.shrinks.push(format!("shrink {row}: {count:.1} Ir/iter, allowance {allowance:.1}"));
             }
             Some(allowance) => keep(allowance),
@@ -309,7 +312,7 @@ pub fn hold(
     config: &Config,
     c: &BTreeMap<String, f64>,
     measured: &BTreeMap<String, f64>,
-    write: bool,
+    mode: LedgerMode,
 ) -> Result<(Vec<String>, String), String> {
     let read = |path: &str| {
         fs::read_to_string(config.root.join(path)).map_err(|error| format!("{path}: {error}"))
@@ -323,7 +326,7 @@ pub fn hold(
         &predicted,
         measured,
         &parse_counts(&before),
-        write,
+        mode,
     );
     let header: String = before
         .lines()
@@ -331,7 +334,7 @@ pub fn hold(
         .map(|line| format!("{line}\n"))
         .collect();
     let after = render(&header, &judgement.kept);
-    if write && after != before {
+    if mode != LedgerMode::Hold && after != before {
         fs::write(config.root.join(ALLOWANCE), &after)
             .map_err(|error| format!("{ALLOWANCE}: {error}"))?;
     }

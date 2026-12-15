@@ -1,7 +1,7 @@
 //! dispatch_fast: field sites.
-#![allow(unused_imports)]
 use super::*;
 use quench_runtime::vm::engine_types::LeafRow;
+use quench_edge::{LayoutId, ShapeId};
 
 #[path = "field_sites/own_forms.rs"]
 mod own_forms;
@@ -44,7 +44,7 @@ pub(super) fn own_entry_hit(
     let entry = vm.field_cache_entry(site);
     let receiver = vm.heap_reads().record_object_value(object)?;
     if entry.holder != quench_runtime::vm::NO_FIELD_HOLDER
-        || receiver.exact_shape() != entry.receiver
+        || receiver.exact_shape() != ShapeId::from_raw(entry.receiver)
     {
         return None;
     }
@@ -65,13 +65,13 @@ pub(crate) const fn typed_site_kind(site: u8) -> Option<u32> {
 
 mod field_forms;
 use field_forms::{FieldForm, TYPED_FORMS, plain_field_row, store_form};
-use super::quickening::{FieldSite, LAYOUT_FORMS, PROGRAM_TEXT, field_site_at, quicken_site};
+use super::quickening::{FieldSite, LAYOUT_FORMS, PROGRAM_TEXT};
 
 /// The typed keyed read or write row of the native kind at `index`, whose site fixes the kind, where `at`
 /// saw the kind's form (`requicken_typed`).
 pub(super) fn element_typed_row(at: FieldSite, read: bool, index: u32) -> LaneRow {
     TYPED_FORMS[index as usize][usize::from(!read)]
-        .project(at, PROGRAM_TEXT)
+        .project(at, PROGRAM_TEXT, at.typed())
         .expect("a typed element form")
 }
 
@@ -108,16 +108,10 @@ pub(crate) fn is_typed_element_row(kind: RowKind, read: bool) -> bool {
         if row_op == op && TYPED_KIND_SITES.contains(&flag))
 }
 
-/// The opcode of the catalog's named field store of `receiver`, strict or not (`Op::field_store`),
-/// whose generated row (`generated_row`) a store record runs: its hint as a layout store.
-pub(super) const fn field_store_opcode(receiver: StoreReceiver, strict: bool) -> u16 {
-    Op::field_store_with(FieldStore { receiver, strict }) as u16
-}
-
 /// The generated own-field store (`generated_row` of the store opcode) of a store record whose
 /// receiver and strictness `store` names.
-pub(super) const fn field_store_row(store: FieldStore) -> LaneRow {
-    plain_field_row(field_store_opcode(store.receiver, store.strict))
+pub(super) const fn field_store_row(store: FieldStore, typed: bool) -> LaneRow {
+    plain_field_row(Op::field_store_with(store) as u16, typed)
 }
 
 /// Whether store opcode `op` takes `this` as its receiver (`THIS_FIELD_STORE`, `THIS_FIELD_STORE_STRICT`).
@@ -145,7 +139,7 @@ pub(super) fn store_formed_handler<const OP: u16>(
     at: FieldSite,
     form: usize,
 ) -> Option<LaneRow> {
-    store_form(OP, form)?.project(at, LAYOUT_FORMS)
+    store_form(OP, form)?.project(at, LAYOUT_FORMS, at.typed())
 }
 
 /// Requickens the plain own-field store of `script`'s record at `ip` to the instance of its hint's storage
@@ -155,7 +149,7 @@ pub(super) fn store_formed_handler<const OP: u16>(
 pub(crate) fn requicken_store_form<const OP: u16>(
     script: *mut LaneContext,
     ip: Ip,
-    layout: u32,
+    layout: LayoutId,
     in_row: bool,
 ) {
     if unsafe { vm(script) }
@@ -171,8 +165,8 @@ pub(crate) fn requicken_store_form<const OP: u16>(
     if !in_row && (form == EXTRAS_TAGGED_FORM_INDEX || form == HINTED_TAGGED_FORM_INDEX) {
         return;
     }
-    if let Some(handler) = store_formed_handler::<OP>(field_site_at(script, ip), form) {
-        requicken(script, ip, handler, rewrite::Rule::Quicken);
+    if let Some((handler, proof)) = crate::dispatch_fast::proof::sites::prove_store_form::<OP>(script, ip, form) {
+        requicken(script, ip, handler, crate::dispatch_fast::rewrite::Why::quicken(proof));
     }
 }
 
@@ -238,7 +232,7 @@ pub(crate) const fn nested_hop_forms(site: u8) -> [Form; 2] {
 /// The storage-form class of a nested hop whose layout id is `layout`: `0` a flat run, `1` packed
 /// inline values; `None` for another form, whose hop keeps `NESTED_SITE`'s `Form::Either`. Reads the
 /// hint's form through `own_form_index` at this requicken.
-pub(super) fn nested_hop_class(layout: u32) -> Option<usize> {
+pub(super) fn nested_hop_class(layout: LayoutId) -> Option<usize> {
     match own_form_index(Some(layout)) {
         PLAIN_TAGGED_FORM_INDEX => Some(0),
         INLINE_FORM_INDEX => Some(1),
@@ -252,7 +246,7 @@ pub(super) fn nested_formed_handler(at: FieldSite, first: usize, second: usize) 
         [read_form::<NESTED_FLAT_FLAT>(), read_form::<NESTED_FLAT_INLINE>()],
         [read_form::<NESTED_INLINE_FLAT>(), read_form::<NESTED_INLINE_INLINE>()],
     ];
-    ROWS[first][second].project(at, LAYOUT_FORMS).expect("a nested form")
+    ROWS[first][second].project(at, LAYOUT_FORMS, false).expect("a nested form")
 }
 
 const fn read_form<const SITE: u8>() -> FieldForm {
@@ -265,14 +259,11 @@ pub(crate) const fn general_site(site: u8) -> bool {
 
 /// The generated general read of a `GetField` by its base: `GENERAL_THIS` for `this`,
 /// `GENERAL_REGISTER` for a register, and `general_step_in_lane` for a nested or local base.
-pub(super) fn general_handler(at: FieldSite, base: u16) -> LaneRow {
-    if base == quench_runtime::bytecode::FieldBase::THIS.0 {
-        read_form::<GENERAL_THIS>().project(at, PROGRAM_TEXT).expect("a general read")
-    } else if quench_runtime::bytecode::FieldBase(base)
-        .register_index()
-        .is_some()
-    {
-        read_form::<GENERAL_REGISTER>().project(at, PROGRAM_TEXT).expect("a general read")
+pub(super) fn general_handler(at: FieldSite, base: FieldBase) -> LaneRow {
+    if base == FieldBase::THIS {
+        read_form::<GENERAL_THIS>().project(at, PROGRAM_TEXT, false).expect("a general read")
+    } else if base.register_index().is_some() {
+        read_form::<GENERAL_REGISTER>().project(at, PROGRAM_TEXT, false).expect("a general read")
     } else {
         lane_row!(general_step_in_lane)
     }
@@ -300,7 +291,7 @@ pub(crate) fn general_field_read(
     } else {
         None
     };
-    quick.or_else(|| field_step_in_lane(cx, record, code, object, atom, site))
+    quick.or_else(|| field_step_in_lane(cx, record, code, object, Atom::from_raw(atom), site))
 }
 
 /// Whether the nested site `i` reads two ordinary own entries, which `NESTED_SITE`'s row runs; a
@@ -351,18 +342,18 @@ pub(crate) const fn entry_site(site: u8) -> bool {
         || site == INHERITED_WALK_SITE
 }
 
-/// The entry lookup a non-polymorphic entry site makes (`EntryKind`); the polymorphic site's own
-/// plan is `FieldPlan::Hinted`, whose entry is `EntryKind::Polymorphic` too.
-pub(crate) const fn entry_kind(site: u8) -> quench_runtime::staged::property::EntryKind {
-    use quench_runtime::staged::property::EntryKind;
+/// The entry lookup a non-polymorphic entry site makes (`EntryLookup`); the polymorphic site's own
+/// plan is `FieldPlan::Hinted`, whose entry is `EntryLookup::Polymorphic` too.
+pub(crate) const fn entry_kind(site: u8) -> quench_runtime::staged::property::EntryLookup {
+    use quench_runtime::staged::property::EntryLookup;
     if site == POLYMORPHIC_SITE {
-        EntryKind::Polymorphic
+        EntryLookup::Polymorphic
     } else if site == HASHED_SITE {
-        EntryKind::Hashed
+        EntryLookup::Hashed
     } else if site == HOLDER_SITE {
-        EntryKind::Holder
+        EntryLookup::Holder
     } else {
-        EntryKind::Inherited
+        EntryLookup::Inherited
     }
 }
 
@@ -390,10 +381,10 @@ pub(crate) const fn returning_leaf(site: u8) -> u8 {
 /// Whether `kind` is the kind of the returning own-field row of no leaf form, at `this` or a register
 /// (`returning_site`): the leaf call's reads recognise it as the own read it is.
 pub(super) fn returning_own_row(kind: RowKind) -> bool {
-    kind == lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, returning_site(true, NOT_LEAF))
+    kind == lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, returning_site(true, NOT_LEAF), false)
         .kind()
         || kind
-            == lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, returning_site(false, NOT_LEAF))
+            == lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, returning_site(false, NOT_LEAF), false)
                 .kind()
 }
 

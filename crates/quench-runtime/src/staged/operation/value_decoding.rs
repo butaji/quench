@@ -29,33 +29,31 @@ impl<W, P> Operation<W, P> {
                 slot: instruction.capture_slot(),
             },
             Op::Unary => Self::decode_unary(instruction),
-            _ => return Self::decode_number_or_capture(instruction),
-        })
-    }
-
-    /// The Number operations and the capture read of `decode_value`: a numeric conversion or increment, and a
-    /// `LoadCapture` whose record leaves its result flags to the frame.
-    #[inline(always)]
-    fn decode_number_or_capture(instruction: WideInstruction) -> Option<Self> {
-        Some(match instruction.op() {
             Op::ToNumeric => Self::Number(NumberOperation::ToNumeric(ToNumericOperation {
                 destination: instruction.result_register(),
                 source: instruction.register_b(),
             })),
             Op::IncDec => Self::decode_inc_dec(instruction)?,
-            _ if instruction.op().traits().has(crate::bytecode::Traits::CAPTURE_LOAD)
-                && instruction.result_flags() == 0 =>
-            {
-                Self::LoadCapture {
-                    destination: instruction.result_register(),
-                    depth: instruction.capture_depth(),
-                    slot: instruction.capture_slot(),
-                    root: false,
-                }
-            }
-            _ => return None,
+            _ => return Self::decode_capture(instruction),
         })
     }
+
+    /// The capture read `decode_value` leaves its other rows to: a `LoadCapture` whose record leaves its result
+    /// flags to the frame; `None` for any other row.
+    #[inline(always)]
+    fn decode_capture(instruction: WideInstruction) -> Option<Self> {
+        if instruction.op().traits().has(crate::bytecode::Traits::CAPTURE_LOAD) && instruction.result_flags() == 0 {
+            Some(Self::LoadCapture {
+                destination: instruction.result_register(),
+                depth: instruction.capture_depth(),
+                slot: instruction.capture_slot(),
+                root: false,
+            })
+        } else {
+            None
+        }
+    }
+
 
     /// The `IncDec` record as its Number operation, or as the increment of a numeric local target.
     #[inline(always)]
@@ -69,7 +67,7 @@ impl<W, P> Operation<W, P> {
                 overflow: Overflow::Exit,
             })),
             Some(local) => Self::IncDecLocal {
-                local,
+                local: Register::from_raw(local),
                 source: instruction.register_b(),
                 decrement,
             },

@@ -150,7 +150,7 @@ fn collection_link(
 ) -> ReceiverLink {
     match seen {
         Some(prototype) => ReceiverLink::Collection {
-            shape: observed.receiver,
+            shape: quench_edge::ShapeId::from_raw(observed.receiver),
             link: quench_runtime::tier_surface::ProtoLink::of(prototype).bits(),
         },
         None => ReceiverLink::None,

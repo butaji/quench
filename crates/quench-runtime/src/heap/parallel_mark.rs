@@ -26,7 +26,7 @@ mod visit;
 use super::box_slab::BoxSlab;
 use super::collection_entries::CollectionReader;
 use crate::vm::activation::GeneratorRecord;
-use super::element_arena::{ElementRead, ElementReader};
+use super::element_arena::ElementReader;
 use super::environment_arena::EnvironmentReader;
 use super::records::{ParallelRecordMarks, RecordId};
 use super::{
@@ -37,12 +37,14 @@ use super::{
     PARALLEL_MARK_SPLIT_THRESHOLD, PARALLEL_MARK_STACK_SIZE_BYTES, ParallelObjectRootTrace,
     PromiseCell, PromiseRareTable, PushedProtos, SlotArena, SmallParts, StringRecord, SymbolData,
     WasmGcRecord,
-    mark_bits, mark_word_if_new, weak,
+    mark_bits, weak,
 };
+use crate::staged::object_encoding::mark_word_if_new;
 use crate::value::{HeapReference, Value};
 use crate::value_vec::ValueArena;
-use super::extras_arena::{ExtrasRead, ExtrasReader};
+use super::extras_arena::ExtrasReader;
 use super::string_parts::StringParts;
+use super::trace_walk::VisitParts;
 use rayon::{Scope, ThreadPool, ThreadPoolBuilder};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
@@ -143,7 +145,7 @@ unsafe impl Sync for ParallelMarkView<'_> {}
 #[derive(Default)]
 struct ParallelMarkBatch {
     /// Shape roots, as `(owner, shape, prototype)`, without a shareable trace.
-    object_roots: Vec<(Value, u32, bool)>,
+    object_roots: Vec<(Value, quench_edge::ShapeId, bool)>,
     /// Function records whose closure environment edges the trace follows.
     closures: Vec<RecordId>,
     /// Environments reached whole, for the collector's serial visit.
@@ -192,16 +194,6 @@ impl<'heap> ParallelMarkView<'heap> {
         mark_word_if_new(word, 1_u64 << (index % u64::BITS as usize))
     }
 
-    /// Leaves newly marked `value` for `EphemeronWork::newly_marked` when some weak map
-    /// value waits for it. Pending keys change only between rounds, when the collector scans
-    /// the weak maps marked in a round: a key marked in the same round is marked by then and
-    /// releases its value at the scan, and any other was pending when its round began.
-    fn note_marked_key(&self, value: Value, batch: &mut ParallelMarkBatch) {
-        if self.ephemerons.awaits_key(value) {
-            batch.ephemeron_owners.push(value);
-        }
-    }
-
     /// Whether the array `array` of `value` is not a plain leaf a parallel mark takes inline: one
     /// with extras, values, non-int32 elements or prototype use, which its roots add to, or which
     /// an ephemeron awaits (`mark_leaf_array_if_new`).
@@ -225,25 +217,24 @@ impl<'heap> ParallelMarkView<'heap> {
     /// a shape whose roots are already traced (extras hold any sparse part) and no weak map waiting on it.
     /// Answers whether that was its whole visit; any other array goes to the work list.
     #[inline(always)]
-    fn mark_leaf_array_if_new(
+    pub(super) fn mark_leaf_array_if_new(
         &self,
         value: Value,
         id: RecordId,
-        roots: Option<&ParallelObjectRootTrace<'_>>,
-        trace_kind: GcTraceKind,
-        last_proto: &mut PushedProtos,
-        work: &mut Vec<Value>,
+        parts: &mut VisitParts<'_>,
     ) -> bool {
-        let Some(roots) = roots else { return false };
+        let Some(roots) = parts.shape_roots else {
+            return false;
+        };
         // SAFETY: an object holds live arrays, and no record is written while marking.
         let array = unsafe { self.arrays.get(id) };
-        if self.array_leaf_excluded(value, array, roots, trace_kind) {
+        if self.array_leaf_excluded(value, array, roots, parts.trace_kind) {
             return false;
         }
         if self.arrays.mark_if_new(id) {
             let proto = array.proto();
-            if proto.is_heap() && last_proto.first_push(proto) {
-                work.push(proto);
+            if proto.is_heap() && parts.last_proto.first_push(proto) {
+                parts.work.push(proto);
             }
         }
         true
@@ -260,7 +251,7 @@ impl Heap {
         parallel: ParallelMark<'_>,
         work: &mut Vec<Value>,
         left_to_collector: &mut Vec<Value>,
-        object_roots: &mut impl FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
+        object_roots: &mut impl FnMut(GcTraceKind, Value, quench_edge::ShapeId, bool, &mut Vec<Value>),
         ephemerons: &mut weak::EphemeronWork,
         trace_kind: GcTraceKind,
         environments: &mut EnvironmentTrace<'_>,
@@ -287,7 +278,7 @@ impl Heap {
         &mut self,
         batch: ParallelMarkBatch,
         work: &mut Vec<Value>,
-        object_roots: &mut impl FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
+        object_roots: &mut impl FnMut(GcTraceKind, Value, quench_edge::ShapeId, bool, &mut Vec<Value>),
         ephemerons: &mut weak::EphemeronWork,
         trace_kind: GcTraceKind,
         environments: &mut EnvironmentTrace<'_>,

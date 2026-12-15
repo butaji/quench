@@ -17,17 +17,9 @@ impl Vm {
         receiver: Value,
     ) -> Result<Value, JsError> {
         if receiver.is_null() || receiver.is_undefined() {
-            return Err(self.type_error(
-                program,
-                "Error.prototype.toString called on nullish value".into(),
-            ));
+            return Err(self.expected_error(program, Expected::ErrorPrototypeToStringCalledOnNullishValue));
         }
-        if !self.is_object_like(receiver) {
-            return Err(self.type_error(
-                program,
-                "Error.prototype.toString called on non-object value".into(),
-            ));
-        }
+        self.require_object(program, receiver, Expected::ErrorPrototypeToStringCalledOnNonObjectValue)?;
         let (name, message) = self.error_name_and_message(program, receiver)?;
         let text = if name.is_empty() {
             message

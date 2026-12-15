@@ -1,11 +1,13 @@
+use crate::bytecode::{Atom, Register};
 use super::*;
 use crate::Value;
-use crate::bytecode::FieldLookup;
-use crate::staged::{Bound, Callee, Concrete, Edge, Identity, NoPlans, Receiver};
+use crate::staged::{Bound, Callee, Concrete, Edge, Identity, Receiver};
+use crate::staged::test_frame::RETURNED;
 mod direct_calls;
 mod native_and_bound_calls;
 
-pub(super) const RETURNED: u32 = 3;
+const RECEIVER: Receiver = Receiver::Register(Register::from_raw(1));
+
 pub(super) const IDENTITY: u64 = 0x1000;
 pub(super) const GLOBAL: u64 = 0x2000;
 
@@ -61,10 +63,10 @@ impl Frame<Concrete> for Probe {
     type Control = Edge;
     fn fact(&self, _register: Register) {}
     fn read(&mut self, _stage: &mut Concrete, register: Register) -> u64 {
-        self.file[usize::from(register)]
+        self.file[register.index()]
     }
     fn write(&mut self, _stage: &mut Concrete, register: Register, value: u64, _fact: ()) {
-        self.file[usize::from(register)] = value;
+        self.file[register.index()] = value;
     }
     fn this(&mut self, _stage: &mut Concrete) -> u64 {
         self.this
@@ -147,7 +149,7 @@ impl CallFrame<Concrete> for Probe {
         &mut self,
         _stage: &mut Concrete,
         receiver: u64,
-        atom: u32,
+        atom: Atom,
         site: u32,
         _miss: (),
     ) -> Option<u64> {
@@ -216,17 +218,17 @@ pub(super) fn plan(kind: CalleeKind, sloppy: Option<u64>) -> CallEntry {
 
 pub(super) fn site(receiver: Receiver) -> Invocation {
     Invocation {
-        callee: Callee::Register(0),
+        callee: Callee::Register(Register::from_raw(0)),
         receiver,
-        arguments: Arguments::Window { first: 2, count: 2 },
-        result: 7,
+        arguments: Arguments::Window { first: Register::from_raw(2), count: 2 },
+        result: Register::from_raw(7),
         returns: false,
         forwards: false,
     }
 }
 
 pub(super) fn call(probe: &mut Probe, site: Invocation) -> Option<u64> {
-    match invoke(&mut Concrete::new(std::ptr::null()), probe, (), site) {
+    match invoke(&mut Concrete::new(), probe, (), site) {
         Step::Value(word) => Some(word),
         _ => None,
     }
@@ -245,7 +247,7 @@ fn folded(sloppy: Option<u64>) -> CallEntry {
 
 pub fn listed(receiver: Receiver) -> Invocation {
     Invocation {
-        callee: Callee::Method { atom: 8, site: 2 },
+        callee: Callee::Method { atom: Atom::from_raw(8), site: 2 },
         receiver,
         arguments: Arguments::List(RegisterList { start: 1, count: 2 }),
         ..site(receiver)

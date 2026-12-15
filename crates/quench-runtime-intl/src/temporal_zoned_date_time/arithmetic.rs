@@ -1,11 +1,13 @@
+use quench_temporal::Arithmetic;
 use super::*;
+use quench_temporal::Overflow;
 
 #[quench_macros::ext(TemporalZonedDateTimeArithmeticVm)]
 impl Vm {
     pub(super) fn temporal_zoned_date_time_arithmetic(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
+        operation: Arithmetic,
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
@@ -14,11 +16,11 @@ impl Vm {
             time_zone,
             calendar,
         } = self.zoned_receiver(p, this)?;
-        let (duration, constrain) = self.read_zoned_duration(p, native, args)?;
+        let (duration, overflow) = self.read_zoned_duration(p, operation, args)?;
         let local_date_time =
-            self.zoned_local_date_time(p, epoch_nanoseconds, &time_zone, &calendar)?;
+            self.zoned_local_date_time(p, epoch_nanoseconds, &time_zone, calendar)?;
         let (local_date_time, has_date_duration) =
-            self.add_zoned_date_duration(p, local_date_time, &duration, constrain)?;
+            self.add_zoned_date_duration(p, local_date_time, &duration, overflow)?;
         let date_epoch = self.zoned_date_epoch_after(
             p,
             local_date_time,
@@ -27,11 +29,14 @@ impl Vm {
             epoch_nanoseconds,
         )?;
         let epoch_nanoseconds = date_epoch + time_delta_nanoseconds(&duration);
-        self.make_intrinsic_zoned_date_time(p, ZonedDateTimeRecord {
-            epoch_nanoseconds,
-            time_zone,
-            calendar,
-        })
+        self.make_intrinsic_zoned_date_time(
+            p,
+            ZonedDateTimeRecord {
+                epoch_nanoseconds,
+                time_zone,
+                calendar,
+            },
+        )
     }
 
     /// The duration argument and overflow option of ZonedDateTime add and subtract, with the
@@ -39,18 +44,19 @@ impl Vm {
     fn read_zoned_duration(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
+        operation: Arithmetic,
         args: &[Value],
-    ) -> Result<([f64; TEMPORAL_DURATION_FIELDS], bool), JsError> {
+    ) -> Result<([f64; TEMPORAL_DURATION_FIELDS], Overflow), JsError> {
         let mut duration =
             self.duration_record(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
         let options = args.get(1).copied().unwrap_or(Value::UNDEFINED);
-        let constrain = self.plain_date_overflow(p, options)?;
+        let overflow = self.plain_date_overflow(p, options)?;
         self.validate_duration_fields(p, &duration)?;
-        if native == Native::TemporalZonedDateTimeSubtract {
-            duration.iter_mut().for_each(|field| *field = -*field);
+        match operation {
+            Arithmetic::Add => {}
+            Arithmetic::Subtract => duration.iter_mut().for_each(|field| *field = -*field),
         }
-        Ok((duration, constrain))
+        Ok((duration, overflow))
     }
 
     /// The PlainDateTime of a ZonedDateTime's local date and time, in its calendar.
@@ -59,7 +65,7 @@ impl Vm {
         p: &ResidualProgram,
         epoch_nanoseconds: i128,
         time_zone: &str,
-        calendar: &str,
+        calendar: CalendarId,
     ) -> Result<Value, JsError> {
         let fields = zoned_date_time_fields(epoch_nanoseconds, time_zone)
             .ok_or_else(|| self.range_error(p, "Invalid epochNanoseconds".into()))?;
@@ -74,7 +80,7 @@ impl Vm {
             Value::number(f64::from(fields[ZONED_FIELD_MILLISECOND])),
             Value::number(f64::from(fields[ZONED_FIELD_MICROSECOND])),
             Value::number(f64::from(fields[ZONED_FIELD_NANOSECOND])),
-            self.allocate_string(calendar.to_owned().into()),
+            self.allocate_string(calendar.name().into()),
         ];
         self.temporal_plain_date_time_construct(p, &date_time_args, date_time_constructor)
     }
@@ -104,7 +110,7 @@ impl Vm {
         p: &ResidualProgram,
         local_date_time: Value,
         duration: &[f64; TEMPORAL_DURATION_FIELDS],
-        constrain: bool,
+        overflow: Overflow,
     ) -> Result<(Value, bool), JsError> {
         let mut date_duration = *duration;
         date_duration[crate::temporal_date_arithmetic::DURATION_HOURS_FIELD..].fill(0.0);
@@ -116,12 +122,11 @@ impl Vm {
         let date_duration = self.temporal_duration_construct(p, &date_duration_args)?;
         let internal_options = self.object();
         let overflow_key = self.intern_atom("overflow");
-        let overflow = if constrain { "constrain" } else { "reject" };
-        let overflow = self.allocate_string(overflow.into());
+        let overflow = self.allocate_string(overflow.name().into());
         self.set_property(internal_options, overflow_key, overflow)?;
         let local_date_time = self.temporal_plain_date_time_arithmetic(
             p,
-            Native::TemporalPlainDateTimeAdd,
+            Arithmetic::Add,
             local_date_time,
             &[date_duration, internal_options],
         )?;
@@ -151,11 +156,14 @@ impl Vm {
         else {
             return Ok(Value::NULL);
         };
-        self.make_intrinsic_zoned_date_time(p, ZonedDateTimeRecord {
-            epoch_nanoseconds: transition,
-            time_zone,
-            calendar,
-        })
+        self.make_intrinsic_zoned_date_time(
+            p,
+            ZonedDateTimeRecord {
+                epoch_nanoseconds: transition,
+                time_zone,
+                calendar,
+            },
+        )
     }
 
     /// The direction of a transition search: a string, or the `direction` of an options object.
@@ -200,13 +208,16 @@ impl Vm {
         if at_epoch_limit {
             return Ok(this);
         }
-        let midnight = round_zoned_date_time_day(epoch_nanoseconds, &time_zone, "trunc")
+        let midnight = round_zoned_date_time_day(epoch_nanoseconds, &time_zone, RoundingMode::Trunc)
             .ok_or_else(|| self.range_error(p, "Invalid epochNanoseconds".into()))?;
-        self.make_intrinsic_zoned_date_time(p, ZonedDateTimeRecord {
-            epoch_nanoseconds: midnight,
-            time_zone,
-            calendar,
-        })
+        self.make_intrinsic_zoned_date_time(
+            p,
+            ZonedDateTimeRecord {
+                epoch_nanoseconds: midnight,
+                time_zone,
+                calendar,
+            },
+        )
     }
 }
 

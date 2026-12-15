@@ -31,7 +31,45 @@ pub(super) fn flush_member(
             Ok(c.undefined())
         }
         Member::Pipe => pipe(c, this),
-        _ => callback_member(c, args, member),
+        Member::Construct
+        | Member::Errored
+        | Member::Closed
+        | Member::WritableFinished
+        | Member::WritableObjectMode
+        | Member::WritableLength
+        | Member::WritableHighWaterMark
+        | Member::WritableCorked
+        | Member::Connection
+        | Member::SetConnection
+        | Member::RenderHeaders
+        | Member::Cork
+        | Member::Uncork
+        | Member::SetTimeout
+        | Member::Destroy
+        | Member::Send
+        | Member::WriteRaw
+        | Member::StoreHeader
+        | Member::SetHeader
+        | Member::SetHeaders
+        | Member::AppendHeader
+        | Member::GetHeader
+        | Member::GetHeaderNames
+        | Member::GetRawHeaderNames
+        | Member::GetHeaders
+        | Member::HasHeader
+        | Member::RemoveHeader
+        | Member::ImplicitHeader
+        | Member::HeadersSent
+        | Member::WritableEnded
+        | Member::WritableNeedDrain
+        | Member::Write
+        | Member::AddTrailers
+        | Member::End
+        | Member::OnFinish
+        | Member::EmitError
+        | Member::UncorkSocket
+        | Member::SocketSetTimeout
+        | Member::SocketDestroy => callback_member(c, args, member),
     }
 }
 

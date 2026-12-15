@@ -24,6 +24,7 @@ pub(crate) use script::{
     script, script_run_in_context, script_run_in_new_context, script_run_in_this_context,
 };
 
+use crate::modules::event_target_shared_vm::{Attrs, Attr, DataValue, Key, Member, install_members};
 use crate::host::shared_vm::operation;
 use crate::modules::js::Context;
 use quench_runtime::{RootId, RootedError};
@@ -48,7 +49,13 @@ fn constants(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         ] {
             let symbol = c.symbol_rooted(Some(description));
             let key = c.string_rooted(name);
-            c.define_data_property_rooted(constants, key, symbol, false, true, false)?;
+            install_members(
+                c,
+                constants,
+                &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+                Attrs::of(&[Attr::Enumerable]),
+                &[symbol],
+            )?;
         }
         c.prevent_extensions_rooted(constants)?;
         Ok(constants)

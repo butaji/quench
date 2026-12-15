@@ -10,24 +10,6 @@ pub(super) struct Solution {
     pub(super) bodies: Vec<Option<Box<Body<'static>>>>,
 }
 
-#[cold]
-pub(super) fn prepare(
-    stage: &mut Abstract,
-    program: &ResidualProgram,
-    context: DecodeContext<'_>,
-    source: usize,
-) -> Box<Body<'static>> {
-    stage.prepare_scope(program, source);
-    let function = program.function(source);
-    let body = Box::new(Body::new(
-        function,
-        context,
-        function.instructions().collect(),
-    ));
-    body.thresholds(stage, context);
-    body
-}
-
 // No external entry into the interior of this range. Callers exclude handlers.
 #[cold]
 pub(super) fn isolated(body: &Body<'_>, start: usize, end: usize) -> bool {
@@ -46,32 +28,16 @@ pub(super) fn isolated(body: &Body<'_>, start: usize, end: usize) -> bool {
     true
 }
 
-/// A function whose closure was released may be called by anything with anything.
-#[cold]
-pub(super) fn enter_released(stage: &mut Abstract, program: &ResidualProgram, calls: &mut Calls) {
-    let anything = Passed {
-        listed: Vec::new(),
-        rest: Slot::ANY,
-    };
-    for released in stage.take_released() {
-        stage.observe_call(released, None);
-        let mut any = entered(stage, program, (Slot::ANY, &anything), released);
-        stage.callback_entry(released, &mut any);
-        calls.enter(stage, program, released, any);
-        calls.pass_extras(stage, program, released, &anything);
-    }
-}
-
 impl Body<'_> {
     /// A guard literal is a candidate widening threshold, never an
     /// assumption. A transfer that crosses it moves to the next one.
-    fn thresholds(&self, stage: &mut Abstract, context: DecodeContext<'_>) {
+    pub(super) fn thresholds(&self, stage: &mut Abstract, context: DecodeContext<'_>) {
         for block in &self.blocks.ranges {
             let Some(&test) = self.code[block.clone()].last() else {
                 continue;
             };
             if let Some(Operation::CompareJump { left, right, .. }) =
-                Operation::<AbstractValue, ()>::decode_projected(test, context, ((), ()), false)
+                Operation::<AbstractValue, ()>::decode_projected(test, context, (|| (), ()), false)
             {
                 for operand in [left, right] {
                     if let Some(value) = self.constants.integer(operand) {
@@ -119,8 +85,8 @@ impl Solution {
             };
             for row in body.before.iter().flatten() {
                 match row.effect {
-                    Some(Effect::Direct(target)) => work.push(target as usize),
-                    Some(Effect::Call(..) | Effect::Callee(_)) => return,
+                    Some(Effect::Direct(target) | Effect::Super(target)) => work.push(target as usize),
+                    Some(Effect::Call(..) | Effect::Callee(_) | Effect::SuperCall(_)) => return,
                     _ => {}
                 }
             }

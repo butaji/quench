@@ -19,7 +19,7 @@ mod published_entry;
 
 pub(crate) use activation::activation_form;
 use activation::body_activate_in_lane;
-pub(crate) use construct::body_construct_helper;
+pub(crate) use construct::{body_construct_helper, construct_target_in_lane};
 pub(crate) use published_entry::{
     Entering, enter_frame_body, enter_published_body, enter_suspended_in_lane, resume_frame_in_lane,
     resumed_start_in_lane,
@@ -127,22 +127,24 @@ pub(crate) unsafe extern "C" fn body_call_helper(
 /// # Safety
 /// As `body_call_helper`.
 pub(crate) unsafe fn body_call_status(context: u64, call_pc: u64) -> (u64, bool) {
-    let cx = context as usize as *mut LaneContext;
-    let vm = unsafe { vm(cx) };
-    // `in_innermost_frame`'s own steps: link the native frames, materialize a running leaf, and install the
-    // innermost native frame's caller state where one stands (any depth, not only the top).
-    vm.link_natives(cx);
-    super::leaf_calls::materialize_running_leaf_in_lane(cx);
-    // SAFETY: the caller's contract.
-    let (status, in_place) = unsafe { body_call_in_frame(cx, call_pc) };
-    // SAFETY: `context` is the running lane's.
-    unsafe { refresh_body_bases(context) };
-    let vm = unsafe { self::vm(cx) };
-    // A completed call leaves the running body's frames as it found them: its run's direct calls are bound again,
-    // once its own activation stands (a body entered through its cell is a leaf until its first helper call).
-    if status == LANE_CALL_COMPLETED && unsafe { (*cx).leaf.call }.is_null() {
-        vm.rearm_direct_calls();
-    }
+    let mut in_place = false;
+    // `complete` runs `in_innermost_frame`'s own steps first (link the native frames, materialize a running leaf),
+    // so the call below starts on the frames as they stand.
+    let status = super::helper_return::complete(context, call_pc, || {
+        let cx = context as usize as *mut LaneContext;
+        // SAFETY: the caller's contract.
+        let (status, native) = unsafe { body_call_in_frame(cx, call_pc) };
+        in_place = native;
+        // SAFETY: `context` is the running lane's.
+        unsafe { refresh_body_bases(context) };
+        let vm = unsafe { self::vm(cx) };
+        // A completed call leaves the running body's frames as it found them: its run's direct calls are bound again,
+        // once its own activation stands (a body entered through its cell is a leaf until its first helper call).
+        if status == LANE_CALL_COMPLETED && unsafe { (*cx).leaf.call }.is_null() {
+            vm.rearm_direct_calls();
+        }
+        status
+    });
     (status, in_place)
 }
 
@@ -351,7 +353,7 @@ unsafe fn body_read_answer(
     let values = unsafe { call.values() };
     let passed = ReadArguments {
         registers: Registers(values.as_ptr().cast_mut()),
-        base: 0,
+        base: Register::from_raw(0),
         passed: call.argc(),
     };
     unsafe { read_answer_in_lane(cx, target, passed, this) }

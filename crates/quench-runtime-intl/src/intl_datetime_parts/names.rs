@@ -1,4 +1,5 @@
 use super::*;
+use quench_intl::CalendarId;
 
 const HEBREW_MONTHS_EN: &[(&str, &str)] = &[
     ("M01", "Tishri"),
@@ -38,21 +39,32 @@ pub(super) fn localized_calendar_month_name(
     if !locale.is_some_and(|locale| locale.starts_with("en")) {
         return None;
     }
-    let name = match fields.calendar.as_deref()? {
-        "hebrew" => {
+    let name = match fields.calendar? {
+        CalendarId::Hebrew => {
             let code = fields.month_code.as_deref()?;
             HEBREW_MONTHS_EN
                 .iter()
                 .find_map(|(month_code, name)| (*month_code == code).then_some(*name))?
         }
-        "islamic-civil" | "islamic-tbla" | "islamic-umalqura" => {
+        CalendarId::IslamicCivil | CalendarId::IslamicTabular | CalendarId::IslamicUmmAlQura => {
             ISLAMIC_MONTHS_EN.get(fields.month.checked_sub(FIRST_MONTH_NUMBER)? as usize)?
         }
-        _ => return None,
+        CalendarId::Buddhist
+        | CalendarId::Chinese
+        | CalendarId::Coptic
+        | CalendarId::Dangi
+        | CalendarId::EthiopicAmeteAlem
+        | CalendarId::Ethiopic
+        | CalendarId::Gregory
+        | CalendarId::Indian
+        | CalendarId::Iso8601
+        | CalendarId::Japanese
+        | CalendarId::Persian
+        | CalendarId::Roc => return None,
     };
     Some(match style {
         "long" => name.to_string(),
-        "numeric" | "2-digit" if fields.calendar.as_deref() == Some("hebrew") => name.to_string(),
+        "numeric" | "2-digit" if fields.calendar == Some(CalendarId::Hebrew) => name.to_string(),
         "short" => name.chars().take(SHORT_MONTH_LENGTH).collect(),
         "narrow" => name.chars().next()?.to_string(),
         _ => return None,
@@ -151,7 +163,10 @@ const MONTH_NAMES: [&str; MONTHS_PER_YEAR] = [
 const MONTH_ABBREVIATIONS: [&str; MONTHS_PER_YEAR] = quench_runtime::units::MONTH_ABBREVIATIONS;
 
 fn display_month(fields: &DateTimeFields) -> u32 {
-    if !matches!(fields.calendar.as_deref(), Some("chinese" | "dangi")) {
+    if !matches!(
+        fields.calendar,
+        Some(CalendarId::Chinese | CalendarId::Dangi)
+    ) {
         return fields.month;
     }
     fields

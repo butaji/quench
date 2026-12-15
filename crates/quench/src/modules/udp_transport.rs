@@ -18,6 +18,7 @@ mod owned;
 use addresses::unspecified_address;
 pub(crate) use addresses::{display_ip, numeric_address};
 pub(crate) use membership::Membership;
+use crate::modules::handle_state::RefState;
 pub(crate) const REUSE_ADDR: u32 = super::util_system_error_shared_vm::UV_UDP_REUSEADDR as u32;
 pub(crate) const REUSE_PORT: u32 = 64; // libuv UV_UDP_REUSEPORT, deps/uv/include/uv.h.
 pub(crate) const DATAGRAM_CAPACITY: usize = u16::MAX as usize;
@@ -53,7 +54,7 @@ impl Descriptor {
 pub(crate) struct Endpoint<T> {
     socket: Option<Rc<Descriptor>>,
     pub(crate) receiving: bool,
-    pub(crate) referenced: bool,
+    pub(crate) referenced: RefState,
     pub(crate) pending: VecDeque<Pending<T>>,
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -70,7 +71,7 @@ impl<T> Endpoint<T> {
         Self {
             socket: None,
             receiving: false,
-            referenced: true,
+            referenced: RefState::Referenced,
             pending: VecDeque::new(),
         }
     }
@@ -270,7 +271,7 @@ impl<T> Endpoint<T> {
         self.pending.len()
     }
     pub(crate) fn has_work(&self) -> bool {
-        self.receiving && self.referenced || !self.pending.is_empty()
+        self.receiving && self.referenced.has_ref() || !self.pending.is_empty()
     }
     #[cfg(unix)]
     pub(crate) fn fd(&self) -> i32 {

@@ -2,6 +2,7 @@
 //! half's, which the slots hold. `Frame` runs here; the other frame traits the row families run on
 //! live in `frame_*.rs`, each forwarding to the inner frame with the same pairing.
 
+use crate::bytecode::Atom;
 use super::{Guided, GuidedCond, GuidedWord};
 use crate::bytecode::{Operand, Register};
 use crate::staged::abstract_frame::{Slot, constant_word};
@@ -53,7 +54,7 @@ impl<'f, F> GuidedFrame<'f, F> {
     }
 
     pub fn slot(&self, register: Register) -> Slot {
-        if usize::from(register) >= self.registers {
+        if register.index() >= self.registers {
             return Slot::ANY;
         }
         if let Some((first, slot)) = &self.first {
@@ -68,7 +69,7 @@ impl<'f, F> GuidedFrame<'f, F> {
     }
 
     fn set_slot(&mut self, register: Register, slot: Slot) {
-        if usize::from(register) >= self.registers {
+        if register.index() >= self.registers {
             return;
         }
         match self.first {
@@ -209,24 +210,14 @@ impl<S: Stage, F: Frame<S>> Frame<Guided<S>> for GuidedFrame<'_, F> {
     fn safepoint(&mut self, stage: &mut Guided<S>, proof: S::Proof) -> Option<()> {
         self.inner.safepoint(stage.inner(), proof)
     }
-    fn invalidation(&mut self, stage: &mut Guided<S>) -> Option<GuidedWord<S>> {
-        self.inner.invalidation(stage.inner()).map(top::<S>)
-    }
     fn realm_globals(&mut self, stage: &mut Guided<S>) -> Option<GuidedWord<S>> {
         self.inner.realm_globals(stage.inner()).map(top::<S>)
     }
     fn count_edge(&mut self, stage: &mut Guided<S>) -> Option<()> {
         self.inner.count_edge(stage.inner())
     }
-    fn heap_records(
-        &mut self,
-        stage: &mut Guided<S>,
-    ) -> Option<(GuidedWord<S>, GuidedWord<S>, GuidedWord<S>)> {
-        let (table, objects, epoch) = self.inner.heap_records(stage.inner())?;
-        Some((top::<S>(table), top::<S>(objects), top::<S>(epoch)))
-    }
-    fn object_records(&mut self, stage: &mut Guided<S>) -> Option<GuidedWord<S>> {
-        self.inner.object_records(stage.inner()).map(top::<S>)
+    fn for_in_valid_flags(&mut self, stage: &mut Guided<S>) -> Option<GuidedWord<S>> {
+        self.inner.for_in_valid_flags(stage.inner()).map(top::<S>)
     }
     fn index_set_helper(
         &mut self,
@@ -243,7 +234,7 @@ impl<S: Stage, F: Frame<S>> Frame<Guided<S>> for GuidedFrame<'_, F> {
         &mut self,
         stage: &mut Guided<S>,
         object: GuidedWord<S>,
-        atom: u32,
+        atom: Atom,
         site: u16,
         value: GuidedWord<S>,
         proof: S::Proof,
@@ -297,7 +288,7 @@ impl<S: Stage, F: Frame<S>> Frame<Guided<S>> for GuidedFrame<'_, F> {
         &mut self,
         stage: &mut Guided<S>,
         function: GuidedWord<S>,
-        name: u32,
+        name: Atom,
         site: u16,
     ) -> Option<()> {
         self.inner
@@ -319,9 +310,10 @@ impl<S: Stage, F: Frame<S>> Frame<Guided<S>> for GuidedFrame<'_, F> {
         depth: u16,
         slot: u16,
         value: GuidedWord<S>,
+        fact: Self::Fact,
     ) -> Option<()> {
         self.inner
-            .store_capture(stage.inner(), depth, slot, value.0)
+            .store_capture(stage.inner(), depth, slot, value.0, fact)
     }
     fn instance_of(
         &mut self,

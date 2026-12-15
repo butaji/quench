@@ -8,13 +8,13 @@
 use crate::layout::{
     JS_STEP_EMPTY_STRING, JS_STEP_FUNCTION_RECORD_BASE, JS_STEP_OBJECT_RECORD_BASE,
 };
-use crate::places::Places;
+use crate::places::{Places, View};
 use crate::staged::region::Region;
 use crate::staged::{Concrete, Frame, Register, Stage, iteration};
-use crate::typed_ir::Representation;
+use crate::typed_ir::Rep;
 use crate::words::{HOLE_B, hole64, payload, word_at};
 
-impl Places {
+impl<V: View> Places<V> {
     /// The object record table the object-walking rows read (`JS_STEP_OBJECT_RECORD_BASE`).
     #[inline(always)]
     pub(crate) fn object_records(&self) -> u64 {
@@ -34,18 +34,18 @@ impl Places {
     }
 
     /// The fast arm of `ForInNext`: the state's next key where its memo proves the snapshot current
-    /// (`iteration::for_in_next`, over the payload's record tables and epoch, `heap_records`); a state the
+    /// (`iteration::for_in_next`, over the payload's record tables and epoch, `for_in_valid_flags`); a state the
     /// memo does not prove is `None` and leaves the row.
     #[inline(always)]
     pub(crate) fn listed_next_key(
         &mut self,
         stage: &mut Concrete,
         state: Register,
-    ) -> Option<(u64, Representation)> {
+    ) -> Option<(u64, Rep)> {
         let state = self.tagged(stage, state);
-        let (arrays, objects, epoch) = self.heap_records(stage)?;
-        iteration::for_in_next(stage, (arrays, objects), state, epoch, ())
-            .map(|key| (key, Representation::Tagged))
+        let flags = self.for_in_valid_flags(stage)?;
+        iteration::for_in_next(stage, state, flags, ())
+            .map(|key| (key, Rep::Tagged))
     }
 
     /// The interned `typeof` result string of the name index `name`: the entry at that index of the
@@ -55,12 +55,12 @@ impl Places {
         &mut self,
         stage: &mut Concrete,
         name: u64,
-    ) -> Option<(u64, Representation)> {
+    ) -> Option<(u64, Rep)> {
         let offset = stage.mul_imm(name, core::mem::size_of::<crate::Value>() as u64);
         let entry = stage.add(hole64::<HOLE_B>(), offset);
         Some((
             stage.load_table(Region::HeapMeta.readonly(), entry),
-            Representation::Tagged,
+            Rep::Tagged,
         ))
     }
 }

@@ -8,7 +8,7 @@ type Decoded = Operation<(), ()>;
 
 struct Fill {
     array: Register,
-    window: std::ops::RangeInclusive<Register>,
+    window: [Register; LOOP_WINDOW_LEN as usize],
     visible: Register,
 }
 
@@ -26,15 +26,25 @@ pub(in crate::staged) fn uniform(
     context: DecodeContext<'_>,
 ) -> Option<Uniform> {
     let (length, head, end) = covered(code, pc, context)?;
-    let [.., load, store, _] = code.get(head..end)? else { return None };
+    let [.., load, store, _] = code.get(head..end)? else {
+        return None;
+    };
     let Decoded::ElementWrite { value, .. } = Decoded::decode(*store, context)? else {
         return None;
     };
-    let Decoded::LoadConst { destination, constant } = Decoded::decode(*load, context)? else {
+    let Decoded::LoadConst {
+        destination,
+        constant,
+    } = Decoded::decode(*load, context)?
+    else {
         return None;
     };
     let initial = constant.value.as_bool()?;
-    (destination == value).then_some(Uniform { length, end, initial })
+    (destination == value).then_some(Uniform {
+        length,
+        end,
+        initial,
+    })
 }
 
 pub(super) fn counted(
@@ -68,20 +78,19 @@ fn covered(
     let rows = &code[pc + 1..];
     let mut loads = rows.iter().copied().map(|i| Decoded::decode(i, context));
     let [first, limit, stride] = [loads.next()??, loads.next()??, loads.next()??];
-    let Decoded::CountedLoop {
-        phase: LoopPhase::Prep,
-        window,
-        target,
-        ..
-    } = loads.next()??
-    else {
+    let Decoded::CountedLoop(edge) = loads.next()?? else {
         return None;
     };
+    if !matches!(edge.phase, LoopPhase::Prep { .. }) {
+        return None;
+    }
+    let (window, target) = (edge.window.counter(), edge.target);
     let fill = Fill::prepare(array, window, loads.next()??)?;
     fill.bounds([first, limit, stride], last)?;
     let head = code.len() - loads.len();
     let body = code.get(head..target as usize)?;
-    fill.covers(body, head, context).then_some((length, head, target as usize))
+    fill.covers(body, head, context)
+        .then_some((length, head, target as usize))
 }
 
 impl Fill {
@@ -93,7 +102,7 @@ impl Fill {
         else {
             return None;
         };
-        let window = base..=base.checked_add(LOOP_WINDOW_LEN - 1)?;
+        let window = crate::staged::counted_loop::LoopWindow::new(base)?.registers();
         if source != base
             || visible == array
             || window.contains(&array)
@@ -109,11 +118,7 @@ impl Fill {
     }
 
     fn bounds(&self, operands: [Decoded; 3], last: i32) -> Option<()> {
-        for ((row, expected), register) in operands
-            .into_iter()
-            .zip([1, last, 1])
-            .zip(self.window.clone())
-        {
+        for ((row, expected), register) in operands.into_iter().zip([1, last, 1]).zip(self.window) {
             let Decoded::LoadConst {
                 destination,
                 constant,
@@ -132,17 +137,16 @@ impl Fill {
         let Some((step, stores)) = body.split_last() else {
             return false;
         };
-        let Some(Decoded::CountedLoop {
-            phase: LoopPhase::Step,
-            target,
-            register,
-            window,
-            ..
-        }) = Decoded::decode(*step, context)
-        else {
+        let Some(Decoded::CountedLoop(edge)) = Decoded::decode(*step, context) else {
             return false;
         };
-        if target as usize != head || register != self.visible || window != *self.window.start() {
+        let LoopPhase::Step { register } = edge.phase else {
+            return false;
+        };
+        if edge.target as usize != head
+            || register != self.visible
+            || edge.window.counter() != self.window[0]
+        {
             return false;
         }
         let mut written = false;
@@ -181,10 +185,11 @@ impl super::Flow<'_> {
         };
         let length = length.or_else(|| counted(self.code, pc, self.context));
         if let Some(length) = length {
-            self.stage.get_mut().made_dense(frame.slot(make.result_register()), length);
+            self.stage
+                .get_mut()
+                .made_dense(frame.slot(make.result_register()), length);
         }
     }
-
 }
 
 #[cfg(test)]

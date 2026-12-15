@@ -4,83 +4,37 @@
 //! source once and a read defines its destination once. A binding the frame's own access does
 //! not take (an uninitialized `let`, a `const`, a shared slot) is the interpreter's exact path.
 
-use super::{NumericFrame, NumericStage, Operation, Register, Step};
+use super::op_kind::{KindGroup, admitted, route, kind_group, kind_types::*};
+use super::{ArenaStage, NumericFrame, NumericStage, Operation, Step};
 
-/// Run the capture row `operation`: its word, or `Unresolved` where the frame's access declines.
+kind_group!(CaptureKinds_ = LoadCapture_, StoreCapture_);
+
+/// A capture read or write. Only an admitted operation can access the frame.
 #[inline(always)]
-pub(super) fn step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
-    match operation {
-        Operation::LoadCapture {
-            destination,
-            depth,
-            slot,
-            root,
-        } => load_capture_of::<KIND, S, F>(stage, frame, destination, depth, slot, root),
-        Operation::StoreCapture {
-            source,
-            depth,
-            slot,
-        } => store_capture_of::<KIND, S, F>(stage, frame, source, depth, slot),
-        _ => {
-            if const {
-                super::op_kind::outside(
-                    KIND,
-                    &[super::op_kind::LOAD_CAPTURE, super::op_kind::STORE_CAPTURE],
-                )
-            } {
-                Step::Unresolved
-            } else {
-                unreachable!()
-            }
-        }
-    }
-}
-
-/// The capture load of `slot`, `depth` scopes out, defining `destination`, where the frame's
-/// access takes it.
-#[inline(always)]
-fn load_capture_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    destination: Register,
-    depth: u16,
-    slot: u16,
-    root: bool,
-) -> Step<S::Word, F::Control> {
-    if const { super::op_kind::admits(KIND, &[super::op_kind::LOAD_CAPTURE]) } {
-        match frame.capture_slot(stage, depth, slot, root) {
-            Some((value, fact)) => {
-                frame.write(stage, destination, value, fact);
-                Step::Value(value)
-            }
-            None => Step::Unresolved,
-        }
-    } else {
-        unreachable!()
-    }
-}
-
-/// The capture store of `source` to `slot`, `depth` scopes out, where the frame's access takes it.
-#[inline(always)]
-fn store_capture_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    source: Register,
-    depth: u16,
-    slot: u16,
-) -> Step<S::Word, F::Control> {
-    if const { super::op_kind::admits(KIND, &[super::op_kind::STORE_CAPTURE]) } {
-        let value = frame.tagged(stage, source);
-        match frame.store_capture(stage, depth, slot, value) {
-            Some(()) => Step::Value(value),
-            None => Step::Unresolved,
-        }
-    } else {
-        unreachable!()
+    route!(KIND, operation, LoadCapture_, LoadCaptureFields { destination, depth, slot, root } => {
+        stage.heap_read();
+        let Some((value, fact)) = frame.capture_slot(stage, depth, slot, root) else {
+            return Step::Unresolved;
+        };
+        frame.write(stage, destination, value, fact);
+        Step::Value(value)
+    });
+    let Some(StoreCaptureFields { source, depth, slot }) =
+        admitted::<KIND, StoreCapture_, _, _>(operation)
+    else {
+        return Step::Unresolved;
+    };
+    let value = frame.tagged(stage, source);
+    stage.heap_write();
+    let fact = frame.tagged_fact(source);
+    match frame.store_capture(stage, depth, slot, value, fact) {
+        Some(()) => Step::Value(value),
+        None => Step::Unresolved,
     }
 }
 
@@ -88,144 +42,23 @@ fn store_capture_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 mod tests {
     use super::*;
     use crate::Value;
+    use crate::staged::test_frame::{Hooks, TestFrame};
     use crate::bytecode::{Op, Operand, Register, WideInstruction};
-    use crate::staged::{
-        Concrete, Constant, Edge, EnvironmentFrame, Frame, GlobalFrame, NoPlans, PropertyFrame,
-    };
+    use crate::staged::{Concrete, Edge};
 
-    /// A register file over a function's capture slots, as the interpreter's access sees them:
-    /// an uninitialized slot (`Value::DELETED`, a marker) takes neither a read nor a store.
-    struct CaptureFrame {
-        registers: Vec<u64>,
-        slots: Vec<u64>,
+    /// A frame of three registers over a function's capture slots, as the interpreter's access sees
+    /// them: an uninitialized slot (`Value::DELETED`, a marker) takes neither a read nor a store.
+    fn frame(slots: &[Value]) -> TestFrame<'static> {
+        TestFrame::with(
+            vec![0; 3],
+            Hooks {
+                slots: slots.iter().map(|value| value.to_bits()).collect(),
+                ..Default::default()
+            },
+        )
     }
 
-    impl CaptureFrame {
-        /// The slot the access takes: in range, and no internal marker.
-        fn bound(&self, depth: u16, slot: u16) -> Option<usize> {
-            let at = usize::from(slot);
-            (depth == 0
-                && self
-                    .slots
-                    .get(at)
-                    .is_some_and(|word| !Value::from_bits(*word).is_internal_marker()))
-            .then_some(at)
-        }
-    }
-
-    impl Frame<Concrete> for CaptureFrame {
-        type Fact = ();
-        type Control = Edge;
-        fn fact(&self, _register: Register) {}
-        fn read(&mut self, _stage: &mut Concrete, register: Register) -> u64 {
-            self.registers[usize::from(register)]
-        }
-        fn write(&mut self, _stage: &mut Concrete, register: Register, value: u64, _fact: ()) {
-            self.registers[usize::from(register)] = value;
-        }
-        fn this(&mut self, _stage: &mut Concrete) -> u64 {
-            Value::DELETED.to_bits()
-        }
-        fn define_this(&mut self, _stage: &mut Concrete, destination: Register, this: u64) {
-            self.registers[usize::from(destination)] = this;
-        }
-        fn constant(&mut self, _stage: &mut Concrete, constant: Constant) -> (u64, ()) {
-            (constant.value.to_bits(), ())
-        }
-        fn truthiness(&mut self, _stage: &mut Concrete, _register: Register) -> Option<bool> {
-            None
-        }
-        fn branch(&mut self, _stage: &mut Concrete, condition: bool) -> Edge {
-            if condition {
-                Edge::Target
-            } else {
-                Edge::Following
-            }
-        }
-        fn jump(&mut self, _stage: &mut Concrete) -> Edge {
-            Edge::Target
-        }
-        fn boolean(&mut self, _stage: &mut Concrete, condition: bool) -> (u64, ()) {
-            (Value::boolean(condition).to_bits(), ())
-        }
-        fn capture_slot(
-            &mut self,
-            _stage: &mut Concrete,
-            depth: u16,
-            slot: u16,
-            root: bool,
-        ) -> Option<(u64, ())> {
-            self.bound(depth, slot)
-                .filter(|_| !root)
-                .map(|at| (self.slots[at], ()))
-        }
-        fn store_capture(
-            &mut self,
-            _stage: &mut Concrete,
-            depth: u16,
-            slot: u16,
-            value: u64,
-        ) -> Option<()> {
-            self.bound(depth, slot).map(|at| self.slots[at] = value)
-        }
-    }
-
-    impl GlobalFrame<Concrete> for CaptureFrame {}
-
-    impl EnvironmentFrame<Concrete> for CaptureFrame {}
-    impl crate::staged::HostStepFrame<Concrete> for CaptureFrame {}
-
-    impl crate::staged::CallFrame<Concrete> for CaptureFrame {}
-    impl crate::staged::ElementFrame<Concrete> for CaptureFrame {}
-    impl PropertyFrame<Concrete> for CaptureFrame {
-        type Plans = NoPlans;
-        fn plans(&self) -> NoPlans {
-            NoPlans
-        }
-    }
-
-    impl crate::staged::AllocationFrame<Concrete> for CaptureFrame {}
-
-    impl crate::staged::ArithFrame<Concrete> for CaptureFrame {
-        fn int_operand(
-            &mut self,
-            _stage: &mut Concrete,
-            _operand: Operand,
-            _miss: (),
-        ) -> Option<crate::staged::Int32<u64>> {
-            unreachable!("no Number operand")
-        }
-        fn number_operand(
-            &mut self,
-            _stage: &mut Concrete,
-            _operand: Operand,
-            _miss: (),
-        ) -> Option<crate::staged::Float64<u64>> {
-            unreachable!("no Number operand")
-        }
-        fn prove_number(
-            &mut self,
-            _stage: &mut Concrete,
-            _register: Register,
-            _miss: (),
-        ) -> Option<()> {
-            None
-        }
-        fn miss(&self) {}
-        fn int_fact(&self) {}
-        fn number_fact(&self) {}
-    }
-
-    impl crate::staged::NumericFrame<Concrete> for CaptureFrame {}
-
-    fn frame(slots: &[Value]) -> CaptureFrame {
-        CaptureFrame {
-            registers: vec![0; 3],
-            slots: slots.iter().map(|value| value.to_bits()).collect(),
-        }
-    }
-
-    fn run(frame: &mut CaptureFrame, operation: Operation<u64, ()>) -> Step<u64, Edge> {
+    fn run(frame: &mut TestFrame<'_>, operation: Operation<u64, ()>) -> Step<u64, Edge> {
         crate::staged::step(&mut Concrete::new(core::ptr::null()), frame, operation)
     }
 
@@ -291,7 +124,7 @@ mod tests {
             matches!(run(&mut capture, Operation::StoreCapture { source: 0, depth: 0, slot: 0 }),
             Step::Value(word) if word == Value::number(7.0).to_bits())
         );
-        assert_eq!(capture.slots[0], Value::number(7.0).to_bits());
+        assert_eq!(capture.hooks.slots[0], Value::number(7.0).to_bits());
         assert!(matches!(
             run(
                 &mut capture,
@@ -304,7 +137,7 @@ mod tests {
             Step::Unresolved
         ));
         assert_eq!(
-            capture.slots[1],
+            capture.hooks.slots[1],
             Value::DELETED.to_bits(),
             "an uninitialized binding keeps its marker"
         );
@@ -318,27 +151,16 @@ mod tests {
             WideInstruction::new(Op::LoadCapture, 2, 0, 0, imm),
             crate::staged::DecodeContext::EMPTY,
         );
-        assert!(matches!(
-            load,
-            Some(Operation::LoadCapture {
-                destination: 2,
-                depth: 1,
-                slot: 4,
-                root: false
-            })
-        ));
+        assert!(load.and_then(Operation::as_load_capture).is_some_and(|l| {
+            l.destination == Register::from_raw(2) && l.depth == 1 && l.slot == 4 && !l.root
+        }));
         let store = Operation::<u64, ()>::decode(
             WideInstruction::new(Op::StoreCapture, 3, 0, 0, imm),
             crate::staged::DecodeContext::EMPTY,
         );
-        assert!(matches!(
-            store,
-            Some(Operation::StoreCapture {
-                source: 3,
-                depth: 1,
-                slot: 4
-            })
-        ));
+        assert!(store.and_then(Operation::as_store_capture).is_some_and(|s| {
+            s.source == Register::from_raw(3) && s.depth == 1 && s.slot == 4
+        }));
         let returning = WideInstruction::new(
             Op::LoadCapture,
             2 | crate::bytecode::RETURN_REGISTER,

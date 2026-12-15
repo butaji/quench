@@ -1,7 +1,9 @@
 //! The API object and its classes: `MessagePort`, `MessageChannel`, `MessageEvent`,
 //! `BroadcastChannel` and `Worker`, with their prototypes, accessors and inspection hooks.
 
+use crate::modules::event_target_shared_vm::{Accessor, AccessorName, MethodData};
 use super::*;
+use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
 use crate::modules::keys::INSPECT_CUSTOM;
 
 /// Build this VM's messaging classes.
@@ -73,7 +75,13 @@ pub(super) fn install_port_methods(
         ],
         true,
     )?;
-    c.define_data_property_rooted(prototype, key, port, true, false, true)?;
+    install_members(
+        c,
+        prototype,
+        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+        Attrs::HIDDEN,
+        &[port],
+    )?;
     methods(
         c,
         prototype,
@@ -188,7 +196,16 @@ pub(super) fn install_inspect_hook(
         crate::host::shared_vm::operation!("messagingBroadcastInspect"),
         &format!("[{INSPECT_CUSTOM}]"),
     )?;
-    c.define_data_property_rooted(prototype, inspect_key, inspect, true, false, true)?;
+    install_members(
+        c,
+        prototype,
+        &[Member::Data(
+            Key::Rooted(inspect_key),
+            DataValue::Capture(0),
+        )],
+        Attrs::HIDDEN,
+        &[inspect],
+    )?;
     Ok(())
 }
 
@@ -221,7 +238,13 @@ pub(super) fn install_worker(c: &mut Context<'_>, api: RootId) -> Result<(), Roo
         let function =
             c.host_function_named(crate::host::shared_vm::operation!("workerNotRunning"), name)?;
         let key = c.string_rooted(name);
-        c.define_data_property_rooted(prototype, key, function, true, false, true)?;
+        install_members(
+            c,
+            prototype,
+            &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+            Attrs::HIDDEN,
+            &[function],
+        )?;
     }
     put(c, api, member::WORKER, worker_class)
 }
@@ -232,21 +255,21 @@ pub(super) fn install_worker_getters(
 ) -> Result<(), RootedError> {
     for (index, name) in WORKER_GETTERS.iter().enumerate() {
         let data = c.number(index as f64);
-        let get = c.host_function_named_with_data(
-            crate::host::shared_vm::operation!("workerGetter"),
-            &format!("get {name}"),
-            data,
-        )?;
         let key = c.string_rooted(name);
-        let undefined = c.undefined();
-        let fields = DescriptorFields {
-            get: Some(get),
-            set: Some(undefined),
-            enumerable: Some(false),
-            configurable: Some(true),
-            ..Default::default()
-        };
-        c.define_property_fields_rooted(prototype, key, fields)?;
+        install_members(
+            c,
+            prototype,
+            &[Member::Accessor(Accessor {
+                key: Key::Rooted(key),
+                getter: crate::host::shared_vm::marked_operation!("workerGetter"),
+                setter: None,
+                getter_data: MethodData::Capture(0),
+                setter_data: MethodData::Plain,
+                naming: AccessorName::Keyed,
+            })],
+            Attrs::CONFIGURABLE,
+            &[data],
+        )?;
     }
     Ok(())
 }

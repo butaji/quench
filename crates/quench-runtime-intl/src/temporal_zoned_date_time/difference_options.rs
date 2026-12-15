@@ -1,4 +1,6 @@
+use quench_temporal::DifferenceDirection;
 use super::*;
+use crate::option_read::{get_option, read_string_option};
 
 #[quench_macros::ext(TemporalZonedDateTimeDifferenceOptionsVm)]
 impl Vm {
@@ -12,9 +14,11 @@ impl Vm {
         }
         let largest_value = self.difference_option_string(p, options, "largestUnit")?;
         let increment = self.read_difference_increment(p, options)?;
-        let rounding_mode = self
-            .difference_option_string(p, options, "roundingMode")?
-            .unwrap_or_else(|| DEFAULT_ROUNDING_MODE.to_owned());
+        let rounding_mode = if options.is_undefined() {
+            DEFAULT_ROUNDING_MODE
+        } else {
+            get_option(self, p, options, "roundingMode")?.unwrap_or(DEFAULT_ROUNDING_MODE)
+        };
         let smallest_value = self
             .difference_option_string(p, options, "smallestUnit")?
             .unwrap_or_else(|| "nanosecond".to_owned());
@@ -27,7 +31,7 @@ impl Vm {
             canonical_zoned_difference_unit(&largest_value)
                 .ok_or_else(|| self.range_error(p, "Invalid largestUnit".into()))?
         };
-        self.validate_difference_options(p, (smallest, largest), &rounding_mode, increment)?;
+        self.validate_difference_options(p, (smallest, largest), increment)?;
         Ok(DifferenceOptions {
             largest,
             smallest,
@@ -41,14 +45,10 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         (smallest, largest): (&str, &str),
-        rounding_mode: &str,
         increment: i128,
     ) -> Result<(), JsError> {
         if zoned_date_time_unit_rank(smallest) < zoned_date_time_unit_rank(largest) {
             return Err(self.range_error(p, "smallestUnit larger than largestUnit".into()));
-        }
-        if !ROUNDING_MODES.contains(&rounding_mode) {
-            return Err(self.range_error(p, "Invalid roundingMode".into()));
         }
         if !crate::temporal_date_time_difference::difference_increment_is_valid(
             increment as f64,
@@ -81,12 +81,10 @@ impl Vm {
         options: Value,
         name: &str,
     ) -> Result<Option<String>, JsError> {
-        let value = self.difference_option_value(p, options, name)?;
-        if value.is_undefined() {
-            Ok(None)
-        } else {
-            Ok(Some(self.to_string(p, value)?))
+        if options.is_undefined() {
+            return Ok(None);
         }
+        read_string_option(self, p, options, name)
     }
 
     /// The roundingIncrement difference option, truncated and bounded to the calendar limit.
@@ -129,7 +127,7 @@ impl Vm {
             Value::number(f64::from(fields[ZONED_FIELD_MILLISECOND])),
             Value::number(f64::from(fields[ZONED_FIELD_MICROSECOND])),
             Value::number(f64::from(fields[ZONED_FIELD_NANOSECOND])),
-            self.allocate_string(value.calendar.clone().into()),
+            self.allocate_string(value.calendar.name().into()),
         ];
         self.temporal_plain_date_time_construct(p, &args, constructor)
     }
@@ -137,25 +135,18 @@ impl Vm {
     fn zoned_date_time_time_difference(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
+        direction: DifferenceDirection,
         left: &ZonedDateTimeRecord,
         right: &ZonedDateTimeRecord,
         options: &DifferenceOptions,
     ) -> Result<Value, JsError> {
-        let direction = if native == Native::TemporalZonedDateTimeSince {
-            -1_i128
-        } else {
-            1_i128
-        };
-        let difference = (right.epoch_nanoseconds - left.epoch_nanoseconds) * direction;
+        let difference = (right.epoch_nanoseconds - left.epoch_nanoseconds) * direction.sign();
         let quantum = zoned_date_time_unit_nanoseconds(options.smallest)
             .ok_or_else(|| self.range_error(p, "Invalid smallestUnit".into()))?
             * options.increment;
-        let rounded = quench_temporal::round_temporal_nanoseconds(
-            difference,
-            quantum,
-            &options.rounding_mode,
-        ) * quantum;
+        let rounded =
+            quench_temporal::round_temporal_nanoseconds(difference, quantum, options.rounding_mode)
+                * quantum;
         let mut time = time_units_from_nanoseconds(rounded.unsigned_abs() as i128);
         let first_unit = zoned_date_time_unit_rank(options.largest)
             .saturating_sub(zoned_date_time_unit_rank("hour"));

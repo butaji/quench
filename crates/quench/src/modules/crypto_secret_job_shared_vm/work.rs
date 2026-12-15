@@ -9,34 +9,38 @@ pub(super) fn native_work(
     request: NativeRequest,
 ) -> Result<Work, RootedError> {
     match request {
-        NativeRequest::Pbkdf2(request) => pbkdf2_work(c, record, request),
-        NativeRequest::Hash(request) => hash_work(c, record, request),
-        NativeRequest::Hkdf(request) => hkdf_work(c, record, request),
-        NativeRequest::Sign(request) => sign_work(c, record, request),
-        request => Ok(plain_work(request)),
+        NativeRequest::Recorded(request) => recorded_work(c, record, request),
+        NativeRequest::Plain(request) => Ok(plain_work(request)),
     }
 }
+
+/// The work of a request whose inputs may come from the job record.
+fn recorded_work(c: &mut Context<'_>, record: RootId, request: RecordedRequest) -> Result<Work, RootedError> {
+    match request {
+        RecordedRequest::Pbkdf2(request) => pbkdf2_work(c, record, request),
+        RecordedRequest::Hash(request) => hash_work(c, record, request),
+        RecordedRequest::Hkdf(request) => hkdf_work(c, record, request),
+        RecordedRequest::Sign(request) => sign_work(c, record, request),
+    }
+}
+
 fn request_bytes(c: &mut Context<'_>, record: RootId, name: &str) -> Result<Vec<u8>, RootedError> {
     let value = get(c, record, name)?;
     c.bytes_prefix_rooted(value, usize::MAX)
         .ok_or_else(|| fail(c, "Crypto job input is detached"))
 }
-/// The work of a request that carries all its inputs (`native_work` routes the others).
-fn plain_work(request: NativeRequest) -> Work {
+/// The work of a request that carries all its inputs.
+fn plain_work(request: PlainRequest) -> Work {
     match request {
-        NativeRequest::Random(size) => random_work(size),
-        NativeRequest::Aes(request) => aes_work(request),
-        NativeRequest::Argon2(request) => argon2_work(request),
-        NativeRequest::RsaCipher(request) => rsa_cipher_work(request),
-        NativeRequest::DhBits(request) => dh_bits_work(request),
-        NativeRequest::Hmac(request) => hmac_work(request),
-        NativeRequest::Kmac(request) => kmac_work(request),
-        NativeRequest::Kem(request) => kem_work(request),
-        NativeRequest::KeyPair(request) => key_pair_work(request),
-        NativeRequest::Pbkdf2(_)
-        | NativeRequest::Hash(_)
-        | NativeRequest::Hkdf(_)
-        | NativeRequest::Sign(_) => unreachable!("native_work resolves these with the record"),
+        PlainRequest::Random(size) => random_work(size),
+        PlainRequest::Aes(request) => aes_work(request),
+        PlainRequest::Argon2(request) => argon2_work(request),
+        PlainRequest::RsaCipher(request) => rsa_cipher_work(request),
+        PlainRequest::DhBits(request) => dh_bits_work(request),
+        PlainRequest::Hmac(request) => hmac_work(request),
+        PlainRequest::Kmac(request) => kmac_work(request),
+        PlainRequest::Kem(request) => kem_work(request),
+        PlainRequest::KeyPair(request) => key_pair_work(request),
     }
 }
 fn random_work(size: usize) -> Work {

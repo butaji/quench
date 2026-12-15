@@ -139,7 +139,7 @@ pub fn install_lane_fusion() {
 /// another opcode has no lane handler and runs on the general path, as one whose fields do not
 /// fit the lane does.
 pub fn install_lane_rows(rows: &[&'static JitLaneRow]) {
-    static JUMP: JitLaneRow = JitLaneRow::of::<{ quench_runtime::staged::JUMP_ROW }>();
+    static JUMP: JitLaneRow = JitLaneRow::of::<{ quench_runtime::bytecode::index::JUMP }>();
     let mut installed: Box<LaneRows> =
         Box::new([[None; TABLE_ROW as usize]; TABLE_ROWS]);
     for row in rows.iter().copied().chain([&JUMP]) {
@@ -148,9 +148,9 @@ pub fn install_lane_rows(rows: &[&'static JitLaneRow]) {
     let _ = LANE_ROWS.set(Box::leak(installed));
 }
 
-/// The installed handler of opcode `op` for one jump direction and accumulator field.
+/// The installed handler of opcode `op` for one key rule (`typed`), jump direction and accumulator field.
 #[inline]
-pub(crate) fn handler_in_lane(backward: bool, acc: u8, op: usize) -> Option<LaneHandler> {
+pub(crate) fn handler_in_lane(typed: bool, backward: bool, acc: u8, op: usize) -> Option<LaneHandler> {
     let group = LANE_ROWS.get()?.get(op / usize::from(TABLE_ROW))?;
-    group[op % usize::from(TABLE_ROW)]?.1[usize::from(backward)][usize::from(acc)]
+    group[op % usize::from(TABLE_ROW)]?.1[usize::from(typed)][usize::from(backward)][usize::from(acc)]
 }

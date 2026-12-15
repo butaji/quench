@@ -109,7 +109,7 @@ impl ResidualProgram {
         if let Some(tier0) = slot.tier0.get() {
             return Some(tier0.record());
         }
-        if slot.header().is_async || slot.header().is_generator {
+        if slot.header().kind.is_async() || slot.header().kind.is_generator() {
             return None;
         }
         // Copied before any run derives facts into it (its call plan, its decoded form): the
@@ -152,9 +152,15 @@ impl ResidualProgram {
 
     /// Whether function `index` runs unlowered, unpinned, and with `runs` runs is due to move from
     /// `from` to `to` (`promotion_due`).
-    pub(crate) fn tier0_due(&self, index: usize, runs: u32, from: Depth, to: Depth, tiers: &Tiers) -> bool {
-        self.unpinned_tier0(index).is_some()
-            && promotion_due(runs, Unit::Function, from, to, tiers)
+    pub(crate) fn tier0_due(
+        &self,
+        index: usize,
+        runs: u32,
+        from: Depth,
+        to: Depth,
+        tiers: &Tiers,
+    ) -> bool {
+        self.unpinned_tier0(index).is_some() && promotion_due(runs, Unit::Function, from, to, tiers)
     }
 
     /// Whether function `index` runs unlowered and unpinned: due at once, with no runs to wait for.
@@ -166,7 +172,14 @@ impl ResidualProgram {
     /// frame of it, and with `runs` runs is due to move from `from` to `to`: a recursion that never
     /// unwinds to a call free of it, as a renderer's tree walk. Its lane view then derives from the
     /// unlowered record, which pins it, instead of every call leaving the lane.
-    pub(crate) fn tier0_blocked(&self, index: usize, runs: u32, from: Depth, to: Depth, tiers: &Tiers) -> bool {
+    pub(crate) fn tier0_blocked(
+        &self,
+        index: usize,
+        runs: u32,
+        from: Depth,
+        to: Depth,
+        tiers: &Tiers,
+    ) -> bool {
         self.runs_tier0(index) && promotion_due(runs, Unit::Function, from, to, tiers)
     }
 

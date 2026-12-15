@@ -37,9 +37,13 @@ pub(crate) use globals::{
 };
 pub(crate) use handles::{attach, with_native, with_variant};
 
+use crate::modules::event_target_shared_vm::{
+    Accessor, AccessorName, Attrs, Key, Member, Method, MethodData, install_members,
+};
+use crate::modules::host_members::define_data;
 use crate::{host::NodeHost, modules::js::node_state};
 use errors::CryptoError;
-use quench_runtime::{BuiltinBrand, DescriptorFields, HostWeakRoot, RootId, RootedError, Runtime};
+use quench_runtime::{BuiltinBrand, HostWeakRoot, RootId, RootedError, Runtime};
 
 use crate::modules::js::{
     Context, Outcome, arg, call_method, get, is_null, is_nullish, is_string, is_undefined, put,
@@ -86,7 +90,7 @@ pub(crate) struct Intrinsics {
     webcrypto: RootId,
 }
 
-crate::host::startup_snapshot::host_snap_struct!(Intrinsics {
+quench_runtime::snap_struct!(Intrinsics {
     handle,
     key_type,
     classes,
@@ -307,25 +311,29 @@ pub(crate) enum Members {
     Declared,
 }
 
+impl Members {
+    /// The attributes of a member installed this way: enumerable when assigned, and
+    /// configurable for accessors as for methods.
+    fn attrs(self) -> Attrs {
+        match self {
+            Self::Assigned => Attrs::ENUMERABLE,
+            Self::Declared => Attrs::HIDDEN,
+        }
+    }
+}
+
 pub(crate) fn define_methods(
     c: &mut Context<'_>,
     target: RootId,
     methods: &[(&str, crate::host::shared_vm::MarkedOperation)],
     members: Members,
 ) -> Result<(), RootedError> {
+    let mut table = Vec::with_capacity(methods.len());
     for &(name, operation) in methods {
-        let function = c.host_function_named(operation.id(), name)?;
-        let key = c.string_rooted(name);
-        c.define_data_property_rooted(
-            target,
-            key,
-            function,
-            true,
-            members == Members::Assigned,
-            true,
-        )?;
+        let key = Key::Rooted(c.string_rooted(name));
+        table.push(Member::Method(Method::keyed(key, operation, MethodData::Plain)));
     }
-    Ok(())
+    install_members(c, target, &table, members.attrs(), &[])
 }
 
 pub(crate) fn define_getters(
@@ -334,19 +342,19 @@ pub(crate) fn define_getters(
     getters: &[(&str, crate::host::shared_vm::MarkedOperation)],
     members: Members,
 ) -> Result<(), RootedError> {
+    let mut table = Vec::with_capacity(getters.len());
     for &(name, operation) in getters {
-        let getter = c.host_function_named(operation.id(), &format!("get {name}"))?;
-        let key = c.string_rooted(name);
-        let fields = DescriptorFields {
-            get: Some(getter),
-            set: Some(c.undefined()),
-            enumerable: Some(members == Members::Assigned),
-            configurable: Some(true),
-            ..DescriptorFields::default()
-        };
-        c.define_property_fields_rooted(target, key, fields)?;
+        let key = Key::Rooted(c.string_rooted(name));
+        table.push(Member::Accessor(Accessor {
+            key,
+            getter: operation,
+            setter: None,
+            getter_data: MethodData::Plain,
+            setter_data: MethodData::Plain,
+            naming: AccessorName::Keyed,
+        }));
     }
-    Ok(())
+    install_members(c, target, &table, members.attrs(), &[])
 }
 
 /// A constructor whose prototype inherits from `parent`'s (and the constructor from it).
@@ -390,6 +398,6 @@ pub(crate) fn alias_get(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Outcome
 pub(crate) fn alias_set(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
     let name = c.host_function_data()?;
     let value = arg(c, args, 0);
-    c.define_data_property_rooted(this, name, value, true, true, true)?;
+    define_data(c, this, &[(Key::Rooted(name), value)], Attrs::ENUMERABLE)?;
     Ok(c.undefined())
 }

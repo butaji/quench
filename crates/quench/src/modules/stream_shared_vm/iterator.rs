@@ -5,7 +5,10 @@
 //! runs, `null` once it finished cleanly, the error once it failed.
 
 use super::errors;
-use super::{define_methods, intrinsic, iterator_result, on, remove_listener, Key, Slot};
+use super::{intrinsic, iterator_result, on, remove_listener, Slot};
+use crate::modules::event_target_shared_vm::{
+    install_members, Attrs, FunctionName, Key as MemberKey, Member, Method, MethodData,
+};
 use crate::modules::js::{
     arg, call_method, captures, closure, get, is_null, is_undefined, put, Context, Outcome,
 };
@@ -53,15 +56,15 @@ fn create(c: &mut Context<'_>, stream: RootId, options: RootId) -> Outcome {
     let nop = intrinsic(c, |i| i.nop)?;
     put(c, record, "callback", nop)?;
     let iterator = c.object_rooted()?;
-    define_methods(
-        c,
-        iterator,
-        &[(
-            Key::Symbol(Slot::AsyncIterator),
+    let members = [Member::Method(
+        Method::keyed(
+            MemberKey::Rooted(intrinsic(c, |i| i.slot(Slot::AsyncIterator))?),
             crate::host::shared_vm::marked_operation!("streamIteratorSelf"),
-            "[Symbol.asyncIterator]",
-        )],
-    )?;
+            MethodData::Plain,
+        )
+        .with_function_name(FunctionName::Exact("[Symbol.asyncIterator]")),
+    )];
+    install_members(c, iterator, &members, Attrs::ENUMERABLE, &[])?;
     define_request_methods(c, iterator, record)?;
     put(c, iterator, "stream", stream)?;
     Ok(iterator)
@@ -89,20 +92,24 @@ fn define_request_methods(
     for (name, operation) in [
         (
             "next",
-            crate::host::shared_vm::operation!("streamIteratorNext"),
+            crate::host::shared_vm::marked_operation!("streamIteratorNext"),
         ),
         (
             "return",
-            crate::host::shared_vm::operation!("streamIteratorReturn"),
+            crate::host::shared_vm::marked_operation!("streamIteratorReturn"),
         ),
         (
             "throw",
-            crate::host::shared_vm::operation!("streamIteratorThrow"),
+            crate::host::shared_vm::marked_operation!("streamIteratorThrow"),
         ),
     ] {
-        let method = closure(c, operation, name, &[record])?;
-        let key = c.string_rooted(name);
-        c.define_data_property_rooted(iterator, key, method, true, false, true)?;
+        let environment = c.array_rooted(&[record])?;
+        let method = [Member::Method(Method::named(
+            name,
+            operation,
+            MethodData::Capture(0),
+        ))];
+        install_members(c, iterator, &method, Attrs::HIDDEN, &[environment])?;
     }
     Ok(())
 }

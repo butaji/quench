@@ -1,6 +1,10 @@
 //! The coded errors the stream family raises, with Node's codes, classes and messages.
 
-use crate::modules::js::{Context, Outcome, call_method, get, is_nullish, put};
+use crate::modules::event_target_shared_vm::{
+    install_members, Attrs, DataValue, Key as MemberKey, Member,
+};
+use crate::modules::js::{call_method, get, is_nullish, put, Context, Outcome};
+use crate::modules::node_errors_shared_vm::codes::Code;
 use quench_runtime::{RootId, RootedError};
 
 /// A stream error, by its Node code.
@@ -33,71 +37,69 @@ enum ErrorClass {
 }
 
 impl StreamError<'_> {
-    fn code(&self) -> &'static str {
+    /// The error's class, Node code and message. The payload errors format their message from
+    /// their payload.
+    fn describe(&self, c: &mut Context<'_>) -> Result<(ErrorClass, Code, String), RootedError> {
         use crate::modules::codes::{
-            INVALID_RETURN_VALUE, METHOD_NOT_IMPLEMENTED, MISSING_ARGS, STREAM_ALREADY_FINISHED,
-            STREAM_DESTROYED, UNKNOWN_ENCODING,
+            INVALID_RETURN_VALUE, METHOD_NOT_IMPLEMENTED, MISSING_ARGS, MULTIPLE_CALLBACK,
+            STREAM_ALREADY_FINISHED, STREAM_CANNOT_PIPE, STREAM_DESTROYED, STREAM_NULL_VALUES,
+            STREAM_PREMATURE_CLOSE, STREAM_PUSH_AFTER_EOF, STREAM_UNSHIFT_AFTER_END_EVENT,
+            STREAM_WRITE_AFTER_END, UNKNOWN_ENCODING,
         };
-        match self {
-            Self::MethodNotImplemented(_) => METHOD_NOT_IMPLEMENTED,
-            Self::Destroyed(_) => STREAM_DESTROYED,
-            Self::AlreadyFinished(_) => STREAM_ALREADY_FINISHED,
-            Self::MissingArgs(_) => MISSING_ARGS,
-            Self::UnknownEncoding(_) => UNKNOWN_ENCODING,
-            Self::InvalidReturnValue(..) => INVALID_RETURN_VALUE,
-            _ => self.plain().0,
-        }
-    }
-
-    fn class(&self) -> ErrorClass {
-        match self {
-            Self::NullValues
-            | Self::MissingArgs(_)
-            | Self::UnknownEncoding(_)
-            | Self::InvalidReturnValue(..) => ErrorClass::TypeError,
-            _ => ErrorClass::Error,
-        }
-    }
-
-    /// Code and message of the errors that carry no payload.
-    fn plain(&self) -> (&'static str, &'static str) {
-        use crate::modules::codes::{
-            MULTIPLE_CALLBACK, STREAM_CANNOT_PIPE, STREAM_NULL_VALUES, STREAM_PREMATURE_CLOSE,
-            STREAM_PUSH_AFTER_EOF, STREAM_UNSHIFT_AFTER_END_EVENT, STREAM_WRITE_AFTER_END,
-        };
-        match self {
-            Self::PushAfterEof => (STREAM_PUSH_AFTER_EOF, "stream.push() after EOF"),
-            Self::UnshiftAfterEndEvent => (
-                STREAM_UNSHIFT_AFTER_END_EVENT,
-                "stream.unshift() after end event",
-            ),
-            Self::MultipleCallback => (MULTIPLE_CALLBACK, "Callback called multiple times"),
-            Self::CannotPipe => (STREAM_CANNOT_PIPE, "Cannot pipe, not readable"),
-            Self::NullValues => (STREAM_NULL_VALUES, "May not write null values to stream"),
-            Self::WriteAfterEnd => (STREAM_WRITE_AFTER_END, "write after end"),
-            Self::PrematureClose => (STREAM_PREMATURE_CLOSE, "Premature close"),
-            _ => unreachable!("payload errors are described by their own arms"),
-        }
-    }
-
-    fn message(&self, c: &mut Context<'_>) -> Result<String, RootedError> {
+        use ErrorClass::{Error, TypeError};
         Ok(match self {
-            Self::MethodNotImplemented(method) => format!("The {method} method is not implemented"),
-            Self::Destroyed(operation) => {
-                format!("Cannot call {operation} after a stream was destroyed")
-            }
-            Self::AlreadyFinished(operation) => {
-                format!("Cannot call {operation} after a stream was finished")
-            }
-            Self::MissingArgs(name) => format!("The \"{name}\" argument must be specified"),
-            Self::UnknownEncoding(encoding) => format!("Unknown encoding: {encoding}"),
-            Self::InvalidReturnValue(expected, name, value) => {
+            Self::MethodNotImplemented(method) => (
+                Error,
+                METHOD_NOT_IMPLEMENTED,
+                format!("The {method} method is not implemented"),
+            ),
+            Self::Destroyed(operation) => (
+                Error,
+                STREAM_DESTROYED,
+                format!("Cannot call {operation} after a stream was destroyed"),
+            ),
+            Self::AlreadyFinished(operation) => (
+                Error,
+                STREAM_ALREADY_FINISHED,
+                format!("Cannot call {operation} after a stream was finished"),
+            ),
+            Self::MissingArgs(name) => (
+                TypeError,
+                MISSING_ARGS,
+                format!("The \"{name}\" argument must be specified"),
+            ),
+            Self::UnknownEncoding(encoding) => (
+                TypeError,
+                UNKNOWN_ENCODING,
+                format!("Unknown encoding: {encoding}"),
+            ),
+            Self::InvalidReturnValue(expected, name, value) => (
+                TypeError,
+                INVALID_RETURN_VALUE,
                 format!(
                     "Expected {expected} to be returned from the \"{name}\" function but got {}.",
                     returned_type(c, *value)?
-                )
-            }
-            _ => self.plain().1.to_owned(),
+                ),
+            ),
+            Self::PushAfterEof => (Error, STREAM_PUSH_AFTER_EOF, "stream.push() after EOF".to_owned()),
+            Self::UnshiftAfterEndEvent => (
+                Error,
+                STREAM_UNSHIFT_AFTER_END_EVENT,
+                "stream.unshift() after end event".to_owned(),
+            ),
+            Self::MultipleCallback => (
+                Error,
+                MULTIPLE_CALLBACK,
+                "Callback called multiple times".to_owned(),
+            ),
+            Self::CannotPipe => (Error, STREAM_CANNOT_PIPE, "Cannot pipe, not readable".to_owned()),
+            Self::NullValues => (
+                TypeError,
+                STREAM_NULL_VALUES,
+                "May not write null values to stream".to_owned(),
+            ),
+            Self::WriteAfterEnd => (Error, STREAM_WRITE_AFTER_END, "write after end".to_owned()),
+            Self::PrematureClose => (Error, STREAM_PREMATURE_CLOSE, "Premature close".to_owned()),
         })
     }
 }
@@ -131,9 +133,8 @@ fn value_type_name(c: &mut Context<'_>, value: RootId) -> &'static str {
 
 /// The error, as Node's `new ERR_*()` makes it (not thrown).
 pub(crate) fn create(c: &mut Context<'_>, error: StreamError<'_>) -> Outcome {
-    let message = error.message(c)?;
-    let code = error.code();
-    match error.class() {
+    let (class, code, message) = error.describe(c)?;
+    match class {
         ErrorClass::Error => {
             let value = c.error_rooted(&message)?;
             super::super::node_errors_shared_vm::decorate_error(c, value, code)?;
@@ -183,8 +184,11 @@ pub(crate) const CHUNK_TYPES: &str =
 pub(crate) fn abort_error(c: &mut Context<'_>, cause: Option<RootId>) -> Outcome {
     let error = c.error_rooted("The operation was aborted")?;
     if let Some(cause) = cause {
-        let key = c.string_rooted("cause");
-        c.define_data_property_rooted(error, key, cause, true, false, true)?;
+        let members = [Member::Data(
+            MemberKey::Name("cause"),
+            DataValue::Capture(0),
+        )];
+        install_members(c, error, &members, Attrs::HIDDEN, &[cause])?;
     }
     let code = c.string_rooted("ABORT_ERR");
     put(c, error, "code", code)?;

@@ -1,5 +1,6 @@
 //! Function compiler core: parameter bindings.
 
+use crate::bytecode::Emit as _;
 use super::*;
 
 /// The binary operator code of `===` (`Binary`'s operand selects it).
@@ -129,7 +130,7 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
             return;
         }
         let site = self.owner.cache_site();
-        self.emit(Op::SetFunctionName, value, 0, site, name);
+        self.emit_set_function_name(value, site, name);
     }
 
     /// A fresh local named `name`, or `name` with a `HIDDEN_LOCAL_SUFFIX` and a count when a
@@ -180,8 +181,20 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
             args,
             crate::bytecode::ImmediateLayout::construct_immediate(1, true, true),
         );
-        self.emit(Op::InitializeThis, result, 0, 0, 0);
-        self.emit(Op::Return, result, 0, 0, 0);
+        self.emit(
+            Op::InitializeThis,
+            result,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
+        self.emit(
+            Op::Return,
+            result,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
     }
 
     pub(super) fn static_key<'c>(key: &'c PropertyKey<'c>) -> Option<&'c str> {
@@ -208,7 +221,13 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
             Operand::register(current),
             Operand::register(undefined),
         );
-        let skip = self.emit(Op::JumpFalse, missing, 0, 0, 0);
+        let skip = self.emit(
+            Op::JumpFalse,
+            missing,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
         let previous = self.parameters.context;
         self.parameters.context = true;
         let value = self.expression(initializer);
@@ -219,7 +238,7 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
             let name = self.owner.atom(identifier.name.as_str());
             self.emit_function_name(value, name);
         }
-        self.emit(Op::Move, current, value, 0, 0);
+        self.emit(Op::Move, current, value, Register::from_raw(0), 0);
         self.patch(skip);
     }
 
@@ -236,7 +255,13 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
         for name in Self::parameter_bound_names(params) {
             let atom = self.owner.atom(&name);
             if let Some(slot) = self.regs.local_slots.get(&atom).copied() {
-                self.emit(Op::InitializeTdz, 0, 0, 0, u32::from(slot));
+                self.emit(
+                    Op::InitializeTdz,
+                    Register::from_raw(0),
+                    Register::from_raw(0),
+                    Register::from_raw(0),
+                    u32::from(slot),
+                );
             }
         }
         for (index, item) in params.items.iter().enumerate() {

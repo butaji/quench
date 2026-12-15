@@ -1,3 +1,5 @@
+pub(super) type ArenaInterpreter = super::Concrete<Arenas>;
+use self::ArenaInterpreter as Concrete;
 use super::*;
 use crate::Value;
 use crate::bytecode::Operand;
@@ -24,28 +26,137 @@ fn window_values(allocation: Allocation) -> i32 {
     }
 }
 
-pub(super) type ConcreteFrame<'a> = super::registers::Registers<Option<&'a Heap>>;
-impl super::registers::Inputs<Concrete> for Option<&Heap> {
+/// A concrete register frame: the interpreter keeps no facts about its registers. A heap
+/// value whose cell decides its truthiness reads the cell through `heap`, as the lane does.
+pub(super) struct ConcreteFrame<'a> {
+    pub(super) registers: Vec<u64>,
+    pub(super) heap: Option<&'a Heap>,
+}
+
+impl Frame<Concrete> for ConcreteFrame<'_> {
+    type Fact = ();
     type Control = Edge;
-    fn miss(&self) {}
-    fn edge(&self, condition: Option<bool>) -> Edge {
-        if condition == Some(false) { Edge::Following } else { Edge::Target }
+
+    fn fact(&self, _register: Register) -> Self::Fact {}
+
+    fn read(&mut self, _stage: &mut Concrete, register: Register) -> u64 {
+        self.registers[register.index()]
     }
-    fn truth(&self, _: &mut Concrete, word: u64) -> Option<bool> {
-        let value = Value::from_bits(word);
+
+    fn write(&mut self, _stage: &mut Concrete, register: Register, value: u64, _fact: Self::Fact) {
+        self.registers[register.index()] = value;
+    }
+
+    /// The test frame's activation holds no `this`.
+    fn this(&mut self, _stage: &mut Concrete) -> u64 {
+        Value::DELETED.to_bits()
+    }
+
+    fn define_this(&mut self, _stage: &mut Concrete, destination: Register, this: u64) {
+        self.registers[destination.index()] = this;
+    }
+
+    fn constant(&mut self, _stage: &mut Concrete, constant: Constant) -> (u64, Self::Fact) {
+        (constant.value.to_bits(), ())
+    }
+
+    fn truthiness(&mut self, stage: &mut Concrete, register: Register) -> Option<bool> {
+        let value = Value::from_bits(self.read(stage, register));
         value.truthiness().or_else(|| {
-            self.as_ref()?.string(value).map(|text| !text.units().is_empty())
+            self.heap?
+                .string(value)
+                .map(|text| !text.units().is_empty())
         })
     }
+
+    fn branch(&mut self, _stage: &mut Concrete, condition: bool) -> Edge {
+        if condition {
+            Edge::Target
+        } else {
+            Edge::Following
+        }
+    }
+
+    fn jump(&mut self, _stage: &mut Concrete) -> Edge {
+        Edge::Target
+    }
+
+    fn boolean(&mut self, _stage: &mut Concrete, condition: bool) -> (u64, ()) {
+        (Value::boolean(condition).to_bits(), ())
+    }
 }
+
+impl GlobalFrame<Concrete> for ConcreteFrame<'_> {}
+
+impl EnvironmentFrame<Concrete> for ConcreteFrame<'_> {}
+impl crate::staged::HostStepFrame<Concrete> for ConcreteFrame<'_> {}
+
+impl crate::staged::CallFrame<Concrete> for ConcreteFrame<'_> {}
+
+impl PropertyFrame<Concrete> for ConcreteFrame<'_> {
+    type Plans = NoPlans;
+
+    fn plans(&self) -> NoPlans {
+        NoPlans
+    }
+}
+
+impl ElementFrame<Concrete> for ConcreteFrame<'_> {}
+
+impl ArithFrame<Concrete> for ConcreteFrame<'_> {
+    fn int_operand(
+        &mut self,
+        stage: &mut Concrete,
+        operand: Operand,
+        _miss: (),
+    ) -> Option<crate::staged::Int32<u64>> {
+        let register = operand
+            .register_index()
+            .expect("a numeric operand is a register");
+        Some(
+            crate::staged::Int32::checked(
+                Value::from_bits(self.read(stage, register)),
+                &crate::staged::FactEdge::at(crate::staged::EdgeEvent::Miss),
+            )
+                .expect("a proved int"),
+        )
+    }
+    fn number_operand(
+        &mut self,
+        stage: &mut Concrete,
+        operand: Operand,
+        _miss: (),
+    ) -> Option<crate::staged::Float64<u64>> {
+        let register = operand
+            .register_index()
+            .expect("a numeric operand is a register");
+        Some(
+            crate::staged::Float64::checked(
+                Value::from_bits(self.read(stage, register)),
+                &crate::staged::FactEdge::at(crate::staged::EdgeEvent::Miss),
+            )
+                .expect("a proved Number"),
+        )
+    }
+    fn prove_number(&mut self, stage: &mut Concrete, register: Register, _miss: ()) -> Option<()> {
+        Value::from_bits(self.read(stage, register))
+            .as_number()
+            .map(|_| ())
+    }
+    fn miss(&self) {}
+    fn int_fact(&self) {}
+    fn number_fact(&self) {}
+}
+
+impl NumericFrame<Concrete> for ConcreteFrame<'_> {}
 
 /// The `typeof` name index the row defines for `value`, or `None` where it leaves for the
 /// value's cell.
 fn typeof_index_of(value: Value) -> Option<u64> {
-    let mut stage = Concrete::new(std::ptr::null());
+    let mut stage = Concrete::new();
     let mut frame = ConcreteFrame {
         registers: vec![value.to_bits(), 0],
-        inputs: None,
+        heap: None,
     };
     match step(
         &mut stage,
@@ -57,7 +168,7 @@ fn typeof_index_of(value: Value) -> Option<u64> {
     ) {
         Step::Value(word) => {
             assert_eq!(frame.registers[1], word, "{value:?}");
-            Some(Value::from_bits(word).as_int().expect("tagged name index") as u64)
+            Some(word)
         }
         Step::Unresolved => None,
         Step::Control(_) => panic!("typeof transfers no control"),
@@ -96,10 +207,10 @@ fn staged_typeof_index_names_every_immediate_and_leaves_heap_values() {
 
 /// The edge a `JumpIf` takes on the concrete stage for `value`.
 fn jump_if_edge(value: Value, taken: bool, heap: &Heap) -> Edge {
-    let mut stage = Concrete::new(std::ptr::null());
+    let mut stage = Concrete::reading(heap);
     let mut frame = ConcreteFrame {
         registers: vec![value.to_bits()],
-        inputs: Some(heap),
+        heap: Some(heap),
     };
     match step(
         &mut stage,
@@ -126,9 +237,9 @@ impl crate::staged::AllocationFrame<Concrete> for ConcreteFrame<'_> {
         allocation: Allocation,
         _proof: (),
     ) -> Option<u64> {
-        self.inputs?;
+        self.heap?;
         let value = Value::integer(window_values(allocation)).to_bits();
-        self.registers[usize::from(destination)] = value;
+        self.registers[destination.index()] = value;
         Some(value)
     }
 }

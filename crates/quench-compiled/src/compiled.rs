@@ -194,33 +194,21 @@ pub mod wasm_call_vm;
 /// The b-jit's Wasm codes equal the runtime's values (compile-time checks only).
 pub mod wasm_codes_check;
 pub use lane_unit::{CallTarget, CalleeBinding, InlinedCall};
-/// `emit` with its guards exempt from the forced-deopt switch: the status dispatch of a call
-/// protocol is no speculation (`forced_miss::exempt`).
-#[inline(always)]
-fn unforced<T>(emit: impl FnOnce() -> T) -> T {
-    forced_miss::exempt(emit)
-}
 /// The closed-world projection: staged rows over an AOT image's Static facts.
 pub mod closed;
 pub mod closed_code;
-/// The forced-deopt switch (R26): a test, or `QUENCH_DEV=force-guard=N` in a `tier-stress`
-/// process, arms the Nth guard `emit_js_guard` emits on a thread, which then always leaves.
-#[path = "compiled/forced_miss.rs"]
-pub mod forced_miss;
 pub mod object_slots;
 pub use object_slots::NativeFieldLoad;
 pub mod code_heap;
 pub mod residuals;
 pub use code_heap::CodeMemory;
-#[path = "compiled/direct_call.rs"]
-pub mod direct_call;
 pub mod direct_callee;
 pub use direct_callee::{DirectCallee, DirectCandidates, frames_window, window_width};
 pub mod lane_body_run;
 #[path = "compiled/lane_storage.rs"]
 pub mod lane_storage;
 pub use lane_body_run::{
-    BodyRun, CALLEE_ACTIVATION_PENDING, EntryCall, EntryKind, EntrySite, NO_PENDING_ACTIVATIONS,
+    BodyRun, CALLEE_ACTIVATION_PENDING, EntryCall, EntryPath, EntrySite, NO_PENDING_ACTIVATIONS,
 };
 #[path = "compiled/constructions.rs"]
 pub mod constructions;
@@ -228,7 +216,6 @@ pub mod function_binding;
 #[path = "compiled/general_elements.rs"]
 pub mod general_elements;
 pub mod general_store;
-use direct_call::direct_call;
 pub mod eager;
 #[cfg(all(target_arch = "aarch64", any(target_os = "linux", target_os = "macos")))]
 pub mod guard_aarch64;
@@ -376,7 +363,7 @@ pub type WasmCompile = fn(
     &Vm,
     ProgramId,
     Value,
-    bool,
+    Diagnostics,
     Option<usize>,
     bool,
     admission::CompiledUnit,
@@ -386,7 +373,7 @@ pub use quench_runtime::vm::engine_types::CompiledProgram;
 use quench_runtime::vm::engine_types::WasmJitDiagnostics;
 
 fn jit_diagnostics_enabled() -> bool {
-    quench_runtime::trace::Channel::WasmJit.on()
+    quench_runtime::trace::Trace::WasmJit.on()
 }
 
 pub mod program_counts;
@@ -408,7 +395,6 @@ pub use lane_method_ext::*;
 /// must compile or the whole program fails. Owners release code and operands together.
 use quench_emit::jit_backend::NativeCompileRejection;
 
-pub use quench_runtime::vm::engine_types::CompiledJsFunction;
 
 pub use quench_runtime::vm::engine_types::JsNativeStep;
 
@@ -466,8 +452,6 @@ pub use quench_bjit::call_record::NATIVE_JS_STOPPED;
 #[cfg(feature = "native-execution")]
 const JS_NO_STOP_PC: usize = usize::MAX;
 
-pub mod js_function_ext;
-pub use js_function_ext::*;
 
 #[cfg(feature = "test-support")]
 thread_local! {

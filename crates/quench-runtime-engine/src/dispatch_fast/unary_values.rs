@@ -13,7 +13,7 @@ pub(crate) unsafe fn unary_value(
     r: Registers,
     i: &LaneInstruction,
 ) -> Option<Value> {
-    unsafe { unary_values(cx, i.imm(), r.get(i.b)) }
+    unsafe { unary_values(cx, i.imm(), r.get(Register::from_raw(i.b))) }
 }
 
 /// `unary_value` of `operator` over `operand` (the lane frame's answer to a row's unary

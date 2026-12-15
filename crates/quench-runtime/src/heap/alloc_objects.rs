@@ -1,6 +1,7 @@
 //! Object allocation: environments, header and planned-shape objects, claimed prototypes.
 
 use super::*;
+use quench_edge::class_of;
 
 impl Heap {
     /// An environment record over `slots`, its run in the environment arena (`EnvironmentRuns`), which
@@ -204,15 +205,16 @@ impl Heap {
         } = &mut *self;
         // SAFETY: direct-object Values name live records; `&mut self` is exclusive.
         let data = unsafe { object_records.get_live_mut_storing(record_id, value) };
+        let class = class_of(value.to_bits());
         if !data.properties(extras_arena).has_inline_property_storage()
-            || !data.store_inline_narrow(extras_arena, element_arena, slot, value)
+            || !data.store_inline_narrow(extras_arena, element_arena, slot, &class)
         {
             return self.property_set(object, slot, value);
         }
         if properties.tracks() {
             let shape = data.exact_shape();
             if shape == data.shape() {
-                properties.note_slot_value(shape, slot, value, referent);
+                properties.note_slot_class(shape, slot, &class, referent);
             }
         }
     }
@@ -248,7 +250,8 @@ impl Heap {
     #[inline(always)]
     pub(super) fn admit_object_contents(&mut self, object: &Object) {
         if self.properties.tracks() {
-            join_object_slot_values(object, &mut self.properties, &self.object_records, &self.extras_arena);
+            let stage = crate::staged::Concrete::reading(self);
+            join_object_slot_values(object, &mut self.properties, &self.object_records, stage);
         }
     }
 }

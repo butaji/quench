@@ -11,7 +11,7 @@ const SUPPORT: Result<&[u8], &str> =
 const SUPPORT: Result<&[u8], &str> = Err("metadata checks cannot link native images");
 
 /// Links `object`, whose entry is `main`, with the support object this compiler carries at
-/// `output`, stripped of symbols unless `QUENCH_KEEP_SYMBOLS` keeps them, and without sections no call reaches.
+/// `output`, stripped of symbols, and without sections no call reaches.
 pub(super) fn link_object(
     plan: &super::projection::Plan,
     output: &Path,
@@ -45,7 +45,7 @@ fn run_linker(entry: &Path, support: &Path, output: &Path) -> Result<(), String>
                 link.arg(argument);
             }
         }
-        link.args(strip_flag());
+        link.arg(STRIP_SYMBOLS);
         if quench_runtime::native_link::checked_output(&mut link, "image link").is_ok() {
             return Ok(());
         }
@@ -56,7 +56,7 @@ fn run_linker(entry: &Path, support: &Path, output: &Path) -> Result<(), String>
         .arg(entry)
         .arg(support)
         .args(STRICT_LINK.options)
-        .args(strip_flag());
+        .arg(STRIP_SYMBOLS);
     quench_runtime::native_link::checked_output(&mut cc, "image link")?;
     Ok(())
 }
@@ -68,7 +68,7 @@ fn run_linker(entry: &Path, support: &Path, output: &Path) -> Result<(), String>
 /// content. Only a size step: an image that is not little-endian ELF64, or an I/O error, leaves
 /// the linked image as it is.
 fn strip_section_headers(output: &Path) {
-    if !super::projection::BARE || strip_flag().is_none() {
+    if !super::projection::BARE {
         return;
     }
     let Ok(mut image) = fs::read(output) else {
@@ -160,13 +160,8 @@ fn drop_section_table(image: &mut Vec<u8>) -> Option<()> {
     Some(())
 }
 
-/// The linker flag that strips the image's symbol table, unless `QUENCH_KEEP_SYMBOLS` keeps it.
+/// The linker flag that strips the image's symbol table.
 const STRIP_SYMBOLS: &str = "-s";
-
-/// `STRIP_SYMBOLS` where the symbol table is not kept: the image link is the only place the strip is decided.
-fn strip_flag() -> Option<&'static str> {
-    (!quench_runtime::vm::switches::keep_symbols()).then_some(STRIP_SYMBOLS)
-}
 
 /// How an image links, as this compiler's build found it (`build.rs`, `discover_strict_link`).
 struct StrictLink {

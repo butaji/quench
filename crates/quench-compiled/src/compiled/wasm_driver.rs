@@ -51,38 +51,37 @@ impl Vm {
         env: Value,
         unit: admission::CompiledUnit,
     ) -> Option<CompiledProgram> {
-        self.compile_program_with_diagnostics(program, env, jit_diagnostics_enabled(), unit)
+        self.compile_program_with_diagnostics(
+            program,
+            env,
+            Diagnostics::from(jit_diagnostics_enabled()),
+            unit,
+        )
     }
 
     fn compile_program_with_diagnostics(
         &self,
         program: ProgramId,
         env: Value,
-        diagnostics_enabled: bool,
+        diagnostics: Diagnostics,
         unit: admission::CompiledUnit,
     ) -> Option<CompiledProgram> {
-        let root = jit_root_override().ok()?;
-        self.compile_program_with_diagnostics_and_root(
-            program,
-            env,
-            diagnostics_enabled,
-            root,
-            unit,
-        )
+        let root = jit_root_override();
+        self.compile_program_with_diagnostics_and_root(program, env, diagnostics, root, unit)
     }
 
     fn compile_program_with_diagnostics_and_root(
         &self,
         program: ProgramId,
         env: Value,
-        diagnostics_enabled: bool,
+        diagnostics: Diagnostics,
         root: Option<usize>,
         unit: admission::CompiledUnit,
     ) -> Option<CompiledProgram> {
         self.compile_program_with_diagnostics_and_root_mode(
             program,
             env,
-            diagnostics_enabled,
+            diagnostics,
             root,
             false,
             unit,
@@ -97,7 +96,7 @@ impl Vm {
         &self,
         program: ProgramId,
         env: Value,
-        diagnostics_enabled: bool,
+        diagnostics: Diagnostics,
         root: Option<usize>,
         root_only: bool,
         unit: admission::CompiledUnit,
@@ -107,7 +106,7 @@ impl Vm {
             self,
             program,
             env,
-            diagnostics_enabled,
+            diagnostics,
             root,
             root_only,
             unit,
@@ -121,9 +120,10 @@ impl Vm {
         env: Value,
     ) -> bool {
         let Some(compiled) = jit_root_override()
-            .ok()
             .and_then(|root| self.wasm_module_unit(program, root, false))
-            .and_then(|unit| self.compile_program_with_diagnostics(program, env, true, unit))
+            .and_then(|unit| {
+                self.compile_program_with_diagnostics(program, env, Diagnostics::On, unit)
+            })
             .map(Rc::new)
         else {
             return false;
@@ -142,7 +142,13 @@ impl Vm {
         let Some(compiled) = self
             .wasm_module_unit(program, Some(root), false)
             .and_then(|unit| {
-                self.compile_program_with_diagnostics_and_root(program, env, true, Some(root), unit)
+                self.compile_program_with_diagnostics_and_root(
+                    program,
+                    env,
+                    Diagnostics::On,
+                    Some(root),
+                    unit,
+                )
             })
             .map(Rc::new)
         else {
@@ -165,7 +171,7 @@ impl Vm {
                 self.compile_program_with_diagnostics_and_root_mode(
                     program,
                     env,
-                    true,
+                    Diagnostics::On,
                     Some(root),
                     true,
                     unit,
@@ -194,9 +200,8 @@ impl Vm {
             self.private.site_homes.clear();
         }
         let started = jit_diagnostics_enabled().then(quench_runtime::clock::host_instant);
-        let compiled = jit_root_override()
-            .ok()
-            .and_then(|root| self.wasm_module_unit(program, root, false))
+        let compiled = self
+            .wasm_module_unit(program, jit_root_override(), false)
             .and_then(|unit| self.compile_program(program, env, unit))
             .map(Rc::new);
         if let Some(started) = started {
@@ -228,7 +233,7 @@ impl Vm {
                     self.compile_program_with_diagnostics_and_root(
                         program,
                         env,
-                        jit_diagnostics_enabled(),
+                        Diagnostics::from(jit_diagnostics_enabled()),
                         Some(id as usize),
                         unit,
                     )
@@ -278,7 +283,7 @@ impl Vm {
         let marker = 0u8;
         let stack_pointer = std::hint::black_box(&marker as *const u8 as usize);
         let mut counts = OfferedCounts::default();
-        let diagnosed = compiled.diagnostics.is_some();
+        let diagnosed = Diagnostics::from(compiled.diagnostics.is_some());
         let mut context = self.offered_context(env, program, stack_pointer, &mut counts, diagnosed);
         // SAFETY: the record belongs to the environment the call runs in.
         context.enter(unsafe { &*record });
@@ -333,7 +338,7 @@ impl Vm {
         program: ProgramId,
         stack_pointer: usize,
         counts: &mut OfferedCounts,
-        diagnostics: bool,
+        diagnostics: Diagnostics,
     ) -> CallContext {
         let pointers = counts.pointers(diagnostics);
         let head = self.offered_head(env, program, stack_pointer, pointers);
@@ -416,8 +421,8 @@ struct OfferedCounts {
 impl OfferedCounts {
     /// Pointers to the counts for compiled code to bump, in the order of the call context's
     /// `import_callouts`, `known_callouts`, `reference_callouts` and `emscripten_memcpy_fast_path_hits`.
-    fn pointers(&mut self, diagnostics: bool) -> (*mut u64, *mut u64, *mut u64, *mut u64) {
-        if diagnostics {
+    fn pointers(&mut self, diagnostics: Diagnostics) -> (*mut u64, *mut u64, *mut u64, *mut u64) {
+        if diagnostics.is_on() {
             (
                 &mut self.import as *mut u64,
                 &mut self.known as *mut u64,

@@ -2,6 +2,37 @@
 
 use super::*;
 
+/// The entries a Map iterator yields.
+#[derive(Clone, Copy)]
+enum MapView {
+    Keys,
+    Values,
+    Entries,
+}
+
+/// The entries a Set iterator yields.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SetView {
+    Values,
+    Entries,
+}
+
+/// The live entries an iterator walks: a Map's or a Set's.
+#[derive(Clone, Copy)]
+enum LiveEntries {
+    Map(MapView),
+    Set(SetView),
+}
+
+impl LiveEntries {
+    fn is_key_value(self) -> bool {
+        match self {
+            Self::Map(MapView::Entries) | Self::Set(SetView::Entries) => true,
+            Self::Map(MapView::Keys | MapView::Values) | Self::Set(SetView::Values) => false,
+        }
+    }
+}
+
 impl Vm {
     pub(crate) fn embedding_heap_memory_composition(&self) -> crate::HeapMemoryComposition {
         self.heap.memory_composition()
@@ -160,9 +191,9 @@ impl Vm {
                     program.functions.get(function as usize).map(|function| {
                         let header = function.header();
                         if brand == B::AsyncFunction {
-                            header.is_async
+                            header.kind.is_async()
                         } else {
-                            header.is_generator
+                            header.kind.is_generator()
                         }
                     })
                 })
@@ -277,22 +308,19 @@ impl Vm {
             source, index, ext, ..
         } = record;
         let done = record.is_done();
-        let kind = record.kind();
-        let is_key_value = match kind {
-            IteratorKind::MapKeys | IteratorKind::MapValues | IteratorKind::SetValues => false,
-            IteratorKind::MapEntries | IteratorKind::SetEntries => true,
+        let view = match record.kind() {
+            IteratorKind::MapKeys => LiveEntries::Map(MapView::Keys),
+            IteratorKind::MapValues => LiveEntries::Map(MapView::Values),
+            IteratorKind::MapEntries => LiveEntries::Map(MapView::Entries),
+            IteratorKind::SetValues => LiveEntries::Set(SetView::Values),
+            IteratorKind::SetEntries => LiveEntries::Set(SetView::Entries),
             _ => return None,
         };
+        let is_key_value = view.is_key_value();
         let mut output = Vec::new();
         let mut position = ext.position(*index);
         if !done {
-            self.push_live_iterator_entries(
-                *source,
-                &kind,
-                is_key_value,
-                &mut position,
-                &mut output,
-            );
+            self.push_live_iterator_entries(*source, view, &mut position, &mut output);
         }
         Some(crate::CollectionPreview {
             entries: output,
@@ -304,28 +332,35 @@ impl Vm {
     fn push_live_iterator_entries(
         &self,
         source: Value,
-        kind: &IteratorKind,
-        is_key_value: bool,
+        view: LiveEntries,
         position: &mut usize,
         output: &mut Vec<Value>,
     ) {
-        if let Some(entries) = self.heap.map_entries(source) {
-            while let Some((slot, (key, value))) = entries.next_live(*position) {
-                match kind {
-                    IteratorKind::MapKeys => output.push(key),
-                    IteratorKind::MapValues => output.push(value),
-                    IteratorKind::MapEntries => output.extend([key, value]),
-                    _ => unreachable!("map iterator source"),
+        match view {
+            LiveEntries::Map(view) => {
+                let Some(entries) = self.heap.map_entries(source) else {
+                    return;
+                };
+                while let Some((slot, (key, value))) = entries.next_live(*position) {
+                    match view {
+                        MapView::Keys => output.push(key),
+                        MapView::Values => output.push(value),
+                        MapView::Entries => output.extend([key, value]),
+                    }
+                    *position = slot + 1;
                 }
-                *position = slot + 1;
             }
-        } else if let Some(entries) = self.heap.set_entries(source) {
-            while let Some((slot, value)) = entries.next_live(*position) {
-                output.push(value);
-                if is_key_value {
+            LiveEntries::Set(view) => {
+                let Some(entries) = self.heap.set_entries(source) else {
+                    return;
+                };
+                while let Some((slot, value)) = entries.next_live(*position) {
                     output.push(value);
+                    if view == SetView::Entries {
+                        output.push(value);
+                    }
+                    *position = slot + 1;
                 }
-                *position = slot + 1;
             }
         }
     }
@@ -366,18 +401,13 @@ impl Vm {
                 brand: B::Date,
                 value: Value::number(*milliseconds),
             }),
-            Some(Cell::ArrayBuffer {
-                bytes,
-                shared,
-                detached,
-                ..
-            }) => Some(D::Bytes {
-                brand: if *shared {
+            Some(Cell::ArrayBuffer { bytes, state, .. }) => Some(D::Bytes {
+                brand: if state.shared() {
                     B::SharedArrayBuffer
                 } else {
                     B::ArrayBuffer
                 },
-                bytes: if *detached {
+                bytes: if state.detached() {
                     Vec::new()
                 } else {
                     bytes.to_vec()
@@ -421,8 +451,10 @@ fn weak_or_buffer_brand_matches(cell: Option<&Cell>, brand: crate::BuiltinBrand)
         B::WeakMap => matches!(cell, Some(Cell::WeakMap { .. })),
         B::WeakSet => matches!(cell, Some(Cell::WeakSet { .. })),
         B::Proxy => matches!(cell, Some(Cell::Proxy { .. })),
-        B::ArrayBuffer => matches!(cell, Some(Cell::ArrayBuffer { shared: false, .. })),
-        B::SharedArrayBuffer => matches!(cell, Some(Cell::ArrayBuffer { shared: true, .. })),
+        B::ArrayBuffer => matches!(cell, Some(Cell::ArrayBuffer { state, .. }) if !state.shared()),
+        B::SharedArrayBuffer => {
+            matches!(cell, Some(Cell::ArrayBuffer { state, .. }) if state.shared())
+        }
         B::AnyArrayBuffer => matches!(cell, Some(Cell::ArrayBuffer { .. })),
         _ => false,
     }

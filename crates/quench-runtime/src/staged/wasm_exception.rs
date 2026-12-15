@@ -7,7 +7,7 @@
 use super::machine::MachineStage;
 use super::wasm::Width;
 use crate::WasmTrap;
-use crate::bytecode::Op;
+use crate::bytecode::{Op, WasmExceptionRoute};
 use crate::wasm::integer::{I64BinaryOperator as Binary, I64UnaryOperator as Unary};
 
 /// The exception operations a Wasm function's instruction can be.
@@ -26,12 +26,12 @@ pub enum Exception {
 impl Exception {
     /// The exception operation `op` is, if it is one.
     pub const fn of(op: Op) -> Option<Self> {
-        Some(match op {
-            Op::WasmExceptionNew => Self::New,
-            Op::WasmExceptionMatch => Self::Match,
-            Op::WasmExceptionPayload => Self::Payload,
-            Op::WasmThrowRef => Self::ThrowRef,
-            _ => return None,
+        Some(match op.wasm_exception_route() {
+            WasmExceptionRoute::WasmExceptionNew => Self::New,
+            WasmExceptionRoute::WasmExceptionMatch => Self::Match,
+            WasmExceptionRoute::WasmExceptionPayload => Self::Payload,
+            WasmExceptionRoute::WasmThrowRef => Self::ThrowRef,
+            WasmExceptionRoute::None => return None,
         })
     }
 }

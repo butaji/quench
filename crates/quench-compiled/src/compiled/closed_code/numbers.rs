@@ -26,6 +26,11 @@ pub fn narrow(builder: &mut Builder<'_>, number: ir::Value) -> ir::Value {
 }
 
 /// The word of an absent value (`staged::closed_numbers::absent_word`).
+/// Whether the word `word` is the constant `bits`, as a condition's byte (an edge test's compare of a word home).
+pub fn word_is(builder: &mut Builder<'_>, word: ir::Value, bits: i64) -> ir::Value {
+    staged::word_is(builder, word, bits)
+}
+
 pub fn absent(builder: &mut Builder<'_>, absent: staged::Absent) -> ir::Value {
     staged::absent_word(builder, absent)
 }
@@ -89,6 +94,11 @@ pub fn number_bits(builder: &mut Builder<'_>, number: ir::Value) -> ir::Value {
     staged::number_bits(builder, number)
 }
 
+/// The binary64 whose IEEE bits are `bits` (`number_bits`'s inverse): a thrown Number's payload, read back.
+pub fn number_from_bits(builder: &mut Builder<'_>, bits: ir::Value) -> ir::Value {
+    staged::number_from_bits(builder, bits)
+}
+
 /// Whether the Number-or-absent binary64 `number` is `null` (`ValueLayout::NULL_NUMBER`).
 pub fn null_number(builder: &mut Builder<'_>, number: ir::Value) -> ir::Value {
     staged::null_number(builder, number)
@@ -111,4 +121,34 @@ pub fn optional_as_number(builder: &mut Builder<'_>, word: ir::Value) -> ir::Val
 /// `word` with `undefined` read as `null` (`staged::absent_as_null`).
 pub fn absent_as_null(builder: &mut Builder<'_>, word: ir::Value) -> ir::Value {
     staged::absent_as_null(builder, word)
+}
+
+/// The binary64 of `absent` (`staged::absent_number`): `ValueLayout::UNDEFINED_NUMBER` or `ValueLayout::NULL_NUMBER`.
+pub fn absent_number(builder: &mut Builder<'_>, absent: staged::Absent) -> ir::Value {
+    staged::absent_number(builder, absent)
+}
+
+/// Whether a Number-or-undefined binary64 holds a Number (`staged::maybe_present`).
+pub fn maybe_present(builder: &mut Builder<'_>, word: ir::Value) -> ir::Value {
+    staged::maybe_present(builder, word)
+}
+
+/// A Number-or-undefined binary64 read as a Number, `undefined` as the canonical NaN (`staged::maybe_number`).
+pub fn maybe_number(builder: &mut Builder<'_>, word: ir::Value) -> ir::Value {
+    staged::maybe_number(builder, word)
+}
+
+/// `undefined`'s or `null`'s word as the Number-or-undefined binary64 (`staged::maybe_of_absent`).
+pub fn maybe_of_absent(builder: &mut Builder<'_>, word: ir::Value) -> ir::Value {
+    staged::maybe_of_absent(builder, word)
+}
+
+/// An int32-or-absent word as the Number-or-undefined binary64 (`staged::maybe_of_optional`).
+pub fn maybe_of_optional(builder: &mut Builder<'_>, word: ir::Value) -> ir::Value {
+    staged::maybe_of_optional(builder, word)
+}
+
+/// Whether two Number-or-undefined binary64s are equal, strictly or loosely (`staged::maybe_equal`).
+pub fn maybe_equal(builder: &mut Builder<'_>, operands: [ir::Value; 2], strict: bool) -> ir::Value {
+    staged::maybe_equal(builder, operands, strict)
 }

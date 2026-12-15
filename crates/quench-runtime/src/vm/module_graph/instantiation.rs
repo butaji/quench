@@ -19,7 +19,7 @@ impl Vm {
             Ok(value)
                 if p.functions
                     .first()
-                    .is_some_and(|function| function.is_async) =>
+                    .is_some_and(|function| function.kind.is_async()) =>
             {
                 self.finish_async_main_module(p, &key, *value)
             }
@@ -92,7 +92,12 @@ impl Vm {
         });
         let environment = self
             .heap
-            .alloc_environment_values(Value::NULL, super::ROOT_FUNCTION_ID, slots.into_iter(), scope)
+            .alloc_environment_values(
+                Value::NULL,
+                super::ROOT_FUNCTION_ID,
+                slots.into_iter(),
+                scope,
+            )
             .0;
         self.programs.set_module_environment(program, environment);
         environment
@@ -207,7 +212,7 @@ impl Vm {
                 .get(&key)
                 .and_then(ModuleRecord::pending_namespace)
                 .ok_or_else(|| {
-                    self.type_error(p, "module namespace is unavailable during linking".into())
+                    self.expected_error(p, Expected::ModuleNamespaceIsUnavailableDuringLinking)
                 })?;
             self.copy_module_namespace(linked, namespace, p)?;
         }
@@ -224,7 +229,7 @@ impl Vm {
         let residual = self
             .programs
             .get(program)
-            .ok_or_else(|| self.type_error(p, "module program is unavailable".into()))?;
+            .ok_or_else(|| self.expected_error(p, Expected::ModuleProgramIsUnavailable))?;
         for request in &residual.module_requests {
             let module_type = request.module_type.as_deref().unwrap_or("javascript");
             if request.phase == crate::bytecode::ModuleRequestPhase::Evaluation
@@ -235,7 +240,7 @@ impl Vm {
             let dependency = self
                 .resolve_module_request(p, &module.name, request)?
                 .ok_or_else(|| {
-                    self.type_error(p, "static module request was not resolved".into())
+                    self.expected_error(p, Expected::StaticModuleRequestWasNotResolved)
                 })?;
             match request.phase {
                 crate::bytecode::ModuleRequestPhase::Source => {

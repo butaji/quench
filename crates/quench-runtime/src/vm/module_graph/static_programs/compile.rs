@@ -50,7 +50,7 @@ impl Vm {
         let residual = self.intern_program_atoms(residual);
         let program = self
             .store_module_program(residual)
-            .ok_or_else(|| self.type_error(p, "module program store is full".into()))?;
+            .ok_or_else(|| self.expected_error(p, Expected::ModuleProgramStoreIsFull))?;
         Ok(Some(program))
     }
 

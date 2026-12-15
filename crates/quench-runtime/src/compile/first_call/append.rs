@@ -150,7 +150,7 @@ fn compile_appended(
         name,
         appended
             .nested
-            .then_some((&chunk.text, usize::from(!header.is_arrow && !method))),
+            .then_some((&chunk.text, usize::from(!header.kind.is_arrow() && !method))),
         window.checked(),
     )?;
     let declared = window.declared();
@@ -360,7 +360,7 @@ impl<'a> Compiler<'a> {
         method: bool,
     ) -> Option<u32> {
         let parent = header.parent?;
-        Some(if header.is_arrow {
+        Some(if header.kind.is_arrow() {
             self.compile_chunk_arrow(wrapped_arrow_function(program)?, parent)
         } else if method {
             self.compile_chunk_method(chunk_object_method(program)?, parent)
@@ -457,10 +457,11 @@ impl<'a> Compiler<'a> {
     fn chunk_records(&mut self) -> Option<Vec<BcFunction>> {
         std::mem::take(&mut self.functions)
             .into_entries()
+            .ok()?
             .into_iter()
             .map(|entry| match entry {
                 replay::FunctionEntry::Compiled(function) => Some(*function),
-                _ => None,
+                replay::FunctionEntry::Released(_) => None,
             })
             .collect()
     }

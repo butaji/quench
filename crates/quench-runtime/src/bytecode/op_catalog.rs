@@ -169,6 +169,49 @@ pub enum Class {
     CountedLoop,
 }
 
+/// The spread or super call row an opcode is (`staged::spread`): how its window passes the arguments,
+/// a `Construct` that may be a super construction, or no such row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SpreadRoute {
+    /// `CallSpread`: the window's iterable, spread.
+    Iterable,
+    /// `CallRest`: a rest parameter's view, spread.
+    Rest,
+    /// `CallArray`: one array of the arguments.
+    Array,
+    /// `Construct`: a super construction when its instruction says so.
+    SuperConstruct,
+    /// Any other row.
+    Other,
+}
+
+/// The receiver a method call row takes (`staged::forms`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum MethodReceiver {
+    /// `CallMethod`: the receiver register.
+    Register,
+    /// `CallThisMethod`: the frame's `this`, through the site's receiver path.
+    This,
+    /// Any other row.
+    Other,
+}
+
+/// The allocation a literal row makes (`staged::allocation`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum AllocationRoute {
+    Empty,
+    Array,
+    ObjectPair,
+    ObjectLiteral,
+    Closure,
+    Concat,
+    RegExp,
+    ConstArray,
+    Template,
+    /// Any other row.
+    Other,
+}
+
 /// The decoder of an opcode's staged operation (`Operation::decode`): the one column that
 /// says which opcodes have a staged operation and which family builds it. An opcode with no
 /// decoder is the interpreter's hand path alone (a tier leaves at its exact PC).
@@ -180,6 +223,8 @@ pub enum Decoder {
     Local,
     /// A value step the words decide (`Binary`, `ToPropertyKey`, `JumpBinaryFalse`).
     Generic,
+    /// A counted numeric `for` loop's preparation or step over its window (`staged::counted_loop`).
+    CountedLoop,
     /// A value, `this` or capture operation.
     Value,
     /// A named field read, a named field store or `delete`.

@@ -5,13 +5,16 @@
 //! `Function::parent` links out, and a root slot the declaration projects is the global it names
 //! (`ResidualProgram::root_slot_rule`).
 
+use crate::staged::abstract_half::AbstractHalf;
 use super::abstract_program::Location;
 use super::abstract_frame::{AbstractFrame, Effect, Slot, constant_word};
 use super::abstract_stage::{Abstract, AbstractValue};
 use super::{Constant, GlobalName, HostStepFrame, LocalStep};
+use crate::bitset::BitSet;
 use crate::bytecode::{Atom, Register};
+use crate::staged::program_set::ProgramSet;
 use crate::typed_ir::Type;
-use crate::{ResidualProgram, Value};
+use crate::Value;
 use std::collections::HashMap;
 
 /// One binding: a function's environment slot, or a script's global name.
@@ -20,8 +23,6 @@ pub enum Binding {
     Slot { owner: u32, slot: u16 },
     Name(Atom),
 }
-
-pub use activations::EnvironmentId;
 
 /// A cell with one address on every path to a read. Its contents still
 /// come from the shared store, including all later writes through aliases.
@@ -74,6 +75,8 @@ impl Stored {
 }
 
 mod activations;
+mod host_steps;
+mod imports;
 mod scopes;
 pub use scopes::Scopes;
 use scopes::Initial;
@@ -90,21 +93,23 @@ impl Bindings {
 pub struct Bindings {
     scopes: Scopes,
     cells: HashMap<Binding, Slot>,
-    addresses: HashMap<Binding, EnvironmentId>,
     rounds: crate::dataflow::Widening<Binding>,
-    /// The function the solve enters once from its edge, while no call enters it again: its
-    /// environment's slots are one instance each, as a script's globals are.
-    pub(super) once: Option<u32>,
+    /// The functions the solve enters once, while no call enters them again: their environments'
+    /// slots are one instance each, as a script's globals are. One per file of a module solve.
+    pub(super) once: BitSet,
     bodies: Vec<activations::Body>,
+    /// Whether the solve stored to an import binding, which an ES module never does (`Abstract::import_stored`).
+    import_stored: bool,
 }
 
 impl Bindings {
-    /// The bindings of `program`, none stored yet.
+    /// The bindings of `set`, none stored yet.
     #[cold]
-    pub fn of(program: &ResidualProgram) -> Self {
+    pub fn of(set: &ProgramSet<'_>) -> Self {
         Self {
-            scopes: Scopes::of(program),
-            bodies: (0..program.functions.len()).map(|_| activations::Body::default()).collect(),
+            scopes: Scopes::of(set),
+            once: BitSet::new(set.function_count()),
+            bodies: (0..set.function_count()).map(|_| activations::Body::default()).collect(),
             ..Self::default()
         }
     }
@@ -112,9 +117,9 @@ impl Bindings {
 
 impl Abstract {
     /// Capture reads can refer to ancestors outside the entry's call graph.
-    pub(super) fn prepare_scope(&mut self, program: &ResidualProgram, index: usize) {
-        let external = self.bindings().once == Some(index as u32);
-        self.bindings_mut().scopes.prepare(program, index, external);
+    pub(super) fn prepare_scope(&mut self, set: &ProgramSet<'_>, index: usize) {
+        let external = self.bindings().once.contains(index);
+        self.bindings_mut().scopes.prepare(set, index, external);
     }
 
     /// Final contents of an environment parameter across all activations
@@ -135,8 +140,8 @@ impl Abstract {
     }
 
     /// Whether the closed host binds no global named `atom` (`Abstract::close_host`).
-    pub(super) fn host_lacks(&self, atom: u32) -> bool {
-        let (Some(names), Some(name)) = (&self.host_names, self.objects.names.get(atom as usize))
+    pub(super) fn host_lacks(&self, atom: Atom) -> bool {
+        let (Some(names), Some(name)) = (&self.host_names, self.objects.names.get(atom.index()))
         else {
             return false;
         };
@@ -148,7 +153,7 @@ impl Abstract {
     fn single(&self, binding: Binding) -> bool {
         match binding {
             Binding::Name(_) => true,
-            Binding::Slot { owner, .. } => self.bindings().once == Some(owner),
+            Binding::Slot { owner, .. } => self.bindings().once.contains(owner as usize),
         }
     }
 
@@ -160,11 +165,12 @@ impl Abstract {
     fn binding(&mut self, binding: Binding, initialized: bool) -> Slot {
         self.watch(Location::Binding(binding));
         let stored = self.bindings().cells.get(&binding).copied();
-        let start = match self.bindings().scopes.initial(binding) {
-            // A global name is a property of the global object, which a record write reaches too.
-            _ if self.bindings_escaped() || (self.escaped() && matches!(binding, Binding::Name(_))) => {
-                return Slot::ANY;
-            }
+        let initial = self.bindings().scopes.initial(binding);
+        // A global name is a property of the global object, which a record write reaches too.
+        if self.bindings_escaped() || (self.escaped() && matches!(binding, Binding::Name(_))) {
+            return Slot::ANY;
+        }
+        let start = match initial {
             Initial::Host => match binding {
                 Binding::Name(atom) => match self.realm_global(atom) {
                     Some(realm) => realm,
@@ -187,6 +193,7 @@ impl Abstract {
     /// Joins `value` into `binding`: the program's store, so a growth re-runs its readers.
     #[cold]
     fn bind(&mut self, binding: Binding, value: Slot) {
+        self.leak([value]);
         let old = self
             .bindings()
             .cells
@@ -215,7 +222,7 @@ impl AbstractFrame {
                 Binding::Slot { owner, slot } if owner == self.at.0 => {
                     self.stored.contains(&Stored::Local(slot))
                 }
-                _ => self.stored.contains(&Stored::Captured(binding)),
+                Binding::Slot { .. } | Binding::Name(_) => self.stored.contains(&Stored::Captured(binding)),
             }
         };
         stage.binding(binding, initialized)
@@ -238,10 +245,20 @@ impl AbstractFrame {
         }
     }
 
+    /// Only a binding with one instance has a program-wide address. Record the
+    /// value the row actually transferred, before any successor joins.
+    fn environment_access(&mut self, stage: &mut Abstract, binding: Binding, value: Slot, write: bool) {
+        if let Binding::Slot { slot, .. } = binding
+            && stage.single(binding)
+        {
+            self.effect = Some(Effect::Environment { slot, value, write });
+        }
+    }
+
     /// The capture `slot`, `depth` scopes out of the running function, as the stage holds it.
     #[cold]
     pub(super) fn capture(&mut self, stage: &mut Abstract, depth: u16, slot: u16) -> Option<Slot> {
-        let owner = stage.bindings().scopes.capture(self.at.0, depth)?;
+        let owner = stage.bindings().scopes.capture(self.at.0, depth)?.raw();
         let binding = stage.bindings().scopes.slot(owner, slot);
         let value = self.read(stage, binding);
         self.environment_access(stage, binding, value, false);
@@ -252,6 +269,13 @@ impl AbstractFrame {
     /// for every activation; a root's local is its global).
     #[cold]
     pub(super) fn local(&self, stage: &mut Abstract, slot: u16) -> Slot {
+        let binding = stage.bindings().scopes.slot(self.at.0, slot);
+        self.read(stage, binding)
+    }
+
+    /// The running function's local `slot` as an operand or a plain load reads it: as `local`.
+    #[cold]
+    pub(super) fn local_read(&mut self, stage: &mut Abstract, slot: u16) -> Slot {
         let binding = stage.bindings().scopes.slot(self.at.0, slot);
         self.read(stage, binding)
     }
@@ -268,6 +292,7 @@ impl AbstractFrame {
         let binding = stage.bindings().scopes.slot(self.at.0, slot);
         let stored = self.tagged_slot(value);
         self.time_copy(stage, stored);
+        stage.import_store(self.at.0, slot);
         self.store(stage, binding, stored);
     }
 
@@ -279,9 +304,10 @@ impl AbstractFrame {
         (depth, slot): (u16, u16),
         value: AbstractValue,
     ) -> Option<()> {
-        let owner = stage.bindings().scopes.capture(self.at.0, depth)?;
+        let owner = stage.bindings().scopes.capture(self.at.0, depth)?.raw();
         let binding = stage.bindings().scopes.slot(owner, slot);
         let stored = self.tagged_slot(value);
+        stage.import_store(owner, slot);
         self.environment_access(stage, binding, stored, true);
         self.store(stage, binding, stored);
         Some(())
@@ -302,7 +328,7 @@ impl AbstractFrame {
     fn operand(&self, register: Option<Register>) -> Slot {
         register.map_or(Slot::ANY, |register| {
             self.slots
-                .get(usize::from(register))
+                .get(register.index())
                 .copied()
                 .unwrap_or(Slot::ANY)
         })
@@ -320,148 +346,6 @@ fn answer(slot: Slot) -> Option<(AbstractValue, Type)> {
     Some((slot.value, slot.ty))
 }
 
-impl HostStepFrame<Abstract> for AbstractFrame {
-    fn call_array(
-        &mut self,
-        _stage: &mut Abstract,
-        site: &super::Invocation,
-        array: Register,
-    ) -> Option<AbstractValue> {
-        self.effect = Some(Effect::Call(*site, Some(array)));
-        Some(AbstractValue::TOP)
-    }
-
-    /// A name step on the binding it names; a `typeof` is a string of the binding's value.
-    fn global_name(
-        &mut self,
-        stage: &mut Abstract,
-        name: GlobalName,
-        source: Option<Register>,
-    ) -> Option<(AbstractValue, Type)> {
-        let (binding, store) = match name {
-            GlobalName::Load { atom, .. } => (Binding::Name(atom), false),
-            GlobalName::Write { atom, .. } => (Binding::Name(atom), true),
-            GlobalName::LexicalLoad { declaration, .. } => {
-                (Self::lexical(stage, declaration)?, false)
-            }
-            GlobalName::LexicalStore { declaration, .. } => {
-                (Self::lexical(stage, declaration)?, true)
-            }
-            // `typeof name` reads the name, an unresolvable one as `undefined` where a read raises.
-            GlobalName::Typeof { atom, .. } => {
-                let read = self.read(stage, Binding::Name(atom));
-                return answer(match read == Slot::UNSET {
-                    true => super::abstract_objects::undefined(),
-                    false => read,
-                });
-            }
-        };
-        if !store {
-            return answer(self.read(stage, binding));
-        }
-        let value = self.operand(source);
-        self.store(stage, binding, value);
-        answer(value)
-    }
-
-    /// A field definition is the abstract VM's definition (`Abstract::define`).
-    fn protocol(
-        &mut self,
-        stage: &mut Abstract,
-        step: super::Protocol,
-        [first, second]: [Option<Register>; 2],
-    ) -> Option<(AbstractValue, Type)> {
-        match step {
-            super::Protocol::Class(super::protocol_classes::ClassStep::DefineField {
-                atom,
-                ..
-            }) => {
-                stage.define(self.operand(second), atom, self.operand(first));
-                answer(Slot::ANY)
-            }
-            super::Protocol::Literal(super::protocol_literals::LiteralStep::DefinePropertyRecord {
-                mode, value: source,
-            }) => {
-                let descriptor = crate::api::DescriptorFields::for_definition(mode, self.slot(source));
-                stage.define_method(self.at.0, self.operand(first), self.operand(second), descriptor)?;
-                self.effect = Some(Effect::Virtual);
-                answer(Slot::ANY)
-            }
-            _ => None,
-        }
-    }
-
-    /// `LoadNameCall` of a global: its binding, called with an `undefined` receiver.
-    fn name_call(
-        &mut self,
-        stage: &mut Abstract,
-        atom: u32,
-        _site: u16,
-    ) -> Option<[(AbstractValue, Type); 2]> {
-        let callee = self.read(stage, Binding::Name(atom));
-        let this = constant_word(Constant::untyped(Value::UNDEFINED));
-        Some([(callee.value, callee.ty), this])
-    }
-
-    /// A for-in's read of `base[key]`: any property of `base` (`Abstract::keyed_load`).
-    fn enumerated_get(
-        &mut self,
-        stage: &mut Abstract,
-        base: Register,
-        key: Register,
-    ) -> Option<(AbstractValue, Type)> {
-        answer(stage.read_key(self.slot(base), self.slot(key), &self.stored).0)
-    }
-
-    /// A for-in's next key: a key the solve does not know, or the end.
-    fn for_in_next(
-        &mut self,
-        _stage: &mut Abstract,
-        _state: Register,
-    ) -> Option<(AbstractValue, Type)> {
-        answer(Slot::ANY)
-    }
-
-    /// ToPropertyKey of `source`: a String or a Symbol, converting an object by code the solve
-    /// does not see.
-    fn property_key(
-        &mut self,
-        stage: &mut Abstract,
-        source: Register,
-    ) -> Option<(AbstractValue, Type)> {
-        stage.converted([self.slot(source)]);
-        let key =
-            Type::language(crate::ValueType::String).join(Type::language(crate::ValueType::Symbol));
-        Some((AbstractValue::TOP, key))
-    }
-
-    /// A load or store of the running function's own environment slot.
-    fn local_step(
-        &mut self,
-        stage: &mut Abstract,
-        step: LocalStep,
-        operand: Option<Register>,
-    ) -> Option<(AbstractValue, Type)> {
-        let at = |slot| stage.bindings().scopes.slot(self.at.0, slot);
-        match step {
-            LocalStep::Load { slot } => {
-                let binding = at(slot);
-                let value = self.read(stage, binding);
-                self.environment_access(stage, binding, value, false);
-                answer(value)
-            }
-            LocalStep::Store { slot, .. } => {
-                let (binding, value) = (at(slot), self.operand(operand));
-                self.environment_access(stage, binding, value, true);
-                if !self.initial_nil(stage, binding, value) {
-                    self.store(stage, binding, value);
-                }
-                answer(value)
-            }
-            _ => None,
-        }
-    }
-}
 
 /// The frame's capture hooks route here (`Frame::capture_slot`, `Frame::store_capture`).
 pub(super) fn read_capture(

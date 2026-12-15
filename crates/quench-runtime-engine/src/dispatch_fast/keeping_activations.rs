@@ -1,5 +1,6 @@
 //! dispatch_fast: keeping activations.
 #![allow(unused_imports)]
+use quench_runtime::staged::Arenas;
 use super::*;
 use quench_runtime::staged::Concrete;
 use quench_runtime::staged::call_activation::{
@@ -32,7 +33,45 @@ pub(super) fn activate_keeping_in_lane<const MAY_CROSS: bool>(
         (this, constructs),
         forwarder,
     );
-    step_activation_of(&mut Concrete::new(std::ptr::null()), call, ())
+    step_activation_of(&mut read_stage(cx), call, ())
+}
+
+/// `activate_keeping_in_lane` for the parent constructor a `super(...)` of a lane activation runs (a target of
+/// the running program, `construct_target_in_lane`): its construction completes as `Completion::SuperConstructs`,
+/// whose return binds the caller's `this` (`derived_frames::super_constructed_in_lane`).
+pub(super) fn activate_super_in_lane(
+    cx: *mut LaneContext,
+    r: Registers,
+    ip: Ip,
+    target: &ScriptCallTarget,
+    arguments: ActivationArguments,
+    this: Value,
+) -> Result<(Registers, Ip), Ip> {
+    let call = &mut LaneKeepingCall::new::<false>(cx, (r, ip), target, arguments, (this, true), None)
+        .completes_as(Completion::SuperConstructs);
+    step_activation_of(&mut read_stage(cx), call, ())
+}
+
+/// `activate_keeping_in_lane` for the instance initializer a `super(...)` binding `this` runs
+/// (`derived_frames::run_initializer_in_lane`): no arguments, its receiver `this`, completing as
+/// `Completion::InitializesThis`, whose return resumes after the `InitializeThis` record `ip`.
+pub(super) fn activate_initializer_in_lane(
+    cx: *mut LaneContext,
+    r: Registers,
+    ip: Ip,
+    target: &ScriptCallTarget,
+    this: Value,
+) -> Result<(Registers, Ip), Ip> {
+    let call = &mut LaneKeepingCall::new::<false>(
+        cx,
+        (r, ip),
+        target,
+        ActivationArguments::Window(Register::from_raw(0)),
+        (this, false),
+        None,
+    )
+    .completes_as(Completion::InitializesThis);
+    step_activation_of(&mut read_stage(cx), call, ())
 }
 
 /// A keeping activation of the lane (`staged::call_activation::ActivationCall`): `target`'s call at `ip`
@@ -50,6 +89,9 @@ pub(super) struct LaneKeepingCall<'a> {
     forwarder: Option<SkippedForwarder>,
     plan: KeepingPlan,
     rest: Option<Value>,
+    /// The completion a `new` gives its activation instead of `Completion::Constructs`, when it is not the
+    /// construction's own (`completes_as`).
+    completion: Option<Completion>,
 }
 
 impl<'a> LaneKeepingCall<'a> {
@@ -83,12 +125,21 @@ impl<'a> LaneKeepingCall<'a> {
             forwarder,
             plan,
             rest: None,
+            completion: None,
         }
+    }
+
+    /// The activation completes as `completion` (its own `new` or call, otherwise).
+    fn completes_as(mut self, completion: Completion) -> Self {
+        self.completion = Some(completion);
+        self
     }
 
     /// Pushes the activation, its window at `callee_registers`, with the forwarder's payload it carries.
     fn push(&mut self, vm: &mut Vm, callee_registers: Registers) {
-        let completion = keeping_completion(self.forwarder.is_some(), self.constructs, self.cross);
+        let completion = self.completion.unwrap_or_else(|| {
+            keeping_completion(self.forwarder.is_some(), self.constructs, self.cross)
+        });
         let activation = keeping_activation(
             self.cx,
             self.target,
@@ -110,7 +161,7 @@ impl<'a> LaneKeepingCall<'a> {
     }
 }
 
-impl ActivationCall<Concrete> for LaneKeepingCall<'_> {
+impl ActivationCall<Concrete<Arenas>> for LaneKeepingCall<'_> {
     type Entry = Self;
     type Declined = Ip;
 
@@ -125,7 +176,7 @@ impl ActivationCall<Concrete> for LaneKeepingCall<'_> {
         }
     }
 
-    fn room(&mut self, _stage: &mut Concrete, _argc: u16) -> [(u64, u64); 2] {
+    fn room(&mut self, _stage: &mut Concrete<Arenas>, _argc: u16) -> [(u64, u64); 2] {
         lane_room(unsafe { vm(self.cx) }, self.needed())
     }
 
@@ -138,13 +189,13 @@ impl ActivationCall<Concrete> for LaneKeepingCall<'_> {
     }
 }
 
-impl EntersCall<Concrete> for LaneKeepingCall<'_> {
+impl EntersCall<Concrete<Arenas>> for LaneKeepingCall<'_> {
     type Out = (Registers, Ip);
     type Bound = ();
     type Window = KeepingFill<u64>;
 
     #[inline(always)]
-    fn window(&mut self, _stage: &mut Concrete, argc: u16) -> (u64, KeepingFill<u64>) {
+    fn window(&mut self, _stage: &mut Concrete<Arenas>, argc: u16) -> (u64, KeepingFill<u64>) {
         let registers = unsafe { vm(self.cx) }
             .lane_stack
             .values
@@ -154,7 +205,7 @@ impl EntersCall<Concrete> for LaneKeepingCall<'_> {
         // new window or in a frame, outside it.
         let passed = match self.arguments {
             ActivationArguments::Window(base) => unsafe {
-                self.r.0.add(usize::from(base)).cast_const()
+                self.r.0.add(base.index()).cast_const()
             },
             ActivationArguments::Kept(values, _) => values,
         };
@@ -173,7 +224,7 @@ impl EntersCall<Concrete> for LaneKeepingCall<'_> {
     #[inline(always)]
     fn entered(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         registers: u64,
         _bound: (u16, ()),
     ) -> (Registers, Ip) {
@@ -263,7 +314,7 @@ fn keeping_rest_array(
         let passed: &[Value] = match arguments {
             // SAFETY: the window holds `argc` registers of the caller.
             ActivationArguments::Window(base) => unsafe {
-                std::slice::from_raw_parts(r.0.add(usize::from(base)), plan.argc)
+                std::slice::from_raw_parts(r.0.add(base.index()), plan.argc)
             },
             // SAFETY: kept values hold `argc` values.
             ActivationArguments::Kept(values, _) => unsafe {
@@ -327,7 +378,7 @@ fn enter_keeping_callee(
     let base = enter_callee_frame(cx, target, callee_registers);
     note_lane_this(vm, this, || unsafe { (*target.view).this_rows });
     quench_runtime::staged::call_keeping::enter_context(
-        &mut quench_runtime::staged::Concrete::new(std::ptr::null()),
+        &mut read_stage(cx),
         callee_registers.0.expose_provenance() as u64,
         this.to_bits(),
         target.env.to_bits(),

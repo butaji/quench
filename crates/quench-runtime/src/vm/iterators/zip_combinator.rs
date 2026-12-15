@@ -31,9 +31,7 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         let input = args.first().copied().unwrap_or(Value::UNDEFINED);
-        if !self.is_object_like(input) {
-            return Err(self.type_error(p, "Iterator.zip requires an object".into()));
-        }
+        self.require_object(p, input, Expected::IteratorZipRequiresAnObject)?;
         let options = args.get(1).copied().unwrap_or(Value::UNDEFINED);
         let (mode, padding_object) = self.iterator_zip_options(p, options)?;
         let (iterators, keys) = if keyed {
@@ -89,9 +87,7 @@ impl Vm {
         p: &ResidualProgram,
         iterator: Value,
     ) -> Result<Value, JsError> {
-        if !self.is_object_like(iterator) {
-            return Err(self.type_error(p, "iterator receiver is not an object".into()));
-        }
+        self.require_object(p, iterator, Expected::IteratorReceiverIsNotAnObject)?;
         let next_atom = self.atom.runtime.next;
         self.with_call_roots([iterator], |vm| {
             let next = vm.get_property(p, iterator, next_atom)?;
@@ -355,7 +351,7 @@ impl Vm {
         self.zip_release_roots(value_roots);
         close_result?;
         if matches!(state.mode, IteratorZipMode::Strict) {
-            return Err(self.type_error(p, "Iterator.zip iterators have different lengths".into()));
+            return Err(self.expected_error(p, Expected::IteratorZipIteratorsHaveDifferentLengths));
         }
         self.iterator_result(Value::UNDEFINED, true)
     }
@@ -407,7 +403,7 @@ impl Vm {
         let _ = self.zip_close_open(p, helper, roots, &state.opened);
         let value_roots = std::mem::take(&mut state.value_roots);
         self.zip_release_roots(value_roots);
-        self.type_error(p, "Iterator.zip iterators have different lengths".into())
+        self.expected_error(p, Expected::IteratorZipIteratorsHaveDifferentLengths)
     }
 
     /// Marks the zip helper done and closes its open inputs, reporting the first failure.

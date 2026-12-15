@@ -1,3 +1,4 @@
+use crate::bytecode::{Emit as _, Operations as _};
 use super::*;
 use crate::bytecode::{CALL_INVOKE, JUMP_IF_FALSE, REGISTER_MOVE};
 
@@ -174,7 +175,13 @@ impl FunctionCompiler<'_, '_> {
         class_home_atom: Atom,
     ) -> Register {
         let class_value = self.reg();
-        self.emit(CLOSURE_MAKER, class_value, 0, 0, constructor_id);
+        self.emit(
+            CLOSURE_MAKER,
+            class_value,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            constructor_id,
+        );
         if let Some(super_atom) = super_atom {
             self.store_atom(super_atom, class_value);
         }
@@ -229,7 +236,13 @@ impl FunctionCompiler<'_, '_> {
                 self.function_id
             ));
             let slot = self.regs.local_slots[&binding];
-            self.emit(TDZ_INIT, 0, 0, 0, u32::from(slot));
+            self.emit(
+                TDZ_INIT,
+                Register::from_raw(0),
+                Register::from_raw(0),
+                Register::from_raw(0),
+                u32::from(slot),
+            );
             self.push_lexical_binding(source, binding, LexicalBindingKind::Immutable);
             binding
         })
@@ -244,7 +257,13 @@ impl FunctionCompiler<'_, '_> {
             value
         });
         if let Some(heritage) = heritage {
-            self.emit(CLASS_HERITAGE_CHECK, heritage, 0, 0, 0);
+            self.emit(
+                CLASS_HERITAGE_CHECK,
+                heritage,
+                Register::from_raw(0),
+                Register::from_raw(0),
+                0,
+            );
         }
         heritage
     }
@@ -341,13 +360,7 @@ impl FunctionCompiler<'_, '_> {
         let prototype = self.reg();
         let prototype_atom = self.owner.atom("prototype");
         let prototype_cache = self.owner.cache_site();
-        self.emit(
-            FIELD_READ,
-            prototype,
-            FieldBase::register(class_value).0,
-            prototype_cache,
-            prototype_atom,
-        );
+        self.get_field(prototype, class_value, prototype_cache, prototype_atom);
         self.define_class_method(prototype, class_value, None, Some("constructor"));
         self.store_atom(constructor_home_atom, prototype);
         prototype
@@ -370,7 +383,7 @@ impl FunctionCompiler<'_, '_> {
                 {
                     continue;
                 }
-                self.emit(PRIVATE_NAME_MARK, 0, class_value, class_value, atom);
+                self.emit_mark_private_name(class_value, class_value, atom);
             }
         }
     }
@@ -384,23 +397,47 @@ impl FunctionCompiler<'_, '_> {
             Operand::register(base),
             Operand::register(null),
         );
-        let get_constructor_prototype = self.emit(JUMP_IF_FALSE, is_null, 0, 0, 0);
-        self.emit(REGISTER_MOVE, base_prototype, null, 0, 0);
-        let skip_constructor_prototype = self.emit(JUMP, 0, 0, 0, 0);
+        let get_constructor_prototype = self.emit(
+            JUMP_IF_FALSE,
+            is_null,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
+        self.emit(
+            REGISTER_MOVE,
+            base_prototype,
+            null,
+            Register::from_raw(0),
+            0,
+        );
+        let skip_constructor_prototype = self.emit(
+            JUMP,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
         self.patch(get_constructor_prototype);
         let prototype_atom = self.owner.atom("prototype");
         let prototype_cache = self.owner.cache_site();
-        self.emit(
-            FIELD_READ,
-            base_prototype,
-            FieldBase::register(base).0,
-            prototype_cache,
-            prototype_atom,
-        );
+        self.get_field(base_prototype, base, prototype_cache, prototype_atom);
         self.patch(skip_constructor_prototype);
         self.set_prototype(prototype, base_prototype);
-        let set_constructor_parent = self.emit(JUMP_IF_FALSE, is_null, 0, 0, 0);
-        let skip_constructor_parent = self.emit(JUMP, 0, 0, 0, 0);
+        let set_constructor_parent = self.emit(
+            JUMP_IF_FALSE,
+            is_null,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
+        let skip_constructor_parent = self.emit(
+            JUMP,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
         self.patch(set_constructor_parent);
         self.set_prototype(class_value, base);
         self.patch(skip_constructor_parent);
@@ -420,7 +457,13 @@ impl FunctionCompiler<'_, '_> {
         let raw_key = self.expression(key);
         self.strict = outer_strict;
         let key_value = self.reg();
-        self.emit(PROPERTY_KEY_CONVERT, key_value, raw_key, 0, 0);
+        self.emit(
+            PROPERTY_KEY_CONVERT,
+            key_value,
+            raw_key,
+            Register::from_raw(0),
+            0,
+        );
         let key_atom = self.owner.atom(&computed_field_key_name(span.start));
         self.store_atom(key_atom, key_value);
     }

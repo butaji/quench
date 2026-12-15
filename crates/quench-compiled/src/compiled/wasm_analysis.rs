@@ -62,8 +62,8 @@ impl Analysis<'_> {
         &self,
         function: &Function,
         state: &AnalysisState,
-        register: u16,
-        memory_register: Option<u16>,
+        register: Register,
+        memory_register: Option<Register>,
         memory_slot: &mut Option<u32>,
     ) -> Option<()> {
         match state.get(register, function.registers)? {
@@ -277,7 +277,7 @@ impl Analysis<'_> {
         let params = signature.params.clone();
         let result = signature.results.first().copied();
         self.checked_kinds(index, &params, result)?;
-        let Some(parameter_base) = function.parameter_registers.map(usize::from) else {
+        let Some(parameter_base) = function.parameter_registers.map(|base| base.index()) else {
             self.reject(index, || "missing-parameter-register-base".into());
             return None;
         };
@@ -297,7 +297,7 @@ impl Analysis<'_> {
         let mut entry = AnalysisState::new();
         for (offset, ty) in params.iter().enumerate() {
             entry.set(
-                u16::try_from(parameter_base + offset).ok()?,
+                Register::from_raw(u16::try_from(parameter_base + offset).ok()?),
                 function.registers,
                 Slot::Value(Kind::of(*ty)?),
             )?;
@@ -313,7 +313,7 @@ impl Analysis<'_> {
         function: &Function,
         instructions: &[WideInstruction],
         callable: &quench_runtime::bitset::BitSet,
-        memory: (Option<u16>, &mut Option<u32>),
+        memory: (Option<Register>, &mut Option<u32>),
         result: Option<quench_runtime::WasmType>,
         entry: AnalysisState,
     ) -> Option<(
@@ -403,14 +403,14 @@ impl Analysis<'_> {
         instruction: WideInstruction,
         state: &mut AnalysisState,
         callable: &quench_runtime::bitset::BitSet,
-        memory: (Option<u16>, &mut Option<u32>),
+        memory: (Option<Register>, &mut Option<u32>),
         result: Option<quench_runtime::WasmType>,
     ) -> Option<()> {
         let step = Step::of(instruction.op(), instruction.imm())?;
         admitted(function, instruction, step, memory.0)?;
         match step {
             Step::Numeric(operation) => {
-                let value = |state: &AnalysisState, register: u16| {
+                let value = |state: &AnalysisState, register: Register| {
                     wasm_instance_stage::value_kind(state.get(register, function.registers)?)
                 };
                 wasm_stage::transfer(state, function.registers, instruction, operation, value)

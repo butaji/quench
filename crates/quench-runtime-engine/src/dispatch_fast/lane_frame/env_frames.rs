@@ -1,6 +1,7 @@
 //! The environment and global-name hosts of the lane frame: environment slots, `GlobalFrame`, and global lexical access.
 
 use super::*;
+use quench_runtime::staged::Arenas;
 
 #[path = "env_frames/global_frame.rs"]
 mod global_frame;
@@ -17,14 +18,14 @@ mod global_frame;
 pub(super) unsafe fn environment_of(
     cx: *mut LaneContext,
     store: Option<u16>,
-    window: u16,
+    window: Register,
 ) -> Option<(*mut usize, Value)> {
     let registers = unsafe { (*cx).registers };
     if !registers.env().is_deleted() {
         // A window's record of this row addresses a slot its environment holds, and its handler already
         // left for the general step where the function's `arguments` alias its parameters or the record
         // stores to its own name (`window_local_handler`): the window's storage answers every slot.
-        if window == 0 {
+        if window.raw() == 0 {
             return None;
         }
         // SAFETY: the running environment activation's window starts `window` registers into its file.
@@ -60,10 +61,10 @@ unsafe fn frame_environment_of(
 #[inline(always)]
 unsafe fn window_environment(
     registers: Registers,
-    window: u16,
+    window: Register,
 ) -> (*mut usize, Value) {
     unsafe {
-        let entries = registers.0.add(usize::from(window));
+        let entries = registers.0.add(window.index());
         (
             (*entries.add(usize::from(WINDOW_SLOTS))).to_bits()
                 as *mut usize,
@@ -121,7 +122,7 @@ unsafe fn window_storage<'a>(
 pub(super) unsafe fn environment_slot_read(cx: *mut LaneContext, slot: u16) -> Option<Value> {
     if unsafe { runs_window(cx) } {
         let (storage, _, function) = unsafe { window_storage(cx) }?;
-        return staged_slot(storage, function, slot)?.map(Value::from_bits);
+        return staged_slot(cx, storage, function, slot)?.map(Value::from_bits);
     }
     if let Some(read) = unsafe { uncaptured_read(cx, slot) } {
         return read;
@@ -130,7 +131,7 @@ pub(super) unsafe fn environment_slot_read(cx: *mut LaneContext, slot: u16) -> O
     let vm = unsafe { vm(cx) };
     let frame = &vm.frames[unsafe { (*cx).frame() }];
     let function = unsafe { &*(*cx).code }.function(frame.function as usize);
-    if let Some(value) = staged_slot(storage, function, slot)? {
+    if let Some(value) = staged_slot(cx, storage, function, slot)? {
         return Some(Value::from_bits(value));
     }
     // A per-iteration copy shares every slot it does not renew with the slot's owner, which holds it
@@ -156,6 +157,7 @@ unsafe fn runs_window(cx: *mut LaneContext) -> bool {
 /// environment's or `arguments` aliases the parameters, else the read, absent where the
 /// storage does not hold the slot densely.
 fn staged_slot(
+    cx: *mut LaneContext,
     storage: *mut usize,
     function: &quench_runtime::bytecode::Function,
     slot: u16,
@@ -163,7 +165,7 @@ fn staged_slot(
     if !function.local_slot_uses_environment(usize::from(slot)) || aliases_arguments(function) {
         return None;
     }
-    let mut stage = Concrete::new(std::ptr::null());
+    let mut stage = read_stage(cx);
     Some(quench_runtime::staged::environment::environment_slot(
         &mut stage,
         storage as u64,
@@ -313,18 +315,18 @@ pub(crate) unsafe fn window_slot_write(
     if !environment.is_deleted() {
         vm.write_barrier(environment);
     }
-    let runs = vm.heap_reads().environment_run_base();
+    let mut stage = vm.heap_reads().reading_stage();
     let storage = storage as u64;
     if define {
         return unsafe {
             quench_runtime::staged::environment::concrete_environment_slot_define(
-                runs, storage, slot, value,
+                &mut stage, storage, slot, value,
             )
         };
     }
     unsafe {
         quench_runtime::staged::environment::concrete_environment_slot_store(
-            runs, storage, slot, value,
+            &mut stage, storage, slot, value,
         )
     }
 }
@@ -335,18 +337,18 @@ pub(crate) unsafe fn window_slot_write(
 /// `cx` is the running lane's context.
 pub(super) unsafe fn environment_read(
     cx: *mut LaneContext,
-    window: u16,
+    window: Register,
 ) -> Option<*mut usize> {
     unsafe { environment_of(cx, None, window) }.map(|(storage, _)| storage)
 }
 
-/// The arena base of the environment runs (`Table::EnvironmentRuns`), which the staged environment
-/// reads and stores take beside a storage.
+/// The read stage of the running lane's VM, which the staged environment reads and stores take beside a
+/// storage (its environment-run base among the arena bases).
 ///
 /// # Safety
 /// `cx` is the running lane's context.
-pub(super) unsafe fn environment_run_base(cx: *mut LaneContext) -> *const u64 {
-    unsafe { vm(cx) }.heap_reads().environment_run_base()
+pub(super) unsafe fn environment_stage(cx: *mut LaneContext) -> Concrete<Arenas> {
+    unsafe { vm(cx) }.heap_reads().reading_stage()
 }
 
 /// `EnvironmentReads::write`: the storage `environment_of` finds for a store to `slot`, after the
@@ -357,7 +359,7 @@ pub(super) unsafe fn environment_run_base(cx: *mut LaneContext) -> *const u64 {
 pub(super) unsafe fn environment_write_storage(
     cx: *mut LaneContext,
     slot: u16,
-    window: u16,
+    window: Register,
 ) -> Option<*mut usize> {
     let (storage, environment) = unsafe { environment_of(cx, Some(slot), window) }?;
     // Storage a window holds in place takes no barrier; a made environment's does.

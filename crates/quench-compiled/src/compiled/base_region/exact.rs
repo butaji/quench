@@ -18,7 +18,17 @@ pub fn exact_kind(kind: Kind) -> Option<Kind> {
     match kind {
         Kind::Add => Some(Kind::AddNoOverflow),
         Kind::Sub => Some(Kind::SubNoOverflow),
-        _ => None,
+        Kind::Move | Kind::Const | Kind::Mul | Kind::Div | Kind::And | Kind::Or => None,
+        Kind::Xor | Kind::Shl | Kind::Shr | Kind::UShr | Kind::Lt | Kind::Le | Kind::Gt => None,
+        Kind::Ge | Kind::Eq | Kind::Ne | Kind::Jump | Kind::JumpPoll | Kind::Guard => None,
+        Kind::Unbox | Kind::UnboxInt | Kind::TagInit | Kind::Spill | Kind::JumpWatch => None,
+        Kind::Poll | Kind::JumpTrue | Kind::JumpFalse | Kind::Not | Kind::Neg => None,
+        Kind::Rem | Kind::Sqrt | Kind::Floor | Kind::Ceil | Kind::Trunc | Kind::Abs => None,
+        Kind::Round | Kind::Fround | Kind::Sign | Kind::Min | Kind::Max | Kind::Imul => None,
+        Kind::Clz32 | Kind::AddNoOverflow | Kind::IntCase | Kind::SubNoOverflow => None,
+        Kind::BitTest | Kind::NullishEq | Kind::NullishNe | Kind::BoolTrue => None,
+        Kind::BoolFalse | Kind::JumpTrueNullishOrFalse | Kind::JumpFalseNullishOrFalse => None,
+        Kind::NotNullishOrFalse => None,
     }
 }
 
@@ -28,7 +38,16 @@ pub fn checked(kind: Kind) -> Kind {
     match kind {
         Kind::AddNoOverflow => Kind::Add,
         Kind::SubNoOverflow => Kind::Sub,
-        other => other,
+        Kind::Move | Kind::Const | Kind::Add | Kind::Sub | Kind::Mul | Kind::Div => kind,
+        Kind::And | Kind::Or | Kind::Xor | Kind::Shl | Kind::Shr | Kind::UShr => kind,
+        Kind::Lt | Kind::Le | Kind::Gt | Kind::Ge | Kind::Eq | Kind::Ne | Kind::Jump => kind,
+        Kind::JumpPoll | Kind::Guard | Kind::Unbox | Kind::UnboxInt | Kind::TagInit => kind,
+        Kind::Spill | Kind::JumpWatch | Kind::Poll | Kind::JumpTrue | Kind::JumpFalse => kind,
+        Kind::Not | Kind::Neg | Kind::Rem | Kind::Sqrt | Kind::Floor | Kind::Ceil => kind,
+        Kind::Trunc | Kind::Abs | Kind::Round | Kind::Fround | Kind::Sign | Kind::Min => kind,
+        Kind::Max | Kind::Imul | Kind::Clz32 | Kind::IntCase | Kind::BitTest => kind,
+        Kind::NullishEq | Kind::NullishNe | Kind::BoolTrue | Kind::BoolFalse => kind,
+        Kind::JumpTrueNullishOrFalse | Kind::JumpFalseNullishOrFalse | Kind::NotNullishOrFalse => kind,
     }
 }
 

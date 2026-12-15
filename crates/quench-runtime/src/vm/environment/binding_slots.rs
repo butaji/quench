@@ -2,6 +2,7 @@
 
 use crate::heap::EnvironmentRead;
 use super::*;
+use crate::staged::Strictness;
 
 impl Vm {
     pub(in crate::vm) fn local_binding_slot(
@@ -82,19 +83,18 @@ impl Vm {
         }
     }
 
-    pub(in crate::vm) fn check_named_binding_assignment(
+    pub(in crate::vm) fn check_named_binding_assignment<S: Strictness>(
         &mut self,
         p: &ResidualProgram,
         kind: crate::bytecode::LexicalBindingKind,
-        strict: bool,
     ) -> Result<bool, JsError> {
         match kind {
             crate::bytecode::LexicalBindingKind::Mutable => Ok(true),
             crate::bytecode::LexicalBindingKind::Immutable
             | crate::bytecode::LexicalBindingKind::PrivateName => {
-                Err(self.type_error(p, "assignment to immutable binding".into()))
+                Err(self.expected_error(p, Expected::AssignmentToImmutableBinding))
             }
-            crate::bytecode::LexicalBindingKind::FunctionName if strict => {
+            crate::bytecode::LexicalBindingKind::FunctionName if S::STRICT => {
                 Err(self.type_error(p, "assignment to function name binding".into()))
             }
             crate::bytecode::LexicalBindingKind::FunctionName => Ok(false),

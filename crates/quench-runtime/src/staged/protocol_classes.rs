@@ -1,10 +1,11 @@
 //! The class, private-name and function-naming opcodes as staged call-out rows (`Operation::Protocol`): each is one
 //! definition every tier runs, and its step is the interpreter's own helper, which the host makes
 //! (`Vm::call_out` -> `Vm::class_step`).
+use crate::bytecode::Atom;
 use super::Protocol;
 use crate::bytecode::Register;
 #[cfg(not(stencil_build))]
-use crate::bytecode::{Op, WideInstruction};
+use crate::bytecode::{ProtocolClassRoute, WideInstruction};
 
 /// A class, private-name and function-naming step the host makes by the interpreter's own definition.
 ///
@@ -14,25 +15,25 @@ use crate::bytecode::{Op, WideInstruction};
 pub enum ClassStep {
     /// Define the own field `atom` of the object (`second`) with the value (`first`), through cache site `site`
     /// (`DefineField`).
-    DefineField { atom: u32, site: u16 },
+    DefineField { atom: Atom, site: u16 },
     /// Define the computed-key field of the object (`second`) keyed by register `key`, with the value (`first`)
     /// (`DefineComputedField`).
     DefineComputedField { key: Register },
     /// Initialize the private field `atom` of the target (`second`) under the home in register `home`, with the
     /// value (`first`) (`DefinePrivateField`).
-    DefinePrivateField { atom: u32, home: Register },
+    DefinePrivateField { atom: Atom, home: Register },
     /// Brand the object (`first`) with the private method name `atom` of the home (`second`) (`MarkPrivateName`).
-    MarkPrivateName { atom: u32 },
+    MarkPrivateName { atom: Atom },
     /// Check the object (`first`) holds the private member `atom` (`CheckPrivate`).
-    CheckPrivate { atom: u32 },
+    CheckPrivate { atom: Atom },
     /// `#atom in object` of the object (`second`), defining the boolean (`PrivateIn`).
-    PrivateIn { atom: u32 },
+    PrivateIn { atom: Atom },
     /// Name the function (`first`) `atom`, through cache site `site` (`SetFunctionName`).
-    SetFunctionName { atom: u32, site: u16 },
+    SetFunctionName { atom: Atom, site: u16 },
     /// Name the function (`first`) by the key (`second`) with the prefix `prefix` (`SetFunctionNameKey`).
     SetFunctionNameKey { prefix: u32 },
     /// Set the debug name of the function (`first`) to `atom` (`SetFunctionDebugName`).
-    SetFunctionDebugName { atom: u32 },
+    SetFunctionDebugName { atom: Atom },
     /// Check the heritage (`first`) of a class is a constructor or `null` (`ValidateClassHeritage`).
     ValidateClassHeritage,
     /// Check the frame's `super()` call bound `this` (`SuperCallCheck`).
@@ -73,8 +74,8 @@ fn field_step(instruction: WideInstruction) -> Option<Row> {
             Some(instruction.register_b()),
         ]
     };
-    let (step, destination, operands) = match instruction.op() {
-        Op::DefineField => (
+    let (step, destination, operands) = match instruction.op().protocol_class_route() {
+        ProtocolClassRoute::DefineField => (
             ClassStep::DefineField {
                 atom: instruction.atom_index(),
                 site: instruction.cache_site_index(),
@@ -82,14 +83,14 @@ fn field_step(instruction: WideInstruction) -> Option<Row> {
             None,
             pair(),
         ),
-        Op::DefineComputedField => (
+        ProtocolClassRoute::DefineComputedField => (
             ClassStep::DefineComputedField {
                 key: instruction.register_c(),
             },
             None,
             pair(),
         ),
-        Op::DefinePrivateField => (
+        ProtocolClassRoute::DefinePrivateField => (
             ClassStep::DefinePrivateField {
                 atom: instruction.atom_index(),
                 home: instruction.register_c(),
@@ -97,7 +98,12 @@ fn field_step(instruction: WideInstruction) -> Option<Row> {
             None,
             pair(),
         ),
-        _ => return None,
+                ProtocolClassRoute::MarkPrivateName | ProtocolClassRoute::CheckPrivate |
+            ProtocolClassRoute::PrivateIn | ProtocolClassRoute::SetFunctionName |
+            ProtocolClassRoute::SetFunctionNameKey | ProtocolClassRoute::SetFunctionDebugName |
+            ProtocolClassRoute::ValidateClassHeritage | ProtocolClassRoute::SuperCallCheck |
+            ProtocolClassRoute::InitializeThis | ProtocolClassRoute::LoadCallee |
+            ProtocolClassRoute::LoadImportMeta | ProtocolClassRoute::None => return None,
     };
     Some((step, destination, operands))
 }
@@ -106,8 +112,8 @@ fn field_step(instruction: WideInstruction) -> Option<Row> {
 /// The private-name steps: branding, the membership check and `#atom in object`.
 #[inline]
 fn private_name_step(instruction: WideInstruction) -> Option<Row> {
-    let (step, destination, operands) = match instruction.op() {
-        Op::MarkPrivateName => (
+    let (step, destination, operands) = match instruction.op().protocol_class_route() {
+        ProtocolClassRoute::MarkPrivateName => (
             ClassStep::MarkPrivateName {
                 atom: instruction.atom_index(),
             },
@@ -117,21 +123,26 @@ fn private_name_step(instruction: WideInstruction) -> Option<Row> {
                 Some(instruction.register_c()),
             ],
         ),
-        Op::CheckPrivate => (
+        ProtocolClassRoute::CheckPrivate => (
             ClassStep::CheckPrivate {
                 atom: instruction.atom_index(),
             },
             None,
             [Some(instruction.register_a()), None],
         ),
-        Op::PrivateIn => (
+        ProtocolClassRoute::PrivateIn => (
             ClassStep::PrivateIn {
                 atom: instruction.atom_index(),
             },
             Some(instruction.result_register()),
             [None, Some(instruction.register_b())],
         ),
-        _ => return None,
+                ProtocolClassRoute::DefineField | ProtocolClassRoute::DefineComputedField |
+            ProtocolClassRoute::DefinePrivateField | ProtocolClassRoute::SetFunctionName |
+            ProtocolClassRoute::SetFunctionNameKey | ProtocolClassRoute::SetFunctionDebugName |
+            ProtocolClassRoute::ValidateClassHeritage | ProtocolClassRoute::SuperCallCheck |
+            ProtocolClassRoute::InitializeThis | ProtocolClassRoute::LoadCallee |
+            ProtocolClassRoute::LoadImportMeta | ProtocolClassRoute::None => return None,
     };
     Some((step, destination, operands))
 }
@@ -140,8 +151,8 @@ fn private_name_step(instruction: WideInstruction) -> Option<Row> {
 /// The function-naming steps: a function's name (by atom or by key) and its debug name.
 #[inline]
 fn function_name_step(instruction: WideInstruction) -> Option<Row> {
-    let (step, destination, operands) = match instruction.op() {
-        Op::SetFunctionName => (
+    let (step, destination, operands) = match instruction.op().protocol_class_route() {
+        ProtocolClassRoute::SetFunctionName => (
             ClassStep::SetFunctionName {
                 atom: instruction.atom_index(),
                 site: instruction.cache_site_index(),
@@ -149,7 +160,7 @@ fn function_name_step(instruction: WideInstruction) -> Option<Row> {
             None,
             [Some(instruction.register_a()), None],
         ),
-        Op::SetFunctionNameKey => (
+        ProtocolClassRoute::SetFunctionNameKey => (
             ClassStep::SetFunctionNameKey {
                 prefix: instruction.function_name_prefix(),
             },
@@ -159,14 +170,19 @@ fn function_name_step(instruction: WideInstruction) -> Option<Row> {
                 Some(instruction.register_b()),
             ],
         ),
-        Op::SetFunctionDebugName => (
+        ProtocolClassRoute::SetFunctionDebugName => (
             ClassStep::SetFunctionDebugName {
                 atom: instruction.atom_index(),
             },
             None,
             [Some(instruction.register_a()), None],
         ),
-        _ => return None,
+                ProtocolClassRoute::DefineField | ProtocolClassRoute::DefineComputedField |
+            ProtocolClassRoute::DefinePrivateField | ProtocolClassRoute::MarkPrivateName |
+            ProtocolClassRoute::CheckPrivate | ProtocolClassRoute::PrivateIn |
+            ProtocolClassRoute::ValidateClassHeritage | ProtocolClassRoute::SuperCallCheck |
+            ProtocolClassRoute::InitializeThis | ProtocolClassRoute::LoadCallee |
+            ProtocolClassRoute::LoadImportMeta | ProtocolClassRoute::None => return None,
     };
     Some((step, destination, operands))
 }
@@ -176,29 +192,33 @@ fn function_name_step(instruction: WideInstruction) -> Option<Row> {
 /// import-meta definitions.
 #[inline]
 fn class_frame_step(instruction: WideInstruction) -> Option<Row> {
-    let (step, destination, operands) = match instruction.op() {
-        Op::ValidateClassHeritage => (
+    let (step, destination, operands) = match instruction.op().protocol_class_route() {
+        ProtocolClassRoute::ValidateClassHeritage => (
             ClassStep::ValidateClassHeritage,
             None,
             [Some(instruction.register_a()), None],
         ),
-        Op::SuperCallCheck => (ClassStep::SuperCallCheck, None, [None, None]),
-        Op::InitializeThis => (
+        ProtocolClassRoute::SuperCallCheck => (ClassStep::SuperCallCheck, None, [None, None]),
+        ProtocolClassRoute::InitializeThis => (
             ClassStep::InitializeThis,
             None,
             [Some(instruction.register_a()), None],
         ),
-        Op::LoadCallee => (
+        ProtocolClassRoute::LoadCallee => (
             ClassStep::LoadCallee,
             Some(instruction.result_register()),
             [None, None],
         ),
-        Op::LoadImportMeta => (
+        ProtocolClassRoute::LoadImportMeta => (
             ClassStep::LoadImportMeta,
             Some(instruction.result_register()),
             [None, None],
         ),
-        _ => return None,
+                ProtocolClassRoute::DefineField | ProtocolClassRoute::DefineComputedField |
+            ProtocolClassRoute::DefinePrivateField | ProtocolClassRoute::MarkPrivateName |
+            ProtocolClassRoute::CheckPrivate | ProtocolClassRoute::PrivateIn |
+            ProtocolClassRoute::SetFunctionName | ProtocolClassRoute::SetFunctionNameKey |
+            ProtocolClassRoute::SetFunctionDebugName | ProtocolClassRoute::None => return None,
     };
     Some((step, destination, operands))
 }

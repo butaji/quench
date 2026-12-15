@@ -2,16 +2,17 @@
 """Per-structure table from run.py's results/<tag>.jsonl: geomean ms of the cases every engine
 finished, peak RSS, and Quench's ratios to the better of Node and Bun (time and RSS).
 usage: table.py results/TAG.jsonl"""
-import json, math, sys, collections
+import json, sys, collections
+from run import ENGINES, geomean
 cells = collections.defaultdict(dict)
 for line in open(sys.argv[1]):
     c = json.loads(line)
     cells[(c["ds"], c["case"])][c["engine"]] = c
-engines = ["c", "node", "bun", "q-no-jit", "q-b-jit", "q-default"]
+engines = list(ENGINES)
 byds = collections.defaultdict(list)
 for (ds, case), e in cells.items():
     byds[ds].append(e)
-gm = lambda xs: math.exp(sum(map(math.log, xs)) / len(xs))
+gm = geomean
 print("| structure | cases | " + " | ".join(f"{e} ms" for e in engines) + " | best peer | no-jit | b-jit | default | RSS MB c/node/bun/q-default |")
 print("|" + "---|" * (len(engines) + 8))
 for ds, rows in byds.items():

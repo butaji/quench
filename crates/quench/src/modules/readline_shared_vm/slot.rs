@@ -9,6 +9,8 @@ macro_rules! slots {
 
         /// Each slot's description, in declaration order.
         const DESCRIPTIONS: [&str; [$($description),+].len()] = [$($description),+];
+        /// Each slot's description in brackets: the name of the method the slot keys.
+        const BRACKETED: [&str; [$($description),+].len()] = [$(concat!("[", $description, "]")),+];
     };
 }
 
@@ -61,6 +63,11 @@ impl Slot {
     /// The symbol's description, which for the legacy-aliased slots is also the alias.
     pub(super) fn description(self) -> &'static str {
         DESCRIPTIONS[self as usize]
+    }
+
+    /// The name of the method this slot keys: its description in brackets.
+    pub(super) fn bracketed(self) -> &'static str {
+        BRACKETED[self as usize]
     }
 
     pub(super) fn cache_key(self) -> String {

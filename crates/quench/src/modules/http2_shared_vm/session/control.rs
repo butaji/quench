@@ -1,6 +1,7 @@
 //! The session's commands: `ping`, `settings`, `goaway`, `altsvc`, `origin`, and the stream id and
 //! window setters, with the submissions each makes to the connection.
 
+use crate::modules::util_shared_vm::{out_of_range, Decoration};
 use super::delivery::drive_object;
 use super::*;
 
@@ -271,8 +272,7 @@ fn altsvc_stream_id(
             c,
             "originOrStream",
             "> 0 && < 4294967296",
-            origin_or_stream,
-        )?);
+            origin_or_stream, Decoration::Shown));
     }
     Ok(number as u32)
 }
@@ -391,7 +391,7 @@ pub(super) fn set_next_stream_id(
     let id = validate_number(c, args.at(0), "id")?;
     if id <= 0.0 || id > MAX_STREAMS {
         let range = format!("> 0 and <= {}", number_text(MAX_STREAMS));
-        return Err(out_of_range(c, "id", &range, args.at(0))?);
+        return Err(out_of_range(c, "id", &range, args.at(0), Decoration::Shown));
     }
     with_connection(c, session, |connection| {
         connection.set_next_stream_id(id as u32)

@@ -33,7 +33,7 @@ pub(super) fn place_functions(
     layout: &mut CodeLayout,
     count: usize,
     root: Option<usize>,
-    diagnostics_enabled: bool,
+    diagnostics: Diagnostics,
     plans: &[Option<Plan>],
     bodies: &mut [Option<(Vec<u8>, Vec<Call>, Vec<u8>)>],
     stitched: &mut [Option<Vec<u8>>],
@@ -50,11 +50,11 @@ pub(super) fn place_functions(
             let Some(stitched) = stitched[index].take() else {
                 continue;
             };
-            place_stitched(layout, index, stitched, root, diagnostics_enabled)?;
+            place_stitched(layout, index, stitched, root, diagnostics)?;
             continue;
         }
         let body = bodies[index].take()?;
-        place_body(layout, index, body, root, diagnostics_enabled)?;
+        place_body(layout, index, body, root, diagnostics)?;
     }
     Some(())
 }
@@ -65,17 +65,17 @@ fn place_stitched(
     index: usize,
     stitched: Vec<u8>,
     root: Option<usize>,
-    diagnostics_enabled: bool,
+    diagnostics: Diagnostics,
 ) -> Option<()> {
     let stitched_projected_len = projected_code_len(layout.bytes.len(), stitched.len())?;
     if let Some(root) = root
         && stitched_projected_len > MAX_JIT_ROOT_CODE_BYTES
     {
-        if diagnostics_enabled {
-            eprintln!(
-                "QUENCH_WASM_JIT_ROOT_REJECTION root={root} native-code-bytes={stitched_projected_len} limit={MAX_JIT_ROOT_CODE_BYTES}",
-            );
-        }
+        diagnostics.report(|| {
+            format!(
+                "QUENCH_WASM_JIT_ROOT_REJECTION root={root} native-code-bytes={stitched_projected_len} limit={MAX_JIT_ROOT_CODE_BYTES}"
+            )
+        });
         return None;
     }
     let stitched_len = stitched.len();
@@ -92,17 +92,17 @@ fn place_body(
     index: usize,
     (body, function_calls, entry): (Vec<u8>, Vec<Call>, Vec<u8>),
     root: Option<usize>,
-    diagnostics_enabled: bool,
+    diagnostics: Diagnostics,
 ) -> Option<()> {
     let body_projected_len = projected_code_len(layout.bytes.len(), body.len())?;
     if let Some(root) = root
         && body_projected_len > MAX_JIT_ROOT_CODE_BYTES
     {
-        if diagnostics_enabled {
-            eprintln!(
-                "QUENCH_WASM_JIT_ROOT_REJECTION root={root} native-code-bytes={body_projected_len} limit={MAX_JIT_ROOT_CODE_BYTES}",
-            );
-        }
+        diagnostics.report(|| {
+            format!(
+                "QUENCH_WASM_JIT_ROOT_REJECTION root={root} native-code-bytes={body_projected_len} limit={MAX_JIT_ROOT_CODE_BYTES}"
+            )
+        });
         return None;
     }
     let body_len = body.len();
@@ -112,11 +112,11 @@ fn place_body(
     if let Some(root) = root
         && entry_projected_len > MAX_JIT_ROOT_CODE_BYTES
     {
-        if diagnostics_enabled {
-            eprintln!(
-                "QUENCH_WASM_JIT_ROOT_REJECTION root={root} native-code-bytes={entry_projected_len} limit={MAX_JIT_ROOT_CODE_BYTES}",
-            );
-        }
+        diagnostics.report(|| {
+            format!(
+                "QUENCH_WASM_JIT_ROOT_REJECTION root={root} native-code-bytes={entry_projected_len} limit={MAX_JIT_ROOT_CODE_BYTES}"
+            )
+        });
         return None;
     }
     let entry_offset = place_code(&mut layout.bytes, entry);

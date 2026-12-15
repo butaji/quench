@@ -3,6 +3,8 @@
 
 use super::*;
 use crate::bitset::BitSet;
+use quench_edge::ShapeId;
+use crate::vm::cache_dependents::HeldCache;
 
 impl Vm {
     /// The for-in key snapshot of an ordinary `receiver` (`Vm::object_for_in_keys`), from one walk
@@ -44,7 +46,7 @@ impl Vm {
     /// snapshot (`ForInWalk`) when every object of it is provable, else the walk is forgotten.
     fn walk_and_record_keys(
         &mut self,
-        chain: &[(Value, u32)],
+        chain: &[(Value, ShapeId)],
         last: usize,
         provable: bool,
     ) -> Value {
@@ -65,7 +67,7 @@ impl Vm {
     /// has an enumerable key (`None` if none has), the receiver's own memo and whether every object
     /// has one. `None` where an object's keys do not live in its shape.
     fn collect_for_in_chain(&mut self, receiver: Value) -> Option<ForInChain> {
-        let mut chain = smallvec::SmallVec::<[(Value, u32); 4]>::new();
+        let mut chain = smallvec::SmallVec::<[(Value, ShapeId); 4]>::new();
         let mut last = None;
         let mut receiver_slots = None;
         let mut slots_known = true;
@@ -109,7 +111,7 @@ impl Vm {
 
     /// Whether every object of `chain` has no side descriptors and no dictionary shape, so that its
     /// keys are those its shape lists.
-    fn chain_provable(&self, chain: &[(Value, u32)]) -> bool {
+    fn chain_provable(&self, chain: &[(Value, ShapeId)]) -> bool {
         chain.iter().all(|&(object, _)| {
             self.object_data(object).is_some_and(|data| {
                 !data.has_side_descriptors(self.heap.extras_arena()) && !self.shape_is_dictionary(data.shape())
@@ -120,7 +122,7 @@ impl Vm {
     /// The keys of the chain up to its object `last`, each once and in order: an object's keys are
     /// its memoized slots where it has them, else its own names, and a name an earlier object owns
     /// is skipped.
-    fn walk_chain_keys(&mut self, chain: &[(Value, u32)], last: usize) -> Vec<Value> {
+    fn walk_chain_keys(&mut self, chain: &[(Value, ShapeId)], last: usize) -> Vec<Value> {
         let mut visited = BitSet::default();
         let mut result: Vec<Value> = Vec::new();
         for (depth, &(object, _)) in chain[..=last].iter().enumerate() {
@@ -156,9 +158,9 @@ impl Vm {
     #[inline(always)]
     fn for_in_shadowed(visited: &mut BitSet, atom: Atom, depth: usize, last: usize) -> bool {
         if depth < last {
-            !visited.insert_growing(atom as usize) && depth > 0
+            !visited.insert_growing(atom.index()) && depth > 0
         } else {
-            depth > 0 && visited.contains(atom as usize)
+            depth > 0 && visited.contains(atom.index())
         }
     }
 
@@ -168,7 +170,7 @@ impl Vm {
     /// as the receiver's shape (`ForInWalk`), which is all a step over its keys needs.
     fn record_receiver_for_in_keys(
         &mut self,
-        chain: &[(Value, u32)],
+        chain: &[(Value, ShapeId)],
         slots: EnumerableSlots,
         provable: bool,
     ) -> Value {
@@ -179,17 +181,20 @@ impl Vm {
             .collect();
         let keys = self.array_of(&names);
         let slot_words = self.enumerated_slot_words(shape, &slots);
-        // The memo holds while the chain past the receiver keeps its cell (`chain_cell_to_end`).
+        // The memo holds while the chain past the receiver keeps its layouts (`hold_chain_to_end`).
         let prototype = chain.get(1).map_or(Value::NULL, |&(object, _)| object);
-        self.shape.for_in.own_keys = self.chain_cell_to_end(prototype).map(|cell| ForInOwnKeys {
+        let listed = ForInOwnKeys {
             shape,
             epoch,
             keys,
             slot_words,
             slots,
             prototype,
-            chain: cell,
-            stepped: None,
+            valid: std::cell::RefCell::new(None),
+            stepped: Default::default(),
+        };
+        self.shape.for_in.own_keys = HeldCache::hold(listed, |dependent| {
+            self.hold_chain_to_end(prototype, dependent)
         });
         if provable {
             self.shape.for_in.walked.record(keys, epoch, &chain[..1]);
@@ -201,11 +206,11 @@ impl Vm {
 
     /// The array of each of `slots`' slot in `shape` as an int, or `undefined` where a slot read
     /// does not answer its key: an index key, or a shape with accessors (`enumerated_key_get`).
-    fn enumerated_slot_words(&mut self, shape: u32, slots: &EnumerableSlots) -> Value {
+    fn enumerated_slot_words(&mut self, shape: ShapeId, slots: &EnumerableSlots) -> Value {
         let accessors = self.shape_may_have_accessors(shape);
         let words: Vec<Value> = slots
             .iter()
-            .map(|&(atom, slot)| match u16::try_from(slot) {
+            .map(|&(atom, slot)| match u16::try_from(slot.index()) {
                 Ok(slot) if !accessors && self.plain_named_key(atom) => {
                     Value::integer(i32::from(slot))
                 }

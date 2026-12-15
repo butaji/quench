@@ -47,7 +47,7 @@ pub(super) unsafe fn typeof_string_in_lane(cx: *mut LaneContext, name: u64) -> O
 pub(super) unsafe fn set_function_name_in_lane(
     cx: *mut LaneContext,
     function: Value,
-    name: u32,
+    name: Atom,
     site: u16,
 ) -> Option<()> {
     let vm = unsafe { vm(cx) };

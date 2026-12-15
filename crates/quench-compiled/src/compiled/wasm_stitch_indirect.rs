@@ -97,7 +97,7 @@ pub fn target(pc: usize, instructions: &[WideInstruction]) -> Option<Vec<Planned
     call_of(pc, instructions)?;
     Some(vec![row(
         (codes::MOVE, 0, codes::W64, codes::REGISTER),
-        [slot(instruction.a()), slot(instruction.c()), 0],
+        [slot(instruction.register_a()), slot(instruction.register_c()), 0],
         None,
     )])
 }
@@ -117,7 +117,7 @@ pub fn reference(
     let site = (world.indirect)(pc)?;
     let destination = u32::try_from(slot(instruction.result_register())).ok()?;
     let window = u32::try_from(slot(instruction.call_window().base)).ok()?;
-    let index = u32::try_from(slot(instruction.b())).ok()?;
+    let index = u32::try_from(slot(instruction.register_b())).ok()?;
     // The packing `wasm_rows_indirect.rs` reads (its header).
     let holes = [
         pack(destination, window),

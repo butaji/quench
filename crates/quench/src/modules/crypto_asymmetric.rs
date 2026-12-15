@@ -168,7 +168,7 @@ impl OwnedKey {
     pub fn private_ref(&self) -> Option<&PKeyRef<Private>> {
         match self {
             Self::Private(k) => Some(k),
-            _ => None,
+            Self::Public(..) => None,
         }
     }
     pub fn to_public(&self) -> Result<Self, KeyError> {

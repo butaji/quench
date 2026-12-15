@@ -20,7 +20,80 @@ pub(super) fn socket_traps(c: &mut Context<'_>, args: &[RootId], member: Member)
         Member::SocketHas => socket_has(c, at(0), at(1)),
         Member::SocketGet => socket_get(c, at(0), at(1)),
         Member::SocketSet => socket_set(c, at(0), at(1), at(THIRD_ARGUMENT)),
-        _ => {
+        Member::RequestConstruct
+        | Member::RequestAborted
+        | Member::RequestComplete
+        | Member::RequestStream
+        | Member::RequestHeaders
+        | Member::RequestRawHeaders
+        | Member::RequestTrailers
+        | Member::RequestRawTrailers
+        | Member::HttpVersionMajor
+        | Member::HttpVersionMinor
+        | Member::HttpVersion
+        | Member::RequestSocket
+        | Member::RequestRead
+        | Member::Method
+        | Member::SetMethod
+        | Member::Authority
+        | Member::Scheme
+        | Member::Url
+        | Member::SetUrl
+        | Member::RequestSetTimeout
+        | Member::ResponseConstruct
+        | Member::Header
+        | Member::WritableEnded
+        | Member::ResponseSocket
+        | Member::ResponseStream
+        | Member::HeadersSent
+        | Member::SendDate
+        | Member::SetSendDate
+        | Member::StatusCode
+        | Member::SetStatusCode
+        | Member::WritableCorked
+        | Member::WritableHighWaterMark
+        | Member::WritableFinished
+        | Member::WritableLength
+        | Member::WritableObjectMode
+        | Member::WritableNeedDrain
+        | Member::StatusMessage
+        | Member::SetStatusMessage
+        | Member::SetTrailer
+        | Member::AddTrailers
+        | Member::GetHeader
+        | Member::GetHeaderNames
+        | Member::GetHeaders
+        | Member::HasHeader
+        | Member::RemoveHeader
+        | Member::SetHeader
+        | Member::AppendHeader
+        | Member::FlushHeaders
+        | Member::WriteHead
+        | Member::Cork
+        | Member::Uncork
+        | Member::Write
+        | Member::End
+        | Member::Destroy
+        | Member::ResponseSetTimeout
+        | Member::CreatePushResponse
+        | Member::WriteContinue
+        | Member::WriteInformation
+        | Member::WriteEarlyHints
+        | Member::StreamData
+        | Member::StreamTrailers
+        | Member::StreamEnd
+        | Member::StreamError
+        | Member::StreamAbortedRequest
+        | Member::StreamCloseRequest
+        | Member::StreamTimeout
+        | Member::RequestPause
+        | Member::RequestResume
+        | Member::ResumeStream
+        | Member::StreamDrain
+        | Member::StreamCloseResponse
+        | Member::StreamTrailersReady
+        | Member::PushResponse
+        | Member::SocketPrototype => {
             let target = socket_target(c, at(0))?;
             c.prototype_rooted(target)
         }

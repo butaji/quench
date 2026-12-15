@@ -15,6 +15,7 @@
 use super::invoke::{CallFrame, invoke};
 use super::{Arguments, Callee, FunctionId, Invocation, PropertyFrame, Receiver, Stage, Step};
 use crate::bytecode::Register;
+use super::ArenaStage;
 
 /// Which kind of callee a getter is: a native, or a script function (whose call target the tier
 /// resolves once, `GetterAnswer::target`).
@@ -139,7 +140,7 @@ pub fn step_getter_answer_of<S: Stage, G: GetterAnswer<S>>(
 /// of the running program (`function`) whose identity the frame's plan holds, called on the base the
 /// read met (`Receiver::Base`) with no arguments, its value the read's register `result`.
 #[inline(always)]
-pub fn step_getter_invoke_of<S: Stage, F: CallFrame<S> + PropertyFrame<S>>(
+pub fn step_getter_invoke_of<S: ArenaStage, F: CallFrame<S> + PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     miss: S::Miss,
@@ -149,7 +150,7 @@ pub fn step_getter_invoke_of<S: Stage, F: CallFrame<S> + PropertyFrame<S>>(
     let site = Invocation {
         callee: Callee::Known(function),
         receiver: Receiver::Base,
-        arguments: Arguments::Window { first: 0, count: 0 },
+        arguments: Arguments::Window { first: Register::from_raw(0), count: 0 },
         result,
         returns: false,
         forwards: false,

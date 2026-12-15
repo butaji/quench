@@ -29,7 +29,7 @@ impl Recording {
         Some(
             operand
                 .register_index()
-                .and_then(|r| self.registers[usize::from(r)])
+                .and_then(|r| self.registers[(r).index()])
                 .unwrap_or(Source::Literal(value)),
         )
     }
@@ -41,7 +41,12 @@ impl Recording {
     }
 
     #[cold]
-    fn field(&mut self, run: &Run, base: Register, atom: u32) -> Option<&mut Source> {
+    fn field(
+        &mut self,
+        run: &Run,
+        base: Register,
+        atom: crate::bytecode::Atom,
+    ) -> Option<&mut Source> {
         let Memory::Objects(store) = &run.memory else {
             return None;
         };
@@ -63,7 +68,7 @@ impl Recording {
         Some(&mut self.fields[i].1)
     }
 
-    fn access(&mut self, run: &Run, row: Row, atom: u32) -> Option<()> {
+    fn access(&mut self, run: &Run, row: Row, atom: crate::bytecode::Atom) -> Option<()> {
         match row {
             Row::GetField {
                 base, destination, ..
@@ -76,7 +81,7 @@ impl Recording {
                 } else {
                     None
                 };
-                self.registers[usize::from(destination)] = input;
+                self.registers[(destination).index()] = input;
             }
             Row::SetField {
                 base: Some(base),
@@ -105,12 +110,12 @@ impl Recording {
             Row::Move {
                 source,
                 destination,
-            } => (destination, self.registers[usize::from(source)]),
+            } => (destination, self.registers[(source).index()]),
             Row::LoadConst { destination, .. } | Row::LoadCapture { destination, .. } => {
                 (destination, None)
             }
-            Row::CountedLoop { window, .. } => {
-                let window = crate::staged::counted_loop::Window(window);
+            Row::CountedLoop(edge) => {
+                let window = edge.window;
                 for reg in [window.counter(), window.limit(), window.step()] {
                     singleton(frame.slot(reg))?;
                 }
@@ -125,7 +130,7 @@ impl Recording {
             }
             _ => self.compute(frame, row, effect)?,
         };
-        self.registers[usize::from(dst)] = value;
+        self.registers[(dst).index()] = value;
         Some(())
     }
 

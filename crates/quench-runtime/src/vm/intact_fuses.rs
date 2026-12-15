@@ -2,9 +2,29 @@
 //! a use reads one fuse bit; the first use for a realm's holder, and the first after a layout
 //! change of it, proves the fuse by one lookup.
 
+use crate::vm::cache_dependents::HeldCache;
+use quench_rows::SlotIndex;
+
 use super::property_key::PropertyKey;
+use super::iterators::IterationSource;
 use super::*;
 use crate::code_dependencies::{FuseKey, IntactFuse};
+use quench_edge::ShapeId;
+
+impl IterationSource {
+    pub(super) const COUNT: usize = Self::String as usize + 1;
+
+    /// The source selects both dependencies and the memo that holds their proof.
+    const fn fuses(self) -> [IntactFuse; 2] {
+        use IntactFuse::*;
+        match self {
+            Self::Array => [ArrayIterator, ArrayIteratorNext],
+            Self::String => [StringIterator, StringIteratorNext],
+            Self::Set => [SetIterator, SetIteratorNext],
+            Self::Map => [MapIterator, MapIteratorNext],
+        }
+    }
+}
 
 impl Vm {
     /// Whether `fuse` holds in the current realm: its holder keeps the key as an own data
@@ -25,9 +45,49 @@ impl Vm {
         }
     }
 
+    /// `fuse_intact_at` of `holder`, where the proof is recorded: a break of the fuse reaches
+    /// whatever subscribes to it (`HeldCache`). An unwatched holder proves without a record.
+    pub(super) fn fuse_recorded_at(&mut self, fuse: IntactFuse, holder: Value) -> bool {
+        self.fuse_intact_at(fuse, holder)
+            && self.heap.dependencies().fuses().intact(fuse, holder) == Some(true)
+    }
+
+    /// `fuse_recorded_at` of the current realm's holder of `fuse`.
+    pub(super) fn fuse_recorded_intact(&mut self, fuse: IntactFuse) -> bool {
+        let holder = self.fuse_holder(fuse);
+        self.fuse_recorded_at(fuse, holder)
+    }
+
+    /// A foreign collection can supply its own iterator holder. The next method
+    /// always comes from the realm's iterator prototype.
+    pub(super) fn iteration_fuses_intact(&mut self, kind: IterationSource, holder: Option<Value>) -> bool {
+        let [iterator, next] = kind.fuses();
+        let key = (holder.unwrap_or_else(|| self.fuse_holder(iterator)), self.fuse_holder(next));
+        if self.shape.iteration_fuses[kind as usize]
+            .as_ref()
+            .is_some_and(|held| held.with(|held| *held == key) == Some(true))
+        {
+            return true;
+        }
+        self.prove_iteration_fuses(kind, [(iterator, key.0), (next, key.1)])
+    }
+
+    /// `iteration_fuses_intact` past its memo: the proof, memoized where each fuse is recorded for its holder.
+    #[cold]
+    #[inline(never)]
+    fn prove_iteration_fuses(&mut self, kind: IterationSource, pair: [(IntactFuse, Value); 2]) -> bool {
+        let intact = pair.iter().all(|&(fuse, holder)| self.fuse_intact_at(fuse, holder));
+        if intact && pair.iter().all(|&(fuse, holder)| self.heap.dependencies().fuses().intact(fuse, holder) == Some(true)) {
+            let key = (pair[0].1, pair[1].1);
+            self.shape.iteration_fuses[kind as usize] =
+                HeldCache::fuses(key, &[pair[0].0, pair[1].0]);
+        }
+        intact
+    }
+
     /// The current realm's object that holds `fuse`'s method.
     #[inline(always)]
-    fn fuse_holder(&self, fuse: IntactFuse) -> Value {
+    pub(super) fn fuse_holder(&self, fuse: IntactFuse) -> Value {
         match fuse {
             // `ArraySpecies` is proved for the constructor `Array.prototype.constructor` holds
             // (`Vm::array_species_is_array_create`, through `fuse_intact_at`); proved for the
@@ -87,17 +147,21 @@ impl Vm {
             .object(holder)
             .and_then(|data| data.watched_subject(&self.heap.extras_arena))
         {
-            let slot = slot.and_then(|slot| u32::try_from(slot).ok());
-            self.heap
+            let slot = slot.map(SlotIndex::word);
+            let breaks = self
+                .heap
                 .dependencies_mut()
                 .fuses_mut()
                 .prove(fuse, holder, subject, slot);
+            if breaks {
+                crate::code_dependencies::retire_fuse(fuse);
+            }
         }
         slot.is_some()
     }
 
     /// The slot where `holder` keeps `fuse`'s intrinsic as an own data property, if it does.
-    fn fuse_slot(&self, fuse: IntactFuse, holder: Value) -> Option<usize> {
+    fn fuse_slot(&self, fuse: IntactFuse, holder: Value) -> Option<SlotIndex> {
         let (key, native) = self.fuse_property(fuse)?;
         let data = self.object_data(holder)?;
         let slot = self.property_shape_slot(data.shape(), key)?;
@@ -115,7 +179,7 @@ impl Vm {
         if !holds {
             return None;
         }
-        let value = self.heap.property_get(data, slot)?;
+        let value = self.heap.property_get(data, slot.index())?;
         self.is_current_realm_native(value, native).then_some(slot)
     }
 
@@ -141,18 +205,24 @@ impl Vm {
     /// Whether arrays of layout `shape` iterate by their elements: the shape is the one the
     /// realm's array iterator was proved for, or lacks an own `@@iterator`, and both the array
     /// iterator and its `next` are intact.
-    fn shape_iteration_intact(&mut self, shape: u32) -> bool {
-        (self.shape.array_iteration == Some(shape) || self.array_shape_lacks_iterator(shape))
-            && self.fresh_array_iteration_intact()
+    fn shape_iteration_intact(&mut self, shape: ShapeId) -> bool {
+        if self.shape.array_iteration != Some(shape) {
+            if !self.array_shape_lacks_iterator(shape) {
+                return false;
+            }
+            if !self.shape_is_dictionary(shape) {
+                self.shape.array_iteration = Some(shape);
+            }
+        }
+        self.fresh_array_iteration_intact()
     }
 
     /// Whether spreading an array the VM just made (a rest array: its own present elements on
     /// the realm's `Array.prototype`, no own `@@iterator`) yields its elements without running
-    /// guest code: the realm's array iterator and its `next` are intact.
+    /// guest code: the realm's array iterator and its `next` are intact (`iteration_fuses_intact`).
     #[inline]
     pub fn fresh_array_iteration_intact(&mut self) -> bool {
-        self.fuse_intact(IntactFuse::ArrayIterator)
-            && self.fuse_intact(IntactFuse::ArrayIteratorNext)
+        self.iteration_fuses_intact(IterationSource::Array, None)
     }
 
     /// The length of `list` when spreading it yields its stored elements without running
@@ -205,17 +275,12 @@ impl Vm {
     /// its properties (no dictionary) until shape compaction renumbers the shapes.
     #[cold]
     #[inline(never)]
-    fn array_shape_lacks_iterator(&mut self, shape: u32) -> bool {
+    fn array_shape_lacks_iterator(&mut self, shape: ShapeId) -> bool {
         let Some(symbol) = self.well_known_symbols.get(WellKnownSymbol::Iterator) else {
             return false;
         };
-        let lacks = self
-            .property_shape_slot(shape, PropertyKey::symbol(symbol))
-            .is_none();
-        if lacks && !self.shape_is_dictionary(shape) {
-            self.shape.array_iteration = Some(shape);
-        }
-        lacks
+        self.property_shape_slot(shape, PropertyKey::symbol(symbol))
+            .is_none()
     }
 
     /// Whether each of `builtins` is this realm's own method, an own data property of the
@@ -237,6 +302,30 @@ impl Vm {
 mod tests {
     use crate::test_host::TestHost;
     use crate::{Engine, Runtime};
+
+    #[test]
+    fn iteration_proofs_cover_both_methods_of_each_source() {
+        use super::{FuseKey, IntactFuse, IterationSource};
+        use crate::code_dependencies::Fuses;
+
+        let mut seen = [false; IterationSource::COUNT];
+        for kind in [IterationSource::Array, IterationSource::Map, IterationSource::Set, IterationSource::String] {
+            assert!(!std::mem::replace(&mut seen[kind as usize], true));
+            let [iterator, next] = kind.fuses();
+            assert_eq!(IntactFuse::SPEC[iterator as usize].0, FuseKey::IteratorSymbol);
+            assert_eq!(IntactFuse::SPEC[next as usize].0, FuseKey::Next);
+            for (changed, other) in [(iterator, next), (next, iterator)] {
+                let mut facts = Fuses::default();
+                let holder = crate::Value::TRUE;
+                facts.prove(changed, holder, 4, Some(1));
+                facts.prove(other, holder, 4, Some(2));
+                assert_ne!(facts.note_slot_write(4, 1), 0);
+                assert_eq!(facts.intact(changed, holder), Some(false));
+                assert_eq!(facts.intact(other, holder), Some(true));
+            }
+        }
+        assert!(seen.into_iter().all(|visited| visited));
+    }
 
     fn printed(source: &str) -> Vec<String> {
         crate::test_host::on_worker_stack(|| {

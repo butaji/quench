@@ -1,8 +1,8 @@
 //! The staged Number return on the concrete stage.
 
+use crate::staged::tests::ArenaInterpreter as Concrete;
 use super::*;
 use crate::Value;
-use crate::bytecode::Register;
 
 /// A concrete frame over a few registers and the word
 /// the last staged return left with.
@@ -17,10 +17,10 @@ impl Frame<Concrete> for ScopeFrame {
 
     fn fact(&self, _register: Register) {}
     fn read(&mut self, _stage: &mut Concrete, register: Register) -> u64 {
-        self.registers[usize::from(register)]
+        self.registers[register.index()]
     }
     fn write(&mut self, _stage: &mut Concrete, register: Register, value: u64, _fact: ()) {
-        self.registers[usize::from(register)] = value;
+        self.registers[register.index()] = value;
     }
     fn this(&mut self, _stage: &mut Concrete) -> u64 {
         Value::DELETED.to_bits()
@@ -76,7 +76,7 @@ impl ArithFrame<Concrete> for ScopeFrame {
         _operand: crate::bytecode::Operand,
         _miss: (),
     ) -> Option<crate::staged::Int32<u64>> {
-        unreachable!()
+        None
     }
     fn number_operand(
         &mut self,
@@ -84,7 +84,7 @@ impl ArithFrame<Concrete> for ScopeFrame {
         _operand: crate::bytecode::Operand,
         _miss: (),
     ) -> Option<crate::staged::Float64<u64>> {
-        unreachable!()
+        None
     }
     fn prove_number(&mut self, stage: &mut Concrete, register: Register, _miss: ()) -> Option<()> {
         Value::from_bits(self.read(stage, register))
@@ -107,7 +107,7 @@ pub fn frame(registers: Vec<u64>) -> ScopeFrame {
 
 #[test]
 fn a_staged_return_leaves_with_a_number_and_leaves_unresolved_for_any_other_value() {
-    let mut stage = Concrete::new(std::ptr::null());
+    let mut stage = crate::staged::tests::stage();
     let mut numeric = frame(vec![Value::number(2.5).to_bits()]);
     assert!(matches!(
         step(&mut stage, &mut numeric, Operation::Return { source: 0 }),

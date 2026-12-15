@@ -65,37 +65,43 @@ pub struct RowEntries {
 /// of a code dependency its publication takes (`ProgramStore::publish_lane_method`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct StableFacts {
-    /// Exact shapes of prototypes whose values it holds (`heap::subscribe_prototype_values`).
+    /// Exact shapes of prototypes whose values it holds (`heap::record_prototype_values`).
     pub holders: Box<[u32]>,
     /// The chains it read those values through, whose prototypes' layouts it holds
-    /// (`Heap::subscribe_prototype_chain`).
+    /// (`Heap::record_prototype_chain`).
     pub chains: Box<[crate::code_dependencies::PrototypeChain]>,
-    /// Global cells whose values it holds (`heap::subscribe_global_value`).
+    /// Global cells whose values it holds (`heap::record_global_value`).
     pub globals: Box<[crate::heap::GlobalFact]>,
     /// The heap identities its code names (`Lowering::is_identity`), which its publication keeps alive.
     pub roots: crate::folded_roots::FoldedRoots,
-    /// Global objects whose layout it holds (`heap::subscribe_global_layout`).
+    /// Global objects whose layout it holds (`heap::record_global_layout`).
     pub layouts: Box<[crate::heap::GlobalLayoutFact]>,
     /// Global slots it stores to, or reads the `typeof` of, by the slot's observed type
-    /// (`Heap::subscribe_slot_observation`).
+    /// (`Heap::record_slot_observation`).
     pub slots: Box<[crate::code_dependencies::SlotDependency]>,
     /// Constructors whose `prototype` it holds for an `instanceof` (`Vm::instanceof_fact`).
     pub instanceofs: Box<[crate::code_dependencies::InstanceofFact]>,
     /// Exact shapes of objects whose layout it holds past a call (`Vm::shape_is_stable`): the
-    /// first object to leave one retires it (`Heap::subscribe_shape`).
+    /// first object to leave one retires it (`Heap::record_shape`).
     pub shapes: Box<[u32]>,
     /// The program whose root constant the code folds (`Lowering::root_constant_read`): its
-    /// publication subscribes the program's second root run (`ProgramStore::subscribe_root_constants`).
+    /// publication subscribes the program's second root run (`ProgramStore::record_root_constants`).
     pub root_program: Option<crate::vm::program_store::ProgramId>,
     /// Whether it holds the typed views it proved past a call (`staged::HeldViews`): the first
-    /// change of a live view retires it (`heap::subscribe_typed_views`).
+    /// change of a live view retires it (`heap::record_typed_views`).
     pub views: bool,
     /// Whether it takes every activation's `this` as a direct object under the lane's `this` trust
-    /// (`Vm::this_trust`): retiring the trust retires it (`heap::subscribe_this_trust`).
+    /// (`Vm::this_trust`): retiring the trust retires it (`heap::record_this_trust`).
     pub this_trust: bool,
     /// The feedback owners of the PCs whose operand feedback it read (`Vm::region_operand_specializations`): a site
-    /// gaining a bit retires it (`code_dependencies::subscribe_site_feedback`).
+    /// gaining a bit retires it (`code_dependencies::site_feedback_stamp`).
     pub sites: Box<[u32]>,
+    /// Whether its fast array appends hold the array-integrity fact: a break of it retires the code
+    /// (`code_dependencies::integrity_stamp`).
+    pub integrity: bool,
+    /// The argument observations of the call sites its plans read (`Specializations::observed_calls`): a widened
+    /// observation retires it (`code_dependencies::subscribe_argument_observation`).
+    pub arguments: Box<[quench_rows::Dep]>,
 }
 
 /// A loop analysis failure attributed to the function PC whose requirement blocked it.
@@ -230,7 +236,15 @@ impl RegionDecline {
             Self::Locals => "locals",
             Self::EntryContract => "entry-contract",
             Self::Stub => "stub",
-            _ => unreachable!("`early_name` names every other decline"),
+            Self::Awaiting
+            | Self::Compiling
+            | Self::CalleeCapture
+            | Self::Capture
+            | Self::Field
+            | Self::FieldNumber
+            | Self::EntryFull
+            | Self::Array
+            | Self::FieldStore => unreachable!("`early_name` names every other decline"),
         }
     }
 
@@ -246,7 +260,14 @@ impl RegionDecline {
             Self::EntryFull => "entry-full",
             Self::Array => "array",
             Self::FieldStore => "field-store",
-            _ => return None,
+            Self::Inlined
+            | Self::Views
+            | Self::NoCompile
+            | Self::Frame
+            | Self::Room
+            | Self::Locals
+            | Self::EntryContract
+            | Self::Stub => return None,
         })
     }
 }

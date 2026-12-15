@@ -96,23 +96,23 @@ macro_rules! miss_projection {
         }
         miss_projection!(@chain [$cx $r $ip $i $view $carry] $($rest)+)
     }};
-    (@chain [$cx:ident $r:ident $ip:ident $i:ident $view:ident $carry:ident] when $test:expr => requicken $row:expr, rewrite::Rule::$rule:ident then exit ; $($rest:tt)+) => {{
+    (@chain [$cx:ident $r:ident $ip:ident $i:ident $view:ident $carry:ident] when $test:expr => requicken $row:expr, ($why:expr) then exit ; $($rest:tt)+) => {{
         if $test {
-            requicken($cx, $ip, $row, rewrite::Rule::$rule);
+            requicken($cx, $ip, $row, $why);
             return exit($cx, LaneExit::At(($ip) as usize));
         }
         miss_projection!(@chain [$cx $r $ip $i $view $carry] $($rest)+)
     }};
-    (@chain [$cx:ident $r:ident $ip:ident $i:ident $view:ident $carry:ident] when $test:expr => requicken $row:expr, rewrite::Rule::$rule:ident then resume ; $($rest:tt)+) => {{
+    (@chain [$cx:ident $r:ident $ip:ident $i:ident $view:ident $carry:ident] when $test:expr => requicken $row:expr, ($why:expr) then resume ; $($rest:tt)+) => {{
         if $test {
-            requicken($cx, $ip, $row, rewrite::Rule::$rule);
+            requicken($cx, $ip, $row, $why);
             miss_fallback!($cx, $r, $ip, $view, $carry);
         }
         miss_projection!(@chain [$cx $r $ip $i $view $carry] $($rest)+)
     }};
-    (@chain [$cx:ident $r:ident $ip:ident $i:ident $view:ident $carry:ident] when $test:expr => requicken $row:expr, rewrite::Rule::$rule:ident then sibling!($h:expr) ; $($rest:tt)+) => {{
+    (@chain [$cx:ident $r:ident $ip:ident $i:ident $view:ident $carry:ident] when $test:expr => requicken $row:expr, ($why:expr) then sibling!($h:expr) ; $($rest:tt)+) => {{
         if $test {
-            requicken($cx, $ip, $row, rewrite::Rule::$rule);
+            requicken($cx, $ip, $row, $why);
             sibling!($h, $r, $ip, carried_view!($carry, $cx, $view));
         }
         miss_projection!(@chain [$cx $r $ip $i $view $carry] $($rest)+)
@@ -198,7 +198,7 @@ macro_rules! miss_projection {
             $vis fn $name<$($param: $ty),*>($cx, $r, $ip, $i, $view) {
                 $(let $pro = $init;)*
                 if let Some($value) = $test {
-                    $r.set($i.a, $value);
+                    $r.set(Register::from_raw($i.a), $value);
                     next!($cx, $r, following($ip), Carried { acc: Slot::of($value), ..Carried::script_in($cx, $view) })
                 }
                 miss_fallback!($cx, $r, $ip, $view, $carry $(, $sibling)?)
@@ -223,7 +223,7 @@ macro_rules! miss_projection {
             $vis fn $name<$($param: $ty),*>($cx, $r, $ip, $i, $view) {
                 $(let $pro = $init;)*
                 if let Some($value) = $test {
-                    $r.set($i.a, $value);
+                    $r.set(Register::from_raw($i.a), $value);
                     next!($cx, $r, following($ip), Carried::script_in($cx, $view))
                 }
                 miss_fallback!($cx, $r, $ip, $view, $carry $(, $sibling)?)
@@ -261,30 +261,30 @@ macro_rules! miss_projection {
                 $(let $pro = $init;)*
                 if let Some($value) = $test {
                     $($after)*
-                    $r.set($i.a, $value);
+                    $r.set(Register::from_raw($i.a), $value);
                     next!($cx, $r, following($ip), Carried { acc: Slot::of($value), ..Carried::script_in($cx, $view) })
                 }
                 miss_fallback!($cx, $r, $ip, $view, script_in)
             }
         }
     };
-    ($(#[$meta:meta])* $vis:vis fn $name:ident<$($param:ident: $ty:ty),*>($cx:ident, $r:ident, $ip:ident, $i:ident, $view:ident) $(let $pro:pat = $init:expr;)* => requicken $row:expr, $rule:expr) => {
+    ($(#[$meta:meta])* $vis:vis fn $name:ident<$($param:ident: $ty:ty),*>($cx:ident, $r:ident, $ip:ident, $i:ident, $view:ident) $(let $pro:pat = $init:expr;)* => requicken $row:expr, $why:expr) => {
         script_handler! {
             $(#[$meta])*
             $vis fn $name<$($param: $ty),*>($cx, $r, $ip, $i, $view) {
                 $(let $pro = $init;)*
-                requicken($cx, $ip, $row, $rule);
+                requicken($cx, $ip, $row, $why);
                 miss_fallback!($cx, $r, $ip, $view, script_in)
             }
         }
     };
-    ($(#[$meta:meta])* $vis:vis fn $name:ident<$($param:ident: $ty:ty),*>($cx:ident, $r:ident, $ip:ident, $i:ident, $view:ident) $(let $pro:pat = $init:expr;)* => requicken $row:expr, $rule:expr, when $test:expr) => {
+    ($(#[$meta:meta])* $vis:vis fn $name:ident<$($param:ident: $ty:ty),*>($cx:ident, $r:ident, $ip:ident, $i:ident, $view:ident) $(let $pro:pat = $init:expr;)* => requicken $row:expr, $why:expr, when $test:expr) => {
         script_handler! {
             $(#[$meta])*
             $vis fn $name<$($param: $ty),*>($cx, $r, $ip, $i, $view) {
                 $(let $pro = $init;)*
                 if $test {
-                    requicken($cx, $ip, $row, $rule);
+                    requicken($cx, $ip, $row, $why);
                 }
                 miss_fallback!($cx, $r, $ip, $view, script_in)
             }

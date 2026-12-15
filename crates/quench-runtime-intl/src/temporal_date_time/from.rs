@@ -78,9 +78,9 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         let fields = self.read_plain_date_time_fields(p, bag, false)?;
-        let constrain =
+        let overflow =
             self.plain_date_overflow(p, args.get(1).copied().unwrap_or(Value::UNDEFINED))?;
-        let resolved = self.resolve_plain_date_time_fields(p, fields, constrain, true)?;
+        let resolved = self.resolve_plain_date_time_fields(p, fields, overflow, true)?;
         self.make_plain_date_time(
             p,
             constructor,

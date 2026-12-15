@@ -3,7 +3,7 @@
 //! (`Vm::call_out` -> `Vm::literal_step`).
 use super::Protocol;
 #[cfg(not(stencil_build))]
-use crate::bytecode::{Op, WideInstruction};
+use crate::bytecode::{ProtocolLiteralRoute as Route, WideInstruction};
 use crate::bytecode::{PropertyDefinitionMode, Register};
 
 /// A literal, template, closure and object-construction step the host makes by the interpreter's own definition.
@@ -70,9 +70,9 @@ pub(super) fn decode(
 #[inline]
 fn allocation_step(instruction: WideInstruction) -> Option<Row> {
     let result = || Some(instruction.result_register());
-    let (step, destination, operands) = match instruction.op() {
-        Op::MakeObject => (LiteralStep::Object, result(), [None, None]),
-        Op::MakeArray => (
+    let (step, destination, operands) = match instruction.op().protocol_literal_route() {
+        Route::MakeObject => (LiteralStep::Object, result(), [None, None]),
+        Route::MakeArray => (
             LiteralStep::Array {
                 length: instruction.array_length(),
                 one_based: instruction
@@ -82,7 +82,7 @@ fn allocation_step(instruction: WideInstruction) -> Option<Row> {
             result(),
             [None, None],
         ),
-        Op::MakeConstArray => (
+        Route::MakeConstArray => (
             LiteralStep::ConstArray {
                 constant: instruction.constant_index(),
                 count: instruction.element_count(),
@@ -90,14 +90,16 @@ fn allocation_step(instruction: WideInstruction) -> Option<Row> {
             result(),
             [None, None],
         ),
-        Op::MakeClosure => (
+        Route::MakeClosure => (
             LiteralStep::Closure {
                 function: instruction.closure_function_index(),
             },
             result(),
             [None, None],
         ),
-        _ => return None,
+            Route::MakeObject2 | Route::MakeObjectLiteral | Route::MakeLiteralTemplate | Route::CreateRegExpLiteral |
+            Route::CacheTemplateObject | Route::LoadCachedTemplateObject | Route::DefineArrayElement |
+            Route::CopyDataProperties | Route::DefinePropertyRecord | Route::None => return None,
     };
     Some((step, destination, operands))
 }
@@ -107,8 +109,8 @@ fn allocation_step(instruction: WideInstruction) -> Option<Row> {
 #[inline]
 fn object_literal_step(instruction: WideInstruction) -> Option<Row> {
     let result = || Some(instruction.result_register());
-    let (step, destination, operands) = match instruction.op() {
-        Op::MakeObject2 if !instruction.returns_from_frame() => (
+    let (step, destination, operands) = match instruction.op().protocol_literal_route() {
+        Route::MakeObject2 if !instruction.returns_from_frame() => (
             LiteralStep::ObjectPair {
                 site: instruction.object_site_index(),
             },
@@ -118,7 +120,7 @@ fn object_literal_step(instruction: WideInstruction) -> Option<Row> {
                 Some(instruction.register_c()),
             ],
         ),
-        Op::MakeObjectLiteral if !instruction.returns_from_frame() => {
+        Route::MakeObjectLiteral if !instruction.returns_from_frame() => {
             let window = instruction.register_window();
             (
                 LiteralStep::ObjectLiteral {
@@ -130,7 +132,10 @@ fn object_literal_step(instruction: WideInstruction) -> Option<Row> {
                 [None, None],
             )
         }
-        _ => return None,
+            Route::MakeObject | Route::MakeArray | Route::MakeConstArray | Route::MakeClosure | Route::MakeObject2 |
+            Route::MakeObjectLiteral | Route::MakeLiteralTemplate | Route::CreateRegExpLiteral |
+            Route::CacheTemplateObject | Route::LoadCachedTemplateObject | Route::DefineArrayElement |
+            Route::CopyDataProperties | Route::DefinePropertyRecord | Route::None => return None,
     };
     Some((step, destination, operands))
 }
@@ -140,36 +145,38 @@ fn object_literal_step(instruction: WideInstruction) -> Option<Row> {
 #[inline]
 fn template_step(instruction: WideInstruction) -> Option<Row> {
     let result = || Some(instruction.result_register());
-    let (step, destination, operands) = match instruction.op() {
-        Op::MakeLiteralTemplate => (
+    let (step, destination, operands) = match instruction.op().protocol_literal_route() {
+        Route::MakeLiteralTemplate => (
             LiteralStep::LiteralTemplate {
                 template: instruction.literal_template_index(),
             },
             result(),
             [None, None],
         ),
-        Op::CreateRegExpLiteral => (
+        Route::CreateRegExpLiteral => (
             LiteralStep::RegExp {
                 site: instruction.regexp_literal_site_index(),
             },
             result(),
             [None, None],
         ),
-        Op::CacheTemplateObject => (
+        Route::CacheTemplateObject => (
             LiteralStep::CacheTemplate {
                 site: instruction.template_site_index(),
             },
             Some(instruction.register_a()),
             [Some(instruction.register_a()), None],
         ),
-        Op::LoadCachedTemplateObject => (
+        Route::LoadCachedTemplateObject => (
             LiteralStep::LoadTemplate {
                 site: instruction.template_site_index(),
             },
             result(),
             [None, None],
         ),
-        _ => return None,
+            Route::MakeObject | Route::MakeArray | Route::MakeConstArray | Route::MakeClosure | Route::MakeObject2 |
+            Route::MakeObjectLiteral | Route::DefineArrayElement | Route::CopyDataProperties |
+            Route::DefinePropertyRecord | Route::None => return None,
     };
     Some((step, destination, operands))
 }
@@ -178,8 +185,8 @@ fn template_step(instruction: WideInstruction) -> Option<Row> {
 /// The element, spread and property definitions of an array or object under construction.
 #[inline]
 fn property_step(instruction: WideInstruction) -> Option<Row> {
-    let (step, destination, operands) = match instruction.op() {
-        Op::DefineArrayElement => (
+    let (step, destination, operands) = match instruction.op().protocol_literal_route() {
+        Route::DefineArrayElement => (
             LiteralStep::DefineArrayElement {
                 index: instruction.array_index(),
             },
@@ -189,7 +196,7 @@ fn property_step(instruction: WideInstruction) -> Option<Row> {
                 Some(instruction.register_a()),
             ],
         ),
-        Op::CopyDataProperties => (
+        Route::CopyDataProperties => (
             LiteralStep::CopyDataProperties {
                 exclusions: instruction.register_c(),
             },
@@ -199,7 +206,7 @@ fn property_step(instruction: WideInstruction) -> Option<Row> {
                 Some(instruction.register_b()),
             ],
         ),
-        Op::DefinePropertyRecord => (
+        Route::DefinePropertyRecord => (
             LiteralStep::DefinePropertyRecord {
                 mode: instruction.property_definition_mode()?,
                 value: instruction.register_a(),
@@ -210,7 +217,9 @@ fn property_step(instruction: WideInstruction) -> Option<Row> {
                 Some(instruction.register_c()),
             ],
         ),
-        _ => return None,
+            Route::MakeObject | Route::MakeArray | Route::MakeConstArray | Route::MakeClosure | Route::MakeObject2 |
+            Route::MakeObjectLiteral | Route::MakeLiteralTemplate | Route::CreateRegExpLiteral |
+            Route::CacheTemplateObject | Route::LoadCachedTemplateObject | Route::None => return None,
     };
     Some((step, destination, operands))
 }

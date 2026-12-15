@@ -1,3 +1,4 @@
+use quench_temporal::Arithmetic;
 use super::*;
 
 use crate::temporal_instant::ZONED_FIELD_COUNT;
@@ -43,14 +44,14 @@ impl Vm {
                 epoch_nanoseconds: relative.epoch_nanoseconds,
                 time_zone: relative.time_zone.clone(),
             }),
-            calendar: Box::new(relative.calendar.clone()),
+            calendar: relative.calendar,
         });
         let mut fields = [Value::number(0.0); TEMPORAL_DURATION_FIELDS];
         fields[DURATION_DAYS_FIELD] = Value::number(1.0);
         let duration = self.temporal_duration_construct(p, &fields)?;
         self.temporal_zoned_date_time_arithmetic(
             p,
-            Native::TemporalZonedDateTimeAdd,
+            Arithmetic::Add,
             receiver,
             &[duration],
         )?;
@@ -101,7 +102,7 @@ impl Vm {
         let receiver = self.allocate_zoned_record(zoned);
         let result = self.temporal_zoned_date_time_arithmetic(
             p,
-            Native::TemporalZonedDateTimeAdd,
+            Arithmetic::Add,
             receiver,
             &[date_duration],
         )?;
@@ -224,9 +225,9 @@ impl Vm {
                 relative.iso_date.day,
             ),
             (target_year, target_month as u32, target_day as u32),
-            &zoned.calendar,
+            zoned.calendar,
             quench_intl::CalendarDifferenceUnit::Months,
-            quench_intl::CalendarDifferenceDirection::Until,
+            quench_intl::DifferenceDirection::Until,
         )
         .ok_or_else(|| self.range_error(p, "Invalid relativeTo range".into()))?;
         Ok(i128::from(months))
@@ -246,7 +247,7 @@ impl Vm {
         }) = self.heap_reads().get(value)
         {
             return Ok(TemporalRelativeDate {
-                iso_date: quench_temporal::IsoDate {
+                iso_date: crate::temporal_date::IsoDate {
                     year: *year,
                     month: *month,
                     day: *day,
@@ -280,7 +281,7 @@ impl Vm {
         }
         .ok_or_else(|| self.range_error(p, "Invalid relativeTo".into()))?;
         Ok(TemporalRelativeDate {
-            iso_date: quench_temporal::IsoDate {
+            iso_date: crate::temporal_date::IsoDate {
                 year: date.year,
                 month: date.month,
                 day: date.day,
@@ -305,12 +306,12 @@ impl Vm {
             }) => Some(crate::temporal_zoned_date_time::ZonedDateTimeRecord {
                 epoch_nanoseconds: instant.epoch_nanoseconds,
                 time_zone: instant.time_zone.clone(),
-                calendar: calendar.to_string(),
+                calendar: *calendar,
             }),
             _ => None,
         };
         Ok(TemporalRelativeDate {
-            iso_date: quench_temporal::IsoDate { year, month, day },
+            iso_date: crate::temporal_date::IsoDate { year, month, day },
             zoned,
             minimum_date_time_boundary: false,
         })
@@ -326,7 +327,7 @@ impl Vm {
         let timezone = fields.time_zone.clone();
         let validate_time_bounds = fields.has_zoned_time();
         let (year, month, day, calendar, time) =
-            self.resolve_plain_date_time_fields(p, fields, true, validate_time_bounds)?;
+            self.resolve_plain_date_time_fields(p, fields, quench_temporal::Overflow::Constrain, validate_time_bounds)?;
         let minimum_date_time_boundary = (year, month, day)
             == crate::temporal_plain_date_time_conversion::MIN_PLAIN_DATE_TIME_DATE;
         let timezone = self.relative_time_zone(p, timezone)?;
@@ -348,7 +349,7 @@ impl Vm {
             None => None,
         };
         Ok(TemporalRelativeDate {
-            iso_date: quench_temporal::IsoDate { year, month, day },
+            iso_date: crate::temporal_date::IsoDate { year, month, day },
             zoned,
             minimum_date_time_boundary,
         })
@@ -407,7 +408,7 @@ impl Vm {
         time: [i32; 6],
         offset: Option<&str>,
         time_zone: String,
-        calendar: String,
+        calendar: CalendarId,
     ) -> Result<crate::temporal_zoned_date_time::ZonedDateTimeRecord, JsError> {
         let epoch_nanoseconds = if let Some(offset) = offset {
             crate::temporal_zoned_date_time::relative_offset_epoch(date, time, &time_zone, offset)
@@ -431,7 +432,7 @@ impl Vm {
 
 #[derive(Clone)]
 pub(super) struct TemporalRelativeDate {
-    pub(super) iso_date: quench_temporal::IsoDate,
+    pub(super) iso_date: crate::temporal_date::IsoDate,
     pub(super) zoned: Option<crate::temporal_zoned_date_time::ZonedDateTimeRecord>,
     pub(super) minimum_date_time_boundary: bool,
 }

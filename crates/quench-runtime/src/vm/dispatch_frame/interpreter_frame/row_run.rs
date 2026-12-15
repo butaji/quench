@@ -44,6 +44,6 @@ impl<'a> InterpreterFrame<'a> {
     pub(super) fn slot(&self, register: Register) -> *mut Value {
         // SAFETY: validated bytecode bounds every register by the frame's register count, which
         // sized the file this frame borrows.
-        unsafe { self.registers.add(usize::from(register)) }
+        unsafe { self.registers.add(register.index()) }
     }
 }

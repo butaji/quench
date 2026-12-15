@@ -31,6 +31,8 @@ mod catalog;
 #[allow(dead_code)]
 #[path = "src/class.rs"]
 mod class;
+#[path = "build/deps.rs"]
+mod deps;
 #[path = "build/elf.rs"]
 mod elf;
 #[path = "build/ir_key.rs"]
@@ -188,6 +190,30 @@ fn manifest_dir() -> &'static Path {
     })
 }
 
+#[path = "../quench-macros/src/operation_kinds.rs"]
+mod operation_kinds;
+
+/// Expand the runtime's operation catalog once, before shard rustc invocations.
+/// Keep cfgs on the generated markers so kind numbers match the runtime's.
+fn write_operation_kinds(out: &Path) {
+    use quote::ToTokens;
+    const SOURCE: &str = "../quench-runtime/src/staged/operation/variants.rs";
+    println!("cargo::rerun-if-changed={SOURCE}");
+    let source = fs::read_to_string(SOURCE).expect("read operation variants");
+    let file = syn::parse_file(&source).expect("parse operation variants");
+    let mut tokens = proc_macro2::TokenStream::new();
+    for item in file.items {
+        match item {
+            syn::Item::Enum(mut op) if op.ident == "Operation" => {
+                op.attrs.retain(|attr| !attr.path().segments.last().is_some_and(|s| s.ident == "operation_kinds"));
+                tokens.extend(operation_kinds::derive_operation_kinds(op));
+            }
+            other => other.to_tokens(&mut tokens),
+        }
+    }
+    fs::write(out.join("operation_kinds.rs"), tokens.to_string()).expect("write stencil operation kinds");
+}
+
 fn main() {
     let manifest = manifest_dir();
     // The stencil sources and arguments are relative to the `quench-bjit` crate.
@@ -199,13 +225,16 @@ fn main() {
         write_empty_table(&out, &table);
         return;
     };
+    write_operation_kinds(&out);
     let (listed, _) = supernodes::load(manifest);
     let instances = all_instances(&listed, arch);
     let parts = shard_parts(&instances);
     write_shard_files(&out, &parts);
     let variants = variants_for(arch, &out);
-    let args = base_args();
-    let plans = shard_inputs(&out, &parts, &args);
+    let flags = base_args();
+    let linked = deps::build(&out, &flags);
+    let args = linked.append_to(flags);
+    let plans = shard_inputs(&out, &parts, &args, &linked);
     let built: Vec<_> = variants
         .iter()
         .map(|&(name, cpu)| {
@@ -234,20 +263,26 @@ fn declare_build_cfg(manifest: &Path) {
 
 /// Pack compatible rows first. Only then select the smallest source family covering every
 /// step in the shard, so adding a heap dependency does not shift the other shards.
-fn shard_parts(instances: &[Instance]) -> Vec<(Family, Vec<&[Instance]>)> {
-    let mut parts = vec![(Family::Fixed, vec![])];
+fn shard_parts(instances: &[Instance]) -> Vec<Part<'_>> {
+    let mut parts = vec![Part {
+        body: vec![],
+        needs: Needs::FIXED,
+    }];
     let mut seen = std::collections::BTreeSet::new();
-    for group in instances.chunk_by(|a, b| a.2.group() == b.2.group()) {
-        assert!(seen.insert(group[0].2.group()), "row groups must be contiguous");
-        let units = shards::units(group, |(_, (_, unit), _)| *unit);
-        for part in shards::split(&units, |(_, (weight, _), _)| *weight) {
-            let family = part
+    for group in instances.chunk_by(|a, b| a.needs.family.group() == b.needs.family.group()) {
+        assert!(
+            seen.insert(group[0].needs.family.group()),
+            "row groups must be contiguous"
+        );
+        let units = shards::units(group, |row| row.needs.units);
+        for part in shards::split(&units, |row| row.needs.weight) {
+            let needs = part
                 .iter()
                 .flat_map(|unit| unit.iter())
-                .map(|row| row.2)
-                .reduce(Family::join)
+                .map(|row| row.needs)
+                .reduce(Needs::join)
                 .expect("a generated shard has at least one row");
-            parts.push((family, part));
+            parts.push(Part { body: part, needs });
         }
     }
     parts
@@ -255,21 +290,20 @@ fn shard_parts(instances: &[Instance]) -> Vec<(Family, Vec<&[Instance]>)> {
 
 /// Writes each shard's instances (or, for a call shard, its call rows) to its file. Each codegen unit is a module of its
 /// own, which rustc compiles as one LLVM module (`stencil-rustc-flags.txt`).
-fn write_shard_files(out: &Path, parts: &[(Family, Vec<&[Instance]>)]) {
-    for (shard, (family, part)) in parts.iter().enumerate() {
+fn write_shard_files(out: &Path, parts: &[Part<'_>]) {
+    for (shard, part) in parts.iter().enumerate() {
         let rows = part
+            .body
             .iter()
             .enumerate()
             .map(|(unit, rows)| {
                 format!(
                     "mod unit_{unit} {{\nuse super::*;\n{}}}\n",
-                    rows.iter()
-                        .map(|(row, _, _)| row.as_str())
-                        .collect::<String>()
+                    rows.iter().map(|row| row.body.as_str()).collect::<String>()
                 )
             })
             .collect::<String>();
-        let (calls, generated) = if *family == Family::Call {
+        let (calls, generated) = if part.needs.family == Family::Call {
             (rows, String::new())
         } else {
             (String::new(), rows)
@@ -284,20 +318,25 @@ fn write_shard_files(out: &Path, parts: &[(Family, Vec<&[Instance]>)]) {
 /// its generated files once, before the CPU variants diverge.
 fn shard_inputs(
     out: &Path,
-    parts: &[(Family, Vec<&[Instance]>)],
+    parts: &[Part<'_>],
     args: &[String],
+    linked: &deps::Linked,
 ) -> Vec<ShardPlan> {
     let mut files = cache::Sources::new();
     let mut watched = std::collections::BTreeSet::new();
     let mut inputs = BTreeMap::new();
-    let families: std::collections::BTreeSet<_> = parts.iter().map(|(family, _)| *family).collect();
+    let families: std::collections::BTreeSet<_> =
+        parts.iter().map(|part| part.needs.family).collect();
     for family in families {
         let sources = Discovery::new(out, family, args)
             .sources(&mut files)
             .unwrap_or_else(|| sources::watched(manifest_dir()));
         let mut digest = cache::Inputs::new();
-        for source in &sources {
+        for source in sources.iter().map(PathBuf::as_path).chain(linked.rlibs()) {
             files.add(&mut digest, source);
+        }
+        if !matches!(family, Family::Wasm | Family::Regexp) {
+            files.add(&mut digest, &out.join("operation_kinds.rs"));
         }
         inputs.insert(family, digest);
         watched.extend(sources);
@@ -306,12 +345,15 @@ fn shard_inputs(
     parts
         .iter()
         .enumerate()
-        .map(|(shard, (family, part))| {
-            let mut digest = inputs[family];
+        .map(|(shard, part)| {
+            let mut digest = inputs[&part.needs.family];
             for EnvFile(_, path) in generated_files(out, shard) {
                 files.add(&mut digest, &path);
             }
-            ShardPlan::new(*family, digest, part)
+            ShardPlan {
+                body: digest,
+                needs: part.needs,
+            }
         })
         .collect()
 }
@@ -341,10 +383,6 @@ fn tables_source(out: &Path, built: &[(&str, (Rows, Counts))]) -> String {
     }
     tables
 }
-
-/// A generated row: its macro invocation, its compile and unit weights (`shards::NUMBER_WEIGHT`, `shards::UNIT_NUMBER`
-/// and the weights beside them), and its family.
-type Instance = (String, (usize, usize), Family);
 
 type GeneratedFiles = [EnvFile<'static>; 2];
 

@@ -9,6 +9,8 @@ pub(crate) mod headers;
 pub(crate) mod request;
 pub(crate) mod response;
 
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::host_members::Members;
 use crate::modules::js::{Context, Outcome, get, node_state, put};
 use crate::modules::webstreams_shared_vm::{self as web, record};
@@ -154,7 +156,7 @@ pub(crate) fn class<M: Members>(
     let constructor = crate::modules::host_members::constructor(c, member, name)?;
     web::set_length(c, constructor, length)?;
     let prototype = get(c, constructor, "prototype")?;
-    c.define_named_data_property_rooted(constructor, "prototype", prototype, false, false, false)?;
+    define_data(c, constructor, &[(Key::Name("prototype"), prototype)], Attrs::of(&[]))?;
     tag(c, prototype, name)?;
     let global = c.global_root()?;
     let symbol = get(c, global, "Symbol")?;
@@ -167,7 +169,7 @@ pub(crate) fn class<M: Members>(
         "[nodejs.util.inspect.custom]",
         crate::modules::blob_shared_vm::INSPECT_CUSTOM_LENGTH,
     )?;
-    c.define_data_property_rooted(prototype, key, function, true, false, true)?;
+    define_data(c, prototype, &[(Key::Rooted(key), function)], Attrs::HIDDEN)?;
     Ok(constructor)
 }
 
@@ -187,7 +189,7 @@ pub(crate) fn iterator_class<M: Members>(c: &mut Context<'_>, next: M, tag_name:
     c.set_prototype_rooted(prototype, iterator_prototype)?;
     let method = web::method_function(c, next, "next", 0)?;
     let key = c.string_rooted("next");
-    c.define_data_property_rooted(prototype, key, method, true, true, true)?;
+    define_data(c, prototype, &[(Key::Rooted(key), method)], Attrs::ENUMERABLE)?;
     tag(c, prototype, tag_name)?;
     Ok(prototype)
 }
@@ -263,7 +265,7 @@ pub(crate) fn initialize_globals(c: &mut Context<'_>, _: RootId, _: &[RootId]) -
     for name in GLOBALS {
         let class = get(c, table, name)?;
         let key = c.string_rooted(name);
-        c.define_data_property_rooted(global, key, class, true, false, true)?;
+        define_data(c, global, &[(Key::Rooted(key), class)], Attrs::HIDDEN)?;
     }
     crate::modules::message_event_shared_vm::define_globals(c, global)?;
     Ok(c.undefined())
@@ -274,7 +276,7 @@ pub(crate) fn initialize_fetch(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> 
     let global = c.global_root()?;
     let fetch = c.host_function_named(crate::host::shared_vm::operation!("fetch"), "fetch")?;
     let key = c.string_rooted("fetch");
-    c.define_data_property_rooted(global, key, fetch, true, true, true)?;
+    define_data(c, global, &[(Key::Rooted(key), fetch)], Attrs::ENUMERABLE)?;
     Ok(c.undefined())
 }
 
@@ -283,7 +285,7 @@ pub(crate) fn literal_fields(c: &mut Context<'_>, fields: &[(&str, RootId)]) -> 
     let object = c.object_rooted()?;
     for &(name, value) in fields {
         let key = c.string_rooted(name);
-        c.define_data_property_rooted(object, key, value, true, true, true)?;
+        define_data(c, object, &[(Key::Rooted(key), value)], Attrs::ENUMERABLE)?;
     }
     Ok(object)
 }

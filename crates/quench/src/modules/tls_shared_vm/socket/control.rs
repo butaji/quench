@@ -19,7 +19,7 @@ pub(crate) fn start(
         .pending
         .as_mut()
     {
-        pending.start_requested = true;
+        pending.start = crate::modules::net_shared_vm::encrypted::Start::Requested;
     }
     let undefined = context.undefined();
     upgrade(context, undefined, &[socket])?;
@@ -50,7 +50,7 @@ fn start_for_write(context: &mut NativeContext<'_>, socket: RootId) -> Result<()
         state.modules.tls_contexts.sessions.entries[index]
             .pending
             .as_ref()
-            .is_some_and(|pending| !pending.start_requested)
+            .is_some_and(|pending| pending.start == crate::modules::net_shared_vm::encrypted::Start::Dormant)
             || id.is_some_and(|id| crate::modules::net_shared_vm::tls_is_dormant(&state.tcp, id))
     };
     if needed {

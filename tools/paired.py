@@ -9,14 +9,17 @@ a 95% bootstrap confidence interval, the geometric-mean ratio B/A, and a verdict
 """
 import argparse
 import math
+import os
 import random
-import re
 import subprocess
 import sys
 import time
 
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
+import callgrind
+
 RESAMPLES = 10000
-COLLECTED = re.compile(r"Collected\s*:\s*(\d+)")
 
 
 def parse_args(argv):
@@ -41,12 +44,7 @@ def measure_time(binary, args):
 
 
 def measure_ir(binary, args):
-    command = ["valgrind", "--tool=callgrind", "--callgrind-out-file=/dev/null", "--smc-check=all", binary, *args]
-    result = subprocess.run(command, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, check=False)
-    match = COLLECTED.search(result.stderr)
-    if match is None:
-        raise RuntimeError(f"no callgrind 'Collected' line for {binary}:\n{result.stderr}")
-    return float(match.group(1))
+    return callgrind.run([binary, *args], extra=("--smc-check=all",), aslr_off=False)
 
 
 def measure(metric, binary, args):

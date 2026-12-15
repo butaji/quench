@@ -49,7 +49,7 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
 fn stream_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: Member) -> Outcome {
     match member {
         Member::Construct => {
-            super::super::require_new(c, Brand::WritableStream.name())?;
+            crate::modules::util_shared_vm::require_new(c, Brand::WritableStream.name(), None)?;
             construct(c, this, args)
         }
         Member::Locked => {
@@ -64,7 +64,31 @@ fn stream_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: Mem
             get(c, writer, SELF)
         }
         Member::Inspect => stream_inspect(c, this, args),
-        _ => stream_state_is(c, this, member),
+        Member::IsErrored
+        | Member::IsWritable
+        | Member::WriterConstruct
+        | Member::WriterClosed
+        | Member::WriterDesiredSize
+        | Member::WriterReady
+        | Member::WriterAbort
+        | Member::WriterClose
+        | Member::WriterReleaseLock
+        | Member::WriterWrite
+        | Member::WriterInspect
+        | Member::ControllerConstruct
+        | Member::ControllerSignal
+        | Member::ControllerError
+        | Member::ControllerInspect
+        | Member::ErrorFunction
+        | Member::Nop
+        | Member::StartFulfilled
+        | Member::StartRejected
+        | Member::WriteFulfilled
+        | Member::WriteRejected
+        | Member::CloseFulfilled
+        | Member::CloseRejected
+        | Member::AbortFulfilled
+        | Member::AbortRejected => stream_state_is(c, this, member),
     }
 }
 

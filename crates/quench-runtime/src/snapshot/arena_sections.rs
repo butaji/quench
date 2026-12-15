@@ -56,7 +56,7 @@ fn truncated() -> SnapshotError {
     SnapshotError("truncated snapshot".into())
 }
 
-impl Writer {
+impl Writer<'_> {
     /// Writes the table for `arenas` and the record `images`, then each section's used bytes, each
     /// section page-aligned. A record image has no free lists: its live ids follow in the stream.
     pub(crate) fn arena_sections<'h>(

@@ -25,7 +25,7 @@ impl<'a> Analysis<'a> {
         guarded: bool,
         fixed_base: Option<i32>,
         reference_site_ids: &'a [(usize, usize)],
-        diagnostics_enabled: bool,
+        diagnostics: Diagnostics,
     ) -> Option<ir::Function> {
         build_body(BodyRequest {
             analysis: self,
@@ -35,7 +35,7 @@ impl<'a> Analysis<'a> {
             guarded,
             fixed_base,
             reference_site_ids,
-            diagnostics_enabled,
+            diagnostics,
             isa,
         })
     }
@@ -131,7 +131,7 @@ struct BodyRequest<'a> {
     guarded: bool,
     fixed_base: Option<i32>,
     reference_site_ids: &'a [(usize, usize)],
-    diagnostics_enabled: bool,
+    diagnostics: Diagnostics,
     isa: &'a dyn cranelift_codegen::isa::TargetIsa,
 }
 
@@ -145,14 +145,14 @@ struct BodyEmitterParts<'a, 'b> {
     plan: &'a Plan,
     plans: &'a [Option<Plan>],
     reference_site_ids: &'a [(usize, usize)],
-    diagnostics_enabled: bool,
+    diagnostics: Diagnostics,
     base: ir::Value,
     length: Option<ir::Value>,
     grows: bool,
     memory: MemoryArguments,
     call_conv: cranelift_codegen::isa::CallConv,
     instructions: &'a [WideInstruction],
-    selectors: Vec<u16>,
+    selectors: Vec<Register>,
     unrolled: Vec<Option<UnrolledLoop>>,
 }
 
@@ -167,7 +167,7 @@ fn body_emitter<'a, 'b>(mut parts: BodyEmitterParts<'a, 'b>) -> Emitter<'a, 'b> 
         plan: parts.plan,
         blocks: vec![None; parts.instructions.len()],
         reference_site_ids: parts.reference_site_ids,
-        diagnostics_enabled: parts.diagnostics_enabled,
+        diagnostics: parts.diagnostics,
         base: parts.base,
         length: parts.length,
         grows: parts.grows,
@@ -215,7 +215,7 @@ fn body_instructions(
     function: &Function,
     plan: &Plan,
     unrolls: bool,
-) -> (Vec<WideInstruction>, Vec<u16>, Vec<Option<UnrolledLoop>>) {
+) -> (Vec<WideInstruction>, Vec<Register>, Vec<Option<UnrolledLoop>>) {
     let instructions: Vec<WideInstruction> = function
         .code
         .iter()
@@ -253,8 +253,8 @@ fn emit_body(emitter: &mut Emitter<'_, '_>, function: &Function, parameters: &[i
 }
 
 /// The registers some branch table dispatches on, sorted and without repeats.
-fn table_selectors(instructions: &[WideInstruction], plan: &Plan) -> Vec<u16> {
-    let mut selectors: Vec<u16> = instructions
+fn table_selectors(instructions: &[WideInstruction], plan: &Plan) -> Vec<Register> {
+    let mut selectors: Vec<Register> = instructions
         .iter()
         .enumerate()
         .filter(|(pc, instruction)| {
@@ -264,7 +264,7 @@ fn table_selectors(instructions: &[WideInstruction], plan: &Plan) -> Vec<u16> {
                     Some(Step::Flow(Flow::Table))
                 )
         })
-        .map(|(_, instruction)| instruction.a())
+        .map(|(_, instruction)| instruction.register_a())
         .collect();
     selectors.sort_unstable();
     selectors.dedup();
@@ -280,8 +280,8 @@ fn zero_registers(emitter: &mut Emitter<'_, '_>, code: &ResidualProgram, functio
     for register in
         (0..zeroed).chain(function.registers..function.registers.saturating_add(function.locals))
     {
-        emitter.write_constant(register, Kind::I32, 0);
-        emitter.write_constant(register, Kind::I64, 0);
+        emitter.write_constant(Register::from_raw(register), Kind::I32, 0);
+        emitter.write_constant(Register::from_raw(register), Kind::I64, 0);
     }
 }
 
@@ -296,7 +296,7 @@ fn write_parameters(
     for (offset, ty) in plan.params.iter().enumerate() {
         let kind = Kind::of(*ty).expect("planned");
         emitter.write(
-            parameter_base + offset as u16,
+            parameter_base.offset(offset as u16),
             kind,
             wasm_parameters[offset],
         );

@@ -1,4 +1,5 @@
 use super::*;
+use quench_temporal::Overflow;
 
 #[quench_macros::ext(TemporalPlainTimeWithVm)]
 impl Vm {
@@ -15,7 +16,7 @@ impl Vm {
         if replacements.iter().all(|value| value.is_undefined()) {
             return Err(self.type_error(p, "No time fields".into()));
         }
-        let constrain_overflow = self.plain_date_overflow(p, argument_at(args, 1))?;
+        let overflow = self.plain_date_overflow(p, argument_at(args, 1))?;
         let mut time = [0_i32; PLAIN_TIME_FIELD_COUNT];
         for ((old, replacement), (name, maximum)) in current
             .iter()
@@ -33,7 +34,7 @@ impl Vm {
                 .position(|field| field == &name)
                 .expect("PlainTime with fields map to canonical field slots");
             time[source_index] =
-                self.constrain_plain_time_field(p, integer, maximum, constrain_overflow)?;
+                self.constrain_plain_time_field(p, integer, maximum, overflow)?;
         }
         self.temporal_plain_time_object(time)
     }
@@ -100,9 +101,9 @@ impl Vm {
         p: &ResidualProgram,
         integer: i32,
         maximum: i32,
-        constrain_overflow: bool,
+        overflow: Overflow,
     ) -> Result<i32, JsError> {
-        if constrain_overflow {
+        if overflow == Overflow::Constrain {
             return Ok(integer.clamp(PLAIN_TIME_MINIMUM, maximum));
         }
         if !(PLAIN_TIME_MINIMUM..=maximum).contains(&integer) {

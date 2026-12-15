@@ -16,7 +16,7 @@ enum Flush {
 impl Connection {
     /// Frame queued data as the windows allow, ending streams whose shutdown was requested.
     pub(super) fn flush(&mut self) {
-        if self.terminated {
+        if self.shutdown.terminated() {
             return;
         }
         for id in self.opened.clone() {
@@ -34,7 +34,7 @@ impl Connection {
         let Some(stream) = self.streams.get_mut(&id) else {
             return false;
         };
-        if stream.close.is_local_closed() || !stream.head_sent {
+        if stream.state.is_local_closed() || stream.head == SentHead::Unsent {
             return false;
         }
         let step = if stream.queue.is_empty() {
@@ -63,15 +63,17 @@ impl Connection {
 /// A drained queue: a stream awaiting trailers asks for them once; otherwise its END_STREAM
 /// is framed and it closes.
 fn drain(stream: &mut Stream, id: u32, output: &mut Vec<u8>, events: &mut Vec<Event>) -> Flush {
-    if !stream.end_requested {
+    if stream.ending == Ending::Streaming {
         return Flush::Stop;
     }
-    if stream.want_trailers {
-        if !stream.trailers_asked {
-            stream.trailers_asked = true;
+    match stream.trailers {
+        Trailers::Unwanted => {}
+        Trailers::Wanted => {
+            stream.trailers = Trailers::Asked;
             events.push(Event::WantTrailers { stream: id });
+            return Flush::Stop;
         }
-        return Flush::Stop;
+        Trailers::Asked => return Flush::Stop,
     }
     frame::write(output, Kind::Data, flags::END_STREAM, id, &[]);
     Flush::Close
@@ -124,7 +126,7 @@ fn frame_chunk(
 
 /// Whether the stream's only queued chunk is the last data it sends before END_STREAM.
 fn ends_data(stream: &Stream) -> bool {
-    stream.queue.len() == 1 && stream.end_requested && !stream.want_trailers
+    stream.queue.len() == 1 && stream.ending == Ending::Requested && stream.trailers == Trailers::Unwanted
 }
 
 /// A chunk framed in full leaves the queue, announced by WriteDone.

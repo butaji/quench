@@ -1,5 +1,6 @@
 //! Shared-VM TextDecoder facade over the Node-owned decoder semantics.
 
+use crate::modules::event_target_shared_vm::{install_members, Attr, Attrs, DataValue, Key, Member};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
 pub(crate) const GLOBAL_NAMES: &[&str] = &["TextDecoder"];
@@ -52,7 +53,16 @@ pub(crate) fn initialize(
     }
     to_string_tag(context, decoder_prototype, "TextDecoder")?;
     let global = context.global_root()?;
-    context.define_named_data_property_rooted(global, "TextDecoder", decoder, true, false, true)?;
+    install_members(
+        context,
+        global,
+        &[Member::Data(
+            Key::Name("TextDecoder"),
+            DataValue::Capture(0),
+        )],
+        Attrs::HIDDEN,
+        &[decoder],
+    )?;
     Ok(context.undefined())
 }
 
@@ -77,14 +87,18 @@ fn accessor(
     operation: quench_runtime::HostFunctionId,
 ) -> Result<(), RootedError> {
     let getter = context.host_function_named(operation, &format!("get {name}"))?;
-    let descriptor = context.null_object_rooted()?;
-    context.assign_named_property_rooted(descriptor, "get", getter)?;
-    let yes = context.boolean(true);
-    context.assign_named_property_rooted(descriptor, "enumerable", yes)?;
-    context.assign_named_property_rooted(descriptor, "configurable", yes)?;
     let key = context.string_rooted(name);
-    context.define_property_descriptor_rooted(prototype, key, descriptor)?;
-    Ok(())
+    install_members(
+        context,
+        prototype,
+        &[Member::AccessorValues {
+            key: Key::Rooted(key),
+            get: Some(0),
+            set: None,
+        }],
+        Attrs::of(&[Attr::Enumerable, Attr::Configurable]),
+        &[getter],
+    )
 }
 
 fn method(
@@ -95,7 +109,13 @@ fn method(
 ) -> Result<(), RootedError> {
     let function = context.host_function_named(operation, name)?;
     let key = context.string_rooted(name);
-    context.define_data_property_rooted(prototype, key, function, true, true, true)?;
+    install_members(
+        context,
+        prototype,
+        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[function],
+    )?;
     Ok(())
 }
 
@@ -133,7 +153,7 @@ pub(crate) fn decoder_constructor(
     this: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    crate::modules::js::require_new(context, "TextDecoder")?;
+    crate::modules::util_shared_vm::require_new(context, "TextDecoder", None)?;
     let label = constructor_label(context, args)?;
     let missing = context.undefined();
     let encoding = canonical_encoding(context, missing, &[label])?;

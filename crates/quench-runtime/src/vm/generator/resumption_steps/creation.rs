@@ -10,7 +10,7 @@ impl Vm {
         parent: Value,
         this: Value,
         args: &[Value],
-        context: CallContext,
+        context: CallOrigin,
     ) -> Result<Value, JsError> {
         let function = &p.function(id as usize);
         let mut frame =
@@ -28,7 +28,7 @@ impl Vm {
         if let Some(function) = function_object {
             self.capture_constructed_name(&mut object, function, true);
         }
-        self.allocate_generator(object, function.is_async, frame, realm)
+        self.allocate_generator(object, function.kind.is_async(), frame, realm)
     }
 
     /// The activation frame of generator function `id` called with `this` and `args` from `parent`, its
@@ -40,7 +40,7 @@ impl Vm {
         parent: Value,
         this: Value,
         args: &[Value],
-        context: CallContext,
+        context: CallOrigin,
         function: &crate::bytecode::Function,
     ) -> Result<Box<Frame>, JsError> {
         let mut frame = self.pooled_frame();
@@ -122,7 +122,9 @@ impl Vm {
             frame.locals[index] = args.get(index).copied().unwrap_or(Value::UNDEFINED);
         }
         if function.rest {
-            frame.locals[fixed] = self.heap.alloc_array_of(self.proto.array, args.get(fixed..).unwrap_or_default());
+            frame.locals[fixed] = self
+                .heap
+                .alloc_array_of(self.proto.array, args.get(fixed..).unwrap_or_default());
         }
     }
 
@@ -134,7 +136,7 @@ impl Vm {
         slot: u16,
         function: &crate::bytecode::Function,
         args: &[Value],
-        context: CallContext,
+        context: CallOrigin,
     ) -> Result<(), JsError> {
         let mapped = function.arguments_are_mapped();
         let arguments = self.heap.alloc_array_of(self.proto.object, args);
@@ -177,7 +179,7 @@ impl Vm {
         };
         *source = generator;
         let record = self.heap.alloc_generator(GeneratorRecord::new(
-            Continuation::suspend(frame, Completion::GeneratorStart, None, Value::UNDEFINED),
+            Continuation::suspend(frame, Resumption::GeneratorStart, None, Value::UNDEFINED),
             realm,
         ));
         if let Some(IteratorRecord { ext, .. }) = self.heap.iterator_mut(generator) {
@@ -198,7 +200,7 @@ impl Vm {
             .map(|function| self.function_realm(p, function))
             .transpose()?
             .unwrap_or(self.realm.globals);
-        let default_prototype = self.default_generator_prototype(function.is_async, realm);
+        let default_prototype = self.default_generator_prototype(function.kind.is_async(), realm);
         let prototype_atom = self.prototype_atom();
         // A generator function's own `prototype` is a non-configurable data property, read
         // through its shape's memo (`own_function_prototype_data`).

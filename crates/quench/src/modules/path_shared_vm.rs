@@ -106,13 +106,39 @@ impl Method {
         METHODS[self as usize].1
     }
 
+    fn route(self) -> Route {
+        match self {
+            Self::Join => Route::Algorithm(StringMethod::Join),
+            Self::Relative => Route::Algorithm(StringMethod::Relative),
+            Self::Basename => Route::Algorithm(StringMethod::Basename),
+            Self::Dirname => Route::Algorithm(StringMethod::Dirname),
+            Self::Extname => Route::Algorithm(StringMethod::Extname),
+            Self::Normalize => Route::Algorithm(StringMethod::Normalize),
+            Self::Resolve => Route::Resolve,
+            Self::IsAbsolute => Route::IsAbsolute,
+            Self::ToNamespacedPath => Route::ToNamespacedPath,
+            Self::Parse => Route::Parse,
+            Self::Format => Route::Format,
+            Self::MatchesGlob => Route::MatchesGlob,
+        }
+    }
+}
+
+/// The methods that answer a string computed from their path arguments.
+#[derive(Clone, Copy)]
+enum StringMethod {
+    Join,
+    Relative,
+    Basename,
+    Dirname,
+    Extname,
+    Normalize,
+}
+
+impl StringMethod {
     fn argument_count(self, available: usize) -> usize {
         match self {
-            Self::Join | Self::Resolve => available,
-            Self::IsAbsolute => available.min(1),
-            Self::ToNamespacedPath => available.min(1),
-            Self::Parse | Self::Format => available.min(1),
-            Self::MatchesGlob => available.min(BINARY_ARITY),
+            Self::Join => available,
             Self::Relative | Self::Basename => available.min(BINARY_ARITY),
             Self::Dirname | Self::Extname | Self::Normalize => available.min(1),
         }
@@ -120,16 +146,39 @@ impl Method {
 
     fn path_count(self, available: usize) -> usize {
         match self {
-            Self::Basename | Self::Dirname | Self::Extname | Self::Normalize | Self::IsAbsolute => {
-                available.min(1)
-            }
-            Self::ToNamespacedPath => available.min(1),
-            Self::Parse => available.min(1),
-            Self::Format => 0,
-            Self::MatchesGlob => available.min(BINARY_ARITY),
-            Self::Join | Self::Resolve | Self::Relative => available,
+            Self::Basename | Self::Dirname | Self::Extname | Self::Normalize => available.min(1),
+            Self::Join | Self::Relative => available,
         }
     }
+
+    /// Whether the method needs its path argument: `undefined` there throws.
+    fn requires_path(self) -> bool {
+        matches!(self, Self::Basename | Self::Dirname | Self::Extname | Self::Normalize)
+    }
+}
+
+impl From<StringMethod> for Method {
+    fn from(method: StringMethod) -> Self {
+        match method {
+            StringMethod::Join => Self::Join,
+            StringMethod::Relative => Self::Relative,
+            StringMethod::Basename => Self::Basename,
+            StringMethod::Dirname => Self::Dirname,
+            StringMethod::Extname => Self::Extname,
+            StringMethod::Normalize => Self::Normalize,
+        }
+    }
+}
+
+/// How a method is answered.
+enum Route {
+    Resolve,
+    IsAbsolute,
+    Algorithm(StringMethod),
+    ToNamespacedPath,
+    Parse,
+    Format,
+    MatchesGlob,
 }
 
 pub(crate) fn module(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
@@ -302,17 +351,17 @@ fn apply(
         .string_text(data)?
         .and_then(parse_flavor)
         .ok_or_else(|| RootedError::host("invalid Path operation data"))?;
-    match method {
-        Method::ToNamespacedPath => operations::to_namespaced_path(context, args, flavor),
-        Method::Parse => operations::parse_object(context, args, flavor),
-        Method::Format => {
-            object_format::format_operation_result(context, args.first().copied(), flavor)
-        }
-        Method::MatchesGlob => operations::matches_glob(context, args, flavor),
-        Method::Resolve if matches!(flavor, Flavor::Posix) => {
-            operations::posix_resolve(context, args)
-        }
-        _ => operations::string_path_operation(context, args, flavor, method),
+    match method.route() {
+        Route::Resolve => match flavor {
+            Flavor::Posix => operations::posix_resolve(context, args),
+            Flavor::Win32 => operations::win32_resolve_operation(context, args),
+        },
+        Route::IsAbsolute => operations::is_absolute(context, args, flavor),
+        Route::Algorithm(method) => operations::string_path_operation(context, args, flavor, method),
+        Route::ToNamespacedPath => operations::to_namespaced_path(context, args, flavor),
+        Route::Parse => operations::parse_object(context, args, flavor),
+        Route::Format => object_format::format_operation_result(context, args.first().copied(), flavor),
+        Route::MatchesGlob => operations::matches_glob(context, args, flavor),
     }
 }
 

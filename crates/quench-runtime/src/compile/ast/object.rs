@@ -1,3 +1,4 @@
+use crate::bytecode::Emit as _;
 use super::*;
 use rustc_hash::FxHashSet;
 use smallvec::SmallVec;
@@ -76,9 +77,10 @@ impl FunctionCompiler<'_, '_> {
         else {
             return false;
         };
-        let (Some(first_key), Some(second_key)) =
-            (Self::named_static_key(&first.key), Self::named_static_key(&second.key))
-        else {
+        let (Some(first_key), Some(second_key)) = (
+            Self::named_static_key(&first.key),
+            Self::named_static_key(&second.key),
+        ) else {
             return false;
         };
         // A shape gains only keys it lacks; `{ a, a }` defines one property.
@@ -132,7 +134,7 @@ impl FunctionCompiler<'_, '_> {
                 self.expression_into(&property.value, *destination);
             }
             self.regs.next_reg = temporaries;
-            self.emit(Op::MakeObjectLiteral, dst, value_registers[0], count, site);
+            self.emit_make_object_literal(dst, value_registers[0], count, site);
             return true;
         }
         false
@@ -150,7 +152,13 @@ impl FunctionCompiler<'_, '_> {
                 true
             }
             _ => {
-                self.emit(Op::MakeObject, dst, 0, 0, 0);
+                self.emit(
+                    Op::MakeObject,
+                    dst,
+                    Register::from_raw(0),
+                    Register::from_raw(0),
+                    0,
+                );
                 false
             }
         }
@@ -196,11 +204,23 @@ impl FunctionCompiler<'_, '_> {
             return;
         };
         let property_key = self.reg();
-        self.emit(Op::ToPropertyKey, property_key, key, 0, 0);
+        self.emit(
+            Op::ToPropertyKey,
+            property_key,
+            key,
+            Register::from_raw(0),
+            0,
+        );
         let item =
             self.object_property_value(&property.value, property.method, super_atom, property.span);
         if Self::anonymous_function_definition(&property.value) {
-            self.emit(Op::SetFunctionNameKey, item, property_key, 0, 0);
+            self.emit(
+                Op::SetFunctionNameKey,
+                item,
+                property_key,
+                Register::from_raw(0),
+                0,
+            );
         }
         self.emit(Op::DefineComputedField, item, dst, property_key, 0);
     }
@@ -217,7 +237,7 @@ impl FunctionCompiler<'_, '_> {
         let item =
             self.object_property_value(&property.value, property.method, super_atom, property.span);
         if Self::anonymous_function_definition(&property.value) {
-            self.emit(Op::SetFunctionNameKey, item, key, 0, 0);
+            self.emit(Op::SetFunctionNameKey, item, key, Register::from_raw(0), 0);
         }
         self.emit(Op::DefineComputedField, item, dst, key, 0);
     }
@@ -244,7 +264,7 @@ impl FunctionCompiler<'_, '_> {
             self.emit_function_name(item, atom);
         }
         let cache = self.owner.cache_site();
-        self.emit(Op::DefineField, item, dst, cache, atom);
+        self.emit_define_field(item, dst, cache, atom);
     }
 
     /// A property keyed by an expression that is not a computed key (`property.key` is not an identifier or
@@ -265,8 +285,20 @@ impl FunctionCompiler<'_, '_> {
             self.object_property_value(&property.value, property.method, super_atom, property.span);
         if Self::anonymous_function_definition(&property.value) {
             let property_key = self.reg();
-            self.emit(Op::ToPropertyKey, property_key, key, 0, 0);
-            self.emit(Op::SetFunctionNameKey, item, property_key, 0, 0);
+            self.emit(
+                Op::ToPropertyKey,
+                property_key,
+                key,
+                Register::from_raw(0),
+                0,
+            );
+            self.emit(
+                Op::SetFunctionNameKey,
+                item,
+                property_key,
+                Register::from_raw(0),
+                0,
+            );
             self.emit(Op::DefineComputedField, item, dst, property_key, 0);
             return;
         }
@@ -285,7 +317,7 @@ impl FunctionCompiler<'_, '_> {
         let key = if computed {
             self.computed_object_key(&property.key).map(|raw_key| {
                 let key = self.reg();
-                self.emit(Op::ToPropertyKey, key, raw_key, 0, 0);
+                self.emit(Op::ToPropertyKey, key, raw_key, Register::from_raw(0), 0);
                 key
             })
         } else {
@@ -295,7 +327,7 @@ impl FunctionCompiler<'_, '_> {
                     property.key.as_expression().map(|expression| {
                         let raw_key = self.expression(expression);
                         let key = self.reg();
-                        self.emit(Op::ToPropertyKey, key, raw_key, 0, 0);
+                        self.emit(Op::ToPropertyKey, key, raw_key, Register::from_raw(0), 0);
                         key
                     })
                 })
@@ -328,7 +360,7 @@ impl FunctionCompiler<'_, '_> {
                 Op::SetFunctionNameKey,
                 item,
                 key,
-                0,
+                Register::from_raw(0),
                 if accessor == "get" {
                     crate::bytecode::FUNCTION_NAME_PREFIX_GETTER
                 } else {
@@ -343,7 +375,7 @@ impl FunctionCompiler<'_, '_> {
                 Op::SetFunctionNameKey,
                 item,
                 key,
-                0,
+                Register::from_raw(0),
                 if accessor == "get" {
                     crate::bytecode::FUNCTION_NAME_PREFIX_GETTER
                 } else {
@@ -401,7 +433,13 @@ impl FunctionCompiler<'_, '_> {
             .owner
             .compile_replayable_object_method(function, context);
         let dst = self.reg();
-        self.emit(Op::MakeClosure, dst, 0, 0, id);
+        self.emit(
+            Op::MakeClosure,
+            dst,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            id,
+        );
         dst
     }
 

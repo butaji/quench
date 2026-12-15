@@ -57,7 +57,7 @@ impl<const LEFT: bool> Shift<LEFT> {
     #[cfg(not(stencil_build))]
     #[inline]
     pub(crate) fn exact(self, value: i64, count: i64) -> i64 {
-        let mut stage = crate::staged::Concrete::new(std::ptr::null());
+        let mut stage = crate::staged::Concrete::new();
         self.run(&mut stage, (value as u64, count as u64), &mut ()) as i64
     }
 }

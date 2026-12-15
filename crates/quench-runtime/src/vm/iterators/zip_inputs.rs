@@ -24,9 +24,7 @@ impl Vm {
         if options.is_undefined() {
             return Ok((IteratorZipMode::Shortest, Value::UNDEFINED));
         }
-        if !self.is_object_like(options) {
-            return Err(self.type_error(p, "Iterator.zip options must be an object".into()));
-        }
+        self.require_object(p, options, Expected::IteratorZipOptionsMustBeAnObject)?;
         let mode_atom = self.intern_atom("mode");
         let mode_value = self.get_property(p, options, mode_atom)?;
         let mode = match self
@@ -36,7 +34,7 @@ impl Vm {
         {
             Some(mode) => mode,
             None if mode_value.is_undefined() => IteratorZipMode::Shortest,
-            None => return Err(self.type_error(p, "Iterator.zip mode is invalid".into())),
+            None => return Err(self.expected_error(p, Expected::IteratorZipModeIsInvalid)),
         };
         let padding = if matches!(mode, IteratorZipMode::Longest) {
             let padding_atom = self.intern_atom("padding");
@@ -45,7 +43,7 @@ impl Vm {
             Value::UNDEFINED
         };
         if !padding.is_undefined() && !self.is_object_like(padding) {
-            return Err(self.type_error(p, "Iterator.zip padding must be an object".into()));
+            return Err(self.expected_error(p, Expected::IteratorZipPaddingMustBeAnObject));
         }
         Ok((mode, padding))
     }

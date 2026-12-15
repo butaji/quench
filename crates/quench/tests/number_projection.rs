@@ -161,7 +161,7 @@ fn numeric_payload_survives_specializing_the_grammar() {
     let payload = compile(|s, text| observe::<_, false>(grammar, s, text));
     let row = defaulted();
     let composed = compile(|s, text| row.fold(s, text, |_, bits| bits, |_, n| n));
-    let mut stage = Concrete::new(std::ptr::null());
+    let mut stage = Concrete::new();
     for text in examples() {
         let header = ValueLayout::string_length_word(text.len() as u64, !text.is_ascii());
         let mut record = header.to_ne_bytes().to_vec();
@@ -221,7 +221,7 @@ fn check_shift<const LEFT: bool>() {
     let run = unsafe {
         std::mem::transmute::<*mut u8, unsafe extern "C" fn(u64, u64) -> u64>(code.pointer())
     };
-    let mut stage = Concrete::new(std::ptr::null());
+    let mut stage = Concrete::new();
     let counts = (-65_i64..=65).chain([i64::MIN, i64::MAX, 1 << 32, -(1 << 32)]);
     for count in counts {
         let n = u32::try_from(count.unsigned_abs()).unwrap_or(u32::MAX);
@@ -241,18 +241,19 @@ fn check_shift<const LEFT: bool>() {
 
 #[test]
 fn exact_float_boxing_preserves_integral_floats_and_disarms_tag_collisions() {
-    use quench_runtime::staged::{Float64, NumberFact};
+    use quench_runtime::staged::Float64;
+    use quench_edge::{Held, Pinned};
 
     fn boxed<S: NumericStage>(s: &mut S, bits: S::Word) -> S::Word {
         let word = s.f64_from_bits(bits);
-        s.box_float(Float64::by_fact(word, NumberFact::float64_home()))
+        s.box_float(Float64::by_fact(Held::pinned(word, Pinned::float64())))
     }
     let code = compile(|s, bits| boxed(s, bits));
     // SAFETY: the live code takes and returns one word with the host ABI.
     let run = unsafe {
         std::mem::transmute::<*mut u8, unsafe extern "C" fn(u64) -> u64>(code.pointer())
     };
-    let mut stage = Concrete::new(std::ptr::null());
+    let mut stage = Concrete::new();
     for bits in [0, (-0.0f64).to_bits(), 1f64.to_bits(), f64::NAN.to_bits(),
                  quench_runtime::Value::TRUE.to_bits(), quench_runtime::Value::integer(17).to_bits()] {
         let expected = quench_runtime::Value::from_float_bits64(bits).to_bits();

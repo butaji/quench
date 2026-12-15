@@ -178,7 +178,17 @@ pub(super) fn cipher_operation(
             decrypt,
         )
         .map_err(|_| operation_failed(c)),
-        _ => Err(unrecognized(c)),
+        Algorithm::RsassaPkcs1
+        | Algorithm::RsaPss
+        | Algorithm::Ecdsa
+        | Algorithm::Ecdh
+        | Algorithm::Hmac
+        | Algorithm::Ed25519
+        | Algorithm::Ed448
+        | Algorithm::X25519
+        | Algorithm::X448
+        | Algorithm::Pbkdf2
+        | Algorithm::Hkdf => Err(unrecognized(c)),
     }
 }
 

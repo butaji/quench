@@ -1,3 +1,4 @@
+use quench_temporal::Arithmetic;
 use crate::intl_prelude::*;
 
 pub(crate) const DURATION_YEARS_FIELD: usize = 0;
@@ -47,18 +48,19 @@ impl Vm {
     pub(super) fn temporal_plain_date_arithmetic(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
+        operation: Arithmetic,
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
         let mut duration =
             self.duration_record(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
-        if native == Native::TemporalPlainDateSubtract {
-            duration.iter_mut().for_each(|field| *field = -*field);
+        match operation {
+            Arithmetic::Add => {}
+            Arithmetic::Subtract => duration.iter_mut().for_each(|field| *field = -*field),
         }
         self.validate_duration_fields(p, &duration)?;
         let overflow = args.get(1).copied().unwrap_or(Value::UNDEFINED);
-        let constrain = self.plain_date_overflow(p, overflow)?;
+        let overflow = self.plain_date_overflow(p, overflow)?;
         let (year, month, day, calendar) = self.temporal_plain_date_slots(p, this)?;
         let days = i64::try_from(
             duration[DURATION_DAYS_FIELD] as i128 + subday_nanos(&duration) / NANOS_PER_DAY,
@@ -72,8 +74,8 @@ impl Vm {
                 duration[DURATION_WEEKS_FIELD] as i64,
                 days,
             ),
-            &calendar,
-            constrain,
+            calendar,
+            overflow,
         )
         .ok_or_else(|| self.range_error(p, "Invalid PlainDate".into()))?;
         let result =

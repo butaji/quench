@@ -97,7 +97,7 @@ impl Function {
         (loads_undefined_constant(completion, constants) && completion.returns_from_frame())
             || (completion.op().traits().has(Traits::RETURN_VALUE)
                 && !completion.returns_no_values()
-                && completion.register_a() >= self.params
+                && completion.register_a().raw() >= self.params
                 && match scan.temporaries.value(completion.register_a()) {
                     Some(value) => {
                         value == InitializerValue::Constant(InitializerConstant::Undefined)
@@ -116,8 +116,8 @@ impl Function {
         let Some(slot) = self.arguments_slot else {
             return false;
         };
-        !self.is_generator
-            && !self.is_async
+        !self.kind.is_generator()
+            && !self.kind.is_async()
             && (!self.arguments_alias_parameters()
                 || (0..usize::from(self.params))
                     .all(|parameter| !self.local_slot_uses_environment(parameter)))
@@ -176,12 +176,12 @@ impl Function {
     /// generator.
     #[inline]
     pub(super) fn may_forward_super(&self) -> bool {
-        self.derived_constructor
+        self.kind.derived()
             && self.handlers.is_empty()
             && self.arguments_slot.is_none()
             && self.instance_initializer().is_none()
-            && !self.is_async
-            && !self.is_generator
+            && !self.kind.is_async()
+            && !self.kind.is_generator()
     }
 
     /// The first `shaped_records` records of a body whose record count fits its forwarding
@@ -289,7 +289,7 @@ impl Function {
             && undefined_const_load(spare, constants)
             && construct.is_super_construct()
             && construct.result_flags() == 0
-            && construct.b() == parent.result_register()
+            && construct.register_b() == parent.result_register()
             && parameter_loads_forward(loads, window, count)
             && check.op().traits().has(Traits::SUPER_CALL_CHECK)
             && binds_this(binds, construct)
@@ -313,13 +313,7 @@ impl Function {
         else {
             return None;
         };
-        let shaped = forwards_this_method(method, apply, this, arguments, call, arguments_slot)
-            && returns_undefined(undefined, completion, constants);
-        shaped.then(|| ForwardedThisMethod {
-            method: (method.imm(), method.c()),
-            apply: (apply.imm(), apply.c()),
-            call_pc: FORWARDED_THIS_METHOD_CALL,
-            call_result: call.a(),
-        })
+        returns_undefined(undefined, completion, constants).then_some(())?;
+        forwards_this_method(method, apply, this, arguments, call, arguments_slot)
     }
 }

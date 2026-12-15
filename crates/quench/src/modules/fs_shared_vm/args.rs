@@ -223,12 +223,7 @@ pub(crate) fn mode(
     Ok(integer(c, value, name, 0.0, MAX_UINT32)? as u32)
 }
 
-/// A result encoding: bytes as a Buffer, or text under a canonical encoding name.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Encoding {
-    Buffer,
-    Text(&'static str),
-}
+pub(crate) use crate::modules::util_shared_vm::Encoding;
 
 pub(crate) const UTF8: Encoding = Encoding::Text("utf8");
 

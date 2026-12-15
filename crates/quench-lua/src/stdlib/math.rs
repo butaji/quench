@@ -1,8 +1,8 @@
 //! Lua 5.4 math library (`math.*`) using exact 64-bit integer / float64 semantics.
 
 use super::helpers::{
-    ARG_2, LuaNum, alloc_lua_bytes, bad_arg, check_arg, float_as_exact_i64, opt_float_arg,
-    opt_lua_num,
+    ARG_2, LuaNum, alloc_lua_bytes, bad_arg, check_arg, float_as_exact_i64,
+    opt_float_arg, opt_lua_num,
 };
 use quench_runtime::staged::host_rows::{ExactUnary, Extremum};
 use quench_runtime::staged::math::{

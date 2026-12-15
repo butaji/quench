@@ -76,7 +76,48 @@ pub(super) fn member(c: &mut Context<'_>, member: Member, args: &[RootId]) -> Ou
             let [state] = captured(c)?;
             pump_drained(c, state)
         }
-        _ => pump_settled_member(c, member, args),
+        Member::ReadableToWeb
+        | Member::ReadableFromWeb
+        | Member::WritableToWeb
+        | Member::WritableFromWeb
+        | Member::DuplexToWeb
+        | Member::DuplexFromWeb
+        | Member::SourceStart
+        | Member::SourcePull
+        | Member::SourceCancel
+        | Member::SourceData
+        | Member::SourceFinished
+        | Member::SinkStart
+        | Member::SinkWrite
+        | Member::SinkAbort
+        | Member::SinkClose
+        | Member::SinkDrain
+        | Member::SinkFinished
+        | Member::SinkBackpressureFulfilled
+        | Member::SinkBackpressureRejected
+        | Member::NodeRead
+        | Member::NodeReadResult
+        | Member::NodeReadFailed
+        | Member::NodeReaderClosed
+        | Member::NodeReaderFailed
+        | Member::NodeWrite
+        | Member::NodeWritev
+        | Member::NodeFinal
+        | Member::NodeWriteReady
+        | Member::NodeWritevReady
+        | Member::NodeWriteDone
+        | Member::NodeWritevDone
+        | Member::NodeWriterClosed
+        | Member::NodeWriterFailed
+        | Member::NodeDestroy
+        | Member::NodeDestroyDone
+        | Member::NodeDestroyLater
+        | Member::NodeThrowLater
+        | Member::Ignore
+        | Member::PumpClosed
+        | Member::PumpFailed
+        | Member::PumpAborted
+        | Member::PumpAbortFailed => pump_settled_member(c, member, args),
     }
 }
 
@@ -122,7 +163,49 @@ fn pump_settled_member(c: &mut Context<'_>, member: Member, args: &[RootId]) -> 
             pump_finish(c, state, Some(error))?;
             Ok(c.undefined())
         }
-        _ => {
+        Member::ReadableToWeb
+        | Member::ReadableFromWeb
+        | Member::WritableToWeb
+        | Member::WritableFromWeb
+        | Member::DuplexToWeb
+        | Member::DuplexFromWeb
+        | Member::SourceStart
+        | Member::SourcePull
+        | Member::SourceCancel
+        | Member::SourceData
+        | Member::SourceFinished
+        | Member::SinkStart
+        | Member::SinkWrite
+        | Member::SinkAbort
+        | Member::SinkClose
+        | Member::SinkDrain
+        | Member::SinkFinished
+        | Member::SinkBackpressureFulfilled
+        | Member::SinkBackpressureRejected
+        | Member::NodeRead
+        | Member::NodeReadResult
+        | Member::NodeReadFailed
+        | Member::NodeReaderClosed
+        | Member::NodeReaderFailed
+        | Member::NodeWrite
+        | Member::NodeWritev
+        | Member::NodeFinal
+        | Member::NodeWriteReady
+        | Member::NodeWritevReady
+        | Member::NodeWriteDone
+        | Member::NodeWritevDone
+        | Member::NodeWriterClosed
+        | Member::NodeWriterFailed
+        | Member::NodeDestroy
+        | Member::NodeDestroyDone
+        | Member::NodeDestroyLater
+        | Member::NodeThrowLater
+        | Member::Ignore
+        | Member::PumpResult
+        | Member::PumpSyncValue
+        | Member::PumpReady
+        | Member::PumpDrained
+        | Member::PumpAbortFailed => {
             let [state] = captured(c)?;
             let error = arg(c, args, 0);
             pump_finish(c, state, Some(error))?;

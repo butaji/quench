@@ -1,40 +1,53 @@
 //! The row forms of an object allocation site, one per placement. A lane view derives each allocating record in the
-//! form its site's placement names, read once there; execution never reads the placements again. When a function's
+//! form its site's placement names, read once there, and keeps the proof each record places by (`LaneView::placements`);
+//! execution reads that table, never the `Vm`'s placements. When a function's
 //! placements are (re)published, `Vm::retire_placements` re-forms its derived view's records from the forms the view
 //! already holds, so no form is built at retirement.
 
-use crate::staged::lifetime::{Placement, PlacementColumns};
+use crate::staged::lifetime::{Placed, PlacementColumns};
 use crate::vm::engine_types::{LaneRow, LaneView};
-use crate::vm::rewrite::{self, Rule};
+use crate::vm::rewrite::{self, Quicken, UNCONDITIONAL};
 use crate::vm::{ProgramId, Vm};
 use quench_rows::{Dep, Global};
 
-/// The forms an allocating record takes: `Collector`, `ActivationFrame`, `StaticData`, in `form_index` order.
-pub const ALLOCATION_FORMS: usize = 3;
+/// The two rows available to an allocation site, before and after placement.
+pub struct AllocationForms {
+    pub collector: LaneRow,
+    pub placed: LaneRow,
+}
+
+impl AllocationForms {
+    /// Select the row and mint its evidence from the same observation.
+    /// A collector row has no entry in the view's placement table.
+    #[inline]
+    pub fn select(&self, pc: u32, proof: Option<&Placed>) -> (LaneRow, Option<(u32, Placed)>) {
+        match proof {
+            None | Some(Placed::Heap(_)) => (self.collector, None),
+            Some(proof @ (Placed::Region(_) | Placed::Register(_) | Placed::Static(_))) => {
+                (self.placed, Some((pc, proof.mint())))
+            }
+        }
+    }
+}
 
 /// The dependency the placement forms rest on: a publication of a function's placements retires it.
 pub(in crate::vm) const PLACEMENTS: Dep = Dep::global(Global::Placements);
 
-/// The index of `placement`'s form in a record's `ALLOCATION_FORMS`.
-pub const fn form_index(placement: Placement) -> usize {
-    match placement {
-        Placement::Collector => 0,
-        Placement::ActivationFrame => 1,
-        Placement::StaticData => 2,
-    }
-}
-
 impl LaneView {
-    /// Re-forms each allocating record of this view under the placement `placement` names for its pc. A record whose
-    /// row is none of its forms (fused, or rewritten by another rule) keeps its row.
-    pub(in crate::vm) fn reform_allocations(&self, placement: &dyn Fn(u32) -> Placement) {
-        for (pc, forms) in self.allocations.iter() {
+    /// Re-forms each allocating record of this view under the placement `placed` names for its pc, and re-mints the
+    /// table of proofs the records place by. A record whose row is none of its forms (fused, or rewritten by another
+    /// rule) keeps its row.
+    pub(in crate::vm) fn reform_allocations<'p>(&self, placed: &dyn Fn(u32) -> Option<&'p Placed>) {
+        let table: Box<[(u32, Placed)]> = self.allocations.iter().filter_map(|(pc, forms)| {
+            let (row, entry) = forms.select(*pc, placed(*pc));
             let current = self.records.kind(*pc as usize);
-            if forms.iter().any(|form| form.kind() == current) {
-                let row: LaneRow = forms[form_index(placement(*pc))];
-                rewrite::region(&self.records, *pc as usize, row, Rule::Quicken);
+            if current == forms.collector.kind() || current == forms.placed.kind() {
+                rewrite::region::<Quicken>(&self.records, *pc as usize, row, UNCONDITIONAL);
             }
-        }
+            entry
+        }).collect();
+        // SAFETY: a publication runs at a lane exit, where no lane run holds the view's proofs (`placed_at`).
+        unsafe { *self.placements.get() = table };
     }
 }
 
@@ -44,8 +57,8 @@ impl Vm {
     /// names.
     pub fn retire_placements(&mut self, program: ProgramId, function: u32) {
         self.retire_dependency(PLACEMENTS);
-        let placement = |pc: u32| self.site_placement(program, function, pc);
-        self.programs.reform_allocations(program, function, &placement);
+        let placed = |pc: u32| self.site_placed(program, function, pc);
+        self.programs.reform_allocations(program, function, &placed);
     }
 
     /// Queues the columns a derivation of `function` in `program` solved. Nothing is published until

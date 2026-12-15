@@ -62,9 +62,9 @@ impl Vm {
         if !holds {
             return None;
         }
-        let (elements, arena) = self.heap.array_elements_and_arena(receiver)?;
-        super::super::index::mutable_array_elements(elements, arena)
-            .reverse_unless_holed(arena)
+        self.heap
+            .array_mutation(receiver)?
+            .reverse_elements_unless_holed()
             .then_some(receiver)
     }
 
@@ -116,7 +116,7 @@ fn last_index_start(from: Option<Value>, length: usize) -> Option<isize> {
         None => (false, 0),
         Some(from) => (true, i64::from(from.as_int()?)),
     };
-    let mut stage = crate::staged::Concrete::new(std::ptr::null());
+    let mut stage = crate::staged::Concrete::new();
     Some(crate::staged::array_search::last_index_start_row(
         &mut stage,
         present,

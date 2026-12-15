@@ -54,6 +54,9 @@ pub enum CallOutcome<P: CallProtocol> {
     Returned { pc: u32, value: P::Value },
     /// The activation ended by an exception no handler covers, at record `pc`.
     Threw { pc: u32 },
+    /// The callee returned `value` to a caller whose body was retired during the call, the call at record `pc`:
+    /// the caller resumes at the record after it with the value as the call's result.
+    Retired { pc: u32, value: P::Value },
     /// The callee was not entered: refused before any effect, or its cell held the stub. Nothing ran.
     NotEntered,
     /// The run terminated.
@@ -120,16 +123,20 @@ pub enum LaneStatus {
     /// A lane body whose activation ends by an exception no handler of its function covers
     /// (`LANE_BODY_THREW`).
     Threw = GENERAL_RETURN_STATUS_BASE - 3,
+    /// A callee returned to a caller whose body was retired during the call (`LANE_BODY_RETIRED`): the
+    /// word is the callee's return value, and the lane resumes the caller at the call's return PC.
+    Retired = GENERAL_RETURN_STATUS_BASE - 4,
 }
 
 impl LaneStatus {
     /// Every named status.
-    pub const ALL: [LaneStatus; 5] = [
+    pub const ALL: [LaneStatus; 6] = [
         Self::NativeJsStopped,
         Self::Terminated,
         Self::Returned,
         Self::NotEntered,
         Self::Threw,
+        Self::Retired,
     ];
 
     /// The named status `status` is, or `None` where it is a return status naming a PC
@@ -141,6 +148,7 @@ impl LaneStatus {
             LANE_BODY_RETURNED => Some(Self::Returned),
             LANE_BODY_NOT_ENTERED => Some(Self::NotEntered),
             LANE_BODY_THREW => Some(Self::Threw),
+            LANE_BODY_RETIRED => Some(Self::Retired),
             _ => None,
         }
     }
@@ -151,10 +159,11 @@ pub const TERMINATED_STATUS: u32 = LaneStatus::Terminated as u32;
 pub const LANE_BODY_RETURNED: u32 = LaneStatus::Returned as u32;
 pub const LANE_BODY_NOT_ENTERED: u32 = LaneStatus::NotEntered as u32;
 pub const LANE_BODY_THREW: u32 = LaneStatus::Threw as u32;
+pub const LANE_BODY_RETIRED: u32 = LaneStatus::Retired as u32;
 
 impl CallOutcome<Word> {
     /// Decodes a native run's raw `(status, word)` boundary into its outcome; `returned_pc` is read only
-    /// for `Returned` and `Threw`.
+    /// for `Returned`, `Threw` and `Retired`.
     #[inline]
     pub fn decode(status: u32, word: u64, returned_pc: impl FnOnce() -> u32) -> Self {
         match LaneStatus::of(status) {
@@ -166,8 +175,28 @@ impl CallOutcome<Word> {
             Some(LaneStatus::Threw) => Self::Threw { pc: returned_pc() },
             Some(LaneStatus::NativeJsStopped) => Self::Exit(word),
             Some(LaneStatus::NotEntered) => Self::NotEntered,
+            Some(LaneStatus::Retired) => Self::Retired {
+                pc: returned_pc(),
+                value: word,
+            },
             None => Self::Frame(return_status_pc(status).unwrap_or(0)),
         }
     }
 
+    /// The `(status, word)` a body or entry returns this outcome with: the inverse of `decode`. A
+    /// completion's PC is not in its status: the lane reads it from the record, as `decode` is told.
+    pub fn encode(self) -> (u32, u64) {
+        match self {
+            Self::Exit(word) => (NATIVE_JS_STOPPED, word),
+            Self::Frame(pc) => (return_status(pc), 0),
+            Self::Returned { value, .. } => (LANE_BODY_RETURNED, value),
+            Self::Threw { .. } => (LANE_BODY_THREW, 0),
+            Self::Retired { value, .. } => (LANE_BODY_RETIRED, value),
+            Self::NotEntered => (LANE_BODY_NOT_ENTERED, 0),
+            Self::Terminated => (TERMINATED_STATUS, 0),
+            Self::Sibling(_) | Self::Requicken(..) | Self::Next(_) | Self::Resume(_) => {
+                unreachable!("a call's value, sibling, requicken or resumption is no body status")
+            }
+        }
+    }
 }

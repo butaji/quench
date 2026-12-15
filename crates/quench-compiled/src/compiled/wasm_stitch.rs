@@ -15,7 +15,7 @@ use super::stitcher::{self, Behind};
 use crate::compiled_ext_traits::*;
 use quench_bjit::wasm::{self as codes, WasmCode};
 use quench_bjit::{HOLES, Row, Stencil, padded_holes};
-use quench_runtime::bytecode::{Function, WideInstruction};
+use quench_runtime::bytecode::{Function, Register, WideInstruction};
 use quench_runtime::staged::frame::WASM_HEADER_WORDS;
 use quench_runtime::staged::wasm::Width;
 use quench_runtime::staged::wasm_flow::Flow;
@@ -47,8 +47,8 @@ pub const RETURN_ADDRESS_BYTES: u64 = 8;
 const VECTOR_WORDS_PER_REGISTER: u64 = 2;
 
 /// The frame word a register is, past the header words.
-const fn slot(register: u16) -> u64 {
-    quench_bjit::call_record::REGISTER_BYTES as u64 * (WASM_HEADER_WORDS as u64 + register as u64)
+const fn slot(register: Register) -> u64 {
+    quench_bjit::call_record::REGISTER_BYTES as u64 * (WASM_HEADER_WORDS as u64 + register.raw() as u64)
 }
 
 /// The word an integer constant is at `width`: an i32 zero-extended.
@@ -98,7 +98,7 @@ impl quench_runtime::staged::wasm_step::WasmTier for Rows<'_, '_> {
 
     fn instance(&mut self, pc: usize, instruction: WideInstruction, step: Instance) -> Self::Out {
         let world = self.world;
-        let (a, b) = (instruction.a(), instruction.b());
+        let (a, b) = (instruction.register_a(), instruction.register_b());
         if let Some(rows) = wasm_stitch_simd::instance(pc, instruction, step, world) {
             return Some(rows);
         }
@@ -106,7 +106,7 @@ impl quench_runtime::staged::wasm_step::WasmTier for Rows<'_, '_> {
             let value = (world.constant)(instruction.constant_index())?;
             return Some(
                 registers
-                    .map(|register| {
+                    .registers().map(|register| {
                         row(
                             (codes::CONSTANT, 0, codes::W64, codes::IMMEDIATE),
                             [slot(register), 0, value],
@@ -145,7 +145,7 @@ impl quench_runtime::staged::wasm_step::WasmTier for Rows<'_, '_> {
     }
 
     fn flow(&mut self, pc: usize, instruction: WideInstruction, flow: Flow) -> Self::Out {
-        let (a, b) = (instruction.a(), instruction.b());
+        let (a, b) = (instruction.register_a(), instruction.register_b());
         match flow {
             Flow::Jump => Some(vec![row(
                 (codes::GOTO, 0, codes::W64, codes::REGISTER),
@@ -156,7 +156,7 @@ impl quench_runtime::staged::wasm_step::WasmTier for Rows<'_, '_> {
                 let (condition, _) = instruction.register_pair();
                 let mut select = row(
                     (codes::SELECT, 0, codes::W64, codes::REGISTER),
-                    [slot(a), slot(b), slot(instruction.c())],
+                    [slot(a), slot(b), slot(instruction.register_c())],
                     None,
                 );
                 select.holes[EXTRA_HOLE] = slot(condition);
@@ -180,11 +180,11 @@ impl quench_runtime::staged::wasm_step::WasmTier for Rows<'_, '_> {
         instruction: WideInstruction,
         call: quench_runtime::staged::wasm_call::Call,
     ) -> Self::Out {
-        let (world, a) = (self.world, instruction.a());
+        let (world, a) = (self.world, instruction.register_a());
         match call {
             quench_runtime::staged::wasm_call::Call::Known => {
                 // A tail call (its destination flagged) calls, then leaves, as the u-jit's does.
-                if quench_runtime::vm::engine_types::returns_from_frame_bits(a) {
+                if quench_runtime::vm::engine_types::returns_from_frame_bits(a.raw()) {
                     return wasm_stitch_tail::tail(pc, instruction, self.returns, world);
                 }
                 let window =
@@ -276,7 +276,7 @@ impl Rows<'_, '_> {
             })
             .collect::<Option<_>>()?;
         let (default, cases) = targets.split_last()?;
-        Some(table(instruction.a(), cases, *default))
+        Some(table(instruction.register_a(), cases, *default))
     }
 
     /// The row a return leaves by: it returns its register's word, or nothing in a void function.
@@ -284,7 +284,7 @@ impl Rows<'_, '_> {
         if self.returns {
             Planned {
                 stencil: "leave_wasm_word",
-                holes: padded_holes([slot(instruction.a())]),
+                holes: padded_holes([slot(instruction.register_a())]),
                 taken: None,
             }
         } else {
@@ -300,7 +300,7 @@ impl Rows<'_, '_> {
 /// The frame's bytes: the result pointer and the registers, 8 more than a multiple of 16 so the
 /// entry's call of the first row is aligned (`wasm_entry.rs`).
 const fn frame_bytes(registers: u16) -> u64 {
-    padded_frame(slot(registers))
+    padded_frame(slot(Register::from_raw(registers)))
 }
 
 /// The frame's bytes for a frame of `bytes` bytes before padding: the padding of `frame_bytes`,

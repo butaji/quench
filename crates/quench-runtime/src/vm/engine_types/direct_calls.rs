@@ -22,7 +22,7 @@ pub enum CalleeBinding {
 #[derive(Clone)]
 pub struct DirectCallee {
     pub target: ScriptCallTarget,
-    /// The callee's published body (`LaneBody::Specialized`): the caller's code calls its entry,
+    /// The callee's published body (`LaneView::installed`): the caller's code calls its entry,
     /// so the caller retires with it, at a shape compaction (`LaneMethod::names_shapes`) or at
     /// a lifecycle edge (`ProgramStore::retire_dead_native_calls`).
     /// `None` where the call runs what the callee's `cell` holds then, as a call of the function itself.
@@ -191,7 +191,7 @@ pub struct CallOperand {
 #[derive(Clone, Copy)]
 pub struct IndirectSlot {
     pub next: Ip,
-    pub register: u16,
+    pub register: Register,
     pub reference: u64,
     pub entry: u32,
     pub instance: u64,

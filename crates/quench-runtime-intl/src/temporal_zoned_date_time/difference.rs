@@ -1,3 +1,4 @@
+use quench_temporal::DifferenceDirection;
 use super::*;
 
 #[quench_macros::ext(TemporalZonedDateTimeDifferenceVm)]
@@ -5,7 +6,7 @@ impl Vm {
     fn temporal_zoned_date_time_difference(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
+        direction: DifferenceDirection,
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
@@ -22,7 +23,7 @@ impl Vm {
             return Err(self.range_error(p, "ZonedDateTime calendars do not match".into()));
         }
         if zoned_date_time_unit_rank(options.largest) >= zoned_date_time_unit_rank("hour") {
-            return self.zoned_date_time_time_difference(p, native, &left, &other, &options);
+            return self.zoned_date_time_time_difference(p, direction, &left, &other, &options);
         }
         if !zoned_time_zones_equivalent(&left.time_zone, &other.time_zone) {
             return Err(self.range_error(p, "ZonedDateTime time zones do not match".into()));
@@ -30,28 +31,28 @@ impl Vm {
         if left.epoch_nanoseconds == other.epoch_nanoseconds {
             return self.make_temporal_duration(p, [0.0; TEMPORAL_DURATION_FIELDS]);
         }
-        self.zoned_date_time_calendar_difference(p, native, &left, &other, &options)
+        self.zoned_date_time_calendar_difference(p, direction, &left, &other, &options)
     }
 
     fn zoned_date_time_calendar_difference(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
+        direction: DifferenceDirection,
         left: &ZonedDateTimeRecord,
         right: &ZonedDateTimeRecord,
         options: &DifferenceOptions,
     ) -> Result<Value, JsError> {
-        if elapsed_time_is_authoritative(native, left, right, options) {
+        if elapsed_time_is_authoritative(direction, left, right, options) {
             // No calendar boundary is crossed before or after rounding;
             // elapsed time remains authoritative even during an overlap.
-            return self.zoned_date_time_time_difference(p, native, left, right, options);
+            return self.zoned_date_time_time_difference(p, direction, left, right, options);
         }
         if options.smallest == "nanosecond"
             && options.increment == MIN_ROUNDING_INCREMENT
             && self.zoned_date_time_difference_uses_local_endpoints(left, right)
         {
             return self
-                .zoned_date_time_calendar_difference_unrounded(p, native, left, right, options);
+                .zoned_date_time_calendar_difference_unrounded(p, direction, left, right, options);
         }
         let date_time_constructor = self.temporal_plain_date_time_constructor(p)?;
         let left_date_time =
@@ -59,14 +60,9 @@ impl Vm {
         let other_date_time =
             self.zoned_date_time_local_plain_date_time(p, date_time_constructor, right)?;
         let internal_options = self.zoned_local_difference_options(options)?;
-        let date_time_native = if native == Native::TemporalZonedDateTimeSince {
-            Native::TemporalPlainDateTimeSince
-        } else {
-            Native::TemporalPlainDateTimeUntil
-        };
         self.temporal_plain_date_time_difference(
             p,
-            date_time_native,
+            direction,
             left_date_time,
             &[other_date_time, internal_options],
         )
@@ -82,7 +78,7 @@ impl Vm {
         for (name, value) in [
             ("largestUnit", options.largest),
             ("smallestUnit", options.smallest),
-            ("roundingMode", options.rounding_mode.as_str()),
+            ("roundingMode", options.rounding_mode.name()),
         ] {
             let atom = self.intern_atom(name);
             let value = self.allocate_string(value.into());
@@ -102,7 +98,8 @@ impl Vm {
         left: &ZonedDateTimeRecord,
         right: &ZonedDateTimeRecord,
     ) -> bool {
-        let supports_iso_endpoints = matches!(left.calendar.as_str(), "iso8601" | "gregory");
+        let supports_iso_endpoints =
+            matches!(left.calendar, CalendarId::Iso8601 | CalendarId::Gregory);
         let uses_variable_offset = !left.time_zone.starts_with(['+', '-'])
             && quench_temporal::timezone_primary_name(&left.time_zone) != "UTC";
         let within_plain_date_time_range = [left.epoch_nanoseconds, right.epoch_nanoseconds]
@@ -114,17 +111,13 @@ impl Vm {
     fn zoned_date_time_calendar_difference_unrounded(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
+        direction: DifferenceDirection,
         left: &ZonedDateTimeRecord,
         right: &ZonedDateTimeRecord,
         options: &DifferenceOptions,
     ) -> Result<Value, JsError> {
         let (start, target) = (left, right);
-        let operation_sign = if native == Native::TemporalZonedDateTimeSince {
-            -1
-        } else {
-            1
-        };
+        let operation_sign = direction.sign();
         let (mut fields, endpoint_epoch) =
             self.zoned_date_time_date_difference(p, start, target, options)?;
         let residual = target
@@ -172,7 +165,7 @@ impl Vm {
             let intermediate = quench_temporal::add_iso_date(
                 end_date.into(),
                 (0, 0, 0, (-direction * correction) as i64),
-                true,
+                Overflow::Constrain,
             )
             .ok_or_else(|| self.range_error(p, "Invalid ZonedDateTime difference".into()))?;
             let endpoint = zoned_local_epoch_from_iso_fields(
@@ -211,7 +204,7 @@ impl Vm {
         p: &ResidualProgram,
         start: &ZonedDateTimeRecord,
         start_date: crate::temporal_date::IsoDate,
-        intermediate: quench_temporal::IsoDate,
+        intermediate: crate::temporal_date::IsoDate,
         options: &DifferenceOptions,
     ) -> Result<[f64; TEMPORAL_DURATION_FIELDS], JsError> {
         let days = quench_temporal::days_from_civil(intermediate)
@@ -236,7 +229,7 @@ impl Vm {
         p: &ResidualProgram,
         start: &ZonedDateTimeRecord,
         start_date: crate::temporal_date::IsoDate,
-        intermediate: quench_temporal::IsoDate,
+        intermediate: crate::temporal_date::IsoDate,
         days: i64,
         options: &DifferenceOptions,
     ) -> Result<(i64, i64, i64, i64), JsError> {
@@ -244,13 +237,13 @@ impl Vm {
             "year" | "month" => quench_intl::calendar_date_difference(
                 (start_date.year, start_date.month, start_date.day),
                 (intermediate.year, intermediate.month, intermediate.day),
-                &start.calendar,
+                start.calendar,
                 if options.largest == "year" {
                     quench_intl::CalendarDifferenceUnit::Years
                 } else {
                     quench_intl::CalendarDifferenceUnit::Months
                 },
-                quench_intl::CalendarDifferenceDirection::Until,
+                quench_intl::DifferenceDirection::Until,
             )
             .ok_or_else(|| self.range_error(p, "Invalid ZonedDateTime difference".into()))?,
             "week" => (
@@ -268,7 +261,7 @@ impl Vm {
 /// Whether a difference rounded to a time unit keeps the endpoints in the same calendar date
 /// after rounding, in which case the elapsed time is the answer.
 fn elapsed_time_is_authoritative(
-    native: Native,
+    direction: DifferenceDirection,
     left: &ZonedDateTimeRecord,
     right: &ZonedDateTimeRecord,
     options: &DifferenceOptions,
@@ -276,18 +269,14 @@ fn elapsed_time_is_authoritative(
     if zoned_date_time_unit_rank(options.smallest) < zoned_date_time_unit_rank("hour") {
         return false;
     }
-    let sign = if native == Native::TemporalZonedDateTimeSince {
-        -1
-    } else {
-        1
-    };
+    let sign = direction.sign();
     let quantum = zoned_date_time_unit_nanoseconds(options.smallest)
         .expect("validated time rounding unit")
         * options.increment;
     let rounded_delta = quench_temporal::round_temporal_nanoseconds(
         (right.epoch_nanoseconds - left.epoch_nanoseconds) * sign,
         quantum,
-        &options.rounding_mode,
+        options.rounding_mode,
     ) * quantum
         * sign;
     matches!(

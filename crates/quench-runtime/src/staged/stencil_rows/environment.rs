@@ -2,6 +2,8 @@
 //! the add and naming sites. Each row's operation is built here from the stencil's operands and run as
 //! the row's own family step.
 
+use crate::bytecode::Atom;
+use crate::staged::op_kind::KindGroup;
 use super::super::add::Edge;
 use super::super::object::Form;
 use super::super::steps::{step_names_of, step_of};
@@ -10,7 +12,7 @@ use crate::bytecode::Register;
 
 /// The depth-0 capture slot 0 read into `destination` (`LoadCapture`), run as its names step.
 #[inline(always)]
-pub(crate) fn step_capture_read_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+pub(crate) fn step_capture_read_of<KIND: KindGroup, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,
@@ -26,7 +28,7 @@ pub(crate) fn step_capture_read_of<const KIND: u16, S: NumericStage, F: NumericF
 
 /// The depth-0 capture slot 0 stored from `source` (`StoreCapture`), run as its names step.
 #[inline(always)]
-pub(crate) fn step_capture_store_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+pub(crate) fn step_capture_store_of<KIND: KindGroup, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     source: Register,
@@ -41,7 +43,7 @@ pub(crate) fn step_capture_store_of<const KIND: u16, S: NumericStage, F: Numeric
 
 /// The environment window's slot 0 read into `destination` (`LoadEnvLocal`), run as its names step.
 #[inline(always)]
-pub(crate) fn step_env_read_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+pub(crate) fn step_env_read_of<KIND: KindGroup, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,
@@ -56,7 +58,7 @@ pub(crate) fn step_env_read_of<const KIND: u16, S: NumericStage, F: NumericFrame
 /// The environment window's slot 0 stored from `source` (`StoreEnvLocal`; `initialize` where the store
 /// is the binding's declaration), run as its names step.
 #[inline(always)]
-pub(crate) fn step_env_store_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+pub(crate) fn step_env_store_of<KIND: KindGroup, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     source: Register,
@@ -77,7 +79,7 @@ pub(crate) fn step_env_store_of<const KIND: u16, S: NumericStage, F: NumericFram
 pub(crate) fn name_read_row(destination: Register) -> Operation<u64, ()> {
     Operation::LoadName {
         destination,
-        atom: 0,
+        atom: Atom::from_raw(0),
         site: 0,
         receiver: None,
         proof: (),
@@ -90,7 +92,7 @@ pub(crate) fn name_read_row(destination: Register) -> Operation<u64, ()> {
 pub(crate) fn global_write_row(source: Register) -> Operation<u64, ()> {
     Operation::GlobalWrite {
         source,
-        atom: 0,
+        atom: Atom::from_raw(0),
         site: 0,
         initialize: false,
     }
@@ -99,10 +101,9 @@ pub(crate) fn global_write_row(source: Register) -> Operation<u64, ()> {
 /// The add of `value` to `object` along `edge` (`AddSite`, `link` for a chained add), run as its step:
 /// whether the add was admitted.
 #[inline(always)]
-pub(crate) fn step_add_site_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+pub(crate) fn step_add_site_of<KIND: KindGroup, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
-    records: S::Word,
     object: S::Word,
     edge: Edge<S::Word>,
     link: Option<S::Word>,
@@ -110,7 +111,6 @@ pub(crate) fn step_add_site_of<const KIND: u16, S: NumericStage, F: NumericFrame
     value: S::Word,
 ) -> bool {
     let operation = Operation::AddSite {
-        records,
         object,
         edge,
         link,
@@ -126,17 +126,15 @@ pub(crate) fn step_add_site_of<const KIND: u16, S: NumericStage, F: NumericFrame
 /// The naming of `name` to the function word `function` along `naming` (`NamingSite`), run as its step:
 /// whether the name was written.
 #[inline(always)]
-pub(crate) fn step_naming_site_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+pub(crate) fn step_naming_site_of<KIND: KindGroup, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
-    records: S::Word,
     function: S::Word,
     naming: (Edge<S::Word>, S::Word),
     form: Form,
     name: S::Word,
 ) -> bool {
     let operation = Operation::NamingSite {
-        records,
         function,
         naming,
         form,

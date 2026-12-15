@@ -1,6 +1,6 @@
 use crate::bitset::{ConstBitSet, words_for};
 use crate::bytecode::{
-    FieldLayout, FieldLookup, FieldSite, Function, ImmediateLayout, ImmediateRole,
+    Atom, FieldLayout, FieldLookup, FieldSite, Function, ImmediateLayout, ImmediateRole,
     InstructionField, Op, Operand, Register, Superinstruction, WideInstruction,
 };
 
@@ -23,7 +23,9 @@ pub(super) use roots::live_masks;
 #[cfg(test)]
 pub(crate) use roots::mark_register_roots;
 pub(crate) use roots::{derive_entry_live_keeping, register_roots_from};
-use solve::LiveMask;
+mod mask_width;
+use mask_width::LiveMask;
+pub(crate) use mask_width::Narrow;
 pub(super) use solve::analyze_successors;
 pub use solve::{add_suspended_exception_roots, analyze_graph, analyze_wide_with};
 
@@ -44,7 +46,7 @@ pub fn register_dead(set: RegisterSet, register: usize) -> bool {
     register < RegisterSet::BITS as usize && !register_in(set, register)
 }
 
-pub(crate) type MethodSite = (u32, u16, Vec<Register>, Option<(u32, u16)>);
+pub(crate) type MethodSite = (Atom, u16, Vec<Register>, Option<(Atom, u16)>);
 
 /// The argument registers of each method site, by site index: the compiler's site specs, or
 /// a finished program's site table.
@@ -196,7 +198,7 @@ impl FixedTransfer {
         let mut index = 0;
         while index < InstructionField::ALL.len() {
             if fields.contains(index) {
-                set |= register_bit(instruction.field_value(InstructionField::ALL[index]));
+                set |= register_bit(Register::from_raw(instruction.field_value(InstructionField::ALL[index])));
             }
             index += 1;
         }
@@ -367,7 +369,7 @@ fn register_set(registers: impl Iterator<Item = Register>) -> RegisterSet {
 }
 
 fn field_register(instruction: WideInstruction, field: InstructionField) -> Register {
-    instruction.field_value(field)
+    Register::from_raw(instruction.field_value(field))
 }
 
 fn field_base(instruction: WideInstruction, fields: &[FieldSite]) -> RegisterSet {
@@ -405,9 +407,9 @@ fn method_arguments(
 }
 
 /// The registers `base..base + count` that the set covers, as `register_bit` of each.
-fn range(base: u16, count: u16) -> RegisterSet {
-    let start = u32::from(base).min(RegisterSet::BITS);
-    let end = (u32::from(base) + u32::from(count)).min(RegisterSet::BITS);
+fn range(base: Register, count: u16) -> RegisterSet {
+    let start = u32::from(base.raw()).min(RegisterSet::BITS);
+    let end = (u32::from(base.raw()) + u32::from(count)).min(RegisterSet::BITS);
     match end - start {
         0 => RegisterSet::default(),
         span => (RegisterSet::MAX >> (RegisterSet::BITS - span)) << start,
@@ -415,8 +417,8 @@ fn range(base: u16, count: u16) -> RegisterSet {
 }
 
 /// The set of `register` alone; empty past the set's width.
-pub fn register_bit(register: u16) -> RegisterSet {
-    RegisterSet::bit(usize::from(register))
+pub fn register_bit(register: Register) -> RegisterSet {
+    RegisterSet::bit(register.index())
 }
 
 #[cfg(test)]

@@ -12,6 +12,7 @@ use std::{
 use super::{fresh, ratios::PRECISION, row::Measured, row::Run};
 use crate::{
     config::Config,
+    ir::Ir,
     ir_budget::callgrind::{Dump, dumps},
     process,
 };
@@ -34,20 +35,20 @@ const AOT_DIRECTORY: &str = "callgrind-aot";
 const C_DIRECTORY: &str = "callgrind-c";
 
 /// One function's self instructions, by its callgrind name.
-type Costs = BTreeMap<String, u64>;
+type Costs = BTreeMap<String, Ir>;
 
 /// A residual function that has a C partner: its JS name, its instructions and the partner's.
 #[derive(Debug, PartialEq, Eq)]
 struct Paired {
     name: String,
-    aot: u64,
-    c: u64,
+    aot: Ir,
+    c: Ir,
 }
 
 impl Paired {
     /// The instructions the residual spends beyond its partner.
     fn excess(&self) -> i128 {
-        i128::from(self.aot) - i128::from(self.c)
+        i128::from(self.aot.0) - i128::from(self.c.0)
     }
 }
 
@@ -84,7 +85,8 @@ fn residuals(aot: &Costs) -> Costs {
     let mut residuals = Costs::new();
     for (symbol, count) in aot {
         if let Some(name) = js_name(symbol) {
-            *residuals.entry(name.to_owned()).or_default() += count;
+            let slot = residuals.entry(name.to_owned()).or_default();
+            *slot = *slot + *count;
         }
     }
     residuals
@@ -92,7 +94,7 @@ fn residuals(aot: &Costs) -> Costs {
 
 /// The residuals split by whether a C function pairs with them: paired ones by excess descending,
 /// unpaired ones by their count descending.
-fn split(residuals: &Costs, c: &Costs) -> (Vec<Paired>, Vec<(String, u64)>) {
+fn split(residuals: &Costs, c: &Costs) -> (Vec<Paired>, Vec<(String, Ir)>) {
     let mut paired = Vec::new();
     let mut unpaired = Vec::new();
     for (name, &aot) in residuals {
@@ -111,25 +113,27 @@ fn split(residuals: &Costs, c: &Costs) -> (Vec<Paired>, Vec<(String, u64)>) {
 }
 
 /// The C instructions of the distinct C functions the paired residuals pair with.
-fn c_paired_total(paired: &[Paired], c: &Costs) -> u64 {
+fn c_paired_total(paired: &[Paired], c: &Costs) -> Ir {
     let partners: BTreeSet<&str> = paired
         .iter()
         .filter_map(|row| partner(&row.name, c))
         .collect();
-    partners.into_iter().map(|name| c[name]).sum()
+    partners
+        .into_iter()
+        .fold(Ir::ZERO, |sum, name| sum + c[name])
 }
 
 /// `aot / c` at the ratio precision, or `-` when C spends nothing.
-fn ratio(aot: u64, c: u64) -> String {
-    if c == 0 {
+fn ratio(aot: Ir, c: Ir) -> String {
+    if c.0 == 0 {
         "-".to_owned()
     } else {
-        format!("{:.PRECISION$}x", aot as f64 / c as f64)
+        format!("{:.PRECISION$}x", aot.0 as f64 / c.0 as f64)
     }
 }
 
 /// The lines of one row's table: the top paired rows, the top unpaired rows, and the total.
-fn render(paired: &[Paired], unpaired: &[(String, u64)], c: &Costs) -> Vec<String> {
+fn render(paired: &[Paired], unpaired: &[(String, Ir)], c: &Costs) -> Vec<String> {
     let mut lines = Vec::new();
     for row in paired.iter().take(ROWS) {
         lines.push(format!(
@@ -144,8 +148,8 @@ fn render(paired: &[Paired], unpaired: &[(String, u64)], c: &Costs) -> Vec<Strin
     for (name, aot) in unpaired.iter().take(ROWS) {
         lines.push(format!("{COLUMN}{name} aot {aot} (no C function)"));
     }
-    let residual: u64 = paired.iter().map(|row| row.aot).sum::<u64>()
-        + unpaired.iter().map(|(_, aot)| aot).sum::<u64>();
+    let residual = paired.iter().fold(Ir::ZERO, |sum, row| sum + row.aot)
+        + unpaired.iter().fold(Ir::ZERO, |sum, (_, aot)| sum + *aot);
     lines.push(format!(
         "{COLUMN}residual functions {residual} Ir vs C paired functions {} Ir ({} rows paired, {} unpaired)",
         c_paired_total(paired, c),

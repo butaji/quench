@@ -274,9 +274,10 @@ pub fn call_window_tagged(
     registers.extend(
         (0..count)
             .filter_map(|offset| {
-                usize::from(base)
+                base.index()
                     .checked_add(offset)
                     .and_then(|register| u16::try_from(register).ok())
+                    .map(Register::from_raw)
             })
             .filter(|argument| {
                 moved_without_numeric_use(instructions, numeric_uses, offset, *argument)

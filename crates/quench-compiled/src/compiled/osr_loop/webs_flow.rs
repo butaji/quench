@@ -9,10 +9,10 @@ use record::*;
 /// The observations a compilation starts from, owned by the region's compile attempt: the
 /// holderless own-data field reads the native OSR reader may load directly, by region field index.
 pub struct Observation {
-    pub native_field_loads: Vec<Vec<NativeFieldLoad>>,
+    pub native_field_loads: Vec<Vec<std::rc::Rc<NativeFieldLoad>>>,
     /// The own entries of each store site whose receiver the region redefines
     /// (`LoopRegion::dynamic_field_stores`), by cache site: the shapes its in-place arms take.
-    pub store_loads: Vec<(u16, Vec<NativeFieldLoad>)>,
+    pub store_loads: Vec<(u16, Vec<std::rc::Rc<NativeFieldLoad>>)>,
     /// The type each register held where the compile began, by register (`Type::INT32` for an int32,
     /// `Type::NUMBER` for another Number, `Type::ANY` otherwise); a register past the end is `Type::ANY`.
     pub entry_types: Vec<Type>,
@@ -207,8 +207,7 @@ pub fn is_move_row(instruction: WideInstruction) -> bool {
 
 /// Whether `instruction` jumps on its register's truthiness, by its staged row.
 pub fn is_truthiness_row(instruction: WideInstruction) -> bool {
-    facts::jump_if_parts(crate::compiled::decoded(instruction).as_ref())
-        .is_some_and(|(_, _, truth)| truth == quench_runtime::staged::TruthRule::Coercive)
+    facts::jump_if_parts(crate::compiled::decoded(instruction).as_ref()).is_some()
 }
 
 /// The value register an instruction defines, numeric or tagged.

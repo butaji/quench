@@ -2,23 +2,23 @@
 //! names, read once here at derivation; the view keeps the forms, so `Vm::retire_placements` re-forms the record from them.
 use super::*;
 use crate::dispatch_fast::rewrite;
-use quench_runtime::staged::lifetime::Placement;
-use quench_runtime::vm::allocation_forms::{ALLOCATION_FORMS, form_index};
-use crate::dispatch_fast::lane_frame::{FLAG_ACTIVATION_FRAME, FLAG_STATIC_DATA};
+use quench_runtime::staged::lifetime::Placed;
+use quench_runtime::vm::allocation_forms::AllocationForms;
+use crate::dispatch_fast::lane_frame::FLAG_PLACED;
 
-/// The forms of opcode `$op`'s row (its object allocation): the collector's generic row, then the placed rows.
+/// The forms of opcode `$op`'s row (its object allocation): the collector's generic row, then the placed row. The placed
+/// row is selected by form only; its placement's action is the record's proof (`LaneView::placed_at`).
 macro_rules! forms_of {
     ($op:expr) => {
-        [
-            lane_row!(generated_row; $op as u16, ACC_NONE, FLAG_UNREAD),
-            lane_row!(generated_row; $op as u16, ACC_NONE, FLAG_ACTIVATION_FRAME),
-            lane_row!(generated_row; $op as u16, ACC_NONE, FLAG_STATIC_DATA),
-        ]
+        AllocationForms {
+            collector: lane_row!(generated_row; $op as u16, ACC_NONE, FLAG_UNREAD, false),
+            placed: lane_row!(generated_row; $op as u16, ACC_NONE, FLAG_PLACED, false),
+        }
     };
 }
 
 /// The forms of the object allocation opcode `op` (`MakeObject`, `MakeObject2`, `MakeObjectLiteral`), `None` for any other.
-fn allocation_forms_of(op: quench_runtime::bytecode::Op) -> Option<[LaneRow; ALLOCATION_FORMS]> {
+fn allocation_forms_of(op: quench_runtime::bytecode::Op) -> Option<AllocationForms> {
     use quench_runtime::bytecode::{OBJECT_LITERAL_ROW, OBJECT_PAIR, OBJECT_ROW};
     if op == OBJECT_ROW {
         Some(forms_of!(OBJECT_ROW))
@@ -35,9 +35,9 @@ impl<'a, 'live> Lane<'a, 'live> {
     /// Gives each allocating record the form its placement names, and keeps the forms for retirement. `placement`
     /// is read once per record here, the edge at which the form is chosen. A record that is no generic row of its
     /// opcode (fused, or flagged) keeps its row and is not placed.
-    pub(in crate::dispatch_fast::lane_view_derivation) fn specialize_allocations(
+    pub(in crate::dispatch_fast::lane_view_derivation) fn specialize_allocations<'p>(
         &mut self,
-        placement: &dyn Fn(u32) -> Placement,
+        placed: &dyn Fn(u32) -> Option<&'p Placed>,
     ) {
         for pc in 0..self.facts.decoded.len() {
             let instruction = self.facts.decoded[pc];
@@ -48,11 +48,16 @@ impl<'a, 'live> Lane<'a, 'live> {
                 continue;
             };
             let record = &mut self.scanned.records[pc];
-            if record.kind() != forms[0].kind() {
+            if record.kind() != forms.collector.kind() {
                 continue;
             }
-            rewrite::draft(record, forms[form_index(placement(pc as u32))], rewrite::Rule::Quicken);
-            self.spec.allocations.push((pc as u32, forms));
+            let pc = pc as u32;
+            let (row, entry) = forms.select(pc, placed(pc));
+            rewrite::draft(record, row, crate::dispatch_fast::proof::Rule::Quicken);
+            self.spec.allocations.push((pc, forms));
+            if let Some(entry) = entry {
+                self.spec.placements.push(entry);
+            }
         }
     }
 }

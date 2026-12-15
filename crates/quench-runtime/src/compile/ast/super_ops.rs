@@ -12,13 +12,19 @@ impl FunctionCompiler<'_, '_> {
         key: Register,
         receiver: Register,
     ) -> Register {
-        self.emit(Op::RequireObjectCoercible, 0, base, 0, 0);
+        self.emit(
+            Op::RequireObjectCoercible,
+            Register::from_raw(0),
+            base,
+            Register::from_raw(0),
+            0,
+        );
         let callee = self.load_name("\0quench:super-get");
         let this = self.literal(Constant::Undefined);
         let start = self.regs.next_reg;
         for argument in [base, key, receiver] {
             let slot = self.reg();
-            self.emit(Op::Move, slot, argument, 0, 0);
+            self.emit(Op::Move, slot, argument, Register::from_raw(0), 0);
         }
         let result = self.reg();
         self.emit(
@@ -27,7 +33,10 @@ impl FunctionCompiler<'_, '_> {
             callee,
             this,
             crate::bytecode::ImmediateLayout::call_immediate(
-                start, SUPER_GET_ARGUMENTS, false, false,
+                start,
+                SUPER_GET_ARGUMENTS,
+                false,
+                false,
             ),
         );
         result
@@ -46,7 +55,7 @@ impl FunctionCompiler<'_, '_> {
         let start = self.regs.next_reg;
         for argument in [base, key, value, receiver, strict] {
             let slot = self.reg();
-            self.emit(Op::Move, slot, argument, 0, 0);
+            self.emit(Op::Move, slot, argument, Register::from_raw(0), 0);
         }
         let result = self.reg();
         self.emit(
@@ -55,7 +64,10 @@ impl FunctionCompiler<'_, '_> {
             callee,
             this,
             crate::bytecode::ImmediateLayout::call_immediate(
-                start, SUPER_SET_ARGUMENTS, false, false,
+                start,
+                SUPER_SET_ARGUMENTS,
+                false,
+                false,
             ),
         );
     }
@@ -63,7 +75,13 @@ impl FunctionCompiler<'_, '_> {
     pub(super) fn super_base(&mut self) -> Register {
         if self.supers.home {
             let receiver = self.reg();
-            self.emit(Op::LoadThis, receiver, 0, 0, 0);
+            self.emit(
+                Op::LoadThis,
+                receiver,
+                Register::from_raw(0),
+                Register::from_raw(0),
+                0,
+            );
         }
         let home = if let Some(atom) = self.supers.home_atom {
             self.load_atom(atom)
@@ -77,7 +95,7 @@ impl FunctionCompiler<'_, '_> {
         let this = self.literal(Constant::Undefined);
         let start = self.regs.next_reg;
         let arg = self.reg();
-        self.emit(Op::Move, arg, home, 0, 0);
+        self.emit(Op::Move, arg, home, Register::from_raw(0), 0);
         let result = self.reg();
         self.emit(
             Op::Call,

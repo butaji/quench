@@ -60,9 +60,9 @@ impl ProgramStore {
     #[quench_macros::test_visible]
     /// Invalidates every lane view's bindings to shape IDs: compaction renumbered
     /// the IDs held by field hints and native own-field descriptors.
-    pub(in crate::vm) fn invalidate_shape_bindings(&self) {
+    pub(in crate::vm) fn invalidate_shape_bindings(&mut self) {
         for entry in self.programs.iter().flatten() {
-            entry.views_in_lane.invalidate_shape_bindings();
+            entry.views_in_lane.invalidate_shape_bindings(&mut self.codes);
         }
     }
 
@@ -77,27 +77,27 @@ impl ProgramStore {
     }
 
     /// Resets the hint of the record at `pc` of `function`'s lane view, in every program that derived one, to generic
-    /// (`rewrite::field_hint`, `Rule::Retire`): a field or by-name site whose fact retired.
+    /// (`rewrite::field_hint`, `Retire`): a field or by-name site whose fact retired.
     pub(in crate::vm) fn reset_field_hint(&self, function: u32, pc: u32) {
         for entry in self.programs.iter().flatten() {
             if let Some(view) = entry.views_in_lane.derived(function) {
-                crate::vm::rewrite::field_hint(view, pc, crate::vm::rewrite::Rule::Retire);
+                crate::vm::rewrite::field_hint::<crate::vm::rewrite::Retire>(view, pc, crate::vm::rewrite::UNCONDITIONAL);
             }
         }
     }
 
     /// `LaneView::reform_allocations` on `function`'s derived view of program `id`.
-    pub(in crate::vm) fn reform_allocations(
+    pub(in crate::vm) fn reform_allocations<'p>(
         &self,
         id: ProgramId,
         function: u32,
-        placement: &dyn Fn(u32) -> crate::staged::lifetime::Placement,
+        placed: &dyn Fn(u32) -> Option<&'p crate::staged::lifetime::Placed>,
     ) {
         let Some(entry) = self.entry_in_lane(id) else {
             return;
         };
         if let Some(view) = entry.views_in_lane.derived(function) {
-            view.reform_allocations(placement);
+            view.reform_allocations(placed);
         }
     }
 
@@ -112,14 +112,14 @@ impl ProgramStore {
     }
 
     /// `LaneView::rewrite_rows` on every lane view of every program.
-    pub(in crate::vm) fn rewrite_lane_rows(
+    pub(in crate::vm) fn rewrite_lane_rows<R: crate::vm::rewrite::RuleSite>(
         &self,
         map: &impl Fn(crate::vm::engine_types::RowKind) -> Option<crate::vm::engine_types::LaneRow>,
-        rule: crate::vm::rewrite::Rule,
+        assumed: quench_rows::guard::Assumes<R::Needs>,
     ) {
         for entry in self.programs.iter().flatten() {
             for view in entry.views_in_lane.arena.borrow().iter().flatten() {
-                view.rewrite_rows(map, rule);
+                view.rewrite_rows::<R>(map, assumed);
             }
         }
     }
@@ -160,6 +160,7 @@ impl ProgramStore {
             &crate::bytecode::Function,
             &[Value],
             crate::bytecode::ProgramKind,
+            bool,
             &dyn Fn() -> Option<&'s std::rc::Rc<crate::compile::liveness::RegisterMasks>>,
             &[crate::bytecode::FieldSite],
         ) -> crate::vm::engine_types::LaneView,
@@ -220,6 +221,7 @@ impl ProgramStore {
             &crate::bytecode::Function,
             &[Value],
             crate::bytecode::ProgramKind,
+            bool,
             &dyn Fn() -> Option<&'s std::rc::Rc<crate::compile::liveness::RegisterMasks>>,
             &[crate::bytecode::FieldSite],
         ) -> crate::vm::engine_types::LaneView,
@@ -244,6 +246,7 @@ impl ProgramStore {
             &crate::bytecode::Function,
             &[Value],
             crate::bytecode::ProgramKind,
+            bool,
             &dyn Fn() -> Option<&'s std::rc::Rc<crate::compile::liveness::RegisterMasks>>,
             &[crate::bytecode::FieldSite],
         ) -> crate::vm::engine_types::LaneView,
@@ -258,6 +261,7 @@ impl ProgramStore {
             code,
             &entry.constants,
             entry.residual.kind,
+            entry.residual.key_rule == crate::bytecode::KeyRule::TypedValue,
             &live,
             &entry.residual.field_sites,
         );
@@ -275,6 +279,7 @@ impl ProgramStore {
             &crate::bytecode::Function,
             &[Value],
             crate::bytecode::ProgramKind,
+            bool,
             &[crate::bytecode::FieldSite],
         ) -> Option<crate::vm::engine_types::LaneView>,
     ) -> Option<*const crate::vm::engine_types::LaneView> {
@@ -284,6 +289,7 @@ impl ProgramStore {
             code,
             &entry.constants,
             entry.residual.kind,
+            entry.residual.key_rule == crate::bytecode::KeyRule::TypedValue,
             &entry.residual.field_sites,
         )?;
         Some(entry.views_in_lane.store(view).as_ptr().cast_const())

@@ -1,4 +1,5 @@
 //! Unix domain socket paths: listen, connect and the path lifecycle.
+use crate::modules::handle_state::RefState;
 use super::*;
 
 #[cfg(unix)]
@@ -57,7 +58,7 @@ pub(super) fn connect_local(
         id,
         ConnectingSocket {
             completion: ConnectCompletion::NativeRequest(receiver),
-            referenced: true,
+            referenced: RefState::Referenced,
             protocol: SocketProtocol::Local,
             options: TcpOptions::default(),
             read_demand: ReadDemand::Active,

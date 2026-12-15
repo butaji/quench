@@ -1,5 +1,7 @@
 //! Opcode selection and the runtime entry points for a whole operation family.
+use crate::staged::op_kind::{KindGroup, kind_group};
 use super::*;
+use crate::staged::Arenas;
 
 /// The part of `step` a row of one opcode can reach (`row_step`): a tier instantiating one handler
 /// per opcode compiles only that part, chosen by an `if const` on the opcode, rather than every
@@ -98,7 +100,7 @@ const fn literal_row_step(op: Op) -> RowStep {
 /// `step` of a literal row (`RowStep::Literal`): an allocation or an array element definition over the
 /// frame's allocation capability; any other operation is unresolved.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
-pub fn step_literal<S: Stage, F: AllocationFrame<S>>(
+pub fn step_literal<S: ArenaStage, F: AllocationFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -150,17 +152,19 @@ const fn value_row_step(op: Op) -> RowStep {
 /// `step_keyed` of an element row (`Decoder::Element`): the element capability (`ElementFrame`) alone, which a
 /// frame holding no host steps answers.
 #[inline(always)]
-pub fn step_element<S: NumericStage, F: ElementFrame<S>>(
+pub fn step_element<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
-    super::element_rows::step_of::<{ super::op_kind::ANY }, S, F>(stage, frame, operation)
+    super::element_rows::step_of::<super::op_kind::Any_, S, F>(stage, frame, operation)
 }
+
+kind_group!(WasmJumps_ = super::op_kind::kind_types::WasmJump_, super::op_kind::kind_types::BranchTable_);
 
 /// `step` of a Wasm i32 jump row (`RowStep::WasmJump`).
 #[inline(always)]
-fn step_wasm_jump_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+fn step_wasm_jump_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -168,17 +172,56 @@ fn step_wasm_jump_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
     match operation {
         Operation::WasmJump(jump) => admitted_arm!(
             KIND,
-            &[super::op_kind::WASM_JUMP],
+            super::op_kind::kind_types::WasmJump_,
             super::wasm_jump::step(stage, frame, jump)
         ),
         Operation::BranchTable(table) => admitted_arm!(
             KIND,
-            &[super::op_kind::BRANCH_TABLE],
+            super::op_kind::kind_types::BranchTable_,
             super::wasm_jump::branch_table(stage, frame, table)
         ),
-        _ => excluded_arm!(
+        Operation::Move { .. } | Operation::LoadConst { .. } | Operation::LoadLocalPlain { .. } |
+        Operation::StoreLocalPlain { .. } | Operation::LoadLocalChecked { .. } |
+        Operation::StoreLocalChecked { .. } | Operation::InitializeLocal { .. } |
+        Operation::Jump { .. } | Operation::CountedLoop(_) | Operation::JumpIf { .. } | Operation::LoadThis { .. } |
+        Operation::LoadCallee { .. } | Operation::Number { .. } |
+        Operation::RequireObjectCoercible { .. } | Operation::RequireIteratorResult { .. } |
+        Operation::LogicalNot { .. } | Operation::TypeofIndex { .. } |
+        Operation::TypeofTest { .. } | Operation::TypeofString { .. } |
+        Operation::IndexWrite { .. } | Operation::AddSite { .. } | Operation::NamingSite { .. } |
+        Operation::InstanceOf { .. } | Operation::DirectArray { .. } |
+        Operation::ArrayLength { .. } | Operation::TypedLength { .. } |
+        Operation::ArrayAppend { .. } | Operation::Allocate { .. } |
+        Operation::SuperConstArrayObject2 { .. } | Operation::DefineElement { .. } |
+        Operation::Safepoint { .. } | Operation::GuardIdentity { .. } |
+        Operation::GuardRealm { .. } | Operation::GuardDeclared { .. } |
+        Operation::GuardPrototype { .. } | Operation::GuardShape { .. } |
+        Operation::GuardStores { .. } | Operation::BackEdge { .. } |
+        Operation::IndexSetHelper { .. } | Operation::LoadName { .. } | Operation::Void { .. } |
+        Operation::Unary { .. } | Operation::PropertyKey { .. } | Operation::Equality { .. } |
+        Operation::Binary { .. } | Operation::LoadEnvLocal { .. } |
+        Operation::StoreEnvLocal { .. } | Operation::ArgumentsLength { .. } |
+        Operation::ArgumentGet { .. } | Operation::CloneEnv { .. } |
+        Operation::GlobalTypeof { .. } | Operation::SetFunctionName { .. } |
+        Operation::GlobalWrite { .. } | Operation::GlobalLexicalLoad { .. } |
+        Operation::GlobalLexicalStore { .. } | Operation::Protocol { .. } |
+        Operation::ForInNext { .. } | Operation::EnumeratedGet { .. } |
+        Operation::FieldStoreMiss { .. } | Operation::IteratorCleanupPush { .. } |
+        Operation::IteratorCleanupPop { .. } | Operation::StringCaseIndex { .. } |
+        Operation::Suspend { .. } | Operation::Nop { .. } | Operation::GetField { .. } |
+        Operation::SetField { .. } | Operation::StoreField { .. } |
+        Operation::FieldGetHost { .. } | Operation::FieldAdd { .. } | Operation::Delete { .. } |
+        Operation::IndexGetHost { .. } | Operation::Call { .. } | Operation::SpreadCall { .. } |
+        Operation::SuperCall { .. } | Operation::Return { .. } | Operation::Throw { .. } |
+        Operation::ElementRead { .. } | Operation::ElementReadOperand { .. } |
+        Operation::IncDecLocal { .. } | Operation::ElementWrite { .. } |
+        Operation::LoadCapture { .. } | Operation::StoreCapture { .. } |
+        Operation::CompareJump { .. } | Operation::WasmFloat { .. } | Operation::WasmInt { .. } |
+        Operation::WasmState { .. } |
+        Operation::WasmAccess { .. } | Operation::WasmVector { .. } | Operation::Prologue { .. } |
+        Operation::BodyEntry { .. } => excluded_arm!(
             KIND,
-            &[super::op_kind::WASM_JUMP, super::op_kind::BRANCH_TABLE],
+            WasmJumps_,
             Step::Unresolved
         ),
     }
@@ -191,12 +234,12 @@ macro_rules! family_steps {
     ($($entry:ident: $frame:ident => $step:ident),+ $(,)?) => {$(
         #[doc = concat!("Run `", stringify!($step), "` for any operation kind.")]
         #[cfg_attr(not(quench_unoptimized), inline(always))]
-        pub fn $entry<S: NumericStage, F: $frame<S>>(
+        pub fn $entry<S: NumericStage + ArenaStage, F: $frame<S>>(
             stage: &mut S,
             frame: &mut F,
             operation: Operation<S::Word, S::Proof>,
         ) -> Step<S::Word, F::Control> {
-            $step::<{ super::op_kind::ANY }, S, F>(stage, frame, operation)
+            $step::<super::op_kind::Any_, S, F>(stage, frame, operation)
         }
     )+};
 }
@@ -224,8 +267,8 @@ macro_rules! wasm_steps {
     ($($entry:ident: $variant:ident => $module:ident),+ $(,)?) => {$(
         #[doc = concat!("Run a `", stringify!($variant), "` row on the concrete stage.")]
         #[cfg_attr(not(quench_unoptimized), inline(always))]
-        pub fn $entry<F: WasmFrame<Concrete>>(
-            stage: &mut Concrete,
+        pub fn $entry<F: WasmFrame<Concrete<Arenas>>>(
+            stage: &mut Concrete<Arenas>,
             frame: &mut F,
             operation: Operation<u64, ()>,
         ) -> Step<u64, F::Control> {

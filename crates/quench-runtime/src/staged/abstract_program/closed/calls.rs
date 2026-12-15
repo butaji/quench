@@ -5,7 +5,8 @@ use crate::bytecode::KeyRule;
 use crate::staged::abstract_frame::{Access, Snapshot};
 use crate::staged::abstract_host::HostObject;
 use crate::staged::abstract_objects::{Objects, undefined};
-use crate::staged::abstract_program::{Count, Passed, Solution, entered};
+use crate::staged::abstract_calls::{Passed, entered};
+use crate::staged::abstract_program::{Count, Solution};
 use crate::staged::host_rows::HostRow;
 use crate::staged::{Allocation, CallOperation, Invocation};
 use std::ops::ControlFlow;
@@ -44,11 +45,15 @@ impl Execution<'_> {
             listed: args.map(|r| run.frame.slot(r)).collect(),
             rest: undefined(),
         };
+        let set = super::super::ProgramSet::single(self.program, self.context);
+        let mut calls = super::super::Calls::new(set.function_count(), true);
         let mut frame = entered(
             &mut run.stage,
-            self.program,
+            &set,
+            &mut calls,
             (Slot::ANY, &passed),
             body.source,
+            None,
         );
         frame.constants = body.entries.first()?.as_ref()?.constants.clone();
         Some(frame)
@@ -75,8 +80,16 @@ impl Execution<'_> {
             return None;
         };
         store.visited.insert_growing(target as usize);
-        let row = Row::decode_projected(ins, self.context, ((), ()), true)?;
-        let Row::Call(CallOperation::Site(site)) = row.projected(Some(before)) else {
+        let row = Row::decode_projected(ins, self.context, (|| (), ()), true)?;
+        let row = match (before.arguments, row.gathered_call()) {
+            (Some(arguments), Some((call, destination))) => {
+                let (mut site, _) = call.applied(destination)?;
+                site.arguments = arguments;
+                Row::Call(CallOperation::Site(site))
+            }
+            _ => row
+        };
+        let Row::Call(CallOperation::Site(site)) = row.specialized(before.effect) else {
             return None;
         };
         register_call(site)?;
@@ -84,7 +97,7 @@ impl Execution<'_> {
         if site.returns || ins.returns_from_frame() {
             return Some(ControlFlow::Break(result));
         }
-        *run.frame.slots.get_mut(usize::from(site.result))? = result;
+        *run.frame.slots.get_mut((site.result).index())? = result;
         Some(ControlFlow::Continue(()))
     }
 
@@ -126,7 +139,7 @@ impl Execution<'_> {
         pc: usize,
         destination: Register,
     ) -> Option<Row> {
-        let slot = after.before.get(pc + 1)?.as_ref()?.slots[usize::from(destination)];
+        let slot = after.before.get(pc + 1)?.as_ref()?.slots[(destination).index()];
         let captured = match self.facts.host_value(slot) {
             Some(
                 host @ (HostObject::Globals | HostObject::Operation(_, HostRow::ExactUnary(_))),
@@ -138,7 +151,7 @@ impl Execution<'_> {
                 Slot::of_type(Type::language(ValueType::Function))
             }
         };
-        run.frame.slots[usize::from(destination)] = captured;
+        run.frame.slots[(destination).index()] = captured;
         Some(Row::Nop)
     }
 
@@ -170,7 +183,7 @@ impl Execution<'_> {
             return None;
         }
         let site = Invocation::of(ins, self.context)?;
-        let callee = before.slots[usize::from(register_call(site)?)];
+        let callee = before.slots[register_call(site)?.index()];
         let host @ HostObject::Operation(_, HostRow::SetDescriptor { .. }) =
             self.facts.host_value(callee)?
         else {
@@ -191,10 +204,12 @@ impl Execution<'_> {
         {
             return None;
         }
+        let set = super::super::ProgramSet::single(self.program, self.context);
+        let source = run.frame.at.0;
         let operation = run.stage.host_object(host);
         let (Effect::Alias(_), result) =
             run.frame
-                .host_call(&mut run.stage, self.program, operation, &site, &args)?
+                .host_call(&mut run.stage, &set, source, operation, &site, &args)?
         else {
             return None;
         };
@@ -220,11 +235,13 @@ impl Execution<'_> {
             .arguments
             .registers(&self.program.method_arguments)
             .next()?;
+        let set = super::super::ProgramSet::single(self.program, self.context);
+        let source = run.frame.at.0;
         let operation = run.stage.host_object(host);
         let primary = run.frame.slot(first);
         let (effect, _) =
             run.frame
-                .host_call(&mut run.stage, self.program, operation, &site, &[primary])?;
+                .host_call(&mut run.stage, &set, source, operation, &site, &[primary])?;
         matches!(effect, Effect::Alias(_) | Effect::Constant(_))
             .then(|| row.specialized(Some(effect)))
     }
@@ -253,7 +270,7 @@ impl Execution<'_> {
         }
         store.put(&run.stage, args)?;
         run.stage.keyed_store(target, key, value);
-        run.frame.slots[usize::from(site.result)] = undefined();
+        run.frame.slots[(site.result).index()] = undefined();
         Some(Row::Nop)
     }
 
@@ -267,7 +284,7 @@ impl Execution<'_> {
     ) -> Option<Row> {
         let snapshot = body.before[pc].as_ref()?;
         let callee = match snapshot.effect? {
-            Effect::Math { .. } => snapshot.slots[usize::from(register_call(site)?)],
+            Effect::Math { .. } => snapshot.slots[register_call(site)?.index()],
             Effect::Callee(callee) => callee,
             _ => return None,
         };
@@ -291,7 +308,7 @@ impl Execution<'_> {
         }
         if matches!(run.memory, Memory::Objects(_)) {
             if let Row::LoadName { destination, .. } = row {
-                let slot = body.before.get(pc + 1)?.as_ref()?.slots[usize::from(destination)];
+                let slot = body.before.get(pc + 1)?.as_ref()?.slots[(destination).index()];
                 let HostObject::Operation(
                     _,
                     HostRow::PackTrailingReturns | HostRow::AppendTrailing,
@@ -364,7 +381,7 @@ impl Execution<'_> {
         if ins.returns_no_values() {
             return Some(ControlFlow::Break(undefined()));
         }
-        let row = Row::decode_projected(ins, self.context, ((), ()), true)?;
+        let row = Row::decode_projected(ins, self.context, (|| (), ()), true)?;
         if let Some(trace) = recording {
             trace.observe(run, row, effect)?;
         }
@@ -419,7 +436,7 @@ impl Execution<'_> {
             return None;
         }
         let mut stage = Abstract::default();
-        stage.objects = Objects::of(self.program);
+        stage.objects = Objects::of(&super::super::ProgramSet::single(self.program, self.context));
         let mut frame = Run::initial(entry);
         frame.slots[0] = Slot {
             value: stage.allocate((body.source, 0), Allocation::Empty),

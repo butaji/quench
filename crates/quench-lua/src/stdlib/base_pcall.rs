@@ -1,9 +1,9 @@
 //! Yieldable bytecode implementations of Lua 5.4 `pcall`, `xpcall`, and `ipairs` iterator.
 
-use crate::compiler::compile_chunk;
+use crate::compiler::{Helper, compile_chunk};
 use quench_runtime::bytecode::{
     Atom, CallResult, CodeBuffer, FunctionDraft, GlobalBody, Handler, KeyRule, ProgramBuilder,
-    ThrownValueSlot, Window,
+    Register, ThrownValueSlot, Window,
 };
 use quench_runtime::bytecode::{Emit as _, Operations as _};
 use quench_runtime::{NativeContext, RootId, RootedError};
@@ -40,17 +40,17 @@ return function(t, i)
   end
 end
 "#;
-    let program = compile_chunk(ipairs_src, "=(ipairs)").map_err(RootedError::host)?;
+    let program = compile_chunk(ipairs_src, "=(ipairs)").map_err(|err| RootedError::host(err.to_string()))?;
     let factory = cx.instantiate_program(program)?;
     let undef = cx.undefined();
     cx.call_rooted(factory, undef, &[])
 }
 
-const REG_CALLEE: u16 = 0;
-const REG_THIS: u16 = 1;
-const REG_ARG0: u16 = 2;
-const REG_RES_OR_ERR: u16 = 3;
-const RET_CALL_ARG_BASE: u16 = 2;
+const REG_CALLEE: Register = Register::from_raw(0);
+const REG_THIS: Register = Register::from_raw(1);
+const REG_ARG0: Register = Register::from_raw(2);
+const REG_RES_OR_ERR: Register = Register::from_raw(3);
+const RET_CALL_ARG_BASE: Register = Register::from_raw(2);
 const RET_CALL_ARG_COUNT: u16 = 2;
 const PCALL_PARAMS: u16 = 2;
 const PCALL_LOCALS: u16 = 2;
@@ -60,9 +60,9 @@ const PCALL_TRY_END: u32 = 4;
 const PCALL_CATCH_PC: u32 = 8;
 const XPCALL_VARARG_LOCAL: u32 = 2;
 const XPCALL_MSGH_LOCAL: u32 = 1;
-const XPCALL_MSGH_ERR_REG: u16 = 4;
-const XPCALL_MSGH_ARG_BASE: u16 = 4;
-const XPCALL_ERR_ERR_REG: u16 = 5;
+const XPCALL_MSGH_ERR_REG: Register = Register::from_raw(4);
+const XPCALL_MSGH_ARG_BASE: Register = Register::from_raw(4);
+const XPCALL_ERR_ERR_REG: Register = Register::from_raw(5);
 const XPCALL_PARAMS: u16 = 3;
 const XPCALL_LOCALS: u16 = 3;
 const XPCALL_REGS: u16 = 6;
@@ -85,7 +85,7 @@ fn emit_ret_call(c: &mut CodeBuffer, site: u16, atom: Atom, cu: u32, flag_const:
     );
 }
 
-fn make_catch(start: u32, end: u32, target: u32, reg: u16) -> Handler {
+fn make_catch(start: u32, end: u32, target: u32, reg: Register) -> Handler {
     Handler {
         start,
         end,
@@ -123,8 +123,8 @@ fn pcall(b: &mut ProgramBuilder) -> FunctionDraft {
 fn emit_pcall_body(b: &mut ProgramBuilder, c: &mut CodeBuffer) {
     let (cu, ct, cf) = (b.const_undefined(), b.const_bool(true), b.const_bool(false));
     let (a_ret, a_ret_tail) = (
-        b.intern("\0host:qlua_ret"),
-        b.intern("\0host:qlua_ret_tail"),
+        b.intern(Helper::Ret.binding()),
+        b.intern(Helper::RetTail.binding()),
     );
     let (s1, s2) = (b.next_cache_site(), b.next_cache_site());
     c.emit_load_local(REG_CALLEE, 0, 0, 0);
@@ -175,8 +175,8 @@ fn emit_xpcall_body(b: &mut ProgramBuilder, c: &mut CodeBuffer) {
     let (cu, ct, cf) = (b.const_undefined(), b.const_bool(true), b.const_bool(false));
     let cerr = b.const_str("error in error handling");
     let (a_ret, a_ret_tail) = (
-        b.intern("\0host:qlua_ret"),
-        b.intern("\0host:qlua_ret_tail"),
+        b.intern(Helper::Ret.binding()),
+        b.intern(Helper::RetTail.binding()),
     );
     let (s1, s2, s3) = (
         b.next_cache_site(),

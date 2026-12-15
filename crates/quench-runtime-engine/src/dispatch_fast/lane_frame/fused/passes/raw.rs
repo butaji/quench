@@ -14,7 +14,7 @@ pub(super) fn chain_link_raw(
     keyed: bool,
 ) -> bool {
     let (first, second) = (&records[producer], &records[producer + 1]);
-    let names = |field: u16| Operand(field).register_index() == Some(first.a);
+    let names = |field: u16| Operand(field).register_index() == Some(Register::from_raw(first.a));
     let dead_after = || {
         live.and_then(|masks| masks.get(producer + AFTER_PAIR))
             .is_some_and(|after| {
@@ -32,8 +32,8 @@ pub(super) fn chain_link_raw(
 /// plain increment and element read rows (`plain_row`), at any flag. Neither jumps nor calls, and a
 /// jump row or a call row never matches these two opcodes' plain rows.
 fn passed_row(kind: RowKind) -> bool {
-    plain_row(kind, quench_runtime::staged::INC_DEC_ROW)
-        || plain_row(kind, quench_runtime::staged::ELEMENT_READ_ROW)
+    plain_row(kind, quench_runtime::bytecode::index::INC_DEC)
+        || plain_row(kind, quench_runtime::bytecode::index::GET_INDEX)
 }
 
 /// The jump targets of a function's decoded instructions, where it has raw results (`raw_results`: no handler in the
@@ -93,7 +93,7 @@ pub(super) fn raw_out_link(
     let next = &records[consumer];
     let reads = [next.b, next.c]
         .into_iter()
-        .any(|field| Operand(field).register_index() == Some(register));
+        .any(|field| Operand(field).register_index() == Some(Register::from_raw(register)));
     reads
         && number_binary_row(next.kind())
         && !super::super::super::uses_plain_operator_row(next.kind(), decoded[consumer])
@@ -113,7 +113,7 @@ fn raw_pass_consumer(
     register: u16,
     producer: usize,
 ) -> Option<usize> {
-    let names = |field: u16| field == register || Operand(field).register_index() == Some(register);
+    let names = |field: u16| field == register || Operand(field).register_index() == Some(Register::from_raw(register));
     let names_record =
         |record: &RecordDraft| names(record.a) || names(record.b) || names(record.c);
     let mut consumer = producer + 1;
@@ -132,10 +132,10 @@ fn raw_pass_consumer(
     }
 }
 
-/// Whether `kind` is a plain Number binary row's (`staged::BINARY_ROW`, `NUMERIC_ADD_ROW`, `NUMERIC_MULTIPLY_ROW`):
+/// Whether `kind` is a plain Number binary row's (`quench_runtime::bytecode::index::BINARY`, `quench_runtime::bytecode::index::NUMERIC_ADD`, `quench_runtime::bytecode::index::NUMERIC_MULTIPLY`):
 /// the rows a raw result may feed (`raw_out_link`).
 fn number_binary_row(kind: RowKind) -> bool {
-    plain_row(kind, quench_runtime::staged::BINARY_ROW)
-        || plain_row(kind, quench_runtime::staged::NUMERIC_ADD_ROW)
-        || plain_row(kind, quench_runtime::staged::NUMERIC_MULTIPLY_ROW)
+    plain_row(kind, quench_runtime::bytecode::index::BINARY)
+        || plain_row(kind, quench_runtime::bytecode::index::NUMERIC_ADD)
+        || plain_row(kind, quench_runtime::bytecode::index::NUMERIC_MULTIPLY)
 }

@@ -140,9 +140,11 @@ impl RealmIntrinsicObjects {
             self.global,
             RegExpIntrinsics::new(self.regexp_constructor, self.regexp_prototype),
         );
-        intrinsics
-            .intl_segmenter_prototypes
-            .insert(self.global, self.segmenter_prototype);
+        intrinsics.set_intl(
+            self.global,
+            quench_runtime::vm::IntlIntrinsic::SegmenterPrototype,
+            self.segmenter_prototype,
+        );
     }
 
     fn assert_registered(self, vm: &Vm) {
@@ -168,8 +170,11 @@ impl RealmIntrinsicObjects {
             Some((self.regexp_constructor, self.regexp_prototype))
         );
         assert_eq!(
-            intrinsics.intl_segmenter_prototypes.get(&self.global),
-            Some(&self.segmenter_prototype)
+            intrinsics.intl(
+                self.global,
+                quench_runtime::vm::IntlIntrinsic::SegmenterPrototype,
+            ),
+            Some(self.segmenter_prototype)
         );
     }
 }

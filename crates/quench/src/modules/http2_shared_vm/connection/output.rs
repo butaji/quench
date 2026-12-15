@@ -15,11 +15,15 @@ impl Connection {
                 max_concurrent_streams: ASSUMED_PEER_MAX_CONCURRENT_STREAMS,
                 ..Settings::INITIAL
             },
-            remote_settings_received: false,
+            remote_settings: PeerSettings::Assumed,
             encoder: Encoder::new(),
             decoder: Decoder::new(),
             input: Vec::new(),
-            awaiting_preface: role == Role::Server,
+            preface: if role == Role::Server {
+                Preface::Awaiting
+            } else {
+                Preface::Received
+            },
             output: Vec::new(),
             streams: FxHashMap::default(),
             opened: Vec::new(),
@@ -33,8 +37,7 @@ impl Connection {
             recv_unacked: 0,
             block: None,
             pings: VecDeque::new(),
-            goaway_sent: false,
-            terminated: false,
+            shutdown: Shutdown::Open,
             events: Vec::new(),
         };
         if role == Role::Client {
@@ -66,7 +69,7 @@ impl Connection {
 
     /// Whether `take_output` would yield bytes: queued frames, or DATA the windows allow.
     pub(in crate::modules::http2_shared_vm) fn wants_write(&self) -> bool {
-        !self.terminated
+        !self.shutdown.terminated()
             && (!self.output.is_empty()
                 || self
                     .streams
@@ -111,7 +114,7 @@ impl Connection {
         last_stream: u32,
         data: &[u8],
     ) {
-        if self.terminated {
+        if self.shutdown.terminated() {
             return;
         }
         let last = if last_stream == 0 {
@@ -124,18 +127,18 @@ impl Connection {
         payload.extend_from_slice(&code.to_be_bytes());
         payload.extend_from_slice(data);
         frame::write(&mut self.output, Kind::Goaway, 0, 0, &payload);
-        self.goaway_sent = true;
+        self.shutdown.send_goaway();
     }
 
     /// End the connection with a final GOAWAY. Like nghttp2's terminating GOAWAY it is sent
     /// ahead of the frames still queued, which are then never sent.
     pub(in crate::modules::http2_shared_vm) fn terminate(&mut self, code: u32) {
-        if self.terminated {
+        if self.shutdown.terminated() {
             return;
         }
         self.output.clear();
         self.goaway(code, 0, &[]);
-        self.terminated = true;
+        self.shutdown.terminate();
     }
 
     pub(in crate::modules::http2_shared_vm) fn set_next_stream_id(&mut self, id: u32) {
@@ -187,11 +190,11 @@ impl Connection {
     }
 
     pub(in crate::modules::http2_shared_vm) fn connection_error(&mut self, code: ErrorCode) {
-        if self.terminated {
+        if self.shutdown.terminated() {
             return;
         }
         self.goaway(code as u32, 0, &[]);
-        self.terminated = true;
+        self.shutdown.terminate();
         self.events
             .push(Event::ConnectionError { code: code as u32 });
     }

@@ -33,8 +33,8 @@ pub(super) fn compare_outcomes(a: &Outcomes, b: &Outcomes, c: &Outcomes) -> Stri
 /// differences; returns 1 when the outcomes differ, else 0.
 fn individual_vs_sequential(
     key: &Path,
-    oa: &Option<TestOutcome>,
-    ob: &Option<TestOutcome>,
+    oa: &Option<Verdict>,
+    ob: &Option<Verdict>,
     sample_lines: &mut Vec<String>,
 ) -> usize {
     if oa == ob {
@@ -55,8 +55,8 @@ fn individual_vs_sequential(
 /// differences; returns 1 when the outcomes differ, else 0.
 fn individual_vs_parallel(
     key: &Path,
-    oa: &Option<TestOutcome>,
-    oc: &Option<TestOutcome>,
+    oa: &Option<Verdict>,
+    oc: &Option<Verdict>,
     sample_lines: &mut Vec<String>,
 ) -> usize {
     if oa == oc {
@@ -77,8 +77,8 @@ fn individual_vs_parallel(
 /// differences; returns 1 when the outcomes differ, else 0.
 fn sequential_vs_parallel(
     key: &Path,
-    ob: &Option<TestOutcome>,
-    oc: &Option<TestOutcome>,
+    ob: &Option<Verdict>,
+    oc: &Option<Verdict>,
     sample_lines: &mut Vec<String>,
 ) -> usize {
     if ob == oc {
@@ -126,6 +126,6 @@ fn divergence_report(
     report
 }
 
-fn to_map(pairs: &[(PathBuf, TestOutcome)]) -> HashMap<PathBuf, TestOutcome> {
+fn to_map(pairs: &[(PathBuf, Verdict)]) -> HashMap<PathBuf, Verdict> {
     pairs.iter().cloned().collect()
 }

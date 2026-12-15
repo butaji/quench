@@ -2,7 +2,9 @@
 //! and the environment and object stores, each the heap's own tracked mutation.
 
 use super::*;
+use crate::bytecode::Register;
 use crate::heap::ArrayObject;
+use crate::heap::mutation::WideView;
 
 /// More heap writes a tier makes, each the heap's own tracked mutation.
 impl Vm {
@@ -33,10 +35,10 @@ impl Vm {
     pub fn prove_array_storage(
         &mut self,
         proofs: &mut crate::heap::ArrayStorageProofs,
-        register: u16,
+        register: Register,
         base: Value,
     ) -> bool {
-        self.heap.prove_array_storage(proofs, register, base)
+        self.heap.prove_array_storage(proofs, register.raw(), base)
     }
     /// Moves the inline properties of `object` to its spilled storage (`Heap::spill_inline_properties`).
     #[inline(always)]
@@ -53,35 +55,34 @@ impl Vm {
     pub fn allocate_array(&mut self, object: ArrayObject) -> Value {
         self.heap.alloc_array(object)
     }
-    /// The writable wide view of the record array `value`'s own backing, for the loop tier's
-    /// stores: its first value, its length and its capacity. `None`, which changes nothing, where
-    /// the backing is shared with another owner (`ArrayElements::owner_count` is not one).
-    pub fn record_array_wide_view(&mut self, value: Value) -> Option<(*mut Value, usize, usize)> {
-        let (elements, arena) = self.heap.array_elements_and_arena(value)?;
-        if elements.owner_count(&*arena) != 1 {
-            return None;
-        }
-        let elements = crate::vm::index::mutable_array_elements(elements, arena);
-        Some((elements.as_mut_ptr(arena), elements.len(arena), elements.capacity(&*arena)))
+    /// Runs `visit` on the writable wide view of the record array `value`'s own backing, for the
+    /// loop tier's stores. `None`, which changes nothing, where the backing is shared with another
+    /// owner (`ArrayElements::owner_count` is not one). The view cannot outlive `visit`.
+    pub fn record_array_wide_view<R>(
+        &mut self,
+        value: Value,
+        visit: impl FnOnce(WideView<'_>) -> R,
+    ) -> Option<R> {
+        let mut edge = self.heap.array_mutation(value)?;
+        let view = edge.exclusive_wide_view()?;
+        Some(visit(view))
+    }
+
+    /// Reserves one append when a number store needs no barrier log. Charge only new capacity.
+    pub fn unlogged_array_reserve_append(&mut self, array: Value) -> Option<usize> {
+        let (before, after) = self
+            .heap
+            .unlogged_array_mutation(array, Value::integer(0))?
+            .reserve_exclusive_element()?;
+        self.heap.charge_grown_elements(after - before);
+        Some(after)
     }
 
     /// Reserves room for one more element of the dense array `array`'s own backing, a double
     /// backing keeping its kind (`ArrayElements::reserve_double`), and answers the backing's
     /// capacity before and after. `None`, which changes nothing, where the backing is shared.
     pub fn reserve_record_array_element(&mut self, array: Value) -> Option<(usize, usize)> {
-        let (elements, arena) = self.heap.array_elements_and_arena(array)?;
-        if elements.owner_count(&*arena) != 1 {
-            return None;
-        }
-        if elements.is_double(&*arena) {
-            let before = elements.capacity(&*arena);
-            elements.reserve_double(arena, 1);
-            return Some((before, elements.capacity(&*arena)));
-        }
-        let elements = crate::vm::index::mutable_array_elements(elements, arena);
-        let before = elements.capacity(&*arena);
-        elements.reserve(arena, 1);
-        Some((before, elements.capacity(&*arena)))
+        self.heap.array_mutation(array)?.reserve_exclusive_element()
     }
 
     /// A new array of `values`, copied into a run of its own, with the object of `prototype`

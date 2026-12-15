@@ -9,28 +9,38 @@ pub(super) const THIS_RETIRED: u8 = 2;
 
 /// The generated rows of the hot `this` sites (a `this` own read, a formed `this` store, a `this`
 /// nested read's first hop) and their trusted forms (`lane_frame::trusted_this_rows`).
-pub(super) const TRUSTED_THIS_ROWS: [(LaneRow, LaneRow); 3] = [
+pub(super) const TRUSTED_THIS_ROWS: [(LaneRow, LaneRow); 4] = [
     (
-        lane_row!(generated_row; 53, ACC_NONE, 14),
+        lane_row!(generated_row; 53, ACC_NONE, 14, false),
         lane_row!(
-            lane_frame::trusted_this_rows::generated_row::<53, ACC_NONE, 14>;
+            lane_frame::trusted_this_rows::generated_row::<53, ACC_NONE, 14, false>;
             53,
             ACC_NONE,
-            14
+            14, false
         ),
     ),
     (
-        lane_row!(generated_row; 62, ACC_NONE, 42),
+        lane_row!(generated_row; 62, ACC_NONE, 42, false),
         lane_row!(
-            lane_frame::trusted_this_rows::generated_row::<62, ACC_NONE, 42>;
+            lane_frame::trusted_this_rows::generated_row::<62, ACC_NONE, 42, false>;
             62,
             ACC_NONE,
-            42
+            42, false
+        ),
+    ),
+    // A store's instance under the typed key rule (`SetThisField`, `row_for_keys`).
+    (
+        lane_row!(generated_row; 62, ACC_NONE, 42, true),
+        lane_row!(
+            lane_frame::trusted_this_rows::generated_row::<62, ACC_NONE, 42, true>;
+            62,
+            ACC_NONE,
+            42, true
         ),
     ),
     (
-        lane_row!(generated_row; 53, ACC_NONE, 8),
-        lane_row!(lane_frame::trusted_this_rows::generated_row::<53, ACC_NONE, 8>; 53, ACC_NONE, 8),
+        lane_row!(generated_row; 53, ACC_NONE, 8, false),
+        lane_row!(lane_frame::trusted_this_rows::generated_row::<53, ACC_NONE, 8, false>; 53, ACC_NONE, 8, false),
     ),
 ];
 
@@ -103,11 +113,11 @@ impl Registers {
     #[inline(always)]
     fn int(
         self,
-        register: u16,
-        edge: &quench_runtime::staged::FactEdge<'_>,
+        register: Register,
+        edge: &quench_facts::fact_edge::FactEdge<'_>,
     ) -> Option<quench_runtime::staged::Int32<u64>> {
         // SAFETY: as for `get`; a Value is two dwords, the tag in the high one (little endian).
-        let halves = unsafe { self.0.add(usize::from(register)) }.cast::<u32>();
+        let halves = unsafe { self.0.add(register.index()) }.cast::<u32>();
         quench_runtime::staged::Int32::guard_halves(
             unsafe { halves.add(1).read() },
             || unsafe { halves.read() },
@@ -116,7 +126,7 @@ impl Registers {
     }
 
     #[inline(always)]
-    fn i32(self, register: u16) -> i32 {
+    fn i32(self, register: Register) -> i32 {
         self.get(register).wasm_bits32() as i32
     }
 }

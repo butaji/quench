@@ -28,7 +28,7 @@ pub(in crate::aot) fn census(object: &[u8]) -> String {
         |functions| {
             functions
                 .iter()
-                .map(|function| format!("QUENCH_BJIT_EXITS function={} kind=image head=0 exits=0 bytes={}\n", function.name, function.bytes))
+                .map(|function| format!("QUENCH_BJIT_EXITS function={} kind=image head=0 exits=0 class=exact typed=0 bytes={}\n", function.name, function.bytes))
                 .collect()
         },
     )

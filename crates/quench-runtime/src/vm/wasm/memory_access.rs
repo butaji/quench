@@ -1,6 +1,7 @@
 //! WebAssembly runtime: memory access.
 
 use super::*;
+use crate::heap::BufferState;
 
 impl Vm {
     #[quench_macros::test_visible]
@@ -36,11 +37,7 @@ impl Vm {
             Some(Cell::WasmMemory { bytes, .. }) => {
                 Ok(crate::wasm::memory::MemoryRead::Memory(bytes.lock()))
             }
-            Some(Cell::ArrayBuffer {
-                bytes,
-                detached: false,
-                ..
-            }) => Ok(crate::wasm::memory::MemoryRead::Buffer(bytes.read())),
+            Some(Cell::ArrayBuffer { bytes, state, .. }) if !state.detached() => Ok(crate::wasm::memory::MemoryRead::Buffer(bytes.read())),
             _ => Err(JsError::validation("invalid Wasm memory binding".into())),
         }
     }
@@ -325,7 +322,6 @@ impl Vm {
             return Some(*buffer);
         }
         let view = crate::heap::BufferBytes::wasm_view(bytes)?;
-        let byte_length = view.len();
         let buffer = self.heap.alloc(Cell::ArrayBuffer {
             object: Box::new(Self::empty_object(if shared {
                 self.proto.shared_array_buffer
@@ -333,11 +329,7 @@ impl Vm {
                 self.proto.array_buffer
             })),
             bytes: view,
-            shared,
-            detached: false,
-            max_byte_length: byte_length,
-            resizable: false,
-            immutable: false,
+            state: BufferState::new(shared, None),
         });
         if let Some(Cell::WasmMemory {
             buffer: current, ..
@@ -357,7 +349,7 @@ impl Vm {
         let previous = std::mem::replace(buffer, Value::UNDEFINED);
         if matches!(
             self.heap.get(previous),
-            Some(Cell::ArrayBuffer { shared: false, .. })
+            Some(Cell::ArrayBuffer { state, .. }) if !state.shared()
         ) {
             self.detach_array_buffer(previous);
         }

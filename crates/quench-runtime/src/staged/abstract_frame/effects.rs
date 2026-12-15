@@ -1,5 +1,7 @@
 //! Effects proved by running one staged row.
 use super::{Operand, Register, Slot};
+use crate::bytecode::Atom;
+use quench_facts::ids::TextId;
 
 /// The operation a row delegated to the abstract frame. Calls are realized by the
 /// flow driver. Named accesses carry the actual receiver, including local bases.
@@ -12,7 +14,10 @@ pub enum Effect {
     /// A fixed fresh view until all consumers have been checked.
     FreshView(crate::staged::abstract_stage::Site),
     /// A fresh zero backing retained within one activation.
-    LocalBytes { backing: crate::staged::abstract_stage::Site, bytes: u32 },
+    LocalBytes {
+        backing: crate::staged::abstract_stage::Site,
+        bytes: u32,
+    },
     /// A typed access whose entire index range is inside that backing.
     LocalElement(crate::staged::abstract_objects::ViewAccess),
     /// The row only transports a time value or uses its numeric conversion.
@@ -68,7 +73,7 @@ pub enum Effect {
     /// A consumed predicate has the integer encoding zero or one.
     Predicate(Register),
     /// The ordinary literal pool holds this immutable read.
-    Literal(u32),
+    Literal(TextId),
     Input(crate::staged::abstract_host::Input),
     /// Conversion and formatting of primitives, without user callbacks.
     TextNumber(Operand),
@@ -81,20 +86,39 @@ pub enum Effect {
     Callee(Slot),
     /// The residual body selected by the staged call, including its division.
     Direct(u32),
+    /// A `super(...)` construction of the running derived constructor, before the flow realizes it (`realize_super`):
+    /// the parent is called with the frame's `this` and the construction answers `this`.
+    SuperCall(crate::staged::Invocation),
+    /// The realized `super(...)` whose parent is the one closed body `Super`, entered with `this` as receiver.
+    Super(u32),
+    /// The realized `super(...)` of an Error base: `this` is the one site tagged an Error record, which holds the message.
+    SuperError(crate::staged::abstract_stage::Site),
     /// The host row proved that this call only writes a line.
     Line,
     /// A local dead-zone marker, elidable only under the plain-local proof.
     Open(u16),
     /// An environment cell the program enters only once.
     Environment {
-        slot: crate::staged::abstract_bindings::EnvironmentId,
+        slot: u16,
         value: Slot,
         write: bool,
     },
     Field {
         base: Slot,
-        atom: u32,
+        atom: Atom,
         access: Access,
+    },
+    /// A fresh array literal (`Allocation::Array`, `ArrayOf`), or an `Array` construction with a dense
+    /// length, held at its site. A literal's definitions follow as `Element` stores; a construction's
+    /// elements are holes, `undefined` until stored. Either's element place is the storage's.
+    Allocated(crate::staged::abstract_stage::Site),
+    /// An indexed access of `base`'s elements. `bounded`: the key's int32 lies within the records' fixed
+    /// elements, so the access is one word of them (`Abstract::within_elements`). `write` is the value an
+    /// element store or a literal's definition stores; `None` for a read.
+    Element {
+        base: Slot,
+        bounded: bool,
+        write: Option<Slot>,
     },
 }
 
@@ -102,6 +126,8 @@ pub enum Effect {
 pub enum TextPart {
     Text(Operand),
     Number(Operand),
+    /// A Number-or-undefined: its Number's text, or `undefined`'s where it holds `undefined`.
+    MaybeNumber(Operand),
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -116,7 +142,7 @@ pub enum Access {
 #[derive(Clone, Copy, Debug)]
 pub struct LiteralChoice {
     pub source: Register,
-    pub literal: u32,
+    pub literal: TextId,
     pub results: [crate::Value; 2],
     pub held: crate::staged::closed_numbers::NumberHeld,
 }
@@ -147,7 +173,9 @@ impl Effect {
         Some(match self {
             Effect::Line => NormalResults::Line,
             Effect::ReturnWindow { second, .. } => NormalResults::Window(second),
-            Effect::LocalBytes { .. } | Effect::LocalElement(_) | Effect::Virtual
+            Effect::LocalBytes { .. }
+            | Effect::LocalElement(_)
+            | Effect::Virtual
             | Effect::TakeFirst(_)
             | Effect::Alias(_)
             | Effect::Constant(_)

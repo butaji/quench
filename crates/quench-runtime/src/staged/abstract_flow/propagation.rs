@@ -56,7 +56,7 @@ pub(super) fn refined(out: &AbstractFrame, edge: Edge) -> AbstractFrame {
             && frame.slot(register).ty.is_int32()
             && !ty.is_subtype(frame.slot(register).ty)
         {
-            frame.slots[usize::from(register)] = super::Slot::of_ints(range);
+            frame.slots[register.index()] = super::Slot::of_ints(range);
         } else {
             frame.narrow(register, ty);
         }

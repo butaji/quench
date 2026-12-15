@@ -20,7 +20,7 @@ use super::{
     finish_callout, refresh_wasm_gc_records,
 };
 use cranelift_codegen::ir::{self, MemFlagsData};
-use quench_runtime::bytecode::{Function, Op, WideInstruction};
+use quench_runtime::bytecode::{Function, Op, Register, WideInstruction};
 use quench_runtime::staged::frame::WASM_HEADER_WORDS;
 use quench_runtime::staged::machine::{Machine, MachineStage};
 use quench_runtime::staged::wasm::Width;
@@ -43,16 +43,22 @@ const META_COUNT_MASK: u64 = 0xff;
 const ENTRY_VALUE_SHIFT: u32 = 16;
 
 /// The registers of `instruction`'s register window, which a window-taking allocating step reads.
-fn window_reads(instruction: WideInstruction) -> Vec<u16> {
+fn window_reads(instruction: WideInstruction) -> Vec<Register> {
     let window = instruction.register_window();
-    (window.base..window.base + window.count).collect()
+    (window.base.raw()..window.base.raw() + window.count)
+        .map(Register::from_raw)
+        .collect()
 }
 
 /// The operand registers an allocating step reads, as `Vm::wasm_gc_value_step` reads them: a
 /// window's registers, a pair's, and the fixed operands. `None` for an operation that is not an
 /// allocating step.
-pub fn allocating_reads(instruction: WideInstruction) -> Option<Vec<u16>> {
-    let (a, b, c) = (instruction.a(), instruction.b(), instruction.c());
+pub fn allocating_reads(instruction: WideInstruction) -> Option<Vec<Register>> {
+    let (a, b, c) = (
+        Register::from_raw(instruction.a()),
+        Register::from_raw(instruction.b()),
+        Register::from_raw(instruction.c()),
+    );
     Some(match GcStep::of(instruction.op())? {
         GcStep::ArrayNew {
             construction: ArrayConstruction::Repeated,
@@ -74,7 +80,9 @@ pub fn allocating_reads(instruction: WideInstruction) -> Option<Vec<u16>> {
             construction: ArrayConstruction::Fixed,
         }
         | GcStep::StructNew { .. } => window_reads(instruction),
-        GcStep::ArraySegment { init: false, .. } => (b..b + ArraySegmentInput::COUNT).collect(),
+        GcStep::ArraySegment { init: false, .. } => (b.raw()..b.raw() + ArraySegmentInput::COUNT)
+            .map(Register::from_raw)
+            .collect(),
         GcStep::ArrayFill => {
             let (output, _) = instruction.register_pair();
             vec![a, b, c, output]
@@ -162,14 +170,14 @@ pub(super) unsafe extern "C" fn gc_allocate(
     let count = count as usize;
     // SAFETY: the emitted code spilled `count` registers, kinds and words, then `out`.
     let vm = unsafe { &mut *(*context).head.vm.cast::<Vm>() };
-    let values: Vec<(u16, Value)> = (0..count)
+    let values: Vec<(Register, Value)> = (0..count)
         .map(|index| unsafe {
             let (register, kind, bits) = (
                 *operands.add(index),
                 *operands.add(count + index),
                 *operands.add(BITS_SECTION * count + index),
             );
-            (register as u16, operand_value(vm, kind, bits))
+            (Register::from_raw(register as u16), operand_value(vm, kind, bits))
         })
         .collect();
     let allocated = allocating_bits(vm, program, env, instruction, &values);
@@ -194,12 +202,12 @@ pub fn allocating_bits(
     program: ProgramId,
     env: Value,
     instruction: WideInstruction,
-    operands: &[(u16, Value)],
+    operands: &[(Register, Value)],
 ) -> Result<u64, JsError> {
-    let read = |_: &Vm, register: u16| {
+    let read = |_: &Vm, register: Register| {
         operands
             .iter()
-            .find(|(index, _)| *index == register)
+            .find(|(index, _)| index.raw() == register.raw())
             .map_or(Value::UNDEFINED, |(_, value)| *value)
     };
     let result = vm.wasm_gc_value_step(program, env, instruction, read)?;
@@ -257,14 +265,14 @@ unsafe fn descriptor_operands(
     frame: *const u64,
     descriptor: *const u64,
     count: usize,
-) -> Vec<(u16, Value)> {
+) -> Vec<(Register, Value)> {
     (0..count)
         .map(|index| unsafe {
             let entry = *descriptor.add(index);
             let register = entry as u16;
             let bits = *frame.add(WASM_HEADER_WORDS + usize::from(register));
             (
-                register,
+                Register::from_raw(register),
                 operand_value(vm, entry >> ENTRY_VALUE_SHIFT, bits),
             )
         })
@@ -285,7 +293,7 @@ impl Analysis<'_> {
             value_kind(state.get(register, registers)?)?;
         }
         match allocating_result(instruction) {
-            Some(kind) => state.set(instruction.a(), registers, Slot::Value(kind)),
+            Some(kind) => state.set(instruction.register_a(), registers, Slot::Value(kind)),
             None => Some(()),
         }
     }
@@ -316,7 +324,7 @@ impl Emitter<'_, '_> {
         rules::operand_block(self.machine(), slot, reads.len())
     }
 
-    fn operand_words(&mut self, &(register, kind): &(u16, Kind)) -> [ir::Value; OPERAND_SECTIONS] {
+    fn operand_words(&mut self, &(register, kind): &(Register, Kind)) -> [ir::Value; OPERAND_SECTIONS] {
         let bits = match kind {
             Kind::I32 => {
                 let value = self.read(register, Kind::I32);
@@ -324,7 +332,7 @@ impl Emitter<'_, '_> {
             }
             Kind::I64 | Kind::Reference => self.read(register, kind),
         };
-        let register_word = self.constant(Width::I64, i64::from(register));
+        let register_word = self.constant(Width::I64, i64::from(register.raw()));
         let kind_word = self.constant(Width::I64, kind as i64);
         [register_word, kind_word, bits]
     }
@@ -345,7 +353,7 @@ impl Emitter<'_, '_> {
                 Kind::I32 => self.convert(Conversion::WrapI64, bits),
                 Kind::I64 | Kind::Reference => bits,
             };
-            self.write(instruction.a(), kind, value);
+            self.write(instruction.register_a(), kind, value);
         }
     }
 }

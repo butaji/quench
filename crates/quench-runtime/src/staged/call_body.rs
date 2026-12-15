@@ -21,7 +21,7 @@ pub(crate) fn body_this<S: Stage>(stage: &mut S, receiver: S::Word, lexical: S::
 #[inline(always)]
 pub fn concrete_body_this(receiver: u64, lexical: bool) -> u64 {
     body_this(
-        &mut super::Concrete::new(std::ptr::null()),
+        &mut super::Concrete::new(),
         receiver,
         lexical,
     )
@@ -72,7 +72,7 @@ pub fn concrete_activation(
     environment: bool,
 ) -> CallActivation<bool> {
     activation(
-        &mut super::Concrete::new(std::ptr::null()),
+        &mut super::Concrete::new(),
         activates,
         forwards,
         fixed,
@@ -97,7 +97,7 @@ pub(crate) fn admits_target_program<S: Stage>(
 #[inline(always)]
 pub fn concrete_admits_target_program(target_program: u32, running_program: u32) -> bool {
     admits_target_program(
-        &mut super::Concrete::new(std::ptr::null()),
+        &mut super::Concrete::new(),
         u64::from(target_program),
         u64::from(running_program),
     )

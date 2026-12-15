@@ -101,12 +101,6 @@ fn calls_itself(direct: &[DirectCallee], function: u32) -> bool {
         .any(|callee| callee.target.function == function)
 }
 
-/// Whether `caller`'s body, compiled quick from a plan of `ir` instructions, moves to an
-/// optimizing compile now that it has run `entries` times (`tier_model::optimizes`).
-pub fn optimizes_quick_body(tiers: &Tiers, length: u64, entries: u32) -> bool {
-    super::tier_model::optimizes(tiers, length, entries)
-}
-
 /// The calls a plan keeps are its caller's facts and the demand for their callees' bodies: a
 /// declined short callee warms again while the caller publishes at once, calling it through
 /// its entry cell. A callee the plan inlines has no call of it to bind.

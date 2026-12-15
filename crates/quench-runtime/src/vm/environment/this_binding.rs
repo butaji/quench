@@ -114,7 +114,7 @@ impl Vm {
                 parent,
                 value,
                 &[],
-                CallContext::Internal,
+                CallOrigin::Internal,
             );
             self.set_active_program(previous);
             result?;

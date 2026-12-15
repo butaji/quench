@@ -5,6 +5,7 @@
 
 use crate::Combinator;
 use crate::region::Region;
+use crate::snapshot::ProvenFact;
 use quench_stack::projection::Sealed;
 
 /// The tiers. `UJit` and `Aot` are one projection (`Emit`) over an open and a closed world.
@@ -45,9 +46,9 @@ impl Tier {
 
 /// The facts a projection may assume: proven at edges, never checked again in the residual.
 pub trait Facts {
-    fn holds(&self, fact: u32) -> bool;
+    fn holds(&self, fact: ProvenFact) -> bool;
     /// Whether `fact` holds at a program point (a closed program's per-point facts); by default, wherever it holds.
-    fn holds_at(&self, fact: u32, point: crate::region::Point) -> bool {
+    fn holds_at(&self, fact: ProvenFact, point: crate::region::Point) -> bool {
         let _ = point;
         self.holds(fact)
     }
@@ -79,52 +80,4 @@ pub trait Projection: Sealed {
         program: &Self::Program,
         facts: &impl Facts,
     ) -> Result<Self::Residual, Self::Refusal>;
-}
-
-/// The run-time exits a residual keeps, counted by class as the b-jit census does (`QUENCH_BJIT_EXIT_KINDS`, classed
-/// by `link.rs`'s `exit_class`):
-/// - `guards`: a guard that leaves the code. A Jones-optimal residual keeps none, since the facts decide every guard
-///   it runs.
-/// - `statuses`: a helper's status, a semantic outcome the program observes (an exception, a completion). Kept.
-/// - `misses`: a fast arm's miss into its helper, a demand-driven continuation for an input the facts leave open.
-///   Kept, because the residual is still optimal for the facts it was specialized on.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Exits {
-    pub guards: usize,
-    pub statuses: usize,
-    pub misses: usize,
-}
-
-/// A residual that counts its own run-time exits.
-pub trait ResidualExits {
-    fn exits(&self) -> Exits;
-}
-
-/// A residual certified Jones-optimal: it keeps no guard exit. Its only constructor is `certify`, so a residual with
-/// a guard exit has no type that `JonesOptimal` names.
-#[derive(Debug)]
-pub struct JonesOptimal<R>(R);
-
-impl<R> JonesOptimal<R> {
-    /// The certified residual.
-    pub fn residual(&self) -> &R {
-        &self.0
-    }
-}
-
-impl<R: AsRef<T>, T: ?Sized> AsRef<T> for JonesOptimal<R> {
-    fn as_ref(&self) -> &T {
-        self.0.as_ref()
-    }
-}
-
-/// Certifies `residual` Jones-optimal when it keeps no guard exit. Otherwise returns its exit count, the evidence that
-/// refuses it.
-pub fn certify<R: ResidualExits>(residual: R) -> Result<JonesOptimal<R>, Exits> {
-    let exits = residual.exits();
-    if exits.guards == 0 {
-        Ok(JonesOptimal(residual))
-    } else {
-        Err(exits)
-    }
 }

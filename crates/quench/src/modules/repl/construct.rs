@@ -5,7 +5,8 @@ use super::context::reset_context;
 use super::prompt::display_prompt;
 use super::*;
 use crate::host::shared_vm::marked_operation;
-use crate::modules::js::{call_method, define_method, get, is_nullish, node_state, set, Context};
+use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
+use crate::modules::js::{call_method, get, is_nullish, node_state, set, Context};
 use crate::modules::keys::DEFAULT_PROMPT;
 use quench_runtime::{RootId, RootedError};
 
@@ -249,7 +250,16 @@ fn attach_server_state(
 ) -> Result<(), RootedError> {
     let commands = c.null_object_rooted()?;
     set(c, server, "commands", commands)?;
-    define_method(c, server, INITIAL_PROMPT, prompt)?;
+    install_members(
+        c,
+        server,
+        &[Member::Data(
+            Key::Name(INITIAL_PROMPT),
+            DataValue::Capture(0),
+        )],
+        Attrs::HIDDEN,
+        &[prompt],
+    )?;
     let lines = c.array_rooted(&[])?;
     set(c, server, "lines", lines)?;
     let empty = c.string_rooted("");

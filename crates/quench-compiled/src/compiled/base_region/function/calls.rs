@@ -43,14 +43,21 @@ pub fn call(
             .inlined_call(sites.targets, region, &mut sites.context, &shape)
         {
             Some(site) => vec![What::Site(site)],
-            None => vec![What::Row(Decoded::step(
-                Step::Call(shape),
-                Some(shape.result),
-            ))],
+            None => vec![What::Row(called_row(sites, pc, shape))],
         },
     };
     let completion = shape.returning.then(|| What::Row(returned(shape.result)));
     first.into_iter().chain(completion).collect()
+}
+
+/// The step row of a call the interpreter or the call chain makes, with what its callees may do to the caller's proofs
+/// (`Decoded::call`).
+pub fn called_row(sites: &Sites, pc: u32, shape: CallShape) -> Decoded {
+    Decoded {
+        call: sites.callees.call_effects(pc as usize),
+        returns: sites.callees.call_returns(pc as usize),
+        ..Decoded::step(Step::Call(shape), Some(shape.result))
+    }
 }
 
 /// A method call (`o.m(x)`) whose callee inlines: the site read of the method into the shape's scratch register
@@ -65,7 +72,7 @@ pub fn method_call_inlined(
     instruction: WideInstruction,
 ) -> Option<Vec<What>> {
     let (plain, returning) = instruction.split_return();
-    let scratch = Register::try_from(sites.scratch).ok()?;
+    let scratch = sites.scratch;
     let shape =
         super::super::call_plan::method_shape(sites.known.program, plain, pc, scratch, returning)?;
     let method = shape.method?;
@@ -121,8 +128,8 @@ pub fn math_call(
 /// The rows of a Math call whose callee is the member read at `defined`: the operation alone where that read is the callee's
 /// only definition on every path to the call, else the identity guard of the callee, then the operation.
 /// Where the read is the callee's only definition on every path to the call, the callee is the native while the code runs:
-/// the holder's exact shape is held (a change of its values retires the body, and a run inside it learns that from the
-/// invalidation word after a call), as `fold::pairs` holds it for a folded call. The identity guard is then none.
+/// the holder's exact shape is held (a change of its values retires the body, and a call that retires it leaves the body
+/// at its return), as `fold::pairs` holds it for a folded call. The identity guard is then none.
 fn member_call_rows(
     region: &LoopRegion,
     defined: usize,
@@ -235,7 +242,13 @@ fn native_global(
             holder,
             ..
         } => (value, native, holder),
-        _ => return None,
+        GlobalRead::Constant(_)
+        | GlobalRead::Stable { .. }
+        | GlobalRead::Frozen { .. }
+        | GlobalRead::Slot(_)
+        | GlobalRead::Lexical(_)
+        | GlobalRead::Held(_)
+        | GlobalRead::Dynamic => return None,
     };
     Some((value, native, holder))
 }
@@ -252,7 +265,7 @@ fn native_row(
         Native::ParseInt
             if shape.argc == 1
                 || (shape.argc == PARSE_INT_WITH_RADIX_ARGC
-                    && radix_is_ten(region, sites, local, shape.window + 1)) =>
+                    && radix_is_ten(region, sites, local, shape.window.offset(1))) =>
         {
             Decoded::heap(
                 Heap::ParseInt,

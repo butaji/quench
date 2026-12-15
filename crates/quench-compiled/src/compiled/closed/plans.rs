@@ -1,6 +1,13 @@
 //! The plans the caller reads off its layout facts for one instruction (`ClosedPlans`), and the planned places and facts
 //! they name: field, store, element, slot and environment plans, and the operand facts an operator reads by (`Absence`).
 use super::*;
+use quench_runtime::staged::demand::WrapProof;
+use quench_runtime::staged::lifetime::{ProofTable, Ticket};
+use quench_runtime::staged::proofs::MessageSource;
+use quench_facts::held::{StoredProof, StoredValue};
+
+/// A store proof a plan names by ticket (`ClosedProofs`), minted fresh by each query.
+pub type StoredTicket = Ticket<StoredProof>;
 
 /// Where a field read of the running instruction is, by the closed program's layout facts: a sealed
 /// record's place, or a value the caller already holds (a method or prototype the build knows, `None`,
@@ -11,12 +18,45 @@ pub enum FieldAt {
     Known(Option<(ir::Value, Rep)>),
 }
 
-/// Where a field store of the running instruction goes: a sealed record's place, or nowhere (a store
-/// the build made, a prototype's method).
+/// Where a field store of the running instruction goes: a sealed record's place, with the proof its value carries
+/// (`StoredProof`, built by the solve's `Proofs::store_proof`: a record's `StoreProof`, or none for a scalar), or nowhere
+/// (a store the build made, a prototype's method).
 #[derive(Debug, Clone, Copy)]
 pub enum StoreAt {
-    Sealed(staged::sealed::Place),
+    Sealed(staged::sealed::Place, StoredTicket),
+    /// A field a register keeps in `variable`, of representation `rep`: the store defines the variable from the value's
+    /// word converted to `rep`, under `proof` (`ClosedFrame::variable_store`).
+    Variable {
+        variable: quench_emit::Variable,
+        rep: Rep,
+        proof: StoredTicket,
+    },
     Folded,
+}
+
+/// A record the lowering emitted for the running instruction: its word, and the lifetime its placement proof gave it.
+/// Built by the lowering from a `Placed` proof only, so the word is never an unproven record's.
+#[derive(Debug, Clone, Copy)]
+pub struct AllocatedRecord {
+    word: ir::Value,
+    held: quench_facts::held::HeldLifetime,
+}
+
+impl AllocatedRecord {
+    /// The record at `word`, whose lifetime its proof gave as `held`.
+    pub fn new(word: ir::Value, held: quench_facts::held::HeldLifetime) -> Self {
+        Self { word, held }
+    }
+
+    /// The word the record is addressed by.
+    pub fn word(self) -> ir::Value {
+        self.word
+    }
+
+    /// The lifetime the record's placement proof gave it.
+    pub fn held(self) -> quench_facts::held::HeldLifetime {
+        self.held
+    }
 }
 
 /// Where an element read of a closed array literal is: its word in the sealed array at the fixed index, at
@@ -61,19 +101,20 @@ pub enum ElementAt {
     },
 }
 
-/// The word a planned read holds where its key is absent: `undefined`'s word of a pointer type, or a Number's NaN. The
-/// plan names it; the read builds it on the path the key is absent on, so the in-range path holds no constant.
+/// The word a planned read holds where its key is absent: `undefined`'s word of a pointer type, or, beside a binary64
+/// element, `undefined`'s Number-or-undefined binary64 (`ValueLayout::UNDEFINED_NUMBER`). The plan names it; the read
+/// builds it on the path the key is absent on, so the in-range path holds no constant.
 #[derive(Debug, Clone, Copy)]
 pub enum Absent {
     Word(ir::Type, i64),
-    Nan,
+    UndefinedNumber,
 }
 
 impl Absent {
     pub(super) fn ty(self) -> ir::Type {
         match self {
             Absent::Word(ty, _) => ty,
-            Absent::Nan => ir::types::F64,
+            Absent::UndefinedNumber => ir::types::F64,
         }
     }
 
@@ -87,13 +128,23 @@ impl Absent {
     pub(super) fn materialize(self, builder: &mut Builder<'_>) -> ir::Value {
         match self {
             Absent::Word(ty, word) => closed_code::constant(builder, ty, word),
-            Absent::Nan => closed_code::number(builder, f64::NAN),
+            Absent::UndefinedNumber => {
+                closed_code::absent_number(builder, staged::closed_numbers::Absent::Undefined)
+            }
         }
     }
 }
 
+/// The write of an environment cell (`SlotAt::Sealed`): the cell's proven representation, which decides how a value
+/// enters it, and the proof its value may live in the cell's home (`EnvironmentCell::store`).
+#[derive(Debug, Clone, Copy)]
+pub struct CellWrite {
+    pub rep: Option<staged::proofs::ClosedRep>,
+    pub store: StoredTicket,
+}
+
 /// A slot of an environment record (`ClosedPlans::slot`): the record `links` parent links out from `record` (each
-/// link the record's word 0) holds it at `place`, a stored int32 widening to the binary64 it holds where `widen`;
+/// link the record's word 0) holds it at `place`, and a write carries the `CellWrite` its value enters the cell by;
 /// `Known` where every value the slot holds is one the build holds whole, so nothing is read or written.
 #[derive(Debug, Clone, Copy)]
 pub enum SlotAt {
@@ -101,7 +152,7 @@ pub enum SlotAt {
         record: ir::Value,
         links: u16,
         place: staged::sealed::Place,
-        widen: bool,
+        write: Option<CellWrite>,
     },
     Known,
 }
@@ -112,6 +163,8 @@ pub enum SlotAt {
 pub struct ElementWrite {
     pub place: staged::sealed::Place,
     pub widen: bool,
+    /// The proof the value may be held in the array's home (`Proofs::element_store_proof`).
+    pub store: StoredTicket,
     pub kept: Option<quench_emit::Variable>,
 }
 
@@ -122,6 +175,8 @@ pub struct ElementWrite {
 pub struct ElementStore {
     pub place: staged::sealed::Place,
     pub widen: bool,
+    /// The proof the value may be held in the array's home (`Proofs::element_store_proof`).
+    pub store: StoredTicket,
     /// A growing array's store: the element at the key among the values its header holds in `through`, read after the
     /// value is computed and after any growth.
     pub through: Option<Register>,
@@ -143,20 +198,54 @@ pub struct StepAt {
     pub non_negative: bool,
 }
 
+/// The message an Error record's construction holds, planned with its row (`ClosedPlans::error_message`): the place the
+/// record keeps its message at, where the message's word comes from (`MessageSource`), and the proof its word carries.
+#[derive(Debug, Clone, Copy)]
+pub struct ErrorMessagePlan {
+    pub place: staged::sealed::Place,
+    pub source: MessageSource,
+    pub store: StoredTicket,
+}
+
+/// The message write of the running construction, its proof minted fresh (`ClosedPlans::message_write`). Linear: the write
+/// spends the proof, so the driver writes it once, after the record it names is allocated.
+pub struct MessageWrite {
+    pub place: staged::sealed::Place,
+    pub source: MessageSource,
+    pub proof: StoredProof,
+}
+
+impl MessageWrite {
+    /// Writes `word`, the message's word (its `source`'s), into `record`, the Error record a construction made: the one
+    /// store the plan names (`optic::PlaceLens::put`).
+    pub fn write(self, builder: &mut Builder<'_>, record: ir::Value, word: ir::Value) {
+        field_write(builder, record, self.place, StoredValue::with(word, self.proof));
+    }
+}
+
 /// The plans of the running instruction, which the caller reads off its layout facts: at most one
 /// field read and one store (`staged::PlanSource`), since a step is one instruction, and whether the
 /// caller realizes the call the instruction names (`call`: a closed function or a host edge it knows), and
 /// whether the operands' facts decide a generic step's domain (`generic`: a comparison of two numbers or two
 /// objects' addresses).
-#[derive(Clone, Copy, Default)]
+#[derive(Default)]
 pub struct ClosedPlans {
     pub field: Option<FieldAt>,
     pub store: Option<StoreAt>,
     pub call: bool,
+    /// The call the row makes reads the clock (`Target::Clock`): the frame defines its reading as the call's result, by
+    /// its edges (`ClosedFrame::host_call`).
+    pub clock: bool,
+    /// The call the row makes writes a line of output (`Target::Line`): the frame writes it by its edges
+    /// (`ClosedFrame::host_call`).
+    pub line: bool,
+    /// The host step the row converts or concatenates a text by (`Host::TextNumber`, `Host::Concatenate`): the frame answers
+    /// it by its edges (`ClosedFrame::host_word`), where `host` holds no value for it.
+    pub text: Option<quench_runtime::staged::proofs::Host>,
     pub unobserved_return_count: bool,
     pub generic: bool,
-    /// The only use of this exact sum observes its low 32 bits.
-    pub truncated_sum: bool,
+    /// One linear proof per wrapping sum, held directly by this instruction.
+    pub truncated_sum: Option<WrapProof>,
     /// The operands' facts type the Number row binary64 (an int32 update whose range leaves int32): its
     /// int32 operand reads decline, so the row takes its binary64 arm.
     pub float: bool,
@@ -178,9 +267,9 @@ pub struct ClosedPlans {
     pub slot: Option<SlotAt>,
     /// The row reads the closed function's `this`, an object the caller holds (`Homes::this`): `LoadThis`.
     pub this: bool,
-    /// The address of the array literal the instruction allocates, where the caller placed it (an arena or a
-    /// stack slot, by the literal's lifetime): the row's allocation is that word (`AllocationFrame::allocate_value`).
-    pub allocated: Option<ir::Value>,
+    /// The record the instruction allocates, where the caller placed it (an arena, a stack slot or a static image, by
+    /// the literal's lifetime): the row's allocation is that record's word (`AllocationFrame::allocate_value`).
+    pub allocated: Option<AllocatedRecord>,
     /// The element an indexed read reads (`ElementFrame::planned_element`).
     pub element_read: Option<ElementAt>,
     /// A typed view with a proved index into an activation-local slot.
@@ -217,10 +306,18 @@ pub struct ClosedPlans {
     /// The blocks of the running instruction's ordinary successors, in `instruction_successors` order (a conditional
     /// jump's fall-through, then its taken target), where a flow row realizes its jump or branch itself (`step`).
     pub successors: [Option<ir::Block>; 2],
+    /// The message an Error record's construction (`Target::Allocated`, `Target::SuperError`) holds, planned with the row.
+    pub error_message: Option<ErrorMessagePlan>,
+    /// The proofs the plans name by ticket: each query mints the proof it reads (`ClosedProofs`).
+    pub proofs: ClosedProofs,
 }
 
+/// Copyable store plans name their linear proofs by ticket.
+pub type ClosedProofs = ProofTable<StoredProof>;
+
 /// How an operator reads a Number operand that may be absent: a Number-or-absent binary64 holds `undefined` as NaN and
-/// `null` as `ValueLayout::NULL_NUMBER`, an int32-or-absent word as `ValueLayout::ABSENT_INT32` and `ValueLayout::NULL_INT32`.
+/// `null` as `ValueLayout::NULL_NUMBER`, an int32-or-absent word as `ValueLayout::ABSENT_INT32` and `ValueLayout::NULL_INT32`,
+/// a Number-or-undefined binary64 `undefined` as `ValueLayout::UNDEFINED_NUMBER`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Absence {
     /// As NaN, which no number equals: an operator with no absent operand, or an equality with one.
@@ -233,6 +330,8 @@ pub enum Absence {
 }
 
 impl staged::property::PlanSource for ClosedPlans {
+    type Read<'a> = staged::property::FieldPlan<'a>;
+
     fn field_plan(
         &self,
         _lookup: quench_runtime::bytecode::FieldLookup,
@@ -244,13 +343,26 @@ impl staged::property::PlanSource for ClosedPlans {
     }
     fn store_plan(&self, _site: u16) -> Option<staged::property::StorePlan<'_>> {
         Some(match self.store? {
-            StoreAt::Sealed(place) => staged::property::StorePlan::Sealed(place),
+            StoreAt::Sealed(place, _proof) => staged::property::StorePlan::Sealed(place),
+            StoreAt::Variable { .. } => staged::property::StorePlan::Variable,
             StoreAt::Folded => staged::property::StorePlan::Folded,
         })
+    }
+    fn stored_proof(&self, _site: u16) -> Option<quench_facts::held::StoredProof> {
+        match self.store? {
+            StoreAt::Sealed(_, ticket) | StoreAt::Variable { proof: ticket, .. } => Some(self.proofs.mint(ticket)),
+            StoreAt::Folded => None,
+        }
     }
 }
 
 impl ClosedPlans {
+    /// The message write the running construction makes (`error_message`), its proof minted fresh, or none.
+    pub fn message_write(&self) -> Option<MessageWrite> {
+        let plan = self.error_message?;
+        Some(MessageWrite { place: plan.place, source: plan.source, proof: self.proofs.mint(plan.store) })
+    }
+
     /// The value and representation a field read defines, where this plan reads one (a step's word
     /// that the row did not define itself).
     pub(super) fn defined(&self, word: ir::Value) -> Option<(ir::Value, Rep)> {
@@ -272,6 +384,10 @@ impl ClosedPlans {
             }) if absent.widens(element) => {
                 return Some((word, Rep::Optional));
             }
+            Some(ElementAt::Optional {
+                absent: Absent::UndefinedNumber,
+                ..
+            }) => return Some((word, Rep::MaybeNumber)),
             Some(ElementAt::Optional { element: place, .. }) => {
                 return Some((word, held_rep(place.held)));
             }

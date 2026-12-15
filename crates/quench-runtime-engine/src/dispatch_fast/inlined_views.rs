@@ -89,14 +89,14 @@ fn inlined_binding(
     // SAFETY: the context's program outlives the lane run.
     let target = inlined_callee_target(vm, unsafe { &*(*cx).code }, &call);
     let parent = call.parent_base(frames);
-    let this = super::call_this_in_lane(vm, &target, registers.get(call.receiver - parent))
+    let this = super::call_this_in_lane(vm, &target, registers.get(super::body_targets_and_rooms::rebased(call.receiver, parent)))
         .expect("a direct-object receiver binds itself");
     // SAFETY: the record is the call's in its parent's records; the call's window of `registers`
     // holds its values.
     unsafe {
         let passed = registers
             .0
-            .add(usize::from(call.window - parent))
+            .add(super::body_targets_and_rooms::rebased(call.window, parent).index())
             .cast_const();
         (
             target,
@@ -111,7 +111,7 @@ fn inlined_binding(
 /// registers `callee`, the call's own registers past its base.
 fn copy_inlined_values(callee: super::Registers, caller: super::Registers, call: &InlinedCall) {
     for register in 0..call.registers {
-        callee.set(register, caller.get(call.base + register));
+        callee.set(Register::from_raw(register), caller.get(call.base.offset(register)));
     }
 }
 
@@ -198,13 +198,13 @@ fn inlined_call_step(r: Registers, ip: Ip, i: &LaneInstruction, view: Carried) -
     use quench_runtime::staged::inlined_call::{InlinedCallWords, InlinedFrame, step_inlined_call_of};
     let count = |shift: u32| u16::from((i.imm() >> shift) as u8);
     let words = InlinedCallWords {
-        callee: r.get(i.a).to_bits(),
-        receiver: r.get((i.imm() >> RECEIVER_SHIFT) as u16).to_bits(),
+        callee: r.get(Register::from_raw(i.a)).to_bits(),
+        receiver: r.get(Register::from_raw((i.imm() >> RECEIVER_SHIFT) as u16)).to_bits(),
         arguments: r.0.wrapping_add(usize::from(i.b)) as u64,
         window: r.0.wrapping_add(usize::from(i.c)) as u64,
     };
     let frame = InlinedFrame { identity: i.mode, passed: count(0), fill: count(FILL_SHIFT) };
-    if step_inlined_call_of(&mut quench_runtime::staged::Concrete::new(std::ptr::null()), words, frame, ()).is_none() {
+    if step_inlined_call_of(&mut quench_runtime::staged::Concrete::new(), words, frame, ()).is_none() {
         return None;
     }
     Some(Resumed::At(r, following(ip), view))

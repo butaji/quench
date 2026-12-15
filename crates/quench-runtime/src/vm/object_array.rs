@@ -77,11 +77,11 @@ impl Vm {
         if !dense || !writable_length {
             return None;
         }
-        let (elements, arena) = self
+        let first = self
             .heap
-            .array_elements_and_arena(object)
-            .expect("dense array guard");
-        let first = super::index::mutable_array_elements(elements, arena).remove(arena, 0);
+            .array_mutation(object)
+            .expect("dense array guard")
+            .remove_element(0);
         Some(if first.is_deleted() {
             Value::UNDEFINED
         } else {

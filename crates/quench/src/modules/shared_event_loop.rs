@@ -1,5 +1,6 @@
 //! Scheduler queues and callbacks owned by the shared Node host.
 
+use crate::modules::handle_state::RefState;
 use crate::modules::js::node_state;
 use quench_runtime::{NativeContext, RootId, RootedError};
 use std::collections::{BTreeMap, HashMap, VecDeque};
@@ -127,8 +128,8 @@ struct SharedCallbacks {
     immediates: VecDeque<SharedImmediate>,
     next_immediate_id: u64,
     immediate_ref: ImmediateRefState,
-    /// The queued timers in firing order.
-    queued_timers: BTreeMap<TimerPlace, SharedTimer>,
+    /// The queued timers in firing order, each with its ref state.
+    queued_timers: BTreeMap<TimerPlace, QueuedTimer>,
     /// Each live timer's lifecycle state, by id.
     timer_states: HashMap<u64, TimerState>,
     /// The ids in `TimerState::Firing`: the few whose callbacks are running.
@@ -160,16 +161,22 @@ pub enum ExitEventOrigin {
 type TimerPlace = (std::time::Instant, u64);
 
 /// A timer's lifecycle: queued at its place in firing order, or firing while its callback runs.
-/// The loop holds a queued timer's ref state here, beside its place.
+/// A queued timer's ref state travels with it in the queue.
 enum TimerState {
-    Queued { place: TimerPlace, refed: bool },
+    Queued { place: TimerPlace },
     Firing(SharedFiringTimer),
 }
 
-/// A firing timer: the live projection of its handle's private `refed` slot, and what its
-/// callback did to it (a refresh, an interval's restart, a cancellation).
+/// A queued timer with the loop's copy of its handle's ref state.
+struct QueuedTimer {
+    timer: SharedTimer,
+    refed: RefState,
+}
+
+/// A firing timer: the loop's copy of its handle's ref state, kept by `set_shared_timer_ref`,
+/// and what its callback did to it (a refresh, an interval's restart, a cancellation).
 struct SharedFiringTimer {
-    refed: bool,
+    refed: RefState,
     refreshed_due: Option<std::time::Instant>,
     repeat_started: Option<std::time::Instant>,
     cancelled: bool,
@@ -314,7 +321,7 @@ impl SharedEventLoop {
     pub fn shared_active_timer_counts(&self) -> (usize, usize) {
         let firing = self
             .firing_timers()
-            .filter(|timer| timer.refed && !timer.cancelled)
+            .filter(|timer| timer.refed.has_ref() && !timer.cancelled)
             .count();
         (
             self.shared.refed_queued_timers + firing,

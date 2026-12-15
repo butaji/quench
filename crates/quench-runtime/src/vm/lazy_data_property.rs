@@ -158,7 +158,7 @@ impl Vm {
             set: Some(accessor),
         };
         if !self.define_own_property_record(p, holder, member.key, record)? {
-            return Err(self.type_error(p, "cannot define lazy data property".into()));
+            return Err(self.expected_error(p, Expected::CannotDefineLazyDataProperty));
         }
         Ok(())
     }

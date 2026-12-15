@@ -18,8 +18,13 @@ use super::{
 };
 use crate::native_object::{
     NATIVE_DATA_NAMESPACE, NATIVE_FUNCTION_NAMESPACE, NativeCode, NativeData, NativeDataAddress,
-    NativeFunction, NativeFunctionAddress, NativeJsModule, NativeReloc,
+    NativeFunction, NativeFunctionAddress, NativeJsModule, NativeReloc, Temperature,
 };
+
+/// The temperature of every body the object places. The image names no entry body and records no run count (its
+/// functions are reached through the entry table, `entry_table`), so no body is known to run once and each lays out
+/// with the bodies that loop.
+const BODY_TEMPERATURE: Temperature = Temperature::Hot;
 use cranelift_codegen::{
     ir,
     isa::{CallConv, TargetIsa},
@@ -261,6 +266,7 @@ fn definition(
         code: code.code.to_vec(),
         alignment: super::CODE_ALIGNMENT,
         relocations,
+        temperature: BODY_TEMPERATURE,
     }))
 }
 
@@ -358,6 +364,7 @@ fn regexp_data(
             code: regexp.code.to_vec(),
             alignment: super::CODE_ALIGNMENT,
             relocations: Vec::new(),
+            temperature: BODY_TEMPERATURE,
         }));
         function_addresses.push(NativeFunctionAddress {
             offset: u32::try_from(index * pointer)

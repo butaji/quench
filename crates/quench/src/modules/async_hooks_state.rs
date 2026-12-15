@@ -258,21 +258,21 @@ impl SharedAsyncHooksState {
     /// a restored process continues numbering where the snapshot's left off.
     pub(crate) fn write_snapshot(
         &self,
-        writer: &mut quench_runtime::SnapshotWriter<'_>,
-    ) -> Result<(), String> {
-        use crate::host::startup_snapshot::HostSnap;
+        writer: &mut quench_runtime::snapshot::Writer<'_>,
+    ) -> quench_runtime::snapshot::SnapshotResult<()> {
+        use quench_runtime::snapshot::Snap;
         self.require_at_rest()?;
         self.require_no_pending_resources()?;
         let cells = &self.identity.0;
-        cells.next_async_id.get().write(writer)?;
-        cells.next_local_storage_id.get().write(writer)?;
-        self.next_job_id.write(writer)?;
-        self.module.write(writer)?;
+        cells.next_async_id.get().snap(writer)?;
+        cells.next_local_storage_id.get().snap(writer)?;
+        self.next_job_id.snap(writer)?;
+        self.module.snap(writer)?;
         self.registry.write_snapshot(writer)
     }
 
     /// Refuses a snapshot taken inside an async execution context.
-    fn require_at_rest(&self) -> Result<(), String> {
+    fn require_at_rest(&self) -> quench_runtime::snapshot::SnapshotResult<()> {
         use crate::host::startup_snapshot::require_quiescent;
         let Self {
             identity,
@@ -300,7 +300,7 @@ impl SharedAsyncHooksState {
     }
 
     /// Refuses a snapshot that still holds a live async resource or local storage.
-    fn require_no_pending_resources(&self) -> Result<(), String> {
+    fn require_no_pending_resources(&self) -> quench_runtime::snapshot::SnapshotResult<()> {
         use crate::host::startup_snapshot::require_quiescent;
         let Self {
             context_triggers,
@@ -330,16 +330,18 @@ impl SharedAsyncHooksState {
 
     pub(crate) fn read_snapshot(
         &mut self,
-        reader: &mut quench_runtime::SnapshotReader<'_, '_>,
-    ) -> Result<(), String> {
-        use crate::host::startup_snapshot::HostSnap;
-        self.identity.0.next_async_id.set(HostSnap::read(reader)?);
+        reader: &mut quench_runtime::snapshot::Reader<'_>,
+    ) -> quench_runtime::snapshot::SnapshotResult<()> {
+        self.identity
+            .0
+            .next_async_id
+            .set(quench_runtime::snapshot::Snap::unsnap(reader)?);
         self.identity
             .0
             .next_local_storage_id
-            .set(HostSnap::read(reader)?);
-        self.next_job_id = HostSnap::read(reader)?;
-        self.module = HostSnap::read(reader)?;
+            .set(quench_runtime::snapshot::Snap::unsnap(reader)?);
+        self.next_job_id = quench_runtime::snapshot::Snap::unsnap(reader)?;
+        self.module = quench_runtime::snapshot::Snap::unsnap(reader)?;
         self.registry.read_snapshot(reader)
     }
 }

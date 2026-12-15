@@ -54,10 +54,20 @@ const UNSUPPORTED: [&str; 6] = [
     "aggregate",
 ];
 
+/// Whether a handle opens its database when it is constructed.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum Opening {
+    /// `open` (the default): the database opens with the handle.
+    #[default]
+    OnConstruct,
+    /// `open: false`: the database opens later, by `open()`.
+    Deferred,
+}
+
 /// The options a handle is opened with.
 #[derive(Clone, Copy)]
 pub(crate) struct Options {
-    pub(crate) open: bool,
+    pub(crate) opening: Opening,
     pub(crate) read_only: bool,
     pub(crate) foreign_keys: bool,
     pub(crate) double_quoted: bool,
@@ -159,7 +169,7 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
 
 /// `new DatabaseSync(path, options)`.
 fn construct(c: &mut Context<'_>, args: &[RootId]) -> Outcome {
-    let target = super::require_new(c, "DatabaseSync")?;
+    let target = crate::modules::util_shared_vm::require_new(c, "DatabaseSync", Some(crate::modules::codes::CONSTRUCT_CALL_REQUIRED))?;
     let path = arg(c, args, 0);
     let path = string_argument(c, path, "path")?;
     let options = arg(c, args, 1);
@@ -169,7 +179,7 @@ fn construct(c: &mut Context<'_>, args: &[RootId]) -> Outcome {
         state.databases.push(handle);
         state.databases.len() - 1
     });
-    if options.open {
+    if options.opening == Opening::OnConstruct {
         open_index(c, index)?;
     }
     let prototype = get(c, target, "prototype")?;
@@ -194,7 +204,7 @@ fn new_handle(path: String, options: Options) -> Result<Handle, Failure> {
 /// The options object's fields, with Node's defaults.
 fn parse_options(c: &mut Context<'_>, options: RootId) -> Result<Options, RootedError> {
     let defaults = Options {
-        open: true,
+        opening: Opening::OnConstruct,
         read_only: false,
         foreign_keys: true,
         double_quoted: false,
@@ -211,7 +221,11 @@ fn parse_options(c: &mut Context<'_>, options: RootId) -> Result<Options, Rooted
         )?);
     }
     Ok(Options {
-        open: flag(c, options, "open", defaults.open)?,
+        opening: if flag(c, options, "open", true)? {
+            Opening::OnConstruct
+        } else {
+            Opening::Deferred
+        },
         read_only: flag(c, options, "readOnly", defaults.read_only)?,
         foreign_keys: flag(
             c,

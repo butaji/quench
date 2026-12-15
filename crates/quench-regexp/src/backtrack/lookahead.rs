@@ -25,7 +25,7 @@ pub(super) struct Lookahead {
 impl Lookahead {
     /// The lookahead of `expr`'s matches, when it tests more than the first unit, which the
     /// start scan already finds.
-    pub(super) fn of(expr: &Expr, flags: Flags) -> Option<Box<Self>> {
+    pub(super) fn of(expr: &Expr, flags: RegExpFlags) -> Option<Box<Self>> {
         let mut units = Vec::new();
         lookahead_units(expr, flags, &mut units)?;
         units.truncate(LOOKAHEAD_UNITS);

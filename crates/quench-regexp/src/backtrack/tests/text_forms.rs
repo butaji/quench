@@ -22,7 +22,7 @@ fn matches_classes_of_strings() {
         (r"[[\q{bc}a]&&\q{bc}]", "abc", Some((1, 3))),
     ];
     for &(pattern, subject, expected) in cases {
-        let regex = Regex::with_flags(pattern, Flags::from("v")).unwrap();
+        let regex = Regex::with_flags(pattern, RegExpFlags::parse("v").unwrap()).unwrap();
         let found = regex
             .find_from(subject, 0)
             .next()
@@ -42,12 +42,12 @@ fn matches_the_recorded_answers() {
 fn matches_on_every_text_form() {
     for flags in ["", "i", "m", "s", "u", "im", "iu", "v", "iv"] {
         for &pattern in PATTERNS {
-            let Ok(regex) = Regex::with_flags(pattern, Flags::from(flags)) else {
+            let Ok(regex) = Regex::with_flags(pattern, RegExpFlags::parse(flags).unwrap()) else {
                 continue;
             };
             for &subject in SUBJECTS {
                 let units =
-                    units_from_str(subject, regex.flags.unicode || regex.flags.unicode_sets);
+                    units_from_str(subject, regex.flags.contains(RegExpFlags::UNICODE) || regex.flags.contains(RegExpFlags::UNICODE_SETS));
                 for first in 0..=units.len() {
                     check_text_forms(
                         &regex,

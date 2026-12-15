@@ -231,13 +231,18 @@ pub(super) fn capture_indices(expr: &Expr) -> Vec<usize> {
     indices
 }
 
-pub(super) fn merge_flags(flags: Flags, local: ModeFlags) -> Flags {
-    Flags {
-        ignore_case: local.ignore_case.unwrap_or(flags.ignore_case),
-        multiline: local.multiline.unwrap_or(flags.multiline),
-        dot_all: local.dot_all.unwrap_or(flags.dot_all),
-        ..flags
-    }
+pub(super) fn merge_flags(flags: RegExpFlags, local: ModeFlags) -> RegExpFlags {
+    [
+        (local.ignore_case, RegExpFlags::IGNORE_CASE),
+        (local.multiline, RegExpFlags::MULTILINE),
+        (local.dot_all, RegExpFlags::DOT_ALL),
+    ]
+    .into_iter()
+    .fold(flags, |merged, (set, flag)| match set {
+        Some(true) => merged | flag,
+        Some(false) => RegExpFlags(merged.0 & !flag.0),
+        None => merged,
+    })
 }
 
 /// Whether every item of `class` matches exactly one unit, so its widths at any position are

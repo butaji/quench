@@ -42,7 +42,7 @@ impl Vm {
     }
 
     pub(in crate::vm) fn insert_dynamic_atom(&mut self, name: JsString, hash: u64) -> Atom {
-        let atom = self.atom.sequence.len() as Atom;
+        let atom = Atom::from_raw(self.atom.sequence.len() as u32);
         self.record_array_index_atom(name.host_string(), atom);
         self.atom.sequence.append(name);
         self.atom.classes.push(Default::default());
@@ -67,7 +67,7 @@ impl Vm {
     pub(super) fn index_atom_hash(&mut self, hash: u64, atom: Atom) {
         let (text, sequence) = (&self.atom.text, &self.atom.sequence);
         self.atoms.insert_unique(hash, atom, |&atom| {
-            let index = atom as usize;
+            let index = atom.index();
             if index < text.len() {
                 Self::atom_hash_str(&text[index])
             } else {
@@ -77,7 +77,7 @@ impl Vm {
     }
 
     pub fn atom_name(&self, atom: Atom) -> &str {
-        let index = atom as usize;
+        let index = atom.index();
         if index < self.atom.text.len() {
             &self.atom.text[index]
         } else {

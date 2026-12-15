@@ -1,6 +1,10 @@
 //! `perf_hooks`' shared helpers: the group's shared data, private-slot and receiver checks,
 //! the errors, the class, method and getter definers, and the monotonic clock.
+use crate::modules::event_target_shared_vm::{
+    Attrs, DataValue, Key as TableKey, Member as TableMember, install_members,
+};
 use super::*;
+use crate::host::shared_vm::MarkedOperation;
 
 /// The group's shared data, building the module on first use.
 pub(in crate::modules) fn shared_api(c: &mut Context<'_>) -> Outcome {
@@ -43,7 +47,13 @@ pub(in crate::modules) fn attach_slot(
     value: RootId,
 ) -> Result<(), RootedError> {
     let key = api_member(c, slot)?;
-    c.define_data_property_rooted(object, key, value, true, false, true)?;
+    install_members(
+        c,
+        object,
+        &[TableMember::Data(TableKey::Rooted(key), DataValue::Capture(0))],
+        Attrs::HIDDEN,
+        &[value],
+    )?;
     Ok(())
 }
 
@@ -76,27 +86,6 @@ pub(in crate::modules) fn illegal_constructor(c: &mut Context<'_>) -> RootedErro
     )
 }
 
-/// `ERR_OUT_OF_RANGE`: `The value of "<name>" is out of range. It must be <requirement>.`
-pub(in crate::modules) fn out_of_range(
-    c: &mut Context<'_>,
-    name: &str,
-    requirement: &str,
-    value: RootId,
-) -> RootedError {
-    let received = match crate::modules::util_shared_vm::range_error_received(c, value) {
-        Ok(received) => received,
-        Err(error) => return error,
-    };
-    let message = format!(
-        "The value of \"{name}\" is out of range. It must be {requirement}. Received {received}"
-    );
-    throw_coded(
-        c,
-        ErrorClass::RangeError,
-        crate::modules::codes::OUT_OF_RANGE,
-        &message,
-    )
-}
 
 pub(in crate::modules) fn type_error_arg(
     c: &mut Context<'_>,
@@ -109,21 +98,6 @@ pub(in crate::modules) fn type_error_arg(
     }
 }
 
-/// `validateObject(value, name)`: an object, not null, an array or a function.
-pub(in crate::modules) fn validate_object(
-    c: &mut Context<'_>,
-    value: RootId,
-    name: &str,
-) -> Result<(), RootedError> {
-    if c.is_object_rooted(value)?
-        && !is_nullish(c, value)
-        && !c.is_array_rooted(value)?
-        && !c.is_callable_rooted(value)?
-    {
-        return Ok(());
-    }
-    Err(type_error_arg(c, value, name, "Object"))
-}
 
 /// `${value}`, a symbol throwing.
 pub(in crate::modules) fn to_text(
@@ -138,41 +112,29 @@ pub(in crate::modules) fn number_of(c: &Context<'_>, value: RootId) -> Option<f6
     c.rooted_value(value).and_then(|value| value.as_number())
 }
 
-pub(in crate::modules) fn define_methods(
-    c: &mut Context<'_>,
-    holder: RootId,
-    methods: &[Method],
-    enumerable: bool,
-) -> Result<(), RootedError> {
-    for &(name, op, length) in methods {
-        let function = c.host_function_named(op.id(), name)?;
-        let length = c.number(length);
-        c.define_named_data_property_rooted(function, "length", length, false, false, true)?;
-        c.define_named_data_property_rooted(holder, name, function, true, enumerable, true)?;
-    }
-    Ok(())
+/// A method `name` of `length` parameters that runs `op`, as a member of a table.
+pub(in crate::modules) const fn method(
+    name: &'static str,
+    op: MarkedOperation,
+    length: u8,
+) -> Member {
+    Member::Method(Method::named(name, op, MethodData::Plain).with_length(length))
 }
 
-pub(in crate::modules) fn define_getter(
-    c: &mut Context<'_>,
-    holder: RootId,
-    name: &str,
-    op: crate::host::shared_vm::MarkedOperation,
-    data: RootId,
-    enumerable: bool,
-) -> Result<(), RootedError> {
-    let getter = c.host_function_named_with_data(op.id(), &format!("get {name}"), data)?;
-    let key = c.string_rooted(name);
-    let undefined = c.undefined();
-    let fields = DescriptorFields {
-        get: Some(getter),
-        set: Some(undefined),
-        enumerable: Some(enumerable),
-        configurable: Some(true),
-        ..DescriptorFields::default()
-    };
-    c.define_property_fields_rooted(holder, key, fields)?;
-    Ok(())
+/// A getter `name` that runs `op` with `data`, as a member of a table; it has no setter.
+pub(in crate::modules) const fn getter(
+    name: &'static str,
+    op: MarkedOperation,
+    data: MethodData,
+) -> Member {
+    Member::Accessor(Accessor {
+        key: Key::Name(name),
+        getter: op,
+        setter: None,
+        getter_data: data,
+        setter_data: MethodData::Plain,
+        naming: AccessorName::Keyed,
+    })
 }
 
 /// `[util.inspect.custom]`: operation `op` with the class's data.
@@ -183,7 +145,13 @@ pub(in crate::modules) fn define_inspect(
 ) -> Result<(), RootedError> {
     let key = api_member(c, api::INSPECT)?;
     let function = c.host_function_named(op.id(), "[nodejs.util.inspect.custom]")?;
-    c.define_data_property_rooted(holder, key, function, true, false, true)?;
+    install_members(
+        c,
+        holder,
+        &[TableMember::Data(TableKey::Rooted(key), DataValue::Capture(0))],
+        Attrs::HIDDEN,
+        &[function],
+    )?;
     Ok(())
 }
 
@@ -198,9 +166,21 @@ pub(in crate::modules) fn class(
 ) -> Outcome {
     let class = c.host_constructor_named(constructor.id(), name)?;
     let length = c.number(length);
-    c.define_named_data_property_rooted(class, "length", length, false, false, true)?;
+    install_members(
+        c,
+        class,
+        &[TableMember::Data(TableKey::Name("length"), DataValue::Capture(0))],
+        Attrs::CONFIGURABLE,
+        &[length],
+    )?;
     let prototype = get(c, class, "prototype")?;
-    c.define_named_data_property_rooted(class, "prototype", prototype, false, false, false)?;
+    install_members(
+        c,
+        class,
+        &[TableMember::Data(TableKey::Name("prototype"), DataValue::Capture(0))],
+        Attrs::of(&[]),
+        &[prototype],
+    )?;
     if let Some(parent) = parent {
         c.set_prototype_rooted(class, parent)?;
         let parent_prototype = get(c, parent, "prototype")?;

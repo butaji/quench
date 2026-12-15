@@ -185,7 +185,7 @@ thread_local! {
     static AHEAD: RefCell<HashMap<AheadKey, (NativeFn, Rc<dyn std::any::Any>)>> = RefCell::new(HashMap::new());
 }
 
-/// An ahead search's pattern: its normalized source (`Regex::source`), its flags (`Flags::bits`), and
+/// An ahead search's pattern: its normalized source (`Regex::source`), its flags (`RegExpFlags::bits`), and
 /// whether it is the capture-free bounds program (`CompleteMatcher::bounds`) or the search program.
 pub type AheadKey = (Box<str>, u8, bool);
 

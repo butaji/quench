@@ -11,12 +11,12 @@ use core::sync::atomic::AtomicBool;
 
 /// The words of an ordinary object's record (`heap::cell::Object`): its payload word and its layout id.
 #[repr(C, packed(4))]
-pub struct ObjectHead {
+pub struct ObjectHead<L = u32> {
     /// One word: with `ObjectExtras`, `EXTRAS_TAG` and a pointer to them; without extras, the inline values as
     /// narrow values, or the storage position (`ValueVec`'s start), or an array's element backing.
     pub(crate) payload: u64,
     /// The object's layout (`heap::layouts`): the interned pair of its header words.
-    pub(crate) layout: u32,
+    pub(crate) layout: L,
 }
 
 /// The head of a Wasm GC object's record: the address of its payload bytes (`heap::cell::WasmGcFields`),
@@ -86,6 +86,19 @@ pub struct FunctionRecord<O, K, V> {
     pub kind: K,
     /// The closure environment.
     pub env: V,
+}
+
+/// A Map or a Set: its ordinary object, its tag (`MAP_TAG` or `SET_TAG`) and its entries, the runs the collection arenas
+/// hold as the record names them (`E`, `quench_facts::collection::ArenaEntries`). The runtime instantiates it with its
+/// object type, and the stencils and the image's layouts with the head itself, which has the same size and offsets.
+#[derive(Debug)]
+#[repr(C)]
+pub struct CollectionHead<O, E> {
+    pub object: O,
+    pub tag: u8,
+    /// Zeroed padding up to the entries' alignment, so an image never carries uninitialised bytes.
+    pub pad: [u8; 3],
+    pub entries: E,
 }
 
 /// The ABI prefix of a compiled function's call context (`vm::crate::vm::engine_types::CallContext`): every field up

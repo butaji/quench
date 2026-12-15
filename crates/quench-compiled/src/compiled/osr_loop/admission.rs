@@ -69,9 +69,9 @@ pub fn unary(instruction: WideInstruction, operator: u32) -> Option<Unary> {
 /// elements are held in `elements`, and whether the region stores into it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Role {
-    Scalar(Representation),
+    Scalar(Rep),
     Array {
-        elements: Representation,
+        elements: Rep,
         written: bool,
     },
 }
@@ -82,8 +82,8 @@ impl Role {
     /// Tagged scalar's register as a Tagged array.
     #[quench_macros::test_visible]
     pub fn join(self, other: Role) -> Option<Role> {
-        use Representation::{Float64, Tagged};
-        let boxed = |elements: Representation| matches!(elements, Float64 | Tagged);
+        use Rep::{Float64, Tagged};
+        let boxed = |elements: Rep| matches!(elements, Float64 | Tagged);
         match (self, other) {
             (Role::Scalar(Float64), Role::Scalar(Float64)) => Some(self),
             (Role::Scalar(Tagged), Role::Scalar(Tagged)) => Some(self),
@@ -97,7 +97,7 @@ impl Role {
                     written: more,
                 },
             ) if boxed(a) && boxed(b) => Some(Role::Array {
-                elements: a.max(b),
+                elements: Rep::join(a, b),
                 written: written || more,
             }),
             (Role::Array { elements, written }, Role::Scalar(Tagged)) if boxed(elements) => {
@@ -140,7 +140,7 @@ impl Admission<'_> {
             None => self.note(
                 register,
                 Role::Array {
-                    elements: Representation::Float64,
+                    elements: Rep::Float64,
                     written,
                 },
             ),
@@ -162,11 +162,11 @@ impl Admission<'_> {
         if self.boxed.contains(&register) {
             return self.tagged(register);
         }
-        self.note(register, Role::Scalar(Representation::Float64))
+        self.note(register, Role::Scalar(Rep::Float64))
     }
 
     pub fn tagged(&mut self, register: Register) -> Option<()> {
-        self.note(register, Role::Scalar(Representation::Tagged))
+        self.note(register, Role::Scalar(Rep::Tagged))
     }
 
     pub fn any_constant(&mut self, index: usize) -> Option<Value> {

@@ -98,28 +98,33 @@ impl std::fmt::Debug for EncodedRecords {
 /// for as long as it lives.
 pub type KeptBytes = std::rc::Rc<dyn AsRef<[u8]>>;
 
-/// That a program is valid without validating it: this build's compiler output, compiled and
+/// Whether a program is known valid without validating it: this build's compiler output, compiled and
 /// validated or decoded from its checksummed form by `Runtime::compile_entry`, which hands it
-/// to its embedder unchanged. A clone, which its owner may change, starts unproven.
+/// to its embedder unchanged. A clone, which its owner may change, starts unvalidated.
 #[quench_macros::test_visible]
 #[derive(Debug, Default)]
-pub(crate) struct ValidationProof(pub(super) std::cell::Cell<bool>);
+pub(crate) enum ValidationProof {
+    #[default]
+    Unvalidated,
+    Validated,
+}
 
 impl ValidationProof {
     #[quench_macros::test_visible]
     pub(crate) fn holds(&self) -> bool {
-        self.0.get()
+        matches!(self, Self::Validated)
     }
 
+    /// The transition taken once `validate` accepts the program; a validated program stays validated.
     #[inline]
-    pub(crate) fn establish(&self) {
-        self.0.set(true);
+    pub(crate) fn establish(&mut self) {
+        *self = Self::Validated;
     }
 }
 
 impl Clone for ValidationProof {
     fn clone(&self) -> Self {
-        Self::default()
+        Self::Unvalidated
     }
 }
 

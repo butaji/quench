@@ -16,6 +16,7 @@ doctest = false
 test-support = []
 
 [dependencies]
+quench-facts = { path = "../quench-facts" }
 
 [lints]
 workspace = true

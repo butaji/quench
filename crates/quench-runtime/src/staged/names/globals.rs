@@ -1,5 +1,8 @@
 //! The global-name rows: the `typeof` and write of a global, the function naming, the script-top-level
 //! lexical reads and writes, and the global-name read a tier's binding proof decides.
+use crate::staged::ArenaStage;
+use crate::staged::CallKind;
+use crate::bytecode::Atom;
 use super::super::{Constant, GlobalBinding};
 use super::*;
 use crate::Value;
@@ -12,12 +15,12 @@ use crate::typed_ir::Type;
 pub enum GlobalName {
     /// The value of the name `atom` through cache `site` (`Vm::load_name`: a `with` scope, a global, an
     /// uninitialized binding).
-    Load { atom: u32, site: u16 },
+    Load { atom: Atom, site: u16 },
     /// The `typeof` name of the global `atom` through cache `site`.
-    Typeof { atom: u32, site: u16 },
+    Typeof { atom: Atom, site: u16 },
     /// The store to the global name `atom` through cache `site`, `initialize` for a declaration.
     Write {
-        atom: u32,
+        atom: Atom,
         site: u16,
         initialize: bool,
     },
@@ -35,24 +38,28 @@ pub enum GlobalName {
 /// The host's step `name`, storing the register `source` where it has one, defining `destination` where
 /// it has one.
 #[inline(always)]
-fn host_name<S: NumericStage, F: NumericFrame<S>>(
+fn host_name<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     name: GlobalName,
     (source, destination): (Option<Register>, Option<Register>),
 ) -> Step<S::Word, F::Control> {
+    stage.heap_read();
+    stage.heap_write();
+    stage.call(CallKind::Guest);
     let answer = frame.global_name(stage, name, source);
     defining(stage, frame, answer, destination)
 }
 
 /// `GlobalTypeof`: the frame's own `typeof` of the global, else the VM's.
 #[inline(always)]
-pub(super) fn global_typeof<S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn global_typeof<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,
-    (atom, site): (u32, u16),
+    (atom, site): (Atom, u16),
 ) -> Step<S::Word, F::Control> {
+    stage.heap_read();
     match frame.global_typeof(stage, destination, atom, site) {
         Some(()) => Step::Value(stage.constant(0)),
         None => host_name(
@@ -67,13 +74,14 @@ pub(super) fn global_typeof<S: NumericStage, F: NumericFrame<S>>(
 /// `SetFunctionName`: the frame's own naming of the function in `function`, which defines no register;
 /// where the frame holds no naming, the row leaves to the interpreter.
 #[inline(always)]
-pub(super) fn set_function_name<S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn set_function_name<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     function: Register,
-    (name, site): (u32, u16),
+    (name, site): (Atom, u16),
 ) -> Step<S::Word, F::Control> {
     let word = frame.tagged(stage, function);
+    stage.heap_write();
     match frame.set_function_name(stage, word, name, site) {
         Some(()) => Step::Value(word),
         None => Step::Unresolved,
@@ -82,17 +90,20 @@ pub(super) fn set_function_name<S: NumericStage, F: NumericFrame<S>>(
 
 /// `GlobalWrite`: the frame's own store to the global name, else the VM's.
 #[inline(always)]
-pub(super) fn global_write<S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn global_write<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     source: Register,
-    (atom, site, initialize): (u32, u16, bool),
+    (atom, site, initialize): (Atom, u16, bool),
 ) -> Step<S::Word, F::Control> {
     let value = frame.tagged(stage, source);
     // A window whose names resolve through its scope stores to the `with` object that has the name first.
+    stage.heap_write();
     if frame.scoped_store(stage, atom, value).is_some() {
         return Step::Value(value);
     }
+    stage.heap_write();
+    stage.call(CallKind::Guest);
     match frame.global_write(stage, source, site, value, initialize) {
         Some(()) => Step::Value(value),
         None => host_name(
@@ -112,12 +123,13 @@ pub(super) fn global_write<S: NumericStage, F: NumericFrame<S>>(
 /// answers the name (`GlobalFrame::global_lexical_declared`); else the VM's read, which raises in a
 /// dead zone and searches a scope that may shadow the name.
 #[inline(always)]
-pub(super) fn global_lexical_load<S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn global_lexical_load<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,
     (declaration, site): (u32, u16),
 ) -> Step<S::Word, F::Control> {
+    stage.heap_read();
     match frame.global_lexical_declared(stage, declaration) {
         read @ Some(_) => defined(stage, frame, destination, read),
         None => host_name(
@@ -133,12 +145,13 @@ pub(super) fn global_lexical_load<S: NumericStage, F: NumericFrame<S>>(
 /// load's proof (`GlobalFrame::global_lexical_assign`); a declaration's initialization, which ends the
 /// dead zone, and every other store are the VM's, which make its errors.
 #[inline(always)]
-pub(super) fn global_lexical_store<S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn global_lexical_store<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     source: Register,
     (declaration, site, initialize): (u32, u16, bool),
 ) -> Step<S::Word, F::Control> {
+    stage.heap_write();
     if !initialize && let Some(value) = frame.global_lexical_assign(stage, declaration, source) {
         return Step::Value(value);
     }
@@ -156,26 +169,34 @@ pub(super) fn global_lexical_store<S: NumericStage, F: NumericFrame<S>>(
 
 /// The global-name read, by what the frame's binding time leaves known of it.
 #[inline(always)]
-fn global_row<S: NumericStage, F: NumericFrame<S>>(
+fn global_row<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,
-    (atom, site): (u32, u16),
+    (atom, site): (Atom, u16),
     proof: S::Proof,
 ) -> Option<()> {
-    match frame.global_binding(proof) {
+    match frame.global_binding(&proof) {
         GlobalBinding::Constant(value) => frame.global_constant(stage, destination, value),
         GlobalBinding::Held { value, ty } => frame.global_held(stage, destination, value, ty),
         GlobalBinding::Frozen { value, ty } => {
+            stage.heap_read();
             frame.global_frozen(stage, destination, atom, site, value, ty, proof)
         }
         GlobalBinding::Lexical { address } => {
+            stage.heap_read();
             frame.global_lexical(stage, destination, address, proof)
         }
         GlobalBinding::Dynamic => {
+            stage.heap_read();
+            stage.call(CallKind::Guest);
             frame.global_read(stage, destination, atom, site, Type::ANY, proof)
         }
-        GlobalBinding::Typed { ty } => frame.global_read(stage, destination, atom, site, ty, proof),
+        GlobalBinding::Typed { ty } => {
+            stage.heap_read();
+            stage.call(CallKind::Guest);
+            frame.global_read(stage, destination, atom, site, ty, proof)
+        }
         GlobalBinding::Unbound => None,
     }
 }
@@ -183,11 +204,11 @@ fn global_row<S: NumericStage, F: NumericFrame<S>>(
 /// `LoadName`: the global the frame resolves, whose call receiver is `undefined`; else the VM's
 /// read, or a call's read of the callee and its `this` (`name_call`).
 #[inline(always)]
-pub(super) fn load_name<S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn load_name<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     (destination, receiver): (Register, Option<Register>),
-    (atom, site): (u32, u16),
+    (atom, site): (Atom, u16),
     proof: S::Proof,
 ) -> Step<S::Word, F::Control> {
     // A window whose names resolve through its scope reads the `with` object or dynamic binding that has the name first.
@@ -198,7 +219,7 @@ pub(super) fn load_name<S: NumericStage, F: NumericFrame<S>>(
         return Step::Value(stage.constant(0));
     }
     // A name no binding holds raises its ReferenceError, which the frame holds (`GlobalBinding::Unbound`).
-    if let GlobalBinding::Unbound = frame.global_binding(proof) {
+    if let GlobalBinding::Unbound = frame.global_binding(&proof) {
         return unbound_name(stage, frame, destination, atom);
     }
     match (
@@ -220,12 +241,14 @@ pub(super) fn load_name<S: NumericStage, F: NumericFrame<S>>(
 }
 
 /// `LoadNameCall`'s read by the host: the callee to `destination` and its `this` to `receiver`.
-fn name_call<S: NumericStage, F: NumericFrame<S>>(
+fn name_call<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     (destination, receiver): (Register, Register),
-    (atom, site): (u32, u16),
+    (atom, site): (Atom, u16),
 ) -> Step<S::Word, F::Control> {
+    stage.heap_read();
+    stage.call(CallKind::Guest);
     let Some([(callee, callee_fact), (this, this_fact)]) = frame.name_call(stage, atom, site) else {
         return Step::Unresolved;
     };
@@ -236,12 +259,13 @@ fn name_call<S: NumericStage, F: NumericFrame<S>>(
 
 /// `LoadName` of a name no binding holds: the ReferenceError the frame raises, else the VM's read.
 #[inline(always)]
-fn unbound_name<S: NumericStage, F: NumericFrame<S>>(
+fn unbound_name<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,
-    atom: u32,
+    atom: Atom,
 ) -> Step<S::Word, F::Control> {
+    stage.allocate(AllocKind::Record);
     match frame.global_unbound(stage, destination, atom) {
         Some(()) => frame
             .raise(stage, destination)
@@ -252,7 +276,7 @@ fn unbound_name<S: NumericStage, F: NumericFrame<S>>(
 
 /// The call receiver of a resolved global name: `undefined`, where the call has a receiver register.
 #[inline(always)]
-fn undefined_receiver<S: NumericStage, F: NumericFrame<S>>(
+fn undefined_receiver<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     receiver: Option<Register>,

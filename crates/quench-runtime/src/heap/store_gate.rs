@@ -3,6 +3,8 @@ use super::heap_state::HeapFlags;
 use super::{Heap, Object};
 use crate::Value;
 use crate::staged::StagedRecordSpace;
+use quench_edge::ShapeId;
+use quench_edge::{Proven, SlotClass};
 
 impl Heap {
     /// Whether a store of `value` into record `record_id` of `space` needs neither the arena's
@@ -23,6 +25,24 @@ impl Heap {
             StagedRecordSpace::Object => self.object_records.store_logs(record_id, value),
             StagedRecordSpace::Function => self.function_records.store_logs(record_id, value),
         };
+        !self.tracks_slot_values() && !logs
+    }
+
+    /// `store_unlogged` of a store whose value's exact class is proven (`quench_edge::class_of`).
+    /// A class without a reference logs nothing by type, so no tag of the word is tested; a
+    /// reference class asks the record's mark bit alone. Only slot observation remains to ask.
+    #[inline(always)]
+    pub(crate) fn store_unlogged_proven(
+        &self,
+        space: StagedRecordSpace,
+        record_id: u32,
+        class: &Proven<SlotClass>,
+    ) -> bool {
+        let logs = class.fact().may_reference()
+            && match space {
+                StagedRecordSpace::Object => self.object_records.store_logs_reference(record_id),
+                StagedRecordSpace::Function => self.function_records.store_logs_reference(record_id),
+            };
         !self.tracks_slot_values() && !logs
     }
 
@@ -65,24 +85,20 @@ impl Heap {
     /// observation: slot values are tracked and the slot's observed type already holds the value's
     /// class and the value's referent (`ValueArena::slot_observation`), so `note_shape_value` would widen nothing.
     #[inline(always)]
-    pub(crate) fn add_observation_holds(&self, shape: u32, slot: usize, value: Value) -> bool {
+    pub(crate) fn add_observation_holds(&self, shape: ShapeId, slot: usize, value: Value) -> bool {
         self.properties.tracks()
             && !value.is_deleted()
             && slot < self.properties.shape_length(shape)
-            && {
-                let held = self.properties.slot_observation(shape, slot);
-                let class = held.class();
-                let referent = held.referent();
-                (class == crate::typed_ir::SlotType::Tagged
-                    || class.join(crate::typed_ir::SlotType::of(value)) == class)
-                    && referent.join(self.stored_referent_at(shape, slot, value)) == referent
-            }
+            && self.properties.slot_observation(shape, slot).admits(
+                || SlotClass::from(value),
+                || super::property_writes::direct_referent(&self.object_records, value),
+            )
     }
 
     /// Notes an object's move from shape `previous` to `next` (`ValueArena::note_shape_transition`),
     /// which retires the code that holds `previous` stable past a call.
     #[inline(always)]
-    pub(crate) fn note_shape_departure(&mut self, previous: u32, next: u32) {
+    pub(crate) fn note_shape_departure(&mut self, previous: ShapeId, next: ShapeId) {
         self.properties.note_shape_transition(previous, next);
     }
 

@@ -27,7 +27,7 @@ fn capture_identity_row(s: S) -> Out {
 fn declared_row(s: S) -> Out {
     let source = word_at(s.frame, hole::<0>());
     let mut frame = Places::new::<MEM, MEM, MEM>(s);
-    let held = step_guard_declared_of::<{ op_kind::GUARD_DECLARED }, _, _>(
+    let held = step_guard_declared_of::<op_kind::kind_types::GuardDeclared_, _, _>(
         &mut bound_stage(&s, 0),
         &mut frame,
         source,
@@ -43,13 +43,11 @@ fn declared_row(s: S) -> Out {
 fn prototype_row(s: S) -> Out {
     let receiver = hole64::<HOLE_A>();
     let source = word_at(s.frame, hole::<0>());
-    let records = word_at(payload(&s), JS_STEP_OBJECT_RECORD_BASE);
     let mut frame = Places::new::<MEM, MEM, MEM>(s);
-    let held = step_guard_prototype_of::<{ op_kind::GUARD_PROTOTYPE }, _, _>(
+    let held = step_guard_prototype_of::<op_kind::kind_types::GuardPrototype_, _, _>(
         &mut bound_stage(&s, 0),
         &mut frame,
         source,
-        records,
         receiver & u64::from(u32::MAX),
         receiver >> HELD_LINK_AT,
     );
@@ -57,17 +55,16 @@ fn prototype_row(s: S) -> Out {
 }
 
 /// `GuardShape`: continues where the object at the frame offset in hole 0 is a direct object of the exact shape in hole 1
-/// (its record read from the object record table) in storage `form`; any other object leaves with nothing written.
+/// (its record read from the object record table) in storage `form`; `Arena` compares the layout id in hole 1 instead.
+/// Any other object leaves with nothing written.
 #[inline(always)]
 fn shape_row(s: S, form: Form) -> Out {
     let source = word_at(s.frame, hole::<0>());
-    let records = word_at(payload(&s), JS_STEP_OBJECT_RECORD_BASE);
     let mut frame = Places::new::<MEM, MEM, MEM>(s);
-    let held = step_guard_shape_of::<{ op_kind::GUARD_SHAPE }, _, _>(
+    let held = step_guard_shape_of::<op_kind::kind_types::GuardShape_, _, _>(
         &mut bound_stage(&s, 0),
         &mut frame,
         source,
-        records,
         hole64::<HOLE_A>(),
         form,
     );
@@ -80,7 +77,7 @@ fn shape_row(s: S, form: Form) -> Out {
 fn stores_row(s: S) -> Out {
     let specialized = word_at(payload(&s), JS_STEP_STORES_SPECIALIZED);
     let mut frame = Places::new::<MEM, MEM, MEM>(s);
-    let held = step_guard_stores_of::<{ op_kind::GUARD_STORES }, _, _>(
+    let held = step_guard_stores_of::<op_kind::kind_types::GuardStores_, _, _>(
         &mut bound_stage(&s, 0),
         &mut frame,
         specialized,

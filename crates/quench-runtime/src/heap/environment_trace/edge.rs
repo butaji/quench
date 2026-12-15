@@ -436,7 +436,7 @@ impl Heap {
         lexical_this: Option<Atom>,
         work: &mut Vec<Value>,
     ) -> Option<usize> {
-        if !self.environment_records.mark(index) {
+        if !self.environment_records.mark_if_new(index) {
             return None;
         }
         let records = &self.environment_records;

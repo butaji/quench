@@ -4,7 +4,6 @@
 use super::getters::{GetterMemo, LaneGetterAnswer, lane_read_getter, set_getter_hint};
 use super::proxy_traps::{get_trap_call, owe_invariants};
 use super::*;
-use quench_runtime::staged::Concrete;
 use quench_runtime::staged::call_getter::step_getter_answer_of;
 use quench_runtime::vm::object_get::ordinary_chain::ChainRead;
 
@@ -52,7 +51,7 @@ impl AccessorCall {
             memo: GetterMemo::Site(site),
         };
         Some(step_getter_answer_of(
-            &mut Concrete::new(std::ptr::null()),
+            &mut read_stage(self.cx),
             &mut answer,
             getter,
             object,
@@ -94,7 +93,7 @@ impl AccessorCall {
     ) -> Option<(usize, Value)> {
         let vm = unsafe { vm(self.cx) };
         let site = vm.field_cache_index(i.c);
-        Some((site, vm.cached_field_getter(base, i.imm(), site)?))
+        Some((site, vm.cached_field_getter(base, Atom::from_raw(i.imm()), site)?))
     }
 
     /// The hint of the `GetField` record `ip` for `getter`, which answers `base` with its own field
@@ -110,9 +109,11 @@ impl AccessorCall {
     ) {
         let vm = unsafe { vm(self.cx) };
         let slot = self.getter_field_slot(getter, base).filter(|_| {
-            !vm.is_private_name(i.imm()) && vm.cached_accessor_on_prototype(base, i.imm(), site)
+            !vm.is_private_name(Atom::from_raw(i.imm())) && vm.cached_accessor_on_prototype(base, Atom::from_raw(i.imm()), site)
         });
-        if !slot.is_some_and(|slot| set_getter_hint(self.cx, vm, ip, i.imm(), base, slot)) {
+        if !slot.is_some_and(|slot| {
+            set_getter_hint(self.cx, vm, ip, site, Atom::from_raw(i.imm()), base, slot)
+        }) {
             requicken(
                 self.cx,
                 ip,
@@ -122,7 +123,7 @@ impl AccessorCall {
                     {
                         protocol_family::ELEMENT | protocol_misses::element::GET_FIELD_GETTER as u16
                     },
-                >(), rewrite::Rule::Quicken,
+                >(), crate::dispatch_fast::rewrite::Why::WIDEN,
             );
         }
     }
@@ -147,11 +148,10 @@ impl AccessorCall {
         let receiver = vm
             .heap_reads()
             .object_record_by_id(base.direct_object_index()?);
-        (quench_runtime::bytecode::FieldBase(field_base)
-            == quench_runtime::bytecode::FieldBase::THIS
+        (field_base == quench_runtime::bytecode::FieldBase::THIS
             && entry.holder == NO_FIELD_HOLDER
-            && entry.receiver == receiver.exact_shape())
-        .then_some(entry.slot)
+            && quench_edge::ShapeId::from_raw(entry.receiver) == receiver.exact_shape())
+        .then_some(entry.staged_slot())
     }
 
     /// A lane read of `atom` from the proxy `base` at the record `ip` whose handler has no `get`
@@ -200,7 +200,7 @@ impl AccessorCall {
         i: &LaneInstruction,
         value: Value,
     ) -> Result<(Registers, Ip), Ip> {
-        r.set(i.a, value);
+        r.set(Register::from_raw(i.a), value);
         Ok((r, following(ip)))
     }
 

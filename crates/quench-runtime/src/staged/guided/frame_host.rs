@@ -1,6 +1,7 @@
 //! `AllocationFrame`, `GlobalFrame`, `EnvironmentFrame` and `HostStepFrame` of the product. A hook
 //! that defines a register internally leaves its slot at TOP, as the inner frame wrote it unseen.
 
+use crate::bytecode::Atom;
 use super::super::{Guided, GuidedWord};
 use super::GuidedFrame;
 use super::words::{inner, top, top_fact};
@@ -8,7 +9,7 @@ use crate::Value;
 use crate::bytecode::Register;
 use crate::staged::{
     Allocation, AllocationFrame, EnvironmentFrame, GatheredCall, GlobalBinding, GlobalFrame,
-    GlobalName, HostStepFrame, LocalStep, Protocol, Stage,
+    GlobalName, HostStepFrame, LocalStep, Protocol, Stage, Strictness,
 };
 use crate::typed_ir::Type;
 
@@ -16,7 +17,7 @@ impl<S: Stage, F: AllocationFrame<S>> AllocationFrame<Guided<S>> for GuidedFrame
     fn activation_bytes(
         &mut self,
         stage: &mut Guided<S>,
-        proof: crate::staged::lifetime::Alloc<crate::staged::lifetime::Region>,
+        proof: crate::staged::lifetime::Region,
         bytes: u32,
     ) -> Option<GuidedWord<S>> {
         self.inner.activation_bytes(stage.inner(), proof, bytes).map(top::<S>)
@@ -48,14 +49,14 @@ impl<S: Stage, F: AllocationFrame<S>> AllocationFrame<Guided<S>> for GuidedFrame
 }
 
 impl<S: Stage, F: GlobalFrame<S>> GlobalFrame<Guided<S>> for GuidedFrame<'_, F> {
-    fn global_binding(&mut self, proof: S::Proof) -> GlobalBinding {
+    fn global_binding(&mut self, proof: &S::Proof) -> GlobalBinding {
         self.inner.global_binding(proof)
     }
     fn global_unbound(
         &mut self,
         stage: &mut Guided<S>,
         destination: Register,
-        atom: u32,
+        atom: Atom,
     ) -> Option<()> {
         let done = self.inner.global_unbound(stage.inner(), destination, atom);
         self.define_slot(destination);
@@ -123,7 +124,7 @@ impl<S: Stage, F: GlobalFrame<S>> GlobalFrame<Guided<S>> for GuidedFrame<'_, F> 
         &mut self,
         stage: &mut Guided<S>,
         destination: Register,
-        atom: u32,
+        atom: Atom,
         site: u16,
         value: Value,
         ty: Type,
@@ -139,7 +140,7 @@ impl<S: Stage, F: GlobalFrame<S>> GlobalFrame<Guided<S>> for GuidedFrame<'_, F> 
         &mut self,
         stage: &mut Guided<S>,
         destination: Register,
-        atom: u32,
+        atom: Atom,
         site: u16,
         ty: Type,
         proof: S::Proof,
@@ -165,7 +166,7 @@ impl<S: Stage, F: GlobalFrame<S>> GlobalFrame<Guided<S>> for GuidedFrame<'_, F> 
         &mut self,
         stage: &mut Guided<S>,
         destination: Register,
-        atom: u32,
+        atom: Atom,
         site: u16,
     ) -> Option<()> {
         let done = self
@@ -226,7 +227,7 @@ impl<S: Stage, F: EnvironmentFrame<S>> EnvironmentFrame<Guided<S>> for GuidedFra
         stage: &mut Guided<S>,
         destination: Register,
         receiver: Option<Register>,
-        atom: u32,
+        atom: Atom,
     ) -> Option<()> {
         let done = self
             .inner
@@ -237,7 +238,7 @@ impl<S: Stage, F: EnvironmentFrame<S>> EnvironmentFrame<Guided<S>> for GuidedFra
     fn scoped_store(
         &mut self,
         stage: &mut Guided<S>,
-        atom: u32,
+        atom: Atom,
         value: GuidedWord<S>,
     ) -> Option<()> {
         self.inner
@@ -274,7 +275,7 @@ impl<S: Stage, F: HostStepFrame<S>> HostStepFrame<Guided<S>> for GuidedFrame<'_,
     fn name_call(
         &mut self,
         stage: &mut Guided<S>,
-        atom: u32,
+        atom: Atom,
         site: u16,
     ) -> Option<[(GuidedWord<S>, Self::Fact); 2]> {
         self.inner
@@ -304,17 +305,13 @@ impl<S: Stage, F: HostStepFrame<S>> HostStepFrame<Guided<S>> for GuidedFrame<'_,
     ) -> Option<(GuidedWord<S>, Self::Fact)> {
         top_fact::<S, _>(self.inner.enumerated_get(stage.inner(), base, key))
     }
-    fn delete_reference(
+    fn delete_reference<T: Strictness>(
         &mut self,
         stage: &mut Guided<S>,
         base: Register,
         key: Register,
-        strict: bool,
     ) -> Option<(GuidedWord<S>, Self::Fact)> {
-        top_fact::<S, _>(
-            self.inner
-                .delete_reference(stage.inner(), base, key, strict),
-        )
+        top_fact::<S, _>(self.inner.delete_reference::<T>(stage.inner(), base, key))
     }
     fn for_in_next(
         &mut self,

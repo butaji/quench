@@ -177,11 +177,7 @@ impl Vm {
             Value::UNDEFINED,
             &[value, Value::number(index as f64)],
         )?;
-        if !self.is_object_like(mapped) {
-            return Err(self
-                .type_error(p, "flatMap result is not an object".into())
-                .into());
-        }
+        self.require_object(p, mapped, Expected::FlatMapResultIsNotAnObject)?;
         let next_inner = self.iterator_from(p, &[mapped])?;
         Ok(self.iterator_record(p, next_inner)?)
     }
@@ -239,8 +235,7 @@ impl Vm {
             return Ok(None);
         };
         let Some(next) = methods.get(next_item).copied() else {
-            return Err(self
-                .type_error(p, "Iterator.concat state is invalid".into())
+            return Err(self.expected_error(p, Expected::IteratorConcatStateIsInvalid)
                 .into());
         };
         Ok(Some((iterable, next)))
@@ -257,21 +252,15 @@ impl Vm {
         opened: &mut [Option<Value>],
     ) -> Result<Value, IteratorHelperFailure> {
         if !self.is_function(next) {
-            return Err(self
-                .type_error(p, "iterator method is not callable".into())
+            return Err(self.expected_error(p, Expected::IteratorMethodIsNotCallable)
                 .into());
         }
         let opened_iterator = self.call_value(p, next, iterable, &[])?;
-        if !self.is_object_like(opened_iterator) {
-            return Err(self
-                .type_error(p, "iterator method did not return an object".into())
-                .into());
-        }
+        self.require_object(p, opened_iterator, Expected::IteratorMethodDidNotReturnAnObject)?;
         let next_atom = self.atom.runtime.next;
         let next_method = self.get_property(p, opened_iterator, next_atom)?;
         if !self.is_function(next_method) {
-            return Err(self
-                .type_error(p, "iterator next method is not callable".into())
+            return Err(self.expected_error(p, Expected::IteratorNextMethodIsNotCallable)
                 .into());
         }
         if let Some(slot) = opened.get_mut(next_item) {
@@ -284,35 +273,69 @@ impl Vm {
     pub(in crate::vm) fn iterator_prototype_method(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
+        native: IteratorNative,
         receiver: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        if matches!(
-            native,
-            Native::IteratorMap
-                | Native::IteratorFilter
-                | Native::IteratorTake
-                | Native::IteratorDrop
-                | Native::IteratorFlatMap
-        ) {
-            return self.iterator_lazy_method(p, native, receiver, args);
+        match native {
+            IteratorNative::IteratorMap
+            | IteratorNative::IteratorFilter
+            | IteratorNative::IteratorTake
+            | IteratorNative::IteratorDrop
+            | IteratorNative::IteratorFlatMap => {
+                self.iterator_lazy_method(p, native, receiver, args)
+            }
+            IteratorNative::IteratorReduce
+            | IteratorNative::IteratorToArray
+            | IteratorNative::IteratorForEach
+            | IteratorNative::IteratorEvery
+            | IteratorNative::IteratorFind
+            | IteratorNative::IteratorSome => {
+                self.iterator_terminal_method(p, native, receiver, args)
+            }
+            IteratorNative::IteratorNext |
+            IteratorNative::StringIteratorNext |
+            IteratorNative::RegExpStringIteratorNext |
+            IteratorNative::IteratorProtocolNext |
+            IteratorNative::IteratorProtocolReturn |
+            IteratorNative::IteratorFrom |
+            IteratorNative::IteratorDispose |
+            IteratorNative::IteratorHelperNext |
+            IteratorNative::IteratorHelperReturn |
+            IteratorNative::IteratorConcat |
+            IteratorNative::IteratorZip |
+            IteratorNative::IteratorZipKeyed |
+            IteratorNative::IteratorPrototypeConstructorGetter |
+            IteratorNative::IteratorPrototypeToStringTagGetter |
+            IteratorNative::IteratorPrototypeConstructorSetter |
+            IteratorNative::IteratorPrototypeToStringTagSetter |
+            IteratorNative::ArrayIteratorNext |
+            IteratorNative::IteratorClose |
+            IteratorNative::IteratorSelf |
+            IteratorNative::AsyncIteratorSelf |
+            IteratorNative::IteratorReturn |
+            IteratorNative::IteratorThrow |
+            IteratorNative::GeneratorNext |
+            IteratorNative::GeneratorReturn |
+            IteratorNative::GeneratorThrow |
+            IteratorNative::AsyncGeneratorNext |
+            IteratorNative::AsyncGeneratorReturn |
+            IteratorNative::AsyncGeneratorThrow => Err(JsError("invalid Iterator.prototype native".into())),
         }
-        self.iterator_terminal_method(p, native, receiver, args)
     }
 
     pub(super) fn iterator_lazy_method(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
+        native: IteratorNative,
         receiver: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        if !self.is_object_like(receiver) {
-            return Err(self.type_error(p, "iterator helper receiver is not an object".into()));
-        }
+        self.require_object(p, receiver, Expected::IteratorHelperReceiverIsNotAnObject)?;
         let (kind, helper) = match native {
-            Native::IteratorMap | Native::IteratorFilter | Native::IteratorFlatMap => {
+            IteratorNative::IteratorMap
+            | IteratorNative::IteratorFilter
+            | IteratorNative::IteratorFlatMap => {
                 let callback = args.first().copied().unwrap_or(Value::UNDEFINED);
                 if !self.is_function(callback) {
                     return self.close_iterator_argument(
@@ -323,10 +346,43 @@ impl Vm {
                 }
                 lazy_callback_helper(native, callback)
             }
-            Native::IteratorTake | Native::IteratorDrop => {
+            IteratorNative::IteratorTake | IteratorNative::IteratorDrop => {
                 self.lazy_limit_helper(p, receiver, native, args)?
             }
-            _ => unreachable!(),
+            IteratorNative::IteratorNext |
+            IteratorNative::StringIteratorNext |
+            IteratorNative::RegExpStringIteratorNext |
+            IteratorNative::IteratorProtocolNext |
+            IteratorNative::IteratorProtocolReturn |
+            IteratorNative::IteratorFrom |
+            IteratorNative::IteratorDispose |
+            IteratorNative::IteratorHelperNext |
+            IteratorNative::IteratorHelperReturn |
+            IteratorNative::IteratorReduce |
+            IteratorNative::IteratorToArray |
+            IteratorNative::IteratorForEach |
+            IteratorNative::IteratorEvery |
+            IteratorNative::IteratorFind |
+            IteratorNative::IteratorSome |
+            IteratorNative::IteratorConcat |
+            IteratorNative::IteratorZip |
+            IteratorNative::IteratorZipKeyed |
+            IteratorNative::IteratorPrototypeConstructorGetter |
+            IteratorNative::IteratorPrototypeToStringTagGetter |
+            IteratorNative::IteratorPrototypeConstructorSetter |
+            IteratorNative::IteratorPrototypeToStringTagSetter |
+            IteratorNative::ArrayIteratorNext |
+            IteratorNative::IteratorClose |
+            IteratorNative::IteratorSelf |
+            IteratorNative::AsyncIteratorSelf |
+            IteratorNative::IteratorReturn |
+            IteratorNative::IteratorThrow |
+            IteratorNative::GeneratorNext |
+            IteratorNative::GeneratorReturn |
+            IteratorNative::GeneratorThrow |
+            IteratorNative::AsyncGeneratorNext |
+            IteratorNative::AsyncGeneratorReturn |
+            IteratorNative::AsyncGeneratorThrow => unreachable!("not a lazy iterator helper"),
         };
         let source = self.iterator_get_direct(p, receiver)?;
         self.iterator_helper(p, source, kind, helper)
@@ -338,7 +394,7 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         receiver: Value,
-        native: Native,
+        native: IteratorNative,
         args: &[Value],
     ) -> Result<(IteratorKind, IteratorHelper), JsError> {
         let value = args.first().copied().unwrap_or(Value::UNDEFINED);
@@ -354,12 +410,12 @@ impl Vm {
             return Err(self.range_error(p, "iterator limit must not be negative".into()));
         }
         let count = count.trunc();
-        let helper = if native == Native::IteratorTake {
+        let helper = if native == IteratorNative::IteratorTake {
             IteratorHelper::Take { remaining: count }
         } else {
             IteratorHelper::Drop { remaining: count }
         };
-        let kind = if native == Native::IteratorTake {
+        let kind = if native == IteratorNative::IteratorTake {
             IteratorKind::Take
         } else {
             IteratorKind::Drop
@@ -381,17 +437,17 @@ impl Vm {
 }
 
 /// The helper of `Iterator.prototype.map`, `filter` or `flatMap` (`native`) over `callback`.
-fn lazy_callback_helper(native: Native, callback: Value) -> (IteratorKind, IteratorHelper) {
+fn lazy_callback_helper(native: IteratorNative, callback: Value) -> (IteratorKind, IteratorHelper) {
     match native {
-        Native::IteratorMap => (
+        IteratorNative::IteratorMap => (
             IteratorKind::Map,
             IteratorHelper::Map { callback, index: 0 },
         ),
-        Native::IteratorFilter => (
+        IteratorNative::IteratorFilter => (
             IteratorKind::Filter,
             IteratorHelper::Filter { callback, index: 0 },
         ),
-        _ => (
+        IteratorNative::IteratorFlatMap => (
             IteratorKind::FlatMap,
             IteratorHelper::FlatMap {
                 callback,
@@ -399,5 +455,41 @@ fn lazy_callback_helper(native: Native, callback: Value) -> (IteratorKind, Itera
                 inner: None,
             },
         ),
+        IteratorNative::IteratorNext |
+        IteratorNative::StringIteratorNext |
+        IteratorNative::RegExpStringIteratorNext |
+        IteratorNative::IteratorProtocolNext |
+        IteratorNative::IteratorProtocolReturn |
+        IteratorNative::IteratorFrom |
+        IteratorNative::IteratorDispose |
+        IteratorNative::IteratorHelperNext |
+        IteratorNative::IteratorHelperReturn |
+        IteratorNative::IteratorTake |
+        IteratorNative::IteratorDrop |
+        IteratorNative::IteratorReduce |
+        IteratorNative::IteratorToArray |
+        IteratorNative::IteratorForEach |
+        IteratorNative::IteratorEvery |
+        IteratorNative::IteratorFind |
+        IteratorNative::IteratorSome |
+        IteratorNative::IteratorConcat |
+        IteratorNative::IteratorZip |
+        IteratorNative::IteratorZipKeyed |
+        IteratorNative::IteratorPrototypeConstructorGetter |
+        IteratorNative::IteratorPrototypeToStringTagGetter |
+        IteratorNative::IteratorPrototypeConstructorSetter |
+        IteratorNative::IteratorPrototypeToStringTagSetter |
+        IteratorNative::ArrayIteratorNext |
+        IteratorNative::IteratorClose |
+        IteratorNative::IteratorSelf |
+        IteratorNative::AsyncIteratorSelf |
+        IteratorNative::IteratorReturn |
+        IteratorNative::IteratorThrow |
+        IteratorNative::GeneratorNext |
+        IteratorNative::GeneratorReturn |
+        IteratorNative::GeneratorThrow |
+        IteratorNative::AsyncGeneratorNext |
+        IteratorNative::AsyncGeneratorReturn |
+        IteratorNative::AsyncGeneratorThrow => unreachable!("not a lazy callback helper"),
     }
 }

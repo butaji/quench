@@ -93,25 +93,28 @@ impl JsStepDispatch {
             .heap_reads()
             .collection_record_base()
             .map_or(0, |base| base as usize);
+        self.iterator_record_base = vm
+            .heap_reads()
+            .iterator_record_base()
+            .map_or(0, |base| base as usize);
         self.extras_record_base = vm.heap_reads().extras_record_base() as usize;
         self.element_run_base = vm.heap_reads().element_run_base() as usize;
         self.environment_run_base = vm.heap_reads().environment_run_base() as usize;
-        let bases = vm.heap_reads().string_bases();
-        self.string_record_base = bases.map_or(0, |bases| bases.records as usize);
-        self.string_latin1_base = bases.map_or(0, |bases| bases.latin1 as usize);
-        self.string_wide_base = bases.map_or(0, |bases| bases.wide as usize);
+        self.string_record_base = vm.heap_reads().string_record_base().map_or(0, |base| base as usize);
+        let (latin1, wide) = vm.heap_reads().string_unit_bases().unwrap_or_default();
+        self.string_latin1_base = latin1 as usize;
+        self.string_wide_base = wide as usize;
         self.ascii_unit_strings = vm
             .heap_reads()
             .ascii_unit_strings_base()
             .map_or(0, |base| base as usize);
     }
 
-    /// The typed view directory, the buffer relocations, the collection epoch and the mark blocks.
+    /// The typed view directory, the buffer relocations and the mark blocks.
     fn reread_collection_state(&mut self, vm: &Vm) {
         let (directory, pages) = vm.heap_reads().typed_view_directory();
         (self.typed_view_directory, self.typed_view_pages) = (directory.addr(), pages);
         self.buffer_relocations = quench_runtime::tier_surface::buffer_relocations_address().addr();
-        self.epoch = vm.heap_reads().collection_epoch();
         let (blocks, count) = vm.heap_reads().native_object_mark_blocks();
         (self.object_mark_blocks, self.object_mark_block_count) = (blocks as usize, count);
         let (blocks, count) = vm.heap_reads().native_function_mark_blocks();
@@ -124,7 +127,7 @@ impl JsStepDispatch {
     #[inline(always)]
     pub(super) fn reset_region_run(&mut self) {
         self.set_captures_word(0);
-        (self.inlined, self.exit_line, self.returned_pc) = (0, 0, 0);
+        (self.inlined, self.returned_pc) = (0, 0);
         (
             self.lane_values_top,
             self.lane_values_end,

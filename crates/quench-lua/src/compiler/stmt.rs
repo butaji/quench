@@ -1,77 +1,77 @@
 //! Lua 5.4 statement and closure compilation.
 
 use super::Compiler;
-use super::scope::VarStorage;
+use super::scope::{ScopeKind, VarStorage};
 use crate::ast::{Block, Expr, FuncBody, LocalAttr, Stmt};
+use crate::error::LuaError;
+
+/// How a compiled block's flow ends: it can fall through to the code after it, or it ends
+/// (a `return`, or every path through it ends in one).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Flow {
+    Falls,
+    Ends,
+}
 use quench_runtime::bytecode::{ConditionCompiler, Emit as _, Operations as _};
-use quench_runtime::bytecode::Register;
+use quench_runtime::bytecode::{Pc, Register};
 
 impl Compiler {
-    pub(super) fn compile_block_stmts(&mut self, stmts: &[Stmt]) -> bool {
-        let mut terminated = false;
+    /// Compiles a block's statements and returns how its flow ends.
+    pub(super) fn compile_block_stmts(&mut self, stmts: &[Stmt]) -> Flow {
+        let mut flow = Flow::Falls;
         for (index, stmt) in stmts.iter().enumerate() {
-            terminated = match stmt {
-                Stmt::Return { values, .. } => {
-                    let close = self.fn_mut().close_slots_above(0);
-                    self.compile_return_stmt(values, &close);
-                    return true;
+            match self.compile_stmt(stmt, stmts.get(index + 1)) {
+                Ok(next_flow) => flow = next_flow,
+                Err(err) => {
+                    self.error = Some(err);
+                    return Flow::Ends;
                 }
-                _ => match self.compile_stmt(stmt, stmts.get(index + 1)) {
-                    Ok(term) => term,
-                    Err(err) => {
-                        self.error = Some(err);
-                        return true;
-                    }
-                },
-            };
+            }
+            // Statements after a `return` in the same block are not compiled.
+            if matches!(stmt, Stmt::Return { .. }) {
+                return Flow::Ends;
+            }
         }
-        terminated
+        flow
     }
 
-    fn compile_stmt(&mut self, stmt: &Stmt, next: Option<&Stmt>) -> Result<bool, String> {
+    /// Compiles one statement and returns how its flow ends (a `return`, or a block that ends in one).
+    fn compile_stmt(&mut self, stmt: &Stmt, next: Option<&Stmt>) -> Result<Flow, LuaError> {
         match stmt {
             Stmt::Do { body } => self.compile_scoped_block(body),
-            Stmt::Assign {
-                targets, values, ..
-            } => {
+            Stmt::Assign { targets, values, .. } => {
                 self.compile_assign(targets, values)?;
-                Ok(false)
+                Ok(Flow::Falls)
             }
             Stmt::Local { names, values, .. } => {
                 self.compile_local_decl(names, values, next);
-                Ok(false)
+                Ok(Flow::Falls)
             }
             Stmt::LocalFunc { name, func } => {
                 self.compile_local_func(name, func);
-                Ok(false)
+                Ok(Flow::Falls)
             }
             Stmt::FuncDecl { path, method, func } => {
                 self.compile_func_decl(path, method.as_deref(), func)?;
-                Ok(false)
+                Ok(Flow::Falls)
             }
             Stmt::Call(call) => {
                 let r = self.fn_mut().alloc_reg();
                 self.compile_call_expr(call, r, false);
                 self.fn_mut().next_reg = r;
-                Ok(false)
+                Ok(Flow::Falls)
             }
-            _ => self.compile_control_stmt(stmt),
-        }
-    }
-
-    fn compile_control_stmt(&mut self, stmt: &Stmt) -> Result<bool, String> {
-        match stmt {
             Stmt::If {
                 branches,
                 else_block,
             } => self.compile_if(branches, else_block.as_ref()),
             Stmt::While { cond, body } => {
                 self.compile_while(cond, body);
-                Ok(false)
+                Ok(Flow::Falls)
             }
             Stmt::Repeat { body, cond } => {
                 self.compile_repeat(body, cond);
-                Ok(false)
+                Ok(Flow::Falls)
             }
             Stmt::ForNum {
                 var,
@@ -82,70 +82,59 @@ impl Compiler {
                 ..
             } => {
                 self.compile_for_num(var, start, stop, step.as_ref(), body);
-                Ok(false)
+                Ok(Flow::Falls)
             }
             Stmt::ForIn {
                 vars, iters, body, ..
             } => {
                 self.compile_for_in(vars, iters, body);
-                Ok(false)
+                Ok(Flow::Falls)
             }
-            _ => {
-                self.compile_jump_stmt(stmt)?;
-                Ok(false)
-            }
-        }
-    }
-
-    fn compile_jump_stmt(&mut self, stmt: &Stmt) -> Result<(), String> {
-        match stmt {
             Stmt::Return { values, .. } => {
                 let close = self.fn_mut().close_slots_above(0);
-                    self.compile_return_stmt(values, &close);
-                Ok(())
+                self.compile_return_stmt(values, &close);
+                Ok(Flow::Ends)
             }
-            Stmt::Break(_) => self.compile_break(),
-            Stmt::Label { name, span } => self.record_label(name, *span),
-            Stmt::Goto { name, span } => self.record_goto(name, *span),
-            _ => unreachable!("non-jump stmt handled earlier"),
+            Stmt::Break(_) => self.compile_break().map(|()| Flow::Falls),
+            Stmt::Label { name, span } => self.record_label(name, *span).map(|()| Flow::Falls),
+            Stmt::Goto { name, span } => self.record_goto(name, *span).map(|()| Flow::Falls),
         }
     }
 
-    fn compile_scoped_block(&mut self, body: &Block) -> Result<bool, String> {
-        self.push_scope(false);
-        let term = self.compile_block_stmts(&body.stmts);
-        if term {
-            self.pop_scope_unwind_only();
-        } else {
-            self.pop_scope();
+    fn compile_scoped_block(&mut self, body: &Block) -> Result<Flow, LuaError> {
+        self.push_scope(ScopeKind::Block);
+        let flow = self.compile_block_stmts(&body.stmts);
+        match flow {
+            Flow::Ends => self.pop_scope_unwind_only(),
+            Flow::Falls => self.pop_scope(),
         }
-        Ok(term)
+        Ok(flow)
     }
 
     fn compile_if(
         &mut self,
         branches: &[(Expr, Block)],
         else_block: Option<&Block>,
-    ) -> Result<bool, String> {
+    ) -> Result<Flow, LuaError> {
         let mut exit_jumps = Vec::new();
-        let mut all_terminated = else_block.is_some();
+        let mut all_ends = else_block.is_some();
         for (i, (cond, body)) in branches.iter().enumerate() {
             let j_false = self.condition_exits(cond, false);
-            let branch_term = self.compile_scoped_block(body)?;
-            all_terminated &= branch_term;
+            let branch_term = self.compile_scoped_block(body)? == Flow::Ends;
+            all_ends &= branch_term;
             if !branch_term && (else_block.is_some() || i + 1 < branches.len()) {
-                exit_jumps.push(self.fn_mut().code.jump(0));
+                exit_jumps.push(self.fn_mut().code.jump(Pc::UNPATCHED));
             }
             self.patch_exits(&j_false);
         }
         if let Some(blk) = else_block {
-            all_terminated &= self.compile_scoped_block(blk)?;
+            all_ends &= self.compile_scoped_block(blk)? == Flow::Ends;
         }
         let end_pc = self.fn_mut().code.pc();
         for j in exit_jumps {
             self.fn_mut().code.patch_jump(j, end_pc);
         }
-        Ok(all_terminated)
+        Ok(if all_ends { Flow::Ends } else { Flow::Falls })
     }
 
     fn compile_local_decl(
@@ -172,7 +161,7 @@ impl Compiler {
             if let VarStorage::Slot(slot) = storage {
                 self.fn_mut()
                     .code
-                    .emit_store_local(regs[idx], 0, 0, u32::from(slot));
+                    .emit_store_local(regs[idx], None, false, u32::from(slot));
                 if is_close {
                     self.fn_mut().mark_close_slot(slot);
                 }
@@ -203,7 +192,7 @@ impl Compiler {
             if let VarStorage::Slot(slot) = storage {
                 self.fn_mut()
                     .code
-                    .emit_store_local(reg, 0, 0, u32::from(slot));
+                    .emit_store_local(reg, None, false, u32::from(slot));
             }
         }
         self.fn_mut().next_reg = saved;
@@ -223,7 +212,7 @@ impl Compiler {
                 self.fn_mut().code.emit_make_closure(tmp, fid);
                 self.fn_mut()
                     .code
-                    .emit_store_local(tmp, 0, 0, u32::from(slot));
+                    .emit_store_local(tmp, None, false, u32::from(slot));
                 self.fn_mut().next_reg = tmp;
             }
         }
@@ -234,7 +223,7 @@ impl Compiler {
         path: &[String],
         method: Option<&str>,
         func: &FuncBody,
-    ) -> Result<(), String> {
+    ) -> Result<(), LuaError> {
         let saved = self.fn_mut().next_reg;
         if let Some(m) = method {
             let mut body = func.clone();

@@ -59,6 +59,7 @@ impl Heap {
         self.charge_materialized_text();
         // The sweep may free an array whose record a later array reuses.
         retire_array_storage_proofs();
+        crate::code_dependencies::retire_integrity();
     }
 
     /// Enters the marking state of a collection and counts it.
@@ -189,7 +190,7 @@ impl Heap {
     fn visit_remembered_owners(
         &self,
         work: &mut Vec<Value>,
-        object_roots: &mut impl FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
+        object_roots: &mut impl FnMut(GcTraceKind, Value, quench_edge::ShapeId, bool, &mut Vec<Value>),
         ephemerons: &mut weak::EphemeronWork,
     ) {
         let properties = &self.properties;
@@ -223,7 +224,7 @@ impl Heap {
     pub(super) fn trace_marks(
         &mut self,
         cycle: &mut Cycle,
-        object_roots: &mut impl FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
+        object_roots: &mut impl FnMut(GcTraceKind, Value, quench_edge::ShapeId, bool, &mut Vec<Value>),
         parallel_object_roots: Option<&ParallelObjectRootTrace<'_>>,
         environments: &mut EnvironmentTrace<'_>,
     ) {
@@ -250,7 +251,7 @@ impl Heap {
     pub(super) fn verify_marks(
         &mut self,
         cycle: &Cycle,
-        object_roots: &mut impl FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
+        object_roots: &mut impl FnMut(GcTraceKind, Value, quench_edge::ShapeId, bool, &mut Vec<Value>),
         closure_reads: Option<&dyn ClosureReadSource>,
         environment_reads: EnvironmentReads,
     ) {

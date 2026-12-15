@@ -252,7 +252,7 @@ impl Lowering<'_> {
             None
         };
         self.patch_jump(next, self.code.len())?;
-        self.depth = base;
+        self.depth = base.raw();
         let exception = self.push()?;
         self.emit_emission(wasm_emit::load_local(exception, region.slot))?;
         self.emit_emission(wasm_emit::throw_ref(exception))?;
@@ -270,7 +270,8 @@ impl Lowering<'_> {
         let base = self
             .depth
             .checked_sub(params)
-            .filter(|base| *base >= self.control_base())
+            .filter(|base| *base >= self.control_base().raw())
+            .map(Register::from_raw)
             .ok_or_else(|| self.control_error("missing Wasm exception values"))?;
         let count = params
             .checked_add(super::super::tag::ExceptionInput::MIN_COUNT)
@@ -279,13 +280,13 @@ impl Lowering<'_> {
         // Shift upward in reverse before inserting the tag at the window's head.
         for offset in (0..params).rev() {
             self.emit_emission(wasm_emit::move_register(
-                base + offset + super::super::tag::ExceptionInput::Payload as u16,
-                base + offset,
+                base.offset(offset + super::super::tag::ExceptionInput::Payload as u16),
+                base.offset(offset),
             ))?;
         }
         let tag = self.tag_binding(index)?;
         self.emit_emission(wasm_emit::move_register(
-            base + super::super::tag::ExceptionInput::Tag as u16,
+            base.offset(super::super::tag::ExceptionInput::Tag as u16),
             tag,
         ))?;
         self.emit_emission(wasm_emit::exception_new(base, count))?;
@@ -317,7 +318,7 @@ impl Lowering<'_> {
                 self.patch_jump(next, self.code.len())?;
             }
         }
-        self.depth = base;
+        self.depth = base.raw();
         let exception = self.push()?;
         self.emit_emission(wasm_emit::load_local(exception, region.slot))?;
         self.emit_emission(wasm_emit::throw_ref(exception))?;
@@ -342,6 +343,7 @@ impl Lowering<'_> {
             .checked_add(u16::from(reference))
             .ok_or_else(|| self.control_error("too many Wasm catch values"))?;
         self.depth = base
+            .raw()
             .checked_add(count)
             .ok_or_else(|| self.control_error("too many Wasm catch registers"))?;
         let exception = self.push()?;
@@ -351,9 +353,9 @@ impl Lowering<'_> {
             .transpose()?;
         self.load_payloads(tag, base, params, exception)?;
         if reference {
-            self.emit_emission(wasm_emit::move_register(base + params, exception))?;
+            self.emit_emission(wasm_emit::move_register(base.offset(params), exception))?;
         }
-        self.depth = base + count;
+        self.depth = base.raw() + count;
         Ok(next)
     }
 
@@ -379,7 +381,7 @@ impl Lowering<'_> {
             .unwrap_or_default();
         for (offset, ty) in (0..params).zip(types) {
             self.emit_emission(wasm_emit::exception_payload(
-                base + offset,
+                base.offset(offset),
                 exception,
                 offset,
                 ty,

@@ -1,147 +1,81 @@
-//! The loop-entry view frame of an element row: `PlacesView` wraps a row's `Places` and answers the
-//! element callouts (`ElementFrame::kept_view`) from the array view the loop's entry proved, which
-//! the row read from its site hole. The element rows then run the staged `ElementRead` /
-//! `ElementWrite` through that wrapper (`element_rows::step`), so an entry row and a dense row are
-//! one definition: the entry view replaces the proof `prove_view` would make, and every other
-//! answer (the key's int32, the store gate, the replacement) is `Places`' own.
+//! The loop-entry view of an element row: `Viewed` is the `View` of a row whose array the loop's entry
+//! proved. The element rows run the staged `ElementRead` / `ElementWrite` through that frame
+//! (`element_rows::step`), so an entry row and a dense row are one definition: the entry view replaces the
+//! proof `prove_view` would make (`View::entry_view`), and every other answer (the key's int32, the store
+//! gate, the replacement) is `Places`' own.
 //!
 //! An entry row's array is not a frame slot of its row: the hole the frame would name holds the
-//! entry's site offset (or another operand), so `PlacesView::tagged` answers the array register
+//! entry's site offset (or another operand), so `Viewed::tagged_override` answers the array register
 //! with 0 and never loads it. Nothing reads that word: a kept view answers the access, and the
 //! element rows' host path (`index_get_host`) is the trait default, which leaves.
 //!
 //! Holes: the dense entry read and store take the entry site at hole 1 (read) or 0 (store), the
 //! typed rows the same site at hole 1 (read) or 0 (store), exactly as the hand rows read them.
 
-use crate::bytecode::{Operand, Register};
-use crate::layout::{JS_STEP_LOOP_ENTRY, LOOP_ENTRY_ARRAY_COUNT_AT, TypedArrayKind};
-use crate::places::Places;
-use crate::stage::{StencilStage, stage_site};
+use crate::bytecode::Register;
+use crate::stage::stage_site;
 use crate::words::word_at;
+use crate::layout::{JS_STEP_LOOP_ENTRY, LOOP_ENTRY_ARRAY_COUNT_AT, TypedArrayKind};
+use crate::places::View;
+use crate::stage::StencilStage;
 use crate::staged::element_rows::ElementView;
 use crate::staged::elements::DenseView;
 use crate::staged::typed_elements::NativeKind;
-use crate::staged::{
-    CallFrame, Concrete, Constant, ElementFrame, Frame, GlobalFrame, ArithFrame, NumericFrame, PropertyFrame,
-    entry,
-};
-use crate::staged::{TypedViewFact, Viewed};
-use crate::typed_ir::{Representation, Type};
+use crate::staged::{entry, proof::typed_view_entry_guard};
+use crate::words::S;
 
 /// The hole holding the site table an element access reads its shape facts from (a dense access's
 /// stage; the entry rows' views are proved by the loop's entry, so they read no site table).
 pub(crate) const ELEMENT_SITES: u8 = 3;
 
-/// A row's places with the loop entry's view of the array. Every register-frame trait delegates to
-/// `places`; `kept_view` answers the entry's view, and the element hooks `Places` overrides
-/// (`array_records`, `index_key`, `array_store_gate`) delegate to it.
-pub(crate) struct PlacesView<'a> {
-    pub(crate) places: &'a mut Places,
+/// The loop entry's view of the array in register `array`: the array register answers 0 as its tagged word
+/// (see the module docs), and `entry_view` is the view the entry proved.
+#[derive(Clone, Copy)]
+pub(crate) struct Viewed {
     /// The array register of the row; its frame slot is not read (see the module docs).
     array: Register,
     /// The entry's view of the array, proved by the loop's entering edge.
     view: ElementView<u64>,
 }
 
-impl<'a> PlacesView<'a> {
-    /// The row's places with the loop entry's `view` of the array in register `array`: the frame a row's own
-    /// `ElementRead` or `ElementWrite` runs over (`step`), where the array is not read from its frame slot.
+impl Viewed {
+    /// The view of the row's array in register `array`, which the loop entry proved as `view`.
     #[inline(always)]
-    pub(crate) fn new(places: &'a mut Places, array: Register, view: ElementView<u64>) -> Self {
-        Self {
-            places,
-            array,
-            view,
-        }
+    pub(crate) fn new(array: Register, view: ElementView<u64>) -> Self {
+        Self { array, view }
     }
 }
 
-impl<'a> Frame<Concrete> for PlacesView<'a> {
-    forward_places!();
+impl View for Viewed {
+    type Plans = crate::staged::NoPlans;
 
     #[inline(always)]
-    fn register_type(&self, register: Register) -> Option<Type> {
-        self.places.register_type(register)
-    }
-
-    #[inline(always)]
-    fn read(&mut self, stage: &mut Concrete, register: Register) -> u64 {
-        self.places.read(stage, register)
+    fn plans(&self) -> crate::staged::NoPlans {
+        crate::staged::NoPlans
     }
 
     /// The array register answers 0: the entry row's array is not in its frame (see the module docs).
     #[inline(always)]
-    fn tagged(&mut self, stage: &mut Concrete, register: Register) -> u64 {
-        if register == self.array {
-            0
-        } else {
-            self.places.tagged(stage, register)
-        }
-    }
-
-    forward_places_locals!();
-}
-
-impl<'a> crate::staged::AllocationFrame<Concrete> for PlacesView<'a> {}
-
-impl<'a> ArithFrame<Concrete> for PlacesView<'a> {
-    #[inline(always)]
-    fn int32_operand(
-        &mut self,
-        stage: &mut Concrete,
-        operand: Operand,
-        miss: (),
-    ) -> Option<crate::staged::Int32<u64>> {
-        self.places.int32_operand(stage, operand, miss)
-    }
-
-    forward_arith_places!();
-}
-
-impl<'a> NumericFrame<Concrete> for PlacesView<'a> {}
-
-impl<'a> GlobalFrame<Concrete> for PlacesView<'a> {}
-impl<'a> CallFrame<Concrete> for PlacesView<'a> {}
-impl<'a> PropertyFrame<Concrete> for PlacesView<'a> {
-    forward_no_plans!();
-}
-
-impl<'a> ElementFrame<Concrete> for PlacesView<'a> {
-    #[inline(always)]
-    fn array_records(&mut self, stage: &mut Concrete) -> Option<u64> {
-        ElementFrame::<Concrete>::array_records(&mut *self.places, stage)
-    }
-
-    #[inline(always)]
-    fn index_key(&mut self, stage: &mut Concrete, key: Operand, miss: ()) -> Option<u64> {
-        ElementFrame::<Concrete>::index_key(&mut *self.places, stage, key, miss)
-    }
-
-    #[inline(always)]
-    fn index_free_chain(&mut self, stage: &mut Concrete) -> Option<u64> {
-        ElementFrame::<Concrete>::index_free_chain(&mut *self.places, stage)
-    }
-
-    #[inline(always)]
-    fn array_store_gate(
-        &mut self,
-        stage: &mut Concrete,
-        base: u64,
-        value: u64,
-        miss: (),
-    ) -> Option<()> {
-        ElementFrame::<Concrete>::array_store_gate(&mut *self.places, stage, base, value, miss)
+    fn tagged_override(&self, register: Register) -> Option<u64> {
+        (register == self.array).then_some(0)
     }
 
     /// The loop entry's view answers every access of the row, a read and a store alike.
     #[inline(always)]
-    fn kept_view(
-        &mut self,
-        _stage: &mut Concrete,
-        _base: u64,
-        _writable: bool,
-    ) -> Option<ElementView<u64>> {
+    fn entry_view(&self) -> Option<ElementView<u64>> {
         Some(self.view)
+    }
+
+    /// The entry row's typed reads take the trait's answer (`ElementFrame::typed_values`: the Number's word).
+    #[inline(always)]
+    fn typed_values(&self) -> bool {
+        false
+    }
+
+    /// A view frame has no register file of its own (`CallFrame` is not reached through it).
+    #[inline(always)]
+    fn call_registers(&self, _s: &S) -> Option<u64> {
+        None
     }
 }
 
@@ -184,6 +118,6 @@ pub(crate) fn entry_typed<const KIND: u8>(
     let values = entry::entry_word(&mut stage, record, offset);
     let length = entry::entry_word(&mut stage, record, offset + LOOP_ENTRY_ARRAY_COUNT_AT);
     Some(ElementView::Typed(
-        Viewed::by_fact(values, length, native, TypedViewFact::entry_guard()).view(),
+        typed_view_entry_guard((values, length), native).view(),
     ))
 }

@@ -1,18 +1,19 @@
 //! One SSL session owns the original raw stream and its nonblocking retries.
 use super::RawStream;
+use crate::modules::handle_state::Ends;
 use openssl::ssl::{Error, ErrorCode, ShutdownResult, Ssl, SslStream};
 use std::io::{self, Read, Write};
 struct BufferedRaw {
     raw: RawStream,
     received: std::collections::VecDeque<u8>,
-    saw_eof: bool,
+    ends: Ends,
 }
 impl Read for BufferedRaw {
     fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
         if self.received.is_empty() {
             let count = self.raw.read(bytes)?;
             if count == 0 && !bytes.is_empty() {
-                self.saw_eof = true;
+                self.ends.end_read();
             }
             return Ok(count);
         }
@@ -36,6 +37,14 @@ pub(crate) enum Role {
     Client,
     Server,
 }
+
+/// Whether an encrypted session's handshake waits for its first write or has begun.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum Start {
+    #[default]
+    Dormant,
+    Requested,
+}
 enum Phase {
     Dormant(Role),
     Handshaking(Role),
@@ -52,7 +61,7 @@ impl EncryptedStream {
         mut ssl: Ssl,
         stream: RawStream,
         role: Role,
-        started: bool,
+        start: Start,
     ) -> Result<Self, openssl::error::ErrorStack> {
         match role {
             Role::Client => ssl.set_connect_state(),
@@ -74,13 +83,12 @@ impl EncryptedStream {
                 BufferedRaw {
                     raw: stream,
                     received: Default::default(),
-                    saw_eof: false,
+                    ends: Ends::Open,
                 },
             )?,
-            phase: if started {
-                Phase::Handshaking(role)
-            } else {
-                Phase::Dormant(role)
+            phase: match start {
+                Start::Requested => Phase::Handshaking(role),
+                Start::Dormant => Phase::Dormant(role),
             },
             write_end: None,
         })
@@ -169,11 +177,11 @@ impl Encrypted for EncryptedStream {
                 Ok(true)
             }
             Err(error) if readiness(&error) => Ok(false),
-            Err(_error) if self.stream.get_ref().saw_eof => {
+            Err(_error) if self.stream.get_ref().ends.read_ended() => {
                 // OpenSSL may classify an incomplete handshake EOF as either
                 // SSL_ERROR_SYSCALL (sometimes with EIO) or SSL_ERROR_SSL.
                 // Translate only when the underlying stream actually returned
-                // EOF; a genuine read EIO never sets saw_eof and stays EIO.
+                // EOF; a genuine read EIO never ends the read side and stays EIO.
                 Err(io::Error::from_raw_os_error(libc::ECONNRESET))
             }
             Err(error) => Err(io_error(error)),

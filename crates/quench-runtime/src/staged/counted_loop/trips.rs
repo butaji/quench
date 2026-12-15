@@ -2,24 +2,21 @@
 //! Store the count in two unboxed halves of the private loop window.
 use super::*;
 use crate::staged::host_rows::{NumberOr, spelling};
-use crate::staged::lifetime::{Alloc, Region};
+use crate::staged::lifetime::Region;
 use crate::staged::steps::{Row, seq};
 use crate::wasm::conversion::ScalarConversionOperator as Convert;
 
-impl Window {
+impl LoopWindow {
     pub(in crate::staged) fn halves(self) -> [Register; 2] {
         [self.counter(), self.step()]
     }
 
-    pub(in crate::staged) fn registers(self) -> std::ops::Range<Register> {
-        self.counter()..self.counter() + crate::bytecode::LOOP_WINDOW_LEN
-    }
 }
 
 #[derive(Clone, Copy, Debug)]
 pub struct Trips {
     pub(in crate::staged) row: NumberOr,
-    pub(in crate::staged) spelling: Option<(Register, Alloc<Region>)>,
+    pub(in crate::staged) spelling: Option<(Register, Region)>,
 }
 
 struct Limit(NumberOr);
@@ -93,17 +90,16 @@ impl<S: NumericStage> Row<S> for Halves {
 }
 
 impl Trips {
-    pub(in crate::staged) fn control<S: NumericStage, F: NumericFrame<S>>(
+    pub(in crate::staged) fn control<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
         self,
         s: &mut S,
         f: &mut F,
         phase: LoopPhase,
-        base: Register,
+        window: LoopWindow,
     ) -> Step<S::Word, F::Control> {
-        let window = Window(base);
         let mut read = |reg| f.operand_word(s, Operand::register(reg));
         let (parts, more) = match phase {
-            LoopPhase::Prep => {
+            LoopPhase::Prep { .. } => {
                 let Some(text) = read(window.limit()) else {
                     return Step::Unresolved;
                 };
@@ -117,7 +113,7 @@ impl Trips {
                 }
                 seq(Limit(self.row), Halves).run(s, text, &mut out)
             }
-            LoopPhase::Step => {
+            LoopPhase::Step { .. } => {
                 let (Some(lo), Some(hi)) = (read(window.counter()), read(window.step())) else {
                     return Step::Unresolved;
                 };
@@ -128,8 +124,8 @@ impl Trips {
             f.write(s, reg, word, f.int_fact());
         }
         let taken = match phase {
-            LoopPhase::Prep => s.not(more),
-            LoopPhase::Step => more,
+            LoopPhase::Prep { .. } => s.not(more),
+            LoopPhase::Step { .. } => more,
         };
         Step::Control(f.branch(s, taken))
     }
@@ -141,7 +137,7 @@ mod tests {
 
     #[test]
     fn composed_step_borrows_across_the_word_boundary() {
-        let mut stage = crate::staged::Concrete::new(std::ptr::null());
+        let mut stage = crate::staged::Concrete::new();
         for n in [1, 2, 1u64 << u32::BITS, (1u64 << 53) + 1, i64::MAX as u64] {
             let (parts, _) = Halves.run(&mut stage, Remaining(n), &mut Output(None));
             let actual = seq(Decrement, Halves).run(&mut stage, parts, &mut Output(None));

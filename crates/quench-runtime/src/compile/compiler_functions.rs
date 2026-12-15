@@ -93,10 +93,12 @@ impl<'a> Compiler<'a> {
             source_span: self.source_span(function.span),
             defaults: Some(&function.params),
             name_binding,
-            async_function: function.r#async,
-            generator: function.generator,
+            kind: FunctionKind::Ordinary(Body::of(function.r#async, function.generator)),
             with_depth: context.with_depth,
-            strict: Self::function_is_strict(context.inherited_strict, function),
+            strictness: Strictness::of(Self::function_is_strict(
+                context.inherited_strict,
+                function,
+            )),
             prototype_unobservable: context.prototype_unobservable,
             ..FunctionOptions::default()
         }

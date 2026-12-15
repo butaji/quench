@@ -1,6 +1,7 @@
 //! RegExp builtins: symbol split.
 
 use super::*;
+use crate::staged::Strict;
 
 /// The state of a `@@split` that runs the splitter's `exec` at each position: the splitter, the
 /// input and where its pieces start (`p_index`).
@@ -23,12 +24,11 @@ impl ExecSplit<'_> {
         let size = self.input.units().len();
         let mut q = 0usize;
         while q < size {
-            vm.set_property_with_program_mode(
+            vm.set_property_with_program_mode::<Strict>(
                 self.p,
                 self.splitter,
                 self.last_index_atom,
                 Value::number(q as f64),
-                true,
             )?;
             let result = vm.regexp_exec_value(self.p, self.splitter, self.input_value)?;
             if result.is_null() {
@@ -108,12 +108,7 @@ impl Vm {
         self.with_call_roots(
             std::iter::once(receiver).chain(args.iter().copied()),
             |vm| {
-                if !vm.is_object_like(receiver) {
-                    return Err(vm.type_error(
-                        p,
-                        "RegExp.prototype[@@split] receiver is not an object".into(),
-                    ));
-                }
+                vm.require_object(p, receiver, Expected::RegExpPrototypeSplitReceiverIsNotAnObject)?;
                 let input =
                     vm.coerce_js_string(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
                 // An object limit's conversion runs guest code, which may change what the
@@ -426,16 +421,14 @@ impl Vm {
             if constructor.is_undefined() {
                 return Ok(vm.regexp_intrinsic_constructor());
             }
-            if !vm.is_object_like(constructor) {
-                return Err(vm.type_error(p, "RegExp constructor is not an object".into()));
-            }
+            vm.require_object(p, constructor, Expected::RegExpConstructorIsNotAnObject)?;
             vm.with_call_roots([constructor], |vm| {
                 let species = vm.species_of(p, constructor)?;
                 if species.is_undefined() || species.is_null() {
                     return Ok(vm.regexp_intrinsic_constructor());
                 }
                 if !vm.is_constructable(species) {
-                    return Err(vm.type_error(p, "RegExp species is not a constructor".into()));
+                    return Err(vm.expected_error(p, Expected::RegExpSpeciesIsNotAConstructor));
                 }
                 Ok(species)
             })

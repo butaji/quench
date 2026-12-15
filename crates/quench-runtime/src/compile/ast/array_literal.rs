@@ -1,3 +1,4 @@
+use crate::bytecode::Emit as _;
 use super::*;
 use crate::bytecode::ARRAY_LITERAL_WINDOW;
 use smallvec::SmallVec;
@@ -18,14 +19,26 @@ impl FunctionCompiler<'_, '_> {
         if self.short_array_literal(dst, value) {
             return dst;
         }
-        self.emit(Op::MakeArray, dst, 0, 0, value.elements.len() as u32);
+        self.emit(
+            Op::MakeArray,
+            dst,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            value.elements.len() as u32,
+        );
         let element_temporaries = self.regs.next_reg;
         for (index, item) in value.elements.iter().enumerate() {
             let Some(expr) = item.as_expression() else {
                 continue;
             };
             let item = self.expression(expr);
-            self.emit(Op::DefineArrayElement, item, dst, 0, index as u32);
+            self.emit(
+                Op::DefineArrayElement,
+                item,
+                dst,
+                Register::from_raw(0),
+                index as u32,
+            );
             self.regs.next_reg = element_temporaries;
         }
         dst
@@ -45,13 +58,7 @@ impl FunctionCompiler<'_, '_> {
             return false;
         }
         let start = self.owner.constant_run(constants);
-        self.emit(
-            Op::MakeConstArray,
-            dst,
-            value.elements.len() as u16,
-            0,
-            start,
-        );
+        self.emit_make_const_array(dst, value.elements.len() as u16, start);
         true
     }
 
@@ -62,9 +69,21 @@ impl FunctionCompiler<'_, '_> {
         let Some(values) = self.literal_element_values(value) else {
             return false;
         };
-        self.emit(Op::MakeArray, dst, 0, 0, values.len() as u32);
+        self.emit(
+            Op::MakeArray,
+            dst,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            values.len() as u32,
+        );
         for (index, item) in values.into_iter().enumerate() {
-            self.emit(Op::DefineArrayElement, item, dst, 0, index as u32);
+            self.emit(
+                Op::DefineArrayElement,
+                item,
+                dst,
+                Register::from_raw(0),
+                index as u32,
+            );
         }
         self.regs.next_reg = element_temporaries;
         true
@@ -130,7 +149,13 @@ impl FunctionCompiler<'_, '_> {
             .iter()
             .position(|element| matches!(element, AccumulatedElement::Spread(_)))
             .unwrap_or(elements.len());
-        self.emit(Op::MakeArray, dst, 0, 0, prefix as u32);
+        self.emit(
+            Op::MakeArray,
+            dst,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            prefix as u32,
+        );
         let element_temporaries = self.regs.next_reg;
         let mut holes = 0u32;
         for (index, element) in elements.iter().enumerate() {
@@ -144,7 +169,13 @@ impl FunctionCompiler<'_, '_> {
             };
             let value = self.expression(expression);
             if index < prefix {
-                self.emit(Op::DefineArrayElement, value, dst, 0, index as u32);
+                self.emit(
+                    Op::DefineArrayElement,
+                    value,
+                    dst,
+                    Register::from_raw(0),
+                    index as u32,
+                );
             } else {
                 self.append_array(dst, Some(value), spread, holes);
                 holes = 0;
@@ -159,13 +190,7 @@ impl FunctionCompiler<'_, '_> {
 
     /// Appends `value` (or `holes` holes when it is `None`) to the array in `dst`.
     fn append_array(&mut self, dst: Register, value: Option<Register>, spread: bool, holes: u32) {
-        self.emit(
-            Op::AppendArray,
-            dst,
-            crate::bytecode::encode_optional_register(value),
-            u16::from(spread),
-            holes,
-        );
+        self.emit_append_array(dst, value, spread, holes);
     }
 }
 

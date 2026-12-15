@@ -13,12 +13,14 @@ pub enum Step {
     Loop(Effects),
     /// A call: one opaque step, its effects those of a call.
     Opaque(Effects),
+    /// A branch whose arms may both run: the union of their effects. Only a branch with no exit arm keeps its order.
+    Branch(Effects),
 }
 
 impl Step {
     pub const fn effects(self) -> Effects {
         match self {
-            Step::Atom(effects) | Step::Loop(effects) | Step::Opaque(effects) => effects,
+            Step::Atom(effects) | Step::Loop(effects) | Step::Opaque(effects) | Step::Branch(effects) => effects,
         }
     }
 }
@@ -35,10 +37,6 @@ impl Trace {
     /// A trace of one step.
     pub fn of(step: Step) -> Self {
         Trace(vec![step])
-    }
-    /// One ordered step per leaf, including pure leaves.
-    pub(crate) fn atoms(effects: impl Iterator<Item = Effects>) -> Self {
-        Self(effects.map(Step::Atom).collect())
     }
     /// `self`, then `other`.
     pub fn then(mut self, other: Trace) -> Trace {

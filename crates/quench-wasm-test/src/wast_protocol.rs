@@ -7,7 +7,7 @@ use wasmparser::WasmFeatures;
 use wast::{WastExecute, WastInvoke, WastRet, Wat};
 
 use crate::shared_wast::Store;
-use crate::wast_script::DirectiveResult;
+use crate::wast_script::{DirectiveKind, DirectiveResult};
 
 pub(crate) enum Outcome<V> {
     Values(Vec<V>),
@@ -31,13 +31,13 @@ pub(crate) fn score_return(
     store: &mut Store,
     features: WasmFeatures,
 ) -> DirectiveResult {
-    let kind = "assert_return".to_string();
+    let kind = DirectiveKind::AssertReturn;
     match store.run(exec, features) {
-        Outcome::Unimplemented(got) => unimplemented(line, &kind, &got),
+        Outcome::Unimplemented(got) => DirectiveResult::unimplemented(line, kind, got),
         Outcome::Values(got) => compare_rets(line, kind, expected, &got, store),
-        Outcome::Trap(got) => fail(line, kind, "return", &got),
-        Outcome::Exception => fail(line, kind, "return", "exception"),
-        Outcome::Missing => fail(line, kind, "return", "unknown export"),
+        Outcome::Trap(got) => DirectiveResult::fail(line, kind, "return", got.to_string()),
+        Outcome::Exception => DirectiveResult::fail(line, kind, "return", "exception"),
+        Outcome::Missing => DirectiveResult::fail(line, kind, "return", "unknown export"),
     }
 }
 
@@ -48,21 +48,17 @@ pub(crate) fn score_trap(
     store: &mut Store,
     features: WasmFeatures,
 ) -> DirectiveResult {
-    let kind = "assert_trap".to_string();
+    let kind = DirectiveKind::AssertTrap;
     let expected = format!("trap ({message})");
     match store.run(exec, features) {
-        Outcome::Unimplemented(got) => unimplemented(line, &kind, &got),
-        Outcome::Trap(got) if trap_matches(&got, message) => DirectiveResult {
-            line,
-            kind,
-            passed: true,
-            expected,
-            got: got.to_string(),
-        },
-        Outcome::Trap(got) => fail(line, kind, &expected, &got),
-        Outcome::Values(_) => fail(line, kind, &expected, "return"),
-        Outcome::Exception => fail(line, kind, &expected, "exception"),
-        Outcome::Missing => fail(line, kind, &expected, "unknown export"),
+        Outcome::Unimplemented(got) => DirectiveResult::unimplemented(line, kind, got),
+        Outcome::Trap(got) if trap_matches(&got, message) => {
+            DirectiveResult::pass(line, kind, expected, got.to_string())
+        }
+        Outcome::Trap(got) => DirectiveResult::fail(line, kind, expected, got.to_string()),
+        Outcome::Values(_) => DirectiveResult::fail(line, kind, expected, "return"),
+        Outcome::Exception => DirectiveResult::fail(line, kind, expected, "exception"),
+        Outcome::Missing => DirectiveResult::fail(line, kind, expected, "unknown export"),
     }
 }
 
@@ -72,19 +68,13 @@ pub(crate) fn score_exception(
     store: &mut Store,
     features: WasmFeatures,
 ) -> DirectiveResult {
-    let kind = "assert_exception".to_string();
+    let kind = DirectiveKind::AssertException;
     match store.run(exec, features) {
-        Outcome::Exception => DirectiveResult {
-            line,
-            kind,
-            passed: true,
-            expected: "exception".to_string(),
-            got: "exception".to_string(),
-        },
-        Outcome::Unimplemented(got) => unimplemented(line, &kind, &got),
-        Outcome::Trap(got) => fail(line, kind, "exception", &got),
-        Outcome::Values(_) => fail(line, kind, "exception", "return"),
-        Outcome::Missing => fail(line, kind, "exception", "unknown export"),
+        Outcome::Exception => DirectiveResult::pass(line, kind, "exception", "exception"),
+        Outcome::Unimplemented(got) => DirectiveResult::unimplemented(line, kind, got),
+        Outcome::Trap(got) => DirectiveResult::fail(line, kind, "exception", got.to_string()),
+        Outcome::Values(_) => DirectiveResult::fail(line, kind, "exception", "return"),
+        Outcome::Missing => DirectiveResult::fail(line, kind, "exception", "unknown export"),
     }
 }
 
@@ -95,24 +85,18 @@ pub(crate) fn score_unlinkable(
     features: WasmFeatures,
     store: &mut Store,
 ) -> DirectiveResult {
-    let kind = "assert_unlinkable".to_string();
+    let kind = DirectiveKind::AssertUnlinkable;
     let expected = format!("unlinkable ({message})");
     let bytes = match module.encode() {
         Ok(bytes) => bytes,
-        Err(error) => return fail(line, kind, &expected, &error.to_string()),
+        Err(error) => return DirectiveResult::fail(line, kind, expected, error.to_string()),
     };
     match store.try_link(&bytes, features) {
-        Err(LinkError::Unlinkable(got)) => DirectiveResult {
-            line,
-            kind,
-            passed: true,
-            expected,
-            got,
-        },
-        Err(LinkError::Unsupported(got)) => fail(line, kind, &expected, &got),
-        Err(LinkError::Trap(got)) => fail(line, kind, &expected, &got),
-        Err(LinkError::Exception) => fail(line, kind, &expected, "exception"),
-        Ok(()) => fail(line, kind, &expected, "linked"),
+        Err(LinkError::Unlinkable(got)) => DirectiveResult::pass(line, kind, expected, got),
+        Err(LinkError::Unsupported(got)) => DirectiveResult::fail(line, kind, expected, got),
+        Err(LinkError::Trap(got)) => DirectiveResult::fail(line, kind, expected, got),
+        Err(LinkError::Exception) => DirectiveResult::fail(line, kind, expected, "exception"),
+        Ok(()) => DirectiveResult::fail(line, kind, expected, "linked"),
     }
 }
 
@@ -122,23 +106,17 @@ pub(crate) fn score_exhaustion(
     message: &str,
     store: &mut Store,
 ) -> DirectiveResult {
-    let kind = "assert_exhaustion".to_string();
+    let kind = DirectiveKind::AssertExhaustion;
     let expected = format!("exhaustion ({message})");
     match store.invoke(invoke) {
-        Outcome::Unimplemented(got) => unimplemented(line, &kind, &got),
+        Outcome::Unimplemented(got) => DirectiveResult::unimplemented(line, kind, got),
         Outcome::Trap(got) if trap_matches(&got, message) || got.contains("exhaust") => {
-            DirectiveResult {
-                line,
-                kind,
-                passed: true,
-                expected,
-                got: got.to_string(),
-            }
+            DirectiveResult::pass(line, kind, expected, got.to_string())
         }
-        Outcome::Trap(got) => fail(line, kind, &expected, &got),
-        Outcome::Values(_) => fail(line, kind, &expected, "return"),
-        Outcome::Exception => fail(line, kind, &expected, "exception"),
-        Outcome::Missing => fail(line, kind, &expected, "unknown export"),
+        Outcome::Trap(got) => DirectiveResult::fail(line, kind, expected, got.to_string()),
+        Outcome::Values(_) => DirectiveResult::fail(line, kind, expected, "return"),
+        Outcome::Exception => DirectiveResult::fail(line, kind, expected, "exception"),
+        Outcome::Missing => DirectiveResult::fail(line, kind, expected, "unknown export"),
     }
 }
 
@@ -147,71 +125,39 @@ pub(crate) fn score_invoke(
     invoke: &WastInvoke<'_>,
     store: &mut Store,
 ) -> DirectiveResult {
-    let kind = "invoke".to_string();
+    let kind = DirectiveKind::Invoke;
     match store.invoke(invoke) {
-        Outcome::Unimplemented(got) => unimplemented(line, &kind, &got),
-        Outcome::Values(_) => DirectiveResult {
-            line,
-            kind,
-            passed: true,
-            expected: "invoke".to_string(),
-            got: "ok".to_string(),
-        },
-        Outcome::Trap(got) => fail(line, kind, "invoke", &got),
-        Outcome::Exception => fail(line, kind, "invoke", "exception"),
-        Outcome::Missing => fail(line, kind, "invoke", "unknown export"),
+        Outcome::Unimplemented(got) => DirectiveResult::unimplemented(line, kind, got),
+        Outcome::Values(_) => DirectiveResult::pass(line, kind, "invoke", "ok"),
+        Outcome::Trap(got) => DirectiveResult::fail(line, kind, "invoke", got.to_string()),
+        Outcome::Exception => DirectiveResult::fail(line, kind, "invoke", "exception"),
+        Outcome::Missing => DirectiveResult::fail(line, kind, "invoke", "unknown export"),
     }
 }
 
 fn compare_rets(
     line: usize,
-    kind: String,
+    kind: DirectiveKind,
     expected: &[WastRet<'_>],
     got: &[WasmValue],
     store: &Store,
 ) -> DirectiveResult {
     if expected.len() != got.len() {
-        return fail(
+        return DirectiveResult::fail(
             line,
             kind,
-            &format!("{} values", expected.len()),
-            &format!("{} values", got.len()),
+            format!("{} values", expected.len()),
+            format!("{} values", got.len()),
         );
     }
     for (want, got) in expected.iter().zip(got) {
         if !matches!(want, WastRet::Core(want) if store.matches_result(got, want)) {
-            return fail(line, kind, &format!("{want:?}"), &format!("{got:?}"));
+            return DirectiveResult::fail(line, kind, format!("{want:?}"), format!("{got:?}"));
         }
     }
-    DirectiveResult {
-        line,
-        kind,
-        passed: true,
-        expected: "match".to_string(),
-        got: "match".to_string(),
-    }
+    DirectiveResult::pass(line, kind, "match", "match")
 }
 
 fn trap_matches(got: &str, expected: &str) -> bool {
     got.contains(expected) || expected.contains(got)
-}
-
-fn unimplemented(line: usize, kind: &str, got: &str) -> DirectiveResult {
-    DirectiveResult {
-        line,
-        kind: kind.to_string(),
-        passed: false,
-        expected: kind.to_string(),
-        got: got.to_string(),
-    }
-}
-
-fn fail(line: usize, kind: String, expected: &str, got: &str) -> DirectiveResult {
-    DirectiveResult {
-        line,
-        kind,
-        passed: false,
-        expected: expected.to_string(),
-        got: got.to_string(),
-    }
 }

@@ -10,7 +10,7 @@ use super::writable::{self, error_if_needed};
 use super::{
     Brand, ClassMember, Context, Dictionary, Done, Outcome, WebError, algorithm, arg, attach,
     callback, custom_inspect, deferred, dictionary, fail, flag, get, instance, is_undefined,
-    literal, optional, put, put_flag, record, require_new, run_algorithm, settle, settle_undefined,
+    literal, optional, put, put_flag, record, run_algorithm, settle, settle_undefined,
     size_algorithm, this_state, throw, upon,
 };
 use crate::modules::host_members::{function, members};
@@ -25,31 +25,21 @@ pub(crate) use dispatch::member;
 members!(
     Member,
     "webTransform",
-    [
-        Construct,
-        Readable,
-        Writable,
-        Inspect,
-        ControllerConstruct,
-        DesiredSize,
-        Enqueue,
-        Error,
-        Terminate,
-        ControllerInspect,
-        SinkWrite,
-        SinkClose,
-        SinkAbort,
-        SourcePull,
-        SourceCancel,
-        BackpressureChanged,
-        TransformFulfilled,
-        TransformRejected,
-        DefaultTransform,
-        FinishFulfilled,
-        FinishRejected,
-        CancelFulfilled,
-        CancelRejected,
-    ]
+    TransformRoute,
+    {
+        Class(TransformClassMember) [Construct, Readable, Writable, Inspect, ControllerConstruct],
+        Controller(ControllerMember) [DesiredSize, Enqueue, Error, Terminate, ControllerInspect],
+        Sink(SinkMember) [
+            SinkWrite,
+            SinkClose,
+            SinkAbort,
+            SourcePull,
+            SourceCancel,
+            BackpressureChanged,
+        ],
+        Transform(TransformMember) [TransformFulfilled, TransformRejected, DefaultTransform],
+        Finish(FinishMember) [FinishFulfilled, FinishRejected, CancelFulfilled, CancelRejected],
+    }
 );
 
 /// A transform stream's and its controller's fields.

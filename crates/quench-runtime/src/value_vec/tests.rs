@@ -1,4 +1,5 @@
 use super::*;
+use quench_edge::ShapeId;
 mod compaction_and_ranges;
 mod raw_word_access;
 mod young_runs;
@@ -6,7 +7,7 @@ mod young_runs;
 #[test]
 fn only_a_widening_for_a_value_keeps_the_shape_wide() {
     let mut arena = ValueArena::default();
-    arena.register_shape(1, 8);
+    arena.register_shape(ShapeId::from_raw(1), 8);
     let values = [
         Value::integer(1),
         Value::heap(17),

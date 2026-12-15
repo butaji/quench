@@ -1,6 +1,9 @@
 //! Field add fills: defining a field through a cached add and recording its prototype proof.
 
+use quench_rows::SlotIndex;
+
 use super::*;
+use quench_edge::{LayoutId, ShapeId};
 
 impl Vm {
     /// CreateDataPropertyOrThrow of the non-index key `atom` (a class field or literal
@@ -29,7 +32,7 @@ impl Vm {
         }
         let site = self.field_cache_index(site);
         if let Some((_, cache)) = self.field_add_entry(site, shape, atom) {
-            let (target_shape, slot) = (cache.target_shape, cache.slot);
+            let (target_shape, slot) = (cache.target_shape, SlotIndex::from_word(u32::from(cache.slot)));
             debug_assert!(self.class_field_is_plain_add(object, key));
             self.apply_cached_field_add(object, atom, shape, target_shape, slot, value);
             return Ok(());
@@ -47,7 +50,7 @@ impl Vm {
         atom: Atom,
         value: Value,
         site: usize,
-        shape: u32,
+        shape: ShapeId,
         function: u32,
     ) -> Result<(), JsError> {
         let key = PropertyKey::string(atom);
@@ -57,62 +60,51 @@ impl Vm {
             return Ok(());
         }
         let plain = self.class_field_is_plain_add(object, key);
-        let layout = self.object_data(object).map_or(0, Object::layout_id);
+        let layout = self.object_data(object).map_or(LayoutId::from_raw(0), Object::layout_id);
         self.define_class_field(p, object, key, value)?;
         let target_shape = self.object_data(object).map_or(shape, Object::shape);
         if plain && let Some(slot) = self.appended_class_field_slot(shape, target_shape, atom) {
-            self.record_class_field_add(
-                p,
-                function,
-                site,
-                atom,
-                value,
-                (shape, layout, target_shape, slot),
-            );
+            self.record_class_field_add(p, function, site, atom, value, (shape, layout, target_shape, slot));
         }
         Ok(())
     }
 
     /// The slot a define of `atom` appends when it takes `shape` to `target_shape`, where neither
     /// shape is a dictionary and the new slot is the one `shape` appends; `None` otherwise.
-    fn appended_class_field_slot(&self, shape: u32, target_shape: u32, atom: Atom) -> Option<u16> {
+    fn appended_class_field_slot(&self, shape: ShapeId, target_shape: ShapeId, atom: Atom) -> Option<SlotIndex> {
         if self.shape_is_dictionary(shape) || self.shape_is_dictionary(target_shape) {
             return None;
         }
         let slot = self.shape_slot(target_shape, atom)?;
-        if slot != self.shapes[shape as usize].storage_len() {
+        if slot.index() != self.shapes[shape.index()].storage_len() {
             return None;
         }
-        u16::try_from(slot).ok()
+        Some(slot)
     }
 
     /// Whether the chain from the prototype `link` names still has the shapes the add entry
-    /// of `shape` and `atom` recorded, which then holds that proof under the chain's cell.
-    /// Every link becomes a prototype first, so a later change to any of them retires the
-    /// proof (`Vm::chain_cell`).
+    /// of `shape` and `atom` recorded, which then proves it for `link`: the entry rests on the
+    /// chain's fact, so a later change to any of its prototypes empties the entry.
     #[cold]
     #[inline(never)]
     pub(super) fn prove_field_add_chain(
         &mut self,
         set: usize,
-        shape: u32,
+        shape: ShapeId,
         atom: Atom,
         link: ProtoLink,
     ) -> bool {
         // Each entry records one prototype chain; the receiver's must be one of them.
-        let entries = self.field.add_sets[set]
+        let entries = self.field.tables.borrow().add_sets[set]
             .matching(shape, atom)
             .collect::<smallvec::SmallVec<[usize; FIELD_ADD_CACHE_WAYS]>>();
         for index in entries {
-            let cache = *self.field.add_sets[set].entry(index);
-            let Some(proved) = self.prove_add_chain(&cache, link) else {
+            let cache = *self.field.tables.borrow().add_sets[set].entry(index);
+            let Some(key) = self.prove_add_chain(&cache, link) else {
                 continue;
             };
-            if let Some(cell) = proved {
-                let cache = self.field.add_sets[set].entry_mut(index);
-                cache.proved = Some(cell);
-                cache.proved_prototype = link;
-            }
+            self.field.tables.borrow_mut().add_sets[set].entry_mut(index).proved = Some(link);
+            self.rest_on(key, FieldRest::Add(set));
             return true;
         }
         false
@@ -128,7 +120,7 @@ impl Vm {
             let Some(data) = self.heap.object(prototype) else {
                 return false;
             };
-            if data.shape() != *expected_shape
+            if data.shape() != ShapeId::from_raw(*expected_shape)
                 || data.has_exotic_access()
                 || self.shape_is_dictionary(data.shape())
             {
@@ -189,14 +181,14 @@ impl Vm {
     pub(super) fn try_cached_field_store(
         &mut self,
         object: Value,
-        shape: u32,
+        shape: ShapeId,
         value: Value,
         site: usize,
     ) -> bool {
         let cache = self.field.caches.get(site);
-        let cache = if cache.receiver == shape && cache.holder == NO_FIELD_HOLDER {
+        let cache = if cache.receiver_shape() == shape && cache.holder == NO_FIELD_HOLDER {
             cache
-        } else if let Some(cache) = self.megamorphic_field_cache(site, shape, NO_FIELD_HOLDER) {
+        } else if let Some(cache) = self.megamorphic_field_cache(site, shape, None) {
             cache
         } else {
             return false;
@@ -204,7 +196,7 @@ impl Vm {
         // SAFETY: a matching immutable shape proves the cached slot layout.
         unsafe {
             self.heap
-                .property_set_unchecked(object, cache.slot as usize, value);
+                .property_set_unchecked(object, cache.slot.index(), value);
         }
         true
     }

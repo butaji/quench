@@ -29,11 +29,19 @@ impl ChildHandlePhase {
     }
 }
 
+/// Whether a child's `close` event was dispatched.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum CloseEvent {
+    #[default]
+    Pending,
+    Dispatched,
+}
+
 pub(crate) struct SharedChildProcess {
     pub(crate) cancel: crate::modules::child_process_shared_vm::Cancellation, // AUDIT(TOD-2543 #31) open work order (do it, then delete this comment; never delete it unfixed): store only the ChildHandlePhase lifecycle here; close_dispatched becomes a variant.
     pub(crate) handle_phase: ChildHandlePhase,
-    pub(crate) referenced: bool,
-    pub(crate) close_dispatched: bool,
+    pub(crate) referenced: crate::modules::handle_state::RefState,
+    pub(crate) close: CloseEvent,
     pub(crate) child: Option<quench_runtime::RootId>,
     pub(crate) stdout: Option<quench_runtime::RootId>,
     pub(crate) stderr: Option<quench_runtime::RootId>,

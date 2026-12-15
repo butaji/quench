@@ -170,7 +170,7 @@ pub fn returning_chain<S: ReturningChain>(
             ChainCompletion::Flagged => return None,
             completion => crossed |= completion == ChainCompletion::Cross,
         }
-        if !concrete_returns_callee_completion(S::call_result(&frame) as Register) {
+        if !concrete_returns_callee_completion(Register::from_raw(S::call_result(&frame) as u16)) {
             return Some((above, frame, crossed));
         }
         above += 1;

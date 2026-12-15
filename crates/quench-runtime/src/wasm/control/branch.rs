@@ -35,13 +35,13 @@ impl Lowering<'_> {
             self.code.pop();
             // `x ^ y` or `x - y` tested for zero, computed only for the test: `x == y`.
             if let Some((_, difference)) = self.fusable_last()
-                && difference.a() == instruction.b()
-                && !self.is_local_register(difference.a())
+                && difference.register_a() == instruction.register_b()
+                && !self.is_local_register(difference.register_a())
                 && let Some(equal) = self.difference_test(difference, I32BinaryOperator::Equal)
             {
                 return Ok(equal);
             }
-            return Ok(Condition::Zero(instruction.b()));
+            return Ok(Condition::Zero(instruction.register_b()));
         }
         Ok(Condition::Value(condition))
     }
@@ -60,8 +60,8 @@ impl Lowering<'_> {
             self.code.pop();
             return Some(Condition::Comparison(
                 comparison,
-                instruction.b(),
-                instruction.c(),
+                instruction.register_b(),
+                instruction.register_c(),
             ));
         }
         if let Some(comparison) = wasm_emit::immediate_operator(instruction)
@@ -71,7 +71,7 @@ impl Lowering<'_> {
             self.code.pop();
             return Some(Condition::ConstantComparison(
                 comparison,
-                instruction.b(),
+                instruction.register_b(),
                 constant,
             ));
         }
@@ -92,8 +92,8 @@ impl Lowering<'_> {
             self.code.pop();
             return Some(Condition::Comparison(
                 comparison,
-                instruction.b(),
-                instruction.c(),
+                instruction.register_b(),
+                instruction.register_c(),
             ));
         }
         if matches!(
@@ -104,7 +104,7 @@ impl Lowering<'_> {
             self.code.pop();
             return Some(Condition::ConstantComparison(
                 comparison,
-                instruction.b(),
+                instruction.register_b(),
                 constant,
             ));
         }
@@ -156,7 +156,7 @@ impl Lowering<'_> {
     /// branch on `value` can absorb: its position, source and addend.
     fn take_counter_step(&mut self, value: Register) -> Option<(usize, Register, u16)> {
         let (pc, step) = self.fusable_last()?;
-        if step.a() != value {
+        if step.register_a() != value {
             return None;
         }
         let addend = if wasm_emit::is_immediate_of(step, I32BinaryOperator::Add) {
@@ -168,7 +168,7 @@ impl Lowering<'_> {
         };
         let addend = i16::try_from(addend).ok()?;
         self.code.pop();
-        Some((pc, step.b(), addend as u16))
+        Some((pc, step.register_b(), addend as u16))
     }
 
     fn branch_target(&self, relative_depth: u32) -> Result<BranchTarget, Diagnostic> {
@@ -187,14 +187,14 @@ impl Lowering<'_> {
         let values = self
             .depth
             .checked_sub(arity)
-            .filter(|values| *values >= self.control_base())
+            .filter(|values| *values >= self.control_base().raw())
             .ok_or_else(|| self.control_error("missing Wasm branch values"))?;
         Ok(BranchTarget {
             index,
             base,
             arity,
             head,
-            values,
+            values: Register::from_raw(values),
         })
     }
 
@@ -246,8 +246,8 @@ impl Lowering<'_> {
         for offset in 0..target.arity {
             if target.base != target.values {
                 self.emit_emission(wasm_emit::move_register(
-                    target.base + offset,
-                    target.values + offset,
+                    target.base.offset(offset),
+                    target.values.offset(offset),
                 ))?;
             }
         }

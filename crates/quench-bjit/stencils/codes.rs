@@ -75,6 +75,11 @@ const fn non_native_kinds() -> [u8; non_native_count()] {
     kinds
 }
 
+/// Whether one of a row's places is a pinned double, so the row computes in binary64.
+pub const fn any_double(d: u8, a: u8, b: u8) -> bool {
+    d >= PINF || a >= PINF || b >= PINF
+}
+
 /// The kind families the library is built from.
 pub const fn is_copy(kind: u8) -> bool {
     kind <= COPY

@@ -79,12 +79,12 @@ fn metadata_failures_cluster_by_their_specified_basename() {
 
 #[test]
 fn case_failures_keep_timeout_and_crash_categories() {
-    assert_eq!(classify_outcome("timed_out after 15ms"), "timed_out");
+    assert_eq!(classify_outcome("timed_out after 15ms").label(), "timeout");
     assert_eq!(
-        classify_outcome("case process exited with signal: 11"),
-        "crashed"
+        classify_outcome("case process exited with signal: 11").label(),
+        "crash"
     );
-    assert_eq!(classify_outcome("quench runtime: TypeError"), "failed");
+    assert_eq!(classify_outcome("quench runtime: TypeError").label(), "fail");
 }
 
 #[cfg(unix)]

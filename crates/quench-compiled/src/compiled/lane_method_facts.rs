@@ -71,7 +71,9 @@ impl LaneExit {
     #[cfg(feature = "test-support")]
     pub fn caller_pc(self) -> Option<usize> {
         match self {
-            Self::At(pc) | Self::Returned { pc, .. } | Self::Threw { pc } => Some(pc),
+            Self::At(pc) | Self::Returned { pc, .. } | Self::Threw { pc } | Self::Retired { pc, .. } => {
+                Some(pc)
+            }
             Self::Entry | Self::Stub => Some(0),
             Self::Inlined { .. } | Self::Callee | Self::Terminated => None,
         }

@@ -21,6 +21,7 @@
 use super::quickening::OPERAND_FEEDBACK;
 use super::*;
 use oxc_ast::ast::BinaryOperator;
+use quench_rows::Lattice;
 use quench_rows::specialization::{Observed, SiteFact, Specialization};
 use quench_runtime::code_dependencies::retire_site_feedback;
 use quench_runtime::vm::specializations::Specializations;
@@ -49,8 +50,6 @@ const RUNGS: usize = 4;
 const SMALL_KINDS: u32 = 4;
 /// The kinds a small set admits beyond itself: none, so its next gain is Dyn.
 const NO_GAIN: u32 = 0;
-/// Dyn: every kind, which no gain changes.
-const DYN: OperandKinds = OperandKinds(u8::MAX);
 
 /// The same monotone transition admits declared, arithmetic and element facts.
 /// A site whose classification has settled never inspects another operand. A gain moves the byte up one rung
@@ -62,12 +61,12 @@ fn observe(cell: &std::cell::Cell<OperandKinds>, site: u32, fact: impl FnOnce() 
     if seen.settled() {
         return;
     }
-    let joined = seen.union(fact());
+    let joined = seen.join(fact());
     if joined == seen {
         return;
     }
     let rung = RUNG_BY_KINDS[seen.0.count_ones() as usize];
-    let next = if joined.0.count_ones() <= ADMITTED_KINDS[rung] { joined } else { DYN };
+    let next = if joined.0.count_ones() <= ADMITTED_KINDS[rung] { joined } else { OperandKinds::TOP };
     cell.set(next);
     retire_site_feedback(site);
 }
@@ -128,7 +127,7 @@ pub(crate) const fn notes_number_operands(op: Op) -> bool {
 #[inline(always)]
 pub(crate) unsafe fn note_element(cx: *mut LaneContext, ip: Ip, element: OperandKinds, value: Value) {
     // SAFETY: the lane owns the VM and the feedback byte is in the region.
-    let kinds = OperandKinds::of(unsafe { vm(cx) }.heap_reads(), value).union(element);
+    let kinds = OperandKinds::of(unsafe { vm(cx) }.heap_reads(), value).join(element);
     // SAFETY: as the function's own.
     let cell = unsafe { feedback_cell(cx, ip) };
     if cell.get().contains(kinds) {
@@ -225,7 +224,7 @@ pub(crate) unsafe fn noted_by_words(
     else {
         return false;
     };
-    let kinds = left.union(right);
+    let kinds = left.join(right);
     // SAFETY: as the function's own.
     kinds != OperandKinds::INT32 && unsafe { feedback_cell(cx, ip) }.get().contains(kinds)
 }
@@ -283,6 +282,7 @@ fn operand_specialization(
             (SiteFact::Operands(kinds), Observed::Operands(kinds)),
         )
         .expect("a region's pc and operand kinds fit a site fact")
+        .into_specialization()
 }
 
 fn region_kinds(region: Option<&SpecializedRegion>, pc: usize) -> OperandKinds {
@@ -302,12 +302,13 @@ const NUMBER_LANGUAGES: u16 =
 /// holds at entry, when it is exactly String or exactly Number.
 fn declared_parameter_languages(
     function: &quench_runtime::bytecode::Function,
-    register: u16,
+    register: quench_runtime::bytecode::Register,
 ) -> Option<u16> {
     let index = match function.parameter_registers {
-        Some(base) => register
-            .checked_sub(base)
-            .filter(|index| *index < function.params)?,
+        Some(base) => {
+            let offset = register.index().checked_sub(base.index())?;
+            u16::try_from(offset).ok().filter(|index| *index < function.params)?
+        }
         None => {
             function
                 .local_registers
@@ -372,7 +373,7 @@ fn declared_operand_kinds(
     else {
         return OperandKinds::NONE;
     };
-    let languages = |register: Option<u16>| {
+    let languages = |register: Option<quench_runtime::bytecode::Register>| {
         register.and_then(|register| declared_parameter_languages(function, register))
     };
     let (Some(left), Some(right)) = (
@@ -384,7 +385,7 @@ fn declared_operand_kinds(
     if left == STRING_LANGUAGES || right == STRING_LANGUAGES {
         OperandKinds::STRING
     } else {
-        OperandKinds::INT32.union(OperandKinds::DOUBLE)
+        OperandKinds::INT32.join(OperandKinds::DOUBLE)
     }
 }
 

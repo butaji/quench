@@ -1,6 +1,7 @@
 //! Reflection of a function's caller and arguments, and the source text a function reports.
 
 use super::*;
+use crate::vm::engine_calls::EngineVm;
 
 impl Vm {
     /// The source text `Function.prototype.toString` reports for `function`: one recorded for
@@ -71,9 +72,9 @@ impl Vm {
         };
         let realm = self.record_realm(record);
         let deferred = self.programs.get(program).is_some_and(|code| {
-            code.functions
-                .get(id as usize)
-                .is_some_and(|slot| slot.header().prototype_unobservable && !slot.header().is_arrow)
+            code.functions.get(id as usize).is_some_and(|slot| {
+                slot.header().prototype_unobservable && !slot.header().kind.is_arrow()
+            })
         });
         let atom = self.intern_atom("prototype");
         if deferred && self.own_property(caller, atom).is_none() {
@@ -109,7 +110,7 @@ impl Vm {
             .iter_mut()
             .filter(|frame| frame.context.callable() == Some(known))
         {
-            frame.context = CallContext::Function(function);
+            frame.context = CallOrigin::Function(function);
         }
         Ok(function)
     }
@@ -131,9 +132,9 @@ impl Vm {
             };
             index = parent;
             match self.frames[index].context {
-                CallContext::DirectEval(_) => continue,
-                CallContext::Internal | CallContext::IndirectEval(_) => return Value::NULL,
-                CallContext::Function(caller) | CallContext::Constructor(caller) => {
+                CallOrigin::DirectEval(_) => continue,
+                CallOrigin::Internal | CallOrigin::IndirectEval(_) => return Value::NULL,
+                CallOrigin::Function(caller) | CallOrigin::Constructor(caller) => {
                     // A call-only closure's function is a plain sloppy one of its frame's program
                     // (`Function::prototype_unobservable`).
                     if let Some((id, _)) = caller.as_known_closure() {
@@ -165,7 +166,7 @@ impl Vm {
         let visible = self.record_realm(record) == self.realm.globals
             && self.programs.get(program_id).is_some_and(|program| {
                 program.function_get(id as usize).is_some_and(|metadata| {
-                    !metadata.strict && !metadata.is_async && !metadata.is_generator
+                    !metadata.strict && !metadata.kind.is_async() && !metadata.kind.is_generator()
                 })
             });
         if visible { caller } else { Value::NULL }
@@ -192,14 +193,15 @@ impl Vm {
                 .iter()
                 .find(|entry| entry.local == parameter)
             {
-                Some(entry) => frame.registers[usize::from(entry.register)],
+                Some(entry) => frame.registers[entry.register.index()],
                 None => frame.locals[usize::from(parameter)],
             }
         });
         let values = reflected
             .chain(frame.original_arguments.iter().copied())
             .collect::<Vec<_>>();
-        let elements = crate::heap::ArrayElements::from_slice(&mut self.heap.element_arena, &values);
+        let elements =
+            crate::heap::ArrayElements::from_slice(&mut self.heap.element_arena, &values);
         let arguments = self.heap.alloc_new_array(
             Self::empty_object(self.realm_object_prototype(self.realm.globals)),
             elements,

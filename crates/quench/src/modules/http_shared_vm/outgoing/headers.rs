@@ -40,7 +40,42 @@ pub(super) fn header_member(
             Ok(c.undefined())
         }
         Member::ImplicitHeader => Err(implicit_header_unimplemented(c)),
-        _ => header_read_member(c, this, args, member),
+        Member::Construct
+        | Member::Errored
+        | Member::Closed
+        | Member::WritableFinished
+        | Member::WritableObjectMode
+        | Member::WritableLength
+        | Member::WritableHighWaterMark
+        | Member::WritableCorked
+        | Member::Connection
+        | Member::SetConnection
+        | Member::Cork
+        | Member::Uncork
+        | Member::SetTimeout
+        | Member::Destroy
+        | Member::Send
+        | Member::WriteRaw
+        | Member::GetHeader
+        | Member::GetHeaderNames
+        | Member::GetRawHeaderNames
+        | Member::GetHeaders
+        | Member::HasHeader
+        | Member::HeadersSent
+        | Member::WritableEnded
+        | Member::WritableNeedDrain
+        | Member::Write
+        | Member::End
+        | Member::Finish
+        | Member::Flush
+        | Member::FlushOutput
+        | Member::FlushHeaders
+        | Member::Pipe
+        | Member::OnFinish
+        | Member::EmitError
+        | Member::UncorkSocket
+        | Member::SocketSetTimeout
+        | Member::SocketDestroy => header_read_member(c, this, args, member),
     }
 }
 
@@ -86,7 +121,45 @@ fn header_read_member(
         Member::GetHeaderNames => header_names(c, this),
         Member::GetRawHeaderNames => raw_header_names(c, this),
         Member::GetHeaders => headers_object(c, this),
-        _ => write_member(c, this, args, member),
+        Member::Construct
+        | Member::Errored
+        | Member::Closed
+        | Member::WritableFinished
+        | Member::WritableObjectMode
+        | Member::WritableLength
+        | Member::WritableHighWaterMark
+        | Member::WritableCorked
+        | Member::Connection
+        | Member::SetConnection
+        | Member::RenderHeaders
+        | Member::Cork
+        | Member::Uncork
+        | Member::SetTimeout
+        | Member::Destroy
+        | Member::Send
+        | Member::WriteRaw
+        | Member::StoreHeader
+        | Member::SetHeader
+        | Member::SetHeaders
+        | Member::AppendHeader
+        | Member::RemoveHeader
+        | Member::ImplicitHeader
+        | Member::HeadersSent
+        | Member::WritableEnded
+        | Member::WritableNeedDrain
+        | Member::Write
+        | Member::AddTrailers
+        | Member::End
+        | Member::Finish
+        | Member::Flush
+        | Member::FlushOutput
+        | Member::FlushHeaders
+        | Member::Pipe
+        | Member::OnFinish
+        | Member::EmitError
+        | Member::UncorkSocket
+        | Member::SocketSetTimeout
+        | Member::SocketDestroy => write_member(c, this, args, member),
     }
 }
 

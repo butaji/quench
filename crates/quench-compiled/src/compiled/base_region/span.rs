@@ -23,12 +23,12 @@ impl Live {
         let start = self.bits.len();
         self.bits.resize(start + self.words, 0);
         for register in live {
-            self.bits[start + usize::from(register) / WORD] |= 1 << (usize::from(register) % WORD);
+            self.bits[start + register.index() / WORD] |= 1 << (register.index() % WORD);
         }
     }
 
     fn is_live(&self, row: u32, register: Register) -> bool {
-        let (word, bit) = (usize::from(register) / WORD, usize::from(register) % WORD);
+        let (word, bit) = (register.index() / WORD, register.index() % WORD);
         word < self.words
             && self
                 .bits

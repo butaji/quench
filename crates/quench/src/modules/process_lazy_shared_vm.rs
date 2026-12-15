@@ -2,8 +2,9 @@
 //! lib/internal/process/per_thread.js and lib/internal/process/finalization.js), defined
 //! together on the first read of any of them (`process_surface::LAZY_MEMBERS`).
 use crate::host::shared_vm::{marked_operation, MarkedOperation};
-use crate::modules::js::{arg, define, functions, get, node_state, Context};
-use quench_runtime::{DescriptorFields, RootId, RootedError};
+use crate::modules::event_target_shared_vm::{install_members, Attr, Attrs, DataValue, Key, Member};
+use crate::modules::js::{arg, functions, get, node_state, Context};
+use quench_runtime::{RootId, RootedError};
 
 #[path = "process_lazy_shared_vm/allowed_flags.rs"]
 mod allowed_flags;
@@ -56,17 +57,22 @@ fn accessor(
     key: RootId,
     get: RootId,
     set: Option<RootId>,
-    enumerable: bool,
 ) -> Result<(), RootedError> {
-    let fields = DescriptorFields {
-        get: Some(get),
-        set: Some(set.unwrap_or_else(|| c.undefined())),
-        enumerable: Some(enumerable),
-        configurable: Some(true),
-        ..DescriptorFields::default()
+    let set = match set {
+        Some(set) => set,
+        None => c.undefined(),
     };
-    c.define_property_fields_rooted(target, key, fields)
-        .map(drop)
+    install_members(
+        c,
+        target,
+        &[Member::AccessorValues {
+            key: Key::Rooted(key),
+            get: Some(0),
+            set: Some(1),
+        }],
+        Attrs::of(&[Attr::Enumerable, Attr::Configurable]),
+        &[get, set],
+    )
 }
 
 /// A startup intrinsic: `globalThis[constructor]`, or a member of its prototype.
@@ -100,7 +106,13 @@ pub(crate) fn initialize(
     super::process_metrics_shared_vm::define_methods(c, process)?;
     define_source_maps_enabled(c, process)?;
     let port = c.number(DEFAULT_DEBUG_PORT);
-    define(c, process, "debugPort", port)?;
+    install_members(
+        c,
+        process,
+        &[Member::Data(Key::Name("debugPort"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[port],
+    )?;
     define_allowed_flags(c, process)?;
     define_finalization(c, process)?;
     super::process_permission_shared_vm::define(c, process)?;
@@ -114,7 +126,7 @@ fn define_source_maps_enabled(c: &mut Context<'_>, process: RootId) -> Result<()
         crate::host::shared_vm::operation!("processSourceMapsEnabled"),
         "get",
     )?;
-    accessor(c, process, key, getter, None, true)
+    accessor(c, process, key, getter, None)
 }
 
 /// `allowedNodeEnvironmentFlags`: an accessor pair that becomes data once read.
@@ -128,7 +140,7 @@ fn define_allowed_flags(c: &mut Context<'_>, process: RootId) -> Result<(), Root
         crate::host::shared_vm::operation!("processAllowedFlagsSet"),
         "set",
     )?;
-    accessor(c, process, key, getter, Some(setter), true)
+    accessor(c, process, key, getter, Some(setter))
 }
 
 /// `finalization`: an accessor pair over one cell, which holds the API once read.
@@ -145,7 +157,7 @@ fn define_finalization(c: &mut Context<'_>, process: RootId) -> Result<(), Roote
         "set",
         cell,
     )?;
-    accessor(c, process, key, getter, Some(setter), true)
+    accessor(c, process, key, getter, Some(setter))
 }
 
 /// `process.getActiveResourcesInfo()`: the active requests (none are tracked), handles,

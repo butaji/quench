@@ -11,9 +11,7 @@ mod vacancy_tests;
 use crate::bitset::BitSet;
 use crate::value::Value;
 use crate::heap::budget::Reserved;
-use reservation::Reservation;
 use std::mem::MaybeUninit;
-use std::ptr::NonNull;
 
 pub(super) type RecordId = u32;
 
@@ -205,14 +203,11 @@ pub(super) struct RecordCursor {
 /// allocation and sweep, but resolving a live locator never walks it. A nonzero `HOLE` keeps
 /// the ids `[HOLE, 2 * HOLE)` out of use: their blocks exist, with every id withheld.
 pub(super) struct RecordSpace<T, const CAPACITY: usize, const HOLE: usize = 0> {
-    pub(super) base: NonNull<MaybeUninit<T>>,
-    reservation: Reservation,
-    /// The records its address range holds: `CAPACITY` where the whole range could be mapped,
-    /// else the largest power of two down to `MIN_RESERVED_RECORDS` that could
-    /// (`ensure_reserved`). An id at or past it is never handed out.
-    reserved: usize,
-    /// The budget's range the space maps, unmapped with the space (`MetadataBudget`).
+    /// The reservation owns both the address and the capacity. An absent range
+    /// holds no records, including before the first allocation.
     range: Option<Reserved<MaybeUninit<T>>>,
+    /// A failed address-space request is never retried.
+    reservation_failed: bool,
     blocks: Vec<RecordBlock>,
     /// Per block, whether a record was written in it since its pages were last returned to the
     /// kernel (`return_free_pages`); a block not dirty holds no touched record page. Kept in step
@@ -261,10 +256,8 @@ pub(super) struct RecordSpace<T, const CAPACITY: usize, const HOLE: usize = 0> {
 impl<T, const CAPACITY: usize, const HOLE: usize> Default for RecordSpace<T, CAPACITY, HOLE> {
     fn default() -> Self {
         Self {
-            base: NonNull::dangling(),
-            reservation: Reservation::Unreserved,
-            reserved: 0,
             range: None,
+            reservation_failed: false,
             blocks: Vec::new(),
             dirty: BitSet::default(),
             next_id: 0,
@@ -287,6 +280,18 @@ impl<T, const CAPACITY: usize, const HOLE: usize> Default for RecordSpace<T, CAP
 }
 
 impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE> {
+    /// Only a live or newly claimed id may index this address. Before
+    /// reservation there are no such ids and the address is null.
+    #[inline]
+    fn base(&self) -> *mut MaybeUninit<T> {
+        self.range.as_ref().map_or(std::ptr::null_mut(), |range| range.base().as_ptr())
+    }
+
+    #[inline]
+    fn capacity(&self) -> usize {
+        self.range.as_ref().map_or(0, Reserved::capacity)
+    }
+
     /// The first address in this record family's reserved range, if it has been reserved.
     ///
     /// The range is allocated once and kept for the lifetime of the record space. A native
@@ -295,15 +300,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     /// safepoint. In particular, a record's owned suballocations may change when the VM runs.
     #[inline(always)]
     pub(super) fn base_ptr(&self) -> Option<*const T> {
-        self.is_reserved()
-            .then(|| self.base.as_ptr().cast::<T>().cast_const())
-    }
-
-    /// `base_ptr` untested: the table a live record id indexes, which exists wherever a value
-    /// names one (`get_live`).
-    #[inline(always)]
-    pub(super) fn live_base(&self) -> *const T {
-        self.base.as_ptr().cast::<T>().cast_const()
+        self.range.as_ref().map(|range| range.base().as_ptr().cast::<T>().cast_const())
     }
 }
 
@@ -334,7 +331,6 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
 
 mod allocation;
 mod barrier;
-mod block;
 mod image;
 mod marks;
 mod pages;

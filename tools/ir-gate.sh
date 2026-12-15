@@ -6,11 +6,12 @@
 # IR_GATE_SAVE=FILE keeps this run's measurement there.
 set -e
 Q=$1; ROOT=$(cd "$(dirname "$0")/.." && pwd)
+V8_V7=$(python3 "$ROOT/tools/lib/benches.py" v8-v7); TIERS=$(python3 "$ROOT/tools/lib/tiers.py" names)
 # Canonical inputs only (2026-12-01, a census run without the V8 sources recorded checks 142 instead of ~12,000):
 # the binary is an experiment-profile build (target/experiment/quench from `cargo quench`), and the V8 v7 sources the
 # Jones/checks census reads are present. Either missing makes the measurement incomparable, so refuse.
 case "$Q" in */experiment/quench) ;; *) echo "NOT CANONICAL: $Q is not <target>/experiment/quench (build with cargo quench)"; exit 7;; esac
-for b in base richards deltablue crypto raytrace earley-boyer regexp splay navier-stokes; do
+for b in base $V8_V7; do
   [ -s "$ROOT/quench-bench/js-engine-benchmark/v8-v7/$b.js" ] || { echo "MISSING V8 SOURCE v8-v7/$b.js: git submodule update --init quench-bench/js-engine-benchmark"; exit 6; }; done
 # A tree with merge-conflict markers never reaches v2-merged (19b61ba did, 2026-12-05): refuse any tracked file
 # holding a conflict marker line, and any uncommitted merge.
@@ -23,7 +24,7 @@ OUT=$(mktemp)
 # The V8 v7 benches join the fixtures (tier order per bench, user rule 2026-12-13 "by design it must be
 # no-jit < b-jit < u-jit < aot"): each runs every benchmark of its suite 5 times per unit of the run count.
 VF=$(mktemp -d); V8_FIXTURES=""
-for b in richards deltablue crypto raytrace earley-boyer regexp splay navier-stokes; do
+for b in $V8_V7; do
   { cat "$ROOT/quench-bench/js-engine-benchmark/v8-v7/base.js" "$ROOT/quench-bench/js-engine-benchmark/v8-v7/$b.js"
     echo 'var n = 5 * +process.argv[process.argv.length - 1]; BenchmarkSuite.suites.forEach(function (s) { s.benchmarks.forEach(function (b) { b.Setup(); for (var i = 0; i < n; i++) b.run(); b.TearDown(); }); });'; } > "$VF/$b.js"
   V8_FIXTURES="$V8_FIXTURES v8-$b:$VF/$b.js"
@@ -32,7 +33,7 @@ done
 # gated like every tier's. A fixture outside AOT_FIXTURES would be refused by the residual compiler (a pure residual image only).
 AOT_FIXTURES=" p1_int_loop p2_struct_fields p3_mono_call p4_poly_dispatch "
 measure() { # name js -> lines "name mode ir" (and "name mode:miss count", mispredicted branches per run)
-  modes="no-jit default b-jit u-jit"; case $AOT_FIXTURES in *" $1 "*) modes="$modes aot";; esac
+  modes=$TIERS; case $AOT_FIXTURES in *" $1 "*) modes="$modes aot";; esac
   "$ROOT/tools/tier-ir.sh" "$Q" "$2" $modes 2>/dev/null | awk -v n="$1" '$1!="profiles:"{print n, $1, $2}'
 }
 for f in $FIXTURES $V8_FIXTURES; do
@@ -50,7 +51,7 @@ done
 # u-jit region and body reports its Static-only rows and static-trip loops (QUENCH_TRACE=jones, static_loops::static_rows);
 # the total over the fixtures and the V8 v7 benches is written as the log's "jones total N" line.
 V8=$ROOT/quench-bench/js-engine-benchmark/v8-v7; JW=$(mktemp -d)
-jones() { { for f in $FIXTURES; do echo "${f#*:}"; done; for b in richards deltablue crypto raytrace earley-boyer regexp splay navier-stokes; do
+jones() { { for f in $FIXTURES; do echo "${f#*:}"; done; for b in $V8_V7; do
     { cat "$V8/base.js" "$V8/$b.js"; echo 'BenchmarkSuite.suites.forEach(function (s) { s.benchmarks.forEach(function (b) { b.Setup(); for (var i = 0; i < 100; i++) b.run(); b.TearDown(); }); });'; } > "$JW/$b.js"
     echo "$JW/$b.js"; done; } | while read -r js; do for m in --u-jit ""; do
     QUENCH_STARTUP_SNAPSHOT=off QUENCH_DEV=sync-compile QUENCH_TRACE=jones XDG_CACHE_HOME="$JW/xdg-$(basename "$js")$m" setarch -R "$Q" $m "$js" 2 2>&1 | awk -v js="$(basename "$js") ${m:-default}" '/^QUENCH_JONES/ && !seen[$0]++ {

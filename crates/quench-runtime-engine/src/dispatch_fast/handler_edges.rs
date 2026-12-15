@@ -48,7 +48,7 @@ fn handler_home(cx: *mut LaneContext, vm: &Vm) -> (u32, HandlerHome, bool) {
 /// Raises the thrown value at this record and unwinds from it.
 fn throw_step(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction) -> Resumed {
     let vm = unsafe { vm(cx) };
-    let value = r.get(i.a);
+    let value = r.get(Register::from_raw(i.a));
     let error = vm.thrown_error(value);
     vm.lane.completion.raise(error);
     Resumed::Exit(unwind_raised(cx, ip))

@@ -3,6 +3,7 @@
 //! lane's frame walk (`Vm::stack_sites_in_lane`, frame-switches.md §5) without making them frames.
 
 use super::*;
+use crate::vm::engine_calls::EngineVm;
 
 /// One frame as a stack capture reads it: what `source_site_record` and the capture's trimming
 /// read of a VM frame (`FrameSite::of`), or of a lane activation as the frame its
@@ -11,7 +12,7 @@ use super::*;
 pub struct FrameSite {
     pub program: ProgramId,
     pub function: u32,
-    pub context: CallContext,
+    pub context: CallOrigin,
     pub this: Value,
     /// The pc of the instruction it is paused at (`Frame::source_instruction_pc`).
     pub pc: usize,
@@ -177,7 +178,7 @@ impl CaptureWalk {
         // A Script root has no exposed callee identity, but its compiler
         // source position is still a visible stack frame. Synthetic helper
         // activations remain hidden.
-        if frame.context == CallContext::Internal && frame.function != ROOT_FUNCTION_ID {
+        if frame.context == CallOrigin::Internal && frame.function != ROOT_FUNCTION_ID {
             return;
         }
         let Some(residual) = vm.programs.get(frame.program) else {

@@ -1,5 +1,6 @@
 //! Node argument parsing over the shared VM's original ECMAScript operations.
-use crate::modules::js::{define, get, is_nullish, node_host, node_state, Context};
+use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
+use crate::modules::js::{get, is_nullish, node_host, node_state, Context};
 use quench_runtime::{RootId, RootedError};
 
 #[path = "util_parse_args_shared_vm/collect.rs"]
@@ -13,7 +14,8 @@ mod validation;
 
 use collect::collect_tokens;
 use tokens::tokenize;
-use validation::{validate_array, validate_boolean, validate_object, validate_options};
+use validation::{validate_array, validate_options};
+use crate::modules::util_shared_vm::{validate_boolean, validate_object};
 
 /// The characters of `--`, the prefix of a long option.
 const LONG_PREFIX_LENGTH: usize = 2;
@@ -193,7 +195,17 @@ pub(crate) fn function(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         };
         for &(method, key) in methods {
             let function = original(c, owner, method)?;
-            define(c, api, key, function)?;
+            let install_key = c.string_rooted(key);
+            install_members(
+                c,
+                api,
+                &[Member::Data(
+                    Key::Rooted(install_key),
+                    DataValue::Capture(0),
+                )],
+                Attrs::ENUMERABLE,
+                &[function],
+            )?;
         }
     }
     c.host_function_with_data(crate::host::shared_vm::operation!("parseArgs"), api)
@@ -202,9 +214,27 @@ pub(crate) fn function(c: &mut Context<'_>) -> Result<RootId, RootedError> {
 fn positional(c: &mut Context<'_>, index: RootId, value: RootId) -> Result<RootId, RootedError> {
     let token = c.object_rooted()?;
     let kind = c.string_rooted("positional");
-    define(c, token, "kind", kind)?;
-    define(c, token, "index", index)?;
-    define(c, token, "value", value)?;
+    install_members(
+        c,
+        token,
+        &[Member::Data(Key::Name("kind"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[kind],
+    )?;
+    install_members(
+        c,
+        token,
+        &[Member::Data(Key::Name("index"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[index],
+    )?;
+    install_members(
+        c,
+        token,
+        &[Member::Data(Key::Name("value"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[value],
+    )?;
     Ok(token)
 }
 fn option_token(
@@ -217,16 +247,55 @@ fn option_token(
 ) -> Result<RootId, RootedError> {
     let token = c.object_rooted()?;
     let kind = c.string_rooted("option");
-    define(c, token, "kind", kind)?;
-    define(c, token, "name", name)?;
-    define(c, token, "rawName", raw)?;
-    define(c, token, "index", index)?;
-    define(c, token, "value", value)?;
+    install_members(
+        c,
+        token,
+        &[Member::Data(Key::Name("kind"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[kind],
+    )?;
+    install_members(
+        c,
+        token,
+        &[Member::Data(Key::Name("name"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[name],
+    )?;
+    install_members(
+        c,
+        token,
+        &[Member::Data(Key::Name("rawName"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[raw],
+    )?;
+    install_members(
+        c,
+        token,
+        &[Member::Data(Key::Name("index"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[index],
+    )?;
+    install_members(
+        c,
+        token,
+        &[Member::Data(Key::Name("value"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[value],
+    )?;
     let inline = match inline {
         Some(value) => c.boolean(value),
         None => c.undefined(),
     };
-    define(c, token, "inlineValue", inline)?;
+    install_members(
+        c,
+        token,
+        &[Member::Data(
+            Key::Name("inlineValue"),
+            DataValue::Capture(0),
+        )],
+        Attrs::ENUMERABLE,
+        &[inline],
+    )?;
     Ok(token)
 }
 
@@ -269,7 +338,13 @@ pub(crate) fn positional_map(
     let index = get(c, state, "index")?;
     let index = c.to_number(index)? + 1.0;
     let index = c.number(index);
-    define(c, state, "index", index)?;
+    install_members(
+        c,
+        state,
+        &[Member::Data(Key::Name("index"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[index],
+    )?;
     let value = args.first().copied().unwrap_or_else(|| c.undefined());
     positional(c, index, value)
 }
@@ -381,10 +456,31 @@ pub(crate) fn parse(
     let values = c.null_object_rooted()?;
     let positionals = c.array_rooted(&[])?;
     let result = c.object_rooted()?;
-    define(c, result, "values", values)?;
-    define(c, result, "positionals", positionals)?;
+    install_members(
+        c,
+        result,
+        &[Member::Data(Key::Name("values"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[values],
+    )?;
+    install_members(
+        c,
+        result,
+        &[Member::Data(
+            Key::Name("positionals"),
+            DataValue::Capture(0),
+        )],
+        Attrs::ENUMERABLE,
+        &[positionals],
+    )?;
     if settings.tokens_requested {
-        define(c, result, "tokens", tokens)?;
+        install_members(
+            c,
+            result,
+            &[Member::Data(Key::Name("tokens"), DataValue::Capture(0))],
+            Attrs::ENUMERABLE,
+            &[tokens],
+        )?;
     }
     collect_tokens(c, op, &settings, tokens, values, positionals)?;
     apply_defaults(c, op, settings.options, values)?;

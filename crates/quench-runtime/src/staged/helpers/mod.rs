@@ -7,7 +7,7 @@
 //! |----------------------------------------------|-------------------------------------------------------------|
 //! | `when TEST => exit [REASON]`                 | `stage.guard(TEST, miss)?` (`Stage::guard`; `guard.rs` rows)  |
 //! | `when TEST => sibling!(H)`                   | `if TEST { return H(stage, …) }` (a plain call; a word arm uses `Stage::choose`) |
-//! | `when TEST => requicken ROW, RULE then exit` | `requicken::Requicken::requicken(record, ROW, RULE, miss)?`, then exit |
+//! | `when TEST => requicken ROW then exit` | `requicken::Requicken::requicken(record, ROW, miss)?`, then exit |
 //! | `… then resume` / `… then sibling!(H)`       | the same `requicken`, then the general step or `H`            |
 //! | `let PAT = step EXPR;`                       | `let PAT = row(stage, …)`: the named row's value               |
 //! | `let PAT = EXPR, else sibling!(H)\|exit\|general` | a `guard.rs` row returning `Option<T>`: `let Some(PAT) = row(..) else { … }` |

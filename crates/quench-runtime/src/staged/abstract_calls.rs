@@ -3,25 +3,32 @@
 use super::abstract_frame::{AbstractFrame, Effect, Slot};
 use super::abstract_host::callbacks;
 use super::abstract_objects::{ELEMENTS, Position, TIME_VALUE};
-use super::abstract_program::Calls;
+use super::abstract_program::{Calls, closures};
 use super::abstract_stage::Abstract;
+use super::edge_checks::parameter_entry;
 use super::{Allocation, Frame, Invocation};
+use crate::staged::{CallKind, Stage};
 
+mod elements;
+mod heritage;
 mod passed;
 mod site;
-pub(super) use passed::Passed;
-use crate::bytecode::{Register, ResidualProgram};
+mod super_call;
+use crate::bytecode::Register;
 use crate::heap::Native;
-use crate::typed_ir::Type;
+use crate::staged::program_set::ProgramSet;
+use crate::typed_ir::{Lattice, Type};
 use crate::vm::native_rows::Made;
+use elements::array_elements;
+pub(super) use passed::Passed;
+pub(super) use super_call::realize_super;
 
 /// A call as the solve resolves it: the caller and its position, the callee's value or the
 /// function the record names, and the receiver it binds (`None` for a construction's).
-struct Call<'a> {
-    context: super::DecodeContext<'a>,
+struct Call {
     caller: u32,
     at: (u32, u32),
-    prefix_pc: Option<u32>,
+    entry_edge: Option<(u32, u32)>,
     callee: Slot,
     known: Option<u32>,
     this: Option<Slot>,
@@ -29,35 +36,44 @@ struct Call<'a> {
     stored: Vec<super::abstract_bindings::Stored>,
 }
 
-/// Writes the join of the call's returns and retains its resolved target for specialization.
+/// Writes the join of the call's returns and retains its resolved target for specialization. The
+/// caller's own file decodes its host rows and argument windows.
 #[cold]
 pub(super) fn realize(
     (stage, calls): (&mut Abstract, &mut Calls),
-    (program, context): (&ResidualProgram, super::DecodeContext<'_>),
+    set: &ProgramSet<'_>,
     (caller, frame): (u32, &mut AbstractFrame),
     (site, array): (Invocation, Option<Register>),
 ) -> Effect {
-    let mut call = Call::at(stage, context, (caller, frame), &site);
+    let source = calls.source(caller);
+    let mut call = Call::at(stage, (caller, frame), &site);
     let passed = match array {
         Some(register) => stage.listed(frame.slot(register)),
-        None => passed(stage, calls, program, (caller, frame), &site),
+        None => passed(stage, calls, set, (caller, frame), &site),
     };
-    if let Some((effect, record)) = call.view(stage, &site, array, &passed) {
+    if let Some((effect, record)) = call.view(stage, set, &site, array, &passed) {
         frame.write(stage, site.result, record.value, record.ty);
         return effect;
     }
+    stage.leak(passed.values().chain(call.this));
     let direct = array.is_none() && !site.forwards && call.this.is_some();
-    let parsed = direct.then(|| {
-        frame.host_call(stage, program, call.callee, &site, &passed.listed)
-            .or_else(|| stage.math_result(frame, call.callee, &site, &passed.listed, program))
-            .or_else(|| stage.input_slice(frame.at, call.callee, call.this?, &passed.listed))
-    }).flatten();
+    let parsed = direct
+        .then(|| {
+            stage.call(CallKind::Host);
+            let (program, _) = set.function(source);
+            frame
+                .host_call(stage, set, source, call.callee, &site, &passed.listed)
+                .or_else(|| stage.math_result(frame, call.callee, &site, &passed.listed, program))
+                .or_else(|| stage.input_slice(frame.at, call.callee, call.this?, &passed.listed))
+        })
+        .flatten();
     let (effect, result) = parsed.unwrap_or_else(|| {
         let positional = direct || (array.is_some() && !passed.listed.is_empty());
         let args = positional.then_some(passed.listed.as_slice());
-        let effect = calls.resolve(stage, &mut call.known, call.callee, args)
-            .unwrap_or_else(|| stage.call_effect(call.callee, &passed.listed, program, direct));
-        (effect, invoke((stage, calls), program, call, passed))
+        let effect = calls
+            .resolve(stage, &mut call.known, call.callee, args)
+            .unwrap_or_else(|| stage.call_effect(call.callee, &passed.listed, direct));
+        (effect, invoke((stage, calls), set, call, passed))
     });
     frame.write(stage, site.result, result.value, result.ty);
     site::constructed_effect(stage, &site, array, effect, result)
@@ -68,22 +84,24 @@ pub(super) fn realize(
 #[cold]
 fn invoke(
     (stage, calls): (&mut Abstract, &mut Calls),
-    program: &ResidualProgram,
-    call: Call<'_>,
+    set: &ProgramSet<'_>,
+    call: Call,
     passed: Passed,
 ) -> Slot {
     if call.known.is_none() && call.callee.ty.is_subtype(Type::NULLISH) {
         return Slot::UNSET;
     }
-    if call.this.is_some() && let Some(result) = stage.host_result(call.callee, passed.values()) {
+    if call.this.is_some()
+        && let Some(result) = stage.host_result(call.callee, passed.values())
+    {
         return result;
     }
     if let Some(made) = stage.made(call.callee) {
         return realm_construction(stage, &call, (made, &passed));
     }
     match stage.natives(call.callee) {
-        Some(natives) => native_call((stage, calls), program, call, (&natives, passed)),
-        None => script_call((stage, calls), program, call, passed),
+        Some(natives) => native_call((stage, calls), set, call, (&natives, passed)),
+        None => script_call((stage, calls), set, call, passed),
     }
 }
 
@@ -92,22 +110,19 @@ fn invoke(
 #[cold]
 fn enter(
     (stage, calls): (&mut Abstract, &mut Calls),
-    program: &ResidualProgram,
-    (call, this, passed): (&Call<'_>, Slot, &Passed),
+    set: &ProgramSet<'_>,
+    (call, this, passed): (&Call, Slot, &Passed),
     callees: Vec<u32>,
 ) -> Slot {
     let mut returned = Slot::UNSET;
     for callee in callees {
         let source = calls.source(callee);
-        let edge = call.prefix_pc.map(|pc| (call.caller, pc));
-        stage.observe_call(source, edge);
-        if callee != source {
-            stage.observe_call(callee, edge);
-        }
-        let mut entry = entered(stage, program, (this, passed), source);
+        stage.observe_call(source, call.entry_edge);
+        let edge = stage.closed().then_some(call.at);
+        let mut entry = entered(stage, set, calls, (this, passed), source, edge);
         entry.stored.extend_from_slice(&call.stored);
-        calls.enter(stage, program, callee, entry);
-        calls.pass_extras(stage, program, callee, passed);
+        calls.enter(stage, set, callee, entry);
+        calls.pass_extras(stage, set, callee, passed);
         let callers = &mut calls.callers[callee as usize];
         if !callers.contains(&call.caller) {
             callers.push(call.caller);
@@ -119,10 +134,11 @@ fn enter(
 
 /// A call or construction of a realm constructor that runs no guest code: a fresh record of the
 /// call's site, linked to the constructor's prototype, holding the values passed as its
-/// elements (`Array`); for `Object`, its object argument where it may be one; for `Date`, a
-/// record holding its time value, a Number (called, a String).
+/// elements, or for a lone Number, the holes of its length (`Array`, `elements::array_elements`);
+/// for `Object`, its object argument where it may be one; for `Date`, a record holding its time
+/// value, a Number (called, a String).
 #[cold]
-fn realm_construction(stage: &mut Abstract, call: &Call<'_>, (made, passed): (Made, &Passed)) -> Slot {
+fn realm_construction(stage: &mut Abstract, call: &Call, (made, passed): (Made, &Passed)) -> Slot {
     // `Date()` called answers a String of the time now, its arguments unread.
     if made == Made::Time && call.this.is_some() {
         return Slot::of_type(Type::language(crate::ValueType::String));
@@ -130,9 +146,7 @@ fn realm_construction(stage: &mut Abstract, call: &Call<'_>, (made, passed): (Ma
     let record = stage.constructed(call.at, call.callee);
     match made {
         Made::Elements => {
-            for value in passed.values() {
-                stage.named_store(record, ELEMENTS, value);
-            }
+            array_elements(stage, record, passed);
             record
         }
         Made::Wraps if !passed.at(0).ty.is_subtype(Type::IMMEDIATE) => {
@@ -149,6 +163,9 @@ fn realm_construction(stage: &mut Abstract, call: &Call<'_>, (made, passed): (Ma
             stage.definite_fields(record, &[TIME_VALUE]);
             record
         }
+        // `new Error(message)` and a plain `Error(message)` both make the record: the realm's Error constructors make one
+        // whatever the receiver, and a missing message is the empty string (`abstract_errors::message_of`).
+        Made::Error(class) => stage.error_construction(record, class, passed.at(0)),
         Made::Wraps | Made::Opaque => record,
     }
 }
@@ -159,12 +176,14 @@ fn realm_construction(stage: &mut Abstract, call: &Call<'_>, (made, passed): (Ma
 #[cold]
 fn script_call(
     (stage, calls): (&mut Abstract, &mut Calls),
-    program: &ResidualProgram,
-    call: Call<'_>,
+    set: &ProgramSet<'_>,
+    call: Call,
     passed: Passed,
 ) -> Slot {
     // A call of `null`, `undefined` or nothing at all raises before any callee runs: it hands nothing on.
-    if call.known.is_none() && (call.callee == Slot::UNSET || call.callee.ty.is_subtype(Type::NULLISH)) {
+    if call.known.is_none()
+        && (call.callee == Slot::UNSET || call.callee.ty.is_subtype(Type::NULLISH))
+    {
         return Slot::UNSET;
     }
     let Some(callees) = callees(stage, call.callee, call.known).filter(|known| !known.is_empty())
@@ -180,16 +199,11 @@ fn script_call(
     };
     let this = call.this.unwrap_or_else(|| {
         let record = stage.constructed(call.at, call.callee);
-        let atoms = calls.common_fields(program, call.context, &callees);
+        let atoms = calls.common_fields(set, &callees);
         stage.definite_fields(record, &atoms);
         record
     });
-    let returned = enter(
-        (stage, calls),
-        program,
-        (&call, this, &passed),
-        callees,
-    );
+    let returned = enter((stage, calls), set, (&call, this, &passed), callees);
     let made = match call.this {
         Some(_) => returned,
         None => constructed(stage, this, returned),
@@ -205,8 +219,8 @@ fn script_call(
 #[cold]
 fn native_call(
     (stage, calls): (&mut Abstract, &mut Calls),
-    program: &ResidualProgram,
-    call: Call<'_>,
+    set: &ProgramSet<'_>,
+    call: Call,
     (natives, passed): (&[Native], Passed),
 ) -> Slot {
     let all = |rule: fn(Native) -> bool| natives.iter().all(|native| rule(*native));
@@ -225,16 +239,17 @@ fn native_call(
             this: Some(this),
             ..call
         };
-        return invoke((stage, calls), program, call, passed);
+        return invoke((stage, calls), set, call, passed);
     }
     if let Some(callback) = callbacks::of(natives) {
         let (callee, this, arguments) = callbacks::arguments(stage, callback, receiver, &passed);
         let at = call.at;
         let call = call.callback(callee, this);
-        let returned = script_call((stage, calls), program, call, arguments);
+        let returned = script_call((stage, calls), set, call, arguments);
         return callbacks::answer(stage, callback, (receiver, at), returned);
     }
-    native_effect(stage, natives, receiver, &passed)
+    heritage::prototype_effect(stage, natives, &passed)
+        .or_else(|| native_effect(stage, natives, receiver, &passed))
         .unwrap_or_else(|| released(stage, &call, &passed))
 }
 
@@ -283,14 +298,19 @@ fn native_effect(
 /// A call the solve cannot resolve: its callee, receiver and arguments are handed to code it does
 /// not see (`Abstract::release`), and it returns any word.
 #[cold]
-fn released(stage: &mut Abstract, call: &Call<'_>, passed: &Passed) -> Slot {
+fn released(stage: &mut Abstract, call: &Call, passed: &Passed) -> Slot {
     // Unseen code can replace %ArrayIteratorPrototype%.next without
     // receiving a reference to any of the arrays whose iteration it changes.
     if !stage.objects.unknown_array_iteration {
         stage.objects.unknown_array_iteration = true;
         stage.changed(super::abstract_program::Location::ArrayIteration);
     }
-    stage.release([call.callee].into_iter().chain(call.this).chain(passed.values()));
+    stage.release(
+        [call.callee]
+            .into_iter()
+            .chain(call.this)
+            .chain(passed.values()),
+    );
     Slot::ANY
 }
 
@@ -313,17 +333,10 @@ fn constructed(stage: &mut Abstract, this: Slot, returned: Slot) -> Slot {
 /// names makes; `None` where any site it may name makes no closure.
 #[cold]
 fn callees(stage: &Abstract, value: Slot, known: Option<u32>) -> Option<Vec<u32>> {
-    if let Some(function) = known {
-        return Some(vec![function]);
+    match known {
+        Some(function) => Some(vec![function]),
+        None => closures(stage, value),
     }
-    stage
-        .sites(value.value)
-        .iter()
-        .map(|&site| match stage.allocation(site) {
-            Allocation::Closure { function } => Some(function),
-            _ => None,
-        })
-        .collect()
 }
 
 /// The values `site` passes: its registers' in order, then `undefined`; a forwarding call's
@@ -332,14 +345,15 @@ fn callees(stage: &Abstract, value: Slot, known: Option<u32>) -> Option<Vec<u32>
 fn passed(
     stage: &mut Abstract,
     calls: &Calls,
-    program: &ResidualProgram,
+    set: &ProgramSet<'_>,
     (caller, frame): (u32, &AbstractFrame),
     site: &Invocation,
 ) -> Passed {
+    let (program, _) = set.function(calls.source(caller));
     let mut registers = site.arguments.registers(&program.method_arguments);
     let mut rest = super::abstract_objects::undefined();
     if site.forwards && registers.next_back().is_some() {
-        rest = forwarded(stage, calls, program, (caller, frame));
+        rest = forwarded(stage, calls, set, (caller, frame));
     }
     let listed = registers.map(|register| frame.slot(register)).collect();
     Passed { listed, rest }
@@ -352,18 +366,18 @@ fn passed(
 fn forwarded(
     stage: &mut Abstract,
     calls: &Calls,
-    program: &ResidualProgram,
+    set: &ProgramSet<'_>,
     (caller, frame): (u32, &AbstractFrame),
 ) -> Slot {
     let mut rest = super::abstract_objects::undefined().join(stage, calls.extras[caller as usize]);
     let Some(entry) = calls.entries[caller as usize].as_ref() else {
         return rest;
     };
-    let function = program.function(calls.source(caller) as usize);
+    let function = set.record(calls.source(caller));
     let homes = crate::bytecode::unfold::parameter_homes(function);
     for parameter in (0..function.params).take(function.fixed_parameters()) {
         let value = match parameter_home(&homes, parameter) {
-            Some(home) => entry.slots.get(usize::from(home)).copied().unwrap_or(Slot::ANY),
+            Some(home) => entry.slots.get(home.index()).copied().unwrap_or(Slot::ANY),
             None => frame.local(stage, parameter),
         };
         rest = rest.join(stage, value);
@@ -381,22 +395,30 @@ fn parameter_home(homes: &[(u16, Register)], parameter: u16) -> Option<Register>
 
 /// The frame `callee` is entered with: each parameter the value `passed` at its position, in its
 /// home register or else its local slot, its `this` the call's receiver, and every other register
-/// any word.
+/// any word. `edge` is the call edge (the caller's body and pc) of a known caller, which tests a
+/// TypeScript parameter type against its argument (`parameter_entry`); a released closure has none.
 #[cold]
 pub(super) fn entered(
     stage: &mut Abstract,
-    program: &ResidualProgram,
+    set: &ProgramSet<'_>,
+    calls: &mut Calls,
     (this, passed): (Slot, &Passed),
     callee: u32,
+    edge: Option<(u32, u32)>,
 ) -> AbstractFrame {
-    let function = program.function(callee as usize);
+    let function = set.record(callee);
     let mut entry = AbstractFrame::new(usize::from(function.registers), this);
     entry.slots.fill(Slot::ANY);
     let homes = crate::bytecode::unfold::parameter_homes(function);
     for parameter in 0..function.params {
         let index = usize::from(parameter);
         let value = if index < function.fixed_parameters() {
-            passed.at(index)
+            match edge {
+                Some(at) => {
+                    parameter_entry(stage, calls, set, callee, (parameter, passed.at(index)), at)
+                }
+                None => passed.at(index),
+            }
         } else if function.rest_view() {
             super::abstract_objects::undefined()
         } else {
@@ -404,7 +426,7 @@ pub(super) fn entered(
         };
         match parameter_home(&homes, parameter) {
             Some(home) => {
-                if let Some(slot) = entry.slots.get_mut(usize::from(home)) {
+                if let Some(slot) = entry.slots.get_mut(home.index()) {
                     *slot = value;
                 }
             }
@@ -421,12 +443,12 @@ impl Calls {
     pub(super) fn pass_extras(
         &mut self,
         stage: &mut Abstract,
-        program: &ResidualProgram,
+        set: &ProgramSet<'_>,
         callee: u32,
         passed: &Passed,
     ) {
         let source = self.source(callee);
-        let function = program.function(source as usize);
+        let function = set.record(source);
         let mut extras = passed.rest;
         for slot in passed.listed.iter().skip(function.fixed_parameters()) {
             extras = extras.join(stage, *slot);

@@ -1,8 +1,8 @@
 //! The native table of `internalBinding('buffer')`: each binding key with its private
 //! operation and how node_buffer.cc registers it, and the binding object built from them.
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use super::*;
 use crate::host::shared_vm::{marked_operation, MarkedOperation};
-use crate::modules::js::define;
 
 /// How node_buffer.cc's `Initialize` registers a native, which decides its `name`.
 #[derive(Clone, Copy)]
@@ -210,12 +210,31 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
                 };
                 let function =
                     c.host_function_named_with_data(operation.id(), display, array_buffer)?;
-                define(c, binding, name, function)?;
+                {
+                    let member_key = c.string_rooted(name);
+                    install_members(c, binding, &[Member::Data(Key::Rooted(member_key), DataValue::Capture(0))], Attrs::ENUMERABLE, &[function])?;
+                }
             }
             let max_length = c.number(MAX_LENGTH as f64);
-            define(c, binding, "kMaxLength", max_length)?;
+            install_members(
+                c,
+                binding,
+                &[
+                    Member::Data(Key::Name("kMaxLength"), DataValue::Capture(0)),
+                ],
+                Attrs::ENUMERABLE,
+                &[max_length],
+            )?;
             let max_string_length = c.number(Context::MAX_STRING_CODE_UNITS as f64);
-            define(c, binding, "kStringMaxLength", max_string_length)?;
+            install_members(
+                c,
+                binding,
+                &[
+                    Member::Data(Key::Name("kStringMaxLength"), DataValue::Capture(0)),
+                ],
+                Attrs::ENUMERABLE,
+                &[max_string_length],
+            )?;
             Ok(binding)
         })
     })

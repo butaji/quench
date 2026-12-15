@@ -108,10 +108,6 @@ impl Host for LuaHost {
         self.start_instant.elapsed().as_secs_f64() * MILLIS_PER_SECOND
     }
 
-    fn proper_tail_calls(&self) -> bool {
-        true
-    }
-
     fn functions(&self) -> &[HostFunction] {
         LUA_HOST_FUNCTIONS
     }

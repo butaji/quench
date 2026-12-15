@@ -24,7 +24,7 @@ pub(super) fn ic_plan(
         return Ok(site);
     };
     let receiver = receiver_word(decoded, homes, heap, a_hole);
-    let proof = (!decoded.completes)
+    let proof = proofs::surviving_receiver(decoded).is_some()
         .then(|| proof_row(receiver, pc))
         .transpose()?;
     if !decoded.takes_ic_row() {
@@ -48,7 +48,7 @@ pub(super) fn receiver_word(decoded: &Decoded, homes: &Homes, heap: Heap, a_hole
         a_hole
     } else {
         decoded.base.map_or(0, |register| {
-            u64::from(homes.orig[usize::from(register)]) * SLOT
+            homes.offset(register)
         })
     }
 }
@@ -88,7 +88,7 @@ pub(super) fn ic_fast_run(
     };
     let holes = heap_holes(decoded, homes, ic, false, [dst_hole, a_hole, 0]);
     let mut fast = Planned::single(base_rows::stencil(row)?, holes, Some(pc + 1), None);
-    fast.exits = vec![Exit::Ahead(1)];
+    fast.exits = vec![HoleKind::Ahead(1)];
     Ok(fast)
 }
 

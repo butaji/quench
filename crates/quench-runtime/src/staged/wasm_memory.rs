@@ -6,6 +6,7 @@
 //! machine: the memory's length, the words an access moves and the bulk movers.
 
 use super::machine::MachineStage;
+use super::wasm_access_check::{ReservationProof, check_access};
 use super::wasm::{WasmStage, Width};
 use super::wasm_concrete::ConcreteWasm;
 #[cfg(not(stencil_build))]
@@ -13,7 +14,7 @@ use super::wasm_machine::{ConcreteBytes, ConcreteMemory};
 #[cfg(not(stencil_build))]
 use crate::WasmValue;
 #[cfg(not(stencil_build))]
-use crate::bytecode::{Class, Op, WideInstruction};
+use crate::bytecode::{Op, WasmMemoryRoute, Register, WideInstruction};
 use crate::wasm::V128_BYTES;
 use crate::wasm::conversion::ScalarConversionOperator;
 use crate::wasm::integer::I64BinaryOperator as Binary;
@@ -57,7 +58,7 @@ impl Access {
             self,
             address,
             0,
-            false,
+            None,
         )?;
         Ok(WasmValue::from_bits(self.ty, word))
     }
@@ -78,7 +79,7 @@ impl Access {
             address,
             0,
             value.word(),
-            false,
+            None,
         )
     }
 
@@ -170,12 +171,23 @@ impl Memory {
         if let Some(store) = MemoryStore::from_direct_op(op) {
             return Some(Self::Store(Access::of_store(store)));
         }
-        match op.class() {
-            Class::WasmMemorySize => Some(Self::Size),
-            Class::WasmMemoryGrow => Some(Self::Grow),
-            Class::WasmMemoryFill => Some(Self::Fill),
-            Class::WasmMemoryCopy => Some(Self::Copy),
-            _ => None,
+        match op.wasm_memory_route() {
+            WasmMemoryRoute::WasmMemorySize => Some(Self::Size),
+            WasmMemoryRoute::WasmMemoryGrow => Some(Self::Grow),
+            WasmMemoryRoute::WasmMemoryFill => Some(Self::Fill),
+            WasmMemoryRoute::WasmMemoryCopy => Some(Self::Copy),
+            WasmMemoryRoute::None | WasmMemoryRoute::WasmI32Load | WasmMemoryRoute::WasmI64Load |
+            WasmMemoryRoute::WasmF32Load | WasmMemoryRoute::WasmF64Load |
+            WasmMemoryRoute::WasmI32Load8S | WasmMemoryRoute::WasmI32Load8U |
+            WasmMemoryRoute::WasmI32Load16S | WasmMemoryRoute::WasmI32Load16U |
+            WasmMemoryRoute::WasmI64Load8S | WasmMemoryRoute::WasmI64Load8U |
+            WasmMemoryRoute::WasmI64Load16S | WasmMemoryRoute::WasmI64Load16U |
+            WasmMemoryRoute::WasmI64Load32S | WasmMemoryRoute::WasmI64Load32U |
+            WasmMemoryRoute::WasmI32Store | WasmMemoryRoute::WasmI64Store |
+            WasmMemoryRoute::WasmF32Store | WasmMemoryRoute::WasmF64Store |
+            WasmMemoryRoute::WasmI32Store8 | WasmMemoryRoute::WasmI32Store16 |
+            WasmMemoryRoute::WasmI64Store8 | WasmMemoryRoute::WasmI64Store16 |
+            WasmMemoryRoute::WasmI64Store32 => None,
         }
     }
 
@@ -197,14 +209,14 @@ impl Memory {
 /// instruction, a grow (whose call-out reads the memory again) and a copy (which names two)
 /// included.
 #[cfg(not(stencil_build))]
-pub fn bound_memory_register(instruction: WideInstruction) -> Option<crate::bytecode::Register> {
+pub fn bound_memory_register(instruction: WideInstruction) -> Option<Register> {
     let op = instruction.op();
     if MemoryLoad::from_direct_op(op).is_some() || MemoryStore::from_direct_op(op).is_some() {
-        return Some(instruction.b());
+        return Some(instruction.register_b());
     }
     match Memory::of(op)? {
-        Memory::Size => Some(instruction.b()),
-        Memory::Fill => Some(instruction.a()),
+        Memory::Size => Some(instruction.register_b()),
+        Memory::Fill => Some(instruction.register_a()),
         Memory::Load(_) | Memory::Store(_) | Memory::Grow | Memory::Copy => None,
     }
 }
@@ -217,6 +229,12 @@ pub trait WasmMemory: WasmStage {
     /// beyond the reservation, so an access whose index plus extent stays inside the
     /// reservation needs no check.
     fn guarded(&self) -> bool;
+    /// The proof that an access inside the reservation needs no check: minted only where the
+    /// memory is guarded. The edge that has shown an access's index in range asks for it; the
+    /// checks take the token, never the flag.
+    fn reservation(&self) -> Option<ReservationProof> {
+        self.guarded().then_some(ReservationProof(()))
+    }
     /// The memory's length in bytes: an `I64` word.
     fn memory_length(&mut self) -> Self::Word;
     /// The `I64` index a 32-bit address word names.
@@ -260,30 +278,13 @@ pub trait WasmMemoryGrow: WasmStage {
 
 /// A trap where the `extent` bytes from `index` pass the end of the memory.
 #[inline(always)]
-fn check_range<S: WasmMemory>(
+pub(crate) fn check_range<S: WasmMemory>(
     stage: &mut S,
     index: S::Word,
     extent: S::Word,
 ) -> Result<(), S::Exit> {
     let past = stage.range_exceeds(index, extent);
     stage.trap_when(past, WasmTrap::OutOfBoundsMemory)
-}
-
-/// The check of an access of `access` at `index + offset`. `proven` says the caller has shown
-/// the index plus extent inside a guarded reservation, so the machine faults where it must.
-#[inline(always)]
-pub(crate) fn check_access<S: WasmMemory>(
-    stage: &mut S,
-    access: Access,
-    index: S::Word,
-    offset: u32,
-    proven: bool,
-) -> Result<(), S::Exit> {
-    if proven && stage.guarded() {
-        return Ok(());
-    }
-    let extent = stage.constant(Width::I64, i64::from(offset) + access.bytes as i64);
-    check_range(stage, index, extent)
 }
 
 /// The `access` at `index + offset`, `index` being the `I64` index of the address
@@ -295,9 +296,9 @@ pub fn load<S: WasmMemory>(
     access: Access,
     index: S::Word,
     offset: u32,
-    proven: bool,
+    proof: Option<ReservationProof>,
 ) -> Result<S::Word, S::Exit> {
-    check_access(stage, access, index, offset, proven)?;
+    check_access(stage, access, index, offset, proof)?;
     Ok(stage.memory_load(access, index, offset))
 }
 
@@ -308,9 +309,9 @@ pub fn store<S: WasmMemoryWrite>(
     index: S::Word,
     offset: u32,
     value: S::Word,
-    proven: bool,
+    proof: Option<ReservationProof>,
 ) -> Result<(), S::Exit> {
-    check_access(stage, access, index, offset, proven)?;
+    check_access(stage, access, index, offset, proof)?;
     stage.memory_store(access, index, offset, value);
     Ok(())
 }
@@ -422,80 +423,33 @@ pub(crate) fn copy_across<S: WasmMemoryPair>(
 #[cfg(not(stencil_build))]
 impl Memory {
     /// The registers naming the memory the operation reads: its binding register.
-    pub fn memories(self, instruction: WideInstruction) -> [Option<u16>; 2] {
+    pub fn memories(self, instruction: WideInstruction) -> [Option<Register>; 2] {
         match self {
             Self::Load(_) | Self::Store(_) | Self::Size | Self::Grow => {
-                [Some(instruction.b()), None]
+                [Some(instruction.register_b()), None]
             }
-            Self::Fill => [Some(instruction.a()), None],
-            Self::Copy => [Some(instruction.a()), Some(instruction.b())],
+            Self::Fill => [Some(instruction.register_a()), None],
+            Self::Copy => [Some(instruction.register_a()), Some(instruction.register_b())],
         }
     }
 
     /// The registers holding 32-bit addresses, lengths and bytes the operation reads.
-    pub fn operands(self, instruction: WideInstruction) -> [Option<u16>; 3] {
+    pub fn operands(self, instruction: WideInstruction) -> [Option<Register>; 3] {
         match self {
-            Self::Load(_) | Self::Store(_) | Self::Grow => [Some(instruction.c()), None, None],
+            Self::Load(_) | Self::Store(_) | Self::Grow => [Some(instruction.register_c()), None, None],
             Self::Size => [None, None, None],
             Self::Fill => {
                 let (destination, _) = instruction.register_pair();
                 [
-                    Some(instruction.b()),
-                    Some(instruction.c()),
+                    Some(instruction.register_b()),
+                    Some(instruction.register_c()),
                     Some(destination),
                 ]
             }
             Self::Copy => {
                 let (destination, source) = instruction.register_pair();
-                [Some(destination), Some(source), Some(instruction.c())]
+                [Some(destination), Some(source), Some(instruction.register_c())]
             }
         }
     }
-}
-
-// Scalar memory32 accesses with a static offset have one opcode each. The access semantics
-// remain the MemoryLoad/MemoryStore rules above; the opcode only names the operator so dispatch
-// needs no selector decode.
-#[cfg(not(stencil_build))]
-macro_rules! direct_accesses {
-    ($kind:ty; $($name:ident => $op:ident;)+) => {
-        impl $kind {
-            pub(crate) const fn direct_op(self) -> Option<crate::bytecode::Op> {
-                match self { $(Self::$name => Some(crate::bytecode::Op::$op),)+ #[allow(unreachable_patterns)] _ => None }
-            }
-            #[inline(always)]
-            pub const fn from_direct_op(op: crate::bytecode::Op) -> Option<Self> {
-                match op { $(crate::bytecode::Op::$op => Some(Self::$name),)+ _ => None }
-            }
-        }
-    }
-}
-#[cfg(not(stencil_build))]
-direct_accesses! { crate::wasm::memory::MemoryLoad;
-    I32Load => WasmI32Load;
-    I64Load => WasmI64Load;
-    F32Load => WasmF32Load;
-    F64Load => WasmF64Load;
-    I32Load8S => WasmI32Load8S;
-    I32Load8U => WasmI32Load8U;
-    I32Load16S => WasmI32Load16S;
-    I32Load16U => WasmI32Load16U;
-    I64Load8S => WasmI64Load8S;
-    I64Load8U => WasmI64Load8U;
-    I64Load16S => WasmI64Load16S;
-    I64Load16U => WasmI64Load16U;
-    I64Load32S => WasmI64Load32S;
-    I64Load32U => WasmI64Load32U;
-}
-#[cfg(not(stencil_build))]
-direct_accesses! { crate::wasm::memory::MemoryStore;
-    I32Store => WasmI32Store;
-    I64Store => WasmI64Store;
-    F32Store => WasmF32Store;
-    F64Store => WasmF64Store;
-    I32Store8 => WasmI32Store8;
-    I32Store16 => WasmI32Store16;
-    I64Store8 => WasmI64Store8;
-    I64Store16 => WasmI64Store16;
-    I64Store32 => WasmI64Store32;
 }

@@ -1,8 +1,9 @@
 //! The lane frame's property and element hosts: `PropertyFrame` and `ElementFrame`.
 
+use quench_runtime::staged::Arenas;
 use super::*;
 
-impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete> for LaneFrame<ACC> {
+impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete<Arenas>> for LaneFrame<ACC> {
     type Plans = LanePlans;
 
     #[inline(always)]
@@ -22,7 +23,7 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete> for LaneFram
 
     /// The nested chain's base: the register the record's site names, or the activation's `this`.
     #[inline(always)]
-    fn nested_base(&mut self, stage: &mut Concrete, miss: ()) -> Option<u64> {
+    fn nested_base(&mut self, stage: &mut Concrete<Arenas>, miss: ()) -> Option<u64> {
         let (_, base) = self.plan?.nested?;
         match base.register_index() {
             Some(register) => Some(self.tagged(stage, register)),
@@ -33,13 +34,13 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete> for LaneFram
     /// The activation's `this` as the lane holds it: an unbound one (`Value::DELETED`) is no
     /// direct object, so the receiver's record test refuses it with no test of its own.
     #[inline(always)]
-    fn field_this(&mut self, _stage: &mut Concrete, _miss: ()) -> Option<u64> {
+    fn field_this(&mut self, _stage: &mut Concrete<Arenas>, _miss: ()) -> Option<u64> {
         Some(self.this.to_bits())
     }
 
     /// The plain local a `GetField` of a local slot reads (`row_frame`'s `local_object`).
     #[inline]
-    fn local_base(&mut self, _stage: &mut Concrete, _slot: u16, _miss: ()) -> Option<u64> {
+    fn local_base(&mut self, _stage: &mut Concrete<Arenas>, _slot: u16, _miss: ()) -> Option<u64> {
         self.local_object
     }
 
@@ -48,7 +49,7 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete> for LaneFram
     #[inline(always)]
     fn receiver_record(
         &mut self,
-        stage: &mut Concrete,
+        stage: &mut Concrete<Arenas>,
         _owner: quench_runtime::staged::property::Owner,
         object: u64,
         _readable: bool,
@@ -58,7 +59,6 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete> for LaneFram
             return Some(quench_runtime::staged::ic::Reached::bare(object));
         }
         let Some(RecordPlan {
-            records,
             other: Some(heap),
             functions,
             ..
@@ -71,7 +71,7 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete> for LaneFram
         }
         if let Some(id) = Value::from_bits(object).direct_object_index() {
             return Some(quench_runtime::staged::ic::Reached::bare(
-                quench_runtime::staged::object::object_record_at(stage, records, u64::from(id)),
+                quench_runtime::staged::object::object_record_at(stage, u64::from(id)),
             ));
         }
         // SAFETY: as above.
@@ -93,9 +93,9 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete> for LaneFram
     #[inline(always)]
     fn geometry_read(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         object: u64,
-        atom: u32,
+        atom: Atom,
         _miss: (),
     ) -> Option<u64> {
         let steps = self.geometry?;
@@ -105,7 +105,7 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete> for LaneFram
 
     /// The `length` of a receiver that is no array or string (`length_read`).
     #[inline(always)]
-    fn length_read(&mut self, _stage: &mut Concrete, object: u64, _miss: ()) -> Option<u64> {
+    fn length_read(&mut self, _stage: &mut Concrete<Arenas>, object: u64, _miss: ()) -> Option<u64> {
         let steps = self.geometry?;
         length_read(unsafe { vm(steps.context) }, Value::from_bits(object)).map(Value::to_bits)
     }
@@ -115,13 +115,13 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete> for LaneFram
     #[inline(always)]
     fn field_entry(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         _owner: quench_runtime::staged::property::Owner,
         object: u64,
-        kind: quench_runtime::staged::property::EntryKind,
+        kind: quench_runtime::staged::property::EntryLookup,
         _miss: (),
     ) -> Option<u64> {
-        use quench_runtime::staged::property::EntryKind;
+        use quench_runtime::staged::property::EntryLookup;
         let entries = self.entries?;
         // The row names the lookup its own `kind` reads, so each runs as a direct call the
         // compiler can inline into the row: an erased call per field read costs more than the hit.
@@ -129,10 +129,10 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete> for LaneFram
         let cx = entries.context;
         let object = Value::from_bits(object);
         let value = match kind {
-            EntryKind::Polymorphic => super::super::polymorphic_entry(cx, entries.site, object),
-            EntryKind::Hashed => super::super::hashed_entry(cx, entries.site, object),
-            EntryKind::Holder => super::super::holder_entry(cx, entries.site, object),
-            EntryKind::Inherited => super::super::inherited_entry(cx, entries.site, object),
+            EntryLookup::Polymorphic => super::super::polymorphic_entry(cx, entries.site, object),
+            EntryLookup::Hashed => super::super::hashed_entry(cx, entries.site, object),
+            EntryLookup::Holder => super::super::holder_entry(cx, entries.site, object),
+            EntryLookup::Inherited => super::super::inherited_entry(cx, entries.site, object),
         };
         value.map(Value::to_bits)
     }
@@ -142,9 +142,9 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete> for LaneFram
     #[inline(always)]
     fn field_store_host(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         object: u64,
-        atom: u32,
+        atom: Atom,
         site: u16,
         value: u64,
         _miss: (),
@@ -174,7 +174,7 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete> for LaneFram
     #[inline(always)]
     fn cell_store_gate(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         object: u64,
         value: u64,
         _miss: (),
@@ -188,7 +188,7 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete> for LaneFram
     #[inline(always)]
     fn field_store_hinted(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         object: u64,
         _site: u16,
         value: u64,
@@ -200,7 +200,7 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete> for LaneFram
         if object.is_deleted() {
             return None;
         }
-        let hint = quench_runtime::vm::FieldCache::own(hint.0, hint.1);
+        let hint = quench_runtime::vm::FieldCache::own(quench_edge::ShapeId::from_raw(hint.0), quench_rows::SlotIndex::from_word(u32::from(hint.1)));
         field_hinted_store(
             stores.context,
             object,
@@ -216,9 +216,9 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete> for LaneFram
     #[inline(always)]
     fn field_store_polymorphic(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         object: u64,
-        atom: u32,
+        atom: Atom,
         site: u16,
         value: u64,
         hint: (u32, u16),
@@ -229,7 +229,7 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete> for LaneFram
             return None;
         }
         let value = Value::from_bits(value);
-        let hint = quench_runtime::vm::FieldCache::own(hint.0, hint.1);
+        let hint = quench_runtime::vm::FieldCache::own(quench_edge::ShapeId::from_raw(hint.0), quench_rows::SlotIndex::from_word(u32::from(hint.1)));
         if super::hosts::field_hinted_own_store(stores.context, object, value, hint) {
             return Some(());
         }
@@ -239,7 +239,7 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete> for LaneFram
             self.stored = Some(own);
             return Some(());
         }
-        super::hosts::field_proved_store(stores.context, object, atom, site, value).then_some(())
+        super::hosts::field_proved_store(stores.context, stores.typed, object, atom, site, value).then_some(())
     }
 
     /// The VM's add of `value` to `atom` of `object` through `site` (`LaneHelper::FieldAdd`): the
@@ -247,9 +247,9 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete> for LaneFram
     #[inline(always)]
     fn field_add(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         object: u64,
-        atom: u32,
+        atom: Atom,
         site: u16,
         value: u64,
         _miss: (),
@@ -260,8 +260,8 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete> for LaneFram
             return None;
         }
         let value = Value::from_bits(value);
-        let added = super::hosts::field_proved_store(stores.context, object, atom, site, value)
-            || super::hosts::field_primary_store(stores.context, object, atom, site, value);
+        let added = super::hosts::field_proved_store(stores.context, stores.typed, object, atom, site, value)
+            || super::hosts::field_primary_store(stores.context, stores.typed, object, atom, site, value);
         added.then_some(())
     }
 
@@ -271,7 +271,7 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete> for LaneFram
     #[inline(always)]
     fn math_call(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         callee: u64,
         arguments: [u64; 2],
         count: usize,
@@ -289,7 +289,7 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete> for LaneFram
     /// `sink`), the store a sinking read makes after its read; an unbound `this` leaves it to the
     /// general path.
     #[inline(always)]
-    fn sink_store(&mut self, _stage: &mut Concrete, site: u16, value: u64) -> Option<()> {
+    fn sink_store(&mut self, _stage: &mut Concrete<Arenas>, site: u16, value: u64) -> Option<()> {
         let stores = self.stores?;
         if self.this.is_deleted() {
             return None;
@@ -301,7 +301,7 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete> for LaneFram
     #[inline(always)]
     fn delete_property(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         base: u64,
         key: u64,
         _strict: bool,
@@ -320,10 +320,10 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete> for LaneFram
     }
 }
 
-impl<const ACC: u8> quench_runtime::staged::ElementFrame<Concrete> for LaneFrame<ACC> {
+impl<const ACC: u8> quench_runtime::staged::ElementFrame<Concrete<Arenas>> for LaneFrame<ACC> {
     /// The array records of the heap an element row reads (`row_frame` binds it).
     #[inline(always)]
-    fn array_records(&mut self, stage: &mut Concrete) -> Option<u64> {
+    fn array_records(&mut self, stage: &mut Concrete<Arenas>) -> Option<()> {
         // A span replaces the per-access proof. Additions still need the live record.
         if self.element_span.is_some() {
             return None;
@@ -332,26 +332,22 @@ impl<const ACC: u8> quench_runtime::staged::ElementFrame<Concrete> for LaneFrame
     }
 
     #[inline(always)]
-    fn addition_records(&mut self, stage: &mut Concrete) -> Option<u64> {
+    fn addition_records(&mut self, stage: &mut Concrete<Arenas>) -> Option<()> {
         // SAFETY: the heap is the lane's, live for the row.
-        // The live table: a direct array receiver proves it reserved, and any other receiver
-        // leaves at the access's family test before it is addressed.
         self.heap
-            .map(|heap| super::bind_array_records(stage, unsafe { &*heap }))
-    }
-
-    /// The object records of the same heap, where a direct object's elements live.
-    #[inline(always)]
-    fn indexed_object_records(&mut self, _stage: &mut Concrete) -> Option<u64> {
-        // SAFETY: as in `array_records`.
-        self.heap
-            .map(|heap| unsafe { &*heap }.heap_reads().live_object_records() as u64)
+            .map(|heap| super::bind_arenas(stage, unsafe { &*heap }))
     }
 
     /// The held index-free chain proof's word (`heap::index_free_chain_link_address`).
     #[inline(always)]
-    fn index_free_chain(&mut self, _stage: &mut Concrete) -> Option<u64> {
+    fn index_free_chain(&mut self, _stage: &mut Concrete<Arenas>) -> Option<u64> {
         Some(quench_runtime::tier_surface::index_free_chain_link())
+    }
+
+    /// The row rests on the ordinary-elements proof its quickening took (`FLAG_ORDINARY`).
+    #[inline(always)]
+    fn rests_on_ordinary(&self) -> bool {
+        self.rests_ordinary
     }
 
     /// The lane keeps no views: a read takes the element of any backing in place.
@@ -371,7 +367,7 @@ impl<const ACC: u8> quench_runtime::staged::ElementFrame<Concrete> for LaneFrame
     #[inline(always)]
     fn proved_view(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         (base, object): (Register, u64),
         writable: bool,
     ) -> Option<quench_runtime::staged::elements::DenseView<u64>> {
@@ -397,7 +393,7 @@ impl<const ACC: u8> quench_runtime::staged::ElementFrame<Concrete> for LaneFrame
     #[inline(always)]
     fn kept_view(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         base: u64,
         writable: bool,
     ) -> Option<quench_runtime::staged::element_rows::ElementView<u64>> {
@@ -418,7 +414,7 @@ impl<const ACC: u8> quench_runtime::staged::ElementFrame<Concrete> for LaneFrame
     #[inline(always)]
     fn array_store_gate(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         base: u64,
         value: u64,
         _miss: (),
@@ -458,22 +454,15 @@ impl<const ACC: u8> LaneFrame<ACC> {
     #[inline(always)]
     fn undivided_receiver(
         &mut self,
-        stage: &mut Concrete,
+        stage: &mut Concrete<Arenas>,
         object: u64,
         miss: (),
     ) -> Option<quench_runtime::staged::ic::Reached<u64, bool>> {
-        if self.trust_this
-            && object == self.this.to_bits()
-            && let Some(records) = Frame::object_records(self, stage)
-        {
+        if self.trust_this && object == self.this.to_bits() {
             return Some(quench_runtime::staged::ic::Reached::bare(
-                quench_runtime::staged::object::object_record_at(
-                    stage,
-                    records,
-                    object & u64::from(u32::MAX),
-                ),
+                quench_runtime::staged::object::object_record_at(stage, object & u64::from(u32::MAX)),
             ));
         }
-        quench_runtime::staged::property::receiver(stage, self, object, miss)
+        quench_runtime::staged::property::receiver(stage, object, miss)
     }
 }

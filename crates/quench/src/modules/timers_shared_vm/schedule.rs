@@ -46,7 +46,7 @@ pub(crate) fn schedule_timer(
     Ok(handle)
 }
 
-/// A fresh `Timeout` object: destroyed-flag, id, prototype and initial reference state.
+/// A fresh `Timeout` object: destroyed-flag, scheduler id, prototype and initial reference state.
 fn new_timeout_handle(
     context: &mut NativeContext<'_>,
     api: TimerHandleApi,
@@ -55,20 +55,19 @@ fn new_timeout_handle(
 ) -> Result<RootId, RootedError> {
     let handle = context.object_rooted()?;
     let live = context.boolean(false);
-    install(context, handle, TIMER_DESTROYED, live)?;
-    let id_value = context.string_rooted(&id.to_string());
-    let id_key = context.string_rooted(TIMER_ID);
-    if !context.set_property_rooted(handle, id_key, id_value, handle)? {
-        return Err(RootedError::host("cannot initialize Timeout handle"));
-    }
+    install_members(
+        context,
+        handle,
+        &[Member::Data(
+            Key::Name(TIMER_DESTROYED),
+            DataValue::Capture(0),
+        )],
+        Attrs::ENUMERABLE,
+        &[live],
+    )?;
+    bind_handle(context, handle, HandleKind::Timeout, id, initially_refed)?;
     if !context.set_prototype_rooted(handle, api.timeout_prototype)? {
         return Err(RootedError::host("cannot install Timeout prototype"));
-    }
-    let refed = context.boolean(initially_refed);
-    if !context.define_data_property_rooted(handle, api.refed_key, refed, true, false, true)? {
-        return Err(RootedError::host(
-            "cannot initialize Timeout reference state",
-        ));
     }
     Ok(handle)
 }
@@ -85,20 +84,47 @@ fn install_timeout_fields(
     delay: &TimerDelay,
     repeating: bool,
 ) -> Result<(), RootedError> {
-    install(context, handle, TIMER_CALLBACK, callback)?;
+    install_members(
+        context,
+        handle,
+        &[Member::Data(
+            Key::Name(TIMER_CALLBACK),
+            DataValue::Capture(0),
+        )],
+        Attrs::ENUMERABLE,
+        &[callback],
+    )?;
     let callback_args = if args.len() > TIMER_CALLBACK_ARGS_START {
         context.array_rooted(&args[TIMER_CALLBACK_ARGS_START..])?
     } else {
         context.undefined()
     };
-    install(context, handle, TIMER_ARGS, callback_args)?;
-    install(context, handle, TIMER_DELAY, delay.number)?;
+    install_members(
+        context,
+        handle,
+        &[Member::Data(Key::Name(TIMER_ARGS), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[callback_args],
+    )?;
+    install_members(
+        context,
+        handle,
+        &[Member::Data(Key::Name(TIMER_DELAY), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[delay.number],
+    )?;
     let repeat = if repeating {
         delay.number
     } else {
         context.null()
     };
-    install(context, handle, TIMER_REPEAT, repeat)
+    install_members(
+        context,
+        handle,
+        &[Member::Data(Key::Name(TIMER_REPEAT), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[repeat],
+    )
 }
 
 /// Allocates the async identity of a `Timeout` and emits its `init` hook.
@@ -109,16 +135,29 @@ fn init_timeout_async(
 ) -> Result<u64, RootedError> {
     let async_id = crate::modules::async_hooks_shared_vm::create_context(&node_state(context));
     let async_id_value = context.number(async_id as f64);
-    context.define_data_property_rooted(
+    let async_id_member = [Member::Data(
+        Key::Rooted(api.async_id_key),
+        DataValue::Capture(0),
+    )];
+    install_members(
+        context,
         handle,
-        api.async_id_key,
-        async_id_value,
-        true,
-        true,
-        true,
+        &async_id_member,
+        Attrs::ENUMERABLE,
+        &[async_id_value],
     )?;
     let primitive = context.boolean(false);
-    context.define_data_property_rooted(handle, api.primitive_key, primitive, true, true, true)?;
+    let primitive_member = [Member::Data(
+        Key::Rooted(api.primitive_key),
+        DataValue::Capture(0),
+    )];
+    install_members(
+        context,
+        handle,
+        &primitive_member,
+        Attrs::ENUMERABLE,
+        &[primitive],
+    )?;
     crate::modules::async_hooks_shared_vm::emit_init(context, handle, "Timeout", async_id)?;
     Ok(async_id)
 }
@@ -133,8 +172,11 @@ fn queue_timeout(
     delay: &TimerDelay,
     repeating: bool,
 ) -> Result<(), RootedError> {
-    let refed = context.get_property_rooted(handle, api.refed_key)?;
-    let refed = context.truthy_rooted(refed)?;
+    // Read after the init hook, which may change the reference state.
+    let refed = node_state(context)
+        .borrow()
+        .timer_handles
+        .has_ref(HandleKind::Timeout, id);
     // The public callback/argument slots are canonical; the scheduler retains
     // only an invocation view and the original handle.
     let callback = SharedCallback {
@@ -270,7 +312,7 @@ fn emit_duration_warning(
     Ok(())
 }
 
-crate::host::startup_snapshot::host_snap_struct!(TimerDurationWarnings {
+quench_runtime::snap_struct!(TimerDurationWarnings {
     negative,
     not_number
 });

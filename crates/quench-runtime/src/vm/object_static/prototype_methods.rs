@@ -60,7 +60,7 @@ impl Vm {
             let target = self.heap.root(target);
             target_root = Some(target);
             if !self.is_function(self.heap.root_value(accessor).unwrap()) {
-                return Err(self.type_error(p, "accessor is not callable".into()));
+                return Err(self.expected_error(p, Expected::AccessorIsNotCallable));
             }
             let input = self.heap.root_value(key_input).unwrap();
             let key = self.to_property_key(p, input)?;
@@ -100,7 +100,7 @@ impl Vm {
         let to_string = self.atom.runtime.to_string;
         let method = self.get_property(p, this, to_string)?;
         if !self.is_function(method) {
-            return Err(self.type_error(p, "toString is not callable".into()));
+            return Err(self.expected_error(p, Expected::ToStringIsNotCallable));
         }
         self.call_value(p, method, this, &[])
     }

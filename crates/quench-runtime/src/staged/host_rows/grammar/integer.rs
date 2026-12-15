@@ -62,7 +62,7 @@ impl NumberGrammar {
         bytes: &'a [u8],
         delimiter: Option<&[u8]>,
     ) -> Option<(&'a [u8], Option<i64>)> {
-        let mut s = Concrete::new(std::ptr::null());
+        let mut s = Concrete::new();
         let mut carry = [0; DIGIT_WORDS];
         let token = self.syntax.scan_with(bytes, delimiter, |state, byte| {
             carry = self
@@ -89,7 +89,7 @@ impl NumberGrammar {
                     length: raw.len() as u64,
                     negative: u64::from(raw.first() == Some(&b'-')),
                 };
-                let bits = token.bits(&mut Concrete::new(std::ptr::null()), self);
+                let bits = token.bits(&mut Concrete::new(), self);
                 ParsedNumber::Float(f64::from_bits(bits))
             }
         };

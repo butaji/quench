@@ -1,14 +1,11 @@
-//! Wasm JIT modes: root and selective compile switches, their test overrides and the root opt level.
+//! Wasm JIT modes: the root and selective compile choices, their test overrides and the root opt level.
 
-pub(super) fn jit_root_override() -> Result<Option<usize>, ()> {
+pub(super) fn jit_root_override() -> Option<usize> {
     #[cfg(feature = "test-support")]
     if let Some(mode) = WASM_JIT_MODE_TEST_OVERRIDE.with(std::cell::Cell::get) {
-        return Ok(mode.root);
+        return mode.root;
     }
-    quench_runtime::trace::Dev::WasmRoot
-        .value()
-        .map(|root| root.parse::<usize>().map_err(|_| ()))
-        .transpose()
+    quench_runtime::experiments::get().wasm.root
 }
 
 pub(super) fn jit_wasm_root_only_enabled() -> bool {
@@ -16,7 +13,7 @@ pub(super) fn jit_wasm_root_only_enabled() -> bool {
     if let Some(mode) = WASM_JIT_MODE_TEST_OVERRIDE.with(std::cell::Cell::get) {
         return mode.root_only;
     }
-    quench_runtime::trace::Dev::WasmRootOnly.on()
+    quench_runtime::experiments::get().wasm.root_only
 }
 
 pub(super) fn jit_wasm_root_first_enabled() -> bool {
@@ -24,7 +21,7 @@ pub(super) fn jit_wasm_root_first_enabled() -> bool {
     if let Some(mode) = WASM_JIT_MODE_TEST_OVERRIDE.with(std::cell::Cell::get) {
         return mode.root_first;
     }
-    quench_runtime::trace::Dev::WasmRootFirst.on()
+    quench_runtime::experiments::get().wasm.root_first
 }
 
 #[cfg(feature = "test-support")]

@@ -1,12 +1,21 @@
 //! One pending next() owns its listener, resolver, and optional abort subscription.
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use super::{closed, method, operation};
-use crate::modules::js::{define, get, is_nullish, node_state};
+use crate::modules::js::{get, is_nullish, node_state};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
 fn done(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     let result = context.null_object_rooted()?;
     let yes = context.boolean(true);
-    define(context, result, "done", yes)?;
+    install_members(
+        context,
+        result,
+        &[
+            Member::Data(Key::Name("done"), DataValue::Capture(0)),
+        ],
+        Attrs::ENUMERABLE,
+        &[yes],
+    )?;
     Ok(result)
 }
 pub(crate) fn iterate(
@@ -28,8 +37,16 @@ pub(crate) fn next(
         return done(context);
     }
     let data = context.object_rooted()?;
-    define(context, data, "owner", owner)?;
-    define(context, data, "state", state)?;
+    install_members(
+        context,
+        data,
+        &[
+            Member::Data(Key::Name("owner"), DataValue::Capture(0)),
+            Member::Data(Key::Name("state"), DataValue::Capture(1)),
+        ],
+        Attrs::ENUMERABLE,
+        &[owner, state],
+    )?;
     let executor = context.host_function_with_data(
         crate::host::shared_vm::operation!("fsRecursiveIteratorExecutor"),
         data,
@@ -55,8 +72,16 @@ pub(crate) fn executor(
     let data = context.host_function_data()?;
     let resolve = args.first().copied().unwrap_or_else(|| context.undefined());
     let reject = args.get(1).copied().unwrap_or_else(|| context.undefined());
-    define(context, data, "resolve", resolve)?;
-    define(context, data, "reject", reject)?;
+    install_members(
+        context,
+        data,
+        &[
+            Member::Data(Key::Name("resolve"), DataValue::Capture(0)),
+            Member::Data(Key::Name("reject"), DataValue::Capture(1)),
+        ],
+        Attrs::ENUMERABLE,
+        &[resolve, reject],
+    )?;
     let owner = get(context, data, "owner")?;
     let state = get(context, data, "state")?;
     let options = get(context, state, "options")?;
@@ -81,12 +106,28 @@ fn watch_abort(
     data: RootId,
     signal: RootId,
 ) -> Result<Option<RootId>, RootedError> {
-    define(context, data, "signal", signal)?;
+    install_members(
+        context,
+        data,
+        &[
+            Member::Data(Key::Name("signal"), DataValue::Capture(0)),
+        ],
+        Attrs::ENUMERABLE,
+        &[signal],
+    )?;
     let abort = context.host_function_with_data(
         crate::host::shared_vm::operation!("fsRecursiveIteratorAbort"),
         data,
     )?;
-    define(context, data, "abort", abort)?;
+    install_members(
+        context,
+        data,
+        &[
+            Member::Data(Key::Name("abort"), DataValue::Capture(0)),
+        ],
+        Attrs::ENUMERABLE,
+        &[abort],
+    )?;
     let aborted = get(context, signal, "aborted")?;
     if context.truthy_rooted(aborted)? {
         let undefined = context.undefined();
@@ -120,10 +161,26 @@ pub(crate) fn change(
     let value = context.object_rooted()?;
     let kind = args.first().copied().unwrap_or_else(|| context.undefined());
     let filename = args.get(1).copied().unwrap_or_else(|| context.undefined());
-    define(context, value, "eventType", kind)?;
-    define(context, value, "filename", filename)?;
+    install_members(
+        context,
+        value,
+        &[
+            Member::Data(Key::Name("eventType"), DataValue::Capture(0)),
+            Member::Data(Key::Name("filename"), DataValue::Capture(1)),
+        ],
+        Attrs::ENUMERABLE,
+        &[kind, filename],
+    )?;
     let result = context.null_object_rooted()?;
-    define(context, result, "value", value)?;
+    install_members(
+        context,
+        result,
+        &[
+            Member::Data(Key::Name("value"), DataValue::Capture(0)),
+        ],
+        Attrs::ENUMERABLE,
+        &[value],
+    )?;
     let resolve = get(context, data, "resolve")?;
     let undefined = context.undefined();
     context.call_rooted(resolve, undefined, &[result])

@@ -18,7 +18,7 @@ fn parallel_workers_use_checkout_working_directory() {
     .unwrap();
     fs::set_permissions(&executable, fs::Permissions::from_mode(0o755)).unwrap();
     let observation = observe_parallel_case(&executable, &fixture, Duration::from_secs(5)).unwrap();
-    assert_eq!(observation.outcome(), RunResult::Pass);
+    assert_eq!(observation.outcome(), Verdict::Pass);
     assert_eq!(
         String::from_utf8(observation.stdout).unwrap().trim(),
         directory.path().to_string_lossy()
@@ -37,13 +37,13 @@ fn completed_workers_cannot_leave_live_children() {
     for (completion, expected) in [
         (
             "printf '%s' '{\"outcome\":\"pass\"}' >\"$3\"",
-            RunResult::Pass,
+            Verdict::Pass,
         ),
         (
             "printf '%s' '{\"outcome\":\"fail\",\"reason\":\"control\"}' >\"$3\"\nexit 1",
-            RunResult::Fail,
+            Verdict::Fail,
         ),
-        ("kill -TERM $$", RunResult::Crash),
+        ("kill -TERM $$", Verdict::Crash),
     ] {
         fs::write(
             &executable,
@@ -88,15 +88,15 @@ fn assert_child_exits(child_pid_file: &Path) {
     }
 }
 
-fn output_and_completion_controls() -> Vec<(String, RunResult)> {
+fn output_and_completion_controls() -> Vec<(String, Verdict)> {
     vec![
-        (format!("head -c {OUTPUT_CONTROL_BYTES} /dev/zero\nhead -c {OUTPUT_CONTROL_BYTES} /dev/zero >&2\nprintf '%s' '{{\"outcome\":\"pass\"}}' >\"$3\""), RunResult::Pass),
-        ("printf '__QUENCH_RESULT__ pass\\n'\nprintf '%s' '{\"outcome\":\"skip\",\"reason\":\"control skip\"}' >\"$3\"".into(), RunResult::Skip),
-        ("printf '__QUENCH_RESULT__ pass\\n'\nprintf '%s' '{\"outcome\":\"fail\",\"reason\":\"control failure\"}' >\"$3\"\nexit 1".into(), RunResult::Fail),
-        ("printf '__QUENCH_RESULT__ pass\\n'\nexit 0".into(), RunResult::Unclassified),
-        ("printf '{' >\"$3\"\nexit 0".into(), RunResult::Unclassified),
-        ("printf '%s' '{\"outcome\":\"pass\"}' >\"$3\"\nexit 1".into(), RunResult::Unclassified),
-        ("kill -TERM $$".into(), RunResult::Crash),
+        (format!("head -c {OUTPUT_CONTROL_BYTES} /dev/zero\nhead -c {OUTPUT_CONTROL_BYTES} /dev/zero >&2\nprintf '%s' '{{\"outcome\":\"pass\"}}' >\"$3\""), Verdict::Pass),
+        ("printf '__QUENCH_RESULT__ pass\\n'\nprintf '%s' '{\"outcome\":\"skip\",\"reason\":\"control skip\"}' >\"$3\"".into(), Verdict::Skip),
+        ("printf '__QUENCH_RESULT__ pass\\n'\nprintf '%s' '{\"outcome\":\"fail\",\"reason\":\"control failure\"}' >\"$3\"\nexit 1".into(), Verdict::Fail),
+        ("printf '__QUENCH_RESULT__ pass\\n'\nexit 0".into(), Verdict::Unclassified),
+        ("printf '{' >\"$3\"\nexit 0".into(), Verdict::Unclassified),
+        ("printf '%s' '{\"outcome\":\"pass\"}' >\"$3\"\nexit 1".into(), Verdict::Unclassified),
+        ("kill -TERM $$".into(), Verdict::Crash),
     ]
 }
 
@@ -113,7 +113,7 @@ fn only_completed_consistent_worker_results_can_pass() {
         fs::set_permissions(&executable, fs::Permissions::from_mode(0o755)).unwrap();
         let observation = observe_case(&executable, &fixture, CONTROL_TIMEOUT).unwrap();
         assert_eq!(observation.outcome(), expected);
-        if expected == RunResult::Pass {
+        if expected == Verdict::Pass {
             assert_eq!(observation.stdout, vec![0; OUTPUT_CONTROL_BYTES]);
             assert_eq!(observation.stderr, vec![0; OUTPUT_CONTROL_BYTES]);
         }
@@ -125,7 +125,7 @@ fn only_completed_consistent_worker_results_can_pass() {
     )
     .unwrap();
     let observation = observe_case(&executable, &fixture, SHORT_DEADLINE).unwrap();
-    assert_eq!(observation.outcome(), RunResult::Timeout);
+    assert_eq!(observation.outcome(), Verdict::Timeout);
     assert!(observation.worker.is_some());
     assert!(observe_case(&executable, &fixture, Duration::ZERO).is_err());
     assert!(

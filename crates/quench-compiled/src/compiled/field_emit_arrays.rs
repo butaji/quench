@@ -63,15 +63,14 @@ pub(super) fn emit_js_guard(
     fallback: ir::Block,
 ) {
     let passed = builder.create_block();
-    // The forced-deopt switch may arm this guard to fail every time: both successors leave.
-    let taken = if forced_miss::next() { fallback } else { passed };
-    quench_runtime::staged::emitted_words::branch_if(builder, condition, (taken, &[]), (fallback, &[]));
+    quench_runtime::staged::emitted_words::branch_if(builder, condition, (passed, &[]), (fallback, &[]));
     builder.switch_to_block(passed);
     builder.seal_block(passed);
 }
 
 /// The emission proof a staged value operation carries: the decoder it was decoded under.
-#[derive(Clone, Copy)]
+/// Not `Copy`: a proof is moved to the row it proves, and a re-read asks the plans again.
+#[must_use]
 pub enum EmitProof {
     Allocation,
     GlobalRead,

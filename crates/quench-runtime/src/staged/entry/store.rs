@@ -5,18 +5,19 @@ use super::super::StagedRecordSpace;
 use super::super::object::{Form, exact_shape};
 use super::super::slot_store::store_slot;
 use super::*;
-use crate::typed_ir::Representation;
+use crate::typed_ir::{Rep, Type};
 #[cfg(stencil_build)]
 use super::super::elements::from_values;
 #[cfg(stencil_build)]
 use crate::heap::ELEMENT_RUN_LEN_OFFSET;
+use crate::staged::{ArenaStage};
 
 /// Stores `value` at `slot` of the object record at `record`, whose shape the caller proved and
 /// whose store gate (`Stage::store_gate`) admitted the write: a packed slot takes the value's
 /// narrow form, a flat one the value (`store_slot`); `None` (leaving at `miss`) where its values are
 /// not plain or a packed slot cannot hold the value, nothing written.
 #[inline(always)]
-fn plain_store<S: Stage>(
+fn plain_store<S: ArenaStage>(
     stage: &mut S,
     record: S::Word,
     slot: S::Word,
@@ -30,13 +31,16 @@ fn plain_store<S: Stage>(
     );
     let plain = plain_payload(stage, payload);
     stage.guard(plain, miss)?;
+    // The slot is the entry's, read at run time: no shape's recorded type is known to the row, so the
+    // value's fact is `Type::ANY` (the staged row's proof is the entry's, not the slot's type).
     store_slot(
         stage,
         record,
         payload,
         slot,
         Form::Either,
-        (value, Representation::Tagged),
+        Type::ANY,
+        (value, Rep::Tagged),
         miss,
     )
 }
@@ -54,7 +58,7 @@ fn store_open<S: Stage>(stage: &mut S, gated: bool, (id, value): (S::Word, S::Wo
 
 /// Guards that the record at `record` has the `shape` a store's proof named.
 #[inline(always)]
-fn proven_shape_matches<S: Stage>(
+fn proven_shape_matches<S: ArenaStage>(
     stage: &mut S,
     record: S::Word,
     shape: S::Imm,
@@ -65,7 +69,7 @@ fn proven_shape_matches<S: Stage>(
     stage.guard(same, miss)
 }
 
-/// A store of `value` through the own cache entry `offset` bytes into the table of `tables`: the
+/// A store of `value` through the own cache entry `offset` bytes into the table `entries`: the
 /// record's shape is the entry's, the gate admits the write where it is `gated`, and the slot is
 /// plain. A value the caller proved immediate and of the slot's observed type is not `gated`: it
 /// needs no barrier log and widens no observation (`slot_store::gate_open`).
@@ -74,33 +78,34 @@ fn proven_shape_matches<S: Stage>(
 /// site's live primary entry, which the interpreter rewrites to the latest shape it resolved
 /// (`Vm::record_field_cache`), so an ungated store also guards that the record is of the `proven`
 /// shape: a slot of another shape may not admit the value, and an ungated write there would leave
-/// its slot type unjoined (`ValueArena::join_slot_owner`) under code that trusts it. A gated store
+/// its slot type unjoined (`ValueArena::note_slot_class`) under code that trusts it. A gated store
 /// passes `None`: the gate is the barrier's alone (`Stage::store_gate`).
 #[inline(always)]
-pub(crate) fn site_store<S: Stage>(
+pub(crate) fn site_store<S: ArenaStage>(
     stage: &mut S,
-    tables: (S::Word, S::Word),
+    entries: S::Word,
     object: S::Word,
     offset: S::Imm,
     (value, gated, proven): (S::Word, bool, Option<S::Imm>),
     miss: S::Miss,
 ) -> Option<()> {
-    site_tables(stage, tables, miss)?;
-    let (id, record, entry) = site_record(stage, tables, object, offset, miss)?;
-    let own = own_entry(stage, entry);
-    stage.guard(own, miss)?;
-    receiver_matches(stage, record, entry, miss)?;
-    if let Some(shape) = proven {
-        proven_shape_matches(stage, record, shape, miss)?;
-    }
-    let slot = entry_slot(stage, entry);
-    let open = store_open(stage, gated, (id, value));
-    stage.guard(open, miss)?;
-    plain_store(stage, record, slot, value, miss)
+    BoundSites::bind_own(stage, entries, miss)?.own_store(
+        object,
+        offset,
+        #[inline(always)]
+        |stage, id, record, slot| {
+            if let Some(shape) = proven {
+                proven_shape_matches(stage, record, shape, miss)?;
+            }
+            let open = store_open(stage, gated, (id, value));
+            stage.guard(open, miss)?;
+            plain_store(stage, record, slot, value, miss)
+        },
+    )
 }
 
 /// A store of `value` through the cache entry `offset` bytes into the field cache table `entries`
-/// of the object `object` names in the record table at `records`: where the entry is an own entry
+/// of the object `object` names: where the entry is an own entry
 /// for the record's exact shape, its values are plain and the store gate admits the write, the
 /// value goes to the entry's slot (`plain_store`). `None` (leaving at `miss`) otherwise, or where
 /// either table is absent or the word is no direct object, nothing written. Whether the program

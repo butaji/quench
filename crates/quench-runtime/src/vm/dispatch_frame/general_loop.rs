@@ -126,7 +126,7 @@ impl Vm {
             retained: None,
         };
         match resume {
-            Some(GeneralResume::Lane(LaneExit { executing, raised })) => {
+            Some(GeneralResume::Lane(LaneStop { executing, raised })) => {
                 (executing, Some(raised), None)
             }
             None => (entry, None, None),
@@ -274,15 +274,6 @@ impl Vm {
     ) -> Result<Flow, JsError> {
         if self.refuses_record::<STOPS>(s, p, entry) {
             return Err(self.native_execution_rejected(p, s.frame, s.pc));
-        }
-        if crate::vm::tier_policy::tiers_enter(STOPS)
-            && self.call.coroutines.active.is_empty()
-            && entry.fresh()
-            && s.pc == 0
-            && let Some(return_pc) = self.js_tier_frame_entry(p, s.frame)
-        {
-            s.pc = return_pc;
-            return Ok(Flow::Next);
         }
         if self.call.coroutines.active.is_empty()
             && entry.fresh()

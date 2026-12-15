@@ -1,6 +1,9 @@
 //! Promise species: the constructor a reaction derives, its proof, and `Promise.resolve` for a constructor.
 
+use crate::vm::cache_dependents::hold_values;
 use super::*;
+use quench_edge::LayoutId;
+use crate::vm::cache_dependents::ClearOnRetire;
 
 impl Vm {
     /// Whether `promise`'s species steps provably answer the intrinsic `%Promise%`: its
@@ -41,8 +44,6 @@ impl Vm {
             return false;
         };
         data.layout_id() == proof.layout
-            && proof.watches.iter().all(|watch| watch.is_published())
-            && proof.cells.iter().all(|cell| cell.holds())
             && !data.has_side_descriptors(self.heap.extras_arena())
             && proof.realm == self.realm.globals
     }
@@ -92,31 +93,26 @@ impl Vm {
     /// cannot be made.
     fn species_proof(
         &mut self,
-        layout: u32,
+        layout: LayoutId,
         prototype: Value,
         hops: u8,
         holder: Value,
         constructor: Value,
     ) -> Option<PromiseSpeciesProof> {
-        let (Some(chain), Some(own)) = (
-            self.chain_cell(prototype, hops),
-            self.chain_cell(constructor, 1),
-        ) else {
-            return None;
-        };
-        let watch = |object| {
-            self.heap
-                .object(object)
-                .and_then(|data| crate::heap::watch_prototype_values(data.exact_shape()))
-        };
-        watch(holder)
-            .zip(watch(constructor))
-            .map(|(holder, constructor)| PromiseSpeciesProof {
-                layout,
-                cells: [chain, own],
-                realm: self.realm.globals,
-                watches: [holder, constructor],
-            })
+        let holder_shape = self.heap.object(holder)?.exact_shape();
+        let constructor_shape = self.heap.object(constructor)?.exact_shape();
+        let dependent = ClearOnRetire::clearing(&self.proof.promise_species, |slot| {
+            slot.take();
+        });
+        let held = hold_values(&dependent, holder_shape)
+            && hold_values(&dependent, constructor_shape)
+            && self.hold_chain(prototype, hops, &dependent)
+            && self.hold_chain(constructor, 1, &dependent);
+        held.then_some(PromiseSpeciesProof {
+            layout,
+            realm: self.realm.globals,
+            _dependent: dependent,
+        })
     }
 
     /// The active realm's `%Promise%`, which its field follows (`Vm::note_realm_promise`)

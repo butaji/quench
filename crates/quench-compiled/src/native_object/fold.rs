@@ -5,7 +5,7 @@
 //! that agrees with the Cranelift stencils and their data symbols. It starts with function targets left out and
 //! splits a class wherever its members' callees fall in different classes, until no class splits (Hopcroft-style
 //! refinement), so mutually recursive copies fold together.
-use super::{NATIVE_FUNCTION_NAMESPACE, NativeFunction};
+use super::{NATIVE_FUNCTION_NAMESPACE, NativeFunction, Temperature};
 use cranelift_codegen::ir;
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
@@ -24,39 +24,43 @@ fn bindings(function: &ir::Function) -> impl Iterator<Item = Option<&ir::UserExt
         .map(|name| (name.namespace != NATIVE_FUNCTION_NAMESPACE).then_some(name))
 }
 
-fn fingerprint(function: &ir::Function) -> u64 {
+fn fingerprint(function: &ir::Function, temperature: Temperature) -> u64 {
     let mut hash = rustc_hash::FxHasher::default();
     function.stencil.hash(&mut hash);
+    temperature.hash(&mut hash);
     for binding in bindings(function) {
         binding.hash(&mut hash);
     }
     hash.finish()
 }
 
-/// A hash selects candidates only. Exact structural equality and matching
-/// external bindings are required before two definitions share a class.
+/// A hash selects candidates only. Exact structural equality, the same temperature and matching external
+/// bindings are required before two definitions share a class: a body folds into one compiled at its temperature.
 fn initial(functions: &[NativeFunction]) -> Vec<usize> {
-    type Bucket<'a> = smallvec::SmallVec<[(usize, &'a ir::Function); 1]>;
+    type Bucket<'a> = smallvec::SmallVec<[(usize, &'a ir::Function, Temperature); 1]>;
     let mut candidates = HashMap::new();
     functions
         .iter()
         .enumerate()
         .map(|(index, definition)| {
-            let NativeFunction::Definition { name, function } = definition else {
+            let NativeFunction::Definition { name, function, temperature } = definition else {
                 return index;
             };
             if name == ENTRY_SYMBOL {
                 return index;
             }
             let bucket = candidates
-                .entry(fingerprint(function))
+                .entry(fingerprint(function, *temperature))
                 .or_insert_with(Bucket::new);
-            for &(at, other) in bucket.iter() {
-                if function.stencil == other.stencil && bindings(function).eq(bindings(other)) {
+            for &(at, other, other_temperature) in bucket.iter() {
+                if other_temperature == *temperature
+                    && function.stencil == other.stencil
+                    && bindings(function).eq(bindings(other))
+                {
                     return at;
                 }
             }
-            bucket.push((index, function));
+            bucket.push((index, function, *temperature));
             index
         })
         .collect()

@@ -48,7 +48,12 @@ pub(super) fn ecdh<R>(
 ) -> Result<R, RootedError> {
     with_variant(c, this, |native| match native {
         Native::Ecdh(state) => Some(f(state)),
-        _ => None,
+        Native::Cipher(..)
+        | Native::Signer(..)
+        | Native::Key(..)
+        | Native::DiffieHellman(..)
+        | Native::Certificate(..)
+        | Native::CryptoKey(..) => None,
     })
 }
 

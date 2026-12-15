@@ -198,7 +198,7 @@ fn fast_define_computed_field(
 fn fast_define_field(
     cx: *mut LaneContext,
     vm: &mut Vm,
-    (atom, site): (u32, u16),
+    (atom, site): (Atom, u16),
     first: Option<Value>,
     second: Option<Value>,
 ) -> Option<Value> {

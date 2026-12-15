@@ -9,6 +9,9 @@ mod part0;
 mod part1;
 mod part2;
 mod part3;
+mod part4;
+
+pub use part4::WideView;
 
 use super::array_proofs::retire_array_storage_proofs;
 use super::cell::Object;
@@ -121,13 +124,15 @@ impl Mutation<'_> {
         self.object.set_proto(proto);
     }
 
-    /// Sets an integrity bit. A prototype's readers and the global code that holds this object's
-    /// layout retire before the bit changes.
+    /// Sets an integrity bit. A prototype's readers, the global code that holds this object's
+    /// layout and the array-integrity readers (`code_dependencies::space::INTEGRITY`) retire before
+    /// the bit changes.
     pub fn set_integrity(&mut self, integrity: Integrity) {
         self.object.note_prototype_layout_change(self.extras);
         self.object.note_global_layout_change(self.extras);
         self.object.note_shape_layout_change();
         retire_array_storage_proofs();
+        crate::code_dependencies::retire_integrity();
         self.object.set_integrity(integrity);
     }
 }

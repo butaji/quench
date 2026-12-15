@@ -2,6 +2,7 @@
 //! may be, or only its type. These are how a tier that keeps its own facts per register hands them
 //! to the product stage (`guided::GuidedFrame`), so its rows read them as the solve's.
 
+use quench_edge::Lattice;
 use super::super::abstract_stage::{AbstractValue, int_value};
 use super::{Constant, Constants, Slot};
 use crate::bytecode::{Operand, WideInstruction};
@@ -18,8 +19,8 @@ impl Slot {
         self.ty.int_range().or_else(|| self.value.reals().int32())
     }
 
-    /// The common machine representation of all numeric paths. An
-    /// optional integer requires a proof about the present side alone.
+    /// The common machine representation of all numeric paths. A Number-or-`undefined` is an int32-or-absent word
+    /// where its Number side is proved an int32, else a Number-or-undefined binary64.
     pub fn number_held(self) -> Option<crate::staged::closed_numbers::NumberHeld> {
         use crate::staged::closed_numbers::NumberHeld;
         if self.ty == Type::NEVER {
@@ -31,8 +32,13 @@ impl Slot {
             }
             return Some(NumberHeld::Float64);
         }
-        (self.ty == Type::NUMBER.join(Type::UNDEFINED) && self.value.reals().int32().is_some())
-            .then_some(NumberHeld::Optional)
+        if self.ty != Type::NUMBER.join(Type::language(crate::ValueType::Undefined)) {
+            return None;
+        }
+        Some(match self.value.reals().int32() {
+            Some(_) => NumberHeld::Optional,
+            None => NumberHeld::MaybeNumber,
+        })
     }
 
     /// An int32 register in `range`: its word is the int32's bits.
@@ -87,6 +93,20 @@ impl Slot {
     }
 }
 
+/// The type of an unknown-typed constant that is not a number or a string: its nullish type where it is
+/// one, `Type::IMMEDIATE` for any other non-heap value, and `Type::ANY` for a heap value.
+fn immediate_type(value: crate::Value) -> Type {
+    if value.is_null() {
+        Type::language(crate::ValueType::Null)
+    } else if value.is_undefined() {
+        Type::language(crate::ValueType::Undefined)
+    } else if value.is_heap() {
+        Type::ANY
+    } else {
+        Type::IMMEDIATE
+    }
+}
+
 /// Preserve the loaded representation. An integral binary64 still occupies a double word.
 /// Only a tagged int32 proves that reading the low bits yields the integer. Other constants
 /// retain their value bits and any type supplied by the decoder.
@@ -112,8 +132,8 @@ pub fn constant_word(constant: Constant) -> (AbstractValue, Type) {
             (text.value, text.ty)
         }
         None => {
-            let ty = match constant.ty.is_any() {
-                true => Type::immediate(constant.value),
+            let ty = match constant.ty == Type::ANY {
+                true => immediate_type(constant.value),
                 false => constant.ty,
             };
             (AbstractValue::constant(constant.value.to_bits()), ty)

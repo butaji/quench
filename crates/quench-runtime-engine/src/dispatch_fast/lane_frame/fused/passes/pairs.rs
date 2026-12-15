@@ -2,6 +2,7 @@
 //! (`fuse_rows`).
 
 use super::*;
+use crate::dispatch_fast::proof::Why;
 
 use super::raw::{jump_targets, raw_out_link};
 use crate::dispatch_fast::rewrite;
@@ -120,7 +121,7 @@ pub(crate) fn fuse_rows(
         else {
             continue;
         };
-        rewrite::draft(&mut records[pc], row, rewrite::Rule::Fuse);
+        rewrite::draft(&mut records[pc], row, Why::FUSE.rule());
         records[pc].mode = word;
         fused_records.push((pc, pc + 1));
     }
@@ -240,8 +241,8 @@ fn pair_stays_unfused(
         .any(|at| super::super::super::uses_plain_operator_row(records[at].kind(), decoded[at]))
         || (loop_sites
             && direction == 1
-            && (plain_row(first, quench_runtime::staged::MOVE_ROW)
-                || plain_row(first, quench_runtime::staged::WASM_I32_ADD_IMMEDIATE_ROW)))
+            && (plain_row(first, quench_runtime::bytecode::index::MOVE)
+                || plain_row(first, quench_runtime::bytecode::index::WASM_I32_ADD_IMMEDIATE)))
 }
 
 /// The `mode` word of a fused pair record: its backward direction and the settings its table `mode` admits:
@@ -293,7 +294,7 @@ fn raw_pair_reads(
     let (producer, consumer) = (&records[pc], &records[pc + 1]);
     let reads = [consumer.b, consumer.c]
         .into_iter()
-        .any(|field| Operand(field).register_index() == Some(producer.a));
+        .any(|field| Operand(field).register_index() == Some(Register::from_raw(producer.a)));
     reads
         && (consumer.a == producer.a
             || live

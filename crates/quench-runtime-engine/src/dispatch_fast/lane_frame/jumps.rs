@@ -1,6 +1,7 @@
 //! The jump rows: a jump by its record, a backward jump's row, and the comparison jump's handler.
 
 use super::*;
+use crate::dispatch_fast::proof::{self, Why};
 
 /// Where opcode `op`'s jump row leaves when its words do not decide the edge: a comparison the
 /// frame leaves takes the lane's comparison chain (`binary_false_chain_miss`); any other, a truth
@@ -80,7 +81,7 @@ macro_rules! row_jump_body {
         // A comparison jump's operator is a constant of its record: its first run moves the record to
         // the instance whose `FLAG` names the operator (`compare_jump_row`), where the comparison is a
         // constant and its row folds to that operator's test rather than matching every comparison.
-        if const { OP == quench_runtime::staged::COMPARE_JUMP_ROW && FLAG == FLAG_UNREAD } {
+        if const { OP == quench_runtime::bytecode::index::JUMP_BINARY_FALSE && FLAG == FLAG_UNREAD } {
             // The operator is the record's field A (`binary_operator_field`); the instance is taken only
             // where that operator names the comparison the record decodes to.
             let operator = u32::from(i.a);
@@ -96,23 +97,21 @@ macro_rules! row_jump_body {
                 .and_then(|index| unsafe { &*(*cx).constants }.get(usize::from(index)).copied());
             let formable = right.constant_index().is_none() || constant.is_some();
             // A register tested against a constant `null` or `undefined`: its tag decides it (`Comparison::Nullish`).
-            if decodes_so && Operand(i.b).kind() == Some(quench_runtime::bytecode::OperandKind::Register)
-                && let Some(handler) = constant.and_then(|constant| nullish_jump_row::<BACKWARD>(operator, constant)) {
-                requicken(cx, ip, handler, rewrite::Rule::Quicken);
+            if decodes_so && let Some((handler, proof)) = proof::calls::nullish_jump::<BACKWARD>(operator, Operand(i.b), constant) {
+                requicken(cx, ip, handler, Why::quicken(proof));
                 sibling!(handler.dispatch(), r, ip, view)
             }
             // A register tested against a constant Boolean (`x === true`, `x !== false`): identity decides it (`Comparison::Boolean`).
-            if decodes_so && Operand(i.b).kind() == Some(quench_runtime::bytecode::OperandKind::Register)
-                && let Some(handler) = constant.and_then(|constant| boolean_jump_row::<BACKWARD>(operator, constant)) {
-                requicken(cx, ip, handler, rewrite::Rule::Quicken);
+            if decodes_so && let Some((handler, proof)) = proof::calls::boolean_jump::<BACKWARD>(operator, Operand(i.b), constant) {
+                requicken(cx, ip, handler, Why::quicken(proof));
                 sibling!(handler.dispatch(), r, ip, view)
             }
-            if decodes_so && formable && let Some(handler) = compare_jump_row::<BACKWARD>(operator, Operand(i.b), right) {
+            if decodes_so && formable && let Some((handler, proof)) = proof::calls::compare_jump::<BACKWARD>(operator, Operand(i.b), right) {
                 if let Some(constant) = constant.filter(|_| formed_with_constant(operator, Operand(i.b), right)) {
                     // SAFETY: `ip` is this record of the running view, whose handler changes with it here.
                     unsafe { (*ip.cast_mut()).mode = constant.to_bits() };
                 }
-                requicken(cx, ip, handler, rewrite::Rule::Quicken);
+                requicken(cx, ip, handler, Why::quicken(proof));
                 sibling!(handler.dispatch(), r, ip, view)
             }
         }
@@ -121,7 +120,7 @@ macro_rules! row_jump_body {
         // plain `instanceof` instance's, which runs the whole decision.
         if const { FLAG == FLAG_COMPARE_INSTANCEOF } {
             let payload = quench_runtime::bytecode::Operand::PAYLOAD_MASK;
-            let Some(holds) = unsafe { vm(cx) }.record_instanceof(r.get(i.b & payload), r.get(i.c & payload)) else {
+            let Some(holds) = unsafe { vm(cx) }.record_instanceof(r.get(Register::from_raw(i.b & payload)), r.get(Register::from_raw(i.c & payload))) else {
                 sibling!(plain_compare_jump::<BACKWARD>(slot_operator(INSTANCEOF_SLOT)).dispatch(), r, ip, view)
             };
             let negate = Operation::<u64, ()>::decode_generic(quench_runtime::staged::Fields::wide(LaneFields::<OP>(i))).is_some_and(|row| row.jumps_when_false());
@@ -181,7 +180,7 @@ macro_rules! row_jump_body {
         let Some(operation) = decoded else {
             sibling!(general_step_in_lane, r, ip, view)
         };
-        let mut stage = Concrete::new(std::ptr::null());
+        let mut stage = read_stage(cx);
         // A loop's exit writes its result register, so no producer's accumulator carries past it.
         let carried = if const { LaneFields::<OP>::RESULT_A } { Carried::past_result(view) } else { view };
         // A comparison jump steps over its operator frame (`operator_frame_row`), any other jump over the lane frame.
@@ -202,16 +201,16 @@ macro_rules! row_jump_body {
             // A comparison instance's operation is a `CompareJump` by its decode (`compare_jump_with`): its
             // step is that kind's alone, not every operator's.
             let step = if const { compares_alone(FLAG) } {
-                operator.step_of::<OP, { quench_runtime::staged::op_kind::COMPARE_JUMP }>(operation)
+                operator.step_of::<OP, quench_runtime::staged::op_kind::kind_types::CompareJump_>(operation)
             } else {
                 operator.step::<OP>(operation)
             };
             // The staged row consumes its feedback slot only on a widened pair. Once
             // settled, the twin skips observation entirely, including the tag reads.
             if notes && operator.feedback.is_none() && !matches!(step, Step::Unresolved)
-                && unsafe { crate::dispatch_fast::operand_feedback::form_noted(cx, ip, false) }
+                && unsafe { proof::derivation::compare_settled(cx, ip) }
             {
-                requicken(cx, ip, lane_row!(row_jump_noted; OP, BACKWARD, FLAG), rewrite::Rule::Quicken);
+                requicken(cx, ip, lane_row!(row_jump_noted; OP, BACKWARD, FLAG), Why::INSTALL);
             }
             step
         } else {

@@ -32,7 +32,13 @@ impl FunctionCompiler<'_, '_> {
             .literal_templates
             .push(steps.into_boxed_slice());
         let dst = self.reg();
-        self.emit(Op::MakeLiteralTemplate, dst, 0, 0, index);
+        self.emit(
+            Op::MakeLiteralTemplate,
+            dst,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            index,
+        );
         Some(dst)
     }
 

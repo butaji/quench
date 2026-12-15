@@ -45,7 +45,7 @@ impl Vm {
         // The first store of each name holds its slot.
         let mut stored: Vec<Option<GlobalRead>> = Vec::new();
         for (pc, _, slot) in slots.iter().filter(|(_, store, _)| *store) {
-            let atom = unit.instructions[*pc].atom_index() as usize;
+            let atom = unit.instructions[*pc].atom_index().index();
             if stored.len() <= atom {
                 stored.resize(atom + 1, None);
             }
@@ -378,7 +378,7 @@ impl Vm {
     /// made a watched prototype so that a write to one of its values retires that code.
     fn native_holder(&mut self, holder: Value) -> Option<u32> {
         self.mark_prototype(holder);
-        Some(self.object_data(holder)?.shape())
+        Some(self.object_data(holder)?.shape().raw())
     }
 }
 

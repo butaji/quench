@@ -188,7 +188,7 @@ pub(in crate::staged) fn write<const FLOAT: bool, S: Stage>(
 #[cold]
 pub fn float_text(value: f64) -> String {
     let mut buffer = [0u8; BYTES as usize];
-    let mut stage = crate::staged::Concrete::new(std::ptr::null());
+    let mut stage = crate::staged::Concrete::new();
     write::<true, _>(&mut stage, buffer.as_mut_ptr() as u64, value.to_bits());
     let (header, text) = buffer.split_first_chunk::<{ HEADER as usize }>().unwrap();
     let len = u64::from_ne_bytes(*header) as usize;

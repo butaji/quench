@@ -3,7 +3,8 @@
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use crate::case_process::{DEFAULT_CASE_TIMEOUT_SECS, RunResult};
+use crate::case_process::DEFAULT_CASE_TIMEOUT_SECS;
+use quench_stack::verdict::Verdict;
 use crate::inventory::NodeInventory;
 use crate::stages::discover_fixtures;
 
@@ -274,12 +275,16 @@ fn run_suite(fixtures: &[PathBuf], quiet: bool, repository: &Path) -> Result<Sui
             .map_err(|error| error.to_string())?;
         let outcome = observation.outcome();
         if !quiet {
-            print_case_line(fixture, outcome, observation.worker.as_ref());
+            print_case_line(fixture, &outcome, observation.worker.as_ref());
         }
         match outcome {
-            RunResult::Pass => summary.passed += 1,
-            RunResult::Skip => summary.skipped += 1,
-            _ => {
+            Verdict::Pass => summary.passed += 1,
+            Verdict::Skip { .. } => summary.skipped += 1,
+            Verdict::Fail { .. }
+            | Verdict::GuestExit { .. }
+            | Verdict::Timeout
+            | Verdict::Crash
+            | Verdict::Unclassified => {
                 summary.failed += 1;
                 summary.failed_names.push(fixture.display().to_string());
             }
@@ -288,24 +293,18 @@ fn run_suite(fixtures: &[PathBuf], quiet: bool, repository: &Path) -> Result<Sui
     Ok(summary)
 }
 
-/// Print the per-case verdict line, with the worker's reason when it has one.
-fn print_case_line(fixture: &Path, outcome: RunResult, worker: Option<&crate::NodeOutcome>) {
-    match worker {
-        Some(crate::NodeOutcome::Fail { reason } | crate::NodeOutcome::Skip { reason })
-            if matches!(outcome, RunResult::Fail | RunResult::Skip) =>
-        {
-            println!(
-                "{}  {}: {reason}",
-                outcome.label().to_uppercase(),
-                fixture.display()
-            );
-        }
-        Some(crate::NodeOutcome::GuestExit { code }) if outcome == RunResult::Unclassified => {
-            println!(
-                "UNCLASSIFIED  {}: guest exit status {code} requires harness classification",
-                fixture.display()
-            );
-        }
+/// Print the per-case verdict line, with the verdict's reason when it has one.
+fn print_case_line(fixture: &Path, outcome: &Verdict, worker: Option<&Verdict>) {
+    match (outcome, worker) {
+        (Verdict::Fail { reason } | Verdict::Skip { reason }, _) => println!(
+            "{}  {}: {reason}",
+            outcome.label().to_uppercase(),
+            fixture.display()
+        ),
+        (Verdict::Unclassified, Some(Verdict::GuestExit { code })) => println!(
+            "UNCLASSIFIED  {}: guest exit status {code} requires harness classification",
+            fixture.display()
+        ),
         _ => println!("{}  {}", outcome.label().to_uppercase(), fixture.display()),
     }
 }

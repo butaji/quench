@@ -1,5 +1,6 @@
 //! PBKDF2, scrypt and HKDF, synchronous and with a completion callback.
 
+use crate::modules::util_shared_vm::{out_of_range, Decoration};
 use super::callback_argument;
 use super::errors::{self, CryptoError};
 use crate::modules::crypto_error_shared_vm;
@@ -375,12 +376,11 @@ fn hkdf_parameters(c: &mut Context<'_>, args: &[RootId]) -> Result<HkdfParameter
     let length = super::integer_argument(c, length, "length", 0.0, maximum)? as usize;
     if info_bytes.len() > HKDF_MAX_INFO_BYTES {
         let size = c.number(info_bytes.len() as f64);
-        return Err(errors::out_of_range(
+        return Err(out_of_range(
             c,
             "info",
             &format!("must not contain more than {HKDF_MAX_INFO_BYTES} bytes"),
-            size,
-        ));
+            size, Decoration::Shown));
     }
     Ok(HkdfParameters {
         digest,

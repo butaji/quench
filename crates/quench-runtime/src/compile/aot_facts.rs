@@ -11,6 +11,7 @@
 //! The analyses run over the bytecode (`flow`, `effects`) and reuse its dataflow driver
 //! (`dataflow.rs`), its successor table and its register uses. Owner: AOT facts.
 
+use crate::bytecode::Atom;
 mod blocks;
 pub(crate) use blocks::Blocks;
 mod census;
@@ -31,7 +32,7 @@ use std::collections::BTreeMap;
 use crate::dense_map::DenseMap;
 
 use crate::bytecode::ResidualProgram;
-use crate::typed_ir::Representation;
+use crate::typed_ir::Rep;
 use census::Census;
 use flow::FunctionFlow;
 pub use gate::World;
@@ -54,9 +55,9 @@ pub struct AotFacts {
     /// `(function, pc)` of a construction (`new`) → the function it always constructs.
     pub(crate) construct_targets: BTreeMap<(u32, u32), u32>,
     /// Function id → register → the Number representation it always holds.
-    pub(crate) numbers: DenseMap<Box<[Option<Representation>]>>,
+    pub(crate) numbers: DenseMap<Box<[Option<Rep>]>>,
     /// Per function, the names its `prototype` is given, in code order (`prototype_fields`).
-    pub(crate) prototype_fields: DenseMap<Vec<u32>>,
+    pub(crate) prototype_fields: DenseMap<Vec<Atom>>,
     /// Per field name, the type of the values every store of it writes (`types`): what a slot of
     /// that name holds, which a tier keeps only under the slot's dependency.
     pub(crate) field_types: DenseMap<crate::typed_ir::Type>,
@@ -71,7 +72,7 @@ impl AotFacts {
     /// The names stored into `function`'s `prototype`, each once, in the order the program's code
     /// first stores them (`AotFacts::prototype_fields`): a guess of its prototype's layout after
     /// `constructor`, which a loader checks against the object it finds (`aot_image::symbols`).
-    pub fn prototype_fields(&self, function: u32) -> &[u32] {
+    pub fn prototype_fields(&self, function: u32) -> &[Atom] {
         self.prototype_fields
             .get(&function)
             .map_or(&[], |fields| fields.as_slice())
@@ -88,9 +89,9 @@ impl AotFacts {
     /// The type of the values every store of field `atom` writes (`types`): a guess of what its
     /// slots hold, which a tier holds as the slot's type under the slot's dependency, so a store of
     /// anything else retires the code. Any value where a store may write the name unseen.
-    pub fn field_type(&self, atom: u32) -> crate::typed_ir::Type {
+    pub fn field_type(&self, atom: Atom) -> crate::typed_ir::Type {
         self.field_types
-            .get(&atom)
+            .get(&atom.raw())
             .copied()
             .unwrap_or(crate::typed_ir::Type::ANY)
     }
@@ -151,7 +152,7 @@ impl<'a> FunctionFacts<'a> {
     }
 
     /// Per register, the Number representation it always holds.
-    pub fn numbers(&self) -> Option<&'a [Option<Representation>]> {
+    pub fn numbers(&self) -> Option<&'a [Option<Rep>]> {
         self.facts
             .numbers
             .get(&self.function)

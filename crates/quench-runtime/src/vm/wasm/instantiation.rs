@@ -1,6 +1,7 @@
 //! WebAssembly runtime: instantiation.
 
 use super::*;
+use crate::heap::BufferState;
 
 mod initializers;
 
@@ -119,11 +120,7 @@ impl Vm {
         self.heap.alloc(Cell::ArrayBuffer {
             object: Box::new(Self::empty_object(Value::NULL)),
             bytes: segment.bytes.clone().into(),
-            shared: false,
-            detached: false,
-            max_byte_length: segment.bytes.len(),
-            resizable: false,
-            immutable: true,
+            state: BufferState::Immutable,
         })
     }
 

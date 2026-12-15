@@ -1,4 +1,6 @@
 //! Listener binds, connect paths and listen errors of the shared TCP projection.
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
+use crate::modules::handle_state::RefState;
 use super::*;
 
 mod bind;
@@ -42,7 +44,7 @@ pub(crate) fn reserve_lookup(transport: &mut Transport) -> Result<u64, String> {
         id,
         ConnectingSocket {
             completion: ConnectCompletion::ExternalLookup,
-            referenced: true,
+            referenced: RefState::Referenced,
             protocol: SocketProtocol::Tcp,
             options: TcpOptions::default(),
             read_demand: ReadDemand::Active,
@@ -211,7 +213,13 @@ pub(crate) fn connect_operation(
         .ok_or_else(|| RootedError::host("net.connect requires a socket"))?;
     let message = context.object_rooted()?;
     let socket_key = context.string_rooted("socket");
-    context.define_data_property_rooted(message, socket_key, socket, true, true, true)?;
+    install_members(
+        context,
+        message,
+        &[Member::Data(Key::Rooted(socket_key), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[socket],
+    )?;
     crate::modules::diagnostics_channel_shared_vm::publish_named(
         context,
         "net.client.socket",
@@ -386,7 +394,7 @@ pub(super) fn queue_listen_error(
         .next()
         .unwrap_or(&reason)
         .to_lowercase();
-    let error = plain_coded(
+    let error = plain_text_coded(
         context,
         Plain::Error,
         &code,
@@ -418,16 +426,34 @@ fn define_pipe_error_fields(
     for (name, text) in [("syscall", "listen"), ("address", path)] {
         let key = context.string_rooted(name);
         let value = context.string_rooted(text);
-        context.define_data_property_rooted(error, key, value, true, true, true)?;
+        install_members(
+            context,
+            error,
+            &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+            Attrs::ENUMERABLE,
+            &[value],
+        )?;
     }
     if let Some(errno) = errno {
         let key = context.string_rooted("errno");
         let value = context.number(errno);
-        context.define_data_property_rooted(error, key, value, true, true, true)?;
+        install_members(
+            context,
+            error,
+            &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+            Attrs::ENUMERABLE,
+            &[value],
+        )?;
     }
     let key = context.string_rooted("port");
     let pipe_port = context.number(PIPE_PORT);
-    context.define_data_property_rooted(error, key, pipe_port, true, true, true)?;
+    install_members(
+        context,
+        error,
+        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[pipe_port],
+    )?;
     Ok(())
 }
 

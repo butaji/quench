@@ -1,5 +1,5 @@
 //! The call protocol's shared facts: the status words a call returns, the per-site record the
-//! direct-call rows read, and the largest argument count a direct row exists for. One home:
+//! direct-call rows read. One home:
 //! `stencils/call_rows.rs` (compiled by rustc, no_std) includes this file by path, and the
 //! runtime's planner (`quench-runtime/src/vm/compiled/base_region/call_plan.rs`) reads it as
 //! `quench_bjit::call_record`; the runtime's own constants for these words are checked equal
@@ -13,22 +13,21 @@ mod call_outcome;
 mod lane_protocol;
 pub use call_outcome::{
     CallOutcome, GENERAL_DISPATCH_BLOCKS, GENERAL_RETURN_STATUS_BASE, LANE_BODY_NOT_ENTERED,
-    LANE_BODY_RETURNED, LANE_BODY_THREW, LaneStatus, NATIVE_JS_STOPPED, RETURN_PC_MASK,
-    TERMINATED_STATUS, Word, return_status, return_status_pc,
+    LANE_BODY_RETIRED, LANE_BODY_RETURNED, LANE_BODY_THREW, LaneStatus, NATIVE_JS_STOPPED,
+    RETURN_PC_MASK, TERMINATED_STATUS, Word, return_status, return_status_pc,
 };
 #[allow(unused_imports)]
 pub use lane_protocol::{
     CALLEE_EXIT, LANE_CALL_BRANCHED, LANE_CALL_COMPLETED, LANE_CALL_HOLDS, LANE_CALL_LEFT,
-    LANE_CALL_MISSED, LANE_CALL_RAISED, LANE_CALL_TERMINATED, LaneCall, Leave, Outcome,
-    helper_outcome,
+    LANE_CALL_MISSED, LANE_CALL_RAISED, LANE_CALL_RETIRED, LANE_CALL_TERMINATED, LaneCall, Leave,
+    Outcome, helper_outcome,
 };
-
-/// The most arguments a direct-call row passes (`call_direct_a0` .. `call_direct_a6`); a call
-/// with more takes the helper row.
-pub const MAX_DIRECT_ARGC: usize = 6;
 
 /// The leading arguments a direct-call row may take from a pinned register rather than the caller's
 /// window slot (`CallRecord::argument_places`); the rest are always read from the window.
+/// The most arguments a direct-call row passes (`call_direct_a0` .. `call_direct_a6`); a call
+/// with more takes the helper row.
+pub const MAX_DIRECT_ARGC: usize = 6;
 pub const PLACED_ARGUMENTS: usize = 2;
 
 /// The value holes of a helper call row (`CallRow::Helper`), by position. The planner

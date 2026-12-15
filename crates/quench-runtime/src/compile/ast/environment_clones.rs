@@ -1,7 +1,7 @@
 //! A function's environment clone plans (`CloneEnv`) as its compiler makes them.
 use super::FunctionCompiler;
 use crate::bitset::BitSet;
-use crate::bytecode::Op;
+use crate::bytecode::{Op, Register};
 
 #[derive(Default)]
 pub(in crate::compile) struct ClonePlans {
@@ -44,7 +44,13 @@ impl FunctionCompiler<'_, '_> {
             let scopes = self.active_lexical_slots();
             let plan = self.push_environment_clone(Vec::new(), scopes);
             self.records.clone_plans.class.insert_growing(plan);
-            self.emit(Op::CloneEnv, 0, 0, 0, plan as u32);
+            self.emit(
+                Op::CloneEnv,
+                Register::from_raw(0),
+                Register::from_raw(0),
+                Register::from_raw(0),
+                plan as u32,
+            );
             plan
         })
     }
@@ -89,7 +95,13 @@ impl FunctionCompiler<'_, '_> {
     /// The plan of a clone of `slots`, emitted; `None` (and nothing emitted) for no slots.
     pub(in crate::compile) fn clone_environment_slots(&mut self, slots: Vec<u16>) -> Option<usize> {
         let index = self.plan_environment_clone(slots)?;
-        self.emit(Op::CloneEnv, 0, 0, 0, index as u32);
+        self.emit(
+            Op::CloneEnv,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            Register::from_raw(0),
+            index as u32,
+        );
         Some(index)
     }
 
@@ -201,7 +213,7 @@ impl FunctionCompiler<'_, '_> {
                 None => {
                     self.capture_memo
                         .unslotted_targets
-                        .insert_growing(target as usize);
+                        .insert_growing(target.index());
                 }
             }
         }

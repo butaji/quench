@@ -156,7 +156,7 @@ fn shared_osr_keeps_a_mutated_numeric_field_in_ssa() {
         .position(|body| {
             body.header()
                 .name
-                .is_some_and(|atom| &program.atoms[atom as usize] == "update")
+                .is_some_and(|atom| &program.atoms[atom.index()] == "update")
         })
         .unwrap();
     let interpreted = Rc::new(RefCell::new(Vec::new()));

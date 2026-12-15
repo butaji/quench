@@ -186,11 +186,7 @@ mod tests {
         Cell::ArrayBuffer {
             object: Box::new(object),
             bytes,
-            shared: false,
-            detached: false,
-            max_byte_length: 0,
-            resizable: false,
-            immutable: false,
+            state: BufferState::Fixed,
         }
     }
 

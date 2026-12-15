@@ -1,11 +1,35 @@
-//! Combinators: the only way to build a row out of rows. A fused pair is `seq`, a quickened form is `guard`, a loop
-//! kernel is `kernel`; each carries the cost and effects of its parts, so fusion is specialize(compose(rows)) and
-//! never a hand-written body.
+//! Combinators: the only way to build a row out of rows. The glue is four forms: `seq`, `branch` (a guard is a branch
+//! whose other arm leaves), `loop_` and `call`. Each carries the cost and effects of its parts, so fusion is
+//! `compose` of mapped rows and never a hand-written body.
 
+use crate::algebra::{CostOf, TraceOf, map};
 use crate::region::FunctionId;
 use crate::row::{RowRef, RowTable};
-use crate::trace::{Step, Trace};
-use crate::{Cost, Effects};
+use crate::trace::Trace;
+use crate::{Ir, Effects};
+
+/// What a branch tests. `Pure` has no effect and no cost; `Fact` is a proven fact checked at its edge, and its
+/// failure leaves the straight line (a guard).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Test {
+    Pure,
+    Fact(u32),
+}
+
+/// How often a loop body runs: a fixed count, or a trip fact with its static estimate (what cost prices it at).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Trip {
+    Fixed(u64),
+    Fact { fact: u32, estimate: u64 },
+}
+
+impl Trip {
+    pub const fn estimate(self) -> u64 {
+        match self {
+            Trip::Fixed(count) | Trip::Fact { estimate: count, .. } => count,
+        }
+    }
+}
 
 /// A row built from rows. Values compare and hash, so a rewrite rule can match and pick among them.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -16,21 +40,18 @@ pub enum Combinator {
     Leaf(RowRef),
     /// A maximal straight-line sequence of at least two staged rows.
     Run(Vec<RowRef>),
-    /// Sequential composition across a guard, kernel or call boundary.
     /// `first`, then `then`: a miss in `first` leaves before `then` runs.
     Seq(Box<Combinator>, Box<Combinator>),
-    /// `row` where `fact` holds: the fact is proven at the edge where it is cheaper than the guard, else checked once.
-    Guard { fact: u32, row: Box<Combinator> },
-    /// `body` repeated over a trip fact (`trip` names it; `trips` is its static estimate for cost).
-    Kernel { trip: u32, trips: u64, body: Box<Combinator> },
+    /// Leaves the straight line to the residual's exit (a miss). Runs nothing itself: the miss arm of a guard.
+    Leave,
+    /// `taken` where `test` holds, else `other`.
+    Branch { test: Test, taken: Box<Combinator>, other: Box<Combinator> },
+    /// `body` repeated over `trip`.
+    Loop { trip: Trip, body: Box<Combinator> },
     /// A call of a program's function (`region::Program`): its cost and effects are its region's, which the projection
     /// that sees the whole program reads; alone it is a call's.
     Call(FunctionId),
 }
-
-/// The effects of a call alone: control, a throw, and any heap access the callee may make.
-const CALL_EFFECTS: Effects =
-    Effects::CONTROL.union(Effects::MAY_THROW).union(Effects::READS_HEAP).union(Effects::WRITES_HEAP);
 
 /// The single-site subset of the algebra. Keep it inline in the memo and its reverse index.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -47,8 +68,8 @@ impl GuardedLeaf {
 
 impl Combinator {
     pub fn guarded_leaf(&self) -> Option<GuardedLeaf> {
-        let Self::Guard { fact, row } = self else { return None };
-        let Self::Leaf(leaf) = row.as_ref() else { return None };
+        let Self::Branch { test: Test::Fact(fact), taken, other } = self else { return None };
+        let (Self::Leaf(leaf), Self::Leave) = (taken.as_ref(), other.as_ref()) else { return None };
         Some(GuardedLeaf { fact: *fact, leaf: *leaf })
     }
 
@@ -90,54 +111,46 @@ impl Combinator {
             Self::Id => Some(&[]),
             Self::Leaf(row) => Some(core::slice::from_ref(row)),
             Self::Run(rows) => Some(rows),
-            _ => None,
+            Self::Seq(..) | Self::Leave | Self::Branch { .. } | Self::Loop { .. } | Self::Call(_) => None,
         }
     }
 
-    /// Build a block directly in execution order, without one tree node per instruction.
-    pub fn sequence(mut rows: impl Iterator<Item = RowRef>) -> Self {
-        let Some(first) = rows.next() else { return Self::Id };
-        let Some(second) = rows.next() else { return Self::Leaf(first) };
-        Self::Run([first, second].into_iter().chain(rows).collect())
+    /// A block in execution order: `seq` folded over its rows. `seq` keeps adjacent leaves in one `Run`, so the fold
+    /// builds the block flat, without a tree node per instruction.
+    pub fn sequence(rows: impl Iterator<Item = RowRef>) -> Self {
+        rows.map(Self::leaf).fold(Self::Id, Self::seq)
     }
 
     pub const fn call(function: FunctionId) -> Self {
         Combinator::Call(function)
     }
+    /// `taken` where `test` holds. A pure branch whose arms are equal is its arm.
+    pub fn branch(test: Test, taken: Combinator, other: Combinator) -> Self {
+        match test {
+            Test::Pure if taken == other => taken,
+            Test::Pure | Test::Fact(_) => Combinator::Branch { test, taken: Box::new(taken), other: Box::new(other) },
+        }
+    }
+    /// A guard: `row` where `fact` holds, else a miss that leaves the straight line.
     pub fn guard(fact: u32, row: Combinator) -> Self {
-        Combinator::Guard { fact, row: Box::new(row) }
+        Self::branch(Test::Fact(fact), row, Combinator::Leave)
     }
+    pub fn loop_(trip: Trip, body: Combinator) -> Self {
+        Combinator::Loop { trip, body: Box::new(body) }
+    }
+    /// A loop over a trip fact: `trip` names the fact, `trips` is its static estimate.
     pub fn kernel(trip: u32, trips: u64, body: Combinator) -> Self {
-        Combinator::Kernel { trip, trips, body: Box::new(body) }
+        Self::loop_(Trip::Fact { fact: trip, estimate: trips }, body)
     }
 
-    /// The cost of running this combinator once, from the one row table: additive along `seq`.
-    pub fn cost(&self, table: &impl RowTable) -> Cost {
-        match self {
-            Combinator::Id => Cost::ZERO,
-            Combinator::Leaf(row) => table.cost(*row),
-            Combinator::Run(rows) => rows.iter().fold(Cost::ZERO, |sum, row| sum + table.cost(*row)),
-            Combinator::Seq(a, b) => a.cost(table) + b.cost(table),
-            Combinator::Guard { fact, row } => table.guard_cost(*fact) + row.cost(table),
-            Combinator::Kernel { trips, body, .. } => body.cost(table).times(*trips),
-            Combinator::Call(_) => table.call_cost(),
-        }
+    /// The cost of running this combinator once, from the one row table: the cost algebra's image, additive along `seq`.
+    pub fn cost(&self, table: &impl RowTable) -> Ir {
+        map(&mut CostOf(table), self)
     }
 
-    /// The ordered trace of this combinator: its steps in the order they run. `seq` concatenates; a guard's exit comes
-    /// before its row; a kernel is one loop step over its body's summary; a call is one opaque step.
+    /// The ordered trace of this combinator: the trace algebra's image, its steps in the order they run.
     pub fn trace(&self, table: &impl RowTable) -> Trace {
-        match self {
-            Combinator::Id => Trace::pure(),
-            Combinator::Leaf(row) => Trace::of(Step::Atom(table.effects(*row))),
-            Combinator::Run(rows) => Trace::atoms(rows.iter().map(|row| table.effects(*row))),
-            Combinator::Seq(a, b) => a.trace(table).then(b.trace(table)),
-            Combinator::Guard { row, .. } => Trace::of(Step::Atom(Effects::MAY_EXIT)).then(row.trace(table)),
-            Combinator::Kernel { body, .. } => {
-                Trace::of(Step::Loop(body.trace(table).summary().union(Effects::CONTROL)))
-            }
-            Combinator::Call(_) => Trace::of(Step::Opaque(CALL_EFFECTS)),
-        }
+        map(&mut TraceOf(table), self)
     }
 
     /// The union of the trace's steps: a derived helper, which forgets the order `trace` keeps.
@@ -148,15 +161,18 @@ impl Combinator {
     /// The rows this combinator runs, in order.
     pub fn rows(&self, out: &mut Vec<RowRef>) {
         match self {
-            Combinator::Id | Combinator::Call(_) => {}
+            Combinator::Id | Combinator::Leave | Combinator::Call(_) => {}
             Combinator::Leaf(row) => out.push(*row),
             Combinator::Run(rows) => out.extend_from_slice(rows),
             Combinator::Seq(a, b) => {
                 a.rows(out);
                 b.rows(out);
             }
-            Combinator::Guard { row, .. } => row.rows(out),
-            Combinator::Kernel { body, .. } => body.rows(out),
+            Combinator::Branch { taken, other, .. } => {
+                taken.rows(out);
+                other.rows(out);
+            }
+            Combinator::Loop { body, .. } => body.rows(out),
         }
     }
 }
@@ -202,13 +218,13 @@ mod tests {
     fn linear_runs_stop_at_effect_and_control_boundaries() {
         let parts = [
             leaf(1), leaf(2), Combinator::guard(9, leaf(3)), leaf(4),
-            Combinator::call(FunctionId(1)), leaf(5), leaf(6), leaf(7),
+            Combinator::call(FunctionId::from_raw(1)), leaf(5), leaf(6), leaf(7),
         ];
         let left = parts.clone().into_iter().fold(Combinator::id(), Combinator::seq);
         let right = parts.into_iter().rfold(Combinator::id(), |tail, row| Combinator::seq(row, tail));
         assert_eq!(left, right);
         assert!(left.linear_rows().is_none());
-        assert_eq!(left.cost(&Table), Cost::ir(40));
+        assert_eq!(left.cost(&Table), Ir::measured(40));
         assert!(left.effects(&Table).contains(Effects::MAY_EXIT | Effects::CONTROL));
         let mut rows = Vec::new();
         left.rows(&mut rows);
@@ -219,7 +235,7 @@ mod tests {
     fn long_blocks_have_bounded_traversal_depth() {
         let rows = (0..=u16::MAX).map(|form| RowRef::new(3, form));
         let block = Combinator::sequence(rows.clone());
-        assert_eq!(block.cost(&Table), Cost::ir(3 * 65536));
+        assert_eq!(block.cost(&Table), Ir::measured(3 * 65536));
         assert_eq!(block.effects(&Table), Effects::WRITES_HEAP);
         let mut out = Vec::new();
         block.rows(&mut out);
@@ -229,13 +245,13 @@ mod tests {
     #[test]
     fn cost_and_effects_add_along_composition() {
         let fused = Combinator::seq(leaf(1), leaf(3));
-        assert_eq!(fused.cost(&Table), Cost::ir(4));
+        assert_eq!(fused.cost(&Table), Ir::measured(4));
         assert_eq!(fused.effects(&Table), Effects::WRITES_HEAP);
         let quick = Combinator::guard(9, fused.clone());
-        assert_eq!(quick.cost(&Table), Cost::ir(6));
+        assert_eq!(quick.cost(&Table), Ir::measured(6));
         assert!(quick.effects(&Table).contains(Effects::MAY_EXIT));
         let loop_ = Combinator::kernel(0, 10, fused);
-        assert_eq!(loop_.cost(&Table), Cost::ir(40));
+        assert_eq!(loop_.cost(&Table), Ir::measured(40));
         let mut rows = Vec::new();
         loop_.rows(&mut rows);
         assert_eq!(rows, vec![RowRef::new(1, 0), RowRef::new(3, 0)]);

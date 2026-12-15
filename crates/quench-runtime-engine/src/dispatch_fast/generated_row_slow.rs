@@ -3,7 +3,7 @@
 fn field_read_slow_step<const OP: u16, const ACC: u8, const FLAG: u8>(r: Registers, ip: Ip, i: &LaneInstruction, view: Carried) -> Option<Resumed> {
     let script: *mut LaneContext = view.memory.bytes.cast();
     // The base: `this` for a `this` site, else the register the record names.
-    let receiver = if const { crate::dispatch_fast::own_site_this(FLAG) } { r.this() } else { r.get(i.b) };
+    let receiver = if const { crate::dispatch_fast::own_site_this(FLAG) } { r.this() } else { r.get(Register::from_raw(i.b)) };
     // A deleted `this` is no object for a private read; the general read takes it as before.
     if const { !crate::dispatch_fast::general_site(FLAG) } && receiver.is_deleted() {
         return None;
@@ -11,13 +11,13 @@ fn field_read_slow_step<const OP: u16, const ACC: u8, const FLAG: u8>(r: Registe
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*script).code };
     let read = if const { crate::dispatch_fast::private_field_site(FLAG) } {
-        crate::dispatch_fast::hinting_private_field(script, ip, code, receiver, i.imm())
+        crate::dispatch_fast::hinting_private_field(script, ip, code, receiver, Atom::from_raw(i.imm()))
     } else {
         crate::dispatch_fast::general_field_read(script, ip.addr(), const { !crate::dispatch_fast::own_site_this(FLAG) }, receiver, i.imm(), i.c)
     };
     match read {
         Some(value) => {
-            r.set(i.a, value);
+            r.set(Register::from_raw(i.a), value);
             Some(Resumed::At(r, following(ip), Carried::script_in(script, view)))
         }
         // A general read its quick reads leave is the record's general step (`property_miss_of`'s
@@ -47,15 +47,14 @@ miss_projection! { @view
 /// `__newindex` installed, and an install clears every field record's hint (`Vm::clear_meta_assumptions`),
 /// which the instance's layout guard reads, so the instance retires (`store_miss!`) before it could store.
 #[inline(always)]
-unsafe fn typed_nil_store(script: *mut LaneContext, r: Registers, i: &LaneInstruction) -> bool {
-    r.get(i.a).is_undefined()
-        && unsafe { (*(*script).code).key_rule } == quench_runtime::bytecode::KeyRule::TypedValue
+fn typed_nil_store<const TYPED: bool>(r: Registers, i: &LaneInstruction) -> bool {
+    TYPED && r.get(Register::from_raw(i.a)).is_undefined()
 }
 
 /// Whether a `KeyRule::TypedValue` field store must fall back to the general step
 /// (storing `undefined` deletes a key, or storing a meta-index atom updates metatable state).
 #[inline(always)]
-unsafe fn typed_key_store_misses(
+fn typed_key_store_misses<const TYPED: bool>(
     script: *mut LaneContext,
     r: Registers,
     i: &LaneInstruction,
@@ -63,10 +62,10 @@ unsafe fn typed_key_store_misses(
     is_add_site: bool,
 ) -> bool {
     unsafe {
-        if (*(*script).code).key_rule != quench_runtime::bytecode::KeyRule::TypedValue {
+        if !TYPED {
             return false;
         }
-        let receiver = if this_store { r.this() } else { r.get(i.b) };
-        vm(script).typed_store_needs_general(receiver, i.imm(), r.get(i.a), is_add_site)
+        let receiver = if this_store { r.this() } else { r.get(Register::from_raw(i.b)) };
+        vm(script).typed_store_needs_general(receiver, Atom::from_raw(i.imm()), r.get(Register::from_raw(i.a)), is_add_site)
     }
 }

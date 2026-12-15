@@ -1,6 +1,6 @@
 use std::{env, path::PathBuf};
 
-use crate::{HarnessCache, StageReport, TestMetadata, TestOutcome};
+use crate::{HarnessCache, StageReport, TestMetadata, Verdict};
 
 const DEFAULT_TEST262_ROOT: &str = "tests/test262";
 
@@ -16,8 +16,8 @@ pub fn test262_root_or(fallback: impl FnOnce() -> PathBuf) -> PathBuf {
         .unwrap_or_else(fallback)
 }
 
-pub(crate) fn count(report: &mut StageReport, outcome: TestOutcome) {
-    if let TestOutcome::Fail { .. } = outcome {
+pub(crate) fn count(report: &mut StageReport, outcome: Verdict) {
+    if let Verdict::Fail { .. } = outcome {
         report.failed += 1;
     } else {
         report.passed += 1;
@@ -32,10 +32,10 @@ pub fn cached_harness<'a>(
     cache.sources(&names(metadata))
 }
 
-pub(crate) fn record(report: &mut StageReport, path: PathBuf, outcome: TestOutcome) {
+pub(crate) fn record(report: &mut StageReport, path: PathBuf, outcome: Verdict) {
     match outcome {
-        TestOutcome::Pass => report.passed += 1,
-        TestOutcome::Fail { reason } => {
+        Verdict::Pass => report.passed += 1,
+        Verdict::Fail { reason } => {
             report.failed += 1;
             report.failures.push((path, reason));
         }
@@ -68,18 +68,18 @@ pub(crate) fn names(metadata: &TestMetadata) -> Vec<&str> {
     names
 }
 
-pub fn negative(outcome: TestOutcome, metadata: &TestMetadata) -> TestOutcome {
+pub fn negative(outcome: Verdict, metadata: &TestMetadata) -> Verdict {
     let Some(expected_type) = metadata.negative_type.as_deref() else {
         return outcome;
     };
     match outcome {
-        TestOutcome::Pass => TestOutcome::Fail {
+        Verdict::Pass => Verdict::Fail {
             reason: format!("expected {expected_type} but execution completed"),
         },
-        TestOutcome::Fail { reason } if expected_failure(&reason, metadata, expected_type) => {
-            TestOutcome::Pass
+        Verdict::Fail { reason } if expected_failure(&reason, metadata, expected_type) => {
+            Verdict::Pass
         }
-        TestOutcome::Fail { reason } => TestOutcome::Fail {
+        Verdict::Fail { reason } => Verdict::Fail {
             reason: format!("expected {expected_type}, got {reason}"),
         },
     }
@@ -118,8 +118,8 @@ fn expected_failure(reason: &str, metadata: &TestMetadata, expected_type: &str) 
             .is_some_and(|rest| rest.starts_with(':'))
 }
 
-pub fn outcome(result: Result<(), String>) -> TestOutcome {
-    result.map_or_else(|reason| TestOutcome::Fail { reason }, |_| TestOutcome::Pass)
+pub fn outcome(result: Result<(), String>) -> Verdict {
+    result.map_or_else(|reason| Verdict::Fail { reason }, |_| Verdict::Pass)
 }
 
 /// The exact strict-variant transformation, shared by source and linked execution.

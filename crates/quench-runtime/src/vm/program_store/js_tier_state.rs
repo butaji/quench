@@ -3,11 +3,7 @@
 use super::*;
 
 impl ProgramStore {
-    pub fn js_tier(&self, id: ProgramId, function: u32) -> Option<JsTierState> {
-        self.entry(id)?.jit_tiers.js(function).cloned()
-    }
-
-    pub fn js_tier_ref(&self, id: ProgramId, function: u32) -> Option<&JsTierState> {
+    pub fn js_tier_ref(&self, id: ProgramId, function: u32) -> Option<&JsMemo> {
         self.entry(id)?.jit_tiers.js(function)
     }
 
@@ -56,8 +52,8 @@ impl ProgramStore {
     }
 
     #[inline]
-    pub fn js_jit_diagnostics_enabled(&self) -> bool {
-        self.js_jit_diagnostics.is_some()
+    pub fn js_jit_diagnostics_enabled(&self) -> crate::trace::Diagnostics {
+        crate::trace::Diagnostics::from(self.js_jit_diagnostics.is_some())
     }
 
     #[quench_macros::test_visible]

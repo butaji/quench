@@ -108,3 +108,13 @@ impl Specializer for Rows<'_, '_> {
         ))
     }
 }
+
+impl super::Emit<'_, '_> {
+    pub(crate) fn closed_rows(
+        stage: quench_runtime::staged::closed_world::Stage,
+        set: &quench_runtime::staged::program_set::ProgramSet<'_>,
+        roots: &[u32],
+    ) -> Result<quench_runtime::staged::closed_world::ClosedWorld, String> {
+        quench_runtime::staged::closed_world::solve_with::<Self>(stage, set, roots)
+    }
+}

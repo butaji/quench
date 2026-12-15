@@ -19,7 +19,7 @@ pub(super) fn typeof_index<S: NumericStage, F: ArithFrame<S>>(
     source: Register,
 ) -> Step<S::Word, F::Control> {
     let bits = frame.tagged(stage, source);
-    let heap = super::value::is_heap(stage, bits);
+    let heap = super::value::is_kind(stage, bits, super::value::Kind::Heap);
     // A heap value's name is its cell's kind; every other value's word decides it.
     let name = stage.choose_leaving(
         heap,
@@ -51,12 +51,28 @@ pub(super) fn typeof_test<S: NumericStage, F: ArithFrame<S>>(
     index: u64,
     negated: bool,
 ) -> Step<S::Word, F::Control> {
+    if negated {
+        typeof_test_instance::<S, F, true>(stage, frame, destination, source, index)
+    } else {
+        typeof_test_instance::<S, F, false>(stage, frame, destination, source, index)
+    }
+}
+
+/// `typeof_test` of the instance `NEGATED` names.
+#[inline(always)]
+pub(super) fn typeof_test_instance<S: NumericStage, F: ArithFrame<S>, const NEGATED: bool>(
+    stage: &mut S,
+    frame: &mut F,
+    destination: Register,
+    source: Register,
+    index: u64,
+) -> Step<S::Word, F::Control> {
     let bits = frame.tagged(stage, source);
     let Some(name) = name_word(stage, frame, bits) else {
         return Step::Unresolved;
     };
     let named = stage.eq_imm(name, index);
-    let holds = if negated { stage.not(named) } else { named };
+    let holds = if NEGATED { stage.not(named) } else { named };
     let (word, fact) = frame.boolean(stage, holds);
     frame.write(stage, destination, word, fact);
     Step::Value(word)
@@ -75,6 +91,7 @@ pub(super) fn typeof_string<S: NumericStage, F: ArithFrame<S>>(
     let Some(name) = name_word(stage, frame, bits) else {
         return Step::Unresolved;
     };
+    stage.call(CallKind::Helper);
     let Some((text, fact)) = frame.typeof_string(stage, name) else {
         return Step::Unresolved;
     };
@@ -92,7 +109,7 @@ fn name_word<S: NumericStage, F: ArithFrame<S>>(
     bits: S::Word,
 ) -> Option<S::Word> {
     let miss = frame.miss();
-    let heap = super::value::is_heap(stage, bits);
+    let heap = super::value::is_kind(stage, bits, super::value::Kind::Heap);
     stage.choose_leaving(
         heap,
         #[inline(always)]

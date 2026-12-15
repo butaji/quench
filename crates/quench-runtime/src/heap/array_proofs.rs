@@ -29,7 +29,7 @@
 
 use super::element_arena::ElementArena;
 use super::extras_arena::ExtrasArena;
-use super::{ArrayElements, ArrayObject, Heap, Object};
+use super::{ArrayObject, Heap, Object};
 use crate::value::Value;
 use std::mem::MaybeUninit;
 use std::ptr::NonNull;
@@ -223,7 +223,7 @@ impl ArrayStorageProofs {
 
 impl Heap {
     /// Whether a store of `stored` into the indexed store of the record array or record object
-    /// `base` logs nothing in the write barrier, as `record_array_store_mut_unlogged` admits it:
+    /// `base` logs nothing in the write barrier, as `unlogged_array_mutation` admits it:
     /// the gate of a proved heap-value replacement (`ElementFrame::array_store_gate`).
     #[inline(always)]
     pub fn array_store_unlogged(&self, base: Value, stored: Value) -> bool {
@@ -263,12 +263,7 @@ impl Heap {
         let Some((object, extras, arena, array)) = self.record_subject_of(base) else {
             return;
         };
-        if !(array && object.is_inline_array_elements())
-            && object.elements_where(array, extras).is_encoded(arena)
-        {
-            retire_array_storage_proofs();
-            object.elements_raw_mut_where(array, extras, arena).widen(arena);
-        }
+        object.mutation(extras, arena).widen_elements(array);
     }
 
     pub fn prove_array_storage(
@@ -304,11 +299,9 @@ fn widen_for_proof(
     array: bool,
     inline: bool,
 ) {
-    let narrow = |elements: &ArrayElements, arena: &ElementArena| {
-        elements.is_encoded(arena) && !elements.is_double(arena)
-    };
-    if !inline && narrow(object.elements_where(array, extras), arena) {
-        object.elements_raw_mut_where(array, extras, arena).widen(arena);
+    let double = object.elements_where(array, extras).is_double(arena);
+    if !inline && !double {
+        object.mutation(extras, arena).widen_elements(array);
     }
 }
 
@@ -354,9 +347,7 @@ impl Heap {
         {
             return None;
         }
-        if array.elements_where(true, extras).is_encoded(arena) {
-            array.elements_raw_mut_where(true, extras, arena).widen(arena);
-        }
+        array.mutation(extras, arena).widen_elements(true);
         let (values, bound, origin) = ArrayStorageProofs::wide_span(array, extras, arena, true);
         let writable = if bound.admits(true) {
             bound.length()
@@ -410,9 +401,23 @@ pub fn index_free_chain_link_address() -> usize {
 }
 
 /// Sets the index-free chain link word to `link`, an encoded prototype link, or to
-/// `NO_INDEX_FREE_CHAIN_LINK`.
+/// `NO_INDEX_FREE_CHAIN_LINK`. The word mirrors the held proof of `Array.prototype`'s chain
+/// only: `Dependencies` writes it with that proof and clears it with every chain proof.
 pub fn set_index_free_chain_link(link: u64) {
     INDEX_FREE_CHAIN_LINK.set(link);
+}
+
+impl Heap {
+    /// Whether the array or object `value` names keeps ordinary elements (`Object::holds_ordinary_elements`):
+    /// the proof an element store row is made on, at its miss edge.
+    #[inline(always)]
+    pub fn holds_ordinary_elements(&self, value: Value) -> bool {
+        self.record_array(value)
+            .is_some_and(|array| array.holds_ordinary_elements(&self.extras_arena))
+            || self
+                .object_record(value)
+                .is_some_and(|object| object.holds_ordinary_elements(&self.extras_arena))
+    }
 }
 
 /// Retires the armed proofs (`ARMED_PROOFS`): a change that may falsify one is about to

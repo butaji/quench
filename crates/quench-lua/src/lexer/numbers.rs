@@ -3,6 +3,7 @@
 //! trimmed string and includes its optional sign in the decimal range check.
 
 use crate::ast::Span;
+use crate::error::{LuaError, LuaErrorKind};
 pub(super) use quench_runtime::staged::host_rows::ParsedNumber as NumLit;
 
 pub(super) const HEX_BASE: u32 = 16;
@@ -13,7 +14,7 @@ pub(super) fn scan_number_token(
     pos: &mut usize,
     col: &mut u32,
     span: Span,
-) -> Result<NumLit, String> {
+) -> Result<NumLit, LuaError> {
     let (value, len) = super::grammar::NUMERAL
         .scan_number(&bytes[*pos..], Some(b".."))
         .ok_or_else(|| bad_num(span))?;
@@ -31,7 +32,7 @@ pub(super) fn hex_nibble(b: u8) -> u8 {
     }
 }
 
-fn reject_trailing_ident(bytes: &[u8], pos: usize, span: Span) -> Result<(), String> {
+fn reject_trailing_ident(bytes: &[u8], pos: usize, span: Span) -> Result<(), LuaError> {
     if bytes
         .get(pos)
         .is_some_and(|&b| b.is_ascii_alphabetic() || b == b'_')
@@ -41,6 +42,6 @@ fn reject_trailing_ident(bytes: &[u8], pos: usize, span: Span) -> Result<(), Str
     Ok(())
 }
 
-fn bad_num(span: Span) -> String {
-    format!("{}:{}: malformed number", span.line, span.col)
+fn bad_num(span: Span) -> LuaError {
+    LuaError::at(span, LuaErrorKind::MalformedNumber)
 }

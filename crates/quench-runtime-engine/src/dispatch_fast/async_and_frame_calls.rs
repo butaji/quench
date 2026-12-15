@@ -3,17 +3,15 @@
 use super::*;
 
 #[path = "async_and_frame_calls/frame_calls.rs"]
-mod frame_calls;
-#[path = "async_and_frame_calls/frame_construct.rs"]
-mod frame_construct;
+pub(crate) mod frame_calls;
 pub(super) use frame_calls::{
-    frame_call_activation, frame_call_form, frame_call_row, push_frame_call_in_lane,
+    direct_call_arguments, frame_call_activation, frame_call_form, frame_call_row,
+    push_frame_call_in_lane,
 };
-pub(super) use frame_construct::frame_construct_in_lane;
 
 /// `frame_call_in_lane` of an async function the general loop would push as a settling call
 /// (`Vm::in_loop_settling_target`): the callee starts as a job (`Vm::start_async_call`) beside
-/// the caller's activations, as a native that runs beside them does (`call_native_out_in_lane`),
+/// the caller's activations, as a native that runs beside them does (`call_native_admitted_in_lane`),
 /// so its first `await` suspends its window in place and the caller continues in the lane with
 /// the promise. `None` leaves the call to the general path: a call that completes its caller,
 /// or a callee of another program or not yet derived.
@@ -36,11 +34,11 @@ pub(super) fn start_async_call_in_lane(
         return None;
     }
     let arguments = window_arguments(r, i);
-    let this = r.get(i.c);
+    let this = r.get(Register::from_raw(i.c));
     // SAFETY: `ip` is a record of the active view, which is the running function's.
     let call_pc = unsafe { record_pc(cx, ip) };
     let beside = park_async_caller_in_lane(vm, cx, call_pc);
-    let context = CallContext::user_function(function, callee);
+    let context = CallOrigin::user_function(function, callee);
     let result = vm.start_async_call(code, function, env, this, arguments.as_slice(), context);
     note_allocation(vm);
     vm.lane_stack.refresh_activation_limit();
@@ -52,7 +50,7 @@ pub(super) fn start_async_call_in_lane(
 /// The first register and the argument count of the call window `i` names.
 fn call_window(i: &LaneInstruction) -> (usize, usize) {
     (
-        usize::from(ImmediateLayout::call_window_base(i.imm())),
+        ImmediateLayout::call_window_base(i.imm()).index(),
         usize::from(ImmediateLayout::argument_count(i.imm())),
     )
 }
@@ -88,7 +86,7 @@ pub(super) fn async_call_resumed_in_lane(
         Ok(promise) => {
             // The activations may have become frames, whose registers the context now names.
             let r = unsafe { (*cx).registers };
-            r.set(i.a, promise);
+            r.set(Register::from_raw(i.a), promise);
             Resumed::At(r, following(ip), Carried::script(cx))
         }
         Err(error) => {
@@ -134,7 +132,6 @@ pub(super) fn lane_wasm_export_frame(
         r,
         ip,
         i: std::ptr::from_ref(i),
-        call: None,
     })
 }
 
@@ -169,18 +166,17 @@ pub(super) fn return_script_frame_in_lane(
     cx: *mut LaneContext,
     ip: Ip,
     mut value: Value,
-    mut retired: bool,
 ) -> Ip {
     let vm = unsafe { vm(cx) };
     let pending = unsafe { &mut *(*cx).pending };
     let mut frame = unsafe { (*cx).frame() };
     let mut exit_ip = ip;
-    while returns_pending_call_here(cx, vm, pending, frame, value, retired) {
-        let mut call = pending
+    while returns_pending_call_here(cx, vm, pending, frame, value) {
+        let (callee, mut call) = pending
             .pop()
-            .expect("a pending call names the returning frame");
-        value = retire_returned_frame_in_lane(cx, vm, &mut call, value);
-        retired = true;
+            .expect("a pending call names the returning frame")
+            .split();
+        value = retire_returned_frame_in_lane(cx, vm, callee, &mut call, value);
         frame = call.caller;
         value = caller_completion_value(vm, &call, value);
         if !call.returns {
@@ -190,11 +186,7 @@ pub(super) fn return_script_frame_in_lane(
         // The caller completes too, at its call record.
         exit_ip = frame_state_in_lane(cx, frame, call.call_pc as usize).1;
     }
-    // A record that has not run yet runs again on the general path; one that ran (a
-    // call made, `retired`) completes the loop's own frame with the value there.
-    if !retired {
-        return exit(cx, LaneExit::At((exit_ip) as usize));
-    }
+    // The loop's own frame completes at the call record that ran, with the value there.
     frame_return(vm, exit_ip, value)
 }
 
@@ -209,10 +201,9 @@ fn returns_pending_call_here(
     pending: &[PendingGeneralCall],
     frame: usize,
     value: Value,
-    retired: bool,
 ) -> bool {
     pending.last().is_some_and(|call| {
-        completes_return_in_lane(cx, call, frame, retired)
+        completes_return_in_lane(cx, call, frame)
             && (!matches!(call.completion, CallCompletion::DerivedConstructor)
                 || vm.derived_construct_completes(value, vm.frames[frame].this))
     })
@@ -224,13 +215,12 @@ fn returns_pending_call_here(
 fn retire_returned_frame_in_lane(
     cx: *mut LaneContext,
     vm: &mut Vm,
-    call: &mut PendingGeneralCall,
+    callee: FrameHandle<Live>,
+    call: &mut CallRecord,
     value: Value,
 ) -> Value {
-    let completed = vm
-        .frames
-        .pop()
-        .expect("the returning frame is the innermost");
+    debug_assert_eq!(vm.frames.len(), callee.index() + 1);
+    let completed = vm.frames.pop().expect("a live frame is on the stack");
     // Checked above: the returned object, else the `this` binding `super(...)` made.
     let value = if matches!(call.completion, CallCompletion::DerivedConstructor)
         && !vm.is_object_like(value)
@@ -239,7 +229,8 @@ fn retire_returned_frame_in_lane(
     } else {
         value
     };
-    let (value, generator) = vm.retire_returned_frame(completed, &mut call.completion, value, None);
+    let (value, generator) =
+        vm.retire_returned_frame(completed, &mut call.completion, value, None);
     if generator {
         note_allocation(vm);
     }
@@ -256,7 +247,7 @@ fn retire_returned_frame_in_lane(
 
 /// The value a returning call's caller takes: the caller's registers become the active ones,
 /// which the completion may read (`CallCompletion::Assigned`).
-fn caller_completion_value(vm: &mut Vm, call: &PendingGeneralCall, value: Value) -> Value {
+fn caller_completion_value(vm: &mut Vm, call: &CallRecord, value: Value) -> Value {
     vm.active.registers = vm.frames[call.caller].registers.as_mut_ptr();
     vm.completed_call_value(&call.completion, call.caller, call.destination, value)
 }

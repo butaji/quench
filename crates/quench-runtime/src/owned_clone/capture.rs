@@ -1,5 +1,6 @@
 //! Walks a structured clone into owned nodes, one per object identity.
 use super::{Graph, Metadata, Node, Value, get, num};
+use crate::heap::BufferState;
 use crate::{BuiltinBrand as B, BuiltinData as D, NativeContext, RootId, RootedError};
 
 struct Capture {
@@ -45,13 +46,7 @@ impl Capture {
             Metadata::SharedBuffer(backing) => Node::SharedBuffer(backing),
             Metadata::RegExp(source, flags) => Node::RegExp(source, flags),
             Metadata::Error(kind) => self.error_node(c, r, kind)?,
-            Metadata::Buffer {
-                bytes,
-                shared,
-                detached,
-                maximum,
-                resizable,
-            } => buffer_node(bytes, shared, detached, maximum, resizable)?,
+            Metadata::Buffer { bytes, state } => buffer_node(bytes, state)?,
             Metadata::View {
                 kind,
                 buffer,
@@ -194,23 +189,13 @@ fn immediate(v: crate::Value) -> Option<Value> {
         .or_else(|| v.as_number().map(Value::Number))
 }
 
-fn buffer_node(
-    bytes: Vec<u8>,
-    shared: bool,
-    detached: bool,
-    maximum: usize,
-    resizable: bool,
-) -> Result<Node, RootedError> {
-    if shared || detached {
+fn buffer_node(bytes: Vec<u8>, state: BufferState) -> Result<Node, RootedError> {
+    if state.shared() || state.detached() {
         return Err(RootedError::host(
             "Unsupported shared/detached owned clone backing",
         ));
     }
-    Ok(Node::Buffer {
-        bytes,
-        maximum,
-        resizable,
-    })
+    Ok(Node::Buffer { bytes, state })
 }
 
 pub fn capture(

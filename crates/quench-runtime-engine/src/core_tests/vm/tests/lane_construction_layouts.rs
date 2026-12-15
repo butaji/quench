@@ -22,7 +22,7 @@ fn declared_number_fields_seed_their_slot_type_at_the_first_add() {
     let shape = vm.heap.object(v).unwrap().shape();
     let slot = vm.shape_slot(shape, x).unwrap();
     assert_eq!(
-        vm.heap.slot_type(shape, slot),
+        vm.heap.slot_type(shape, slot.index()),
         quench_runtime::typed_ir::Type::NUMBER
     );
 
@@ -37,7 +37,7 @@ fn declared_number_fields_seed_their_slot_type_at_the_first_add() {
     .unwrap();
     assert_eq!(global(&mut vm, "ok"), Value::TRUE);
     assert_eq!(
-        vm.heap.slot_type(shape, slot),
+        vm.heap.slot_type(shape, slot.index()),
         quench_runtime::typed_ir::Type::ANY
     );
 }
@@ -61,7 +61,7 @@ fn declared_null_fields_seed_their_slot_type_at_the_first_add() {
     let shape = vm.heap.object(v).unwrap().shape();
     let slot = vm.shape_slot(shape, next).unwrap();
     assert_eq!(
-        vm.heap.slot_type(shape, slot),
+        vm.heap.slot_type(shape, slot.index()),
         quench_runtime::typed_ir::Type::language(quench_runtime::ValueType::Null)
     );
 
@@ -75,7 +75,7 @@ fn declared_null_fields_seed_their_slot_type_at_the_first_add() {
     .unwrap();
     assert_eq!(global(&mut vm, "ok"), Value::TRUE);
     assert_eq!(
-        vm.heap.slot_type(shape, slot),
+        vm.heap.slot_type(shape, slot.index()),
         quench_runtime::typed_ir::Type::ANY
     );
 }
@@ -284,7 +284,7 @@ fn constant_field_layouts(program: &quench_runtime::ResidualProgram) -> Vec<Stri
             function
                 .constant_fields
                 .iter()
-                .map(|field| program.atoms[field.atom as usize].to_string())
+                .map(|field| program.atoms[field.atom.index()].to_string())
                 .collect::<Vec<_>>()
                 .join(",")
         })
@@ -304,7 +304,7 @@ fn assert_constant_field_values(program: &quench_runtime::ResidualProgram) {
         .collect::<Vec<_>>();
     let s = values[1];
     assert!(
-        matches!(s, quench_runtime::bytecode::FieldConstant::String(atom) if &program.atoms[atom as usize] == "s")
+        matches!(s, quench_runtime::bytecode::FieldConstant::String(atom) if &program.atoms[atom.index()] == "s")
     );
     assert_eq!(
         values[0],

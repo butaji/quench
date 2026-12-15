@@ -196,11 +196,11 @@ impl Vm {
         self.with_stack.truncate(frame.with_base);
     }
 
-    /// Return a Wasm frame the lane pushed to the pool.
+    /// Return a Wasm frame the lane pushed to the pool: its live handle is consumed.
     #[inline(always)]
-    pub fn retire_wasm_frame(&mut self) {
-        let frame = self.frames.pop().expect("pending frame is active");
-        self.with_stack.truncate(frame.with_base);
+    pub fn retire_wasm_frame(&mut self, callee: FrameHandle<Live>) {
+        let frame = callee.retire(&mut self.frames);
+        self.finish_frame_scopes(&frame);
         self.pool_frame(frame);
     }
 
@@ -216,8 +216,7 @@ impl Vm {
     #[quench_macros::test_visible]
     #[inline]
     pub(in crate::vm) fn recycle_frame(frame: &mut Frame) {
-        frame.context = CallContext::Internal;
-        frame.js_jit_interpreter_started = None;
+        frame.context = CallOrigin::Internal;
         frame.original_arguments.clear();
         frame.with_objects.clear();
         frame.dynamic_bindings.clear();

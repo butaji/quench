@@ -1,13 +1,60 @@
-//! Node's error codes, each named once: `codes::INVALID_ARG_TYPE` is `"ERR_INVALID_ARG_TYPE"`.
+//! Node's error codes, each named once: `codes::INVALID_ARG_TYPE` is `Code::INVALID_ARG_TYPE`,
+//! whose text is `"ERR_INVALID_ARG_TYPE"`.
 
-/// Declares each code as a constant whose text is `ERR_` and its name.
+/// Declares the `Code` enum and a `codes::` constant for each code.
 macro_rules! codes {
     ($($(#[$attribute:meta])* $name:ident),* $(,)?) => {
-        $($(#[$attribute])* pub(crate) const $name: &str = concat!("ERR_", stringify!($name));)*
+        /// A Node error code. Its text is `as_str`, written into the JavaScript error.
+        // Brotli's decoder names keep their leading underscore, as Node's codes do.
+        #[allow(non_camel_case_types)]
+        #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+        pub(crate) enum Code {
+            $($(#[$attribute])* $name,)*
+        }
+
+        impl Code {
+            /// Every code, in declaration order.
+            pub(crate) const ALL: &'static [Code] = &[$($(#[$attribute])* Code::$name,)*];
+
+            /// The code's text, such as `ERR_INVALID_ARG_TYPE`.
+            pub(crate) const fn as_str(self) -> &'static str {
+                match self {
+                    $($(#[$attribute])* Self::$name => concat!("ERR_", stringify!($name)),)*
+                }
+            }
+        }
+
+        $($(#[$attribute])* pub(crate) const $name: Code = Code::$name;)*
     };
 }
 
 codes! {
+    _ERROR_FORMAT_EXUBERANT_NIBBLE,
+    _ERROR_FORMAT_RESERVED,
+    _ERROR_FORMAT_EXUBERANT_META_NIBBLE,
+    _ERROR_FORMAT_SIMPLE_HUFFMAN_ALPHABET,
+    _ERROR_FORMAT_SIMPLE_HUFFMAN_SAME,
+    _ERROR_FORMAT_CL_SPACE,
+    _ERROR_FORMAT_HUFFMAN_SPACE,
+    _ERROR_FORMAT_CONTEXT_MAP_REPEAT,
+    _ERROR_FORMAT_BLOCK_LENGTH_1,
+    _ERROR_FORMAT_BLOCK_LENGTH_2,
+    _ERROR_FORMAT_TRANSFORM,
+    _ERROR_FORMAT_DICTIONARY,
+    _ERROR_FORMAT_WINDOW_BITS,
+    _ERROR_FORMAT_PADDING_1,
+    _ERROR_FORMAT_PADDING_2,
+    _ERROR_FORMAT_DISTANCE,
+    _ERROR_FORMAT_BLOCK_SWITCH,
+    _ERROR_DICTIONARY_NOT_SET,
+    _ERROR_INVALID_ARGUMENTS,
+    _ERROR_ALLOC_CONTEXT_MODES,
+    _ERROR_ALLOC_TREE_GROUPS,
+    _ERROR_ALLOC_CONTEXT_MAP,
+    _ERROR_ALLOC_RING_BUFFER_1,
+    _ERROR_ALLOC_RING_BUFFER_2,
+    _ERROR_ALLOC_BLOCK_TYPE_TREES,
+    _ERROR_UNREACHABLE,
     ACCESS_DENIED,
     AMBIGUOUS_ARGUMENT,
     ARG_NOT_ITERABLE,
@@ -133,6 +180,7 @@ codes! {
     IMPORT_ATTRIBUTE_TYPE_INCOMPATIBLE,
     INCOMPATIBLE_OPTION_PAIR,
     INTERNAL_ASSERTION,
+    INVALID,
     INVALID_ADDRESS,
     INVALID_ADDRESS_FAMILY,
     INVALID_ARG_TYPE,

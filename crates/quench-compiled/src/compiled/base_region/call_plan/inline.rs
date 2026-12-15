@@ -64,7 +64,7 @@ pub struct Callee<'f> {
     /// The Stable fact the callee register's by-name read took: the global cell holding `identity`.
     pub stable: Option<GlobalFact>,
     /// The callee's feedback (`Feedback`), which its rows carry as the site's own.
-    pub feedback: &'f Feedback,
+    pub feedback: std::rc::Rc<Feedback>,
     /// The address and length of the closure's own capture slots (its environment's dense run), which
     /// the site's proof fixes with `identity`: a depth-0 capture read is a read of one slot's address.
     pub captures: (usize, usize),
@@ -107,7 +107,7 @@ impl Context {
 
     /// Keeps the windows planned from now on above `register`, which the site holds across its callee's rows.
     pub fn above(&mut self, register: Register) {
-        self.top = self.top.max(u32::from(register) + 1);
+        self.top = self.top.max(u32::from(register.raw()) + 1);
     }
 
     fn reserve(&mut self, bytecodes: usize) {
@@ -139,7 +139,7 @@ pub enum Refused {
 }
 
 /// What proves a call runs the function its site was stitched for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq)]
 pub enum Proof {
     /// The global cell holding it, which a change of retires the code.
     Held(GlobalFact),
@@ -173,7 +173,7 @@ pub struct InlineSite {
     /// (`Vm::body_inlined_activation_in_lane`).
     pub frame: InlinedCall,
     /// The callee's feedback (`Feedback`), by its PC, which the stitch keeps for the frame.
-    pub feedback: Feedback,
+    pub feedback: std::rc::Rc<Feedback>,
 }
 
 /// The first reason `callee` does not inline at `shape`: the call site's, then the callee's own, then its opcodes'.
@@ -250,7 +250,7 @@ fn callee_refusal(shape: &CallShape, facts: &DirectFacts, callee: &Callee) -> Op
             Refused::Unfold(unfold::Refused::Arguments),
         ),
         (
-            (0..callee.registers).any(|register| {
+            (0..callee.registers).map(Register::from_raw).any(|register| {
                 callee.live.is_live(0, register)
                     && callee.homes.iter().all(|(_, home)| *home != register)
             }),
@@ -366,8 +366,9 @@ impl InlineSite {
         context: &mut Context,
     ) -> Result<Self, Refused> {
         admit(shape, facts, callee, context)?;
-        let base = Register::try_from(context.top)
-            .map_err(|_| Refused::Unfold(unfold::Refused::Registers))?;
+        let base = Register::from_raw(
+            u16::try_from(context.top).map_err(|_| Refused::Unfold(unfold::Refused::Registers))?,
+        );
         let unfolded = unfold_at(callee, shape, base)?;
         let mut emitter = Emitter {
             callee,
@@ -384,7 +385,7 @@ impl InlineSite {
         let copies = emitter
             .aliases
             .iter()
-            .map(|(home, argument)| (base + *home, *argument))
+            .map(|(home, argument)| (base.offset(home.raw()), *argument))
             .collect();
         Ok(Self {
             shape: *shape,
@@ -404,7 +405,7 @@ fn unfold_at(
     shape: &CallShape,
     base: Register,
 ) -> Result<unfold::Unfolded, Refused> {
-    let site = unfold::Site {
+    let site = unfold::UnfoldSite {
         result: shape.result,
         this: shape.this,
         window: shape.window,

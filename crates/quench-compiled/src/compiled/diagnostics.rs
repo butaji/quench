@@ -2,6 +2,8 @@
 
 use super::*;
 
+pub use quench_runtime::trace::Diagnostics;
+
 /// With `QUENCH_TRACE=perf-map`, names each function's code (`kind-index`) in `/tmp/perf-PID.map`
 /// and writes the code to `/tmp/quench-jit-PID-BASE.bin` for disassembly at `BASE` (diagnostics).
 pub(super) fn write_perf_map(
@@ -10,7 +12,7 @@ pub(super) fn write_perf_map(
     bytes: &[u8],
     spans: &[(usize, usize, usize)],
 ) {
-    if !quench_runtime::trace::Channel::PerfMap.on() {
+    if !quench_runtime::trace::Trace::PerfMap.on() {
         return;
     }
     use std::io::Write;
@@ -31,7 +33,7 @@ pub(super) fn write_perf_map(
 /// instruction-level profiles to native code.
 #[quench_macros::test_visible]
 pub(super) fn native_dump_directory() -> Option<&'static std::path::Path> {
-    quench_runtime::trace::Channel::JitDump
+    quench_runtime::trace::Trace::JitDump
         .value()
         .map(std::path::Path::new)
 }

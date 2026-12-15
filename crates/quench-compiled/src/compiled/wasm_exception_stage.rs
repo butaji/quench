@@ -30,20 +30,25 @@ use quench_runtime::staged::wasm_exception::{Exception, PayloadType};
 use quench_runtime::staged::wasm_gc_rules::{self as rules, BITS_SECTION, WORD};
 use quench_runtime::wasm::conversion::ScalarConversionOperator as Conversion;
 use quench_runtime::wasm::tag::ExceptionInput;
+use quench_runtime::bytecode::Register;
 
 /// The value operands an exception construction reads: its payload registers of its window. The
 /// tag is the window's first register, which holds the tag binding (`Slot::Binding`), not a value.
 /// `None` for any other operation.
-pub fn reads(instruction: WideInstruction) -> Option<Vec<u16>> {
+pub fn reads(instruction: WideInstruction) -> Option<Vec<Register>> {
     if Exception::of(instruction.op()) != Some(Exception::New) {
         return None;
     }
     let window = instruction.register_window();
-    Some((window.base + ExceptionInput::Payload as u16..window.base + window.count).collect())
+    Some(
+        (window.base.raw() + ExceptionInput::Payload as u16..window.base.raw() + window.count)
+            .map(Register::from_raw)
+            .collect(),
+    )
 }
 
 /// The flag that `register` holds a reference (`Kind::Reference`) in `state`.
-fn holds_reference(state: &AnalysisState, registers: u16, register: u16) -> Option<()> {
+fn holds_reference(state: &AnalysisState, registers: u16, register: Register) -> Option<()> {
     (value_kind(state.get(register, registers)?)? == Kind::Reference).then_some(())
 }
 
@@ -67,19 +72,19 @@ impl Analysis<'_> {
                 for register in reads(instruction)? {
                     value_kind(state.get(register, registers)?)?;
                 }
-                state.set(instruction.a(), registers, Slot::Value(Kind::Reference))
+                state.set(instruction.register_a(), registers, Slot::Value(Kind::Reference))
             }
             Exception::Match => {
-                holds_reference(state, registers, instruction.b())?;
-                holds_reference(state, registers, instruction.c())?;
-                state.set(instruction.a(), registers, Slot::Value(Kind::I32))
+                holds_reference(state, registers, instruction.register_b())?;
+                holds_reference(state, registers, instruction.register_c())?;
+                state.set(instruction.register_a(), registers, Slot::Value(Kind::I32))
             }
             Exception::Payload => {
-                holds_reference(state, registers, instruction.b())?;
+                holds_reference(state, registers, instruction.register_b())?;
                 let ty = PayloadType::of_code(instruction.c())?;
-                state.set(instruction.a(), registers, Slot::Value(payload_kind(ty)))
+                state.set(instruction.register_a(), registers, Slot::Value(payload_kind(ty)))
             }
-            Exception::ThrowRef => holds_reference(state, registers, instruction.a()),
+            Exception::ThrowRef => holds_reference(state, registers, instruction.register_a()),
         }
     }
 }
@@ -241,13 +246,13 @@ impl Emitter<'_, '_> {
         let status = rules::call_leaf(self.machine(), target, &[context, tag, address, count, out]);
         self.propagate(status);
         let bits = rules::load_word(self.machine(), Width::I64, MemFlagsData::trusted(), out, 0);
-        self.write(instruction.a(), Kind::Reference, bits);
+        self.write(instruction.register_a(), Kind::Reference, bits);
     }
 
     /// The catch's test as `exception_match_callout`: the flag is written as an i32.
     fn exception_match(&mut self, instruction: WideInstruction) {
-        let exception = self.read(instruction.b(), Kind::Reference);
-        let tag = self.read(instruction.c(), Kind::Reference);
+        let exception = self.read(instruction.register_b(), Kind::Reference);
+        let tag = self.read(instruction.register_c(), Kind::Reference);
         let slot = self
             .body
             .core
@@ -264,13 +269,13 @@ impl Emitter<'_, '_> {
         self.propagate(status);
         let bits = rules::load_word(self.machine(), Width::I64, MemFlagsData::trusted(), out, 0);
         let flag = self.convert(Conversion::WrapI64, bits);
-        self.write(instruction.a(), Kind::I32, flag);
+        self.write(instruction.register_a(), Kind::I32, flag);
     }
 
     /// The payload read as `exception_payload_callout`: the word the payload holds, written with the
     /// kind of its type, through the raised path like any call.
     fn exception_payload(&mut self, instruction: WideInstruction) {
-        let exception = self.read(instruction.b(), Kind::Reference);
+        let exception = self.read(instruction.register_b(), Kind::Reference);
         let index = self.constant(Width::I64, i64::from(instruction.imm()));
         let code = self.constant(Width::I64, i64::from(instruction.c()));
         let slot = self
@@ -293,13 +298,13 @@ impl Emitter<'_, '_> {
             Kind::I32 => self.convert(Conversion::WrapI64, bits),
             Kind::I64 | Kind::Reference => bits,
         };
-        self.write(instruction.a(), kind, value);
+        self.write(instruction.register_a(), kind, value);
     }
 
     /// `throw_ref`: the callout always raises, so its status takes the raised path: a covering
     /// handler catches it, else the activation leaves with it.
     fn exception_throw(&mut self, instruction: WideInstruction) {
-        let exception = self.read(instruction.a(), Kind::Reference);
+        let exception = self.read(instruction.register_a(), Kind::Reference);
         let context = self.body.core.context;
         let target = crate::compiled::slow_paths::EngineSlowPath::ExceptionThrow;
         let status = rules::call_leaf(self.machine(), target, &[context, exception]);

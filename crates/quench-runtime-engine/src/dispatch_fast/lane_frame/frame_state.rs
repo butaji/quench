@@ -37,9 +37,9 @@ macro_rules! vacant_frame {
             memory: None,
             memories: None,
             element_span: None,
+            rests_ordinary: false,
             vectors: None,
             reads: Reads::NONE,
-            window: None,
             plan: None,
             local_object: None,
             geometry: None,
@@ -60,7 +60,7 @@ macro_rules! vacant_frame {
     };
 }
 
-impl<const ACC: u8> LaneFrame<ACC> {
+impl<const ACC: u8, const MODE: u8> LaneFrame<ACC, MODE> {
     /// A frame for an operation that reads no `this`.
     #[inline(always)]
     pub(crate) fn new(registers: Registers, view: Carried) -> Self {
@@ -99,7 +99,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
         self
     }
 
-    /// A frame that may read and write the activation's local slots.
+    /// A frame that may read and write the activation's local slots: its frame's `len` live locals.
     #[inline(always)]
     pub(super) fn with_locals(
         registers: Registers,
@@ -112,18 +112,46 @@ impl<const ACC: u8> LaneFrame<ACC> {
             registers,
             view,
             this,
-            locals: Some((locals, len)),
+            locals: Some(LocalSlots { first: locals, len }),
             host: None,
             captures: None,
             decisions: None,
             ..Self::new(registers, view)
         }
     }
+
+    /// A frame whose local slots are the window's, from `first` (`LocalSlots::UNBOUNDED`).
+    #[inline(always)]
+    pub(super) fn with_window_locals(
+        registers: Registers,
+        view: Carried,
+        first: *mut Value,
+    ) -> Self {
+        Self {
+            locals: Some(LocalSlots {
+                first,
+                len: LocalSlots::UNBOUNDED,
+            }),
+            ..Self::new(registers, view)
+        }
+    }
+
+    /// The address of local `slot` of the running activation, the one addressing of the local rows: a window's
+    /// or a Wasm activation's slot, or a frame's live local. `None` past a frame's locals.
+    #[inline(always)]
+    pub(super) fn local_slot(&self, slot: u16) -> Option<*mut Value> {
+        let LocalSlots { first, len } = self.locals?;
+        if usize::from(slot) >= len {
+            return None;
+        }
+        // SAFETY: `slot` is inside the activation's local slots: the window holds them, or `len` bounds a frame's.
+        Some(unsafe { first.add(usize::from(slot)) })
+    }
 }
 
 /// The field reads a planned named read runs over the running lane's record: the cached read of
 /// a site, the private field of a record, and the private store.
-impl<const ACC: u8> LaneFrame<ACC> {
+impl<const ACC: u8, const MODE: u8> LaneFrame<ACC, MODE> {
     /// The value of `register` as a row reads it (`Frame::read`), typed: a proven int32 operand
     /// (`operands_int`) is its value half re-tagged as a constant, so the staged row's tag tests fold;
     /// the carried accumulator stands for field B, the one register a single-operand row reads, and a
@@ -318,7 +346,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
     ) -> Option<Value> {
         let slot = crate::dispatch_fast::field_activations::private_field_slot_at_in_lane(cx, site, code, object, atom)?;
         let vm = unsafe { vm(cx) };
-        vm.heap_reads().property_get(vm.object_data(object)?, slot)
+        vm.heap_reads().property_get(vm.object_data(object)?, slot.index())
     }
 }
 
@@ -375,8 +403,8 @@ pub(super) fn carried_value<const ACC: u8>(
     accumulated: u16,
     register: Register,
 ) -> Value {
-    if register != accumulated {
+    if register.raw() != accumulated {
         return registers.get(register);
     }
-    read::<ACC, ACC_B>(registers, register, view)
+    read::<ACC, ACC_B>(registers, register.raw(), view)
 }

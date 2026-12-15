@@ -14,7 +14,7 @@ impl super::super::atoms::AtomPrefix for ReplayAtoms<'_> {
     }
 
     fn name(&self, atom: Atom) -> &str {
-        &self.table[atom as usize]
+        &self.table[atom.index()]
     }
 
     fn find(&self, name: &str) -> Option<Atom> {

@@ -1,5 +1,6 @@
 use crate::heap::ProtoLink;
 use std::cmp::Ordering;
+use quench_edge::ShapeId;
 
 impl Vm {
     pub(super) fn compare_relational(
@@ -48,7 +49,7 @@ impl Vm {
                 return Some(result);
             }
             if p.key_rule == crate::bytecode::KeyRule::TypedValue {
-                return Some(Err(self.type_error(p, "attempt to compare values".into())));
+                return Some(Err(self.expected_error(p, Expected::AttemptToCompareValues)));
             }
         }
         None
@@ -84,9 +85,7 @@ impl Vm {
         object: Value,
         key: Value,
     ) -> Result<bool, JsError> {
-        if !self.is_object_like(object) {
-            return Err(self.type_error(p, "right-hand side of 'in' is not an object".into()));
-        }
+        self.require_object(p, object, Expected::RightHandSideOfInIsNotAnObject)?;
         // Array elements live outside the ordinary property table. Resolve both dense and
         // sparse own elements directly, and avoid creating an atom for every absent index
         // when the array and its prototype chain provably have no property there. This is
@@ -152,7 +151,7 @@ impl Vm {
                 return vm.has_property_key(p, target, key);
             }
             if !vm.is_function(trap) {
-                return Err(vm.type_error(p, "proxy has trap is not callable".into()));
+                return Err(vm.expected_error(p, Expected::ProxyHasTrapIsNotCallable));
             }
             let result = vm.call_value(p, trap, handler, &[target, key])?;
             if vm.truthy(result) {
@@ -289,16 +288,12 @@ impl Vm {
         }
         let _stack = self.enter_stack()?;
         self.with_call_roots([value, constructor], |vm| {
-            if !vm.is_object_like(constructor) {
-                return Err(
-                    vm.type_error(p, "right-hand side of 'instanceof' is not an object".into())
-                );
-            }
+            vm.require_object(p, constructor, Expected::RightHandSideOfInstanceofIsNotAnObject)?;
             if let Some(has_instance) = vm.well_known_symbols.get(WellKnownSymbol::HasInstance) {
                 let method = vm.get_index(p, constructor, has_instance)?;
                 if !method.is_undefined() && !method.is_null() {
                     if !vm.is_function(method) {
-                        return Err(vm.type_error(p, "@@hasInstance is not callable".into()));
+                        return Err(vm.expected_error(p, Expected::HasInstanceIsNotCallable));
                     }
                     let result = vm.call_value(p, method, constructor, &[value])?;
                     return Ok(vm.truthy(result));
@@ -306,7 +301,7 @@ impl Vm {
             }
             if !vm.is_function(constructor) {
                 return Err(
-                    vm.type_error(p, "right-hand side of 'instanceof' is not callable".into())
+                    vm.expected_error(p, Expected::RightHandSideOfInstanceofIsNotCallable)
                 );
             }
             vm.ordinary_has_instance(p, constructor, value)
@@ -441,11 +436,11 @@ pub(super) fn compare_bigint_values(
 
 /// The `Vm::instanceof_constructor_layouts` entry a constructor of `shape` takes.
 #[inline]
-pub(super) fn instanceof_layout_index(shape: u32) -> usize {
-    shape as usize % INSTANCEOF_CONSTRUCTOR_LAYOUTS
+pub(super) fn instanceof_layout_index(shape: ShapeId) -> usize {
+    shape.index() % INSTANCEOF_CONSTRUCTOR_LAYOUTS
 }
 
-/// The `Vm::instanceof_inheriting_holders` entry of `holder`, by its cell.
+/// The `Vm::instanceof_inheriting_holders` entry of `holder`, by its value.
 #[inline(always)]
 fn instanceof_holder_index(holder: Value) -> usize {
     holder

@@ -308,6 +308,17 @@ const _:
     quench_runtime::vm::engine_calls::signatures::quench_engine_fn_retire_running_lane_context =
     quench_engine_fn_retire_running_lane_context;
 #[unsafe(no_mangle)]
+fn quench_engine_fn_retire_read_memos(memos: &mut Vec<quench_runtime::vm::engine_types::ReadMemo>) {
+    crate::dispatch_fast::retire_read_memos(memos)
+}
+const _: quench_runtime::vm::engine_calls::signatures::quench_engine_fn_retire_read_memos = quench_engine_fn_retire_read_memos;
+#[unsafe(no_mangle)]
+fn quench_engine_fn_retire_linked_calls(calls: &mut Vec<quench_runtime::vm::engine_types::LinkedCall>) {
+    crate::dispatch_fast::retire_linked_calls(calls)
+}
+const _: quench_runtime::vm::engine_calls::signatures::quench_engine_fn_retire_linked_calls =
+    quench_engine_fn_retire_linked_calls;
+#[unsafe(no_mangle)]
 fn quench_engine_fn_names_dead_callee(
     inlined: &[InlinedCall],
     direct: &[DirectCallee],
@@ -317,15 +328,6 @@ fn quench_engine_fn_names_dead_callee(
 }
 const _: quench_runtime::vm::engine_calls::signatures::quench_engine_fn_names_dead_callee =
     quench_engine_fn_names_dead_callee;
-#[unsafe(no_mangle)]
-fn quench_engine_fn_candidate_rejection_reason(
-    program: &ResidualProgram,
-    function_id: u32,
-) -> &'static str {
-    crate::js_compiled::candidate_rejection_reason(program, function_id)
-}
-const _: quench_runtime::vm::engine_calls::signatures::quench_engine_fn_candidate_rejection_reason =
-    quench_engine_fn_candidate_rejection_reason;
 #[unsafe(no_mangle)]
 fn quench_engine_fn_settle_name_record(view: &LaneView, pc: usize, op: Op, lands: bool) {
     crate::dispatch_fast::name_probe::settle_name_record(view, pc, op, lands)
@@ -370,7 +372,7 @@ fn quench_engine_vm_restore_native_snapshot(
     bytes: quench_runtime::KeptBytes,
     native: &NativeJsProgram,
     read_host: Box<
-        dyn FnOnce(&mut dyn Host, &mut quench_runtime::SnapshotReader<'_, '_>) -> Result<(), String>
+        dyn FnOnce(&mut dyn Host, &mut quench_runtime::snapshot::Reader<'_>) -> quench_runtime::snapshot::SnapshotResult<()>
             + '_,
     >,
 ) -> Result<(), JsError> {

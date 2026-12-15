@@ -1,6 +1,7 @@
 //! The `dgram` prototype and module objects: the handle-method table, `build` and the exports.
 
 use super::*;
+use crate::modules::event_target_shared_vm::{Attrs, FunctionName, Key, Member, Method, MethodData, install_members};
 
 const PROTOTYPE_METHODS: [(&str, crate::host::shared_vm::MarkedOperation); 26] = [
     (
@@ -131,16 +132,20 @@ pub(super) fn build(c: &mut Context<'_>) -> Outcome {
     c.set_prototype_rooted(prototype, emitter_prototype)?;
     c.set_prototype_rooted(socket, emitter)?;
     methods(c, prototype, &PROTOTYPE_METHODS)?;
-    let dispose = c.host_function_named(
-        crate::host::shared_vm::operation!("dgramAsyncDispose"),
-        "[Symbol.asyncDispose]",
-    )?;
     let key = crate::modules::fs_shared_vm::classes::well_known_symbol(
         c,
         "asyncDispose",
         "nodejs.asyncDispose",
     )?;
-    c.define_data_property_rooted(prototype, key, dispose, true, false, true)?;
+    let dispose = Member::Method(
+        Method::keyed(
+            Key::Rooted(key),
+            crate::host::shared_vm::marked_operation!("dgramAsyncDispose"),
+            MethodData::Plain,
+        )
+        .with_function_name(FunctionName::Exact("[Symbol.asyncDispose]")),
+    );
+    install_members(c, prototype, &[dispose], Attrs::HIDDEN, &[])?;
     put(c, holder, "Socket", socket)?;
     Ok(holder)
 }

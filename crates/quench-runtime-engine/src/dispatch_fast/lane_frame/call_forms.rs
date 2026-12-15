@@ -213,7 +213,7 @@ fn plain_window_entry(
 fn call_window_of(r: Registers, i: &LaneInstruction) -> *const Value {
     // SAFETY: the record's window of `r` holds its values.
     unsafe {
-        r.0.add(usize::from(ImmediateLayout::call_window_base(i.imm())))
+        r.0.add(ImmediateLayout::call_window_base(i.imm()).index())
             .cast_const()
     }
 }
@@ -350,14 +350,14 @@ sharded_handler! { script_handler, returning_row_shards, returning_row_handler, 
         let fields = LaneFields::<OP, FLAG_COMPLETING>(i);
         // A superinstruction's pair decodes from its parts in the program's table (`super_parts_in_lane`).
         let decoded = if const { quench_runtime::staged::super_const_array_family(LaneFields::<OP>::OPCODE) } {
-            Operation::decode_literal_with(quench_runtime::staged::Fields::wide(fields), unsafe { crate::dispatch_fast::super_parts_in_lane(cx, i.imm() as usize) }, ())
+            Operation::decode_literal_with(quench_runtime::staged::Fields::wide(fields), unsafe { crate::dispatch_fast::super_parts_in_lane(cx, i.imm() as usize) }, || ())
         } else {
             Operation::decode(quench_runtime::staged::Fields::wide(fields), quench_runtime::staged::DecodeContext::EMPTY)
         };
         let Some(operation) = decoded else {
             sibling!(const { protocol_miss(MISS) }.dispatch(), r, ip, view)
         };
-        let mut stage = Concrete::new(std::ptr::null());
+        let mut stage = read_stage(cx);
         let mut frame = row_frame::<OP, ACC_NONE, FLAG_UNREAD>(cx, r, ip, i, view);
         match step_row::<OP, _>(&mut stage, &mut frame, operation) {
             Step::Value(value) => {

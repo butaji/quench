@@ -7,9 +7,8 @@
 //! installs them before compiling. A file's facts depend on the files it imports too, so a
 //! cached answer can be stale; a stale fact costs a fallback at entry, never a wrong result.
 //!
-//! Opt-in: `QUENCH_TS_CHECKER=<worker binary>`. `QUENCH_TS_FACTS_DIR` sets the cache folder
-//! (default `$XDG_CACHE_HOME/quench/ts-facts`, else `~/.cache/quench/ts-facts`), and
-//! `QUENCH_TS_CHECKER_WAIT=1` waits for the worker on a cache miss.
+//! Opt-in: `--ts-checker=<worker binary>`, chosen once by the CLI through `choose`. `--ts-facts-dir`
+//! sets the cache folder (default `$XDG_CACHE_HOME/quench/ts-facts`, else `~/.cache/quench/ts-facts`).
 
 mod protocol;
 
@@ -46,7 +45,6 @@ use std::sync::OnceLock;
 struct Checker {
     worker: PathBuf,
     facts: PathBuf,
-    wait: bool,
 }
 
 /// The user's cache directory (`XDG_CACHE_HOME` when non-empty, else `$HOME/.cache`).
@@ -57,24 +55,19 @@ fn cache_home() -> Option<PathBuf> {
         .or_else(|| set("HOME").map(|home| PathBuf::from(home).join(".cache")))
 }
 
-fn checker() -> Option<&'static Checker> {
-    static CHECKER: OnceLock<Option<Checker>> = OnceLock::new();
+static CHECKER: OnceLock<Option<Checker>> = OnceLock::new();
+
+/// Chooses the checker for this process: the worker binary, and the facts folder (`None` for the
+/// default). Returns false when a checker was already chosen or read.
+pub(crate) fn choose(worker: PathBuf, facts: Option<PathBuf>) -> bool {
+    let facts = facts.or_else(|| cache_home().map(|cache| cache.join("quench/ts-facts")));
     CHECKER
-        .get_or_init(|| {
-            let worker = PathBuf::from(
-                std::env::var_os("QUENCH_TS_CHECKER").filter(|value| !value.is_empty())?,
-            );
-            let facts = std::env::var_os("QUENCH_TS_FACTS_DIR")
-                .map(PathBuf::from)
-                .or_else(|| cache_home().map(|cache| cache.join("quench/ts-facts")))?;
-            let wait = quench_runtime::vm::switches::ts_checker_wait();
-            Some(Checker {
-                worker,
-                facts,
-                wait,
-            })
-        })
-        .as_ref()
+        .set(facts.map(|facts| Checker { worker, facts }))
+        .is_ok()
+}
+
+fn checker() -> Option<&'static Checker> {
+    CHECKER.get_or_init(|| None).as_ref()
 }
 
 /// Install the checked parameter types of the TypeScript file at `path` for `compiled`, the
@@ -97,13 +90,10 @@ pub(crate) fn prepare(path: &Path, compiled: &str, body: Range<usize>, disk_offs
     let Some(sites) = quench_runtime::Engine::typescript_parameter_sites(text) else {
         return;
     };
-    if sites.is_empty()
-        || ask(checker, &path, &facts, text, &sites, disk_offset_utf16).is_err()
-        || !checker.wait
-    {
+    if sites.is_empty() {
         return;
     }
-    install(&facts, compiled, body.start as u32);
+    let _started = ask(checker, &path, &facts, text, &sites, disk_offset_utf16);
 }
 
 fn version_key(path: &Path, text: &str) -> u64 {
@@ -153,8 +143,8 @@ fn install(facts: &Path, compiled: &str, shift: u32) -> bool {
     true
 }
 
-/// Start a worker that writes `facts` for `sites` of `text`, the file's text from
-/// `disk_offset_utf16`; waits for it when the checker is set to.
+/// Start a detached worker that writes `facts` for `sites` of `text`, the file's text from
+/// `disk_offset_utf16`. The worker is not waited for.
 fn ask(
     checker: &Checker,
     path: &Path,
@@ -182,9 +172,6 @@ fn ask(
     let mut input = child.stdin.take().ok_or(std::io::ErrorKind::BrokenPipe)?;
     writeln!(input, "{request}")?;
     drop(input);
-    if checker.wait {
-        child.wait()?;
-    }
     Ok(())
 }
 

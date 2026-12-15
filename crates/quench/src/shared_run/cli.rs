@@ -144,6 +144,13 @@ fn image_status(
 
 /// Runs the selected entry on an engine under the JIT mode the command line chose.
 fn run_selected(mut scan: CliScan, input: SharedInput) -> Result<ExitCode, String> {
+    quench_runtime::experiments::choose(scan.experiments)
+        .map_err(|_| "development experiments were fixed before the command line".to_owned())?;
+    if let Some(worker) = scan.ts_checker.take() {
+        if !crate::host::ts_checker::choose(worker, scan.ts_facts_dir.take()) {
+            return Err("the TypeScript checker was fixed before the command line".to_owned());
+        }
+    }
     let executable = executable_path().map_err(|error| error.to_string())?;
     let mut argv = vec![executable.to_string_lossy().into_owned()];
     argv.append(&mut scan.guest_arguments);

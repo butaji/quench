@@ -67,15 +67,15 @@ impl InlinedCall {
         (0..self.arguments.min(callee.params)).filter_map(move |argument| {
             callee
                 .parameter_registers
-                .map(|base| base + argument)
+                .map(|base| base.offset(argument))
                 .or_else(|| callee.promoted_register(argument))
-                .map(|register| (self.base + register, self.window + argument))
+                .map(|register| (self.base.offset(register.raw()), self.window.offset(argument)))
         })
     }
 
     /// The parent's register 0: the caller's, or the enclosing callee's.
     pub fn parent_base(&self, frames: &[InlinedCall]) -> Register {
-        self.parent.map_or(0, |parent| frames[parent].base)
+        self.parent.map_or(Register::from_raw(0), |parent| frames[parent].base)
     }
 }
 
@@ -148,7 +148,7 @@ const MAX_INLINING_DEPTH: usize = 5;
 fn call_length(alternatives: &[InlinedPlan]) -> u32 {
     alternatives
         .iter()
-        .map(|callee| 1 + callee.plan.length(false))
+        .map(|callee| 1 + callee.plan.length(UnitRole::Callee))
         .sum()
 }
 
@@ -172,7 +172,7 @@ fn renamable(instruction: WideInstruction) -> bool {
             let plain = if super::osr_loop::inlined_returning(instruction) {
                 WideInstruction::new(
                     instruction.op(),
-                    instruction.result_register(),
+                    instruction.result_register().raw(),
                     instruction.b(),
                     instruction.c(),
                     instruction.imm(),
@@ -180,7 +180,7 @@ fn renamable(instruction: WideInstruction) -> bool {
             } else {
                 instruction
             };
-            super::osr_loop::renamed(plain, &|register| register, 0, &|target| Some(target))
+            super::osr_loop::renamed(plain, &|register| register, Register::from_raw(0), &|target| Some(target))
                 .is_some()
         }
     }
@@ -214,7 +214,7 @@ fn decoded(function: &Function) -> Vec<WideInstruction> {
 }
 
 /// A function's code as the unit splices it: per PC, the call it inlines there, if any.
-struct Plan {
+struct SplicePlan {
     code: Vec<WideInstruction>,
     /// Per PC, the callees its call inlines, as a switch on the callee; empty for none.
     calls: Vec<Vec<InlinedPlan>>,
@@ -230,35 +230,51 @@ struct InlinedPlan {
     target: CallTarget,
     recovery: CallRecovery,
     /// The callee's register 0 in the unit.
-    base: u32,
+    base: Register,
     registers: u16,
-    plan: Plan,
+    plan: SplicePlan,
 }
 
-impl Plan {
-    /// The unit PCs the function takes where `root` keeps its own instructions; an inlined
-    /// callee's completions add their moves and jumps.
-    fn length(&self, root: bool) -> u32 {
-        self.lengths(root).sum()
+/// The role of a spliced body in its unit: `Root` is the unit's own function, which keeps its
+/// instructions where no call is inlined; `Callee` is an inlined body, whose completions are the
+/// moves and jumps that return to its call.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum UnitRole {
+    Root,
+    Callee,
+}
+
+impl UnitRole {
+    /// The role of the body in `frame`: the unit's root when no frame is named.
+    fn of_frame(frame: Option<usize>) -> Self {
+        if frame.is_none() { Self::Root } else { Self::Callee }
+    }
+}
+
+impl SplicePlan {
+    /// The unit PCs the function takes in `role`; an inlined callee's completions add their moves
+    /// and jumps.
+    fn length(&self, role: UnitRole) -> u32 {
+        self.lengths(role).sum()
     }
 
     /// The unit PCs each instruction takes, in order.
-    fn lengths(&self, root: bool) -> impl Iterator<Item = u32> + '_ {
+    fn lengths(&self, role: UnitRole) -> impl Iterator<Item = u32> + '_ {
         self.code
             .iter()
             .zip(&self.calls)
             .enumerate()
             .map(move |(pc, (instruction, calls))| match calls.as_slice() {
-                [] if root => 1,
+                [] if role == UnitRole::Root => 1,
                 [] => completion_length(*instruction),
-                alternatives => call_length(alternatives) + u32::from(self.keeps_call(pc, root)),
+                alternatives => call_length(alternatives) + u32::from(self.keeps_call(pc, role)),
             })
     }
 
     /// Whether the caller's call at `pc` keeps its own `Call` after its last alternative, which
     /// a callee none of several alternatives matched takes, not a leave of the unit.
-    fn keeps_call(&self, pc: usize, root: bool) -> bool {
-        root && self.calls[pc].len() > 1 && self.through_call[pc].is_none()
+    fn keeps_call(&self, pc: usize, role: UnitRole) -> bool {
+        role == UnitRole::Root && self.calls[pc].len() > 1 && self.through_call[pc].is_none()
     }
 }
 
@@ -268,7 +284,7 @@ struct Planner<'t, 'f> {
     body: &'t dyn Fn(u32) -> Option<&'f Function>,
     registers: u32,
     budget: usize,
-    /// The longest callee body one call inlines (`LaneBody::max_inlined_instructions`).
+    /// The longest callee body one call inlines (`LaneBodyTunables::max_inlined_instructions`).
     max_inlined: usize,
     /// The loop trip counts the caller's run observed, by function and loop header.
     trips: &'t dyn Fn(u32, u32) -> Option<u64>,
@@ -288,7 +304,7 @@ impl Planner<'_, '_> {
         mut code: Vec<WideInstruction>,
         strict: bool,
         depth: usize,
-    ) -> Plan {
+    ) -> SplicePlan {
         let mut blocked = false;
         let mut through_call = vec![None; code.len()];
         let mut called = Vec::new();
@@ -309,7 +325,7 @@ impl Planner<'_, '_> {
         for (pc, call) in called {
             code[pc] = call;
         }
-        Plan {
+        SplicePlan {
             code,
             calls,
             blocked,
@@ -379,10 +395,10 @@ impl Planner<'_, '_> {
             .into_iter()
             .find_map(CallTarget::through)?;
         let call = super::meaning_compiled::call_record(
-            instruction.a(),
-            instruction.register_c(),
-            base,
-            ImmediateLayout::call_immediate(base + 1, count - 1, false, false),
+            Register::from_raw(instruction.a()),
+            instruction.register_c().raw(),
+            base.raw(),
+            ImmediateLayout::call_immediate(base.offset(1), count - 1, false, false),
         );
         Some((call, (instruction.register_b(), through)))
     }

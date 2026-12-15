@@ -1,4 +1,5 @@
 //! The contexts a function's compilation reads beyond its own syntax, and the call that replays each.
+use crate::bytecode::Enclosure;
 use super::*;
 
 /// Where a function declaration or expression is made: everything its compilation reads
@@ -27,7 +28,7 @@ pub(crate) struct ArrowContext {
     pub(in crate::compile) super_home: bool,
     pub(in crate::compile) super_home_atom: Option<Atom>,
     pub(in crate::compile) inherited_strict: bool,
-    pub(in crate::compile) class_initializer: bool,
+    pub(in crate::compile) enclosure: Enclosure,
     pub(in crate::compile) lexical_this_atom: Option<Atom>,
     pub(in crate::compile) super_call_binds_this: bool,
     pub(in crate::compile) with_depth: u16,

@@ -15,6 +15,7 @@ use quench_runtime::staged::wasm_simd::Simd;
 use quench_runtime::staged::wasm_step::{Family, Step};
 use quench_runtime::wasm::memory::MemoryLoad;
 use quench_runtime::wasm::simd::SimdOperator;
+use quench_runtime::bytecode::Register;
 
 /// Each operator tag is the runtime's `SimdOperator` discriminant, checked at compile time: a
 /// reordered table fails the build here, not in a row.
@@ -123,8 +124,8 @@ fn operator(
     let (operator, _) = SimdOperator::from_selector(selector)?;
     let tag = operator as u32;
     let kind = kind_of(tag)?;
-    let (a, b, c) = (instruction.a(), instruction.b(), instruction.c());
-    let vector = |register: u16| vector_slot(world.registers, register);
+    let (a, b, c) = (instruction.register_a(), instruction.register_b(), instruction.register_c());
+    let vector = |register: Register| vector_slot(world.registers, register);
     let planned = match kind {
         codes::SIMD_MORE_TEST => vector_row((kind, tag), [slot(a), vector(b)]),
         codes::SIMD_MORE_SHIFT => vector_row((kind, tag), [vector(a), vector(b), slot(c)]),
@@ -144,8 +145,8 @@ fn load(instruction: WideInstruction, world: &World<'_>) -> Option<Vec<Planned>>
         vec![vector_row(
             (codes::SIMD_MORE_LOAD, tag),
             [
-                vector_slot(world.registers, instruction.a()),
-                slot(instruction.c()),
+                vector_slot(world.registers, instruction.register_a()),
+                slot(instruction.register_c()),
             ],
         )]
     })

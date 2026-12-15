@@ -14,8 +14,10 @@ impl PendingOsrRegion {
     ) -> bool {
         facts.hold_roots(&self.watch, self.facts.roots.clone());
         let watch: Rc<dyn quench_runtime::code_dependencies::DependentCode> = self.watch.clone();
-        self.facts.subscribe(&watch, facts)
-            && programs.subscribe_root_constants(&self.facts.root_programs(), &watch)
+        let mut stamps = quench_rows::Stamps::default();
+        self.facts.record(facts, &mut stamps)
+            && programs.record_root_constants(&self.facts.root_programs(), &mut stamps)
+            && facts.subscribe_stamps(stamps.as_slice(), &watch)
     }
 
     /// The watch a collection that frees any of the callees its code names retires, and those callees
@@ -71,6 +73,7 @@ impl PendingOsrRegion {
             roots,
             clif,
             rows,
+            certificate,
             code,
         } = lowered;
         let (mut facts, programs) = vm.fact_watch();
@@ -83,7 +86,7 @@ impl PendingOsrRegion {
         let Some(calls) = plan_calls(&mut self, plan, (stable, roots), &mut facts, programs) else {
             return Ok(OsrCompile::Stale);
         };
-        Ok(publish(*self, &code, clif.as_deref(), &rows, calls))
+        Ok(publish(*self, (code.as_slice(), certificate), clif.as_deref(), &rows, calls))
     }
 }
 
@@ -116,11 +119,10 @@ fn plan_calls(
     pending.facts.calls = LaneDependencies::of(std::iter::empty(), &calls.direct);
     facts.hold_roots(&pending.watch, pending.facts.roots.clone());
     let watch: Rc<dyn quench_runtime::code_dependencies::DependentCode> = pending.watch.clone();
-    (pending
-        .facts
-        .calls
-        .subscribe(&pending.facts.stable, &watch, facts)
-        && programs.subscribe_root_constants(&pending.facts.root_programs(), &watch))
+    let mut stamps = quench_rows::Stamps::default();
+    (programs.record_root_constants(&pending.facts.root_programs(), &mut stamps)
+        && pending.facts.calls.record(&pending.facts.stable, facts, &mut stamps)
+        && facts.subscribe_stamps(stamps.as_slice(), &watch))
     .then_some(calls)
 }
 
@@ -128,7 +130,7 @@ fn plan_calls(
 /// row table where native dumps are on.
 fn publish(
     pending: PendingOsrRegion,
-    code: &[u8],
+    (code, certificate): (&[u8], quench_rows::residual::Certificate),
     clif: Option<&str>,
     rows: &str,
     calls: CallCode,
@@ -138,6 +140,8 @@ fn publish(
         facts,
         crossing,
         resumes,
+        entry_facts,
+        proven_entry,
         ..
     } = pending;
     let Some((memory, entry)) = publish_body(code) else {
@@ -149,8 +153,11 @@ fn publish(
         code: memory,
         entry,
         facts,
+        certificate,
         crossing,
         resumes,
+        entry_facts,
+        proven_entry,
         calls,
         parked: std::cell::Cell::new(None),
         made: std::cell::Cell::new(false),

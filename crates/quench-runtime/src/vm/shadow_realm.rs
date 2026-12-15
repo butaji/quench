@@ -140,10 +140,7 @@ impl Vm {
             ..
         }) = self.heap.get(this)
         else {
-            return Err(self.type_error(
-                p,
-                "ShadowRealm.prototype.evaluate called on incompatible receiver".into(),
-            ));
+            return Err(self.expected_error(p, Expected::ShadowRealmPrototypeEvaluateCalledOnIncompatibleReceiver));
         };
         let (caller_global, realm_global) = (*caller_global, *realm_global);
         let evaluation_caller = self.realm.globals;
@@ -221,7 +218,7 @@ impl Vm {
             Ok(_) => {
                 let prior_global = self.switch_realm_global(caller_global);
                 let error =
-                    self.type_error(p, "ShadowRealm evaluation must return a primitive".into());
+                    self.expected_error(p, Expected::ShadowRealmEvaluationMustReturnAPrimitive);
                 self.switch_realm_global(prior_global);
                 Err(error)
             }
@@ -231,7 +228,7 @@ impl Vm {
                 }
                 let prior_global = self.switch_realm_global(caller_global);
                 let _ = error;
-                let error = self.type_error(p, "ShadowRealm evaluation threw an exception".into());
+                let error = self.expected_error(p, Expected::ShadowRealmEvaluationThrewAnException);
                 self.switch_realm_global(prior_global);
                 Err(error)
             }

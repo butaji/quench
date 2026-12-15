@@ -233,7 +233,9 @@ impl Vm {
                     .atoms
                     .iter()
                     .enumerate()
-                    .any(|(id, name)| !self.atom_units_equal_str(id as u32, name)))
+                    .any(|(id, name)| {
+                        !self.atom_units_equal_str(quench_runtime::bytecode::Atom::from_raw(id as u32), name)
+                    }))
         {
             return Err(JsError::validation(
                 "native script atom IDs do not match runtime namespace".into(),
@@ -249,8 +251,8 @@ impl Vm {
         native: &NativeJsProgram,
         read_host: impl FnOnce(
             &mut dyn Host,
-            &mut quench_runtime::SnapshotReader<'_, '_>,
-        ) -> Result<(), String>,
+            &mut quench_runtime::snapshot::Reader<'_>,
+        ) -> quench_runtime::snapshot::SnapshotResult<()>,
     ) -> Result<(), JsError> {
         self.check_execution_interrupt()?;
         self.restore_snapshot_state(bytes, Some(&native.program), read_host)

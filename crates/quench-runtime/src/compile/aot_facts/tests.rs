@@ -1,9 +1,10 @@
 //! Closed-world facts of small scripts: call targets, numbers, and the gate.
 
+use quench_rows::Lattice;
 use super::analyze;
 use crate::Engine;
 use crate::bytecode::ResidualProgram;
-use crate::typed_ir::Representation;
+use crate::typed_ir::Rep;
 
 fn program(source: &str) -> ResidualProgram {
     Engine::specialize(source, "aot-facts.js").unwrap()
@@ -66,7 +67,7 @@ fn an_int32_register_is_proven_int32() {
     let facts = analyze(&program);
     let id = program.function_named("n").unwrap();
     let numbers = facts.function_facts(id as u32).numbers();
-    assert!(numbers.is_some_and(|numbers| numbers.contains(&Some(Representation::Int32))));
+    assert!(numbers.is_some_and(|numbers| numbers.contains(&Some(Rep::Int32))));
 }
 
 #[test]

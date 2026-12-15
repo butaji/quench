@@ -166,7 +166,9 @@ impl Heap {
 
     /// Sets the stack data of an error object (`Object::set_stack_data`).
     pub(crate) fn set_object_stack_data(&mut self, value: Value, data: StackData) -> Option<()> {
-        self.with_object_extras(value, |object, extras, elements| object.set_stack_data(extras, elements, data))
+        let mut edge = self.object_mutation(value)?;
+        edge.set_stack_data(data);
+        Some(())
     }
 
     /// Sets a metatable's hooks (`Object::set_descriptor_hooks`).

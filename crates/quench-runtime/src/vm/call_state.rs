@@ -38,10 +38,11 @@ pub struct CallState {
         preshaped_receiver::LearnedReceiver,
         { preshaped_receiver::LEARNED_RECEIVER_ENTRIES },
     >,
-    /// Per learned entry, the watch its allocation edge holds (`Vm::edge_receiver`); forgotten
-    /// by every collection.
+    /// Per learned entry, the allocation edge it holds (`Vm::edge_receiver`): held on the
+    /// constructor's values, emptied at a write; forgotten by every collection.
     pub(super) receiver_edges: Box<
-        [Option<crate::heap::PrototypeValueWatch>; preshaped_receiver::LEARNED_RECEIVER_ENTRIES],
+        [Option<crate::vm::cache_dependents::HeldCache<()>>;
+            preshaped_receiver::LEARNED_RECEIVER_ENTRIES],
     >,
     // Weak identities; captured environments remain authoritative in function cells.
     pub(super) function_values: function_cache::FunctionValues,

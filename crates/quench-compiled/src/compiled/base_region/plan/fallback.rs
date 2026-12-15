@@ -21,7 +21,7 @@ pub(super) fn fallback_holes(
                 a_hole,
                 b_hole,
                 0,
-                quench_runtime::value::NarrowLayout::upper_words() as u64,
+                quench_runtime::value::narrow_upper_words() as u64,
             ]);
         }
         Heap::Field | Heap::TypedLength => [dst_hole, decoded.hole, 0],
@@ -30,7 +30,7 @@ pub(super) fn fallback_holes(
                 .instanceof
                 .map_or(0, |(_, fact)| u64::from(fact.link));
             [
-                dst_hole | a_hole << numeric::site_bits::SITE_OBJECT_AT,
+                site_object_hole(dst_hole, a_hole),
                 b_hole | link << numeric::site_bits::HELD_LINK_AT,
                 decoded.hole,
             ]

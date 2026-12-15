@@ -1,6 +1,7 @@
 //! JSON Web Key import and export: the members of RSA, EC, OKP and AKP keys.
 //! JWK strings are transient projections; decoded private components are owned by `Jwk`
 //! and scrubbed as soon as they are no longer needed.
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use super::super::crypto_asymmetric::Jwk;
 use super::*;
 
@@ -218,16 +219,35 @@ pub(crate) fn export_owned_jwk(
         .export_jwk_with_flags(allow_rsa_pss)
         .map_err(|e| native_error(c, e))?;
     let value = c.string_rooted(&jwk.kty);
-    define(c, target, "kty", value)?;
+    install_members(
+        c,
+        target,
+        &[
+            Member::Data(Key::Name("kty"), DataValue::Capture(0)),
+        ],
+        Attrs::ENUMERABLE,
+        &[value],
+    )?;
     if let Some(alg) = &jwk.alg {
         let value = c.string_rooted(alg);
-        define(c, target, "alg", value)?;
+        install_members(
+            c,
+            target,
+            &[
+                Member::Data(Key::Name("alg"), DataValue::Capture(0)),
+            ],
+            Attrs::ENUMERABLE,
+            &[value],
+        )?;
     }
     for name in jwk_export_member_names(&jwk.kty) {
         if *name == "crv" {
             if let Some(crv) = &jwk.crv {
                 let value = c.string_rooted(crv);
-                define(c, target, name, value)?;
+                {
+                    let member_key = c.string_rooted(name);
+                    install_members(c, target, &[Member::Data(Key::Rooted(member_key), DataValue::Capture(0))], Attrs::ENUMERABLE, &[value])?;
+                }
             }
         } else if let Some(bytes) = jwk.fields.get(*name) {
             define_base64_member(c, target, name, bytes)?;
@@ -260,7 +280,10 @@ fn define_base64_member(
     let mut text = crate::modules::buffer_codec::base64_encode(bytes, false, true);
     let value = c.string_rooted(&text);
     crate::modules::crypto_secret_material::cleanse(unsafe { text.as_bytes_mut() });
-    define(c, target, name, value)
+    {
+        let member_key = c.string_rooted(name);
+        install_members(c, target, &[Member::Data(Key::Rooted(member_key), DataValue::Capture(0))], Attrs::ENUMERABLE, &[value])
+    }
 }
 
 /// The RSA `oth` array: one object per additional prime, with its `r`, `d` and `t` members.
@@ -278,5 +301,13 @@ fn define_other_primes(
         values.push(item);
     }
     let value = c.array_rooted(&values)?;
-    define(c, target, "oth", value)
+    install_members(
+        c,
+        target,
+        &[
+            Member::Data(Key::Name("oth"), DataValue::Capture(0)),
+        ],
+        Attrs::ENUMERABLE,
+        &[value],
+    )
 }

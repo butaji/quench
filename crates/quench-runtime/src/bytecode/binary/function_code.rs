@@ -7,8 +7,8 @@ pub(super) struct Body {
     pub(super) registers: u16,
     pub(super) dispatch: DispatchClass,
     pub(super) register_roots: crate::bytecode::RegisterRoots,
-    pub(super) undefined_register: Option<crate::bytecode::Register>,
-    pub(super) parameter_registers: Option<u16>,
+    pub(super) undefined_register: Option<Register>,
+    pub(super) parameter_registers: Option<Register>,
     pub(super) initial_register: InitialRegister,
     pub(super) code: Vec<Instr>,
     pub(super) wide: Vec<WideInstruction>,
@@ -30,9 +30,12 @@ pub(super) fn read_body(
     };
     let covered = input.flag("register root coverage")?;
     let register_roots = crate::bytecode::RegisterRoots::new(covered);
-    let undefined_register =
-        Some(input.u16()?).filter(|register| *register != NO_UNDEFINED_REGISTER);
-    let parameter_registers = Some(input.u16()?).filter(|base| *base != NO_PARAMETER_REGISTERS);
+    let undefined_register = Some(input.u16()?)
+        .filter(|register| *register != NO_UNDEFINED_REGISTER)
+        .map(Register::from_raw);
+    let parameter_registers = Some(input.u16()?)
+        .filter(|base| *base != NO_PARAMETER_REGISTERS)
+        .map(Register::from_raw);
     let initial_register = match input.u8()? {
         0 => InitialRegister::Undefined,
         1 => InitialRegister::I32Zero,
@@ -119,7 +122,9 @@ fn read_handler(input: &mut BinaryReader<'_>) -> Result<Handler, String> {
     let slot = match kind {
         THROWN_VALUE_DISCARDED => None,
         THROWN_VALUE_IN_LOCAL => Some(crate::bytecode::ThrownValueSlot::Local(slot)),
-        THROWN_VALUE_IN_REGISTER => Some(crate::bytecode::ThrownValueSlot::Register(slot)),
+        THROWN_VALUE_IN_REGISTER => Some(crate::bytecode::ThrownValueSlot::Register(
+            Register::from_raw(slot),
+        )),
         _ => return Err("invalid residual handler slot kind".into()),
     };
     let return_target = input.u32()?;

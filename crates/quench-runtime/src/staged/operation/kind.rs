@@ -1,129 +1,101 @@
-//! `kind`: the variant numbers of `Operation` that the dispatchers choose their arms by.
+//! `kind`: the variant numbers of `Operation` that the dispatchers choose their arms by, and the
+//! `OpKind` markers that type each variant's operands.
 
-pub const ANY: u16 = 0;
-pub const MOVE: u16 = 1;
-pub const LOAD_CONST: u16 = 2;
-pub const LOAD_LOCAL_PLAIN: u16 = 3;
-pub const STORE_LOCAL_PLAIN: u16 = 4;
-pub const LOAD_LOCAL_CHECKED: u16 = 5;
-pub const STORE_LOCAL_CHECKED: u16 = 6;
-pub const INITIALIZE_LOCAL: u16 = 7;
-pub const JUMP: u16 = 8;
-pub const JUMP_IF: u16 = 9;
-pub const LOAD_THIS: u16 = 10;
-pub const LOAD_CALLEE: u16 = 11;
-pub const NUMBER: u16 = 12;
-pub const REQUIRE_OBJECT_COERCIBLE: u16 = 13;
-pub const REQUIRE_ITERATOR_RESULT: u16 = 14;
-pub const LOGICAL_NOT: u16 = 15;
-pub const TYPEOF_INDEX: u16 = 16;
-pub const TYPEOF_TEST: u16 = 17;
-pub const TYPEOF_STRING: u16 = 18;
-pub const INDEX_WRITE: u16 = 19;
-pub const ADD_SITE: u16 = 20;
-pub const NAMING_SITE: u16 = 21;
-pub const INSTANCE_OF: u16 = 22;
-pub const DIRECT_ARRAY: u16 = 23;
-pub const ARRAY_LENGTH: u16 = 24;
-pub const TYPED_LENGTH: u16 = 25;
-pub const ARRAY_APPEND: u16 = 26;
-pub const ALLOCATE: u16 = 27;
-pub const SUPER_CONST_ARRAY_OBJECT2: u16 = 28;
-pub const DEFINE_ELEMENT: u16 = 29;
-pub const SAFEPOINT: u16 = 30;
-pub const GUARD_IDENTITY: u16 = 31;
-pub const GUARD_LIVE: u16 = 32;
-pub const GUARD_REALM: u16 = 33;
-pub const GUARD_DECLARED: u16 = 34;
-pub const GUARD_PROTOTYPE: u16 = 35;
-pub const GUARD_SHAPE: u16 = 36;
-pub const GUARD_STORES: u16 = 37;
-pub const BACK_EDGE: u16 = 38;
-pub const INDEX_SET_HELPER: u16 = 39;
-pub const LOAD_NAME: u16 = 40;
-pub const VOID: u16 = 41;
-pub const UNARY: u16 = 42;
-pub const PROPERTY_KEY: u16 = 43;
-pub const EQUALITY: u16 = 44;
-pub const BINARY: u16 = 45;
-pub const LOAD_ENV_LOCAL: u16 = 46;
-pub const STORE_ENV_LOCAL: u16 = 47;
-pub const ARGUMENTS_LENGTH: u16 = 48;
-pub const ARGUMENT_GET: u16 = 49;
-pub const CLONE_ENV: u16 = 50;
-pub const GLOBAL_TYPEOF: u16 = 51;
-pub const SET_FUNCTION_NAME: u16 = 52;
-pub const GLOBAL_WRITE: u16 = 53;
-pub const GLOBAL_LEXICAL_LOAD: u16 = 54;
-pub const GLOBAL_LEXICAL_STORE: u16 = 55;
-pub const PROTOCOL: u16 = 56;
-pub const FOR_IN_NEXT: u16 = 57;
-pub const ENUMERATED_GET: u16 = 58;
-pub const FIELD_STORE_MISS: u16 = 59;
-pub const ITERATOR_CLEANUP_PUSH: u16 = 60;
-pub const ITERATOR_CLEANUP_POP: u16 = 61;
-pub const STRING_CASE_INDEX: u16 = 62;
-pub const SUSPEND: u16 = 63;
-pub const NOP: u16 = 64;
-pub const GET_FIELD: u16 = 65;
-pub const SET_FIELD: u16 = 66;
-pub const STORE_FIELD: u16 = 67;
-pub const FIELD_GET_HOST: u16 = 68;
-pub const FIELD_ADD: u16 = 69;
-pub const DELETE: u16 = 70;
-pub const INDEX_GET_HOST: u16 = 71;
-pub const CALL: u16 = 72;
-pub const SPREAD_CALL: u16 = 73;
-pub const SUPER_CALL: u16 = 74;
-pub const RETURN: u16 = 75;
-pub const THROW: u16 = 76;
-pub const ELEMENT_READ: u16 = 77;
-pub const ELEMENT_READ_OPERAND: u16 = 78;
-pub const INC_DEC_LOCAL: u16 = 79;
-pub const ELEMENT_WRITE: u16 = 80;
-pub const LOAD_CAPTURE: u16 = 81;
-pub const STORE_CAPTURE: u16 = 82;
-pub const COMPARE_JUMP: u16 = 83;
-pub const WASM_FLOAT: u16 = 84;
-pub const WASM_INT: u16 = 85;
-pub const WASM_JUMP: u16 = 86;
-pub const BRANCH_TABLE: u16 = 87;
-pub const WASM_STATE: u16 = 88;
-pub const WASM_ACCESS: u16 = 89;
-pub const WASM_VECTOR: u16 = 90;
-pub const PROLOGUE: u16 = 91;
-pub const BODY_ENTRY: u16 = 92;
-pub const COUNTED_LOOP: u16 = 93;
+use super::variants::Operation;
 
-/// Whether a dispatcher instantiated for `kind` runs an arm of `variants`.
-pub(crate) const fn admits(kind: u16, variants: &[u16]) -> bool {
-    if kind == ANY {
-        return true;
-    }
-    let mut at = 0;
-    while at < variants.len() {
-        if variants[at] == kind {
-            return true;
+pub use super::variants::kind_types;
+pub use super::variants::kinds::*;
+pub(crate) use super::variants::for_each_kind_marker;
+
+/// A set of operation kinds, as a mask: bit `n` is set where operation kind `n` (`kinds`, counted from 1) is in the
+/// set. A dispatcher is instantiated for a set `KIND`, and each arm is kept where its group meets `KIND`
+/// (`admits`); `if const` drops the rest at compile time, so a dispatcher for one kind is `KIND` = that kind's marker.
+pub trait KindGroup {
+    /// The set's bits.
+    const MASK: u128;
+}
+
+/// Every operation kind (every bit): the dispatcher that runs every arm.
+pub struct Any_;
+
+impl KindGroup for Any_ {
+    const MASK: u128 = !0;
+}
+
+/// A group of operation kinds whose mask is the OR of its members' masks: each member is a marker or another group.
+macro_rules! kind_group {
+    ($(#[$meta:meta])* $name:ident = $($member:ty),+ $(,)?) => {
+        $(#[$meta])*
+        pub struct $name;
+
+        impl $crate::staged::op_kind::KindGroup for $name {
+            const MASK: u128 = $(<$member as $crate::staged::op_kind::KindGroup>::MASK)|+;
         }
-        at += 1;
+    };
+}
+pub(crate) use kind_group;
+
+/// One variant of `Operation`: its marker in `kind_types`, its kind number, and its fields, which
+/// `fields` extracts from an operation that is that variant.
+pub trait OpKind<W, P> {
+    /// The variant's kind number (`kinds`).
+    const KIND: u16;
+    /// The variant's fields (`kind_types::VFields`).
+    type Fields;
+    /// A successful route owns the fields. A miss returns every operand and its proof intact.
+    fn split(op: Operation<W, P>) -> Result<Self::Fields, Operation<W, P>>;
+
+    /// A terminal query can discard an unmatched operation.
+    #[inline(always)]
+    fn fields(op: Operation<W, P>) -> Option<Self::Fields> {
+        Self::split(op).ok()
     }
-    false
 }
 
-/// Whether a dispatcher instantiated for `kind` runs a catch-all arm after arms for `variants`.
-#[inline]
-pub(crate) const fn outside(kind: u16, variants: &[u16]) -> bool {
-    kind == ANY || !admits(kind, variants)
+/// The fields of `op` where `op` is variant `V` and a dispatcher instantiated for `KIND` admits `V`; else `None`. A
+/// dispatcher is a chain of these tests: the first that yields fields runs its step, and the compiled-out ones drop.
+#[inline(always)]
+pub(crate) fn admitted<KIND: KindGroup, V: KindGroup + OpKind<W, P>, W, P>(
+    op: Operation<W, P>,
+) -> Option<V::Fields> {
+    split_admitted::<KIND, V, _, _>(op).ok()
 }
 
-/// Whether a dispatcher instantiated for `kind` runs a catch-all arm after the arms of every group of `groups`.
-pub(crate) const fn outside_groups(kind: u16, groups: &[&[u16]]) -> bool {
-    let mut at = 0;
-    while at < groups.len() {
-        if !outside(kind, groups[at]) {
-            return false;
-        }
-        at += 1;
+/// Partial row selection. Both a statically excluded kind and a different runtime variant
+/// pass the original operation to the next route without copying its proof.
+#[inline(always)]
+pub(crate) fn split_admitted<KIND: KindGroup, V: KindGroup + OpKind<W, P>, W, P>(
+    op: Operation<W, P>,
+) -> Result<V::Fields, Operation<W, P>> {
+    if const { admits::<KIND, V>() } {
+        V::split(op)
+    } else {
+        Err(op)
     }
-    true
 }
+
+/// A routing chain consumes an operation exactly once. Each miss binds it for the next arm.
+macro_rules! route {
+    ($group:ty, $op:ident, $variant:ty, $fields:pat => $answer:expr) => {
+        let $op = match $crate::staged::op_kind::split_admitted::<$group, $variant, _, _>($op) {
+            Ok($fields) => return $answer,
+            Err(rest) => rest,
+        };
+    };
+}
+pub(crate) use route;
+
+/// Whether a dispatcher instantiated for `KIND` runs a catch-all arm after the arms of group `G`: it has a kind
+/// outside `G`.
+pub(crate) const fn outside<KIND: KindGroup, G: KindGroup>() -> bool {
+    KIND::MASK & !G::MASK != 0
+}
+
+/// Whether a dispatcher instantiated for `KIND` runs an arm of group `G`: they share a kind.
+pub(crate) const fn admits<KIND: KindGroup, G: KindGroup>() -> bool {
+    KIND::MASK & G::MASK != 0
+}
+
+#[cfg(all(test, not(stencil_build)))]
+#[path = "kind/route_tests.rs"]
+mod route_tests;

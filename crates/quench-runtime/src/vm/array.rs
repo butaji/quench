@@ -1,5 +1,6 @@
 use super::array_view::{Match, Search};
 use super::*;
+use quench_edge::ShapeId;
 
 mod fill_copy_and_delete;
 mod push_and_append;
@@ -8,18 +9,37 @@ mod species_lookup;
 mod splice_and_shift;
 mod tail_removal;
 mod type_checks;
+mod values;
 
 /// An array shape `Vm::array_species_is_array_create` found without an own `constructor`, for
 /// arrays of `prototype`, and the `constructor` that prototype held when proved. While the
 /// `ArrayConstructor` fuse holds for `prototype` its slot still holds that constructor, so a
 /// repeat check reads two fuse records and no slot. Shape compaction renumbers shapes and
 /// clears it with the field caches.
-#[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct ArraySpeciesProof {
-    shape: u32,
+    shape: ShapeId,
     prototype: Value,
-    constructor: Option<Value>,
+    /// The constructor `prototype` holds, with the dependent that clears the proof when a fuse breaks
+    /// (`hold_fuse`); `None` while the proof only records the shape's lack of a constructor.
+    constructor: Option<(Value, std::rc::Rc<crate::vm::cache_dependents::ClearOnRetire>)>,
 }
+
+impl PartialEq for ArraySpeciesProof {
+    /// Two proofs are equal when they name the same shape, prototype and constructor dependent (by identity).
+    fn eq(&self, other: &Self) -> bool {
+        self.shape == other.shape
+            && self.prototype == other.prototype
+            && match (&self.constructor, &other.constructor) {
+                (Some((value, dependent)), Some((other_value, other_dependent))) => {
+                    value == other_value && std::rc::Rc::ptr_eq(dependent, other_dependent)
+                }
+                (None, None) => true,
+                _ => false,
+            }
+    }
+}
+
+impl Eq for ArraySpeciesProof {}
 
 impl Vm {
     /// The element `Array.prototype.at` reads for `value` among `length` elements: ToIntegerOrInfinity
@@ -37,17 +57,8 @@ impl Vm {
 
     #[quench_macros::test_visible]
     pub(super) fn array_value_at(&self, array: Value, index: usize) -> Value {
-        let value = self.heap.array(array).and_then(|object| {
-            object
-                .element_at(index, self.heap.extras_arena(), self.heap.element_arena())
-                .filter(|value| !value.is_deleted())
-                .or_else(|| {
-                    self.heap
-                        .sparse_get(array, index)
-                        .filter(|value| !value.is_deleted())
-                })
-        });
-        value.unwrap_or(Value::UNDEFINED)
+        values::ArrayValues::bind(&self.heap, array)
+            .map_or(Value::UNDEFINED, |values| values.get(index))
     }
 
     /// `object`'s own data property `atom` (`Some(None)` when it has no own `atom`), read
@@ -64,7 +75,7 @@ impl Vm {
         if self.slot_attributes(data, slot)?.accessor {
             return None;
         }
-        Some(Some(self.heap.property_get(data, slot)?))
+        Some(Some(self.heap.property_get(data, slot.index())?))
     }
 
     /// The length of a plain dense array whose `push` and `pop` reduce to appending to and

@@ -1,9 +1,11 @@
 //! The `FormData` methods and the forEach and inspect and iterator steps over its entries.
 
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::*;
 
 pub(super) fn construct(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
-    crate::modules::webstreams_shared_vm::require_new(c, "FormData")?;
+    crate::modules::util_shared_vm::require_new(c, "FormData", None)?;
     let form = arg(c, args, 0);
     if !is_undefined(c, form) {
         return Err(type_error(
@@ -90,7 +92,17 @@ pub(super) fn get_family(
     let operation = match member {
         Member::Get => "FormData.get",
         Member::GetAll => "FormData.getAll",
-        _ => "FormData.has",
+        Member::Construct
+        | Member::Append
+        | Member::Delete
+        | Member::Has
+        | Member::Set
+        | Member::Keys
+        | Member::Values
+        | Member::Entries
+        | Member::ForEach
+        | Member::Inspect
+        | Member::IteratorNext => "FormData.has",
     };
     required(c, args, 1, operation)?;
     let wanted = usv_string(c, args[0])?;
@@ -103,7 +115,17 @@ pub(super) fn get_family(
     Ok(match member {
         Member::Get => found.first().copied().unwrap_or_else(|| c.null()),
         Member::GetAll => c.array_rooted(&found)?,
-        _ => c.boolean(!found.is_empty()),
+        Member::Construct
+        | Member::Append
+        | Member::Delete
+        | Member::Has
+        | Member::Set
+        | Member::Keys
+        | Member::Values
+        | Member::Entries
+        | Member::ForEach
+        | Member::Inspect
+        | Member::IteratorNext => c.boolean(!found.is_empty()),
     })
 }
 
@@ -147,7 +169,7 @@ pub(super) fn inspect(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Out
             c.array_rooted(&values)?
         };
         let key = c.string_rooted(&name);
-        c.define_data_property_rooted(data, key, value, true, true, true)?;
+        define_data(c, data, &[(Key::Rooted(key), value)], Attrs::ENUMERABLE)?;
     }
     custom_inspect(c, this, "FormData", data, args)
 }

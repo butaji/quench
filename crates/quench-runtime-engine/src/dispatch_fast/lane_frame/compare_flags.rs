@@ -99,7 +99,7 @@ pub(super) const fn nullish_flag(flag: u8) -> Option<(bool, bool, bool)> {
 
 /// The nullish test instance of a comparison jump of `operator` whose right operand is the constant
 /// `constant`, its left a register: `None` for any other operator or constant.
-pub(super) fn nullish_jump_row<const BACKWARD: bool>(
+pub(crate) fn nullish_jump_row<const BACKWARD: bool>(
     operator: u32,
     constant: Value,
 ) -> Option<LaneRow> {
@@ -107,7 +107,7 @@ pub(super) fn nullish_jump_row<const BACKWARD: bool>(
         ($flag:expr) => {
             lane_row!(
                 row_jump;
-                quench_runtime::staged::COMPARE_JUMP_ROW,
+                quench_runtime::bytecode::index::JUMP_BINARY_FALSE,
                 BACKWARD,
                 $flag,
             )
@@ -150,7 +150,7 @@ pub(super) const fn boolean_flag(flag: u8) -> Option<(bool, bool)> {
 
 /// The Boolean test instance of a comparison jump of `operator` whose right operand is the constant `constant`,
 /// its left a register: `None` for any other operator (only strict equality) or constant (only a Boolean).
-pub(super) fn boolean_jump_row<const BACKWARD: bool>(
+pub(crate) fn boolean_jump_row<const BACKWARD: bool>(
     operator: u32,
     constant: Value,
 ) -> Option<LaneRow> {
@@ -158,7 +158,7 @@ pub(super) fn boolean_jump_row<const BACKWARD: bool>(
         ($flag:expr) => {
             lane_row!(
                 row_jump;
-                quench_runtime::staged::COMPARE_JUMP_ROW,
+                quench_runtime::bytecode::index::JUMP_BINARY_FALSE,
                 BACKWARD,
                 $flag,
             )
@@ -239,7 +239,7 @@ pub(super) const fn proven_compare_flag(flag: u8) -> bool {
 /// (`row_jump`): the generic and operator instances of the equalities and relations, not the proven
 /// instances (int32s), the nullish and Boolean tests (one tag), nor `in` and `instanceof`.
 pub(super) const fn notes_compare_operands(op: u16, flag: u8) -> bool {
-    if op != quench_runtime::staged::COMPARE_JUMP_ROW || proven_compare_flag(flag) {
+    if op != quench_runtime::bytecode::index::JUMP_BINARY_FALSE || proven_compare_flag(flag) {
         return false;
     }
     match compare_flag(flag) {

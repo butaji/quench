@@ -20,7 +20,7 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         if this.is_null() || this.is_undefined() {
-            return Err(self.type_error(p, "array callback receiver is nullish".into()));
+            return Err(self.expected_error(p, Expected::ArrayCallbackReceiverIsNullish));
         }
         let this = self.box_object_or_type_error(p, this)?;
         let length = self.array_like_length(p, this)?;
@@ -35,10 +35,10 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         let Some(Cell::TypedArray { buffer, .. }) = self.heap.get(this) else {
-            return Err(self.type_error(p, "typed array callback receiver is invalid".into()));
+            return Err(self.expected_error(p, Expected::TypedArrayCallbackReceiverIsInvalid));
         };
         if self.typed_array_out_of_bounds(this) || self.array_buffer_detached(*buffer) {
-            return Err(self.type_error(p, "typed array callback receiver is invalid".into()));
+            return Err(self.expected_error(p, Expected::TypedArrayCallbackReceiverIsInvalid));
         }
         let length = self.typed_array_length(this).unwrap_or(0);
         self.array_callback_with_length(p, native, this, args, length, true)
@@ -69,7 +69,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let callback = args.first().copied().unwrap_or(Value::UNDEFINED);
         if !self.is_function(callback) {
-            return Err(self.type_error(p, "array callback is not callable".into()));
+            return Err(self.expected_error(p, Expected::ArrayCallbackIsNotCallable));
         }
         Ok(callback)
     }
@@ -101,7 +101,7 @@ impl Vm {
             None => self
                 .array_first_present(p, &mut iteration)?
                 .ok_or_else(|| {
-                    self.type_error(p, "reduce of empty array with no initial value".into())
+                    self.expected_error(p, Expected::ReduceOfEmptyArrayWithNoInitialValue)
                 })?,
         };
         Ok(iteration)

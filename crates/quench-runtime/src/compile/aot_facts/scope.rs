@@ -2,7 +2,7 @@
 //! atoms that name the global object.
 
 use super::value::Key;
-use crate::bytecode::{Constant, FieldBase, ResidualProgram, RootSlotRule};
+use crate::bytecode::{Atom, Constant, FieldBase, ResidualProgram, RootSlotRule};
 use crate::typed_ir::Type;
 
 /// The root function's id: the program's own code, whose global vars its closures capture.
@@ -18,19 +18,19 @@ pub(super) struct Scope {
     /// Each constant's value where it is a Number, by constant index.
     pub(super) constants: Vec<Option<f64>>,
     /// The atoms that name the global object.
-    global_objects: Vec<u32>,
+    global_objects: Vec<Atom>,
     /// The atom `prototype` interns to, if the program names it.
-    pub(super) prototype: Option<u32>,
+    pub(super) prototype: Option<Atom>,
     /// Each String constant's atom, by constant index.
-    pub(super) constant_atoms: Vec<Option<u32>>,
+    pub(super) constant_atoms: Vec<Option<Atom>>,
     /// Each `null`, `undefined` or Boolean constant's type, by constant index.
     pub(super) immediates: Vec<Option<Type>>,
     /// Each nested field lookup's base and fields (`base.first.second`), by site index, which a read's
     /// classes follow field by field (`effects::member_type`); `None` for a site with a sink.
-    pub(super) site_paths: Vec<Option<(FieldBase, u32, Option<u32>)>>,
+    pub(super) site_paths: Vec<Option<(FieldBase, Atom, Option<Atom>)>>,
     /// Each root slot's global var (`RootSlotRule::GlobalVar`), by slot: a property of the global
     /// object, which the root writes by name and a closure reads through its capture of the slot.
-    root_globals: Vec<Option<u32>>,
+    root_globals: Vec<Option<Atom>>,
 }
 
 impl Scope {
@@ -43,7 +43,7 @@ impl Scope {
                 .atoms
                 .iter()
                 .position(|name| name == "prototype")
-                .map(|atom| atom as u32),
+                .map(|atom| Atom::from_raw(atom as u32)),
             constant_atoms: string_constant_atoms(program),
             immediates: immediate_types(program),
             site_paths: field_site_paths(program),
@@ -63,7 +63,7 @@ impl Scope {
         }
     }
 
-    pub(super) fn is_global_object(&self, atom: u32) -> bool {
+    pub(super) fn is_global_object(&self, atom: Atom) -> bool {
         self.global_objects.contains(&atom)
     }
 
@@ -92,17 +92,17 @@ fn number_constants(program: &ResidualProgram) -> Vec<Option<f64>> {
         .collect()
 }
 
-fn global_object_atoms(program: &ResidualProgram) -> Vec<u32> {
+fn global_object_atoms(program: &ResidualProgram) -> Vec<Atom> {
     program
         .atoms
         .iter()
         .enumerate()
         .filter(|(_, name)| GLOBAL_OBJECT_NAMES.contains(name))
-        .map(|(atom, _)| atom as u32)
+        .map(|(atom, _)| Atom::from_raw(atom as u32))
         .collect()
 }
 
-fn string_constant_atoms(program: &ResidualProgram) -> Vec<Option<u32>> {
+fn string_constant_atoms(program: &ResidualProgram) -> Vec<Option<Atom>> {
     program
         .constants
         .iter()
@@ -111,7 +111,7 @@ fn string_constant_atoms(program: &ResidualProgram) -> Vec<Option<u32>> {
                 .atoms
                 .iter()
                 .position(|name| name == text.as_ref())
-                .map(|atom| atom as u32),
+                .map(|atom| Atom::from_raw(atom as u32)),
             _ => None,
         })
         .collect()
@@ -131,7 +131,7 @@ fn immediate_types(program: &ResidualProgram) -> Vec<Option<Type>> {
         .collect()
 }
 
-fn field_site_paths(program: &ResidualProgram) -> Vec<Option<(FieldBase, u32, Option<u32>)>> {
+fn field_site_paths(program: &ResidualProgram) -> Vec<Option<(FieldBase, Atom, Option<Atom>)>> {
     program
         .field_sites
         .iter()
@@ -143,7 +143,7 @@ fn field_site_paths(program: &ResidualProgram) -> Vec<Option<(FieldBase, u32, Op
         .collect()
 }
 
-fn root_global_slots(program: &ResidualProgram) -> Vec<Option<u32>> {
+fn root_global_slots(program: &ResidualProgram) -> Vec<Option<Atom>> {
     (0..program.with_record(ROOT, |root| root.local_atoms.len()))
         .map(|slot| match program.root_slot_rule(slot) {
             RootSlotRule::GlobalVar(atom) => Some(atom),

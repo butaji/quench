@@ -1,5 +1,8 @@
 //! Staged property tests: stores.
 
+use crate::bytecode::Atom;
+use quench_edge::ShapeId;
+
 use super::*;
 
 #[test]
@@ -7,19 +10,19 @@ fn a_store_plan_chooses_the_adding_or_the_vm_store_and_stores_the_value_it_was_g
     let (add, host) = (StorePlan::Add, StorePlan::Host);
     for (plan, name) in [(add, "field_add"), (host, "field_store_host")] {
         let plans = Plans {
-            read: FieldPlan::Host { atom: 0, site: 0 },
+            read: FieldPlan::Host { atom: Atom::from_raw(0), site: 0 },
             store: plan,
         };
         let value = Value::integer(4).to_bits();
         let mut frame = Host::new(0, &plans, vec![0, Value::integer(1).to_bits(), value]);
-        let mut stage = Concrete::new(std::ptr::null());
+        let mut stage = Concrete::new();
         let stored = step(
             &mut stage,
             &mut frame,
             Operation::SetField {
                 value: 2,
                 base: Some(1),
-                atom: 7,
+                atom: Atom::from_raw(7),
                 site: 3,
                 strict: false,
             },
@@ -32,10 +35,10 @@ fn a_store_plan_chooses_the_adding_or_the_vm_store_and_stores_the_value_it_was_g
 
 #[test]
 fn an_arm_is_the_slots_type_or_the_test_of_the_type_that_keeps_its_representation() {
-    let arm = |slot_ty, fact| StoreArm::of((5, 2), slot_ty, fact);
+    let arm = |slot_ty, fact| StoreArm::of((ShapeId::from_raw(5), 2), slot_ty, fact);
     let plain = |holds| {
         Some(StoreArm {
-            shape: 5,
+            shape: ShapeId::from_raw(5),
             slot: 2,
             holds,
             layout: false,
@@ -97,7 +100,7 @@ fn a_widening_arm_stores_the_values_its_type_admits_in_place_and_leaves_the_rest
 }
 
 /// An arm that stores `slot` of `shape` in place, with no type test and no layout to prove.
-fn plain_arm(shape: u32, slot: u16) -> StoreArm {
+fn plain_arm(shape: ShapeId, slot: u16) -> StoreArm {
     StoreArm {
         shape,
         slot,
@@ -177,13 +180,13 @@ fn a_word_no_register_names_stores_through_the_sites_plan_with_the_fact_it_is_gi
         base: Some(1),
         value: word.to_bits(),
         fact: Type::INT32,
-        atom: 7,
+        atom: Atom::from_raw(7),
         site: 3,
     };
-    let (stored, log) = store_step(&mut heap, plan, vec![0, object.to_bits()], operation);
+    let (stored, log) = store_step::<{ op_kind::STORE_FIELD }>(&mut heap, plan, vec![0, object.to_bits()], operation);
     assert_eq!((stored, log), (Some(word), Vec::new()));
     assert_eq!(read(&heap, own(shape, 0, 1), object), Some(word));
-    let (_, log) = store_step(
+    let (_, log) = store_step::<{ op_kind::STORE_FIELD }>(
         &mut heap,
         StorePlan::Host,
         vec![0, object.to_bits()],
@@ -200,7 +203,7 @@ fn a_layout_plan_stores_in_place_under_its_layout_id_and_leaves_any_other_receiv
     let id = heap
         .record_object_value(object)
         .expect("record")
-        .hint_shape();
+        .hint_layout();
     let plan = StorePlan::Layout {
         id,
         slot: 0,

@@ -72,7 +72,7 @@ impl Renaming {
     ) -> Option<u16> {
         Some(match instruction.op().field_layout(field) {
             FieldLayout::ResultRegister => self.result(pc, instruction, raw)?,
-            FieldLayout::Register => self.read(pc, raw)?,
+            FieldLayout::Register => self.read(pc, Register::from_raw(raw))?.raw(),
             FieldLayout::Operand | FieldLayout::NumericIndexOperand => {
                 let operand = Operand(raw);
                 match operand.decode()? {
@@ -97,10 +97,11 @@ impl Renaming {
             return None;
         }
         if number_definition(instruction).is_none() {
-            return self.pinned.contains(&raw).then_some(raw);
+            return self.pinned.contains(&Register::from_raw(raw)).then_some(raw);
         }
         self.identities
             .get(&self.values.defined(&self.flow, pc))
             .copied()
+            .map(Register::raw)
     }
 }

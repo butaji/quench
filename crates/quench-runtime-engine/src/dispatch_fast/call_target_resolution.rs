@@ -66,6 +66,28 @@ impl Vm {
         self.resolve_body_target(code, body, site)
     }
 
+    /// The target of the instance initializer `function` of `program`, run for a derived constructor whose
+    /// environment is `env` (`Vm::run_instance_initializer`'s callee). It has no function object, so it is
+    /// not remembered: `remember_target` keys entries by callee.
+    pub(crate) fn initializer_target(
+        &mut self,
+        code: &ResidualProgram,
+        program: ProgramId,
+        function: u32,
+        env: Value,
+    ) -> Option<ScriptCallTarget> {
+        let body = code.function_get(function as usize)?;
+        let site = CallSite {
+            callee: Value::UNDEFINED,
+            program,
+            function,
+            env,
+            numeric: body.numeric_body(),
+            cross: false,
+        };
+        self.resolve_body_target(code, body, site)
+    }
+
     /// Whether a call of `function` of `program` may (or, where `now`, must) derive its view.
     fn call_admitted_in_lane(&self, now: bool, program: ProgramId, function: u32) -> bool {
         if now {
@@ -134,7 +156,7 @@ impl Vm {
         body: &quench_runtime::bytecode::Function,
         env: Value,
     ) -> Option<Option<Option<Value>>> {
-        if !body.is_arrow {
+        if !body.kind.is_arrow() {
             return Some(None);
         }
         let this = self.captured_lexical_this(env);
@@ -255,7 +277,9 @@ impl Vm {
             TargetBody {
                 entry,
                 constructs,
-                initializes: constructs && body.only_initializes_this_fields(&code.constants),
+                initializes: constructs
+                    && !body.kind.derived()
+                    && body.only_initializes_this_fields(&code.constants),
                 leaf: (entry == CallEntry::Activates)
                     .then(|| leaf_body(body, code, |atom| self.is_private_name(atom)))
                     .flatten()
@@ -296,7 +320,7 @@ impl Vm {
                 tier_prologue_row(),
                 site.function,
                 body.params,
-                !body.is_arrow,
+                !body.kind.is_arrow(),
             );
         }
     }

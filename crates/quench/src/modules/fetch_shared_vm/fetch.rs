@@ -3,6 +3,8 @@
 //! from its stream, the response body as a byte stream (decoded per `content-encoding`),
 //! and aborts.
 
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::body;
 use super::headers::{self, Guard};
 use super::request::{self, field as rq};
@@ -29,19 +31,12 @@ use scheme::{blob_fetch, data_fetch};
 members!(
     Member,
     "fetchNetwork",
-    [
-        OnResponse,
-        OnError,
-        OnAbort,
-        BodyChunk,
-        BodyClose,
-        BodyError,
-        SourceData,
-        SourceEnd,
-        SourceError,
-        Pull,
-        Cancel,
-    ]
+    FetchRoute,
+    {
+        Response(ResponseMember) [OnResponse, OnError, OnAbort],
+        Body(BodyMember) [BodyChunk, BodyClose, BodyError],
+        Source(SourceMember) [SourceData, SourceEnd, SourceError, Pull, Cancel],
+    }
 );
 
 /// A fetch's state.
@@ -72,7 +67,7 @@ const PERCENT_ESCAPE_LENGTH: usize = 1 + HEX_DIGITS_PER_BYTE;
 fn network_error(c: &mut Context<'_>, cause: RootId) -> Outcome {
     let error = c.type_error_rooted("fetch failed")?;
     let key = c.string_rooted("cause");
-    c.define_data_property_rooted(error, key, cause, true, false, true)?;
+    define_data(c, error, &[(Key::Rooted(key), cause)], Attrs::HIDDEN)?;
     Ok(error)
 }
 
@@ -334,30 +329,20 @@ fn controller_state(c: &mut Context<'_>, state: RootId) -> Result<Option<RootId>
 }
 
 pub(crate) fn member(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
-    let member: Member = current(c)?;
     let [state] = captured(c)?;
     let value = arg(c, args, 0);
-    match member {
-        Member::OnResponse | Member::OnError | Member::OnAbort => {
-            response_member(c, member, state, value)
-        }
-        Member::BodyChunk | Member::BodyClose | Member::BodyError => {
-            body_member(c, member, state, value)
-        }
-        Member::SourceData
-        | Member::SourceEnd
-        | Member::SourceError
-        | Member::Pull
-        | Member::Cancel => source_member(c, member, state, value),
+    match current::<Member>(c)?.route() {
+        FetchRoute::Response(member) => response_member(c, member, state, value),
+        FetchRoute::Body(member) => body_member(c, member, state, value),
+        FetchRoute::Source(member) => source_member(c, member, state, value),
     }
 }
 
-fn response_member(c: &mut Context<'_>, member: Member, state: RootId, value: RootId) -> Outcome {
+fn response_member(c: &mut Context<'_>, member: ResponseMember, state: RootId, value: RootId) -> Outcome {
     match member {
-        Member::OnResponse => on_response(c, state, value)?,
-        Member::OnError => on_error(c, state, value)?,
-        Member::OnAbort => on_abort(c, state)?,
-        _ => unreachable!("only the response members route to response_member"),
+        ResponseMember::OnResponse => on_response(c, state, value)?,
+        ResponseMember::OnError => on_error(c, state, value)?,
+        ResponseMember::OnAbort => on_abort(c, state)?,
     }
     Ok(c.undefined())
 }
@@ -395,38 +380,37 @@ fn on_abort(c: &mut Context<'_>, state: RootId) -> Result<(), RootedError> {
     Ok(())
 }
 
-fn body_member(c: &mut Context<'_>, member: Member, state: RootId, value: RootId) -> Outcome {
+fn body_member(c: &mut Context<'_>, member: BodyMember, state: RootId, value: RootId) -> Outcome {
     let client = get(c, state, CLIENT)?;
     match member {
-        Member::BodyChunk => {
+        BodyMember::BodyChunk => {
             let bytes = c.view_bytes_rooted(value).unwrap_or_default();
             let chunk = crate::modules::buffer_shared_vm::from_vec(c, bytes)?;
             call_method(c, client, "write", &[chunk])?;
             write_next(c, state)?;
         }
-        Member::BodyClose => {
+        BodyMember::BodyClose => {
             call_method(c, client, "end", &[])?;
         }
-        Member::BodyError => {
+        BodyMember::BodyError => {
             call_method(c, client, "destroy", &[])?;
             fail(c, state, value)?;
         }
-        _ => unreachable!("only the body members route to body_member"),
     }
     Ok(c.undefined())
 }
 
-fn source_member(c: &mut Context<'_>, member: Member, state: RootId, value: RootId) -> Outcome {
+fn source_member(c: &mut Context<'_>, member: SourceMember, state: RootId, value: RootId) -> Outcome {
     match member {
-        Member::SourceData => source_data(c, state, value)?,
-        Member::SourceEnd => source_end(c, state)?,
-        Member::SourceError => source_error(c, state, value)?,
-        Member::Pull => {
+        SourceMember::SourceData => source_data(c, state, value)?,
+        SourceMember::SourceEnd => source_end(c, state)?,
+        SourceMember::SourceError => source_error(c, state, value)?,
+        SourceMember::Pull => {
             let source = get(c, state, SOURCE)?;
             call_method(c, source, "resume", &[])?;
             return web::resolved_undefined(c);
         }
-        Member::Cancel => {
+        SourceMember::Cancel => {
             let message = get(c, state, MESSAGE)?;
             if !is_undefined(c, message) {
                 call_method(c, message, "destroy", &[])?;
@@ -434,7 +418,6 @@ fn source_member(c: &mut Context<'_>, member: Member, state: RootId, value: Root
             finish_listening(c, state)?;
             return web::resolved_undefined(c);
         }
-        _ => unreachable!("only the source members route to source_member"),
     }
     Ok(c.undefined())
 }

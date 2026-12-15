@@ -204,7 +204,7 @@ impl Vm {
         let rounded = quench_temporal::round_temporal_nanoseconds(
             value * sign,
             unit_nanos * options.increment,
-            &options.rounding_mode,
+            options.rounding_mode,
         )
         .abs()
             * options.increment;
@@ -246,7 +246,7 @@ impl Vm {
         let rounded_residual = quench_temporal::round_temporal_nanoseconds(
             residual * sign,
             quantum,
-            &options.rounding_mode,
+            options.rounding_mode,
         )
         .abs()
             * quantum;
@@ -273,7 +273,7 @@ impl Vm {
             let rounded = quench_temporal::round_temporal_nanoseconds(
                 (quantity * day as f64) as i128 * sign,
                 day * options.increment,
-                &options.rounding_mode,
+                options.rounding_mode,
             )
             .abs();
             parts.days = i64::try_from(rounded * options.increment)
@@ -284,7 +284,7 @@ impl Vm {
             parts.time = quench_temporal::round_temporal_nanoseconds(
                 parts.time * sign,
                 quantum,
-                &options.rounding_mode,
+                options.rounding_mode,
             ) * quantum;
             parts.time = parts.time.abs();
             if parts.time >= NANOS_PER_DAY {

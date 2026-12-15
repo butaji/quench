@@ -1,41 +1,92 @@
-//! The calls a function's rows decode, realized as direct calls of closed functions and as constructions.
+//! The calls a function's rows decode, realized as direct calls of closed functions and as constructions. What a call
+//! is and how its callee leaves are the solve's sealed answers (`Proofs::target_at`, `Proofs::exit_of`). A call passes
+//! each argument, and its receiver, only with the `Passable` proof that the value may leave the activation
+//! (`HeldLifetime::passable`).
 use super::super::module::Edge;
 use super::super::refusal::Missing;
-use super::{Definer, Signature, solved};
-use quench_layers::engine::closed::{Binding, Rep};
+use super::allocated::Emitted;
+use quench_layers::engine::closed::MessageWrite;
+use super::Definer;
+use super::Signature;
+use quench_layers::engine::closed::{AllocatedRecord, Rep};
 use quench_layers::engine::closed_code::{self as code, ir};
 use quench_runtime::bytecode::{Operand, Register};
-use quench_runtime::staged::abstract_frame::{Effect, Snapshot};
-use quench_runtime::staged::exits::Exits;
-use quench_runtime::staged::call_native::ResultHome;
+use quench_runtime::staged::edge_checks::EdgeTest;
+use quench_runtime::staged::closed_numbers::Absent;
+use quench_runtime::staged::error_class::CLASS_WORD;
+use quench_runtime::staged::sealed::{Held, Place};
+use quench_runtime::staged::lifetime::{Passable, Placed, Proven, passable};
+use quench_facts::held::{StoredValue};
+use quench_runtime::staged::proofs::RowFacts;
+use quench_runtime::staged::proofs::{BodyExit, RepResult, Site, Target};
+use quench_facts::thrown::Thrown;
 use quench_runtime::staged::{Invocation, Receiver};
 
+/// A declared function a call of it is realized by: its declaration, its signature, and how it leaves.
+struct Declared {
+    number: u32,
+    signature: Signature,
+    exit: BodyExit,
+}
+
+/// An argument register with the proof its value may be passed to the callee, and the representation the solve proves
+/// it takes before the call (`RegisterFacts::rep`), which the callee's edge test reads. Linear: its `passable` is spent
+/// by the one word the call passes.
+struct Passed {
+    register: Register,
+    passable: Passable,
+    rep: RepResult,
+}
+
+/// A word a call passes its callee. An argument or a constructed or register receiver carries the `Passable` its value
+/// may leave the activation under. The function's own `this` and an absent receiver carry none: the solve has no
+/// lifetime for `this`, and an absent word names no record, so they pass raw.
+enum Passing {
+    Proven(Proven<ir::Value, Passable>),
+    Raw(ir::Value),
+}
+
+impl Passing {
+    /// The word the backend's call takes: the proof is spent here, at the emitter.
+    fn into_word(self) -> ir::Value {
+        match self {
+            Self::Proven(proven) => proven.into_word(),
+            Self::Raw(word) => word,
+        }
+    }
+}
+
 impl Definer<'_, '_, '_> {
-    /// Bind imports and argument homes before the staged invocation runs.
-    pub(super) fn binding(
+    /// The call a row decoded, realized: a host edge the build knows, or a direct call of the
+    /// one closed function its callee's facts name. Whether control falls into the next instruction.
+    pub(super) fn call(
         &mut self,
         pc: usize,
-        instruction: quench_runtime::bytecode::WideInstruction,
-        before: &Snapshot,
-    ) -> Result<Option<Binding>, Missing> {
-        let Some(effect @ (Effect::Line | Effect::Direct(_) | Effect::Clock | Effect::Callee(_))) = before.effect else {
-            return Ok(None);
-        };
-        use quench_runtime::staged::{CallOperation, Operation};
-        let row = Operation::<(), ()>::decode_projected(instruction, self.module.context, ((), ()), true)
-            .ok_or(Missing::UnresolvedCallee)?;
-        let Operation::Call(CallOperation::Site(site)) = row.projected(Some(before)) else {
-            return Ok(None);
-        };
+        site: Invocation,
+        message: Option<MessageWrite>,
+        before: &RowFacts,
+    ) -> Result<bool, Missing> {
         if site.forwards {
             return Err(Missing::Forwarding);
         }
-        let arguments = site.arguments.registers(&self.module.program.method_arguments);
-        match effect {
-            Effect::Line => self.line(site, arguments, before).map(Some),
-            Effect::Direct(body) => self.direct(pc, site, body, arguments, before).map(Some),
-            Effect::Clock => Ok(Some(Binding::new(site, self.target(Edge::TimeValue), Vec::new(), ResultHome::Returned(Some(Rep::Float64))))),
-            _ => Err(Missing::AmbiguousCallee),
+        let (program, _) = self.module.set.function(self.source);
+        let arguments = site.arguments.registers(&program.method_arguments);
+        match self.proven(|proofs| proofs.target_at(self.index, pc)) {
+            Target::Direct(body) => self.direct(pc, site, body, arguments, before),
+            // An `Array` construction with a dense length, or an Error record: its record is the storage's, and an Error
+            // record's message is the row's write (`write_message`).
+            Target::Allocated(made) => {
+                let record = self.allocate_made(made)?;
+                self.write_message(message, record.record().word(), before)?;
+                self.complete_call(site, Some(record), None, before)
+            }
+            // A `super(...)` of a known parent runs the parent's body with `this`; of an Error base it tags `this`.
+            Target::Super(body) => self.super_direct(pc, site, body, arguments, before),
+            Target::SuperError(_) => self.super_error(site, message, before),
+            // A finite set of closures is not one body the projection lowers: it refuses as before.
+            Target::Among(_) | Target::Ambiguous => Err(Missing::AmbiguousCallee),
+            // A line or a clock read is the closed frame's (`ClosedPlans::line`, `ClosedPlans::clock`), never a call here.
+            Target::Line | Target::Clock | Target::Unresolved => Err(Missing::UnresolvedCallee),
         }
     }
 
@@ -46,69 +97,264 @@ impl Definer<'_, '_, '_> {
         site: Invocation,
         callee: u32,
         arguments: impl Iterator<Item = Register> + Clone,
-        before: &Snapshot,
-    ) -> Result<Binding, Missing> {
-        let exits = self.lowerable_exits(callee)?;
-        let (declared, signature) = self.module.declared[callee as usize]
-            .as_ref()
+        before: &RowFacts,
+    ) -> Result<bool, Missing> {
+        let exit = self.lowerable_exit(callee)?;
+        let (number, signature) = self.module.declared[callee as usize]
+            .clone()
             .ok_or(Missing::CalleeNotReached)?;
+        let declared = Declared { number, signature, exit };
+        let arguments = self.passables(arguments)?;
+        if !self.edge_tests(pc, &arguments, before)? {
+            return Ok(false);
+        }
+        self.invoke(pc, site, declared, arguments, before)
+    }
+
+    /// Emits the one test the closed solve proves of the call at `pc` (`EdgeCheck`): the tested argument must hold its
+    /// declared languages, else a cold path raises the TypeError. The callee emits nothing. Returns whether control
+    /// falls into the call: a test that always raises ends the row.
+    fn edge_tests(&mut self, pc: usize, passed: &[Passed], before: &RowFacts) -> Result<bool, Missing> {
+        let Some(check) = self.proven(|proofs| proofs.edge_check_at(self.index, pc)) else {
+            return Ok(true);
+        };
+        let argument = check.argument();
+        let edge = passed.get(usize::from(argument)).ok_or(Missing::UnpassedParameter)?;
+        let register = edge.register;
+        let rep = edge
+            .rep
+            .map_err(|why| Missing::Representation(why.to_string()))?
+            .ok_or(Missing::UntestedEdge { argument })?;
+        match check.test(rep) {
+            EdgeTest::Holds => Ok(true),
+            EdgeTest::Never => {
+                self.raise_type_error();
+                Ok(false)
+            }
+            EdgeTest::WordIn(words) => {
+                let word = self.operand(Operand::register(register), Rep::Word, before)?;
+                self.test_word(word, &words);
+                Ok(true)
+            }
+            EdgeTest::ClassIn { nullish, classes } => {
+                let word = self.operand(Operand::register(register), Rep::Word, before)?;
+                self.test_class(word, &nullish, &classes);
+                Ok(true)
+            }
+            EdgeTest::Untested => Err(Missing::UntestedEdge { argument }),
+        }
+    }
+
+    /// Continues where the word `word` is one of `words`, else on a cold path that raises the TypeError.
+    fn test_word(&mut self, word: ir::Value, words: &[i64]) {
+        let pass = self.builder.create_block();
+        let fail = code::cold_block(self.builder);
+        self.branch_word_in(word, words, (pass, fail));
+        self.builder.switch_to_block(fail);
+        self.raise_type_error();
+        self.builder.switch_to_block(pass);
+    }
+
+    /// Continues where the word `word` is one of `nullish`, or a record whose class word is one of `classes`, else on a
+    /// cold path that raises the TypeError. A record is read only past the null test, so its class word is in memory.
+    fn test_class(&mut self, word: ir::Value, nullish: &[i64], classes: &[i64]) {
+        let pass = self.builder.create_block();
+        let fail = code::cold_block(self.builder);
+        let (records, absent) = (self.builder.create_block(), self.builder.create_block());
+        code::branch_on_nullish(self.builder, word, records, absent);
+        self.builder.switch_to_block(absent);
+        self.branch_word_in(word, nullish, (pass, fail));
+        self.builder.switch_to_block(records);
+        let class_word = code::field_read(self.builder, word, Place::word(CLASS_WORD, Held::Word));
+        let arms: Vec<(u32, ir::Block)> = classes.iter().map(|&class| (class as u32, self.builder.create_block())).collect();
+        code::dispatch(self.builder, class_word, &arms, fail);
+        for (_, arm) in arms {
+            self.builder.switch_to_block(arm);
+            code::jump(self.builder, pass, &[]);
+        }
+        self.builder.switch_to_block(fail);
+        self.raise_type_error();
+        self.builder.switch_to_block(pass);
+    }
+
+    /// Branches to `pass` where `word` is one of `words` (a chain of compares, the last one to `fail`), else to `fail`.
+    fn branch_word_in(&mut self, word: ir::Value, words: &[i64], (pass, fail): (ir::Block, ir::Block)) {
+        let Some((last, rest)) = words.split_last() else {
+            code::jump(self.builder, fail, &[]);
+            return;
+        };
+        for &bits in rest {
+            let is = code::word_is(self.builder, word, bits);
+            let next = self.builder.create_block();
+            code::branch(self.builder, is, pass, next);
+            self.builder.switch_to_block(next);
+        }
+        let is = code::word_is(self.builder, word, *last);
+        code::branch(self.builder, is, pass, fail);
+    }
+
+    /// Raises the TypeError of a failed edge test: the type-error edge, which never returns.
+    fn raise_type_error(&mut self) {
+        self.edge(Edge::TypeError, &[]);
+        code::unreachable(self.builder);
+    }
+
+    /// The call of a declared function, passed by its signature, whose result the call's site takes.
+    fn invoke(
+        &mut self,
+        pc: usize,
+        site: Invocation,
+        declared: Declared,
+        arguments: Vec<Passed>,
+        before: &RowFacts,
+    ) -> Result<bool, Missing> {
+        let Declared { number, signature, exit } = declared;
         let constructed = match site.receiver {
             Receiver::Allocated => Some(self.allocate(pc, site.result)?),
             _ => None,
         };
-        let passed = self.pass(signature, (site.receiver, constructed), arguments, before)?;
-        let abi = self.module.abi(signature);
-        let reference = super::super::module::import(self.builder, *declared, abi);
-        let home = match (exits.normal, constructed) {
-            (None, _) => ResultHome::Diverges,
-            (_, Some(record)) => ResultHome::Receiver(record, Rep::Word),
-            _ => ResultHome::Returned(signature.returned.filter(|rep| super::super::homes::machine(*rep).is_some())),
+        let record = constructed.as_ref().map(Emitted::record);
+        let passed = self.pass(&signature, (site.receiver, record), arguments, before)?;
+        let words: Vec<ir::Value> = passed.into_iter().map(Passing::into_word).collect();
+        let abi = self.module.image.abi(&signature);
+        let reference = super::super::module::import(self.builder, number, abi);
+        // Under the row's handler where it lies in a try: the callee may throw out of itself, which resumes there.
+        let results = match self.catching {
+            Some(handler) => code::call_protected(self.builder, reference, &words, handler),
+            None => code::call(self.builder, reference, &words),
         };
-        Ok(Binding::new(site, reference, passed, home))
+        if exit == BodyExit::NoReturn {
+            // The callee never returns normally, so nothing after the call runs.
+            code::unreachable(self.builder);
+            return Ok(false);
+        }
+        let result = results.first().copied().zip(signature.returned);
+        self.complete_call(site, constructed, result, before)
     }
 
-    /// The exits of the closed function `callee` a call of it lowers with. A callee that may throw out of itself is
-    /// refused: its throw is exception flow the image does not lower.
-    fn lowerable_exits(&self, callee: u32) -> Result<Exits, Missing> {
-        let exits = solved(self.module, callee)?.exits;
-        match exits.abrupt {
-            Some(_) => Err(Missing::Throw),
-            None => Ok(exits),
+    /// The `super(...)` of a known parent: its body runs with the derived `this` as its receiver, and the construction
+    /// answers that `this`, not the body's return.
+    fn super_direct(
+        &mut self,
+        pc: usize,
+        site: Invocation,
+        callee: u32,
+        arguments: impl Iterator<Item = Register> + Clone,
+        before: &RowFacts,
+    ) -> Result<bool, Missing> {
+        let this = self.this.ok_or(Missing::NoThis)?;
+        let result = site.result;
+        if !self.direct(pc, site, callee, arguments, before)? {
+            return Ok(false);
+        }
+        self.write(result, this, Rep::Word, before)?;
+        Ok(true)
+    }
+
+    /// The `super(...)` of an Error base: the derived `this` is tagged an Error record, its message written by the row's
+    /// write (`write_message`); the construction answers `this`.
+    fn super_error(
+        &mut self,
+        site: Invocation,
+        message: Option<MessageWrite>,
+        before: &RowFacts,
+    ) -> Result<bool, Missing> {
+        let this = self.this.ok_or(Missing::NoThis)?;
+        self.write_message(message, this, before)?;
+        self.write(site.result, this, Rep::Word, before)?;
+        Ok(true)
+    }
+
+    /// How the closed function `callee` leaves, where a call of it lowers. A throw out of it lowers as the throw edge
+    /// does, which unwinds to the frames' handlers, unless the thrown value is one no edge prints (`Thrown::Other`).
+    fn lowerable_exit(&self, callee: u32) -> Result<BodyExit, Missing> {
+        match self.proven(|proofs| proofs.exit_of(callee)).ok_or(Missing::NotReached { function: callee })? {
+            // A throw of a value no edge prints refuses. Any other kind set lowers: each throw passes its own kind, and a
+            // catch that binds a mixed set reads it at run time (`catch::bound`).
+            BodyExit::Throws(kinds) if kinds.contains(Thrown::Other) => Err(Missing::ThrowOf(Thrown::Other)),
+            exit @ (BodyExit::Returns | BodyExit::NoReturn | BodyExit::Throws(_)) => Ok(exit),
         }
     }
 
+    fn complete_call(
+        &mut self,
+        site: Invocation,
+        constructed: Option<Emitted>,
+        returned: Option<(ir::Value, Rep)>,
+        before: &RowFacts,
+    ) -> Result<bool, Missing> {
+        match (constructed, returned) {
+            (Some(record), _) => self.bind(site.result, record, before)?,
+            (None, Some((value, rep))) => self.write(site.result, value, rep, before)?,
+            (None, None) => {}
+        }
+        if site.returns {
+            let returnable = self.returned_value()?;
+            self.ret(site.result, returnable, before)?;
+            return Ok(false);
+        }
+        Ok(true)
+    }
+
+    /// Each argument register with the proof its value may be passed, in argument order: a refusal where one may not.
+    /// Argument `position` binds the callee's parameter `position + 1` (index 0 is `this`).
+    fn passables(&self, registers: impl Iterator<Item = Register>) -> Result<Vec<Passed>, Missing> {
+        let mut passed = Vec::new();
+        for (position, register) in registers.enumerate() {
+            let passable = self.passable_at(position + 1, register)?;
+            let rep = self.proven(|proofs| proofs.register_facts(self.index, self.row, register)).rep();
+            passed.push(Passed { register, passable, rep });
+        }
+        Ok(passed)
+    }
+
+    /// The proof that the value register `register` of the row being defined may be passed to parameter `index` of the
+    /// callee the row calls (index 0 is `this`): the solve's `Passable` for it, a refusal where it has none.
+    fn passable_at(&self, index: usize, register: Register) -> Result<Passable, Missing> {
+        let held = self.proven(|proofs| proofs.lifetime_at(self.index, self.row, register));
+        self.proven(|proofs| proofs.passable_at(self.index, self.row, index, register))
+            .ok_or(Missing::Escapes { via: "a call argument", held })
+    }
+
+    /// The arguments of a call, passed by the callee's signature: the constructed or receiver `this`, then each
+    /// parameter's argument word. Each word leaves its activation only under its `Passable`.
     fn pass(
         &mut self,
         signature: &Signature,
-        (receiver, constructed): (Receiver, Option<ir::Value>),
-        arguments: impl Iterator<Item = Register> + Clone,
-        before: &Snapshot,
-    ) -> Result<Vec<ir::Value>, Missing> {
+        (receiver, constructed): (Receiver, Option<AllocatedRecord>),
+        arguments: Vec<Passed>,
+        before: &RowFacts,
+    ) -> Result<Vec<Passing>, Missing> {
         let mut passed = Vec::with_capacity(signature.params.len());
         if signature.this {
             let this = match (receiver, constructed) {
-                (_, Some(record)) => record,
+                (_, Some(record)) => {
+                    let held = record.held();
+                    let passable = passable(held).ok_or(Missing::Escapes { via: "a constructed receiver", held })?;
+                    Passing::Proven(passable.carry(record.word()))
+                }
                 (Receiver::Register(register), _) => {
-                    self.operand(Operand::register(register), Rep::Word, before)?
+                    let passable = self.passable_at(0, register)?;
+                    let word = self.operand(Operand::register(register), Rep::Word, before)?;
+                    Passing::Proven(passable.carry(word))
                 }
-                (Receiver::This { path: None }, _) => {
-                    self.this.ok_or(Missing::NoThis)?
-                }
-                _ => code::absent(self.builder, quench_runtime::staged::closed_numbers::Absent::Undefined),
+                (Receiver::This { path: None }, _) => Passing::Raw(self.this.ok_or(Missing::NoThis)?),
+                _ => Passing::Raw(code::absent(self.builder, Absent::Undefined)),
             };
             passed.push(this);
         }
         let params = &signature.params[usize::from(signature.this)..];
+        let mut slots: Vec<Option<Passed>> = arguments.into_iter().map(Some).collect();
         for ((&(parameter, _), &rep), &ty) in
             signature.homes.iter().zip(&signature.passed).zip(params)
         {
-            let argument = arguments
-                .clone()
-                .nth(usize::from(parameter))
+            let Passed { register: argument, passable, .. } = slots
+                .get_mut(usize::from(parameter))
+                .and_then(|slot| slot.take())
                 .ok_or(Missing::UnpassedParameter)?;
-            let value = self.operand(Operand::register(argument), rep, before)?;
-            debug_assert_eq!(self.builder.func().dfg.value_type(value), ty);
-            passed.push(value);
+            let word = self.operand(Operand::register(argument), rep, before)?;
+            debug_assert_eq!(self.builder.func().dfg.value_type(word), ty);
+            passed.push(Passing::Proven(passable.carry(word)));
         }
         Ok(passed)
     }

@@ -17,14 +17,23 @@ const SIGNATURE_FAILURES: [&str; 6] = [
 ];
 
 pub(super) fn native_error(c: &mut Context<'_>, failure: Failure) -> RootedError {
-    #[cfg(quench_openssl_provider)]
-    let failure = match split_job_failure(failure) {
-        Ok((stack, text)) => {
-            return crate::modules::crypto_error_shared_vm::job_failure(c, &stack, text);
-        }
-        Err(failure) => failure,
-    };
     match failure {
+        #[cfg(quench_openssl_provider)]
+        Failure::Pbkdf2(stack) => fixed_failure(c, stack, "PBKDF2 derivation failed"),
+        #[cfg(quench_openssl_provider)]
+        Failure::Argon2(stack) => fixed_failure(c, stack, "Argon2 derivation failed"),
+        #[cfg(quench_openssl_provider)]
+        Failure::DhBits(stack) => fixed_failure(c, stack, "Diffie-Hellman derivation failed"),
+        #[cfg(quench_openssl_provider)]
+        Failure::Cipher(stack) => fixed_failure(c, stack, "AES cipher operation failed"),
+        #[cfg(quench_openssl_provider)]
+        Failure::Hkdf(stack) => fixed_failure(c, stack, "HKDF derivation failed"),
+        #[cfg(quench_openssl_provider)]
+        Failure::Derive(stack) => {
+            fixed_failure(c, stack, crate::modules::crypto_node::kdf::DERIVE_FAILED)
+        }
+        #[cfg(quench_openssl_provider)]
+        Failure::Kmac(stack) => fixed_failure(c, stack, "KMAC derivation failed"),
         #[cfg(quench_openssl_provider)]
         Failure::Sign(error) => sign_error(c, error),
         #[cfg(quench_openssl_provider)]
@@ -39,31 +48,17 @@ pub(super) fn native_error(c: &mut Context<'_>, failure: Failure) -> RootedError
         #[cfg(quench_openssl_provider)]
         Failure::Kem { decapsulation } => kem_error(c, decapsulation),
         Failure::WorkerDisconnected => thrown_error(c, "Secret key worker disconnected"),
-        #[cfg(quench_openssl_provider)]
-        Failure::Pbkdf2(_)
-        | Failure::Argon2(_)
-        | Failure::DhBits(_)
-        | Failure::Cipher(_)
-        | Failure::Hkdf(_)
-        | Failure::Derive(_)
-        | Failure::Kmac(_) => unreachable!("split_job_failure answers the fixed-message stacks"),
     }
 }
-/// The failures that report an OpenSSL stack under one fixed message.
+
+/// An OpenSSL stack reported under one fixed message.
 #[cfg(quench_openssl_provider)]
-fn split_job_failure(
-    failure: Failure,
-) -> Result<(openssl::error::ErrorStack, &'static str), Failure> {
-    match failure {
-        Failure::Pbkdf2(stack) => Ok((stack, "PBKDF2 derivation failed")),
-        Failure::Argon2(stack) => Ok((stack, "Argon2 derivation failed")),
-        Failure::DhBits(stack) => Ok((stack, "Diffie-Hellman derivation failed")),
-        Failure::Cipher(stack) => Ok((stack, "AES cipher operation failed")),
-        Failure::Hkdf(stack) => Ok((stack, "HKDF derivation failed")),
-        Failure::Derive(stack) => Ok((stack, crate::modules::crypto_node::kdf::DERIVE_FAILED)),
-        Failure::Kmac(stack) => Ok((stack, "KMAC derivation failed")),
-        other => Err(other),
-    }
+fn fixed_failure(
+    c: &mut Context<'_>,
+    stack: openssl::error::ErrorStack,
+    text: &'static str,
+) -> RootedError {
+    crate::modules::crypto_error_shared_vm::job_failure(c, &stack, text)
 }
 #[cfg(quench_openssl_provider)]
 fn sign_error(c: &mut Context<'_>, error: KeyError) -> RootedError {
@@ -107,7 +102,16 @@ fn key_operation_error(
 ) -> RootedError {
     let message = match error {
         KeyError::Unsupported(message) => message,
-        _ => fallback,
+        KeyError::OpenSsl(..)
+        | KeyError::InvalidRawKey
+        | KeyError::UnsupportedPrivatePkcs1
+        | KeyError::InvalidCurve(..)
+        | KeyError::UnsupportedJwkCurve(..)
+        | KeyError::UnsupportedJwkAlgorithm
+        | KeyError::UnsupportedJwkKeyType
+        | KeyError::MissingKeySeed
+        | KeyError::InvalidJwk
+        | KeyError::MissingPassphrase => fallback,
     };
     throw_plain_coded(
         c,
@@ -144,7 +148,17 @@ fn key_pair_error(c: &mut Context<'_>, error: KeyError) -> RootedError {
             crate::modules::codes::CRYPTO_UNKNOWN_CIPHER,
             "Unknown cipher",
         ),
-        _ => thrown_error(c, "Key generation job failed"),
+        KeyError::OpenSsl(..)
+        | KeyError::Unsupported(..)
+        | KeyError::InvalidRawKey
+        | KeyError::UnsupportedPrivatePkcs1
+        | KeyError::InvalidCurve(..)
+        | KeyError::UnsupportedJwkCurve(..)
+        | KeyError::UnsupportedJwkAlgorithm
+        | KeyError::UnsupportedJwkKeyType
+        | KeyError::MissingKeySeed
+        | KeyError::InvalidJwk
+        | KeyError::MissingPassphrase => thrown_error(c, "Key generation job failed"),
     }
 }
 #[cfg(quench_openssl_provider)]

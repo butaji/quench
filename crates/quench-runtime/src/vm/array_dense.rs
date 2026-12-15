@@ -1,8 +1,10 @@
 //! Array builtins over dense backings: `concat` of arrays no `@@isConcatSpreadable` reaches,
 //! and the present own elements a result is made of, read straight from the backing.
 use super::*;
+use quench_edge::ShapeId;
+use crate::vm::cache_dependents::ClearOnRetire;
 
-/// The prototype links from `Array.prototype` to `Object.prototype`, whose cell the proof holds.
+/// The prototype links from `Array.prototype` to `Object.prototype`, whose layouts the proof holds.
 const OBJECT_PROTOTYPE_CHAIN_DEPTH: u8 = 2;
 
 impl Vm {
@@ -239,7 +241,7 @@ impl Vm {
     /// neither its own shape nor `Array.prototype` nor `Object.prototype` (the whole chain) has
     /// the key. Then `Get(item, @@isConcatSpreadable)` reads `undefined` without running guest
     /// code and IsArray holds, so `concat` spreads it. A proof for the item's shape holds while
-    /// the cell of the two prototypes does: a change to either one's layout retires it.
+    /// the dependency on the two prototypes holds: a change to either one's layout retires it.
     pub(super) fn concat_spreadable_absent(&mut self, item: Value, symbol: Value) -> bool {
         let Some(array) = self.heap.array(item) else {
             return false;
@@ -255,18 +257,21 @@ impl Vm {
     }
 
     /// `concat_spreadable_absent` for an ordinary Array of `shape`: the recorded proof for that
-    /// shape (`concat_spreadable_proof`) answers while its cell holds, else the proof is made.
+    /// shape answers while it is not cleared (its dependent holds), else the proof is made.
     #[inline(always)]
-    fn concat_spreadable_absent_shape(&mut self, shape: u32, symbol: Value) -> bool {
-        self.proof
+    fn concat_spreadable_absent_shape(&mut self, shape: ShapeId, symbol: Value) -> bool {
+        let proved = self
+            .proof
             .concat_spreadable
-            .is_some_and(|(proved, cell)| proved == shape && cell.holds())
-            || self.prove_concat_spreadable_absent(shape, symbol)
+            .borrow()
+            .as_ref()
+            .is_some_and(|(proved, _)| *proved == shape);
+        proved || self.prove_concat_spreadable_absent(shape, symbol)
     }
 
     #[cold]
     #[inline(never)]
-    fn prove_concat_spreadable_absent(&mut self, shape: u32, symbol: Value) -> bool {
+    fn prove_concat_spreadable_absent(&mut self, shape: ShapeId, symbol: Value) -> bool {
         let key = PropertyKey::symbol(symbol);
         if self.shape_is_dictionary(shape) || self.property_shape_slot(shape, key).is_some() {
             return false;
@@ -282,12 +287,15 @@ impl Vm {
         if !lacks(self, array_proto, object_proto) || !lacks(self, object_proto, Value::NULL) {
             return false;
         }
-        // Marking an object that was no prototype yet changes no layout, so the finding holds
-        // under the cell of the two made after it: `Array.prototype`, then `Object.prototype`,
-        // its prototype.
-        if let Some(cell) = self.chain_cell(array_proto, OBJECT_PROTOTYPE_CHAIN_DEPTH) {
-            self.proof.concat_spreadable = Some((shape, cell));
+        // The finding rests on the layouts of `Array.prototype` and `Object.prototype`, its
+        // prototype: the dependent clears the proof when one of them changes.
+        let dependent = ClearOnRetire::clearing(&self.proof.concat_spreadable, |proof| {
+            proof.take();
+        });
+        if !self.hold_chain(array_proto, OBJECT_PROTOTYPE_CHAIN_DEPTH, &dependent) {
+            return false;
         }
+        *self.proof.concat_spreadable.borrow_mut() = Some((shape, dependent));
         true
     }
 

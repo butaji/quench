@@ -4,6 +4,7 @@
 use super::steady::{ExecStart, exec_finish, exec_start_int};
 use super::*;
 use crate::code_dependencies::IntactFuse;
+use quench_edge::ShapeId;
 
 impl Vm {
     /// `steady_regexp_call` of a flat ASCII subject searched in place, decided in one look at
@@ -23,8 +24,8 @@ impl Vm {
     ) -> Option<Result<Value, JsError>> {
         let captures = result_used && exec;
         let (found, store) = match self.steady_ascii_plan(receiver, subject, !exec, captures)? {
-            Planned::Ready(found, store) => (found, store),
-            Planned::Unproven => self.steady_ascii_plan_proven(receiver, subject, captures)?,
+            SteadyProbe::Ready(found, store) => (found, store),
+            SteadyProbe::Unproven => self.steady_ascii_plan_proven(receiver, subject, captures)?,
         };
         Some(match found {
             AsciiFound::Failed => self.steady_ascii_failed(receiver, (exec, store)),
@@ -38,6 +39,22 @@ impl Vm {
         })
     }
 
+    /// Proves the RegExpExec fuse for the prototype of the realm the search runs in. The exec proof
+    /// `regexp_exec_is_builtin` records is subscribed to that fuse, so the proof is made here at fill, not
+    /// read per use. `false` where the realm has no RegExp intrinsics or the fuse does not hold.
+    pub(super) fn prove_realm_exec_fuse(&mut self) -> bool {
+        let Some(prototype) = self
+            .realm
+            .intrinsics
+            .regexp_intrinsics
+            .get(&self.realm.globals)
+            .map(|intrinsics| intrinsics.prototype)
+        else {
+            return false;
+        };
+        self.fuse_intact_at(IntactFuse::RegExpExec, prototype)
+    }
+
     /// `steady_ascii_plan` of a `test` whose recorded exec proof did not answer: the fuse,
     /// then `regexp_exec_is_builtin`, which records the proof the next call reads, and the plan
     /// made without asking again. Out of line: a loop takes it once.
@@ -49,31 +66,19 @@ impl Vm {
         subject: Value,
         captures: bool,
     ) -> Option<(AsciiFound, IndexStore)> {
-        // The fuse is proved for the prototype of the realm the search runs in, which
-        // `steady_exec_holds` asks: proved for the VM's own `regexp_proto` alone, a search in
-        // another realm (a benchmark's fresh global) never found its fuse and came here at
-        // every call.
-        let prototype = self
-            .realm
-            .intrinsics
-            .regexp_intrinsics
-            .get(&self.realm.globals)?
-            .prototype;
-        if !self.fuse_intact_at(IntactFuse::RegExpExec, prototype)
-            || !self.regexp_exec_is_builtin(receiver)
-        {
+        if !self.prove_realm_exec_fuse() || !self.regexp_exec_is_builtin(receiver) {
             return None;
         }
         match self.steady_ascii_plan(receiver, subject, false, captures)? {
-            Planned::Ready(found, store) => Some((found, store)),
-            Planned::Unproven => None,
+            SteadyProbe::Ready(found, store) => Some((found, store)),
+            SteadyProbe::Unproven => None,
         }
     }
 
     /// What a steady search of the RegExp `receiver` over the flat ASCII string `subject`
     /// finds, read with one lookup of each (the realm's RegExp record only where asked): with
     /// `check_exec`, first whether `exec` is the builtin (`steady_exec_holds`,
-    /// `Planned::Unproven` where its record does not answer); then the integer in the own
+    /// `SteadyProbe::Unproven` where its record does not answer); then the integer in the own
     /// writable data `lastIndex` slot (`steady_index_store`), the compiled program cached on
     /// the regexp's record, and the search over the subject's bytes. `None` leaves the call
     /// to `regexp_steady_state`.
@@ -84,18 +89,18 @@ impl Vm {
         subject: Value,
         check_exec: bool,
         captures: bool,
-    ) -> Option<Planned> {
+    ) -> Option<SteadyProbe> {
         let Some(Cell::RegExp { object, meta }) = self.heap.get(receiver) else {
             return None;
         };
         let shape = object.shape();
         if check_exec && !self.steady_exec_holds(object.proto(), shape) {
-            return Some(Planned::Unproven);
+            return Some(SteadyProbe::Unproven);
         }
         let (store, exec) = self.steady_index_store(object, shape, meta.flags)?;
         let regex = meta.matcher.0.get()?;
         let found = self.steady_ascii_subject_find(meta, regex, subject, exec, captures)?;
-        Some(Planned::Ready(found, store))
+        Some(SteadyProbe::Ready(found, store))
     }
 
     /// `steady_ascii_find` of the flat ASCII `subject`'s bytes, the search of `steady_ascii_plan`.
@@ -137,7 +142,7 @@ impl Vm {
     /// in a data slot, `RegExpExecProof`), and the exec fuse holds for that prototype, so the
     /// slot still holds the intrinsic. A `false` is no answer: the full proof decides.
     #[inline(always)]
-    fn steady_exec_holds(&self, proto: Value, shape: u32) -> bool {
+    fn steady_exec_holds(&self, proto: Value, shape: ShapeId) -> bool {
         let Some(intrinsics) = self
             .realm
             .intrinsics
@@ -146,15 +151,7 @@ impl Vm {
         else {
             return false;
         };
-        let proven = intrinsics.exec_proof.find(shape).is_some();
-        proven
-            && proto == intrinsics.prototype
-            && self
-                .heap
-                .dependencies()
-                .fuses()
-                .intact(IntactFuse::RegExpExec, intrinsics.prototype)
-                == Some(true)
+        proto == intrinsics.prototype && intrinsics.exec_proof.find(shape).is_some()
     }
 
     /// The `lastIndex` of a steady search of the RegExp `object` of `shape` and `flags`: its own
@@ -166,7 +163,7 @@ impl Vm {
     fn steady_index_store(
         &self,
         object: &crate::heap::Object,
-        shape: u32,
+        shape: ShapeId,
         flags: RegExpFlags,
     ) -> Option<(IndexStore, ExecStart)> {
         let slot = self
@@ -174,7 +171,7 @@ impl Vm {
             .last_index_layouts
             .iter()
             .find(|(cached, _)| *cached == shape)?
-            .1 as usize;
+            .1.index();
         let last_index = if slot < crate::value_vec::INLINE_PROPERTY_COUNT {
             object.inline_property(self.heap.extras_arena(), slot)
         } else {
@@ -301,7 +298,7 @@ impl Vm {
 
 /// What `steady_ascii_plan` read of a steady call: the search's outcome and its `lastIndex`
 /// store, or a `test` whose exec proof is not recorded for the regexp's shape.
-enum Planned {
+enum SteadyProbe {
     Ready(AsciiFound, IndexStore),
     Unproven,
 }

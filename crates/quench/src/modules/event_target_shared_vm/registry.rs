@@ -1,5 +1,6 @@
 //! An EventTarget's listener table: each type's list of records, the registration options,
 //! the listener-limit warning and the count hook.
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use super::target::target_table;
 use super::*;
 
@@ -257,7 +258,15 @@ fn list_root_or_new(
     let zero = c.number(0.0);
     put(c, root, record::SIZE, zero)?;
     put_flag(c, root, record::RESIST, resist)?;
-    c.define_data_property_rooted(table, kind, root, true, true, true)?;
+    install_members(
+        c,
+        table,
+        &[
+            Member::Data(Key::Rooted(kind), DataValue::Capture(0)),
+        ],
+        Attrs::ENUMERABLE,
+        &[root],
+    )?;
     Ok(root)
 }
 

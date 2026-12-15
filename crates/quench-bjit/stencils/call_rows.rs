@@ -47,23 +47,24 @@
 //! the interpreter runs.
 
 use crate::codes::{LAST_INT_PIN, PIN, PINF};
-use crate::direct_frame::{DirectFrame, LEXICAL, SLOPPY, STRICT};
+use crate::direct_frame::{Direct, LEXICAL, SLOPPY, STRICT};
+use crate::words::{payload, word_at};
 use crate::layout::call_record::{
-    DirectHole, HelperHole, Leave, Outcome, helper_outcome,
+    DirectHole, HelperHole, LANE_BODY_RETIRED, Leave, Outcome, helper_outcome,
 };
-use crate::layout::{JS_STEP_LANE_CONTEXT, JS_STEP_RESIDUAL, JS_STEP_VM};
-use crate::stage::bound_stage;
+use crate::layout::{JS_STEP_CALLEE_ACC, JS_STEP_LANE_CONTEXT, JS_STEP_RESIDUAL, JS_STEP_VM};
+use crate::stage::{StencilStage, bound_stage};
 use crate::staged::call_outcome::{
     CallOutcome, LANE_BODY_NOT_ENTERED, LANE_BODY_RETURNED, NATIVE_JS_STOPPED, TERMINATED_STATUS, Word,
     return_status,
 };
 use crate::staged::protocol::step_leave_of;
 use crate::staged::region::Region;
-use crate::staged::{Stage, Step};
-use crate::words::{Out, S, dead, hole64, leaving, payload, word_at};
+use crate::staged::{Held, Pinned, Stage, Step};
+use crate::words::{Out, S, dead, hole64, leaving};
+use crate::{HOLE_NEXT, HOLE_TAKEN, HOLE_EXIT0, Value};
 #[cfg(fixed_rows)]
 use crate::HOLE_EXIT1;
-use crate::{HOLE_EXIT0, HOLE_NEXT, HOLE_TAKEN, Value};
 use core::mem::transmute;
 
 /// A semantic helper (`body_call_helper`): (vm, residual, lane context, call pc) -> status.
@@ -90,6 +91,12 @@ unsafe extern "C" {
 #[inline(always)]
 fn leave_by(s: &S, leave: Leave, payload: usize, pc: u64) -> S {
     let (status, word) = step_leave_of(&mut bound_stage(&s, 0), leave, payload as u64, pc);
+    // A retired body's leave carries the value its call completed with (`body_call_status`), held at `callee_acc`.
+    let word = if leave == Leave::Retired {
+        word_at(word_at(payload, JS_STEP_CALLEE_ACC) as usize, 0)
+    } else {
+        word
+    };
     leaving(s, status, word)
 }
 
@@ -164,22 +171,22 @@ helper_row!(call_helper_linked, false, true);
 helper_row!(call_helper_packed_linked, true, true);
 
 /// The direct call: the staged call (`invoke::invoke`, its `enter_direct`) over the row's frame
-/// (`direct_frame::DirectFrame`), which holds the record's plan, the argument places, admission, the
+/// (`Places<direct_frame::Direct>`), which holds the record's plan, the argument places, admission, the
 /// entry and the settle; how the call ended is the frame's after the step.
 #[inline(always)]
 unsafe fn enter<const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: bool>(
     s: &S,
 ) -> CallOutcome<Word> {
     let record = hole64::<{ DirectHole::Record as u8 }>() as usize;
-    let mut stage = bound_stage(&s, 0);
-    let mut places = crate::places::Places::new::<0, 0, 0>(*s);
-    let mut frame = DirectFrame::<ARGC, MODE, CHECKED, PLACED>::new(&mut places, record);
-    let site = frame.site();
+    let mut stage = StencilStage::from_hole(0);
+    let mut frame = crate::places::Places::new::<0, 0, 0>(*s)
+        .with_view(Direct::<ARGC, MODE, CHECKED, PLACED>::new(record));
+    let site = frame.view.site(&frame.s);
     let returned = matches!(
         crate::staged::invoke::invoke(&mut stage, &mut frame, (), site),
         Step::Value(_)
     );
-    frame.ended(returned)
+    frame.view.ended(returned)
 }
 
 macro_rules! direct_row {
@@ -198,9 +205,12 @@ macro_rules! direct_row {
                         leave_by(&s, Leave::Raised, payload(&s), hole64::<{ DirectHole::CallPc as u8 }>())
                     )
                 }
-                CallOutcome::Frame(pc) => {
+                CallOutcome::Retired { value, .. } => {
                     core::hint::cold_path();
-                    go!(HOLE_EXIT0, leaving(&s, return_status(pc), 0))
+                    // The call's record is named first (`step_leave_of`), then the callee's value leaves with the status.
+                    let pc = hole64::<{ DirectHole::CallPc as u8 }>();
+                    step_leave_of(&mut bound_stage(&s, 0), Leave::Retired, payload(&s) as u64, pc);
+                    go!(HOLE_EXIT0, leaving(&s, LANE_BODY_RETIRED, value))
                 }
                 CallOutcome::Exit(word) => {
                     core::hint::cold_path();
@@ -238,8 +248,7 @@ unsafe fn reload<const P: u8>(s: S) -> S {
     match P {
         PIN..=LAST_INT_PIN => s.p[(P - PIN) as usize] = word as u32 as usize,
         _ => {
-            let fact = crate::staged::NumberFact::float64_home();
-            let number = crate::staged::Float64::of_number(&mut stage, word, fact);
+            let number = crate::staged::Float64::of_number(&mut stage, Held::pinned(word, Pinned::float64()));
             s.f[(P - PINF) as usize] = f64::from_bits(number.word());
         }
     }

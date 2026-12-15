@@ -84,7 +84,7 @@ pub(super) fn plain_local_operand(cx: *mut LaneContext, slot: u16) -> Option<Val
             return None;
         }
         // SAFETY: the running function's registers, which its window's locals follow.
-        let value = unsafe { (*cx).registers }.get(body.registers + WINDOW_LOCALS + slot);
+        let value = unsafe { (*cx).registers }.get(Register::from_raw(body.registers + WINDOW_LOCALS + slot));
         return (!value.is_deleted()).then_some(value);
     }
     // SAFETY: its frame is the running one.
@@ -123,17 +123,17 @@ pub(crate) fn integer_increment<const DECREMENT: bool>(value: Value) -> Option<i
 pub(super) unsafe fn clone_environment_of(
     cx: *mut LaneContext,
     r: Registers,
-    window: u16,
+    window: Register,
     plan: u32,
 ) -> bool {
     let vm = unsafe { vm(cx) };
     let env_set = !unsafe { (*cx).registers }.env().is_deleted();
-    if window == 0 || !env_set {
+    if window.raw() == 0 || !env_set {
         return unsafe { clone_frame_environment_of(cx, vm, plan) };
     }
     // An environment activation's window, which starts `window` registers into the file.
     // SAFETY: the running environment activation's window starts at `r + window`.
-    let entries = unsafe { r.0.add(usize::from(window)) };
+    let entries = unsafe { r.0.add(window.index()) };
     let source = unsafe { *entries.add(usize::from(WINDOW_ENVIRONMENT)) };
     if source.is_deleted() {
         return true;
@@ -436,11 +436,11 @@ pub(super) fn made_in_place<T>(
         vm.frames[frame].pc = pc;
         vm.frames[frame].pc_is_resume = false;
     }
-    let generation_key = (vm.cache_epochs.gc, vm.realm.globals);
+    let uncollected = quench_runtime::code_dependencies::Validity::until_collection();
     let result = operation(vm, code);
     // The operation may allocate, which can make a collection due.
     note_allocation(vm);
-    if (vm.cache_epochs.gc, vm.realm.globals) != generation_key {
+    if !uncollected.is_valid() {
         after_nested_collection_in_lane(cx);
     }
     let made = if !beside {
@@ -462,8 +462,7 @@ pub(super) fn made_in_place<T>(
 #[inline(never)]
 pub(super) fn after_nested_collection_in_lane(cx: *mut LaneContext) {
     let vm = unsafe { vm(cx) };
-    vm.lane_stack
-        .enter_generation((vm.cache_epochs.gc, vm.realm.globals));
+    vm.lane_stack.enter_generation(vm.realm.globals);
     // SAFETY: `cx` is the running context, of this Host.
     unsafe { retire_lane_binding(cx.cast()) };
 }

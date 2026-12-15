@@ -124,9 +124,7 @@ impl Vm {
         value_root: &mut Option<crate::heap::RootId>,
     ) -> Result<(), JsError> {
         let object = self.heap.root_value(entry).unwrap();
-        if !self.is_object_like(object) {
-            return Err(self.type_error(p, "Object.fromEntries entry is not an object".into()));
-        }
+        self.require_object(p, object, Expected::ObjectFromEntriesEntryIsNotAnObject)?;
         let key = self.get_index(p, object, Value::number(0.0))?;
         let key = self.heap.root(key);
         *key_root = Some(key);

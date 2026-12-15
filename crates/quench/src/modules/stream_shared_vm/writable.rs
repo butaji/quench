@@ -18,7 +18,7 @@ pub(crate) use completion::{after_write_tick_info, on_write};
 pub(crate) use finish::{finish_if_needed_tick, finish_tick, on_final};
 pub(crate) use prototype::build;
 
-use self::accept::{Written, write_chunk};
+use self::accept::{write_chunk, Written};
 use self::buffer::clear_buffer;
 use self::completion::{after_write, on_write_error};
 use self::finish::{end_stream, finish_maybe, settle_end_callback, write_final_chunk};
@@ -31,12 +31,12 @@ use super::readable::{
 use super::state::{self, bits, change, reset_buffer, writable::*};
 use super::utils;
 use super::{
-    Class, Key, Slot, Tick, attempt, define_methods, emit, get_slot, intrinsic, next_tick, number,
-    put_number, put_slot, tick,
+    attempt, emit, get_slot, intrinsic, next_tick, number, put_number, put_slot, tick, Class, Slot,
+    Tick,
 };
 use crate::modules::js::{
-    Context, FOURTH_ARGUMENT, Outcome, THIRD_ARGUMENT, arg, call_method, captures, closure, get,
-    is_null, is_nullish, is_string, put,
+    arg, call_method, captures, closure, get, is_null, is_nullish, is_string, put, Context,
+    Outcome, FOURTH_ARGUMENT, THIRD_ARGUMENT,
 };
 use quench_runtime::{RootId, RootedError};
 

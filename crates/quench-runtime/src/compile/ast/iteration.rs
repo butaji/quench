@@ -1,3 +1,4 @@
+use crate::bytecode::{Emit as _, Operations as _};
 use super::*;
 mod closure_finder;
 pub(super) use closure_finder::for_loop_may_capture_bindings;
@@ -19,7 +20,13 @@ impl FunctionCompiler<'_, '_> {
         // IteratorClose produces a result even when a synchronous caller
         // discards it. Register zero may hold a promoted parameter/local.
         let result = self.reg();
-        self.emit(Op::IteratorClose, result, iterator, 0, 0);
+        self.emit(
+            Op::IteratorClose,
+            result,
+            iterator,
+            Register::from_raw(0),
+            0,
+        );
         result
     }
 
@@ -33,7 +40,7 @@ impl FunctionCompiler<'_, '_> {
         label: Option<Atom>,
     ) {
         self.clear_statement_completion();
-        if item.r#await && !self.async_function {
+        if item.r#await && !self.kind.is_async() {
             self.owner
                 .reject(item.span, "for-await-of requires an async function");
             return;
@@ -87,7 +94,7 @@ impl FunctionCompiler<'_, '_> {
         self.bind_var_head_initializers(&item.left);
         let object = self.expression(&item.right);
         let state = self.reg();
-        self.emit(Op::ForInStart, state, object, 0, 0);
+        self.emit(Op::ForInStart, state, object, Register::from_raw(0), 0);
         let clone_environment = iteration_may_capture_bindings(
             &item.left,
             &item.right,
@@ -126,7 +133,7 @@ impl FunctionCompiler<'_, '_> {
         let head = self.code.len() as u32;
         let state = self.load_atom(state_atom);
         let key = self.reg();
-        let end_edge = self.emit(Op::ForInNext, key, state, 0, 0);
+        let end_edge = self.emit(Op::ForInNext, key, state, Register::from_raw(0), 0);
         self.push_control(ControlKind::Loop, label);
         let cloned = self.iteration_environment_clone(left, clone_environment);
         self.bind_iteration_left(left, key);
@@ -138,7 +145,13 @@ impl FunctionCompiler<'_, '_> {
         let control = self.controls.pop().unwrap();
         let update = self.code.len() as u32;
         self.patch_edges(&control.continues, update);
-        self.emit(Op::Jump, 0, 0, 0, head);
+        self.emit(
+            Op::Jump,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            Register::from_raw(0),
+            head,
+        );
         let end = self.code.len() as u32;
         self.patch_to(end_edge, end);
         self.patch_edges(&control.breaks, end);
@@ -209,7 +222,7 @@ impl FunctionCompiler<'_, '_> {
             },
             iterator,
             source,
-            0,
+            Register::from_raw(0),
             0,
         );
         self.store_atom(iterator_atom, iterator);
@@ -217,13 +230,7 @@ impl FunctionCompiler<'_, '_> {
         let next_atom = self.owner.atom("next");
         let next_cache = self.owner.cache_site();
         let next_method = self.reg();
-        self.emit(
-            Op::GetField,
-            next_method,
-            FieldBase::register(iterator).0,
-            next_cache,
-            next_atom,
-        );
+        self.get_field(next_method, iterator, next_cache, next_atom);
         let next_method_atom = self.frame_temporary("for-of-next-method");
         self.store_atom(next_method_atom, next_method);
         (iterator_atom, next_method_atom)
@@ -244,14 +251,26 @@ impl FunctionCompiler<'_, '_> {
         self.emit(Op::Call, result, next_method, iterator, 0);
         if await_values {
             let awaited = self.reg();
-            self.emit(Op::Await, awaited, result, 0, 0);
+            self.emit(Op::Await, awaited, result, Register::from_raw(0), 0);
             result = awaited;
         }
-        let pattern_only = u16::from(!await_values && Self::value_only_to_array_pattern(left));
-        self.emit(Op::RequireIteratorResult, pattern_only, result, 0, 0);
+        let pattern_only = !await_values && Self::value_only_to_array_pattern(left);
+        self.emit_require_iterator_result(pattern_only, result);
         let done = self.load_result_field(result, "done");
-        let body_edge = self.emit(Op::JumpFalse, done, 0, 0, 0);
-        let end_edge = self.emit(Op::Jump, 0, 0, 0, 0);
+        let body_edge = self.emit(
+            Op::JumpFalse,
+            done,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
+        let end_edge = self.emit(
+            Op::Jump,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
         self.patch(body_edge);
         let value = self.load_result_field(result, "value");
         ForOfStep {
@@ -269,13 +288,7 @@ impl FunctionCompiler<'_, '_> {
         let dst = self.reg();
         let atom = self.owner.atom(name);
         let cache = self.owner.cache_site();
-        self.emit(
-            Op::GetField,
-            dst,
-            FieldBase::register(result).0,
-            cache,
-            atom,
-        );
+        self.get_field(dst, result, cache, atom);
         dst
     }
 
@@ -290,7 +303,13 @@ impl FunctionCompiler<'_, '_> {
         label: Option<Atom>,
     ) -> ControlTarget {
         let iteration_body_start = self.code.len() as u32;
-        self.emit(Op::IteratorCleanupPush, step.iterator, step.done, 0, 0);
+        self.emit(
+            Op::IteratorCleanupPush,
+            step.iterator,
+            step.done,
+            Register::from_raw(0),
+            0,
+        );
         self.iterations.closures.push(IteratorClosure {
             iterator: step.iterator_atom,
             asynchronous: step.await_values,
@@ -347,16 +366,46 @@ impl FunctionCompiler<'_, '_> {
     fn finish_for_of(&mut self, control: ControlTarget, step: &ForOfStep, head: u32) {
         let iteration_cleanup = self.code.len() as u32;
         self.patch_edges(&control.continues, iteration_cleanup);
-        self.emit(Op::IteratorCleanupPop, 0, 0, 0, 0);
-        let skip_break_cleanup = self.emit(Op::Jump, 0, 0, 0, 0);
+        self.emit(
+            Op::IteratorCleanupPop,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
+        let skip_break_cleanup = self.emit(
+            Op::Jump,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
         let break_cleanup = self.code.len() as u32;
         self.patch_edges(&control.breaks, break_cleanup);
-        self.emit(Op::IteratorCleanupPop, 0, 0, 0, 0);
-        let break_close = self.emit(Op::Jump, 0, 0, 0, 0);
+        self.emit(
+            Op::IteratorCleanupPop,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
+        let break_close = self.emit(
+            Op::Jump,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
         let update = self.code.len() as u32;
         self.resolve_control_destinations(&control, break_cleanup, Some(iteration_cleanup));
         self.patch_instruction(skip_break_cleanup, update);
-        self.emit(Op::Jump, 0, 0, 0, head);
+        self.emit(
+            Op::Jump,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            Register::from_raw(0),
+            head,
+        );
         let close = self.code.len() as u32;
         self.patch_instruction(break_close, close);
         let iterator = self.load_atom(step.iterator_atom);
@@ -365,7 +414,7 @@ impl FunctionCompiler<'_, '_> {
         self.emit(Op::Call, ignored, close_fn, iterator, 0);
         if step.await_values {
             let awaited = self.reg();
-            self.emit(Op::Await, awaited, ignored, 0, 0);
+            self.emit(Op::Await, awaited, ignored, Register::from_raw(0), 0);
         }
         let end = self.code.len() as u32;
         self.patch_to(step.end_edge, end);

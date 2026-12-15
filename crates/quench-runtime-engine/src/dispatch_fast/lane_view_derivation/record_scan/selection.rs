@@ -139,7 +139,7 @@ fn selected_group_1(sel: Selection<'_, '_>) -> Option<Pick> {
     } else if quench_runtime::staged::wasm_f64_unary(op)
         && F64UnaryOperator::from_tag(instruction.imm()) == Some(F64UnaryOperator::SquareRoot)
     {
-        handler_in_lane(backward_jump, acc, op as usize)
+        handler_in_lane(sel.scan.typed, backward_jump, acc, op as usize)
             .and_then(|_| LaneHandler::producer(f64_sqrt_row(acc)))
             .map(Pick::Specialized)
     } else {
@@ -207,7 +207,7 @@ fn selected_group_2(sel: Selection<'_, '_>) -> Option<Pick> {
             .is_some()
     {
         // The count of the function's kept arguments: its row with that fact (`row_near`).
-        let row = handler_in_lane(backward_jump, acc, op as usize);
+        let row = handler_in_lane(sel.scan.typed, backward_jump, acc, op as usize);
         row.map(
             |row| match row_near::<ARGUMENTS_COUNT>(row.handler.kind()) {
                 Some(handler) => Pick::Specialized(LaneHandler { handler, ..row }),
@@ -246,7 +246,7 @@ fn kept_local_read_row(
             && next.call_window().last() == Some(instruction.result_register())
     });
     let object = kept == quench_runtime::bytecode::KeptArguments::Passes && !forwards;
-    handler_in_lane(backward_jump, acc, op as usize).and_then(|row| {
+    handler_in_lane(sel.scan.typed, backward_jump, acc, op as usize).and_then(|row| {
         lane_frame::kept_row(row.handler.kind(), object)
             .map(|handler| Pick::Specialized(LaneHandler { handler, ..row }))
     })
@@ -282,22 +282,22 @@ fn selected_group_3(sel: Selection<'_, '_>) -> Option<Pick> {
 fn iteration_step_row(decoded: &[WideInstruction], pc: usize) -> LaneRow {
     match for_of_step_in_lane(decoded, pc) {
         Some(ForOfTest::Emitted) => protocol_handler::<
-            { quench_runtime::bytecode::CALL_ROW as u16 },
+            { quench_runtime::bytecode::index::CALL as u16 },
             ACC_NONE,
             { protocol_family::ITERATION | protocol_misses::iteration::READS_EMITTED as u16 },
         >(),
         Some(ForOfTest::Threaded) => protocol_handler::<
-            { quench_runtime::bytecode::CALL_ROW as u16 },
+            { quench_runtime::bytecode::index::CALL as u16 },
             ACC_NONE,
             { protocol_family::ITERATION | protocol_misses::iteration::READS_THREADED as u16 },
         >(),
         None if binding_step_in_lane(decoded, pc) => protocol_handler::<
-            { quench_runtime::bytecode::CALL_ROW as u16 },
+            { quench_runtime::bytecode::index::CALL as u16 },
             ACC_NONE,
             { protocol_family::ITERATION | protocol_misses::iteration::BINDING as u16 },
         >(),
         None => protocol_handler::<
-            { quench_runtime::bytecode::CALL_ROW as u16 },
+            { quench_runtime::bytecode::index::CALL as u16 },
             ACC_NONE,
             { protocol_family::ITERATION | protocol_misses::iteration::STEP as u16 },
         >(),
@@ -340,15 +340,15 @@ fn selected_group_5(sel: Selection<'_, '_>) -> Option<Pick> {
     } = sel;
     if quench_runtime::staged::reads_named_field(op) && sinks_field_in_lane(instruction) {
         Some(Pick::Specialized(LaneHandler {
-            handler: lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, SINK_SITE),
+            handler: lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, SINK_SITE, false),
             produces: false,
         }))
     } else if op.immediate_layout() == ImmediateLayout::ConstructCountAndFlags
         && ImmediateLayout::super_construct(instruction.imm())
     {
-        // `super(...)`: the parent pushed in place in the frame the lane runs (`derived_frames`).
+        // `super(...)`: the parent activated over the derived activation the lane runs (`derived_frames`).
         Some(Pick::Specialized(LaneHandler {
-            handler: lane_row!(derived_frames::super_construct_in_frame),
+            handler: lane_row!(derived_frames::super_construct_in_lane),
             produces: false,
         }))
     } else if let Some(kind) = returning_kind(instruction) {
@@ -372,5 +372,5 @@ fn selected_group_6(sel: Selection<'_, '_>) -> Option<Pick> {
         backward_jump,
         ..
     } = sel;
-    handler_in_lane(backward_jump, acc, op as usize).map(Pick::Row)
+    handler_in_lane(sel.scan.typed, backward_jump, acc, op as usize).map(Pick::Row)
 }

@@ -153,16 +153,13 @@ impl Vm {
             .heap
             .array(pair)
             .is_some_and(|array| array.proto() == self.proto.array)
-            && self.fuse_intact(crate::code_dependencies::IntactFuse::ArrayIterator)
-            && self.fuse_intact(crate::code_dependencies::IntactFuse::ArrayIteratorNext))
+            && self.fresh_array_iteration_intact())
         {
             return None;
         }
         for (index, element) in [key, value].into_iter().enumerate() {
             // The store passes the write barrier for each value it writes.
-            self.heap.array_store_mut(pair, element)?;
-            let (elements, arena) = self.heap.array_elements_and_arena(pair)?;
-            elements.make_mut(arena).set(arena, index, element);
+            self.heap.array_store_mutation(pair, element)?.write_element(index, element);
         }
         Some(pair)
     }

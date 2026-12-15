@@ -1,7 +1,7 @@
 //! dispatch_fast: field activations.
 #![allow(unused_imports)]
+use quench_rows::SlotIndex;
 use super::*;
-use quench_runtime::staged::Concrete;
 use quench_runtime::staged::call_activation::step_activation_of;
 
 #[path = "field_activations/private_names.rs"]
@@ -47,7 +47,7 @@ fn getter_read_in_lane(
     let code = unsafe { &*(*cx).code };
     if i.b != quench_runtime::bytecode::FieldBase::NESTED {
         return unsafe { field_base_in_lane(cx, r, quench_runtime::bytecode::FieldBase(i.b)) }
-            .map(|base| (base, i.imm(), i.c));
+            .map(|base| (base, quench_runtime::bytecode::Atom::from_raw(i.imm()), i.c));
     }
     code.field_sites
         .get(i.imm() as usize)
@@ -169,7 +169,7 @@ fn environment_getter_in_lane(
         return Some(Err(exit(cx, LaneExit::At((ip) as usize))));
     };
     Some(step_activation_of(
-        &mut Concrete::new(std::ptr::null()),
+        &mut read_stage(cx),
         &mut LaneEnvironmentCall {
             cx,
             r,
@@ -207,7 +207,7 @@ pub(super) unsafe fn field_value_in_lane(
         return unsafe { nested_field_value_in_lane(cx, r, record, code, i) };
     }
     let base = unsafe { field_base_in_lane(cx, r, quench_runtime::bytecode::FieldBase(i.b)) }?;
-    field_step_in_lane(cx, record, code, base, i.imm(), i.c)
+    field_step_in_lane(cx, record, code, base, quench_runtime::bytecode::Atom::from_raw(i.imm()), i.c)
 }
 
 /// `field_value_in_lane` of a nested site: its first step reads the base, its second the value the first gives.
@@ -269,7 +269,7 @@ pub(super) fn private_field_slot_at_in_lane(
     code: &ResidualProgram,
     object: Value,
     atom: quench_runtime::bytecode::Atom,
-) -> Option<usize> {
+) -> Option<SlotIndex> {
     {
         let vm = unsafe { vm(cx) };
         if vm.private.classes.unique_name(atom)

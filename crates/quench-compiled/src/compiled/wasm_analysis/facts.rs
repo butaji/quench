@@ -17,7 +17,7 @@ impl Analysis<'_> {
             .map(|(state, instruction)| {
                 let state = state.as_ref()?;
                 let operand = Step::of(instruction.op(), instruction.imm()).map_or_else(
-                    || instruction.b(),
+                    || Register::from_raw(instruction.b()),
                     |step| step.operand(*instruction, function.registers),
                 );
                 Some(state.get(operand, bound).unwrap_or(Slot::Conflict))
@@ -44,7 +44,7 @@ impl Analysis<'_> {
     }
 
     /// Per instruction, the registers its state holds as references (`Plan::references`).
-    pub(super) fn reference_registers(states: &[Option<AnalysisState>]) -> Vec<Vec<u16>> {
+    pub(super) fn reference_registers(states: &[Option<AnalysisState>]) -> Vec<Vec<Register>> {
         states
             .iter()
             .map(|state| {
@@ -65,7 +65,7 @@ impl Analysis<'_> {
         states: &[Option<AnalysisState>],
         instructions: &[WideInstruction],
         function: &Function,
-    ) -> Vec<Vec<(u16, Kind)>> {
+    ) -> Vec<Vec<(Register, Kind)>> {
         states
             .iter()
             .zip(instructions)

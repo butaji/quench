@@ -2,7 +2,8 @@
 //! decoder accepts Node's raw dictionaries; this encoder has only the legacy prefix
 //! dictionary, whose output Node's compound-dictionary decoder rejects, so encoding with
 //! a dictionary reports Node's dictionary load failure instead.
-use super::{Failure, Step};
+use super::{Failure, FailureCode, Step};
+use crate::modules::node_errors_shared_vm::codes::Code;
 use crate::modules::zlib_constants::Mode;
 use brotli::enc::encode::{
     BrotliEncoderOperation, BrotliEncoderParameter, BrotliEncoderStateStruct,
@@ -19,9 +20,40 @@ pub(crate) const PARAM_UNSET: u32 = u32::MAX;
 const FINISH: i32 = BrotliEncoderOperation::BROTLI_OPERATION_FINISH as i32;
 /// `BROTLI_DECODER_PARAM_LARGE_WINDOW`.
 const DECODER_PARAM_LARGE_WINDOW: usize = 1;
-/// The library's error-code names carry this prefix; Node's `ERR_` codes follow the C
-/// `BrotliDecoderErrorString`, which keeps the rest (`_ERROR_FORMAT_PADDING_2`).
-const DECODER_ERROR_PREFIX: &str = "BROTLI_DECODER";
+/// The Node code for a Brotli decoder error: `ERR_` and the name `BrotliDecoderErrorString`
+/// gives, such as `ERR__ERROR_FORMAT_PADDING_2`.
+fn decoder_error_code(errno: i32) -> Code {
+    use crate::modules::codes;
+    match errno {
+        -1 => codes::_ERROR_FORMAT_EXUBERANT_NIBBLE,
+        -2 => codes::_ERROR_FORMAT_RESERVED,
+        -3 => codes::_ERROR_FORMAT_EXUBERANT_META_NIBBLE,
+        -4 => codes::_ERROR_FORMAT_SIMPLE_HUFFMAN_ALPHABET,
+        -5 => codes::_ERROR_FORMAT_SIMPLE_HUFFMAN_SAME,
+        -6 => codes::_ERROR_FORMAT_CL_SPACE,
+        -7 => codes::_ERROR_FORMAT_HUFFMAN_SPACE,
+        -8 => codes::_ERROR_FORMAT_CONTEXT_MAP_REPEAT,
+        -9 => codes::_ERROR_FORMAT_BLOCK_LENGTH_1,
+        -10 => codes::_ERROR_FORMAT_BLOCK_LENGTH_2,
+        -11 => codes::_ERROR_FORMAT_TRANSFORM,
+        -12 => codes::_ERROR_FORMAT_DICTIONARY,
+        -13 => codes::_ERROR_FORMAT_WINDOW_BITS,
+        -14 => codes::_ERROR_FORMAT_PADDING_1,
+        -15 => codes::_ERROR_FORMAT_PADDING_2,
+        -16 => codes::_ERROR_FORMAT_DISTANCE,
+        -17 => codes::_ERROR_FORMAT_BLOCK_SWITCH,
+        -19 => codes::_ERROR_DICTIONARY_NOT_SET,
+        -20 => codes::_ERROR_INVALID_ARGUMENTS,
+        -21 => codes::_ERROR_ALLOC_CONTEXT_MODES,
+        -22 => codes::_ERROR_ALLOC_TREE_GROUPS,
+        -25 => codes::_ERROR_ALLOC_CONTEXT_MAP,
+        -26 => codes::_ERROR_ALLOC_RING_BUFFER_1,
+        -27 => codes::_ERROR_ALLOC_RING_BUFFER_2,
+        -30 => codes::_ERROR_ALLOC_BLOCK_TYPE_TREES,
+        -31 => codes::_ERROR_UNREACHABLE,
+        _ => codes::INVALID,
+    }
+}
 /// Node reports a truncated stream as zlib's `Z_BUF_ERROR`.
 const Z_BUF_ERROR: i32 = -5;
 /// The encoder parameters, by the index Node's parameter array uses.
@@ -42,10 +74,10 @@ pub(crate) enum Codec {
     Decoder(Box<Decoder>),
 }
 
-fn failure(message: &str, code: &str) -> Failure {
+fn failure(message: &str, code: Code) -> Failure {
     Failure {
         errno: -1,
-        code: code.into(),
+        code: FailureCode::Node(code),
         message: message.into(),
     }
 }
@@ -123,16 +155,15 @@ fn decoder_status(result: BrotliResult, decoder: &Decoder, flush: i32) -> Result
     match result {
         BrotliResult::ResultFailure => {
             let error = decoder.error_code;
-            let name = format!("{error:?}");
             Err(Failure {
                 errno: error as i32,
-                code: format!("ERR_{}", name.trim_start_matches(DECODER_ERROR_PREFIX)),
+                code: FailureCode::Node(decoder_error_code(error as i32)),
                 message: "Decompression failed".into(),
             })
         }
         BrotliResult::NeedsMoreInput if flush == FINISH => Err(Failure {
             errno: Z_BUF_ERROR,
-            code: "Z_BUF_ERROR".into(),
+            code: FailureCode::Library("Z_BUF_ERROR".into()),
             message: "unexpected end of file".into(),
         }),
         _ => Ok(()),

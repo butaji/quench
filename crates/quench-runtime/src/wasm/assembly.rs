@@ -126,7 +126,7 @@ pub(super) fn wasm_residual_program(
 }
 
 /// Validates a residual program built for a module, then marks it established.
-fn validated_residual(name: &str, program: ResidualProgram) -> Result<ResidualProgram, Diagnostic> {
+fn validated_residual(name: &str, mut program: ResidualProgram) -> Result<ResidualProgram, Diagnostic> {
     program
         .validate()
         .map_err(|e| Diagnostic::unsupported(name, e))?;

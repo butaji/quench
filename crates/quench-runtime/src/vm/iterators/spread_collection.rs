@@ -134,34 +134,29 @@ impl Vm {
             return Some(IterationSource::Array);
         }
         if self.heap.is_string(source) {
-            return (self.fuse_intact(IntactFuse::StringIterator)
-                && self.fuse_intact(IntactFuse::StringIteratorNext))
-            .then_some(IterationSource::String);
+            return self
+                .iteration_fuses_intact(IterationSource::String, None)
+                .then_some(IterationSource::String);
         }
         // The prototype holds `@@iterator`: the realm's own `Set.prototype` or `Map.prototype`,
         // or another realm's (a script loaded as its own realm makes its collections there),
         // whose intrinsic the fuse at that prototype proves. The iterators every realm makes
         // share one prototype, the realm's `next` fuse.
-        let (kind, holder, iterator, next) = match self.heap.object(source) {
-            Some(object) if self.heap.is_set(source) && !object.has_side_descriptors(&self.heap.extras_arena) => (
-                IterationSource::Set,
-                object.proto(),
-                IntactFuse::SetIterator,
-                IntactFuse::SetIteratorNext,
-            ),
-            Some(object) if self.heap.is_map(source) && !object.has_side_descriptors(&self.heap.extras_arena) => (
-                IterationSource::Map,
-                object.proto(),
-                IntactFuse::MapIterator,
-                IntactFuse::MapIteratorNext,
-            ),
-            _ => return None,
+        let object = self.heap.object(source)?;
+        if object.has_side_descriptors(&self.heap.extras_arena) {
+            return None;
+        }
+        let kind = if self.heap.is_set(source) {
+            IterationSource::Set
+        } else if self.heap.is_map(source) {
+            IterationSource::Map
+        } else {
+            return None;
         };
+        let holder = object.proto();
         self.collection_shape_intact(source)?;
-        (self.heap.object(holder).is_some()
-            && self.fuse_intact_at(iterator, holder)
-            && self.fuse_intact(next))
-        .then_some(kind)
+        (self.heap.object(holder).is_some() && self.iteration_fuses_intact(kind, Some(holder)))
+            .then_some(kind)
     }
 
     /// Whether the shape of the collection `source` has no own `@@iterator`, and records the

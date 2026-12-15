@@ -1,5 +1,6 @@
 //! Shared-VM bindings for the existing process state, extended as APIs migrate.
 
+use crate::modules::event_target_shared_vm::{Attrs, Attr, DataValue, Key, Member, install_members};
 use crate::host::node_host::PollSlot;
 use crate::modules::process_state::{self, ProcessFact, UnhandledRejectionMode};
 use crate::{host::node_host::NodeHost, modules::js::node_state};
@@ -85,7 +86,13 @@ fn install_capture_state(context: &mut NativeContext<'_>) -> Result<(), RootedEr
         ("reportFlag", report_flag),
     ] {
         let key = context.string_rooted(name);
-        context.define_data_property_rooted(capture_state, key, value, true, true, true)?;
+        install_members(
+            context,
+            capture_state,
+            &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+            Attrs::ENUMERABLE,
+            &[value],
+        )?;
     }
     let capture_state = context.retain(capture_state)?;
     node_state(context).borrow_mut().process.capture_state = Some(capture_state);
@@ -210,7 +217,13 @@ fn install_umask_dlopen_and_getgroups(
             context.host_function(crate::host::shared_vm::operation!("processGetgroups"))?;
         let key = context.string_rooted("name");
         let name = context.string_rooted("getgroups");
-        context.define_data_property_rooted(function, key, name, false, false, true)?;
+        install_members(
+            context,
+            function,
+            &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+            Attrs::CONFIGURABLE,
+            &[name],
+        )?;
         install(context, process, "getgroups", function)?;
     }
     Ok(())
@@ -385,7 +398,13 @@ fn install_environment(
     let version = format!("v{}", process_state::NODE_VERSION);
     let version = context.string_rooted(&version);
     let key = context.string_rooted("version");
-    context.define_data_property_rooted(process, key, version, false, true, true)?;
+    install_members(
+        context,
+        process,
+        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+        Attrs::of(&[Attr::Enumerable, Attr::Configurable]),
+        &[version],
+    )?;
     let global = context.global_root()?;
     let symbol_key = context.string_rooted("Symbol");
     let symbol = context.get_property_rooted(global, symbol_key)?;

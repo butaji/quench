@@ -167,7 +167,7 @@ pub struct Heap {
     pub(super) peak_survivors: usize,
     pub(super) max_threshold: usize,
     pub(super) collection_state: CollectionState,
-    pub(super) properties: ValueArena,
+    pub(crate) properties: ValueArena,
     /// Array element backings, one run each (`element_arena`), named by `ElementRun`.
     pub(crate) element_arena: ElementArena,
     /// Environment slots, one run per environment record (`environment_arena`), named by `EnvironmentRun`.

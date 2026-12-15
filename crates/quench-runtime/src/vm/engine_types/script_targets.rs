@@ -2,18 +2,6 @@
 
 use super::*;
 
-/// A compiled body a frameless activation runs directly (`Vm::direct_tier_entry`): the
-/// artifact, held weakly so that the tier retiring it ends the direct run,
-/// and the `Return` its result completes. The artifact owns the input signature.
-pub struct DirectTierEntry {
-    pub compiled: std::rc::Weak<CompiledJsFunction>,
-    pub return_pc: usize,
-    pub return_register: crate::bytecode::Register,
-    /// The function the entry runs, whose entries the diagnostics report counts.
-    pub function: (ProgramId, u32),
-    pub params: u16,
-}
-
 /// The store sites a general store has called a setter at, one bit each by the site's cache
 /// index modulo the set's width: the lane looks for a setter only at such a site, so a store
 /// that meets none pays no lookup. Sites sharing a bit only make that lookup.
@@ -51,16 +39,30 @@ pub const FUNCTION_TARGETS: usize = 64;
 /// `LaneStack::noted` entries.
 pub const NOTED_SITE_CALLEES: usize = 64;
 
-/// A call site's memo of its read (`MemoRead`), valid for `callee` in the generation and
-/// program it was made in, as `ScriptCallTarget` is.
+/// A call site's memo of its read (`MemoRead`). It is live while the site's row is its memo row:
+/// every event that makes it stale (a collection, a realm switch, a generation change, a condition
+/// that refuses cached calls) retires the table at that event (`retire_read_memos`), which
+/// requickens each site back to its full row, so no use checks it.
 #[derive(Clone, Copy)]
 pub struct ReadMemo {
     /// The call record that made it, whose slot (`CallOperand::memo`) it is.
     pub site: Ip,
+    /// The first record of the view `site` belongs to, which a retirement requickens the site through.
+    pub view: Ip,
     pub callee: Value,
-    pub admission: Admission,
     pub this_binding: ThisBinding,
     pub read: MemoRead,
+}
+
+/// A call record a link installed under a row of its own (`LaneStack::resolved.linked_calls`): the row answers
+/// the call from the link's facts until the link's event retires them (`clear_script_targets`), which requickens
+/// the record to `unlinked`, the row it had before the link.
+#[derive(Clone, Copy)]
+pub struct LinkedCall {
+    /// The first record of the view the record lies in, which a retirement requickens the record through.
+    pub view: Ip,
+    pub site: Ip,
+    pub unlinked: LaneRow,
 }
 
 /// The leaf read form classified for a `ScriptCallTarget`'s returning or forwarding records.
@@ -176,7 +178,7 @@ pub enum MemoRead {
     Leaf(MemoLeaf),
     Forward {
         /// The forwarding body's field read: the object `base` names, then its method.
-        base: u16,
+        base: Register,
         field: crate::vm::FieldCache,
         method_field: crate::vm::FieldCache,
         /// The forwarding body's parameters, which it passes on in order.
@@ -201,23 +203,23 @@ pub struct TargetHits {
 pub enum MemoLeaf {
     /// The field of the object `base` names (`read_base_in_lane`).
     Field {
-        base: u16,
+        base: Register,
         field: crate::vm::FieldCache,
     },
     /// That field's array, then its dense element the parameter `index` names.
     Element {
-        base: u16,
+        base: Register,
         field: crate::vm::FieldCache,
         index: u16,
     },
     /// That field's array, then its `length` (`Vm::array_length_field`).
     Length {
-        base: u16,
+        base: Register,
         field: crate::vm::FieldCache,
     },
     /// That field's object, then its own field `second`.
     Nested {
-        base: u16,
+        base: Register,
         field: crate::vm::FieldCache,
         second: crate::vm::FieldCache,
     },
@@ -301,7 +303,7 @@ impl Admission {
     /// (`script_call_leaf_prove_miss`, leaf-keeping-c.md): its entry activates as its
     /// registers alone (`CallEntry::activates`), the leaf call form's entry checked too, and its
     /// cell body unpublished. Every entry is remembered with it (`ScriptTargets::remember`), and
-    /// publishing a body sets it again on every entry of the view (`Vm::unprove_view_entries`).
+    /// publishing a body sets it again on every entry of the view (`LaneStack::retire_view_targets`).
     /// The lane's admission never carries it, so the proved call's one admission compare
     /// (`script_call_prove_miss`) also tests the proof; every other test of an entry ignores it
     /// (`Admission::admits`).
@@ -328,7 +330,7 @@ impl CallTarget {
             CalleeBinding::Identity(value) | CalleeBinding::Forwarded { callee: value, .. } => {
                 Some(value)
             }
-            _ => None,
+            CalleeBinding::Function => None,
         }
     }
 }

@@ -1,6 +1,7 @@
 //! error objects: host calls.
 
 use super::*;
+use crate::vm::engine_calls::EngineVm;
 
 impl Vm {
     pub(in crate::vm) fn box_primitive_object(&mut self, value: Value) -> Result<Value, JsError> {
@@ -124,7 +125,7 @@ impl Vm {
         let prepared = self.prepare_native_script(native)?;
         let id = self
             .store_prepared_script(&prepared)?
-            .ok_or_else(|| self.type_error(program, "dynamic program store is full".into()))?;
+            .ok_or_else(|| self.expected_error(program, Expected::DynamicProgramStoreIsFull))?;
         Ok(Some(id))
     }
 
@@ -172,10 +173,7 @@ impl Vm {
         #[cfg(not(feature = "lane"))]
         {
             let _ = (kind, parameters, source);
-            return Err(self.type_error(
-                program,
-                "dynamic source compilation requires the interpreter".into(),
-            ));
+            return Err(self.expected_error(program, Expected::DynamicSourceCompilationRequiresTheInterpreter));
         }
         #[cfg(feature = "lane")]
         {
@@ -198,7 +196,7 @@ impl Vm {
             crate::compile::DYNAMIC_FUNCTION_SOURCE_NAME,
         )?;
         self.store_dynamic_program(residual)
-            .ok_or_else(|| self.type_error(program, "dynamic program store is full".into()))
+            .ok_or_else(|| self.expected_error(program, Expected::DynamicProgramStoreIsFull))
     }
 
     /// Specializes a dynamic function's source text, a syntax error or stack exhaustion throwing.
@@ -236,7 +234,7 @@ impl Vm {
         let residual = self
             .programs
             .get(program_id)
-            .ok_or_else(|| self.type_error(program, "dynamic program is unavailable".into()))?;
+            .ok_or_else(|| self.expected_error(program, Expected::DynamicProgramIsUnavailable))?;
         let active_program = self.replace_active_program(program_id);
         let result = (|| {
             let function = residual
@@ -248,7 +246,7 @@ impl Vm {
                 })
                 .map(|(id, _)| id as u32)
                 .ok_or_else(|| {
-                    self.type_error(program, "dynamic Function body is unavailable".into())
+                    self.expected_error(program, Expected::DynamicFunctionBodyIsUnavailable)
                 })?;
             self.closure_in_realm(&residual, function, Value::NULL, function_realm)
         })();

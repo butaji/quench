@@ -13,6 +13,9 @@ pub use crate::heap::{
     index_free_chain_link_address, layouts,
 };
 
+/// The for-in states' valid-flag table, at which a for-in step reads its state's flag.
+pub use crate::vm::for_in_valid::base as for_in_valid_base;
+
 /// The records a tier reads through `HeapReads` and the kinds it matches on.
 pub use crate::heap::{
     ArrayObject, AwaitKind, CallSiteLocation, CallSiteName, CallSiteRecord, Cell, CellKind,
@@ -36,6 +39,14 @@ pub use crate::heap::{
     ArrayStorageProofs, GlobalCell, GlobalFact, GlobalLayoutFact, INHERITED_FIELD_CACHE_MAX_DEPTH,
     InheritedFieldAnswer, InheritedFieldCache, LaneProofScope, PropertyStoreLayout,
     global_value_fact, note_global_write, retire_array_storage_proofs,
-    retire_this_holders, subscribe_global_layout, subscribe_global_value,
-    subscribe_prototype_values, subscribe_this_trust, subscribe_typed_views, typed_views_stable,
+    record_global_layout, record_global_value, record_prototype_values, record_this_trust,
+    record_typed_views, retire_this_holders, typed_views_stable,
 };
+
+/// Subscribes `code` to `stamps`, which the `record_*` functions above took (`code_dependencies::subscribe_stamps`).
+pub fn subscribe_stamps(
+    stamps: &[quench_rows::Stamp],
+    code: &std::rc::Rc<dyn crate::code_dependencies::DependentCode>,
+) -> bool {
+    crate::code_dependencies::subscribe_stamps(stamps, code)
+}

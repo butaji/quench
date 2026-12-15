@@ -8,32 +8,24 @@
 //! the row to the VM's exact path (`vm::counted_loop`), which raises Lua's errors. So does a zero step, a NaN, and a
 //! magnitude at or past `I32_BOUND`: the VM's general path runs every loop Lua's integer arithmetic makes exact,
 //! with an unsigned count of any size, and the row's boxed words are exact only inside the `i32` range.
-//! A `Bounds::Small` prepare (the front end proved its bounds are small integers) skips that operand check.
+//! A static-range prepare (the front end proved its bounds are small integers) skips that operand check.
 
+use crate::staged::ArenaStage;
 use super::math::FloatUnary;
-use super::value::is_int;
+use super::value::{Kind, is_kind};
 use super::{Domain, NumericFrame, NumericStage, Step};
 #[cfg(not(stencil_build))]
 use crate::bytecode::{InstructionField, Op, WideInstruction};
 use crate::bytecode::{Operand, Register};
 use crate::vm::operations::{NumberArithmetic, NumberRelation};
 
-/// Which half of the loop a row is.
+/// A preparation can carry a proof of the bounds. Only the step writes a visible register.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum LoopPhase {
     /// `CountedLoopPrep`: prepares the window and skips the loop where it runs no iteration.
-    Prep,
+    Prep { static_range: bool },
     /// `CountedLoopStep`: advances the counter at the end of the body and continues at the head.
-    Step,
-}
-
-/// Proof carried into the single counted-loop row.
-#[derive(Clone, Copy, Debug)]
-pub enum Bounds {
-    Checked,
-    Small,
-    #[cfg(not(stencil_build))]
-    Trips(Trips),
+    Step { register: Register },
 }
 
 /// The mode of a loop that runs no iteration: the window's mode register holds this where the loop skips.
@@ -50,150 +42,101 @@ pub const MODE_REM: f64 = 2.0;
 /// continues with is boxed as the integer Lua holds (`Value::number_inline`).
 const I32_BOUND: f64 = 2_147_483_648.0;
 
-/// The window of a counted loop: its base register, the counter at offset 0.
-#[derive(Clone, Copy)]
-pub(crate) struct Window(pub(crate) Register);
+/// A contiguous loop window. The base alone determines all five register roles.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LoopWindow(Register);
 
-impl Window {
-    pub(crate) const fn counter(self) -> Register {
+impl LoopWindow {
+    /// The exclusive end must fit the frame's register count.
+    #[cfg(not(stencil_build))]
+    pub fn new(base: Register) -> Option<Self> {
+        base.raw().checked_add(crate::bytecode::LOOP_WINDOW_LEN).map(|_| Self(base))
+    }
+
+    pub const fn counter(self) -> Register {
         self.0
     }
-    pub(crate) const fn limit(self) -> Register {
-        self.counter() + 1
+
+    pub const fn limit(self) -> Register {
+        self.0.offset(1)
     }
-    pub(crate) const fn step(self) -> Register {
-        self.limit() + 1
+
+    pub const fn step(self) -> Register {
+        self.0.offset(2)
     }
-    pub(crate) const fn remaining(self) -> Register {
-        self.step() + 1
+
+    pub const fn remaining(self) -> Register {
+        self.0.offset(3)
     }
-    pub(crate) const fn mode(self) -> Register {
-        self.remaining() + 1
+
+    pub const fn registers(self) -> [Register; 5] {
+        [self.counter(), self.limit(), self.step(), self.remaining(), self.mode()]
+    }
+
+    pub const fn mode(self) -> Register {
+        self.0.offset(4)
     }
 }
 
-#[cfg(not(stencil_build))]
-const _: () = assert!(Window(0).mode() + 1 == crate::bytecode::LOOP_WINDOW_LEN);
-
-/// Preparation initializes the scratch words. Only the back edge consumes them.
-#[cfg(not(stencil_build))]
-pub(crate) fn inputs(instruction: WideInstruction) -> Option<std::ops::RangeInclusive<Register>> {
-    use super::Operation;
-    let Operation::CountedLoop { phase, window, .. } =
-        Operation::<(), ()>::decode_counted_loop(instruction)?
-    else {
-        return None;
-    };
-    let window = Window(window);
-    let last = match phase {
-        LoopPhase::Prep => window.step(),
-        LoopPhase::Step => window.mode(),
-    };
-    Some(window.counter()..=last)
+/// The staged row and the exact VM fallback use the same decoded loop edge.
+#[derive(Clone, Copy, Debug)]
+pub struct CountedLoop {
+    pub(crate) window: LoopWindow,
+    pub(crate) phase: LoopPhase,
+    pub(crate) target: u32,
+    #[cfg(not(stencil_build))]
+    pub(crate) trips: Option<Trips>,
 }
 
 #[cfg(not(stencil_build))]
-impl<W, P> super::Operation<W, P> {
-    /// The counted-loop operation `instruction` denotes: `CountedLoopPrep` (window `a`, target `imm`) or
-    /// `CountedLoopStep` (visible register `a`, window `b`, head `imm`).
+impl CountedLoop {
     #[inline(always)]
-    pub(crate) fn decode_counted_loop(instruction: WideInstruction) -> Option<Self> {
-        Some(match instruction.op() {
-            Op::CountedLoopPrep => Self::CountedLoop {
-                phase: LoopPhase::Prep,
-                register: instruction.a(),
-                window: instruction.a(),
-                target: instruction.imm(),
-                bounds: if instruction
-                    .boolean_field(InstructionField::C)
-                    .unwrap_or(false)
-                {
-                    Bounds::Small
-                } else {
-                    Bounds::Checked
-                },
-            },
-            Op::CountedLoopStep => Self::CountedLoop {
-                phase: LoopPhase::Step,
-                register: instruction.a(),
-                window: instruction.b(),
-                target: instruction.imm(),
-                bounds: Bounds::Checked,
-            },
+    pub(crate) fn decode(instruction: WideInstruction) -> Option<Self> {
+        let (base, phase) = match instruction.op() {
+            Op::CountedLoopPrep => (
+                instruction.register_a(),
+                LoopPhase::Prep { static_range: instruction.boolean_field(InstructionField::C)? },
+            ),
+            Op::CountedLoopStep => (
+                instruction.register_b(),
+                LoopPhase::Step { register: instruction.register_a() },
+            ),
             _ => return None,
+        };
+        Some(Self {
+            window: LoopWindow::new(base)?,
+            phase,
+            target: instruction.jump_target(),
+            trips: None,
         })
     }
 }
 
-/// The counted loop row `phase` runs over the window at `window`, defining the visible register `register` where
-/// it steps. Its edge is the frame's (`branch`): the skip of `Prep`, the head of `Step`, both the instruction's target.
+/// The frame supplies the branch target for either phase.
 #[inline(always)]
-pub(crate) fn step<S: NumericStage, F: NumericFrame<S>>(
+pub(crate) fn step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
-    phase: LoopPhase,
-    register: Register,
-    window: Register,
-    bounds: Bounds,
+    edge: CountedLoop,
 ) -> Step<S::Word, F::Control> {
     #[cfg(not(stencil_build))]
-    if let Bounds::Trips(count) = bounds {
-        return count.control(stage, frame, phase, window);
+    if let Some(trips) = edge.trips {
+        return trips.control(stage, frame, edge.phase, edge.window);
     }
-    let window = Window(window);
-    let tagged = frame.tagged_number_fact();
-    // Resumable windows initialize and maintain the full count, including
-    // on steps where an integer comparison decides the continuation.
-    if (phase == LoopPhase::Step || tagged.is_none())
-        && let Some(result) = integer_window(stage, frame, phase, register, window)
+    if (matches!(edge.phase, LoopPhase::Step { .. }) || frame.tagged_number_fact().is_none())
+        && let Some(result) = bounded::integer_window(stage, frame, edge.phase, edge.window)
     {
         return result;
     }
-    let Some(fact) = tagged else {
-        return Step::Unresolved;
-    };
-    let tagged = TaggedWindow { window, fact };
-    match phase {
-        LoopPhase::Prep => prepare(stage, frame, tagged, matches!(bounds, Bounds::Small)),
-        LoopPhase::Step => advance(stage, frame, register, tagged),
-    }
-}
-
-#[path = "counted_loop/bounded.rs"]
-mod bounded;
-use bounded::integer_window;
-
-#[cfg(not(stencil_build))]
-mod trips;
-#[cfg(not(stencil_build))]
-pub use trips::Trips;
-
-/// A typed loop's taken counter lies between the start and the limit.
-/// Seed this interval before inner cycles can widen the outer counter.
-#[cfg_attr(stencil_build, inline(always))]
-#[cfg_attr(not(stencil_build), inline)]
-fn refine_counter<S: NumericStage, F: super::ArithFrame<S>>(
-    frame: &mut F,
-    phase: LoopPhase,
-    visible: Register,
-    window: Window,
-) {
-    let range = |reg| frame.register_type(reg).and_then(|ty| ty.int_range());
-    if let (Some(start), Some(limit)) = (range(window.counter()), range(window.limit())) {
-        let interval = crate::typed_ir::Type::int(start.join(limit));
-        match phase {
-            LoopPhase::Prep => frame.refine(window.counter(), interval, super::Edge::Following),
-            LoopPhase::Step => {
-                frame.refine(window.counter(), interval, super::Edge::Target);
-                frame.refine(visible, interval, super::Edge::Target);
-            }
-        }
+    match edge.phase {
+        LoopPhase::Prep { static_range } => prepare(stage, frame, edge.window, static_range),
+        LoopPhase::Step { register } => advance(stage, frame, register, edge.window),
     }
 }
 
 /// The Number `register` holds, read at the frame's `miss` edge; `None` where it is no Number.
 #[inline(always)]
-fn number<S: NumericStage, F: NumericFrame<S>>(
+fn number<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     miss: S::Miss,
@@ -206,42 +149,34 @@ fn number<S: NumericStage, F: NumericFrame<S>>(
 
 /// Whether the counter and step of the window are both integers, which Lua runs as a counted loop.
 #[inline(always)]
-fn integer_loop<S: NumericStage, F: NumericFrame<S>>(
+fn integer_loop<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
-    window: Window,
+    window: LoopWindow,
 ) -> S::Cond {
     let counter = frame.tagged(stage, window.counter());
     let step = frame.tagged(stage, window.step());
-    let counter_is_int = is_int(stage, counter);
-    let step_is_int = is_int(stage, step);
+    let counter_is_int = is_kind(stage, counter, Kind::Int32);
+    let step_is_int = is_kind(stage, step, Kind::Int32);
     stage.both(counter_is_int, step_is_int)
 }
 
-/// Only an edge with a tagged frame can provision this window. Boxing
-/// and the corresponding register write must use the same representation.
-struct TaggedWindow<T> {
-    window: Window,
-    fact: T,
-}
-
-impl<T: Copy> TaggedWindow<T> {
-    #[cfg_attr(stencil_build, inline(always))]
-    #[cfg_attr(not(stencil_build), inline)]
-    fn write<S: NumericStage, F: NumericFrame<S, Fact = T>>(
-        &self,
-        stage: &mut S,
-        frame: &mut F,
-        register: Register,
-        counted: S::Cond,
-        word: S::Word,
-    ) {
-        let number = super::Float64::of_row(word);
-        let integer = stage.box_number(number);
-        let float = stage.box_float(number);
-        let bits = stage.select(counted, integer, float);
-        frame.write(stage, register, bits, self.fact);
-    }
+/// Keep the representation and its write fact together. A tagged frame consumes
+/// the boxed Lua value unchanged. A numeric frame consumes the raw binary64.
+#[inline(always)]
+fn loop_number<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &F,
+    counted: S::Cond,
+    word: S::Word,
+) -> (S::Word, F::Fact) {
+    let Some(fact) = frame.tagged_number_fact() else {
+        return (word, frame.number_fact());
+    };
+    let number = super::Float64::of_row(word);
+    let integer = stage.box_number(number);
+    let float = stage.box_float(number);
+    (stage.select(counted, integer, float), fact)
 }
 
 /// Leaves the row where the step is zero or an operand's magnitude is not below `I32_BOUND` (a NaN included): those
@@ -322,15 +257,14 @@ fn remaining_count<S: NumericStage>(
 }
 
 /// `CountedLoopPrep`: the window's counter, mode and count from its counter, limit and step. The edge goes to the
-/// skip target where the loop runs no iteration. A `Bounds::Small` prepare skips the operand check.
+/// skip target where the loop runs no iteration. A static-range prepare skips the operand check.
 #[inline(always)]
-fn prepare<S: NumericStage, F: NumericFrame<S>>(
+fn prepare<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
-    tagged: TaggedWindow<F::Fact>,
+    window: LoopWindow,
     static_range: bool,
 ) -> Step<S::Word, F::Control> {
-    let window = tagged.window;
     let miss = frame.miss();
     let (Some(counter), Some(bound), Some(step)) = (
         number(stage, frame, miss, window.counter()),
@@ -352,9 +286,12 @@ fn prepare<S: NumericStage, F: NumericFrame<S>>(
     let not_nan = stage.not(not_a_number);
     let counting = stage.both(counted, not_nan);
     let remaining = remaining_count(stage, counting, operands, step_positive);
-    tagged.write(stage, frame, window.counter(), counted, counter);
-    tagged.write(stage, frame, window.remaining(), counted, remaining);
-    tagged.write(stage, frame, window.mode(), counted, mode);
+    let (counter_bits, fact) = loop_number(stage, frame, counted, counter);
+    frame.write(stage, window.counter(), counter_bits, fact);
+    let (remaining_bits, fact) = loop_number(stage, frame, counted, remaining);
+    frame.write(stage, window.remaining(), remaining_bits, fact);
+    let (mode_bits, fact) = loop_number(stage, frame, counted, mode);
+    frame.write(stage, window.mode(), mode_bits, fact);
     Step::Control(frame.branch(stage, skip))
 }
 
@@ -377,13 +314,12 @@ fn any_not_a_number<S: NumericStage>(
 /// `CountedLoopStep`: advances the window's counter by its step and its count by one, defines the visible
 /// register with the new counter, and continues at the head where the loop runs on.
 #[inline(always)]
-fn advance<S: NumericStage, F: NumericFrame<S>>(
+fn advance<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     register: Register,
-    tagged: TaggedWindow<F::Fact>,
+    window: LoopWindow,
 ) -> Step<S::Word, F::Control> {
-    let window = tagged.window;
     let miss = frame.miss();
     let (Some(counter), Some(bound), Some(step), Some(remaining), Some(mode)) = (
         number(stage, frame, miss, window.counter()),
@@ -400,9 +336,11 @@ fn advance<S: NumericStage, F: NumericFrame<S>>(
     let cont = continues(stage, [next, bound, left], mode);
     let counted = stage.f64_constant(MODE_REM);
     let is_counted = stage.float_eq(mode, counted);
-    tagged.write(stage, frame, window.counter(), is_counted, next);
-    tagged.write(stage, frame, window.remaining(), is_counted, left);
-    tagged.write(stage, frame, register, is_counted, next);
+    let (next_bits, next_fact) = loop_number(stage, frame, is_counted, next);
+    let (left_bits, left_fact) = loop_number(stage, frame, is_counted, left);
+    frame.write(stage, window.counter(), next_bits, next_fact);
+    frame.write(stage, window.remaining(), left_bits, left_fact);
+    frame.write(stage, register, next_bits, next_fact);
     Step::Control(frame.branch(stage, cont))
 }
 
@@ -430,4 +368,45 @@ fn continues<S: NumericStage>(
     let not_counted = stage.not(is_counted);
     let ordered = stage.both(not_counted, order);
     stage.either(counted_cont, ordered)
+}
+
+#[cfg(all(test, not(stencil_build)))]
+#[path = "counted_loop/edge_tests.rs"]
+mod edge_tests;
+
+
+#[path = "counted_loop/bounded.rs"]
+mod bounded;
+
+#[cfg(not(stencil_build))]
+#[path = "counted_loop/trips.rs"]
+mod trips;
+#[cfg(not(stencil_build))]
+pub use trips::Trips;
+
+#[cfg(not(stencil_build))]
+pub(crate) fn inputs(instruction: WideInstruction) -> Option<impl Iterator<Item = Register>> {
+    let edge = CountedLoop::decode(instruction)?;
+    let count = if matches!(edge.phase, LoopPhase::Prep { .. }) { 3 } else { 5 };
+    Some(edge.window.registers().into_iter().take(count))
+}
+
+#[cfg_attr(stencil_build, inline(always))]
+#[cfg_attr(not(stencil_build), inline)]
+fn refine_counter<S: NumericStage, F: super::ArithFrame<S>>(
+    frame: &mut F,
+    phase: LoopPhase,
+    window: LoopWindow,
+) {
+    let range = |reg| frame.register_type(reg).and_then(|ty| ty.int_range());
+    if let (Some(start), Some(limit)) = (range(window.counter()), range(window.limit())) {
+        let interval = crate::typed_ir::Type::int(start.join(limit));
+        match phase {
+            LoopPhase::Prep { .. } => frame.refine(window.counter(), interval, super::Edge::Following),
+            LoopPhase::Step { register } => {
+                frame.refine(window.counter(), interval, super::Edge::Target);
+                frame.refine(register, interval, super::Edge::Target);
+            }
+        }
+    }
 }

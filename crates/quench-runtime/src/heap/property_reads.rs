@@ -1,27 +1,10 @@
 //! Property reads and the write barrier: sparse reads, flat and shaped slot reads, and the field hits the caches use.
 
+use quench_edge::class_of;
 use super::*;
-
-/// The two address spaces an own-property layout can select. Capture both
-/// from the owning heap before projecting any property operation.
-#[derive(Clone, Copy)]
-pub struct PropertyTables {
-    pub(crate) values: *const Value,
-    pub(crate) extras: *const u8,
-}
-
-impl PropertyTables {
-    pub(super) fn of(values: &ValueArena, extras: &ExtrasArena) -> Self {
-        Self { values: values.values_base(), extras: extras.records_base().cast() }
-    }
-}
+use quench_edge::{LayoutId, ShapeId};
 
 impl Heap {
-    pub fn property_tables(&self) -> PropertyTables {
-        PropertyTables::of(&self.properties, &self.extras_arena)
-    }
-
-
     #[inline]
     pub(crate) fn sparse_get(&self, object: Value, index: usize) -> Option<Value> {
         self.object(object)?.sparse(&self.extras_arena)?.values.get(&index).copied()
@@ -125,7 +108,7 @@ impl Heap {
     #[inline(always)]
     pub(crate) unsafe fn property_get_flat(&self, object: &Object, slot: usize) -> Value {
         // SAFETY: the caller proves the exact slot exists.
-        unsafe { read_exact_slot(object, self.property_tables(), slot) }
+        unsafe { read_exact_slot(object, crate::staged::Concrete::reading(self), slot) }
     }
     /// The own field a hint (`shape`, `slot`) proves of `object`, `None` on another exact shape.
     /// # Safety
@@ -134,14 +117,14 @@ impl Heap {
     pub(crate) unsafe fn own_field_hit(
         &self,
         object: &Object,
-        shape: u32,
+        shape: ShapeId,
         slot: u16,
     ) -> Option<Value> {
         // SAFETY: the caller's; the staged hit takes the arena form first, on one compare.
         unsafe {
             crate::staged::concrete_own_field_hit(
                 object,
-                self.property_tables(),
+                self,
                 shape,
                 slot,
             )
@@ -155,19 +138,19 @@ impl Heap {
     pub(crate) unsafe fn global_field_hit(
         &self,
         object: &Object,
-        shape: u32,
+        shape: ShapeId,
         slot: u16,
     ) -> Option<Value> {
         unsafe {
             crate::staged::concrete_global_field_hit(
                 object,
-                self.property_tables(),
+                self,
                 shape,
                 slot,
             )
         }
     }
-    /// `own_field_hit` through a lane record's own-field hint (`Object::hint_shape`): `None`
+    /// `own_field_hit` through a lane record's own-field hint (`Object::hint_layout`): `None`
     /// on another exact shape or storage form.
     /// # Safety
     /// As for `own_field_hit`.
@@ -175,13 +158,13 @@ impl Heap {
     pub(crate) unsafe fn own_field_hint_hit<const FORM: u32>(
         &self,
         object: &Object,
-        hint: u32,
+        hint: LayoutId,
         slot: u16,
     ) -> Option<Value> {
         unsafe {
             crate::staged::concrete_hinted_own_field_hit::<FORM>(
                 object,
-                self.property_tables(),
+                self,
                 hint,
                 slot,
             )
@@ -263,7 +246,8 @@ impl Heap {
         values: [Value; INLINE_PROPERTY_COUNT],
     ) {
         for (slot, value) in values.into_iter().enumerate() {
-            self.note_value_slot(object, slot, value);
+            let class = class_of(value.to_bits());
+            self.note_value_slot(object, slot, &class, value);
         }
         // The barrier remembers the owner of any reference stored; one test covers each.
         let stored = values

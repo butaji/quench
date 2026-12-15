@@ -99,7 +99,7 @@ pub(crate) fn admit_activation<S: Stage>(
 #[inline(always)]
 pub fn concrete_admits_activation([records, values]: [(u64, u64); 2]) -> bool {
     admit_activation(
-        &mut super::Concrete::new(core::ptr::null()),
+        &mut super::Concrete::new(),
         records,
         values,
         (),

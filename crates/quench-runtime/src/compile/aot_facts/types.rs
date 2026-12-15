@@ -16,12 +16,14 @@
 //! else, by any tier, widens the slot and retires the code: the fact is proven where the slot is
 //! written, never at the read.
 
+use quench_edge::Lattice;
 use super::AotFacts;
 use super::census::Census;
 use super::flow::FunctionFlow;
 use super::value::{Class, Key, Origin};
 use crate::ValueType;
 use crate::bitset::BitSet;
+use crate::bytecode::Atom;
 use crate::dense_map::DenseMap;
 use crate::typed_ir::Type;
 use std::collections::BTreeMap;
@@ -155,7 +157,7 @@ impl Types {
 
     /// The class a read of field `atom` off class `class`'s instances (`instance`) or static object holds, a
     /// guess: the join of that class's stores of it (`Key::MemberOn`), none where none is seen.
-    pub(super) fn class_on(&self, class: u32, instance: bool, atom: u32) -> Option<Class> {
+    pub(super) fn class_on(&self, class: u32, instance: bool, atom: Atom) -> Option<Class> {
         self.classes
             .get(&Key::MemberOn {
                 class,
@@ -175,8 +177,8 @@ impl Types {
     }
 
     /// The type a read of field `atom` takes: the join of its stores, `unseen` where none is seen.
-    pub(super) fn field(&self, atom: u32) -> Type {
-        self.fields.get(&atom).copied().unwrap_or(self.unseen)
+    pub(super) fn field(&self, atom: Atom) -> Type {
+        self.fields.get(&atom.raw()).copied().unwrap_or(self.unseen)
     }
 
     /// The type the call at `pc` of `function` returns: any value where its callees are not known.
@@ -236,7 +238,7 @@ fn join_write_class(types: &mut Types, key: Key, stored: Class) {
 /// Joins the type a write stores into the field, return or binding `key` names; other keys store nothing.
 fn join_write_type(types: &mut Types, key: Key, stored: Type) {
     let joined = match key {
-        Key::Member(atom) => types.fields.get_or_insert_with(atom, || Type::NEVER),
+        Key::Member(atom) => types.fields.get_or_insert_with(atom.raw(), || Type::NEVER),
         Key::Return(function) => types.returns.get_or_insert_with(function, || Type::NEVER),
         Key::Global(_) | Key::Slot { .. } | Key::Element(_) => {
             types.bindings.entry(key).or_insert(Type::NEVER)

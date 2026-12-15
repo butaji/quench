@@ -237,7 +237,9 @@ impl Vm {
         };
         let mut ret = self.resume_materialized_caller(run, depth, &activation);
         let (count, window) = activation_registers(code, &activation);
-        let completion = self.activation_completion(&mut run.steps, &activation, payload, state);
+        let locals = activation_locals(code, &activation, count);
+        let completion =
+            self.activation_completion(code, &mut run.steps, &activation, payload, state);
         let frame = ActivationFrame {
             depth,
             code,
@@ -246,11 +248,12 @@ impl Vm {
             state,
             count,
             window,
+            locals,
         };
-        let call_guard = self.push_activation_frame(run, &frame, pending, &mut ret);
+        let (callee, call_guard) = self.push_activation_frame(run, &frame, pending, &mut ret);
         // Native callbacks and job roots finish in the general loop; a body's callee does not.
         if !returns_to_native(&activation) {
-            pend_materialized_call(pending, &ret, completion, call_guard, caller_program);
+            pend_materialized_call(pending, &ret, callee, completion, call_guard, caller_program);
         }
         run.caller = ret.caller.wrapping_add(1);
     }
@@ -314,6 +317,24 @@ fn activation_registers<'a>(
     (count, unsafe { activation.window(count) })
 }
 
+/// The locals of a Wasm activation, which its window holds after its `count` registers (`fill_callee_window`);
+/// empty for any other activation, whose locals its environment window or frame holds.
+fn activation_locals<'a>(
+    code: &ResidualProgram,
+    activation: &'a Activation,
+    count: usize,
+) -> &'a [Value] {
+    let locals = usize::from(code.function(activation.function() as usize).locals);
+    match activation.kind() {
+        ActivationKind::Wasm { .. } | ActivationKind::WasmEntry { .. } if locals != 0 => {
+            // SAFETY: the window holds the registers, then the locals, which nothing writes until
+            // its frame takes them.
+            &(unsafe { activation.window(count + locals) })[count..]
+        }
+        _ => &[],
+    }
+}
+
 /// Whether an activation returns to a native: a native callback or a job root, entered as a frame of
 /// the general loop that finishes it.
 fn returns_to_native(activation: &Activation) -> bool {
@@ -329,18 +350,24 @@ fn returns_to_native(activation: &Activation) -> bool {
 fn pend_materialized_call(
     pending: &mut Vec<PendingGeneralCall>,
     ret: &ReturnRecord,
+    callee: FrameHandle<Live>,
     completion: CallCompletion,
     call_guard: Option<quench_runtime::stack::GuestCallGuard>,
     caller_program: Option<quench_runtime::vm::dispatch_frame::SavedProgram>,
 ) {
     pending.push(PendingGeneralCall {
-        caller: ret.caller,
-        caller_cursor: None,
-        call_pc: ret.call_pc as u32,
-        destination: ret.result & quench_runtime::bytecode::REGISTER_MASK,
-        completion,
-        returns: quench_runtime::vm::engine_types::returns_from_frame_bits(ret.result),
-        call_guard,
-        caller_program,
+        callee,
+        record: CallRecord {
+            caller: ret.caller,
+            caller_cursor: None,
+            call_pc: ret.call_pc as u32,
+            destination: quench_runtime::bytecode::Register::from_raw(
+                ret.result.raw() & quench_runtime::bytecode::REGISTER_MASK,
+            ),
+            completion,
+            returns: quench_runtime::vm::engine_types::returns_from_frame_bits(ret.result.raw()),
+            call_guard,
+            caller_program,
+        },
     });
 }

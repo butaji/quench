@@ -2,22 +2,22 @@
 //! for compiling, publishing, entering, exiting and (once) invalidating it, within the code budget. `admit` is the
 //! only way to get an `Admitted`, and `Registry::install` takes one: an install that skipped the model does not type.
 
-use crate::Cost;
+use crate::{Ir, cost::Runs};
 
 /// What installing one plan costs and saves, all in exact Ir (and code bytes).
 #[derive(Clone, Copy, Debug)]
 pub struct Admission {
     /// Iterations (calls, loop trips) the plan is expected to run from now.
-    pub remaining: u64,
+    pub remaining: Runs,
     /// Ir saved per iteration against the tier below.
-    pub saving: Cost,
-    pub compile: Cost,
-    pub publish: Cost,
+    pub saving: Ir,
+    pub compile: Ir,
+    pub publish: Ir,
     /// Ir to enter and to leave the plan, per iteration.
-    pub entry: Cost,
-    pub exit: Cost,
+    pub entry: Ir,
+    pub exit: Ir,
     /// Ir to retire the plan if its evidence goes stale.
-    pub invalidation: Cost,
+    pub invalidation: Ir,
     /// Bytes of code the plan adds.
     pub code: u32,
 }
@@ -29,12 +29,12 @@ pub struct CodeBudget(pub u32);
 /// Proof that a plan passed the cost model. No public constructor.
 #[derive(Debug)]
 pub struct Admitted {
-    pub(crate) gain: Cost,
+    pub(crate) gain: Ir,
 }
 
 impl Admitted {
     /// Net Ir the plan is expected to save.
-    pub const fn gain(&self) -> Cost {
+    pub const fn gain(&self) -> Ir {
         self.gain
     }
 }
@@ -43,7 +43,7 @@ impl Admitted {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Declined {
     /// remaining × (saving − entry − exit) does not pay compile + publish + invalidation.
-    Unprofitable { saved: Cost, paid: Cost },
+    Unprofitable { saved: Ir, paid: Ir },
     /// The plan's code does not fit the budget left.
     OverBudget { code: u32, left: u32 },
 }
@@ -57,15 +57,15 @@ pub fn admit(plan: &Admission, budget: &mut CodeBudget) -> Result<Admitted, Decl
             left: budget.0,
         });
     }
-    let saved = plan.saving.times(plan.remaining);
-    let crossings = (plan.entry + plan.exit).times(plan.remaining);
+    let saved = plan.saving * plan.remaining;
+    let crossings = (plan.entry + plan.exit) * plan.remaining;
     let paid = plan.compile + plan.publish + crossings + plan.invalidation;
     if saved <= paid {
         return Err(Declined::Unprofitable { saved, paid });
     }
     budget.0 -= plan.code;
     Ok(Admitted {
-        gain: Cost::ir(saved.ir - paid.ir),
+        gain: saved - paid,
     })
 }
 
@@ -75,13 +75,13 @@ mod tests {
 
     fn plan(remaining: u64, saving: u64, code: u32) -> Admission {
         Admission {
-            remaining,
-            saving: Cost::ir(saving),
-            compile: Cost::ir(50_000),
-            publish: Cost::ir(2_000),
-            entry: Cost::ir(10),
-            exit: Cost::ir(10),
-            invalidation: Cost::ir(1_000),
+            remaining: Runs::measured(remaining),
+            saving: Ir::measured(saving),
+            compile: Ir::measured(50_000),
+            publish: Ir::measured(2_000),
+            entry: Ir::measured(10),
+            exit: Ir::measured(10),
+            invalidation: Ir::measured(1_000),
             code,
         }
     }
@@ -90,7 +90,7 @@ mod tests {
     fn a_hot_plan_pays_for_itself() {
         let mut budget = CodeBudget(4096);
         let admitted = admit(&plan(10_000, 100, 1024), &mut budget).expect("hot");
-        assert_eq!(admitted.gain(), Cost::ir(10_000 * 80 - 53_000));
+        assert_eq!(admitted.gain(), Ir::measured(10_000 * 80 - 53_000));
         assert_eq!(budget, CodeBudget(3072));
     }
 

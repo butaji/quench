@@ -3,7 +3,6 @@
 
 use super::*;
 use crate::heap::{ArrayElements, ArrayObject, EnvironmentScopeRef, MemoryPolicy, ScopeView, WasmGcRecord};
-use crate::staged::string_layout::StringBases;
 use crate::vm::wtf16::Units;
 
 /// A shared, read-only view of the heap (`Vm::heap_reads`). Each query is the heap's own; there is no
@@ -16,6 +15,14 @@ impl<'a> HeapReads<'a> {
     #[inline]
     pub(crate) fn of(heap: &'a Heap) -> Self {
         Self(heap)
+    }
+}
+
+impl HeapReads<'_> {
+    /// The read stage of this heap's arenas (`Concrete::reading`).
+    #[inline(always)]
+    pub fn reading_stage(self) -> crate::staged::Concrete<crate::staged::Arenas> {
+        crate::staged::Concrete::reading(self.0)
     }
 }
 
@@ -40,16 +47,16 @@ heap_reads! {
     fn array_record_base() -> Option<*const ArrayObject>;
     /// The Map and Set record arena's base (`Heap::collection_record_base`).
     fn collection_record_base() -> Option<*const u8>;
+    /// The string record range's base (`Heap::string_record_base`).
+    fn string_record_base() -> Option<*const u8>;
+    /// The iterator record arena's base (`Heap::iterator_record_base`).
+    fn iterator_record_base() -> Option<*const crate::heap::IteratorRecord>;
     /// The function record arena's base (`Heap::function_record_base`).
     fn function_record_base() -> Option<*const FunctionRecord>;
-    /// The string bases native code reads a string by (`Heap::string_bases`).
-    fn string_bases() -> Option<StringBases<u64>>;
+    /// The Latin-1 and wide unit arenas' bases native code reads a string's units by (`Heap::string_unit_bases`).
+    fn string_unit_bases() -> Option<(u64, u64)>;
     /// The one-unit ASCII strings' base (`Heap::ascii_unit_strings_base`).
     fn ascii_unit_strings_base() -> Option<*const Value>;
-    /// The live array records (`Heap::live_array_records`).
-    fn live_array_records() -> *const ArrayObject;
-    /// The live string bases (`Heap::live_string_bases`).
-    fn live_string_bases() -> StringBases<u64>;
     /// The native object allocation cursor (`Heap::native_object_cursor`).
     fn native_object_cursor() -> usize;
     /// The native array allocation cursor (`Heap::native_array_cursor`).
@@ -106,10 +113,6 @@ heap_reads! {
     fn environment_run_base() -> *const u64;
     /// The header address of an environment run (`Heap::environment_header_address`).
     fn environment_header_address(run: crate::heap::EnvironmentRun) -> *const usize;
-    /// The live record arena (`Heap::live_object_records`).
-    fn live_object_records() -> *const Object;
-    /// The tables for all property storage forms.
-    fn property_tables() -> crate::heap::PropertyTables;
     /// The native property values (`Heap::native_property_values`).
     fn native_property_values() -> (*const Value, usize);
     /// A string's contents (`Heap::string`).
@@ -160,6 +163,13 @@ heap_reads! {
 }
 
 impl<'a> HeapReads<'a> {
+    /// Whether the array or object `value` keeps ordinary elements (`Heap::holds_ordinary_elements`): the
+    /// proof an element store row is made on.
+    #[inline(always)]
+    pub fn holds_ordinary_elements(self, value: Value) -> bool {
+        self.0.holds_ordinary_elements(value)
+    }
+
     /// The dense element count of the array `value` names (`ArrayObject::element_len`), for
     /// the lane's array steps.
     #[inline(always)]

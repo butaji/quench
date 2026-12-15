@@ -4,12 +4,14 @@
 //! layout facts are eliminated (rule 1), so the row is the place lookup alone (a transformation is a
 //! table lookup). An element of a fixed array literal is a word at its index; a record whose class
 //! must be told apart (a union of classes) holds its class in its first word, read and written as a
-//! field. Every tier that keeps an object in this layout lowers through these rows.
+//! field. Every tier that keeps an object in this layout reads and writes it through the lenses of
+//! `staged::optic` (`PlaceLens`), which hold the one load and the one store of each.
 
-use super::machine::Staged;
+use crate::staged::machine::Staged;
+use crate::bytecode::Atom;
 use super::Stage;
-use super::machine::{Lane, Machine, MachineScalar, Unary};
 use super::region::Region;
+use super::machine::{Lane, Machine, MachineScalar, Unary};
 
 /// The bytes of one field word: every field takes a word, whatever it holds.
 pub const FIELD_BYTES: usize = 8;
@@ -34,7 +36,7 @@ pub enum Held {
 pub struct Place {
     pub offset: i32,
     pub held: Held,
-    pub property: Option<u32>,
+    pub property: Option<Atom>,
 }
 
 impl Place {

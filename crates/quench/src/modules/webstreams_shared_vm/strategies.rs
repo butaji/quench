@@ -62,7 +62,7 @@ pub(super) fn build(c: &mut Context<'_>, table: RootId) -> Done {
 }
 
 fn construct(c: &mut Context<'_>, this: RootId, args: &[RootId], brand: Brand) -> Outcome {
-    super::require_new(c, brand.name())?;
+    crate::modules::util_shared_vm::require_new(c, brand.name(), None)?;
     let init = arg(c, args, 0);
     validate_dictionary(c, init, "init", Dictionary::Plain)?;
     let high_water_mark = get(c, init, HIGH_WATER_MARK)?;

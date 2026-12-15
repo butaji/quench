@@ -35,7 +35,7 @@ pub(crate) fn create_hkdf(
         job,
         &fields,
         "DERIVEBITSREQUEST",
-        Some(NativeRequest::Hkdf(request)),
+        Some(RecordedRequest::Hkdf(request).into()),
     )
 }
 /// The record fields an HKDF job keeps: its synchronous arguments, which it reads back when run.
@@ -164,7 +164,7 @@ pub(crate) fn create_pbkdf2(
         job,
         &fields,
         "PBKDF2REQUEST",
-        Some(NativeRequest::Pbkdf2(request)),
+        Some(RecordedRequest::Pbkdf2(request).into()),
     )
 }
 /// The record fields a PBKDF2 job keeps: its synchronous arguments, which it reads back when run.
@@ -245,7 +245,7 @@ pub(crate) fn create_argon2(
         job,
         &[("mode", mode_arg)],
         "ARGON2REQUEST",
-        Some(NativeRequest::Argon2(request)),
+        Some(PlainRequest::Argon2(request).into()),
     )
 }
 /// The validated Argon2 request: its message, salt, cost parameters, secret and associated data.

@@ -6,7 +6,7 @@
 //! (b-jit adds `bytes=`). u-jit counts the CLIF of the loop's innermost blocks; b-jit counts the
 //! rows of the stitched loop (`base_region/residuals.rs`).
 
-use quench_runtime::trace::Channel;
+use quench_runtime::trace::Trace;
 
 /// The categories of a count, in field order.
 pub const NAMES: [&str; 5] = ["boxes", "guards", "spills", "calls", "instructions"];
@@ -37,7 +37,7 @@ impl Residual {
 
 /// Prints `residual` as one report line when the channel is on.
 pub fn report(tier: &str, header: u32, residual: Residual, bytes: Option<usize>) {
-    if !Channel::Residuals.on() {
+    if !Trace::Residuals.on() {
         return;
     }
     let counts: Vec<String> = NAMES

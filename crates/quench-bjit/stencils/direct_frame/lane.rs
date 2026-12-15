@@ -3,6 +3,7 @@
 //! the pop, and how the call ended (`CallOutcome`).
 
 use crate::stage::StencilStage;
+use crate::words::S;
 use super::*;
 use crate::layout::JS_STEP_ACTIVATION_LIMIT;
 use crate::staged::call::NativeStack;
@@ -45,8 +46,8 @@ pub(super) fn within_plain_depth(payload: usize, depth: u64, frames: u64) -> boo
     depth + frames <= word_at(word_at(payload, PLAIN_DEPTH_LIMIT) as usize, 0)
 }
 
-impl<'p, const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: bool>
-    DirectFrame<'p, ARGC, MODE, CHECKED, PLACED>
+impl<const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: bool>
+    Direct<ARGC, MODE, CHECKED, PLACED>
 {
     /// Pops the frame the call pushed: the plain depth, innermost window and body top it found, and the values' top.
     /// Where Rust observed the frame, the activation pops where Rust keeps it (`LaneStack::pop_observed_header`), as the
@@ -54,13 +55,14 @@ impl<'p, const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: b
     /// native header a record (`LaneStack::spill_plain`), leaving no plain header, or a helper linked it
     /// (`native_frames::link_header`), which cleared its NATIVE flag and gave it a side record that pops with it.
     #[inline(always)]
-    pub(super) fn pop(a: &Admitted) {
+    pub(super) fn pop(a: &DirectAdmission) {
         let mut stage = StencilStage::from_hole(0);
         protocol::pop_native_frame(
             &mut stage,
             &a.tops,
             a.top as u64,
             a.frames,
+            word_at(a.payload, JS_STEP_INVALIDATION_TABLE),
             Some((a.depth, a.registers)),
             #[inline(always)]
             |_| {
@@ -94,9 +96,9 @@ impl<'p, const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: b
 
     /// Runs the pushed callee: its row entry (the row ABI) where it has one, else its lane body entry.
     #[inline(always)]
-    pub(super) fn run_body(&self, a: &Admitted, this: u64, captures: u64) -> BodyReturn {
+    pub(super) fn run_body(&self, s: &S, a: &DirectAdmission, this: u64, captures: u64) -> BodyReturn {
         let rows = self.row_entry(a.cell);
-        let ctx = self.places.s.ctx;
+        let ctx = s.ctx;
         // SAFETY: the cell's entries are the callee's published body, entered with the window `admit` proved.
         unsafe {
             if rows != 0 {
@@ -116,7 +118,7 @@ impl<'p, const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: b
     /// The callee's context words in its window: its receiver where its activation reads `this`, its captures,
     /// its environment and its capture pointer.
     #[inline(always)]
-    pub(super) fn write_context(&self, a: &Admitted, this: u64, captures: u64) {
+    pub(super) fn write_context(&self, a: &DirectAdmission, this: u64, captures: u64) {
         // The receiver only where the callee's activation reads `this`: the cell's word says so, read now, so a
         // republish that changes it is seen by the next call.
         if word_at(a.cell, CELL_USES_THIS_AT) != 0 {
@@ -135,10 +137,10 @@ impl<'p, const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: b
     /// The header the callee's native frame records: the call, the caller's register file and base, the packed
     /// instruction and the callee.
     #[inline(always)]
-    pub(super) fn body_header(&self) -> protocol::BodyHeader<u64> {
+    pub(super) fn body_header(&self, s: &S) -> protocol::BodyHeader<u64> {
         protocol::BodyHeader {
             call: self.field(offset_of!(CallRecord, call)),
-            caller_registers: self.places.s.frame as u64,
+            caller_registers: s.frame as u64,
             caller_base: self.field(offset_of!(CallRecord, caller_base)),
             packed: self.field(offset_of!(CallRecord, packed)),
             callee: self.field(offset_of!(CallRecord, callee)),
@@ -149,7 +151,7 @@ impl<'p, const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: b
     /// header where Rust observes it, `native_frames::link_header`), the plain depth and window it bumps: the native
     /// frame every tier pushes.
     #[inline(always)]
-    pub(super) fn enter_native_frame(&self, a: &Admitted, header: protocol::BodyHeader<u64>) {
+    pub(super) fn enter_native_frame(&self, a: &DirectAdmission, header: protocol::BodyHeader<u64>) {
         let mut stage = StencilStage::from_hole(0);
         protocol::push_native_frame(
             &mut stage,
@@ -158,6 +160,7 @@ impl<'p, const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: b
                 window: a.top as u64,
                 header,
                 body: word_at(a.cell, CELL_BODY_AT),
+                invalidation: word_at(a.cell, CELL_INVALIDATION_AT),
                 descriptor: self.field(offset_of!(CallRecord, descriptor)),
                 index: a.frames,
                 next: (a.top + ((a.room + FRAME_CONTEXT_WORDS) << WORD_SHIFT)) as u64,
@@ -166,6 +169,7 @@ impl<'p, const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: b
             #[inline(always)]
             |_| protocol::NativePlaces {
                 bodies: word_at(a.payload, JS_STEP_BODY_TABLE),
+                invalidations: word_at(a.payload, JS_STEP_INVALIDATION_TABLE),
                 descriptors: word_at(a.payload, JS_STEP_NATIVE_TABLE),
                 plain_at: a.tops.plain_at,
                 depth: a.depth,
@@ -174,8 +178,8 @@ impl<'p, const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: b
     }
 
     /// How the call ended, after the staged call (`returned`: whether it completed; its word is the call's
-    /// value, stored by the settle). Not entered pops; an exception pops, is counted in the callee's cell and
-    /// raises in the caller; any other status keeps the frames (the lane links them).
+    /// value, stored by the settle). Not entered pops; an exception pops, is counted in the callee's cell and raises in the caller;
+    /// any other status keeps the frames (the lane links them).
     #[inline(always)]
     pub(crate) fn ended(&self, returned: bool) -> CallOutcome<Word> {
         if returned {

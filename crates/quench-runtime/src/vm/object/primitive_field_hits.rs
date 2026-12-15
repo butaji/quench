@@ -1,6 +1,7 @@
 //! Cached reads of string and number receivers, and the field-miss fallback.
 
 use super::*;
+use quench_edge::ShapeId;
 
 impl Vm {
     /// The field cache's answer for a string primitive's read of `atom`, which
@@ -137,9 +138,9 @@ impl Vm {
         let cache = self.field_cache_entry(site);
         // An entry records only a non-dictionary shape, which the exact shape matches only
         // outside dictionary storage; a polymorphic site's other entries take the walk.
-        (cache.holder == NO_FIELD_HOLDER && cache.receiver == prototype.exact_shape())
+        (cache.holder == NO_FIELD_HOLDER && cache.receiver == prototype.exact_shape().raw())
             // SAFETY: the shape and its own data slot were recorded together on the miss path.
-            .then(|| unsafe { self.heap.property_get_flat(prototype, cache.slot as usize) })
+            .then(|| unsafe { self.heap.property_get_flat(prototype, cache.slot.index()) })
     }
 
     /// The field cache's answer for an object cell other than a string or a
@@ -189,20 +190,20 @@ impl Vm {
         let receiver_shape = receiver.shape();
         // SAFETY: the active program's layout reserves every compiler-emitted site.
         let cache = unsafe { self.field.caches.get_unchecked(site) };
-        if cache.receiver == receiver_shape && cache.holder == NO_FIELD_HOLDER {
+        if cache.receiver == receiver_shape.raw() && cache.holder == NO_FIELD_HOLDER {
             // SAFETY: receiver shape and slot were recorded together for an
             // own data property on the cache miss path.
             let value = unsafe {
                 self.heap
-                    .property_get_unchecked(receiver, cache.slot as usize)
+                    .property_get_unchecked(receiver, cache.slot.index())
             };
             return Some(FieldCacheHit { value });
         }
-        if let Some(cache) = self.megamorphic_field_cache(site, receiver_shape, NO_FIELD_HOLDER) {
+        if let Some(cache) = self.megamorphic_field_cache(site, receiver_shape, None) {
             // SAFETY: the table is keyed by the immutable receiver shape.
             let value = unsafe {
                 self.heap
-                    .property_get_unchecked(receiver, cache.slot as usize)
+                    .property_get_unchecked(receiver, cache.slot.index())
             };
             return Some(FieldCacheHit { value });
         }
@@ -228,7 +229,7 @@ impl Vm {
         cache: FieldCache,
         receiver: &Object,
     ) -> Option<FieldCacheHit> {
-        if cache.holder == NO_FIELD_HOLDER || cache.receiver != receiver.exact_shape() {
+        if cache.holder == NO_FIELD_HOLDER || cache.receiver != receiver.exact_shape().raw() {
             return None;
         }
         // Most prototypes are object records, read from the stored link without decoding it
@@ -237,7 +238,7 @@ impl Vm {
             Some(record) => self.heap.object_record_by_id(record),
             None => self.heap.object(receiver.proto())?,
         };
-        if !cached_holder_matches(holder, &self.heap.extras_arena, cache.holder) {
+        if !cached_holder_matches(holder, &self.heap.extras_arena, ShapeId::from_raw(cache.holder)) {
             return None;
         }
         // SAFETY: both immutable shapes and the property slot were recorded together after
@@ -245,7 +246,7 @@ impl Vm {
         // a dictionary.
         let value = unsafe {
             self.heap
-                .holder_property_get_flat(holder, cache.slot as usize)
+                .holder_property_get_flat(holder, cache.slot.index())
         };
         Some(FieldCacheHit { value })
     }
@@ -268,16 +269,16 @@ impl Vm {
         };
         // SAFETY: the active program's layout reserves every compiler-emitted site.
         let cache = unsafe { self.field.caches.get_unchecked(site) };
-        let cache = if cache.receiver == receiver.shape() && cache.holder == holder.shape() {
+        let cache = if cache.receiver == receiver.shape().raw() && cache.holder == holder.shape().raw() {
             cache
         } else {
-            self.megamorphic_field_cache(site, receiver.shape(), holder.shape())?
+            self.megamorphic_field_cache(site, receiver.shape(), Some(holder.shape()))?
         };
         let value = unsafe {
             // SAFETY: both immutable shapes and the property slot were recorded
             // together after confirming an immediate-prototype data property.
             self.heap
-                .property_get_unchecked(holder, cache.slot as usize)
+                .property_get_unchecked(holder, cache.slot.index())
         };
         Some(FieldCacheHit { value })
     }
@@ -324,15 +325,15 @@ impl Vm {
             return self.get_property(p, primitive, atom);
         };
         if let Some(slot) = self.shape_slot(receiver.shape(), atom)
-            && let Some(value) = self.heap.property_get(receiver, slot)
+            && let Some(value) = self.heap.property_get(receiver, slot.index())
         {
-            if slot < FIELD_CACHE_SLOT_CAPACITY {
+            if slot.index() < FIELD_CACHE_SLOT_CAPACITY {
                 self.record_field_cache(
                     site,
                     FieldCache {
-                        receiver: receiver.shape(),
+                        receiver: receiver.shape().raw(),
                         holder: NO_FIELD_HOLDER,
-                        slot: slot as u16,
+                        slot,
                         holder_id: NO_FIELD_HOLDER_LAYOUT,
                     },
                 );

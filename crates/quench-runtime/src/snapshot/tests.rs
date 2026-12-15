@@ -78,6 +78,7 @@ fn word_spans_release_only_preceding_bytes() {
         cursor: RELEASE_STRIDE,
         released: 0,
         release: Some(|read| assert!(!read.is_empty())),
+        heap: None,
     };
     assert_eq!(reader.values().unwrap()[0].to_bits(), u64::MAX);
     assert_eq!(reader.released, RELEASE_STRIDE);
@@ -114,7 +115,7 @@ fn batched_flags_match_scalar_encoding_and_reject_invalid_bytes() {
         }
         let bytes = writer.finish();
         let mut reader = Reader::new(&bytes, None).unwrap();
-        assert_eq!(reader.bools::<FLAGS>().unwrap(), expected);
+        assert_eq!(reader.flag_bits::<FLAGS>().unwrap(), bits as u8);
         reader.finish().unwrap();
     }
     for position in 0..FLAGS {
@@ -125,7 +126,7 @@ fn batched_flags_match_scalar_encoding_and_reject_invalid_bytes() {
             }
             let bytes = writer.finish();
             assert_eq!(
-                Reader::new(&bytes, None).unwrap().bools::<FLAGS>(),
+                Reader::new(&bytes, None).unwrap().flag_bits::<FLAGS>(),
                 Err(SnapshotError("invalid snapshot flag".into()))
             );
         }
@@ -137,7 +138,7 @@ fn batched_flags_match_scalar_encoding_and_reject_invalid_bytes() {
         }
         let bytes = writer.finish();
         assert_eq!(
-            Reader::new(&bytes, None).unwrap().bools::<FLAGS>(),
+            Reader::new(&bytes, None).unwrap().flag_bits::<FLAGS>(),
             Err(SnapshotError("truncated snapshot".into()))
         );
     }
@@ -152,8 +153,9 @@ fn batched_flags_cross_the_release_boundary() {
         cursor: RELEASE_STRIDE,
         released: 0,
         release: Some(|read| assert!(!read.is_empty())),
+        heap: None,
     };
-    assert_eq!(reader.bools::<4>().unwrap(), [false, true, false, true]);
+    assert_eq!(reader.flag_bits::<4>().unwrap(), 0b1010);
     assert_eq!(reader.released, RELEASE_STRIDE);
     reader.finish().unwrap();
 }

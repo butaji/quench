@@ -59,7 +59,7 @@ fn single_entry_field<const KIND: u8, const LEAF: u8>(
 ) -> Result<Value, RowOutcome> {
     let vm = unsafe { vm(cx) };
     let code = unsafe { &*(*cx).code };
-    let value = unsafe { single_field_base_in_lane(cx, r, i.b) }.and_then(|object| {
+    let value = unsafe { single_field_base_in_lane(cx, r, FieldBase(i.b)) }.and_then(|object| {
         if KIND == RETURNING_FIELD_POLYMORPHIC {
             polymorphic_read(cx, vm, code, ip, object).map(|(value, _)| value)
         } else {
@@ -85,7 +85,7 @@ fn private_field<const LEAF: u8>(
     let code = unsafe { &*(*cx).code };
     let value = unsafe { field_base_in_lane(cx, r, quench_runtime::bytecode::FieldBase(i.b)) }
         .and_then(|object| {
-            lane_frame::LaneFrame::<ACC_NONE>::private_value(cx, ip.addr(), code, object, i.imm())
+            lane_frame::LaneFrame::<ACC_NONE>::private_value(cx, ip.addr(), code, object, Atom::from_raw(i.imm()))
         });
     value.ok_or_else(plain_field_miss::<LEAF>)
 }

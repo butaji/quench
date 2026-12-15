@@ -113,9 +113,8 @@ fn discarded(
     {
         return None;
     }
-    (result == store.register_a()
-        && source.dead_at(program, body.source, pc + WITH_STORE, result))
-    .then_some((target, result))
+    (result == store.register_a() && source.dead_at(program, body.source, pc + WITH_STORE, result))
+        .then_some((target, result))
 }
 
 #[cold]
@@ -149,7 +148,7 @@ pub(super) fn discard(stage: &Abstract, program: &ResidualProgram, solution: &mu
             call.effect = Some(Effect::Constant(value));
             take.effect = Some(Effect::Virtual);
             // The eliminated row defines no word. Its only use disappeared.
-            store.slots[usize::from(temp)] = Slot::UNSET;
+            store.slots[(temp).index()] = Slot::UNSET;
         }
     }
     solution.retain_called();

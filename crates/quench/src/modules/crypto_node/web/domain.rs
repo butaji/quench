@@ -80,7 +80,19 @@ impl Algorithm {
             Algorithm::Ed25519 => (openssl::pkey::Id::ED25519, "ED25519"),
             Algorithm::Ed448 => (openssl::pkey::Id::ED448, "ED448"),
             Algorithm::X25519 => (openssl::pkey::Id::X25519, "X25519"),
-            _ => (openssl::pkey::Id::X448, "X448"),
+            Algorithm::RsassaPkcs1
+            | Algorithm::RsaPss
+            | Algorithm::RsaOaep
+            | Algorithm::Ecdsa
+            | Algorithm::Ecdh
+            | Algorithm::AesCtr
+            | Algorithm::AesCbc
+            | Algorithm::AesGcm
+            | Algorithm::AesKw
+            | Algorithm::Hmac
+            | Algorithm::X448
+            | Algorithm::Pbkdf2
+            | Algorithm::Hkdf => (openssl::pkey::Id::X448, "X448"),
         }
     }
 
@@ -144,7 +156,13 @@ impl Algorithm {
             Self::Ed448 => "ed448",
             Self::X25519 => "x25519",
             Self::X448 => "x448",
-            _ => "secret",
+            Self::AesCtr
+            | Self::AesCbc
+            | Self::AesGcm
+            | Self::AesKw
+            | Self::Hmac
+            | Self::Pbkdf2
+            | Self::Hkdf => "secret",
         }
     }
 }

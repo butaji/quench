@@ -5,14 +5,13 @@
 // the crate-private `Emit`). Both crates mount it with `include!`, so it holds no inner attributes or
 // inner doc comments. Design: `/mnt/project-files/v2-merged/s114/design.md`.
 
-use quench_runtime::bytecode::{Operand, Register};
+use quench_runtime::bytecode::{BINARY_ARITHMETIC, BINARY_BITWISE, BINARY_RELATION, DECREMENT, INC_DEC, Operand, Register};
 use quench_runtime::staged::numeric::{
     ArithmeticOperation, BitwiseOperation, IncDecOperation, RelationOperation, RemainderOperation,
 };
 use quench_runtime::staged::{
     ArithFrame, CallFrame, Concrete, Constant, Domain, Edge, ElementFrame, EnvironmentFrame,
-    Float64, Frame, GlobalFrame, Int32, IntFact, NegativeZero, NoPlans, NumberFact,
-    NumberOperation, NumericFrame, Operation, Overflow, PropertyFrame, Step, op_kind, step_of,
+    Float64, Frame, GlobalFrame, Held, Int32, NegativeZero, Pinned, NoPlans, NumberOperation, NumericFrame, Operation, Overflow, PropertyFrame, Step, op_kind, step_of,
 };
 use quench_runtime::vm::operations::{NumberArithmetic, NumberBitwise, NumberRelation};
 
@@ -20,39 +19,31 @@ use quench_runtime::vm::operations::{NumberArithmetic, NumberBitwise, NumberRela
 // Rows: enumerated from the shared tables. Each consumer turns one table into a list.
 // ---------------------------------------------------------------------------------------------
 
-macro_rules! arithmetic_table {
-    ($($operation:ident => $operator:ident, $method:ident, $symbol:tt, $float:ident, $checked:ident, $overflow:ident;)+) => {
-        /// Each arithmetic row, and whether it has an int32 form (`Divide` has none: its checked
-        /// form is `None` in the table, and no tier builds one).
-        pub(crate) fn arithmetic_rows() -> Vec<(NumberArithmetic, bool)> {
-            vec![$((NumberArithmetic::$operation, stringify!($checked) != "None")),+]
-        }
-    };
+/// The arithmetic rows, each with whether it has an int32 form: the integral operations do, a division does not.
+pub(crate) fn arithmetic_rows() -> Vec<(NumberArithmetic, bool)> {
+    BINARY_ARITHMETIC
+        .law
+        .iter()
+        .map(|(operation, _)| (*operation, operation.integral()))
+        .collect()
 }
-quench_runtime::number_arithmetic_rows!(arithmetic_table);
 
-macro_rules! relation_table {
-    ($($relation:ident => [$($operator:ident $symbol:literal),+ $(,)?], $stage_method:ident;)+) => {
-        /// Each relation row.
-        pub(crate) fn relation_rows() -> Vec<NumberRelation> { vec![$(NumberRelation::$relation),+] }
-    };
+/// The relation rows.
+pub(crate) fn relation_rows() -> Vec<NumberRelation> {
+    BINARY_RELATION.law.iter().map(|(relation, _)| *relation).collect()
 }
-quench_runtime::number_relation_rows!(relation_table);
 
-macro_rules! bitwise_table {
-    ($($operation:ident => $operator:ident, $stage_method:ident, $symbol:literal;)+) => {
-        /// Each bitwise row.
-        pub(crate) fn bitwise_rows() -> Vec<NumberBitwise> { vec![$(NumberBitwise::$operation),+] }
-    };
+/// The bitwise rows.
+pub(crate) fn bitwise_rows() -> Vec<NumberBitwise> {
+    BINARY_BITWISE.law.iter().map(|(operation, _)| *operation).collect()
 }
-quench_runtime::number_bitwise_rows!(bitwise_table);
 
 /// The `NumberOperation` rows whose operator is a table row, with the shapes a tier decodes them
 /// into. Remainder and increment are single rows of the Number family, enumerated here by hand.
 pub(crate) const REMAINDER_DOMAINS: [Domain; 2] = [Domain::Int32, Domain::Float64];
-/// An `IncDec` row's `decrement` flag, which takes both values.
+/// An `IncDec` row's `decrement` flag: one value per operator code of the inc/dec family.
 fn increment_directions() -> impl Iterator<Item = bool> {
-    [false, true].into_iter()
+    INC_DEC.law.iter().map(|(kind, _)| *kind == DECREMENT)
 }
 
 /// One row: its operation with its decoded fields (operands in registers 0 and 1, destination
@@ -305,7 +296,18 @@ impl ElementFrame<Concrete> for NumberFrame {}
 
 impl quench_runtime::staged::AllocationFrame<Concrete> for NumberFrame {}
 
+impl NumberFrame {
+    /// The binary64 word of the Number register `register`.
+    fn number_bits(&self, register: Register) -> u64 {
+        match self.values[usize::from(register)] {
+            NumberWord::Int(value) => f64::from(value).to_bits(),
+            NumberWord::Float(value) => value.to_bits(),
+        }
+    }
+}
+
 impl ArithFrame<Concrete> for NumberFrame {
+    type Number = quench_edge::Value<quench_edge::Number>;
     fn int_operand(
         &mut self,
         _stage: &mut Concrete,
@@ -317,7 +319,7 @@ impl ArithFrame<Concrete> for NumberFrame {
                 NumberWord::Int(value) => int_word(value),
                 NumberWord::Float(value) => int_word(value as i32),
             };
-        Some(Int32::by_fact(word, IntFact::int32_home()))
+        Some(Int32::by_fact(Held::pinned(word, Pinned::int32())))
     }
     fn number_operand(
         &mut self,
@@ -325,20 +327,17 @@ impl ArithFrame<Concrete> for NumberFrame {
         operand: Operand,
         _miss: (),
     ) -> Option<Float64<u64>> {
-        let word =
-            match self.values[usize::from(operand.register_index().expect("a register operand"))] {
-                NumberWord::Int(value) => f64::from(value).to_bits(),
-                NumberWord::Float(value) => value.to_bits(),
-            };
-        Some(Float64::by_fact(word, NumberFact::float64_home()))
+        let word = self.number_bits(operand.register_index().expect("a register operand"));
+        Some(Float64::by_fact(Held::pinned(word, Pinned::float64())))
     }
     fn prove_number(
         &mut self,
         _stage: &mut Concrete,
-        _register: Register,
+        register: Register,
         _miss: (),
-    ) -> Option<()> {
-        Some(())
+    ) -> Option<quench_edge::Value<quench_edge::Number>> {
+        let word = self.number_bits(register);
+        quench_edge::Value::<quench_edge::Number>::prove(quench_edge::Value::from_raw(word))
     }
     fn miss(&self) {}
     fn int_fact(&self) -> Domain {
@@ -349,25 +348,23 @@ impl ArithFrame<Concrete> for NumberFrame {
     }
 }
 
-impl NumericFrame<Concrete> for NumberFrame {}
-
 /// The result of one row run: the word it defined (as a Number), or `None` where it left at its
 /// miss edge.
 pub(crate) type Outcome = Option<NumberWord>;
 
 /// Runs `operation` on Concrete over a frame holding `left` and `right` in registers 0 and 1; the
 /// result is register 2, or the predicate word a relation returns. The Number arm of the staged
-/// step (`op_kind::NUMBER`), the arm `step` takes for an `Operation::Number`.
+/// step (`op_kind::kind_types::Number_`), the arm `step` takes for an `Operation::Number`.
 pub(crate) fn run(left: NumberWord, right: NumberWord, operation: NumberOperation) -> Outcome {
     let is_relation = matches!(
         operation,
         NumberOperation::Relation(RelationOperation { .. })
     );
-    let mut stage = Concrete::new(std::ptr::null());
+    let mut stage = Concrete::new();
     let mut frame = NumberFrame {
         values: vec![left, right, NumberWord::Int(0)],
     };
-    match step_of::<{ op_kind::NUMBER }, _, _>(&mut stage, &mut frame, Operation::Number(operation))
+    match step_of::<op_kind::kind_types::Number_, _, _>(&mut stage, &mut frame, Operation::Number(operation))
     {
         Step::Value(predicate) if is_relation => Some(NumberWord::Int(i32::from(predicate != 0))),
         Step::Value(_) => Some(frame.values[2]),

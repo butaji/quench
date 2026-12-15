@@ -1,5 +1,7 @@
 //! Native messaging primitives consumed by Node's `internal/worker` library.
 
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::host::shared_vm::marked_operation;
 use crate::modules::js::{functions, Context};
 use quench_runtime::{RootId, RootedError};
@@ -17,7 +19,7 @@ fn build(context: &mut Context<'_>) -> Result<RootId, RootedError> {
     for name in ["DOMException", "QuotaExceededError"] {
         let key = context.string_rooted(name);
         let constructor = context.get_property_rooted(global, key)?;
-        context.define_data_property_rooted(binding, key, constructor, true, true, true)?;
+        define_data(context, binding, &[(Key::Rooted(key), constructor)], Attrs::ENUMERABLE)?;
     }
     functions(
         context,
@@ -43,7 +45,7 @@ fn build(context: &mut Context<'_>) -> Result<RootId, RootedError> {
         binding,
     )?;
     let key = context.string_rooted("setDeserializerCreateObjectFunction");
-    context.define_data_property_rooted(binding, key, setter, true, true, true)?;
+    define_data(context, binding, &[(Key::Rooted(key), setter)], Attrs::ENUMERABLE)?;
     Ok(binding)
 }
 

@@ -1,6 +1,18 @@
 use crate::intl_display_names::ALPHA2_LENGTH;
 use crate::intl_prelude::*;
+use crate::option_read::get_option;
+use quench_intl::LocaleMatcher;
+use quench_temporal::{OptionEnum, option_enum};
 use unicode_segmentation::UnicodeSegmentation;
+
+option_enum! {
+    /// The text unit a segmenter splits its input into.
+    pub(crate) enum SegmenterGranularity {
+        Grapheme = ["grapheme"],
+        Word = ["word"],
+        Sentence = ["sentence"],
+    }
+}
 
 const SEGMENTER_LOCALE_SLOT: &str = "\0quench:intl-segmenter-locale";
 const SEGMENTER_GRANULARITY_SLOT: &str = "\0quench:intl-segmenter-granularity";
@@ -19,8 +31,7 @@ impl Vm {
         let prototype = self.allocate_object(Self::empty_object(object_prototype));
         self.realm
             .intrinsics
-            .intl_segmenter_prototypes
-            .insert(global, prototype);
+            .set_intl(global, IntlIntrinsic::SegmenterPrototype, prototype);
         self.set_builtin_value_named(constructor, "prototype", prototype)?;
         self.set_non_writable_property(constructor, "prototype");
         self.set_builtin_value_named(prototype, "constructor", constructor)?;
@@ -51,17 +62,19 @@ impl Vm {
         object_prototype: Value,
     ) -> Result<Value, JsError> {
         let segments_prototype = self.allocate_object(Self::empty_object(object_prototype));
-        self.realm
-            .intrinsics
-            .intl_segments_prototypes
-            .insert(global, segments_prototype);
+        self.realm.intrinsics.set_intl(
+            global,
+            IntlIntrinsic::SegmentsPrototype,
+            segments_prototype,
+        );
         let iterator_prototype =
             self.realm.intrinsics.builtin_prototypes[&(global, Native::Iterator)];
         let iterator_prototype = self.allocate_object(Self::empty_object(iterator_prototype));
-        self.realm
-            .intrinsics
-            .intl_segment_iterator_prototypes
-            .insert(global, iterator_prototype);
+        self.realm.intrinsics.set_intl(
+            global,
+            IntlIntrinsic::SegmentIteratorPrototype,
+            iterator_prototype,
+        );
         self.install_builtin_to_string_tag(iterator_prototype, "Segmenter String Iterator")?;
         let next = self.native_with_realm(Native::IntlSegmenterIteratorNext, global, global);
         self.set_builtin_function_name(next, "next")?;
@@ -92,7 +105,7 @@ impl Vm {
 
                 let segmenter = vm.allocate_object(Self::empty_object(prototype));
                 vm.set_hidden_string(segmenter, SEGMENTER_LOCALE_SLOT, &locale)?;
-                vm.set_hidden_string(segmenter, SEGMENTER_GRANULARITY_SLOT, &granularity)?;
+                vm.set_hidden_string(segmenter, SEGMENTER_GRANULARITY_SLOT, granularity.name())?;
                 Ok(segmenter)
             })
         })
@@ -101,13 +114,13 @@ impl Vm {
     fn segmenter_resolved_options(
         &mut self,
         locale: &str,
-        granularity: &str,
+        granularity: SegmenterGranularity,
     ) -> Result<Value, JsError> {
         let result = self.allocate_object(Self::empty_object(
             self.realm_object_prototype(self.realm.globals),
         ));
         self.set_intl_string_property(result, "locale", locale)?;
-        self.set_intl_string_property(result, "granularity", granularity)?;
+        self.set_intl_string_property(result, "granularity", granularity.name())?;
         Ok(result)
     }
 
@@ -115,54 +128,49 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         options: Option<Value>,
-    ) -> Result<String, JsError> {
+    ) -> Result<SegmenterGranularity, JsError> {
         let options = self.get_options_object(p, options)?;
-        self.string_option(
-            p,
-            options,
-            "localeMatcher",
-            "best fit",
-            &["lookup", "best fit"],
-        )?;
-        self.string_option(
-            p,
-            options,
-            "granularity",
-            "grapheme",
-            &["grapheme", "word", "sentence"],
-        )
+        get_option::<LocaleMatcher>(self, p, options, "localeMatcher")?;
+        Ok(get_option::<SegmenterGranularity>(self, p, options, "granularity")?
+            .unwrap_or(SegmenterGranularity::Grapheme))
     }
 
-    pub(super) fn intl_segmenter_native(
+    /// Intl.Segmenter.prototype.segment: the segments of the value, under the receiver's
+    /// granularity.
+    pub(super) fn intl_segmenter_segment(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        if native == Native::IntlSegmenterSupportedLocalesOf {
-            return self.intl_supported_locales_of(p, args, segmenter_locale_supported);
-        }
-        if native == Native::IntlSegmenterIteratorNext {
-            return self.intl_segment_iterator_next(p, this);
-        }
-        if matches!(
-            native,
-            Native::IntlSegmenterSegmentsIterator | Native::IntlSegmenterSegmentsContaining
-        ) {
-            return self.segments_method(p, native, this, args);
-        }
+        let (_, granularity) = self.segmenter_slots(p, this)?;
+        let value = args.first().copied().unwrap_or(Value::UNDEFINED);
+        self.create_segments(p, this, value, granularity)
+    }
+
+    pub(super) fn intl_segmenter_resolved_options(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+    ) -> Result<Value, JsError> {
+        let (locale, granularity) = self.segmenter_slots(p, this)?;
+        self.segmenter_resolved_options(&locale, granularity)
+    }
+
+    /// The locale and granularity a Segmenter receiver holds.
+    fn segmenter_slots(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+    ) -> Result<(String, SegmenterGranularity), JsError> {
         let locale = self
             .hidden_string(this, SEGMENTER_LOCALE_SLOT)
             .ok_or_else(|| self.type_error(p, "incompatible Segmenter receiver".into()))?;
         let granularity = self
             .hidden_string(this, SEGMENTER_GRANULARITY_SLOT)
-            .unwrap_or_else(|| "grapheme".into());
-        if native == Native::IntlSegmenterResolvedOptions {
-            return self.segmenter_resolved_options(&locale, &granularity);
-        }
-        let value = args.first().copied().unwrap_or(Value::UNDEFINED);
-        self.create_segments(p, this, value, &granularity)
+            .and_then(|text| SegmenterGranularity::from_spelling(&text))
+            .unwrap_or(SegmenterGranularity::Grapheme);
+        Ok((locale, granularity))
     }
 
     fn create_segments(
@@ -170,7 +178,7 @@ impl Vm {
         p: &ResidualProgram,
         segmenter: Value,
         value: Value,
-        granularity: &str,
+        granularity: SegmenterGranularity,
     ) -> Result<Value, JsError> {
         self.with_call_roots([segmenter, value], |vm| {
             let input = vm.coerce_js_string(p, value)?;
@@ -180,7 +188,11 @@ impl Vm {
                 .collect();
             let boundaries = vm.new_array(boundaries);
             let input = vm.allocate_string(input);
-            let prototype = vm.realm.intrinsics.intl_segments_prototypes[&vm.realm.globals];
+            let prototype = vm.realm.intrinsics.intl_required(
+                vm.realm.globals,
+                IntlIntrinsic::SegmentsPrototype,
+                "Intl.Segments prototype",
+            )?;
             let object = vm.allocate_object(Self::empty_object(prototype));
             let data = vm.new_array(vec![segmenter, input, boundaries]);
             vm.set_hidden_value(object, SEGMENTS_DATA_SLOT, data)?;
@@ -188,27 +200,37 @@ impl Vm {
         })
     }
 
-    fn segments_method(
+    /// Segments.prototype[Symbol.iterator]: a cursor over the segments.
+    pub(super) fn intl_segments_iterator(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
+        this: Value,
+    ) -> Result<Value, JsError> {
+        let data = self.segments_data(p, this)?;
+        self.with_call_roots([this, data], |vm| {
+            let prototype = vm.realm.intrinsics.intl_required(
+                vm.realm.globals,
+                IntlIntrinsic::SegmentIteratorPrototype,
+                "Intl.SegmentIterator prototype",
+            )?;
+            Ok(vm.allocate_iterator(IteratorRecord::new(
+                Self::empty_object(prototype),
+                data,
+                IteratorKind::IntlSegments.code(),
+                quench_runtime::library_surface::IteratorExt::default(),
+            )))
+        })
+    }
+
+    /// Segments.prototype.containing: the segment that holds the index, or undefined.
+    pub(super) fn intl_segments_containing(
+        &mut self,
+        p: &ResidualProgram,
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        let data = self
-            .hidden_value(this, SEGMENTS_DATA_SLOT)
-            .ok_or_else(|| self.type_error(p, "incompatible Segments receiver".into()))?;
+        let data = self.segments_data(p, this)?;
         self.with_call_roots([this, data].into_iter().chain(args.iter().copied()), |vm| {
-            if native == Native::IntlSegmenterSegmentsIterator {
-                let prototype =
-                    vm.realm.intrinsics.intl_segment_iterator_prototypes[&vm.realm.globals];
-                return Ok(vm.allocate_iterator(IteratorRecord::new(
-                    Self::empty_object(prototype),
-                    data,
-                    IteratorKind::IntlSegments.code(),
-                    quench_runtime::library_surface::IteratorExt::default(),
-                )));
-            }
             let index = vm.to_number(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
             let index = if index.is_nan() { 0.0 } else { index.trunc() };
             if !index.is_finite() || index < 0.0 {
@@ -218,6 +240,11 @@ impl Vm {
                 .segment_data(p, data, index as usize)?
                 .map_or(Value::UNDEFINED, |(value, _)| value))
         })
+    }
+
+    fn segments_data(&mut self, p: &ResidualProgram, this: Value) -> Result<Value, JsError> {
+        self.hidden_value(this, SEGMENTS_DATA_SLOT)
+            .ok_or_else(|| self.type_error(p, "incompatible Segments receiver".into()))
     }
 
     fn segment_tuple(
@@ -326,16 +353,16 @@ impl Vm {
     }
 }
 
-fn segmenter_locale_supported(locale: &str) -> bool {
+pub(super) fn segmenter_locale_supported(locale: &str) -> bool {
     let language = locale.split('-').next().unwrap_or_default();
     language.len() == ALPHA2_LENGTH && !language.eq_ignore_ascii_case("zz")
 }
 
-fn segmenter_boundaries(input: &str, granularity: &str) -> Vec<usize> {
+fn segmenter_boundaries(input: &str, granularity: SegmenterGranularity) -> Vec<usize> {
     let boundaries = match granularity {
-        "sentence" => sentence_boundaries(input),
-        "word" => word_boundaries(input),
-        _ => input
+        SegmenterGranularity::Sentence => sentence_boundaries(input),
+        SegmenterGranularity::Word => word_boundaries(input),
+        SegmenterGranularity::Grapheme => input
             .grapheme_indices(true)
             .map(|(index, _)| index)
             .chain(std::iter::once(input.len()))

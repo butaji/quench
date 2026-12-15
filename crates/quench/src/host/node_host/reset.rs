@@ -37,6 +37,7 @@ impl SharedNodeState {
         self.stream_high_water_marks = Default::default();
         self.apis.emitter_keys = None;
         self.timer_duration_warnings = Default::default();
+        self.timer_handles = Default::default();
         self.modules.sqlite = Default::default();
         self.native.zlib = Default::default();
         self.loader.hmr = None;

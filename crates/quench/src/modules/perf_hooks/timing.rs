@@ -64,8 +64,7 @@ pub(super) fn node_timing(c: &mut Context<'_>) -> Outcome {
     let prototype = node_timing_prototype(c)?;
     let timing = c.object_rooted()?;
     c.set_prototype_rooted(timing, prototype)?;
-    define_node_timing_fields(c, timing)?;
-    define_node_timing_getters(c, timing)?;
+    define_node_timing_members(c, timing)?;
     Ok(timing)
 }
 
@@ -83,67 +82,80 @@ fn node_timing_prototype(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         prototype,
         crate::host::shared_vm::marked_operation!("perfNodeTimingInspect"),
     )?;
-    define_methods(
-        c,
-        prototype,
-        &[(
-            "toJSON",
-            crate::host::shared_vm::marked_operation!("perfNodeTimingToJson"),
-            0.0,
-        )],
-        false,
-    )?;
+    install_members(c, prototype, &PROTOTYPE_MEMBERS, Attrs::HIDDEN, &[])?;
     Ok(prototype)
 }
 
-/// The entry's own `name`, `entryType` and `startTime` data.
-fn define_node_timing_fields(c: &mut Context<'_>, timing: RootId) -> Result<(), RootedError> {
-    let name = c.string_rooted(NODE_TIMING_NAME);
-    let zero = c.number(0.0);
-    for (field, value) in [("name", name), ("entryType", name), ("startTime", zero)] {
-        c.define_named_data_property_rooted(timing, field, value, false, true, true)?;
-    }
-    Ok(())
-}
+/// `PerformanceNodeTiming.prototype`'s methods.
+const PROTOTYPE_MEMBERS: [Member; 1] = [method(
+    "toJSON",
+    crate::host::shared_vm::marked_operation!("perfNodeTimingToJson"),
+    0,
+)];
 
-/// The entry's `duration`, milestone, `idleTime` and `uvMetricsInfo` getters.
-fn define_node_timing_getters(c: &mut Context<'_>, timing: RootId) -> Result<(), RootedError> {
-    let undefined = c.undefined();
-    define_getter(
-        c,
-        timing,
+/// The entry's own `name`, `entryType` and `startTime` data: enumerable and configurable,
+/// not writable.
+const FIELD_MEMBERS: [Member; 3] = [
+    Member::Data(Key::Name("name"), DataValue::Text(NODE_TIMING_NAME)),
+    Member::Data(Key::Name("entryType"), DataValue::Text(NODE_TIMING_NAME)),
+    Member::Data(Key::Name("startTime"), DataValue::Number(0.0)),
+];
+const FIELD_ATTRS: Attrs = Attrs::of(&[Attr::Enumerable, Attr::Configurable]);
+
+/// The entry's `duration`, milestone, `idleTime` and `uvMetricsInfo` getters. Each milestone
+/// getter's data is its milestone's name.
+const GETTER_MEMBERS: [Member; 9] = [
+    getter(
         "duration",
         crate::host::shared_vm::marked_operation!("perfNodeTimingNow"),
-        undefined,
-        true,
-    )?;
-    for milestone in NODE_TIMING_MILESTONES {
-        let label = c.string_rooted(milestone);
-        define_getter(
-            c,
-            timing,
-            milestone,
-            crate::host::shared_vm::marked_operation!("perfNodeTimingMilestone"),
-            label,
-            true,
-        )?;
-    }
-    define_getter(
-        c,
-        timing,
+        MethodData::Plain,
+    ),
+    getter(
+        "nodeStart",
+        crate::host::shared_vm::marked_operation!("perfNodeTimingMilestone"),
+        MethodData::Text("nodeStart"),
+    ),
+    getter(
+        "v8Start",
+        crate::host::shared_vm::marked_operation!("perfNodeTimingMilestone"),
+        MethodData::Text("v8Start"),
+    ),
+    getter(
+        "environment",
+        crate::host::shared_vm::marked_operation!("perfNodeTimingMilestone"),
+        MethodData::Text("environment"),
+    ),
+    getter(
+        "loopStart",
+        crate::host::shared_vm::marked_operation!("perfNodeTimingMilestone"),
+        MethodData::Text("loopStart"),
+    ),
+    getter(
+        "loopExit",
+        crate::host::shared_vm::marked_operation!("perfNodeTimingMilestone"),
+        MethodData::Text("loopExit"),
+    ),
+    getter(
+        "bootstrapComplete",
+        crate::host::shared_vm::marked_operation!("perfNodeTimingMilestone"),
+        MethodData::Text("bootstrapComplete"),
+    ),
+    getter(
         "idleTime",
         crate::host::shared_vm::marked_operation!("perfNodeTimingIdleTime"),
-        undefined,
-        true,
-    )?;
-    define_getter(
-        c,
-        timing,
+        MethodData::Plain,
+    ),
+    getter(
         "uvMetricsInfo",
         crate::host::shared_vm::marked_operation!("perfNodeTimingUvMetrics"),
-        undefined,
-        true,
-    )
+        MethodData::Plain,
+    ),
+];
+
+/// The entry's own fields, then its getters.
+fn define_node_timing_members(c: &mut Context<'_>, timing: RootId) -> Result<(), RootedError> {
+    install_members(c, timing, &FIELD_MEMBERS, FIELD_ATTRS, &[])?;
+    install_members(c, timing, &GETTER_MEMBERS, Attrs::ENUMERABLE, &[])
 }
 
 pub(crate) fn node_timing_constructor(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Outcome {

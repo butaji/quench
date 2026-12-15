@@ -2,14 +2,14 @@
 //! read of an exact-shape object's own slot.
 
 #[cfg(not(stencil_build))]
-use super::super::Concrete;
+use super::super::{Arenas, Concrete};
 use super::*;
-use crate::typed_ir::Representation;
-use crate::value::NarrowLayout;
+use crate::typed_ir::Rep;
+use crate::value::{NarrowLayout, narrow_upper_words};
 
 #[cfg_attr(feature = "test-support", quench_macros::test_visible)]
 /// Value `slot` of an object of `layout`, which holds it, as the word its owner's `rep` encodes:
-/// a `Value`'s bits for `Representation::Tagged` and `Representation::Int32`, the IEEE double for `Representation::Float64`
+/// a `Value`'s bits for `Rep::Tagged` and `Rep::Int32`, the IEEE double for `Rep::Float64`
 /// (`value_word` makes a `Value` of either). Only an arena slot holds a raw double: a packed or
 /// narrow slot holds a narrow value whatever its owner's type, and reads as one, a `Value`.
 #[inline(always)]
@@ -17,7 +17,7 @@ pub(crate) fn read_slot<S: Stage>(
     stage: &mut S,
     layout: Layout<S::Word, S::Cond>,
     slot: u16,
-    rep: Representation,
+    rep: Rep,
 ) -> S::Word {
     debug_assert!(usize::from(slot) < layout.storage_len);
     match layout.slots {
@@ -41,7 +41,7 @@ fn either_read<S: Stage>(
     inline: S::Cond,
     flat: S::Word,
     slot: u16,
-    rep: Representation,
+    rep: Rep,
 ) -> S::Word {
     let offset = site_offset(stage, slot);
     stage.choose(
@@ -61,10 +61,10 @@ fn either_read<S: Stage>(
         |stage| {
             let address = stage.add(flat, offset);
             match rep {
-                Representation::Float64 => {
+                Rep::Float64 => {
                     stage.load_f64(Region::ObjectSlots.mutable(), address, 0)
                 }
-                Representation::Int32 | Representation::Int64 | Representation::Tagged => {
+                Rep::Int32 | Rep::Int64 | Rep::Tagged => {
                     stage.load_u64(Region::ObjectSlots.mutable(), address, 0)
                 }
             }
@@ -79,15 +79,15 @@ pub(crate) fn read_slot_value<S: Stage>(
     stage: &mut S,
     layout: Layout<S::Word, S::Cond>,
     slot: u16,
-    rep: Representation,
+    rep: Rep,
 ) -> S::Word {
     match (rep, layout.slots) {
-        (Representation::Float64, Slots::Flat(_)) => {
+        (Rep::Float64, Slots::Flat(_)) => {
             let number = read_slot(stage, layout, slot, rep);
             stage.box_number(super::super::Float64::of_row(number))
         }
         (
-            Representation::Float64,
+            Rep::Float64,
             Slots::Either {
                 packed,
                 inline,
@@ -96,14 +96,14 @@ pub(crate) fn read_slot_value<S: Stage>(
         ) => stage.choose(
             inline,
             #[inline(always)]
-            |stage| packed_read(stage, packed, slot, Representation::Tagged),
+            |stage| packed_read(stage, packed, slot, Rep::Tagged),
             #[inline(always)]
             |stage| {
                 let number = flat_read(stage, flat, slot, rep);
                 stage.box_number(super::super::Float64::of_row(number))
             },
         ),
-        _ => read_slot(stage, layout, slot, Representation::Tagged),
+        _ => read_slot(stage, layout, slot, Rep::Tagged),
     }
 }
 
@@ -115,7 +115,7 @@ pub(crate) fn read_slot_at<S: Stage>(
     stage: &mut S,
     layout: Layout<S::Word, S::Cond>,
     index: S::Word,
-    rep: Representation,
+    rep: Rep,
 ) -> S::Word {
     match layout.slots {
         Slots::Flat(base) => flat_read_at(stage, base, index, rep),
@@ -133,7 +133,7 @@ pub(crate) fn read_slot_at<S: Stage>(
         ),
         Slots::Narrow(base) => {
             debug_assert!(
-                rep != Representation::Float64,
+                rep != Rep::Float64,
                 "a narrow run holds narrow values, never a raw double"
             );
             let offset = stage.mul_imm(index, u64::from(u32::BITS / OBJECT_BYTE_BITS));
@@ -150,13 +150,13 @@ fn flat_read_at<S: Stage>(
     stage: &mut S,
     base: S::Word,
     index: S::Word,
-    rep: Representation,
+    rep: Rep,
 ) -> S::Word {
     let offset = stage.mul_imm(index, OBJECT.property_value_size as u64);
     let address = stage.add(base, offset);
     match rep {
-        Representation::Float64 => stage.load_f64(Region::ObjectSlots.mutable(), address, 0),
-        Representation::Int32 | Representation::Int64 | Representation::Tagged => {
+        Rep::Float64 => stage.load_f64(Region::ObjectSlots.mutable(), address, 0),
+        Rep::Int32 | Rep::Int64 | Rep::Tagged => {
             stage.load_u64(Region::ObjectSlots.mutable(), address, 0)
         }
     }
@@ -168,14 +168,14 @@ fn packed_read_at<S: Stage>(
     stage: &mut S,
     packed: Packed<S::Word>,
     index: S::Word,
-    rep: Representation,
+    rep: Rep,
 ) -> S::Word {
     const _: () = assert!(
         OBJECT.inline_property_count == 2,
         "a packed index selects one of two halves"
     );
     debug_assert!(
-        rep != Representation::Float64,
+        rep != Rep::Float64,
         "a packed slot holds a narrow value, never a raw double"
     );
     let Packed::Record(record) = packed;
@@ -191,7 +191,7 @@ fn packed_read_at<S: Stage>(
 
 /// Narrow value `slot` of the run whose word zero is at `base`, decoded.
 #[inline(always)]
-fn narrow_read<S: Stage>(stage: &mut S, base: S::Word, slot: u16, _rep: Representation) -> S::Word {
+fn narrow_read<S: Stage>(stage: &mut S, base: S::Word, slot: u16, _rep: Rep) -> S::Word {
     const _: () = assert!(
         cfg!(target_endian = "little"),
         "narrow slot i is the u32 at byte 4 * i"
@@ -216,14 +216,14 @@ fn site_offset<S: Stage>(stage: &mut S, slot: u16) -> S::Word {
 
 /// Flat value `slot`: the slot is a per-site operand, so its byte offset is a hole.
 #[inline(always)]
-fn flat_read<S: Stage>(stage: &mut S, base: S::Word, slot: u16, rep: Representation) -> S::Word {
+fn flat_read<S: Stage>(stage: &mut S, base: S::Word, slot: u16, rep: Rep) -> S::Word {
     let offset = stage.site(u64::from(slot) * OBJECT.property_value_size as u64);
     match rep {
-        Representation::Float64 => {
+        Rep::Float64 => {
             let address = stage.add_imm(base, offset);
             stage.load_f64(Region::ObjectSlots.mutable(), address, 0)
         }
-        Representation::Int32 | Representation::Int64 | Representation::Tagged => {
+        Rep::Int32 | Rep::Int64 | Rep::Tagged => {
             stage.load_site(Region::ObjectSlots.mutable(), base, offset)
         }
     }
@@ -235,7 +235,7 @@ fn packed_read<S: Stage>(
     stage: &mut S,
     packed: Packed<S::Word>,
     slot: u16,
-    _rep: Representation,
+    _rep: Rep,
 ) -> S::Word {
     debug_assert!(usize::from(slot) < OBJECT.inline_property_count);
     let Packed::Record(record) = packed;
@@ -260,7 +260,7 @@ fn packed_read<S: Stage>(
 /// beside its index.
 #[inline(always)]
 pub(crate) fn decode_narrow<S: Stage>(stage: &mut S, narrow: S::Word) -> S::Word {
-    let upper_words = stage.constant(NarrowLayout::upper_words() as u64);
+    let upper_words = stage.constant(narrow_upper_words() as u64);
     decode_narrow_through(stage, narrow, upper_words)
 }
 
@@ -296,20 +296,19 @@ pub fn decode_narrow_through<S: Stage>(
 
 #[cfg(not(stencil_build))]
 /// The value at `slot` of the live object `object`, whose exact shape (no dictionary) holds
-/// it, through the owning heap’s property tables: the interpreter's reading
-/// of `own_layout` and `read_slot`.
+/// it, through the property tables of `arenas`: the interpreter's reading of `own_layout` and
+/// `read_slot`.
 ///
 /// # Safety
-/// `object` is a live record whose exact shape covers `slot`, and `tables` belong to
-/// the same live heap as the object.
+/// `object` is a live record whose exact shape covers `slot`, and `arenas` are the bases of the
+/// live heap the object belongs to.
 #[cfg(not(stencil_build))]
 #[inline(always)]
 pub unsafe fn concrete_own_read(
     object: &crate::heap::Object,
-    tables: crate::heap::PropertyTables,
+    mut stage: Concrete<Arenas>,
     slot: usize,
 ) -> crate::Value {
-    let mut stage = Concrete::for_properties(tables);
     let record = object as *const crate::heap::Object as u64;
     let word = header_u32(
         &mut stage,
@@ -331,6 +330,6 @@ pub unsafe fn concrete_own_read(
         &mut stage,
         layout,
         slot as u16,
-        Representation::Tagged,
+        Rep::Tagged,
     ))
 }

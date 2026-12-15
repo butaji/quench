@@ -85,7 +85,7 @@ fn regexp_legacy_constructor_is_traced_through_live_instances() {
             object: plain_object(),
             meta: Rc::new(crate::heap::RegExpMeta {
                 source: "a".into(),
-                flags: crate::vm::RegExpFlags::validated(""),
+                flags: crate::vm::RegExpFlags::default(),
                 legacy_constructor: owner(constructor),
                 matcher: crate::heap::RegExpMatcher::compiled(Rc::new(
                     quench_regexp::Regex::with_flags("a", Default::default()).unwrap(),

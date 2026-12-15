@@ -132,7 +132,7 @@ impl Lowering<'_> {
         if self.path == Reachability::Live {
             let input = self.pop()?;
             let result = self.push()?;
-            self.emit(GcStep::ArrayLen.op(), result, input, 0, 0)?;
+            self.emit_emission(wasm_emit::two_registers(GcStep::ArrayLen.op(), result, input, 0))?;
         }
         Ok(())
     }
@@ -183,19 +183,20 @@ impl Lowering<'_> {
                 let base = self
                     .depth
                     .checked_sub(count)
-                    .filter(|&base| base >= self.control_base())
+                    .filter(|&base| base >= self.control_base().raw())
+                    .map(Register::from_raw)
                     .ok_or_else(|| {
                         Diagnostic::unsupported(self.name, "missing Wasm fixed array elements")
                     })?;
-                self.depth = base;
-                Ok((base, count))
+                self.depth = base.raw();
+                Ok((base, Register::from_raw(count)))
             }
             None => {
                 let count = self.pop()?;
                 if construction == ArrayConstruction::Repeated {
                     Ok((self.pop()?, count))
                 } else {
-                    Ok((count, 0))
+                    Ok((count, Register::from_raw(0)))
                 }
             }
         }
@@ -300,17 +301,17 @@ impl Lowering<'_> {
         count: Register,
         input: Register,
     ) -> Result<(), Diagnostic> {
-        self.depth = count + 1;
+        self.depth = count.raw() + 1;
         self.instance_binding(usize::from(slot))?;
-        self.depth = input;
+        self.depth = input.raw();
         let result = self.push()?;
-        self.emit(
+        self.emit_emission(WideInstruction::new(
             GcStep::ArraySegment { kind, init: false }.op(),
-            result,
-            input,
+            result.raw(),
+            input.raw(),
             ArraySegmentInput::COUNT,
             index,
-        )
+        ))
     }
 
     /// `array.init_data` and `array.init_elem`: the segment is copied into the array below it.
@@ -324,7 +325,7 @@ impl Lowering<'_> {
         let output = self.pop()?;
         let array = self.pop()?;
         let depth = self.depth;
-        self.depth = count + 1;
+        self.depth = count.raw() + 1;
         let segment = self.instance_binding(usize::from(slot))?;
         self.emit(
             GcStep::ArraySegment { kind, init: true }.op(),

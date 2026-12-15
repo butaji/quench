@@ -7,9 +7,10 @@
 //! bits flipped. A tier that proves no int32 operand leaves the row (`Step::Unresolved`) to the
 //! general step, which runs the Wasm operator.
 
+use crate::staged::ArenaStage;
 use super::{NumericFrame, NumericStage, Stage, Step};
 #[cfg(not(stencil_build))]
-use crate::bytecode::{Op, WideInstruction};
+use crate::bytecode::{WasmJumpRoute, WideInstruction};
 use crate::bytecode::{Operand, Register};
 #[cfg(not(stencil_build))]
 use crate::wasm::integer::I32BinaryOperator;
@@ -63,11 +64,7 @@ impl WasmRelation {
 
 /// The right operand of a comparison: a register, or the 16-bit constant an immediate form carries,
 /// sign-extended.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum WasmRight {
-    Register(Register),
-    Constant(i32),
-}
+pub(crate) type WasmRight = super::wasm_operation::Operand<i32>;
 
 /// A Wasm i32 jump: where its edge goes, and what it writes first.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -98,35 +95,31 @@ impl WasmJump {
     #[inline(always)]
     pub(crate) fn decode(instruction: WideInstruction) -> Option<Self> {
         let op = instruction.op();
-        if let Some(operator) = I32BinaryOperator::from_jump_op(op) {
-            return Some(Self::Compare {
-                relation: WasmRelation::of(operator)?,
-                left: instruction.a(),
-                right: WasmRight::Register(instruction.b()),
-            });
-        }
-        if let Some(operator) = I32BinaryOperator::from_immediate_jump_op(op) {
-            return Some(Self::Compare {
-                relation: WasmRelation::of(operator)?,
-                left: instruction.a(),
+        Some(match op.wasm_jump_route() {
+            WasmJumpRoute::CompareRegister => Self::Compare {
+                relation: WasmRelation::of(I32BinaryOperator::from_jump_op(op)?)?,
+                left: instruction.register_a(),
+                right: WasmRight::Register(instruction.register_b()),
+            },
+            WasmJumpRoute::CompareImmediate => Self::Compare {
+                relation: WasmRelation::of(I32BinaryOperator::from_immediate_jump_op(op)?)?,
+                left: instruction.register_a(),
                 right: WasmRight::Constant(i32::from(instruction.b() as i16)),
-            });
-        }
-        Some(match op {
-            Op::WasmJumpI32Zero => Self::Test {
-                register: instruction.a(),
+            },
+            WasmJumpRoute::TestZero => Self::Test {
+                register: instruction.register_a(),
                 nonzero: false,
             },
-            Op::WasmJumpI32NonZero => Self::Test {
-                register: instruction.a(),
+            WasmJumpRoute::TestNonZero => Self::Test {
+                register: instruction.register_a(),
                 nonzero: true,
             },
-            Op::WasmI32AddImmediateJumpNonZero => Self::AddNonZero {
-                destination: instruction.a(),
-                source: instruction.b(),
+            WasmJumpRoute::AddNonZero => Self::AddNonZero {
+                destination: instruction.register_a(),
+                source: instruction.register_b(),
                 addend: i32::from(instruction.c() as i16),
             },
-            _ => return None,
+            WasmJumpRoute::None => return None,
         })
     }
 }
@@ -167,7 +160,7 @@ fn equal<S: Stage>(stage: &mut S, left: S::Word, right: S::Word) -> S::Cond {
 
 /// `left relation right` on zero-extended int32 words, as a condition.
 #[inline(always)]
-fn relate<S: Stage>(
+fn relate<S: ArenaStage>(
     stage: &mut S,
     relation: WasmRelation,
     left: S::Word,
@@ -203,7 +196,7 @@ fn relate<S: Stage>(
 /// `jump` on `frame`: its operands read as int32s, its result written where it defines one, and
 /// its edge taken from the condition. An operand the frame cannot read as an int32 leaves the row.
 #[inline(always)]
-pub(crate) fn step<S: NumericStage, F: NumericFrame<S>>(
+pub(crate) fn step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     jump: WasmJump,
@@ -226,7 +219,7 @@ pub(crate) fn step<S: NumericStage, F: NumericFrame<S>>(
 /// The int32 word `register` holds on `frame`, read at its `miss` edge; `None` where the frame
 /// cannot read it as an int32.
 #[inline(always)]
-fn int_word<S: NumericStage, F: NumericFrame<S>>(
+fn int_word<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     miss: S::Miss,
@@ -239,7 +232,7 @@ fn int_word<S: NumericStage, F: NumericFrame<S>>(
 
 /// `Compare`: the relation of the two int32 operands, the edge taken where it holds.
 #[inline(always)]
-fn compare_jump<S: NumericStage, F: NumericFrame<S>>(
+fn compare_jump<S: NumericStage + ArenaStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     relation: WasmRelation,
@@ -265,7 +258,7 @@ fn compare_jump<S: NumericStage, F: NumericFrame<S>>(
 
 /// `Test`: the edge taken where the register's word is nonzero (or zero, when not `nonzero`).
 #[inline(always)]
-fn test_jump<S: NumericStage, F: NumericFrame<S>>(
+fn test_jump<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     register: Register,
@@ -283,7 +276,7 @@ fn test_jump<S: NumericStage, F: NumericFrame<S>>(
 /// `AddNonZero`: the sum of `source` and `addend` defines `destination`, the edge taken where the
 /// sum is nonzero.
 #[inline(always)]
-fn add_jump<S: NumericStage, F: NumericFrame<S>>(
+fn add_jump<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,
@@ -325,7 +318,7 @@ impl BranchTable {
             return None;
         }
         Some(Self {
-            index: instruction.a(),
+            index: instruction.register_a(),
             entries: instruction.imm().checked_add(1)?,
         })
     }
@@ -334,7 +327,7 @@ impl BranchTable {
 /// `table` on `frame`: its selector read as an int32, and the entry it picks (`Frame::branch_table`,
 /// which clamps it to the default). A selector the frame cannot read as an int32 leaves the row.
 #[inline(always)]
-pub(crate) fn branch_table<S: NumericStage, F: NumericFrame<S>>(
+pub(crate) fn branch_table<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     table: BranchTable,

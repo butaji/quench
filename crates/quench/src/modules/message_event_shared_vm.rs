@@ -2,10 +2,12 @@
 //! `CloseEvent` and `ErrorEvent`. Each is an `Event` with read-only fields from its init
 //! dictionary; one table describes every interface's fields and their Web IDL types.
 
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attr, Attrs, Key, Member as TableMember, install_members};
 use crate::modules::host_members::{captured, current, function, members};
 use crate::modules::js::{Context, Outcome, arg, get, is_nullish, is_undefined, node_state, put};
 use crate::modules::webstreams_shared_vm::{self as web, record};
-use quench_runtime::{DescriptorFields, RootId, RootedError};
+use quench_runtime::{RootId, RootedError};
 
 members!(
     Member,
@@ -144,16 +146,18 @@ fn define_field_getters(
             &[interface_index, field_index],
         )?;
         web::set_length(c, getter, 0)?;
-        let undefined = c.undefined();
         let key = c.string_rooted(name);
-        let fields = DescriptorFields {
-            get: Some(getter),
-            set: Some(undefined),
-            enumerable: Some(true),
-            configurable: Some(true),
-            ..Default::default()
-        };
-        c.define_property_fields_rooted(prototype, key, fields)?;
+        install_members(
+            c,
+            prototype,
+            &[TableMember::AccessorValues {
+                key: Key::Rooted(key),
+                get: Some(0),
+                set: None,
+            }],
+            Attrs::of(&[Attr::Enumerable, Attr::Configurable]),
+            &[getter],
+        )?;
     }
     Ok(())
 }
@@ -167,7 +171,7 @@ fn define_init_message_event(c: &mut Context<'_>, prototype: RootId) -> Result<(
         INIT_MESSAGE_LENGTH,
     )?;
     let key = c.string_rooted("initMessageEvent");
-    c.define_data_property_rooted(prototype, key, method, true, true, true)?;
+    define_data(c, prototype, &[(Key::Rooted(key), method)], Attrs::ENUMERABLE)?;
     Ok(())
 }
 
@@ -185,14 +189,7 @@ fn build(c: &mut Context<'_>) -> Outcome {
             crate::modules::host_members::constructor(c, interface.construct, interface.name)?;
         web::set_length(c, constructor, 1)?;
         let prototype = get(c, constructor, "prototype")?;
-        c.define_named_data_property_rooted(
-            constructor,
-            "prototype",
-            prototype,
-            false,
-            false,
-            false,
-        )?;
+        define_data(c, constructor, &[(Key::Name("prototype"), prototype)], Attrs::of(&[]))?;
         let interface_index = c.number(kind as usize as f64);
         define_field_getters(c, prototype, interface_index, interface)?;
         if kind == Event::Message {
@@ -201,7 +198,7 @@ fn build(c: &mut Context<'_>) -> Outcome {
         c.set_prototype_rooted(prototype, event_prototype)?;
         c.set_prototype_rooted(constructor, event)?;
         let name = c.string_rooted(interface.name);
-        c.define_data_property_rooted(prototype, tag, name, false, false, true)?;
+        define_data(c, prototype, &[(Key::Rooted(tag), name)], Attrs::CONFIGURABLE)?;
         put(c, table, interface.name, constructor)?;
     }
     Ok(table)
@@ -217,7 +214,7 @@ pub(crate) fn class(c: &mut Context<'_>, event: Event) -> Outcome {
 pub(crate) fn define_globals(c: &mut Context<'_>, global: RootId) -> Result<(), RootedError> {
     let class = class(c, Event::Message)?;
     let key = c.string_rooted(Event::Message.interface().name);
-    c.define_data_property_rooted(global, key, class, true, false, true)?;
+    define_data(c, global, &[(Key::Rooted(key), class)], Attrs::HIDDEN)?;
     Ok(())
 }
 
@@ -394,7 +391,7 @@ fn slots(c: &mut Context<'_>, this: RootId, event: Event) -> Outcome {
 
 fn construct(c: &mut Context<'_>, event: Event, args: &[RootId]) -> Outcome {
     let interface = event.interface();
-    web::require_new(c, interface.name)?;
+    crate::modules::util_shared_vm::require_new(c, interface.name, None)?;
     if args.is_empty() {
         return Err(type_error(
             c,

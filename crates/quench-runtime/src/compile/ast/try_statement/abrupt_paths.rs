@@ -34,7 +34,13 @@ impl FunctionCompiler<'_, '_> {
                     self.pending.finally_contexts[index].iterator_depth
                 });
             self.close_iterators_leaving(abrupt.control, iterator_depth);
-            let tail = self.emit(Op::Jump, 0, 0, 0, 0);
+            let tail = self.emit(
+                Op::Jump,
+                Register::from_raw(0),
+                Register::from_raw(0),
+                Register::from_raw(0),
+                0,
+            );
             paths.push((
                 abrupt.control,
                 abrupt.continue_edge,

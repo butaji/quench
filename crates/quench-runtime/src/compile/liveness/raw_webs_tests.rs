@@ -170,7 +170,7 @@ fn function_parameter_register(instructions: &[crate::bytecode::WideInstruction]
                     width: crate::staged::wasm::Width::I32,
                     ..
                 }) => match form.right(*instruction) {
-                    Operand::Register(register) => Some(usize::from(register)),
+                    Operand::Register(register) => Some(register.index()),
                     Operand::Constant(_) => None,
                 },
                 _ => None,

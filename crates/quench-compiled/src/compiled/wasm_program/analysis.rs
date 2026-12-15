@@ -29,15 +29,15 @@ pub(super) fn wasm_plans_admitted(plans: &[Option<Plan>], root: Option<usize>) -
 pub(super) fn within_function_limit(
     selected: &BitSet,
     root: usize,
-    diagnostics_enabled: bool,
+    diagnostics: Diagnostics,
 ) -> bool {
     let selected_count = selected.iter().count();
     if selected_count > MAX_JIT_ROOT_FUNCTIONS {
-        if diagnostics_enabled {
-            eprintln!(
+        diagnostics.report(|| {
+            format!(
                 "QUENCH_WASM_JIT_ROOT_REJECTION root={root} functions={selected_count} limit={MAX_JIT_ROOT_FUNCTIONS}"
-            );
-        }
+            )
+        });
         return false;
     }
     true
@@ -50,7 +50,7 @@ pub(super) fn wasm_reference_sites(
     count: usize,
     plans: &[Option<Plan>],
     full_plans: &[Option<Plan>],
-    diagnostics_enabled: bool,
+    diagnostics: Diagnostics,
 ) -> Option<ReferenceSites> {
     let mut sites = ReferenceSites {
         site_ids: vec![Vec::new(); count],
@@ -65,7 +65,7 @@ pub(super) fn wasm_reference_sites(
             continue;
         }
         let full_plan = full_plans[index].as_ref()?;
-        number_reference_sites(code, index, full_plan, diagnostics_enabled, &mut sites);
+        number_reference_sites(code, index, full_plan, diagnostics, &mut sites);
     }
     Some(sites)
 }
@@ -76,7 +76,7 @@ fn number_reference_sites(
     code: &ResidualProgram,
     index: usize,
     full_plan: &Plan,
-    diagnostics_enabled: bool,
+    diagnostics: Diagnostics,
     sites: &mut ReferenceSites,
 ) {
     let function = &code.function(index);
@@ -92,7 +92,7 @@ fn number_reference_sites(
         sites.cache_count += 1;
         sites.site_ids[index].push((pc, site_id));
         sites.cache_sites.push((index, pc, table));
-        if diagnostics_enabled {
+        if diagnostics.is_on() {
             sites.call_sites.push(reference_call_site(index, pc));
         }
     }

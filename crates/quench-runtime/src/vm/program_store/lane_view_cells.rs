@@ -105,6 +105,7 @@ pub(super) fn store_lane_view<'s>(
         &crate::bytecode::Function,
         &[Value],
         crate::bytecode::ProgramKind,
+        bool,
         &dyn Fn() -> Option<&'s std::rc::Rc<crate::compile::liveness::RegisterMasks>>,
         &[crate::bytecode::FieldSite],
     ) -> crate::vm::engine_types::LaneView,
@@ -117,6 +118,7 @@ pub(super) fn store_lane_view<'s>(
             code,
             &entry.constants,
             entry.residual.kind,
+            entry.residual.key_rule == crate::bytecode::KeyRule::TypedValue,
             &live,
             &entry.residual.field_sites,
         );
@@ -127,9 +129,9 @@ pub(super) fn store_lane_view<'s>(
 
 impl LaneViews {
     /// Notifies every derived view that shape compaction invalidated its bindings.
-    pub(super) fn invalidate_shape_bindings(&self) {
+    pub(super) fn invalidate_shape_bindings(&self, codes: &mut crate::vm::tier_machine::Codes) {
         for view in self.arena.borrow().iter().flatten() {
-            view.invalidate_shape_bindings();
+            view.invalidate_shape_bindings(codes);
         }
     }
 

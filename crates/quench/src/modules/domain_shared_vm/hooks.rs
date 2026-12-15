@@ -1,5 +1,6 @@
 //! `node:domain` async resources and native callbacks: the pairing of resources with the domain
 //! they were made in, and the top-level callback that runs a receiver's callback in its domain.
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use super::members::run_in;
 use super::*;
 
@@ -52,7 +53,15 @@ pub(crate) fn hook_init(
     );
     pairing(c, "set", &[id, domain])?;
     if !is_foreign_promise(c, kind, resource)? && c.is_object_rooted(resource)? {
-        define_method(c, resource, DOMAIN, domain)?;
+        install_members(
+            c,
+            resource,
+            &[
+                Member::Data(Key::Name(DOMAIN), DataValue::Capture(0)),
+            ],
+            Attrs::HIDDEN,
+            &[domain],
+        )?;
     }
     Ok(undefined)
 }
@@ -134,7 +143,15 @@ fn warn_make_callback_deprecated(
     this: RootId,
 ) -> Result<(), RootedError> {
     let yes = c.boolean(true);
-    define(c, state, STATE_DEPRECATED, yes)?;
+    install_members(
+        c,
+        state,
+        &[
+            Member::Data(Key::Name(STATE_DEPRECATED), DataValue::Capture(0)),
+        ],
+        Attrs::ENUMERABLE,
+        &[yes],
+    )?;
     let method = callee_name(c, callback)?;
     let constructor = get(c, this, "constructor")?;
     let target = get(c, constructor, "name")?;

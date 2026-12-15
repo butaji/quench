@@ -43,7 +43,7 @@ pub(crate) fn resolver_base(c: &mut Context<'_>, this: RootId, args: &[RootId]) 
 }
 
 pub(crate) fn resolver_construct(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
-    crate::modules::js::require_new(c, "Resolver")?;
+    crate::modules::util_shared_vm::require_new(c, "Resolver", None)?;
     resolver_base(c, this, args)
 }
 

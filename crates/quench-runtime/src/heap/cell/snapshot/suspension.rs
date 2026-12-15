@@ -5,7 +5,7 @@ use super::*;
 // A suspended generator or iterator helper: its saved activation is plain data, whose program
 // counter names the same instruction of the same function record once restored.
 use crate::vm::activation::{
-    AsyncGeneratorOperation, AsyncGeneratorRequest, CallContext, Completion,
+    AsyncGeneratorOperation, AsyncGeneratorRequest, CallOrigin, Resumption,
 };
 
 snapshot_enum!(async_generator_operation: AsyncGeneratorOperation { Next, Return, Throw });
@@ -36,7 +36,7 @@ snap_struct!(AsyncGeneratorRequest {
 });
 snap_struct!(crate::vm::ActiveIterator { iterator, done });
 
-/// `CallContext` tags, in declaration order.
+/// `CallOrigin` tags, in declaration order.
 mod call_context_tag {
     pub(super) const FUNCTION: u8 = 0;
     pub(super) const DIRECT_EVAL: u8 = 1;
@@ -45,7 +45,7 @@ mod call_context_tag {
     pub(super) const CONSTRUCTOR: u8 = 4;
 }
 
-impl Snap for CallContext {
+impl Snap for CallOrigin {
     fn snap(&self, writer: &mut Writer) -> SnapshotResult<()> {
         let (tag, value) = match *self {
             Self::Function(value) => (call_context_tag::FUNCTION, value),
@@ -72,7 +72,7 @@ impl Snap for CallContext {
     }
 }
 
-/// `Completion` tags, in declaration order. 2 was a thrown resume's, which no suspension
+/// `Resumption` tags, in declaration order. 2 was a thrown resume's, which no suspension
 /// records (a throw enters the frame's error boundary at once); snapshots keep the numbers.
 mod completion_tag {
     pub(super) const GENERATOR_START: u8 = 0;
@@ -81,7 +81,7 @@ mod completion_tag {
     pub(super) const AWAIT: u8 = 4;
 }
 
-impl Snap for Completion {
+impl Snap for Resumption {
     fn snap(&self, writer: &mut Writer) -> SnapshotResult<()> {
         let (tag, value) = match *self {
             Self::GeneratorStart => (completion_tag::GENERATOR_START, Value::UNDEFINED),

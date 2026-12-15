@@ -1,6 +1,7 @@
 //! Destructuring compilation: binding patterns.
 
 use super::*;
+use crate::bytecode::Operations as _;
 
 impl FunctionCompiler<'_, '_> {
     pub(in crate::compile::ast) fn bind_pattern(
@@ -21,13 +22,12 @@ impl FunctionCompiler<'_, '_> {
             BindingPattern::BindingIdentifier(id) => {
                 let atom = self.owner.atom(id.name.as_str());
                 if let Some(reference) = reference {
-                    self.emit(
-                        Op::StoreResolvedName,
-                        value,
-                        reference,
-                        u16::from(self.strict),
-                        atom,
-                    );
+                    let store = if self.strict {
+                        Op::StoreResolvedNameStrict
+                    } else {
+                        Op::StoreResolvedName
+                    };
+                    self.emit(store, value, reference, Register::from_raw(0), atom.raw());
                 } else {
                     self.initialize_atom(atom, value);
                 }
@@ -49,14 +49,20 @@ impl FunctionCompiler<'_, '_> {
         reference: Option<Register>,
     ) {
         let selected = self.reg();
-        self.emit(Op::Move, selected, value, 0, 0);
+        self.emit(Op::Move, selected, value, Register::from_raw(0), 0);
         let undefined = self.literal(Constant::Undefined);
         let missing = self.emit_binary(
             BinaryOperator::StrictEquality as u32,
             Operand::register(value),
             Operand::register(undefined),
         );
-        let skip = self.emit(Op::JumpFalse, missing, 0, 0, 0);
+        let skip = self.emit(
+            Op::JumpFalse,
+            missing,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
         let fallback = self.expression(&assignment.right);
         if let BindingPattern::BindingIdentifier(identifier) = &assignment.left
             && Self::anonymous_function_definition(&assignment.right)
@@ -64,7 +70,7 @@ impl FunctionCompiler<'_, '_> {
             let name = self.owner.atom(identifier.name.as_str());
             self.emit_function_name(fallback, name);
         }
-        self.emit(Op::Move, selected, fallback, 0, 0);
+        self.emit(Op::Move, selected, fallback, Register::from_raw(0), 0);
         self.patch(skip);
         self.bind_pattern_with_reference(&assignment.left, selected, reference);
     }
@@ -166,7 +172,7 @@ impl FunctionCompiler<'_, '_> {
         }
         let raw = self.expression(key.as_expression()?);
         let converted = self.reg();
-        self.emit(Op::ToPropertyKey, converted, raw, 0, 0);
+        self.emit(Op::ToPropertyKey, converted, raw, Register::from_raw(0), 0);
         Some((PatternKey::Index(converted), converted))
     }
 
@@ -178,7 +184,7 @@ impl FunctionCompiler<'_, '_> {
             }
             PatternKey::Named(atom) => {
                 let cache = self.owner.cache_site();
-                self.emit(Op::GetField, dst, FieldBase::register(value).0, cache, atom);
+                self.get_field(dst, value, cache, atom);
             }
         }
     }
@@ -190,9 +196,21 @@ impl FunctionCompiler<'_, '_> {
             Operand::register(value),
             Operand::register(null),
         );
-        let skip_null = self.emit(Op::JumpFalse, is_null, 0, 0, 0);
+        let skip_null = self.emit(
+            Op::JumpFalse,
+            is_null,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
         self.throw_object_coercion();
-        let end = self.emit(Op::Jump, 0, 0, 0, 0);
+        let end = self.emit(
+            Op::Jump,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
         self.patch(skip_null);
         let undefined = self.literal(Constant::Undefined);
         let is_undefined = self.emit_binary(
@@ -200,7 +218,13 @@ impl FunctionCompiler<'_, '_> {
             Operand::register(value),
             Operand::register(undefined),
         );
-        let skip_undefined = self.emit(Op::JumpFalse, is_undefined, 0, 0, 0);
+        let skip_undefined = self.emit(
+            Op::JumpFalse,
+            is_undefined,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
         self.throw_object_coercion();
         self.patch(end);
         self.patch(skip_undefined);
@@ -225,7 +249,7 @@ impl FunctionCompiler<'_, '_> {
         let atom = self.owner.atom(name);
         let dst = self.reg();
         let cache = self.owner.cache_site();
-        self.emit(Op::ResolveName, dst, 0, cache, atom);
+        self.emit(Op::ResolveName, dst, Register::from_raw(0), Register::from_raw(cache), atom.raw());
         Some(dst)
     }
 
@@ -235,9 +259,15 @@ impl FunctionCompiler<'_, '_> {
             "cannot destructure null or undefined".into(),
         ));
         let argument = self.reg();
-        self.emit(Op::Move, argument, message, 0, 0);
+        self.emit(Op::Move, argument, message, Register::from_raw(0), 0);
         let error = self.reg();
         self.emit(Op::Construct, error, constructor, argument, 1);
-        self.emit(Op::Throw, error, 0, 0, 0);
+        self.emit(
+            Op::Throw,
+            error,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
     }
 }

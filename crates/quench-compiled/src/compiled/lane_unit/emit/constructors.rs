@@ -81,16 +81,17 @@ pub fn with_trips<'f>(
     let plan = planner.plan_weighted(function_id, function, budget);
     let registers = u16::try_from(planner.registers).ok()?;
     let mut emitter = unit_emitter(&plan, caller_registers, registers);
-    emitter.emit(&plan, None, 0, 0, 0, 0)?;
+    let root = Register::from_raw(0);
+    emitter.emit(&plan, None, root, root, root, 0)?;
     Some(emitter.unit)
 }
 
 /// An emitter over an empty unit of the caller's `caller_registers` and `registers`, sized for `plan`'s code.
-fn unit_emitter(plan: &Plan, caller_registers: u16, registers: u16) -> Emitter {
+fn unit_emitter(plan: &SplicePlan, caller_registers: u16, registers: u16) -> Emitter {
     Emitter {
         unit: Unit {
-            instructions: Vec::with_capacity(plan.length(true) as usize),
-            origins: Vec::with_capacity(plan.length(true) as usize),
+            instructions: Vec::with_capacity(plan.length(UnitRole::Root) as usize),
+            origins: Vec::with_capacity(plan.length(UnitRole::Root) as usize),
             frames: Vec::new(),
             markers: Vec::new(),
             caller_registers,

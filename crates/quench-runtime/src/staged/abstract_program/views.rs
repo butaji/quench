@@ -1,6 +1,7 @@
 //! Elide views when every observer has a proven result. Reject escaping sites independently, including uses
 //! through joins that no longer retain a unique receiver.
 use super::{Abstract, BitSet, Effect, ResidualProgram, Slot, Solved, Type};
+use crate::bytecode::{Algebra, fold};
 use crate::bytecode::{Op, WideInstruction};
 use crate::compile::liveness::{RegisterSet, transfer};
 use crate::staged::Operation;
@@ -8,6 +9,7 @@ use crate::staged::abstract_frame::{Access, Snapshot};
 use crate::staged::abstract_host::numbers::exact_number;
 use crate::staged::abstract_objects::Contents;
 use crate::staged::abstract_stage::Site;
+use crate::staged::program_set::ProgramSet;
 
 impl Abstract {
     pub fn virtual_view(&self, slot: Slot) -> bool {
@@ -29,7 +31,7 @@ pub(super) fn single(stage: &Abstract, slot: Slot) -> Option<Site> {
 #[cold]
 pub(super) fn scalarize(
     stage: &mut Abstract,
-    program: &ResidualProgram,
+    set: &ProgramSet<'_>,
     solved: &mut [Option<Solved>],
 ) {
     stage.objects.virtual_views.clear();
@@ -47,7 +49,7 @@ pub(super) fn scalarize(
     let mut edits = Vec::new();
     for (index, body) in solved.iter().enumerate() {
         let Some(body) = body else { continue };
-        if !check_body(stage, program, body, &mut demand, |pc, site, effect| {
+        if !check_body(stage, set, body, &mut demand, |pc, site, effect| {
             edits.push((index, pc, site, effect));
         }) {
             return;
@@ -168,14 +170,16 @@ impl Demand {
     }
 }
 
+/// Checks one body under its own file's tables: `program` is the file that defines its function.
 fn check_body(
     stage: &Abstract,
-    program: &ResidualProgram,
+    set: &ProgramSet<'_>,
     body: &Solved,
     demand: &mut Demand,
-    mut edit: impl FnMut(usize, Site, (Effect, Effect)),
+    edit: impl FnMut(usize, Site, (Effect, Effect)),
 ) -> bool {
-    let function = program.function(body.source as usize);
+    let (program, _) = set.function(body.source);
+    let function = set.record(body.source);
     if u32::from(function.registers) > RegisterSet::BITS {
         return false;
     }
@@ -183,34 +187,70 @@ fn check_body(
     if let Some(thrown) = body.exits.abrupt {
         demand.observe(stage, thrown, None);
     }
-    for (pc, instruction) in function.instructions().enumerate() {
-        if pc == 0 || body.leaders.contains(pc) {
-            demand.contents.enter_block();
-        }
-        let Some(row) = &body.before[pc] else {
-            continue;
-        };
-        let allowed = candidate(stage, program, body, (pc, instruction), row, demand).map(
-            |(site, effect)| {
-                edit(pc, site, effect);
-                site
-            },
-        );
-        demand.observe_inputs(stage, program, instruction, row, allowed);
-    }
+    fold(
+        function,
+        CheckViews {
+            stage,
+            set,
+            program,
+            body,
+            demand,
+            edit,
+        },
+    );
     true
+}
+
+/// The view check of one body as a fold algebra over its instructions in pc order: each block
+/// starts a fresh contents demand, and each reached instruction offers its candidate edit.
+struct CheckViews<'a, F> {
+    stage: &'a Abstract,
+    set: &'a ProgramSet<'a>,
+    program: &'a ResidualProgram,
+    body: &'a Solved,
+    demand: &'a mut Demand,
+    edit: F,
+}
+
+impl<F: FnMut(usize, Site, (Effect, Effect))> Algebra for CheckViews<'_, F> {
+    type Out = ();
+
+    fn instr(&mut self, pc: usize, instruction: WideInstruction) {
+        if pc == 0 || self.body.leaders.contains(pc) {
+            self.demand.contents.enter_block();
+        }
+        let Some(row) = &self.body.before[pc] else {
+            return;
+        };
+        let allowed = candidate(
+            self.stage,
+            self.set,
+            self.body,
+            (pc, instruction),
+            row,
+            self.demand,
+        )
+        .map(|(site, effect)| {
+            (self.edit)(pc, site, effect);
+            site
+        });
+        self.demand
+            .observe_inputs(self.stage, self.program, instruction, row, allowed);
+    }
+
+    fn finish(self) {}
 }
 
 fn candidate(
     stage: &Abstract,
-    program: &ResidualProgram,
+    set: &ProgramSet<'_>,
     body: &Solved,
     (pc, instruction): (usize, WideInstruction),
     row: &Snapshot,
     demand: &mut Demand,
 ) -> Option<(Site, (Effect, Effect))> {
     if let Some(operation) = Operation::decode_element(instruction) {
-        return element(stage, program, operation, row, demand);
+        return element(stage, set, operation, row, demand);
     }
     if let Some(Effect::FreshView(site)) = row.effect {
         demand.contents.fresh(stage, site);
@@ -228,7 +268,7 @@ fn transport(
     row: &Snapshot,
 ) -> Option<(Site, Effect)> {
     if instruction.op().is_define_array_element() {
-        let slot = *row.slots.get(usize::from(instruction.register_b()))?;
+        let slot = *row.slots.get(instruction.register_b().index())?;
         let site = single(stage, slot)?;
         return stage
             .objects
@@ -265,7 +305,7 @@ fn getter(
     if !stage.objects.views.contains_key(&site) || instruction.op() != Op::GetField {
         return None;
     }
-    let name = stage.objects.names.get(atom as usize)?;
+    let name = stage.objects.names.get(atom.index())?;
     crate::vm::typed_array::accessors::geometry_getter(name)?;
     let backing = stage.backing(site)?;
     let result = body.normal_result(pc, instruction, dst)?;
@@ -294,12 +334,12 @@ impl Demand {
 
 fn element(
     stage: &Abstract,
-    program: &ResidualProgram,
+    set: &ProgramSet<'_>,
     operation: Operation<(), ()>,
     row: &Snapshot,
     demand: &mut Demand,
 ) -> Option<(Site, (Effect, Effect))> {
-    let slot = |register: crate::bytecode::Register| row.slots.get(usize::from(register)).copied();
+    let slot = |register: crate::bytecode::Register| row.slots.get(register.index()).copied();
     let (base, key, value) = match operation {
         Operation::ElementRead { base, key, .. } => (base, key.register_index()?, None),
         Operation::ElementWrite {
@@ -321,7 +361,7 @@ fn element(
     } else {
         demand
             .contents
-            .read(stage, program, site, range)
+            .read(stage, set, site, range)
             .map(|(_, number)| Effect::Constant(number))
     };
     demand.choose(stage.backing(site)?, folded, local)

@@ -26,7 +26,7 @@ pub(crate) fn close(
         .endpoints
         .remove(&id)
         .expect("first close owns endpoint");
-    let referenced = socket.io.referenced;
+    let referenced = socket.io.referenced.has_ref();
     let pending = std::mem::take(&mut socket.io.pending);
     if let Some(reader) = socket.reader {
         c.release_root(reader);
@@ -75,7 +75,7 @@ pub(super) fn retire_dead_identities(
                     socket.reader.is_none() && socket.io.pending.is_empty(),
                     "active UDP ownership must retain its guest wrapper"
                 );
-                let referenced = socket.io.referenced;
+                let referenced = socket.io.referenced.has_ref();
                 shared.borrow_mut().modules.udp.closed.insert(
                     id,
                     Closed::WaitingNativeClose {

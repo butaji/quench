@@ -1,21 +1,4 @@
-pub const CALENDARS: &[&str] = &[
-    "buddhist",
-    "chinese",
-    "coptic",
-    "dangi",
-    "ethioaa",
-    "ethiopic",
-    "gregory",
-    "hebrew",
-    "indian",
-    "islamic-civil",
-    "islamic-tbla",
-    "islamic-umalqura",
-    "iso8601",
-    "japanese",
-    "persian",
-    "roc",
-];
+use quench_temporal::{CalendarId, OptionEnum};
 
 pub const NUMBERING_SYSTEMS: &[&str] = &[
     "adlm", "ahom", "arab", "arabext", "bali", "beng", "bhks", "brah", "cakm", "cham", "deva",
@@ -119,10 +102,6 @@ pub fn valid_numbering_system(value: &str) -> bool {
     NUMBERING_SYSTEMS.contains(&value)
 }
 
-pub fn valid_calendar(value: &str) -> bool {
-    CALENDARS.contains(&value)
-}
-
 pub fn sanitize_datetime_locale(locale: &str) -> String {
     let Some((base, extension)) = locale.split_once("-u-") else {
         return locale.to_string();
@@ -157,7 +136,7 @@ fn sanitize_extension_value(key: &str, value: String) -> Option<String> {
     match key {
         "ca" => {
             let value = calendar_alias(&value);
-            valid_calendar(&value).then_some(value)
+            CalendarId::from_spelling(&value).is_some().then_some(value)
         }
         "nu" => {
             let value = value.to_ascii_lowercase();

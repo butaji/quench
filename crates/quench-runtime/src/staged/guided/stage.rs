@@ -2,11 +2,16 @@
 //! the abstract stage's, and each operation runs on both halves. Control, spans and call windows
 //! go to their own files; this file is the impl's one table of operations.
 
+use quench_edge::ShapeId;
+use crate::staged::ArenaStage;
+use crate::staged::LoadCell;
+use crate::staged::Resolve;
+use crate::staged::StoreCell;
 use super::spans::{split_passed, split_span};
 use super::{Guided, GuidedCond, GuidedImm, GuidedWord};
 use crate::staged::region::Access;
 use crate::staged::spans::UnitSpan;
-use crate::staged::{Float64, ImageWord, NumberFact, Passed, Resolve, Stage, StagedRecordSpace, Table};
+use crate::staged::{AllocKind, CallKind, Float64, ImageWord, Passed, Stage, StagedRecordSpace, Table};
 use crate::staged::machine::Machine;
 use crate::staged::wasm::Width;
 use crate::wasm::conversion::ScalarConversionOperator;
@@ -35,6 +40,22 @@ impl<S: Stage> Stage for Guided<S> {
     type Cond = GuidedCond<S>;
     type Miss = S::Miss;
     type Imm = GuidedImm<S::Imm>;
+    fn call(&mut self, kind: CallKind) {
+        self.inner().call(kind);
+        self.abstract_op(|f| Stage::call(f, kind));
+    }
+    fn allocate(&mut self, kind: AllocKind) {
+        self.inner().allocate(kind);
+        self.abstract_op(|f| Stage::allocate(f, kind));
+    }
+    fn heap_read(&mut self) {
+        self.inner().heap_read();
+        self.abstract_op(|f| Stage::heap_read(f));
+    }
+    fn heap_write(&mut self) {
+        self.inner().heap_write();
+        self.abstract_op(|f| Stage::heap_write(f));
+    }
 
     fn site(&mut self, v: u64) -> Self::Imm {
         GuidedImm {
@@ -42,7 +63,7 @@ impl<S: Stage> Stage for Guided<S> {
             bits: v,
         }
     }
-    fn shape_site(&mut self, shape: u32) -> Self::Imm {
+    fn shape_site(&mut self, shape: ShapeId) -> Self::Imm {
         let inner = self.inner().shape_site(shape);
         let bits = self.abstract_op(|f| f.shape_site(shape));
         GuidedImm { inner, bits }
@@ -59,32 +80,8 @@ impl<S: Stage> Stage for Guided<S> {
         paired!(self, imm_word, (imm.inner), (imm.bits))
     }
 
-    fn load_u32(&mut self, at: Access, base: Self::Word, offset: i32) -> Self::Word {
-        paired!(self, load_u32, (at, base.0, offset), (at, base.1, offset))
-    }
-    fn load_u64(&mut self, at: Access, base: Self::Word, offset: i32) -> Self::Word {
-        paired!(self, load_u64, (at, base.0, offset), (at, base.1, offset))
-    }
-    fn load_u8(&mut self, at: Access, base: Self::Word, offset: i32) -> Self::Word {
-        paired!(self, load_u8, (at, base.0, offset), (at, base.1, offset))
-    }
-    fn load_u16(&mut self, at: Access, base: Self::Word, offset: i32) -> Self::Word {
-        paired!(self, load_u16, (at, base.0, offset), (at, base.1, offset))
-    }
-    fn load_i8(&mut self, at: Access, base: Self::Word, offset: i32) -> Self::Word {
-        paired!(self, load_i8, (at, base.0, offset), (at, base.1, offset))
-    }
-    fn load_i16(&mut self, at: Access, base: Self::Word, offset: i32) -> Self::Word {
-        paired!(self, load_i16, (at, base.0, offset), (at, base.1, offset))
-    }
-    fn load_i32(&mut self, at: Access, base: Self::Word, offset: i32) -> Self::Word {
-        paired!(self, load_i32, (at, base.0, offset), (at, base.1, offset))
-    }
-    fn load_f32(&mut self, at: Access, base: Self::Word, offset: i32) -> Self::Word {
-        paired!(self, load_f32, (at, base.0, offset), (at, base.1, offset))
-    }
-    fn load_f64(&mut self, at: Access, base: Self::Word, offset: i32) -> Self::Word {
-        paired!(self, load_f64, (at, base.0, offset), (at, base.1, offset))
+    fn load_cell(&mut self, cell: LoadCell, at: Access, base: Self::Word, offset: i32) -> Self::Word {
+        paired!(self, load_cell, (cell, at, base.0, offset), (cell, at, base.1, offset))
     }
     fn load_site(&mut self, at: Access, base: Self::Word, offset: Self::Imm) -> Self::Word {
         paired!(
@@ -98,52 +95,12 @@ impl<S: Stage> Stage for Guided<S> {
         paired!(self, load_table, (at, address.0), (at, address.1))
     }
 
-    fn store_u32(&mut self, at: Access, base: Self::Word, offset: i32, value: Self::Word) {
+    fn store_cell(&mut self, cell: StoreCell, at: Access, base: Self::Word, offset: i32, value: Self::Word) {
         paired!(
             self,
-            store_u32,
-            (at, base.0, offset, value.0),
-            (at, base.1, offset, value.1)
-        );
-    }
-    fn store_u64(&mut self, at: Access, base: Self::Word, offset: i32, value: Self::Word) {
-        paired!(
-            self,
-            store_u64,
-            (at, base.0, offset, value.0),
-            (at, base.1, offset, value.1)
-        );
-    }
-    fn store_u8(&mut self, at: Access, base: Self::Word, offset: i32, value: Self::Word) {
-        paired!(
-            self,
-            store_u8,
-            (at, base.0, offset, value.0),
-            (at, base.1, offset, value.1)
-        );
-    }
-    fn store_u16(&mut self, at: Access, base: Self::Word, offset: i32, value: Self::Word) {
-        paired!(
-            self,
-            store_u16,
-            (at, base.0, offset, value.0),
-            (at, base.1, offset, value.1)
-        );
-    }
-    fn store_f32(&mut self, at: Access, base: Self::Word, offset: i32, value: Self::Word) {
-        paired!(
-            self,
-            store_f32,
-            (at, base.0, offset, value.0),
-            (at, base.1, offset, value.1)
-        );
-    }
-    fn store_f64(&mut self, at: Access, base: Self::Word, offset: i32, value: Self::Word) {
-        paired!(
-            self,
-            store_f64,
-            (at, base.0, offset, value.0),
-            (at, base.1, offset, value.1)
+            store_cell,
+            (cell, at, base.0, offset, value.0),
+            (cell, at, base.1, offset, value.1)
         );
     }
     fn store_private_u32(&mut self, at: Access, base: Self::Word, offset: i32, value: Self::Word) {
@@ -210,20 +167,12 @@ impl<S: Stage> Stage for Guided<S> {
     fn select(&mut self, cond: Self::Cond, then: Self::Word, otherwise: Self::Word) -> Self::Word {
         paired!(self, select, cond, then, otherwise)
     }
-    fn table(&mut self, table: Table, resolve: Resolve) -> Self::Word {
-        paired!(self, table, (table, resolve), (table, resolve))
-    }
     fn f64_from_bits(&mut self, bits: Self::Word) -> Self::Word {
         paired!(self, f64_from_bits, bits)
     }
     fn box_number(&mut self, number: Float64<Self::Word>) -> Self::Word {
-        let (inner, abstract_word) = number.word();
-        paired!(
-            self,
-            box_number,
-            (Float64::by_fact(inner, NumberFact::float64_home())),
-            (Float64::by_fact(abstract_word, NumberFact::float64_home()))
-        )
+        let (inner, abstract_word) = number.split();
+        paired!(self, box_number, (inner), (abstract_word))
     }
     fn clamp_u8(&mut self, a: Self::Word) -> Self::Word {
         paired!(self, clamp_u8, a)
@@ -231,10 +180,10 @@ impl<S: Stage> Stage for Guided<S> {
     fn number_truthy(&mut self, bits: Self::Word) -> Self::Cond {
         paired!(self, number_truthy, bits)
     }
-    fn shape_in(&mut self, shape: Self::Word, shapes: &[u32]) -> Self::Cond {
+    fn shape_in(&mut self, shape: Self::Word, shapes: &[ShapeId]) -> Self::Cond {
         paired!(self, shape_in, (shape.0, shapes), (shape.1, shapes))
     }
-    fn shape_in_site(&mut self, shape: Self::Word, shapes: &[u32]) -> Self::Cond {
+    fn shape_in_site(&mut self, shape: Self::Word, shapes: &[ShapeId]) -> Self::Cond {
         paired!(self, shape_in_site, (shape.0, shapes), (shape.1, shapes))
     }
 
@@ -266,9 +215,6 @@ impl<S: Stage> Stage for Guided<S> {
     }
     fn immediate_store_open(&mut self) -> Self::Cond {
         paired!(self, immediate_store_open, (), ())
-    }
-    fn assumption(&mut self, watch: Self::Imm) -> Self::Cond {
-        paired!(self, assumption, (watch.inner), (watch.bits))
     }
     fn not(&mut self, cond: Self::Cond) -> Self::Cond {
         paired!(self, not, cond)
@@ -431,18 +377,24 @@ impl<S: Stage> Stage for Guided<S> {
             (source.1, length.1, upper)
         )
     }
+}
+
+impl<S: ArenaStage> ArenaStage for Guided<S> {
     fn walk_prototypes(
         &mut self,
-        records: Self::Word,
         object: Self::Word,
         target: Self::Word,
         max_depth: u32,
     ) -> (Self::Cond, Self::Cond) {
         let (first, second) = self
             .inner()
-            .walk_prototypes(records.0, object.0, target.0, max_depth);
+            .walk_prototypes(object.0, target.0, max_depth);
         let (first_abstract, second_abstract) =
-            self.abstract_op(|f| f.walk_prototypes(records.1, object.1, target.1, max_depth));
+            self.abstract_op(|f| f.walk_prototypes(object.1, target.1, max_depth));
         ((first, first_abstract), (second, second_abstract))
+    }
+
+    fn table(&mut self, table: Table, resolve: Resolve) -> Self::Word {
+        paired!(self, table, (table, resolve), (table, resolve))
     }
 }

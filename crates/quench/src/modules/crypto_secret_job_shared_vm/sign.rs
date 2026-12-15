@@ -44,7 +44,7 @@ pub(crate) fn create_sign(
     ];
     let request = sign_request(c, mode, verify, keys, rest)?;
     let fields = sign_fields(mode, [mode_arg, data_arg, signature_arg, context_arg]);
-    let native = Some(NativeRequest::Sign(request));
+    let native = Some(RecordedRequest::Sign(request).into());
     register(c, job, &fields, "SIGNREQUEST", native)
 }
 /// The request a sign job holds: its key, digest, data, options, context and signature.

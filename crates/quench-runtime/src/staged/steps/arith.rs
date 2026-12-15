@@ -1,33 +1,17 @@
 //! The operations a `Binary` or `Unary` row reaches (`step_arith`): the Number operators, the generic
 //! operations, `!` and the `typeof` forms.
+use crate::staged::op_kind::{KindGroup, kind_group};
 use super::*;
 
-/// The kinds of the value steps a `Binary` or `Unary` row reaches (`generic::operator_step_of`).
-const OPERATOR_KINDS: &[u16] = &[
-    super::op_kind::VOID,
-    super::op_kind::UNARY,
-    super::op_kind::EQUALITY,
-    super::op_kind::BINARY,
-    super::op_kind::COMPARE_JUMP,
-];
+// The kinds of the value steps a `Binary` or `Unary` row reaches (`generic::operator_step_of`).
+kind_group!(OperatorKinds_ = super::op_kind::kind_types::Void_, super::op_kind::kind_types::Unary_, super::op_kind::kind_types::Equality_, super::op_kind::kind_types::Binary_, super::op_kind::kind_types::CompareJump_);
 
-/// The kinds `step_arith` runs itself: any other kind is unresolved on its row.
-const ARITH_OUTSIDE_KINDS: &[u16] = &[
-    super::op_kind::NUMBER,
-    super::op_kind::VOID,
-    super::op_kind::UNARY,
-    super::op_kind::EQUALITY,
-    super::op_kind::BINARY,
-    super::op_kind::COMPARE_JUMP,
-    super::op_kind::LOGICAL_NOT,
-    super::op_kind::TYPEOF_INDEX,
-    super::op_kind::TYPEOF_TEST,
-    super::op_kind::TYPEOF_STRING,
-];
+// The kinds `step_arith` runs itself: any other kind is unresolved on its row.
+kind_group!(ArithOutsideKinds_ = super::op_kind::kind_types::Number_, super::op_kind::kind_types::Void_, super::op_kind::kind_types::Unary_, super::op_kind::kind_types::Equality_, super::op_kind::kind_types::Binary_, super::op_kind::kind_types::CompareJump_, super::op_kind::kind_types::LogicalNot_, super::op_kind::kind_types::TypeofIndex_, super::op_kind::kind_types::TypeofTest_, super::op_kind::kind_types::TypeofString_);
 
 /// `step` of a `Binary` or `Unary` row (`RowStep::Arith`): only the operations those decode to.
 #[inline(always)]
-pub fn step_arith_of<const KIND: u16, S: NumericStage, F: ArithFrame<S>>(
+pub fn step_arith_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -35,7 +19,7 @@ pub fn step_arith_of<const KIND: u16, S: NumericStage, F: ArithFrame<S>>(
     match operation {
         Operation::Number(operation) => admitted_arm!(
             KIND,
-            &[super::op_kind::NUMBER],
+            super::op_kind::kind_types::Number_,
             numeric::step(stage, frame, operation)
         ),
         generic @ (Operation::Void { .. }
@@ -44,7 +28,7 @@ pub fn step_arith_of<const KIND: u16, S: NumericStage, F: ArithFrame<S>>(
         | Operation::Binary { .. }
         | Operation::CompareJump { .. }) => admitted_arm!(
             KIND,
-            OPERATOR_KINDS,
+            OperatorKinds_,
             super::generic::operator_step_of::<KIND, _, _>(stage, frame, generic)
         ),
         rest => step_arith_not_of::<KIND, _, _>(stage, frame, rest),
@@ -53,7 +37,7 @@ pub fn step_arith_of<const KIND: u16, S: NumericStage, F: ArithFrame<S>>(
 
 /// The `!` and `typeof` index arms of `step_arith_of`.
 #[inline(always)]
-fn step_arith_not_of<const KIND: u16, S: NumericStage, F: ArithFrame<S>>(
+fn step_arith_not_of<KIND: KindGroup, S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -65,7 +49,7 @@ fn step_arith_not_of<const KIND: u16, S: NumericStage, F: ArithFrame<S>>(
             truth,
         } => admitted_arm!(
             KIND,
-            &[super::op_kind::LOGICAL_NOT],
+            super::op_kind::kind_types::LogicalNot_,
             logical_not(stage, frame, destination, source, truth)
         ),
         Operation::TypeofIndex {
@@ -73,7 +57,7 @@ fn step_arith_not_of<const KIND: u16, S: NumericStage, F: ArithFrame<S>>(
             source,
         } => admitted_arm!(
             KIND,
-            &[super::op_kind::TYPEOF_INDEX],
+            super::op_kind::kind_types::TypeofIndex_,
             super::control::typeof_index(stage, frame, destination, source)
         ),
         rest => step_arith_typeof_of::<KIND, _, _>(stage, frame, rest),
@@ -82,7 +66,7 @@ fn step_arith_not_of<const KIND: u16, S: NumericStage, F: ArithFrame<S>>(
 
 /// The `typeof` test and string arms of `step_arith_of`, and its catch-all.
 #[inline(always)]
-fn step_arith_typeof_of<const KIND: u16, S: NumericStage, F: ArithFrame<S>>(
+fn step_arith_typeof_of<KIND: KindGroup, S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -95,7 +79,7 @@ fn step_arith_typeof_of<const KIND: u16, S: NumericStage, F: ArithFrame<S>>(
             negated,
         } => admitted_arm!(
             KIND,
-            &[super::op_kind::TYPEOF_TEST],
+            super::op_kind::kind_types::TypeofTest_,
             super::control::typeof_test(stage, frame, destination, source, index, negated)
         ),
         Operation::TypeofString {
@@ -103,9 +87,9 @@ fn step_arith_typeof_of<const KIND: u16, S: NumericStage, F: ArithFrame<S>>(
             source,
         } => admitted_arm!(
             KIND,
-            &[super::op_kind::TYPEOF_STRING],
+            super::op_kind::kind_types::TypeofString_,
             super::control::typeof_string(stage, frame, destination, source)
         ),
-        _ => excluded_arm!(KIND, ARITH_OUTSIDE_KINDS, Step::Unresolved),
+        _ => excluded_arm!(KIND, ArithOutsideKinds_, Step::Unresolved),
     }
 }

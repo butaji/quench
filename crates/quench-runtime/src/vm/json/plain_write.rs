@@ -8,6 +8,7 @@
 //! (`JsonPlainCache`).
 
 use super::*;
+use crate::vm::cache_dependents::HeldCache;
 
 mod member_plans;
 
@@ -63,16 +64,9 @@ impl Vm {
 
     /// The collection epoch a plan is proved under (`JsonPlainCache`): a collection may reuse a
     /// freed record's id. A prototype's layout is not in it: each proof holds the chain cell of
-    /// the prototypes it read (`json_chain_cell`), which a layout change of any of them retires.
+    /// the prototypes it read (`hold_chain_to_end`), which a layout change of any of them retires.
     pub(super) fn json_epoch(&self) -> u64 {
         self.heap.collection_epoch()
-    }
-
-    /// The validity cell of the prototype chain from `prototype` to its end, which a proof about
-    /// the prototypes `json_lacks_to_json` and the member plans read holds on (`ChainCell`).
-    /// `None` where the chain cannot be named: the proof is then not kept.
-    fn json_chain_cell(&mut self, prototype: Value) -> Option<crate::heap::ChainCell> {
-        self.chain_cell_to_end(prototype)
     }
 
     /// The kept writer (`JsonPlainCache`), or a new one, set up for a run under `options`.
@@ -215,14 +209,18 @@ impl Vm {
         }
         let key = (array.shape(), array.proto());
         if w.array_lacks_to_json
-            .is_some_and(|(proved, cell)| proved == key && cell.holds())
+            .as_ref()
+            .is_some_and(|(proved, held)| *proved == key && held.is_held())
         {
             return Some(true);
         }
         if !self.json_lacks_to_json(value, w.to_json) {
             return Some(false);
         }
-        w.array_lacks_to_json = self.json_chain_cell(key.1).map(|cell| (key, cell));
+        w.array_lacks_to_json = HeldCache::hold((), |dependent| {
+            self.hold_chain_to_end(key.1, dependent)
+        })
+        .map(|held| (key, held));
         Some(true)
     }
 
@@ -363,11 +361,11 @@ impl Vm {
 
     /// The value in `slot` of a planned object, read while no guest code has run since its
     /// plan was read; `None` where the slot holds none.
-    fn json_planned_value(&self, object: Value, slot: u32) -> Option<Value> {
+    fn json_planned_value(&self, object: Value, slot: quench_rows::SlotIndex) -> Option<Value> {
         let data = self.heap.object_record(object)?;
         // SAFETY: the plan's slots are its shape's, which the object keeps while no guest code
         // runs.
-        unsafe { self.heap.property_get_shaped(data, slot as usize) }
+        unsafe { self.heap.property_get_shaped(data, slot.index()) }
             .filter(|value| !value.is_deleted())
     }
 

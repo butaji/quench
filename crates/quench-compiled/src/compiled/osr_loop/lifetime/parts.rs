@@ -13,15 +13,16 @@ pub(super) fn pin_field_registers(instruction: WideInstruction, pinned: &mut BTr
             | FieldLayout::ReadWriteRegister
             | FieldLayout::OptionalRegister
             | FieldLayout::OptionalReadRegister => {
-                pinned.insert(raw);
+                pinned.insert(Register::from_raw(raw));
             }
             FieldLayout::RegisterWindowBase => {
                 let registers = instruction.register_window();
-                pinned.extend((0..registers.count).map(|index| registers.base + index));
+                pinned.extend((0..registers.count).map(|index| registers.base.offset(index)));
             }
             FieldLayout::LoopWindowBase => {
                 pinned.extend(
-                    (0..quench_runtime::bytecode::LOOP_WINDOW_LEN).map(|index| raw.saturating_add(index)),
+                    (0..quench_runtime::bytecode::LOOP_WINDOW_LEN)
+                        .map(|index| Register::from_raw(raw.saturating_add(index))),
                 );
             }
             _ => {}
@@ -32,7 +33,7 @@ pub(super) fn pin_field_registers(instruction: WideInstruction, pinned: &mut BTr
 /// Renames the receivers of `region`'s fields and field stores from their analysis registers to the VM's
 /// (`original`).
 pub(super) fn restore_receivers(region: &mut LoopRegion, original: &[Register]) {
-    let vm = |register: Register| original[usize::from(register)];
+    let vm = |register: Register| original[register.index()];
     let receivers = region
         .fields
         .iter_mut()

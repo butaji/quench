@@ -48,39 +48,32 @@ impl Vm {
         &self,
         program: ProgramId,
         env: Value,
-        diagnostics_enabled: bool,
+        diagnostics: Diagnostics,
         root: Option<usize>,
         root_only: bool,
         unit: admission::CompiledUnit,
     ) -> Option<CompiledProgram> {
         let _ = unit;
         let code = self.programs.get(program)?;
-        let compile_started = diagnostics_enabled.then(quench_runtime::clock::host_instant);
+        let compile_started = diagnostics.then(quench_runtime::clock::host_instant);
         let compile_rejections =
-            diagnostics_enabled.then(|| std::cell::RefCell::new(vec![None; code.functions.len()]));
+            diagnostics.then(|| std::cell::RefCell::new(vec![None; code.functions.len()]));
         let (mut analysis, plans) = self.settle_compile(
             (program, env),
             &code,
             (root, root_only),
-            diagnostics_enabled,
+            diagnostics,
             compile_rejections.as_ref(),
         )?;
-        let (isa, settled) =
-            self.wasm_settled(env, &code, plans, (root, root_only), diagnostics_enabled)?;
+        let (isa, settled) = self.wasm_settled(env, &code, plans, (root, root_only), diagnostics)?;
         let layout = self.lay_out_wasm_bodies(
             &mut analysis,
             &code,
             &settled,
             isa.as_deref(),
-            (root, diagnostics_enabled),
+            (root, diagnostics),
         )?;
-        self.install_wasm_program(
-            program,
-            compile_started,
-            diagnostics_enabled,
-            layout,
-            settled,
-        )
+        self.install_wasm_program(program, compile_started, diagnostics, layout, settled)
     }
 
     /// Settles the plans of the functions a compile takes, with the analysis that settled them;
@@ -90,12 +83,12 @@ impl Vm {
         (program, env): (ProgramId, Value),
         code: &'a ResidualProgram,
         (root, root_only): (Option<usize>, bool),
-        diagnostics_enabled: bool,
+        diagnostics: Diagnostics,
         rejections: Option<&'a std::cell::RefCell<Vec<Option<String>>>>,
     ) -> Option<(Analysis<'a>, WasmPlans)> {
         let count = code.functions.len();
         let allowed =
-            self.selected_wasm_functions(program, env, code, root, root_only, diagnostics_enabled)?;
+            self.selected_wasm_functions(program, env, code, root, root_only, diagnostics)?;
         let mut analysis = wasm_analysis(self, program, code, env, root, root_only, rejections);
         let plans = self.settle_wasm_plans(&mut analysis, env, &allowed);
         analysis.grows_memory = wasm_growth::growing_functions(
@@ -117,7 +110,7 @@ impl Vm {
         code: &ResidualProgram,
         plans: WasmPlans,
         (root, root_only): (Option<usize>, bool),
-        diagnostics_enabled: bool,
+        diagnostics: Diagnostics,
     ) -> Option<(
         Option<std::sync::Arc<dyn cranelift_codegen::isa::TargetIsa>>,
         WasmSettled,
@@ -126,13 +119,13 @@ impl Vm {
         let base_only = crate::compiled::admission::wasm_stencils_only();
         let count = code.functions.len();
         let fixed_base = self.wasm_fixed_base(env, plans.guarded, plans.memory_slot);
-        let isa = self.wasm_isa(root, root_only, diagnostics_enabled, base_only)?;
+        let isa = self.wasm_isa(root, root_only, diagnostics, base_only)?;
         let references = wasm_reference_sites(
             code,
             count,
             &plans.plans,
             &plans.full_plans,
-            diagnostics_enabled,
+            diagnostics,
         )?;
         let entry_cells = (0..count).map(|_| std::cell::Cell::new(0)).collect();
         let settled = WasmSettled {
@@ -156,18 +149,18 @@ impl Vm {
         code: &ResidualProgram,
         settled: &WasmSettled,
         isa: Option<&dyn cranelift_codegen::isa::TargetIsa>,
-        (root, diagnostics_enabled): (Option<usize>, bool),
+        (root, diagnostics): (Option<usize>, Diagnostics),
     ) -> Option<CodeLayout> {
         let base_only = crate::compiled::admission::wasm_stencils_only();
         let mut bodies =
-            self.optimized_bodies(analysis, code, settled, isa, diagnostics_enabled)?;
+            self.optimized_bodies(analysis, code, settled, isa, diagnostics)?;
         let mut stitched = baseline_stitches(analysis, code, settled, base_only);
         let mut layout = CodeLayout::new(settled.count);
         place_functions(
             &mut layout,
             settled.count,
             root,
-            diagnostics_enabled,
+            diagnostics,
             &settled.plans,
             &mut bodies,
             &mut stitched,
@@ -186,18 +179,18 @@ impl Vm {
         code: &ResidualProgram,
         root: Option<usize>,
         root_only: bool,
-        diagnostics_enabled: bool,
+        diagnostics: Diagnostics,
     ) -> Option<BitSet> {
         let count = code.functions.len();
         let Some(root) = root else {
             return Some(BitSet::from_fn(count, |_| true));
         };
         if root_only {
-            return root_only_selection(code, root, count, diagnostics_enabled);
+            return root_only_selection(code, root, count, diagnostics);
         }
         let mut selected = BitSet::new(count);
         let mut pending = vec![root];
-        close_selection(code, root, &mut selected, &mut pending, diagnostics_enabled)?;
+        close_selection(code, root, &mut selected, &mut pending, diagnostics)?;
         self.close_profiled_targets(
             program,
             env,
@@ -205,9 +198,9 @@ impl Vm {
             root,
             &mut selected,
             &mut pending,
-            diagnostics_enabled,
+            diagnostics,
         )?;
-        if !within_function_limit(&selected, root, diagnostics_enabled) {
+        if !within_function_limit(&selected, root, diagnostics) {
             return None;
         }
         Some(selected)
@@ -227,7 +220,7 @@ impl Vm {
         root: usize,
         selected: &mut BitSet,
         pending: &mut Vec<usize>,
-        diagnostics_enabled: bool,
+        diagnostics: Diagnostics,
     ) -> Option<()> {
         let Some(baseline) = self.programs.compiled(program).flatten() else {
             return Some(());
@@ -238,12 +231,12 @@ impl Vm {
             if target >= count || selected.contains(target) {
                 continue;
             }
-            if diagnostics_enabled {
-                eprintln!("QUENCH_WASM_JIT_PROFILED_INDIRECT_TARGET root={root} function={target}");
-            }
+            diagnostics.report(|| {
+                format!("QUENCH_WASM_JIT_PROFILED_INDIRECT_TARGET root={root} function={target}")
+            });
             pending.push(target);
         }
-        close_selection(code, root, selected, pending, diagnostics_enabled)
+        close_selection(code, root, selected, pending, diagnostics)
     }
 
     /// The greatest fixpoint of the callable set: every allowed function is assumed to compile, and
@@ -319,16 +312,14 @@ impl Vm {
         &self,
         root: Option<usize>,
         root_only: bool,
-        diagnostics_enabled: bool,
+        diagnostics: Diagnostics,
         base_only: bool,
     ) -> Option<Option<std::sync::Arc<dyn cranelift_codegen::isa::TargetIsa>>> {
         if base_only {
             return Some(None);
         }
         let level = jit_root_opt_level(root, root_only);
-        if diagnostics_enabled {
-            eprintln!("QUENCH_WASM_JIT_OPT_LEVEL {}", level.opt_level());
-        }
+        diagnostics.report(|| format!("QUENCH_WASM_JIT_OPT_LEVEL {}", level.opt_level()));
         Some(Some(quench_emit::jit_backend::target_isa_level(
             level,
         )?))
@@ -342,7 +333,7 @@ impl Vm {
         code: &ResidualProgram,
         settled: &WasmSettled,
         isa: Option<&dyn cranelift_codegen::isa::TargetIsa>,
-        diagnostics_enabled: bool,
+        diagnostics: Diagnostics,
     ) -> Option<Vec<Option<(Vec<u8>, Vec<Call>, Vec<u8>)>>> {
         let Some(isa) = isa else {
             return Some(Vec::new());
@@ -355,7 +346,7 @@ impl Vm {
         build_order.sort_by_key(|&index| std::cmp::Reverse(code.function(index).code.len()));
         let build = build_order
             .into_iter()
-            .map(|index| optimized_body(analysis, code, settled, isa, diagnostics_enabled, index));
+            .map(|index| optimized_body(analysis, code, settled, isa, diagnostics, index));
         compile_built_functions(isa, settled.count, self.memory_policy(), build)
     }
 
@@ -365,7 +356,7 @@ impl Vm {
         &self,
         program: ProgramId,
         compile_started: Option<std::time::Instant>,
-        diagnostics_enabled: bool,
+        diagnostics: Diagnostics,
         layout: CodeLayout,
         settled: WasmSettled,
     ) -> Option<CompiledProgram> {
@@ -373,7 +364,7 @@ impl Vm {
         let base = publish_installed_code(&code_memory, &layout, &settled.entry_cells);
         let mut positions = vec![NOT_COMPILED; settled.count].into_boxed_slice();
         let functions = installed_functions(settled.plans, layout.entries, base, &mut positions);
-        let diagnostics = diagnostics_enabled.then(|| {
+        let diagnostics = diagnostics.then(|| {
             wasm_jit_diagnostics(
                 self,
                 program,
@@ -423,11 +414,11 @@ fn optimized_body(
     code: &ResidualProgram,
     settled: &WasmSettled,
     isa: &dyn cranelift_codegen::isa::TargetIsa,
-    diagnostics_enabled: bool,
+    diagnostics: Diagnostics,
     index: usize,
 ) -> Option<(usize, ir::Function, ir::Function)> {
     let full_plan = settled.full_plans[index].as_ref()?;
-    let body_build_started = diagnostics_enabled.then(quench_runtime::clock::host_instant);
+    let body_build_started = diagnostics.then(quench_runtime::clock::host_instant);
     let body_memory_before = body_build_started.and_then(|_| jit_memory_snapshot());
     let admitted = admission::specialize(admission::UnitRequest {
         kind: admission::UnitKind::Wasm,
@@ -445,7 +436,7 @@ fn optimized_body(
             isa,
             guarded: settled.guarded,
             fixed_base: settled.fixed_base,
-            diagnostics_enabled,
+            diagnostics,
         },
     }
     .specialize(code);

@@ -111,13 +111,18 @@ impl RowFacts {
 /// operation or a coercibility check, and a binary's left operand otherwise.
 #[inline]
 fn reads_of(instruction: WideInstruction) -> Reads {
-    match meaning::performed(instruction) {
-        Some(Operation::Void { .. }) => Reads::None,
-        Some(
-            Operation::Unary { .. }
-            | Operation::RequireObjectCoercible { .. }
-            | Operation::Number(NumberOperation::BitwiseNot(_)),
-        ) => Reads::B,
+    let Some(op) = meaning::performed(instruction) else {
+        return Reads::Left;
+    };
+    match op {
+        Operation::Void { .. } => Reads::None,
+        Operation::Unary { .. } | Operation::RequireObjectCoercible { .. } => Reads::B,
+        _ if op
+            .as_number()
+            .is_some_and(|number| matches!(number.0, NumberOperation::BitwiseNot(_))) =>
+        {
+            Reads::B
+        }
         _ => Reads::Left,
     }
 }

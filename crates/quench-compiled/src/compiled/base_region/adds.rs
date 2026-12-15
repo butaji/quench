@@ -13,7 +13,15 @@ use super::*;
 use crate::compiled::Refusal;
 use quench_bjit::{HOLES, padded_holes};
 use quench_runtime::staged::Form;
-use quench_runtime::staged::add_plan::AddSite;
+use quench_runtime::staged::add_plan::{AddSite, Transition};
+
+/// Property adds and function naming project the same transition into holes zero and two.
+#[inline]
+pub(super) fn transition_holes(transition: Transition, value: u64, site: u64) -> [u64; HOLES] {
+    let edge = transition.edge();
+    let layouts = edge.before | edge.after << numeric::site_bits::ADD_AFTER_AT;
+    padded_holes([layouts, value, edge.slot | site])
+}
 
 /// What one add instruction runs: the site's transition, the storage form it can take
 /// (`Transition::form`) and whether the receiver is the activation's `this`.
@@ -25,7 +33,7 @@ pub struct Add {
 }
 
 /// An object register's frame offset travels in `ADD_OBJECT_BITS` bits of hole 2.
-const _: () = assert!((Register::MAX as u64) * SLOT < 1 << numeric::site_bits::ADD_OBJECT_BITS);
+const _: () = assert!((u16::MAX as u64) * SLOT < 1 << numeric::site_bits::ADD_OBJECT_BITS);
 
 impl Add {
     /// The heap row that runs it.
@@ -49,14 +57,9 @@ impl Add {
     /// The row's holes: the before and after layouts, the value operand's frame offset, and the slot
     /// with the prototype link and the object register's frame offset (`numeric::site_bits::ADD_*`).
     pub fn holes(self, object: u64, value: u64) -> [u64; HOLES] {
-        use numeric::site_bits::{ADD_AFTER_AT, ADD_LINK_AT, ADD_OBJECT_AT};
-        let transition = self.site.transition;
-        let [before, after] = transition.layouts.map(u64::from);
-        let layouts = before | after << ADD_AFTER_AT;
-        let site = u64::from(transition.slot)
-            | u64::from(self.site.link.unwrap_or_default()) << ADD_LINK_AT
-            | object << ADD_OBJECT_AT;
-        padded_holes([layouts, value, site])
+        use numeric::site_bits::{ADD_LINK_AT, ADD_OBJECT_AT};
+        let site = u64::from(self.site.link.unwrap_or_default()) << ADD_LINK_AT | object << ADD_OBJECT_AT;
+        transition_holes(self.site.transition, value, site)
     }
 }
 
@@ -153,7 +156,7 @@ pub(super) fn memory_row_run(
     let mut run = Planned::single(stencil, holes, Some(pc + 1), slow.is_none().then_some(pc));
     Ok(match slow {
         Some(slow) => {
-            run.exits = vec![Exit::Ahead(1)];
+            run.exits = vec![HoleKind::Ahead(1)];
             steps::behind(run, slow)
         }
         None => run,

@@ -1,15 +1,18 @@
 //! A shape's lookup index: its live properties by key, derived from its transition chain.
+use quench_rows::SlotIndex;
+
 use super::property_key::PropertyKey;
 use super::*;
+use quench_edge::ShapeId;
 
-pub(super) fn derive_shape_lookup_index(shapes: &[Shape], shape: u32) -> ShapeLookupIndex {
+pub(super) fn derive_shape_lookup_index(shapes: &[Shape], shape: ShapeId) -> ShapeLookupIndex {
     let mut entries = Vec::new();
     let mut seen_keys = FxHashSet::default();
     let mut seen_slots = FxHashSet::default();
-    let mut attributes = vec![None; shapes[shape as usize].storage_len()];
+    let mut attributes = vec![None; shapes[shape.index()].storage_len()];
     let mut current = Some(shape);
     while let Some(id) = current {
-        let shape = &shapes[id as usize];
+        let shape = &shapes[id.index()];
         match shape.transition {
             ShapeTransition::Add {
                 key,
@@ -95,14 +98,14 @@ impl Vm {
     /// one boxed record with its entries, positions and attributes, cost several times the
     /// shape itself on every shape whose keys a program ever listed. A wide shape listed
     /// again and again still earns its index (`note_long_shape_walk`).
-    pub(super) fn shape_entries(&self, shape: u32) -> ShapeEntries<'_> {
+    pub(super) fn shape_entries(&self, shape: ShapeId) -> ShapeEntries<'_> {
         if let Some(entries) = self.walked_shape_entries(shape) {
             return ShapeEntries::Walked(entries.into_iter());
         }
         ShapeEntries::Indexed(self.shape_lookup_index(shape).entries.iter())
     }
     /// How many properties `shape` holds.
-    pub(super) fn shape_entry_count(&self, shape: u32) -> usize {
+    pub(super) fn shape_entry_count(&self, shape: ShapeId) -> usize {
         let mut count = 0usize;
         match self.walk_shape_adds(shape, |_, _| count += 1) {
             Some(()) => count,
@@ -113,7 +116,7 @@ impl Vm {
     /// them exactly its adds (`shape_entries`).
     fn walked_shape_entries(
         &self,
-        shape: u32,
+        shape: ShapeId,
     ) -> Option<smallvec::SmallVec<[(PropertyKey, u32); WALKED_SHAPE_ENTRIES]>> {
         let mut entries = smallvec::SmallVec::<[(PropertyKey, u32); WALKED_SHAPE_ENTRIES]>::new();
         self.walk_shape_adds(shape, |key, slot| entries.push((key, slot)))?;
@@ -122,15 +125,15 @@ impl Vm {
     }
     /// Visits `shape`'s adds newest first, when `walked_shape_entries` holds for it; `None`
     /// (nothing visited) otherwise.
-    fn walk_shape_adds(&self, shape: u32, mut visit: impl FnMut(PropertyKey, u32)) -> Option<()> {
-        let entry = &self.shapes[shape as usize];
+    fn walk_shape_adds(&self, shape: ShapeId, mut visit: impl FnMut(PropertyKey, u32)) -> Option<()> {
+        let entry = &self.shapes[shape.index()];
         if entry.lookup_index.get().is_some() || entry.is_dictionary() || entry.facts.deletions() {
             return None;
         }
         let mut current = Some(shape);
         let mut distance = 0usize;
         while let Some(id) = current {
-            let link = &self.shapes[id as usize];
+            let link = &self.shapes[id.index()];
             if let ShapeTransition::Add { key, slot, .. } = link.transition {
                 visit(key, slot);
             }
@@ -144,7 +147,7 @@ impl Vm {
     }
     /// Visits each of `shape`'s live properties with its slot, in no set order: off its chain
     /// where that holds them all (`walk_shape_adds`), else off its index. Nothing is copied.
-    pub(super) fn visit_shape_entries(&self, shape: u32, mut visit: impl FnMut(PropertyKey, u32)) {
+    pub(super) fn visit_shape_entries(&self, shape: ShapeId, mut visit: impl FnMut(PropertyKey, u32)) {
         if self.walk_shape_adds(shape, &mut visit).is_some() {
             return;
         }
@@ -153,8 +156,8 @@ impl Vm {
             visit(key, slot);
         }
     }
-    pub(super) fn shape_lookup_index(&self, shape: u32) -> &ShapeLookupIndex {
-        self.shapes[shape as usize]
+    pub(super) fn shape_lookup_index(&self, shape: ShapeId) -> &ShapeLookupIndex {
+        self.shapes[shape.index()]
             .lookup_index
             .get_or_init(|| Box::new(derive_shape_lookup_index(&self.shapes, shape)))
     }
@@ -284,20 +287,21 @@ impl ShapeTransition {
     }
 
     /// The attributes this transition gives `slot`, where it describes that slot.
-    fn slot_attributes(self, slot: usize) -> Option<ShapeAttributes> {
+    fn slot_attributes(self, slot: SlotIndex) -> Option<ShapeAttributes> {
+        let slot = slot.word();
         match self {
             Self::Descriptor {
                 slot: described,
                 attributes,
-            } if described as usize == slot => Some(attributes),
+            } if described == slot => Some(attributes),
             Self::Add {
                 slot: described,
                 attributes,
                 ..
-            } if described as usize == slot => Some(attributes.shape()),
+            } if described == slot => Some(attributes.shape()),
             Self::Delete {
                 slot: described, ..
-            } if described as usize == slot => Some(DEFAULT_SHAPE_ATTRIBUTES),
+            } if described == slot => Some(DEFAULT_SHAPE_ATTRIBUTES),
             _ => None,
         }
     }
@@ -309,13 +313,13 @@ impl Vm {
     /// one probe (`shape_slot_attributes`).
     pub(super) fn walked_shape_attribute(
         &self,
-        shape: u32,
-        slot: usize,
+        shape: ShapeId,
+        slot: SlotIndex,
     ) -> Option<ShapeAttributes> {
         let mut current = Some(shape);
         let mut distance = 0;
         while let Some(id) = current {
-            let entry = &self.shapes[id as usize];
+            let entry = &self.shapes[id.index()];
             if let Some(attributes) = entry.transition.slot_attributes(slot) {
                 if distance >= SHAPE_ATTRIBUTE_WALK_DISTANCE {
                     self.note_long_shape_walk(shape);

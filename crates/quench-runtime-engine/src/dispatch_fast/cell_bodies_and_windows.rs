@@ -3,7 +3,7 @@
 use super::*;
 use quench_runtime::staged::Concrete;
 use quench_runtime::staged::call_activation::step_entry_of;
-use crate::compiled::{EntryCall, EntryKind, EntrySite};
+use crate::compiled::{EntryCall, EntryPath, EntrySite};
 
 /// A plain call of `target`, of the running program, passed the `argc` values at `passed` (at
 /// most its parameters) and not completing its caller, whose entry cell holds a published body
@@ -33,9 +33,13 @@ pub(super) fn enter_cell_body_in_lane(
     begin_cell_leaf_in_lane(cx, target, window, this);
     let receiver = entered_receiver_in_lane(cx, own.binds_this(), receiver);
     // Only a body that names direct callees reads whether the run may make them (`BodyRun::direct_calls`).
-    let direct_calls = method.calls.binds_frames() && direct_calls_in_lane(cx);
-    let materialized =
-        direct_calls && matches!(method.calls, quench_runtime::vm::engine_types::BodyCalls::Direct(_));
+    let direct_calls = if method.calls.binds_frames() {
+        direct_calls_in_lane(cx)
+    } else {
+        crate::compiled::region_lend::CalleeEntries::Lane
+    };
+    let materialized = direct_calls == crate::compiled::region_lend::CalleeEntries::Direct
+        && matches!(method.calls, quench_runtime::vm::engine_types::BodyCalls::Direct(_));
     if materialized {
         super::leaf_calls::materialize_running_leaf_in_lane(cx);
     }
@@ -53,7 +57,7 @@ pub(super) fn enter_cell_body_in_lane(
         direct_calls,
         materialized,
     };
-    let exit = unsafe { vm(cx) }.run_lane_method(EntryKind::Cell, site, call);
+    let exit = unsafe { vm(cx) }.run_lane_method(EntryPath::Cell, site, call);
     let ended = cell_body_ended_in_lane(cx, window, own, target.function, method, exit);
     Some(ended)
 }
@@ -100,7 +104,6 @@ pub(super) fn cell_body_ended_in_lane(
             (*cx).callee_warming = false;
             vm(cx).lane_stack.values.set_top(window.0);
         }
-        record_end_in_lane(cx, own, method, exit);
         note_body_end_in_lane(cx, own, exit, |_| {});
         let (registers, next) = complete_leaf_in_lane(cx, value, CONTEXT_LEAF)
             .expect("the leaf runs until it completes or materializes");

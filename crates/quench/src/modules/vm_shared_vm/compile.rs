@@ -2,11 +2,13 @@
 //! function and its cache fields are copied onto it.
 use super::args::{
     is_undefined, kind, option, option_or, options_object, validate_buffer_source,
-    validate_import_callback, validate_int32, OPTIONS_INDEX,
+    validate_import_callback, OPTIONS_INDEX,
 };
 use crate::modules::contextify_shared_vm as contextify;
 use crate::modules::js::{arg, get, Context};
-use crate::modules::util_shared_vm::{argument_type_error, validate_boolean, validate_string};
+use crate::modules::util_shared_vm::{
+    argument_type_error, validate_boolean, validate_int32, validate_string,
+};
 use quench_runtime::{RootId, RootedError, ValueType};
 
 const DEFAULT_FUNCTION_FILENAME: &str = "";

@@ -1,28 +1,30 @@
 //! The facts the closed-world analyses carry: what a register holds, and which binding a write
 //! reaches.
 
-use crate::typed_ir::{Representation, Type};
+use crate::bytecode::Atom;
+use quench_edge::Lattice;
+use crate::typed_ir::{Rep, Type};
 
 /// A binding: a global name (by atom), or a slot of the environment or frame of `owner`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Key {
-    Global(u32),
+    Global(Atom),
     Slot {
         owner: u32,
         slot: u16,
     },
     /// The named property `atom` of any object: every store of that name, wherever it lands.
-    Member(u32),
+    Member(Atom),
     /// A method `atom` stored on class `class`'s static object (`instance: false`) or its prototype.
     MemberOn {
         class: u32,
         instance: bool,
-        atom: u32,
+        atom: Atom,
     },
     /// The value function `0` returns: every return it makes (`types`).
     Return(u32),
     /// The elements of the arrays field `0` holds: every indexed store through a read of that field (`types`).
-    Element(u32),
+    Element(Atom),
 }
 
 /// Where a register's value was read from, which the census follows to the closure it names.
@@ -31,9 +33,9 @@ pub(super) enum Origin {
     /// The value the binding held when the register was loaded from it.
     Binding(Key),
     /// The value of a named property `atom` read off some object (a method read before its call).
-    Member(u32),
+    Member(Atom),
     /// A property-key constant, by the atom its text interns to.
-    Atom(u32),
+    Atom(Atom),
     /// The `prototype` property of a function (`PrototypeBase`): the object its methods are stored
     /// on. Off a closure (`PrototypeBase::Closure`) it is the prototype of that class.
     Prototype(PrototypeBase),
@@ -44,7 +46,7 @@ pub(super) enum Origin {
     MemberOn {
         class: u32,
         instance: bool,
-        atom: u32,
+        atom: Atom,
         guess: bool,
     },
 }
@@ -108,18 +110,19 @@ pub(super) enum PrototypeBase {
     Binding(Key),
 }
 
-/// What a register is known to hold at a point: its type in the one fact lattice
-/// (`typed_ir::Type`: a closure's body, int32, Number, any value) and, when it was read from a
-/// binding or a named property, where from.
+/// What a register is known to hold at a point: its type in the edge's one fact lattice
+/// (`quench_edge::types::Type`: a closure's body, int32, Number, any value) and, when it was read from a
+/// binding or a named property, where from. `origin` and `class` are the closed-world analyses' own
+/// vocabulary (a register's source, the class of objects it may hold), not site observations (`SiteFact`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct Fact {
+pub(super) struct AotSlot {
     pub(super) ty: Type,
     pub(super) origin: Option<Origin>,
     /// The class of the objects it may hold (`Class`), joined with `ty`.
     pub(super) class: Class,
 }
 
-impl Fact {
+impl AotSlot {
     /// Any value, from nowhere the census follows.
     pub(super) const UNKNOWN: Self = Self {
         ty: Type::ANY,
@@ -159,7 +162,7 @@ impl Fact {
     }
 
     /// The property-key constant `atom`.
-    pub(super) const fn atom(atom: u32) -> Self {
+    pub(super) const fn atom(atom: Atom) -> Self {
         Self::from(Origin::Atom(atom))
     }
 
@@ -177,7 +180,7 @@ impl Fact {
 
     /// The value of field `atom` read off some object, of type `ty` holding objects of `class`
     /// (`types::Types::field`, `types::Types::class`).
-    pub(super) fn member(atom: u32, ty: Type, class: Class) -> Self {
+    pub(super) fn member(atom: Atom, ty: Type, class: Class) -> Self {
         Self {
             ty,
             origin: Some(Origin::Member(atom)),
@@ -187,7 +190,7 @@ impl Fact {
 
     /// The method `atom` read on class `class`'s static object (`instance: false`) or prototype,
     /// a guess where the class is the solve's (`Origin::MemberOn::guess`).
-    pub(super) const fn member_on(class: u32, instance: bool, atom: u32, guess: bool) -> Self {
+    pub(super) const fn member_on(class: u32, instance: bool, atom: Atom, guess: bool) -> Self {
         Self::from(Origin::MemberOn {
             class,
             instance,
@@ -214,7 +217,7 @@ impl Fact {
     }
 
     /// The atom `self` is the property-key constant of, if it is one.
-    pub(super) fn atom_key(self) -> Option<u32> {
+    pub(super) fn atom_key(self) -> Option<Atom> {
         match self.origin? {
             Origin::Atom(atom) => Some(atom),
             _ => None,
@@ -248,8 +251,8 @@ impl Fact {
     }
 
     /// The representation a register holding this fact at every point has.
-    pub(super) fn representation(self) -> Option<Representation> {
-        [Representation::Int32, Representation::Float64]
+    pub(super) fn representation(self) -> Option<Rep> {
+        [Rep::Int32, Rep::Float64]
             .into_iter()
             .find(|representation| representation.accepts(self.ty))
     }

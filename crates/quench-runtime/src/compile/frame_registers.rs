@@ -11,7 +11,7 @@ use super::rewrite::relocate;
 
 use crate::bytecode::initialization;
 use crate::bytecode::{
-    EvalBindingLocation, Function, ImmediateRole, Instr, InstructionField, Op, Operand,
+    Atom, EvalBindingLocation, Function, ImmediateRole, Instr, InstructionField, Op, Operand,
     REGISTER_MASK, REGISTER_MOVE, Register, Superinstruction, ThrownValueSlot, Traits,
     WITH_ENTER_BINDING, WideInstruction, the_op,
 };
@@ -44,8 +44,8 @@ pub(super) fn drop_unread_self_binding<'a>(
     let Some(slot) = function.self_binding_slot else {
         return;
     };
-    if function.is_generator
-        || function.is_async
+    if function.kind.is_generator()
+        || function.kind.is_async()
         || !function.plain_local_context_is_safe()
         || function.contains_with_statement(|atom| atom_name(atom) == Some(WITH_ENTER_BINDING))
     {
@@ -192,7 +192,7 @@ fn exclude_arguments_local<'a>(
     eligible: &mut crate::bitset::BitSet,
 ) {
     for (slot, atom) in function.local_atoms.iter().enumerate() {
-        if atom_name(*atom as usize) == Some(ARGUMENTS) {
+        if atom_name(atom.index()) == Some(ARGUMENTS) {
             eligible.remove(slot);
         }
     }
@@ -240,7 +240,7 @@ fn exclude_unpromotable_slots(
 /// resolve them.
 fn exclude_resolved_locals(
     function: &Function,
-    by_name: &mut Vec<u32>,
+    by_name: &mut Vec<Atom>,
     eligible: &mut crate::bitset::BitSet,
 ) {
     by_name.sort_unstable();
@@ -263,7 +263,14 @@ fn promotable_local_access(instruction: WideInstruction) -> bool {
     } else if op.traits().has(Traits::PLAIN_LOCAL_LOAD) {
         instruction.numeric_local_target().is_none()
             && instruction.numeric_local_store_target().is_none()
-            && WideInstruction::new(REGISTER_MOVE, instruction.a(), 0, 0, 0).result_flags_valid()
+            && WideInstruction::new(
+                REGISTER_MOVE,
+                instruction.a(),
+                0,
+                0,
+                0,
+            )
+            .result_flags_valid()
     } else {
         op.traits().has(Traits::PLAIN_LOCAL_STORE)
     }
@@ -280,7 +287,7 @@ fn number_promoted_slots(
     eligible: &crate::bitset::BitSet,
     scratch: &mut CompileScratch,
     registers: &mut Vec<Option<Register>>,
-) -> Register {
+) -> u16 {
     let uncovered = function.registers >= ROOT_MAP_REGISTERS;
     // A slot no instruction or handler names (a local compilation already promoted) needs no
     // register: nothing reads or writes it, and each register costs every activation a fill.
@@ -292,7 +299,7 @@ fn number_promoted_slots(
     registers.resize(eligible.len(), None);
     for (slot, register) in registers.iter_mut().enumerate() {
         if eligible.contains(slot) && accessed.contains(slot) && register_fits(next, uncovered) {
-            *register = Some(next);
+            *register = Some(Register::from_raw(next));
             next += 1;
         }
     }
@@ -319,7 +326,7 @@ fn mark_accessed_slots(function: &Function, accessed: &mut crate::bitset::BitSet
 
 /// Whether a promoted slot may take the register `next`: past the root map's width only when
 /// `uncovered`, and always within what an operand can name.
-fn register_fits(next: Register, uncovered: bool) -> bool {
+fn register_fits(next: u16, uncovered: bool) -> bool {
     (uncovered || next < ROOT_MAP_REGISTERS)
         && next <= Operand::PAYLOAD_MASK
         && next <= REGISTER_MASK
@@ -430,8 +437,24 @@ fn push_entry_loads(
         if let Some(target) = *target
             && !written_first.contains(slot)
         {
-            let load = WideInstruction::new(LOAD_CONST_OP, target, 0, 0, undefined_constant);
-            code.push(encode(load, Instr::new(NOP, 0, 0, 0, 0), wide));
+            let load = WideInstruction::new(
+                LOAD_CONST_OP,
+                target.raw(),
+                0,
+                0,
+                undefined_constant,
+            );
+            code.push(encode(
+                load,
+                Instr::new(
+                    NOP,
+                    0,
+                    0,
+                    0,
+                    0,
+                ),
+                wide,
+            ));
         }
     }
 }

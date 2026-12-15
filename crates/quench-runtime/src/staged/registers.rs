@@ -1,5 +1,6 @@
 //! A staged register window. The input type supplies its only external reads.
 use super::*;
+use quench_facts::fact_edge::{EdgeEvent, FactEdge};
 use crate::Value;
 use crate::bytecode::Operand;
 /// The fact the interpreter keeps about a register: how its word becomes a `Value`. A staged
@@ -38,7 +39,7 @@ pub(super) struct Registers<I, W = u64> {
     pub(super) inputs: I,
 }
 
-impl<S: NumericStage, I: Inputs<S>> Frame<S> for Registers<I, S::Word> {
+impl<S: NumericStage + ArenaStage, I: Inputs<S>> Frame<S> for Registers<I, S::Word> {
     type Fact = InterpreterFact;
     type Control = I::Control;
 
@@ -47,13 +48,13 @@ impl<S: NumericStage, I: Inputs<S>> Frame<S> for Registers<I, S::Word> {
     }
 
     fn read(&mut self, stage: &mut S, register: Register) -> S::Word {
-        let word = self.registers[usize::from(register)];
+        let word = self.registers[register.index()];
         self.inputs.observe(stage, word);
         word
     }
 
     fn write(&mut self, stage: &mut S, register: Register, value: S::Word, fact: Self::Fact) {
-        self.registers[usize::from(register)] = match fact {
+        self.registers[register.index()] = match fact {
             InterpreterFact::Value => value,
             InterpreterFact::Double => stage.box_number(Float64::of_row(value)),
         };
@@ -65,7 +66,7 @@ impl<S: NumericStage, I: Inputs<S>> Frame<S> for Registers<I, S::Word> {
     }
 
     fn define_this(&mut self, _stage: &mut S, destination: Register, this: S::Word) {
-        self.registers[usize::from(destination)] = this;
+        self.registers[destination.index()] = this;
     }
 
     fn constant(&mut self, stage: &mut S, constant: Constant) -> (S::Word, Self::Fact) {
@@ -91,14 +92,14 @@ impl<S: NumericStage, I: Inputs<S>> Frame<S> for Registers<I, S::Word> {
         (stage.select(condition, yes, no), InterpreterFact::Value)
     }
 }
-impl<S: NumericStage, I: Inputs<S>> GlobalFrame<S> for Registers<I, S::Word> {}
+impl<S: NumericStage + ArenaStage, I: Inputs<S>> GlobalFrame<S> for Registers<I, S::Word> {}
 
-impl<S: NumericStage, I: Inputs<S>> EnvironmentFrame<S> for Registers<I, S::Word> {}
-impl<S: NumericStage, I: Inputs<S>> crate::staged::HostStepFrame<S> for Registers<I, S::Word> {}
+impl<S: NumericStage + ArenaStage, I: Inputs<S>> EnvironmentFrame<S> for Registers<I, S::Word> {}
+impl<S: NumericStage + ArenaStage, I: Inputs<S>> crate::staged::HostStepFrame<S> for Registers<I, S::Word> {}
 
-impl<S: NumericStage, I: Inputs<S>> crate::staged::CallFrame<S> for Registers<I, S::Word> {}
+impl<S: NumericStage + ArenaStage, I: Inputs<S>> crate::staged::CallFrame<S> for Registers<I, S::Word> {}
 
-impl<S: NumericStage, I: Inputs<S>> PropertyFrame<S> for Registers<I, S::Word> {
+impl<S: NumericStage + ArenaStage, I: Inputs<S>> PropertyFrame<S> for Registers<I, S::Word> {
     type Plans = NoPlans;
 
     fn plans(&self) -> NoPlans {
@@ -106,9 +107,10 @@ impl<S: NumericStage, I: Inputs<S>> PropertyFrame<S> for Registers<I, S::Word> {
     }
 }
 
-impl<S: NumericStage, I: Inputs<S>> ElementFrame<S> for Registers<I, S::Word> {}
+impl<S: NumericStage + ArenaStage, I: Inputs<S>> ElementFrame<S> for Registers<I, S::Word> {}
 
-impl<S: NumericStage, I: Inputs<S>> ArithFrame<S> for Registers<I, S::Word> {
+impl<S: NumericStage + ArenaStage, I: Inputs<S>> ArithFrame<S> for Registers<I, S::Word> {
+    type Number = Proven<S::Word>;
     fn static_operands(&mut self, _: &mut S, operands: [Operand; 2]) -> Option<compare::PairFact> {
         self.inputs.pair(operands)
     }
@@ -152,15 +154,16 @@ impl<S: NumericStage, I: Inputs<S>> ArithFrame<S> for Registers<I, S::Word> {
     fn number_fact(&self) -> Self::Fact {
         InterpreterFact::Double
     }
-    fn prove_number(&mut self, stage: &mut S, register: Register, miss: S::Miss) -> Option<()> {
-        self.number_operand(stage, Operand::register(register), miss)
-            .map(|_| ())
+    fn prove_number(&mut self, stage: &mut S, register: Register, miss: S::Miss) -> Option<Self::Number> {
+        let word = self.read(stage, register);
+        Float64::guard(stage, word, miss, &FactEdge::at(EdgeEvent::Miss))?;
+        Some(Proven::of(word))
     }
     fn miss(&self) -> S::Miss {
         self.inputs.miss()
     }
 }
-impl<S: NumericStage, I: Inputs<S>> NumericFrame<S> for Registers<I, S::Word> where
+impl<S: NumericStage + ArenaStage, I: Inputs<S>> NumericFrame<S> for Registers<I, S::Word> where
     Self: AllocationFrame<S>
 {
 }

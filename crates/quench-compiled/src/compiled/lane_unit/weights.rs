@@ -106,7 +106,7 @@ impl Planner<'_, '_> {
         function_id: u32,
         function: &Function,
         budget: usize,
-    ) -> Plan {
+    ) -> SplicePlan {
         let surveys = budget != 0;
         let (registers, strict) = (u32::from(function.registers), function.strict);
         self.restart(

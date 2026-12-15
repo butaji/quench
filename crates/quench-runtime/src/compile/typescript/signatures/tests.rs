@@ -233,19 +233,22 @@ fn signatures_and_locals_survive_the_binary_round_trip() {
 fn named_parameter_types_reach_the_compiled_functions() {
     let source = "type N = number;\ninterface Point { x: number }\nfunction f(a: N) {}\nfunction g(p: Point) {}";
     let program = Engine::specialize_typescript(source, "named.cts").unwrap();
-    let declared = declared_of(source, "named.cts");
     let f = source.find("function f").unwrap() as u32;
     let g = source.find("function g").unwrap() as u32;
-    assert_eq!(declared.declared_parameter(f, 0), Some(bit(V::Number)));
-    let compiled = |start: u32| {
-        (0..program.function_count())
-            .filter_map(|index| program.function_get(index))
-            .find(|function| function.source_span.map(|span| span.start) == Some(start))
-            .map(|function| function.declared_parameters().to_vec())
-            .expect("the function is compiled")
-    };
-    assert_eq!(compiled(f), vec![bit(V::Number)]);
-    assert_eq!(compiled(g), vec![bit(V::Object) | bit(V::Function)]);
+    assert_eq!(compiled_parameters(&program, f), vec![bit(V::Number)]);
+    assert_eq!(
+        compiled_parameters(&program, g),
+        vec![bit(V::Object) | bit(V::Function)]
+    );
+}
+
+/// The declared language sets of the compiled function whose source span starts at `start`.
+fn compiled_parameters(program: &crate::ResidualProgram, start: u32) -> Vec<u16> {
+    (0..program.function_count())
+        .filter_map(|index| program.function_get(index))
+        .find(|function| function.source_span.map(|span| span.start) == Some(start))
+        .map(|function| function.declared_parameters().to_vec())
+        .expect("the function is compiled")
 }
 
 #[test]
@@ -265,13 +268,12 @@ fn interface_and_alias_parameters_declare_their_members() {
     );
     assert_eq!(declared.declared_member(f, 2, "anything"), None);
     // The language sets of the parameters: an interface admits objects and functions, an alias a plain object.
+    let program = Engine::specialize_typescript(source, "interfaces.cts").unwrap();
+    let parameters = compiled_parameters(&program, f);
+    assert_eq!(parameters[0], bit(V::Object) | bit(V::Function));
     assert_eq!(
-        declared.declared_parameter(f, 0),
-        Some(bit(V::Object) | bit(V::Function))
-    );
-    assert_eq!(
-        declared.declared_parameter(f, 1),
-        Some(crate::staged::value::language::OBJECT_PLAIN)
+        parameters[1],
+        crate::staged::value::language::OBJECT_PLAIN
     );
 }
 

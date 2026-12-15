@@ -1,4 +1,4 @@
-use crate::{Flags, Regex, Subject};
+use crate::{RegExpFlags, Regex, Subject};
 use std::ops::Range;
 
 /// A pattern, its flags, a subject and the ranges a global match of it finds, as Node's
@@ -17,7 +17,7 @@ fn subject(text: &str) -> Subject {
 /// The ranges of a global match of `pattern` over `text`, after checking that the searcher
 /// answers every start as `find_range_in_subject` does.
 fn global_ranges(pattern: &str, flags: &str, text: &str) -> Vec<Range<usize>> {
-    let regex = Regex::with_flags(pattern, Flags::from(flags)).unwrap();
+    let regex = Regex::with_flags(pattern, RegExpFlags::parse(flags).unwrap()).unwrap();
     let subject = subject(text);
     let searcher = regex.range_searcher(&subject);
     for start in 0..=subject.len() {
@@ -88,7 +88,7 @@ fn non_literal_range_searches_find_the_general_ranges() {
 #[test]
 fn literal_matches_answer_only_case_sensitive_ascii_runs() {
     let matches = |pattern: &str, flags: &str, text: &str| {
-        let regex = Regex::with_flags(pattern, Flags::from(flags)).unwrap();
+        let regex = Regex::with_flags(pattern, RegExpFlags::parse(flags).unwrap()).unwrap();
         let subject = subject(text);
         regex
             .range_searcher(&subject)

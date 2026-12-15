@@ -119,7 +119,13 @@ fn coalesce_moves(
 /// itself may have kept the register live upstream, so after one is dropped the live sets are
 /// derived anew and no span is coalesced on stale ones.
 fn drop_self_move(function: &mut BcFunction, target: usize, changed: &mut Vec<usize>) {
-    function.code[target] = Instr::new(NOP, 0, 0, 0, 0);
+    function.code[target] = Instr::new(
+        NOP,
+        0,
+        0,
+        0,
+        0,
+    );
     changed.push(target);
 }
 
@@ -192,7 +198,13 @@ fn coalesce_move(
     let mut retargeted = function.code[producer];
     retargeted.set_result_register(destination);
     function.code[producer] = retargeted;
-    function.code[target] = Instr::new(NOP, 0, 0, 0, 0);
+    function.code[target] = Instr::new(
+        NOP,
+        0,
+        0,
+        0,
+        0,
+    );
     let span = CoalescedSpan {
         producer,
         target,

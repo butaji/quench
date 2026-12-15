@@ -1,8 +1,8 @@
 //! Binding times as types. A value known when the code is built is `Static`; one known while a dependency holds is
 //! `Stable`; anything else is `Dyn`. Lifting goes down freely (`Static` to `Stable` to `Dyn`). Promotion goes up only
-//! through a `Proven` fact, which only an edge makes: there is no `From<Dyn<T>>` for `Static<T>` or `Stable<T, D>`.
+//! through a `Proven` fact, which only an edge's prover (`quench_edge::prove_*`) makes: there is no `From<Dyn<T>>` for `Static<T>` or `Stable<T, D>`.
 
-use core::marker::PhantomData;
+pub use quench_edge::{Fact, Proven, ShapeId, SpaceId};
 
 /// A value fixed when the code is built: a specializer folds it into the residual.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -27,18 +27,94 @@ pub trait Dependency: Copy {
     fn id(self) -> u64;
 }
 
-/// An owner space: one kind of dependency, whose owners are dense numbers within it (`Dep::owner`). The fixed spaces
-/// are named here; the runtime names its own owner spaces, numbered from 3, where it defines them.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct Space(pub u8);
+/// An owner space: one kind of dependency, whose owners are dense numbers within it (`Dep::owner`). Every space of
+/// the thread is named in `spaces` once: the fixed ones, then the runtime's owner spaces, numbered from 3.
+pub type Space = SpaceId;
 
-impl Space {
+/// The owner spaces of the thread. The table is a fixed edge: its numbers are the spaces' identities, decoded here
+/// with `Space::from_raw` because they are constants, not minted at run time.
+pub mod spaces {
+    use super::Space;
+
     /// The program-wide facts (`Global`).
-    pub const GLOBAL: Space = Space(0);
+    pub const GLOBAL: Space = Space::from_raw(0);
     /// A shape: its field offsets and forms, and its departures.
-    pub const SHAPE: Space = Space(1);
+    pub const SHAPE: Space = Space::from_raw(1);
     /// A prototype object's identity and contents.
-    pub const PROTOTYPE: Space = Space(2);
+    pub const PROTOTYPE: Space = Space::from_raw(2);
+    /// A slot owner's type (`ValueArena::slot_owner`), retired by a write that widens it.
+    pub const SLOT: Space = Space::from_raw(3);
+    /// A heap subject's layout (`heap::Dependencies`), retired by a change of the subject.
+    pub const LAYOUT: Space = Space::from_raw(4);
+    /// A program's written-once root constants (`ProgramStore::record_root_constants`), by program.
+    pub const ROOT_CONSTANT: Space = Space::from_raw(5);
+    /// A global table's cell, by index (`heap::cell::global_values`): a slot, and a binding apart.
+    pub const GLOBAL_SLOT: Space = Space::from_raw(6);
+    pub const GLOBAL_BINDING: Space = Space::from_raw(7);
+    /// A global table's object layout, by table.
+    pub const GLOBAL_LAYOUT: Space = Space::from_raw(8);
+    /// The lane's trusted `this` (`heap::this_holders`): one owner.
+    pub const THIS_HOLDER: Space = Space::from_raw(9);
+    /// The typed views held (`heap::view_holders`): one owner.
+    pub const VIEW_HOLDER: Space = Space::from_raw(10);
+    /// A prototype's values, by holder shape (`heap::cell::prototype_values`).
+    pub const PROTOTYPE_VALUE: Space = Space::from_raw(11);
+    /// Code whose prototype chain names no subject: one owner (`prototype_values`).
+    pub const PROTOTYPE_LAYOUT: Space = Space::from_raw(12);
+    /// A site's operand feedback, by the site's owner (`SpecializedRegion::site_owner`), unique across the thread's
+    /// views: a feedback byte gaining a bit retires the code that read it (`retire_site_feedback`).
+    pub const SITE_FEEDBACK: Space = Space::from_raw(13);
+    /// A field cache site's shape set (`Vm::field_cache_index`, unique across the VM), by its lattice step: the code that
+    /// read the site's set retires when the set steps up a rung (`retire_field_cache`).
+    pub const FIELD_CACHE: Space = Space::from_raw(14);
+    /// An intact-intrinsic fuse's proof, by fuse (`IntactFuse`): the code that rests on the proof retires when the fuse
+    /// pops, drops, changes layout, or is proved for another holder (`retire_fuse`).
+    pub const FUSE: Space = Space::from_raw(15);
+    /// The for-in states' valid flags, by the one owner 0: retired when a collection finishes (`vm::for_in_valid::collected`).
+    pub const FOR_IN_GC: Space = Space::from_raw(16);
+    /// An element store row's proof that its records keep ordinary elements (`Heap::holds_ordinary_elements`): one
+    /// owner, retired by every edge that breaks the fact (`retire_integrity`).
+    pub const INTEGRITY: Space = Space::from_raw(17);
+    /// A call site's argument observation, by the site's dense owner (`Specializations::call_site_dependency`): a widened
+    /// observation retires every body and link that planned its kinds (`Vm::observe_call_arguments`).
+    pub const CALL_ARGUMENTS: Space = Space::from_raw(18);
+    /// The heap's finished collections, one owner (`retire_collection`): every cache that was valid for the collection
+    /// count it read at its fill retires here.
+    pub const COLLECTION: Space = Space::from_raw(21);
+    /// The field cache table's mapping, one owner (`retire_field_table`): every pointer into it retires when the table
+    /// grows or is replaced.
+    pub const FIELD_TABLE: Space = Space::from_raw(19);
+    /// A heap subject's chain cells (`heap::Dependencies::chain_cell`), by subject: a change to the subject retires the
+    /// cells of the chains through it, and `retire_cells` retires them all.
+    pub const CHAIN_CELL: Space = Space::from_raw(20);
+}
+
+/// A property slot: the index of a property in an object's property storage, as shape lookup returns it. Register,
+/// frame and environment slots are other families and keep their own types.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[repr(transparent)]
+pub struct SlotIndex(u32);
+
+impl SlotIndex {
+    /// The slot a stored word names (a record's word, a staged word).
+    #[inline]
+    pub const fn from_word(word: u32) -> Self {
+        Self(word)
+    }
+    /// The slot at `index` of a property storage; a storage holds fewer than `u32::MAX` slots.
+    pub fn from_usize(index: usize) -> Self {
+        Self(u32::try_from(index).expect("property slot exceeds u32"))
+    }
+    /// This slot as an index into a property storage.
+    #[inline]
+    pub const fn index(self) -> usize {
+        self.0 as usize
+    }
+    /// The word a record stores for this slot.
+    #[inline]
+    pub const fn word(self) -> u32 {
+        self.0
+    }
 }
 
 /// A dependency as the registry names it: the concrete `Dependency` snapshots and registries share. Its space is part
@@ -82,19 +158,20 @@ impl Dep {
     /// The dependency at `owner` of `space`: owners are dense within their space, so a registry keeps one flat table
     /// per space.
     pub const fn owner(space: Space, owner: u32) -> Self {
-        Self((space.0 as u64) << 32 | owner as u64)
+        Self((space.raw() as u64) << 32 | owner as u64)
     }
     pub const fn global(fact: Global) -> Self {
-        Self::owner(Space::GLOBAL, fact as u32)
+        Self::owner(spaces::GLOBAL, fact as u32)
     }
-    pub const fn shape(id: u32) -> Self {
-        Self::owner(Space::SHAPE, id)
+    pub const fn shape(id: ShapeId) -> Self {
+        Self::owner(spaces::SHAPE, id.raw())
     }
     pub const fn prototype(id: u32) -> Self {
-        Self::owner(Space::PROTOTYPE, id)
+        Self::owner(spaces::PROTOTYPE, id)
     }
+    /// The space of this dependency: the high word of the packed id `owner` builds.
     pub const fn space(self) -> Space {
-        Space((self.0 >> 32) as u8)
+        Space::from_raw((self.0 >> 32) as u32)
     }
     /// The owner's number within its space.
     pub const fn index(self) -> u32 {
@@ -135,12 +212,12 @@ impl Stamp {
     }
 }
 
-/// Keys and live entries keep one dependency inline. Group storage preserves the
+/// Keys, entries and snapshots keep one stamp or proof inline. Group storage preserves the
 /// producer's order, since only key construction requests canonical set order.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub(crate) enum Evidence {
-    One(Stamp),
-    Group(Box<[Stamp]>),
+pub(crate) enum Evidence<T = Stamp> {
+    One(T),
+    Group(Box<[T]>),
 }
 
 impl Evidence {
@@ -150,11 +227,13 @@ impl Evidence {
             _ => Self::Group(stamps.into_owned().into_boxed_slice()),
         }
     }
+}
 
-    pub(crate) fn stamps(&self) -> &[Stamp] {
+impl<T> Evidence<T> {
+    pub(crate) fn as_slice(&self) -> &[T] {
         match self {
-            Self::One(stamp) => std::slice::from_ref(stamp),
-            Self::Group(stamps) => stamps,
+            Self::One(item) => std::slice::from_ref(item),
+            Self::Group(items) => items,
         }
     }
 }
@@ -181,6 +260,11 @@ impl<T, D: Dependency> Stable<T, D> {
     pub fn generation(&self) -> Generation {
         self.generation
     }
+    /// A value fixed while `dependency` holds, taken from a proof: its value is the subject the edge checked, so a
+    /// `Dyn` becomes `Stable` only with the proof that it holds. The proof is consumed.
+    pub fn proved<F: Fact<Subject = T>>(proof: Proven<F>, dependency: D, generation: Generation) -> Self {
+        Self { value: proof.into_subject(), dependency, generation }
+    }
 }
 
 /// A value known only when the code runs: a residual computes it.
@@ -200,81 +284,17 @@ impl<T> Dyn<T> {
     }
 }
 
-/// A fact about a subject: a type, a shape, a range. Checking it is the edge's job, once.
-pub trait Fact: Copy {
-    type Subject;
-    /// Whether `subject` has this fact; run only by `Edge::check`.
-    fn holds(self, subject: &Self::Subject) -> bool;
-}
-
-/// The point where a fact is checked: an entry, a mutation, a call boundary. Facts proven here travel with values.
-pub struct Edge<'edge> {
-    _scope: PhantomData<&'edge mut ()>,
-}
-
-impl<'edge> Edge<'edge> {
-    /// Runs `body` with an edge: the proofs it makes cannot leave it (`'edge`).
-    pub fn scope<R>(body: impl for<'e> FnOnce(&Edge<'e>) -> R) -> R {
-        body(&Edge { _scope: PhantomData })
-    }
-    /// Promote exactly the subject checked at this edge. The proof can also
-    /// enter a snapshot, but cannot be reused to promote a different value.
-    pub fn promote<F: Fact, D: Dependency>(
-        &self,
-        fact: F,
-        value: Dyn<F::Subject>,
-        dependency: D,
-        generation: Generation,
-    ) -> Result<(Stable<F::Subject, D>, Proven<'edge, F>), Dyn<F::Subject>> {
-        let Some(proof) = self.check(fact, value.get()) else {
-            return Err(value);
-        };
-        Ok((Stable { value: value.0, dependency, generation }, proof))
-    }
-
-    /// Checks `fact` of `subject` here, once: the proof is the only way to promote the subject's binding time.
-    pub fn check<F: Fact>(&self, fact: F, subject: &F::Subject) -> Option<Proven<'edge, F>> {
-        fact.holds(subject).then_some(Proven { fact, _edge: PhantomData })
-    }
-}
-
-/// A fact an edge proved. It has no public constructor: holding one is the proof.
-#[derive(Clone, Copy)]
-pub struct Proven<'edge, F: Fact> {
-    fact: F,
-    _edge: PhantomData<&'edge ()>,
-}
-
-impl<F: Fact> Proven<'_, F> {
-    pub fn fact(&self) -> F {
-        self.fact
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[derive(Clone, Copy)]
-    struct Int32;
-    impl Fact for Int32 {
-        type Subject = f64;
-        fn holds(self, subject: &f64) -> bool {
-            f64::from(*subject as i32) == *subject
-        }
-    }
+    use quench_edge::{Observed, SiteFact, prove_site};
 
     #[test]
-    fn promotion_needs_an_edge_proof() {
-        Edge::scope(|edge| {
-            let value = Dyn::new(3.0);
-            let (stable, _) = edge.promote(Int32, value, Dep::owner(Space(9), 7), Generation::INITIAL)
-                .expect("3 is an int32");
-            assert_eq!(*stable.get(), 3.0);
-            assert_eq!(stable.dependency(), Dep::owner(Space(9), 7));
-            assert_eq!(stable.generation(), Generation::INITIAL);
-            let rejected = edge.promote(Int32, Dyn::new(0.5), Dep::owner(Space(9), 7), Generation::INITIAL);
-            assert_eq!(*rejected.err().expect("fraction").get(), 0.5);
-        });
+    fn a_stable_value_is_the_subject_its_proof_holds_of() {
+        let dep = Dep::owner(Space::from_raw(9), 7);
+        let proof = prove_site(SiteFact::Target(7), Observed::Target(7)).expect("target 7 is 7");
+        let stable = Stable::proved(proof, dep, Generation::INITIAL);
+        assert_eq!(*stable.get(), Observed::Target(7));
+        assert!(prove_site(SiteFact::Target(7), Observed::Target(8)).is_none());
     }
 }

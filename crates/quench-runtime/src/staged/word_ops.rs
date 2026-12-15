@@ -59,45 +59,9 @@ macro_rules! word_stage_ops {
         fn load_table(&mut self, at: Access, address: u64) -> u64 {
             self.load_u64(at, address, 0)
         }
-        #[inline(always)]
-        fn load_i8(&mut self, _at: Access, base: u64, offset: i32) -> u64 {
-            u64::from(self.read::<i8>(base, offset) as i32 as u32)
-        }
-        #[inline(always)]
-        fn load_i16(&mut self, _at: Access, base: u64, offset: i32) -> u64 {
-            u64::from(self.read::<i16>(base, offset) as i32 as u32)
-        }
-        #[inline(always)]
-        fn load_i32(&mut self, _at: Access, base: u64, offset: i32) -> u64 {
-            u64::from(self.read::<u32>(base, offset))
-        }
-        #[inline(always)]
-        fn load_f32(&mut self, _at: Access, base: u64, offset: i32) -> u64 {
-            u64::from(self.read::<u32>(base, offset))
-        }
-        #[inline(always)]
-        fn load_f64(&mut self, _at: Access, base: u64, offset: i32) -> u64 {
-            self.read::<u64>(base, offset)
-        }
         #[inline]
         fn f64_from_bits(&mut self, bits: u64) -> u64 {
             bits
-        }
-        #[inline(always)]
-        fn store_u8(&mut self, _at: Access, base: u64, offset: i32, value: u64) {
-            self.write(base, offset, value as u8)
-        }
-        #[inline(always)]
-        fn store_u16(&mut self, _at: Access, base: u64, offset: i32, value: u64) {
-            self.write(base, offset, value as u16)
-        }
-        #[inline(always)]
-        fn store_f32(&mut self, _at: Access, base: u64, offset: i32, value: u64) {
-            self.write(base, offset, value as u32)
-        }
-        #[inline(always)]
-        fn store_f64(&mut self, _at: Access, base: u64, offset: i32, value: u64) {
-            self.write(base, offset, value)
         }
         #[inline(always)]
         fn choose(

@@ -12,8 +12,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
         let id = if self.free_word != 0 {
             self.take_free_word_id()
         } else if self.free_cursor == 0
-            && self.is_reserved()
-            && (self.next_id as usize) < self.reserved
+            && (self.next_id as usize) < self.capacity()
             && Self::split_id(self.next_id).0 < self.blocks.len()
         {
             let id = self.next_id;
@@ -36,8 +35,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
         let id = if self.free_word != 0 {
             self.take_free_word_id()
         } else if self.free_cursor == 0
-            && self.is_reserved()
-            && (self.next_id as usize) < self.reserved
+            && (self.next_id as usize) < self.capacity()
             && Self::split_id(self.next_id).0 < self.blocks.len()
         {
             let id = self.next_id;
@@ -56,7 +54,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
 
     #[inline(always)]
     pub(in crate::heap) fn record_ptr(&mut self, id: RecordId) -> *mut T {
-        unsafe { self.base.as_ptr().add(id as usize).cast::<T>() }
+        unsafe { self.base().add(id as usize).cast::<T>() }
     }
 
     #[inline(always)]
@@ -67,8 +65,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
         // SAFETY: the occupancy bit claims this previously uninitialized id, in the reserved
         // range (a free word and a block exist only after reservation).
         unsafe {
-            self.base
-                .as_ptr()
+            self.base()
                 .add(id as usize)
                 .write(MaybeUninit::new(value));
         };
@@ -79,7 +76,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     /// allocation, with no occupancy write (the refill occupied the run). `None` once spent.
     #[inline(always)]
     pub(in crate::heap) fn cursor_take(&mut self) -> Option<RecordId> {
-        let mut stage = crate::staged::Concrete::new(core::ptr::null());
+        let mut stage = crate::staged::Concrete::new();
         crate::staged::bump::cursor_take(&mut stage, (&raw mut self.cursor) as u64, ())
             .map(|id| id as RecordId)
     }
@@ -99,11 +96,11 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
             return None;
         }
         let start = self.next_id as usize;
-        if start >= self.reserved {
+        if start >= self.capacity() {
             return None;
         }
         let (block_index, first) = Self::split_id(self.next_id);
-        let end = ((block_index + 1) * RECORDS_PER_BLOCK).min(self.reserved);
+        let end = ((block_index + 1) * RECORDS_PER_BLOCK).min(self.capacity());
         self.add_blocks_through(block_index);
         let run = end - start;
         self.blocks[block_index].set_occupancy_range(first, first + run, true);
@@ -190,7 +187,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
         let bit = OCCUPANCY_WORD_BITS - 1 - self.free_word.leading_zeros() as usize;
         let mask = 1_u64 << bit;
         self.free_word &= !mask;
-        prefetch::next_free_record(self.base.as_ptr(), self.free_word_base, self.free_word);
+        prefetch::next_free_record(self.base(), self.free_word_base, self.free_word);
         // SAFETY: `free_word_occupied` names the occupancy word the nonzero free word came from,
         // in a block that has not moved since (see the field).
         let word = unsafe { &mut *self.free_word_occupied };
@@ -216,7 +213,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
             self.next_id = (HOLE_SPAN_FACTOR * HOLE) as RecordId;
         }
         let id = self.next_id;
-        if id as usize >= self.reserved {
+        if id as usize >= self.capacity() {
             return None;
         }
         // The id after the last one a space may hold; `CAPACITY` is below `u32::MAX`, so it fits.
@@ -309,7 +306,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
             "live slot names an initialized record"
         );
         // SAFETY: guaranteed by the caller's live-slot invariant.
-        unsafe { (*self.base.as_ptr().add(id as usize)).assume_init_ref() }
+        unsafe { (*self.base().add(id as usize)).assume_init_ref() }
     }
 
     /// # Safety

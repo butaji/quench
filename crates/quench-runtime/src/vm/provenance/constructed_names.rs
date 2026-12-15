@@ -1,13 +1,15 @@
 //! Constructed names: what a construction by a constructor names the object it makes.
+
 use super::*;
+use quench_edge::ShapeId;
 
 impl Vm {
     fn constructed_shape(
         &mut self,
-        shape: u32,
+        shape: ShapeId,
         constructor: Value,
         new_target_is_base: bool,
-    ) -> u32 {
+    ) -> ShapeId {
         let entry = ConstructedShape {
             shape,
             constructor,
@@ -29,10 +31,10 @@ impl Vm {
 
     fn derive_constructed_shape(
         &mut self,
-        shape: u32,
+        shape: ShapeId,
         constructor: Value,
         new_target_is_base: bool,
-    ) -> u32 {
+    ) -> ShapeId {
         if self.original_function_name(constructor).is_none()
             || shape_names(&self.shapes, shape).1 == Some((constructor, new_target_is_base))
         {
@@ -51,7 +53,7 @@ impl Vm {
     /// runs (`capture_constructed_name`, `new.target` the constructor itself): an ahead image's
     /// shape recipe of a constructed object starts there (`aot_image::symbols::shape`).
     #[inline]
-    pub fn constructed_root_shape(&mut self, shape: u32, constructor: Value) -> u32 {
+    pub fn constructed_root_shape(&mut self, shape: ShapeId, constructor: Value) -> ShapeId {
         self.constructed_shape(shape, constructor, true)
     }
 
@@ -87,7 +89,7 @@ impl Vm {
             FunctionKind::User(program, id) => {
                 let program = self.programs.get(program)?;
                 let function = program.functions.get(id as usize)?.header();
-                Native::function_constructor(function.is_async, function.is_generator)
+                Native::function_constructor(function.kind.is_async(), function.kind.is_generator())
             }
             FunctionKind::Native(Native::FunctionBoundCall) => return None,
             FunctionKind::Native(_) => Native::Function,

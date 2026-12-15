@@ -6,6 +6,7 @@
 //! through the shared entry ABI, so a register that holds no Number there leaves with
 //! `LaneExit::Entry` and the interpreter resumes at the PC.
 
+use super::arg_facts::ArgFacts;
 use super::link::Target;
 use super::*;
 #[allow(unused_imports)]
@@ -123,14 +124,10 @@ pub fn resume_stubs(
             !planned[row as usize].stencil.code.is_empty() || !planned[row as usize].pre.is_empty()
         })
         // A row a body-established receiver proof reaches stands on the access that proved it, which a resume skips.
-        // An entry-seeded proof is re-established by `entry_rows`, which runs every declared guard (`layout.guards`).
+        // An entry-seeded proof stands on the caller's key (`declared::entry_guards`), which the activation keeps.
         .filter(|&&(_, row)| !layout.relies.contains(row as usize))
         .map(|&(pc, row)| {
-            let rows = entry_rows(
-                layout,
-                &layout.webs.live_at(&layout.span, row),
-                row as usize,
-            )?;
+            let rows = entry_rows(layout, &layout.webs.live_at(&layout.span, row), row as usize, ArgFacts::UNKNOWN)?;
             Ok(Stub {
                 pc,
                 rows,

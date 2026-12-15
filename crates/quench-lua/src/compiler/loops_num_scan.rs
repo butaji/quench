@@ -36,8 +36,34 @@ pub(super) fn signed_int_literal(expr: &Expr) -> Option<i64> {
             ..
         } => match peel_parens(expr) {
             Expr::Int(v, _) => v.checked_neg(),
-            _ => None,
+            Expr::Nil(..)
+            | Expr::Bool(..)
+            | Expr::Float(..)
+            | Expr::Str(..)
+            | Expr::Vararg(..)
+            | Expr::Name(..)
+            | Expr::Paren(..)
+            | Expr::Unary { .. }
+            | Expr::Binary { .. }
+            | Expr::Table { .. }
+            | Expr::Function(..)
+            | Expr::Call(..)
+            | Expr::Field { .. }
+            | Expr::Index { .. } => None,
         },
-        _ => None,
+        Expr::Nil(..)
+        | Expr::Bool(..)
+        | Expr::Float(..)
+        | Expr::Str(..)
+        | Expr::Vararg(..)
+        | Expr::Name(..)
+        | Expr::Paren(..)
+        | Expr::Unary { .. }
+        | Expr::Binary { .. }
+        | Expr::Table { .. }
+        | Expr::Function(..)
+        | Expr::Call(..)
+        | Expr::Field { .. }
+        | Expr::Index { .. } => None,
     }
 }

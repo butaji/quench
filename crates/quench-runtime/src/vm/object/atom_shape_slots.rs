@@ -1,12 +1,15 @@
 //! Atom class facts, shape slot lookups and slot attributes.
 
+use quench_rows::SlotIndex;
+
 use super::*;
+use quench_edge::ShapeId;
 
 impl Vm {
     /// Name-derived property classes, computed from the atom text once per atom.
     #[inline(always)]
     pub fn atom_class(&self, atom: Atom) -> AtomClass {
-        let known = AtomClass(self.atom.classes[atom as usize].get());
+        let known = AtomClass(self.atom.classes[atom.index()].get());
         if known.contains(AtomClass::DERIVED) {
             return known;
         }
@@ -45,7 +48,7 @@ impl Vm {
         if name.contains(crate::bytecode::SELF_BINDING_MARKER) {
             bits |= AtomClass::SELF_BINDING;
         }
-        self.atom.classes[atom as usize].set(bits);
+        self.atom.classes[atom.index()].set(bits);
         AtomClass(bits)
     }
 
@@ -55,45 +58,50 @@ impl Vm {
     }
 
     #[inline(always)]
-    pub fn shape_slot(&self, shape: u32, atom: Atom) -> Option<usize> {
+    pub fn shape_slot(&self, shape: ShapeId, atom: Atom) -> Option<SlotIndex> {
         self.property_shape_slot(shape, PropertyKey::string(atom))
     }
     #[quench_macros::test_visible]
     #[inline(always)]
-    pub(in crate::vm) fn property_shape_slot(&self, shape: u32, key: PropertyKey) -> Option<usize> {
+    pub(in crate::vm) fn property_shape_slot(
+        &self,
+        shape: ShapeId,
+        key: PropertyKey,
+    ) -> Option<SlotIndex> {
         // A shape's lookup index, once it has one, is the home of its key -> slot facts; the
         // memo stands in only for index-less shapes, so a wide object's keys never evict them.
-        let entry = &self.shapes[shape as usize];
+        let entry = &self.shapes[shape.index()];
         if let Some(index) = entry.lookup_index.get() {
-            return index.slot(key).map(|slot| slot as usize);
+            return index.slot(key).map(SlotIndex::from_word);
         }
         if entry.is_dictionary() {
             return self
                 .shape_lookup_index(shape)
                 .slot(key)
-                .map(|slot| slot as usize);
+                .map(SlotIndex::from_word);
         }
         if let Some(slot) = self.shape.slot_memo.get(shape, key) {
-            return slot.map(|slot| slot as usize);
+            return slot.map(SlotIndex::from_word);
         }
         let slot = self.walked_property_shape_slot(shape, key);
-        // A slot past u32 is never memoized; it is walked again.
-        if let Ok(recorded) = slot.map(u32::try_from).transpose() {
-            self.shape.slot_memo.record(shape, key, recorded);
-        }
+        self.shape.slot_memo.record(shape, key, slot.map(SlotIndex::word));
         slot
     }
     /// `property_shape_slot` of a non-dictionary shape, from its lookup index or its chain.
-    pub(super) fn walked_property_shape_slot(&self, shape: u32, key: PropertyKey) -> Option<usize> {
-        if let Some(index) = self.shapes[shape as usize].lookup_index.get() {
-            return index.slot(key).map(|slot| slot as usize);
+    pub(super) fn walked_property_shape_slot(
+        &self,
+        shape: ShapeId,
+        key: PropertyKey,
+    ) -> Option<SlotIndex> {
+        if let Some(index) = self.shapes[shape.index()].lookup_index.get() {
+            return index.slot(key).map(SlotIndex::from_word);
         }
         // A key is only ever added to a shape that lacks it (`transition_data_property_shape`),
         // so a recorded add of `key` proves its absence without the walk. Objects that build
         // the same wide layout one key at a time (`__importStar`, decoded records) ask exactly
         // this on every intermediate shape; walking would also earn each of those shapes a
         // lookup index the size of its chain.
-        if self.shapes[shape as usize].storage_len() >= SHAPE_INDEX_WALK_DISTANCE
+        if self.shapes[shape.index()].storage_len() >= SHAPE_INDEX_WALK_DISTANCE
             && self
                 .shape
                 .transitions
@@ -116,20 +124,24 @@ impl Vm {
     /// Walks the transitions from `shape` back to the one that added or deleted `key`: the slot it
     /// added (`None` for a delete, or no transition for the key), and how many transitions the walk
     /// passed.
-    fn walk_shape_chain_for_key(&self, shape: u32, key: PropertyKey) -> (Option<usize>, usize) {
+    fn walk_shape_chain_for_key(
+        &self,
+        shape: ShapeId,
+        key: PropertyKey,
+    ) -> (Option<SlotIndex>, usize) {
         let mut current = Some(shape);
         let mut distance = 0;
         let slot = loop {
             let Some(id) = current else {
                 break None;
             };
-            let shape = &self.shapes[id as usize];
+            let shape = &self.shapes[id.index()];
             match shape.transition {
                 ShapeTransition::Add {
                     key: candidate,
                     slot,
                     ..
-                } if candidate == key => break Some(slot as usize),
+                } if candidate == key => break Some(SlotIndex::from_word(slot)),
                 ShapeTransition::Delete { key: candidate, .. } if candidate == key => break None,
                 ShapeTransition::FunctionName { .. }
                 | ShapeTransition::FunctionNameReconfigured
@@ -152,8 +164,8 @@ impl Vm {
     /// `SHAPE_INDEX_LONG_WALKS` walks of at least that order already ran, so
     /// index memory stays proportional to walking work already spent.
     #[cold] // AUDIT(TOD-2538 #68) open work order (do it, then delete this comment; never delete it unfixed): delete this walk heuristic; slot indexes are built at shape creation, so no walk is counted or indexed here.
-    pub(in crate::vm) fn note_long_shape_walk(&self, shape: u32) {
-        let entry = &self.shapes[shape as usize];
+    pub(in crate::vm) fn note_long_shape_walk(&self, shape: ShapeId) {
+        let entry = &self.shapes[shape.index()];
         let walks = entry.long_walks() + 1;
         if walks < SHAPE_INDEX_LONG_WALKS {
             entry.set_long_walks(walks);
@@ -167,7 +179,7 @@ impl Vm {
         &self,
         object: Value,
         key: PropertyKey,
-    ) -> Option<(u32, usize)> {
+    ) -> Option<(ShapeId, SlotIndex)> {
         let shape = self.object_data(object)?.shape();
         Some((shape, self.property_shape_slot(shape, key)?))
     }
@@ -176,19 +188,19 @@ impl Vm {
     pub(in crate::vm) fn slot_attributes(
         &self,
         object: &Object,
-        slot: usize,
+        slot: SlotIndex,
     ) -> Option<PropertyAttributes> {
         let attributes = self.shape_slot_attributes(object.shape(), slot)?;
         Some(attributes.attributes(&self.shape.accessors, || {
-            self.slot_held_accessors(self.heap.property_get(object, slot))
+            self.slot_held_accessors(self.heap.property_get(object, slot.index()))
         }))
     }
     /// Whether a raw slot read of an object whose shape chain made an accessor with a setter
     /// (`ShapeFacts::ACCESSOR_PAIRS`) met a pair cell (`SLOT_ACCESSOR_PAIR`) rather than a
     /// value: only such a slot holds one, and a value's tag rules out most others at once.
     #[inline(always)]
-    pub(in crate::vm) fn is_accessor_pair(&self, shape: u32, value: Value) -> bool {
-        self.shapes[shape as usize].facts.accessor_pairs()
+    pub(in crate::vm) fn is_accessor_pair(&self, shape: ShapeId, value: Value) -> bool {
+        self.shapes[shape.index()].facts.accessor_pairs()
             && matches!(
                 value.heap_reference(),
                 Some(crate::value::HeapReference::LegacySlot(_))
@@ -229,10 +241,10 @@ impl Vm {
     }
     /// `object`'s data value at `slot`, as a raw read sees it: `undefined` for an accessor,
     /// whose slot holds its getter or nothing.
-    pub(in crate::vm) fn slot_data_value(&self, object: &Object, slot: usize) -> Option<Value> {
-        let value = self.heap.property_get(object, slot)?;
+    pub(in crate::vm) fn slot_data_value(&self, object: &Object, slot: SlotIndex) -> Option<Value> {
+        let value = self.heap.property_get(object, slot.index())?;
         let shape = object.shape();
-        if self.shapes[shape as usize].facts.slot_getters()
+        if self.shapes[shape.index()].facts.slot_getters()
             && self
                 .shape_slot_attributes(shape, slot)
                 .is_some_and(ShapeAttributes::slot_getter)
@@ -244,15 +256,15 @@ impl Vm {
     }
     pub(in crate::vm) fn shape_slot_attributes(
         &self,
-        shape: u32,
-        slot: usize,
+        shape: ShapeId,
+        slot: SlotIndex,
     ) -> Option<ShapeAttributes> {
-        if let Some(index) = self.shapes[shape as usize].lookup_index.get() {
-            return Some(index.stored_attributes(slot as u32));
+        if let Some(index) = self.shapes[shape.index()].lookup_index.get() {
+            return Some(index.stored_attributes(slot.word()));
         }
-        let layout = &self.shapes[shape as usize];
+        let layout = &self.shapes[shape.index()];
         if layout.facts.default_attributes() && !self.shape_is_dictionary(shape) {
-            return (slot < layout.storage_len()).then_some(DEFAULT_SHAPE_ATTRIBUTES);
+            return (slot.index() < layout.storage_len()).then_some(DEFAULT_SHAPE_ATTRIBUTES);
         }
         // A non-dictionary shape never changes, so its slot's attributes are a fact of the
         // pair: memoized, a wide accessor object (mobx observables) does not walk its chain
@@ -260,9 +272,7 @@ impl Vm {
         if self.shape_is_dictionary(shape) {
             return self.walked_shape_attribute(shape, slot);
         }
-        let Ok(key) = u32::try_from(slot) else {
-            return self.walked_shape_attribute(shape, slot);
-        };
+        let key = slot.word();
         if let Some(attributes) = self.shape.attribute_memo.get(shape, key) {
             return attributes;
         }
@@ -271,7 +281,7 @@ impl Vm {
         attributes
     }
     #[inline]
-    pub fn shape_keys(&self, shape: u32) -> Vec<PropertyKey> {
+    pub fn shape_keys(&self, shape: ShapeId) -> Vec<PropertyKey> {
         self.shape_entries(shape).map(|(key, _)| key).collect()
     }
     /// Moves `parent`'s lookup index to `child`, a cached transition of it the object took, as
@@ -279,22 +289,22 @@ impl Vm {
     /// built it and an object retracing the chain derives one per shape from scratch: the
     /// second wide object of one layout (a 150K-unit string's wrapper, SunSpider tagcloud)
     /// cost time and index memory quadratic in its width.
-    pub(super) fn carry_lookup_index(&mut self, parent: u32, child: u32) {
+    pub(super) fn carry_lookup_index(&mut self, parent: ShapeId, child: ShapeId) {
         // The parent's index leaves it either way. Kept on the parent beside a child that
         // already has one, it stays for good: every later build of the same wide layout
         // (an object filled key by key each run) strands one more chain-sized index one
         // shape further up (SunSpider string-unpack-code: +0.23 MB per iteration, peak RSS
         // linear in the run length). Dropping it keeps at most one index per walk.
-        let Some(index) = self.shapes[parent as usize].lookup_index.take() else {
+        let Some(index) = self.shapes[parent.index()].lookup_index.take() else {
             return;
         };
-        if self.shapes[child as usize].lookup_index.get().is_some() {
+        if self.shapes[child.index()].lookup_index.get().is_some() {
             return;
         }
         let mut steps = smallvec::SmallVec::<[ShapeTransition; 2]>::new();
         let mut current = child;
         while current != parent {
-            let shape = &self.shapes[current as usize];
+            let shape = &self.shapes[current.index()];
             steps.push(shape.transition);
             current = shape
                 .parent()
@@ -305,7 +315,7 @@ impl Vm {
             .rev()
             .try_fold(index, |index, step| index.extended_by(step))
         {
-            self.shapes[child as usize].lookup_index = OnceCell::from(index);
+            self.shapes[child.index()].lookup_index = OnceCell::from(index);
         }
     }
 }

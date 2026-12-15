@@ -4,6 +4,7 @@
 //! child with its parent and copy the branch slots as they are.
 
 use super::{NO_LAST_CHILD, Shape, ShapeFacts, ShapeTransition, ShapeTransitionKey};
+use quench_edge::ShapeId;
 use std::hash::{Hash, Hasher};
 
 /// A slot no child holds: no child id is `u32::MAX` (`NO_LAST_CHILD`).
@@ -25,8 +26,8 @@ pub(super) struct ShapeTransitionIndex {
 
 /// The slot word of `child` indexed under `hash`.
 #[inline(always)]
-fn slot_of(hash: u64, child: u32) -> u64 {
-    (hash & !u64::from(u32::MAX)) | u64::from(child)
+fn slot_of(hash: u64, child: ShapeId) -> u64 {
+    (hash & !u64::from(u32::MAX)) | u64::from(child.raw())
 }
 
 /// The first slot a probe for `hash` (or a slot word holding it) reads: from the hash's high
@@ -40,22 +41,22 @@ fn home(hash: u64, mask: usize) -> usize {
 /// add shape below it when a property-count dictionary transition followed that add.
 fn origin<'a>(shapes: &'a [Shape], shape: &'a Shape) -> &'a Shape {
     match (shape.transition, shape.parent()) {
-        (ShapeTransition::Dictionary { .. }, Some(parent)) => &shapes[parent as usize],
+        (ShapeTransition::Dictionary { .. }, Some(parent)) => &shapes[parent.index()],
         _ => shape,
     }
 }
 
-fn hash(parent: u32, key: ShapeTransitionKey) -> u64 {
+fn hash(parent: ShapeId, key: ShapeTransitionKey) -> u64 {
     let mut hasher = rustc_hash::FxHasher::default();
-    (parent, key).hash(&mut hasher);
+    (parent.raw(), key).hash(&mut hasher);
     hasher.finish()
 }
 
 /// Whether `child` is the cached transition from `parent` by `key`.
 #[inline]
-fn is_transition(shapes: &[Shape], child: u32, parent: u32, key: ShapeTransitionKey) -> bool {
-    let origin = origin(shapes, &shapes[child as usize]);
-    if origin.parent != parent {
+fn is_transition(shapes: &[Shape], child: ShapeId, parent: ShapeId, key: ShapeTransitionKey) -> bool {
+    let origin = origin(shapes, &shapes[child.index()]);
+    if origin.parent != parent.raw() {
         return false;
     }
     // A property add, the transition most probes ask for, compares its own fields.
@@ -77,14 +78,15 @@ impl ShapeTransitionIndex {
     pub(super) fn get(
         &self,
         shapes: &[Shape],
-        parent: u32,
+        parent: ShapeId,
         key: ShapeTransitionKey,
-    ) -> Option<u32> {
-        let entry = &shapes[parent as usize];
+    ) -> Option<ShapeId> {
+        let entry = &shapes[parent.index()];
         let last = entry.last_child.get();
         if last == NO_LAST_CHILD {
             return None;
         }
+        let last = ShapeId::from_raw(last);
         if is_transition(shapes, last, parent, key) {
             return Some(last);
         }
@@ -92,11 +94,11 @@ impl ShapeTransitionIndex {
             return None;
         }
         let child = self.branch(shapes, parent, key)?;
-        entry.last_child.set(child);
+        entry.last_child.set(child.raw());
         Some(child)
     }
 
-    fn branch(&self, shapes: &[Shape], parent: u32, key: ShapeTransitionKey) -> Option<u32> {
+    fn branch(&self, shapes: &[Shape], parent: ShapeId, key: ShapeTransitionKey) -> Option<ShapeId> {
         let hash = hash(parent, key);
         let mask = self.slots.len() - 1;
         let mut at = home(hash, mask);
@@ -106,9 +108,9 @@ impl ShapeTransitionIndex {
                 return None;
             }
             if (slot ^ hash) >> HASH_HIGH_SHIFT == 0
-                && is_transition(shapes, slot as u32, parent, key)
+                && is_transition(shapes, ShapeId::from_raw(slot as u32), parent, key)
             {
-                return Some(slot as u32);
+                return Some(ShapeId::from_raw(slot as u32));
             }
             at = (at + 1) & mask;
         }
@@ -119,28 +121,29 @@ impl ShapeTransitionIndex {
     pub(super) fn insert(
         &mut self,
         shapes: &mut [Shape],
-        parent: u32,
+        parent: ShapeId,
         key: ShapeTransitionKey,
-        child: u32,
+        child: ShapeId,
     ) {
         debug_assert!(self.get(shapes, parent, key).is_none());
-        let entry = &mut shapes[parent as usize];
-        let previous = entry.last_child.replace(child);
+        let entry = &mut shapes[parent.index()];
+        let previous = entry.last_child.replace(child.raw());
         let children = entry.facts.children();
         if previous == NO_LAST_CHILD {
             entry.facts = entry.facts.with_children(1);
             return;
         }
+        let previous = ShapeId::from_raw(previous);
         if children == 1 {
             entry.facts = entry.facts.with_children(ShapeFacts::CHILDREN_MANY);
-            let first = origin(shapes, &shapes[previous as usize]);
+            let first = origin(shapes, &shapes[previous.index()]);
             let first_key = first.transition.cache_key().expect("shared transition");
             self.index_branch(parent, first_key, previous);
         }
         self.index_branch(parent, key, child);
     }
 
-    fn index_branch(&mut self, parent: u32, key: ShapeTransitionKey, child: u32) {
+    fn index_branch(&mut self, parent: ShapeId, key: ShapeTransitionKey, child: ShapeId) {
         if (self.len + 1) * HALF_FULL_RATIO > self.slots.len() {
             self.grow();
         }
@@ -176,11 +179,11 @@ impl ShapeTransitionIndex {
 
     /// Every indexed child.
     #[cfg(test)]
-    pub(super) fn children(&self) -> impl Iterator<Item = u32> + '_ {
+    pub(super) fn children(&self) -> impl Iterator<Item = ShapeId> + '_ {
         self.slots
             .iter()
             .filter(|&&slot| slot != EMPTY)
-            .map(|&slot| slot as u32)
+            .map(|&slot| ShapeId::from_raw(slot as u32))
     }
 
     /// The slots, as a snapshot keeps them (`crate::snapshot`).
@@ -227,13 +230,15 @@ mod tests {
     /// it, returning both ids.
     fn push_add_and_dictionary(
         shapes: &mut Vec<Shape>,
+        ids: &mut ShapeMint,
         key: PropertyKey,
         attributes: DataAttributes,
-    ) -> (u32, u32) {
-        let added = shapes.len() as u32;
+    ) -> (ShapeId, ShapeId) {
+        let root = ROOT_SHAPE;
+        let added = ids.mint();
         let facts = shapes[0].facts;
         shapes.push(Shape::child(
-            Some(0),
+            Some(root),
             ShapeTransition::Add {
                 key,
                 slot: 0,
@@ -243,8 +248,8 @@ mod tests {
             None,
             facts,
         ));
-        let dictionary = shapes.len() as u32;
-        let facts = shapes[added as usize].facts;
+        let dictionary = ids.mint();
+        let facts = shapes[added.index()].facts;
         shapes.push(Shape::child(
             Some(added),
             ShapeTransition::Dictionary {
@@ -258,28 +263,29 @@ mod tests {
     }
 
     fn assert_restored_origin(dictionary: bool) {
-        let mut shapes = Shape::table();
+        let (mut shapes, mut ids) = Shape::table_and_ids();
         let mut index = ShapeTransitionIndex::default();
+        let root = ROOT_SHAPE;
         let attributes = DEFAULT_SHAPE_ATTRIBUTES.data().unwrap();
         let key = PropertyKey::string(0);
-        let (added, wrapped) = push_add_and_dictionary(&mut shapes, key, attributes);
+        let (added, wrapped) = push_add_and_dictionary(&mut shapes, &mut ids, key, attributes);
         let child = if dictionary { wrapped } else { added };
         let add = ShapeTransitionKey::Add(key, attributes);
-        index.insert(&mut shapes, 0, add, child);
+        index.insert(&mut shapes, root, add, child);
         assert!(index.slots().is_empty());
-        assert_eq!(index.get(&shapes, 0, add), Some(child));
+        assert_eq!(index.get(&shapes, root, add), Some(child));
         let second = PropertyKey::string(1);
         let other = ShapeTransitionKey::Add(second, attributes);
-        assert_eq!(index.get(&shapes, 0, other), None);
-        let (sibling, _) = push_add_and_dictionary(&mut shapes, second, attributes);
-        index.insert(&mut shapes, 0, other, sibling);
+        assert_eq!(index.get(&shapes, root, other), None);
+        let (sibling, _) = push_add_and_dictionary(&mut shapes, &mut ids, second, attributes);
+        index.insert(&mut shapes, root, other, sibling);
         assert_eq!(index.children().count(), 2);
         let restored =
             ShapeTransitionIndex::from_slots(shapes.len(), index.slots().iter().copied()).unwrap();
-        assert_eq!(restored.get(&shapes, 0, add), Some(child));
-        assert_eq!(restored.get(&shapes, 0, other), Some(sibling));
+        assert_eq!(restored.get(&shapes, root, add), Some(child));
+        assert_eq!(restored.get(&shapes, root, other), Some(sibling));
         assert_eq!(
-            restored.get(&shapes, 0, ShapeTransitionKey::FunctionName(0)),
+            restored.get(&shapes, root, ShapeTransitionKey::FunctionName(0)),
             None
         );
         assert!(ShapeTransitionIndex::from_slots(1, index.slots().iter().copied()).is_none());

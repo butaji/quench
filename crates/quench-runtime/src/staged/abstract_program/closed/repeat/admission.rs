@@ -4,11 +4,11 @@ use super::*;
 use crate::staged::abstract_flow::Body;
 use crate::staged::{
     Invocation,
-    counted_loop::{LoopPhase, Window},
+    counted_loop::{CountedLoop, LoopPhase, LoopWindow},
 };
 
 pub(in super::super) struct Repeat {
-    window: Window,
+    window: LoopWindow,
     limit: Slot,
     count: usize,
 }
@@ -31,22 +31,17 @@ impl Repeat {
             return None;
         }
         let step = *body.code.get(pc + 1)?;
-        let Row::CountedLoop {
-            phase: LoopPhase::Step,
-            register,
-            window,
-            ..
-        } = Row::decode_counted_loop(step)?
-        else {
+        let edge = CountedLoop::decode(step)?;
+        let LoopPhase::Step { register } = edge.phase else {
             return None;
         };
-        let repeat = Self::bounded(caller, Window(window))?;
-        let head = step.jump_target() as usize;
+        let repeat = Self::bounded(caller, edge.window)?;
+        let head = edge.target as usize;
         repeat.invariant(execution, body, source, head..=pc, register, site)?;
         Some(repeat)
     }
 
-    fn bounded(caller: &AbstractFrame, window: Window) -> Option<Self> {
+    fn bounded(caller: &AbstractFrame, window: LoopWindow) -> Option<Self> {
         let start = singleton(caller.slot(window.counter()))? as i32;
         let limit = caller.slot(window.limit());
         let end = singleton(limit)? as i32;
@@ -85,7 +80,7 @@ impl Repeat {
                 return None;
             }
             if pc != call {
-                let row = Row::decode_projected(ins, execution.context, ((), ()), true)?;
+                let row = Row::decode_projected(ins, execution.context, (|| (), ()), true)?;
                 Self::setup(row, site.callee, &body.code[pc + 1..call])?;
             }
             let invariant = |r| r != visible && !self.window.registers().contains(&r);
@@ -138,7 +133,7 @@ impl Repeat {
             let slot = run.stage.objects.cells.get_mut(&carry.field)?;
             slot.value = AbstractValue::constant(carry.result.get());
         }
-        run.frame.slots[usize::from(self.window.counter())] = self.limit;
+        run.frame.slots[self.window.counter().index()] = self.limit;
         Some(())
     }
 }

@@ -41,7 +41,7 @@ use workspace::{anchored_run_of, class_run_of, AnchoredRun, ClassRun};
 use super::{
     canonical, canonical_preimages_of, class_is_single_unit, class_item_matches,
     class_match_widths, class_matches, class_max_width, equal, escape_matches, is_line_terminator,
-    literal_finder, merge_flags, Backreference, ClassExpr, ClassItem, ClassKind, Expr, Flags,
+    literal_finder, merge_flags, Backreference, ClassExpr, ClassItem, ClassKind, Expr, RegExpFlags,
     LiteralFinder, Lookaround, Unit, ASCII_MAX,
 };
 
@@ -263,7 +263,7 @@ impl Compiler {
 
     /// A split to `alternative` before a body `expr`, guarded by the body's starts when
     /// they are known.
-    fn split(&mut self, alternative: u32, body: &Expr, flags: Flags) -> Inst {
+    fn split(&mut self, alternative: u32, body: &Expr, flags: RegExpFlags) -> Inst {
         // A guard tests the unit at the position, which a backward body reads last.
         if self.backward {
             return Inst::Split { alternative };
@@ -300,18 +300,18 @@ impl Compiler {
     }
 
     /// The test of a single-unit expression, if `expr` is one.
-    fn unit_test(&mut self, expr: &Expr, flags: Flags) -> Result<Option<UnitTest>, Unsupported> {
+    fn unit_test(&mut self, expr: &Expr, flags: RegExpFlags) -> Result<Option<UnitTest>, Unsupported> {
         Ok(Some(match expr {
-            Expr::Literal(value) if !flags.ignore_case => UnitTest::Exact(*value),
+            Expr::Literal(value) if !flags.contains(RegExpFlags::IGNORE_CASE) => UnitTest::Exact(*value),
             Expr::Literal(value) => self.set(Beyond::Literal {
                 value: *value,
-                unicode: flags.unicode,
+                unicode: flags.contains(RegExpFlags::UNICODE),
             }),
             Expr::Dot => self.set(Beyond::Dot {
-                dot_all: flags.dot_all,
+                dot_all: flags.contains(RegExpFlags::DOT_ALL),
             }),
             Expr::Class(class) if class_is_single_unit(class) => {
-                self.set(Beyond::class(class, flags.ignore_case, flags.unicode))
+                self.set(Beyond::class(class, flags.contains(RegExpFlags::IGNORE_CASE), flags.contains(RegExpFlags::UNICODE)))
             }
             _ => return Ok(None),
         }))
@@ -320,7 +320,7 @@ impl Compiler {
 
 impl Program {
     /// The program for `expr`, or `None` when it uses a construct this matcher does not run.
-    pub(crate) fn compile(expr: &Expr, flags: Flags, capture_count: usize) -> Option<Self> {
+    pub(crate) fn compile(expr: &Expr, flags: RegExpFlags, capture_count: usize) -> Option<Self> {
         let mut compiler = code_of(expr, flags, capture_count)?;
         let mut prefix = Vec::new();
         let whole_literal = literal_prefix(expr, flags, &mut prefix);

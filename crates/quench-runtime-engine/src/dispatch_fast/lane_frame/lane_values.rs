@@ -8,7 +8,7 @@ use super::*;
 ///
 /// # Safety
 /// `cx` is the running lane's context and `r` its register file. Called directly by a literal row's frame
-/// (`LiteralFrame`), and through `LaneHost::allocate`, a constant function pointer in the inlined frame a
+/// (`LaneFrame` in `MODE_LITERAL`), and through `LaneHost::allocate`, a constant function pointer in the inlined frame a
 /// row builds, so the call inlines and each handler keeps only its allocation's arm.
 #[inline(always)]
 pub(crate) unsafe fn allocation_in_lane(
@@ -26,7 +26,9 @@ pub(crate) unsafe fn allocation_in_lane(
             Some(literal_array_value_in_lane(vm_ref, r, elements, one_based))
         }
         Allocation::RegExp { site, callee } => regexp_allocation(cx, r, site, callee),
-        Allocation::ConstArray { constant, count } => const_array_value_in_lane(cx, constant, count),
+        Allocation::ConstArray { constant, count } => {
+            const_array_value_in_lane(cx, constant.index(), count)
+        }
         _ => unsafe { lane_object_allocation(cx, r, allocation) },
     }
 }
@@ -43,7 +45,7 @@ unsafe fn lane_object_allocation(
             site,
             first,
             second,
-        } => Some(object_pair_in_lane(cx, r, site, [first, second])),
+        } => Some(object_pair_in_lane(cx, r, site, [first.raw(), second.raw()])),
         Allocation::ObjectLiteral { site, window } => {
             Some(object_literal_value_in_lane(cx, r, site, window))
         }
@@ -73,7 +75,7 @@ fn regexp_allocation(
 /// own run (`Vm::define_literal_element`); false where the general path must define it.
 ///
 /// # Safety
-/// `cx` is the running lane's context (`LiteralFrame::define_element`).
+/// `cx` is the running lane's context (`LaneFrame::define_element`).
 #[inline(always)]
 pub(super) unsafe fn define_element_in_lane(
     cx: *mut LaneContext,
@@ -147,17 +149,17 @@ pub(super) unsafe fn constant_fields_value(
 pub(super) unsafe fn name_value_in_lane(
     cx: *mut LaneContext,
     read: NameRead,
-    atom: u32,
+    atom: Atom,
 ) -> Option<Value> {
     let vm = unsafe { vm(cx) };
     match read {
         NameRead::Native => {
-            let native = vm.native.intrinsics.get(atom as usize).copied().flatten()?;
+            let native = vm.native.intrinsics.get(atom.index()).copied().flatten()?;
             Some(vm.native_value(native))
         }
         NameRead::Intrinsic => vm.intrinsic_name_value(atom),
         NameRead::Field(hint) => vm.global_field_hint_hit(hint),
-        NameRead::Lexical(hint) => vm.global_lexical_at(atom, hint.slot),
+        NameRead::Lexical(hint) => vm.global_lexical_at(atom, hint.staged_slot()),
     }
 }
 
@@ -228,12 +230,11 @@ pub(super) fn concat_value_in_lane(
     window: RegisterWindow,
 ) -> Option<Value> {
     let vm = unsafe { vm(cx) };
-    let base = usize::from(window.base);
     // SAFETY: the context's program outlives the lane run.
     let value = vm.pure_string_concat(
         unsafe { &*(*cx).code },
         usize::from(window.count),
-        |_: &Vm, part: usize| r.get((base + part) as Register),
+        |_: &Vm, part: usize| r.get(window.base.offset(part as u16)),
     )?;
     note_allocation(vm);
     Some(value)

@@ -23,10 +23,10 @@ fn direct_record(
         packed,
         captures: facts.captures,
         global_this: facts.global_this.unwrap_or_default(),
-        callee_register: shape.callee,
-        this_register: shape.this,
-        args_register: shape.window,
-        result_register: shape.result,
+        callee_register: shape.callee.raw(),
+        this_register: shape.this.raw(),
+        args_register: shape.window.raw(),
+        result_register: shape.result.raw(),
         argument_places: arguments,
         descriptor: facts.descriptor,
         env: facts.env,
@@ -62,5 +62,5 @@ pub(super) fn direct_part(
     let mut holes = [0; HOLES];
     holes[DirectHole::Record as usize] = std::ptr::from_ref(&*record).addr() as u64;
     holes[DirectHole::CallPc as usize] = u64::from(shape.call_pc);
-    Ok((part(stencil, holes, vec![Exit::Status]), record))
+    Ok((part(stencil, holes, vec![HoleKind::Status]), record))
 }

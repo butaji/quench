@@ -23,6 +23,17 @@ pub enum LocalAttr {
     Close,
 }
 
+impl LocalAttr {
+    /// The attribute Lua 5.4 names `name` in `<...>`, if it defines one.
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "const" => Some(Self::Const),
+            "close" => Some(Self::Close),
+            _ => None,
+        }
+    }
+}
+
 /// Assignable target expression.
 #[derive(Clone, Debug)]
 pub enum LValue {

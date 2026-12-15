@@ -163,7 +163,7 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
     }
 
     pub(in crate::compile) fn needs_strict_global_reference_capture(&mut self, atom: Atom) -> bool {
-        if !self.strict || self.owner.atoms[atom as usize].starts_with('\0') {
+        if !self.strict || self.owner.atoms[atom.index()].starts_with('\0') {
             return false;
         }
         let binding = self.resolve_lexical(atom);

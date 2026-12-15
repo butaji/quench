@@ -11,9 +11,11 @@ pub(crate) mod requicken_trait;
 #[path = "../../quench-runtime/src/staged/word_ops.rs"]
 pub(crate) mod word_ops;
 pub(crate) use stage::{
-    Passed, Resolve, Stage, StagedRecordSpace, Table, run_words_loop, word_bytes, word_offset,
+    AllocKind, ArenaStage, CallKind, Family, LoadCell, Passed, Resolve, Stage, StagedRecordSpace, StoreCell, Table,
+    run_words_loop, word_bytes, word_offset,
 };
-pub(crate) type Concrete = crate::stage::StencilStage;
+pub(crate) type Arenas = ();
+pub(crate) type Concrete<A = Arenas> = crate::stage::StencilStage<A>;
 #[path = "../../quench-runtime/src/staged/region.rs"]
 pub(crate) mod region;
 #[path = "../../quench-runtime/src/staged/register_frame.rs"]
@@ -36,8 +38,7 @@ pub(crate) mod numeric;
 #[path = "../../quench-runtime/src/staged/proof.rs"]
 pub(crate) mod proof;
 pub(crate) use proof::{
-    Float64, Int32, IntFact, IntOf, Linked, NumberFact, NumberOf, ShapeFact, Shaped, TypedViewFact,
-    Viewed,
+    Float64, Int32, IntOf, Linked, NumberOf, Pinned, Shaped, Tested, Viewed,
 };
 #[path = "../../quench-runtime/src/staged/builtins.rs"]
 pub(crate) mod builtins;
@@ -47,8 +48,8 @@ pub(crate) use crate::layout::string_layout;
 #[path = "../../quench-runtime/src/staged/strings.rs"]
 pub(crate) mod strings;
 pub(crate) use numeric::{
-    ArithFrame, ArithmeticMode, Domain, NegativeZero, NumberOperation, NumericFrame, NumericStage,
-    Overflow,
+    ArithFrame, ArithmeticMode, Domain, NegativeZero, NumberOperation, NumberProof, NumericFrame,
+    NumericStage, Overflow,
 };
 #[path = "../../quench-runtime/src/staged/add.rs"]
 pub(crate) mod add;
@@ -191,8 +192,6 @@ mod allocation;
 #[path = "../../quench-runtime/src/staged/native_call.rs"]
 mod native_call;
 pub(crate) use allocation::Allocation;
-#[path = "../../quench-runtime/src/staged/effects.rs"]
-pub(crate) mod effects;
 #[path = "../../quench-runtime/src/staged/flow.rs"]
 pub(crate) mod flow;
 #[path = "../../quench-runtime/src/staged/poll.rs"]
@@ -200,6 +199,11 @@ pub(crate) mod poll;
 #[path = "../../quench-runtime/src/staged/edge.rs"]
 mod edge;
 pub(crate) use edge::Edge;
-#[path = "../../quench-runtime/src/staged/fact_edge.rs"]
-mod fact_edge;
-pub(crate) use fact_edge::{EdgeEvent, FactEdge};
+pub(crate) use quench_facts::fact_edge::{EdgeEvent, FactEdge};
+
+pub(crate) use quench_edge::Held;
+#[path = "../../quench-runtime/src/staged/strictness.rs"]
+mod strictness;
+pub(crate) use strictness::{Sloppy, Strict, Strictness};
+#[path = "../../quench-runtime/src/staged/optic.rs"]
+pub(crate) mod optic;

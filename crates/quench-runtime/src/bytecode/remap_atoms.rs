@@ -23,9 +23,9 @@ impl ResidualProgram {
     fn remap_site_tables(&mut self, map: &[Atom]) {
         for index in 0..self.method_sites.len() {
             let site = self.method_sites.entry_mut(index);
-            site.atom = map[site.atom as usize];
+            site.atom = map[site.atom.index()];
             if let Some((atom, cache)) = site.receiver_path.get() {
-                site.receiver_path = ReceiverPath::at(map[atom as usize], cache);
+                site.receiver_path = ReceiverPath::at(map[atom.index()], cache);
             }
         }
         for index in 0..self.object_sites.len() {
@@ -33,12 +33,12 @@ impl ResidualProgram {
         }
         for index in 0..self.field_sites.len() {
             let site = self.field_sites.entry_mut(index);
-            site.first.0 = map[site.first.0 as usize];
+            site.first.0 = map[site.first.0.index()];
             if let Some((atom, _)) = &mut site.second {
-                *atom = map[*atom as usize];
+                *atom = map[atom.index()];
             }
             if let Some((atom, _)) = &mut site.sink {
-                *atom = map[*atom as usize];
+                *atom = map[atom.index()];
             }
         }
     }
@@ -46,13 +46,13 @@ impl ResidualProgram {
 
 fn remap_atom_slice(atoms: &mut [Atom], map: &[Atom]) {
     for atom in atoms {
-        *atom = map[*atom as usize];
+        *atom = map[atom.index()];
     }
 }
 
 fn remap_option_atom(slot: &mut Option<Atom>, map: &[Atom]) {
     if let Some(atom) = slot {
-        *atom = map[*atom as usize];
+        *atom = map[atom.index()];
     }
 }
 
@@ -65,9 +65,9 @@ fn remap_function_atoms(func: &mut Function, map: &[Atom]) {
     remap_atom_slice(&mut func.environment_atoms, map);
     remap_atom_slice(&mut func.lexical_atoms, map);
     for field in func.constant_fields.iter_mut() {
-        field.atom = map[field.atom as usize];
+        field.atom = map[field.atom.index()];
         if let FieldConstant::String(atom) = &mut field.value {
-            *atom = map[*atom as usize];
+            *atom = map[atom.index()];
         }
     }
     remap_function_code(&mut func.code, &mut func.wide, map);
@@ -84,14 +84,14 @@ fn remap_function_code(code: &mut [Instr], wide: &mut Vec<WideInstruction>, map:
                     ins.a(),
                     ins.b(),
                     ins.c(),
-                    map[ins.imm() as usize],
+                    map[ins.imm() as usize].raw(),
                 );
             }
             continue;
         }
         let ins = slot.as_wide();
         if ins.op().immediate_names_atom(ins.b()) {
-            let new_imm = map[ins.imm() as usize];
+            let new_imm = map[ins.imm() as usize].raw();
             if let Some(packed) = Instr::try_new(ins.op(), ins.a(), ins.b(), ins.c(), new_imm) {
                 *slot = packed;
             } else {

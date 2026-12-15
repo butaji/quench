@@ -13,30 +13,31 @@ struct WrappingInt32Stage;
 
 crate::projection!(WrappingInt32Stage => Concrete);
 
-macro_rules! wrapping_int32_arithmetic {
-    ($($operation:ident => $operator:ident, $method:ident, $symbol:tt, $float:ident, $checked:ident, $overflow:ident;)+) => {
-        impl NumberArithmeticStage<i32> for WrappingInt32Stage {
-            type Output = i32;
-            $(
-                #[inline(always)]
-                fn $method(&mut self, left: i32, right: i32) -> Self::Output {
-                    wrapping_int32_arithmetic!(@wrapped left, right, $symbol)
-                }
-            )+
-        }
-    };
-    (@wrapped $left:ident, $right:ident, +) => { $left.wrapping_add($right) };
-    (@wrapped $left:ident, $right:ident, -) => { $left.wrapping_sub($right) };
-    (@wrapped $left:ident, $right:ident, *) => { $left.wrapping_mul($right) };
-    (@wrapped $left:ident, $right:ident, /) => {
-        { let _ = ($left, $right); unreachable!("division has a binary64 result") }
-    };
+impl NumberArithmeticStage<i32> for WrappingInt32Stage {
+    type Output = i32;
+
+    #[inline(always)]
+    fn add(&mut self, left: i32, right: i32) -> Self::Output {
+        left.wrapping_add(right)
+    }
+    #[inline(always)]
+    fn subtract(&mut self, left: i32, right: i32) -> Self::Output {
+        left.wrapping_sub(right)
+    }
+    #[inline(always)]
+    fn multiply(&mut self, left: i32, right: i32) -> Self::Output {
+        left.wrapping_mul(right)
+    }
+    #[inline(always)]
+    fn divide(&mut self, left: i32, right: i32) -> Self::Output {
+        let _ = (left, right);
+        unreachable!("division has a binary64 result")
+    }
 }
-crate::vm::operations::number_arithmetic_rows!(wrapping_int32_arithmetic);
 
 const F64_SIGN_BIT: u64 = crate::float_layout::BINARY64.sign_bit();
 
-impl NumericStage for super::super::Concrete {
+impl<A: Copy> NumericStage for super::super::Concrete<A> {
     #[inline(always)]
     fn relation(
         &mut self,

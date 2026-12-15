@@ -56,7 +56,6 @@ use crate::compiled::lane_unit::{CallTarget, CalleeBinding, InlinedCall};
 use crate::compiled::code_heap::CodeMemory;
 use crate::compiled::direct_callee::{DirectCallee, DirectCandidates, frames_window, window_width};
 use crate::compiled::lane_body_run::{BodyRun, CALLEE_ACTIVATION_PENDING, NO_PENDING_ACTIVATIONS};
-use crate::compiled::direct_call::direct_call;
 use crate::compiled::eager::compile_eager_native;
 use crate::compiled::wasm_callouts::*;
 use crate::compiled::wasm_compile::*;
@@ -118,7 +117,6 @@ use quench_runtime::vm::engine_types::EntryStamp;
 use crate::compiled::osr_region_ext::*;
 use crate::compiled::lane_method_ext::*;
 use quench_emit::jit_backend::NativeCompileRejection;
-use quench_runtime::vm::engine_types::CompiledJsFunction;
 use quench_runtime::vm::engine_types::JsNativeStep;
 use quench_runtime::vm::engine_types::JsStepDispatch;
 use quench_runtime::vm::engine_types::LaneMethod;
@@ -130,13 +128,13 @@ use crate::compiled::js_step_state::*;
 use quench_runtime::vm::engine_types::StaticJsOperation;
 use quench_runtime::vm::engine_types::NativeJsOperationEntry;
 use quench_bjit::call_record::NATIVE_JS_STOPPED;
-use crate::compiled::js_function_ext::*;
 use crate::compiled::region_core::*;
 use crate::compiled::guard_setup::*;
 use crate::compiled::js_tier_methods::*;
 use crate::compiled::tier_entry_api::*;
 
 use crate::compiled::object_slots::*;
+use quench_edge::ShapeId;
 use quench_rows::Dep;
 use quench_rows::specialization::{Observed, Site, SiteFact};
 use quench_runtime::vm::specializations::Specializations;
@@ -144,11 +142,15 @@ use quench_runtime::vm::specializations::Specializations;
 /// A holderless load of `shape` at slot 0, minted as its cache site's shape specialization; `None` where the
 /// specialization is refused (a shape id past the fact's payload, such as a dictionary or missing receiver).
 fn shape_field_load(shape: u32) -> Option<NativeFieldLoad> {
-    let specialization = Specializations::default().observe(
-        Site::cache(0, 0),
-        Dep::shape(shape),
-        (SiteFact::Shape(shape), Observed::Shape(shape)),
-    )?;
+    // The test names its shapes by their raw ids, as an image's table does.
+    let shape = ShapeId::from_raw(shape);
+    let specialization = Specializations::default()
+        .observe(
+            Site::cache(0, 0),
+            Dep::shape(shape),
+            (SiteFact::Shape(shape), Observed::Shape(shape)),
+        )?
+        .specialization();
     Some(NativeFieldLoad {
         specialization,
         cache: 0,
@@ -182,9 +184,10 @@ fn direct_field_plans_reject_dictionary_and_missing_receiver_shapes() {
     let target = Specializations::default()
         .observe(
             Site::cache(0, 0),
-            Dep::shape(0),
+            Dep::shape(ShapeId::from_raw(0)),
             (SiteFact::Target(0), Observed::Target(0)),
         )
-        .expect("a target fact is provable");
+        .expect("a target fact is provable")
+        .specialization();
     assert!(!NativeFieldLoad { specialization: target, ..field }.valid());
 }

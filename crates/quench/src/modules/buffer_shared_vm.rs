@@ -1,5 +1,8 @@
 //! `node:buffer` is Node's lib/buffer.js over `internalBinding('buffer')`; this module
 //! gives host code its canonical `Buffer`, `FastBuffer` and prototype.
+use crate::modules::event_target_shared_vm::{
+    Accessor, AccessorName, Attrs, Key, Member, MethodData, install_members,
+};
 use crate::modules::js::{Context, get, node_state};
 use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
 use quench_runtime::{RootId, RootedError};
@@ -74,36 +77,24 @@ pub(crate) fn install_global(c: &mut Context<'_>) -> Result<(), RootedError> {
     // `Buffer`'s accessor pair shares one slot: unbound, the getter builds the class; a set
     // replaces it.
     let slot = c.null_object_rooted()?;
-    let getter = c.host_function_named_with_data(
-        crate::host::shared_vm::operation!("bufferGlobalGet"),
-        "get",
-        slot,
-    )?;
-    let setter = c.host_function_named_with_data(
-        crate::host::shared_vm::operation!("bufferGlobalSet"),
-        "set",
-        slot,
-    )?;
-    let no = c.boolean(false);
-    let yes = c.boolean(true);
-    let descriptor = c.null_object_rooted()?;
-    c.assign_named_property_rooted(descriptor, "get", getter)?;
-    c.assign_named_property_rooted(descriptor, "set", setter)?;
-    c.assign_named_property_rooted(descriptor, "enumerable", no)?;
-    c.assign_named_property_rooted(descriptor, "configurable", yes)?;
-    let key = c.string_rooted("Buffer");
-    c.define_property_descriptor_rooted(global, key, descriptor)?;
-    let load = c.host_function_named(
-        crate::host::shared_vm::operation!("bufferConstructor"),
-        "get",
-    )?;
-    let descriptor = c.null_object_rooted()?;
-    c.assign_named_property_rooted(descriptor, "get", load)?;
-    c.assign_named_property_rooted(descriptor, "enumerable", no)?;
-    c.assign_named_property_rooted(descriptor, "configurable", yes)?;
-    let key = c.string_rooted("NodeBuffer");
-    c.define_property_descriptor_rooted(global, key, descriptor)?;
-    Ok(())
+    let buffer = Member::Accessor(Accessor {
+        key: Key::Name("Buffer"),
+        getter: crate::host::shared_vm::marked_operation!("bufferGlobalGet"),
+        setter: Some(crate::host::shared_vm::marked_operation!("bufferGlobalSet")),
+        getter_data: MethodData::Capture(0),
+        setter_data: MethodData::Capture(0),
+        naming: AccessorName::Bare,
+    });
+    install_members(c, global, &[buffer], Attrs::CONFIGURABLE, &[slot])?;
+    let node_buffer = Member::Accessor(Accessor {
+        key: Key::Name("NodeBuffer"),
+        getter: crate::host::shared_vm::marked_operation!("bufferConstructor"),
+        setter: None,
+        getter_data: MethodData::Plain,
+        setter_data: MethodData::Plain,
+        naming: AccessorName::Bare,
+    });
+    install_members(c, global, &[node_buffer], Attrs::CONFIGURABLE, &[])
 }
 
 /// The slot key behind the global `Buffer` accessor.
@@ -198,7 +189,8 @@ pub(crate) fn allocate_before_library(
 fn allocate_pooled(c: &mut Context<'_>, fast: RootId, size: usize) -> Result<RootId, RootedError> {
     let state = match node_state(c).borrow().modules.buffer_pool {
         PoolOwner::Host(state) => Some(state),
-        _ => None,
+        PoolOwner::Unborn
+        | PoolOwner::Library => None,
     };
     let mut state = match state {
         Some(state) => state,
@@ -387,8 +379,8 @@ const POOL_LIBRARY: u8 = 2;
 impl PoolOwner {
     pub(crate) fn write_snapshot(
         &self,
-        writer: &mut quench_runtime::SnapshotWriter<'_>,
-    ) -> Result<(), String> {
+        writer: &mut quench_runtime::snapshot::Writer<'_>,
+    ) -> quench_runtime::snapshot::SnapshotResult<()> {
         match *self {
             Self::Unborn => writer.u8(POOL_UNBORN),
             Self::Host(root) => {
@@ -401,8 +393,8 @@ impl PoolOwner {
     }
     pub(crate) fn read_snapshot(
         &mut self,
-        reader: &mut quench_runtime::SnapshotReader<'_, '_>,
-    ) -> Result<(), String> {
+        reader: &mut quench_runtime::snapshot::Reader<'_>,
+    ) -> quench_runtime::snapshot::SnapshotResult<()> {
         *self = match reader.u8()? {
             POOL_UNBORN => Self::Unborn,
             POOL_HOST => Self::Host(reader.root()?),

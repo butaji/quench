@@ -4,6 +4,7 @@
 //! reads the residual constant. A computed property key whose value is static names its
 //! property the same way (`static_property_key`).
 
+use crate::bytecode::{Emit as _, Operations as _};
 use super::destructure::AssignmentReference;
 use super::*;
 
@@ -59,13 +60,7 @@ impl FunctionCompiler<'_, '_> {
             return false;
         };
         let (atom, cache) = (self.owner.atom(&name), self.owner.cache_site());
-        self.emit(
-            Op::GetField,
-            dst,
-            FieldBase::register(object).0,
-            cache,
-            atom,
-        );
+        self.get_field(dst, object, cache, atom);
         true
     }
 
@@ -99,7 +94,7 @@ impl FunctionCompiler<'_, '_> {
         Some(if truthy {
             Default::default()
         } else {
-            smallvec::smallvec![self.emit(Op::Jump, 0, 0, 0, 0)]
+            smallvec::smallvec![self.emit_jump(0)]
         })
     }
 
@@ -162,7 +157,7 @@ impl FunctionCompiler<'_, '_> {
         let atom = self.parameter_binding_atom(atom);
         if self.active_lexical_binding(atom).is_some()
             || self.regs.local_slots.contains_key(&atom)
-            || self.function_scope.contains(atom as usize)
+            || self.function_scope.contains(atom.index())
         {
             return None;
         }
@@ -180,8 +175,8 @@ impl FunctionCompiler<'_, '_> {
         self.emit(
             Op::LoadCapture,
             dst,
-            0,
-            0,
+            Register::from_raw(0),
+            Register::from_raw(0),
             crate::bytecode::ImmediateLayout::capture_immediate(depth, slot),
         );
         dst

@@ -13,12 +13,87 @@
 //! which only loses facts. The state is keyed by frame slot (the web's original register), which is what the
 //! guards check and what a write changes.
 
+use super::arg_facts::ArgFacts;
+use super::entry_liveness::ReadFlow;
 use super::repr::{Variant, variant_of};
+use super::steps::Step;
 use super::*;
+use quench_rows::Lattice;
 use quench_runtime::bitset::BitSet;
+use quench_runtime::bytecode::{Analysis, Cfg, ControlEdge, Forward, fold_cfg};
 
 /// The frame slots (original registers) that hold a Number on every path into a row.
-type Held = BitSet;
+type HeldSlots = BitSet;
+
+/// A row's fact in the fold: `Unreached` where no path from an entry reaches it, else the slots every path into it
+/// holds. Paths meet by intersection, so the fold's `join` intersects and `Unreached` is its unit.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Must {
+    Unreached,
+    Known(HeldSlots),
+}
+
+impl Lattice for Must {
+    const TOP: Self = Self::Known(BitSet::EMPTY);
+    const BOTTOM: Self = Self::Unreached;
+
+    fn join(self, other: Self) -> Self {
+        match (self, other) {
+            (Self::Unreached, known) | (known, Self::Unreached) => known,
+            (Self::Known(mut held), Self::Known(other)) => {
+                held.intersect_with(&other);
+                Self::Known(held)
+            }
+        }
+    }
+
+    fn meet(self, other: Self) -> Self {
+        match (self, other) {
+            (Self::Unreached, _) | (_, Self::Unreached) => Self::Unreached,
+            (Self::Known(mut held), Self::Known(other)) => {
+                held.union_with(&other);
+                Self::Known(held)
+            }
+        }
+    }
+}
+
+/// The rows of a region as a fold graph: row `k` is node `k`, its edges the rows it reaches (a `Leave` is no edge).
+struct RowGraph {
+    edges: Vec<Vec<usize>>,
+}
+
+impl Cfg for RowGraph {
+    fn count(&self) -> usize {
+        self.edges.len()
+    }
+
+    fn successors(&self, row: usize, visit: &mut dyn FnMut(usize, ControlEdge)) {
+        for &next in &self.edges[row] {
+            visit(next, ControlEdge::Normal);
+        }
+    }
+}
+
+/// The forward analysis of the rows: an entry row starts with its seed, and `step` is the row's transfer on the
+/// slots it holds. An unreached row stays unreached.
+struct Holds<F> {
+    seeds: Vec<Must>,
+    step: F,
+}
+
+impl<F: Fn(usize, &HeldSlots) -> HeldSlots> Analysis<Must> for Holds<F> {
+    fn transfer(&mut self, row: usize, state: &Must) -> Must {
+        match state {
+            Must::Unreached => Must::Unreached,
+            Must::Known(held) => Must::Known((self.step)(row, held)),
+        }
+    }
+
+    fn seed(&self, row: usize) -> Must {
+        self.seeds.get(row).cloned().unwrap_or(Must::Unreached)
+    }
+}
 
 /// The numeric kinds whose stencil leaves on any operand that is no Number. `Concat`, the one other variant
 /// of `Kind::Add`, is excluded where it is selected (`variant_of`).
@@ -54,24 +129,32 @@ fn leaves_on_other(kind: Kind) -> bool {
     )
 }
 
-/// Whether the entry at `row` checks the web `web` as a Number: the rule `entry_rows` applies to a live web.
-fn checked_web(homes: &Homes, reads: &EntryReads, row: usize, web: usize) -> bool {
-    match homes.place(web as Register) {
-        Place::Pin(_) | Place::PinF(_) | Place::MemInt => true,
-        Place::Mem => reads.guards(row, usize::from(homes.orig[web])),
-        _ => false,
-    }
-}
-
-/// The state an entry at `row` holds: the slots of its live webs that its guards check.
-fn entry_state(span: &Span, homes: &Homes, webs: &Webs, reads: &EntryReads, row: usize) -> Held {
-    let mut held = Held::new(homes.orig.len().max(1));
-    for web in webs.live_at(span, row as u32) {
-        if checked_web(homes, reads, row, web) {
-            held.insert_growing(usize::from(homes.orig[web]));
+/// Project live webs onto the original frame slots admitted by an entry proof.
+fn held_at_entry(
+    span: &Span,
+    homes: &Homes,
+    webs: &Webs,
+    row: usize,
+    admits: impl Fn(Place, usize) -> bool,
+) -> HeldSlots {
+    let mut held = HeldSlots::new(homes.web_count().max(1));
+    for index in webs.live_at(span, row as u32) {
+        let web = Register::from_raw(index as u16);
+        let slot = homes.original(web).index();
+        if admits(homes.place(web), slot) {
+            held.insert_growing(slot);
         }
     }
     held
+}
+
+/// The state an entry at `row` holds: the slots of its live webs that its guards check.
+fn entry_state(span: &Span, homes: &Homes, webs: &Webs, reads: &EntryReads, row: usize) -> HeldSlots {
+    held_at_entry(span, homes, webs, row, |place, slot| match place {
+        Place::Pin(_) | Place::PinF(_) | Place::MemInt => true,
+        Place::Mem => reads.guards(row, slot),
+        Place::Const | Place::Imm => false,
+    })
 }
 
 /// Per row, whether the checked operand of a `checked` row is a Number on every path into it.
@@ -99,7 +182,7 @@ pub fn proven_operands(
         };
         state[k]
             .as_ref()
-            .is_some_and(|held| held.contains(usize::from(homes.orig[usize::from(web)])))
+            .is_some_and(|held| held.contains(homes.original(web).index()))
     })
 }
 
@@ -112,7 +195,7 @@ fn operand_states(
     kinds: &[Option<OperandKinds>],
     ending: Ending,
     entries: &[(u32, u32)],
-) -> Vec<Option<Held>> {
+) -> Vec<Option<HeldSlots>> {
     solve(
         span,
         decoded,
@@ -135,15 +218,17 @@ fn operand_states(
 ///
 /// Soundness: the frame slots change only through the registers a row writes (`dst`, `also`), the premise
 /// `proven_operands` relies on. A slot holds an int32 only where its entry seed says so (a MemInt or int32 pinned
-/// web, which the entry holds as an int32 word), or where the last write to it stored an int32 word: a copy or
-/// constant of an int32, or a row whose result is always an int32 and which continues in its stencil
-/// (`yields_int32`). Every other write kills the fact, and a meet keeps only the slots all paths hold.
+/// web, or a parameter the caller's key proves an int32), or where the last write to it stored an int32 word: a copy
+/// or constant of an int32, a call whose callees' return fact is an int32 (`Decoded::returns`), or a row whose result
+/// is always an int32 and which continues in its stencil (`yields_int32`). Every other write kills the fact, and a
+/// meet keeps only the slots all paths hold.
 pub fn proven_int_operands(
     span: &Span,
     decoded: &[Decoded],
     reached: &Bits,
     homes: &Homes,
     webs: &Webs,
+    key: &ArgFacts,
     ending: Ending,
     entries: &[(u32, u32)],
 ) -> Vec<(bool, bool)> {
@@ -152,7 +237,7 @@ pub fn proven_int_operands(
         decoded,
         ending,
         entries,
-        |row| int_entry_state(span, homes, webs, row),
+        |row| int_entry_state(span, homes, webs, key, row),
         |k, held| int_transfer(homes, &decoded[k], held),
     );
     let is_int = |k: usize, source: Option<Source>| match source {
@@ -160,7 +245,7 @@ pub fn proven_int_operands(
             reached.contains(k)
                 && state[k]
                     .as_ref()
-                    .is_some_and(|held| held.contains(usize::from(homes.orig[usize::from(web)])))
+                    .is_some_and(|held| held.contains(homes.original(web).index()))
         }
         _ => false,
     };
@@ -183,55 +268,23 @@ fn entry_rows(span: &Span, count: usize, ending: Ending, entries: &[(u32, u32)])
     rows
 }
 
-/// A forward problem over the rows of a region, for `dataflow::solve`: each row is a block, its edges are the rows
-/// it reaches (a `Leave` is no edge), and its seed is the state an entry row starts with.
-struct RowFlow<F> {
-    edges: Vec<Vec<usize>>,
-    seeds: Vec<Option<Held>>,
-    step: F,
-}
-
-impl<F: Fn(usize, &Held) -> Held> quench_runtime::dataflow::Dataflow for RowFlow<F> {
-    type State = Held;
-
-    fn blocks(&self) -> usize {
-        self.edges.len()
-    }
-
-    fn edges(&self, block: usize) -> &[usize] {
-        &self.edges[block]
-    }
-
-    fn entry_state(&self, block: usize) -> Option<Held> {
-        self.seeds[block].clone()
-    }
-
-    fn join(&self, into: &mut Held, incoming: &Held) -> bool {
-        meet(into, incoming)
-    }
-
-    fn transfer(&mut self, block: usize, state: &Held) -> Held {
-        (self.step)(block, state)
-    }
-}
-
 /// The state on entry to each row of a forward analysis over the rows: `seed` gives an entry row's state and `step`
-/// the state after a row from the state before it. Where paths meet, `meet` keeps the slots all of them hold. `None`
-/// marks a row control does not reach.
+/// the state after a row from the state before it. Where paths meet, the intersection keeps the slots all of them
+/// hold. `None` marks a row control does not reach.
 fn solve(
     span: &Span,
     decoded: &[Decoded],
     ending: Ending,
     entries: &[(u32, u32)],
-    seed: impl Fn(usize) -> Held,
-    step: impl Fn(usize, &Held) -> Held,
-) -> Vec<Option<Held>> {
+    seed: impl Fn(usize) -> HeldSlots,
+    step: impl Fn(usize, &HeldSlots) -> HeldSlots,
+) -> Vec<Option<HeldSlots>> {
     let count = decoded.len();
-    let mut seeds: Vec<Option<Held>> = vec![None; count];
+    let mut seeds = vec![Must::Unreached; count];
     for row in entry_rows(span, count, ending, entries) {
-        seeds[row] = Some(seed(row));
+        seeds[row] = Must::Known(seed(row));
     }
-    let edges: Vec<Vec<usize>> = decoded
+    let edges = decoded
         .iter()
         .enumerate()
         .map(|(k, row)| {
@@ -243,53 +296,22 @@ fn solve(
                 .collect()
         })
         .collect();
-    quench_runtime::dataflow::solve(&mut RowFlow { edges, seeds, step })
-}
-
-/// The rows before which no call may have run since the code's entry, on every path (`Decoded::makes_calls`, the
-/// only rows that can change a Stable fact the code took, so the only reason it reads the invalidation word): a row
-/// holding such a fact needs no check of that word there (`Heap::Live`). A row's own check renews the state for the
-/// rows after it. Only the span's header starts fresh: a resumed entry (`entries`) starts unknown.
-pub fn facts_fresh(
-    span: &Span,
-    decoded: &[Decoded],
-    ending: Ending,
-    entries: &[(u32, u32)],
-) -> BitSet {
-    let fresh = || {
-        let mut held = Held::new(1);
-        held.insert(0);
-        held
-    };
-    let header = span.header as usize;
-    let state = solve(
-        span,
-        decoded,
-        ending,
-        entries,
-        |row| if row == header { fresh() } else { Held::new(1) },
-        |k, held| {
-            let row = &decoded[k];
-            if !row.makes_calls() && (held.contains(0) || row.holds_stable()) {
-                fresh()
-            } else {
-                Held::new(1)
-            }
-        },
-    );
-    BitSet::from_fn(decoded.len(), |k| state[k].as_ref().is_some_and(|held| held.contains(0)))
+    fold_cfg::<Must, Forward, _, _>(&RowGraph { edges }, &mut Holds { seeds, step })
+        .into_iter()
+        .map(|state| match state {
+            Must::Unreached => None,
+            Must::Known(held) => Some(held),
+        })
+        .collect()
 }
 
 /// The int32 state an entry at `row` holds: the slots of its live webs whose home is an int32 (a MemInt slot or an
-/// int32 pin), which the entry holds as an int32 word.
-fn int_entry_state(span: &Span, homes: &Homes, webs: &Webs, row: usize) -> Held {
-    let mut held = Held::new(homes.orig.len().max(1));
-    for web in webs.live_at(span, row as u32) {
-        if homes.place(web as Register).holds_int32() {
-            held.insert_growing(usize::from(homes.orig[web]));
-        }
-    }
-    held
+/// int32 pin), which the entry holds as an int32 word, and the parameters `key` proves an int32 (argument `k` is
+/// register `k`), which the caller's guarantee makes a tagged int word with no test.
+fn int_entry_state(span: &Span, homes: &Homes, webs: &Webs, key: &ArgFacts, row: usize) -> HeldSlots {
+    held_at_entry(span, homes, webs, row, |place, slot| {
+        place.holds_int32() || key.at(slot).is_int32()
+    })
 }
 
 /// Whether a numeric kind's result is an int32 on every operand the row continues on: the bitwise, shift and
@@ -304,19 +326,24 @@ fn yields_int32(kind: Kind) -> bool {
 
 /// The int32 state after `row` from `held`. A copy or constant keeps its source's int32-ness; a row `yields_int32`
 /// writes an int32; anything else writes an unknown value.
-fn int_transfer(homes: &Homes, row: &Decoded, held: &Held) -> Held {
-    write_state(
+fn int_transfer(homes: &Homes, row: &Decoded, held: &HeldSlots) -> HeldSlots {
+    let mut out = write_state(
         homes,
         row,
         held,
         |value| value.as_int().is_some(),
         || yields_int32(row.kind),
-    )
+    );
+    let returns_int32 = matches!(row.step, Some(Step::Call(_))) && row.returns.is_int32();
+    if let (true, Some(dst)) = (returns_int32, row.dst) {
+        out.insert_growing(homes.original(dst).index());
+    }
+    out
 }
 
 /// The state after `row` from `held`. A copy keeps its source's Number-ness; a numeric row's result is a
 /// Number where the row leaves on any other operand; anything else writes an unknown value.
-fn transfer(homes: &Homes, row: &Decoded, kinds: Option<&OperandKinds>, held: &Held) -> Held {
+fn transfer(homes: &Homes, row: &Decoded, kinds: Option<&OperandKinds>, held: &HeldSlots) -> HeldSlots {
     write_state(
         homes,
         row,
@@ -332,11 +359,11 @@ fn transfer(homes: &Homes, row: &Decoded, kinds: Option<&OperandKinds>, held: &H
 fn write_state(
     homes: &Homes,
     row: &Decoded,
-    held: &Held,
+    held: &HeldSlots,
     constant: impl Fn(Value) -> bool,
     computed: impl FnOnce() -> bool,
-) -> Held {
-    let slot = |web: Register| usize::from(homes.orig[usize::from(web)]);
+) -> HeldSlots {
+    let slot = |web: Register| homes.original(web).index();
     let source = |source: Option<Source>| match source {
         Some(Source::Register(web)) => held.contains(slot(web)),
         Some(Source::Constant(word) | Source::Value(word)) => constant(Value::from_bits(word)),
@@ -359,11 +386,6 @@ fn write_state(
     out
 }
 
-/// Meets `other` into `known`, keeping only the slots both hold; whether `known` changed.
-fn meet(known: &mut Held, other: &Held) -> bool {
-    known.intersect_with(other)
-}
-
 /// Which entry guards of Mem slots a region keeps (`entry_rows`), by row and frame slot.
 ///
 /// A Number guard checks the entry value of its slot. Its check is redundant where no row reads that value
@@ -371,10 +393,10 @@ fn meet(known: &mut Held, other: &Held) -> bool {
 /// Number parameter's rows rely on its guard, and an inlined frame's copies run at a leave.
 pub struct EntryReads {
     /// The number-register slots (`Span::number_registers`), the only ones a Number guard checks.
-    numbers: Held,
-    kept: Held,
+    numbers: HeldSlots,
+    kept: HeldSlots,
     /// Per row, the slots whose entry value a native read reaches before a write, on some path from the row.
-    live: Vec<Held>,
+    live: Vec<HeldSlots>,
 }
 
 impl EntryReads {
@@ -440,9 +462,9 @@ pub fn entry_reads(
     kinds: &[Option<OperandKinds>],
     kept: &[Register],
 ) -> EntryReads {
-    let capacity = homes.orig.len().max(1);
-    let slot = |web: Register| usize::from(homes.orig[usize::from(web)]);
-    let transfer = |block: usize, mut before: Held| {
+    let capacity = homes.web_count().max(1);
+    let slot = |web: Register| homes.original(web).index();
+    let transfer = |block: usize, mut before: HeldSlots| {
         let row = &decoded[block];
         for written in [row.dst, row.also].into_iter().flatten() {
             before.remove(slot(written));
@@ -454,21 +476,22 @@ pub fn entry_reads(
         }
         before
     };
-    let outs = quench_runtime::dataflow::live_out(predecessors(span, decoded), capacity, transfer);
-    let live = outs.into_iter().enumerate().map(|(row, out)| transfer(row, out)).collect();
+    let mut flow = ReadFlow { predecessors: predecessors(span, decoded), capacity, transfer: &transfer };
+    let outs = quench_runtime::dataflow::solve_backward(&mut flow);
+    let live = outs.into_iter().enumerate().map(|(row, out)| transfer(row, out.expect("seeded"))).collect();
     finish_reads(span, kept, capacity, live)
 }
 
 /// The set of the frame slots `registers` name.
-fn slots(capacity: usize, registers: impl Iterator<Item = Register>) -> Held {
-    let mut held = Held::new(capacity);
+fn slots(capacity: usize, registers: impl Iterator<Item = Register>) -> HeldSlots {
+    let mut held = HeldSlots::new(capacity);
     for register in registers {
-        held.insert_growing(usize::from(register));
+        held.insert_growing(register.index());
     }
     held
 }
 
-fn finish_reads(span: &Span, kept: &[Register], capacity: usize, live: Vec<Held>) -> EntryReads {
+fn finish_reads(span: &Span, kept: &[Register], capacity: usize, live: Vec<HeldSlots>) -> EntryReads {
     EntryReads {
         numbers: slots(capacity, span.number_registers().iter().copied()),
         kept: slots(capacity, kept.iter().copied()),

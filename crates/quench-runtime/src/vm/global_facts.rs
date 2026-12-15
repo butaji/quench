@@ -1,10 +1,13 @@
 //! The global scope's values as Stable facts (`heap::global_value_fact`): the cell a by-name
 //! read of the global scope resolves to now, which a lane body folds under a dependency, and
 //! the global lexical assignments and declarations that retire the code holding one.
+
+use super::require::Expected;
 use super::{Atom, Value, Vm};
 use crate::code_dependencies::SlotDependency;
 use crate::heap::{GlobalCell, GlobalFact, GlobalLayoutFact};
-use crate::typed_ir::Type;
+use crate::typed_ir::{Type, TypeOfValue};
+use quench_edge::ShapeId;
 
 /// A global object's own data property that a lane body stores to, or loads for a `typeof`,
 /// at a slot it holds under the global object's layout (`GlobalLayoutFact`) and the slot's
@@ -60,7 +63,7 @@ pub enum ReceiverLink {
     Array(u32),
     /// A Map or Set of the exact shape and prototype link the read's cache observed, whose prototype
     /// holds the member (`elements::collection_of`).
-    Collection { shape: u32, link: u32 },
+    Collection { shape: ShapeId, link: u32 },
 }
 
 /// What a lane body's by-name global read takes when it is compiled (`Vm::lane_global_reads`).
@@ -248,7 +251,7 @@ impl Vm {
     ) -> Option<(Value, GlobalCell)> {
         match self.global_name_read(code, atom, site) {
             super::field_cache::GlobalNameRead::Value(value, Some(hint)) => {
-                Some((value, GlobalCell::Slot(u32::from(hint.slot))))
+                Some((value, GlobalCell::Slot(hint.slot.word())))
             }
             // A lexical binding's value, or a cached field (which names no cell of the scope).
             super::field_cache::GlobalNameRead::Value(value, None) => {
@@ -289,7 +292,7 @@ impl Vm {
             .heap
             .object_mutation(globals)
             .map(|mut edge| edge.observe_global_values())?;
-        let cell = GlobalCell::Slot(u32::from(hint.slot));
+        let cell = GlobalCell::Slot(hint.slot.word());
         note_slot_store(table, cell, store);
         self.heap.object(globals)?;
         let inherited = self.heap.object_was_used_as_prototype(globals);
@@ -297,10 +300,11 @@ impl Vm {
         if store && (held || inherited) {
             return None;
         }
-        let (ty, dependency) = self.observed_slot_type(hint.receiver, hint.slot);
+        let slot = u16::try_from(hint.slot.index()).ok()?;
+        let (ty, dependency) = self.observed_slot_type(ShapeId::from_raw(hint.receiver), slot);
         Some(GlobalSlot {
-            slot: hint.slot,
-            storage_len: self.shapes.get(hint.receiver as usize)?.storage_len(),
+            slot,
+            storage_len: self.shapes.get(ShapeId::from_raw(hint.receiver).index())?.storage_len(),
             ty,
             dependency,
             layout: crate::heap::global_layout_fact(table)?,
@@ -311,7 +315,7 @@ impl Vm {
 
     /// The observed type of the global object's slot `slot` in shape `receiver`, with the code
     /// dependency on it where that type is one code folds under (`None` for any value or none).
-    fn observed_slot_type(&self, receiver: u32, slot: u16) -> (Type, Option<SlotDependency>) {
+    fn observed_slot_type(&self, receiver: ShapeId, slot: u16) -> (Type, Option<SlotDependency>) {
         let observed = self.heap.slot_facts(receiver, usize::from(slot));
         let ty = observed.ty();
         let dependency = (ty != Type::ANY && ty != Type::NEVER).then_some(SlotDependency {
@@ -402,7 +406,7 @@ impl Vm {
         let residual = self
             .programs
             .get(id)
-            .ok_or_else(|| self.type_error(context, "dynamic program is unavailable".into()))?;
+            .ok_or_else(|| self.expected_error(context, Expected::DynamicProgramIsUnavailable))?;
         let eval_script_context = std::mem::replace(&mut self.eval.script_context, true);
         let result = self.instantiate_global_declarations(&residual);
         self.eval.script_context = eval_script_context;

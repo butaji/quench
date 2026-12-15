@@ -169,7 +169,7 @@ impl Vm {
             .unwrap_or_default();
         let result_length = length - deleted + inserted.len();
         if result_length as f64 > MAX_SAFE_INTEGER {
-            return Err(self.type_error(p, "array-like length exceeds safe integer".into()));
+            return Err(self.expected_error(p, Expected::ArrayLikeLengthExceedsSafeInteger));
         }
         Ok((
             ArrayCopyPlan::Spliced {
@@ -228,11 +228,7 @@ impl Vm {
                     .unwrap_or(Value::UNDEFINED),
             };
             let result = self.heap.root_value(result_root).unwrap();
-            if self
-                .heap
-                .grow_array_elements(result, |elements, arena| elements.push(arena, value))
-                .is_none()
-            {
+            if self.heap.push_array_element(result, value).is_none() {
                 unreachable!("fresh copy target remains an array");
             }
         }
@@ -279,11 +275,7 @@ impl Vm {
             .heap
             .retained_array_elements(source)
             .expect("matched an array above");
-        let (slot, _) = self
-            .heap
-            .array_elements_and_arena(array)
-            .expect("matched an array above");
-        *slot = values;
+        self.heap.replace_array_elements(array, values);
         true
     }
 }

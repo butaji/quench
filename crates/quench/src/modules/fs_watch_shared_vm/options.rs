@@ -1,4 +1,5 @@
 //! Watch options normalization: copies the caller's options object and validates its fields.
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use super::*;
 
 pub(super) fn clone_options(
@@ -10,7 +11,15 @@ pub(super) fn clone_options(
         return Ok(options);
     }
     if context.string_text(value)?.is_some() {
-        define(context, options, "encoding", value)?;
+        install_members(
+            context,
+            options,
+            &[
+                Member::Data(Key::Name("encoding"), DataValue::Capture(0)),
+            ],
+            Attrs::ENUMERABLE,
+            &[value],
+        )?;
         return Ok(options);
     }
     if !context.is_object_rooted(value)? {
@@ -35,10 +44,7 @@ pub(super) fn clone_options(
 /// getOptions validates original properties before copyObject enumerates them.
 fn validate_options(context: &mut NativeContext<'_>, value: RootId) -> Result<(), RootedError> {
     let encoding = get(context, value, "encoding")?;
-    if context.string_text(encoding)?.as_deref() != Some("buffer") {
-        let encoding = get(context, value, "encoding")?;
-        validate_encoding(context, encoding)?;
-    }
+    watch_encoding(context, encoding)?;
     let signal = get(context, value, "signal")?;
     if !context
         .rooted_value(signal)
@@ -76,32 +82,16 @@ fn for_in_keys(context: &mut NativeContext<'_>, value: RootId) -> Result<Vec<Roo
     Ok(keys)
 }
 
-pub(super) fn validate_encoding(
-    context: &mut NativeContext<'_>,
-    value: RootId,
-) -> Result<String, RootedError> {
+/// The encoding a watch names its files in: `utf8` when the option is falsy, else validated.
+pub(super) fn watch_encoding(context: &mut NativeContext<'_>, value: RootId) -> Result<String, RootedError> {
     if !context.truthy_rooted(value)? {
         return Ok("utf8".into());
     }
-    if let Some(name) = context.string_text(value)? {
-        if name == "buffer" {
-            return Ok(name);
-        }
-        if let Some(name) = super::super::buffer_codec::canonical_encoding(&name) {
-            return Ok(name.into());
-        }
-    }
-    let inspect = super::super::util_shared_vm::internal_inspect(context)?;
-    let undefined = context.undefined();
-    let detail = context.call_rooted(inspect, undefined, &[value])?;
-    let detail = context.to_string(detail)?;
-    let error = context.type_error_rooted(&format!(
-        "The argument 'encoding' is invalid encoding. Received {detail}"
-    ))?;
-    super::super::node_errors_shared_vm::decorate_type_error(
+    let encoding = crate::modules::util_shared_vm::validate_encoding(
         context,
-        error,
-        crate::modules::codes::INVALID_ARG_VALUE,
+        value,
+        "encoding",
+        crate::modules::util_shared_vm::Accepts::TextOrBuffer,
     )?;
-    Err(context.throw(error))
+    Ok(encoding.name().into())
 }

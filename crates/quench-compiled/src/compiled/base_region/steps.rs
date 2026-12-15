@@ -55,7 +55,9 @@
 
 use super::super::{LaneHelper, LaneHelpers};
 use super::call_plan::{self, CallChain, CallForm, CallPart, CallPlan, CallShape, Choice};
+use super::arg_facts::ArgFacts;
 use super::callees::name_records;
+use super::keyed_calls;
 use super::*;
 use quench_bjit::HOLES;
 use quench_bjit::call::{self, CallRow};
@@ -207,7 +209,7 @@ pub fn plan_step(
         ),
         Step::Guard(fast) => plan_guarded(decoded, fast, layout, pc, None, helpers),
         Step::Return => plan_return(decoded, layout, pc),
-        Step::Call(shape) => plan_call(layout, shape, pc, helpers),
+        Step::Call(shape) => plan_call(layout, shape, pc, decoded.arg_facts, helpers),
     }
 }
 
@@ -217,7 +219,15 @@ fn helper_of_step(step: Step, decoded: &Decoded, helpers: LaneHelpers) -> LaneHe
     match step {
         Step::CallOut => LaneHelper::VmStep,
         Step::Allocate => LaneHelper::AllocateStep,
-        _ => step_helper(decoded, helpers),
+        Step::Helper
+        | Step::Fast(_)
+        | Step::Guard(_)
+        | Step::Leave
+        | Step::Return
+        | Step::Call(_)
+        | Step::Throw
+        | Step::Catch
+        | Step::Switch => step_helper(decoded, helpers),
     }
 }
 
@@ -358,7 +368,7 @@ fn completion(layout: &Layout, pc: u32, web: Register) -> Result<Vec<Planned>, R
     let (place, slot) = operand(&layout.homes, Some(Source::Register(web)));
     let spill = matches!(place, Place::Pin(_) | Place::PinF(_))
         .then(|| {
-            call_plan::spill_part(place, layout.homes.orig[usize::from(web)]).map(Planned::of_part)
+            call_plan::spill_part(place, layout.homes.original(web)).map(Planned::of_part)
         })
         .transpose()?;
     let stop = Planned {
@@ -383,7 +393,7 @@ fn plan_throw(layout: &Layout, pc: u32, helpers: LaneHelpers) -> Result<Planned,
     };
     let mut row = helper_chain(layout, pc, &[], (raise, helpers), None)?;
     row.post.push(Planned {
-        exits: vec![Exit::At(layout.record(pc))],
+        exits: vec![HoleKind::At(layout.record(pc))],
         ..Planned::single(call::stencil(CallRow::Here).map_err(|_| Refusal::Unlowered(None))?, [0; HOLES], None, None)
     });
     Ok(row)
@@ -411,8 +421,11 @@ fn plan_call(
     layout: &Layout,
     shape: CallShape,
     pc: u32,
+    key: ArgFacts,
     helpers: LaneHelpers,
 ) -> Result<Planned, Refusal> {
+    // The kinds the call's arguments were observed to hold join its key, so a keyed callee drops the tests they settle.
+    let key = key.with_seen(quench_rows::specialization::observed_args(layout.observed(pc)));
     let helper = call_helper_address(layout, shape, helpers)?;
     let (spills, reloads) = (
         layout.spills(pc),
@@ -423,9 +436,10 @@ fn plan_call(
         },
     );
     let (read, chain) = method_reads(layout, shape)?;
+    let direct = keyed_calls::choose(layout.keyed, layout.callees(shape.call_pc), key);
     let plan = CallPlan {
         shape,
-        direct: layout.callees(shape.call_pc),
+        direct: &direct,
         helper,
         spills: &spills,
         reloads: &reloads,

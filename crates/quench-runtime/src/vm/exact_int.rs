@@ -309,7 +309,7 @@ impl Vm {
         {
             return result;
         }
-        Err(self.type_error(p, "attempt to perform arithmetic on a non-number".into()))
+        Err(self.expected_error(p, Expected::AttemptToPerformArithmeticOnANonNumber))
     }
 
     fn extended_bitwise(
@@ -327,7 +327,7 @@ impl Vm {
         {
             return result;
         }
-        Err(self.type_error(p, "number has no integer representation".into()))
+        Err(self.expected_error(p, Expected::NumberHasNoIntegerRepresentation))
     }
 
     fn extended_concat(
@@ -342,7 +342,7 @@ impl Vm {
         if let Some(result) = self.try_binary_meta_hook(p, super::MetaHook::Concat, left, right) {
             return result;
         }
-        Err(self.type_error(p, "attempt to concatenate a non-string value".into()))
+        Err(self.expected_error(p, Expected::AttemptToConcatenateANonStringValue))
     }
 
     fn value_to_concat_string(&mut self, value: Value) -> Option<JsString> {
@@ -382,7 +382,7 @@ impl Vm {
         if let Some(result) = self.try_unary_meta_hook(p, super::MetaHook::Neg, value) {
             return result;
         }
-        Err(self.type_error(p, "attempt to perform arithmetic on a non-number".into()))
+        Err(self.expected_error(p, Expected::AttemptToPerformArithmeticOnANonNumber))
     }
 
     fn exact_unary_not(&mut self, p: &ResidualProgram, value: Value) -> Result<Value, JsError> {
@@ -392,7 +392,7 @@ impl Vm {
         if let Some(result) = self.try_unary_meta_hook(p, super::MetaHook::BitNot, value) {
             return result;
         }
-        Err(self.type_error(p, "number has no integer representation".into()))
+        Err(self.expected_error(p, Expected::NumberHasNoIntegerRepresentation))
     }
 }
 

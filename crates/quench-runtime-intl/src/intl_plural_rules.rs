@@ -3,10 +3,55 @@ mod resolved;
 pub(crate) mod select;
 
 use options::IntlPluralRulesOptionsVm;
+pub(crate) use resolved::IntlPluralRulesResolvedVm;
 pub(crate) use select::IntlPluralRulesSelectVm;
 
 use crate::intl_prelude::*;
 use quench_runtime::units::DECIMAL_RADIX;
+use quench_temporal::{OptionEnum, RoundingMode, option_enum};
+
+option_enum! {
+    /// The category family a plural rule selects from.
+    pub(super) enum PluralType {
+        Cardinal = ["cardinal"],
+        Ordinal = ["ordinal"],
+    }
+}
+
+option_enum! {
+    /// How a number is written before its plural category is chosen.
+    pub(super) enum PluralNotation {
+        Standard = ["standard"],
+        Compact = ["compact"],
+        Scientific = ["scientific"],
+        Engineering = ["engineering"],
+    }
+}
+
+option_enum! {
+    /// The compact form a compact plural operand reads as.
+    pub(super) enum PluralCompactDisplay {
+        Short = ["short"],
+        Long = ["long"],
+    }
+}
+
+option_enum! {
+    /// Which of the rounding precisions wins when significant and fraction digits both apply.
+    pub(super) enum PluralRoundingPriority {
+        Auto = ["auto"],
+        MorePrecision = ["morePrecision"],
+        LessPrecision = ["lessPrecision"],
+    }
+}
+
+option_enum! {
+    /// Whether a trailing zero of an integer-valued significant result is shown.
+    pub(super) enum PluralTrailingZeroDisplay {
+        Auto = ["auto"],
+        StripIfInteger = ["stripIfInteger"],
+    }
+}
 
 const DEFAULT_PLURAL_RULES_LOCALE: &str = "en-US";
 const PLURAL_RULES_LOCALE_SLOT: &str = "\0quench:intl-plural-rules-locale";
@@ -34,40 +79,23 @@ const MAXIMUM_ROUNDING_INCREMENT: usize = 5000;
 const DEFAULT_COMPACT_MAXIMUM_SIGNIFICANT_DIGITS: usize = 3;
 const COMPACT_EXPONENT_THRESHOLD: f64 = 1000.0;
 const COMPACT_EXPONENT_STEP: u16 = 3;
-const PLURAL_LOCALE_MATCHERS: &[&str] = &["lookup", "best fit"];
-const PLURAL_TYPES: &[&str] = &["cardinal", "ordinal"];
-const PLURAL_NOTATIONS: &[&str] = &["standard", "compact", "scientific", "engineering"];
-const PLURAL_COMPACT_DISPLAYS: &[&str] = &["short", "long"];
-const PLURAL_ROUNDING_MODES: &[&str] = &[
-    "ceil",
-    "floor",
-    "expand",
-    "trunc",
-    "halfCeil",
-    "halfFloor",
-    "halfExpand",
-    "halfTrunc",
-    "halfEven",
-];
-const PLURAL_ROUNDING_PRIORITIES: &[&str] = &["auto", "morePrecision", "lessPrecision"];
-const PLURAL_TRAILING_ZERO_DISPLAYS: &[&str] = &["auto", "stripIfInteger"];
 const VALID_ROUNDING_INCREMENTS: &[usize] = &[
     1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 2500, 5000,
 ];
 
 struct PluralRulesOptions {
-    rule_type: String,
-    notation: String,
-    compact_display: String,
+    rule_type: PluralType,
+    notation: PluralNotation,
+    compact_display: Option<PluralCompactDisplay>,
     minimum_integer_digits: usize,
     minimum_fraction_digits: usize,
     maximum_fraction_digits: usize,
     minimum_significant_digits: Option<usize>,
     maximum_significant_digits: Option<usize>,
     rounding_increment: usize,
-    rounding_mode: String,
-    rounding_priority: String,
-    trailing_zero_display: String,
+    rounding_mode: RoundingMode,
+    rounding_priority: PluralRoundingPriority,
+    trailing_zero_display: PluralTrailingZeroDisplay,
 }
 
 #[quench_macros::ext(IntlPluralRulesVm)]
@@ -83,8 +111,7 @@ impl Vm {
         let prototype = self.allocate_object(Self::empty_object(object_prototype));
         self.realm
             .intrinsics
-            .intl_plural_rules_prototypes
-            .insert(global, prototype);
+            .set_intl(global, IntlIntrinsic::PluralRulesPrototype, prototype);
         self.set_builtin_value_named(constructor, "prototype", prototype)?;
         self.set_non_writable_property(constructor, "prototype");
         self.set_builtin_value_named(prototype, "constructor", constructor)?;
@@ -145,12 +172,12 @@ impl Vm {
         options: &PluralRulesOptions,
     ) -> Result<(), JsError> {
         self.set_hidden_string(instance, PLURAL_RULES_LOCALE_SLOT, locale)?;
-        self.set_hidden_string(instance, PLURAL_RULES_TYPE_SLOT, &options.rule_type)?;
-        self.set_hidden_string(instance, PLURAL_RULES_NOTATION_SLOT, &options.notation)?;
+        self.set_hidden_string(instance, PLURAL_RULES_TYPE_SLOT, options.rule_type.name())?;
+        self.set_hidden_string(instance, PLURAL_RULES_NOTATION_SLOT, options.notation.name())?;
         self.set_hidden_string(
             instance,
             PLURAL_RULES_COMPACT_DISPLAY_SLOT,
-            &options.compact_display,
+            options.compact_display.map_or("", PluralCompactDisplay::name),
         )
     }
 
@@ -209,35 +236,34 @@ impl Vm {
         instance: Value,
         options: &PluralRulesOptions,
     ) -> Result<(), JsError> {
-        for (slot, value) in [
-            (PLURAL_RULES_ROUNDING_MODE_SLOT, &options.rounding_mode),
-            (
-                PLURAL_RULES_ROUNDING_PRIORITY_SLOT,
-                &options.rounding_priority,
-            ),
-            (
-                PLURAL_RULES_TRAILING_ZERO_SLOT,
-                &options.trailing_zero_display,
-            ),
-        ] {
-            self.set_hidden_string(instance, slot, value)?;
-        }
-        Ok(())
+        self.set_hidden_string(
+            instance,
+            PLURAL_RULES_ROUNDING_MODE_SLOT,
+            options.rounding_mode.name(),
+        )?;
+        self.set_hidden_string(
+            instance,
+            PLURAL_RULES_ROUNDING_PRIORITY_SLOT,
+            options.rounding_priority.name(),
+        )?;
+        self.set_hidden_string(
+            instance,
+            PLURAL_RULES_TRAILING_ZERO_SLOT,
+            options.trailing_zero_display.name(),
+        )
     }
 
     fn round_plural_rules_number(&self, this: Value, number: f64) -> String {
         if !number.is_finite() {
             return number.to_string();
         }
-        let notation = self
-            .hidden_string(this, PLURAL_RULES_NOTATION_SLOT)
-            .unwrap_or_else(|| "standard".into());
+        let notation = self.plural_slot(this, PLURAL_RULES_NOTATION_SLOT, PluralNotation::Standard);
         let maximum_significant = self
             .hidden_value(this, PLURAL_RULES_MAX_SIGNIFICANT_SLOT)
             .and_then(Value::as_number)
             .map(|value| value as usize)
             .or_else(|| {
-                (notation == "compact").then_some(DEFAULT_COMPACT_MAXIMUM_SIGNIFICANT_DIGITS)
+                (notation == PluralNotation::Compact).then_some(DEFAULT_COMPACT_MAXIMUM_SIGNIFICANT_DIGITS)
             });
         match maximum_significant {
             Some(maximum_significant) => {
@@ -259,14 +285,12 @@ impl Vm {
             number.abs().log10().floor() as i32
         };
         let precision = maximum_significant as i32 - exponent - 1;
-        let mode = self
-            .hidden_string(this, PLURAL_RULES_ROUNDING_MODE_SLOT)
-            .unwrap_or_else(|| "halfExpand".into());
+        let mode = self.plural_slot(this, PLURAL_RULES_ROUNDING_MODE_SLOT, RoundingMode::HalfExpand);
         let rounded = crate::intl_number::round_number_at_precision(
             number,
             precision,
             1,
-            &mode,
+            mode,
             number.is_sign_negative(),
         );
         let minimum_significant = self
@@ -288,10 +312,8 @@ impl Vm {
         minimum_significant: usize,
         exponent: i32,
     ) -> usize {
-        if self
-            .hidden_string(this, PLURAL_RULES_TRAILING_ZERO_SLOT)
-            .as_deref()
-            == Some("stripIfInteger")
+        if self.plural_slot(this, PLURAL_RULES_TRAILING_ZERO_SLOT, PluralTrailingZeroDisplay::Auto)
+            == PluralTrailingZeroDisplay::StripIfInteger
             && rounded.fract() == 0.0
         {
             return 0;
@@ -309,14 +331,12 @@ impl Vm {
         );
         let increment =
             self.plural_rules_slot_number(this, PLURAL_RULES_ROUNDING_INCREMENT_SLOT, 1);
-        let mode = self
-            .hidden_string(this, PLURAL_RULES_ROUNDING_MODE_SLOT)
-            .unwrap_or_else(|| "halfExpand".into());
+        let mode = self.plural_slot(this, PLURAL_RULES_ROUNDING_MODE_SLOT, RoundingMode::HalfExpand);
         let rounded = crate::intl_number::round_number_at_precision(
             number,
             max_fraction as i32,
             increment,
-            &mode,
+            mode,
             number.is_sign_negative(),
         );
         let min_fraction = self.plural_rules_slot_number(
@@ -327,17 +347,22 @@ impl Vm {
         format!("{:.*}", min_fraction.min(max_fraction), rounded)
     }
 
+    /// The variant a plural-rules slot stores, `default` when the slot is missing.
+    fn plural_slot<T: OptionEnum>(&self, this: Value, slot: &str, default: T) -> T {
+        self.hidden_string(this, slot)
+            .and_then(|text| T::from_spelling(&text))
+            .unwrap_or(default)
+    }
+
     fn plural_rules_receiver(
         &mut self,
         p: &ResidualProgram,
         this: Value,
-    ) -> Result<(String, String), JsError> {
+    ) -> Result<(String, PluralType), JsError> {
         let locale = self
             .hidden_string(this, PLURAL_RULES_LOCALE_SLOT)
             .ok_or_else(|| self.type_error(p, "incompatible Intl.PluralRules receiver".into()))?;
-        let rule_type = self
-            .hidden_string(this, PLURAL_RULES_TYPE_SLOT)
-            .unwrap_or_else(|| "cardinal".into());
+        let rule_type = self.plural_slot(this, PLURAL_RULES_TYPE_SLOT, PluralType::Cardinal);
         Ok((locale, rule_type))
     }
 
@@ -357,19 +382,6 @@ impl Vm {
     ) -> Result<(), JsError> {
         let atom = self.intern_atom(name);
         self.set_property(result, atom, value)
-    }
-}
-
-fn validate_plural_option(
-    _p: &ResidualProgram,
-    value: &str,
-    allowed: &[&str],
-    name: &str,
-) -> Result<(), JsError> {
-    if allowed.contains(&value) {
-        Ok(())
-    } else {
-        Err(JsError(format!("RangeError: invalid {name}").into()))
     }
 }
 

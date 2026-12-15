@@ -9,6 +9,8 @@
 //!   row or leaves to a PC outside, whose incoming states it keeps as well.
 
 use crate::bitset::{BitRows, BitSet};
+use crate::bytecode::{Analysis, Cfg, ControlEdge, Forward, fold_cfg};
+use quench_rows::Lattice;
 
 /// Union-find over definition nodes, numbered from 0.
 #[derive(Clone, Debug, Default)]
@@ -123,11 +125,105 @@ pub fn members(words: &[u64]) -> impl Iterator<Item = usize> + '_ {
         .flat_map(|(index, word)| crate::bitset::word_members(index, *word))
 }
 
-/// Forward reaching definitions over `count` rows of states `bits` wide. Row 0 is entered with
-/// `seed`; `transfer` turns a row's incoming state into its outgoing one (its kills and
-/// definitions), and `successors` names where control goes after a row. Where `reseed` holds, a
-/// row control never reaches is taken as entered with `seed` (its definitions must exist though
-/// they never run), and so are the rows it reaches; `reached` stays false for them.
+/// The reaching state of a row: whether control from row 0 reaches it, and the definitions reaching it. Joining
+/// unions the definitions (widening the shorter row with zeros) and ORs the reach; `TOP` and `BOTTOM` have no
+/// width of their own, so the fold only ever joins rows seeded at the region's width.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Reach {
+    reached: bool,
+    bits: Vec<u64>,
+}
+
+impl Lattice for Reach {
+    const TOP: Self = Self {
+        reached: true,
+        bits: Vec::new(),
+    };
+    const BOTTOM: Self = Self {
+        reached: false,
+        bits: Vec::new(),
+    };
+
+    fn join(mut self, other: Self) -> Self {
+        self.reached |= other.reached;
+        if self.bits.len() < other.bits.len() {
+            self.bits.resize(other.bits.len(), 0);
+        }
+        for (word, incoming) in self.bits.iter_mut().zip(&other.bits) {
+            *word |= incoming;
+        }
+        self
+    }
+
+    fn meet(mut self, other: Self) -> Self {
+        self.reached &= other.reached;
+        for (index, word) in self.bits.iter_mut().enumerate() {
+            *word &= other.bits.get(index).copied().unwrap_or(0);
+        }
+        self
+    }
+}
+
+/// The rows of a region and the leaves it reaches, as the fold's graph: row `r` is node `r`, and the leaf at
+/// `leaf_pcs[i]` is node `count + i`, which has no successors.
+struct Graph<'a> {
+    count: usize,
+    leaf_pcs: &'a [u32],
+    successors: &'a dyn Fn(usize, &mut dyn FnMut(Next)),
+}
+
+impl Graph<'_> {
+    fn node(&self, next: Next) -> usize {
+        match next {
+            Next::Row(row) => row,
+            Next::Leave(pc) => {
+                let leaf = self.leaf_pcs.binary_search(&pc).expect("a collected leave PC");
+                self.count + leaf
+            }
+        }
+    }
+}
+
+impl Cfg for Graph<'_> {
+    fn count(&self) -> usize {
+        self.count + self.leaf_pcs.len()
+    }
+
+    fn successors(&self, pc: usize, visit: &mut dyn FnMut(usize, ControlEdge)) {
+        if pc < self.count {
+            (self.successors)(pc, &mut |next| visit(self.node(next), ControlEdge::Normal));
+        }
+    }
+}
+
+/// Reaching definitions as an analysis: a row's transfer kills and generates its bits, a leaf passes its state on.
+/// A gated fold runs a row only where control from row 0 reaches it; an ungated one runs every row, from the
+/// seeds that give the rows control never reaches their own entry.
+struct Spread<'a> {
+    count: usize,
+    transfer: &'a dyn Fn(usize, &mut [u64]),
+    seeds: Vec<Reach>,
+    gated: bool,
+}
+
+impl Analysis<Reach> for Spread<'_> {
+    fn transfer(&mut self, pc: usize, state: &Reach) -> Reach {
+        let mut out = state.clone();
+        if pc < self.count && (!self.gated || state.reached) {
+            (self.transfer)(pc, &mut out.bits);
+        }
+        out
+    }
+
+    fn seed(&self, pc: usize) -> Reach {
+        self.seeds.get(pc).cloned().unwrap_or(Reach::BOTTOM)
+    }
+}
+
+/// Forward reaching definitions over `count` rows of states `bits` wide, on the fold. Row 0 is entered with
+/// `seed`; `transfer` turns a row's incoming state into its outgoing one (its kills and definitions), and
+/// `successors` names where control goes after a row. Where `reseed` holds, a row control never reaches is taken
+/// as entered with `seed` (its definitions must exist though they never run); `reached` stays false for them.
 pub fn solve(
     count: usize,
     bits: usize,
@@ -136,31 +232,85 @@ pub fn solve(
     successors: &dyn Fn(usize, &mut dyn FnMut(Next)),
     reseed: bool,
 ) -> Reaching {
-    let mut flow = empty_reaching(count, bits, successors);
     if count == 0 {
-        return flow;
+        return empty_reaching(count, bits, successors);
     }
-    let mut visited = BitSet::new(count);
-    let mut out = seed.to_vec();
-    let mut work = vec![0];
-    flow.rows.join(0, seed);
-    let mut first = true;
-    loop {
-        propagate(
-            &mut flow,
-            &mut visited,
-            &mut work,
-            &mut out,
-            first,
-            transfer,
-            successors,
-        );
-        first = false;
-        let Some(row) = unreached_seed_row(reseed, &visited) else {
-            return flow;
-        };
-        flow.rows.join(row, seed);
-        work.push(row);
+    let leaf_pcs = leaf_pcs_of(count, successors);
+    let graph = Graph {
+        count,
+        leaf_pcs: &leaf_pcs,
+        successors,
+    };
+    let (states, reached) = define(&graph, transfer, seed, reseed);
+    let nodes = graph.count();
+    let mut flow = Reaching {
+        rows: BitRows::new(count, bits),
+        leaves: BitRows::new(leaf_pcs.len(), bits),
+        leaf_pcs,
+        reached,
+    };
+    for (node, state) in states.iter().enumerate().take(nodes) {
+        if node < count {
+            flow.rows.join(node, &state.bits);
+        } else {
+            flow.leaves.join(node - count, &state.bits);
+        }
+    }
+    flow
+}
+
+/// The fold's states by node (rows, then leaves) and the rows control reaches. The gated fold finds the reached
+/// rows; where `reseed` holds, an ungated fold runs again with the unreached rows entered with `seed`.
+fn define(
+    graph: &Graph,
+    transfer: &dyn Fn(usize, &mut [u64]),
+    seed: &[u64],
+    reseed: bool,
+) -> (Vec<Reach>, BitSet) {
+    let entered = Reach {
+        reached: true,
+        bits: seed.to_vec(),
+    };
+    let mut seeds = vec![zeroed(seed.len(), false); graph.count()];
+    seeds[0] = entered.clone();
+    let mut spread = Spread {
+        count: graph.count,
+        transfer,
+        seeds,
+        gated: true,
+    };
+    let gated = fold_cfg::<Reach, Forward, _, _>(graph, &mut spread);
+    let reached = BitSet::from_fn(graph.count, |row| gated[row].reached);
+    if !reseed {
+        return (gated, reached);
+    }
+    spread.seeds = reseeds(graph, &reached, seed);
+    spread.gated = false;
+    (fold_cfg::<Reach, Forward, _, _>(graph, &mut spread), reached)
+}
+
+/// The entries of an ungated fold: row 0 and each row control does not reach enter with `seed`, unreached;
+/// the reached rows and the leaves start empty.
+fn reseeds(graph: &Graph, reached: &BitSet, seed: &[u64]) -> Vec<Reach> {
+    (0..graph.count())
+        .map(|node| {
+            let unreached = node < graph.count && !reached.contains(node);
+            if node == 0 || unreached {
+                Reach {
+                    reached: node == 0,
+                    bits: seed.to_vec(),
+                }
+            } else {
+                zeroed(seed.len(), false)
+            }
+        })
+        .collect()
+}
+
+fn zeroed(words: usize, reached: bool) -> Reach {
+    Reach {
+        reached,
+        bits: vec![0; words],
     }
 }
 
@@ -180,13 +330,6 @@ fn empty_reaching(
     }
 }
 
-/// The first row no propagation has visited, when `reseed` takes such rows as entered.
-fn unreached_seed_row(reseed: bool, visited: &BitSet) -> Option<usize> {
-    reseed
-        .then(|| (0..visited.len()).find(|&row| !visited.contains(row)))
-        .flatten()
-}
-
 /// The sorted, distinct PCs the rows' successors leave the function to (`Next::Leave`).
 fn leaf_pcs_of(count: usize, successors: &dyn Fn(usize, &mut dyn FnMut(Next))) -> Vec<u32> {
     let mut leaf_pcs = Vec::new();
@@ -200,42 +343,6 @@ fn leaf_pcs_of(count: usize, successors: &dyn Fn(usize, &mut dyn FnMut(Next))) -
     leaf_pcs.sort_unstable();
     leaf_pcs.dedup();
     leaf_pcs
-}
-
-/// Drains the work list: each row's transfer on its reaching set is joined into its successors and
-/// their leaves, marking the rows it visits (and, on the first pass, `reached`).
-fn propagate(
-    flow: &mut Reaching,
-    visited: &mut BitSet,
-    work: &mut Vec<usize>,
-    out: &mut [u64],
-    first: bool,
-    transfer: &dyn Fn(usize, &mut [u64]),
-    successors: &dyn Fn(usize, &mut dyn FnMut(Next)),
-) {
-    while let Some(row) = work.pop() {
-        visited.insert(row);
-        if first {
-            flow.reached.insert(row);
-        }
-        out.copy_from_slice(flow.rows.row(row));
-        transfer(row, out);
-        successors(row, &mut |next| match next {
-            Next::Row(next) => {
-                if flow.rows.join(next, out) || !visited.contains(next) {
-                    visited.insert(next);
-                    work.push(next);
-                }
-            }
-            Next::Leave(pc) => {
-                let leaf = flow
-                    .leaf_pcs
-                    .binary_search(&pc)
-                    .expect("a collected leave PC");
-                flow.leaves.join(leaf, out);
-            }
-        });
-    }
 }
 
 #[cfg(test)]

@@ -40,9 +40,7 @@ extern crate quench_stencils;
 pub(crate) use quench_runtime::staged;
 /// The binary64 fields those layout files read, mounted as the stencils mount them (`facade.rs`).
 #[cfg(test)]
-#[allow(dead_code)]
-#[path = "../../quench-runtime/src/float_layout.rs"]
-pub(crate) mod float_layout;
+pub(crate) use quench_runtime::float_layout;
 /// The core's tests that run programs, which need the engine linked (`core_tests`).
 #[cfg(test)]
 mod core_tests;
@@ -88,44 +86,44 @@ pub(crate) mod engine_prelude {
 #[allow(unused_imports)]
 pub(crate) mod ext_traits {
     pub use crate::compiled_ext_traits::*;
-    pub use crate::dispatch_fast::ActivationOps1 as _;
-    pub use crate::dispatch_fast::ActivationOps2 as _;
-    pub use crate::dispatch_fast::ActivationOps3 as _;
-    pub use crate::dispatch_fast::ActivationShapeOps1 as _;
+    pub use crate::dispatch_fast::activations::ActivationOps1 as _;
+    pub use crate::dispatch_fast::activations::ActivationOps2 as _;
+    pub use crate::dispatch_fast::activations::ActivationOps3 as _;
+    pub use crate::dispatch_fast::lane_views::ActivationShapeOps1 as _;
     pub use crate::compiled::lane_methods::AdmissionOps1 as _;
-    pub use crate::dispatch_fast::CallbackTrampolineOps1 as _;
-    pub use crate::dispatch_fast::CompletionOps1 as _;
-    pub use crate::dispatch_fast::DispatchFastCallTargets as _;
-    pub use crate::dispatch_fast::DispatchFastNativeCallbacks as _;
-    pub use crate::dispatch_fast::DispatchFastScriptCalls as _;
-    pub use crate::dispatch_fast::DispatchFastStackAccess as _;
-    pub use crate::dispatch_fast::DispatchFastVm as _;
-    pub use crate::dispatch_fast::DispatchFastVm2 as _;
-    pub use crate::dispatch_fast::DispatchFastVm3 as _;
-    pub use crate::dispatch_fast::DispatchFastVm4 as _;
-    pub use crate::dispatch_fast::DispatchFastVm6 as _;
-    pub use crate::dispatch_fast::DispatchFastVm7 as _;
-    pub use crate::dispatch_fast::ForOfTestOps1 as _;
-    pub use crate::dispatch_fast::IndirectSlotOps1 as _;
-    pub use crate::dispatch_fast::LaneInstructionOps1 as _;
-    pub use crate::dispatch_fast::LaneRecoverySpaceOps1 as _;
-    pub use crate::dispatch_fast::LaneStackOps1 as _;
-    pub use crate::dispatch_fast::LaneStackOps2 as _;
-    pub use crate::dispatch_fast::LaneViewOps1 as _;
-    pub use crate::dispatch_fast::LaneViewOps2 as _;
-    pub use crate::dispatch_fast::LoopSiteOps1 as _;
-    pub use crate::dispatch_fast::LoopSiteOps2 as _;
-    pub use crate::dispatch_fast::MemoLeafOps1 as _;
-    pub use crate::dispatch_fast::MemoReadOps1 as _;
-    pub use crate::dispatch_fast::MemoryViewOps1 as _;
-    pub use crate::dispatch_fast::PreparedEntryOps1 as _;
-    pub use crate::dispatch_fast::PreparedShapeOps1 as _;
-    pub use crate::dispatch_fast::PreparedShapeOps2 as _;
-    pub use crate::dispatch_fast::RegistersOps1 as _;
-    pub use crate::dispatch_fast::ScriptCallTargetOps1 as _;
-    pub use crate::dispatch_fast::ScriptCallTargetOps2 as _;
-    pub use crate::dispatch_fast::ScriptTargetsOps1 as _;
-    pub use crate::dispatch_fast::SlotOps1 as _;
+    pub use crate::dispatch_fast::prepared_callbacks::CallbackTrampolineOps1 as _;
+    pub use crate::dispatch_fast::activations::CompletionOps1 as _;
+    pub use crate::dispatch_fast::call_target_resolution::DispatchFastCallTargets as _;
+    pub use crate::dispatch_fast::native_callbacks::DispatchFastNativeCallbacks as _;
+    pub use crate::dispatch_fast::script_call_entries::DispatchFastScriptCalls as _;
+    pub use crate::dispatch_fast::stack_access::DispatchFastStackAccess as _;
+    pub use crate::dispatch_fast::loop_continuation::DispatchFastVm as _;
+    pub use crate::dispatch_fast::lane_entry::DispatchFastVm2 as _;
+    pub use crate::dispatch_fast::lane_plan_report::DispatchFastVm3 as _;
+    pub use crate::dispatch_fast::native_call_misses::DispatchFastVm4 as _;
+    pub use crate::dispatch_fast::lane_runs::DispatchFastVm6 as _;
+    pub use crate::dispatch_fast::callback_runs::DispatchFastVm7 as _;
+    pub use crate::dispatch_fast::handler_table::ForOfTestOps1 as _;
+    pub use crate::dispatch_fast::lane_records::IndirectSlotOps1 as _;
+    pub use crate::dispatch_fast::lane_records::LaneInstructionOps1 as _;
+    pub use crate::dispatch_fast::lane_views::LaneRecoverySpaceOps1 as _;
+    pub use crate::dispatch_fast::lane_stack_storage::LaneStackOps1 as _;
+    pub use crate::dispatch_fast::lane_stack_frames::LaneStackOps2 as _;
+    pub use crate::dispatch_fast::lane_records::LaneViewOps1 as _;
+    pub use crate::dispatch_fast::lane_views::LaneViewOps2 as _;
+    pub use crate::dispatch_fast::lane_records::LoopSiteOps1 as _;
+    pub use crate::dispatch_fast::lane_records::LoopSiteOps2 as _;
+    pub use crate::dispatch_fast::memo_leaves::MemoLeafOps1 as _;
+    pub use crate::dispatch_fast::memo_leaves::MemoReadOps1 as _;
+    pub use crate::dispatch_fast::registers::MemoryViewOps1 as _;
+    pub use crate::dispatch_fast::prepared_callbacks::PreparedEntryOps1 as _;
+    pub use crate::dispatch_fast::prepared_callbacks::PreparedShapeOps1 as _;
+    pub use crate::dispatch_fast::prepared_callbacks::PreparedShapeOps2 as _;
+    pub use crate::dispatch_fast::registers::RegistersOps1 as _;
+    pub use crate::dispatch_fast::script_call_target_tables::ScriptCallTargetOps1 as _;
+    pub use crate::dispatch_fast::script_call_target_tables::ScriptCallTargetOps2 as _;
+    pub use crate::dispatch_fast::script_call_target_tables::ScriptTargetsOps1 as _;
+    pub use crate::dispatch_fast::registers::SlotOps1 as _;
     pub use crate::dispatch_fast::body_tier_in_lane::LaneViewOpsX1 as _;
     pub use crate::dispatch_fast::body_tier_in_lane::specialize::LaneViewSpecializeOps as _;
     pub use crate::compiled::lane_methods::CallEntryOps1 as _;
@@ -142,7 +140,6 @@ pub(crate) mod ext_traits {
     pub use crate::dispatch_fast::generator_windows::WindowPlanOps1 as _;
     pub use crate::dispatch_fast::generator_yields::DispatchFastGeneratorYieldsVm as _;
     pub use crate::dispatch_fast::in_place_natives::DispatchFastInPlaceNativesVm as _;
-    pub use crate::dispatch_fast::lane_body_stats::LaneBodyStatsOps1 as _;
     pub use crate::dispatch_fast::lane_eval::LaneStackOps10 as _;
     pub use crate::dispatch_fast::lane_frames::ActivationViewOps1 as _;
     pub use crate::dispatch_fast::lane_frames::LaneStackOps3 as _;
@@ -194,7 +191,7 @@ pub mod api {
     pub use crate::native_object::{
         LeafSplicer, NATIVE_DATA_NAMESPACE, NATIVE_FUNCTION_NAMESPACE, NativeCode, NativeData,
         NativeDataAddress, NativeFunction, NativeFunctionAddress, NativeJsModule, NativeReloc,
-        emit_native_module, emit_native_module_for, emit_native_module_with_sites,
+        Temperature, emit_native_module, emit_native_module_for, emit_native_module_with_sites,
         emit_native_object, lower_native_js_module, lower_native_js_module_for,
     };
     pub use crate::native_program::NativeJsProgramOps1;

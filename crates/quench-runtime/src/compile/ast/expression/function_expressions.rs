@@ -18,7 +18,13 @@ impl FunctionCompiler<'_, '_> {
         };
         let function = self.owner.compile_plain_function(value, context);
         let dst = self.reg();
-        self.emit(Op::MakeClosure, dst, 0, 0, function);
+        self.emit(
+            Op::MakeClosure,
+            dst,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            function,
+        );
         dst
     }
 
@@ -38,14 +44,20 @@ impl FunctionCompiler<'_, '_> {
             super_home: self.supers.home,
             super_home_atom: self.supers.home_atom,
             inherited_strict: self.strict,
-            class_initializer: self.class_initializer,
+            enclosure: Enclosure::of(self.kind.in_class_initializer()),
             lexical_this_atom,
             super_call_binds_this: self.supers.call_binds_this,
             with_depth: self.with_depth,
         };
         let function = self.owner.compile_replayable_arrow(value, context);
         let dst = self.reg();
-        self.emit(Op::MakeClosure, dst, 0, 0, function);
+        self.emit(
+            Op::MakeClosure,
+            dst,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            function,
+        );
         dst
     }
 

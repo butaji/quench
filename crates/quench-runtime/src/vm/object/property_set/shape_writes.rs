@@ -2,6 +2,7 @@
 //! slot, and the data and accessor adds that extend the object's shape.
 
 use super::*;
+use quench_edge::ShapeId;
 
 impl Vm {
     #[quench_macros::test_visible]
@@ -16,7 +17,7 @@ impl Vm {
                 .object_data(object)
                 .ok_or_else(|| JsError("property write on non-object".into()))?;
             let slot = self.property_shape_slot(data.shape(), key);
-            let old = slot.and_then(|slot| self.heap.property_get(data, slot));
+            let old = slot.and_then(|slot| self.heap.property_get(data, slot.index()));
             (slot, old)
         };
         self.check_property_key_write(object, key, old.is_some())?;
@@ -84,7 +85,7 @@ impl Vm {
     pub(in crate::vm) fn add_shape_data_slot(
         &mut self,
         object: Value,
-        shape: u32,
+        shape: ShapeId,
         key: PropertyKey,
         value: Value,
         attributes: DataAttributes,
@@ -136,11 +137,11 @@ impl Vm {
     /// attributes its slot value is made from.
     fn accessor_add_transition(
         &mut self,
-        shape: u32,
+        shape: ShapeId,
         key: PropertyKey,
         attributes: PropertyAttributes,
-    ) -> (u32, ShapeAttributes) {
-        let slot = u32::try_from(self.shapes[shape as usize].storage_len())
+    ) -> (ShapeId, ShapeAttributes) {
+        let slot = u32::try_from(self.shapes[shape.index()].storage_len())
             .expect("object property index exceeds u32");
         let added = self.transition_data_property_shape(shape, key, DEFAULT_DATA_ATTRIBUTES);
         let recorded = ShapeAttributes::record(attributes, &mut self.shape.accessors);

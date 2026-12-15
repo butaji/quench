@@ -9,11 +9,12 @@ mod transfer;
 pub(crate) use init::initialize;
 pub(crate) use transfer::{poll, write, write_sync};
 
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use super::zlib_constants::Mode;
 use super::zlib_native_codec::{Codec as Engine, Failure};
 use crate::host::NodeHost;
 use crate::modules::js::weak_position;
-use crate::modules::js::{Context, define, get, node_state, remove_dead};
+use crate::modules::js::{Context, get, node_state, remove_dead};
 use quench_runtime::{HostWeakRoot, RootId, RootedError, Runtime};
 use std::sync::mpsc::Receiver;
 const CACHE: &str = "\0binding:zlib/native";
@@ -25,7 +26,15 @@ struct Entry {
     identity: HostWeakRoot,
     mode: Mode,
     phase: Phase,
-    close_requested: bool,
+    closing: Closing,
+}
+
+/// Whether a close arrived while the handle was busy; it then runs once the handle is ready.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum Closing {
+    #[default]
+    Open,
+    Requested,
 }
 enum Phase {
     New,
@@ -139,7 +148,7 @@ fn create_handle(c: &mut Context<'_>, handle: RootId, mode: Mode) -> Result<Root
         identity,
         mode,
         phase: Phase::New,
-        close_requested: false,
+        closing: Closing::Open,
     });
     Ok(handle)
 }
@@ -153,14 +162,26 @@ fn close_handle(c: &mut Context<'_>, api: RootId, handle: RootId) -> Result<(), 
     };
     let shared = node_state(c);
     if matches!(shared.borrow().native.zlib.entries[i].phase, Phase::Busy(_)) {
-        shared.borrow_mut().native.zlib.entries[i].close_requested = true;
+        shared.borrow_mut().native.zlib.entries[i].closing = Closing::Requested;
         return Ok(());
     }
     let entry = shared.borrow_mut().native.zlib.entries.remove(i);
     c.release_host_weak_root(entry.identity);
     let undefined = c.undefined();
-    define(c, data, "state", undefined)?;
-    define(c, data, "callback", undefined)?;
+    install_members(
+        c,
+        data,
+        &[Member::Data(Key::Name("state"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[undefined],
+    )?;
+    install_members(
+        c,
+        data,
+        &[Member::Data(Key::Name("callback"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[undefined],
+    )?;
     Ok(())
 }
 pub(crate) fn close(
@@ -181,7 +202,7 @@ fn emit_error(c: &mut Context<'_>, handle: RootId, error: &Failure) -> Result<()
     }
     let message = c.string_rooted(&error.message);
     let errno = c.number(error.errno as f64);
-    let code = c.string_rooted(&error.code);
+    let code = c.string_rooted(error.code.as_str());
     c.call_rooted(callback, handle, &[message, errno, code])?;
     Ok(())
 }
@@ -293,4 +314,4 @@ pub(crate) fn cleanup(runtime: &mut Runtime<NodeHost>) {
     }
 }
 
-crate::host::startup_snapshot::host_snap_empty!(State { entries } "a zlib stream");
+crate::host::startup_snapshot::snap_empty!(State { entries } "a zlib stream");

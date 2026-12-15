@@ -93,14 +93,14 @@ macro_rules! layer_hooks {
     };
     (@entry safe [$($meta:tt)*] $name:ident $symbol:ident ($($arg:ident: $ty:ty),*) $ret:ty) => {
         $($meta)*
-        #[inline(always)]
+        #[inline]
         pub fn $name($($arg: $ty),*) -> $ret {
             $symbol($($arg),*)
         }
     };
     (@entry unsafe [$($meta:tt)*] $name:ident $symbol:ident ($($arg:ident: $ty:ty),*) $ret:ty) => {
         $($meta)*
-        #[inline(always)]
+        #[inline]
         pub unsafe fn $name($($arg: $ty),*) -> $ret {
             // SAFETY: the caller's contract is the entry's.
             unsafe { $symbol($($arg),*) }
@@ -134,7 +134,7 @@ macro_rules! intl_hooks {
             pub fn $name($vm: $vm_ty, $p: $p_ty $(, $arg: $ty)*) -> Result<$ok, JsError> {
                 match INTL.get() {
                     Some(layer) => (layer.$name)($vm, $p $(, $arg)*),
-                    None => Err($vm.type_error($p, "Intl and Temporal are not linked into this image".into())),
+                    None => Err($vm.expected_error($p, Expected::IntlAndTemporalAreNotLinkedIntoThisImage)),
                 }
             }
         )*

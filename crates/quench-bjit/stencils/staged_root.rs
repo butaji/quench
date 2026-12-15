@@ -28,6 +28,9 @@ pub(crate) mod wasm_call;
 #[allow(dead_code)]
 pub(crate) mod wasm_instance;
 #[cfg(any(fixed_rows, stencil_family = "wasm"))]
+#[path = "../../quench-runtime/src/staged/wasm_access_check.rs"]
+pub(crate) mod wasm_access_check;
+#[cfg(any(fixed_rows, stencil_family = "wasm"))]
 #[path = "../../quench-runtime/src/staged/wasm_memory.rs"]
 pub(crate) mod wasm_memory;
 #[cfg(stencil_family = "wasm")]

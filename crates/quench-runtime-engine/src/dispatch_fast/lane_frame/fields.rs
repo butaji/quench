@@ -1,5 +1,6 @@
 //! A lane record's decoder fields (`LaneFields`), and the flag constants the record's instances fix.
 
+use quench_runtime::staged::Arenas;
 use super::*;
 
 /// A lane record read as the staged decoder's fields (`staged::Fields`), its opcode the
@@ -52,16 +53,16 @@ impl<const OP: u16, const FLAG: u8> quench_runtime::staged::Fields for LaneField
         Self::OPCODE
     }
     #[inline]
-    fn result_register(self) -> u16 {
-        self.0.a
+    fn result_register(self) -> Register {
+        Register::from_raw(self.0.a)
     }
     #[inline]
-    fn register_a(self) -> u16 {
-        self.0.a
+    fn register_a(self) -> Register {
+        Register::from_raw(self.0.a)
     }
     #[inline]
-    fn register_b(self) -> u16 {
-        self.0.b
+    fn register_b(self) -> Register {
+        Register::from_raw(self.0.b)
     }
     #[inline(always)]
     fn boolean_field(self, field: quench_runtime::bytecode::InstructionField) -> Option<bool> {
@@ -147,15 +148,17 @@ pub(crate) const FLAG_COMPLETING: u8 = 20;
 /// frame slot: the row computes into that register number, moves the value to the slot and puts the register
 /// back (`numeric_local_slot`, as `Vm::run_row_completed`). Other rows' `FLAG`s are site facts (21 is `HELD_OTHER_THIS`).
 pub(crate) use quench_runtime::staged::helpers::requicken::FLAG_LOCAL_RESULT;
-/// `FLAG`s of an object allocation record whose site is placed in the running activation's region
-/// (`Placement::ActivationFrame`) or in static data (`Placement::StaticData`): the forms `allocation_forms` derives.
-/// Past every own-site value (at most 120) and below the comparison flags (200).
-pub(crate) const FLAG_ACTIVATION_FRAME: u8 = 150;
-pub(crate) const FLAG_STATIC_DATA: u8 = 151;
+/// `FLAG` of an element write record whose row rests on the ordinary-elements proof of its array
+/// (`Proved<OrdinaryElements>`, `space::INTEGRITY`): the row also adds elements (`ElementFrame::rests_on_ordinary`).
+pub(crate) const FLAG_ORDINARY: u8 = 152;
+/// `FLAG` keying the placed row form of an object allocation record. The placement's
+/// action is not a flag: the row reads the record's proof from its view (`LaneView::placed_at`) and applies it through
+/// `Vm::place_allocated`. Past every own-site value (at most 120) and below the comparison flags (200).
+pub(crate) const FLAG_PLACED: u8 = 150;
 pub(crate) const fn local_result_site(op: u16, flag: u8) -> bool {
     flag == FLAG_LOCAL_RESULT
-        && (op == quench_runtime::staged::BINARY_ROW
-            || op == quench_runtime::staged::NUMERIC_ADD_ROW)
+        && (op == quench_runtime::bytecode::index::BINARY
+            || op == quench_runtime::bytecode::index::NUMERIC_ADD)
 }
 
 /// Whether opcode `op`'s lane handler is its staged row (`generated_row`): a row that falls through,
@@ -307,7 +310,7 @@ impl<const OP: u16, const FLAG: u8> LaneFields<'_, OP, FLAG> {
             Some(D::WasmMemory) => Operation::decode_wasm_access(self, DecodeContext::EMPTY),
             Some(D::WasmVector) => Operation::decode_wasm_vector(self, DecodeContext::EMPTY),
             Some(D::Property) => Operation::decode_property(self.wide()),
-            Some(D::Literal) => Operation::decode_literal(self.wide(), ()),
+            Some(D::Literal) => Operation::decode_literal(self.wide(), || ()),
             Some(D::Lane) => Operation::decode_lane(self.wide()),
             Some(D::Proved) => Operation::decode_load_name(self.wide(), ()),
             ; None
@@ -319,7 +322,7 @@ impl<const OP: u16, const FLAG: u8> LaneFields<'_, OP, FLAG> {
 /// Keep the general fallback out of line across all handler instances.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn step_row<const OP: u16, const ACC: u8>(
-    stage: &mut Concrete,
+    stage: &mut Concrete<Arenas>,
     frame: &mut LaneFrame<ACC>,
     operation: Operation<u64, ()>,
 ) -> Step<u64, LaneControl> {
@@ -330,7 +333,12 @@ pub(super) fn step_row<const OP: u16, const ACC: u8>(
         R::Number => staged::step_number(stage, frame, operation),
         R::Value => staged::step_value(stage, frame, operation),
         R::Names => staged::step_names(stage, frame, operation),
-        R::Property => staged::step_property(stage, frame, operation),
+        // The property decoder sends deletes to Keyed. Its remaining
+        // bytecodes produce exactly one of SetField or GetField.
+        R::Property if LaneFields::<OP>::OPCODE.is_field_store() =>
+            staged::step_property_of::<staged::op_kind::kind_types::SetField_, _, _>(stage, frame, operation),
+        R::Property =>
+            staged::step_property_of::<staged::op_kind::kind_types::GetField_, _, _>(stage, frame, operation),
         R::Keyed => staged::step_keyed(stage, frame, operation),
         R::Generic => staged::step_generic(stage, frame, operation),
         R::Literal => staged::step_literal(stage, frame, operation),

@@ -62,7 +62,7 @@ impl DynamicScopeNames {
     /// Whether a scope declared `atom` dynamically at any time.
     #[inline(always)]
     pub fn declared(&self, atom: Atom) -> bool {
-        self.declared.contains(atom as usize)
+        self.declared.contains(atom.index())
     }
 }
 
@@ -85,7 +85,7 @@ impl Vm {
                 NameLocation::Global
             );
         if lands {
-            self.scope.names.landed.insert_growing(atom as usize);
+            self.scope.names.landed.insert_growing(atom.index());
         }
         lands
     }
@@ -97,7 +97,7 @@ impl Vm {
     /// retires nothing, and a declared name never lands again.
     pub(super) fn note_dynamic_scope_name(&mut self, atom: Atom) {
         let names = &mut self.scope.names;
-        if names.declared.insert_growing(atom as usize) && names.landed.contains(atom as usize) {
+        if names.declared.insert_growing(atom.index()) && names.landed.contains(atom.index()) {
             self.note_global_lexical_names();
         }
     }

@@ -5,14 +5,16 @@
 //! A histogram's private slot holds its record (`HISTOGRAM_FIELDS`): the HdrHistogram's
 //! buffer, the `Map` its `percentiles` refills, whether it records, and for an event loop
 //! delay histogram its enabled state, timer and resolution.
+use crate::modules::event_target_shared_vm::{DataValue, Key};
 use super::hdr_histogram::{buffer_len, Histogram, FIGURES};
 use super::node_errors_shared_vm::{throw_coded, ErrorClass};
 use super::perf_hooks::{
-    api, api_member, attach_slot, class, define_getter, define_inspect, define_methods,
-    illegal_constructor, inspect_as, invalid_this, out_of_range, plain_object, slot,
-    type_error_arg, validate_number, validate_object, Method,
+    api, api_member, attach_slot, class, define_inspect, getter, illegal_constructor, inspect_as,
+    invalid_this, method, plain_object, slot, type_error_arg, validate_number,
 };
+use crate::modules::event_target_shared_vm::{Attrs, Member, MethodData, install_members};
 use crate::modules::js::{arg, get, is_undefined, node_state, put, Context, Outcome};
+use crate::modules::util_shared_vm::validate_object;
 use quench_runtime::{RootId, RootedError, ValueType};
 
 #[path = "perf_histogram/event_loop_delay.rs"]
@@ -35,58 +37,87 @@ const HISTOGRAM_FIELDS: [&str; 6] = [
     "resolution",
 ];
 
-/// The statistics `Histogram.prototype` reads as getters, in Node's order.
-const STATISTICS: [&str; 10] = [
-    "count",
-    "countBigInt",
-    "min",
-    "minBigInt",
-    "max",
-    "maxBigInt",
-    "mean",
-    "exceeds",
-    "exceedsBigInt",
-    "stddev",
-];
-const PERCENTILE_METHODS: [Method; 2] = [
-    (
+/// A statistic getter of `Histogram.prototype`, named after the statistic its data names.
+const fn statistic_getter(name: &'static str) -> Member {
+    getter(
+        name,
+        crate::host::shared_vm::marked_operation!("perfHistogramStatistic"),
+        MethodData::Text(name),
+    )
+}
+
+/// `Histogram.prototype`'s members in Node's order, all hidden: the statistic getters, the
+/// percentile methods, the `percentiles` getters (captures: the `percentiles` flag `false`,
+/// then `true` for `percentilesBigInt`), `reset` and `toJSON`.
+const HISTOGRAM_MEMBERS: [Member; 16] = [
+    statistic_getter("count"),
+    statistic_getter("countBigInt"),
+    statistic_getter("min"),
+    statistic_getter("minBigInt"),
+    statistic_getter("max"),
+    statistic_getter("maxBigInt"),
+    statistic_getter("mean"),
+    statistic_getter("exceeds"),
+    statistic_getter("exceedsBigInt"),
+    statistic_getter("stddev"),
+    method(
         "percentile",
         crate::host::shared_vm::marked_operation!("perfHistogramPercentile"),
-        1.0,
+        1,
     ),
-    (
+    method(
         "percentileBigInt",
         crate::host::shared_vm::marked_operation!("perfHistogramPercentileBigInt"),
-        1.0,
+        1,
+    ),
+    getter(
+        "percentiles",
+        crate::host::shared_vm::marked_operation!("perfHistogramPercentiles"),
+        MethodData::Capture(0),
+    ),
+    getter(
+        "percentilesBigInt",
+        crate::host::shared_vm::marked_operation!("perfHistogramPercentiles"),
+        MethodData::Capture(1),
+    ),
+    method(
+        "reset",
+        crate::host::shared_vm::marked_operation!("perfHistogramReset"),
+        0,
+    ),
+    method(
+        "toJSON",
+        crate::host::shared_vm::marked_operation!("perfHistogramToJson"),
+        0,
     ),
 ];
-const RECORDABLE_METHODS: [Method; 3] = [
-    (
+const RECORDABLE_MEMBERS: [Member; 3] = [
+    method(
         "record",
         crate::host::shared_vm::marked_operation!("perfHistogramRecord"),
-        1.0,
+        1,
     ),
-    (
+    method(
         "recordDelta",
         crate::host::shared_vm::marked_operation!("perfHistogramRecordDelta"),
-        0.0,
+        0,
     ),
-    (
+    method(
         "add",
         crate::host::shared_vm::marked_operation!("perfHistogramAdd"),
-        1.0,
+        1,
     ),
 ];
-const ELD_METHODS: [Method; 2] = [
-    (
+const ELD_MEMBERS: [Member; 2] = [
+    method(
         "enable",
         crate::host::shared_vm::marked_operation!("perfEldEnable"),
-        0.0,
+        0,
     ),
-    (
+    method(
         "disable",
         crate::host::shared_vm::marked_operation!("perfEldDisable"),
-        0.0,
+        0,
     ),
 ];
 /// The fields `toJSON` and inspection report, in their orders.
@@ -112,8 +143,7 @@ pub(super) fn build(c: &mut Context<'_>) -> Result<(RootId, RootId), RootedError
         None,
     )?;
     let prototype = get(c, histogram, "prototype")?;
-    define_statistics(c, prototype)?;
-    define_snapshots(c, prototype)?;
+    define_histogram_members(c, prototype)?;
     let shared = build_recordable(c, histogram)?;
     build_event_loop_delay(c, histogram, shared)?;
     let create = c.host_function_named(
@@ -126,61 +156,32 @@ pub(super) fn build(c: &mut Context<'_>) -> Result<(RootId, RootId), RootedError
     )?;
     for function in [create, monitor] {
         let zero = c.number(0.0);
-        c.define_named_data_property_rooted(function, "length", zero, false, false, true)?;
+        install_members(
+            c,
+            function,
+            &[Member::Data(Key::Name("length"), DataValue::Capture(0))],
+            Attrs::CONFIGURABLE,
+            &[zero],
+        )?;
     }
     Ok((create, monitor))
 }
 
-/// `Histogram.prototype`'s inspection, statistic getters and percentile methods.
-fn define_statistics(c: &mut Context<'_>, prototype: RootId) -> Result<(), RootedError> {
+/// `Histogram.prototype`'s inspection and members, with the `percentiles` flags as captures.
+fn define_histogram_members(c: &mut Context<'_>, prototype: RootId) -> Result<(), RootedError> {
     define_inspect(
         c,
         prototype,
         crate::host::shared_vm::marked_operation!("perfHistogramInspect"),
     )?;
-    for name in STATISTICS {
-        let statistic = c.string_rooted(name);
-        define_getter(
-            c,
-            prototype,
-            name,
-            crate::host::shared_vm::marked_operation!("perfHistogramStatistic"),
-            statistic,
-            false,
-        )?;
-    }
-    define_methods(c, prototype, &PERCENTILE_METHODS, false)
-}
-
-/// `Histogram.prototype`'s percentile getters and its `reset` and `toJSON` methods.
-fn define_snapshots(c: &mut Context<'_>, prototype: RootId) -> Result<(), RootedError> {
-    for (name, big) in [("percentiles", false), ("percentilesBigInt", true)] {
-        let big = c.boolean(big);
-        define_getter(
-            c,
-            prototype,
-            name,
-            crate::host::shared_vm::marked_operation!("perfHistogramPercentiles"),
-            big,
-            false,
-        )?;
-    }
-    define_methods(
+    let percentiles = c.boolean(false);
+    let big_int_percentiles = c.boolean(true);
+    install_members(
         c,
         prototype,
-        &[
-            (
-                "reset",
-                crate::host::shared_vm::marked_operation!("perfHistogramReset"),
-                0.0,
-            ),
-            (
-                "toJSON",
-                crate::host::shared_vm::marked_operation!("perfHistogramToJson"),
-                0.0,
-            ),
-        ],
-        false,
+        &HISTOGRAM_MEMBERS,
+        Attrs::HIDDEN,
+        &[percentiles, big_int_percentiles],
     )
 }
 
@@ -195,7 +196,7 @@ fn build_recordable(c: &mut Context<'_>, histogram: RootId) -> Result<RootId, Ro
         Some(histogram),
     )?;
     let recordable_prototype = get(c, recordable, "prototype")?;
-    define_methods(c, recordable_prototype, &RECORDABLE_METHODS, false)?;
+    install_members(c, recordable_prototype, &RECORDABLE_MEMBERS, Attrs::HIDDEN, &[])?;
     let shared = super::perf_hooks::shared_api(c)?;
     put(c, shared, api::RECORDABLE_CLASS, recordable)?;
     put(c, shared, api::RECORDABLE_PROTOTYPE, recordable_prototype)?;
@@ -216,7 +217,7 @@ fn build_event_loop_delay(
         Some(histogram),
     )?;
     let eld_prototype = get(c, eld, "prototype")?;
-    define_methods(c, eld_prototype, &ELD_METHODS, false)?;
+    install_members(c, eld_prototype, &ELD_MEMBERS, Attrs::HIDDEN, &[])?;
     put(c, shared, api::ELD_PROTOTYPE, eld_prototype)
 }
 

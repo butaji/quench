@@ -2,16 +2,17 @@
 //! program's functions under AOT). A region is a graph of blocks, each a combinator, with branch and join edges; a
 //! `Program` is the regions of a closed world, so a projection takes a whole program and the facts per program point.
 
+use quench_edge::SiteId;
+
 use crate::row::RowTable;
-use crate::{Combinator, Cost, Effects};
+use crate::{Combinator, Ir, Effects};
 
 /// A block of a region: its index in `Region::blocks`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct BlockId(pub u32);
 
-/// A function of a program: its index in `Program::regions`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct FunctionId(pub u32);
+/// A function of a program: its index in `Program::regions` (`quench_edge::FunctionId`).
+pub use quench_edge::FunctionId;
 
 /// How control leaves a block.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -82,10 +83,10 @@ impl Region {
     }
 
     /// The cost of running every block once (a static bound for picking among plans; a profile weights it).
-    pub fn cost(&self, table: &impl RowTable) -> Cost {
+    pub fn cost(&self, table: &impl RowTable) -> Ir {
         self.blocks
             .iter()
-            .fold(Cost::ZERO, |sum, block| sum + block.cost(table))
+            .fold(Ir::ZERO, |sum, block| sum + block.cost(table))
     }
 }
 
@@ -98,7 +99,7 @@ pub struct Program {
 
 impl Program {
     pub fn region(&self, function: FunctionId) -> &Region {
-        &self.regions[function.0 as usize]
+        &self.regions[function.index()]
     }
 }
 
@@ -113,24 +114,24 @@ pub struct Point {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Instr {
     pub function: FunctionId,
-    pub pc: u32,
+    pub pc: SiteId,
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Cost, RowRef};
+    use crate::{Ir, RowRef};
 
     struct Table;
     impl RowTable for Table {
-        fn cost(&self, row: RowRef) -> Cost {
-            Cost::ir(u64::from(row.op))
+        fn cost(&self, row: RowRef) -> Ir {
+            Ir::measured(u64::from(row.op))
         }
         fn effects(&self, _: RowRef) -> Effects {
             Effects::PURE
         }
-        fn guard_cost(&self, _: u32) -> Cost {
-            Cost::ZERO
+        fn guard_cost(&self, _: u32) -> Ir {
+            Ir::ZERO
         }
     }
 
@@ -149,17 +150,17 @@ mod tests {
             },
         );
         let body = region.push(
-            Combinator::seq(leaf(2), Combinator::call(FunctionId(1))),
+            Combinator::seq(leaf(2), Combinator::call(FunctionId::from_raw(1))),
             Edge::Goto(head),
         );
         let exit = region.push(Combinator::id(), Edge::Return);
         assert_eq!(region.successors(head), vec![body, exit]);
-        assert_eq!(region.cost(&Table), Cost::ir(3));
+        assert_eq!(region.cost(&Table), Ir::measured(3));
         assert!(region.effects(&Table).contains(Effects::CONTROL));
         let program = Program {
             regions: vec![region, Region::straight(leaf(4))],
-            entry: FunctionId(0),
+            entry: FunctionId::from_raw(0),
         };
-        assert_eq!(program.region(FunctionId(1)).blocks.len(), 1);
+        assert_eq!(program.region(FunctionId::from_raw(1)).blocks.len(), 1);
     }
 }

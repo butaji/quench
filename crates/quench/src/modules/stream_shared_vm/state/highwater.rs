@@ -16,7 +16,7 @@ const DEFAULT_BYTE_HIGH_WATER_MARK: f64 = (64 * 1024) as f64;
 /// Objects an object-mode stream buffers by default.
 const DEFAULT_OBJECT_HIGH_WATER_MARK: f64 = 16.0;
 
-crate::host::startup_snapshot::host_snap_struct!(DefaultHighWaterMarks { bytes, objects });
+quench_runtime::snap_struct!(DefaultHighWaterMarks { bytes, objects });
 
 impl Default for DefaultHighWaterMarks {
     fn default() -> Self {

@@ -1,6 +1,7 @@
 //! Value vector tests: compaction and ranges.
 
 use super::*;
+use quench_edge::ShapeId;
 
 #[test]
 fn metadata_is_compact_and_ranges_preserve_values() {
@@ -8,9 +9,9 @@ fn metadata_is_compact_and_ranges_preserve_values() {
     let mut arena = ValueArena::default();
     let mut values = ValueVec::new();
     for value in 0..9 {
-        arena.register_shape(value + 1, value as usize + 1);
+        arena.register_shape(ShapeId::from_raw(value + 1), value as usize + 1);
         arena.push(&mut values, Value::number(f64::from(value)), 0);
-        values.set_auxiliary(value + 1);
+        values.set_shape(ShapeId::from_raw(value + 1));
     }
     assert_eq!(arena.get(values, 8).unwrap().as_number(), Some(8.0));
     assert_eq!(arena.vector_stats(values), (9, 10));
@@ -53,13 +54,13 @@ fn size_classes_step_by_quarters_of_each_doubling() {
 #[test]
 fn duplicated_storage_survives_the_release_and_reuse_of_its_source() {
     let mut arena = ValueArena::default();
-    arena.register_shape(1, 2);
+    arena.register_shape(ShapeId::from_raw(1), 2);
     let mut source = arena.with_values(1, &[Value::number(1.0), Value::number(2.0)]);
     source.set_frozen(true);
     let copy = arena.duplicate(source);
     assert_ne!(copy.start(), source.start());
     assert!(copy.is_frozen());
-    assert_eq!(copy.auxiliary(), source.auxiliary());
+    assert_eq!(copy.shape(), source.shape());
     arena.release(source);
     let reused = arena.with_values(1, &[Value::number(7.0), Value::number(8.0)]);
     assert_eq!(
@@ -84,7 +85,7 @@ fn duplicated_storage_survives_the_release_and_reuse_of_its_source() {
 #[test]
 fn compaction_is_due_once_released_ranges_hold_a_share_of_the_arena() {
     let mut arena = ValueArena::default();
-    arena.register_shape(1, 2);
+    arena.register_shape(ShapeId::from_raw(1), 2);
     let pair = [Value::number(1.0), Value::number(2.0)];
     let vectors: Vec<_> = (0..2 * COMPACTION_RELEASED_SHARE_DIVISOR)
         .map(|_| arena.with_values(1, &pair))
@@ -107,7 +108,7 @@ fn compaction_is_due_once_released_ranges_hold_a_share_of_the_arena() {
 #[test]
 fn initialized_vector_uses_the_shape_length_and_preserves_values() {
     let mut arena = ValueArena::default();
-    arena.register_shape(1, 3);
+    arena.register_shape(ShapeId::from_raw(1), 3);
     let expected = [Value::heap(11), Value::heap(12), Value::heap(13)];
 
     let vector = arena.with_values(1, &expected);
@@ -119,13 +120,13 @@ fn initialized_vector_uses_the_shape_length_and_preserves_values() {
             .collect::<Vec<_>>(),
         expected
     );
-    assert_eq!(vector.auxiliary(), 1);
+    assert_eq!(vector.shape(), ShapeId::from_raw(1));
 }
 
 #[test]
 fn arena_exhaustion_migrates_live_slots_to_dictionary_storage() {
     let mut arena = ValueArena::default();
-    arena.register_shape(1, 2);
+    arena.register_shape(ShapeId::from_raw(1), 2);
     let mut vector = arena.with_values(1, &[Value::number(11.0), Value::number(22.0)]);
 
     let start = vector.start();
@@ -155,7 +156,7 @@ fn arena_exhaustion_migrates_live_slots_to_dictionary_storage() {
 #[test]
 fn dictionary_roots_skip_deleted_slots_after_arena_migration() {
     let mut arena = ValueArena::default();
-    arena.register_shape(1, 2);
+    arena.register_shape(ShapeId::from_raw(1), 2);
     let mut vector = arena.with_values(1, &[Value::heap(11), Value::heap(12)]);
     arena.set(vector, 1, Value::DELETED);
 
@@ -169,7 +170,7 @@ fn dictionary_roots_skip_deleted_slots_after_arena_migration() {
 #[test]
 fn compaction_narrows_a_run_of_narrow_values_and_a_widening_restores_it() {
     let mut arena = ValueArena::default();
-    arena.register_shape(1, 5);
+    arena.register_shape(ShapeId::from_raw(1), 5);
     let dead = arena.with_values(1, &[Value::NULL; 5]);
     let expected = [
         Value::number(7.0),
@@ -209,7 +210,7 @@ fn compaction_narrows_a_run_of_narrow_values_and_a_widening_restores_it() {
 #[test]
 fn snapshot_preserves_offsets_free_ranges_and_value_bits_after_compaction() {
     let mut arena = ValueArena::default();
-    arena.register_shape(1, 3);
+    arena.register_shape(ShapeId::from_raw(1), 3);
     let dead = arena.with_values(1, &[Value::NULL; 3]);
     let expected = [
         Value::number(-0.0),

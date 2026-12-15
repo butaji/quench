@@ -1,6 +1,8 @@
 //! Vm object get: species diagnostics.
 
+
 use super::*;
+use quench_edge::ShapeId;
 
 impl Vm {
     /// `constructor[@@species]`. Every intrinsic `get [Symbol.species]` returns its receiver
@@ -32,9 +34,16 @@ impl Vm {
         // The proof is of the constructor's own non-dictionary shape alone, which fixes the
         // slot: no prototype is read, so no prototype's change can stale it.
         let shape = data.shape();
-        let getter = match self.proof.species_slot.get() {
-            Some(proof) if proof.shape == shape => self.heap.property_get(data, proof.slot),
-            _ => self.prove_species_slot(constructor, shape),
+        let slot = self
+            .proof
+            .species_slot
+            .borrow()
+            .as_ref()
+            .filter(|proof| proof.shape == shape)
+            .map(|proof| proof.slot);
+        let getter = match slot {
+            Some(slot) => self.heap.property_get(data, slot.index()),
+            None => self.prove_species_slot(constructor, shape),
         };
         getter.is_some_and(|getter| {
             matches!(
@@ -49,7 +58,7 @@ impl Vm {
     /// getter (`ShapeAttributes::slot_getter` on a non-dictionary shape).
     #[cold]
     #[inline(never)]
-    pub(super) fn prove_species_slot(&self, constructor: Value, shape: u32) -> Option<Value> {
+    pub(super) fn prove_species_slot(&self, constructor: Value, shape: ShapeId) -> Option<Value> {
         let key = PropertyKey::symbol(self.well_known_symbols.get(WellKnownSymbol::Species)?);
         if let Some(slot) = self.property_shape_slot(shape, key)
             && !self.shape_is_dictionary(shape)
@@ -57,9 +66,7 @@ impl Vm {
                 .shape_slot_attributes(shape, slot)
                 .is_some_and(ShapeAttributes::slot_getter)
         {
-            self.proof
-                .species_slot
-                .set(Some(SpeciesSlotProof { shape, slot }));
+            *self.proof.species_slot.borrow_mut() = Some(SpeciesSlotProof { shape, slot });
         }
         self.property_attributes(constructor, key)
             .and_then(|attributes| attributes.getter.filter(|_| attributes.accessor))

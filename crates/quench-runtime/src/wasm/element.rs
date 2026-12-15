@@ -115,7 +115,7 @@ impl Lowering<'_> {
                     let input = self.pop()?;
                     let output = self.pop()?;
                     let depth = self.depth;
-                    self.depth = length + 1;
+                    self.depth = length.raw() + 1;
                     let table = self.table_binding(table)?;
                     let elements = self.instance_binding(usize::from(slot))?;
                     self.emit_emission(wasm_emit::table_init(

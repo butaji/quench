@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::api::DescriptorFields;
+use quench_edge::ShapeId;
 
 impl Vm {
     /// ToPropertyDescriptor's fields' keys, in the order it reads them.
@@ -23,9 +24,7 @@ impl Vm {
         p: &ResidualProgram,
         descriptor: Value,
     ) -> Result<DescriptorFields<Value>, JsError> {
-        if !self.is_object_like(descriptor) {
-            return Err(self.type_error(p, "property descriptor is not an object".into()));
-        }
+        self.require_object(p, descriptor, Expected::PropertyDescriptorIsNotAnObject)?;
         if let Some(fields) = self.laid_out_descriptor_fields(descriptor) {
             return self.descriptor_record(p, fields);
         }
@@ -104,7 +103,7 @@ impl Vm {
         let mut fields = [None; DESCRIPTOR_FIELDS];
         for (field, slot) in fields.iter_mut().zip(layout.slots) {
             if let Some(slot) = slot {
-                *field = Some(self.heap.property_get(data, slot as usize)?);
+                *field = Some(self.heap.property_get(data, slot.index())?);
             }
         }
         Some(fields)
@@ -115,8 +114,8 @@ impl Vm {
     fn descriptor_layout_for(
         &mut self,
         descriptor: Value,
-        shape: u32,
-        prototype_shape: u32,
+        shape: ShapeId,
+        prototype_shape: ShapeId,
     ) -> Option<DescriptorLayout> {
         match self.shape.descriptor_layout {
             Some(layout) if layout.shape == shape && layout.prototype_shape == prototype_shape => {
@@ -135,8 +134,8 @@ impl Vm {
     pub(super) fn descriptor_layout_of(
         &self,
         descriptor: Value,
-        shape: u32,
-        prototype_shape: u32,
+        shape: ShapeId,
+        prototype_shape: ShapeId,
     ) -> Option<DescriptorLayout> {
         if self.shape_is_dictionary(shape) || self.shape_is_dictionary(prototype_shape) {
             return None;
@@ -152,7 +151,7 @@ impl Vm {
                     {
                         return None;
                     }
-                    *slot = Some(u32::try_from(own).ok()?);
+                    *slot = Some(own);
                 }
                 None if self.property_shape_slot(prototype_shape, key).is_some() => return None,
                 None => {}
@@ -173,7 +172,7 @@ impl Vm {
     ) -> Result<(), JsError> {
         match field {
             Some(accessor) if !accessor.is_undefined() && !self.is_function(accessor) => {
-                Err(self.type_error(p, "Accessor descriptor must be callable".into()))
+                Err(self.expected_error(p, Expected::AccessorDescriptorMustBeCallable))
             }
             _ => Ok(()),
         }

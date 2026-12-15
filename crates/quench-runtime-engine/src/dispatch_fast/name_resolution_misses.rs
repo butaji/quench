@@ -1,6 +1,8 @@
 //! Name resolution misses: loading and storing names, globals and their refresh paths.
 
 use super::*;
+use super::proof::sites::{prove_declared_binding, prove_name_table, prove_window_scope};
+use super::rewrite::Why;
 
 /// What a name miss's helper leaves its chain to do: continue as `Resumed`, or dispatch the sibling
 /// the chain's `else` names.
@@ -55,7 +57,7 @@ fn name_load_of(kind: u8) -> quench_runtime::staged::NameLoad {
 /// The row a name resolved to one of the table cases runs from; `None` for a general name, which
 /// takes `load_name_general_miss`.
 #[inline(always)]
-fn name_table_row(resolution: NameResolution, load: quench_runtime::staged::NameLoad) -> Option<LaneRow> {
+pub(super) fn name_table_row(resolution: NameResolution, load: quench_runtime::staged::NameLoad) -> Option<LaneRow> {
     match resolution {
         NameResolution::Native => Some(name_row::<FLAG_NAME_NATIVE>(load)),
         NameResolution::Undefined => Some(name_row::<FLAG_NAME_UNDEFINED>(load)),
@@ -72,9 +74,12 @@ miss_projection! {
     /// path. `KIND` is the load's (`LOAD_NAME`). A table case requickens to its row and takes the
     /// general step; a general name takes `load_name_general_miss`.
     #[inline(never)]
-    pub(super) fn load_name_resolve_miss<KIND: u8>(cx, r, ip, i, view)
-    let load = name_load_of(KIND);
-    => refresh Some(bound) = name_table_row(name_resolution(cx, i.imm()), load), hold requicken(cx, ip, bound, rewrite::Rule::Quicken), else sibling!(load_name_general_miss::<KIND>)
+    pub(super) fn load_name_resolve_miss<KIND: u8>(cx, r, ip, i, view) chain [
+        let load = name_load_of(KIND);
+        let Some((bound, proof)) = prove_name_table(cx, Atom::from_raw(i.imm()), load), else sibling!(load_name_general_miss::<KIND>);
+        step requicken(cx, ip, bound, Why::quicken(proof));
+        general
+    ]
 }
 
 miss_projection! {
@@ -83,17 +88,17 @@ miss_projection! {
     /// probe row, which settles the record after its first run. Any other name leaves the lane.
     #[inline(never)]
     pub(super) fn load_name_general_miss<KIND: u8>(cx, r, ip, i, view) chain [
-        // SAFETY: the context's program outlives the lane run.
-        let code = unsafe { &*(*cx).code };
         let load = name_load_of(KIND);
-        when code.function_get(running_function_in_lane(cx) as usize).is_some_and(|body| body.call_plan(code).holds_window_scope())
-            => requicken name_row::<FLAG_SCOPE>(load), rewrite::Rule::Quicken then resume;
+        step if let Some(proof) = prove_window_scope(cx) {
+            requicken(cx, ip, name_row::<FLAG_SCOPE>(load), Why::quicken(proof));
+            miss_fallback!(cx, r, ip, view, script_in);
+        };
         // Any other name's scope is a runtime fact, which the general path's read settles
         // (`name_probe_miss`). The probe is the row's miss at `FLAG_PROBE` (`name_probe`), which
         // settles the record after.
-        when !unsafe { vm(cx) }.atom_class(i.imm()).contains(AtomClass::INTERNAL)
-            => requicken name_row::<{ lane_frame::FLAG_PROBE }>(load), rewrite::Rule::Widen then resume;
-        step requicken(cx, ip, lane_row!(exit_lane), rewrite::Rule::Widen);
+        when !unsafe { vm(cx) }.atom_class(Atom::from_raw(i.imm())).contains(AtomClass::INTERNAL)
+            => requicken name_row::<{ lane_frame::FLAG_PROBE }>(load), (Why::WIDEN) then resume;
+        step requicken(cx, ip, lane_row!(exit_lane), Why::WIDEN);
         exit
     ]
 }
@@ -106,13 +111,13 @@ miss_projection! {
     #[inline(never)]
     pub(super) fn store_global_name_miss<>(cx, r, ip, i, view) chain [
         let vm = unsafe { vm(cx) };
-        let (atom, globals) = (i.imm(), vm.realm.globals);
+        let (atom, globals) = (Atom::from_raw(i.imm()), vm.realm.globals);
         // A lexical declaration of the name is never withdrawn, so its stores always take the
         // general path.
-        when !vm.global_name_hintable(atom) => requicken lane_row!(exit_lane), rewrite::Rule::Widen then resume;
+        when !vm.global_name_hintable(atom) => requicken lane_row!(exit_lane), (Why::WIDEN) then resume;
         let Some(hint) = vm
             .own_data_field_hint::<true>(globals, atom)
-            .filter(|hint| vm.hinted_own_field_store_hit(*hint, globals, r.get(i.a))), else general;
+            .filter(|hint| vm.hinted_own_field_store_hit(*hint, globals, r.get(Register::from_raw(i.a)))), else general;
         step set_field_hint(cx, ip, hint);
         resume Resumed::At(r, following(ip), Carried::script_in(cx, view))
     ]
@@ -128,18 +133,18 @@ fn store_name_first_outcome(cx: *mut LaneContext, r: Registers, ip: Ip, i: &Lane
     let code = unsafe { &*(*cx).code };
     let vm = unsafe { vm(cx) };
     let function = running_function_in_lane(cx);
-    let global = !vm.atom_class(i.imm()).contains(AtomClass::INTERNAL)
+    let global = !vm.atom_class(Atom::from_raw(i.imm())).contains(AtomClass::INTERNAL)
         && code.function_get(function as usize).is_some_and(|function| function.names_resolve_statically(code))
         && vm.programs.names_are_global(unsafe { (*cx).program });
     if global {
         return NameMiss::Sibling;
     }
-    if code.function_get(function as usize).is_some_and(|body| body.call_plan(code).holds_window_scope()) {
+    if let Some(proof) = prove_window_scope(cx) {
         let scoped = lane_frame::scoped_store_row();
-        requicken(cx, ip, scoped, rewrite::Rule::Quicken);
+        requicken(cx, ip, scoped, Why::quicken(proof));
         return NameMiss::Resumed(general_step(cx, r, ip, Carried::script(cx)));
     }
-    requicken(cx, ip, lane_row!(exit_lane), rewrite::Rule::Widen);
+    requicken(cx, ip, lane_row!(exit_lane), Why::WIDEN);
     NameMiss::Resumed(general_step(cx, r, ip, Carried::script_in(cx, view)))
 }
 
@@ -162,27 +167,23 @@ miss_projection! {
 /// takes it); else the general step, after the read's hint and record moves.
 fn global_name_refresh_outcome<const KIND: u8, const SCOPED: bool>(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction, view: Carried) -> NameMiss {
     let vm = unsafe { vm(cx) };
-    let atom = i.imm();
+    let atom = Atom::from_raw(i.imm());
     // A read the general path found past a scope holds only until some scope declares the name.
-    if SCOPED && vm.scope.names.declared(i.imm()) {
-        requicken(cx, ip, lane_row!(exit_lane), rewrite::Rule::Retire);
+    if SCOPED && vm.scope.names.declared(atom) {
+        requicken(cx, ip, lane_row!(exit_lane), Why::RETIRE);
         return NameMiss::Resumed(general_step(cx, r, ip, Carried::script_in(cx, view)));
     }
     // SAFETY: the context's program outlives the lane run.
-    match vm.global_name_read(unsafe { &*(*cx).code }, i.imm(), i.c) {
+    match vm.global_name_read(unsafe { &*(*cx).code }, atom, i.c) {
         quench_runtime::vm::field_cache::GlobalNameRead::Value(_, hint) => {
             if let Some(hint) = hint {
                 set_field_hint(cx, ip, hint);
-            } else if !SCOPED
-                && let Some(index) = vm.realm.binding_index(atom)
-                && let Ok(index) = u16::try_from(index)
-                && index != NO_CALL_LINK
-            {
+            } else if !SCOPED && let Some((index, proof)) = prove_declared_binding(vm, atom) {
                 // A declared name's read names its binding by index (`FLAG_NAME_LEXICAL`'s row),
                 // which the global lexical bindings never move.
-                set_field_hint(cx, ip, quench_runtime::vm::FieldCache::own(atom, index));
+                set_field_hint(cx, ip, quench_runtime::vm::FieldCache::own(quench_edge::ShapeId::from_raw(atom.raw()), quench_rows::SlotIndex::from_word(u32::from(index))));
                 let load = name_load_of(KIND);
-                requicken(cx, ip, name_row::<FLAG_NAME_LEXICAL>(load), rewrite::Rule::Quicken);
+                requicken(cx, ip, name_row::<FLAG_NAME_LEXICAL>(load), Why::quicken(proof));
             }
         }
         quench_runtime::vm::field_cache::GlobalNameRead::Uninitialized => {}
@@ -211,7 +212,7 @@ miss_projection! {
 /// other read takes the general path.
 fn global_name_read_resumed<const KIND: u8>(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction, view: Carried) -> Resumed {
     let vm = unsafe { vm(cx) };
-    let atom = i.imm();
+    let atom = Atom::from_raw(i.imm());
     let globals = vm.realm.globals;
     if let Some(getter) = vm.cached_field_getter(globals, atom, vm.field_cache_index(i.c)) {
         if !unsafe { hosts_script_calls_in_lane(cx) } {
@@ -220,7 +221,7 @@ fn global_name_read_resumed<const KIND: u8>(cx: *mut LaneContext, r: Registers, 
         // A binding of the global object's environment calls with an `undefined`
         // receiver.
         if KIND == LOAD_NAME_CALL {
-            r.set(i.b, Value::UNDEFINED);
+            r.set(Register::from_raw(i.b), Value::UNDEFINED);
         }
         return Resumed::of_activation(activate_getter_in_lane(cx, r, ip, getter, globals, None), Carried::script_in(cx, view));
     }

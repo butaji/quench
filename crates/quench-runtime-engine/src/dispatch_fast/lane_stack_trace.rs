@@ -23,7 +23,14 @@ pub(crate) use quench_runtime::vm::engine_types::LaneSites;
 /// the one before (`Frame::source_instruction_pc`).
 fn paused_at(above: &ActivationView) -> Option<usize> {
     let call_pc = above.caller_pc()?;
-    Some(above.record().caller_resume(call_pc).1.pc().saturating_sub(1))
+    Some(
+        above
+            .record()
+            .caller_resume(call_pc)
+            .1
+            .pc()
+            .saturating_sub(1),
+    )
 }
 
 #[quench_macros::ext(DispatchFastLaneStackTraceVm)]
@@ -119,7 +126,7 @@ impl Vm {
             self.push_forwarder_site(program, activation, this, sites)?;
         }
         let function = activation.function();
-        let context = CallContext::user_function(function, script.callee);
+        let context = CallOrigin::user_function(function, script.callee);
         sites.push(FrameSite {
             program,
             function,
@@ -180,7 +187,7 @@ impl Vm {
         sites.push(FrameSite {
             program,
             function: forwarder.function,
-            context: CallContext::user_function(forwarder.function, forwarder.callee).constructed(),
+            context: CallOrigin::user_function(forwarder.function, forwarder.callee).constructed(),
             this: self.bound_receiver(program, forwarder.function, this, forwarder.env)?,
             pc: forwarder_pc,
             source_field: self.called_field_source(program, forwarder.function, forwarder_pc),
@@ -201,7 +208,9 @@ impl Vm {
             },
             _ => script.callee,
         };
-        self.heap_reads().iterator_generator(owner)?.windowed_frame()
+        self.heap_reads()
+            .iterator_generator(owner)?
+            .windowed_frame()
     }
 
     /// The receiver the frame of `function` of `program` binds from its window's `this` over
@@ -220,7 +229,12 @@ impl Vm {
             let body = code.function_get(function as usize)?;
             let plain =
                 function != quench_runtime::vm::ROOT_FUNCTION_ID && body.plain_activation(code);
-            (body.is_arrow, body.derived_constructor, body.strict, plain)
+            (
+                body.kind.is_arrow(),
+                body.kind.derived(),
+                body.strict,
+                plain,
+            )
         };
         if arrow {
             Some(self.captured_lexical_this(env).unwrap_or(this))

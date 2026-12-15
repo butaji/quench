@@ -55,27 +55,11 @@ impl ProgramStore {
     /// Counts the JIT tiers `entry` releases: its JS and Wasm tiers, and its baselines.
     fn tally_released_tiers(
         entry: &ProgramEntry,
-        tiers: &mut (usize, usize, usize),
-        rejected: &mut usize,
+        tiers: &mut usize,
         wasm_tiers: &mut (usize, usize),
         wasm_baselines: &mut (usize, usize),
     ) {
-        tiers.0 += entry
-            .jit_tiers
-            .js_values()
-            .filter(|state| !matches!(state, JsTierState::Rejected { .. }))
-            .count();
-        *rejected += entry
-            .jit_tiers
-            .js_values()
-            .filter(|state| matches!(state, JsTierState::Rejected { .. }))
-            .count();
-        for state in entry.jit_tiers.js_values() {
-            if let JsTierState::Compiled(compiled) = state {
-                tiers.1 += 1;
-                tiers.2 += compiled.mapped_bytes();
-            }
-        }
+        *tiers += entry.jit_tiers.js_values().filter(|memo| !memo.is_refused()).count();
         wasm_tiers.1 += entry
             .jit_tiers
             .wasm_values()
@@ -106,12 +90,7 @@ impl ProgramStore {
         let tally = self.drop_unreferenced_slots(&referenced, previous_pass);
         self.settled_reclaimable_bytes = tally.settled;
         self.unchecked_reclaimable = tally.pending;
-        self.js_jit_tracked_functions = self.js_jit_tracked_functions.saturating_sub(tally.tiers.0);
-        self.js_jit_rejected_functions = self
-            .js_jit_rejected_functions
-            .saturating_sub(tally.rejected);
-        self.jit_code_cache
-            .release(JitArtifactKind::JsFunction, tally.tiers.1, tally.tiers.2);
+        self.js_jit_tracked_functions = self.js_jit_tracked_functions.saturating_sub(tally.tiers);
         self.jit_code_cache.release(
             JitArtifactKind::WasmTierRoot,
             tally.wasm_tiers.0,
@@ -151,7 +130,6 @@ impl ProgramStore {
             Self::tally_released_tiers(
                 entry,
                 &mut tally.tiers,
-                &mut tally.rejected,
                 &mut tally.wasm_tiers,
                 &mut tally.wasm_baselines,
             );
@@ -179,7 +157,6 @@ impl ProgramStore {
         self.context_epoch += 1;
         self.unchecked_reclaimable = 0;
         self.js_jit_tracked_functions = 0;
-        self.js_jit_rejected_functions = 0;
         self.jit_code_cache = JitCodeCacheBudget::default();
         if let Some(diagnostics) = &mut self.js_jit_diagnostics {
             diagnostics.clear();
@@ -298,8 +275,7 @@ impl ProgramStore {
 #[derive(Default)]
 struct ReclaimTally {
     reclaimed: Vec<ProgramId>,
-    tiers: (usize, usize, usize),
-    rejected: usize,
+    tiers: usize,
     wasm_tiers: (usize, usize),
     wasm_baselines: (usize, usize),
     settled: usize,

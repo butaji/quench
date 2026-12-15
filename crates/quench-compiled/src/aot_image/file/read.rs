@@ -1,5 +1,8 @@
 use super::*;
+use quench_edge::{LayoutId, ShapeId};
 use crate::aot_image::unbound_callee;
+use quench_rows::call_facts::{ArgFact, ExactShape};
+use quench_runtime::bytecode::Register;
 
 pub(super) fn read_labels(words: &mut Words<'_>) -> Result<Vec<(u32, u32)>, String> {
     (0..words.half()?)
@@ -65,16 +68,46 @@ pub(super) fn read_exits(words: &mut Words<'_>) -> Result<ExitTable, String> {
                 .get(usize::from(words.byte()?))
                 .ok_or("an exit kind the image cannot name")?;
             let live = (0..words.half()?)
-                .map(|_| Ok((words.pair()?, Home::Scratch(words.pair()?))))
+                .map(|_| Ok((Register::from_raw(words.pair()?), Home::Scratch(words.pair()?))))
                 .collect::<Result<Box<[_]>, String>>()?;
             Ok(ExitSig {
                 kind,
                 live: FrameMap { live },
+                facts: read_frame_facts(words)?,
             })
         })
         .collect::<Result<Vec<_>, String>>()?;
     let sites = read_sites(words)?;
     Ok(ExitTable { sigs, sites })
+}
+
+/// The frame facts `put_frame_facts` writes.
+fn read_frame_facts(words: &mut Words<'_>) -> Result<FrameFacts, String> {
+    let regs = (0..words.half()?)
+        .map(|_| {
+            let register = words.pair()?;
+            let languages = words.pair()?;
+            let shape = match words.byte()? {
+                0 => None,
+                1 => Some(ExactShape {
+                    shape: ShapeId::from_raw(words.half()?),
+                    link: read_optional(words)?,
+                    layout: read_optional(words)?.map(LayoutId::from_raw),
+                }),
+                _ => return Err("a frame shape flag the image cannot name".to_string()),
+            };
+            Ok((register, ArgFact::new(languages, shape)))
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    Ok(FrameFacts::of(regs))
+}
+
+fn read_optional(words: &mut Words<'_>) -> Result<Option<u32>, String> {
+    match words.byte()? {
+        0 => Ok(None),
+        1 => Ok(Some(words.half()?)),
+        _ => Err("an optional word flag the image cannot name".to_string()),
+    }
 }
 
 fn read_sites(words: &mut Words<'_>) -> Result<Vec<ExitSite>, String> {

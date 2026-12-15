@@ -44,7 +44,7 @@ impl FunctionCompiler<'_, '_> {
 
     /// Whether the binding `atom` is a class's own binding (its name is compiler-generated).
     fn is_class_binding(&self, atom: Atom) -> bool {
-        self.owner.atoms[atom as usize].contains("\0quench:class-binding:")
+        self.owner.atoms[atom.index()].contains("\0quench:class-binding:")
     }
 
     /// Whether the local `atom` has a register slot a store may write: a binding of this frame or
@@ -149,7 +149,7 @@ impl FunctionCompiler<'_, '_> {
 
     /// Whether a store of `binding` assigns a binding that refuses it: a class's own name, or an immutable one.
     fn is_immutable_store(&mut self, binding: &StoredBinding) -> bool {
-        self.owner.atoms[binding.atom as usize].contains("\0quench:class-binding:")
+        self.owner.atoms[binding.atom.index()].contains("\0quench:class-binding:")
             || binding.immutable_lexical
             || (self.with_depth == 0
                 && !self.modes.dynamic_eval
@@ -173,28 +173,16 @@ impl FunctionCompiler<'_, '_> {
             self.emit(
                 Op::StoreCapture,
                 value,
-                0,
-                0,
+                Register::from_raw(0),
+                Register::from_raw(0),
                 crate::bytecode::ImmediateLayout::capture_immediate(depth, slot),
             );
         } else if let Some(declaration) = self.root_lexical_declaration(binding.atom) {
             let cache = self.owner.cache_site();
-            self.emit(
-                Op::StoreGlobalLexical,
-                value,
-                u16::from(initializing),
-                cache,
-                declaration,
-            );
+            self.emit_store_global_lexical(value, initializing, cache, declaration);
         } else {
             let cache = self.owner.cache_site();
-            self.emit(
-                Op::StoreName,
-                value,
-                u16::from(initializing),
-                cache,
-                binding.atom,
-            );
+            self.emit_store_name(value, initializing, cache, binding.atom);
         }
     }
 
@@ -221,16 +209,10 @@ impl FunctionCompiler<'_, '_> {
     fn store_frame_slot(&mut self, atom: Atom, value: Register, slot: u16, initializing: bool) {
         if let Some(register) = self.local_register(atom) {
             if register != value {
-                self.emit(Op::Move, register, value, 0, 0);
+                self.emit(Op::Move, register, value, Register::from_raw(0), 0);
             }
         } else {
-            self.emit(
-                Op::StoreLocal,
-                value,
-                0,
-                u16::from(initializing),
-                u32::from(slot),
-            );
+            self.emit_store_local(value, None, initializing, u32::from(slot));
         }
     }
 
@@ -251,13 +233,7 @@ impl FunctionCompiler<'_, '_> {
             && !(self.strict && self.owner.eval_context.is_some())
         {
             let cache = self.owner.cache_site();
-            self.emit(
-                Op::StoreName,
-                value,
-                u16::from(initializing),
-                cache,
-                source_atom,
-            );
+            self.emit_store_name(value, initializing, cache, source_atom);
         }
     }
 
@@ -271,7 +247,13 @@ impl FunctionCompiler<'_, '_> {
             return;
         }
         if let Some(slot) = self.regs.local_slots.get(&atom).copied() {
-            self.emit(Op::StoreVarBinding, value, 0, 0, u32::from(slot));
+            self.emit(
+                Op::StoreVarBinding,
+                value,
+                Register::from_raw(0),
+                Register::from_raw(0),
+                u32::from(slot),
+            );
         }
     }
 }

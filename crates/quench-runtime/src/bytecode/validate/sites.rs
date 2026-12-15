@@ -88,7 +88,7 @@ impl ResidualProgram {
         if self
             .method_arguments
             .iter()
-            .any(|register: &Register| *register > REGISTER_MASK)
+            .any(|register: &Register| register.raw() > REGISTER_MASK)
         {
             return Err("invalid method argument register".into());
         }
@@ -132,12 +132,7 @@ impl ResidualProgram {
             return Ok(());
         }
         for (function_id, function) in self.functions.iter().enumerate() {
-            for instruction in function
-                .code
-                .iter()
-                .filter_map(|packed| instruction_at(function, *packed))
-                .chain(function.wide.iter().copied())
-            {
+            for instruction in function.scanned_instructions() {
                 if !instruction.op().addresses_capture() {
                     continue;
                 }

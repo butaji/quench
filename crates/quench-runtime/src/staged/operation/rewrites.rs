@@ -4,12 +4,34 @@
 use super::*;
 
 impl<W, P> Operation<W, P> {
+    /// The `super(...)` construction this operation is, where it passes its arguments as a window of registers: the
+    /// call of the frame's `this` the flow and the closed step realize (`Effect::SuperCall`, `Stepped::Call`).
+    pub fn super_invocation(&self) -> Option<crate::staged::Invocation> {
+        let Self::SuperCall {
+            destination,
+            callee,
+            arguments,
+            passing: crate::staged::spread::Passing::Values,
+        } = self
+        else {
+            return None;
+        };
+        Some(crate::staged::Invocation {
+            callee: crate::staged::Callee::Register(*callee),
+            receiver: crate::staged::Receiver::This { path: None },
+            arguments: *arguments,
+            result: *destination,
+            returns: false,
+            forwards: false,
+        })
+    }
+
     /// Substitute an applied register window before specializing the call
     /// itself. The callee, receiver and destination belong to the original row.
     #[cfg(not(stencil_build))]
-    pub fn projected(self, before: Option<&crate::staged::abstract_frame::Snapshot>) -> Self {
+    pub fn projected(self, before: Option<&crate::staged::proofs::RowFacts>) -> Self {
         let Some(before) = before else { return self };
-        let operation = match (before.arguments, self.gathered_call()) {
+        let operation = match (before.arguments(), self.gathered_call()) {
             (Some(arguments), Some((call, destination))) => {
                 let Some((mut site, _)) = call.applied(destination) else { return self };
                 site.arguments = arguments;
@@ -17,7 +39,7 @@ impl<W, P> Operation<W, P> {
             }
             _ => self,
         };
-        operation.specialized(before.effect)
+        operation.specialized(before.effect())
     }
 
     /// Reuse the ordinary constant and control rows for effects that the
@@ -41,11 +63,9 @@ impl<W, P> Operation<W, P> {
                 destination: site.result,
                 source,
             },
-            (mut op @ Self::CountedLoop { .. }, Some(Effect::Trips(count))) => {
-                if let Self::CountedLoop { bounds, .. } = &mut op {
-                    *bounds = crate::staged::counted_loop::Bounds::Trips(count);
-                }
-                op
+            (Self::CountedLoop(mut edge), Some(Effect::Trips(count))) => {
+                edge.trips = Some(count);
+                Self::CountedLoop(edge)
             }
             (op, effect) => op.control_effect(effect),
         }
