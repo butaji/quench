@@ -4,6 +4,7 @@ use crate::vm::cache_dependents::{ClearOnRetire, HeldCache, hold_values};
 use quench_rows::SlotIndex;
 
 use super::*;
+use crate::code_dependencies::IntactFuse;
 use quench_edge::ShapeId;
 
 impl Vm {
@@ -93,13 +94,17 @@ impl Vm {
         let Some(attributes) = self.property_attributes(holder, PropertyKey::symbol(symbol)) else {
             return false;
         };
+        // The realm's `Function.prototype` proves its intrinsic `@@hasInstance` by the fuse; any
+        // other holder is checked by the native identity of its method.
         let native = !attributes.accessor
-            && self.symbol_property(holder, symbol).is_some_and(|method| {
-                matches!(
-                    self.heap.function(method),
-                    Some(record) if matches!(record.kind(), FunctionKind::Native(Native::FunctionPrototypeHasInstance))
-                )
-            });
+            && ((holder == self.proto.function
+                && self.fuse_intact(IntactFuse::FunctionHasInstance))
+                || self.symbol_property(holder, symbol).is_some_and(|method| {
+                    matches!(
+                        self.heap.function(method),
+                        Some(record) if matches!(record.kind(), FunctionKind::Native(Native::FunctionPrototypeHasInstance))
+                    )
+                }));
         if native && !attributes.writable && !attributes.configurable {
             self.set_instanceof_has_instance_holder(holder);
         }
