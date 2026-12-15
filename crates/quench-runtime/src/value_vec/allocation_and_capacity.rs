@@ -3,6 +3,7 @@
 use quench_rows::ShapeId;
 
 use super::*;
+use quench_edge::ShapeId;
 
 impl ValueArena {
     /// Moves `vector` to a range of the next size class. A young run's owner is a newborn
@@ -157,7 +158,7 @@ impl ValueArena {
 
     #[inline]
     pub(crate) fn len(&self, vector: ValueVec) -> usize {
-        self.shape_lengths[vector.auxiliary() as usize] as usize
+        self.shape_lengths[vector.shape().index()] as usize
     }
 
     #[inline]

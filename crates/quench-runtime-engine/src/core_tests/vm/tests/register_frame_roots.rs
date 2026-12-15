@@ -52,7 +52,7 @@ fn unrepresentable_register_maps_keep_the_conservative_frame_roots() {
 /// Pushes a frame that owns `registers` and whose original argument is `original`.
 fn push_frame(vm: &mut Vm, registers: super::super::register_file::RegisterFile, original: Value) {
     vm.frames.push(Box::new(super::super::Frame {
-        context: super::super::activation::CallContext::Internal,
+        context: super::super::activation::CallOrigin::Internal,
         reflected_parameters: 0,
         original_arguments: vec![original],
         program: super::super::program_store::ProgramId::MAIN,
@@ -132,12 +132,12 @@ fn pooled_frame_registers_are_reset_when_their_length_is_reused() {
     frame.prepare_registers(2, quench_runtime::bytecode::InitialRegister::I32Zero);
     assert_eq!(frame.registers, [Value::integer(0), Value::integer(0)]);
     assert_eq!(frame.original_arguments, [Value::heap(14)]);
-    frame.context = super::super::activation::CallContext::Function(Value::heap(15));
+    frame.context = super::super::activation::CallOrigin::Function(Value::heap(15));
     let mut recycled = frame;
     Vm::recycle_frame(&mut recycled);
     assert_eq!(
         recycled.context,
-        super::super::activation::CallContext::Internal
+        super::super::activation::CallOrigin::Internal
     );
     assert!(recycled.original_arguments.is_empty());
     assert!(recycled.with_objects.is_empty());
@@ -145,7 +145,7 @@ fn pooled_frame_registers_are_reset_when_their_length_is_reused() {
 
 fn pooled_test_frame() -> super::super::Frame {
     super::super::Frame {
-        context: super::super::activation::CallContext::Internal,
+        context: super::super::activation::CallOrigin::Internal,
         reflected_parameters: 0,
         original_arguments: vec![Value::heap(14)],
         program: super::super::program_store::ProgramId::MAIN,

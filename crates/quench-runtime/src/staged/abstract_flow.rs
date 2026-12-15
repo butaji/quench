@@ -343,7 +343,8 @@ impl<'a> Flow<'a> {
             Some(AbstractControl::Table(entries)) => {
                 self.table_edges(block, out, entries, &mut push)
             }
-            _ => self.normal_edges(block, out, &mut push),
+            None |
+            Some(AbstractControl::Jump { .. }) => self.normal_edges(block, out, &mut push),
         }
         self.handler_edges(block, input, out, &mut push);
         self.induction.send(block, &edges, &mut sent);
@@ -470,7 +471,7 @@ fn unknown(stage: &mut Abstract, frame: &mut AbstractFrame, instruction: WideIns
     for register in instruction.written_registers() {
         frame.write(stage, register, Slot::ANY.value, Slot::ANY.ty);
     }
-    stage.escape_by(instruction.op().effect());
+    stage.escape_by(crate::staged::op_summary::effects_of_op(instruction.op()));
 }
 
 /// The staged operation of `instruction`, as the interpreter's plan decodes it (`FunctionPlan`): a

@@ -175,9 +175,9 @@ impl Vm {
                 this,
                 &[],
                 if direct {
-                    CallContext::DirectEval(callee)
+                    CallOrigin::DirectEval(callee)
                 } else {
-                    CallContext::IndirectEval(callee)
+                    CallOrigin::IndirectEval(callee)
                 },
             )
         });

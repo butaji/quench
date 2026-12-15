@@ -93,7 +93,7 @@ fn number_guard(
         Place::PinF(_) => Some(
             numeric::stencil(row(Kind::Unbox)).map_err(|_| Refusal::Unlowered(None))?,
         ),
-        _ => None,
+        Place::Mem | Place::Const | Place::Imm | Place::MemInt => None,
     };
     let int32 = dst.holds_int32();
     let guarded = (kind == Kind::Guard).then_some(register);
@@ -145,7 +145,7 @@ pub fn loop_shape_count(layout: &Layout) -> usize {
 
 /// The entry row of the body's realm, where the entry proves one (`Layout::realm`).
 fn realm_row(layout: &Layout) -> Result<Vec<EntryRow>, Refusal> {
-    let Some(realm) = layout.realm else {
+    let Some(realm) = &layout.realm else {
         return Ok(Vec::new());
     };
     let row = HeapRow {

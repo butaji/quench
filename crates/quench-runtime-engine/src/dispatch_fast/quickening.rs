@@ -10,9 +10,10 @@ use quench_rows::ShapeId;
 use quench_rows::lifecycle::{Subject, specialize};
 use quench_rows::snapshot::Snapshot;
 use quench_rows::projection::Facts;
-use quench_rows::specialization::{Observed, SiteFact, Specialization};
-use quench_rows::{Combinator, Dep, Global, GuardedLeaf, Program, Projection, Region, RowRef, Space, Tier};
-use quench_runtime::code_dependencies::{DependentCode, subscribe_prototype_hint};
+use quench_rows::specialization::{Observation, Observed, SiteFact};
+use quench_rows::snapshot::ProvenFact;
+use quench_edge::ShapeId;
+use quench_rows::{Combinator, Dep, Global, GuardedLeaf, Program, Projection, Region, RowRef, Tier};
 use quench_runtime::vm::engine_types::{Ip, LaneContext, LaneRow};
 use quench_runtime::vm::{Rests, Vm};
 use quench_runtime::vm::specializations::Specializations;
@@ -30,9 +31,11 @@ const ACC_SHIFT: u32 = u8::BITS;
 /// A leaf's operand byte where its opcode takes no operator (a field form).
 pub(super) const NO_OPERATOR: u8 = 0;
 
-/// The interpreter checks exactly one indexed candidate against the proof on a memo miss.
+/// The interpreter checks exactly one indexed candidate against the proof on a memo miss. A structural candidate
+/// (`quicken_decoded`) names its leaf by `claim`, since no image of a row not chosen by a fact names one.
 pub(super) struct Quickening {
     candidate: LaneRow,
+    claim: Option<GuardedLeaf>,
 }
 quench_runtime::projection!(Quickening => Concrete);
 
@@ -53,23 +56,41 @@ impl<'s> SiteEdge<'s> {
     }
 
     /// The specialization of the site at `pc` to `fact`, where what it saw (`seen`) has it, resting on `dependency`.
-    pub(super) fn observe(self, pc: usize, dependency: Dep, fact: SiteFact, seen: Observed) -> Option<Specialization> {
+    pub(super) fn observe(self, pc: usize, dependency: Dep, fact: SiteFact, seen: Observed) -> Option<Observation> {
         let site = quench_runtime::vm::specializations::instr_site(self.function, pc)?;
         self.specializations.borrow().observe(site, dependency, (fact, seen))
     }
 
-    /// The candidate that `specialization` quickens opcode `op` to: the memo's entry for
+    /// The candidate that `observation` quickens opcode `op` to: the memo's entry for
     /// `guard(fact, leaf(op, acc, operand))` at accumulator field `acc` and leaf operand byte `operand` (an operator,
     /// or `NO_OPERATOR`).
     pub(super) fn quicken(
         self,
         candidate: LaneRow,
         (op, acc, operand): (u16, u8, u8),
-        specialization: &Specialization,
+        observation: &Observation,
     ) -> Option<LaneRow> {
         let leaf = RowRef::new(op, u16::from(acc) << ACC_SHIFT | u16::from(operand));
-        self.specializations.borrow_mut().install(specialization, leaf, |request, snapshot| {
-            specialize(request, snapshot, &mut Quickening { candidate })
+        self.specializations.borrow_mut().install(observation.specialization(), leaf, |request, snapshot| {
+            specialize(request, snapshot, &mut Quickening { candidate, claim: None })
+        })
+    }
+
+    /// The candidate a structural row quickens opcode `op` to at `pc` (`candidate`, the row of that leaf alone,
+    /// e.g. a row whose operator is its own): the memo's entry for `guard(SiteFact::Decoded, leaf(op, acc, operand))`,
+    /// resting on the program text the function was decoded from (`PROGRAM_TEXT`), so only a program change retires it.
+    pub(super) fn quicken_decoded(
+        self,
+        pc: usize,
+        candidate: LaneRow,
+        (op, acc, operand): (u16, u8, u8),
+    ) -> Option<LaneRow> {
+        let observation = self.observe(pc, PROGRAM_TEXT, SiteFact::Decoded, Observed::Decoded)?;
+        let fact = SiteFact::Decoded.id()?;
+        let leaf = RowRef::new(op, u16::from(acc) << ACC_SHIFT | u16::from(operand));
+        let claim = GuardedLeaf { fact, leaf };
+        self.specializations.borrow_mut().install(observation.specialization(), leaf, |request, snapshot| {
+            specialize(request, snapshot, &mut Quickening { candidate, claim: Some(claim) })
         })
     }
 }
@@ -107,12 +128,12 @@ impl Subject<Quickening> for GuardedLeaf {
 
 impl Quickening {
     fn select(&self, request: GuardedLeaf, facts: &impl Facts) -> Result<LaneRow, NoForm> {
-        if !facts.holds(request.fact) {
+        let fact = SiteFact::from_id(request.fact).ok_or(NoForm)?;
+        if !facts.holds(ProvenFact::Site(fact)) {
             return Err(NoForm);
         }
-        (self.candidate.kind().quickened_leaf() == Some(request))
-            .then_some(self.candidate)
-            .ok_or(NoForm)
+        let leaf = self.claim.or_else(|| self.candidate.kind().quickened_leaf());
+        (leaf == Some(request)).then_some(self.candidate).ok_or(NoForm)
     }
 }
 
@@ -224,10 +245,10 @@ impl FieldSite {
             return false;
         };
         let edge = SiteEdge::new(vm.specializations(), function);
-        let Some(specialization) = edge.observe(self.pc, dependency, fact, seen) else {
+        let Some(observation) = edge.observe(self.pc, dependency, fact, seen) else {
             return false;
         };
-        vm.specializations().borrow_mut().publish_fact(&specialization)
+        vm.specializations().borrow_mut().publish_fact(observation.specialization())
     }
 }
 
@@ -252,6 +273,6 @@ pub(super) fn quicken_site(
     // SAFETY: the context's VM outlives the lane run.
     let vm = unsafe { &*(*at.cx).vm };
     let edge = SiteEdge::new(vm.specializations(), super::running_function_in_lane(at.cx));
-    let specialization = edge.observe(at.pc, dependency, fact, Observed::Form(form))?;
-    edge.quicken(candidate, (op, super::ACC_NONE, NO_OPERATOR), &specialization)
+    let observation = edge.observe(at.pc, dependency, fact, Observed::Form(form))?;
+    edge.quicken(candidate, (op, super::ACC_NONE, NO_OPERATOR), &observation)
 }

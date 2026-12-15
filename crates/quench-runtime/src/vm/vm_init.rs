@@ -72,7 +72,7 @@ impl Vm {
     }
 
     fn with_statics<T: Host>(host: T, interrupt: ExecutionInterrupt, statics: HostStatics) -> Self {
-        let profile = host.profile();
+        let (shapes, shape_ids) = Shape::table_and_ids();
         Self {
             native: NativeState::new(),
             job: JobState::new(),
@@ -101,7 +101,8 @@ impl Vm {
             startup_intrinsics: Default::default(),
             programs: ProgramStore::default(),
             module: ModuleState::default(),
-            shapes: Shape::table(),
+            shapes,
+            shape_ids,
             shape: ShapeLayouts::new(),
             well_known_symbols: WellKnownSymbols::default(),
             private: PrivateState::default(),

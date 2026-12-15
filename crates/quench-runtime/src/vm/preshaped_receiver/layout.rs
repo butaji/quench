@@ -33,6 +33,7 @@ impl Vm {
         else {
             return none;
         };
+        let (program_id, id) = (*program_id, *id);
         if self.shape_is_dictionary(start) || self.shapes[start.index()].storage_len() != 0 {
             return none;
         }

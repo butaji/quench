@@ -13,6 +13,8 @@ use crate::heap::mutation::WideView;
 use crate::vm::engine_types::InstanceRecord;
 use crate::vm::wtf16::JsString;
 use std::rc::Rc;
+use quench_edge::ShapeId;
+use quench_rows::{Stamp, Stamps};
 
 #[path = "tier_queries/heap_reads.rs"]
 mod heap_reads;
@@ -347,9 +349,8 @@ pub enum WasmBindingArea {
     Table(*const TableWords),
 }
 
-/// The fact subscriptions a compiled unit takes when it publishes (`Vm::fact_watch`): the heap's reader
-/// tables, and nothing else of the heap. A tier subscribes its code through
-/// these methods; each fact it names retires the code when a tracked mutation changes it.
+/// The facts a compiled unit records when it publishes (`Vm::fact_watch`): the heap's current generations, and nothing
+/// else of the heap. Each recorded stamp retires the code when a tracked mutation changes its dependency.
 pub struct FactWatch<'a> {
     heap: &'a mut Heap,
 }
@@ -368,28 +369,27 @@ impl Vm {
 }
 
 impl<'a> FactWatch<'a> {
-    /// Retires `code` when a shape departs (`Heap::subscribe_shape`); `false` where the table is full.
+    /// The stamp that observes a departure from `shape` (`Heap::record_shape`); `None` where the table holds no such shape.
     #[inline(always)]
-    pub fn subscribe_shape(&mut self, shape: ShapeId, code: &Rc<dyn DependentCode>) -> bool {
-        self.heap.subscribe_shape(shape, code)
+    pub fn record_shape(&self, shape: ShapeId) -> Option<Stamp> {
+        self.heap.record_shape(shape)
     }
-    /// Retires `code` when a slot's observation changes (`Heap::subscribe_slot_observation`).
+    /// The stamp of a slot's observation (`Heap::record_slot_observation`); `None` where it changed.
     #[inline(always)]
-    pub fn subscribe_slot_observation(
-        &mut self,
-        dependency: SlotDependency,
-        code: &Rc<dyn DependentCode>,
-    ) -> bool {
-        self.heap.subscribe_slot_observation(dependency, code)
+    pub fn record_slot_observation(&self, dependency: SlotDependency) -> Option<Stamp> {
+        self.heap.record_slot_observation(dependency)
     }
-    /// Retires `code` when a prototype of `chain` changes (`Heap::subscribe_prototype_chain`).
+    /// The stamps of the prototypes of `chain` (`Heap::record_prototype_chain`). Walking a chain may mark a prototype,
+    /// so a publication records every chain before any other fact.
     #[inline(always)]
-    pub fn subscribe_prototype_chain(
-        &mut self,
-        chain: PrototypeChain,
-        code: &Rc<dyn DependentCode>,
-    ) -> bool {
-        self.heap.subscribe_prototype_chain(chain, code)
+    pub fn record_prototype_chain(&mut self, chain: PrototypeChain) -> Stamps {
+        self.heap.record_prototype_chain(chain)
+    }
+    /// Subscribes `code` to `stamps`, which the records above took: `code` retires when any of them changes, and is
+    /// refused where one has moved on (`code_dependencies::subscribe_stamps`).
+    #[inline(always)]
+    pub fn subscribe_stamps(&self, stamps: &[Stamp], code: &Rc<dyn DependentCode>) -> bool {
+        crate::code_dependencies::subscribe_stamps(stamps, code)
     }
     /// Keeps the heap identities `code` embeds alive until it retires (`PublishedCode::hold_roots`).
     #[inline(always)]

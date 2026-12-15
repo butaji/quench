@@ -14,7 +14,9 @@ use crate::bytecode::Atom;
 use super::DecodeContext;
 use crate::bytecode::Register;
 #[cfg(not(stencil_build))]
-use crate::bytecode::{ConstructArguments, ImmediateLayout, Op, RETURN_REGISTER, WideInstruction};
+use crate::bytecode::{
+    ConstructArguments, ImmediateLayout, MethodReceiver, Op, RETURN_REGISTER, WideInstruction,
+};
 
 /// The row of a plain call: a call through a callee register, a receiver register and a window
 /// of arguments. `CallForm::of` reads its record as `CallForm::Plain` (the call arm), and
@@ -163,12 +165,12 @@ impl Invocation {
         instruction: WideInstruction,
         context: DecodeContext<'_>,
     ) -> Option<(Callee, Receiver, Arguments)> {
-        match instruction.op() {
-            Op::Call | Op::CallForwardingArguments => Self::call(instruction),
-            Op::CallKnown => Some(Self::known(instruction)),
-            Op::CallMethod | Op::CallThisMethod => Self::method(instruction, context),
-            Op::Construct => Self::construction(instruction),
-            _ => None,
+        match CallForm::of(instruction)? {
+            CallForm::Plain | CallForm::Forwarding => Self::call(instruction),
+            CallForm::Known => Some(Self::known(instruction)),
+            CallForm::Method => Self::method(instruction, context),
+            CallForm::Construct => Self::construction(instruction),
+            CallForm::Array | CallForm::Spread | CallForm::Rest | CallForm::Super => None,
         }
     }
 
@@ -216,7 +218,7 @@ impl Invocation {
                     count: window.count,
                 },
             )),
-            _ => None,
+            ConstructArguments::Registers { .. } | ConstructArguments::Array { .. } => None,
         }
     }
 
@@ -229,11 +231,12 @@ impl Invocation {
     ) -> Option<(Callee, Receiver, Arguments)> {
         let index = instruction.method_site_index();
         let site = context.method_site(index)?;
-        let receiver = match instruction.op() {
-            Op::CallMethod => Receiver::Register(instruction.register_b()),
-            _ => Receiver::This {
+        let receiver = match instruction.op().method_receiver() {
+            MethodReceiver::Register => Receiver::Register(instruction.register_b()),
+            MethodReceiver::This => Receiver::This {
                 path: site.receiver_path.get(),
             },
+            MethodReceiver::Other => return None,
         };
         Some((
             Callee::Method {
@@ -275,11 +278,12 @@ impl Invocation {
             |register: Option<Register>| register.is_none_or(|register| facts.holds(register));
         let callee = match self.callee {
             Callee::Register(register) => Some(register),
-            _ => None,
+            Callee::Known { .. } | Callee::Method { .. } => None,
         };
         let receiver = match self.receiver {
             Receiver::Register(register) => Some(register),
-            _ => None,
+            Receiver::This { .. } | Receiver::Undefined { .. } | Receiver::Allocated { .. } |
+            Receiver::Base { .. } => None,
         };
         held(callee) && held(receiver) && facts.holds(self.result)
     }
@@ -339,10 +343,15 @@ impl CallForm {
             Op::CallArray => Self::Array,
             Op::CallSpread => Self::Spread,
             Op::CallRest => Self::Rest,
-            _ => return None,
+            inert_ops!() => return None,
         })
     }
 }
+
+#[cfg(not(stencil_build))]
+mod inert;
+#[cfg(not(stencil_build))]
+use inert::inert_ops;
 
 #[cfg(test)]
 mod tests;

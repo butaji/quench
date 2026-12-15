@@ -3,7 +3,7 @@
 use quench_runtime::staged::Arenas;
 use super::*;
 
-impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete<Arenas>> for LaneFrame<ACC> {
+impl<const ACC: u8, const MODE: u8> quench_runtime::staged::PropertyFrame<Concrete> for LaneFrame<ACC, MODE> {
     type Plans = LanePlans;
 
     #[inline(always)]
@@ -320,7 +320,7 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete<Arenas>> for 
     }
 }
 
-impl<const ACC: u8> quench_runtime::staged::ElementFrame<Concrete<Arenas>> for LaneFrame<ACC> {
+impl<const ACC: u8, const MODE: u8> quench_runtime::staged::ElementFrame<Concrete> for LaneFrame<ACC, MODE> {
     /// The array records of the heap an element row reads (`row_frame` binds it).
     #[inline(always)]
     fn array_records(&mut self, stage: &mut Concrete<Arenas>) -> Option<()> {
@@ -334,8 +334,18 @@ impl<const ACC: u8> quench_runtime::staged::ElementFrame<Concrete<Arenas>> for L
     #[inline(always)]
     fn addition_records(&mut self, stage: &mut Concrete<Arenas>) -> Option<()> {
         // SAFETY: the heap is the lane's, live for the row.
-        self.heap
-            .map(|heap| super::bind_arenas(stage, unsafe { &*heap }))
+        // The live table: a direct array receiver proves it reserved, and any other receiver
+        // leaves at the access's family test before it is addressed.
+        self.element_heap()
+            .map(|heap| unsafe { &*heap }.heap_reads().live_array_records() as u64)
+    }
+
+    /// The object records of the same heap, where a direct object's elements live.
+    #[inline(always)]
+    fn indexed_object_records(&mut self, _stage: &mut Concrete) -> Option<u64> {
+        // SAFETY: as in `array_records`.
+        self.element_heap()
+            .map(|heap| unsafe { &*heap }.heap_reads().live_object_records() as u64)
     }
 
     /// The held index-free chain proof's word (`heap::index_free_chain_link_address`).
@@ -425,13 +435,25 @@ impl<const ACC: u8> quench_runtime::staged::ElementFrame<Concrete<Arenas>> for L
             return Some(());
         }
         // SAFETY: as `array_records`.
-        let heap = unsafe { &*self.heap? }.heap_reads();
+        let heap = unsafe { &*self.element_heap()? }.heap_reads();
         heap.array_store_unlogged(Value::from_bits(base), value)
             .then_some(())
     }
 }
 
-impl<const ACC: u8> LaneFrame<ACC> {
+impl<const ACC: u8, const MODE: u8> LaneFrame<ACC, MODE> {
+    /// The heap an element row addresses: the lane's own (`heap`), or, in an operator row, the heap of its lane
+    /// context, which the operator row keeps no `heap` for (its reads take the register file).
+    #[inline(always)]
+    fn element_heap(&self) -> Option<*const Vm> {
+        if const { MODE == MODE_OPERATOR } {
+            // SAFETY: the running lane's context, live for the row's step.
+            Some(unsafe { vm(self.host?.cx) } as *const Vm)
+        } else {
+            self.heap
+        }
+    }
+
     /// The function record of `object` a plan that starts from functions reads first (`function_receiver`).
     #[inline(always)]
     fn function_receiver_of(

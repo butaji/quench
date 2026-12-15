@@ -4,6 +4,7 @@
 use quench_rows::ShapeId;
 
 use super::*;
+use quench_edge::ShapeId;
 
 /// Parallel GC readers need only the immutable shape transition metadata.
 /// `Shape` also contains `Cell` and `OnceCell` caches, which this view never
@@ -38,7 +39,8 @@ impl ParallelShapeTrace<'_> {
             let mut marked = word.load(Ordering::Relaxed);
             while marked != 0 {
                 let bit = marked.trailing_zeros() as usize;
-                shapes.push(ShapeId::from_word((word_index * u64::BITS as usize + bit) as u32));
+                // The mark bitmap is indexed by table position: each marked bit is a shape's id.
+                shapes.push(ShapeId::from_raw((word_index * u64::BITS as usize + bit) as u32));
                 marked &= marked - 1;
             }
         }
@@ -64,7 +66,7 @@ impl ParallelShapeTrace<'_> {
         let (index, verify, mask) = (
             shape.index(),
             trace_kind == GcTraceKind::VerifyFull,
-            1_u64 << (shape.index() % u64::BITS as usize),
+            1_u64 << (index % u64::BITS as usize),
         );
         let word = index / u64::BITS as usize;
         // SAFETY: the shape table is borrowed immutably until all workers join.
@@ -185,7 +187,7 @@ impl Vm {
                 ShapeTransition::Constructed { constructor, .. } => constructor,
                 _ => shape
                     .parent()
-                    .map(|parent| constructors[parent as usize])
+                    .map(|parent| constructors[parent.index()])
                     .unwrap_or(Value::UNDEFINED),
             };
             constructors.push(constructor);

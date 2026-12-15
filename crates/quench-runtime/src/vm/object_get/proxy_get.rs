@@ -9,6 +9,7 @@ use super::super::object::AtomClass;
 use super::super::*;
 use super::PropertyKey;
 use crate::vm::proxy::ProxyTrap;
+use quench_edge::LayoutId;
 
 impl Vm {
     /// GetMethod's read of the trap `atom` from `handler`.
@@ -256,7 +257,7 @@ impl Vm {
     /// `data` holds it on, or `None` where no word is recorded or the word leaves it open.
     fn cached_word_answer(
         &self,
-        layout: u32,
+        layout: LayoutId,
         key32: u32,
         data: &crate::heap::Object,
     ) -> Option<bool> {

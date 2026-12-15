@@ -99,6 +99,13 @@ pub struct BitSet {
 }
 
 impl BitSet {
+    /// The empty set with no bound: a lattice's `TOP` or `BOTTOM` constant, which grows to the width of
+    /// whatever it joins with.
+    pub const EMPTY: Self = Self {
+        words: SmallVec::new_const(),
+        len: 0,
+    };
+
     /// An empty set of indices below `len`.
     pub fn new(len: usize) -> Self {
         Self {

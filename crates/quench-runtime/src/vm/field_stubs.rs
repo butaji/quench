@@ -15,9 +15,12 @@ use quench_rows::ShapeId;
 use super::object::PolymorphicHit;
 use super::shape_memo::shape_key_index;
 use super::*;
-use quench_rows::lifecycle::{self, AffectedFrames, Entry, Live};
+use quench_rows::depth_state::Zero;
+use quench_rows::lifecycle::{self, AffectedFrames, Entry};
 use quench_rows::memo::Memo;
 use quench_rows::registry::Registry;
+use quench_rows::residual::Certificate;
+use quench_edge::ShapeId;
 use quench_rows::{Dep, Dependencies, Space, Stamp};
 
 /// Bits of an entry's index (`shape_key_index`).
@@ -58,7 +61,7 @@ struct Resident {
 pub(super) struct FieldStubs {
     entries: Box<[FieldStub]>,
     written: bool,
-    residents: Memo<u32, Resident>,
+    residents: Memo<u32, Zero, Resident>,
 }
 
 impl FieldStubs {
@@ -68,8 +71,8 @@ impl FieldStubs {
         // An empty table has no entry at any index, so the probe needs no test of its own.
         let stub = self
             .entries
-            .get(shape_key_index(shape, atom.raw(), FIELD_STUB_BITS))?;
-        (stub.entry.receiver == shape && stub.atom == atom).then_some(stub.entry)
+            .get(shape_key_index(shape, atom, FIELD_STUB_BITS))?;
+        (stub.entry.receiver == shape.raw() && stub.atom == atom).then_some(stub.entry)
     }
 
     /// Records `entry` for reads of `atom`, in place of the entry its index held, enrolled as a
@@ -80,13 +83,14 @@ impl FieldStubs {
         if self.entries.is_empty() {
             self.entries = vec![FieldStub::EMPTY; FIELD_STUB_ENTRIES].into_boxed_slice();
         }
-        let receiver = ShapeId::from_word(entry.receiver);
-        let slot = shape_key_index(receiver, atom.raw(), FIELD_STUB_BITS) as u32;
+        // The entry's receiver word is its exact shape's raw id (`FieldCache::own`).
+        let shape = ShapeId::from_raw(entry.receiver);
+        let slot = shape_key_index(shape, atom, FIELD_STUB_BITS) as u32;
         self.evict(registry, slot);
-        let dependency = Dep::shape(receiver);
+        let dependency = Dep::shape(shape);
         let stamp = Stamp { dependency, generation: registry.generation(dependency) };
-        let residue = Resident { slot, shape: receiver };
-        let Ok(resident) = lifecycle::publish(residue, &[stamp], registry) else {
+        let residue = Resident { slot, shape };
+        let Ok(resident) = lifecycle::publish(residue, Certificate::exact(), &[stamp], registry) else {
             return;
         };
         if let Some(stub) = self.entries.get_mut(slot as usize) {
@@ -103,7 +107,7 @@ impl FieldStubs {
         if affected.dependency.space() != Space::SHAPE {
             return self.flush(registry);
         }
-        for resident in self.residents.follow(affected) {
+        for (_, resident) in self.residents.follow(affected) {
             self.clear_slot(resident.slot);
         }
     }
@@ -137,7 +141,7 @@ impl FieldStubs {
 /// Frees the frame of `resident` if it still rests on its receiver shape. A frame the registry
 /// retired (a shape's departure, which evicts no entry of this table through it) is already
 /// free, and its number may name another frame now, so only a frame still resting is released.
-fn release_resting(registry: &mut Dependencies, resident: &Entry<Live, Resident>) {
+fn release_resting(registry: &mut Dependencies, resident: &Entry<Zero, Resident>) {
     let frame = resident.frame();
     if registry.resting_on(Dep::shape(resident.residual().shape)).any(|resting| resting == frame) {
         registry.release(frame);

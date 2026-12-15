@@ -9,14 +9,14 @@ use super::*;
 fn a_store_plan_chooses_the_adding_or_the_vm_store_and_stores_the_value_it_was_given() {
     let (add, host) = (StorePlan::Add, StorePlan::Host);
     for (plan, name) in [(add, "field_add"), (host, "field_store_host")] {
-        let plans = Plans {
-            read: FieldPlan::Host { atom: Atom::from_raw(0), site: 0 },
+        let plans = SitePlans {
+            read: FieldPlan::Host { atom: 0, site: 0 },
             store: plan,
         };
         let value = Value::integer(4).to_bits();
-        let mut frame = Host::new(&plans, vec![0, Value::integer(1).to_bits(), value]);
-        let mut stage = crate::staged::tests::stage();
-        let stored = property::property_step_of::<{ op_kind::SET_FIELD }, _, _>(
+        let mut frame = host_frame(0, &plans, vec![0, Value::integer(1).to_bits(), value]);
+        let mut stage = Concrete::new(std::ptr::null());
+        let stored = step(
             &mut stage,
             &mut frame,
             Operation::SetField {
@@ -203,7 +203,7 @@ fn a_layout_plan_stores_in_place_under_its_layout_id_and_leaves_any_other_receiv
     let id = heap
         .record_object_value(object)
         .expect("record")
-        .hint_shape();
+        .hint_layout();
     let plan = StorePlan::Layout {
         id,
         slot: 0,

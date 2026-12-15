@@ -1,11 +1,12 @@
 //! Value vector tests: young runs.
 
 use super::*;
+use quench_edge::ShapeId;
 
 #[test]
 fn young_runs_reclaim_the_dead_at_once_and_move_survivors_below_the_floor() {
     let mut arena = ValueArena::default();
-    arena.register_shape(1, 3);
+    arena.register_shape(ShapeId::from_raw(1), 3);
     let values = |n: f64| {
         [
             Value::number(n),
@@ -54,7 +55,7 @@ fn reserved_young_runs_grow_in_place_until_their_reservation_or_cycle_ends() {
     }
     // Past the reservation the run moves, as any growth does.
     arena.push(&mut run, Value::number(10.0), 0);
-    run.set_auxiliary(11);
+    run.set_shape(ShapeId::from_raw(11));
     assert_ne!(run.start(), start as usize);
     assert_eq!(arena.get(run, 10).unwrap().as_number(), Some(10.0));
     assert_eq!(arena.get(run, 3).unwrap().as_number(), Some(3.0));
@@ -81,7 +82,7 @@ fn grow_in_reservation(arena: &mut ValueArena, run: &mut ValueVec, start: u32) {
     for slot in 0..10 {
         assert!(arena.reserved_room(*run, slot + 1));
         arena.push(run, Value::number(slot as f64), 0);
-        run.set_auxiliary(slot as u32 + 1);
+        run.set_shape(ShapeId::from_raw(slot as u32 + 1));
         assert_eq!(
             run.start(),
             start as usize,

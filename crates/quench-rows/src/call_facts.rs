@@ -9,8 +9,23 @@ use quench_bjit::call_record::MAX_DIRECT_ARGC;
 pub use quench_edge::ArgFactBits;
 use crate::specialization::{Specialization, SiteFact};
 
-/// Every language bit set: an argument of any value (`typed_ir::lattice::ANY_LANGUAGES`).
-pub const UNKNOWN_LANGUAGES: u16 = u16::MAX;
+use quench_edge::{LayoutId, ShapeId};
+
+use crate::lattice::Lattice;
+
+/// The Number language bit (`ValueType::Number`), the bit an int32 refines.
+pub const NUMBER_LANGUAGE: u16 = 1 << 3;
+
+/// The Object language bit (`ValueType::Object`): the values whose shape an `ArgFact` constrains.
+pub const OBJECT_LANGUAGE: u16 = 1 << 7;
+
+/// The int32 refinement of the Number bit: the argument is a Number in the int32 range. It is no value type. A fact
+/// holds it only with `NUMBER_LANGUAGE`, and a join keeps it only where every joined fact holds it (`join_all`).
+pub const INT32_LANGUAGE: u16 = 1 << 9;
+
+/// Every value-type bit: the languages an argument of any value may hold (`typed_ir::ANY_LANGUAGES`, without
+/// the int32 refinement, which an argument of no proof lacks).
+pub const UNKNOWN_LANGUAGES: u16 = !INT32_LANGUAGE;
 
 /// The exact shape of an object argument the caller proved (`Proved::shapes`): its shape, its prototype link where the
 /// proof names one (`None`: the shape alone), and whether its values are in flat form.
@@ -18,7 +33,7 @@ pub const UNKNOWN_LANGUAGES: u16 = u16::MAX;
 pub struct ExactShape {
     pub shape: ShapeId,
     pub link: Option<u32>,
-    pub flat: bool,
+    pub layout: Option<LayoutId>,
 }
 
 impl ExactShape {
@@ -129,7 +144,7 @@ mod tests {
     use super::*;
 
     const SHAPE: ExactShape = ExactShape {
-        shape: 7,
+        shape: ShapeId::from_raw(7),
         link: Some(3),
         flat: false,
     };
@@ -162,15 +177,56 @@ mod tests {
     }
 
     #[test]
+    fn a_return_joins_its_languages_and_keeps_a_shape_all_name() {
+        let object = ArgFact::new(OBJECT_LANGUAGE | 1, Some(SHAPE));
+        let joined = ArgFact::join_all([object, ArgFact::new(OBJECT_LANGUAGE | 2, Some(SHAPE))].into_iter());
+        assert_eq!(joined, ArgFact::new(OBJECT_LANGUAGE | 3, Some(SHAPE)));
+        let other_shape = ExactShape { shape: ShapeId::from_raw(8), ..SHAPE };
+        let rival = ArgFact::new(OBJECT_LANGUAGE, Some(other_shape));
+        assert_eq!(ArgFact::join_all([object, rival].into_iter()).shape, None);
+        let number = ArgFact::new(NUMBER_LANGUAGE, None);
+        assert_eq!(ArgFact::join_all([object, number].into_iter()).shape, Some(SHAPE));
+        assert_eq!(ArgFact::join_all(std::iter::empty()), ArgFact::UNKNOWN);
+    }
+
+    #[test]
+    fn an_empty_fact_joins_as_the_identity() {
+        let object = ArgFact::new(OBJECT_LANGUAGE, Some(SHAPE));
+        assert_eq!(ArgFact::BOTTOM.join(object), object);
+        assert_eq!(object.join(ArgFact::BOTTOM), object);
+        assert_eq!(object.meet(ArgFact::BOTTOM), ArgFact::BOTTOM);
+    }
+
+    #[test]
+    fn a_meet_of_two_shapes_admits_no_object() {
+        let left = ArgFact::new(OBJECT_LANGUAGE | NUMBER_LANGUAGE, Some(SHAPE));
+        let right = ArgFact::new(OBJECT_LANGUAGE | NUMBER_LANGUAGE, Some(ExactShape { shape: ShapeId::from_raw(8), ..SHAPE }));
+        assert_eq!(left.meet(right), ArgFact::new(NUMBER_LANGUAGE, None));
+    }
+
+    #[test]
+    fn argument_facts_are_a_bounded_lattice() {
+        let other_shape = ExactShape { shape: ShapeId::from_raw(8), ..SHAPE };
+        assert_laws(&[
+            ArgFact::INT32,
+            ArgFact::new(NUMBER_LANGUAGE, None),
+            ArgFact::new(OBJECT_LANGUAGE | NUMBER_LANGUAGE, Some(SHAPE)),
+            ArgFact::new(OBJECT_LANGUAGE, Some(other_shape)),
+            ArgFact::new(OBJECT_LANGUAGE, None),
+            ArgFact::new(1 << 4, None),
+        ]);
+    }
+
+    #[test]
     fn a_shape_guarantee_names_its_link_and_form() {
         let key = ArgFacts::of_call(0, 1, |_| ArgFact::new(1, Some(SHAPE)));
         let shape_only = ExactShape {
-            shape: 7,
+            shape: ShapeId::from_raw(7),
             link: None,
             flat: false,
         };
-        let flat = ExactShape {
-            flat: true,
+        let laid = ExactShape {
+            layout: Some(LayoutId::from_raw(9)),
             ..shape_only
         };
         assert!(key.guarantees_shape(0, shape_only));

@@ -35,7 +35,7 @@ fn moved_shape_lookup_index_matches_the_derived_index() {
 
 /// `index`, the moved lookup index of `shape`, answers as the index derived from its chain.
 fn assert_matches_derived(vm: &Vm, shape: usize, index: &ShapeLookupIndex) {
-    let derived = super::derive_shape_lookup_index(&vm.shapes, shape);
+    let derived = super::derive_shape_lookup_index(&vm.shapes, shape.raw());
     // A moved index keeps deleted entries vacant until compaction; its live entries,
     // in order, are the derived ones.
     assert!(

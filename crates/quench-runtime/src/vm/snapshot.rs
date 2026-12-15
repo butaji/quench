@@ -310,7 +310,7 @@ impl Vm {
             // A parent precedes its children, and only the first shape, the root, has none.
             if shape
                 .parent()
-                .map_or(id != 0, |parent| parent as usize >= id)
+                .map_or(id != 0, |parent| parent.index() >= id)
             {
                 return Err(SnapshotError("snapshot shape follows no parent".into()));
             }
@@ -323,6 +323,7 @@ impl Vm {
         if shapes.is_empty() {
             return Err(SnapshotError("snapshot shape table has no root".into()));
         }
+        self.shape_ids = ShapeMint::resumed(shapes.len() as u32);
         self.shapes = shapes;
         self.shape.constructors = Snap::unsnap(reader)?;
         self.shape.accessors = Snap::unsnap(reader)?;

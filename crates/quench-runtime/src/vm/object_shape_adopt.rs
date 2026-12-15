@@ -5,6 +5,7 @@ use super::object_symbols::PLAIN_COPY_INLINE_PROPERTIES;
 use super::property_key::PropertyKey;
 use crate::vm::cache_dependents::HeldCache;
 use super::*;
+use quench_edge::ShapeId;
 
 impl Vm {
     /// `copy_plain_data_properties` for `{...source}` into an empty ordinary target. Holds when

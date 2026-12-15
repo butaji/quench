@@ -3,8 +3,10 @@
 use quench_rows::ShapeId;
 
 use super::*;
+use quench_edge::ShapeId;
 use quench_rows::Dep;
 use quench_rows::specialization::{Observed, Site, SiteFact, Specialization};
+use quench_edge::LayoutId;
 
 impl Vm {
     /// The primary holderless shape and slot the field cache proves for this bytecode site,
@@ -88,10 +90,11 @@ impl Vm {
         loads
     }
 
-    /// The reads a site's live inherited entries answer (`proved_inherited_field_hit`), as
-    /// constants: a receiver of the entry's shape whose prototype link is the entry's, while the
-    /// entry's fact holds (the holder's values and the `depth` prototypes, `FieldFactTables`), reads
-    /// what the holder held when the entry was recorded, `undefined` for an absent name.
+    /// The reads a site's proved inherited entries answer (`proved_inherited_field_hit`), as
+    /// constants: a receiver of the entry's shape whose prototype link is the proved one, while
+    /// the value stays (`heap::record_prototype_values`) and so do the `depth` prototypes the
+    /// proof read (`Heap::record_prototype_chain`), reads what the proved holder held when the
+    /// code was compiled, `undefined` for an absent name.
     fn inherited_native_loads(&self, site: u16) -> Vec<crate::vm::engine_types::NativeFieldLoad> {
         let mut loads = Vec::new();
         let mut index = self
@@ -236,7 +239,7 @@ impl Vm {
 
     /// The layout id an entry keeps in `FieldCache::holder_id`, `None` where it keeps none.
     /// For an own entry it is the receiver's layout (`formed`), for a holder entry the holder's.
-    fn entry_layout_id(entry: FieldCache) -> Option<u32> {
+    fn entry_layout_id(entry: FieldCache) -> Option<LayoutId> {
         (entry.holder_id != NO_FIELD_HOLDER_LAYOUT).then_some(entry.holder_id)
     }
 
@@ -252,8 +255,8 @@ impl Vm {
         }
         let holder = (entry.holder != NO_FIELD_HOLDER).then_some(entry.holder);
         let owner = holder.unwrap_or(entry.receiver);
-        let storage_len = self.shapes.get(owner as usize)?.storage_len();
-        if entry.slot.index() >= storage_len {
+        let storage_len = self.shapes.get(ShapeId::from_raw(owner).index())?.storage_len();
+        if usize::from(entry.slot) >= storage_len {
             return None;
         }
         let specialization = self.field_shape_specialization(site, entry.receiver)?;
@@ -279,11 +282,14 @@ impl Vm {
     /// The specialization of cache site `site` to receiver `shape` (`SiteFact::Shape`), resting on that shape
     /// (`Dep::shape`), which the native loads of the site carry; `None` where `observe` refuses it.
     fn field_shape_specialization(&self, site: u16, shape: ShapeId) -> Option<Specialization> {
-        self.specializations().borrow().observe(
-            Site::cache(self.active.program.raw(), u32::from(site)),
-            Dep::shape(shape),
-            (SiteFact::Shape(shape), Observed::Shape(shape)),
-        )
+        self.specializations()
+            .borrow()
+            .observe(
+                Site::cache(self.active.program.raw(), u32::from(site)),
+                Dep::shape(shape),
+                (SiteFact::Shape(shape), Observed::Shape(shape)),
+            )
+            .map(|observation| *observation.specialization())
     }
 
     /// The type `slot` of `shape` holds where a reader may take its words as tagged values, which

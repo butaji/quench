@@ -3,7 +3,7 @@
 use quench_rows::ShapeId;
 
 use super::*;
-use crate::vm::cache_dependents::{ClearOnRetire, hold_fuse};
+use quench_edge::ShapeId;
 
 impl Vm {
     /// Whether ArraySpeciesCreate of the array `array` provably makes a plain array of this
@@ -140,7 +140,6 @@ impl Vm {
         let proved = self
             .proof
             .array_species
-            .borrow()
             .as_ref()
             .is_some_and(|proof| proof.shape == shape && proof.prototype == prototype);
         if !proved && !self.array_shape_lacks_constructor(shape, prototype) {

@@ -38,8 +38,7 @@ pub(crate) mod numeric;
 #[path = "../../quench-runtime/src/staged/proof.rs"]
 pub(crate) mod proof;
 pub(crate) use proof::{
-    FactToken, Float64, Implies, Int32, IntFact, IntOf, Linked, NumberFact, NumberOf, ProofTag,
-    Proved, ShapeFact, Shaped, TypedViewFact, Viewed, tag,
+    Float64, Held, Int32, IntOf, Linked, NumberOf, Pinned, Shaped, Tested, Viewed,
 };
 #[path = "../../quench-runtime/src/staged/builtins.rs"]
 pub(crate) mod builtins;
@@ -49,8 +48,8 @@ pub(crate) use crate::layout::string_layout;
 #[path = "../../quench-runtime/src/staged/strings.rs"]
 pub(crate) mod strings;
 pub(crate) use numeric::{
-    ArithFrame, ArithmeticMode, Domain, NegativeZero, NumberOperation, NumericFrame, NumericStage,
-    Overflow,
+    ArithFrame, ArithmeticMode, Domain, NegativeZero, NumberOperation, NumberProof, NumericFrame,
+    NumericStage, Overflow,
 };
 #[path = "../../quench-runtime/src/staged/add.rs"]
 pub(crate) mod add;

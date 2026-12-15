@@ -4,6 +4,7 @@ use super::proof::sites::prove_frame_local;
 use super::rewrite::Why;
 use quench_runtime::bitset::BitSet;
 use crate::dispatch_fast::rewrite;
+use super::quickening::{NO_OPERATOR, SiteEdge};
 
 /// An environment-window record's own immediate and the window's register count.
 #[inline(always)]
@@ -38,7 +39,7 @@ pub(super) fn specialize_environment_window(
     let counts = function.arguments_slot.filter(|_| reads_passed);
     for (pc, row, imm) in window_replacements(function, (decoded, records), scoped, counts)? {
         if let Some(row) = row {
-            rewrite::draft(&mut records[pc], row, crate::dispatch_fast::rewrite::Why::INSTALL.rule());
+            rewrite::draft::<rewrite::Install>(&mut records[pc], row, rewrite::UNCONDITIONAL);
         }
         records[pc].operand = LaneOperand { imm };
     }
@@ -136,7 +137,7 @@ pub(super) fn specialize_captures(records: &mut [RecordDraft]) {
         } else {
             continue;
         };
-        rewrite::draft(record, row, crate::dispatch_fast::rewrite::Why::INSTALL.rule());
+        rewrite::draft::<rewrite::Install>(record, row, rewrite::UNCONDITIONAL);
     }
 }
 
@@ -165,7 +166,7 @@ pub(super) fn specialize_register_operands(records: &mut [RecordDraft]) {
                     row.kind(),
                 )
             });
-            rewrite::draft(record, pair.unwrap_or(row), crate::dispatch_fast::rewrite::Why::FUSE.rule());
+            rewrite::draft::<rewrite::Fuse>(record, pair.unwrap_or(row), rewrite::UNCONDITIONAL);
         }
     }
 }
@@ -195,15 +196,39 @@ pub(super) fn local_record_kind(record: &RecordDraft, instruction: WideInstructi
 /// a slot a mapped `arguments` mirrors, or an environment binding, keeps its row; a `StoreLocal`
 /// keeps its row where no dynamic scope or self binding claims it.
 pub(super) fn specialize_frame_locals(
+    edge: SiteEdge<'_>,
     decoded: &[WideInstruction],
     function: &Function,
     records: &mut [RecordDraft],
 ) {
     let dynamic_scope = function.has_dynamic_scope_access();
-    for (record, &instruction) in records.iter_mut().zip(decoded) {
-        if let Some((row, proof)) = prove_frame_local(function, record, instruction, dynamic_scope) {
-            rewrite::draft(record, row, Why::quicken(proof).rule());
+    for (pc, (record, &instruction)) in records.iter_mut().zip(decoded).enumerate() {
+        let Some((load, env_row)) = local_record_kind(record, instruction) else {
+            continue;
+        };
+        if keeps_generic_local_row(
+            function,
+            record.imm() as usize,
+            load,
+            env_row,
+            dynamic_scope,
+        ) {
+            continue;
         }
+        quicken_frame_local(edge, pc, load, record);
+    }
+}
+
+/// Gives the local record at `pc` its frame row (`frame_local_row`), installed under the leaf of the load or
+/// store opcode the row is (`quicken_decoded`).
+fn quicken_frame_local(edge: SiteEdge<'_>, pc: usize, load: bool, record: &mut RecordDraft) {
+    let op = if load {
+        quench_runtime::staged::LOCAL_LOAD_ROW
+    } else {
+        quench_runtime::staged::LOCAL_STORE_ROW
+    };
+    if let Some(row) = edge.quicken_decoded(pc, frame_local_row(load), (op, ACC_NONE, NO_OPERATOR)) {
+        rewrite::draft::<rewrite::Quicken>(record, row, rewrite::UNCONDITIONAL);
     }
 }
 
@@ -264,7 +289,7 @@ pub(super) fn specialize_returning_operator(
     let Some(handler) = returning_operator_handler(instruction, constant.as_int().is_some()) else {
         return;
     };
-    rewrite::draft(record, handler, crate::dispatch_fast::rewrite::Why::INSTALL.rule());
+    rewrite::draft::<rewrite::Install>(record, handler, rewrite::UNCONDITIONAL);
     record.b = left;
     record.operand = LaneOperand { constant };
 }

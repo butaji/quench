@@ -9,8 +9,7 @@ use quench_rows::ShapeId;
 
 use super::*;
 use crate::heap::Object;
-use crate::vm::cache_dependents::ClearOnRetire;
-use std::rc::Rc;
+use quench_edge::ShapeId;
 
 /// Entries of `Vm::in_presences`: a power of two, enough for the receiver shapes and keys a program's `in`s test.
 pub(crate) const IN_PRESENCES: usize = 64;
@@ -26,16 +25,16 @@ pub struct InPresence {
     pub link: u32,
     pub present: bool,
     /// The exact shape of the receiver's prototype (its own where it has none): the holder whose values a code holding
-    /// the answer subscribes to (`heap::subscribe_prototype_values`).
+    /// the answer subscribes to (`heap::record_prototype_values`).
     pub holder: u32,
     /// The prototypes from `link` to the chain's end, all the answer read: a code holding it holds their layouts
-    /// (`Heap::subscribe_prototype_chain`).
+    /// (`Heap::record_prototype_chain`).
     pub depth: u8,
 }
 
 /// The `Vm::in_presences` entry a receiver of `shape` asked about `atom` takes.
 fn presence_index(shape: ShapeId, atom: Atom) -> usize {
-    (shape ^ atom.raw()) as usize % IN_PRESENCES
+    (shape ^ atom) as usize % IN_PRESENCES
 }
 
 impl Vm {
@@ -86,9 +85,14 @@ impl Vm {
             })
     }
 
-    /// The holder and depth of an answer about a receiver of `shape` whose prototype is `proto`. Every link to the
-    /// chain's end is a record a shape names exactly, so the chain's layouts cover all the answer read.
-    fn presence_chain(&self, proto: Value, shape: ShapeId) -> Option<(u32, u8)> {
+    /// The holder, depth and cell of an answer about a receiver of `shape` whose prototype is
+    /// `proto`. Every link to the chain's end is a record a shape names exactly, so the chain's
+    /// cell covers all the answer read; marking a link that was no prototype yet changes no layout.
+    fn presence_chain(
+        &mut self,
+        proto: Value,
+        shape: ShapeId,
+    ) -> Option<(u32, u8, crate::heap::ChainCell)> {
         let holder = self
             .heap
             .object_record(proto)

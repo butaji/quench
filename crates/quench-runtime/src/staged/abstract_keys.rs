@@ -4,7 +4,7 @@
 //! (`ANY_KEY`), and a read of one joins every cell along the chain, with any value for what the
 //! realm holds there.
 
-use quench_edge::Lattice;
+use crate::staged::abstract_half::AbstractHalf;
 use super::abstract_bindings::Stored;
 use super::abstract_frame::{AbstractFrame, Access, Effect, Slot};
 use super::abstract_objects::{ELEMENTS, Position, records, undefined};
@@ -218,7 +218,7 @@ fn single_atom(atoms: &[Atom]) -> Option<Atom> {
     }
 }
 
-impl super::ElementFrame<Abstract> for AbstractFrame {
+impl<T: AbstractHalf> super::ElementFrame<T> for AbstractFrame {
     fn general_stores(&self) -> bool {
         true
     }
@@ -227,10 +227,11 @@ impl super::ElementFrame<Abstract> for AbstractFrame {
     }
     fn element_load(
         &mut self,
-        stage: &mut Abstract,
+        stage: &mut T,
         [base, index]: [Operand; 2],
         destination: Register,
     ) -> Option<(AbstractValue, Type)> {
+        let stage = stage.abstract_half();
         let base = self.operand_in(stage, base).unwrap_or(Slot::ANY);
         let key = self.operand_in(stage, index).unwrap_or(Slot::ANY);
         let (read, named) = stage.read_key(base, key, &self.stored);
@@ -246,9 +247,10 @@ impl super::ElementFrame<Abstract> for AbstractFrame {
     }
     fn element_store(
         &mut self,
-        stage: &mut Abstract,
+        stage: &mut T,
         store: super::KeyedStore,
     ) -> Option<AbstractValue> {
+        let stage = stage.abstract_half();
         let (base, key) = (self.slot(store.object), self.slot(store.index));
         let value = self.slot(store.value);
         // Before `write_key` may hole the records: the fact is the records' as the store found them.
@@ -286,7 +288,15 @@ impl Abstract {
                 }
                 closure
             }
-            _ => site,
+            Position::Allocation { .. } |
+            Position::Construction { .. } |
+            Position::Chunk { .. } |
+            Position::Intrinsic { .. } |
+            Position::Native { .. } |
+            Position::Arguments { .. } |
+            Position::Installed { .. } |
+            Position::Rest { .. } |
+            Position::Host { .. } => site,
         };
         match self.sites[origin as usize].0 {
             Position::Allocation(owner, pc) => Some((owner, pc)),
@@ -327,7 +337,12 @@ impl Abstract {
             | Allocation::ObjectLiteral { .. }
             | Allocation::ObjectPair { .. } => true,
             Allocation::Array { .. } => atom != self.objects.length && name.parse::<u32>().is_err(),
-            _ => false,
+            Allocation::ArrayOf { .. } |
+            Allocation::RegExp { .. } |
+            Allocation::ConstArray { .. } |
+            Allocation::Closure { .. } |
+            Allocation::Template { .. } |
+            Allocation::Concat { .. } => false,
         }
     }
 

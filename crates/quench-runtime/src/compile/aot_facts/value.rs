@@ -1,8 +1,7 @@
 //! The facts the closed-world analyses carry: what a register holds, and which binding a write
 //! reaches.
 
-use quench_edge::Lattice;
-use crate::typed_ir::{Representation, Type};
+use quench_edge::types::{Representation, Type};
 
 /// A binding: a global name (by atom), or a slot of the environment or frame of `owner`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -109,18 +108,19 @@ pub(super) enum PrototypeBase {
     Binding(Key),
 }
 
-/// What a register is known to hold at a point: its type in the one fact lattice
-/// (`typed_ir::Type`: a closure's body, int32, Number, any value) and, when it was read from a
-/// binding or a named property, where from.
+/// What a register is known to hold at a point: its type in the edge's one fact lattice
+/// (`quench_edge::types::Type`: a closure's body, int32, Number, any value) and, when it was read from a
+/// binding or a named property, where from. `origin` and `class` are the closed-world analyses' own
+/// vocabulary (a register's source, the class of objects it may hold), not site observations (`SiteFact`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct Fact {
+pub(super) struct AotSlot {
     pub(super) ty: Type,
     pub(super) origin: Option<Origin>,
     /// The class of the objects it may hold (`Class`), joined with `ty`.
     pub(super) class: Class,
 }
 
-impl Fact {
+impl AotSlot {
     /// Any value, from nowhere the census follows.
     pub(super) const UNKNOWN: Self = Self {
         ty: Type::ANY,

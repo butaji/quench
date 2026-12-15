@@ -11,7 +11,7 @@ fn operator_candidates_match_every_staged_form() {
         for (index, acc) in OPERATOR_ACCS.into_iter().enumerate() {
             for form in 0..FORM_COUNT as u8 {
                 let facts = form_facts(form);
-                let expected = if acc != ACC_NONE && (facts.proven || facts.guarded) {
+                let expected = if acc != ACC_NONE && (facts.proven() || facts.guarded()) {
                     LaneRow::NONE.kind()
                 } else {
                     RowKind::of("operator_row", &[op, acc.into(), operator.into(), form.into()])

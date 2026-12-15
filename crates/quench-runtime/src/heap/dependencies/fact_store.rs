@@ -1,11 +1,11 @@
-//! The fact table a retirement clears: `FactStore` names its entries by tag, which a subject's
-//! reader list holds (`SubjectReaders::facts`).
+//! The fact table a retirement clears: `FactStore` names its entries by tag, which the table's
+//! reader of each entry clears (`Holds::Fact`).
 
 use std::ptr::NonNull;
 
 /// The fact table's entries as a retirement sees them: 16-byte entries whose first word is
 /// the tag, zero for an empty one (`vm::symbol_load_proof`). A retirement zeroes the tag of
-/// each entry a subject's reader list names, so a later probe misses on its tag compare and
+/// each entry whose subject changed, so a later probe misses on its tag compare and
 /// pays nothing for the retirement; an entry since reused for another fact is cleared as
 /// well, which only costs that fact a walk.
 #[derive(Clone, Copy)]

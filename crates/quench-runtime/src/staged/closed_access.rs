@@ -6,6 +6,7 @@
 //! calls these keeps the plumbing that is Cranelift alone (blocks, stack slots, exception tables).
 #![cfg(not(stencil_build))]
 
+use quench_edge::Held;
 use super::machine::{
     Binary, EntrySource, Lane, MachineAccess, MachineFlow, MachineScalar, Relation, Staged,
     Unary,

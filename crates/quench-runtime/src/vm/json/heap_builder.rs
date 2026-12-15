@@ -5,6 +5,7 @@ use quench_rows::ShapeId;
 
 pub(super) mod parse_cache;
 use parse_cache::{JSON_CACHE_STRING_BYTES, JsonParseCache, JsonParseState};
+use quench_edge::{ShapeId, LayoutId};
 
 mod revival;
 pub(super) use revival::JsonRevivalBuilder;
@@ -36,7 +37,7 @@ struct JsonLayoutEdge {
 /// (`JsonHeapBuilder::first_keys`).
 #[derive(Clone, Copy)]
 pub(super) struct JsonObjectLayout {
-    layout: u32,
+    layout: LayoutId,
     last: u32,
     context: u32,
 }
@@ -152,7 +153,7 @@ impl<'v> JsonHeapBuilder<'v> {
     fn expected_edge(&self, object: &JsonObjectLayout) -> u32 {
         match object.layout {
             JSON_EMPTY_LAYOUT => self.cache.first_keys[object.context as usize],
-            layout => self.cache.layouts[layout as usize].expected,
+            layout => self.cache.layouts[layout.index()].expected,
         }
     }
 
@@ -161,7 +162,7 @@ impl<'v> JsonHeapBuilder<'v> {
     fn take(&mut self, object: &mut JsonObjectLayout, edge: u32) {
         match object.layout {
             JSON_EMPTY_LAYOUT => self.cache.first_keys[object.context as usize] = edge,
-            layout => self.cache.layouts[layout as usize].expected = edge,
+            layout => self.cache.layouts[layout.index()].expected = edge,
         }
         object.layout = self.cache.edges[edge as usize].to;
         object.last = edge;
@@ -182,7 +183,7 @@ impl<'v> JsonHeapBuilder<'v> {
         if let Some(&edge) = self.cache.edge_index.get(&(layout, atom)) {
             return self.take(object, edge);
         }
-        let shape = self.cache.layouts[layout as usize].shape;
+        let shape = self.cache.layouts[layout.index()].shape;
         if self
             .vm
             .property_shape_slot(shape, PropertyKey::string(atom))
@@ -202,7 +203,7 @@ impl<'v> JsonHeapBuilder<'v> {
     }
 
     /// The layout an add leads to in `shape`: a new one, or `JSON_UNPLANNED` for a dictionary.
-    fn layout_after_add(&mut self, shape: ShapeId) -> u32 {
+    fn layout_after_add(&mut self, shape: ShapeId) -> LayoutId {
         if self.vm.shape_is_dictionary(shape) {
             return JSON_UNPLANNED;
         }
@@ -382,7 +383,7 @@ impl JsonBuilder for JsonHeapBuilder<'_> {
         if object.layout == JSON_UNPLANNED {
             return self.unplanned_object(keys, values);
         }
-        let shape = self.cache.layouts[object.layout as usize].shape;
+        let shape = self.cache.layouts[object.layout.index()].shape;
         self.vm
             .heap
             .alloc_object_with_properties(self.object_prototype, shape, values.as_slice())

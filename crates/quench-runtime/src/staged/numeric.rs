@@ -1,7 +1,6 @@
 //! Number x Number semantics over `Stage`/`Frame`, shared by the interpreter and native tiers.
 
-use super::{Frame, Stage, Step};
-use crate::staged::op_kind::KindGroup;
+use super::{AllocKind, CallKind, Frame, Stage, Step};
 use crate::bytecode::{FieldLookup, Operand, Register};
 #[cfg(not(stencil_build))]
 use crate::vm::operations::binary_operator;
@@ -124,7 +123,7 @@ impl ArithmeticMode {
 
 #[path = "numeric/frame.rs"]
 mod frame;
-pub use frame::{ArithFrame, NumericFrame};
+pub use frame::{ArithFrame, NumberProof, NumericFrame, Proven};
 #[path = "numeric/operation.rs"]
 mod operation;
 pub use operation::{
@@ -273,6 +272,10 @@ pub fn step_of<KIND: KindGroup, S: NumericStage, F: ArithFrame<S>>(
         #[cfg(not(stencil_build))]
         (Some(operation), Step::Unresolved) => match binary_parts(&operation) {
             Some((destination, left, right, operator)) => {
+                // `+` may concatenate (Storage), run ToPrimitive's valueOf/toString (Guest), and reads operand text.
+                stage.call(CallKind::Guest);
+                stage.heap_read();
+                stage.allocate(AllocKind::Storage);
                 let answer = frame.general_binary(
                     stage,
                     super::GeneralBinary {
@@ -358,7 +361,10 @@ fn unary_step<KIND: KindGroup, S: NumericStage, F: ArithFrame<S>>(
         NumberOperation::IntCase(op) => {
             gated!(KIND, kind::IntCase_, int_case(stage, frame, op))
         }
-        _ => Step::Unresolved,
+        NumberOperation::Arithmetic { .. } | NumberOperation::Relation { .. } |
+        NumberOperation::RelationValue { .. } | NumberOperation::Bitwise { .. } |
+        NumberOperation::Remainder { .. } | NumberOperation::Extreme { .. } |
+        NumberOperation::Imul { .. } => Step::Unresolved,
     }
 }
 
@@ -407,8 +413,12 @@ fn binary_parts(operation: &NumberOperation) -> Option<(Register, Operand, Opera
             right,
             relation,
             ..
-        }) if !relation.is_equality() => (destination, left, right, relation.code()),
-        _ => return None,
+        }) if !relation.is_equality() => (destination, left, right, relation.binary_operator()),
+        NumberOperation::Relation { .. } | NumberOperation::RelationValue { .. } |
+        NumberOperation::IncDec { .. } | NumberOperation::Unary { .. } |
+        NumberOperation::BitwiseNot { .. } | NumberOperation::ToNumeric { .. } |
+        NumberOperation::Math { .. } | NumberOperation::Extreme { .. } |
+        NumberOperation::Imul { .. } | NumberOperation::IntCase { .. } => return None,
     })
 }
 

@@ -30,6 +30,9 @@ pub use allocation_frame::AllocationFrame;
 #[path = "register_frame/host_step_frame.rs"]
 mod host_step_frame;
 pub use host_step_frame::HostStepFrame;
+#[path = "register_frame/slots.rs"]
+mod slots;
+pub use slots::{Slots, slot_define_this, slot_read, slot_write};
 
 /// A register frame: each register's word and the static fact the stage keeps about it. A
 /// stage with no register facts uses `()`.

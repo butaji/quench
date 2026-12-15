@@ -3,107 +3,20 @@
 use crate::staged::tests::ArenaInterpreter as Concrete;
 use super::*;
 use crate::Value;
-use crate::bytecode::Register;
+use crate::staged::test_frame::{Hooks, NumberProof, Ret, TestFrame};
 
-/// A concrete frame over a few registers and the word
-/// the last staged return left with.
-struct ScopeFrame {
-    registers: Vec<u64>,
-    returned: Option<u64>,
-}
-
-impl Frame<Concrete> for ScopeFrame {
-    type Fact = ();
-    type Control = Edge;
-
-    fn fact(&self, _register: Register) {}
-    fn read(&mut self, _stage: &mut Concrete, register: Register) -> u64 {
-        self.registers[register.index()]
-    }
-    fn write(&mut self, _stage: &mut Concrete, register: Register, value: u64, _fact: ()) {
-        self.registers[register.index()] = value;
-    }
-    fn this(&mut self, _stage: &mut Concrete) -> u64 {
-        Value::DELETED.to_bits()
-    }
-    fn define_this(&mut self, _stage: &mut Concrete, _destination: Register, _this: u64) {}
-    fn constant(&mut self, _stage: &mut Concrete, constant: Constant) -> (u64, ()) {
-        (constant.value.to_bits(), ())
-    }
-    fn truthiness(&mut self, _stage: &mut Concrete, _register: Register) -> Option<bool> {
-        None
-    }
-    fn branch(&mut self, _stage: &mut Concrete, _condition: bool) -> Edge {
-        Edge::Following
-    }
-    fn jump(&mut self, _stage: &mut Concrete) -> Edge {
-        Edge::Target
-    }
-    fn boolean(&mut self, _stage: &mut Concrete, condition: bool) -> (u64, ()) {
-        (Value::boolean(condition).to_bits(), ())
-    }
-
-    fn ret(&mut self, stage: &mut Concrete, register: Register) -> Option<Edge> {
-        let value = self.read(stage, register);
-        Value::from_bits(value).as_number()?;
-        self.returned = Some(value);
-        Some(Edge::Following)
-    }
-}
-
-impl crate::staged::ElementFrame<Concrete> for ScopeFrame {}
-
-impl crate::staged::PropertyFrame<Concrete> for ScopeFrame {
-    type Plans = crate::staged::NoPlans;
-
-    fn plans(&self) -> crate::staged::NoPlans {
-        crate::staged::NoPlans
-    }
-}
-
-impl GlobalFrame<Concrete> for ScopeFrame {}
-
-impl EnvironmentFrame<Concrete> for ScopeFrame {}
-impl crate::staged::HostStepFrame<Concrete> for ScopeFrame {}
-
-impl crate::staged::CallFrame<Concrete> for ScopeFrame {}
-
-impl crate::staged::AllocationFrame<Concrete> for ScopeFrame {}
-
-impl ArithFrame<Concrete> for ScopeFrame {
-    fn int_operand(
-        &mut self,
-        _stage: &mut Concrete,
-        _operand: crate::bytecode::Operand,
-        _miss: (),
-    ) -> Option<crate::staged::Int32<u64>> {
-        None
-    }
-    fn number_operand(
-        &mut self,
-        _stage: &mut Concrete,
-        _operand: crate::bytecode::Operand,
-        _miss: (),
-    ) -> Option<crate::staged::Float64<u64>> {
-        None
-    }
-    fn prove_number(&mut self, stage: &mut Concrete, register: Register, _miss: ()) -> Option<()> {
-        Value::from_bits(self.read(stage, register))
-            .as_number()
-            .map(|_| ())
-    }
-    fn miss(&self) {}
-    fn int_fact(&self) {}
-    fn number_fact(&self) {}
-}
-
-impl NumericFrame<Concrete> for ScopeFrame {}
-
-pub fn frame(registers: Vec<u64>) -> ScopeFrame {
-    ScopeFrame {
+/// A frame over `registers` whose staged return leaves at the following edge with a Number, and
+/// records the word the return left with.
+pub fn frame(registers: Vec<u64>) -> TestFrame<'static> {
+    TestFrame::with(
         registers,
-        returned: None,
-    }
+        Hooks {
+            prove: NumberProof::Number,
+            ret: Ret::Number(Edge::Following),
+            fixed_branch: Some(Edge::Following),
+            ..Default::default()
+        },
+    )
 }
 
 #[test]

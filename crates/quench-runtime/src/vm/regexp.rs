@@ -7,6 +7,7 @@ use crate::staged::string_replace::{self, Piece};
 use crate::vm::cache_dependents::{ClearOnRetire, HeldCache, hold_fuse};
 use std::ops::Range;
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use quench_edge::ShapeId;
 
 mod ascii;
 mod escape;
@@ -110,11 +111,18 @@ pub(super) struct RegExpIntrinsics {
 /// shape: literals cloned from a site and RegExps made by the constructor can differ in shape,
 /// and one slot made a loop alternating them prove its exec again at every call.
 pub(super) struct ExecProofs {
-    entries: [std::cell::RefCell<Option<HeldCache<RegExpExecProof>>>; EXEC_PROOFS],
+    entries: [std::cell::RefCell<Option<RegExpExecProof>>; EXEC_PROOFS],
     next: std::cell::Cell<u8>,
 }
 
 const EXEC_PROOFS: usize = 4;
+
+/// A clone is an empty memo: the proofs are re-made on demand, so none is duplicated.
+impl Clone for ExecProofs {
+    fn clone(&self) -> Self {
+        Self::empty()
+    }
+}
 
 impl ExecProofs {
     pub(super) fn empty() -> Self {
@@ -124,16 +132,16 @@ impl ExecProofs {
         }
     }
 
-    /// The proof for RegExps of `shape` that still stands. A held proof names the builtin exec: its
-    /// RegExpExec fuse and its prototype's layout empty it at the write (`HeldCache`).
+    /// The exec slot proved for RegExps of `shape`, whose cell still holds.
     #[inline(always)]
-    pub(super) fn find(&self, shape: ShapeId) -> Option<RegExpExecProof> {
+    pub(super) fn find(&self, shape: ShapeId) -> Option<usize> {
         self.entries.iter().find_map(|entry| {
             let entry = entry.borrow();
             entry
-                .as_ref()?
-                .with(|proof| *proof)
-                .filter(|proof| proof.shape == shape)
+                .borrow()
+                .as_ref()
+                .filter(|proof| proof.shape == shape && proof.cell.holds())
+                .map(|proof| proof.exec_slot)
         })
     }
 
@@ -157,23 +165,22 @@ impl ExecProofs {
                 entry
                     .borrow()
                     .as_ref()
-                    .and_then(|old| old.with(|old| *old))
-                    .is_none_or(|old| old.shape == proof.shape)
+                    .is_none_or(|old| old.shape == proof.shape || !old.cell.holds())
             })
             .unwrap_or_else(|| {
                 let at = usize::from(self.next.get()) % EXEC_PROOFS;
                 self.next.set(((at + 1) % EXEC_PROOFS) as u8);
                 at
             });
-        *self.entries[at].borrow_mut() = Some(cache);
-        true
+        *self.entries[at].borrow_mut() = Some(proof);
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(PartialEq, Eq)]
 pub(super) struct RegExpExecProof {
     pub(super) shape: ShapeId,
-    exec_slot: SlotIndex,
+    pub(super) cell: crate::heap::ChainCell,
+    exec_slot: usize,
 }
 
 /// An exec result's `index`, `input` and `groups` layout. `anchor` is an object of that

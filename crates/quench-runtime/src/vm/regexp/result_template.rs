@@ -4,6 +4,7 @@ use quench_rows::SlotIndex;
 use quench_rows::ShapeId;
 
 use super::*;
+use quench_edge::ShapeId;
 
 impl Vm {
     /// Gives a fresh exec `result` array its `index`, `input` and `groups` properties: from
@@ -86,7 +87,7 @@ impl Vm {
 
     /// Makes an anchor object of `result`'s prototype and `shape`, and records it with the
     /// `index`, `input` and `groups` slots as the realm's result template.
-    fn record_result_template(&mut self, result: Value, shape: ShapeId, slots: [SlotIndex; 3]) {
+    fn record_result_template(&mut self, result: Value, shape: ShapeId, slots: [usize; 3]) {
         let globals = self.realm.globals;
         let [index_slot, input_slot, groups_slot] = slots;
         let proto = self

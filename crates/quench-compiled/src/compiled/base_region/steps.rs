@@ -219,7 +219,15 @@ fn helper_of_step(step: Step, decoded: &Decoded, helpers: LaneHelpers) -> LaneHe
     match step {
         Step::CallOut => LaneHelper::VmStep,
         Step::Allocate => LaneHelper::AllocateStep,
-        _ => step_helper(decoded, helpers),
+        Step::Helper
+        | Step::Fast(_)
+        | Step::Guard(_)
+        | Step::Leave
+        | Step::Return
+        | Step::Call(_)
+        | Step::Throw
+        | Step::Catch
+        | Step::Switch => step_helper(decoded, helpers),
     }
 }
 

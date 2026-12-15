@@ -4,6 +4,7 @@
 use quench_rows::ShapeId;
 
 use super::*;
+use quench_edge::ShapeId;
 
 impl Vm {
     #[quench_macros::test_visible]

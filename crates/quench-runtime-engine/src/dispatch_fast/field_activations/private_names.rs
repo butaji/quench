@@ -4,6 +4,7 @@ use quench_rows::SlotIndex;
 use quench_rows::ShapeId;
 
 use super::*;
+use quench_edge::ShapeId;
 
 /// The brand of private name `atom` at the record `ip`, whose home follows the running
 /// function and the environment its frame would capture from: the lane's frame, or a
@@ -70,7 +71,7 @@ pub(crate) fn hint_private_field(
     ip: Ip,
     atom: quench_runtime::bytecode::Atom,
     shape: ShapeId,
-    slot: SlotIndex,
+    slot: usize,
 ) {
     if vm.private.classes.unique_name(atom)
         && vm.private.site_homes.unique_field_slot(ip.addr(), shape) == Some(slot)

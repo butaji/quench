@@ -329,7 +329,7 @@ impl Vm {
             env,
             this,
             args,
-            CallContext::user_function(id, callee),
+            CallOrigin::user_function(id, callee),
         )
     }
 
@@ -388,7 +388,7 @@ impl Vm {
             id,
             env,
             args,
-            CallContext::user_function(id, callee),
+            CallOrigin::user_function(id, callee),
         );
         self.set_active_program(previous_program);
         self.switch_realm_global(previous_global);

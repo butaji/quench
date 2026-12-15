@@ -5,7 +5,7 @@ use super::machine::Machine;
 use super::region::Access;
 use super::wasm::Width;
 use super::wasm_concrete::ConcreteWasm;
-use super::{ArenaStage, LoadCell, Resolve, Stage, StoreCell, Table};
+use super::{AllocKind, CallKind, Stage, Table};
 use crate::wasm::conversion::ScalarConversionOperator;
 use crate::wasm::integer::I64BinaryOperator as IntegerBinary;
 
@@ -223,6 +223,10 @@ impl<A: Copy> Stage for Concrete<A> {
     type Cond = bool;
     type Miss = ();
     type Imm = u64;
+    fn call(&mut self, _kind: CallKind) {}
+    fn allocate(&mut self, _kind: AllocKind) {}
+    fn heap_read(&mut self) {}
+    fn heap_write(&mut self) {}
 
     #[inline]
     fn site(&mut self, v: u64) -> u64 {
@@ -327,7 +331,8 @@ impl<A: Copy> Stage for Concrete<A> {
                     count.min(registers),
                 );
             },
-            _ => super::fill_by_rows(self, top, undefined, prefix, passed, registers),
+            super::Passed::Window { .. } |
+            super::Passed::List { .. } => super::fill_by_rows(self, top, undefined, prefix, passed, registers),
         }
     }
     #[inline(always)]
@@ -371,6 +376,25 @@ impl<A: Copy> Stage for Concrete<A> {
     fn immediate_store_open(&mut self) -> bool {
         // An immediate store needs no barrier log: old records keep no counts to update.
         true
+    }
+    #[inline(always)]
+    fn table(&mut self, table: Table) -> u64 {
+        match table {
+            Table::PropertyValues => self.tables[0],
+            Table::ExtrasRecords => self.tables[1],
+            // A static's address: no field to load.
+            Table::Layouts => crate::heap::layouts::table_base() as u64,
+        }
+    }
+    #[inline(always)]
+    fn walk_prototypes(
+        &mut self,
+        records: u64,
+        object: u64,
+        target: u64,
+        max_depth: u32,
+    ) -> (bool, bool) {
+        super::object::walk_prototypes_loop(self, records, object, target, max_depth)
     }
     /// The tuned forward search of `vm::wtf16::search` (memchr, the block filter, memmem).
     #[inline(always)]

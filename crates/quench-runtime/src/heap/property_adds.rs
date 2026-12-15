@@ -4,6 +4,7 @@ use quench_rows::ShapeId;
 
 use super::*;
 use super::property_writes::joined_referent;
+use quench_edge::ShapeId;
 
 impl Heap {
     /// Whether the arena keeps slot representations, which observe every store (`ValueArena::tracks`).

@@ -3,12 +3,16 @@
 //! the top of the lattice: the layout is unknown and only the shape is kept.
 
 use crate::typed_ir::Lattice;
+use quench_edge::LayoutId;
+
+/// The filler of an unused slot in a set's ids: the zero layout, which no set names.
+const UNUSED: LayoutId = LayoutId::from_raw(0);
 
 /// Up to `LayoutSet::CAPACITY` distinct layout ids, sorted ascending, the unused ids zero, so equal sets are equal words.
 /// `Many` names no layout the set can prove: it is the top, unknown beyond the shape.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LayoutSet {
-    Set { ids: [u32; LayoutSet::CAPACITY], len: u8 },
+    Set { ids: [LayoutId; LayoutSet::CAPACITY], len: u8 },
     Many,
 }
 
@@ -18,7 +22,7 @@ impl LayoutSet {
 
     /// The set of no layout.
     pub const EMPTY: Self = Self::Set {
-        ids: [0; LayoutSet::CAPACITY],
+        ids: [UNUSED; LayoutSet::CAPACITY],
         len: 0,
     };
 
@@ -28,15 +32,15 @@ impl LayoutSet {
     }
 
     /// The set of the one layout `layout`.
-    pub fn one(layout: u32) -> Self {
+    pub fn one(layout: LayoutId) -> Self {
         Self::Set {
-            ids: [layout, 0, 0, 0],
+            ids: [layout, UNUSED, UNUSED, UNUSED],
             len: 1,
         }
     }
 
     /// The layout of a set of one, else `None`.
-    pub fn single(self) -> Option<u32> {
+    pub fn single(self) -> Option<LayoutId> {
         match self {
             Self::Set { ids, len: 1 } => Some(ids[0]),
             Self::Set { .. } | Self::Many => None,
@@ -44,20 +48,20 @@ impl LayoutSet {
     }
 
     /// Every layout of the set, ascending. `Many` names none.
-    pub fn iter(self) -> impl Iterator<Item = u32> {
+    pub fn iter(self) -> impl Iterator<Item = LayoutId> {
         let (ids, len) = match self {
             Self::Set { ids, len } => (ids, usize::from(len)),
-            Self::Many => ([0; LayoutSet::CAPACITY], 0),
+            Self::Many => ([UNUSED; LayoutSet::CAPACITY], 0),
         };
         ids.into_iter().take(len)
     }
 
-    fn contains(self, layout: u32) -> bool {
+    fn contains(self, layout: LayoutId) -> bool {
         self.iter().any(|held| held == layout)
     }
 
     /// The set with `layout` added, in its sorted place; `Many` where the set is full.
-    fn with(self, layout: u32) -> Self {
+    fn with(self, layout: LayoutId) -> Self {
         match self {
             Self::Many => Self::Many,
             Self::Set { .. } if self.contains(layout) => self,

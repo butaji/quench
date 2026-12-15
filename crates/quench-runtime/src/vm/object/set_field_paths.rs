@@ -3,7 +3,7 @@
 use quench_rows::{ShapeId, SlotIndex};
 
 use super::*;
-use crate::staged::Strictness;
+use quench_edge::{ShapeId, LayoutId};
 
 impl Vm {
     /// `set_field_cached` past the inline own-data store hits, so only the add half of the cache
@@ -178,16 +178,18 @@ impl Vm {
             .object_data(object)
             .and_then(|data| self.shape_slot(data.shape(), atom));
         self.check_property_write(object, atom, existing.is_some())?;
-        let (shape, layout) = self
+        let cached = self
             .object_data(object)
-            .map_or((u32::MAX, 0), |data| (data.shape(), data.layout_id()));
+            .map(|data| (data.shape(), data.layout_id()));
         let add_prototype_guard =
-            if existing.is_none() && shape != u32::MAX && self.field_add_atom_eligible(atom) {
+            if existing.is_none() && cached.is_some() && self.field_add_atom_eligible(atom) {
                 self.add_prototype_guard(object, PropertyKey::string(atom))
             } else {
                 None
             };
-        if shape != u32::MAX && self.try_cached_field_store(object, shape, value, site) {
+        if let Some((shape, _)) = cached
+            && self.try_cached_field_store(object, shape, value, site)
+        {
             return Ok(());
         }
         self.set_property(object, atom, value)?;
@@ -197,8 +199,7 @@ impl Vm {
             object,
             atom,
             added,
-            shape,
-            layout,
+            cached,
             add_prototype_guard,
         );
         Ok(())
@@ -213,11 +214,12 @@ impl Vm {
         object: Value,
         atom: Atom,
         added: bool,
-        shape: ShapeId,
-        layout: u32,
+        cached: Option<(ShapeId, LayoutId)>,
         add_prototype_guard: Option<AddPrototypeGuard>,
     ) {
-        let data = self.object_data(object).unwrap();
+        let (Some((shape, layout)), Some(data)) = (cached, self.object_data(object)) else {
+            return;
+        };
         let data_shape = data.shape();
         let slot = self
             .shape_slot(data_shape, atom)
@@ -243,8 +245,8 @@ impl Vm {
         &mut self,
         site: usize,
         atom: Atom,
-        (admits_add, added, shape, layout): (bool, bool, u32, u32),
-        (data_shape, slot): (u32, SlotIndex),
+        (admits_add, added, shape, layout): (bool, bool, ShapeId, LayoutId),
+        (data_shape, slot): (ShapeId, usize),
         add_prototype_guard: Option<AddPrototypeGuard>,
     ) {
         if admits_add {
@@ -273,13 +275,13 @@ impl Vm {
         &mut self,
         site: usize,
         atom: Atom,
-        (added, shape, layout): (bool, u32, u32),
-        (data_shape, slot): (u32, SlotIndex),
+        (added, shape, layout): (bool, ShapeId, LayoutId),
+        (data_shape, slot): (ShapeId, usize),
         add_prototype_guard: Option<AddPrototypeGuard>,
     ) {
         if added
             && data_shape != shape
-            && slot.index() == self.shapes[shape.index()].storage_len()
+            && slot == self.shapes[shape.index()].storage_len()
             && !self.shape_is_dictionary(shape)
             && let Some(prototype_guard) = add_prototype_guard
         {
@@ -328,7 +330,7 @@ impl Vm {
             self.apply_cached_field_add(object, atom, shape, target_shape, slot, value);
             return true;
         };
-        debug_assert_eq!(slot.index(), self.shapes[shape.index()].storage_len());
+        debug_assert_eq!(slot as usize, self.shapes[shape.index()].storage_len());
         self.add_by_transition(object, record_id, atom, transition, value);
         true
     }
@@ -384,10 +386,10 @@ impl Vm {
         atom: Atom,
         shape: ShapeId,
         target_shape: ShapeId,
-        slot: SlotIndex,
+        slot: u16,
         value: Value,
     ) {
-        debug_assert_eq!(slot.index(), self.shapes[shape.index()].storage_len());
+        debug_assert_eq!(slot as usize, self.shapes[shape.index()].storage_len());
         let before = self.prototype_mutations_before_add();
         self.heap
             .record_property_add_at(object, slot.index(), value, target_shape);

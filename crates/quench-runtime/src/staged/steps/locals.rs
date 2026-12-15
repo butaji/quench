@@ -77,7 +77,45 @@ fn local_initialize_step_of<KIND: KindGroup, S: NumericStage, F: NumericFrame<S>
             super::op_kind::kind_types::InitializeLocal_,
             initialize_local(stage, frame, slot)
         ),
-        _ => excluded_arm!(KIND, LocalKinds_, Step::Unresolved),
+        Operation::Move { .. } | Operation::LoadConst { .. } | Operation::LoadLocalPlain { .. } |
+        Operation::StoreLocalPlain { .. } | Operation::LoadLocalChecked { .. } |
+        Operation::StoreLocalChecked { .. } | Operation::Jump { .. } | Operation::JumpIf { .. } |
+        Operation::LoadThis { .. } | Operation::LoadCallee { .. } | Operation::Number { .. } |
+        Operation::RequireObjectCoercible { .. } | Operation::RequireIteratorResult { .. } |
+        Operation::LogicalNot { .. } | Operation::TypeofIndex { .. } |
+        Operation::TypeofTest { .. } | Operation::TypeofString { .. } |
+        Operation::IndexWrite { .. } | Operation::AddSite { .. } | Operation::NamingSite { .. } |
+        Operation::InstanceOf { .. } | Operation::DirectArray { .. } |
+        Operation::ArrayLength { .. } | Operation::TypedLength { .. } |
+        Operation::ArrayAppend { .. } | Operation::Allocate { .. } |
+        Operation::SuperConstArrayObject2 { .. } | Operation::DefineElement { .. } |
+        Operation::Safepoint { .. } | Operation::GuardIdentity { .. } |
+        Operation::GuardRealm { .. } | Operation::GuardDeclared { .. } |
+        Operation::GuardPrototype { .. } | Operation::GuardShape { .. } |
+        Operation::GuardStores { .. } | Operation::BackEdge { .. } |
+        Operation::IndexSetHelper { .. } | Operation::LoadName { .. } | Operation::Void { .. } |
+        Operation::Unary { .. } | Operation::PropertyKey { .. } | Operation::Equality { .. } |
+        Operation::Binary { .. } | Operation::LoadEnvLocal { .. } |
+        Operation::StoreEnvLocal { .. } | Operation::ArgumentsLength { .. } |
+        Operation::ArgumentGet { .. } | Operation::CloneEnv { .. } |
+        Operation::GlobalTypeof { .. } | Operation::SetFunctionName { .. } |
+        Operation::GlobalWrite { .. } | Operation::GlobalLexicalLoad { .. } |
+        Operation::GlobalLexicalStore { .. } | Operation::Protocol { .. } |
+        Operation::ForInNext { .. } | Operation::EnumeratedGet { .. } |
+        Operation::FieldStoreMiss { .. } | Operation::IteratorCleanupPush { .. } |
+        Operation::IteratorCleanupPop { .. } | Operation::StringCaseIndex { .. } |
+        Operation::Suspend { .. } | Operation::Nop { .. } | Operation::GetField { .. } |
+        Operation::SetField { .. } | Operation::StoreField { .. } |
+        Operation::FieldGetHost { .. } | Operation::FieldAdd { .. } | Operation::Delete { .. } |
+        Operation::IndexGetHost { .. } | Operation::Call { .. } | Operation::SpreadCall { .. } |
+        Operation::SuperCall { .. } | Operation::Return { .. } | Operation::Throw { .. } |
+        Operation::ElementRead { .. } | Operation::ElementReadOperand { .. } |
+        Operation::IncDecLocal { .. } | Operation::ElementWrite { .. } |
+        Operation::LoadCapture { .. } | Operation::StoreCapture { .. } |
+        Operation::CompareJump { .. } | Operation::WasmFloat { .. } | Operation::WasmInt { .. } |
+        Operation::WasmJump { .. } | Operation::BranchTable { .. } | Operation::WasmState { .. } |
+        Operation::WasmAccess { .. } | Operation::WasmVector { .. } | Operation::Prologue { .. } |
+        Operation::BodyEntry { .. } => excluded_arm!(KIND, LOCAL_KINDS, Step::Unresolved),
     }
 }
 
@@ -281,6 +319,7 @@ fn inc_dec_local_by_vm<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     if !frame.general_operators() {
         return Step::Unresolved;
     }
+    stage.call(CallKind::Guest);
     match frame.general_update(stage, super::NumericUpdate::Step { decrement }, source) {
         // The update has run, so the local must take it: a frame that answers an update keeps its locals.
         Some((word, fact)) => {

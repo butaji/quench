@@ -63,6 +63,7 @@ pub mod abstract_realm;
 mod abstract_errors;
 pub mod program_set;
 #[cfg(not(stencil_build))]
+pub mod abstract_half;
 pub mod abstract_stage;
 /// The solve's facts as sealed, decision-shaped answers for the lowering driver (`Proofs::of`).
 #[cfg(not(stencil_build))]
@@ -80,6 +81,10 @@ pub mod lifetime;
 pub mod abstract_word;
 #[cfg(not(stencil_build))]
 pub mod guided;
+pub mod sem_cost;
+pub mod sem_effects;
+pub mod op_summary;
+pub mod sem_fold;
 #[cfg(not(stencil_build))]
 pub mod int32_facts;
 pub mod region_facts;
@@ -92,8 +97,8 @@ mod word_ops;
 #[cfg(not(stencil_build))]
 pub use proof::{DependencyStore, Held, HeldLayouts, HeldShapes, HeldViews};
 pub use proof::{
-    FactToken, Float64, Implies, Int32, IntFact, IntOf, Linked, NumberFact, NumberOf, ProofTag,
-    Proved, ShapeFact, Shaped, TypedViewFact, Viewed, tag,
+    Float64, Held, HeldLayouts, HeldShapes, HeldViews, Int32, IntOf, Linked, NumberOf, Pinned, Shaped, Tested,
+    Viewed,
 };
 pub(crate) mod encodings;
 /// The field cache entry's stored words and complement encoding, shared with the stencils.
@@ -199,7 +204,7 @@ pub use names::{GlobalLexicalAccess, global_lexical_access};
 pub use names::{GlobalName, LocalStep, Protocol};
 #[allow(unused_imports)]
 pub use numeric::{
-    ArithFrame, ArithmeticMode, Domain, NegativeZero, NumberOperation, NumericFrame, NumericStage,
+    ArithFrame, ArithmeticMode, Domain, NegativeZero, NumberOperation, NumberProof, NumericFrame, NumericStage, Proven,
     OperandObservation, Overflow,
 };
 pub use spread::{GatheredCall, OperandValues, Passing};
@@ -368,6 +373,8 @@ pub(crate) mod wasm_lists;
 pub mod wasm_machine;
 pub mod wasm_access_check;
 pub mod wasm_memory;
+#[cfg(not(stencil_build))]
+mod wasm_memory_direct;
 pub mod wasm_memory_bytes;
 pub mod wasm_memory_vector;
 pub mod wasm_operation;
@@ -397,15 +404,15 @@ pub use region::Access;
 
 mod stage;
 pub use stage::{
-    ArenaStage, ImageWord, LoadCell, family_base, Passed, Resolve, Stage, StagedRecordSpace, StoreCell, Table,
-    fill_by_rows, word_bytes, word_offset,
+    AllocKind, CallKind, ImageWord, Passed, Stage, StagedRecordSpace, Table, fill_by_rows, word_bytes, word_offset,
 };
 pub use object::ObjectRecords;
 
 mod register_frame;
 #[allow(unused_imports)]
 pub use register_frame::{
-    AllocationFrame, Constant, EnvironmentFrame, Frame, HostStepFrame, Step, WasmFrame, WasmRep, jump_if, load_this,
+    AllocationFrame, Constant, EnvironmentFrame, Frame, HostStepFrame, Slots, Step, WasmFrame, WasmRep, jump_if,
+    load_this, slot_define_this, slot_read, slot_write,
     logical_not, read_arguments_binding, read_initialized_local, read_local,
     write_initialized_local, write_local,
 };
@@ -467,6 +474,10 @@ mod primitive_tests;
 mod property_tests;
 #[cfg(test)]
 mod test_words;
+#[cfg(test)]
+pub(crate) mod test_frame;
+#[cfg(test)]
+mod op_laws;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

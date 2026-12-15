@@ -8,10 +8,7 @@
 use quench_rows::ShapeId;
 
 use super::Value;
-use crate::code_dependencies::DependentCode;
-use super::cache_dependents::ClearOnRetire;
-use std::cell::RefCell;
-use std::rc::Rc;
+use quench_edge::ShapeId;
 
 /// Direct-mapped entries: a power of two. Node's stream constructors write about a dozen
 /// distinct symbol keys through a handful of prototype chains per request; 64 entries hold

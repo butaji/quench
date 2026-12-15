@@ -12,6 +12,7 @@ use super::Atom;
 use std::cell::RefCell;
 use std::ops::Deref;
 use std::rc::Rc;
+use quench_edge::ShapeId;
 
 /// Sets of `ENUMERABLE_KEY_MEMO_WAYS` entries: a power of two. A request serializes and
 /// enumerates a few dozen distinct object shapes; 256 sets hold them.

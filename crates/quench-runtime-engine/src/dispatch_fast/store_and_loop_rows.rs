@@ -138,20 +138,35 @@ miss_projection! {
     /// site observed (`ADD_SITE`, `POLY_SITE`, `GENERAL_SITE`), then the general write's
     /// activation path.
     #[inline(never)]
-    pub(super) fn row_set_field_classify<OP: u16, THIS: bool, TYPED: bool>(cx, r, ip, i, view) chain [
-        resume field_store_resumed::<OP, THIS, TYPED>(cx, r, ip, i, view)
-    ]
-}
-
-/// The comparison jump's resumption for `holds`: the target through `take_jump`, or the
-/// record after it.
-fn holds_jump_resumed<const BACKWARD: bool>(cx: *mut LaneContext, r: Registers, ip: Ip, holds: bool, carried: Carried) -> Resumed {
-    match holds_edge(holds) {
-        quench_runtime::staged::Edge::Target => take_jump(cx, r, ip, BACKWARD, carried, None),
-        quench_runtime::staged::Edge::Following => Resumed::At(r, following(ip), carried),
-        quench_runtime::staged::Edge::Entry(_)
-        | quench_runtime::staged::Edge::Leave
-        | quench_runtime::staged::Edge::Transfer => unreachable!("a comparison jump takes no table entry, leaves no lane run or transfers no control"),
+    pub(super) fn row_set_field_classify<OP: u16, THIS: bool>(cx, r, ip, i, view) {
+        let vm = unsafe { vm(cx) };
+        // A table's `nil` store to a key it lacks writes nothing; the site stays as it is.
+        let receiver = if THIS { r.this() } else { r.get(i.b) };
+        if typed_keys(cx) && vm.typed_nil_store_writes_nothing(receiver, i.imm(), r.get(i.a)) {
+            next!(cx, r, following(ip), Carried::script_in(cx, view))
+        }
+        let polymorphic = vm.field_site_polymorphic(i.c);
+        let adds = vm.field_site_adds(i.c);
+        // A receiver outside the object records (a RegExp's or a function's cell) hits the own
+        // store's logged path only at one shape, so a polymorphic site of one takes the general
+        // cached write from now on.
+        let cell_receiver = !THIS && r.get(i.b).direct_object_index().is_none() && vm.is_object_like(r.get(i.b));
+        // A private field's store takes the private element path (`row_set_field_miss_path`).
+        let handler: Option<LaneRow> = if vm.is_private_name(i.imm()) {
+            Some(lane_row!(generated_row; OP, ACC_NONE, GENERAL_SITE))
+        } else if adds && !polymorphic && vm.field_add_atom_eligible(i.imm()) {
+            Some(lane_row!(generated_row; OP, ACC_NONE, ADD_SITE))
+        } else if polymorphic && !cell_receiver {
+            Some(lane_row!(generated_row; OP, ACC_NONE, POLY_SITE))
+        } else if adds || polymorphic {
+            Some(lane_row!(generated_row; OP, ACC_NONE, GENERAL_SITE))
+        } else {
+            None
+        };
+        if let Some(handler) = handler {
+            requicken(cx, ip, handler);
+        }
+        resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
     }
 }
 

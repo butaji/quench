@@ -14,7 +14,7 @@ impl LaneView {
     /// Its body published: each caller that compiled against the one before, or against
     /// none, specializes again at its next entry and calls this one by its entry
     /// (`compiled::DirectCallee`). A caller's running body keeps its code (`retired`).
-    fn respecialize_callers(&self) {
+    fn respecialize_callers(&self, codes: &mut tier_machine::Codes) {
         let callers = self.tier().callers.take();
         // A caller's code keeps running while it waits to specialize again (a loop it entered
         // never returns to its entry), and calls through the lane's helper until then: its
@@ -26,33 +26,44 @@ impl LaneView {
             });
         }
         for caller in callers {
-            unsafe { &*caller }.respecialize();
+            unsafe { &*caller }.respecialize(codes);
         }
     }
 
-    /// Installs a just-published method as the view's body: the residual enters the memo at the depth its compile
-    /// decided (`tier_machine::install`), its prologue takes the lane's entry handler where the body pays, and a
+    /// Installs a just-published method as the view's body: the residual enters the program's body memo at the depth its
+    /// compile decided (`tier_machine::install`), its prologue takes the lane's entry handler where the body pays, and a
     /// body native code calls alone is published to the entry cell. Whether it installed; a residual the cap
     /// does not admit is abandoned.
-    pub(crate) fn install_published(&self, entry: LaneRow, method: Rc<PublishedLaneMethod>, ops: u64) -> bool {
+    pub(crate) fn install_published(
+        &self,
+        codes: &mut tier_machine::Codes,
+        entry: LaneRow,
+        method: Rc<PublishedLaneMethod>,
+        ops: u64,
+    ) -> bool {
         let tier_prologue = self.take_prologue(entry, &method);
         self.entry.reset_evidence();
         self.tier().history.set(LaneBodyHistory {
             declined: false,
             ..self.tier().history.get()
         });
+        let certificate = method.lease().expect("a body just published is live").certificate;
         let residual = LaneResidual {
             unit: Unit::body(ops, method.lease().map_or(DependencyClass::Feedback, |body| body.dependency_class())),
             method: method.clone(),
             tier_prologue,
             leaves_at: std::cell::Cell::new(LaneLeaves::NONE),
             completed: std::cell::Cell::new(false),
+            certificate,
         };
         // SAFETY: as `lane_body`; installing runs no lane body.
         let memo = unsafe { &mut *self.tier().memo.get() };
-        if tier_machine::install(memo, residual, self.cap).is_err() {
-            tier_machine::abandon(memo);
-            return false;
+        match tier_machine::install(memo, codes, self.function, residual, self.cap) {
+            Ok(installed) => self.set_resident(Some(installed)),
+            Err(_) => {
+                tier_machine::abandon(memo);
+                return false;
+            }
         }
         self.pin_native_entry(&method);
         true
@@ -76,7 +87,7 @@ impl LaneView {
             unsafe {
                 let prologue = &mut *self.prologue.get();
                 let previous = prologue.handler();
-                rewrite::detached(prologue, entry.handler(), Why::INSTALL.rule());
+                rewrite::detached::<rewrite::Install>(prologue, entry.handler(), rewrite::UNCONDITIONAL);
                 previous
             }
         } else {

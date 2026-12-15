@@ -60,9 +60,9 @@ impl ProgramStore {
     #[quench_macros::test_visible]
     /// Invalidates every lane view's bindings to shape IDs: compaction renumbered
     /// the IDs held by field hints and native own-field descriptors.
-    pub(in crate::vm) fn invalidate_shape_bindings(&self) {
+    pub(in crate::vm) fn invalidate_shape_bindings(&mut self) {
         for entry in self.programs.iter().flatten() {
-            entry.views_in_lane.invalidate_shape_bindings();
+            entry.views_in_lane.invalidate_shape_bindings(&mut self.codes);
         }
     }
 
@@ -77,11 +77,11 @@ impl ProgramStore {
     }
 
     /// Resets the hint of the record at `pc` of `function`'s lane view, in every program that derived one, to generic
-    /// (`rewrite::field_hint`, `Rule::Retire`): a field or by-name site whose fact retired.
+    /// (`rewrite::field_hint`, `Retire`): a field or by-name site whose fact retired.
     pub(in crate::vm) fn reset_field_hint(&self, function: u32, pc: u32) {
         for entry in self.programs.iter().flatten() {
             if let Some(view) = entry.views_in_lane.derived(function) {
-                crate::vm::rewrite::field_hint(view, pc, crate::vm::rewrite::Rule::Retire);
+                crate::vm::rewrite::field_hint::<crate::vm::rewrite::Retire>(view, pc, crate::vm::rewrite::UNCONDITIONAL);
             }
         }
     }
@@ -112,14 +112,17 @@ impl ProgramStore {
     }
 
     /// `LaneView::rewrite_rows` on every lane view of every program.
-    pub(in crate::vm) fn rewrite_lane_rows(
+    pub(in crate::vm) fn rewrite_lane_rows<
+        R: crate::vm::rewrite::RuleSite,
+        M: Fn(crate::vm::engine_types::RowKind) -> Option<crate::vm::engine_types::LaneRow>,
+    >(
         &self,
-        map: &impl Fn(crate::vm::engine_types::RowKind) -> Option<crate::vm::engine_types::LaneRow>,
-        rule: crate::vm::rewrite::Rule,
+        map: &M,
+        assumed: quench_rows::guard::Assumes<R::Needs>,
     ) {
         for entry in self.programs.iter().flatten() {
             for view in entry.views_in_lane.arena.borrow().iter().flatten() {
-                view.rewrite_rows(map, rule);
+                view.rewrite_rows::<R>(map, assumed);
             }
         }
     }

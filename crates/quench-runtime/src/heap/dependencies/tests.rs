@@ -56,8 +56,11 @@ fn a_hold_retires_at_a_change_on_its_chain_only() {
 fn a_dying_prototype_and_a_global_event_retire_layout_holds() {
     let (mut dependencies, [child, parent, other]) = three();
     let subject = |watch: &Watch| watch.subject().unwrap();
-    let chain = held_on(&dependencies, &[subject(&child), subject(&parent)]);
-    let set = held_on(&dependencies, &[subject(&other), subject(&parent)]);
+    let chain = dependencies.chain_cell(&[subject(&child), subject(&parent)]);
+    let set = dependencies.chain_cell(&[subject(&other), subject(&parent)]);
+    let held = crate::code_dependencies::new_dependency();
+    let dependency: std::rc::Rc<dyn crate::code_dependencies::DependentCode> = held.clone();
+    assert!(dependencies.hold_layouts(&[subject(&other)], &dependency));
     dependencies.release(subject(&child));
     assert!(
         !chain.is_published(),
@@ -69,10 +72,27 @@ fn a_dying_prototype_and_a_global_event_retire_layout_holds() {
         !set.is_published(),
         "a global event retires every layout holder"
     );
-    let fresh = held_on(&dependencies, &[subject(&other)]);
+    dependencies.retire_cells();
+    assert!(
+        !set.holds() && !none.holds() && !held.is_published(),
+        "a global event retires every cell"
+    );
+    let fresh = dependencies.chain_cell(&[subject(&other)]);
     other.retire();
     assert!(
-        !fresh.is_published(),
-        "a hold retires at a change to any of its subjects"
+        !fresh.holds(),
+        "a subjects cell retires at a change to any of its subjects"
+    );
+}
+
+#[test]
+fn a_retired_cells_word_serves_a_new_cell_under_a_new_id() {
+    let (dependencies, [child, ..]) = three();
+    let first = dependencies.chain_cell(&[child.subject().unwrap()]);
+    child.retire();
+    let second = dependencies.chain_cell(&[child.subject().unwrap()]);
+    assert!(
+        !first.holds() && second.holds(),
+        "a reused word holds only for the cell that took it"
     );
 }

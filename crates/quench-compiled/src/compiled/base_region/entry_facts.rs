@@ -85,6 +85,10 @@ pub fn element_heap(
             views: Views::Typed(kind),
             ..
         } if hole != 0 => (typed(kind as u8), hole),
-        _ => (dense, hole),
+        Facts::Entry {
+            views: Views::Frame | Views::Dense | Views::Typed(_),
+            ..
+        }
+        | Facts::Site => (dense, hole),
     }
 }

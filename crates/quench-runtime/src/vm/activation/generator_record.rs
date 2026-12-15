@@ -1,6 +1,6 @@
 //! A generator's lifecycle: where it is, and the continuation it can resume from.
 
-use super::{AsyncGeneratorRequest, Completion, Continuation, FrameRecord};
+use super::{AsyncGeneratorRequest, Resumption, Continuation, FrameRecord};
 use crate::Value;
 use crate::bytecode::Register;
 use std::marker::PhantomData;
@@ -267,8 +267,8 @@ impl GeneratorRecord {
     #[inline(always)]
     pub(crate) fn park_windowed(
         &mut self,
-        completion: Completion,
-        resume_register: Option<Register>,
+        completion: Resumption,
+        resume_register: Option<u16>,
         busy: bool,
     ) {
         let GeneratorLife::Windowed(continuation) = &mut self.life else {

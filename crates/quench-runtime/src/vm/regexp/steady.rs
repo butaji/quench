@@ -231,13 +231,14 @@ impl Vm {
             return false;
         }
         let shape = object.shape();
-        if intrinsics.exec_proof.find(shape).is_some() {
-            return true;
-        }
-        match self.prove_regexp_exec(intrinsics, shape) {
-            Some(exec_slot) => self.prototype_exec_is_builtin(intrinsics, exec_slot),
-            None => false,
-        }
+        let exec_slot = match intrinsics.exec_proof.find(shape) {
+            Some(exec_slot) => exec_slot,
+            None => match self.prove_regexp_exec(intrinsics, shape) {
+                Some(exec_slot) => exec_slot,
+                None => return false,
+            },
+        };
+        self.prototype_exec_is_builtin(intrinsics, exec_slot)
     }
 
     /// Whether the prototype's exec, in its `exec_slot`, is the builtin one; the builtin is

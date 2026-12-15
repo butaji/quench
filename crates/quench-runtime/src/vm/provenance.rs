@@ -3,6 +3,7 @@ use quench_rows::{ShapeId, SlotIndex};
 
 use super::shape_memo::shape_key_index;
 use super::*;
+use quench_edge::ShapeId;
 
 #[path = "provenance/constructed_names.rs"]
 mod constructed_names;
@@ -268,7 +269,7 @@ impl Vm {
 
     /// `shape` with the original function name `name` recorded (`ShapeTransition::FunctionName`),
     /// through the transitions it remembers (`function_name_shapes`).
-    pub(super) fn function_name_shape(&mut self, shape: ShapeId, name: Atom) -> u32 {
+    pub(super) fn function_name_shape(&mut self, shape: ShapeId, name: Atom) -> ShapeId {
         if let Some(named) = self.shape.function_name.get(shape, name) {
             return named;
         }

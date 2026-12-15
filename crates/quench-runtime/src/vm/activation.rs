@@ -1,6 +1,6 @@
 use super::program_store::ProgramId;
 use crate::Value;
-use crate::bytecode::Register;
+use quench_edge::LayoutId;
 
 mod frame_cold;
 pub mod frame_record;
@@ -19,7 +19,7 @@ pub use generator_record::{Gen, GeneratorRecord, generator_state};
 /// child of the suspension's owner and is consumed by the resumer according
 /// to its completion kind.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Completion {
+pub enum Resumption {
     GeneratorStart,
     Return(Value),
     Yield(Value),
@@ -89,7 +89,7 @@ pub(super) enum NativeCallBoundary {
 
 /// The origin of an activation, including the identity exposed to JavaScript.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum CallContext {
+pub enum CallOrigin {
     Function(Value),
     DirectEval(Value),
     IndirectEval(Value),
@@ -110,7 +110,7 @@ pub enum CallCompletion {
     DerivedConstructor,
     Promise(crate::heap::RootId),
     Generator(super::generator::GeneratorResume),
-    /// An async generator's request a lane ran in place (`Completion::AsyncRequest`), whose
+    /// An async generator's request a lane ran in place (`CallCompletion::AsyncRequest`), whose
     /// promise the root keeps: the generator's frame stops at an `await`, a `yield`, a return or
     /// a throw and the request settles (`Vm::settle_materialized_request`), the call yielding the
     /// promise.
@@ -157,7 +157,7 @@ pub struct TrapCheck {
     /// The target's layout id when the pre-check ran, for a key its layout alone answers
     /// (a name other than an array's `length`): the same layout after the trap answers as
     /// the pre-check did. 0, which no object's layout is, where the check is made again.
-    pub layout: u32,
+    pub layout: LayoutId,
 }
 
 impl CallCompletion {
@@ -235,7 +235,7 @@ pub struct ConstructionTarget {
     pub new_target: Value,
 }
 
-impl CallContext {
+impl CallOrigin {
     pub fn constructed(self) -> Self {
         match self {
             Self::Function(value) | Self::Constructor(value) => Self::Constructor(value),
@@ -280,8 +280,8 @@ impl CallContext {
 #[derive(Clone)]
 pub struct Continuation {
     pub frame: Box<FrameRecord>,
-    pub completion: Completion,
-    pub resume_register: Option<Register>,
+    pub completion: Resumption,
+    pub resume_register: Option<u16>,
     pub promise: Value,
 }
 
@@ -317,8 +317,8 @@ impl Continuation {
     #[quench_macros::test_visible]
     pub(super) fn suspend(
         frame: Box<super::Frame>,
-        completion: Completion,
-        resume_register: Option<Register>,
+        completion: Resumption,
+        resume_register: Option<u16>,
         promise: Value,
     ) -> Self {
         Self {
@@ -348,8 +348,8 @@ impl Continuation {
     pub(crate) fn extend_roots(&self, out: &mut Vec<Value>) {
         self.frame.extend_roots(out);
         out.extend(match self.completion {
-            Completion::GeneratorStart => None,
-            Completion::Return(value) | Completion::Yield(value) | Completion::Await(value) => {
+            Resumption::GeneratorStart => None,
+            Resumption::Return(value) | Resumption::Yield(value) | Resumption::Await(value) => {
                 Some(value)
             }
         });

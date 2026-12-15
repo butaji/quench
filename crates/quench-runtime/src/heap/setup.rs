@@ -3,6 +3,7 @@
 use quench_rows::ShapeId;
 
 use super::*;
+use quench_edge::ShapeId;
 
 impl Heap {
     /// Selects the memory policy at startup, before the first collection: the next

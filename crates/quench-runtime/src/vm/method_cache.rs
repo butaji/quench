@@ -1,6 +1,7 @@
 use quench_rows::{ShapeId, SlotIndex};
 
 use super::*;
+use quench_edge::ShapeId;
 mod retain;
 mod table;
 use retain::retain_entries;

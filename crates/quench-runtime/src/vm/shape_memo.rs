@@ -12,6 +12,7 @@ use std::hash::{Hash, Hasher};
 use std::marker::PhantomData;
 use std::mem::MaybeUninit;
 use std::ptr::NonNull;
+use quench_edge::ShapeId;
 
 /// Direct-mapped entries: a power of two. Memory-first (TOD-123): 1024 entries, a quarter
 /// of the 4096 sized for the Node HTTP stack's working set.
@@ -187,6 +188,8 @@ pub(super) type PlainCopyShapeMemo = ShapeMemo<u32, u32>;
 pub(super) struct PlainAssignShape {
     /// The shape the copy reached.
     pub(super) shape: ShapeId,
+    /// The cell of the target prototype's chain the copy proved intercepts none of the keys.
+    pub(super) cell: crate::heap::ChainCell,
     /// The owner epoch under which the source's words are the reached shape's words, if proved.
     pub(super) words: Option<u64>,
 }
@@ -285,7 +288,7 @@ pub fn direct_mapped_index_by_shift(key: impl Hash, shift: u32) -> usize {
 #[inline(always)]
 pub(crate) const fn shape_key_index(shape: ShapeId, key: u32, bits: u32) -> usize {
     debug_assert!(bits > 0 && bits < u64::BITS);
-    ((((shape.word() as u64) << u32::BITS | key as u64).wrapping_mul(SHAPE_KEY_MULTIPLIER)
+    (((shape.raw() as u64) << u32::BITS | key as u64).wrapping_mul(SHAPE_KEY_MULTIPLIER)
         >> (u64::BITS - bits)) as usize
 }
 

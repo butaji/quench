@@ -1,5 +1,5 @@
 use super::activation::{
-    AsyncGeneratorOperation, AsyncGeneratorRequest, Completion, Continuation, GeneratorRecord,
+    AsyncGeneratorOperation, AsyncGeneratorRequest, Resumption, Continuation, GeneratorRecord,
     JobResume,
 };
 use super::promise::{PromiseState, ThenCapability};
@@ -56,7 +56,7 @@ pub enum MaterializedStop {
         destination: crate::bytecode::Register,
         delegated_result: Option<Value>,
     },
-    /// An async generator's frame awaiting in place (`Completion::AsyncRequest`).
+    /// An async generator's frame awaiting in place (`Resumption::AsyncRequest`).
     Awaited {
         destination: crate::bytecode::Register,
     },

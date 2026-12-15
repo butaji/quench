@@ -126,7 +126,7 @@ impl Vm {
             self.push_forwarder_site(program, activation, this, sites)?;
         }
         let function = activation.function();
-        let context = CallContext::user_function(function, script.callee);
+        let context = CallOrigin::user_function(function, script.callee);
         sites.push(FrameSite {
             program,
             function,
@@ -187,7 +187,7 @@ impl Vm {
         sites.push(FrameSite {
             program,
             function: forwarder.function,
-            context: CallContext::user_function(forwarder.function, forwarder.callee).constructed(),
+            context: CallOrigin::user_function(forwarder.function, forwarder.callee).constructed(),
             this: self.bound_receiver(program, forwarder.function, this, forwarder.env)?,
             pc: forwarder_pc,
             source_field: self.called_field_source(program, forwarder.function, forwarder_pc),

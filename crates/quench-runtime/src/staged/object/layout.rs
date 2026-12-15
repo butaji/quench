@@ -82,7 +82,7 @@ pub(crate) fn formed_own_layout<S: ArenaStage>(
 }
 
 /// The layout of the record at `record` whose whole auxiliary word a guard proved equal to a
-/// word with storage-form bits `bits` (`Object::hint_shape`): the form is a static input, so
+/// word with storage-form bits `bits` (`Object::hint_layout`): the form is a static input, so
 /// neither the inline flag, the extras tag nor a narrow run is tested. Values behind extras (a
 /// watched prototype's, a global object's) are the extras' wide inline values or the run whose
 /// start the extras hold, as `extras_slots` reads them. `None` for any other bits.

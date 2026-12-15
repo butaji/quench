@@ -3,6 +3,7 @@
 use quench_rows::ShapeId;
 
 use super::*;
+use quench_edge::ShapeId;
 
 impl Vm {
     /// [[GetOwnProperty]] of a non-Proxy object for a property key, as its value and

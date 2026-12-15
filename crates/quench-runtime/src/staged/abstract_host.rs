@@ -92,7 +92,13 @@ impl HostObject {
     fn ty(self) -> Type {
         Type::language(match self {
             Self::ConsoleLog | Self::Operation(..) => ValueType::Function,
-            _ => ValueType::Object,
+            Self::Globals { .. } |
+            Self::Library { .. } |
+            Self::Console { .. } |
+            Self::Process { .. } |
+            Self::Arguments { .. } |
+            Self::ArgumentSlice { .. } |
+            Self::ScriptArguments { .. } => ValueType::Object,
         })
     }
 }
@@ -176,7 +182,15 @@ impl Abstract {
     pub fn host(&self, site: super::abstract_stage::Site) -> Option<HostObject> {
         match self.sites.get(site as usize)?.0 {
             Position::Host(object) => Some(object),
-            _ => None,
+            Position::Allocation { .. } |
+            Position::Construction { .. } |
+            Position::Chunk { .. } |
+            Position::Prototype { .. } |
+            Position::Intrinsic { .. } |
+            Position::Native { .. } |
+            Position::Arguments { .. } |
+            Position::Installed { .. } |
+            Position::Rest { .. } => None,
         }
     }
 
@@ -257,7 +271,14 @@ impl Abstract {
                             })
                     })
             }),
-            _ => false,
+            None |
+            Some(HostObject::Globals { .. }) |
+            Some(HostObject::Library { .. }) |
+            Some(HostObject::Console { .. }) |
+            Some(HostObject::Process { .. }) |
+            Some(HostObject::Arguments { .. }) |
+            Some(HostObject::ArgumentSlice { .. }) |
+            Some(HostObject::ScriptArguments { .. }) => false,
         }
     }
 
@@ -272,7 +293,14 @@ impl Abstract {
                 self.release(arguments);
                 Some(super::abstract_objects::undefined())
             }
-            _ => None,
+            HostObject::Globals { .. } |
+            HostObject::Operation { .. } |
+            HostObject::Library { .. } |
+            HostObject::Console { .. } |
+            HostObject::Process { .. } |
+            HostObject::Arguments { .. } |
+            HostObject::ArgumentSlice { .. } |
+            HostObject::ScriptArguments { .. } => None,
         }
     }
 
@@ -353,30 +381,41 @@ impl Abstract {
                 }
                 Input::FixedArgument(index.checked_add(1)?)
             }
-            _ => return None,
+            HostObject::Globals { .. } |
+            HostObject::Operation { .. } |
+            HostObject::Library { .. } |
+            HostObject::Console { .. } |
+            HostObject::ConsoleLog { .. } |
+            HostObject::Process { .. } |
+            HostObject::Arguments { .. } => return None,
         };
         Some(Effect::Input(input))
     }
 
     /// The values installed on the host objects.
-    pub(super) fn host_own(&mut self, object: HostObject, atom: Atom, name: &str) -> Option<Slot> {
-        match (object, name) {
-            (HostObject::Arguments | HostObject::ArgumentSlice { .. } | HostObject::ScriptArguments, _) if atom == ELEMENTS => {
+    pub(super) fn host_own(&mut self, object: HostObject, atom: u32, name: &str) -> Option<Slot> {
+        match object {
+            HostObject::Arguments | HostObject::ArgumentSlice { .. } | HostObject::ScriptArguments if atom == ELEMENTS => {
                 Some(Slot::of_type(Type::language(ValueType::String)))
             }
-            (HostObject::ScriptArguments, _) => Some(super::abstract_objects::undefined()),
-            (HostObject::Globals, _) if self.host_lacks(atom) => Some(super::abstract_objects::undefined()),
-            (HostObject::Globals, _) => Some(self.host_global(name).unwrap_or(Slot::ANY)),
-            (HostObject::Library(table), _) => {
+            HostObject::ScriptArguments => Some(super::abstract_objects::undefined()),
+            HostObject::Globals if self.host_lacks(atom) => Some(super::abstract_objects::undefined()),
+            HostObject::Globals => Some(self.host_global(name).unwrap_or(Slot::ANY)),
+            HostObject::Library(table) => {
                 let method = self.bare.as_ref()?.methods.get(table)?.get(name).copied();
                 Some(method.map_or(Slot::ANY, |op| self.host_object(op)))
             }
-            (HostObject::Console, "log") => Some(self.host_object(HostObject::ConsoleLog)),
-            (HostObject::Process, "argv") => Some(self.host_object(HostObject::Arguments)),
-            (HostObject::Arguments, "length") => {
+            HostObject::Console if name == "log" => Some(self.host_object(HostObject::ConsoleLog)),
+            HostObject::Process if name == "argv" => Some(self.host_object(HostObject::Arguments)),
+            HostObject::Arguments if name == "length" => {
                 IntRange::bounds(LEAST_ARGUMENTS, i64::from(i32::MAX)).map(Slot::of_ints)
             }
-            _ => None,
+            HostObject::ConsoleLog
+            | HostObject::Operation(..)
+            | HostObject::Arguments
+            | HostObject::ArgumentSlice { .. }
+            | HostObject::Console
+            | HostObject::Process => None,
         }
     }
 }

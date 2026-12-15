@@ -46,7 +46,7 @@ pub enum Table {
 
 /// The words an ahead image's loader resolves for a prototype method read, by its holder guard
 /// key (`ic::IcOp::HolderConstant`): proven when the image links, retired by the prototype-value
-/// watch of the holder's exact shape (`heap::subscribe_prototype_values`).
+/// watch of the holder's exact shape (`heap::record_prototype_values`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ImageWord {
     /// The prototype link (`ProtoLink::bits`) of the holder: the receivers whose prototype it is.

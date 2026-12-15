@@ -101,7 +101,7 @@ impl Vm {
                 env,
                 this,
                 arguments,
-                CallContext::user_function(id, callee),
+                CallOrigin::user_function(id, callee),
             )
         });
         self.finish_in_loop_push(caller_program, pushed, destination, completion)

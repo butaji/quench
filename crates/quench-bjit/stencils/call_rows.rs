@@ -47,7 +47,8 @@
 //! the interpreter runs.
 
 use crate::codes::{LAST_INT_PIN, PIN, PINF};
-use crate::direct_frame::{DirectFrame, LEXICAL, SLOPPY, STRICT};
+use crate::direct_frame::{Direct, LEXICAL, SLOPPY, STRICT};
+use crate::heap_rows::{payload, word_at};
 use crate::layout::call_record::{
     DirectHole, HelperHole, LANE_BODY_RETIRED, Leave, Outcome, helper_outcome,
 };
@@ -59,11 +60,9 @@ use crate::staged::call_outcome::{
 };
 use crate::staged::protocol::step_leave_of;
 use crate::staged::region::Region;
-use crate::staged::{Stage, Step};
-use crate::words::{Out, S, dead, hole64, leaving, payload, word_at};
-#[cfg(fixed_rows)]
-use crate::HOLE_EXIT1;
-use crate::{HOLE_EXIT0, HOLE_NEXT, HOLE_TAKEN, Value};
+use crate::staged::{Held, Pinned, Stage, Step};
+use crate::words::{Out, S, dead, hole64, leaving};
+use crate::{Row, Value};
 use core::mem::transmute;
 
 /// A semantic helper (`body_call_helper`): (vm, residual, lane context, call pc) -> status.
@@ -170,22 +169,22 @@ helper_row!(call_helper_linked, false, true);
 helper_row!(call_helper_packed_linked, true, true);
 
 /// The direct call: the staged call (`invoke::invoke`, its `enter_direct`) over the row's frame
-/// (`direct_frame::DirectFrame`), which holds the record's plan, the argument places, admission, the
+/// (`Places<direct_frame::Direct>`), which holds the record's plan, the argument places, admission, the
 /// entry and the settle; how the call ended is the frame's after the step.
 #[inline(always)]
 unsafe fn enter<const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: bool>(
     s: &S,
 ) -> CallOutcome<Word> {
     let record = hole64::<{ DirectHole::Record as u8 }>() as usize;
-    let mut stage = bound_stage(&s, 0);
-    let mut places = crate::places::Places::new::<0, 0, 0>(*s);
-    let mut frame = DirectFrame::<ARGC, MODE, CHECKED, PLACED>::new(&mut places, record);
-    let site = frame.site();
+    let mut stage = StencilStage::from_hole(0);
+    let mut frame = crate::places::Places::new::<0, 0, 0>(*s)
+        .with_view(Direct::<ARGC, MODE, CHECKED, PLACED>::new(record));
+    let site = frame.view.site(&frame.s);
     let returned = matches!(
         crate::staged::invoke::invoke(&mut stage, &mut frame, (), site),
         Step::Value(_)
     );
-    frame.ended(returned)
+    frame.view.ended(returned)
 }
 
 macro_rules! direct_row {
@@ -247,8 +246,7 @@ unsafe fn reload<const P: u8>(s: S) -> S {
     match P {
         PIN..=LAST_INT_PIN => s.p[(P - PIN) as usize] = word as u32 as usize,
         _ => {
-            let fact = crate::staged::NumberFact::float64_home();
-            let number = crate::staged::Float64::of_number(&mut stage, word, fact);
+            let number = crate::staged::Float64::of_number(&mut stage, Held::pinned(word, Pinned::float64()));
             s.f[(P - PINF) as usize] = f64::from_bits(number.word());
         }
     }

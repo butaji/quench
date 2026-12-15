@@ -24,7 +24,7 @@ pub(crate) struct LoopEdge {
     turn: Option<LoopAttempt>,
 }
 
-impl<const ACC: u8> LaneFrame<ACC> {
+impl<const ACC: u8, const MODE: u8> LaneFrame<ACC, MODE> {
     /// This frame running the loop edge `at` of the record at `ip`.
     #[inline]
     pub(crate) fn at_loop_edge(self, cx: *mut LaneContext, ip: Ip, at: EdgeAt) -> Self {

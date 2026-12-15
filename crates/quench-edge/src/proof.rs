@@ -8,7 +8,8 @@ pub(crate) mod sealed {
 }
 
 /// A fact about a non-word subject: a site's shape, the closed world. Word facts are `Word`s, carried by `Value<F>`.
-pub trait Fact: sealed::Sealed + Copy {
+/// A fact is a value, never a proof of itself: only `check` turns one into a `Proven`.
+pub trait Fact: sealed::Sealed {
     /// What the fact is about. A proof keeps its subject, so the subject is cheap to copy (a raw word, a record id).
     type Subject: Clone;
 }
@@ -16,7 +17,7 @@ pub trait Fact: sealed::Sealed + Copy {
 /// The check of a fact. Crate-private, so the predicate that decides a fact is reachable only through `check`.
 pub(crate) trait Holds: Fact {
     /// Whether `subject` has this fact.
-    fn holds(self, subject: &Self::Subject) -> bool;
+    fn holds(&self, subject: &Self::Subject) -> bool;
 }
 
 /// The one check every prover runs: the proof exists only where the fact holds.
@@ -39,9 +40,9 @@ pub(crate) fn check_with<F: Fact>(fact: F, subject: F::Subject, holds: bool) -> 
 
 /// A fact an edge proved of a subject. No public constructor: holding one is the proof.
 ///
-/// Linear: no `Clone`, no `Copy`. A proof is moved into the one place that consumes it (`Proof::new`,
-/// `specialization::observe`, `Stable::proved`), so it backs at most one specialization or stable value.
-#[must_use = "a proof backs one specialization or stable value; move it into `Proof::new`, `observe` or `Stable::proved`"]
+/// Linear: no `Clone`, no `Copy`. A proof is moved into the one place that keeps it (`specialization::observe`, which
+/// keeps it in the `Observation` its rewrites discharge, or `Stable::proved`), so it backs at most one of them.
+#[must_use = "a proof backs one observation or stable value; move it into `observe` or `Stable::proved`"]
 pub struct Proven<F: Fact> {
     fact: F,
     subject: F::Subject,
@@ -49,8 +50,8 @@ pub struct Proven<F: Fact> {
 
 impl<F: Fact> Proven<F> {
     /// The fact, carrying any data it names.
-    pub fn fact(&self) -> F {
-        self.fact
+    pub fn fact(&self) -> &F {
+        &self.fact
     }
     /// The subject the proof holds of (for a value fact, the raw word).
     pub fn subject(&self) -> &F::Subject {

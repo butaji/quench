@@ -3,10 +3,11 @@
 use quench_rows::ShapeId;
 
 use super::*;
+use quench_edge::ShapeId;
 
 impl Vm {
     /// Whether code may hold an object's exact `shape` past a call, under a dependency on its
-    /// departures (`Heap::subscribe_shape`): no object has ever left it, which the table shows as
+    /// departures (`Heap::record_shape`): no object has ever left it, which the table shows as
     /// a shape with no child (a departure adds, deletes, reconfigures or converts, each making a
     /// child), so the first departure retires the code and its recompile finds the child and
     /// guards the shape at each use instead. Only where slot representations are kept: their

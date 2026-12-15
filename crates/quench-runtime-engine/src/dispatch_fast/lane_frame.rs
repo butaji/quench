@@ -10,8 +10,8 @@ use crate::ext_traits::*;
 use quench_runtime::bytecode::RegisterWindow;
 use quench_runtime::bytecode::{Atom, Operand, Register};
 use quench_runtime::staged::{
-    Allocation, ArithFrame, Concrete, Constant, Edge, EnvironmentFrame,
-    Float64, Form, Frame, GeneralBinary, GlobalBinding, Int32, IntFact, LocalStep,
+    Allocation, ArithFrame, Concrete, Constant, Edge, EdgeEvent, EnvironmentFrame,
+    FactEdge, Float64, Form, Frame, GeneralBinary, GlobalBinding, Int32, LocalStep,
     NumberOperation, NumericFrame, Operation, Protocol, Step, WasmFrame, WasmRep,
 };
 use quench_facts::fact_edge::{EdgeEvent, FactEdge};
@@ -200,9 +200,18 @@ impl LocalSlots {
     pub(crate) const UNBOUNDED: usize = usize::MAX;
 }
 
+/// The plain lane frame: a row of the live activation.
+pub(crate) const MODE_PLAIN: u8 = 0;
+/// An operator row's frame (`operator_frame`): its operands, lane context and feedback over the registers.
+pub(crate) const MODE_OPERATOR: u8 = 1;
+/// A literal row's frame (`literal_step`): its allocations and element definitions in the lane context, with the
+/// window scope its record names (`scope`) as data rather than as a type.
+pub(crate) const MODE_LITERAL: u8 = 2;
+
 /// The interpreter's frame: the live register file and the accumulator view a producer
-/// carries. `ACC` names the record's accumulator field (`read`).
-pub(crate) struct LaneFrame<const ACC: u8> {
+/// carries. `ACC` names the record's accumulator field (`read`); `MODE` is the row kind the frame steps
+/// (`MODE_PLAIN`, `MODE_OPERATOR`, `MODE_LITERAL`), whose differing answers are const-folded.
+pub(crate) struct LaneFrame<const ACC: u8, const MODE: u8 = MODE_PLAIN> {
     registers: Registers,
     view: Carried,
     /// The register the carried accumulator stands for (the record's field B where `ACC` is

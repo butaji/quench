@@ -3,6 +3,7 @@
 use quench_rows::SlotIndex;
 
 use super::*;
+use quench_edge::ShapeId;
 
 #[test]
 fn warmed_field_stores_follow_descriptor_transitions() {
@@ -93,8 +94,8 @@ fn widen_slot_to_number(
     vm: &mut Vm,
     program: &ResidualProgram,
     receiver: Value,
-    (atom, site): (Atom, u16),
-    (shape, slot): (u32, SlotIndex),
+    (atom, site): (u32, u16),
+    (shape, slot): (ShapeId, usize),
 ) {
     // SAFETY: the receiver remains rooted by its global binding; no allocation
     // or collection happens between obtaining this slot and the Number write.

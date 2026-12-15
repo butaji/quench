@@ -73,6 +73,7 @@ pub mod wasm_indirect;
 pub mod wasm_table;
 pub mod wasm_table_op;
 use crate::Value;
+use quench_edge::{LayoutId, ShapeId, ShapeMint};
 use crate::bytecode::{
     Atom, AtomTable, Constant, DispatchClass, FieldBase, Instr, LEXICAL_THIS_BINDING,
     NEW_TARGET_BINDING, Op, Operand, Register, ResidualProgram, WideInstruction,
@@ -89,7 +90,7 @@ use crate::staged::add_plan::{
     concrete_set_function_name,
 };
 use crate::value::number_to_u32;
-pub use activation::{CallCompletion, CallContext, ConstructionTarget};
+pub use activation::{CallCompletion, CallOrigin, ConstructionTarget};
 use atomics::Test262AgentState;
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::cell::OnceCell;
@@ -450,6 +451,8 @@ pub struct Vm {
     /// Module resolutions, module functions and the WebAssembly JS API state.
     module: ModuleState,
     shapes: Vec<Shape>,
+    /// Mints the shape table's ids: each entry's index in `shapes`, in creation order.
+    shape_ids: ShapeMint,
     /// Facts derived from shapes, which shape compaction and field-cache invalidation reset.
     shape: ShapeLayouts,
     /// Private names' homes and the classes that own them.

@@ -3,7 +3,7 @@
 use quench_rows::{ShapeId, SlotIndex};
 
 use super::*;
-use crate::code_dependencies::IntactFuse;
+use quench_edge::ShapeId;
 
 impl Vm {
     pub(super) fn regexp_builtin_receiver_matcher(
@@ -289,7 +289,7 @@ impl Vm {
         &self,
         intrinsics: &RegExpIntrinsics,
         shape: ShapeId,
-    ) -> Option<SlotIndex> {
+    ) -> Option<usize> {
         let exec = PropertyKey::string(self.atom.runtime.regexp_exec);
         if self.property_shape_slot(shape, exec).is_some() {
             return None;

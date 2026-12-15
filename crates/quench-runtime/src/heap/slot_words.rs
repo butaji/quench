@@ -4,6 +4,7 @@
 use quench_rows::ShapeId;
 
 use super::*;
+use quench_edge::ShapeId;
 
 impl Heap {
     /// The epoch under which slot encodings are current (`ValueArena::owner_epoch`).

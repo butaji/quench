@@ -4,7 +4,7 @@ use quench_rows::{ShapeId, SlotIndex};
 
 use super::*;
 use crate::api::DescriptorFields;
-use crate::staged::Strict;
+use quench_edge::ShapeId;
 
 #[path = "property_copy/memo.rs"]
 mod memo;
@@ -316,7 +316,7 @@ impl Vm {
         &self,
         kind: PropertyCopyKind,
         shapes: PlainCopyShapes,
-    ) -> Option<u32> {
+    ) -> Option<ShapeId> {
         match kind {
             PropertyCopyKind::CreateDataProperty => self
                 .shape

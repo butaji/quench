@@ -62,7 +62,7 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         (f, i): (usize, WideInstruction),
-        context: CallContext,
+        context: CallOrigin,
         callee: Value,
         this: Value,
         args: &[Value],

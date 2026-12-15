@@ -189,7 +189,7 @@ pub(crate) fn start_passed_generator(
         return None;
     }
     let arguments = quench_runtime::vm::call_arguments::CallArguments::from_slice(passed);
-    let context = CallContext::user_function(function, callee);
+    let context = CallOrigin::user_function(function, callee);
     match unwound_in_place(cx, ip, |vm, code| {
         vm.call_generator(code, function, env, this, arguments.as_slice(), context)
     }) {

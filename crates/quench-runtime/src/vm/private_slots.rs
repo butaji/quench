@@ -12,6 +12,7 @@ use quench_rows::ShapeId;
 use super::property_key::PropertyKey;
 use super::{Atom, DataAttributes, FieldCache, ResidualProgram, Value, Vm};
 use crate::heap::PrivateBrand;
+use quench_edge::ShapeId;
 
 /// The TypeErrors of invalid private-name access over the slots this module stores.
 #[path = "private_refusals.rs"]

@@ -15,6 +15,8 @@ mod nullish;
 pub(in crate::staged) use equality::{equality, stored_equality};
 pub use nullish::nullish_of;
 
+use quench_edge::Held;
+use crate::staged::CallKind;
 use super::numeric::OperandObservation;
 use super::{ArithFrame, Domain, GeneralBinary, NumericStage, Operation, Step};
 use crate::bytecode::Operand;
@@ -300,8 +302,14 @@ fn by_vm_operator_code(comparison: Comparison, both_registers: bool) -> Option<u
         }
         Comparison::Equality { strict, negated } => equality_binary_operator(strict, negated),
         Comparison::ValueEquality { negated } => value_equality_operator(negated),
-        Comparison::Bitwise(operation) => operation.code(),
-        _ => return None,
+        Comparison::Bitwise(operation) => operation.binary_operator(),
+        Comparison::Relation { .. } |
+        Comparison::Nullish { .. } |
+        Comparison::Boolean { .. } |
+        Comparison::Instanceof { .. } |
+        Comparison::Membership { .. } |
+        Comparison::Decided { .. } |
+        Comparison::Operator { .. } => return None,
     })
 }
 
@@ -333,6 +341,9 @@ fn vm_word<S: NumericStage, F: ArithFrame<S>>(
     frame: &mut F,
     binary: GeneralBinary,
 ) -> Option<S::Word> {
+    // The VM's comparison may run valueOf/toString (Guest) and reads its operands' heap cells; it allocates nothing.
+    stage.call(CallKind::Guest);
+    stage.heap_read();
     frame.general_decision(stage, binary).map(|(word, _)| word)
 }
 
@@ -397,12 +408,14 @@ pub fn pair_fact(left: Held, right: Held, absent_equal: bool) -> Option<PairFact
     if (absent(left) && absent(right)) || (absent_equal && number(left) && number(right)) {
         return Some(PairFact::Absent);
     }
-    match (left, right) {
-        (Held::Int32, Held::Int32) => Some(PairFact::Number(super::Domain::Int32)),
-        (left, right) if number(left) && number(right) => Some(PairFact::Number(super::Domain::Float64)),
-        (Held::Word, Held::Word) => Some(PairFact::Identity),
-        (Held::Byte, Held::Byte) => Some(PairFact::Boolean),
-        _ => None,
+    match left {
+        Held::Int32 if right == Held::Int32 => Some(PairFact::Number(super::Domain::Int32)),
+        Held::Int32 | Held::Float64 | Held::Optional if number(right) => {
+            Some(PairFact::Number(super::Domain::Float64))
+        }
+        Held::Word if right == Held::Word => Some(PairFact::Identity),
+        Held::Byte if right == Held::Byte => Some(PairFact::Boolean),
+        Held::Int32 | Held::Float64 | Held::Optional | Held::Word | Held::Byte | Held::Other => None,
     }
 }
 
@@ -453,8 +466,12 @@ fn statically_equal<S: NumericStage, F: ArithFrame<S>, const STRICT: bool, const
             let b = frame.operand_word(stage, right)?;
             stage.eq(a, b)
         }
-        PairFact::Pointer => frame.pointer_equal(stage, [left, right], STRICT)?,
-        PairFact::Absent => frame.absent_equal(stage, [left, right], STRICT)?,
+        PairFact::Pointer => {
+            // Equality of text values reads both strings' storage.
+            stage.heap_read();
+            frame.pointer_equal(stage, [left, right], strict)?
+        }
+        PairFact::Absent => frame.absent_equal(stage, [left, right], strict)?,
     };
     Some(if NEGATED { stage.not(equal) } else { equal })
 }

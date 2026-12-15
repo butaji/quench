@@ -32,15 +32,15 @@ pub(crate) fn derive_lane_view<'live, 'p>(
     let mut lane = Lane::scan(function, constants, live, kind, plan, proper_tail_calls, typed);
     lane.install_vector_regions(heap);
     lane.wasm_branch_tables();
-    lane.specialize_sites(function_id, sites, tiers, specializations);
-    lane.specialize_script_handlers();
-    lane.specialize_operators(function_id, publish);
-    let fused = lane.fuse_records();
+    lane.specialize_sites(function_id, sites, (diagnostics, tiers), specializations);
+    let edge = super::quickening::SiteEdge::new(specializations, function_id);
+    lane.specialize_script_handlers(edge);
+    lane.specialize_operators(function_id);
+    let fused = lane.fuse_records(edge);
     lane.fall_back_hazards(fused);
-    lane.specialize_allocations(placed);
-    lane.specialize_tail(super::quickening::SiteEdge::new(specializations, function_id));
+    lane.specialize_tail(edge);
     lane.run_entries();
-    lane.into_view(heap, sites, tiers)
+    lane.into_view(heap, sites, tiers, function_id)
 }
 
 /// A host without lane execution (`Execution::runs_lane`) derives no lane view.

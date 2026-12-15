@@ -6,7 +6,8 @@ use super::*;
 use crate::compiled::loop_model;
 use crate::compiled::{ElementViews, LoopEntry, LoopRegion};
 use quench_runtime::vm::engine_types::{LoopMemo, LoopPending, LoopResidual};
-use quench_runtime::vm::memo_entry::{Decided, Promotion, Residual};
+use quench_runtime::vm::memo_entry::{Decided, Promotion};
+use quench_runtime::vm::tier_machine::Codes;
 
 #[path = "loop_tier/arrays.rs"]
 mod arrays;
@@ -39,23 +40,23 @@ impl LoopTier {
     /// code retires through its dependency and no residual is published for the site until it compiles again
     /// (`resumable` finds none). Where the loop's measured trips repay an entry (`loop_model::trip_repays_entry`),
     /// the next compilation versions no loop bound on entry, once. The miss itself is weighed as a decline.
-    pub(crate) fn missed_entry(&mut self, tiers: &Tiers, span: u64) {
+    pub(crate) fn missed_entry(&mut self, codes: &mut Codes, site: &LoopSite) {
         let trip = self.mean_trip().unwrap_or(0);
         if !self.unbounded
-            && self.compilations < tiers.loops.max_compilations
-            && loop_model::trip_repays_entry(tiers, span, trip)
+            && self.compilations < site.tiers.loops.max_compilations
+            && loop_model::trip_repays_entry(site.tiers, site.span(), trip)
         {
             self.unbounded = true;
         }
-        self.retire_code();
+        self.retire_code(codes, site.code_id());
     }
 
     /// A callee its code calls by the helper got a body after it compiled (`record_late_call`): the
     /// code goes where a compilation remains, and the next one calls the callee by its entry.
-    pub(crate) fn late_callee(&mut self, tiers: &Tiers) -> bool {
-        let retires = self.compilations < tiers.loops.max_compilations && self.code().is_some();
+    pub(crate) fn late_callee(&mut self, codes: &mut Codes, site: &LoopSite) -> bool {
+        let retires = self.compilations < site.tiers.loops.max_compilations && self.code().is_some();
         if retires {
-            self.retire_code();
+            self.retire_code(codes, site.code_id());
         }
         retires
     }
@@ -93,16 +94,16 @@ impl LoopTier {
     /// Whether code over the element `views` an entry found may run: typed code of no kind runs
     /// over any typed kind; code over any other views goes where a compilation remains, which the
     /// entry then makes over these, or over no kind where two kinds were found.
-    pub(crate) fn select(&mut self, tiers: &Tiers, views: ElementViews) -> bool {
+    pub(crate) fn select(&mut self, codes: &mut Codes, site: &LoopSite, views: ElementViews) -> bool {
         let common = self.views.common(views);
         if common == Some(self.views) {
             return true;
         }
-        if self.compilations >= tiers.loops.max_compilations {
+        if self.compilations >= site.tiers.loops.max_compilations {
             return false;
         }
         self.views = common.unwrap_or(views);
-        self.retire_code();
+        self.retire_code(codes, site.code_id());
         true
     }
 
@@ -157,7 +158,7 @@ impl LoopTier {
                 self.memo = promotion.begin(LoopPending { pending, wait });
                 return true;
             }
-            Ok(OsrCompile::Done(region)) => self.publish(vm, promotion, *region),
+            Ok(OsrCompile::Done(region)) => self.publish(vm, promotion, site, *region),
             Ok(OsrCompile::Stale) => self.memo = promotion.abandon(),
             Ok(OsrCompile::Failed(why)) => {
                 crate::compiled::base_region::note_refusal(why);
@@ -172,7 +173,7 @@ impl LoopTier {
     /// handle while the facts its code names hold, and gives the promotion up otherwise. Looks for the code at once.
     fn start(
         &mut self,
-        promotion: Promotion<LoopResidual>,
+        promotion: Promotion,
         started: Result<crate::compiled::PendingOsrRegion, crate::compiled::Refusal>,
         vm: &mut Vm,
         site: &LoopSite,
@@ -200,9 +201,9 @@ impl LoopTier {
     /// Moves the memo by the loop's cost decision after its entries (`loop_model::decide`), and returns the compile it
     /// decided, which the caller begins (`start`) or gives up. Installed code that its dependencies retired is
     /// withdrawn first, so a compile decided from there starts at zero facts.
-    pub(crate) fn decide(&mut self, site: &LoopSite) -> Option<Promotion<LoopResidual>> {
+    pub(crate) fn decide(&mut self, codes: &mut Codes, site: &LoopSite) -> Option<Promotion> {
         if self.code().is_some_and(|code| !code.is_published()) {
-            self.retire_code();
+            self.retire_code(codes, site.code_id());
         }
         let memo = std::mem::replace(&mut self.memo, LoopMemo::start());
         match loop_model::decide(site.tiers, memo, site.span(), self.entries(), self.mean_trip()) {
@@ -220,19 +221,6 @@ impl LoopTier {
         self.memo = memo.refuse();
     }
 
-    /// Retires the installed code, if any, through its dependency; the memo leaves at zero facts (`MemoEntry::retire`).
-    fn retire_code(&mut self) {
-        let memo = std::mem::replace(&mut self.memo, LoopMemo::start());
-        self.memo = match memo.retire() {
-            Ok((Residual::Stencil(code), memo)) => {
-                code.retire();
-                memo
-            }
-            Ok((Residual::Full(never), _)) => match never {},
-            Err(memo) => memo,
-        };
-    }
-
     /// Ends the site's compiles, as a declined or failed region does: later entries build no entry
     /// record. A promoted site keeps entering the stencil code it has.
     fn retire_compiles(&mut self, site: &LoopSite) {
@@ -243,13 +231,21 @@ impl LoopTier {
     }
 
     /// Publishes `region` while the facts its code names hold (`ProgramStore::publish_region`), as the stencil the
-    /// compile `promotion` decided (`loop_model::install`).
-    fn publish(&mut self, vm: &mut Vm, promotion: Promotion<LoopResidual>, region: crate::compiled::CompiledOsrRegion) {
+    /// compile `promotion` decided (`loop_model::install`), held by the code memo under the site's id with the region's
+    /// exit certificate. The memo's residual is the one the loop's cell holds.
+    fn publish(&mut self, vm: &mut Vm, promotion: Promotion, site: &LoopSite, region: crate::compiled::CompiledOsrRegion) {
+        let certificate = region.certificate;
         let code: LoopResidual = {
             let (mut facts, programs) = vm.fact_watch();
             programs.publish_region(region, &mut facts)
         };
-        self.memo = loop_model::install(promotion, code);
+        match loop_model::install(vm.programs.codes_mut(), promotion, site.owner(), site.header, code, certificate) {
+            Ok((memo, resident)) => {
+                self.memo = memo;
+                self.resident = Some(resident);
+            }
+            Err(promotion) => self.memo = promotion.abandon(),
+        }
     }
 }
 

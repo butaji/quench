@@ -47,12 +47,14 @@ pub use global_values::new_table;
 #[allow(unused_imports)]
 pub use global_values::{
     GlobalCell, GlobalFact, GlobalLayoutFact, global_layout_fact, global_value_fact,
-    note_global_reset, note_global_shadowed, note_global_write, subscribe_global_layout,
-    subscribe_global_value,
+    note_global_reset, note_global_shadowed, note_global_write, record_global_layout,
+    record_global_value,
 };
 pub(crate) use modes::{ElementFacts, HelperPhase, ObjectBrand, ViewLength};
 #[allow(unused_imports)]
-pub use prototype_values::{subscribe_prototype_layouts, subscribe_prototype_values};
+pub use prototype_values::{
+    PrototypeValueWatch, record_prototype_layouts, record_prototype_values, watch_prototype_values,
+};
 pub(crate) use typed_array_kind::for_each_typed_array;
 pub use typed_array_kind::{TYPED_ARRAYS, TypedArrayKind, TypedArrayRow};
 pub use wasm_fields::{TableTarget, TableWords, WasmGcFields, WasmGcRecord, WasmTableElements};

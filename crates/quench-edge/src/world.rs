@@ -15,7 +15,7 @@ impl Fact for ClosedWorld {
 }
 
 impl Holds for ClosedWorld {
-    fn holds(self, open_because: &Option<&'static str>) -> bool {
+    fn holds(&self, open_because: &Option<&'static str>) -> bool {
         open_because.is_none()
     }
 }

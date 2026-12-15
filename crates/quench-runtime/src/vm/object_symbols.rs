@@ -4,6 +4,7 @@ use super::enumerable_key_memo::EnumerableSlots;
 use super::operations::ArrayLikeElementKind;
 use super::property_key::PropertyKey;
 use super::*;
+use quench_edge::ShapeId;
 
 mod property_copy;
 mod symbol_set;

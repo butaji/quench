@@ -1,7 +1,7 @@
 //! The property operations as staged rows: each operation's admission under its kind, then the
 //! word its plan or its frame produces. The stores go through `property_write`.
 
-use crate::staged::op_kind::{KindGroup, kind_group};
+use crate::staged::CallKind;
 use super::super::{
     NamedStore, NumericFrame, NumericStage, Operation, Step, callout, op_kind, property_write,
 };
@@ -20,12 +20,56 @@ pub(in crate::staged) fn property_step_of<KIND: KindGroup, S: NumericStage + Are
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
     let miss = frame.miss();
-    if let Some(fields) = admitted::<KIND, GetField_, _, _>(operation) {
-        return get_step(stage, frame, fields, miss);
-    }
-    let word = match admitted::<KIND, SetField_, _, _>(operation) {
-        Some(fields) => set_step(stage, frame, fields, miss),
-        None => write_or_host_word::<KIND, S, F>(stage, frame, operation, miss),
+    let word = match operation {
+        Operation::GetField { .. } => {
+            return get_step::<KIND, S, F>(stage, frame, operation, miss);
+        }
+        Operation::SetField { .. } => set_step::<KIND, S, F>(stage, frame, operation, miss),
+        Operation::StoreField { .. } => store_step::<KIND, S, F>(stage, frame, operation, miss),
+        Operation::FieldGetHost { .. } => {
+            host_get_step::<KIND, S, F>(stage, frame, operation, miss)
+        }
+        Operation::FieldAdd { .. } => add_step::<KIND, S, F>(stage, frame, operation, miss),
+        Operation::IndexGetHost { .. } => index_step::<KIND, S, F>(stage, frame, operation, miss),
+        Operation::Move { .. } | Operation::LoadConst { .. } | Operation::LoadLocalPlain { .. } |
+        Operation::StoreLocalPlain { .. } | Operation::LoadLocalChecked { .. } |
+        Operation::StoreLocalChecked { .. } | Operation::InitializeLocal { .. } |
+        Operation::Jump { .. } | Operation::JumpIf { .. } | Operation::LoadThis { .. } |
+        Operation::LoadCallee { .. } | Operation::Number { .. } |
+        Operation::RequireObjectCoercible { .. } | Operation::RequireIteratorResult { .. } |
+        Operation::LogicalNot { .. } | Operation::TypeofIndex { .. } |
+        Operation::TypeofTest { .. } | Operation::TypeofString { .. } |
+        Operation::IndexWrite { .. } | Operation::AddSite { .. } | Operation::NamingSite { .. } |
+        Operation::InstanceOf { .. } | Operation::DirectArray { .. } |
+        Operation::ArrayLength { .. } | Operation::TypedLength { .. } |
+        Operation::ArrayAppend { .. } | Operation::Allocate { .. } |
+        Operation::SuperConstArrayObject2 { .. } | Operation::DefineElement { .. } |
+        Operation::Safepoint { .. } | Operation::GuardIdentity { .. } |
+        Operation::GuardRealm { .. } | Operation::GuardDeclared { .. } |
+        Operation::GuardPrototype { .. } | Operation::GuardShape { .. } |
+        Operation::GuardStores { .. } | Operation::BackEdge { .. } |
+        Operation::IndexSetHelper { .. } | Operation::LoadName { .. } | Operation::Void { .. } |
+        Operation::Unary { .. } | Operation::PropertyKey { .. } | Operation::Equality { .. } |
+        Operation::Binary { .. } | Operation::LoadEnvLocal { .. } |
+        Operation::StoreEnvLocal { .. } | Operation::ArgumentsLength { .. } |
+        Operation::ArgumentGet { .. } | Operation::CloneEnv { .. } |
+        Operation::GlobalTypeof { .. } | Operation::SetFunctionName { .. } |
+        Operation::GlobalWrite { .. } | Operation::GlobalLexicalLoad { .. } |
+        Operation::GlobalLexicalStore { .. } | Operation::Protocol { .. } |
+        Operation::ForInNext { .. } | Operation::EnumeratedGet { .. } |
+        Operation::FieldStoreMiss { .. } | Operation::IteratorCleanupPush { .. } |
+        Operation::IteratorCleanupPop { .. } | Operation::StringCaseIndex { .. } |
+        Operation::Suspend { .. } | Operation::Nop { .. } | Operation::SetField { .. } |
+        Operation::FieldAdd { .. } | Operation::Delete { .. } | Operation::Call { .. } |
+        Operation::SpreadCall { .. } | Operation::SuperCall { .. } | Operation::Return { .. } |
+        Operation::Throw { .. } | Operation::ElementRead { .. } |
+        Operation::ElementReadOperand { .. } | Operation::IncDecLocal { .. } |
+        Operation::ElementWrite { .. } | Operation::LoadCapture { .. } |
+        Operation::StoreCapture { .. } | Operation::CompareJump { .. } |
+        Operation::WasmFloat { .. } | Operation::WasmInt { .. } | Operation::WasmJump { .. } |
+        Operation::BranchTable { .. } | Operation::WasmState { .. } |
+        Operation::WasmAccess { .. } | Operation::WasmVector { .. } | Operation::Prologue { .. } |
+        Operation::BodyEntry { .. } => outside_step::<KIND, S>(),
     };
     word.map_or(Step::Unresolved, Step::Value)
 }
@@ -59,16 +103,24 @@ fn get_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     fields: GetFieldFields,
     miss: S::Miss,
 ) -> Step<S::Word, F::Control> {
-    let GetFieldFields {
-        base,
-        lookup,
-        destination,
-    } = fields;
-    match get_field(stage, frame, base, lookup, miss) {
-        Some(word) => Step::Value(word),
-        None if frame.general_loads() => {
-            let answer = frame.field_load(stage, lookup, destination);
-            callout::defining(stage, frame, answer, Some(destination))
+    if const { op_kind::admits(KIND, &[op_kind::GET_FIELD]) } {
+        let Operation::GetField {
+            base,
+            lookup,
+            destination,
+        } = operation
+        else {
+            unreachable!()
+        };
+        match get_field(stage, frame, base, lookup, miss) {
+            Some(word) => Step::Value(word),
+            None if frame.general_loads() => {
+                stage.heap_read();
+                stage.call(CallKind::Guest);
+                let answer = frame.field_load(stage, lookup, destination);
+                callout::defining(stage, frame, answer, Some(destination))
+            }
+            None => Step::Unresolved,
         }
         None => Step::Unresolved,
     }
@@ -113,6 +165,8 @@ fn store_callout<S: NumericStage + ArenaStage + ArenaStage + ArenaStage, F: Nume
     if !frame.general_stores() {
         return None;
     }
+    stage.heap_write();
+    stage.call(CallKind::Guest);
     frame.field_store(
         stage,
         NamedStore {
@@ -151,8 +205,16 @@ fn host_get_step<S: NumericStage, F: NumericFrame<S>>(
     fields: FieldGetHostFields<S::Word>,
     miss: S::Miss,
 ) -> Option<S::Word> {
-    let FieldGetHostFields { object, atom, site } = fields;
-    frame.field_probe(stage, Owner::Temporary, object, atom, site, miss)
+    if const { op_kind::admits(KIND, &[op_kind::FIELD_GET_HOST]) } {
+        let Operation::FieldGetHost { object, atom, site } = operation else {
+            unreachable!()
+        };
+        stage.heap_read();
+        stage.call(CallKind::Guest);
+        frame.field_probe(stage, Owner::Temporary, object, atom, site, miss)
+    } else {
+        unreachable!()
+    }
 }
 
 /// `FieldAdd`: the VM's adding store, which produces the stored value.
@@ -182,8 +244,16 @@ fn index_step<S: NumericStage, F: NumericFrame<S>>(
     fields: IndexGetHostFields<S::Word>,
     miss: S::Miss,
 ) -> Option<S::Word> {
-    let IndexGetHostFields { base, key } = fields;
-    frame.index_get_host(stage, base, key, miss)
+    if const { op_kind::admits(KIND, &[op_kind::INDEX_GET_HOST]) } {
+        let Operation::IndexGetHost { base, key } = operation else {
+            unreachable!()
+        };
+        stage.heap_read();
+        stage.call(CallKind::Guest);
+        frame.index_get_host(stage, base, key, miss)
+    } else {
+        unreachable!()
+    }
 }
 
 /// The kinds of the named property operations (`property_step_of`).

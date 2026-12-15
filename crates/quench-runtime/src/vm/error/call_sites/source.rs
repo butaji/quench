@@ -19,7 +19,7 @@ impl Vm {
         frame: FrameSite,
         hide_identity: bool,
     ) -> Option<(CallSiteRecord, bool)> {
-        if frame.context == CallContext::Internal && frame.function != ROOT_FUNCTION_ID {
+        if frame.context == CallOrigin::Internal && frame.function != ROOT_FUNCTION_ID {
             return None;
         }
         let residual = self.programs.get(frame.program)?;
@@ -46,7 +46,7 @@ impl Vm {
     /// The name of a source frame's call site: its callee's, or else its function's own name.
     fn frame_site_name(
         &self,
-        context: CallContext,
+        context: CallOrigin,
         function: &crate::bytecode::Function,
     ) -> CallSiteName {
         // A call-only closure (`Value::known_closure`) has no function object to name it.

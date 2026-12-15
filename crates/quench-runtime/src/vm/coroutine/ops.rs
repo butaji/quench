@@ -209,7 +209,7 @@ impl Vm {
         self.reset_extra_returns_if_set();
         let prev_prog = self.replace_active_program(target_program);
         let roots = [co, entry_callee].into_iter().chain(args.iter().copied());
-        let context = CallContext::user_function(id, entry_callee);
+        let context = CallOrigin::user_function(id, entry_callee);
         let activated = self.with_call_roots(roots, |vm| {
             vm.activate_user_frame(target_p, id, env, Value::UNDEFINED, args, context)
         });

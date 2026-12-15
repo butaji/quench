@@ -1,4 +1,6 @@
 use super::*;
+use crate::typed_ir::TypeOfValue;
+use quench_edge::{ShapeId, LayoutId};
 
 fn check_compact_observations_join_by_semantics_not_discriminant_order() {
     assert_eq!(
@@ -103,16 +105,16 @@ fn admits_is_the_join_of_the_values_class() {
 #[test]
 fn slot_types_and_referents_are_bounded_lattices() {
     quench_rows::lattice::assert_laws(SlotType::ALL);
-    let one = LayoutSet::one(10);
-    let both = one.join(LayoutSet::one(11));
+    let one = LayoutSet::one(LayoutId::from_raw(10));
+    let both = one.join(LayoutSet::one(LayoutId::from_raw(11)));
     quench_rows::lattice::assert_laws(&[
         Referent::Unseen,
         Referent::Mixed,
-        Referent::Shape(1),
-        Referent::Shape(2),
-        Referent::Layouts { layouts: one, shape: 1 },
-        Referent::Layouts { layouts: LayoutSet::one(11), shape: 1 },
-        Referent::Layouts { layouts: both, shape: 1 },
-        Referent::Layouts { layouts: one, shape: 2 },
+        Referent::Shape(ShapeId::from_raw(1)),
+        Referent::Shape(ShapeId::from_raw(2)),
+        Referent::Layouts { layouts: one, shape: ShapeId::from_raw(1) },
+        Referent::Layouts { layouts: LayoutSet::one(LayoutId::from_raw(11)), shape: ShapeId::from_raw(1) },
+        Referent::Layouts { layouts: both, shape: ShapeId::from_raw(1) },
+        Referent::Layouts { layouts: one, shape: ShapeId::from_raw(2) },
     ]);
 }

@@ -6,6 +6,7 @@ use super::extras_arena::ExtrasArena;
 use super::{ElementArena, Heap, ValueArena};
 use crate::Value;
 use crate::value_vec::INLINE_PROPERTY_COUNT;
+use quench_edge::ShapeId;
 
 impl Heap {
     /// Moves `object`'s inline property values to the arena, as a store its payload word

@@ -159,7 +159,7 @@ fn base_body(
         function,
         registers,
         known,
-        realm: Some(calls.realm),
+        realm: Some(calls.realm.share()),
         // A loop region is no function's entry: no caller's proof keys it, so it is always the generic body.
         key: ArgFacts::forget(Forget::Entry),
         // A loop's int32 failures are its feedback (`kinds`), which `row_widened` reads; no leave list.
@@ -199,7 +199,7 @@ fn base_pending(
     };
     let facts = base_facts(observation, &mut body, &calls);
     PendingOsrRegion {
-        code: ready_lowered(body.rows, body.code),
+        code: ready_lowered(body.rows, body.code, body.certificate),
         watch: Rc::new(quench_runtime::code_dependencies::PublishedCode::new(())),
         header: region.header,
         crossing: if body.bare {
@@ -230,6 +230,7 @@ fn base_facts(observation: &Observation, body: &mut Body, calls: &CallCode) -> O
 fn ready_lowered(
     rows: String,
     code: Vec<u8>,
+    certificate: quench_rows::residual::Certificate,
 ) -> quench_runtime::vm::native_code::OffThread<Option<LoopLowered>> {
     quench_runtime::vm::native_code::OffThread::ready(Some(LoopLowered {
         plan: 0,
@@ -237,6 +238,7 @@ fn ready_lowered(
         roots: Default::default(),
         clif: None,
         rows,
+        certificate,
         code: Ok(code),
     }))
 }

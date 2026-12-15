@@ -6,6 +6,7 @@ use super::ascii::AsciiReplace;
 use crate::vm::cache_dependents::{HeldCache, hold_values};
 use super::replacement::{ReplaceResult, has_substitution};
 use super::*;
+use quench_edge::ShapeId;
 
 /// The `(search, replacement)` arguments of `String.prototype.replace`.
 const REPLACE_ARGUMENTS: usize = 2;

@@ -3,6 +3,7 @@
 use quench_rows::ShapeId;
 
 use super::*;
+use quench_edge::ShapeId;
 
 impl ValueArena {
     /// Append `value` past `vector`'s values, which an add of one property makes. Inline: an append

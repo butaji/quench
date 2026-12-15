@@ -14,7 +14,7 @@ mod operate;
 use quench_rows::ShapeId;
 use super::abstract_word::{AbstractCond, AbstractWord};
 use super::region::Access;
-use super::{ArenaStage, LoadCell, Resolve, Stage, StoreCell, Table};
+use super::{AllocKind, CallKind, Stage, Table};
 use crate::typed_ir::{IntRange, Reals};
 use std::collections::HashMap;
 
@@ -239,6 +239,10 @@ impl Stage for Abstract {
     type Cond = AbstractCond;
     type Miss = ();
     type Imm = u64;
+    fn call(&mut self, _kind: CallKind) {}
+    fn allocate(&mut self, _kind: AllocKind) {}
+    fn heap_read(&mut self) {}
+    fn heap_write(&mut self) {}
 
     fn site(&mut self, v: u64) -> u64 {
         v

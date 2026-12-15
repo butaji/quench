@@ -5,7 +5,7 @@
 //! are the facts that frame is given. The frame only records: the control a row ends in and the
 //! refinements it proves for each edge are the driver's to apply.
 
-use quench_edge::Lattice;
+use crate::staged::abstract_half::AbstractHalf;
 use super::abstract_stage::{Abstract, AbstractValue};
 use crate::bytecode::OperandRef;
 use super::abstract_word::{AbstractCond, AbstractWord};
@@ -204,8 +204,10 @@ impl AbstractFrame {
     /// stage binds it.
     pub(super) fn operand_in(&mut self, stage: &mut Abstract, operand: Operand) -> Option<Slot> {
         match operand.decode()? {
-            OperandRef::Local(slot) => Some(self.local_read(stage, slot)),
-            _ => self.operand_slot(operand),
+            OperandRef::Local(slot) => Some(self.local(stage, slot)),
+            OperandRef::Register { .. } |
+            OperandRef::Constant { .. } |
+            OperandRef::Field { .. } => self.operand_slot(operand),
         }
     }
 
@@ -282,8 +284,8 @@ fn int_type(value: AbstractValue) -> Type {
     Type::int(super::abstract_stage::int_range(value))
 }
 
-impl Frame<Abstract> for AbstractFrame {
-    fn this_value(&mut self, _stage: &mut Abstract) -> Option<(AbstractValue, Type)> {
+impl<T: AbstractHalf> Frame<T> for AbstractFrame {
+    fn this_value(&mut self, _stage: &mut T) -> Option<(AbstractValue, Type)> {
         Some((self.this.value, self.this.ty))
     }
     type Fact = Type;
@@ -298,10 +300,10 @@ impl Frame<Abstract> for AbstractFrame {
     fn refine(&mut self, register: Register, ty: Type, edge: Edge) {
         self.refinements.push((register, ty, edge));
     }
-    fn read(&mut self, _stage: &mut Abstract, register: Register) -> AbstractValue {
+    fn read(&mut self, _stage: &mut T, register: Register) -> AbstractValue {
         self.slot(register).value
     }
-    fn tagged(&mut self, _stage: &mut Abstract, register: Register) -> AbstractValue {
+    fn tagged(&mut self, _stage: &mut T, register: Register) -> AbstractValue {
         let slot = self.slot(register);
         self.tagged = Some(slot);
         slot.value
@@ -310,11 +312,12 @@ impl Frame<Abstract> for AbstractFrame {
     /// remains unknown to reads, and the closure has no residual storage.
     fn set_function_name(
         &mut self,
-        stage: &mut Abstract,
+        stage: &mut T,
         function: AbstractValue,
         _name: u32,
         _site: u16,
     ) -> Option<()> {
+        let stage = stage.abstract_half();
         let slot = self.tagged_slot(function);
         super::abstract_program::closure(stage, slot)?;
         self.effect = Some(Effect::Virtual);
@@ -322,51 +325,56 @@ impl Frame<Abstract> for AbstractFrame {
     }
     fn capture_slot(
         &mut self,
-        stage: &mut Abstract,
+        stage: &mut T,
         depth: u16,
         slot: u16,
         _root: bool,
     ) -> Option<(AbstractValue, Type)> {
+        let stage = stage.abstract_half();
         super::abstract_bindings::read_capture(self, stage, (depth, slot))
     }
     fn store_capture(
         &mut self,
-        stage: &mut Abstract,
+        stage: &mut T,
         depth: u16,
         slot: u16,
         value: AbstractValue,
         _fact: Type,
     ) -> Option<()> {
+        let stage = stage.abstract_half();
         self.capture_store(stage, (depth, slot), value)
     }
     fn load_local(
         &mut self,
-        stage: &mut Abstract,
+        stage: &mut T,
         slot: u16,
         _miss: Option<()>,
     ) -> Option<(AbstractValue, Type)> {
-        let read = self.local_read(stage, slot);
+        let stage = stage.abstract_half();
+        let read = self.local(stage, slot);
         self.time_copy(stage, read);
         Some((read.value, read.ty))
     }
     fn store_local(
         &mut self,
-        stage: &mut Abstract,
+        stage: &mut T,
         slot: u16,
         value: AbstractValue,
         _miss: Option<()>,
     ) -> bool {
+        let stage = stage.abstract_half();
         self.local_store(stage, slot, value);
         true
     }
     /// A write inside an arm the stage did not decide may not happen: it joins the old value.
     fn write(
         &mut self,
-        stage: &mut Abstract,
+        stage: &mut T,
         register: Register,
         value: AbstractValue,
         fact: Type,
     ) {
+        let stage = stage.abstract_half();
         let ty = match fact.int_range() {
             Some(_) => int_type(value),
             None => fact,
@@ -389,7 +397,8 @@ impl Frame<Abstract> for AbstractFrame {
             self.slots[at] = written;
         }
     }
-    fn move_register(&mut self, stage: &mut Abstract, to: Register, from: Register) -> AbstractValue {
+    fn move_register(&mut self, stage: &mut T, to: Register, from: Register) -> AbstractValue {
+        let stage = stage.abstract_half();
         let slot = self.slot(from);
         self.time_copy(stage, slot);
         if to != from {
@@ -398,19 +407,21 @@ impl Frame<Abstract> for AbstractFrame {
         }
         slot.value
     }
-    fn this(&mut self, _stage: &mut Abstract) -> AbstractValue {
+    fn this(&mut self, _stage: &mut T) -> AbstractValue {
         self.this.value
     }
-    fn define_this(&mut self, stage: &mut Abstract, destination: Register, this: AbstractValue) {
+    fn define_this(&mut self, stage: &mut T, destination: Register, this: AbstractValue) {
+        let stage = stage.abstract_half();
         let ty = self.this.ty;
         self.write(stage, destination, this, ty);
     }
-    fn constant(&mut self, _stage: &mut Abstract, constant: Constant) -> (AbstractValue, Type) {
+    fn constant(&mut self, _stage: &mut T, constant: Constant) -> (AbstractValue, Type) {
         constant_word(constant)
     }
     /// An int32's truthiness is whether it is not 0; a binary64's whether it is neither 0 nor NaN;
     /// any other register's is decided by its type where that decides it.
-    fn truthiness(&mut self, stage: &mut Abstract, register: Register) -> Option<AbstractCond> {
+    fn truthiness(&mut self, stage: &mut T, register: Register) -> Option<AbstractCond> {
+        let stage = stage.abstract_half();
         let slot = self.slot(register);
         if slot.ty.is_int32() {
             return Some(slot.value.word.low32().eq(AbstractWord::constant(0)).not());
@@ -431,17 +442,19 @@ impl Frame<Abstract> for AbstractFrame {
     }
     fn truthiness_under(
         &mut self,
-        stage: &mut Abstract,
+        stage: &mut T,
         register: Register,
         rule: super::TruthRule,
     ) -> Option<AbstractCond> {
+        let stage = stage.abstract_half();
         if rule == super::TruthRule::Coercive {
             return self.truthiness(stage, register);
         }
         Some(self.slot(register).presence())
     }
 
-    fn branch(&mut self, stage: &mut Abstract, condition: AbstractCond) -> AbstractControl {
+    fn branch(&mut self, stage: &mut T, condition: AbstractCond) -> AbstractControl {
+        let stage = stage.abstract_half();
         if let Some(pending) = stage.take_pending() {
             self.relation_edges(pending);
         }
@@ -450,26 +463,27 @@ impl Frame<Abstract> for AbstractFrame {
         }
         AbstractControl::Branch(condition)
     }
-    fn jump(&mut self, _stage: &mut Abstract) -> AbstractControl {
+    fn jump(&mut self, _stage: &mut T) -> AbstractControl {
         AbstractControl::Jump
     }
     fn branch_table(
         &mut self,
-        _stage: &mut Abstract,
+        _stage: &mut T,
         index: AbstractValue,
         entries: u32,
     ) -> Option<AbstractControl> {
         let range = int_type(index).int_range().unwrap_or(IntRange::FULL);
         Some(AbstractControl::Table(TableEntries::picked(range, entries)))
     }
-    fn boolean(&mut self, stage: &mut Abstract, condition: AbstractCond) -> (AbstractValue, Type) {
+    fn boolean(&mut self, stage: &mut T, condition: AbstractCond) -> (AbstractValue, Type) {
+        let stage = stage.abstract_half();
         let word = super::NumericStage::cond_word(stage, condition);
         (word, Type::language(crate::ValueType::Boolean))
     }
-    fn ret(&mut self, _stage: &mut Abstract, register: Register) -> Option<AbstractControl> {
+    fn ret(&mut self, _stage: &mut T, register: Register) -> Option<AbstractControl> {
         Some(AbstractControl::Return(register))
     }
-    fn raise(&mut self, _stage: &mut Abstract, source: Register) -> Option<AbstractControl> {
+    fn raise(&mut self, _stage: &mut T, source: Register) -> Option<AbstractControl> {
         Some(AbstractControl::Raise(source))
     }
 }

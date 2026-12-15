@@ -330,7 +330,7 @@ impl CallTarget {
             CalleeBinding::Identity(value) | CalleeBinding::Forwarded { callee: value, .. } => {
                 Some(value)
             }
-            _ => None,
+            CalleeBinding::Function => None,
         }
     }
 }

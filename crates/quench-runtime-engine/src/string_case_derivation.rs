@@ -129,12 +129,12 @@ pub(crate) fn specialize(
         records[pc].operand = LaneOperand {
             string_case_filter: filter,
         };
-        rewrite::draft(&mut records[pc], lane_row!(
+        rewrite::draft::<rewrite::Install>(&mut records[pc], lane_row!(
             generated_row;
             quench_runtime::bytecode::index::STRING_CASE_INDEX,
             super::super::ACC_NONE,
-            super::super::lane_frame::FLAG_CASE_FILTER, false
-        ), crate::dispatch_fast::rewrite::Why::INSTALL.rule());
+            super::super::lane_frame::FLAG_CASE_FILTER
+        ), rewrite::UNCONDITIONAL);
     }
     filters
 }

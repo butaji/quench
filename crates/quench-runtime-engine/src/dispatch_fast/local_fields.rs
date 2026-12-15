@@ -53,7 +53,7 @@ pub(super) fn bind_local_field_hint(cx: *mut LaneContext, ip: Ip, object: Value,
         lane_row!(generated_row;
             quench_runtime::bytecode::index::GET_FIELD,
             ACC_NONE,
-            LOCAL_FIELD_SITE, false
-        ), crate::dispatch_fast::rewrite::Why::INSTALL,
+            LOCAL_FIELD_SITE
+        ),
     );
 }

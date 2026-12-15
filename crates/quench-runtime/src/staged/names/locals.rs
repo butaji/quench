@@ -53,6 +53,8 @@ pub(super) fn by_host<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     step: LocalStep,
     (operand, destination): (Option<Register>, Option<Register>),
 ) -> Step<S::Word, F::Control> {
+    stage.heap_read();
+    stage.heap_write();
     let answer = frame.local_step(stage, step, operand);
     defining(stage, frame, answer, destination)
 }
@@ -65,6 +67,7 @@ pub(super) fn arguments_length<S: NumericStage + ArenaStage, F: NumericFrame<S>>
     destination: Register,
     slot: u16,
 ) -> Step<S::Word, F::Control> {
+    stage.heap_read();
     match frame.arguments_length(stage, slot) {
         Some(length) => defined(stage, frame, destination, Some(length)),
         None => by_host(
@@ -86,6 +89,7 @@ pub(super) fn argument_get<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     slot: u16,
 ) -> Step<S::Word, F::Control> {
     let word = frame.tagged(stage, index);
+    stage.heap_read();
     match frame.argument(stage, slot, word) {
         Some(read) => defined(stage, frame, destination, Some(read)),
         None => by_host(
@@ -106,6 +110,7 @@ pub(super) fn iterator_cleanup_push<S: NumericStage + ArenaStage, F: NumericFram
     iterator: Register,
     done: Register,
 ) -> Step<S::Word, F::Control> {
+    stage.call(CallKind::Helper);
     match frame.iterator_push(stage, iterator, done) {
         Some(()) => Step::Value(stage.constant(0)),
         None => Step::Unresolved,
@@ -119,6 +124,7 @@ pub(super) fn iterator_cleanup_pop<S: NumericStage + ArenaStage, F: NumericFrame
     stage: &mut S,
     frame: &mut F,
 ) -> Step<S::Word, F::Control> {
+    stage.call(CallKind::Helper);
     match frame.iterator_pop(stage) {
         Some(()) => Step::Value(stage.constant(0)),
         None => Step::Unresolved,
@@ -187,12 +193,15 @@ pub(super) fn store_environment<S: NumericStage + ArenaStage, F: NumericFrame<S>
     (source, slot, initialize): (Register, u16, bool),
     result: Option<Register>,
 ) -> Step<S::Word, F::Control> {
+    stage.allocate(AllocKind::Storage);
     #[cfg(not(stencil_build))]
+    stage.heap_read();
     if frame.environment_copy(stage, slot, source).is_some() {
         return Step::Value(copied_environment_store(stage, frame, source, result));
     }
     let value = frame.tagged(stage, source);
     // A window whose names resolve through its scope stores to the `with` object that has the local's name first.
+    stage.heap_write();
     if frame.scoped_local_store(stage, slot, value).is_some() {
         define_store_result(stage, frame, result, source, value);
         return Step::Value(value);
@@ -221,6 +230,8 @@ pub(super) fn for_in_next<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     destination: Register,
     state: Register,
 ) -> Step<S::Word, F::Control> {
+    stage.heap_read();
+    stage.allocate(AllocKind::Storage);
     match frame.for_in_next(stage, state) {
         Some((key, fact)) => {
             let exhausted = stage.eq_imm(key, Value::DELETED.to_bits());
@@ -243,7 +254,8 @@ pub(super) fn enumerated_get<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     destination: Register,
     [state, base, key]: [Register; 3],
 ) -> Step<S::Word, F::Control> {
-    if let Some(epoch) = frame.for_in_valid_flags(stage) {
+    stage.heap_read();
+    if let Some((arrays, objects, epoch)) = frame.heap_records(stage) {
         let (state_word, base_word, key_word) = (
             frame.tagged(stage, state),
             frame.tagged(stage, base),
@@ -261,6 +273,7 @@ pub(super) fn enumerated_get<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
             return Step::Value(value);
         }
     }
+    stage.heap_read();
     let answer = frame.enumerated_get(stage, base, key);
     defining(stage, frame, answer, Some(destination))
 }

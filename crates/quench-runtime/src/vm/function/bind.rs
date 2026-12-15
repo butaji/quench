@@ -4,6 +4,7 @@
 use quench_rows::ShapeId;
 
 use super::*;
+use quench_edge::ShapeId;
 
 /// SetFunctionLength's value for a bound function of a target whose `length` is
 /// `target_length`, past `bound_count` bound values: 0 for a non-number.

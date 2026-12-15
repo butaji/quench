@@ -4,6 +4,7 @@ use quench_rows::ShapeId;
 
 use super::super::{DEFAULT_PROPERTY_ATTRIBUTES, property_key::PropertyKey};
 use super::*;
+use quench_edge::ShapeId;
 
 /// The `source` text of `promoted_locals_preserve_order_and_survive_collection`.
 const PROMOTED_LOCALS_PRESERVE_ORDER_AND_SURVIVE_COLLECTION_SOURCE: &str = r#"

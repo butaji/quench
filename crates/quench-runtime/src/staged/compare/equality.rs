@@ -87,7 +87,11 @@ pub(super) fn boolean_word<S: NumericStage, F: ArithFrame<S>>(
     operand: Operand,
 ) -> Option<S::Word> {
     let condition = match operand.register_index() {
-        Some(register) => frame.truthiness(stage, register)?,
+        Some(register) => {
+            // ToBoolean of a heap value reads its cell (`Vm::truthy`, no guest code).
+            stage.heap_read();
+            frame.truthiness(stage, register)?
+        }
         None => {
             let value = frame.constant_operand(operand)?.as_bool()?;
             let word = stage.constant(u64::from(value));

@@ -51,7 +51,7 @@ impl Vm {
         p: &ResidualProgram,
         frame: &mut Frame,
         function: &crate::bytecode::Function,
-        context: CallContext,
+        context: CallOrigin,
         args: &[Value],
     ) -> Result<(), JsError> {
         self.bind_parameter_locals(frame, function, context, args);
@@ -83,7 +83,7 @@ impl Vm {
         &mut self,
         frame: &mut Frame,
         function: &crate::bytecode::Function,
-        context: CallContext,
+        context: CallOrigin,
         args: &[Value],
     ) {
         let fixed = function.fixed_parameters();
@@ -123,7 +123,7 @@ impl Vm {
         frame: &mut Frame,
         slot: u16,
         function: &crate::bytecode::Function,
-        context: CallContext,
+        context: CallOrigin,
         args: &[Value],
         forwards_arguments: bool,
     ) -> Result<(), JsError> {
@@ -216,7 +216,7 @@ impl Vm {
     pub fn activation_arguments_object(
         &mut self,
         function: &crate::bytecode::Function,
-        context: CallContext,
+        context: CallOrigin,
         args: &[Value],
     ) -> Result<Value, JsError> {
         if function.rest_alias {

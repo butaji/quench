@@ -5,6 +5,7 @@ use super::*;
 use crate::heap::PrivateBrand;
 use crate::vm::private_slots::refusals::PrivateAccess;
 use std::ops::ControlFlow;
+use quench_edge::ShapeId;
 
 mod chain_steps;
 mod function_reflection;
@@ -25,10 +26,10 @@ mod species_diagnostics;
 /// reads the slot. It reads no prototype, so it keeps the global epoch, which only the events
 /// every proof shares advance (a compaction, a collection reusing a prototype's record), rather
 /// than a chain's cell.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(PartialEq, Eq)]
 pub(super) struct SpeciesSlotProof {
     shape: ShapeId,
-    slot: SlotIndex,
+    slot: usize,
 }
 
 pub(super) enum DiagnosticProperty {

@@ -4,6 +4,7 @@ use quench_rows::ShapeId;
 
 use super::*;
 use crate::heap::ElementArena;
+use quench_edge::ShapeId;
 
 impl Heap {
     /// Return live JavaScript objects whose internal prototype chain contains `prototype`.

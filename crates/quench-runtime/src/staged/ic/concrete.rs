@@ -117,7 +117,7 @@ fn hinted_slot_word<S: ArenaStage>(
 }
 
 /// `concrete_own_field_hit` through a lane record's own-field hint, whose `hint` is a layout
-/// id (`Object::hint_shape`): one compare of the record's own word proves the exact shape and
+/// id (`Object::hint_layout`): one compare of the record's own word proves the exact shape and
 /// the storage form, which the id's entry then tells.
 ///
 /// A fixed `FORM` is the form of every hint a record of it holds: its handler is chosen from

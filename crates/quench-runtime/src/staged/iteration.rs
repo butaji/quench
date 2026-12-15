@@ -27,6 +27,8 @@ pub(crate) fn require_iterator_result<S: Stage, F: Frame<S>>(
     let object = value::is_kind(stage, word, value::Kind::DirectObject);
     let array = value::is_kind(stage, word, value::Kind::DirectArray);
     let record = stage.any(object, array);
+    // The object test of the other arm reads the word's heap cell.
+    stage.heap_read();
     match stage.choose_leaving(
         record,
         #[inline(always)]

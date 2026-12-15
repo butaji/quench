@@ -5,6 +5,18 @@ use crate::{
     code_dependencies::{DependentCode, SlotDependency},
     typed_ir::Type,
 };
+use quench_edge::ShapeId;
+use crate::code_dependencies::subscribe_stamps;
+
+/// Records `shape`'s departures on `reader`, as a publication does (`Heap::record_shape`).
+fn subscribe_shape(heap: &Heap, shape: u32, reader: &Rc<dyn DependentCode>) -> bool {
+    heap.record_shape(ShapeId::from_raw(shape)).is_some_and(|stamp| subscribe_stamps(&[stamp], reader))
+}
+
+/// Records a slot's observation on `reader` (`Heap::record_slot_observation`).
+fn subscribe_observation(heap: &Heap, dependency: SlotDependency, reader: &Rc<dyn DependentCode>) -> bool {
+    heap.record_slot_observation(dependency).is_some_and(|stamp| subscribe_stamps(&[stamp], reader))
+}
 
 #[test]
 fn shape_departures_retire_readers_through_each_storage_path() {
@@ -59,8 +71,8 @@ fn check_shape_departure(change: Change, inline: bool) {
     let (storage, values) = heap.initial_object_storage(1, &[Value::integer(1)], inline);
     let object = heap.alloc_object_with_storage(Value::NULL, storage, values);
     let reader = subscribe_publication_reader(&mut heap);
-    let unrelated: Rc<dyn DependentCode> = Rc::new(PublicationReader(std::cell::Cell::new(true), Default::default()));
-    assert!(heap.properties.subscribe_shape(2, &unrelated));
+    let unrelated: Rc<dyn DependentCode> = Rc::new(PublicationReader(std::cell::Cell::new(true)));
+    assert!(subscribe_shape(&heap, 2, &unrelated));
     // No departure: a repeated shape and storage descriptor preserve the
     // shape assumption (physical storage needs its own proof).
     heap.set_object_shape(object, 1);
@@ -84,16 +96,13 @@ fn check_shape_departure(change: Change, inline: bool) {
     );
 }
 
-struct PublicationReader(std::cell::Cell<bool>, std::cell::Cell<u64>);
+struct PublicationReader(std::cell::Cell<bool>);
 impl DependentCode for PublicationReader {
     fn is_published(&self) -> bool {
         self.0.get()
     }
     fn retire(&self) {
         self.0.set(false);
-    }
-    fn reader_id(&self) -> &std::cell::Cell<u64> {
-        &self.1
     }
 }
 #[derive(Clone, Copy, Debug)]
@@ -205,10 +214,10 @@ fn named_property_publication_retires_readers_for_every_record_family() {
 }
 
 fn subscribe_publication_reader(heap: &mut Heap) -> Rc<dyn DependentCode> {
-    let reader: Rc<dyn DependentCode> = Rc::new(PublicationReader(std::cell::Cell::new(true), Default::default()));
+    let reader: Rc<dyn DependentCode> = Rc::new(PublicationReader(std::cell::Cell::new(true)));
     assert!(heap.subscribe_slot(
         SlotDependency {
-            shape: 1,
+            shape: ShapeId::from_raw(1),
             slot: 0,
             ty: Type::INT32,
             layout: None,
@@ -242,8 +251,8 @@ fn check_held_write(prototype: bool) {
         let flag = Invalidation::default();
         let code = Rc::new(PublishedCode::with_invalidation(object, flag.clone()));
         let reader: Rc<dyn DependentCode> = code.clone();
-        assert!(crate::heap::subscribe_prototype_values(shape, &reader));
-        (object, flag, code)
+        assert!(subscribe_stamps(&[crate::heap::record_prototype_values(shape)], &reader));
+        (object, watch, flag, code)
     });
     let (object, flag, code) = holder;
     let layout = prototype.then(|| hold_layout(&heap, object));
@@ -284,24 +293,24 @@ fn an_unchanged_slot_cannot_republish_a_departed_referent_shape() {
     heap.alloc_object_with_properties(Value::NULL, 4, &[stable]);
     heap.track_slot_representations(&layouts);
     let dependency = SlotDependency {
-        shape: 1,
+        shape: ShapeId::from_raw(1),
         slot: 0,
-        ty: Type::direct_object(2),
+        ty: Type::direct_object(ShapeId::from_raw(2)),
         layout: heap.slot_layout(1, 0),
     };
     let reader: Rc<dyn DependentCode> = crate::code_dependencies::new_dependency();
-    assert!(heap.subscribe_slot_observation(dependency, &reader));
-    assert!(heap.subscribe_shape(2, &reader));
+    assert!(subscribe_observation(&heap, dependency, &reader));
+    assert!(subscribe_shape(&heap, 2, &reader));
     heap.set_object_shape(target, 3);
-    assert_eq!(heap.slot_type(4, 0), Type::direct_object(3));
+    assert_eq!(heap.slot_type(4, 0), Type::direct_object(ShapeId::from_raw(3)));
     assert!(!reader.is_published());
     let later: Rc<dyn DependentCode> = crate::code_dependencies::new_dependency();
-    assert!(!heap.subscribe_slot_observation(dependency, &later));
+    assert!(!subscribe_observation(&heap, dependency, &later));
     assert_eq!(heap.slot_type(1, 0), Type::DIRECT_OBJECT_FAMILY);
     assert_eq!(heap.slot_layout(1, 0), None);
     assert_eq!(heap.unrepresented_slots(), 0);
     heap.track_slot_representations(&layouts);
-    assert_eq!(heap.slot_type(1, 0), Type::direct_object(3));
+    assert_eq!(heap.slot_type(1, 0), Type::direct_object(ShapeId::from_raw(3)));
     assert_eq!(heap.unrepresented_slots(), 0);
 }
 
@@ -316,21 +325,21 @@ fn a_prototype_relink_revokes_only_the_referent_layout() {
     heap.mark_prototype(parent);
     heap.track_slot_representations(&layouts);
     let original = SlotDependency {
-        shape: 1,
+        shape: ShapeId::from_raw(1),
         slot: 0,
-        ty: Type::direct_object(2),
+        ty: Type::direct_object(ShapeId::from_raw(2)),
         layout: heap.slot_layout(1, 0),
     };
     assert!(original.layout.is_some());
     let reader: Rc<dyn DependentCode> = crate::code_dependencies::new_dependency();
-    assert!(heap.subscribe_slot_observation(original, &reader));
-    assert!(heap.subscribe_shape(2, &reader));
+    assert!(subscribe_observation(&heap, original, &reader));
+    assert!(subscribe_shape(&heap, 2, &reader));
     heap.object_mutation(target).unwrap().set_prototype(parent);
     assert!(!reader.is_published());
     assert_eq!(heap.slot_type(1, 0), original.ty);
     assert_eq!(heap.slot_layout(1, 0), None);
     let later: Rc<dyn DependentCode> = crate::code_dependencies::new_dependency();
-    assert!(!heap.subscribe_slot_observation(original, &later));
+    assert!(!subscribe_observation(&heap, original, &later));
     let current = SlotDependency { layout: None, ..original };
-    assert!(heap.subscribe_slot_observation(current, &later));
+    assert!(subscribe_observation(&heap, current, &later));
 }

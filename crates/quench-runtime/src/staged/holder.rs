@@ -1,7 +1,7 @@
 //! A method read through a prototype hint (`Vm::holder_hint_hit`) as a staged row: a receiver
 //! of one exact shape and prototype link reads the value the hint recorded. The guard word and
-//! value are per-site operands. The interpreter's row tests no watch: the hint's site rests on
-//! the prototype's shape, which a write retires at the write (`prototype_values::retire`, which the hint's record subscribes to).
+//! value are per-site operands; the hint's dependency on the prototype's values retires the code
+//! that holds it, so the row tests no watch.
 
 /// The row is defined with the inline caches' ops (`IcOp::Held`), whose home is `ic`.
 #[cfg(not(stencil_build))]
@@ -62,7 +62,7 @@ mod tests {
         let record = heap.object(object).unwrap();
         let guard = record.guard_word();
         let header = crate::heap::layouts::word(guard as u32);
-        assert_eq!(guard as u32, record.hint_shape());
+        assert_eq!(guard as u32, record.hint_layout().raw());
         assert_eq!(
             header as u32 & !crate::staged::ic::FORM_BITS,
             record.exact_shape()
@@ -101,7 +101,7 @@ mod tests {
         let run = |guard, value| {
             let mut stage = crate::staged::trace::Trace::default();
             let record = stage.constant(0);
-            holder_read(&mut stage, &Reached::bare(record), guard, value, ());
+            holder_read(&mut stage, record, guard, value, ());
             (stage.ops, stage.holes)
         };
         let (first, holes) = run(3, 7);

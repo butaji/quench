@@ -3,7 +3,9 @@
 
 use crate::algebra::{Algebra, CostOf, TraceOf, map};
 use crate::effects::{CallSig, Control, EffectSet, Pure, Reads, Writes};
+use crate::epoch::{Next, Start};
 use crate::region::FunctionId;
+use crate::reorder::swap;
 use crate::row::RowRef;
 use crate::testing::{Table, leaf, project};
 use crate::trace::{Step, Trace};
@@ -21,7 +23,7 @@ fn samples() -> Vec<Combinator> {
         Combinator::kernel(0, 10, leaf(3)),
         Combinator::branch(Test::Pure, leaf(1), leaf(3)),
         Combinator::loop_(Trip::Fixed(3), leaf(4)),
-        Combinator::call(FunctionId(1)),
+        Combinator::call(FunctionId::from_raw(1)),
         Combinator::seq(leaf(4), leaf(3)),
     ]
 }
@@ -98,7 +100,7 @@ impl Algebra for Run {
         Box::new(move |word| (0..trip.estimate()).fold(word, |word, _| body(word)))
     }
     fn call(&mut self, function: FunctionId) -> Self::Code {
-        let callee = function.0 as u64;
+        let callee = function.raw() as u64;
         Box::new(move |word| word ^ callee)
     }
 }
@@ -195,7 +197,7 @@ fn a_kernel_is_one_loop_step_and_a_call_one_opaque_step() {
     let kernel = Combinator::kernel(0, 10, body).trace(&Table);
     let loop_effects = Effects::WRITES_HEAP.join(Effects::READS_HEAP).join(Effects::CONTROL);
     assert_eq!(kernel.steps(), &[Step::Loop(loop_effects)]);
-    let call = Combinator::call(FunctionId(1)).trace(&Table);
+    let call = Combinator::call(FunctionId::from_raw(1)).trace(&Table);
     assert!(matches!(call.steps(), [Step::Opaque(_)]));
 }
 
@@ -233,13 +235,15 @@ fn a_fixed_loop_is_its_body_in_sequence() {
 }
 
 #[test]
-fn a_term_admitted_at_its_signature_only() {
+fn a_term_admitted_at_its_signature_and_epoch_only() {
     assert!(Term::<Pure>::leaf(RowRef::new(4, 0), &Table).is_none());
+    assert!(Term::<Reads>::leaf(RowRef::new(3, 0), &Table).is_none(), "a store moves the epoch");
+    assert!(Term::<Writes, Start, Next<Start>>::moving_leaf(RowRef::new(4, 0), &Table).is_none());
     let read = Term::<Reads>::leaf(RowRef::new(4, 0), &Table).expect("a read is within Reads");
-    let write = Term::<Writes>::leaf(RowRef::new(3, 0), &Table).expect("a write is within Writes");
+    let write = Term::<Writes, Start, Next<Start>>::moving_leaf(RowRef::new(3, 0), &Table).expect("a write moves");
     let both = read.seq(write);
     assert_eq!(both.into_combinator().effects(&Table), Effects::READS_HEAP | Effects::WRITES_HEAP);
-    let call = Term::<CallSig>::call(FunctionId(1));
+    let call = Term::<CallSig, Start, Next<Start>>::call(FunctionId::from_raw(1));
     assert_eq!(call.into_combinator().effects(&Table), CallSig::EFFECTS);
     let looped = Term::<Reads>::leaf(RowRef::new(4, 0), &Table).map(|body| Term::loop_(Trip::Fixed(2), body));
     assert_eq!(looped.expect("loop").into_combinator().effects(&Table), Effects::READS_HEAP | Effects::CONTROL);
@@ -247,18 +251,31 @@ fn a_term_admitted_at_its_signature_only() {
 }
 
 #[test]
-fn certify_refuses_a_guard_exit_and_keeps_statuses_and_misses() {
-    use crate::projection::{Exits, ResidualExits, certify};
-    struct Counted(Exits);
-    impl ResidualExits for Counted {
-        fn exits(&self) -> Exits {
-            self.0
-        }
+fn a_swap_exists_for_epoch_keeping_commuting_signatures() {
+    let pure = Term::<Pure>::leaf(RowRef::new(1, 0), &Table).expect("a pure row");
+    let read = Term::<Reads>::leaf(RowRef::new(4, 0), &Table).expect("a read");
+    let swapped = swap(read, pure);
+    assert_eq!(swapped.into_combinator().effects(&Table), Effects::READS_HEAP);
+    let again = Term::<Reads>::leaf(RowRef::new(4, 0), &Table).expect("a read");
+    let read_again = Term::<Reads>::leaf(RowRef::new(4, 0), &Table).expect("a read");
+    assert_eq!(swap(again, read_again).into_combinator().effects(&Table), Effects::READS_HEAP);
+}
+
+#[test]
+fn the_typed_swap_agrees_with_commutes_with() {
+    assert!(Pure::EFFECTS.commutes_with(Writes::EFFECTS));
+    assert!(Reads::EFFECTS.commutes_with(Pure::EFFECTS));
+    assert!(Reads::EFFECTS.commutes_with(Reads::EFFECTS));
+    assert!(!Reads::EFFECTS.commutes_with(Writes::EFFECTS));
+}
+
+#[test]
+fn classify_keeps_a_residual_exact_only_without_exits() {
+    use crate::residual::{Either, ExitClass, Residual, ResidualExit};
+    assert!(matches!(Residual::classify((), Vec::new()), Either::Left(_)));
+    for class in [ExitClass::Guard, ExitClass::Status, ExitClass::Miss] {
+        assert!(matches!(Residual::classify((), vec![ResidualExit::new(class)]), Either::Right(_)));
     }
-    let kept = Exits { guards: 0, statuses: 2, misses: 3 };
-    assert!(certify(Counted(kept)).is_ok());
-    let open = Exits { guards: 1, statuses: 0, misses: 0 };
-    assert_eq!(certify(Counted(open)).err(), Some(open));
 }
 
 #[test]

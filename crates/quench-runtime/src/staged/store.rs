@@ -289,30 +289,7 @@ fn staged_own_store(
 }
 
 #[cfg(not(stencil_build))]
-/// The type a store of a value of exact class `class` at `slot` of `shape` writes it under: the
-/// slot's recorded type where the value's class is within the recorded class (one class
-/// compare, the store's proof), else `Type::ANY`. An int32 value's class is its exact type, so
-/// it is `Type::INT32` whatever wider type the slot records: the narrow encoder then takes its
-/// integer arm alone (`narrow::narrow_form`).
-#[inline(always)]
-pub(crate) fn recorded_fact(
-    heap: &crate::heap::Heap,
-    shape: ShapeId,
-    slot: u16,
-    class: &Proven<SlotClass>,
-) -> Type {
-    let recorded = heap.slot_type(shape, usize::from(slot));
-    if !SlotType::from_type(recorded).edge_class().contains(class.fact()) {
-        Type::ANY
-    } else if class.fact() == SlotClass(slot_class::INT32) {
-        Type::INT32
-    } else {
-        recorded
-    }
-}
-
-#[cfg(not(stencil_build))]
-/// `concrete_own_store` of a hinted store. A hinted store's layout id (`Object::hint_shape`)
+/// `concrete_own_store` of a hinted store. A hinted store's layout id (`Object::hint_layout`)
 /// names the shape and the form: one compare of the record's own word, then the form the id's
 /// entry tells picks the arm, as `own_store` does for a hint, without its second compare.
 ///

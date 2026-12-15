@@ -3,6 +3,7 @@
 use quench_rows::ShapeId;
 
 use super::*;
+use quench_edge::ShapeId;
 
 impl Heap {
     #[inline]
@@ -150,7 +151,7 @@ impl Heap {
             )
         }
     }
-    /// `own_field_hit` through a lane record's own-field hint (`Object::hint_shape`): `None`
+    /// `own_field_hit` through a lane record's own-field hint (`Object::hint_layout`): `None`
     /// on another exact shape or storage form.
     /// # Safety
     /// As for `own_field_hit`.

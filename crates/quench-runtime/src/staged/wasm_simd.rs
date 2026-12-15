@@ -70,7 +70,49 @@ impl Simd {
     pub(crate) fn operand(self, instruction: WideInstruction) -> u16 {
         match self {
             Self::Load | Self::Store => instruction.c(),
-            _ => instruction.b(),
+            Operation::Move { .. } | Operation::LoadConst { .. } |
+            Operation::LoadLocalPlain { .. } | Operation::StoreLocalPlain { .. } |
+            Operation::LoadLocalChecked { .. } | Operation::StoreLocalChecked { .. } |
+            Operation::InitializeLocal { .. } | Operation::Jump { .. } |
+            Operation::JumpIf { .. } | Operation::LoadThis { .. } | Operation::LoadCallee { .. } |
+            Operation::Number { .. } | Operation::RequireObjectCoercible { .. } |
+            Operation::RequireIteratorResult { .. } | Operation::LogicalNot { .. } |
+            Operation::TypeofIndex { .. } | Operation::TypeofTest { .. } |
+            Operation::TypeofString { .. } | Operation::IndexWrite { .. } |
+            Operation::AddSite { .. } | Operation::NamingSite { .. } |
+            Operation::InstanceOf { .. } | Operation::DirectArray { .. } |
+            Operation::ArrayLength { .. } | Operation::TypedLength { .. } |
+            Operation::ArrayAppend { .. } | Operation::Allocate { .. } |
+            Operation::SuperConstArrayObject2 { .. } | Operation::DefineElement { .. } |
+            Operation::Safepoint { .. } | Operation::GuardIdentity { .. } |
+            Operation::GuardRealm { .. } | Operation::GuardDeclared { .. } |
+            Operation::GuardPrototype { .. } | Operation::GuardShape { .. } |
+            Operation::GuardStores { .. } | Operation::BackEdge { .. } |
+            Operation::IndexSetHelper { .. } | Operation::LoadName { .. } |
+            Operation::Void { .. } | Operation::Unary { .. } | Operation::PropertyKey { .. } |
+            Operation::Equality { .. } | Operation::Binary { .. } |
+            Operation::LoadEnvLocal { .. } | Operation::StoreEnvLocal { .. } |
+            Operation::ArgumentsLength { .. } | Operation::ArgumentGet { .. } |
+            Operation::CloneEnv { .. } | Operation::GlobalTypeof { .. } |
+            Operation::SetFunctionName { .. } | Operation::GlobalWrite { .. } |
+            Operation::GlobalLexicalLoad { .. } | Operation::GlobalLexicalStore { .. } |
+            Operation::Protocol { .. } | Operation::ForInNext { .. } |
+            Operation::EnumeratedGet { .. } | Operation::FieldStoreMiss { .. } |
+            Operation::IteratorCleanupPush { .. } | Operation::IteratorCleanupPop { .. } |
+            Operation::StringCaseIndex { .. } | Operation::Suspend { .. } |
+            Operation::Nop { .. } | Operation::GetField { .. } | Operation::SetField { .. } |
+            Operation::StoreField { .. } | Operation::FieldGetHost { .. } |
+            Operation::FieldAdd { .. } | Operation::Delete { .. } |
+            Operation::IndexGetHost { .. } | Operation::Call { .. } |
+            Operation::SpreadCall { .. } | Operation::SuperCall { .. } |
+            Operation::Return { .. } | Operation::Throw { .. } | Operation::ElementRead { .. } |
+            Operation::ElementReadOperand { .. } | Operation::IncDecLocal { .. } |
+            Operation::ElementWrite { .. } | Operation::LoadCapture { .. } |
+            Operation::StoreCapture { .. } | Operation::CompareJump { .. } |
+            Operation::WasmFloat { .. } | Operation::WasmInt { .. } | Operation::WasmJump { .. } |
+            Operation::BranchTable { .. } | Operation::WasmState { .. } |
+            Operation::WasmAccess { .. } | Operation::WasmVector { .. } |
+            Operation::Prologue { .. } | Operation::BodyEntry { .. } => instruction.b(),
         }
     }
 
@@ -82,7 +124,49 @@ impl Simd {
                 field == InstructionField::C
                     && SimdKernel::of(selector).is_some_and(|(kernel, _)| kernel.right.is_none())
             }
-            _ => false,
+            Operation::Move { .. } | Operation::LoadConst { .. } |
+            Operation::LoadLocalPlain { .. } | Operation::StoreLocalPlain { .. } |
+            Operation::LoadLocalChecked { .. } | Operation::StoreLocalChecked { .. } |
+            Operation::InitializeLocal { .. } | Operation::Jump { .. } |
+            Operation::JumpIf { .. } | Operation::LoadThis { .. } | Operation::LoadCallee { .. } |
+            Operation::Number { .. } | Operation::RequireObjectCoercible { .. } |
+            Operation::RequireIteratorResult { .. } | Operation::LogicalNot { .. } |
+            Operation::TypeofIndex { .. } | Operation::TypeofTest { .. } |
+            Operation::TypeofString { .. } | Operation::IndexWrite { .. } |
+            Operation::AddSite { .. } | Operation::NamingSite { .. } |
+            Operation::InstanceOf { .. } | Operation::DirectArray { .. } |
+            Operation::ArrayLength { .. } | Operation::TypedLength { .. } |
+            Operation::ArrayAppend { .. } | Operation::Allocate { .. } |
+            Operation::SuperConstArrayObject2 { .. } | Operation::DefineElement { .. } |
+            Operation::Safepoint { .. } | Operation::GuardIdentity { .. } |
+            Operation::GuardRealm { .. } | Operation::GuardDeclared { .. } |
+            Operation::GuardPrototype { .. } | Operation::GuardShape { .. } |
+            Operation::GuardStores { .. } | Operation::BackEdge { .. } |
+            Operation::IndexSetHelper { .. } | Operation::LoadName { .. } |
+            Operation::Void { .. } | Operation::Unary { .. } | Operation::PropertyKey { .. } |
+            Operation::Equality { .. } | Operation::Binary { .. } |
+            Operation::LoadEnvLocal { .. } | Operation::StoreEnvLocal { .. } |
+            Operation::ArgumentsLength { .. } | Operation::ArgumentGet { .. } |
+            Operation::CloneEnv { .. } | Operation::GlobalTypeof { .. } |
+            Operation::SetFunctionName { .. } | Operation::GlobalWrite { .. } |
+            Operation::GlobalLexicalLoad { .. } | Operation::GlobalLexicalStore { .. } |
+            Operation::Protocol { .. } | Operation::ForInNext { .. } |
+            Operation::EnumeratedGet { .. } | Operation::FieldStoreMiss { .. } |
+            Operation::IteratorCleanupPush { .. } | Operation::IteratorCleanupPop { .. } |
+            Operation::StringCaseIndex { .. } | Operation::Suspend { .. } |
+            Operation::Nop { .. } | Operation::GetField { .. } | Operation::SetField { .. } |
+            Operation::StoreField { .. } | Operation::FieldGetHost { .. } |
+            Operation::FieldAdd { .. } | Operation::Delete { .. } |
+            Operation::IndexGetHost { .. } | Operation::Call { .. } |
+            Operation::SpreadCall { .. } | Operation::SuperCall { .. } |
+            Operation::Return { .. } | Operation::Throw { .. } | Operation::ElementRead { .. } |
+            Operation::ElementReadOperand { .. } | Operation::IncDecLocal { .. } |
+            Operation::ElementWrite { .. } | Operation::LoadCapture { .. } |
+            Operation::StoreCapture { .. } | Operation::CompareJump { .. } |
+            Operation::WasmFloat { .. } | Operation::WasmInt { .. } | Operation::WasmJump { .. } |
+            Operation::BranchTable { .. } | Operation::WasmState { .. } |
+            Operation::WasmAccess { .. } | Operation::WasmVector { .. } |
+            Operation::Prologue { .. } | Operation::BodyEntry { .. } => false,
         }
     }
 }
@@ -99,7 +183,7 @@ pub mod operation {
     use crate::staged::register_frame::WasmRep;
     use crate::staged::wasm_simd_concrete::ConcreteSimd;
     use crate::staged::wasm_simd_rules::{Native, WasmSimd, native_of, simd};
-    use crate::staged::{Concrete, Constant, DecodeContext, Fields, Operation, Step, WasmFrame};
+    use crate::staged::{AllocKind, Concrete, Constant, DecodeContext, Fields, Operation, Stage, Step, WasmFrame};
     use crate::wasm::simd::SimdKernel;
 
     /// A Wasm vector operation on the lane's registers: a SIMD operator on its operands, or a byte
@@ -272,6 +356,7 @@ pub mod operation {
         destination: Register,
         bits: u128,
     ) -> Step<u64, F::Control> {
+        stage.allocate(AllocKind::Storage);
         match frame.set_vector(stage, destination, bits.to_le_bytes()) {
             Some(word) => Step::Value(word),
             None => Step::Unresolved,

@@ -9,6 +9,7 @@ use quench_rows::ShapeId;
 
 use super::*;
 use crate::snapshot::{SnapshotError, SnapshotResult};
+use quench_edge::ShapeId;
 
 /// The deletes and descriptor edits of an owned dictionary that make a shape of their own.
 const SHAPE_MAKING_EDITS: u8 = 8;
@@ -82,6 +83,7 @@ pub(in crate::vm) fn rebuild_owned_dictionary(
     old_accessors: &[ShapeAccessors],
     old_shape: ShapeId,
     shapes: &mut Vec<Shape>,
+    ids: &mut ShapeMint,
     accessors: &mut Vec<ShapeAccessors>,
     parent: ShapeId,
 ) -> Option<ShapeId> {
@@ -94,15 +96,16 @@ pub(in crate::vm) fn rebuild_owned_dictionary(
         facts_with(shapes[parent.index()].facts, &slots),
         Box::new(ShapeLookupIndex::from_slots(&slots)),
     );
+    let id = ids.mint();
     shapes.push(owned_dictionary_shape(parent, facts, slots.len(), index));
-    let id = u32::try_from(shapes.len() - 1).expect("object shape table exhausted");
-    Some(ShapeId::from_word(id))
+    Some(id)
 }
 
 /// Every owned dictionary's slots, for a snapshot.
 pub(in crate::vm) fn owned_dictionaries(shapes: &[Shape]) -> Vec<(ShapeId, Vec<SlotEntry>)> {
-    (0..shapes.len() as u32)
-        .map(ShapeId::from_word)
+    // The table's entries are its ids: each index is the dense id the table minted it.
+    (0..shapes.len())
+        .map(|index| ShapeId::from_raw(index as u32))
         .filter_map(|id| Some((id, owned_slots(shapes, id)?)))
         .collect()
 }
@@ -295,18 +298,17 @@ impl Vm {
         let parent = provenance::metadata_transitions(&self.shapes, shape)
             .collect::<Vec<_>>()
             .into_iter()
-            .fold(ShapeId::from_word(0), |parent, transition| {
+            .fold(ROOT_SHAPE, |parent, transition| {
                 self.append_cached_shape_transition(parent, transition)
             });
-        let packed_shape = ShapeId::from_word(
-            u32::try_from(self.shapes.len()).expect("object shape table exhausted"),
-        );
+        let packed_shape = self.shape_ids.mint();
         let child = owned_dictionary_shape(
             parent,
             self.shapes[shape.index()].facts,
             values.len(),
             index,
         );
+        debug_assert_eq!(packed_shape.index(), self.shapes.len());
         self.shapes.push(child);
         self.heap.register_property_shape(
             packed_shape,

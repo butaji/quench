@@ -10,7 +10,7 @@ use quench_runtime::wasm::simd::SimdKernel;
 mod lanes;
 
 #[derive(Clone, Copy)]
-enum Admitted {
+enum VectorAdmission {
     /// A SIMD operator: its row where it yields a vector; the kernel plans the bank and the
     /// operands, and an i32 result is computed by `Step::Lanes`.
     Simd {
@@ -191,7 +191,7 @@ impl Builder<'_> {
     }
 
     /// Whether the registers `a`, `b` and `c` lie in the bank and `admitted` reads no boxed scalar.
-    fn admits(&self, admitted: Admitted, a: u16, b: u16, c: u16) -> bool {
+    fn admits(&self, admitted: VectorAdmission, a: u16, b: u16, c: u16) -> bool {
         let in_bank = [a, b, c]
             .into_iter()
             .all(|register| usize::from(register) < BANK_REGISTERS);
@@ -243,10 +243,10 @@ impl Builder<'_> {
 
     /// Whether `admitted` reads a scalar register of `b` or `c` that the bank holds, which would
     /// need it boxed mid-run.
-    fn reads_boxed_scalar(&self, admitted: Admitted, b: u16, c: u16) -> bool {
+    fn reads_boxed_scalar(&self, admitted: VectorAdmission, b: u16, c: u16) -> bool {
         // A scalar read of a register the bank holds would need it boxed mid-run.
         let scalar_reads: &[u16] = match admitted {
-            Admitted::Simd { kernel, .. } => {
+            VectorAdmission::Simd { kernel, .. } => {
                 match (is_vector(kernel.left), kernel.right.map(is_vector)) {
                     (false, Some(false)) => &[b, c],
                     (false, _) => &[b],
@@ -254,14 +254,14 @@ impl Builder<'_> {
                     (true, _) => &[],
                 }
             }
-            Admitted::I32 {
+            VectorAdmission::I32 {
                 immediate: None, ..
             } => &[b, c],
-            Admitted::I32 {
+            VectorAdmission::I32 {
                 immediate: Some(_), ..
             }
-            | Admitted::Address { .. } => &[b],
-            Admitted::Load | Admitted::Store => &[c],
+            | VectorAdmission::Address { .. } => &[b],
+            VectorAdmission::Load | VectorAdmission::Store => &[c],
             _ => &[],
         };
         scalar_reads.iter().any(|&register| self.in_bank(register))

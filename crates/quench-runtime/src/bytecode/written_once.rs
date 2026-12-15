@@ -48,9 +48,8 @@ impl RootSlotWrites {
 /// Whether `instruction` may run guest code (a call, a getter, a resumption), or a throw that
 /// enters a handler placed past a store, whose code may run guest code before that store runs.
 fn runs_guest_code(instruction: WideInstruction) -> bool {
-    let effect = instruction.op().effect();
-    effect.contains(Effects::CALLS_JS)
-        || effect.contains(Effects::MAY_THROW.union(Effects::CONTROL))
+    let effect = crate::staged::op_summary::effects_of_op(instruction.op());
+    effect.contains(Effects::CALLS_JS) || (effect.contains(Effects::MAY_THROW) && effect.contains(Effects::CONTROL))
 }
 
 /// Whether `op`, which addresses a local slot, only reads it.

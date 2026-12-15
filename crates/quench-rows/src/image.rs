@@ -158,7 +158,7 @@ impl RowImage {
                 self.op_at(LEAF_OP_SHIFT),
                 self.0 >> LEAF_FORM_SHIFT,
             )),
-            _ => None,
+            None | Some(Shape::Named | Shape::Edge | Shape::Kernel | Shape::Pair | Shape::Chain | Shape::Guard) => None,
         }
     }
     /// A guard's opcode, fact and form.
@@ -169,14 +169,14 @@ impl RowImage {
                 ((self.0 >> GUARD_FACT_SHIFT) & FACT_MASK) as u32,
                 self.0 >> GUARD_FORM_SHIFT,
             )),
-            _ => None,
+            None | Some(Shape::Named | Shape::Edge | Shape::Kernel | Shape::Leaf | Shape::Pair | Shape::Chain) => None,
         }
     }
     /// A pair's two opcodes.
     pub const fn as_pair(self) -> Option<(u16, u16)> {
         match self.shape() {
             Some(Shape::Pair) => Some((self.op_at(BODY_SHIFT), self.op_at(BODY_SHIFT + OP_BITS))),
-            _ => None,
+            None | Some(Shape::Named | Shape::Edge | Shape::Kernel | Shape::Leaf | Shape::Chain | Shape::Guard) => None,
         }
     }
     /// A chain's links (`NO_OP` past its end).
@@ -191,7 +191,7 @@ impl RowImage {
                 }
                 Some(links)
             }
-            _ => None,
+            None | Some(Shape::Named | Shape::Edge | Shape::Kernel | Shape::Leaf | Shape::Pair | Shape::Guard) => None,
         }
     }
 

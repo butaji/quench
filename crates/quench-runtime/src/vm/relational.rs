@@ -2,6 +2,7 @@ use quench_rows::ShapeId;
 
 use crate::heap::ProtoLink;
 use std::cmp::Ordering;
+use quench_edge::ShapeId;
 
 impl Vm {
     pub(super) fn compare_relational(

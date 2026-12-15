@@ -7,6 +7,7 @@ use crate::aot_image::{
     self, AotImage,
     live::{self, LiveImage},
 };
+use quench_edge::ShapeId;
 #[allow(unused_imports)]
 use crate::compiled_ext_traits::*;
 use quench_runtime::compile::aot_facts::AotFacts;
@@ -137,7 +138,7 @@ fn holder_dependencies(
         .collect();
     keys.sort_unstable();
     keys.dedup();
-    let mut shapes: Vec<u32> = keys
+    let mut shapes: Vec<ShapeId> = keys
         .into_iter()
         .filter_map(|key| aot_image::symbols::holder_constant(image, vm, key))
         .map(|(shape, _, _)| shape)

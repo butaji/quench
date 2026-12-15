@@ -4,10 +4,8 @@
 
 use quench_edge::Lattice;
 use super::super::abstract_stage::{AbstractValue, int_value};
-use super::{Constant, Constants, Slot};
-use crate::bytecode::{Operand, WideInstruction};
-use crate::staged::DecodeContext;
-use crate::typed_ir::{IntRange, Reals, Type};
+use super::{Constant, Slot};
+use crate::typed_ir::{IntRange, Reals, Type, TypeOfValue};
 
 impl Slot {
     /// Integer evidence can come from the language type or a binary64

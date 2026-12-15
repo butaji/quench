@@ -130,7 +130,10 @@ impl Abstract {
         let bindings = self.bindings();
         match bindings.bodies[index as usize].activation {
             Activation::Entry => true,
-            Activation::Direct((caller, _)) => bindings.once.contains(caller as usize),
+            Activation::Direct(_) => {
+                self.watch(Location::Activation(owner));
+                true
+            }
             Activation::Unseen | Activation::Repeated => false,
         }
     }

@@ -3,6 +3,7 @@
 use quench_rows::ShapeId;
 
 use super::*;
+use quench_edge::ShapeId;
 use quench_rows::Lattice;
 use quench_edge::{Proven, SlotClass, class_of};
 
@@ -25,17 +26,17 @@ impl ValueArena {
     }
 
     pub(crate) fn register_shape(&mut self, shape: ShapeId, length: usize) {
-        deps::retire(space::SHAPE, shape.word());
-        assert!(shape.word() < SHAPE_LIMIT, "object shape table exhausted");
+        deps::retire(space::SHAPE, shape.raw());
+        assert!(shape.raw() < SHAPE_LIMIT, "object shape table exhausted");
         assert!(
             length <= u32::MAX as usize,
             "object has too many properties"
         );
-        let shape = shape.index();
-        if self.shape_lengths.len() <= shape {
-            self.shape_lengths.resize(shape + 1, 0);
+        let index = shape.index();
+        if self.shape_lengths.len() <= index {
+            self.shape_lengths.resize(index + 1, 0);
         }
-        self.shape_lengths[shape] = length as u32;
+        self.shape_lengths[index] = length as u32;
     }
 
     pub(crate) fn reset_shapes(&mut self) {
@@ -72,7 +73,7 @@ impl ValueArena {
             self.owner_types.resize(index + 1, SlotType::None);
             self.owner_referents.resize(index + 1, Referent::Unseen);
         }
-        deps::retire(space::SLOT, shape.word());
+        deps::retire(space::SLOT, shape.raw());
         self.owner_types[index] = SlotType::None;
         self.owner_referents[index] = Referent::Unseen;
         self.owner_epoch += 1;
@@ -92,7 +93,7 @@ impl ValueArena {
         // heap never registered at that length) lends no owners, and the child owns its slots.
         let covered = parent.filter(|(parent, parent_length)| {
             self.shape_chains
-                .get(parent.index())
+                .getparent.index()
                 .is_some_and(|base| *base as usize + parent_length <= self.chain_owners.len())
         });
         match covered {
@@ -200,7 +201,7 @@ impl ValueArena {
     pub(crate) fn slot_observation(&self, shape: ShapeId, slot: usize) -> SlotObservation {
         let owner = self.slot_owner(shape, slot).index();
         let referent = match self.owner_referents[owner] {
-            Referent::Layout { shape: id, .. } | Referent::Shape(id)
+            Referent::Layouts { shape: id, .. } | Referent::Shape(id)
                 if self.departed_shapes.contains(id.index()) => Referent::Mixed,
             held => held,
         };
@@ -231,17 +232,11 @@ impl ValueArena {
         })
     }
 
-    /// Observe the next departure from this shape, not the contents of its slots.
-    /// The caller must establish its target-shape assumption before subscribing.
-    pub(crate) fn subscribe_shape(
-        &mut self,
-        shape: ShapeId,
-        code: &std::rc::Rc<dyn crate::code_dependencies::DependentCode>,
-    ) -> bool {
-        if shape.index() >= self.shape_lengths.len() {
-            return false;
-        }
-        deps::subscribe(space::SHAPE, shape.word(), code)
+    /// The stamp that observes the next departure from this shape, not the contents of its slots; `None` where the
+    /// table holds no such shape. The caller must establish its target-shape assumption before recording it.
+    pub(crate) fn record_shape(&self, shape: ShapeId) -> Option<quench_rows::Stamp> {
+        (shape.index() < self.shape_lengths.len())
+            .then(|| deps::current_stamp(quench_rows::Dep::owner(space::SHAPE, shape.raw())))
     }
 
     #[inline(always)]
@@ -288,7 +283,7 @@ impl ValueArena {
     #[inline(never)]
     pub(super) fn widen_owner(&mut self, owner: ShapeId, class: SlotType, referent: Referent) -> bool {
         self.owner_epoch += 1;
-        deps::retire(space::SLOT, owner.word());
+        deps::retire(space::SLOT, owner.raw());
         self.owner_types[owner.index()] = class;
         self.owner_referents[owner.index()] = referent;
         true
@@ -360,7 +355,7 @@ impl ValueArena {
     /// added property, extras) says nothing of the shape's values and leaves it narrowable.
     pub(crate) fn keep_shape_wide(&mut self, vector: ValueVec) {
         self.widened_shapes
-            .insert_growing(vector.auxiliary() as usize);
+            .insert_growing(vector.shape().index());
     }
 
     /// `widen` for a value without a narrow form (`keep_shape_wide`).

@@ -11,7 +11,10 @@
 
 use std::marker::PhantomData;
 
-/// The guard rows of the staged tier (`quench-runtime`'s `staged/guard.rs`), one per row.
+use quench_edge::{Proven, SiteFact};
+
+/// The kinds a residual may assume: the guard rows of the staged tier (`quench-runtime`'s `staged/guard.rs`), and `Int32`,
+/// the fact that a site's integer result is an int32 (`SiteFact::Range`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GuardKind {
     Identity,
@@ -23,6 +26,9 @@ pub enum GuardKind {
     Shape,
     Stores,
     BackEdge,
+    Int32,
+    IntKind,
+    Operands,
 }
 
 mod sealed {
@@ -71,7 +77,7 @@ macro_rules! guard_kinds {
     };
 }
 
-guard_kinds!(Identity, SameWord, Live, Realm, Declared, Prototype, Shape, Stores, BackEdge);
+guard_kinds!(Identity, SameWord, Live, Realm, Declared, Prototype, Shape, Stores, BackEdge, Int32, IntKind, Operands);
 
 /// `$k` lacks from every set whose head is one of the other kinds, and whose rest lacks it too.
 macro_rules! lacks_past {
@@ -82,15 +88,67 @@ macro_rules! lacks_past {
     };
 }
 
-lacks_past!(Identity: SameWord, Live, Realm, Declared, Prototype, Shape, Stores, BackEdge);
-lacks_past!(SameWord: Identity, Live, Realm, Declared, Prototype, Shape, Stores, BackEdge);
-lacks_past!(Live: Identity, SameWord, Realm, Declared, Prototype, Shape, Stores, BackEdge);
-lacks_past!(Realm: Identity, SameWord, Live, Declared, Prototype, Shape, Stores, BackEdge);
-lacks_past!(Declared: Identity, SameWord, Live, Realm, Prototype, Shape, Stores, BackEdge);
-lacks_past!(Prototype: Identity, SameWord, Live, Realm, Declared, Shape, Stores, BackEdge);
-lacks_past!(Shape: Identity, SameWord, Live, Realm, Declared, Prototype, Stores, BackEdge);
-lacks_past!(Stores: Identity, SameWord, Live, Realm, Declared, Prototype, Shape, BackEdge);
-lacks_past!(BackEdge: Identity, SameWord, Live, Realm, Declared, Prototype, Shape, Stores);
+lacks_past!(Identity: SameWord, Live, Realm, Declared, Prototype, Shape, Stores, BackEdge, Int32, IntKind, Operands);
+lacks_past!(SameWord: Identity, Live, Realm, Declared, Prototype, Shape, Stores, BackEdge, Int32, IntKind, Operands);
+lacks_past!(Live: Identity, SameWord, Realm, Declared, Prototype, Shape, Stores, BackEdge, Int32, IntKind, Operands);
+lacks_past!(Realm: Identity, SameWord, Live, Declared, Prototype, Shape, Stores, BackEdge, Int32, IntKind, Operands);
+lacks_past!(Declared: Identity, SameWord, Live, Realm, Prototype, Shape, Stores, BackEdge, Int32, IntKind, Operands);
+lacks_past!(Prototype: Identity, SameWord, Live, Realm, Declared, Shape, Stores, BackEdge, Int32, IntKind, Operands);
+lacks_past!(Shape: Identity, SameWord, Live, Realm, Declared, Prototype, Stores, BackEdge, Int32, IntKind, Operands);
+lacks_past!(Stores: Identity, SameWord, Live, Realm, Declared, Prototype, Shape, BackEdge, Int32, IntKind, Operands);
+lacks_past!(BackEdge: Identity, SameWord, Live, Realm, Declared, Prototype, Shape, Stores, Int32, IntKind, Operands);
+lacks_past!(Int32: Identity, SameWord, Live, Realm, Declared, Prototype, Shape, Stores, BackEdge, IntKind, Operands);
+lacks_past!(Operands: Identity, SameWord, Live, Realm, Declared, Prototype, Shape, Stores, BackEdge, IntKind, Int32);
+lacks_past!(IntKind: Identity, SameWord, Live, Realm, Declared, Prototype, Shape, Stores, BackEdge, Int32, Operands);
+
+/// A kind an edge's site fact establishes: the fact's shape decides it (`admits`), so only a proof of that fact yields
+/// the kind.
+pub trait Establishes: Guard {
+    fn admits(fact: SiteFact) -> bool;
+}
+
+impl Establishes for Shape {
+    fn admits(fact: SiteFact) -> bool {
+        matches!(fact, SiteFact::Shape(_))
+    }
+}
+
+impl Establishes for Operands {
+    fn admits(fact: SiteFact) -> bool {
+        matches!(fact, SiteFact::Operands(_))
+    }
+}
+
+impl Establishes for IntKind {
+    fn admits(fact: SiteFact) -> bool {
+        matches!(fact, SiteFact::IntKinds(_))
+    }
+}
+
+impl Establishes for Int32 {
+    fn admits(fact: SiteFact) -> bool {
+        matches!(fact, SiteFact::Range { signed: true, bits: 32 })
+    }
+}
+
+/// A set of kinds that proofs establish. `discharge` is the only way to an `Assumes<Self>`: each kind needs a proven
+/// site fact that admits it, else there is no token and a rewrite needing the set does not run.
+pub trait Discharge: FactSet {
+    fn discharge(proofs: &[Proven<SiteFact>]) -> Option<Assumes<Self>>;
+}
+
+impl Discharge for Nil {
+    fn discharge(_proofs: &[Proven<SiteFact>]) -> Option<Assumes<Nil>> {
+        Some(Assumes::NONE)
+    }
+}
+
+impl<K: Establishes, T: Discharge> Discharge for Cons<K, T> {
+    fn discharge(proofs: &[Proven<SiteFact>]) -> Option<Assumes<Self>> {
+        let rest = T::discharge(proofs)?;
+        proofs.iter().any(|proof| K::admits(*proof.fact())).then(|| rest.assume::<K>())
+    }
+}
 
 /// The facts a residual assumes, as a type: `S` is the set of guard kinds its code does not check.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -102,8 +160,8 @@ impl Assumes<Nil> {
 }
 
 impl<S: FactSet> Assumes<S> {
-    /// The residual that also assumes `K`, a fact an edge proved.
-    pub fn assume<K: Guard>(self) -> Assumes<Cons<K, S>> {
+    /// The residual that also assumes `K`. Private: only `Discharge` adds a kind, from a proof that admits it.
+    fn assume<K: Guard>(self) -> Assumes<Cons<K, S>> {
         Assumes(PhantomData)
     }
 

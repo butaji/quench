@@ -6,6 +6,7 @@ use quench_rows::ShapeId;
 use super::steady::{ExecStart, exec_finish, exec_start_int};
 use super::*;
 use crate::code_dependencies::IntactFuse;
+use quench_edge::ShapeId;
 
 impl Vm {
     /// `steady_regexp_call` of a flat ASCII subject searched in place, decided in one look at

@@ -3,6 +3,7 @@
 use quench_rows::ShapeId;
 
 use super::*;
+use quench_edge::ShapeId;
 
 impl Heap {
     /// `alloc_object` of `Object::with_property_storage`, with the object's extras taken from the arena.

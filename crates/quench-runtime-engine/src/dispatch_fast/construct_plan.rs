@@ -3,6 +3,7 @@ use quench_rows::{ShapeId, SlotIndex};
 
 use super::*;
 use quench_runtime::staged::plan_fields::{FieldClass, field_value};
+use quench_edge::ShapeId;
 pub(crate) mod adds;
 pub(crate) mod nested;
 #[path = "construct_plan/planned.rs"]
@@ -406,7 +407,7 @@ fn publish_construct_plan(
     mut plan: ConstructPlan,
     this: Value,
     source_shape: ShapeId,
-    layout: (u32, SlotIndex),
+    layout: (ShapeId, usize),
 ) {
     plan.callee_layout = layout;
     plan.shape = vm

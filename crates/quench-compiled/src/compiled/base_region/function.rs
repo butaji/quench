@@ -25,6 +25,7 @@ use quench_runtime::bitset::BitSet;
 use quench_runtime::bytecode::Function;
 use quench_runtime::tier_surface::GlobalFact;
 use quench_runtime::vm::pinned::Pinned;
+use quench_edge::{ShapeId, LayoutId};
 
 pub mod calls;
 pub mod planning;
@@ -73,7 +74,7 @@ pub struct Body {
     pub slot_types: Box<[quench_runtime::code_dependencies::SlotDependency]>,
     /// The exact shapes of the objects its typed object reads hold (`globals::held_object_shapes`): a departure of one
     /// retires the body (`StableFacts::shapes`).
-    pub shapes: Box<[u32]>,
+    pub shapes: Box<[ShapeId]>,
     /// Where a run that left a loop region at a PC re-enters it (`resume`); none for a body.
     pub resumes: ResumeTable,
     /// The registers its rows name past the function's own: its inlined callees' windows and the scratch of its
@@ -108,9 +109,8 @@ pub struct Body {
     pub entry: quench_runtime::vm::engine_types::FrameFacts,
     /// The code offset of a loop region's proven entry, past its shape checks (`link::region_proven_offset`).
     pub proven_entry: Option<usize>,
-    /// The Dep of each call site observation its plans keyed by, which its publication subscribes: a widened
-    /// observation retires the body (`StableFacts::arguments`).
-    pub arguments: Box<[quench_rows::Dep]>,
+    /// The exit census of the body's classified residual (`link::certify_exits`): the exits the installed code keeps.
+    pub certificate: quench_rows::residual::Certificate,
 }
 
 #[path = "function/body_facts.rs"]
@@ -187,11 +187,11 @@ pub struct BodySpec<'a> {
 pub struct ClassProto {
     pub register: quench_runtime::bytecode::Register,
     pub param: usize,
-    pub shape: u32,
+    pub shape: ShapeId,
     pub link: u32,
     pub holder: u32,
     pub members: Vec<(quench_runtime::bytecode::Atom, u64)>,
-    pub layout: Option<u32>,
+    pub layout: Option<LayoutId>,
 }
 
 /// A loop-invariant receiver and the exact shape its field accesses saw at the region's entry: the entry checks the shape
@@ -204,8 +204,8 @@ pub struct ShapeProto {
     pub register: quench_runtime::bytecode::Register,
     /// The parameter the receiver is, where it is one (`None` for a loop's receiver).
     pub param: Option<usize>,
-    pub shape: u32,
-    pub layout: Option<u32>,
+    pub shape: ShapeId,
+    pub layout: Option<LayoutId>,
 }
 
 /// The body of the function `spec` names that `region` spans, over the callees its call sites
@@ -349,7 +349,7 @@ fn entry_facts(
     // A body proves the realm it was compiled in at its entry, whatever it folds: a program shared by
     // realms enters it only in that one, so a realm switch need not retire it (`LaneMethod::realm_bound`).
     let realm = (ctx.ending == Ending::Body || !stitched.frames.is_empty())
-        .then_some(spec.realm)
+        .then_some(spec.realm.as_ref().map(RealmProof::share))
         .flatten()
         .or_else(|| held_realm(decoded));
     let relies = BitSet::from_fn(decoded.len(), |row| decoded[row].relies);

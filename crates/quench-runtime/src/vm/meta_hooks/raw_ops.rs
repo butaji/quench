@@ -6,6 +6,7 @@ use super::super::property_key::PropertyKey;
 use super::super::*;
 use crate::bytecode::{KeyClass, KeyRule, KeyType};
 use crate::heap::{NormalizedKey, normalize_value_key};
+use quench_edge::ShapeId;
 
 const MAX_DENSE_GAP: usize = 16;
 

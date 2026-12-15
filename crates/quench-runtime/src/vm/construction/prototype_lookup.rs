@@ -3,6 +3,7 @@
 use quench_rows::{ShapeId, SlotIndex};
 
 use super::*;
+use quench_edge::ShapeId;
 
 impl Vm {
     /// `Get(constructor, "prototype")` of GetPrototypeFromConstructor: an own data property
@@ -74,7 +75,7 @@ impl Vm {
 
     /// `constructor`'s own shape and the slot of its own data `prototype` there, for a shape
     /// that fixes both (not a dictionary) once `own_function_prototype_data` has found it.
-    pub fn function_prototype_layout(&self, constructor: Value) -> Option<(ShapeId, SlotIndex)> {
+    pub fn function_prototype_layout(&self, constructor: Value) -> Option<(ShapeId, usize)> {
         let shape = self.heap.function(constructor)?.object.shape();
         if self.shape_is_dictionary(shape) {
             return None;

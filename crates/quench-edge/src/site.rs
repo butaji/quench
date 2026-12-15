@@ -65,8 +65,11 @@ pub enum SiteFact {
     /// The storage form the site's receiver was seen in (a row family's form index: flat, inline, behind extras):
     /// a quickened field row's fact.
     Form(u16),
-    /// The arguments of a call: the kinds its arguments were seen to hold (`ArgFactBits`).
-    Args(ArgFactBits),
+    /// The site's operands that the int32 solve proves int32, one bit per operand (bit 0 the left, bit 1 the right):
+    /// a proven operator or comparison row's fact.
+    IntKinds(u16),
+    /// The site's program text is decoded: the one fact a structural row (no operand or receiver seen) rests on.
+    Decoded,
 }
 
 /// What an edge observed at a site, for a fact to be checked against.
@@ -77,7 +80,8 @@ pub enum Observed {
     Target(u32),
     Int(i32),
     Form(u16),
-    Args(ArgFactBits),
+    IntKinds(u16),
+    Decoded,
 }
 
 impl Sealed for SiteFact {}
@@ -87,11 +91,13 @@ impl Fact for SiteFact {
 }
 
 impl Holds for SiteFact {
-    fn holds(self, seen: &Observed) -> bool {
-        match self {
+    fn holds(&self, seen: &Observed) -> bool {
+        match *self {
+            SiteFact::Decoded => matches!(*seen, Observed::Decoded),
             SiteFact::Shape(fact) => matches!(*seen, Observed::Shape(seen) if fact == seen),
             SiteFact::Target(fact) => matches!(*seen, Observed::Target(seen) if fact == seen),
             SiteFact::Form(fact) => matches!(*seen, Observed::Form(seen) if fact == seen),
+            SiteFact::IntKinds(fact) => matches!(*seen, Observed::IntKinds(seen) if fact & seen == fact),
             SiteFact::Operands(fact) => matches!(*seen, Observed::Operands(seen) if fact & seen == seen),
             SiteFact::Range { signed, bits } => {
                 matches!(*seen, Observed::Int(seen) if fits(i64::from(seen), signed, bits))
@@ -122,17 +128,8 @@ const OPERANDS: u32 = 1;
 const TARGET: u32 = 2;
 const RANGE: u32 = 3;
 const FORM: u32 = 4;
-const ARGS: u32 = 5;
-
-/// The payload of an argument fact: its Number bits, then its int32 bits above them. A bit past `ARG_SLOTS` has no id.
-const fn args_payload(bits: ArgFactBits) -> u32 {
-    let slots = ARG_SLOTS as u32;
-    if (bits.numbers | bits.int32s) >> slots != 0 {
-        u32::MAX
-    } else {
-        bits.numbers | bits.int32s << slots
-    }
-}
+const INT_KINDS: u32 = 5;
+const DECODED: u32 = 6;
 
 impl SiteFact {
     /// The fact as one word, the id a `Proof` and `Facts::holds` name it by: kind in the top two bits, payload below.
@@ -144,8 +141,27 @@ impl SiteFact {
             SiteFact::Target(target) => (TARGET, target),
             SiteFact::Range { signed, bits } => (RANGE, (signed as u32) << u8::BITS | bits as u32),
             SiteFact::Form(form) => (FORM, form as u32),
-            SiteFact::Args(bits) => (ARGS, args_payload(bits)),
+            SiteFact::IntKinds(kinds) => (INT_KINDS, kinds as u32),
+            SiteFact::Decoded => (DECODED, 0),
         };
         if payload < 1 << PAYLOAD { Some(kind << PAYLOAD | payload) } else { None }
+    }
+
+    /// The fact an id names: the exact inverse of `id`, so an id the algebra or an image carries decodes to the one
+    /// fact a proof holds.
+    pub fn from_id(id: u32) -> Option<Self> {
+        let (kind, payload) = (id >> PAYLOAD, id & ((1 << PAYLOAD) - 1));
+        Some(match kind {
+            SHAPE => SiteFact::Shape(payload),
+            OPERANDS => SiteFact::Operands(u16::try_from(payload).ok()?),
+            TARGET => SiteFact::Target(payload),
+            RANGE if payload >> (u8::BITS + 1) == 0 => {
+                SiteFact::Range { signed: payload >> u8::BITS == 1, bits: payload as u8 }
+            }
+            FORM => SiteFact::Form(u16::try_from(payload).ok()?),
+            INT_KINDS => SiteFact::IntKinds(u16::try_from(payload).ok()?),
+            DECODED if payload == 0 => SiteFact::Decoded,
+            _ => return None,
+        })
     }
 }

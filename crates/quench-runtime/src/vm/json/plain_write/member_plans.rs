@@ -5,7 +5,7 @@
 use quench_rows::ShapeId;
 
 use super::*;
-use crate::vm::cache_dependents::HeldCache;
+use quench_edge::ShapeId;
 
 impl Vm {
     /// The members of `value`'s (shape, prototype), derived on the first object of it: its

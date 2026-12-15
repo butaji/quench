@@ -3,6 +3,8 @@
 use quench_rows::{ShapeId, SlotIndex};
 
 use super::*;
+use quench_edge::LayoutId;
+use quench_edge::ShapeId;
 
 #[derive(Clone, Copy, PartialEq, Eq)] // AUDIT(TOD-2541 #71c) open work order (do it, then delete this comment; never delete it unfixed): Measure this AoS against column-per-field, then split it into one column per field if the measurement wins.
 pub struct FieldCache {
@@ -28,9 +30,9 @@ impl FieldCache {
 
     /// The entry of an own data field at `slot` of receivers of exact shape `receiver`.
     #[inline(always)]
-    pub const fn own(receiver: ShapeId, slot: SlotIndex) -> Self {
+    pub const fn own(receiver: ShapeId, slot: u16) -> Self {
         Self {
-            receiver: receiver.word(),
+            receiver: receiver.raw(),
             holder: NO_FIELD_HOLDER,
             slot,
             holder_id: NO_FIELD_HOLDER_LAYOUT,
@@ -87,7 +89,7 @@ pub(in crate::vm) struct AccessorFieldCache {
     pub(in crate::vm) receiver: u32,
     /// The receiver's layout id (`Object::layout_id`): its shape and prototype in one word,
     /// which an ordinary receiver's hit compares instead of each.
-    pub(in crate::vm) layout: u32,
+    pub(in crate::vm) layout: LayoutId,
     /// The receiver's prototype, where the chain to `holder` starts.
     pub(in crate::vm) prototype: Value,
     /// The prototype holding the accessor, or `OWN_ACCESSOR` for the receiver itself, whose

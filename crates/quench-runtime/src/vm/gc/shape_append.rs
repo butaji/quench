@@ -3,6 +3,7 @@
 use quench_rows::ShapeId;
 
 use super::*;
+use quench_edge::ShapeId;
 
 impl ParallelShapeTrace<'_> {
     // Called once per marked object: a shape already seen with no owned roots to add is the

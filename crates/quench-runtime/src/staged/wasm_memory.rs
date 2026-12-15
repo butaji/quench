@@ -14,7 +14,7 @@ use super::wasm_machine::{ConcreteBytes, ConcreteMemory};
 #[cfg(not(stencil_build))]
 use crate::WasmValue;
 #[cfg(not(stencil_build))]
-use crate::bytecode::{Class, Op, WideInstruction};
+use crate::bytecode::{Op, WasmMemoryRoute, WideInstruction};
 use crate::wasm::V128_BYTES;
 use crate::wasm::conversion::ScalarConversionOperator;
 use crate::wasm::integer::I64BinaryOperator as Binary;
@@ -171,12 +171,23 @@ impl Memory {
         if let Some(store) = MemoryStore::from_direct_op(op) {
             return Some(Self::Store(Access::of_store(store)));
         }
-        match op.class() {
-            Class::WasmMemorySize => Some(Self::Size),
-            Class::WasmMemoryGrow => Some(Self::Grow),
-            Class::WasmMemoryFill => Some(Self::Fill),
-            Class::WasmMemoryCopy => Some(Self::Copy),
-            _ => None,
+        match op.wasm_memory_route() {
+            WasmMemoryRoute::WasmMemorySize => Some(Self::Size),
+            WasmMemoryRoute::WasmMemoryGrow => Some(Self::Grow),
+            WasmMemoryRoute::WasmMemoryFill => Some(Self::Fill),
+            WasmMemoryRoute::WasmMemoryCopy => Some(Self::Copy),
+            WasmMemoryRoute::None | WasmMemoryRoute::WasmI32Load | WasmMemoryRoute::WasmI64Load |
+            WasmMemoryRoute::WasmF32Load | WasmMemoryRoute::WasmF64Load |
+            WasmMemoryRoute::WasmI32Load8S | WasmMemoryRoute::WasmI32Load8U |
+            WasmMemoryRoute::WasmI32Load16S | WasmMemoryRoute::WasmI32Load16U |
+            WasmMemoryRoute::WasmI64Load8S | WasmMemoryRoute::WasmI64Load8U |
+            WasmMemoryRoute::WasmI64Load16S | WasmMemoryRoute::WasmI64Load16U |
+            WasmMemoryRoute::WasmI64Load32S | WasmMemoryRoute::WasmI64Load32U |
+            WasmMemoryRoute::WasmI32Store | WasmMemoryRoute::WasmI64Store |
+            WasmMemoryRoute::WasmF32Store | WasmMemoryRoute::WasmF64Store |
+            WasmMemoryRoute::WasmI32Store8 | WasmMemoryRoute::WasmI32Store16 |
+            WasmMemoryRoute::WasmI64Store8 | WasmMemoryRoute::WasmI64Store16 |
+            WasmMemoryRoute::WasmI64Store32 => None,
         }
     }
 
@@ -441,51 +452,4 @@ impl Memory {
             }
         }
     }
-}
-
-// Scalar memory32 accesses with a static offset have one opcode each. The access semantics
-// remain the MemoryLoad/MemoryStore rules above; the opcode only names the operator so dispatch
-// needs no selector decode.
-#[cfg(not(stencil_build))]
-macro_rules! direct_accesses {
-    ($kind:ty; $($name:ident => $op:ident;)+) => {
-        impl $kind {
-            pub(crate) const fn direct_op(self) -> Option<crate::bytecode::Op> {
-                match self { $(Self::$name => Some(crate::bytecode::Op::$op),)+ #[allow(unreachable_patterns)] _ => None }
-            }
-            #[inline(always)]
-            pub const fn from_direct_op(op: crate::bytecode::Op) -> Option<Self> {
-                match op { $(crate::bytecode::Op::$op => Some(Self::$name),)+ _ => None }
-            }
-        }
-    }
-}
-#[cfg(not(stencil_build))]
-direct_accesses! { crate::wasm::memory::MemoryLoad;
-    I32Load => WasmI32Load;
-    I64Load => WasmI64Load;
-    F32Load => WasmF32Load;
-    F64Load => WasmF64Load;
-    I32Load8S => WasmI32Load8S;
-    I32Load8U => WasmI32Load8U;
-    I32Load16S => WasmI32Load16S;
-    I32Load16U => WasmI32Load16U;
-    I64Load8S => WasmI64Load8S;
-    I64Load8U => WasmI64Load8U;
-    I64Load16S => WasmI64Load16S;
-    I64Load16U => WasmI64Load16U;
-    I64Load32S => WasmI64Load32S;
-    I64Load32U => WasmI64Load32U;
-}
-#[cfg(not(stencil_build))]
-direct_accesses! { crate::wasm::memory::MemoryStore;
-    I32Store => WasmI32Store;
-    I64Store => WasmI64Store;
-    F32Store => WasmF32Store;
-    F64Store => WasmF64Store;
-    I32Store8 => WasmI32Store8;
-    I32Store16 => WasmI32Store16;
-    I64Store8 => WasmI64Store8;
-    I64Store16 => WasmI64Store16;
-    I64Store32 => WasmI64Store32;
 }

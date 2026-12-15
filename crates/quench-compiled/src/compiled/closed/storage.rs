@@ -1,13 +1,13 @@
-//! Storage is laid out from the solve's facts (`StorageFacts`), independently of instruction encoding. The solver decides
-//! which cell, field and element keeps a word and in which representation; this module only places those words in memory.
-//! A site has one contiguous run of fields in property order, then its elements. Captured slots and fields share the same
-//! packing rule.
-use super::{CellWrite, Rep, SlotAt, closed_code, ir};
-use quench_runtime::staged::lifetime::{ProofTable};
-use quench_facts::held::{ConstantKind, StoredProof, StoredValue};
-use quench_runtime::staged::closed_numbers::{Absent, absent_bytes, absent_number_bits};
-use quench_runtime::staged::error_class::{CLASS_WORD, ErrorClass, MESSAGE_WORD, RECORD_WORDS};
-use quench_runtime::staged::proofs::{EnvironmentCell, Site};
+//! Storage is derived from the solved effects, independently of instruction
+//! encoding. A site has one contiguous run of fields in property order.
+//! Captured slots and fields share the same packing rule.
+use quench_edge::Held;
+use quench_runtime::staged::closed_numbers::{Absent, NumberHeld, absent_bytes};
+use super::representation::{join, rep_of};
+use super::{Rep, SlotAt, closed_code, ir};
+use quench_runtime::staged::abstract_flow::Solved;
+use quench_runtime::staged::abstract_frame::{Access, Effect, Slot, Snapshot};
+use quench_runtime::staged::abstract_stage::{Abstract, Site};
 use quench_runtime::staged::sealed::{FIELD_BYTES, Held, Place};
 use quench_runtime::staged::storage_facts::{ErrorSite, SiteFacts, StorageFacts, held_of};
 use quench_runtime::bytecode::Atom;

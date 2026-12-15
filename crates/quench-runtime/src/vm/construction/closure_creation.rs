@@ -3,6 +3,7 @@
 use quench_rows::ShapeId;
 
 use super::*;
+use quench_edge::ShapeId;
 
 impl Vm {
     pub fn closure(&mut self, p: &ResidualProgram, id: u32, env: Value) -> Result<Value, JsError> {
@@ -286,7 +287,7 @@ impl Vm {
     }
 
     /// The shape of an object `closure_in_realm` just made.
-    pub(super) fn closure_shape(&self, object: Value) -> u32 {
+    pub(super) fn closure_shape(&self, object: Value) -> ShapeId {
         self.object_data(object)
             .expect("a new closure or prototype is an object")
             .shape()

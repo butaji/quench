@@ -1,6 +1,7 @@
 //! dispatch_fast: field sites.
 use super::*;
 use quench_runtime::vm::engine_types::LeafRow;
+use quench_edge::LayoutId;
 
 #[path = "field_sites/own_forms.rs"]
 mod own_forms;
@@ -148,7 +149,7 @@ pub(super) fn store_formed_handler<const OP: u16>(
 pub(crate) fn requicken_store_form<const OP: u16>(
     script: *mut LaneContext,
     ip: Ip,
-    layout: u32,
+    layout: LayoutId,
     in_row: bool,
 ) {
     if unsafe { vm(script) }
@@ -164,8 +165,8 @@ pub(crate) fn requicken_store_form<const OP: u16>(
     if !in_row && (form == EXTRAS_TAGGED_FORM_INDEX || form == HINTED_TAGGED_FORM_INDEX) {
         return;
     }
-    if let Some((handler, proof)) = crate::dispatch_fast::proof::sites::prove_store_form::<OP>(script, ip, form) {
-        requicken(script, ip, handler, crate::dispatch_fast::rewrite::Why::quicken(proof));
+    if let Some(handler) = store_formed_handler::<OP>(field_site_at(script, ip), form) {
+        requicken(script, ip, handler);
     }
 }
 
@@ -231,7 +232,7 @@ pub(crate) const fn nested_hop_forms(site: u8) -> [Form; 2] {
 /// The storage-form class of a nested hop whose layout id is `layout`: `0` a flat run, `1` packed
 /// inline values; `None` for another form, whose hop keeps `NESTED_SITE`'s `Form::Either`. Reads the
 /// hint's form through `own_form_index` at this requicken.
-pub(super) fn nested_hop_class(layout: u32) -> Option<usize> {
+pub(super) fn nested_hop_class(layout: LayoutId) -> Option<usize> {
     match own_form_index(Some(layout)) {
         PLAIN_TAGGED_FORM_INDEX => Some(0),
         INLINE_FORM_INDEX => Some(1),

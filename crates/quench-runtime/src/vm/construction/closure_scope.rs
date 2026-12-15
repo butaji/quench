@@ -2,6 +2,7 @@
 use quench_rows::ShapeId;
 
 use super::*;
+use quench_edge::ShapeId;
 
 /// What a closure of function `id` in `realm` is made of apart from its environment.
 struct ClosureParts {
@@ -21,7 +22,7 @@ struct ClosureParts {
 #[derive(Clone, Copy)]
 struct ClosureLayout {
     shape: ShapeId,
-    backlink: Option<ShapeId>,
+    backlink: Option<u32>,
 }
 
 impl Vm {
@@ -276,7 +277,7 @@ impl Vm {
         p: &ResidualProgram,
         plan: &crate::bytecode::FunctionHeader,
         parts: &ClosureParts,
-        constructor: Option<ShapeId>,
+        constructor: Option<u32>,
         shape: ShapeId,
     ) {
         if plan

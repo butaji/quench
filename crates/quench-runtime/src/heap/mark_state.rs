@@ -4,6 +4,7 @@
 use quench_rows::ShapeId;
 
 use super::*;
+use quench_edge::ShapeId;
 
 #[inline(always)]
 pub(super) fn mark_word_if_new(word: &AtomicU64, mask: u64) -> bool {
@@ -62,7 +63,7 @@ impl ParallelObjectRootTrace<'_> {
                 .seen_shapes
                 .get(shape.index() / u64::BITS as usize)
                 .is_some_and(|word| {
-                    word.load(Ordering::Relaxed) & (1_u64 << (shape % u64::BITS)) != 0
+                    word.load(Ordering::Relaxed) & (1_u64 << (shape.index() % u64::BITS as usize)) != 0
                 })
     }
 }

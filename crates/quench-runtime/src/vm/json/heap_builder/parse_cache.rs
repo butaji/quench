@@ -3,6 +3,7 @@
 use quench_rows::ShapeId;
 
 use super::*;
+use quench_edge::ShapeId;
 
 #[derive(Default)]
 pub(crate) struct JsonParseCache(pub(super) Option<Box<JsonParseState>>);

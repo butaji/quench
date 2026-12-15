@@ -142,7 +142,7 @@ fn late_callee_in_loops(
     if direct_callee_in_lane(vm, caller, function, 0, argc, *target).is_none() {
         return false;
     }
-    caller.respecialize();
+    caller.respecialize(unsafe { code_memo(cx) });
     let (pc, region) = (
         unsafe { pc_in_view(caller.records(), ip) } as u32,
         unsafe { (*cx).region_payload } != 0,
@@ -152,6 +152,7 @@ fn late_callee_in_loops(
         .iter()
         .filter(|site| region && (site.header..=site.backedge).contains(&pc))
         .fold(false, |left, site| {
-            site.tier.borrow_mut().late_callee(site.tiers) | left
+            // SAFETY: as `caller.respecialize`; each transition borrows the code memo alone.
+            site.tier.borrow_mut().late_callee(unsafe { code_memo(cx) }, site) | left
         })
 }

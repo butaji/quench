@@ -4,6 +4,7 @@ use quench_rows::ShapeId;
 
 use super::super::object_symbols::{PLAIN_COPY_INLINE_PROPERTIES, PropertyCopyKind};
 use super::super::*;
+use quench_edge::ShapeId;
 
 impl Vm {
     /// `Object.keys(object)` of a plain object whose shape lists its enumerable string keys
@@ -25,13 +26,13 @@ impl Vm {
     /// is no dictionary. A memo entry for that shape was made from such an object, so it
     /// answers for this one too.
     #[inline(always)]
-    fn enum_cache_shape(&self, object: Value) -> Option<u32> {
+    fn enum_cache_shape(&self, object: Value) -> Option<ShapeId> {
         self.enum_cache_shape_of(self.heap.object_record(object)?)
     }
 
     /// `enum_cache_shape` of the ordinary object record `data`, for a caller that holds it.
     #[inline(always)]
-    fn enum_cache_shape_of(&self, data: &Object) -> Option<u32> {
+    fn enum_cache_shape_of(&self, data: &Object) -> Option<ShapeId> {
         if data.has_exotic_access()
             || data.has_side_descriptors(&self.heap.extras_arena)
             || data.boxed_primitive(&self.heap.extras_arena).is_some()

@@ -7,6 +7,7 @@ use super::*;
 use crate::Engine;
 use crate::test_host::TestHost;
 use std::{cell::RefCell, rc::Rc};
+use quench_edge::ShapeId;
 
 /// Each case prints one line; the expected lines are Node 24's.
 const CASES: &str = r#"(function () {

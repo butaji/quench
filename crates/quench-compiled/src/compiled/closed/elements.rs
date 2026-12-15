@@ -1,4 +1,5 @@
 //! The heap answers of a closed frame: indexed element reads and stores (`ElementFrame`) and property reads (`PropertyFrame`).
+use quench_edge::Held;
 use super::frame::ClosedFrame;
 use super::*;
 

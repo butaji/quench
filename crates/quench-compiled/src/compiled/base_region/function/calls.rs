@@ -242,7 +242,13 @@ fn native_global(
             holder,
             ..
         } => (value, native, holder),
-        _ => return None,
+        GlobalRead::Constant(_)
+        | GlobalRead::Stable { .. }
+        | GlobalRead::Frozen { .. }
+        | GlobalRead::Slot(_)
+        | GlobalRead::Lexical(_)
+        | GlobalRead::Held(_)
+        | GlobalRead::Dynamic => return None,
     };
     Some((value, native, holder))
 }

@@ -3,6 +3,7 @@ use quench_rows::ShapeId;
 
 use super::{Type, TypeKind};
 use crate::{Value, ValueType};
+use quench_edge::ShapeId;
 use quench_rows::Lattice;
 use quench_edge::{SlotClass, class_of};
 
@@ -232,7 +233,7 @@ impl Lattice for Referent {
 /// `Mixed` once referents of different shapes join.
 ///
 /// A reader that relies on `Shape(S)` or `Layouts { shape: S, .. }` must also hold a shape-departure
-/// dependency on `S` (`subscribe_shape`): an object in the slot changing shape or layout is no store
+/// dependency on `S` (`record_shape`): an object in the slot changing shape or layout is no store
 /// into the slot. A reader that relies on a layout set (`SlotDependency::layout`) holds that dependency
 /// too, since a layout change keeps the shape (`Object::note_shape_layout_change`).
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -240,15 +241,15 @@ impl Lattice for Referent {
 pub enum Referent {
     /// No store has joined a referent yet.
     Unseen,
-    /// Every value is a direct object of this layout, whose shape is `shape`.
-    Layout { layout: u32, shape: ShapeId },
+    /// Every value is a direct object of one of `layouts`, whose shape is `shape`.
+    Layouts { layouts: LayoutSet, shape: ShapeId },
     Shape(ShapeId),
     Mixed,
 }
 
 impl Referent {
     /// The referent of `layouts` direct objects of `shape`: the shape alone where the layouts are `Many` (unknown).
-    fn with_layouts(layouts: LayoutSet, shape: u32) -> Self {
+    fn with_layouts(layouts: LayoutSet, shape: ShapeId) -> Self {
         match layouts {
             LayoutSet::Many => Self::Shape(shape),
             LayoutSet::Set { .. } => Self::Layouts { layouts, shape },

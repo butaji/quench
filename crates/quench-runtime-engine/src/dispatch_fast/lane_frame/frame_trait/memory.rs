@@ -13,7 +13,7 @@ const RETURN_IN_LANE: [fn(*mut LaneContext, Registers, Value) -> Option<Resumed>
     return_record_in_lane::<4>,
 ];
 
-impl<const ACC: u8> LaneFrame<ACC> {
+impl<const ACC: u8, const MODE: u8> LaneFrame<ACC, MODE> {
     #[inline(always)]
     pub(super) fn frame_scoped_name(
         &mut self,

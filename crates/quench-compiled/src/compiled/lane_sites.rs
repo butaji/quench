@@ -1,4 +1,5 @@
 //! What a lane unit's by-name loads read at compile time: the global scope's bindings.
+use quench_edge::Held;
 use super::*;
 #[quench_macros::test_visible]
 #[path = "lane_sites/code_flow.rs"]

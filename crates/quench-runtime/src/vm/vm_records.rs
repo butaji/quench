@@ -3,6 +3,7 @@
 use quench_rows::ShapeId;
 
 use super::*;
+use quench_edge::ShapeId;
 
 #[quench_macros::test_visible]
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -84,7 +85,7 @@ pub(in crate::vm) const EMPTY_METHOD_FACT: MethodFact = MethodFact {
 #[quench_macros::test_visible]
 pub(in crate::vm) const EMPTY_METHOD_CACHE: MethodCache = MethodCache {
     shape: ShapeId::MAX,
-    atom: Atom::from_raw(u32::MAX),
+    atom: u32::MAX,
     proto: Value::UNDEFINED,
     callee: Value::NULL,
     fact: EMPTY_METHOD_FACT,

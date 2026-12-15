@@ -7,6 +7,7 @@ use super::super::Vm;
 use crate::ext_traits::*;
 use quench_runtime::test_host::TestHost;
 use quench_runtime::{Engine, Value};
+use quench_edge::ShapeId;
 #[path = "osr_retirement_tests/receiver_shapes.rs"]
 mod receiver_shapes;
 #[path = "osr_retirement_tests/typed_and_array_loops.rs"]

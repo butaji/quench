@@ -7,7 +7,7 @@ use quench_rows::ShapeId;
 
 use super::super::ic::Reached;
 use super::super::object::Layout;
-use super::super::{ArenaStage, Frame, ShapeFact, Shaped, register_frame};
+use super::super::{Frame, Shaped, Stage, register_frame};
 use super::read::receiver;
 use super::{EntryKind, Owner, PlanSource};
 use crate::bytecode::{FieldLookup, Register};
@@ -97,7 +97,7 @@ pub trait PropertyFrame<S: ArenaStage>: Frame<S> {
 
     /// The exact shape `owner`'s object is proved to have, which makes a guard of it redundant.
     #[inline]
-    fn proven_shape(&mut self, _stage: &mut S, _owner: Owner) -> Option<(ShapeId, ShapeFact)> {
+    fn proven_shape(&mut self, _stage: &mut S, _owner: Owner) -> Option<u32> {
         None
     }
 
@@ -124,7 +124,7 @@ pub trait PropertyFrame<S: ArenaStage>: Frame<S> {
     fn keep_layout(
         &mut self,
         _owner: Owner,
-        _proof: (ShapeId, ShapeFact),
+        _proof: (u32, Shaped<S::Word>),
         _layout: Layout<S::Word, S::Cond>,
     ) {
     }

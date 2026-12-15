@@ -42,6 +42,9 @@ fn host_name<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     name: GlobalName,
     (source, destination): (Option<Register>, Option<Register>),
 ) -> Step<S::Word, F::Control> {
+    stage.heap_read();
+    stage.heap_write();
+    stage.call(CallKind::Guest);
     let answer = frame.global_name(stage, name, source);
     defining(stage, frame, answer, destination)
 }
@@ -54,6 +57,7 @@ pub(super) fn global_typeof<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     destination: Register,
     (atom, site): (u32, u16),
 ) -> Step<S::Word, F::Control> {
+    stage.heap_read();
     match frame.global_typeof(stage, destination, atom, site) {
         Some(()) => Step::Value(stage.constant(0)),
         None => host_name(
@@ -75,6 +79,7 @@ pub(super) fn set_function_name<S: NumericStage + ArenaStage, F: NumericFrame<S>
     (name, site): (u32, u16),
 ) -> Step<S::Word, F::Control> {
     let word = frame.tagged(stage, function);
+    stage.heap_write();
     match frame.set_function_name(stage, word, name, site) {
         Some(()) => Step::Value(word),
         None => Step::Unresolved,
@@ -91,9 +96,12 @@ pub(super) fn global_write<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
 ) -> Step<S::Word, F::Control> {
     let value = frame.tagged(stage, source);
     // A window whose names resolve through its scope stores to the `with` object that has the name first.
+    stage.heap_write();
     if frame.scoped_store(stage, atom, value).is_some() {
         return Step::Value(value);
     }
+    stage.heap_write();
+    stage.call(CallKind::Guest);
     match frame.global_write(stage, source, site, value, initialize) {
         Some(()) => Step::Value(value),
         None => host_name(
@@ -119,6 +127,7 @@ pub(super) fn global_lexical_load<S: NumericStage + ArenaStage, F: NumericFrame<
     destination: Register,
     (declaration, site): (u32, u16),
 ) -> Step<S::Word, F::Control> {
+    stage.heap_read();
     match frame.global_lexical_declared(stage, declaration) {
         read @ Some(_) => defined(stage, frame, destination, read),
         None => host_name(
@@ -140,6 +149,7 @@ pub(super) fn global_lexical_store<S: NumericStage + ArenaStage, F: NumericFrame
     source: Register,
     (declaration, site, initialize): (u32, u16, bool),
 ) -> Step<S::Word, F::Control> {
+    stage.heap_write();
     if !initialize && let Some(value) = frame.global_lexical_assign(stage, declaration, source) {
         return Step::Value(value);
     }
@@ -168,15 +178,23 @@ fn global_row<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
         GlobalBinding::Constant(value) => frame.global_constant(stage, destination, value),
         GlobalBinding::Held { value, ty } => frame.global_held(stage, destination, value, ty),
         GlobalBinding::Frozen { value, ty } => {
+            stage.heap_read();
             frame.global_frozen(stage, destination, atom, site, value, ty, proof)
         }
         GlobalBinding::Lexical { address } => {
+            stage.heap_read();
             frame.global_lexical(stage, destination, address, proof)
         }
         GlobalBinding::Dynamic => {
+            stage.heap_read();
+            stage.call(CallKind::Guest);
             frame.global_read(stage, destination, atom, site, Type::ANY, proof)
         }
-        GlobalBinding::Typed { ty } => frame.global_read(stage, destination, atom, site, ty, proof),
+        GlobalBinding::Typed { ty } => {
+            stage.heap_read();
+            stage.call(CallKind::Guest);
+            frame.global_read(stage, destination, atom, site, ty, proof)
+        }
         GlobalBinding::Unbound => None,
     }
 }
@@ -227,6 +245,8 @@ fn name_call<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     (destination, receiver): (Register, Register),
     (atom, site): (u32, u16),
 ) -> Step<S::Word, F::Control> {
+    stage.heap_read();
+    stage.call(CallKind::Guest);
     let Some([(callee, callee_fact), (this, this_fact)]) = frame.name_call(stage, atom, site) else {
         return Step::Unresolved;
     };
@@ -243,6 +263,7 @@ fn unbound_name<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     destination: Register,
     atom: Atom,
 ) -> Step<S::Word, F::Control> {
+    stage.allocate(AllocKind::Record);
     match frame.global_unbound(stage, destination, atom) {
         Some(()) => frame
             .raise(stage, destination)

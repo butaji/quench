@@ -246,8 +246,8 @@ impl Stitched {
 
     /// The row an inlined site's proof holds at its entry: a guard's identity check. A held fact (`Proof::Held`) has
     /// no row: the body subscribes to it, and a call that changes it retires the body, whose return reads the word.
-    fn site_proof(&mut self, proof: Proof) -> Option<Decoded> {
-        match proof {
+    fn site_proof(&mut self, proof: &Proof) -> Option<Decoded> {
+        match *proof {
             Proof::Guard(callee, word) => Some(Decoded {
                 hole: word,
                 ..Decoded::heap(Heap::Identity, None, Some(Source::Register(callee)), None)
@@ -275,7 +275,7 @@ impl Stitched {
         self.frames.push(site.frame);
         self.copies.push(site.copies);
         self.feedback.push(site.feedback);
-        if let Some(proof) = self.site_proof(site.proof) {
+        if let Some(proof) = self.site_proof(&site.proof) {
             self.push(proof, Origin::Caller(pc), callers(region, pc, registers));
         }
         let (first, result) = (self.rows.len() as u32, site.shape.result);

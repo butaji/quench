@@ -2,7 +2,9 @@
 //! written by one generic `put`.
 
 use super::*;
-use crate::bytecode::Register;
+use super::frame_handle::{Frame, Live, Retired};
+use quench_rows::call_facts::ArgFact;
+use quench_rows::optics::Lens;
 
 /// Where a live value is when its leave happens.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -113,6 +115,58 @@ pub fn put(map: &FrameMap, read: impl Fn(Home) -> Option<Value>, registers: &mut
     }
 }
 
+/// The compiled frame's home window: `Home::Scratch(i)` is `Scratch(i)`'s word.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Scratch(pub Box<[Value]>);
+
+/// An interpreter frame's register file, the registers a leave's live values are written into.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Registers(pub Box<[Value]>);
+
+impl Scratch {
+    fn read(&self, home: Home) -> Value {
+        match home {
+            Home::Scratch(index) => self.0[usize::from(index)],
+        }
+    }
+
+    fn write(&mut self, home: Home, value: Value) {
+        match home {
+            Home::Scratch(index) => self.0[usize::from(index)] = value,
+        }
+    }
+}
+
+/// `FrameMap` as a lens over its live values, in `live` order. From the compiled frame's homes, `get` materializes the
+/// values and `put` writes them back into the homes. Into the interpreter's registers, `get` reads the listed registers
+/// and `put` writes them. A leave's register transfer is `put(registers, get(homes))`.
+///
+/// Laws hold where each listed home is listed once and each listed register is listed once, so `put` then `get`
+/// reads back what was written.
+impl Lens<Scratch, Box<[Value]>> for FrameMap {
+    fn get(&self, scratch: &mut Scratch) -> Box<[Value]> {
+        self.live.iter().map(|&(_, home)| scratch.read(home)).collect()
+    }
+
+    fn put(&self, scratch: &mut Scratch, values: Box<[Value]>) {
+        for (&(_, home), value) in self.live.iter().zip(values) {
+            scratch.write(home, value);
+        }
+    }
+}
+
+impl Lens<Registers, Box<[Value]>> for FrameMap {
+    fn get(&self, registers: &mut Registers) -> Box<[Value]> {
+        self.live.iter().map(|&(register, _)| registers.0[usize::from(register)]).collect()
+    }
+
+    fn put(&self, registers: &mut Registers, values: Box<[Value]>) {
+        for (&(register, _), value) in self.live.iter().zip(values) {
+            registers.0[usize::from(register)] = value;
+        }
+    }
+}
+
 /// Where a leave's frame continues: `spec(p, facts)` for its entry pc. `Residual` is the published
 /// code for the facts now valid; `Unspecialized` is `spec(p, ∅)`, the interpreter, which is the
 /// target only when no specialized residual is valid. Law 1, `spec(f, a)(b) = f(a, b)`: both name
@@ -150,7 +204,9 @@ impl Frame<Retired> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use quench_facts::call_facts::{ExactShape, UNKNOWN_LANGUAGES};
+    use quench_edge::{LayoutId, ShapeId};
+    use quench_rows::call_facts::{ExactShape, UNKNOWN_LANGUAGES};
+    use quench_rows::optics::assert_lens_laws;
 
     const INT: u16 = 1 << 0;
     const STRING: u16 = 1 << 1;
@@ -184,11 +240,11 @@ mod tests {
 
     #[test]
     fn a_shape_requirement_needs_the_same_shape_and_layout() {
-        let shape = ExactShape { shape: 7, link: None, layout: Some(9) };
+        let shape = ExactShape { shape: ShapeId::from_raw(7), link: None, layout: Some(LayoutId::from_raw(9)) };
         let wanted = FrameFacts::of([(1, ArgFact::new(UNKNOWN_LANGUAGES, Some(shape)))]);
-        let held = ExactShape { shape: 7, link: Some(2), layout: Some(9) };
+        let held = ExactShape { shape: ShapeId::from_raw(7), link: Some(2), layout: Some(LayoutId::from_raw(9)) };
         assert!(FrameFacts::of([(1, ArgFact::new(UNKNOWN_LANGUAGES, Some(held)))]).satisfies(&wanted));
-        let other = ExactShape { layout: Some(4), ..held };
+        let other = ExactShape { layout: Some(LayoutId::from_raw(4)), ..held };
         assert!(!FrameFacts::of([(1, ArgFact::new(UNKNOWN_LANGUAGES, Some(other)))]).satisfies(&wanted));
     }
 
@@ -200,5 +256,38 @@ mod tests {
         assert_eq!(select(&entries, &FrameFacts::of([(0, languages(INT))])), Target::Residual(1));
         assert_eq!(select(&entries, &FrameFacts::default()), Target::Residual(2));
         assert_eq!(select::<u32>(&[(int, 1)], &FrameFacts::default()), Target::Unspecialized);
+    }
+
+    fn words(bits: &[u64]) -> Box<[Value]> {
+        bits.iter().map(|&bits| Value::from_bits(bits)).collect()
+    }
+
+    /// Register 0 lives in scratch home 2 and register 2 in home 0: a leave moves the frame's homes into its registers.
+    fn leave_map() -> FrameMap {
+        FrameMap { live: Box::new([(0, Home::Scratch(2)), (2, Home::Scratch(0))]) }
+    }
+
+    #[test]
+    fn a_frame_map_satisfies_the_lens_laws_over_its_homes_and_registers() {
+        let homes = [
+            (Scratch(words(&[1, 2, 3])), words(&[7, 8])),
+            (Scratch(words(&[4, 5, 6])), words(&[0, 9])),
+        ];
+        assert_lens_laws(&leave_map(), &homes);
+        let registers = [
+            (Registers(words(&[1, 2, 3, 4])), words(&[7, 8])),
+            (Registers(words(&[5, 6, 7, 8])), words(&[0, 9])),
+        ];
+        assert_lens_laws(&leave_map(), &registers);
+    }
+
+    #[test]
+    fn a_leave_transfers_its_homes_into_the_registers_it_names() {
+        let map = leave_map();
+        let mut scratch = Scratch(words(&[10, 20, 30]));
+        let mut registers = Registers(words(&[1, 2, 3, 4]));
+        let live = Lens::<Scratch, Box<[Value]>>::get(&map, &mut scratch);
+        Lens::<Registers, Box<[Value]>>::put(&map, &mut registers, live);
+        assert_eq!(registers, Registers(words(&[30, 2, 10, 4])));
     }
 }

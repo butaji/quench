@@ -3,7 +3,7 @@
 use super::*;
 use crate::layout::JS_STEP_FOR_IN_FLAGS;
 
-impl Frame<Concrete> for Places {
+impl<V: View> Frame<Concrete> for Places<V> {
     type Fact = Representation;
     type Control = ();
 
@@ -38,12 +38,24 @@ impl Frame<Concrete> for Places {
 
     #[inline(always)]
     fn read(&mut self, _stage: &mut Concrete, register: Register) -> u64 {
-        by_place!(self, register, read_place(&self.s))
+        match self.view.read_override(register) {
+            Some(word) => word,
+            None => by_place!(self, register, read_place(&self.s)),
+        }
     }
 
     #[inline(always)]
     fn tagged(&mut self, _stage: &mut Concrete, register: Register) -> u64 {
-        by_place!(self, register, tagged_place(&self.s))
+        match self.view.tagged_override(register) {
+            Some(word) => word,
+            None => by_place!(self, register, tagged_place(&self.s)),
+        }
+    }
+
+    /// The array and object record tables the row's view names (`View::object_records`).
+    #[inline(always)]
+    fn object_records(&mut self, stage: &mut Concrete) -> Option<u64> {
+        self.view.object_records(&self.s, stage)
     }
 
     #[inline(always)]
@@ -208,7 +220,7 @@ impl Frame<Concrete> for Places {
     }
 }
 
-impl crate::staged::HostStepFrame<Concrete> for Places {
+impl<V: View> crate::staged::HostStepFrame<Concrete> for Places<V> {
     /// ForInNext's fast arm (`places_names`).
     #[inline(always)]
     fn for_in_next(&mut self, stage: &mut Concrete, state: Register) -> Option<(u64, Representation)> {

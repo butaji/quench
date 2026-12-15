@@ -9,6 +9,7 @@
 pub use quench_edge::{Observed, SiteFact};
 
 use crate::binding::{Dep, Proven, Stamp};
+use crate::guard::{Assumes, Discharge};
 use crate::region::Instr;
 use crate::registry::Registry;
 use crate::snapshot::Proof;
@@ -42,7 +43,7 @@ impl From<Instr> for Site {
 /// use quench_rows::specialization::{SiteFact, Specialization};
 /// let _ = Specialization { site: todo!(), fact: SiteFact::Shape(1), proof: todo!() };
 /// ```
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq)]
 pub struct Specialization {
     site: Site,
     fact: SiteFact,
@@ -56,12 +57,30 @@ impl Specialization {
     pub const fn fact(&self) -> SiteFact {
         self.fact
     }
-    /// The proof a snapshot carries: the fact's id and the stamp `install` checks.
-    pub const fn proof(&self) -> Proof {
-        self.proof
+    /// The proof a snapshot carries: the fact and the stamp `install` checks.
+    pub const fn proof(&self) -> &Proof {
+        &self.proof
     }
     pub fn stamp(&self) -> Stamp {
         self.proof.stamp()
+    }
+}
+
+/// A site's observation: its specialization and the proof the fact rests on. The rewrites the fact licenses take
+/// their token from that proof (`discharge`), so the edge's check is read once and never re-derived.
+pub struct Observation {
+    specialization: Specialization,
+    proof: Proven<SiteFact>,
+}
+
+impl Observation {
+    pub const fn specialization(&self) -> &Specialization {
+        &self.specialization
+    }
+
+    /// The token of a rewrite that assumes the facts `N`, where the observed proof discharges them (`Discharge`).
+    pub fn discharge<N: Discharge>(&self) -> Option<Assumes<N>> {
+        N::discharge(std::slice::from_ref(&self.proof))
     }
 }
 
@@ -72,17 +91,18 @@ pub fn observe(
     site: impl Into<Site>,
     dependency: Dep,
     proven: Proven<SiteFact>,
-) -> Option<Specialization> {
-    let fact = proven.fact();
-    let id = fact.id()?;
+) -> Option<Observation> {
+    let fact = *proven.fact();
+    // A fact its image cannot name (`SiteFact::id`) is not proven: no specialization is made of it.
+    fact.id()?;
     let stamp = Stamp {
         dependency,
         generation: registry.generation(dependency),
     };
-    Some(Specialization {
-        site: site.into(),
-        fact,
-        proof: Proof::new(id, proven, stamp),
+    let proof = Proof::new(&proven, stamp);
+    Some(Observation {
+        specialization: Specialization { site: site.into(), fact, proof },
+        proof: proven,
     })
 }
 

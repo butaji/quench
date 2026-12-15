@@ -3,6 +3,7 @@
 use quench_rows::{ShapeId, SlotIndex};
 
 use super::*;
+use quench_edge::ShapeId;
 
 impl Vm {
     /// CreateDataPropertyOrThrow of the non-index key `atom` (a class field or literal
@@ -77,12 +78,12 @@ impl Vm {
 
     /// The slot a define of `atom` appends when it takes `shape` to `target_shape`, where neither
     /// shape is a dictionary and the new slot is the one `shape` appends; `None` otherwise.
-    fn appended_class_field_slot(&self, shape: ShapeId, target_shape: ShapeId, atom: Atom) -> Option<SlotIndex> {
+    fn appended_class_field_slot(&self, shape: ShapeId, target_shape: ShapeId, atom: Atom) -> Option<u16> {
         if self.shape_is_dictionary(shape) || self.shape_is_dictionary(target_shape) {
             return None;
         }
         let slot = self.shape_slot(target_shape, atom)?;
-        if slot.index() != self.shapes[shape.index()].storage_len() {
+        if slot != self.shapes[shape.index()].storage_len() {
             return None;
         }
         (slot.index() <= usize::from(u16::MAX)).then_some(slot)
@@ -126,7 +127,7 @@ impl Vm {
             let Some(data) = self.heap.object(prototype) else {
                 return false;
             };
-            if data.shape() != *expected_shape
+            if data.shape().raw() != *expected_shape
                 || data.has_exotic_access()
                 || self.shape_is_dictionary(data.shape())
             {

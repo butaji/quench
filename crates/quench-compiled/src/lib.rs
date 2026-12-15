@@ -77,7 +77,7 @@ pub mod compiled_prelude {
     pub use quench_runtime::units::MAX_SAFE_INTEGER;
     pub use quench_runtime::value::number_to_u32;
     pub use quench_runtime::vm::activation::frame_record::FrameRecord;
-    pub use quench_runtime::vm::activation::{CallCompletion, CallContext, ConstructionTarget};
+    pub use quench_runtime::vm::activation::{CallCompletion, CallOrigin, ConstructionTarget};
     pub use quench_runtime::vm::activation::{JobResume, JobRoot, TrapAccess, TrapCheck};
     pub use quench_runtime::vm::atom_set::{AtomSet, IndexAtoms};
     pub use quench_runtime::vm::atomics::Test262AgentState;

@@ -70,6 +70,7 @@ use quench_rows::ShapeId;
 use super::*;
 use crate::heap::InlineObjectHeader;
 use crate::value_vec::INLINE_PROPERTY_COUNT;
+use quench_edge::ShapeId;
 
 #[path = "preshaped_receiver/allocation_edge.rs"]
 mod allocation_edge;
@@ -94,7 +95,7 @@ pub(super) struct PreshapedReceiver {
     shape: ShapeId,
     len: u8,
     atoms: [Atom; PRESHAPED_FIELDS],
-    shapes: [u32; PRESHAPED_FIELDS],
+    shapes: [ShapeId; PRESHAPED_FIELDS],
     values: [Value; PRESHAPED_FIELDS],
 }
 

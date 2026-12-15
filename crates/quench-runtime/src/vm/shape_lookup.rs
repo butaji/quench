@@ -3,6 +3,7 @@ use quench_rows::{ShapeId, SlotIndex};
 
 use super::property_key::PropertyKey;
 use super::*;
+use quench_edge::ShapeId;
 
 pub(super) fn derive_shape_lookup_index(shapes: &[Shape], shape: ShapeId) -> ShapeLookupIndex {
     let mut entries = Vec::new();
@@ -313,7 +314,7 @@ impl Vm {
     pub(super) fn walked_shape_attribute(
         &self,
         shape: ShapeId,
-        slot: SlotIndex,
+        slot: usize,
     ) -> Option<ShapeAttributes> {
         let mut current = Some(shape);
         let mut distance = 0;

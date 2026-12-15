@@ -6,6 +6,7 @@ use super::*;
 use crate::typed_ir::{LayoutSet, Referent};
 use quench_edge::{Proven, SlotClass, class_of};
 use smallvec::SmallVec;
+use quench_edge::ShapeId;
 
 impl Heap {
     /// Observes the value before writing the named object's slot.
@@ -270,7 +271,7 @@ impl Heap {
     }
 
     /// A tracked arena's store through a lane record's hint, the layout id `hint`
-    /// (`Object::hint_shape`) at `slot`: where the record's layout is the hint, its form the
+    /// (`Object::hint_layout`) at `slot`: where the record's layout is the hint, its form the
     /// arena's (the payload is the run's start), the barrier logs nothing and the slot's owner
     /// already holds `value`'s class (`ValueArena::held_slot_word`), one owner lookup and one
     /// class test, no join and no settling. Otherwise the unbarriered store, as before; false

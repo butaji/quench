@@ -243,7 +243,7 @@ impl LaneView {
 
     /// Its installed body is specialized again, once a callee published its body, up to the bound on such
     /// recompiles (`max_callee_recompiles`). The body is withdrawn; its successor warms with its feedback.
-    pub(crate) fn respecialize(&self) {
+    pub(crate) fn respecialize(&self, codes: &mut tier_machine::Codes) {
         let history = self.tier().history.get();
         let Some(prologue) = self.installed().map(|live| live.tier_prologue) else {
             return;
@@ -259,7 +259,7 @@ impl LaneView {
             ..history
         });
         // SAFETY: as `claim_for_tier`; the prologue's handler runs no more for this entry.
-        unsafe { rewrite::detached(&mut *self.prologue.get(), prologue, rewrite::Rule::Retire) };
-        self.withdraw_installed(false);
+        unsafe { rewrite::detached::<rewrite::Retire>(&mut *self.prologue.get(), prologue, rewrite::UNCONDITIONAL) };
+        self.withdraw_installed(codes, false);
     }
 }

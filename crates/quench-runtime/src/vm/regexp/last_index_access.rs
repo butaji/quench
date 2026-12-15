@@ -3,7 +3,7 @@
 use quench_rows::{ShapeId, SlotIndex};
 
 use super::*;
-use crate::staged::Strict;
+use quench_edge::ShapeId;
 
 impl Vm {
     /// The slot of `receiver`'s own writable data `lastIndex`, proven once per receiver shape.
@@ -55,7 +55,7 @@ impl Vm {
         &mut self,
         receiver: Value,
         shape: ShapeId,
-    ) -> Option<SlotIndex> {
+    ) -> Option<usize> {
         let key = PropertyKey::string(self.atom.runtime.last_index);
         let (_, slot) = self.object_property_slot(receiver, key)?;
         let attributes = self.property_attributes(receiver, key)?;

@@ -14,6 +14,7 @@ use quench_rows::{ShapeId, SlotIndex};
 use crate::heap::mutation::Integrity;
 use super::*;
 use crate::api::DescriptorFields;
+use quench_edge::ShapeId;
 
 /// A shape-held property's state: the slot value (unused by an accessor) and its attributes.
 #[derive(Clone, Copy, PartialEq)]
@@ -80,7 +81,7 @@ impl StartupIntrinsics {
     /// Follows shape compaction (`mapping` from old to new shape ids).
     pub(super) fn remap_shapes(&mut self, mapping: &[u32]) {
         for holder in &mut self.holders {
-            holder.shape = ShapeId::from_word(mapping[holder.shape.index()]);
+            holder.shape = mapping[holder.shape.index()];
         }
     }
 }

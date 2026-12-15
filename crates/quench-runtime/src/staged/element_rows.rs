@@ -23,6 +23,7 @@ use super::op_kind::{admitted, kind_types::{ElementRead_, ElementReadOperand_, E
 use super::{Concrete, ElementFrame, NumericStage, Operation, ArenaStage, Stage, Step};
 #[cfg(not(stencil_build))]
 use crate::bytecode::{Op, WideInstruction};
+use crate::staged::CallKind;
 use crate::bytecode::{Operand, Register};
 use crate::typed_ir::Type;
 
@@ -32,8 +33,10 @@ use host_steps::read_host;
 #[path = "element_rows/write_steps.rs"]
 mod write_steps;
 use write_steps::write;
+mod rows;
 #[cfg(not(stencil_build))]
-pub use write_steps::write_typed;
+use rows::non_element_ops;
+use rows::non_element_rows;
 
 /// An array's elements as an access reads them, once proved: a dense array's backing or a
 /// typed array's elements, whose kind the proof carries.
@@ -73,7 +76,7 @@ impl<W, P> Operation<W, P> {
                 key: instruction.register_c(),
                 strict: op.is_strict_store(),
             },
-            _ => return None,
+            non_element_ops!() => return None,
         })
     }
 }
@@ -87,8 +90,10 @@ fn prove_and_keep<S: ArenaStage, F: ElementFrame<S>>(
     writable: bool,
     miss: S::Miss,
 ) -> Option<DenseView<S::Word>> {
-    frame.array_records(stage)?;
-    let view = prove_view(stage, base, writable, miss)?;
+    stage.heap_read();
+    let records = frame.array_records(stage)?;
+    let objects = frame.indexed_object_records(stage);
+    let view = prove_view(stage, records, objects, base, writable, miss)?;
     frame.keep_view(stage, base, writable, view);
     Some(view)
 }
@@ -119,10 +124,13 @@ fn read_any_backing<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
     key: Operand,
     miss: S::Miss,
 ) -> Option<S::Word> {
-    frame.array_records(stage)?;
+    stage.heap_read();
+    let records = frame.array_records(stage)?;
+    let objects = frame.indexed_object_records(stage);
     let Some(index) = frame.index_offset(stage, key, miss) else {
         return read_host(stage, frame, object, key, miss);
     };
+    stage.heap_read();
     frame.element_probed(
         stage,
         miss,
@@ -158,14 +166,17 @@ fn read_view<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
         // with no Number made of it), so a consumer that wants an int -- a `switch`'s
         // `IntCaseIndex`, which otherwise converts a double on every dispatch -- reads it as one.
         ElementView::Typed(view) => typed_read(stage, view, index, miss),
-        ElementView::Dense(view) => frame.element_probed(
-            stage,
-            miss,
-            #[inline(always)]
-            |stage, _, absent| read_element(stage, view, index, absent),
-            #[inline(always)]
-            |stage, frame, miss| read_host(stage, frame, object, key, miss),
-        ),
+        ElementView::Dense(view) => {
+            stage.heap_read();
+            frame.element_probed(
+                stage,
+                miss,
+                #[inline(always)]
+                |stage, _, absent| read_element(stage, view, index, absent),
+                #[inline(always)]
+                |stage, frame, miss| read_host(stage, frame, object, key, miss),
+            )
+        }
     }
 }
 
@@ -291,6 +302,8 @@ fn element_load_call<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
     (base, key): (Operand, Operand),
     destination: Register,
 ) -> Step<S::Word, F::Control> {
+    stage.heap_read();
+    stage.call(CallKind::Guest);
     let answer = frame.element_load(stage, [base, key], destination);
     super::callout::defining(stage, frame, answer, Some(destination))
 }
@@ -340,8 +353,24 @@ pub(super) fn step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: ElementF
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
-    if let Some(fields) = admitted::<KIND, ElementRead_, _, _>(operation) {
-        return read_step(stage, frame, fields);
+    match operation {
+        Operation::ElementRead {
+            base,
+            key,
+            destination,
+        } => read_step::<KIND, S, F>(stage, frame, base, key, destination),
+        Operation::ElementReadOperand {
+            destination,
+            base,
+            key,
+        } => load_operand_step::<KIND, S, F>(stage, frame, destination, base, key),
+        Operation::ElementWrite {
+            value,
+            base,
+            key,
+            strict,
+        } => write_step::<KIND, S, F>(stage, frame, value, base, key, strict),
+        non_element_rows!() => unlisted_step::<KIND, S, F>(),
     }
     if let Some(fields) = admitted::<KIND, ElementReadOperand_, _, _>(operation) {
         return load_operand_step(stage, frame, fields);

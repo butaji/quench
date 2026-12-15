@@ -144,7 +144,7 @@ fn memory_census_accounts_for_direct_and_legacy_vectors_across_collection() {
 
 #[test]
 fn object_publication_admits_preinitialized_slots_after_census() {
-    use crate::typed_ir::Type;
+    use crate::typed_ir::{Type, TypeOfValue};
     let publishers: [(&str, fn(&mut Heap, Object) -> Value); 1] = [("object", Heap::alloc_object)];
     for (publisher, publish) in publishers {
         for storage in ["inline", "arena", "extras"] {

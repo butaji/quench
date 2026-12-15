@@ -2,6 +2,7 @@ use quench_rows::ShapeId;
 
 use super::*;
 use crate::typed_ir::Referent;
+use quench_edge::ShapeId;
 
 /// The inline slots of a planned object: its first `len` values, `undefined` past them.
 #[inline]

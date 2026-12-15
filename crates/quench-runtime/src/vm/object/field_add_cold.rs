@@ -6,6 +6,7 @@ use super::field_cache_steps::retire_field_step;
 use super::*;
 use crate::staged::Strictness;
 use crate::vm::private_slots::refusals::PrivateAccess;
+use quench_edge::ShapeId;
 
 impl Vm {
     /// The store of a private name `atom` on `object`, which no proxy mediates: a new private field needs an extensible object.
@@ -177,7 +178,7 @@ impl Vm {
         atom: Atom,
         source: (u32, u32),
         target_shape: ShapeId,
-        slot: SlotIndex,
+        slot: usize,
         prototype_guard: &AddPrototypeGuard,
     ) {
         let (source_shape, layout) = source;
@@ -398,7 +399,7 @@ impl Vm {
         };
         if target_shape == shape
             || self.shape_is_dictionary(target_shape)
-            || slot.index() != self.shapes[shape.index()].storage_len()
+            || slot != self.shapes[shape.index()].storage_len()
         {
             return;
         }

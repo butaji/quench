@@ -4,6 +4,7 @@ mod collection_boundary;
 use super::*;
 use super::{module::ModuleRecord, promise::PromiseState};
 use std::sync::atomic::{AtomicU64, Ordering};
+use quench_edge::ShapeId;
 
 mod collection_policy;
 mod dead_state_pruning;

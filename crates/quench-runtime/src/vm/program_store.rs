@@ -337,6 +337,8 @@ pub struct ProgramStore {
     tier_events: super::tier_events::TierEvents,
     /// The thresholds this VM's tier controllers read (`TierRows`), fixed at its construction.
     tiers: &'static Tiers,
+    /// The code memo: every installed lane body's and loop region's residual, by (code, depth) (`tier_machine::Codes`).
+    codes: super::tier_machine::Codes,
 }
 
 /// The first context epoch of a new store. Each store's epochs start apart from every other's,
@@ -387,11 +389,18 @@ impl Default for ProgramStore {
             js_jit_dataview_float64_set_entries: 0,
             tier_events: Default::default(),
             tiers,
+            codes: super::tier_machine::Codes::new(),
         }
     }
 }
 
 impl ProgramStore {
+    /// The code memo, which the lane bodies' and loops' transitions write (`LaneView::drop_body`, `install_published`,
+    /// `LoopTier::retire_code`).
+    pub fn codes_mut(&mut self) -> &mut super::tier_machine::Codes {
+        &mut self.codes
+    }
+
     pub fn len(&self) -> usize {
         self.programs.len()
     }

@@ -3,8 +3,7 @@
 use quench_rows::ShapeId;
 
 use super::*;
-use super::quickening::{FieldSite, PROGRAM_TEXT};
-use quench_runtime::vm::Rests;
+use quench_edge::ShapeId;
 
 /// Makes the own field entry `entry` the hint of the field read/store record at `ip`
 /// (`LaneInstruction::field_hint`). A held loop header's `call_link` names its site
@@ -58,23 +57,6 @@ pub(super) fn set_prototype_hint(cx: *mut LaneContext, ip: Ip, hold: impl FnOnce
 /// its generic hint.
 #[inline(always)]
 pub(super) fn set_record_hint(cx: *mut LaneContext, ip: Ip, shape: ShapeId, link: u16) {
-    write_hint(cx, ip, shape, link, |site| site.publish_shape(shape));
-}
-
-/// Writes a field record's target hint (an entry of a hint table), `shape` and `link`, unless it is a held loop
-/// header. Its site's fact rests on `dependency`: the prototype shape the hint read through (`Dep::prototype`), and
-/// the record subscribes to it, so a write to that shape resets the record's hint at the write (`RecordHint`).
-#[inline(always)]
-pub(super) fn set_target_hint(cx: *mut LaneContext, ip: Ip, shape: ShapeId, link: u16, dependency: quench_rows::Dep) {
-    write_hint(cx, ip, shape, link, |site| {
-        site.publish_target(u32::from(link), dependency) && site.subscribe_hint(dependency)
-    });
-}
-
-/// The one writer of a field record's hint: `publish` publishes the site's fact first, so the registry retires the
-/// hint with the assumption it rests on. A refused fact writes nothing.
-#[inline(always)]
-fn write_hint(cx: *mut LaneContext, ip: Ip, shape: ShapeId, link: u16, publish: impl FnOnce(FieldSite) -> bool) {
     if holds_loop_site(ip) {
         return;
     }
@@ -198,9 +180,10 @@ const BAKED_ARMS: usize = 4;
 const ARM_COUNT_SHIFT: u32 = u32::BITS;
 
 /// The polymorphic read of `object` by the `GetField` record at `ip` (`FieldPlan::Hinted`,
-/// `POLYMORPHIC_SITE`): a baked arm of the record whose layout is the receiver's (`baked_arm_hit`), else the
-/// site's inline entries, own or of the immediate prototype (`hinted_polymorphic_field_hit`). An own hit becomes
-/// the record's hint; a prototype's hit is baked as an arm (`bake_arm`).
+/// `POLYMORPHIC_SITE`), past the record's own hint: the site's inline entries, own or of the
+/// immediate prototype (`hinted_polymorphic_field_hit`). An own hit becomes the record's hint; a
+/// prototype's hit holds the prototype hint (`hold_holder_hint`), kept while its cell is live, and
+/// a record whose hint is a prototype's first tests that hint (`holder_hint_hit`).
 #[inline]
 pub(super) fn polymorphic_entry(cx: *mut LaneContext, ip: Ip, object: Value) -> Option<Value> {
     use quench_runtime::vm::object::PolymorphicHit;

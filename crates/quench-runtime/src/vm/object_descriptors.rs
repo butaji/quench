@@ -4,6 +4,7 @@ use super::property_key::PropertyKey;
 use super::*;
 use crate::api::DescriptorFields;
 use crate::bytecode::PropertyDefinitionMode;
+use quench_edge::ShapeId;
 
 /// The fields of a property descriptor object (ECMA-262 PropertyDescriptor's six).
 const DESCRIPTOR_FIELDS: usize = 6;

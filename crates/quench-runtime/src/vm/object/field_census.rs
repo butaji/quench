@@ -3,16 +3,13 @@
 use quench_rows::ShapeId;
 
 use super::*;
+use quench_edge::{ShapeId, LayoutId};
 
 /// Whether the prototype `holder` has the exact shape `shape` a field cache recorded for a
 /// holder. Caches never record a module namespace (`immediate_prototype_data_field`), whose
 /// shape no other object shares, so a match is never a namespace and needs no test of it.
 #[inline(always)]
-pub(super) fn cached_holder_matches(
-    holder: &crate::heap::Object,
-    extras: &crate::heap::extras_arena::ExtrasArena,
-    shape: ShapeId,
-) -> bool {
+pub(super) fn cached_holder_matches(holder: &crate::heap::Object, shape: ShapeId) -> bool {
     let matches = holder.exact_shape() == shape;
     debug_assert!(
         !matches || !holder.is_module_namespace(extras),
@@ -48,7 +45,7 @@ pub(super) fn declared_field_type(
 /// id a holder entry keeps (`FieldCache::holder_id`). Id 0 is the all-zero header and names no
 /// holder, so it stays unset; `layouts::auxiliary` of an id is its shape (`layout_shape`).
 #[inline]
-pub(super) fn holder_layout_id(holder: &Object, shape: ShapeId) -> u32 {
+pub(super) fn holder_layout_id(holder: &Object, shape: ShapeId) -> LayoutId {
     let id = holder.layout_id();
     if id != NO_FIELD_HOLDER_LAYOUT && crate::staged::ic::layout_shape(id) == shape {
         id

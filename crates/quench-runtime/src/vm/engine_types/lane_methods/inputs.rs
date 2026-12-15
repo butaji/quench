@@ -1,75 +1,59 @@
-//! Stable inputs to specialized code. Expand compact facts at publication only.
+//! Stable inputs to specialized code: the stamps a body's publication records for the facts it relies on.
 //! The program store owns root lifetimes separately from heap subscriptions.
 
 use super::{LaneDependencies, StableFacts};
-use crate::code_dependencies::{DependentCode, PrototypeChain, SlotDependency};
-use crate::heap::{GlobalFact, GlobalLayoutFact};
+use crate::code_dependencies;
+use crate::tier_surface as heap;
 use crate::vm::program_store::ProgramId;
 use crate::vm::tier_queries::FactWatch;
-use std::rc::Rc;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Input {
-    Chain(PrototypeChain),
-    PrototypeValue(u32),
-    Slot(SlotDependency),
-    Shape(u32),
-    Global(GlobalFact),
-    Layout(GlobalLayoutFact),
-    Site(u32),
-    Argument(quench_rows::Dep),
-    FieldCache(u32),
-    Integrity,
-    Views,
-    ThisTrust,
-}
+use quench_rows::Stamps;
 
 impl StableFacts {
-    /// Walking a chain can mark a new prototype and retire earlier readers.
-    /// Finish all chain walks before publishing the values read through them.
-    fn inputs(&self) -> impl Iterator<Item = Input> + '_ {
+    /// Records the prototype chains the body walks. A walk can mark a new prototype and advance the generation of a
+    /// stamp already recorded, so every chain is walked before any other fact is recorded (`record_rest`).
+    fn record_chains(&self, facts: &mut FactWatch<'_>, stamps: &mut Stamps) {
         self.chains
             .iter()
             .copied()
             .chain(self.instanceofs.iter().map(|fact| fact.chain))
-            .map(Input::Chain)
-            .chain(self.holders.iter().copied().map(Input::PrototypeValue))
-            .chain(self.instanceofs.iter().flat_map(|fact| {
-                [
-                    Input::Slot(fact.slot_dependency()),
-                    Input::Shape(fact.shape),
-                    Input::PrototypeValue(fact.holder),
-                ]
-            }))
-            .chain(self.shapes.iter().copied().map(Input::Shape))
-            .chain(self.globals.iter().copied().map(Input::Global))
-            .chain(self.layouts.iter().copied().map(Input::Layout))
-            .chain(self.slots.iter().copied().map(Input::Slot))
-            .chain(self.sites.iter().copied().map(Input::Site))
-            .chain(self.integrity.then_some(Input::Integrity))
-            .chain(self.arguments.iter().copied().map(Input::Argument))
-            .chain(self.views.then_some(Input::Views))
-            .chain(self.this_trust.then_some(Input::ThisTrust))
+            .for_each(|chain| stamps.extend(facts.record_prototype_chain(chain)));
     }
-}
 
-impl Input {
-    fn subscribe(self, code: &Rc<dyn DependentCode>, facts: &mut FactWatch<'_>) -> bool {
-        use crate::tier_surface as heap;
-        match self {
-            Self::Chain(chain) => facts.subscribe_prototype_chain(chain, code),
-            Self::PrototypeValue(holder) => heap::subscribe_prototype_values(holder, code),
-            Self::Slot(slot) => facts.subscribe_slot_observation(slot, code),
-            Self::Shape(shape) => facts.subscribe_shape(shape, code),
-            Self::Global(global) => heap::subscribe_global_value(global, code),
-            Self::Layout(layout) => heap::subscribe_global_layout(layout, code),
-            Self::Site(site) => crate::code_dependencies::subscribe_site_feedback(site, code),
-            Self::Argument(dependency) => crate::code_dependencies::subscribe_argument_observation(dependency, code),
-            Self::FieldCache(site) => crate::code_dependencies::subscribe_field_cache(site, code),
-            Self::Integrity => crate::code_dependencies::subscribe_integrity(code),
-            Self::Views => heap::subscribe_typed_views(code),
-            Self::ThisTrust => heap::subscribe_this_trust(code),
+    /// Records the facts a body folds, after every chain walk; whether all of them hold.
+    fn record_rest(&self, facts: &FactWatch<'_>, stamps: &mut Stamps) -> bool {
+        self.record_prototypes(facts, stamps)
+            && self.shapes.iter().all(|shape| stamps.admit(facts.record_shape(*shape)))
+            && self.globals.iter().all(|global| stamps.admit(heap::record_global_value(*global)))
+            && self.layouts.iter().all(|layout| stamps.admit(heap::record_global_layout(*layout)))
+            && self.slots.iter().all(|slot| stamps.admit(facts.record_slot_observation(*slot)))
+            && self.record_flags(stamps)
+    }
+
+    /// Records the holders' values and the `instanceof` facts, which read a holder's value and its constructor's slot.
+    fn record_prototypes(&self, facts: &FactWatch<'_>, stamps: &mut Stamps) -> bool {
+        self.holders
+            .iter()
+            .for_each(|holder| stamps.push(heap::record_prototype_values(*holder)));
+        self.instanceofs.iter().all(|fact| {
+            let holds = stamps.admit(facts.record_slot_observation(fact.slot_dependency()))
+                && stamps.admit(facts.record_shape(fact.shape));
+            stamps.push(heap::record_prototype_values(fact.holder));
+            holds
+        })
+    }
+
+    /// Records the feedback sites, the integrity, typed views and `this` trust the body folded.
+    fn record_flags(&self, stamps: &mut Stamps) -> bool {
+        self.sites
+            .iter()
+            .for_each(|site| stamps.push(code_dependencies::site_feedback_stamp(*site)));
+        if self.integrity {
+            stamps.push(code_dependencies::integrity_stamp());
         }
+        if self.views {
+            stamps.push(heap::record_typed_views());
+        }
+        !self.this_trust || stamps.admit(heap::record_this_trust())
     }
 }
 
@@ -86,24 +70,27 @@ impl LaneDependencies {
                 .all(|callee| callee.dependencies.visit_stable(&callee.stable, visit))
     }
 
-    /// A refused subscription prevents publication. Field loads and departures
-    /// already include callees in LaneDependencies::of, so visit those once.
+    /// Records the stamps of the facts the body and its direct callees rely on, into `stamps`; whether all of them hold.
+    /// Field loads and departures already include callees in `LaneDependencies::of`, so the callees' own facts are
+    /// visited once through `visit_stable`. Every chain walk comes first, as `StableFacts::record_chains` orders it.
     #[must_use]
-    pub fn subscribe(
-        &self,
-        stable: &StableFacts,
-        code: &Rc<dyn DependentCode>,
-        facts: &mut FactWatch<'_>,
-    ) -> bool {
-        let mut subscribe = |input: Input| input.subscribe(code, facts);
-        self.slots
+    pub fn record(&self, stable: &StableFacts, facts: &mut FactWatch<'_>, stamps: &mut Stamps) -> bool {
+        self.visit_stable(stable, &mut |body| {
+            body.record_chains(facts, stamps);
+            true
+        }) && self.record_own(facts, stamps)
+            && self.visit_stable(stable, &mut |body| body.record_rest(facts, stamps))
+    }
+
+    fn record_own(&self, facts: &FactWatch<'_>, stamps: &mut Stamps) -> bool {
+        self.field_caches
             .iter()
-            .copied()
-            .map(Input::Slot)
-            .chain(self.departure_shapes.iter().copied().map(Input::Shape))
-            .chain(self.field_caches.iter().copied().map(Input::FieldCache))
-            .all(&mut subscribe)
-            && self.visit_stable(stable, &mut |body| body.inputs().all(&mut subscribe))
+            .for_each(|site| stamps.push(code_dependencies::field_cache_stamp(*site)));
+        self.slots.iter().all(|slot| stamps.admit(facts.record_slot_observation(*slot)))
+            && self
+                .departure_shapes
+                .iter()
+                .all(|shape| stamps.admit(facts.record_shape(*shape)))
     }
 
     /// Programs whose root constants were folded, in first-use order.
@@ -118,47 +105,5 @@ impl LaneDependencies {
             true
         });
         programs
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::code_dependencies::InstanceofFact;
-
-    #[test]
-    fn folded_inputs_expand_in_publication_order() {
-        assert_eq!(StableFacts::default().inputs().next(), None);
-        let fact = InstanceofFact {
-            link: 1,
-            shape: 2,
-            slot: 3,
-            holder: 4,
-            chain: PrototypeChain { link: 5, depth: 1 },
-        };
-        let stable = StableFacts {
-            holders: Box::new([6]),
-            instanceofs: Box::new([fact]),
-            sites: Box::new([7]),
-            views: true,
-            this_trust: true,
-            ..Default::default()
-        };
-        assert!(stable.inputs().eq([
-            Input::Chain(fact.chain),
-            Input::PrototypeValue(6),
-            Input::Slot(fact.slot_dependency()),
-            Input::Shape(2),
-            Input::PrototypeValue(4),
-            Input::Site(7),
-            Input::Views,
-            Input::ThisTrust,
-        ]));
-        let mut visited = 0;
-        assert!(!stable.inputs().all(|input| {
-            visited += 1;
-            input != Input::Shape(2)
-        }));
-        assert_eq!(visited, 4);
     }
 }

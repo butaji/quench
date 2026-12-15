@@ -3,7 +3,8 @@
 use quench_rows::ShapeId;
 
 use crate::heap::Heap;
-use crate::typed_ir::{LayoutSet, Referent, SlotObservation, SlotType};
+use crate::typed_ir::{LayoutSet, Referent, SlotObservation, SlotType, TypeOfValue};
+use quench_edge::ShapeId;
 
 impl Heap {
     /// Admit a generated writer's domain before execution. Widening retires readers
@@ -56,7 +57,7 @@ impl Heap {
     }
 
     /// The one layout of every direct object held in the slot, when known.
-    pub fn slot_layout(&self, shape: ShapeId, slot: usize) -> Option<u32> {
+    pub fn slot_layout(&self, shape: ShapeId, slot: usize) -> Option<LayoutSet> {
         self.slot_facts(shape, slot).layout()
     }
 

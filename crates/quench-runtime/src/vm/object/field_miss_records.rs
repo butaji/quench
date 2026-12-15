@@ -3,6 +3,7 @@
 use quench_rows::SlotIndex;
 
 use super::*;
+use quench_edge::ShapeId;
 
 impl Vm {
     /// The part of `get_field_miss` that reads a data property of a shaped receiver or its
@@ -66,7 +67,12 @@ impl Vm {
     }
 
     /// Records the inherited entry `inherited_field` walked for `site`, when the site records entries.
-    fn record_walked_inherited_field(&mut self, site: usize, cache: InheritedFieldCache) {
+    fn record_walked_inherited_field(
+        &mut self,
+        site: usize,
+        cache: InheritedFieldCache,
+        shapes: &[ShapeId; INHERITED_FIELD_CACHE_MAX_DEPTH],
+    ) {
         if self.field_cache_records(site) {
             self.record_inherited_field(site, cache);
         }

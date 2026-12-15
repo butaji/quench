@@ -275,7 +275,7 @@ impl Vm {
                     env,
                     this,
                     call.args(),
-                    CallContext::Function(callee),
+                    CallOrigin::Function(callee),
                 )
             },
         );
@@ -366,15 +366,7 @@ impl Vm {
         if program_id != caller_program {
             self.set_active_program(program_id);
         }
-        let prepared = self.prepare_user_tail(
-            target_p,
-            f,
-            id,
-            env,
-            this,
-            args,
-            CallContext::Function(callee),
-        );
+        let prepared = self.prepare_user_tail(target_p, f, id, env, this, args, CallOrigin::Function(callee));
         if prepared.is_err() && program_id != caller_program {
             self.set_active_program(caller_program);
         }
@@ -393,7 +385,7 @@ impl Vm {
             // Native/host calls need argument roots, not the discarded guest activation.
             self.with_stack.truncate(self.frames[f].with_base);
             let frame = &mut self.frames[f];
-            frame.context = CallContext::Internal;
+            frame.context = CallOrigin::Internal;
             frame.reflected_parameters = 0;
             frame.original_arguments.clear();
             frame.locals.fill(Value::UNDEFINED);

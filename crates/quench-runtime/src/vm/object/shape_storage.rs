@@ -3,6 +3,7 @@
 use quench_rows::{ShapeId, SlotIndex};
 
 use super::*;
+use quench_edge::ShapeId;
 
 impl Vm {
     pub(in crate::vm) fn append_shape(
@@ -11,10 +12,9 @@ impl Vm {
         transition: ShapeTransition,
         storage_len: usize,
     ) -> ShapeId {
-        let next = ShapeId::from_word(
-            u32::try_from(self.shapes.len()).expect("object shape table exhausted"),
-        );
+        let next = self.shape_ids.mint();
         let child = self.grown_shape(parent, transition, storage_len);
+        debug_assert_eq!(next.index(), self.shapes.len());
         self.shapes.push(child);
         let parent_length = self.shapes[parent.index()].storage_len();
         self.heap

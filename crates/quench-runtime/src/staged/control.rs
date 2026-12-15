@@ -91,6 +91,7 @@ pub(super) fn typeof_string<S: NumericStage, F: ArithFrame<S>>(
     let Some(name) = name_word(stage, frame, bits) else {
         return Step::Unresolved;
     };
+    stage.call(CallKind::Helper);
     let Some((text, fact)) = frame.typeof_string(stage, name) else {
         return Step::Unresolved;
     };

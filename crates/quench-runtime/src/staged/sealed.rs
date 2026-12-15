@@ -6,7 +6,7 @@
 //! must be told apart (a union of classes) holds its class in its first word, read and written as a
 //! field. Every tier that keeps an object in this layout lowers through these rows.
 
-use crate::bytecode::Atom;
+use quench_edge::Held;
 use super::machine::Staged;
 use super::Stage;
 use quench_facts::held::StoredValue;

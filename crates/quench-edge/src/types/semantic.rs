@@ -1,11 +1,10 @@
 //! The semantic type lattice: a `Type` is a set of language types, refined by an integer range,
 //! a direct-object shape, or a function identity or body. Pure order and data, with no heap or VM
-//! behind it: the runtime's `typed_ir` re-exports it, and the b-jit stencils include this same file
+//! behind it: the runtime's `typed_ir` re-exports it, and the b-jit stencils mount `types.rs`
 //! so both tiers fold the same facts.
-use quench_rows::ShapeId;
-
-use crate::typed_ir::IntRange;
-use crate::{Value, ValueType};
+use super::{IntRange, ValueType};
+use crate::id::ShapeId;
+use crate::lattice::Lattice;
 
 /// One authority for a semantic type. Refined cases determine their language
 /// bits; storing those bits alongside the payload would duplicate the fact.
@@ -16,7 +15,8 @@ pub enum TypeKind {
     DirectObjectFamily,
     NullableDirectObjectFamily(u16),
     DirectObjectShape { shape: ShapeId, nullish: u16 },
-    FunctionIdentity(Value),
+    /// The raw word of the function identity the runtime admitted (`Value`'s bits).
+    FunctionIdentity(u64),
     FunctionBody(u32),
 }
 
@@ -132,23 +132,32 @@ impl Type {
     pub fn retain_languages(self, bits: u16) -> Self {
         let object = bits & language_bit(ValueType::Object) != 0;
         let kept = |nullish: u16| nullish & bits;
+        let number = bits & language_bit(ValueType::Number) != 0;
+        let function = bits & language_bit(ValueType::Function) != 0;
         match self.0 {
             TypeKind::Language(kinds) => Self(TypeKind::Language(kinds & bits)),
-            TypeKind::Int(_) if bits & language_bit(ValueType::Number) != 0 => self,
-            TypeKind::DirectObjectFamily if object => self,
-            TypeKind::NullableDirectObjectFamily(nullish) if object => match kept(nullish) {
-                0 => Self(TypeKind::DirectObjectFamily),
-                nullish => Self(TypeKind::NullableDirectObjectFamily(nullish)),
-            },
-            TypeKind::DirectObjectShape { shape, nullish } if object => {
-                Self(TypeKind::DirectObjectShape { shape, nullish: kept(nullish) })
+            TypeKind::Int(_) => if number { self } else { Self::NEVER },
+            TypeKind::DirectObjectFamily => if object { self } else { Self::NEVER },
+            TypeKind::NullableDirectObjectFamily(nullish) => {
+                if !object {
+                    Self::NEVER
+                } else {
+                    match kept(nullish) {
+                        0 => Self(TypeKind::DirectObjectFamily),
+                        nullish => Self(TypeKind::NullableDirectObjectFamily(nullish)),
+                    }
+                }
             }
-            TypeKind::FunctionIdentity(_) | TypeKind::FunctionBody(_)
-                if bits & language_bit(ValueType::Function) != 0 =>
-            {
-                self
+            TypeKind::DirectObjectShape { shape, nullish } => {
+                if object {
+                    Self(TypeKind::DirectObjectShape { shape, nullish: kept(nullish) })
+                } else {
+                    Self::NEVER
+                }
             }
-            _ => Self(TypeKind::Language(0)),
+            TypeKind::FunctionIdentity(_) | TypeKind::FunctionBody(_) => {
+                if function { self } else { Self::NEVER }
+            }
         }
     }
 
@@ -157,7 +166,12 @@ impl Type {
     pub const fn complement_languages(self) -> Self {
         match self.0 {
             TypeKind::Language(kinds) => Self(TypeKind::Language(!kinds)),
-            _ => Self::ANY,
+            TypeKind::Int(_)
+            | TypeKind::DirectObjectFamily
+            | TypeKind::NullableDirectObjectFamily(_)
+            | TypeKind::DirectObjectShape { .. }
+            | TypeKind::FunctionIdentity(_)
+            | TypeKind::FunctionBody(_) => Self::ANY,
         }
     }
 
@@ -166,7 +180,12 @@ impl Type {
     pub const fn language_bits(self) -> Option<u16> {
         match self.0 {
             TypeKind::Language(kinds) => Some(kinds),
-            _ => None,
+            TypeKind::Int(_)
+            | TypeKind::DirectObjectFamily
+            | TypeKind::NullableDirectObjectFamily(_)
+            | TypeKind::DirectObjectShape { .. }
+            | TypeKind::FunctionIdentity(_)
+            | TypeKind::FunctionBody(_) => None,
         }
     }
 
@@ -233,14 +252,23 @@ impl Type {
             TypeKind::DirectObjectFamily => Some(0),
             TypeKind::DirectObjectShape { nullish, .. } => Some(nullish),
             TypeKind::NullableDirectObjectFamily(nullish) => Some(nullish),
-            _ => None,
+            TypeKind::Language(_)
+            | TypeKind::Int(_)
+            | TypeKind::FunctionIdentity(_)
+            | TypeKind::FunctionBody(_) => None,
         }
     }
 
-    pub fn object_shape(self) -> Option<u32> {
+    pub fn object_shape(self) -> Option<ShapeId> {
         match self.0 {
             TypeKind::DirectObjectShape { shape, nullish: 0 } => Some(shape),
-            _ => None,
+            TypeKind::Language(_)
+            | TypeKind::Int(_)
+            | TypeKind::DirectObjectShape { .. }
+            | TypeKind::DirectObjectFamily
+            | TypeKind::NullableDirectObjectFamily(_)
+            | TypeKind::FunctionIdentity(_)
+            | TypeKind::FunctionBody(_) => None,
         }
     }
 
@@ -252,7 +280,10 @@ impl Type {
             TypeKind::DirectObjectFamily | TypeKind::NullableDirectObjectFamily(_) => {
                 Some(Self::DIRECT_OBJECT_FAMILY)
             }
-            _ => None,
+            TypeKind::Language(_)
+            | TypeKind::Int(_)
+            | TypeKind::FunctionIdentity(_)
+            | TypeKind::FunctionBody(_) => None,
         }
     }
 
@@ -263,20 +294,24 @@ impl Type {
             TypeKind::DirectObjectShape { nullish, .. } => {
                 Self(TypeKind::NullableDirectObjectFamily(nullish))
             }
-            _ => self,
-        }
-    }
-
-    pub fn function_identity(self) -> Option<Value> {
-        match self.0 {
-            TypeKind::FunctionIdentity(identity) => Some(identity),
-            _ => None,
+            TypeKind::Language(_)
+            | TypeKind::Int(_)
+            | TypeKind::DirectObjectFamily
+            | TypeKind::NullableDirectObjectFamily(_)
+            | TypeKind::FunctionIdentity(_)
+            | TypeKind::FunctionBody(_) => self,
         }
     }
 
     /// A closure admitted against this region's program, function index and realm.
     /// Unlike identity, this admits distinct environments of the same body. It is
     /// local to the active program/realm and cannot cross a safepoint or reentry.
+    /// The identity of the function whose raw word is `word`. The caller has checked that the word names a function.
+    #[inline]
+    pub const fn function_identity(word: u64) -> Self {
+        Self(TypeKind::FunctionIdentity(word))
+    }
+
     #[inline]
     pub const fn function_body(function: u32) -> Self {
         Self(TypeKind::FunctionBody(function))
@@ -285,7 +320,12 @@ impl Type {
     pub fn body_index(self) -> Option<u32> {
         match self.0 {
             TypeKind::FunctionBody(function) => Some(function),
-            _ => None,
+            TypeKind::Language(_)
+            | TypeKind::Int(_)
+            | TypeKind::DirectObjectFamily
+            | TypeKind::NullableDirectObjectFamily(_)
+            | TypeKind::DirectObjectShape { .. }
+            | TypeKind::FunctionIdentity(_) => None,
         }
     }
 

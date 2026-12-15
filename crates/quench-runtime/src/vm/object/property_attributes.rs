@@ -3,6 +3,7 @@
 use quench_rows::{ShapeId, SlotIndex};
 
 use super::*;
+use quench_edge::ShapeId;
 
 impl Vm {
     pub fn set_property_attributes(
@@ -59,7 +60,7 @@ impl Vm {
         &mut self,
         object: Value,
         shape: ShapeId,
-        slot: SlotIndex,
+        slot: usize,
         current: PropertyAttributes,
         attributes: PropertyAttributes,
     ) -> ShapeId {

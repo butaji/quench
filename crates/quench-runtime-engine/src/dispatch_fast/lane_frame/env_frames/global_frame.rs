@@ -3,7 +3,7 @@ use super::*;
 
 /// The by-name load's binding as the row asks for it: the global `undefined` is a constant; any
 /// other is the lane's own read (`GlobalFrame::global_read`) of what its record resolved.
-impl<const ACC: u8> quench_runtime::staged::GlobalFrame<Concrete<Arenas>> for LaneFrame<ACC> {
+impl<const ACC: u8, const MODE: u8> quench_runtime::staged::GlobalFrame<Concrete> for LaneFrame<ACC, MODE> {
     #[inline(always)]
     fn global_binding(&mut self, _proof: &()) -> GlobalBinding {
         match self.host.and_then(|host| host.name) {

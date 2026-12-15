@@ -3,6 +3,7 @@
 use quench_rows::ShapeId;
 
 use super::*;
+use quench_edge::ShapeId;
 
 /// The published OSR regions of the main program's loops whose code depends on the receiver
 /// shape `shape` (`shape_dependencies`).

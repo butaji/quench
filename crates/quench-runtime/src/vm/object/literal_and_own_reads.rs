@@ -2,6 +2,7 @@
 
 use quench_rows::{ShapeId, SlotIndex};
 use super::*;
+use quench_edge::ShapeId;
 
 impl Vm {
     /// A fresh array of the active realm holding `length` holes: `MakeArray`'s result.
@@ -127,7 +128,7 @@ impl Vm {
             .alloc_object_pair(self.proto.object, shape, first, second)
     }
     #[inline(always)]
-    pub fn object_site_shape(&mut self, program: &ResidualProgram, site: usize) -> u32 {
+    pub fn object_site_shape(&mut self, program: &ResidualProgram, site: usize) -> ShapeId {
         self.object_site_header(program, site).shape()
     }
 

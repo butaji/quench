@@ -160,7 +160,7 @@ pub(crate) fn fuse_chains(
         let Some(fused) = chain else {
             continue;
         };
-        rewrite::draft(&mut records[pc], fused.row, rewrite::Rule::Fuse);
+        rewrite::draft::<rewrite::Fuse>(&mut records[pc], fused.row, rewrite::UNCONDITIONAL);
         records[pc].mode = fused.mode;
         fused_records.push((pc, pc + fused.len - 1));
     }

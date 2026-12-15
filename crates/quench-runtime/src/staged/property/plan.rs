@@ -203,7 +203,7 @@ pub enum StorePlan<'a> {
         arms: &'a [StoreArm],
         join: StoreJoin,
     },
-    /// A receiver whose layout id is `id` (a site's layout hint, `Object::hint_shape`) stores
+    /// A receiver whose layout id is `id` (a site's layout hint, `Object::hint_layout`) stores
     /// at `slot` in place: one compare of the record's own word proves its shape, form and
     /// flags, and the form the id's entry names picks the store with no test
     /// (`store::own_store`, hinted). Every other store runs through `join`. The generated

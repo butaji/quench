@@ -91,7 +91,49 @@ impl Step {
                 .unwrap_or_else(|| instruction.b()),
             Self::Instance(Instance::LoadLocal) => local_register(registers, instruction.imm()),
             Self::Instance(Instance::StoreLocal) => instruction.a(),
-            _ => instruction.b(),
+            Operation::Move { .. } | Operation::LoadConst { .. } |
+            Operation::LoadLocalPlain { .. } | Operation::StoreLocalPlain { .. } |
+            Operation::LoadLocalChecked { .. } | Operation::StoreLocalChecked { .. } |
+            Operation::InitializeLocal { .. } | Operation::Jump { .. } |
+            Operation::JumpIf { .. } | Operation::LoadThis { .. } | Operation::LoadCallee { .. } |
+            Operation::Number { .. } | Operation::RequireObjectCoercible { .. } |
+            Operation::RequireIteratorResult { .. } | Operation::LogicalNot { .. } |
+            Operation::TypeofIndex { .. } | Operation::TypeofTest { .. } |
+            Operation::TypeofString { .. } | Operation::IndexWrite { .. } |
+            Operation::AddSite { .. } | Operation::NamingSite { .. } |
+            Operation::InstanceOf { .. } | Operation::DirectArray { .. } |
+            Operation::ArrayLength { .. } | Operation::TypedLength { .. } |
+            Operation::ArrayAppend { .. } | Operation::Allocate { .. } |
+            Operation::SuperConstArrayObject2 { .. } | Operation::DefineElement { .. } |
+            Operation::Safepoint { .. } | Operation::GuardIdentity { .. } |
+            Operation::GuardRealm { .. } | Operation::GuardDeclared { .. } |
+            Operation::GuardPrototype { .. } | Operation::GuardShape { .. } |
+            Operation::GuardStores { .. } | Operation::BackEdge { .. } |
+            Operation::IndexSetHelper { .. } | Operation::LoadName { .. } |
+            Operation::Void { .. } | Operation::Unary { .. } | Operation::PropertyKey { .. } |
+            Operation::Equality { .. } | Operation::Binary { .. } |
+            Operation::LoadEnvLocal { .. } | Operation::StoreEnvLocal { .. } |
+            Operation::ArgumentsLength { .. } | Operation::ArgumentGet { .. } |
+            Operation::CloneEnv { .. } | Operation::GlobalTypeof { .. } |
+            Operation::SetFunctionName { .. } | Operation::GlobalWrite { .. } |
+            Operation::GlobalLexicalLoad { .. } | Operation::GlobalLexicalStore { .. } |
+            Operation::Protocol { .. } | Operation::ForInNext { .. } |
+            Operation::EnumeratedGet { .. } | Operation::FieldStoreMiss { .. } |
+            Operation::IteratorCleanupPush { .. } | Operation::IteratorCleanupPop { .. } |
+            Operation::StringCaseIndex { .. } | Operation::Suspend { .. } |
+            Operation::Nop { .. } | Operation::GetField { .. } | Operation::SetField { .. } |
+            Operation::StoreField { .. } | Operation::FieldGetHost { .. } |
+            Operation::FieldAdd { .. } | Operation::Delete { .. } |
+            Operation::IndexGetHost { .. } | Operation::Call { .. } |
+            Operation::SpreadCall { .. } | Operation::SuperCall { .. } |
+            Operation::Return { .. } | Operation::Throw { .. } | Operation::ElementRead { .. } |
+            Operation::ElementReadOperand { .. } | Operation::IncDecLocal { .. } |
+            Operation::ElementWrite { .. } | Operation::LoadCapture { .. } |
+            Operation::StoreCapture { .. } | Operation::CompareJump { .. } |
+            Operation::WasmFloat { .. } | Operation::WasmInt { .. } | Operation::WasmJump { .. } |
+            Operation::BranchTable { .. } | Operation::WasmState { .. } |
+            Operation::WasmAccess { .. } | Operation::WasmVector { .. } |
+            Operation::Prologue { .. } | Operation::BodyEntry { .. } => instruction.b(),
         }
     }
 
@@ -104,7 +146,49 @@ impl Step {
     pub fn callee(self, instruction: WideInstruction) -> Option<usize> {
         match self {
             Self::Call(call) => call.callee(instruction),
-            _ => None,
+            Operation::Move { .. } | Operation::LoadConst { .. } |
+            Operation::LoadLocalPlain { .. } | Operation::StoreLocalPlain { .. } |
+            Operation::LoadLocalChecked { .. } | Operation::StoreLocalChecked { .. } |
+            Operation::InitializeLocal { .. } | Operation::Jump { .. } |
+            Operation::JumpIf { .. } | Operation::LoadThis { .. } | Operation::LoadCallee { .. } |
+            Operation::Number { .. } | Operation::RequireObjectCoercible { .. } |
+            Operation::RequireIteratorResult { .. } | Operation::LogicalNot { .. } |
+            Operation::TypeofIndex { .. } | Operation::TypeofTest { .. } |
+            Operation::TypeofString { .. } | Operation::IndexWrite { .. } |
+            Operation::AddSite { .. } | Operation::NamingSite { .. } |
+            Operation::InstanceOf { .. } | Operation::DirectArray { .. } |
+            Operation::ArrayLength { .. } | Operation::TypedLength { .. } |
+            Operation::ArrayAppend { .. } | Operation::Allocate { .. } |
+            Operation::SuperConstArrayObject2 { .. } | Operation::DefineElement { .. } |
+            Operation::Safepoint { .. } | Operation::GuardIdentity { .. } |
+            Operation::GuardRealm { .. } | Operation::GuardDeclared { .. } |
+            Operation::GuardPrototype { .. } | Operation::GuardShape { .. } |
+            Operation::GuardStores { .. } | Operation::BackEdge { .. } |
+            Operation::IndexSetHelper { .. } | Operation::LoadName { .. } |
+            Operation::Void { .. } | Operation::Unary { .. } | Operation::PropertyKey { .. } |
+            Operation::Equality { .. } | Operation::Binary { .. } |
+            Operation::LoadEnvLocal { .. } | Operation::StoreEnvLocal { .. } |
+            Operation::ArgumentsLength { .. } | Operation::ArgumentGet { .. } |
+            Operation::CloneEnv { .. } | Operation::GlobalTypeof { .. } |
+            Operation::SetFunctionName { .. } | Operation::GlobalWrite { .. } |
+            Operation::GlobalLexicalLoad { .. } | Operation::GlobalLexicalStore { .. } |
+            Operation::Protocol { .. } | Operation::ForInNext { .. } |
+            Operation::EnumeratedGet { .. } | Operation::FieldStoreMiss { .. } |
+            Operation::IteratorCleanupPush { .. } | Operation::IteratorCleanupPop { .. } |
+            Operation::StringCaseIndex { .. } | Operation::Suspend { .. } |
+            Operation::Nop { .. } | Operation::GetField { .. } | Operation::SetField { .. } |
+            Operation::StoreField { .. } | Operation::FieldGetHost { .. } |
+            Operation::FieldAdd { .. } | Operation::Delete { .. } |
+            Operation::IndexGetHost { .. } | Operation::Call { .. } |
+            Operation::SpreadCall { .. } | Operation::SuperCall { .. } |
+            Operation::Return { .. } | Operation::Throw { .. } | Operation::ElementRead { .. } |
+            Operation::ElementReadOperand { .. } | Operation::IncDecLocal { .. } |
+            Operation::ElementWrite { .. } | Operation::LoadCapture { .. } |
+            Operation::StoreCapture { .. } | Operation::CompareJump { .. } |
+            Operation::WasmFloat { .. } | Operation::WasmInt { .. } | Operation::WasmJump { .. } |
+            Operation::BranchTable { .. } | Operation::WasmState { .. } |
+            Operation::WasmAccess { .. } | Operation::WasmVector { .. } |
+            Operation::Prologue { .. } | Operation::BodyEntry { .. } => None,
         }
     }
 
@@ -112,7 +196,49 @@ impl Step {
     pub fn second_binding(self, instruction: WideInstruction) -> Option<u16> {
         match self {
             Self::Table(table) => table.bindings(instruction).1,
-            _ => None,
+            Operation::Move { .. } | Operation::LoadConst { .. } |
+            Operation::LoadLocalPlain { .. } | Operation::StoreLocalPlain { .. } |
+            Operation::LoadLocalChecked { .. } | Operation::StoreLocalChecked { .. } |
+            Operation::InitializeLocal { .. } | Operation::Jump { .. } |
+            Operation::JumpIf { .. } | Operation::LoadThis { .. } | Operation::LoadCallee { .. } |
+            Operation::Number { .. } | Operation::RequireObjectCoercible { .. } |
+            Operation::RequireIteratorResult { .. } | Operation::LogicalNot { .. } |
+            Operation::TypeofIndex { .. } | Operation::TypeofTest { .. } |
+            Operation::TypeofString { .. } | Operation::IndexWrite { .. } |
+            Operation::AddSite { .. } | Operation::NamingSite { .. } |
+            Operation::InstanceOf { .. } | Operation::DirectArray { .. } |
+            Operation::ArrayLength { .. } | Operation::TypedLength { .. } |
+            Operation::ArrayAppend { .. } | Operation::Allocate { .. } |
+            Operation::SuperConstArrayObject2 { .. } | Operation::DefineElement { .. } |
+            Operation::Safepoint { .. } | Operation::GuardIdentity { .. } |
+            Operation::GuardRealm { .. } | Operation::GuardDeclared { .. } |
+            Operation::GuardPrototype { .. } | Operation::GuardShape { .. } |
+            Operation::GuardStores { .. } | Operation::BackEdge { .. } |
+            Operation::IndexSetHelper { .. } | Operation::LoadName { .. } |
+            Operation::Void { .. } | Operation::Unary { .. } | Operation::PropertyKey { .. } |
+            Operation::Equality { .. } | Operation::Binary { .. } |
+            Operation::LoadEnvLocal { .. } | Operation::StoreEnvLocal { .. } |
+            Operation::ArgumentsLength { .. } | Operation::ArgumentGet { .. } |
+            Operation::CloneEnv { .. } | Operation::GlobalTypeof { .. } |
+            Operation::SetFunctionName { .. } | Operation::GlobalWrite { .. } |
+            Operation::GlobalLexicalLoad { .. } | Operation::GlobalLexicalStore { .. } |
+            Operation::Protocol { .. } | Operation::ForInNext { .. } |
+            Operation::EnumeratedGet { .. } | Operation::FieldStoreMiss { .. } |
+            Operation::IteratorCleanupPush { .. } | Operation::IteratorCleanupPop { .. } |
+            Operation::StringCaseIndex { .. } | Operation::Suspend { .. } |
+            Operation::Nop { .. } | Operation::GetField { .. } | Operation::SetField { .. } |
+            Operation::StoreField { .. } | Operation::FieldGetHost { .. } |
+            Operation::FieldAdd { .. } | Operation::Delete { .. } |
+            Operation::IndexGetHost { .. } | Operation::Call { .. } |
+            Operation::SpreadCall { .. } | Operation::SuperCall { .. } |
+            Operation::Return { .. } | Operation::Throw { .. } | Operation::ElementRead { .. } |
+            Operation::ElementReadOperand { .. } | Operation::IncDecLocal { .. } |
+            Operation::ElementWrite { .. } | Operation::LoadCapture { .. } |
+            Operation::StoreCapture { .. } | Operation::CompareJump { .. } |
+            Operation::WasmFloat { .. } | Operation::WasmInt { .. } | Operation::WasmJump { .. } |
+            Operation::BranchTable { .. } | Operation::WasmState { .. } |
+            Operation::WasmAccess { .. } | Operation::WasmVector { .. } |
+            Operation::Prologue { .. } | Operation::BodyEntry { .. } => None,
         }
     }
 

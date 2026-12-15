@@ -5,7 +5,7 @@ use quench_rows::ShapeId;
 
 use super::*;
 use crate::bitset::BitSet;
-use crate::vm::cache_dependents::HeldCache;
+use quench_edge::ShapeId;
 
 impl Vm {
     /// The for-in key snapshot of an ordinary `receiver` (`Vm::object_for_in_keys`), from one walk

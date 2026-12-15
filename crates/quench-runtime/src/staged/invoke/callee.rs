@@ -1,7 +1,7 @@
 //! The callee and `this` of a direct call: the receiver the site binds, the callee's identity as the
 //! plan proves it, and the `this` the callee runs with (`callee_this`).
 
-use crate::bytecode::Atom;
+use crate::staged::AllocKind;
 use super::super::plan::{DirectPlan, Identity};
 use super::super::property::get_field;
 use super::super::protocol::{bind_this_with, guard_received};
@@ -66,6 +66,7 @@ fn callee_word<S: ArenaStage, F: CallFrame<S> + PropertyFrame<S>>(
             return None;
         }
         (Callee::Method { atom, site: index }, Identity::Guarded(_)) => {
+            stage.heap_read();
             frame.call_method(stage, receiver?, atom, index, miss)?
         }
         (_, identity) => {
@@ -98,6 +99,7 @@ pub(in super::super) fn callee_this<S: ArenaStage, F: CallFrame<S> + PropertyFra
 ) -> Option<S::Word> {
     if plan.kind.allocates_receiver() {
         let held = callee_word(stage, frame, file, miss, (site, plan, None))?;
+        stage.allocate(AllocKind::Record);
         let allocated = frame.call_receiver(stage, held)?;
         guard_received(stage, allocated, miss)?;
         return Some(allocated);

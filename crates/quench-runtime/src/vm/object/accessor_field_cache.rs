@@ -5,6 +5,7 @@ use quench_rows::{ShapeId, SlotIndex};
 use super::*;
 
 use super::super::symbol_load_proof::{KIND_GETTER, KIND_GETTER_PAIR, KIND_GETTER_SLOT};
+use quench_edge::{ShapeId, LayoutId};
 
 /// The accessor fact kind of a slot's accessor, indexed by `SlotAccessor` (`Getter`, `Pair`,
 /// `Attributes`).
@@ -171,7 +172,7 @@ impl Vm {
         &mut self,
         object: Value,
         atom: Atom,
-        layout: u32,
+        layout: LayoutId,
         hops: u8,
         slot: SlotIndex,
         holder: Value,
@@ -302,7 +303,7 @@ impl Vm {
     pub(in crate::vm) fn slot_accessor(
         &self,
         shape: ShapeId,
-        slot: SlotIndex,
+        slot: usize,
     ) -> super::super::SlotAccessor {
         match self.shape_slot_attributes(shape, slot) {
             _ if self.shape_is_dictionary(shape) => super::super::SlotAccessor::Attributes,

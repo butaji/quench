@@ -1,6 +1,7 @@
 //! The specializer's `Stage` implementation: each staged operation emits its residual as Cranelift IR.
 
 use super::*;
+use quench_edge::ShapeId;
 
 impl quench_runtime::staged::machine::Machine for Emit<'_, '_> {
     type Word = ir::Value;
@@ -55,16 +56,22 @@ impl Stage for Emit<'_, '_> {
     type Cond = ir::Value;
     type Miss = ir::Block;
     type Imm = EmitImm;
+    fn call(&mut self, _kind: quench_runtime::staged::CallKind) {}
+    fn allocate(&mut self, _kind: quench_runtime::staged::AllocKind) {}
+    fn heap_read(&mut self) {}
+    fn heap_write(&mut self) {}
 
     fn site(&mut self, v: u64) -> EmitImm {
         EmitImm::Const(v)
     }
-    fn shape_site(&mut self, shape: u32) -> EmitImm {
+    fn shape_site(&mut self, shape: ShapeId) -> EmitImm {
+        // The immediate is the shape's word: its raw id, with the symbolic tag on a guessed shape.
+        let word = shape.raw();
         let tag = quench_runtime::staged::ic::SYMBOLIC_SHAPE;
-        if shape & tag != 0 {
-            EmitImm::Shape(shape & !tag)
+        if word & tag != 0 {
+            EmitImm::Shape(word & !tag)
         } else {
-            EmitImm::Const(u64::from(shape))
+            EmitImm::Const(u64::from(word))
         }
     }
     fn image_word(&mut self, word: quench_runtime::staged::ImageWord, key: u32) -> EmitImm {
@@ -78,7 +85,7 @@ impl Stage for Emit<'_, '_> {
             }
         }
     }
-    fn shape_in_site(&mut self, shape: ir::Value, shapes: &[u32]) -> ir::Value {
+    fn shape_in_site(&mut self, shape: ir::Value, shapes: &[ShapeId]) -> ir::Value {
         self.shape_in(shape, shapes)
     }
 
@@ -288,11 +295,11 @@ impl Stage for Emit<'_, '_> {
     }
     /// An ahead image's guessed shapes (`ic::SYMBOLIC_SHAPE`) are each compared with their
     /// symbol; the others form the set (`shape_in_set`).
-    fn shape_in(&mut self, shape: ir::Value, shapes: &[u32]) -> ir::Value {
+    fn shape_in(&mut self, shape: ir::Value, shapes: &[ShapeId]) -> ir::Value {
         let word = emit_stage_rules::narrow_word(self.machine(), shape);
         let tag = quench_runtime::staged::ic::SYMBOLIC_SHAPE;
         let (guessed, known): (Vec<u32>, Vec<u32>) =
-            shapes.iter().partition(|shape| *shape & tag != 0);
+            shapes.iter().map(|shape| shape.raw()).partition(|word| *word & tag != 0);
         let mut member =
             (!known.is_empty()).then(|| super::super::shape_in_set(self.builder, word, &known));
         for shape in guessed {
@@ -423,13 +430,12 @@ impl ArenaStage for Emit<'_, '_> {
 impl quench_runtime::staged::helpers::requicken::Requicken for Emit<'_, '_> {
     type Record = ();
     type Row = quench_runtime::vm::engine_types::LaneRow;
-    type Rule = quench_runtime::vm::rewrite::Rule;
 
-    fn requicken(
+    fn requicken<A: Copy>(
         &mut self,
         _record: (),
         _to: quench_runtime::vm::engine_types::LaneRow,
-        _rule: quench_runtime::vm::rewrite::Rule,
+        _assumed: A,
         _miss: ir::Block,
     ) -> Option<()> {
         None

@@ -20,6 +20,7 @@ pub(super) fn in_place<S: ArenaStage, F: PropertyFrame<S>>(
     miss: S::Miss,
 ) -> Option<()> {
     frame.store_admitted(stage, miss)?;
+    stage.heap_read();
     let at = frame.receiver_record(stage, owner, object, false, miss)?;
     match arms {
         [arm] if arm.layout => {

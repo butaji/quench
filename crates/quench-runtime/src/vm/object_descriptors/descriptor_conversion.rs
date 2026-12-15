@@ -4,6 +4,7 @@ use quench_rows::ShapeId;
 
 use super::*;
 use crate::api::DescriptorFields;
+use quench_edge::ShapeId;
 
 impl Vm {
     /// ToPropertyDescriptor's fields' keys, in the order it reads them.

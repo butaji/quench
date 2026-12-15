@@ -28,6 +28,10 @@ pub struct Function;
 /// `Value::record` reads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DirectObject;
+/// A typed array's view: its element address and length were proved attached, unshared and of one kind. A fact of
+/// the view's words, not of one word, so `Held<TypedView, (values, length)>` carries the pair.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TypedView;
 
 /// A fact over the raw word. Sealed to this crate: the `holds` below is the only decision of each word fact.
 pub trait Word: Sealed + Copy {

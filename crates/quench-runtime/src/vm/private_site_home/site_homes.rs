@@ -3,6 +3,7 @@
 use quench_rows::{ShapeId, SlotIndex};
 
 use super::super::Value;
+use quench_edge::ShapeId;
 
 /// Direct-mapped entries: a power of two that holds the private-name sites a request runs
 /// (a web `Request`'s and `Headers`' `#fields`) with few conflicts. Hono's query route meets
@@ -124,7 +125,7 @@ impl PrivateSiteHomes {
         site: usize,
         environment: Value,
         shape: ShapeId,
-    ) -> Option<SlotIndex> {
+    ) -> Option<usize> {
         let entry = self.entries.get(Self::index(site))?;
         (entry.site == site
             && entry.environment == environment
@@ -137,7 +138,7 @@ impl PrivateSiteHomes {
     /// (`SiteHome::unique`), which only a site whose private name stays unique may take
     /// (`PrivateClasses::unique_name`): the shape names the field's key with that home.
     #[inline(always)]
-    pub fn unique_field_slot(&self, site: usize, shape: ShapeId) -> Option<SlotIndex> {
+    pub fn unique_field_slot(&self, site: usize, shape: ShapeId) -> Option<usize> {
         let entry = self.entries.get(Self::index(site))?;
         (entry.site == site && entry.shape == shape && entry.unique && entry.slot != BRAND_SLOT)
             .then_some(SlotIndex::from_word(entry.slot))
@@ -191,7 +192,7 @@ impl PrivateSiteHomes {
         &self,
         site: usize,
         environment: Value,
-    ) -> Option<(ShapeId, SlotIndex)> {
+    ) -> Option<(ShapeId, usize)> {
         let entry = self.entries.get(Self::index(site))?;
         (entry.site == site
             && entry.environment == environment
@@ -208,7 +209,7 @@ impl PrivateSiteHomes {
         site: usize,
         home: Value,
         shape: ShapeId,
-        slot: SlotIndex,
+        slot: usize,
         unique: bool,
     ) {
         let index = Self::index(site);

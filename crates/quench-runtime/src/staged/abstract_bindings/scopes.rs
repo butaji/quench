@@ -162,23 +162,19 @@ impl Scopes {
     }
 
     /// The binding of `slot` in the environment of `owner`: a root slot's projection where the
-    /// declaration makes it a global, and the exporter's cell where the slot is a module import.
-    pub fn slot(&self, owner: u32, slot: u16) -> Binding {
-        let root = match self.parents.get(owner as usize) {
-            Some(Some(_)) => None,
-            _ => self
-                .root_slots
-                .get(owner as usize)
-                .and_then(|slots| slots.get(usize::from(slot)))
-                .copied(),
-        };
-        match root {
-            Some(RootSlot { cell: Some((owner, slot)), .. }) => Binding::Slot { owner, slot },
-            Some(RootSlot {
-                rule: RootSlotRule::GlobalVar(atom) | RootSlotRule::GlobalLexical(atom),
-                ..
-            }) => Binding::Name(atom),
-            _ => Binding::Slot { owner, slot },
+    /// declaration makes it a global.
+    pub(super) fn slot(&self, owner: u32, slot: u16) -> Binding {
+        let rule = self
+            .parents
+            .get(owner as usize)
+            .copied()
+            .flatten()
+            .map_or_else(|| self.root_rules.get(usize::from(slot)).copied(), |_| None);
+        match rule {
+            Some(RootSlotRule::GlobalVar(atom) | RootSlotRule::GlobalLexical(atom)) => {
+                Binding::Name(atom)
+            }
+            None | Some(RootSlotRule::Binding | RootSlotRule::Import) => Binding::Slot { owner, slot },
         }
     }
 

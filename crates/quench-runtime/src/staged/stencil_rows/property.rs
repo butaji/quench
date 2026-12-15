@@ -124,8 +124,8 @@ pub(crate) fn step_known_get_flat_of<S: super::super::Stage + crate::staged::Are
     stage: &mut S,
     bits: S::Word,
 ) -> S::Word {
-    let record = known_record(stage, bits);
-    let shaped = super::super::Shaped::by_fact(record, super::super::ShapeFact::entry_guard());
+    let record = known_record(stage, bits, records);
+    let shaped = super::super::proof::shape_entry_guard(record);
     super::super::ic_flat::own_field_flat(stage, shaped, 0)
 }
 

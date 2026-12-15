@@ -183,8 +183,7 @@ const fn derive(form: u8) -> FormFacts {
         right_constant: is_kind(shape.right, FormOperand::Constant) || int32_right,
         int32_constant: int32_right,
         int32_operation: int32_right || shape.int32_any,
-        proven: proof_is(shape, Proof::Proven),
-        guarded: proof_is(shape, Proof::Guarded),
+        proof: shape.proof,
         notes,
         general: is_kind(shape.left, FormOperand::Any) && is_kind(shape.right, FormOperand::Any) && !involves_int32(shape),
         widened: widened_of(shape),
@@ -201,12 +200,24 @@ pub(crate) struct FormFacts {
     pub right_constant: bool,  // c is a constant
     pub int32_constant: bool,  // c is an int32 constant held in the record's mode (REGISTER_INT32, PROVEN_INT32)
     pub int32_operation: bool, // uses numeric::int32_binary_operation (REGISTER_INT32, INT32, PROVEN_INT32)
-    pub proven: bool,          // operands proven int32 (PROVEN, PROVEN_INT32)
-    pub guarded: bool,         // GUARDED
+    /// The one proof the form carries: `Proven` for PROVEN and PROVEN_INT32, `Guarded` for GUARDED.
+    proof: Proof,
     pub notes: bool,           // records feedback (REGISTERS, REGISTER_CONSTANT, ANY, and not NOTED)
     pub general: bool,         // keeps the frame's general call-out (only ANY)
     pub widened: u8,           // the form its refused step widens to, or `WIDENS_TO_GENERAL`
     pub twin: u8,              // the OPERANDS_NOTED twin of a noting form, else `NO_TWIN`
+}
+
+impl FormFacts {
+    /// Operands proven int32 (PROVEN, PROVEN_INT32).
+    pub(crate) const fn proven(self) -> bool {
+        matches!(self.proof, Proof::Proven)
+    }
+
+    /// Operands guarded by an int32 tag test per execution (GUARDED).
+    pub(crate) const fn guarded(self) -> bool {
+        matches!(self.proof, Proof::Guarded)
+    }
 }
 
 /// The facts of operand form `form`, the base form's facts with a noted form's feedback dropped: a noted
@@ -260,8 +271,8 @@ mod tests {
             facts.right_constant,
             facts.int32_constant,
             facts.int32_operation,
-            facts.proven,
-            facts.guarded,
+            facts.proven(),
+            facts.guarded(),
             facts.notes,
             facts.general,
             facts.widened,

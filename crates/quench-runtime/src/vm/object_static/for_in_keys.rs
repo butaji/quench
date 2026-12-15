@@ -13,9 +13,7 @@ use crate::staged::iteration::{
 };
 use crate::vm::cache_dependents::HeldCache;
 use crate::vm::enumerable_key_memo::EnumerableSlots;
-use crate::vm::for_in_valid::{self, Valid, base as flags_base};
-use std::cell::{Cell, RefCell};
-use std::rc::Rc;
+use quench_edge::ShapeId;
 
 mod chain_walk;
 

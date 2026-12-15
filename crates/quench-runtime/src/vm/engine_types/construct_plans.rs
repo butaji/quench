@@ -4,6 +4,7 @@ use quench_rows::{ShapeId, SlotIndex};
 
 use super::*;
 use quench_rows::specialization::{SiteFact, Specialization};
+use quench_edge::ShapeId;
 
 /// The identity slots of the in-place native rows: one per builtin row, then one per Math row,
 /// then one per lean row.
@@ -44,10 +45,10 @@ pub struct ConstructPlan {
     pub callee: Value,
     /// The callee's own layout that fixes where its `prototype` lives
     /// (`Vm::function_prototype_layout`), which a construct reads it through.
-    pub callee_layout: (u32, SlotIndex),
+    pub callee_layout: (ShapeId, usize),
     pub prototype: Value,
     pub shape: ShapeId,
-    /// The receiver's header (`ConstructPlan::finish`): of inline storage when its
+    /// The receiver's header (`ConstructPlan::derive_header`): of inline storage when its
     /// fields fit the inline slots, else of an arena run.
     pub header: InlineObjectHeader,
     pub kind: ConstructPlanKind,
@@ -206,7 +207,7 @@ pub struct NativeFieldLoad {
     /// that shape (`Dep::shape`).
     pub specialization: Specialization,
     /// The field cache site the load reads, by its owner (`Vm::field_cache_index`): a step of its shape set retires the
-    /// code enrolled on it (`code_dependencies::subscribe_field_cache`).
+    /// code enrolled on it (`code_dependencies::field_cache_stamp`).
     pub cache: u32,
     /// The exact shape of the receiver's prototype, an object record, that holds the slot;
     /// `None` for the receiver's own (`FieldCache::holder`).
@@ -225,13 +226,13 @@ pub struct NativeFieldLoad {
     /// For a holder read, the value its proved holder holds when the code was compiled
     /// (`Vm::inherited_constant`), with the chain from the receiver's prototype it was read
     /// through: a Stable fact. A read takes it while the receiver's prototype is that one; a
-    /// change of the value retires the code that took it (`heap::subscribe_prototype_values`), as
-    /// does a layout change of a prototype on its chain (`Heap::subscribe_prototype_chain`).
+    /// change of the value retires the code that took it (`heap::record_prototype_values`), as
+    /// does a layout change of a prototype on its chain (`Heap::record_prototype_chain`).
     pub inherited: Option<InheritedConstant>,
     /// Whether a live function record had the receiver shape when the plan was made: a read
     /// then proves a readable record (an object or a function's), never a direct object.
     pub function_shape: bool,
-    /// For an own read, the layout id (`Object::hint_shape`) of the receivers the site's lane
+    /// For an own read, the layout id (`Object::hint_layout`) of the receivers the site's lane
     /// record last answered: the read guards it in one compare of the record's own word,
     /// proving the shape and the storage form, and reads that form's layout, a fact of the id,
     /// with no test (`IcOp::GuardLayout`).
@@ -247,10 +248,10 @@ pub struct NativeFieldLoad {
 
 impl NativeFieldLoad {
     /// The receiver shape the load reads: the payload of its `SiteFact::Shape`; `None` for any other fact.
-    pub fn shape(&self) -> Option<u32> {
+    pub fn shape(&self) -> Option<ShapeId> {
         match self.specialization.fact() {
             SiteFact::Shape(shape) => Some(shape),
-            SiteFact::Operands(_) | SiteFact::Target(_) | SiteFact::Range { .. } | SiteFact::Form(_) | SiteFact::Args(_) => None,
+            SiteFact::Operands(_) | SiteFact::Target(_) | SiteFact::Range { .. } | SiteFact::Form(_) | SiteFact::IntKinds(_) | SiteFact::Decoded => None,
         }
     }
 }
@@ -305,9 +306,9 @@ pub struct PreparedShape {
 
 pub const EMPTY_CONSTRUCT_PLAN: ConstructPlan = ConstructPlan {
     callee: Value::UNDEFINED,
-    callee_layout: (0, SlotIndex::from_word(0)),
+    callee_layout: (ShapeId::from_raw(0), 0),
     prototype: Value::UNDEFINED,
-    shape: 0,
+    shape: ShapeId::from_raw(0),
     header: InlineObjectHeader::EMPTY,
     kind: ConstructPlanKind::Passed,
     fields: 0,

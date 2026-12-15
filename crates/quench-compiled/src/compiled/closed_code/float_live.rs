@@ -7,7 +7,9 @@
 //! over the float values only, iterated to its fixpoint.
 use cranelift_codegen::flowgraph::ControlFlowGraph;
 use cranelift_codegen::ir;
+use quench_rows::Lattice;
 use quench_runtime::bitset::BitSet;
+use quench_runtime::bytecode::{Analysis, Backward, Cfg, ControlEdge, fold_cfg};
 
 /// Makes each call of `plain` in `function` that a float value outlives a call of the function `preserving` imports,
 /// which it imports only where one does.
@@ -55,19 +57,74 @@ fn outlived_calls(function: &ir::Function, plain: ir::FuncRef) -> Vec<ir::Inst> 
         .collect()
 }
 
-/// Each block's live-out float values, by block index, at the fixpoint.
-fn live_out(function: &ir::Function) -> Vec<BitSet> {
-    let graph = ControlFlowGraph::with_function(function);
-    let values = function.dfg.num_values();
-    let mut predecessors = vec![Vec::new(); function.dfg.num_blocks()];
-    for block in function.layout.blocks() {
-        for successor in graph.succ_iter(block) {
-            predecessors[successor.as_u32() as usize].push(block.as_u32() as usize);
+/// The float values live on some path out of a block: the fact of a block in the liveness fold.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Live(BitSet);
+
+impl Lattice for Live {
+    const TOP: Self = Self(BitSet::EMPTY);
+    const BOTTOM: Self = Self(BitSet::EMPTY);
+
+    fn join(mut self, other: Self) -> Self {
+        self.0.union_with(&other.0);
+        self
+    }
+
+    fn meet(mut self, other: Self) -> Self {
+        self.0.intersect_with(&other.0);
+        self
+    }
+}
+
+/// The blocks of a function as a fold graph: a block's successors are its control-flow successors.
+struct Blocks<'a> {
+    function: &'a ir::Function,
+    graph: ControlFlowGraph,
+}
+
+impl Cfg for Blocks<'_> {
+    fn count(&self) -> usize {
+        self.function.dfg.num_blocks()
+    }
+
+    fn successors(&self, block: usize, visit: &mut dyn FnMut(usize, ControlEdge)) {
+        for successor in self.graph.succ_iter(ir::Block::from_u32(block as u32)) {
+            visit(successor.as_u32() as usize, ControlEdge::Normal);
         }
     }
-    quench_runtime::dataflow::live_out(predecessors, values, |block, live| {
-        block_live_in(function, ir::Block::from_u32(block as u32), live)
-    })
+}
+
+/// Backward liveness of the float values: a block's fact is its live-out set, and `transfer` takes it to live-in.
+struct FloatLive<'a> {
+    function: &'a ir::Function,
+    values: usize,
+}
+
+impl Analysis<Live> for FloatLive<'_> {
+    fn transfer(&mut self, block: usize, live: &Live) -> Live {
+        let block = ir::Block::from_u32(block as u32);
+        Live(block_live_in(self.function, block, live.0.clone()))
+    }
+
+    fn seed(&self, _block: usize) -> Live {
+        Live(BitSet::new(self.values))
+    }
+}
+
+/// Each block's live-out float values, by block index, at the fixpoint.
+fn live_out(function: &ir::Function) -> Vec<BitSet> {
+    let blocks = Blocks {
+        function,
+        graph: ControlFlowGraph::with_function(function),
+    };
+    let mut analysis = FloatLive {
+        function,
+        values: function.dfg.num_values(),
+    };
+    fold_cfg::<Live, Backward, _, _>(&blocks, &mut analysis)
+        .into_iter()
+        .map(|live| live.0)
+        .collect()
 }
 
 /// The float values live into `block`, whose live-out ones are `live`.

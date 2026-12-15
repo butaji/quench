@@ -1,5 +1,6 @@
 use quench_rows::{ShapeId, SlotIndex};
 use super::dispatch_frame::this_is_fixed;
+use quench_edge::LayoutId;
 pub use super::field_cache::FieldCacheProbe;
 use super::property_key::PropertyKey;
 pub(super) use super::shape_lookup::derive_shape_lookup_index;
@@ -143,8 +144,8 @@ pub enum PolymorphicHit {
     /// The own entry the reading record keeps as its hint.
     Hint,
     /// Another own entry, of the receiver's exact shape, with the receiver's layout id
-    /// (`Object::hint_shape`), which a lane record keeps as its hint (`PolymorphicHit::hint`).
-    Own { entry: FieldCache, layout: u32 },
+    /// (`Object::hint_layout`), which a lane record keeps as its hint (`PolymorphicHit::hint`).
+    Own { entry: FieldCache, layout: LayoutId },
     /// An entry of the receiver's immediate prototype, of both exact shapes.
     Holder(FieldCache),
 }
@@ -156,7 +157,7 @@ impl PolymorphicHit {
     pub(crate) fn own(receiver: &Object, slot: SlotIndex) -> Self {
         Self::Own {
             entry: FieldCache::own(receiver.exact_shape(), slot),
-            layout: receiver.hint_shape(),
+            layout: receiver.hint_layout(),
         }
     }
 
@@ -166,12 +167,20 @@ impl PolymorphicHit {
     pub fn hint(self) -> Option<FieldCache> {
         match self {
             Self::Own { entry, layout } => Some(FieldCache {
-                receiver: layout,
+                receiver: layout.raw(),
                 ..entry
             }),
             Self::Hint | Self::Holder(_) => None,
         }
     }
+}
+
+/// What a walk of an inherited entry's chain proved (`Vm::prove_inherited_chain`).
+struct InheritedChainProof {
+    index: u32,
+    prototype: Value,
+    holder: Value,
+    depth: u8,
 }
 
 enum FieldCacheRead {

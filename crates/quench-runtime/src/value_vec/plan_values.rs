@@ -3,7 +3,7 @@ use quench_rows::ShapeId;
 use super::*;
 use quench_rows::Lattice;
 use super::shape_tracking::referent_at;
-use quench_edge::{Proven, SlotClass, class_of};
+use quench_edge::ShapeId;
 
 impl ValueArena {
     /// Joins the classes and referents of a new object's initial `values` into the slots of
@@ -85,7 +85,7 @@ impl ValueArena {
     /// Whether `owner` already holds `value`'s class, and a `referent` leaves its referent
     /// unchanged: one load of each, no join.
     #[inline(always)]
-    fn owner_admits(&self, owner: ShapeId, class: &Proven<SlotClass>, referent: Referent) -> bool {
+    fn owner_admits(&self, owner: ShapeId, value: Value, referent: Referent) -> bool {
         // SAFETY: owners name `owner_types` and `owner_referents` entries (`slot_owner`), which
         // the two vectors size alike.
         let (held, held_referent) = unsafe {
@@ -156,13 +156,7 @@ impl ValueArena {
     /// Joins `value`'s class and `referent` into the representation `owner` names (`slot_owner`,
     /// valid while the shapes are); whether it widened.
     #[inline(always)]
-    pub(crate) fn join_slot_owner(
-        &mut self,
-        owner: ShapeId,
-        class: &Proven<SlotClass>,
-        referent: Referent,
-    ) -> bool {
-        self.tracking
-            && self.join_owner_type(owner, || SlotType::from_class(class.fact()), referent)
+    pub(crate) fn join_slot_owner(&mut self, owner: ShapeId, value: Value, referent: Referent) -> bool {
+        self.tracking && self.join_owner_type(owner, || SlotType::of(value), referent)
     }
 }

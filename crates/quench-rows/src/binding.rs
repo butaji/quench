@@ -2,9 +2,7 @@
 //! `Stable`; anything else is `Dyn`. Lifting goes down freely (`Static` to `Stable` to `Dyn`). Promotion goes up only
 //! through a `Proven` fact, which only an edge's prover (`quench_edge::prove_*`) makes: there is no `From<Dyn<T>>` for `Static<T>` or `Stable<T, D>`.
 
-use crate::binding::ShapeId;
-
-pub use quench_edge::{Fact, Proven};
+pub use quench_edge::{Fact, Proven, ShapeId, SpaceId};
 
 /// A value fixed when the code is built: a specializer folds it into the residual.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,52 +28,58 @@ pub trait Dependency: Copy {
 }
 
 /// An owner space: one kind of dependency, whose owners are dense numbers within it (`Dep::owner`). Every space of
-/// the thread is named here once: the fixed ones, then the runtime's owner spaces, numbered from 3.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct Space(pub u8);
+/// the thread is named in `spaces` once: the fixed ones, then the runtime's owner spaces, numbered from 3.
+pub type Space = SpaceId;
 
-impl Space {
+/// The owner spaces of the thread. The table is a fixed edge: its numbers are the spaces' identities, decoded here
+/// with `Space::from_raw` because they are constants, not minted at run time.
+pub mod spaces {
+    use super::Space;
+
     /// The program-wide facts (`Global`).
-    pub const GLOBAL: Space = Space(0);
+    pub const GLOBAL: Space = Space::from_raw(0);
     /// A shape: its field offsets and forms, and its departures.
-    pub const SHAPE: Space = Space(1);
+    pub const SHAPE: Space = Space::from_raw(1);
     /// A prototype object's identity and contents.
-    pub const PROTOTYPE: Space = Space(2);
+    pub const PROTOTYPE: Space = Space::from_raw(2);
     /// A slot owner's type (`ValueArena::slot_owner`), retired by a write that widens it.
-    pub const SLOT: Space = Space(3);
+    pub const SLOT: Space = Space::from_raw(3);
     /// A heap subject's layout (`heap::Dependencies`), retired by a change of the subject.
-    pub const LAYOUT: Space = Space(4);
-    /// A program's written-once root constants (`ProgramStore::subscribe_root_constant`), by program.
-    pub const ROOT_CONSTANT: Space = Space(5);
+    pub const LAYOUT: Space = Space::from_raw(4);
+    /// A program's written-once root constants (`ProgramStore::record_root_constants`), by program.
+    pub const ROOT_CONSTANT: Space = Space::from_raw(5);
     /// A global table's cell, by index (`heap::cell::global_values`): a slot, and a binding apart.
-    pub const GLOBAL_SLOT: Space = Space(6);
-    pub const GLOBAL_BINDING: Space = Space(7);
+    pub const GLOBAL_SLOT: Space = Space::from_raw(6);
+    pub const GLOBAL_BINDING: Space = Space::from_raw(7);
     /// A global table's object layout, by table.
-    pub const GLOBAL_LAYOUT: Space = Space(8);
+    pub const GLOBAL_LAYOUT: Space = Space::from_raw(8);
     /// The lane's trusted `this` (`heap::this_holders`): one owner.
-    pub const THIS_HOLDER: Space = Space(9);
+    pub const THIS_HOLDER: Space = Space::from_raw(9);
     /// The typed views held (`heap::view_holders`): one owner.
-    pub const VIEW_HOLDER: Space = Space(10);
+    pub const VIEW_HOLDER: Space = Space::from_raw(10);
     /// A prototype's values, by holder shape (`heap::cell::prototype_values`).
-    pub const PROTOTYPE_VALUE: Space = Space(11);
+    pub const PROTOTYPE_VALUE: Space = Space::from_raw(11);
     /// Code whose prototype chain names no subject: one owner (`prototype_values`).
-    pub const PROTOTYPE_LAYOUT: Space = Space(12);
+    pub const PROTOTYPE_LAYOUT: Space = Space::from_raw(12);
     /// A site's operand feedback, by the site's owner (`SpecializedRegion::site_owner`), unique across the thread's
     /// views: a feedback byte gaining a bit retires the code that read it (`retire_site_feedback`).
-    pub const SITE_FEEDBACK: Space = Space(13);
+    pub const SITE_FEEDBACK: Space = Space::from_raw(13);
     /// A field cache site's shape set (`Vm::field_cache_index`, unique across the VM), by its lattice step: the code that
     /// read the site's set retires when the set steps up a rung (`retire_field_cache`).
-    pub const FIELD_CACHE: Space = Space(14);
+    pub const FIELD_CACHE: Space = Space::from_raw(14);
     /// An element store row's proof that its records keep ordinary elements (`Heap::holds_ordinary_elements`): one
     /// owner, retired by every edge that breaks the fact (`retire_integrity`). Spaces 15 and 16 are the fuse and for-in
     /// spaces of the interpreter's branch; the ids match it so the two branches name one space.
-    pub const INTEGRITY: Space = Space(17);
+    pub const INTEGRITY: Space = Space::from_raw(17);
     /// The heap's finished collections, one owner (`retire_collection`): every cache that was valid for the collection
     /// count it read at its fill retires here.
-    pub const COLLECTION: Space = Space(18);
+    pub const COLLECTION: Space = Space::from_raw(18);
     /// The field cache table's mapping, one owner (`retire_field_table`): every pointer into it retires when the table
     /// grows or is replaced.
-    pub const FIELD_TABLE: Space = Space(19);
+    pub const FIELD_TABLE: Space = Space::from_raw(19);
+    /// A heap subject's chain cells (`heap::Dependencies::chain_cell`), by subject: a change to the subject retires the
+    /// cells of the chains through it, and `retire_cells` retires them all.
+    pub const CHAIN_CELL: Space = Space::from_raw(20);
 }
 
 /// A shape's id: the dense number a heap's shape tables are keyed by. The word a record stores is `word`; a table
@@ -165,19 +169,20 @@ impl Dep {
     /// The dependency at `owner` of `space`: owners are dense within their space, so a registry keeps one flat table
     /// per space.
     pub const fn owner(space: Space, owner: u32) -> Self {
-        Self((space.0 as u64) << 32 | owner as u64)
+        Self((space.raw() as u64) << 32 | owner as u64)
     }
     pub const fn global(fact: Global) -> Self {
-        Self::owner(Space::GLOBAL, fact as u32)
+        Self::owner(spaces::GLOBAL, fact as u32)
     }
     pub const fn shape(id: ShapeId) -> Self {
-        Self::owner(Space::SHAPE, id.word())
+        Self::owner(spaces::SHAPE, id.raw())
     }
     pub const fn prototype(id: u32) -> Self {
-        Self::owner(Space::PROTOTYPE, id)
+        Self::owner(spaces::PROTOTYPE, id)
     }
+    /// The space of this dependency: the high word of the packed id `owner` builds.
     pub const fn space(self) -> Space {
-        Space((self.0 >> 32) as u8)
+        Space::from_raw((self.0 >> 32) as u32)
     }
     /// The owner's number within its space.
     pub const fn index(self) -> u32 {
@@ -295,7 +300,7 @@ mod tests {
 
     #[test]
     fn a_stable_value_is_the_subject_its_proof_holds_of() {
-        let dep = Dep::owner(Space(9), 7);
+        let dep = Dep::owner(Space::from_raw(9), 7);
         let proof = prove_site(SiteFact::Target(7), Observed::Target(7)).expect("target 7 is 7");
         let stable = Stable::proved(proof, dep, Generation::INITIAL);
         assert_eq!(*stable.get(), Observed::Target(7));

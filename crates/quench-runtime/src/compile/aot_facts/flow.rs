@@ -4,7 +4,7 @@
 use super::blocks::Blocks;
 use super::effects::{Ctx, Events, step};
 use super::scope::Scope;
-use super::value::{Fact, Key, PrototypeBase};
+use super::value::{AotSlot, Key, PrototypeBase};
 use crate::bitset::BitSet;
 use crate::bytecode::{ControlEdge, Function, Successors, Traits, WideInstruction, used_registers};
 use crate::dataflow::{Dataflow, solve};
@@ -23,21 +23,21 @@ pub(super) enum Target {
 pub(super) struct Call {
     pub(super) pc: u32,
     /// The fact of the callee register: for a `Target::Register` call only, unknown otherwise.
-    pub(super) callee: Fact,
+    pub(super) callee: AotSlot,
     pub(super) target: Target,
     pub(super) construct: bool,
     /// The fact of the `this` it passes its callee (`staged::Receiver`): a register's, the caller's own
     /// `this` or a field of it, an allocated object's; unknown for any other receiver.
-    pub(super) receiver: Fact,
+    pub(super) receiver: AotSlot,
     /// The facts of the arguments it passes (`staged::Invocation::arguments`), in order.
-    pub(super) arguments: Vec<Fact>,
+    pub(super) arguments: Vec<AotSlot>,
 }
 
 /// What one function contributes to the closed-world facts.
 pub(super) struct FunctionFlow {
     pub(super) calls: Vec<Call>,
     /// Every binding write, with the fact of the value written.
-    pub(super) writes: Vec<(Key, Fact)>,
+    pub(super) writes: Vec<(Key, AotSlot)>,
     /// Whether a write the analysis cannot follow reaches the function's own slots.
     pub(super) wild_owner: bool,
     /// Whether a write the analysis cannot follow reaches the globals.
@@ -110,7 +110,7 @@ fn arity_of(function: &Function) -> Option<u16> {
 }
 
 impl Dataflow for Solver<'_> {
-    type State = Vec<Fact>;
+    type State = Vec<AotSlot>;
 
     fn blocks(&self) -> usize {
         self.blocks.ranges.len()
@@ -120,11 +120,11 @@ impl Dataflow for Solver<'_> {
         &self.blocks.targets[block]
     }
 
-    fn entry_state(&self, block: usize) -> Option<Vec<Fact>> {
+    fn entry_state(&self, block: usize) -> Option<Vec<AotSlot>> {
         (block == 0).then(|| self.entry_facts())
     }
 
-    fn join(&self, into: &mut Vec<Fact>, incoming: &Vec<Fact>) -> bool {
+    fn join(&self, into: &mut Vec<AotSlot>, incoming: &Vec<AotSlot>) -> bool {
         let mut changed = false;
         for (slot, &fact) in into.iter_mut().zip(incoming) {
             let joined = slot.join(fact);
@@ -134,7 +134,7 @@ impl Dataflow for Solver<'_> {
         changed
     }
 
-    fn transfer(&mut self, block: usize, state: &Vec<Fact>) -> Vec<Fact> {
+    fn transfer(&mut self, block: usize, state: &Vec<AotSlot>) -> Vec<AotSlot> {
         let mut out = state.clone();
         for pc in self.blocks.ranges[block].clone() {
             step(self.ctx, pc, self.function.instruction_at(pc), &mut out);
@@ -143,9 +143,9 @@ impl Dataflow for Solver<'_> {
     }
 
     /// An exception edge may leave the block before any of its writes, so it carries no fact.
-    fn transfer_edge_at(&self, block: usize, index: usize, out: &Vec<Fact>) -> Vec<Fact> {
+    fn transfer_edge_at(&self, block: usize, index: usize, out: &Vec<AotSlot>) -> Vec<AotSlot> {
         match self.blocks.kinds[block][index] {
-            ControlEdge::Handler => vec![Fact::UNKNOWN; out.len()],
+            ControlEdge::Handler => vec![AotSlot::UNKNOWN; out.len()],
             ControlEdge::Normal => out.clone(),
         }
     }
@@ -155,12 +155,12 @@ impl Solver<'_> {
     /// The facts at entry: every register unknown, but a promoted parameter holds its argument, whose
     /// type the pass before found (`Types::param`). A parameter the body keeps as a local stays unknown:
     /// only its promoted register holds the argument at entry (`Function::promoted_register`).
-    fn entry_facts(&self) -> Vec<Fact> {
-        let mut state = vec![Fact::UNKNOWN; self.ctx.registers];
+    fn entry_facts(&self) -> Vec<AotSlot> {
+        let mut state = vec![AotSlot::UNKNOWN; self.ctx.registers];
         if let Some(types) = self.ctx.types {
             for index in 0..self.function.params {
                 if let Some(register) = self.function.promoted_register(index) {
-                    state[register.index()] = Fact::of_class(
+                    state[usize::from(register)] = AotSlot::of_class(
                         types.param(self.ctx.id, index),
                         types.param_class(self.ctx.id, index),
                     );
@@ -171,7 +171,7 @@ impl Solver<'_> {
     }
 
     /// Replays `block` from its input `state`, recording what its instructions do.
-    fn replay(&self, block: usize, mut state: Vec<Fact>, record: &mut Record) {
+    fn replay(&self, block: usize, mut state: Vec<AotSlot>, record: &mut Record) {
         for pc in self.blocks.ranges[block].clone() {
             let instruction = self.function.instruction_at(pc);
             record.observe(self.ctx, instruction, pc, &state);
@@ -184,13 +184,13 @@ impl Solver<'_> {
 /// What a replay gathers over a function's reachable code.
 struct Record {
     calls: Vec<Call>,
-    writes: Vec<(Key, Fact)>,
+    writes: Vec<(Key, AotSlot)>,
     wild_owner: bool,
     wild_global: bool,
     wild_member: bool,
     prototype_writes: Vec<(PrototypeBase, u32)>,
     /// Per register, the join of the facts it is defined with.
-    defs: Vec<Option<Fact>>,
+    defs: Vec<Option<AotSlot>>,
     /// The registers a read saw a value that is not a Number of.
     unsafe_reads: BitSet,
     field_owners: crate::dense_map::DenseMap<super::value::Class>,
@@ -212,7 +212,7 @@ impl Record {
     }
 
     /// Notes the reads and the calls `instruction` makes, from the facts before it.
-    fn observe(&mut self, ctx: &Ctx<'_>, instruction: WideInstruction, pc: usize, state: &[Fact]) {
+    fn observe(&mut self, ctx: &Ctx<'_>, instruction: WideInstruction, pc: usize, state: &[AotSlot]) {
         for register in used_registers(instruction) {
             if !state[register.index()].is_number() {
                 self.unsafe_reads.insert(register.index());
@@ -232,7 +232,7 @@ impl Record {
         ctx: &Ctx<'_>,
         instruction: WideInstruction,
         pc: usize,
-        state: &[Fact],
+        state: &[AotSlot],
     ) {
         if let Some(owner) = super::effects::field_owner(ctx, instruction, state) {
             let joined = self
@@ -249,7 +249,7 @@ impl Record {
         instruction: WideInstruction,
         pc: usize,
         invocation: crate::staged::Invocation,
-        state: &[Fact],
+        state: &[AotSlot],
     ) {
         let construct = instruction.op().traits().has(Traits::CONSTRUCTION);
         let (target, callee) = call_target(invocation.callee, state);
@@ -270,7 +270,7 @@ impl Record {
     }
 
     /// Notes the writes `instruction` made and the facts it defined, from the facts after it.
-    fn commit(&mut self, instruction: WideInstruction, state: &[Fact], events: Events) {
+    fn commit(&mut self, instruction: WideInstruction, state: &[AotSlot], events: Events) {
         self.wild_owner |= events.wild_owner;
         self.wild_global |= events.wild_global;
         self.wild_member |= events.wild_member;
@@ -292,7 +292,7 @@ impl Record {
                 if self.unsafe_reads.contains(index) {
                     None
                 } else {
-                    def.and_then(Fact::representation)
+                    def.and_then(AotSlot::representation)
                 }
             })
             .collect();
@@ -312,13 +312,13 @@ impl Record {
 
 /// The target a call names (`staged::Callee`), with the fact of its callee register: unknown unless the call
 /// names a register.
-fn call_target(callee: crate::staged::Callee, state: &[Fact]) -> (Target, Fact) {
+fn call_target(callee: crate::staged::Callee, state: &[AotSlot]) -> (Target, AotSlot) {
     match callee {
         crate::staged::Callee::Register(register) => (Target::Register, state[register.index()]),
         crate::staged::Callee::Known(function) => {
-            (Target::Known(u32::from(function)), Fact::UNKNOWN)
+            (Target::Known(u32::from(function)), AotSlot::UNKNOWN)
         }
-        crate::staged::Callee::Method { atom, .. } => (Target::Method(atom), Fact::UNKNOWN),
+        crate::staged::Callee::Method { atom, .. } => (Target::Method(atom), AotSlot::UNKNOWN),
     }
 }
 
@@ -327,31 +327,31 @@ fn call_target(callee: crate::staged::Callee, state: &[Fact]) -> (Target, Fact) 
 fn receiver_fact(
     ctx: &Ctx<'_>,
     receiver: crate::staged::Receiver,
-    callee: Fact,
+    callee: AotSlot,
     construct: bool,
-    state: &[Fact],
-) -> Fact {
+    state: &[AotSlot],
+) -> AotSlot {
     let this = || ctx.types.map_or(Type::ANY, |types| types.this(ctx.id));
     match receiver {
-        crate::staged::Receiver::Register(register) => state[register.index()],
-        crate::staged::Receiver::This { path: None } if !ctx.is_root => Fact::of_class(
+        crate::staged::Receiver::Register(register) => state[usize::from(register)],
+        crate::staged::Receiver::This { path: None } if !ctx.is_root => AotSlot::of_class(
             this(),
             ctx.types
                 .map_or(super::value::Class::Many, |types| types.this_class(ctx.id)),
         ),
         crate::staged::Receiver::This {
             path: Some((atom, _)),
-        } => ctx.types.map_or(Fact::UNKNOWN, |types| {
-            Fact::of_class(
+        } => ctx.types.map_or(AotSlot::UNKNOWN, |types| {
+            AotSlot::of_class(
                 types.field(atom),
                 types.class(super::value::Key::Member(atom)),
             )
         }),
         // A construction's receiver is the object it allocates: an instance of the class it constructs.
         crate::staged::Receiver::Allocated => match callee.ty.body_index() {
-            Some(class) if construct => Fact::instance(class),
-            _ => Fact::of(Type::DIRECT_OBJECT_FAMILY),
+            Some(class) if construct => AotSlot::instance(class),
+            _ => AotSlot::of(Type::DIRECT_OBJECT_FAMILY),
         },
-        _ => Fact::UNKNOWN,
+        _ => AotSlot::UNKNOWN,
     }
 }
