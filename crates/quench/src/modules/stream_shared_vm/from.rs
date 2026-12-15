@@ -8,6 +8,7 @@ use crate::modules::js::{
     arg, call_method, captures, closure, get, is_null, is_nullish, is_string, put, Context, Outcome,
 };
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::operation;
 
 #[path = "from/close.rs"]
 mod close;
@@ -65,7 +66,7 @@ fn whole_from(c: &mut Context<'_>, iterable: RootId, opts: RootId) -> Outcome {
     let options = options(c, false, opts)?;
     let read = closure(
         c,
-        crate::host::shared_vm::operation!("streamFromWholeRead"),
+        operation!("streamFromWholeRead"),
         "read",
         &[iterable],
     )?;
@@ -94,14 +95,14 @@ fn iteration_method(
 fn attach_record(c: &mut Context<'_>, readable: RootId, record: RootId) -> Result<(), RootedError> {
     let read = closure(
         c,
-        crate::host::shared_vm::operation!("streamFromRead"),
+        operation!("streamFromRead"),
         "",
         &[record],
     )?;
     put(c, readable, "_read", read)?;
     let destroy = closure(
         c,
-        crate::host::shared_vm::operation!("streamFromDestroy"),
+        operation!("streamFromDestroy"),
         "",
         &[record],
     )?;
@@ -264,12 +265,12 @@ fn await_async_value(
     let fulfilled = continuation(
         c,
         record,
-        crate::host::shared_vm::operation!("streamFromAsyncValue"),
+        operation!("streamFromAsyncValue"),
     )?;
     let rejected = continuation(
         c,
         record,
-        crate::host::shared_vm::operation!("streamFromRejected"),
+        operation!("streamFromRejected"),
     )?;
     await_then(c, value, fulfilled, rejected)
 }
@@ -335,12 +336,12 @@ fn next_async(c: &mut Context<'_>, record: RootId) -> Result<(), RootedError> {
     let fulfilled = continuation(
         c,
         record,
-        crate::host::shared_vm::operation!("streamFromAsyncResult"),
+        operation!("streamFromAsyncResult"),
     )?;
     let rejected = continuation(
         c,
         record,
-        crate::host::shared_vm::operation!("streamFromRejected"),
+        operation!("streamFromRejected"),
     )?;
     await_then(c, result, fulfilled, rejected)
 }

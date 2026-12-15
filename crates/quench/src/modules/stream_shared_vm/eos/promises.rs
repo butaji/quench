@@ -1,6 +1,7 @@
 //! The promise form of `finished` (`stream/promises`) and the async disposal that settles one.
 
 use super::*;
+use crate::host::shared_vm::operation;
 use crate::modules::js::{captures, is_null};
 
 /// `finished(stream, opts)` from `stream/promises`.
@@ -29,7 +30,7 @@ pub(crate) fn promises_finished(c: &mut Context<'_>, _: RootId, args: &[RootId])
     let auto = c.boolean(auto_cleanup);
     let callback = closure(
         c,
-        crate::host::shared_vm::operation!("streamPromisesFinishedSettle"),
+        operation!("streamPromisesFinishedSettle"),
         "",
         &[promise, holder, auto],
     )?;
@@ -77,7 +78,7 @@ pub(crate) fn settle_when_finished(
     let aborts = c.boolean(matches!(tolerated, Tolerated::Aborts));
     let callback = closure(
         c,
-        crate::host::shared_vm::operation!("streamDisposeSettle"),
+        operation!("streamDisposeSettle"),
         "",
         &[promise, error, aborts],
     )?;

@@ -4,6 +4,7 @@ use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::js::{Context, get, node_state};
 use crate::modules::process_state::ProcessControl;
 use quench_runtime::{RootId, RootedError, Value};
+use crate::host::shared_vm::operation;
 fn process(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     node_state(c)
         .borrow()
@@ -37,7 +38,7 @@ pub(crate) fn install(c: &mut Context<'_>, process: RootId) -> Result<(), Rooted
         ""
     };
     let function = c.host_function_named(
-        crate::host::shared_vm::operation!("processDefaultFatalException"),
+        operation!("processDefaultFatalException"),
         name,
     )?;
     let key = c.string_rooted("_fatalException");

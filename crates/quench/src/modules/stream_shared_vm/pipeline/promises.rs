@@ -1,6 +1,7 @@
 //! `stream/promises` `pipeline`: the callback form run with a promise for its settlement.
 
 use quench_runtime::RootId;
+use crate::host::shared_vm::operation;
 
 use super::run;
 use crate::modules::js::{arg, captures, closure, get, put, Context, Outcome};
@@ -33,7 +34,7 @@ pub(crate) fn promises_pipeline(c: &mut Context<'_>, _: RootId, args: &[RootId])
     let streams = c.array_rooted(&streams)?;
     let callback = closure(
         c,
-        crate::host::shared_vm::operation!("streamPromisesPipelineSettle"),
+        operation!("streamPromisesPipelineSettle"),
         "",
         &[promise],
     )?;

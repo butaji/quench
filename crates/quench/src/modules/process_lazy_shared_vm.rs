@@ -2,7 +2,7 @@
 //! lib/internal/process/per_thread.js and lib/internal/process/finalization.js), defined
 //! together on the first read of any of them (`process_surface::LAZY_MEMBERS`).
 use crate::modules::host_members::define_data;
-use crate::host::shared_vm::{marked_operation, MarkedOperation};
+use crate::host::shared_vm::{MarkedOperation, marked_operation, operation};
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::js::{
     ENUMERABLE_CONFIGURABLE, Context, accessor, arg, functions, get, node_state,
@@ -95,7 +95,7 @@ pub(crate) fn initialize(
 /// `sourceMapsEnabled`: a getter that reads the source-map support.
 fn define_source_maps_enabled(c: &mut Context<'_>, process: RootId) -> Result<(), RootedError> {
     let getter = c.host_function_named(
-        crate::host::shared_vm::operation!("processSourceMapsEnabled"),
+        operation!("processSourceMapsEnabled"),
         "get",
     )?;
     accessor(c, process, Key::Name("sourceMapsEnabled"), getter, None, ENUMERABLE_CONFIGURABLE)
@@ -104,11 +104,11 @@ fn define_source_maps_enabled(c: &mut Context<'_>, process: RootId) -> Result<()
 /// `allowedNodeEnvironmentFlags`: an accessor pair that becomes data once read.
 fn define_allowed_flags(c: &mut Context<'_>, process: RootId) -> Result<(), RootedError> {
     let getter = c.host_function_named(
-        crate::host::shared_vm::operation!("processAllowedFlagsGet"),
+        operation!("processAllowedFlagsGet"),
         "get",
     )?;
     let setter = c.host_function_named(
-        crate::host::shared_vm::operation!("processAllowedFlagsSet"),
+        operation!("processAllowedFlagsSet"),
         "set",
     )?;
     accessor(c, process, Key::Name(ALLOWED_FLAGS), getter, Some(setter), ENUMERABLE_CONFIGURABLE)
@@ -118,12 +118,12 @@ fn define_allowed_flags(c: &mut Context<'_>, process: RootId) -> Result<(), Root
 fn define_finalization(c: &mut Context<'_>, process: RootId) -> Result<(), RootedError> {
     let cell = c.array_rooted(&[])?;
     let getter = c.host_function_named_with_data(
-        crate::host::shared_vm::operation!("processFinalizationGet"),
+        operation!("processFinalizationGet"),
         "get",
         cell,
     )?;
     let setter = c.host_function_named_with_data(
-        crate::host::shared_vm::operation!("processFinalizationSet"),
+        operation!("processFinalizationSet"),
         "set",
         cell,
     )?;

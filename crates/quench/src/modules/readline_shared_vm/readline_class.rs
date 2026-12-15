@@ -10,6 +10,7 @@ use crate::modules::js::{
 };
 use crate::modules::stream_shared_vm::truthy_member;
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::operation;
 
 /// `new Readline(stream, { autoCommit })`.
 pub(crate) fn readline_constructor(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
@@ -151,7 +152,7 @@ pub(crate) fn readline_commit(c: &mut Context<'_>, this: RootId, _: &[RootId]) -
     let data = c.string_units_rooted(&joined);
     let resolve = closure(
         c,
-        crate::host::shared_vm::operation!("readlineQuestionResolve"),
+        operation!("readlineQuestionResolve"),
         "",
         &[promise],
     )?;

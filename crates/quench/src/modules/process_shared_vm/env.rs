@@ -5,6 +5,7 @@ use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::*;
 use crate::modules::js::{THIRD_ARGUMENT, node_state};
 use crate::modules::node_errors_shared_vm::throw_with_code;
+use crate::host::shared_vm::marked_operation;
 
 #[path = "env/dotenv.rs"]
 mod dotenv;
@@ -147,18 +148,9 @@ fn copy_environment_entries(
 fn install_env_proxy(context: &mut NativeContext<'_>, env: RootId) -> Result<RootId, RootedError> {
     let handler = context.null_object_rooted()?;
     for (trap, operation) in [
-        (
-            "set",
-            crate::host::shared_vm::marked_operation!("processEnvSet"),
-        ),
-        (
-            "defineProperty",
-            crate::host::shared_vm::marked_operation!("processEnvDefineProperty"),
-        ),
-        (
-            "deleteProperty",
-            crate::host::shared_vm::marked_operation!("processEnvDeleteProperty"),
-        ),
+        ("set", marked_operation!("processEnvSet")),
+        ("defineProperty", marked_operation!("processEnvDefineProperty")),
+        ("deleteProperty", marked_operation!("processEnvDeleteProperty")),
     ] {
         let function = context.host_function_named(operation.id(), trap)?;
         context.assign_named_property_rooted(handler, trap, function)?;

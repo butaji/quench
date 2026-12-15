@@ -4,6 +4,7 @@ use crate::modules::handle_state::RefState;
 use crate::modules::js::node_state;
 use quench_runtime::{NativeContext, RootId, RootedError};
 use std::collections::{BTreeMap, HashMap, VecDeque};
+use crate::host::shared_vm::operation;
 
 #[path = "shared_event_loop/timers.rs"]
 mod timers;
@@ -98,7 +99,7 @@ fn tick_invocation(
         Some(invocation) => Ok(invocation),
         None => {
             let invocation = context.host_function_with_data(
-                crate::host::shared_vm::operation!("asyncTickInvoke"),
+                operation!("asyncTickInvoke"),
                 receiver,
             )?;
             if receiverless {

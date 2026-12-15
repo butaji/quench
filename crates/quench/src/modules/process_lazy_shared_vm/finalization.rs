@@ -3,6 +3,7 @@
 use crate::modules::host_members::define_data;
 use super::*;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::host::shared_vm::operation;
 
 /// The events `process.finalization` runs its callbacks on, with their listener names.
 const FINALIZATION_EVENTS: [(&str, &str); 2] = [("exit", "onExit"), ("beforeExit", "onBeforeExit")];
@@ -51,7 +52,7 @@ pub(crate) fn finalization_get(
         let name = c.string_rooted(event);
         let data = c.array_rooted(&[state, name])?;
         let function = c.host_function_named_with_data(
-            crate::host::shared_vm::operation!("processFinalizationRun"),
+            operation!("processFinalizationRun"),
             listener,
             data,
         )?;

@@ -8,7 +8,7 @@
 use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::host::NodeHost;
-use crate::host::shared_vm::{MarkedOperation, marked_operation};
+use crate::host::shared_vm::{MarkedOperation, marked_operation, operation};
 use crate::modules::js::{Context, arg, functions, node_state};
 use crate::modules::node_errors_shared_vm::{ErrorClass, throw_coded};
 use quench_runtime::{BuiltinBrand, DeserializerDelegate, HostObjectRead, HostWeakRoot, RootId, RootedError, SerializerDelegate, SharedWireInput, Value, ValueDeserializer, ValueSerializer, WireInput, WireOutput};
@@ -200,14 +200,14 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         let serializer = class(
             c,
             "Serializer",
-            crate::host::shared_vm::operation!("serdesSerializer"),
+            operation!("serdesSerializer"),
             &SERIALIZER_METHODS,
         )?;
         c.assign_named_property_rooted(binding, "Serializer", serializer)?;
         let deserializer = class(
             c,
             "Deserializer",
-            crate::host::shared_vm::operation!("serdesDeserializer"),
+            operation!("serdesDeserializer"),
             &DESERIALIZER_METHODS,
         )?;
         c.assign_named_property_rooted(binding, "Deserializer", deserializer)?;
@@ -370,7 +370,7 @@ pub(crate) fn prune(runtime: &mut quench_runtime::Runtime<NodeHost>) -> Result<(
     if shared.borrow().modules.serdes.serializers.is_empty() && shared.borrow().modules.serdes.deserializers.is_empty() {
         return Ok(());
     }
-    let prune = runtime.host_function(crate::host::shared_vm::operation!("serdesPrune"))?;
+    let prune = runtime.host_function(operation!("serdesPrune"))?;
     let result = runtime.call_rooted(prune, prune, &[]);
     runtime.release_root(prune);
     runtime.release_root(result?);

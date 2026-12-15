@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::modules::event_target_shared_vm::{install_members, plain_method, Attrs, DataValue, FunctionName, Key as MemberKey, Member, plain_method_keyed};
+use crate::host::shared_vm::{marked_operation, operation};
 
 pub(crate) fn build(c: &mut Context<'_>, stream: RootId, state_class: RootId) -> Outcome {
     let (constructor, prototype) = build_constructor(c, stream, state_class)?;
@@ -22,7 +23,7 @@ fn build_constructor(
     state_class: RootId,
 ) -> Result<(RootId, RootId), RootedError> {
     let constructor = c.host_constructor_named(
-        crate::host::shared_vm::operation!("streamReadable"),
+        operation!("streamReadable"),
         "Readable",
     )?;
     let prototype = get(c, constructor, "prototype")?;
@@ -42,17 +43,17 @@ fn define_statics(c: &mut Context<'_>, constructor: RootId) -> Result<(), Rooted
     let members = [
         plain_method(
             "_fromList",
-            crate::host::shared_vm::marked_operation!("streamReadableFromList"),
+            marked_operation!("streamReadableFromList"),
             FunctionName::Exact("fromList"),
         ),
         plain_method(
             "from",
-            crate::host::shared_vm::marked_operation!("streamReadableFrom"),
+            marked_operation!("streamReadableFrom"),
             FunctionName::Empty,
         ),
         plain_method(
             "wrap",
-            crate::host::shared_vm::marked_operation!("streamReadableWrapStatic"),
+            marked_operation!("streamReadableWrapStatic"),
             FunctionName::Empty,
         ),
     ];
@@ -63,7 +64,7 @@ fn define_statics(c: &mut Context<'_>, constructor: RootId) -> Result<(), Rooted
 fn define_stream_core(c: &mut Context<'_>, prototype: RootId) -> Result<(), RootedError> {
     let members = [plain_method(
         "destroy",
-        crate::host::shared_vm::marked_operation!("streamDestroy"),
+        marked_operation!("streamDestroy"),
         FunctionName::Exact("destroy"),
     )];
     install_members(c, prototype, &members, Attrs::ENUMERABLE, &[])?;
@@ -71,17 +72,17 @@ fn define_stream_core(c: &mut Context<'_>, prototype: RootId) -> Result<(), Root
     let members = [
         plain_method(
             "push",
-            crate::host::shared_vm::marked_operation!("streamReadablePush"),
+            marked_operation!("streamReadablePush"),
             FunctionName::Empty,
         ),
         plain_method(
             "unshift",
-            crate::host::shared_vm::marked_operation!("streamReadableUnshift"),
+            marked_operation!("streamReadableUnshift"),
             FunctionName::Empty,
         ),
         plain_method(
             "isPaused",
-            crate::host::shared_vm::marked_operation!("streamReadableIsPaused"),
+            marked_operation!("streamReadableIsPaused"),
             FunctionName::Empty,
         ),
     ];
@@ -93,32 +94,32 @@ fn define_consumer_methods(c: &mut Context<'_>, prototype: RootId) -> Result<(),
     let members = [
         plain_method(
             "setEncoding",
-            crate::host::shared_vm::marked_operation!("streamReadableSetEncoding"),
+            marked_operation!("streamReadableSetEncoding"),
             FunctionName::Empty,
         ),
         plain_method(
             "read",
-            crate::host::shared_vm::marked_operation!("streamReadableRead"),
+            marked_operation!("streamReadableRead"),
             FunctionName::Empty,
         ),
         plain_method(
             "_read",
-            crate::host::shared_vm::marked_operation!("streamReadableDefaultRead"),
+            marked_operation!("streamReadableDefaultRead"),
             FunctionName::Empty,
         ),
         plain_method(
             "pipe",
-            crate::host::shared_vm::marked_operation!("streamReadablePipe"),
+            marked_operation!("streamReadablePipe"),
             FunctionName::Empty,
         ),
         plain_method(
             "unpipe",
-            crate::host::shared_vm::marked_operation!("streamReadableUnpipe"),
+            marked_operation!("streamReadableUnpipe"),
             FunctionName::Empty,
         ),
         plain_method(
             "on",
-            crate::host::shared_vm::marked_operation!("streamReadableOn"),
+            marked_operation!("streamReadableOn"),
             FunctionName::Empty,
         ),
     ];
@@ -135,7 +136,7 @@ fn define_listener_methods(c: &mut Context<'_>, prototype: RootId) -> Result<(),
     install_members(c, prototype, &members, Attrs::ENUMERABLE, &[on])?;
     let members = [plain_method(
         "removeListener",
-        crate::host::shared_vm::marked_operation!("streamReadableRemoveListener"),
+        marked_operation!("streamReadableRemoveListener"),
         FunctionName::Empty,
     )];
     install_members(c, prototype, &members, Attrs::ENUMERABLE, &[])?;
@@ -150,27 +151,27 @@ fn define_flow_methods(c: &mut Context<'_>, prototype: RootId) -> Result<(), Roo
     let members = [
         plain_method(
             "removeAllListeners",
-            crate::host::shared_vm::marked_operation!("streamReadableRemoveAllListeners"),
+            marked_operation!("streamReadableRemoveAllListeners"),
             FunctionName::Empty,
         ),
         plain_method(
             "resume",
-            crate::host::shared_vm::marked_operation!("streamReadableResume"),
+            marked_operation!("streamReadableResume"),
             FunctionName::Empty,
         ),
         plain_method(
             "pause",
-            crate::host::shared_vm::marked_operation!("streamReadablePause"),
+            marked_operation!("streamReadablePause"),
             FunctionName::Empty,
         ),
         plain_method(
             "wrap",
-            crate::host::shared_vm::marked_operation!("streamReadableWrap"),
+            marked_operation!("streamReadableWrap"),
             FunctionName::Empty,
         ),
         plain_method(
             "iterator",
-            crate::host::shared_vm::marked_operation!("streamReadableIterator"),
+            marked_operation!("streamReadableIterator"),
             FunctionName::Empty,
         ),
     ];
@@ -187,17 +188,17 @@ fn define_symbol_methods(c: &mut Context<'_>, prototype: RootId) -> Result<(), R
     let members = [
         plain_method_keyed(
             MemberKey::Rooted(intrinsic(c, |i| i.slot(Slot::Rejection))?),
-            crate::host::shared_vm::marked_operation!("streamCaptureRejection"),
+            marked_operation!("streamCaptureRejection"),
             FunctionName::Empty,
         ),
         plain_method_keyed(
             MemberKey::Rooted(intrinsic(c, |i| i.slot(Slot::AsyncDispose))?),
-            crate::host::shared_vm::marked_operation!("streamReadableAsyncDispose"),
+            marked_operation!("streamReadableAsyncDispose"),
             FunctionName::Empty,
         ),
         plain_method_keyed(
             MemberKey::Rooted(intrinsic(c, |i| i.slot(Slot::AsyncIterator))?),
-            crate::host::shared_vm::marked_operation!("streamReadableAsyncIterator"),
+            marked_operation!("streamReadableAsyncIterator"),
             FunctionName::Empty,
         ),
     ];

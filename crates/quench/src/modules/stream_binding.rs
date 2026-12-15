@@ -9,6 +9,7 @@ use std::{
     collections::{HashMap, VecDeque},
     rc::Rc,
 };
+use crate::host::shared_vm::operation;
 #[path = "stream_binding/requests.rs"]
 mod requests;
 
@@ -94,12 +95,12 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
             set(c, b, n, v)?;
         }
         let w = c.host_constructor_named(
-            crate::host::shared_vm::operation!("nativeStreamWriteWrap"),
+            operation!("nativeStreamWriteWrap"),
             "WriteWrap",
         )?;
         attach_wrap_class(c, b, "WriteWrap", w)?;
         let shutdown = c.host_constructor_named(
-            crate::host::shared_vm::operation!("nativeStreamShutdownWrap"),
+            operation!("nativeStreamShutdownWrap"),
             "ShutdownWrap",
         )?;
         attach_wrap_class(c, b, "ShutdownWrap", shutdown)?;

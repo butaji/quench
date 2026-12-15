@@ -1,11 +1,12 @@
 //! Pipe reads: delivering received chunks and end-of-stream to the handle's `onread`, adopting
 //! the handles a read carried (`prepare_read`), and completing a read (`read_complete`).
-use crate::modules::host_members::define_data;
 use super::id;
+use crate::host::shared_vm::operation;
 use crate::host::{NodeHost, SharedNodeState};
 use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::host_members::define_data;
 use crate::modules::ipc_pipe::Chunk;
-use crate::modules::js::{node_state, Context};
+use crate::modules::js::{Context, node_state};
 use crate::modules::native_async_wrap::Resource;
 use crate::modules::shared_event_loop::{CallbackExecution, CallbackLifetime, SharedCallback};
 use quench_runtime::{ResidualProgram, RootId, RootedError, Runtime, Value};
@@ -57,7 +58,7 @@ fn deliver_read_runtime(
         return Ok(());
     };
     let prepare = runtime
-        .host_function(crate::host::shared_vm::operation!("nativePipePrepareRead"))
+        .host_function(operation!("nativePipePrepareRead"))
         .map_err(|e| runtime.format_error(program, &e.error))?;
     let prepared = runtime.call_rooted(prepare, handle, &[token]);
     runtime.release_root(prepare);
@@ -116,7 +117,7 @@ fn read_invocation(
     resource: Resource,
 ) -> Result<SharedCallback, String> {
     let callback = runtime
-        .host_function(crate::host::shared_vm::operation!("nativePipeReadComplete"))
+        .host_function(operation!("nativePipeReadComplete"))
         .map_err(|e| runtime.format_error(program, &e.error))?;
     let owner_value = runtime
         .rooted_value(handle)
@@ -154,7 +155,12 @@ pub(crate) fn prepare_read(
         let _trigger =
             crate::modules::async_hooks_shared_vm::enter_default_trigger(&shared, id as f64);
         let native = adopt_received(c, descriptor)?;
-        define_data(c, handle, &[(Key::Name("pendingHandle"), native)], Attrs::ENUMERABLE)?;
+        define_data(
+            c,
+            handle,
+            &[(Key::Name("pendingHandle"), native)],
+            Attrs::ENUMERABLE,
+        )?;
     }
     Ok(c.undefined())
 }

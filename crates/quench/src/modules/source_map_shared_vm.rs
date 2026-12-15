@@ -7,7 +7,7 @@ use crate::modules::event_target_shared_vm::{
     Attr, AttrUpdate, Attrs, DescriptorSlots, Key, Member, install_members,
 };
 use super::util_shared_vm::{validate_boolean, validate_object};
-use crate::host::shared_vm::{MarkedOperation, marked_operation};
+use crate::host::shared_vm::{MarkedOperation, marked_operation, operation};
 use crate::modules::js::{Context, arg, functions, get, is_undefined, methods, node_state};
 use quench_runtime::{RootId, RootedError};
 use std::cell::Cell;
@@ -422,7 +422,7 @@ pub(crate) fn find_origin(
 pub(crate) fn source_map_class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     crate::modules::js::memo(c, "\0native:SourceMap", |c| {
         let class = c.host_constructor_named(
-            crate::host::shared_vm::operation!("sourceMapConstruct"),
+            operation!("sourceMapConstruct"),
             "SourceMap",
         )?;
         let prototype = get(c, class, "prototype")?;

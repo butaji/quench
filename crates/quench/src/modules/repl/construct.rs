@@ -10,6 +10,7 @@ use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::js::{call_method, get, is_nullish, node_state, set, Context};
 use crate::modules::keys::DEFAULT_PROMPT;
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::operation;
 
 /// The options a positional `new REPLServer(prompt, stream, eval, useGlobal,
 /// ignoreUndefined, replMode)` sets, by the index of the argument that holds each.
@@ -203,7 +204,7 @@ fn server_evaluator(c: &mut Context<'_>, options: RootId) -> Result<RootId, Root
     let undefined = c.undefined();
     function(
         c,
-        crate::host::shared_vm::operation!("replDefaultEval"),
+        operation!("replDefaultEval"),
         "defaultEval",
         undefined,
     )
@@ -234,7 +235,7 @@ fn server_writer(
     set(c, colored, "colors", yes)?;
     let writer = function(
         c,
-        crate::host::shared_vm::operation!("replColoredWriter"),
+        operation!("replColoredWriter"),
         "writer",
         colored,
     )?;

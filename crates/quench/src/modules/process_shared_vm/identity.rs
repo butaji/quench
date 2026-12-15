@@ -4,6 +4,7 @@ use crate::modules::host_members::define_data;
 use super::*;
 use crate::modules::event_target_shared_vm::{Attr, Attrs, Key};
 use crate::modules::js::node_state;
+use crate::host::shared_vm::operation;
 
 /// The installed `process`.
 pub(crate) fn process_root(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
@@ -119,11 +120,11 @@ pub(super) fn install_clocks(
     process: RootId,
 ) -> Result<(), RootedError> {
     let hrtime = context.host_function_named(
-        crate::host::shared_vm::operation!("processHrtime"),
+        operation!("processHrtime"),
         "hrtime",
     )?;
     let bigint = context.host_function_named(
-        crate::host::shared_vm::operation!("processHrtimeBigint"),
+        operation!("processHrtimeBigint"),
         "hrtimeBigInt",
     )?;
     install(context, hrtime, "bigint", bigint)?;
@@ -174,12 +175,12 @@ pub(super) fn define_global_process(
     let slot = context.null_object_rooted()?;
     install(context, slot, GLOBAL_PROCESS_SLOT, process)?;
     let getter = context.host_function_named_with_data(
-        crate::host::shared_vm::operation!("processGlobalGet"),
+        operation!("processGlobalGet"),
         "get",
         slot,
     )?;
     let setter = context.host_function_named_with_data(
-        crate::host::shared_vm::operation!("processGlobalSet"),
+        operation!("processGlobalSet"),
         "set",
         slot,
     )?;

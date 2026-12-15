@@ -8,6 +8,7 @@ use crate::modules::js::{
 };
 use crate::modules::pull_queue::{Flow, PullQueue};
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::operation;
 
 /// `rl[Symbol.asyncIterator]()`: one iterator per interface.
 pub(crate) fn async_iterator(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Outcome {
@@ -32,19 +33,19 @@ fn iterator_queue_for(c: &mut Context<'_>, this: RootId) -> Result<PullQueue, Ro
     )?;
     let on_line = closure(
         c,
-        crate::host::shared_vm::operation!("readlineIteratorLine"),
+        operation!("readlineIteratorLine"),
         "eventHandler",
         &[queue.state],
     )?;
     let on_error = closure(
         c,
-        crate::host::shared_vm::operation!("readlineIteratorError"),
+        operation!("readlineIteratorError"),
         "errorHandler",
         &[queue.state],
     )?;
     let on_close = closure(
         c,
-        crate::host::shared_vm::operation!("readlineIteratorClose"),
+        operation!("readlineIteratorClose"),
         "closeHandler",
         &[queue.state],
     )?;
@@ -59,24 +60,15 @@ fn iterator_queue_for(c: &mut Context<'_>, this: RootId) -> Result<PullQueue, Ro
 fn iterator_object(c: &mut Context<'_>, state: RootId) -> Outcome {
     let iterator = c.object_rooted()?;
     for (name, operation) in [
-        (
-            "next",
-            crate::host::shared_vm::operation!("readlineIteratorNext"),
-        ),
-        (
-            "return",
-            crate::host::shared_vm::operation!("readlineIteratorReturn"),
-        ),
-        (
-            "throw",
-            crate::host::shared_vm::operation!("readlineIteratorThrow"),
-        ),
+        ("next", operation!("readlineIteratorNext")),
+        ("return", operation!("readlineIteratorReturn")),
+        ("throw", operation!("readlineIteratorThrow")),
     ] {
         let method = closure(c, operation, name, &[state])?;
         put(c, iterator, name, method)?;
     }
     let itself = c.host_function_named(
-        crate::host::shared_vm::operation!("readlineIteratorSelf"),
+        operation!("readlineIteratorSelf"),
         "[Symbol.asyncIterator]",
     )?;
     let key = crate::modules::stream_shared_vm::intrinsic(c, |i| {

@@ -2,7 +2,7 @@
 
 use super::slot::Slot;
 use super::slot;
-use crate::host::shared_vm::{MarkedOperation, marked_operation};
+use crate::host::shared_vm::{MarkedOperation, marked_operation, operation};
 use crate::modules::event_target_shared_vm::{Accessor, AccessorName, Attrs, FunctionName, Key, Member, MethodData, install_members, plain_method_keyed};
 use crate::modules::js::{Context, Outcome, memo};
 use crate::modules::stream_shared_vm::{Class, inherit};
@@ -161,12 +161,12 @@ fn build_base_interface(c: &mut Context<'_>) -> Outcome {
     crate::modules::stream_shared_vm::module(c)?;
     let emitter = crate::modules::stream_shared_vm::intrinsic(c, |i| i.class(Class::Emitter))?;
     let constructor = c.host_constructor_named(
-        crate::host::shared_vm::operation!("readlineInterfaceConstructor"),
+        operation!("readlineInterfaceConstructor"),
         "InterfaceConstructor",
     )?;
     inherit(c, constructor, emitter)?;
     let class = c.host_constructor_named(
-        crate::host::shared_vm::operation!("readlineInterfaceConstructor"),
+        operation!("readlineInterfaceConstructor"),
         "Interface",
     )?;
     let prototype = inherit(c, class, constructor)?;

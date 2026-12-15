@@ -5,6 +5,7 @@ use crate::modules::event_target_shared_vm::{Attr, Attrs, Key};
 use crate::modules::js::{arg, get, node_state, Context};
 use quench_runtime::{RootId, RootedError};
 use std::cell::RefCell;
+use crate::host::shared_vm::operation;
 
 const PERMISSION: &str = "permission";
 const ENABLE: &str = "--permission";
@@ -171,8 +172,8 @@ pub(crate) fn define(c: &mut Context<'_>, process: RootId) -> Result<(), RootedE
     MODEL.set(model);
     let api = c.object_rooted()?;
     for (name, operation_name) in [
-        ("has", crate::host::shared_vm::operation!("permissionHas")),
-        ("drop", crate::host::shared_vm::operation!("permissionDrop")),
+        ("has", operation!("permissionHas")),
+        ("drop", operation!("permissionDrop")),
     ] {
         let function = c.host_function_named(operation_name, name)?;
         c.assign_named_property_rooted(api, name, function)?;
@@ -221,7 +222,7 @@ fn reference_path(
 fn is_url(c: &mut Context<'_>, reference: RootId) -> Result<bool, RootedError> {
     let global = c.global_root()?;
     // A lazy global read by name: its initializer is linked with this read.
-    let _ = crate::host::shared_vm::operation!("utilLazyPropertyInitialize");
+    let _ = operation!("utilLazyPropertyInitialize");
     let url = get(c, global, "URL")?;
     Ok(c.is_object_rooted(reference)?
         && c.is_callable_rooted(url)?

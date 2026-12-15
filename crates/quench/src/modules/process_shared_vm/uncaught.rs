@@ -1,6 +1,7 @@
 //! Uncaught exceptions: the capture callback, routing an uncaught value or callback failure, and the fatal report.
 
 use super::*;
+use crate::host::shared_vm::operation;
 use crate::modules::js::node_state;
 use crate::modules::shared_event_loop::ExitEventOrigin;
 
@@ -210,9 +211,7 @@ pub(crate) fn route_uncaught_exception_value(
     origin: &str,
 ) -> Result<bool, String> {
     let operation = runtime
-        .host_function(crate::host::shared_vm::operation!(
-            "processDispatchFatalException",
-        ))
+        .host_function(operation!("processDispatchFatalException",))
         .map_err(|error| rooted_error_message(runtime, program, error))?;
     let receiver = runtime.root(Value::UNDEFINED);
     let from_promise = runtime.root(if origin == "unhandledRejection" {

@@ -1,6 +1,7 @@
 //! Tests of the event loop's active handle and network resource queries.
 
 use crate::host::node_host::{NetServer, NetServerPhase, NetSocket, NodeHost};
+use crate::host::shared_vm::operation;
 use crate::modules::net_shared_vm::{
     native_tcp_bind, native_tcp_close, native_tcp_create, native_tcp_listen,
 };
@@ -64,9 +65,7 @@ fn active_handle_and_network_queries_release_state_borrow_before_gc() {
     let shared = runtime.host_mut().shared_state();
     let undefined = runtime.root(Value::UNDEFINED);
     let get_handles = runtime
-        .host_function(crate::host::shared_vm::operation!(
-            "processGetActiveHandles"
-        ))
+        .host_function(operation!("processGetActiveHandles"))
         .unwrap();
     let handles = runtime.call_rooted(get_handles, undefined, &[]).unwrap();
     assert!(shared.try_borrow_mut().is_ok());
@@ -79,9 +78,7 @@ fn active_handle_and_network_queries_release_state_borrow_before_gc() {
     );
 
     let get_resources = runtime
-        .host_function(crate::host::shared_vm::operation!(
-            "processGetActiveResourcesInfo"
-        ))
+        .host_function(operation!("processGetActiveResourcesInfo"))
         .unwrap();
     let resources = runtime.call_rooted(get_resources, undefined, &[]).unwrap();
     assert!(shared.try_borrow_mut().is_ok());

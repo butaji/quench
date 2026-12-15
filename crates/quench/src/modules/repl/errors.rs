@@ -7,10 +7,11 @@ use super::*;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::js::{get, set, Context};
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::operation;
 
 pub(super) fn recoverable_class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let constructor = c.host_constructor_named(
-        crate::host::shared_vm::operation!("replRecoverable"),
+        operation!("replRecoverable"),
         "Recoverable",
     )?;
     let prototype = get(c, constructor, "prototype")?;

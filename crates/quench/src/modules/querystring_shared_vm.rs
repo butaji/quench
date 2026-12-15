@@ -5,6 +5,7 @@ use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::js::{arg, Context};
 use quench_runtime::units::{HEXADECIMAL_RADIX, hex_value};
 use quench_runtime::{RootId, RootedError, ValueType};
+use crate::host::shared_vm::marked_operation;
 
 pub(crate) const PERCENT: u16 = b'%' as u16;
 const PLUS: u16 = b'+' as u16;
@@ -42,48 +43,13 @@ const UTF8_SHIFT_3: u32 = 18;
 
 /// The exports, in Node's order: (export, function name, operation, length).
 const EXPORTS: &[(&str, &str, crate::host::shared_vm::MarkedOperation, f64)] = &[
-    (
-        "unescapeBuffer",
-        "unescapeBuffer",
-        crate::host::shared_vm::marked_operation!("querystringUnescapeBuffer"),
-        2.0,
-    ),
-    (
-        "unescape",
-        "qsUnescape",
-        crate::host::shared_vm::marked_operation!("querystringUnescape"),
-        2.0,
-    ),
-    (
-        "escape",
-        "qsEscape",
-        crate::host::shared_vm::marked_operation!("querystringEscape"),
-        1.0,
-    ),
-    (
-        "stringify",
-        "stringify",
-        crate::host::shared_vm::marked_operation!("querystringStringify"),
-        4.0,
-    ),
-    (
-        "encode",
-        "stringify",
-        crate::host::shared_vm::marked_operation!("querystringStringify"),
-        4.0,
-    ),
-    (
-        "parse",
-        "parse",
-        crate::host::shared_vm::marked_operation!("querystringParse"),
-        4.0,
-    ),
-    (
-        "decode",
-        "parse",
-        crate::host::shared_vm::marked_operation!("querystringParse"),
-        4.0,
-    ),
+    ("unescapeBuffer", "unescapeBuffer", marked_operation!("querystringUnescapeBuffer"), 2.0),
+    ("unescape", "qsUnescape", marked_operation!("querystringUnescape"), 2.0),
+    ("escape", "qsEscape", marked_operation!("querystringEscape"), 1.0),
+    ("stringify", "stringify", marked_operation!("querystringStringify"), 4.0),
+    ("encode", "stringify", marked_operation!("querystringStringify"), 4.0),
+    ("parse", "parse", marked_operation!("querystringParse"), 4.0),
+    ("decode", "parse", marked_operation!("querystringParse"), 4.0),
 ];
 
 /// `noEscape`: the characters `querystring.escape` keeps.

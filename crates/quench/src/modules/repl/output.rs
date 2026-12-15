@@ -3,13 +3,14 @@
 use super::*;
 use crate::modules::js::{call_method, get, set, Context};
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::operation;
 
 /// `repl.writer`: `util.inspect` with `writer.options` (Node's defaults plus `showProxy`).
 pub(super) fn writer(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let undefined = c.undefined();
     let writer = function(
         c,
-        crate::host::shared_vm::operation!("replWriter"),
+        operation!("replWriter"),
         "writer",
         undefined,
     )?;

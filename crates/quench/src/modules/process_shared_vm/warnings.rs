@@ -4,6 +4,7 @@ use crate::modules::host_members::define_data;
 use super::*;
 use crate::modules::event_target_shared_vm::{Attr, Attrs, Key};
 use crate::modules::js::node_state;
+use crate::host::shared_vm::operation;
 
 fn call_process_event(
     runtime: &mut quench_runtime::Runtime<NodeHost>,
@@ -190,7 +191,7 @@ pub(crate) fn initialize_warning_policy(
     };
     apply_warning_flag_defaults(context, process, &options)?;
     // `process.emitWarning` is made on its first read.
-    let initializer = context.host_function(crate::host::shared_vm::operation!(
+    let initializer = context.host_function(operation!(
         "processEmitWarningInitialize",
     ))?;
     context.define_lazy_data_properties_rooted(process, &["emitWarning"], true, initializer)?;
@@ -244,7 +245,7 @@ fn install_warning_listener(
 ) -> Result<(), RootedError> {
     use crate::modules::js::get;
     let events = get(context, process, "_events")?;
-    let initializer = context.host_function(crate::host::shared_vm::operation!(
+    let initializer = context.host_function(operation!(
         "processWarningListenerInitialize"
     ))?;
     context.define_lazy_data_properties_rooted(events, &[WARNING_EVENT], true, initializer)?;

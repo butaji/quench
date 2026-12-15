@@ -3,7 +3,7 @@
 //! its writer; `.`-commands; and the interactive REPL `-i` starts.
 use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
-use crate::host::shared_vm::{MarkedOperation, marked_operation};
+use crate::host::shared_vm::{MarkedOperation, marked_operation, operation};
 use crate::modules::js::{Context, call_method, get, memo, node_state, set};
 use quench_runtime::{RootId, RootedError};
 
@@ -117,7 +117,7 @@ fn build_module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let undefined = c.undefined();
     let start = function(
         c,
-        crate::host::shared_vm::operation!("replStart"),
+        operation!("replStart"),
         "start",
         undefined,
     )?;
@@ -137,7 +137,7 @@ fn build_module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     set(c, module, "Recoverable", recoverable)?;
     let valid = function(
         c,
-        crate::host::shared_vm::operation!("replIsValidSyntax"),
+        operation!("replIsValidSyntax"),
         "isValidSyntax",
         undefined,
     )?;
@@ -147,7 +147,7 @@ fn build_module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
 
 fn server_class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let constructor = c.host_constructor_named(
-        crate::host::shared_vm::operation!("replServer"),
+        operation!("replServer"),
         "REPLServer",
     )?;
     let prototype = get(c, constructor, "prototype")?;

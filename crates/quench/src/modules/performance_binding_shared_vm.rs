@@ -7,6 +7,7 @@ use crate::host::NodeHost;
 use crate::modules::js::{Context, functions, node_state};
 use quench_runtime::units::NANOSECONDS_PER_SECOND_F64;
 use quench_runtime::{RootId, RootedError, Runtime, Value};
+use crate::host::shared_vm::operation;
 include!("performance_constants.rs");
 #[derive(Default)]
 pub(crate) struct State {
@@ -141,30 +142,12 @@ fn define_functions(c: &mut Context<'_>, module: RootId) -> Result<(), RootedErr
         c,
         module,
         &[
-            (
-                "uvMetricsInfo",
-                crate::host::shared_vm::operation!("performanceUvMetricsInfo"),
-            ),
-            (
-                "now",
-                crate::host::shared_vm::operation!("performanceNativeNow"),
-            ),
-            (
-                "loopIdleTime",
-                crate::host::shared_vm::operation!("performanceLoopIdleTime"),
-            ),
-            (
-                "updateGarbageCollectionTracking",
-                crate::host::shared_vm::operation!("performanceGcTracking"),
-            ),
-            (
-                "notify",
-                crate::host::shared_vm::operation!("performanceNotify"),
-            ),
-            (
-                "markBootstrapComplete",
-                crate::host::shared_vm::operation!("performanceBootstrapMark"),
-            ),
+            ("uvMetricsInfo", operation!("performanceUvMetricsInfo")),
+            ("now", operation!("performanceNativeNow")),
+            ("loopIdleTime", operation!("performanceLoopIdleTime")),
+            ("updateGarbageCollectionTracking", operation!("performanceGcTracking")),
+            ("notify", operation!("performanceNotify")),
+            ("markBootstrapComplete", operation!("performanceBootstrapMark")),
         ],
     )?;
     Ok(())

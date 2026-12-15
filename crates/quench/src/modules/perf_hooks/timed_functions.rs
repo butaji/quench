@@ -4,6 +4,7 @@ use crate::modules::host_members::define_data;
 use super::*;
 use crate::modules::event_target_shared_vm::{Attr, Attrs, Key};
 use crate::modules::util_shared_vm::validate_object;
+use crate::host::shared_vm::operation;
 
 /// `timerify(fn, options)`: `fn` wrapped to time each call or construction as a `function`
 /// entry, recording the nanoseconds in `options.histogram` when given.
@@ -21,7 +22,7 @@ pub(crate) fn timerify(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outco
     check_histogram(c, histogram)?;
     let data = c.record_rooted(false, &TIMERIFIED, &[function, histogram])?;
     let timerified = c.host_constructor_named_with_data(
-        crate::host::shared_vm::operation!("perfTimerified"),
+        operation!("perfTimerified"),
         "",
         data,
     )?;
@@ -82,7 +83,7 @@ pub(crate) fn timerified(c: &mut Context<'_>, receiver: RootId, args: &[RootId])
         let finally = get(c, result, "finally")?;
         if c.is_callable_rooted(finally)? {
             let complete = c.host_function_named_with_data(
-                crate::host::shared_vm::operation!("perfTimedComplete"),
+                operation!("perfTimedComplete"),
                 "bound processComplete",
                 call,
             )?;

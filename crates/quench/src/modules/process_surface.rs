@@ -26,6 +26,7 @@ pub(crate) const LAZY_MEMBERS: &[&str] = &[
 
 #[path = "process_surface/node_flags.rs"]
 mod node_flags;
+use crate::host::shared_vm::operation;
 pub(crate) use node_flags::NODE_FLAGS;
 
 use crate::modules::event_target_shared_vm::{Attrs, Key};
@@ -103,7 +104,7 @@ fn define_proto_throw(
     object_prototype: RootId,
     proto_key: RootId,
 ) -> Result<(), RootedError> {
-    let function = c.host_function(crate::host::shared_vm::operation!("processProtoAccess"))?;
+    let function = c.host_function(operation!("processProtoAccess"))?;
     accessor(
         c,
         object_prototype,
@@ -143,10 +144,7 @@ fn inherit_event_emitter(
 fn default_kill(c: &mut Context<'_>, process: RootId) -> Result<(), RootedError> {
     let kill = get(c, process, "kill")?;
     if !c.truthy_rooted(kill)? {
-        let kill = c.host_function_named(
-            crate::host::shared_vm::operation!("processKillPortable"),
-            "kill",
-        )?;
+        let kill = c.host_function_named(operation!("processKillPortable"), "kill")?;
         c.assign_named_property_rooted(process, "kill", kill)?;
     }
     Ok(())
@@ -225,10 +223,7 @@ fn default_title(c: &mut Context<'_>, global: RootId, process: RootId) -> Result
 fn default_load_env_file(c: &mut Context<'_>, process: RootId) -> Result<(), RootedError> {
     let load_env_file = get(c, process, "loadEnvFile")?;
     if !c.truthy_rooted(load_env_file)? {
-        let function = c.host_function_named(
-            crate::host::shared_vm::operation!("processLoadEnvFileNone"),
-            "",
-        )?;
+        let function = c.host_function_named(operation!("processLoadEnvFileNone"), "")?;
         c.assign_named_property_rooted(process, "loadEnvFile", function)?;
     }
     Ok(())

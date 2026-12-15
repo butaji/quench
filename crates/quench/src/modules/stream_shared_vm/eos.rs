@@ -8,6 +8,7 @@ use crate::modules::js::{
     Context, Outcome, THIRD_ARGUMENT, arg, closure, get, is_nullish, is_undefined, put,
 };
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::{marked_operation, operation};
 
 #[path = "eos/events.rs"]
 mod events;
@@ -27,34 +28,13 @@ pub(crate) use web::{web_abort, web_deliver, web_settled};
 
 /// The listeners `eos` installs, each sharing one record.
 const LISTENERS: &[(&str, crate::host::shared_vm::MarkedOperation)] = &[
-    (
-        "onlegacyfinish",
-        crate::host::shared_vm::marked_operation!("streamEosOnLegacyFinish"),
-    ),
-    (
-        "onfinish",
-        crate::host::shared_vm::marked_operation!("streamEosOnFinish"),
-    ),
-    (
-        "onend",
-        crate::host::shared_vm::marked_operation!("streamEosOnEnd"),
-    ),
-    (
-        "onerror",
-        crate::host::shared_vm::marked_operation!("streamEosOnError"),
-    ),
-    (
-        "onclose",
-        crate::host::shared_vm::marked_operation!("streamEosOnClose"),
-    ),
-    (
-        "onclosed",
-        crate::host::shared_vm::marked_operation!("streamEosOnClosed"),
-    ),
-    (
-        "onrequest",
-        crate::host::shared_vm::marked_operation!("streamEosOnRequest"),
-    ),
+    ("onlegacyfinish", marked_operation!("streamEosOnLegacyFinish")),
+    ("onfinish", marked_operation!("streamEosOnFinish")),
+    ("onend", marked_operation!("streamEosOnEnd")),
+    ("onerror", marked_operation!("streamEosOnError")),
+    ("onclose", marked_operation!("streamEosOnClose")),
+    ("onclosed", marked_operation!("streamEosOnClosed")),
+    ("onrequest", marked_operation!("streamEosOnRequest")),
 ];
 
 /// Arguments of `finished(stream, callback)` when the options are omitted.
@@ -96,12 +76,12 @@ pub(crate) fn eos(
     settle_if_finished(c, record, stream, &facts)?;
     let cleanup = closure(
         c,
-        crate::host::shared_vm::operation!("streamEosCleanup"),
+        operation!("streamEosCleanup"),
         "cleanup",
         &[record],
     )?;
     if c.truthy_rooted(signal)? && !c.truthy_rooted(facts.closed)? {
-        let operation = crate::host::shared_vm::operation!("streamEosAbort");
+        let operation = operation!("streamEosAbort");
         arm_signal(c, record, signal, operation)?;
     }
     Ok(cleanup)

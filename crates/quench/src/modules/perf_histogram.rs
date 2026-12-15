@@ -17,6 +17,7 @@ use crate::modules::event_target_shared_vm::{Attrs, Member, MethodData, install_
 use crate::modules::js::{arg, get, is_undefined, node_state, put, Context, Outcome};
 use crate::modules::util_shared_vm::validate_object;
 use quench_runtime::{RootId, RootedError, ValueType};
+use crate::host::shared_vm::{marked_operation, operation};
 
 #[path = "perf_histogram/event_loop_delay.rs"]
 mod event_loop_delay;
@@ -42,7 +43,7 @@ const HISTOGRAM_FIELDS: [&str; 6] = [
 const fn statistic_getter(name: &'static str) -> Member {
     getter(
         name,
-        crate::host::shared_vm::marked_operation!("perfHistogramStatistic"),
+        marked_operation!("perfHistogramStatistic"),
         MethodData::Text(name),
     )
 }
@@ -63,61 +64,61 @@ const HISTOGRAM_MEMBERS: [Member; 16] = [
     statistic_getter("stddev"),
     method(
         "percentile",
-        crate::host::shared_vm::marked_operation!("perfHistogramPercentile"),
+        marked_operation!("perfHistogramPercentile"),
         1,
     ),
     method(
         "percentileBigInt",
-        crate::host::shared_vm::marked_operation!("perfHistogramPercentileBigInt"),
+        marked_operation!("perfHistogramPercentileBigInt"),
         1,
     ),
     getter(
         "percentiles",
-        crate::host::shared_vm::marked_operation!("perfHistogramPercentiles"),
+        marked_operation!("perfHistogramPercentiles"),
         MethodData::Capture(0),
     ),
     getter(
         "percentilesBigInt",
-        crate::host::shared_vm::marked_operation!("perfHistogramPercentiles"),
+        marked_operation!("perfHistogramPercentiles"),
         MethodData::Capture(1),
     ),
     method(
         "reset",
-        crate::host::shared_vm::marked_operation!("perfHistogramReset"),
+        marked_operation!("perfHistogramReset"),
         0,
     ),
     method(
         "toJSON",
-        crate::host::shared_vm::marked_operation!("perfHistogramToJson"),
+        marked_operation!("perfHistogramToJson"),
         0,
     ),
 ];
 const RECORDABLE_MEMBERS: [Member; 3] = [
     method(
         "record",
-        crate::host::shared_vm::marked_operation!("perfHistogramRecord"),
+        marked_operation!("perfHistogramRecord"),
         1,
     ),
     method(
         "recordDelta",
-        crate::host::shared_vm::marked_operation!("perfHistogramRecordDelta"),
+        marked_operation!("perfHistogramRecordDelta"),
         0,
     ),
     method(
         "add",
-        crate::host::shared_vm::marked_operation!("perfHistogramAdd"),
+        marked_operation!("perfHistogramAdd"),
         1,
     ),
 ];
 const ELD_MEMBERS: [Member; 2] = [
     method(
         "enable",
-        crate::host::shared_vm::marked_operation!("perfEldEnable"),
+        marked_operation!("perfEldEnable"),
         0,
     ),
     method(
         "disable",
-        crate::host::shared_vm::marked_operation!("perfEldDisable"),
+        marked_operation!("perfEldDisable"),
         0,
     ),
 ];
@@ -139,7 +140,7 @@ pub(super) fn build(c: &mut Context<'_>) -> Result<(RootId, RootId), RootedError
     let histogram = class(
         c,
         "Histogram",
-        crate::host::shared_vm::marked_operation!("perfHistogramConstructor"),
+        marked_operation!("perfHistogramConstructor"),
         0.0,
         None,
     )?;
@@ -148,11 +149,11 @@ pub(super) fn build(c: &mut Context<'_>) -> Result<(RootId, RootId), RootedError
     let shared = build_recordable(c, histogram)?;
     build_event_loop_delay(c, histogram, shared)?;
     let create = c.host_function_named(
-        crate::host::shared_vm::operation!("perfCreateHistogram"),
+        operation!("perfCreateHistogram"),
         "createHistogram",
     )?;
     let monitor = c.host_function_named(
-        crate::host::shared_vm::operation!("perfMonitorEventLoopDelay"),
+        operation!("perfMonitorEventLoopDelay"),
         "monitorEventLoopDelay",
     )?;
     for function in [create, monitor] {
@@ -167,7 +168,7 @@ fn define_histogram_members(c: &mut Context<'_>, prototype: RootId) -> Result<()
     define_inspect(
         c,
         prototype,
-        crate::host::shared_vm::marked_operation!("perfHistogramInspect"),
+        marked_operation!("perfHistogramInspect"),
     )?;
     let percentiles = c.boolean(false);
     let big_int_percentiles = c.boolean(true);
@@ -186,7 +187,7 @@ fn build_recordable(c: &mut Context<'_>, histogram: RootId) -> Result<RootId, Ro
     let recordable = class(
         c,
         "RecordableHistogram",
-        crate::host::shared_vm::marked_operation!("perfHistogramConstructor"),
+        marked_operation!("perfHistogramConstructor"),
         0.0,
         Some(histogram),
     )?;
@@ -207,7 +208,7 @@ fn build_event_loop_delay(
     let eld = class(
         c,
         "ELDHistogram",
-        crate::host::shared_vm::marked_operation!("perfHistogramConstructor"),
+        marked_operation!("perfHistogramConstructor"),
         1.0,
         Some(histogram),
     )?;

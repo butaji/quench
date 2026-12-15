@@ -2,6 +2,7 @@
 //! `isSea()` is false and every asset accessor fails as Node's does outside one.
 use crate::modules::js::{arg, Context};
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::marked_operation;
 
 const NOT_IN_SEA: crate::modules::codes::Code =
     crate::modules::codes::NOT_IN_SINGLE_EXECUTABLE_APPLICATION;
@@ -10,26 +11,11 @@ const NOT_IN_SEA_MESSAGE: &str =
 
 /// lib/sea.js's exports in its order.
 const EXPORTS: [(&str, crate::host::shared_vm::MarkedOperation); 5] = [
-    (
-        "isSea",
-        crate::host::shared_vm::marked_operation!("seaIsSea"),
-    ),
-    (
-        "getAsset",
-        crate::host::shared_vm::marked_operation!("seaGetAsset"),
-    ),
-    (
-        "getRawAsset",
-        crate::host::shared_vm::marked_operation!("seaGetRawAsset"),
-    ),
-    (
-        "getAssetAsBlob",
-        crate::host::shared_vm::marked_operation!("seaGetAssetAsBlob"),
-    ),
-    (
-        "getAssetKeys",
-        crate::host::shared_vm::marked_operation!("seaGetAssetKeys"),
-    ),
+    ("isSea", marked_operation!("seaIsSea")),
+    ("getAsset", marked_operation!("seaGetAsset")),
+    ("getRawAsset", marked_operation!("seaGetRawAsset")),
+    ("getAssetAsBlob", marked_operation!("seaGetAssetAsBlob")),
+    ("getAssetKeys", marked_operation!("seaGetAssetKeys")),
 ];
 
 pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
