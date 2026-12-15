@@ -252,15 +252,7 @@ fn guard_object_rows(layout: &Layout) -> Result<Vec<EntryRow>, Refusal> {
     }
     // The entry is where the body's shapes are first checked: no guard before it assumes one, so its tokens are minted here.
     let entry = Assumes::NONE;
-    for proto in &layout.prototypes {
-        let receiver =
-            u64::from(proto.shape) | (u64::from(proto.link) << numeric::site_bits::HELD_LINK_AT);
-        rows.push(shape_row(
-            Heap::Prototype,
-            [u64::from(proto.register) * SLOT, receiver, 0],
-            entry.check::<Shape>(),
-        )?);
-    }
+    rows.extend(prototype_rows(layout)?);
     for proto in &layout.shapes {
         let heap = if proto.flat {
             Heap::ShapeFlat
@@ -272,6 +264,30 @@ fn guard_object_rows(layout: &Layout) -> Result<Vec<EntryRow>, Refusal> {
             [u64::from(proto.register) * SLOT, u64::from(proto.shape), 0],
             entry.check::<Shape>(),
         )?);
+    }
+    Ok(rows)
+}
+
+/// The entry rows of the class-typed receivers: each prototype check (`Heap::Prototype`), then the flat form check
+/// (`Heap::ShapeFlat`) of an instance the observation found flat (`ClassProto::flat`), which the proofs seed as flat.
+fn prototype_rows(layout: &Layout) -> Result<Vec<EntryRow>, Refusal> {
+    let mut rows = Vec::new();
+    for proto in &layout.prototypes {
+        let offset = u64::from(proto.register) * SLOT;
+        let receiver =
+            u64::from(proto.shape) | (u64::from(proto.link) << numeric::site_bits::HELD_LINK_AT);
+        rows.push(shape_row(
+            Heap::Prototype,
+            [offset, receiver, 0],
+            Assumes::NONE.check::<Shape>(),
+        )?);
+        if proto.flat {
+            rows.push(shape_row(
+                Heap::ShapeFlat,
+                [offset, u64::from(proto.shape), 0],
+                Assumes::NONE.check::<Shape>(),
+            )?);
+        }
     }
     Ok(rows)
 }

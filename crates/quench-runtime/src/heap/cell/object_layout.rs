@@ -418,8 +418,9 @@ impl Object {
         plain.then_some(self.payload as usize)
     }
 
-    #[quench_macros::test_visible]
-    pub(crate) fn plain_property_storage(&self) -> Option<PlainPropertyStorage> {
+    /// The storage form of a plain object's values: `PackedInline`, or `Arena` for a flat run in the property arena, read
+    /// by the compiled tiers' class receivers (`Vm::class_prototypes`). `None` for a dictionary or an object with extras.
+    pub fn plain_property_storage(&self) -> Option<PlainPropertyStorage> {
         if self.has_extras() || self.properties_plain().is_dictionary() {
             return None;
         }

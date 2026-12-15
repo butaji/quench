@@ -173,7 +173,9 @@ pub struct BodySpec<'a> {
 /// A class-typed parameter's prototype as the entry observed it: the parameter's register, the receiver's exact shape
 /// and prototype link (the receiver check of `PrototypeProof::Linked`, `entry::shape_link_matches`), the prototype's
 /// exact shape (`holder`, which the body subscribes to, so a change of its values retires the body), and the prototype's
-/// own data values of the named reads the body makes of the parameter (`members`, by atom, as bits).
+/// own data values of the named reads the body makes of the parameter (`members`, by atom, as bits). `flat`: the instance's
+/// values are a flat arena run and every site the body makes of the parameter holds its shape, so the entry checks the form
+/// (`Heap::ShapeFlat`) and the flat rows read the slot the shape gives (`class_protos::flat_instance`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ClassProto {
     pub register: quench_runtime::bytecode::Register,
@@ -181,6 +183,7 @@ pub struct ClassProto {
     pub link: u32,
     pub holder: u32,
     pub members: Vec<(quench_runtime::bytecode::Atom, u64)>,
+    pub flat: bool,
 }
 
 /// A loop-invariant receiver and the exact shape its field accesses saw at the region's entry: the entry checks the shape

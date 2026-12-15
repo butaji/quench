@@ -107,10 +107,16 @@ pub(super) fn prove(
         .chain(shapes.iter().map(|proto| proto.register))
         .collect();
     let loops: Vec<Register> = shapes.iter().map(|proto| proto.register).collect();
-    let flat: Vec<Register> = shapes
+    let flat: Vec<Register> = prototypes
         .iter()
         .filter(|proto| proto.flat)
         .map(|proto| proto.register)
+        .chain(
+            shapes
+                .iter()
+                .filter(|proto| proto.flat)
+                .map(|proto| proto.register),
+        )
         .collect();
     // The slot-type proofs a row keeps (`Decoded::typed`) are settled before the receiver proofs, which an object read's
     // destination joins (`proofs::typed_object`).

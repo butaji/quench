@@ -17,7 +17,7 @@ use quench_runtime::bitset::BitSet;
 /// defined the value (a copy's proof is its source's), the subset an access in the body proved (`established`,
 /// so `objects` minus `established` is the entry seed's alone), the copies still holding their source's value, and the
 /// class-typed receivers whose exact shape and prototype link hold here: the entry proved them, or a held read checked
-/// them, and no row since may change an object's shape (`may_reshape`). `flats`: the loop-invariant receivers whose entry
+/// them, and no row since may change an object's shape (`may_reshape`). `flats`: the loop-invariant and class-typed receivers whose entry
 /// proved their exact shape in flat form too, held and killed with `shapes`. `loop_held`: every loop-invariant receiver whose
 /// entry checked its exact shape (`flats` among them), killed with `shapes`; the only shapes an access may leave unkilled
 /// (`shape_hit`). `stores`: the entry checked that the run stores
@@ -328,7 +328,7 @@ fn rechecks(rows: &[Decoded], span: &Span, before: &[Option<Proved>]) -> BitSet 
 /// (`declared::exact_objects`): they are proved at every row, from the entry on, and a resume stub
 /// re-establishes them with the declared entry rows. `shaped` holds the class-typed receivers the entry checked for
 /// exact shape and prototype link (`declared::class_prototypes`): a held read of one becomes a constant load on every
-/// path where no row since may change the shape (`may_reshape`). `flat` holds the loop-invariant receivers the entry checked
+/// path where no row since may change the shape (`may_reshape`). `flat` holds the loop-invariant and class-typed receivers the entry checked
 /// in flat form too (`Known::shapes`): a proven access of one of them is `Decoded::flat`, with no compare. Each proven store the run-level stores test admits, with no
 /// call since the entry, is marked `Decoded::admitted`; a store a call cleared the test for re-reads the word (`Decoded::recheck`)
 /// where a proven store follows it before the next such clear.
