@@ -167,8 +167,8 @@ enum TimerState {
     Firing(SharedFiringTimer),
 }
 
-/// A firing timer: the live projection of its handle's private `refed` slot, and what its
-/// callback did to it (a refresh, an interval's restart, a cancellation).
+/// A firing timer: the loop's copy of its handle's ref state, kept by `set_shared_timer_ref`,
+/// and what its callback did to it (a refresh, an interval's restart, a cancellation).
 struct SharedFiringTimer {
     refed: RefState,
     refreshed_due: Option<std::time::Instant>,

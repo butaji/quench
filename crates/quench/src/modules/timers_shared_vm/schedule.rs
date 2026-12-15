@@ -46,7 +46,7 @@ pub(crate) fn schedule_timer(
     Ok(handle)
 }
 
-/// A fresh `Timeout` object: destroyed-flag, id, prototype and initial reference state.
+/// A fresh `Timeout` object: destroyed-flag, scheduler id, prototype and initial reference state.
 fn new_timeout_handle(
     context: &mut NativeContext<'_>,
     api: TimerHandleApi,
@@ -56,19 +56,9 @@ fn new_timeout_handle(
     let handle = context.object_rooted()?;
     let live = context.boolean(false);
     install(context, handle, TIMER_DESTROYED, live)?;
-    let id_value = context.string_rooted(&id.to_string());
-    let id_key = context.string_rooted(TIMER_ID);
-    if !context.set_property_rooted(handle, id_key, id_value, handle)? {
-        return Err(RootedError::host("cannot initialize Timeout handle"));
-    }
+    bind_handle(context, handle, HandleKind::Timeout, id, initially_refed)?;
     if !context.set_prototype_rooted(handle, api.timeout_prototype)? {
         return Err(RootedError::host("cannot install Timeout prototype"));
-    }
-    let refed = context.boolean(initially_refed);
-    if !context.define_data_property_rooted(handle, api.refed_key, refed, true, false, true)? {
-        return Err(RootedError::host(
-            "cannot initialize Timeout reference state",
-        ));
     }
     Ok(handle)
 }
@@ -133,8 +123,11 @@ fn queue_timeout(
     delay: &TimerDelay,
     repeating: bool,
 ) -> Result<(), RootedError> {
-    let refed = context.get_property_rooted(handle, api.refed_key)?;
-    let refed = context.truthy_rooted(refed)?;
+    // Read after the init hook, which may change the reference state.
+    let refed = node_state(context)
+        .borrow()
+        .timer_handles
+        .has_ref(HandleKind::Timeout, id);
     // The public callback/argument slots are canonical; the scheduler retains
     // only an invocation view and the original handle.
     let callback = SharedCallback {

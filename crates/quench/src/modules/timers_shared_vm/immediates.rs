@@ -37,7 +37,7 @@ pub(crate) fn set_immediate(
         .ok_or_else(|| RootedError::host("shared Immediate identifier space exhausted"))?;
     let api = timer_handle_api(context)?;
     let handle = context.object_rooted()?;
-    let async_id = init_immediate_handle(context, api, handle)?;
+    let async_id = init_immediate_handle(context, api, handle, id)?;
     queue_immediate(context, id, callback, args, handle, async_id)?;
     Ok(handle)
 }
@@ -59,24 +59,20 @@ fn describe_received(context: &NativeContext<'_>, callback: RootId) -> &'static 
     })
 }
 
-/// Marks a new `Immediate` object live, binds its prototype and reference state, and emits
-/// its `init` hook. Returns its async identity.
+/// Marks a new `Immediate` object live, binds its prototype and scheduler id with its reference
+/// state, and emits its `init` hook. Returns its async identity.
 fn init_immediate_handle(
     context: &mut NativeContext<'_>,
     api: TimerHandleApi,
     handle: RootId,
+    id: u64,
 ) -> Result<u64, RootedError> {
     let live = context.boolean(false);
     install(context, handle, TIMER_DESTROYED, live)?;
     if !context.set_prototype_rooted(handle, api.immediate_prototype)? {
         return Err(RootedError::host("cannot install Immediate prototype"));
     }
-    let refed = context.boolean(true);
-    if !context.define_data_property_rooted(handle, api.refed_key, refed, true, false, true)? {
-        return Err(RootedError::host(
-            "cannot initialize Immediate reference state",
-        ));
-    }
+    bind_handle(context, handle, HandleKind::Immediate, id, true)?;
     let async_id = crate::modules::async_hooks_shared_vm::create_context(&node_state(context));
     let async_value = context.number(async_id as f64);
     context.define_data_property_rooted(handle, api.async_id_key, async_value, true, true, true)?;
@@ -133,26 +129,13 @@ pub(crate) fn clear_immediate(
     if let Some(id) = id {
         let destroyed = context.boolean(true);
         install(context, handle, TIMER_DESTROYED, destroyed)?;
-        let api = timer_handle_api(context)?;
-        let refed = context.get_property_rooted(handle, api.refed_key)?;
-        let was_refed = context.truthy_rooted(refed)?;
         let immediate = node_state(context)
             .borrow_mut()
             .scheduler
             .cancel_shared_guest_immediate(id);
         if let Some(immediate) = immediate {
-            if was_refed {
-                node_state(context)
-                    .borrow_mut()
-                    .scheduler
-                    .transition_shared_immediate_ref(false);
-            }
+            settle_guest_immediate(&node_state(context), id);
             release_callback(context, immediate.callback)?;
-            let settled = context.null();
-            if !context.set_property_rooted(handle, api.refed_key, settled, handle)? {
-                let error = context.type_error_rooted("Cannot settle Immediate reference state")?;
-                return Err(context.throw(error));
-            }
         }
     }
     Ok(context.undefined())

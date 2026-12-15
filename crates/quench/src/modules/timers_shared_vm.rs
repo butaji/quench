@@ -17,10 +17,11 @@ mod promises;
 #[path = "timers_shared_vm/schedule.rs"]
 mod schedule;
 
-use handles::timer_id;
+use handles::{bind_handle, timer_id, HandleKind};
 pub(crate) use handles::{
     active_resources, clear_timer, handle_has_ref, immediate_dispose, immediate_ref,
-    immediate_unref, timer_close, timer_dispose, timer_handle_api, timer_ref, timer_unref,
+    immediate_unref, prune, settle_guest_immediate, timer_close, timer_dispose, timer_handle_api,
+    timer_ref, timer_unref, HandleRefs,
 };
 pub(crate) use immediates::{clear_immediate, set_immediate};
 pub(crate) use invocation::{invoke_timeout, refresh, repeat_delay};
@@ -39,7 +40,7 @@ const TIMER_CALLBACK: &str = "_onTimeout";
 const TIMER_ARGS: &str = "_timerArgs";
 const TIMER_DELAY: &str = "_idleTimeout";
 const TIMER_ID: &str = "\0quench:shared-timer-id";
-const TIMER_REFED: &str = "refed";
+const IMMEDIATE_ID: &str = "\0quench:shared-immediate-id";
 const PROMISE_STATE: &str = "\0quench:timer-promise-state";
 const PROMISE_KIND: &str = "\0quench:timer-promise-kind";
 const PROMISE_DELAY: &str = "\0quench:timer-promise-delay";
@@ -69,7 +70,6 @@ const CALLBACK_TIMER_EXPORTS: &[&str] = &[
 
 #[derive(Clone, Copy)]
 pub(crate) struct TimerHandleApi {
-    pub(crate) refed_key: RootId,
     pub(crate) async_id_key: RootId,
     pub(crate) primitive_key: RootId,
     pub(crate) primitive_registry: RootId,
@@ -333,7 +333,6 @@ pub(crate) fn binding(context: &mut NativeContext<'_>) -> Result<RootId, RootedE
 }
 
 quench_runtime::snap_struct!(TimerHandleApi {
-    refed_key,
     async_id_key,
     primitive_key,
     primitive_registry,
