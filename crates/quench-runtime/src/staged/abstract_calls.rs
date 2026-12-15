@@ -9,10 +9,13 @@ use super::edge_checks::parameter_entry;
 use super::{Allocation, Frame, Invocation};
 
 mod elements;
+mod heritage;
 mod passed;
 mod site;
+mod super_call;
 use elements::array_elements;
 pub(super) use passed::Passed;
+pub(super) use super_call::realize_super;
 use crate::bytecode::Register;
 use crate::heap::Native;
 use crate::staged::program_set::ProgramSet;
@@ -239,7 +242,8 @@ fn native_call(
         let returned = script_call((stage, calls), set, call, arguments);
         return callbacks::answer(stage, callback, (receiver, at), returned);
     }
-    native_effect(stage, natives, receiver, &passed)
+    heritage::prototype_effect(stage, natives, &passed)
+        .or_else(|| native_effect(stage, natives, receiver, &passed))
         .unwrap_or_else(|| released(stage, &call, &passed))
 }
 

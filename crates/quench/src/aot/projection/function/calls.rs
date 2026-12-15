@@ -13,9 +13,9 @@ use quench_runtime::bytecode::{Operand, Register};
 use quench_runtime::staged::edge_checks::EdgeTest;
 use quench_runtime::staged::error_class::CLASS_WORD;
 use quench_runtime::staged::sealed::{Held, Place};
-use quench_runtime::staged::lifetime::Passable;
+use quench_runtime::staged::lifetime::{Passable, Placement};
 use quench_runtime::staged::proofs::RowFacts;
-use quench_runtime::staged::proofs::{Exit, RepProof, Target};
+use quench_runtime::staged::proofs::{Exit, RepProof, Site, Target};
 use quench_runtime::staged::thrown::Thrown;
 use quench_runtime::staged::{Invocation, Receiver};
 
@@ -55,6 +55,9 @@ impl Definer<'_, '_, '_> {
                 let record = self.allocate_made(made, arguments, before)?;
                 self.complete_call(site, Some(record), None, before)
             }
+            // A `super(...)` of a known parent runs the parent's body with `this`; of an Error base it tags `this`.
+            Target::Super(body) => self.super_direct(pc, site, body, arguments, before),
+            Target::SuperError(record) => self.super_error(record, site, arguments, before),
             // A finite set of closures is not one body the projection lowers: it refuses as before.
             Target::Among(_) | Target::Ambiguous => Err(Missing::AmbiguousCallee),
             Target::Unresolved => Err(Missing::UnresolvedCallee),
@@ -201,6 +204,56 @@ impl Definer<'_, '_, '_> {
         }
         let result = results.first().copied().zip(signature.returned);
         self.complete_call(site, constructed, result, before)
+    }
+
+    /// The `super(...)` of a known parent: its body runs with the derived `this` as its receiver, and the construction
+    /// answers that `this`, not the body's return.
+    fn super_direct(
+        &mut self,
+        pc: usize,
+        site: Invocation,
+        callee: u32,
+        arguments: impl Iterator<Item = Register> + Clone,
+        before: &RowFacts,
+    ) -> Result<bool, Missing> {
+        let this = self.this.ok_or(Missing::NoThis)?;
+        let result = site.result;
+        if !self.direct(pc, site, callee, arguments, before)? {
+            return Ok(false);
+        }
+        self.write(result, this, Rep::Word, before)?;
+        Ok(true)
+    }
+
+    /// The `super(...)` of an Error base: the derived `this`, the one record `record` names, is tagged an Error record
+    /// holding the call's message (its first argument, or the empty string where it passes none). The message word is the
+    /// storage's `MESSAGE_WORD`, written as a fresh Error record's is (`allocate_made`); the construction answers `this`.
+    fn super_error(
+        &mut self,
+        record: Site,
+        site: Invocation,
+        mut arguments: impl Iterator<Item = Register>,
+        before: &RowFacts,
+    ) -> Result<bool, Missing> {
+        let this = self.this.ok_or(Missing::NoThis)?;
+        // A record kept in registers has no memory for its message word.
+        if self.proof_of(record).placement() == Placement::Register {
+            return Err(Missing::Storage("an Error record kept in registers".into()));
+        }
+        let message = arguments.next().filter(|&register| !self.undefined_message(register));
+        if let Some(register) = message {
+            // The message is held by the record, so it must outlive the activation the record is built in.
+            self.returnable_at(register)?;
+        }
+        let place = self
+            .module
+            .storage
+            .error_message(record)
+            .ok_or_else(|| Missing::Storage("an Error record with no message place".into()))?;
+        let word = self.message_word(message, before)?;
+        code::field_write(self.builder, this, place, word);
+        self.write(site.result, this, Rep::Word, before)?;
+        Ok(true)
     }
 
     /// How the closed function `callee` leaves, where a call of it lowers. A throw out of it lowers as the throw edge

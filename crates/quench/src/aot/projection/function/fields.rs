@@ -41,6 +41,7 @@ impl Definer<'_, '_, '_> {
                 return Ok((Some(FieldAt::Known(None)), None));
             }
         }
+        self.refuse_error_name(access, atom, sites)?;
         let place = module
             .storage
             .place(sites, atom)
@@ -58,6 +59,17 @@ impl Definer<'_, '_, '_> {
                 Ok((None, Some(StoreAt::Folded)))
             }
             _ => Err(Missing::NoWordField { name: name() }),
+        }
+    }
+
+    /// Refuses a store of `atom` into `sites` where it is the `name` of an Error record: its printer reads the record's
+    /// class word where a name would be.
+    fn refuse_error_name(&self, access: Access, atom: u32, sites: &[Site]) -> Result<(), Missing> {
+        let module = self.module;
+        let stores_name = matches!(access, Access::Store(_)) && module.atom_name(atom) == "name";
+        match stores_name && sites.iter().any(|&site| module.storage.error_class(site).is_some()) {
+            true => Err(Missing::ErrorClassName),
+            false => Ok(()),
         }
     }
 

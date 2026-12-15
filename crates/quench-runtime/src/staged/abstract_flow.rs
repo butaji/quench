@@ -5,7 +5,7 @@
 //! outcomes and no transfer function is written for any opcode (Van Horn and Might, "Abstracting
 //! Abstract Machines", ICFP 2010; Cousot and Cousot, POPL 1977, for the widening at joins).
 
-use super::abstract_calls::realize;
+use super::abstract_calls::{realize, realize_super};
 use super::abstract_frame::{AbstractControl, AbstractFrame, Constants, Effect, Slot, Snapshot, TableEntries};
 use super::int32_facts::{Demand, Int32Facts};
 use super::abstract_program::Calls;
@@ -295,7 +295,7 @@ impl<'a> Flow<'a> {
             if missed && !speculated {
                 self.missed_int(frame, pc);
             }
-            let call = matches!(frame.effect, Some(Effect::Call(..)));
+            let call = matches!(frame.effect, Some(Effect::Call(..) | Effect::SuperCall(_)));
             self.realize_effect(pc, frame);
             self.escape_callee(block, pc, call);
             if !self.resume(pc, frame) {

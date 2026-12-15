@@ -110,6 +110,10 @@ fn execute(
     Option<staged::Invocation>,
     bool,
 ) {
+    // A `super(...)` is the call of the frame's `this` the caller realizes (`Stepped::Call`), not a word here.
+    if let Some(site) = operation.super_invocation() {
+        return (staged::Step::Unresolved, Some(site), false);
+    }
     let mut stage = Emit {
         builder: &mut *builder,
         property_values: None,

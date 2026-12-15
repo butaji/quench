@@ -21,8 +21,10 @@ pub use super::abstract_host::Input;
 pub use super::abstract_stage::Site;
 
 mod answers;
+mod call_target;
 mod rep;
 mod row;
+pub use call_target::Target;
 pub use rep::{HeldClass, RepProof, RepRefusal, RepResult, join_reps, rep_of_slot};
 pub use row::{EnvironmentCell, Fit, RowFacts};
 use rep::held_class_of;
@@ -36,24 +38,6 @@ pub struct Proofs<'a> {
     plans: &'a Plans,
 }
 
-/// What the solve proves of the call a row makes (`Effect`'s call families), in the lowering's terms.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Target {
-    /// The host row proved the call only writes a line.
-    Line,
-    /// The one closed body the call's callee names.
-    Direct(u32),
-    /// A clock sample.
-    Clock,
-    /// An array construction with a dense length, held at its site.
-    Allocated(Site),
-    /// The callee is a finite set of known closures: the source functions of each, in site order.
-    Among(Vec<u32>),
-    /// The callee is read but its body is not one the solve names.
-    Ambiguous,
-    /// The row proves no callee at all.
-    Unresolved,
-}
 
 /// How a closed body leaves: where it returns, or where it throws out of itself.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -185,6 +169,8 @@ impl<'a> Proofs<'a> {
         match self.effect(function, pc) {
             Some(Effect::Line) => Target::Line,
             Some(Effect::Direct(body)) => Target::Direct(body),
+            Some(Effect::Super(body)) => Target::Super(body),
+            Some(Effect::SuperError(site)) => Target::SuperError(site),
             Some(Effect::Clock) => Target::Clock,
             Some(Effect::Allocated(site)) => Target::Allocated(site),
             Some(Effect::Callee(_)) => self.callees_at(function, pc).map_or(Target::Ambiguous, Target::Among),

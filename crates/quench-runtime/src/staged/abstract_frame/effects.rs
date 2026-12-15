@@ -61,6 +61,13 @@ pub enum Effect {
     Callee(Slot),
     /// The residual body selected by the staged call, including its division.
     Direct(u32),
+    /// A `super(...)` construction of the running derived constructor, before the flow realizes it (`realize_super`):
+    /// the parent is called with the frame's `this` and the construction answers `this`.
+    SuperCall(crate::staged::Invocation),
+    /// The realized `super(...)` whose parent is the one closed body `Super`, entered with `this` as receiver.
+    Super(u32),
+    /// The realized `super(...)` of an Error base: `this` is the one site tagged an Error record, which holds the message.
+    SuperError(crate::staged::abstract_stage::Site),
     /// The host row proved that this call only writes a line.
     Line,
     /// A local dead-zone marker, elidable only under the plain-local proof.

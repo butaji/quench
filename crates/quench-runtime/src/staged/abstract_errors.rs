@@ -9,6 +9,15 @@ use crate::ValueType;
 use crate::heap::Native;
 use crate::typed_ir::Type;
 
+/// What the solve knows of an Error record: its class, and whether its construction gave it a message. A construction
+/// with no message, or with `undefined`, has no own `message` field (`Error.prototype.message` reads as ""); its
+/// message word still holds the empty string, which is what a read of `message` gives.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ErrorRecord {
+    pub(super) class: ErrorClass,
+    pub(super) has_message: bool,
+}
+
 /// The realm native that constructs Error class `class`.
 pub(super) fn error_native(class: ErrorClass) -> Native {
     match class {
@@ -27,17 +36,22 @@ pub(super) fn native_error(native: Native) -> Option<ErrorClass> {
 }
 
 impl Abstract {
-    /// The Error class of the records `site` names, where the site is an Error record's.
-    pub fn error_class(&self, site: Site) -> Option<ErrorClass> {
+    /// The Error record `site` names, where the site is an Error record's.
+    pub(super) fn error_record(&self, site: Site) -> Option<ErrorRecord> {
         self.objects.errors.get(&site).copied()
     }
 
-    /// Every site that is an Error record's, with its class, in site order.
-    pub fn error_sites(&self) -> impl Iterator<Item = (Site, ErrorClass)> + '_ {
+    /// The Error class of the records `site` names, where the site is an Error record's.
+    pub fn error_class(&self, site: Site) -> Option<ErrorClass> {
+        self.error_record(site).map(|record| record.class)
+    }
+
+    /// Every site that is an Error record's, with its record, in site order.
+    pub fn error_sites(&self) -> impl Iterator<Item = (Site, ErrorRecord)> + '_ {
         self.objects
             .errors
             .iter()
-            .map(|(&site, &class)| (site, class))
+            .map(|(&site, &record)| (site, record))
     }
 
     /// Whether `slot` holds records, and every record it may hold is an Error record.
@@ -46,9 +60,16 @@ impl Abstract {
         !sites.is_empty() && sites.iter().all(|&site| self.error_class(site).is_some())
     }
 
-    /// A construction of Error class `class` (`Made::Error`, a `new` or a plain call): its record, a fresh site, is an
-    /// Error record of that class holding its message (`error_class::MESSAGE_WORD`), where `message_of` gives one. Any
-    /// other message makes a record the solve does not see into, so it is released.
+    /// Whether `atom` of `site` is the message of an Error record its construction gave none: no own field, so a read
+    /// takes the inherited `Error.prototype.message`, which is the empty string the record's own message word holds too.
+    pub(super) fn messageless(&self, site: Site, atom: u32) -> bool {
+        atom == self.objects.message && self.error_record(site).is_some_and(|record| !record.has_message)
+    }
+
+    /// Tags `record`, the one site it names, as an Error record of Error class `class` holding `message`: a construction
+    /// (`Made::Error`, a `new` or a plain call), or a `super(...)` of an Error base, which tags the derived `this`. The
+    /// message is the value `message_of` gives; any other message makes a record the solve does not see into, so it is
+    /// released. Only a message the construction gave is an own field (`has_message`).
     #[cold]
     pub(super) fn error_construction(
         &mut self,
@@ -60,14 +81,17 @@ impl Abstract {
             self.release([record]);
             return record;
         };
-        let Some(message) = self.message_of(message) else {
+        let Some(text) = self.message_of(message) else {
             self.release([record]);
             return record;
         };
-        self.objects.errors.insert(site, class);
+        let has_message = !message.ty.is_subtype(Type::language(ValueType::Undefined));
+        self.objects.errors.insert(site, ErrorRecord { class, has_message });
         let atom = self.objects.message;
-        self.named_store(record, atom, message);
-        self.definite_fields(record, &[atom]);
+        self.named_store(record, atom, text);
+        if has_message {
+            self.definite_fields(record, &[atom]);
+        }
         record
     }
 

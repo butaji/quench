@@ -28,6 +28,8 @@ pub enum Missing {
     UnresolvedCallee,
     /// A call whose caller takes no `this` for the callee's `this`.
     NoThis,
+    /// A store of `name` into an Error record: its printer reads the record's class word where the name would be.
+    ErrorClassName,
     /// A parameter the call does not pass.
     UnpassedParameter,
     /// A construction whose site keeps no unique layout.
@@ -108,6 +110,7 @@ impl fmt::Display for Missing {
             Self::AmbiguousCallee => f.write_str("a callee the facts name no one function of"),
             Self::UnresolvedCallee => f.write_str("a call without a resolved target"),
             Self::NoThis => f.write_str("a `this` the caller takes none of"),
+            Self::ErrorClassName => f.write_str("a store of `name` into an Error record, whose printer reads its class word"),
             Self::UnpassedParameter => f.write_str("a parameter its call does not pass"),
             Self::NoLayout => f.write_str("a construction without a unique layout"),
             Self::Unread => f.write_str("a construction whose result no instruction reads"),

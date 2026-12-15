@@ -29,12 +29,14 @@ pub struct SiteFacts {
     error: Option<ErrorSite>,
 }
 
-/// The layout facts of an Error record (`error_class`): its class, and the atom of its message, which the record holds
-/// at `error_class::MESSAGE_WORD` whatever the other fields are.
+/// The layout facts of an Error record (`error_class`): its class, the atom of its message, which the record holds
+/// at `error_class::MESSAGE_WORD` whatever the other fields are, and whether that message is an own field at all
+/// (`has_message`: its construction gave one).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ErrorSite {
     class: ErrorClass,
     message: u32,
+    has_message: bool,
 }
 
 impl ErrorSite {
@@ -46,6 +48,11 @@ impl ErrorSite {
     /// The atom of the record's message field.
     pub fn message(self) -> u32 {
         self.message
+    }
+
+    /// Whether the record's construction gave it a message, so `message` is one of its own fields.
+    pub fn has_message(self) -> bool {
+        self.has_message
     }
 }
 
@@ -149,7 +156,7 @@ impl StorageFacts {
     /// field is a word, whatever stores name it (a store of another representation is refused).
     fn mark_errors(&mut self, stage: &Abstract) -> Result<(), String> {
         let message = stage.objects.message;
-        for (site, class) in stage.error_sites() {
+        for (site, record) in stage.error_sites() {
             let facts = self.site_mut(site);
             match facts.fields.binary_search_by_key(&message, |field| field.0) {
                 Ok(at) if facts.fields[at].1 != Some(RepProof::Word) => {
@@ -158,7 +165,11 @@ impl StorageFacts {
                 Ok(_) => {}
                 Err(at) => facts.fields.insert(at, (message, Some(RepProof::Word))),
             }
-            facts.error = Some(ErrorSite { class, message });
+            facts.error = Some(ErrorSite {
+                class: record.class,
+                message,
+                has_message: record.has_message,
+            });
         }
         Ok(())
     }

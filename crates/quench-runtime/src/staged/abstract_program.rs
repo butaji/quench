@@ -46,7 +46,7 @@ pub(super) fn closures(stage: &Abstract, slot: Slot) -> Option<Vec<u32>> {
 /// code the solve does not see. `None` where the effect names no such set; a caller treats that as an escape.
 pub(super) fn callees_of(stage: &Abstract, solved: &[Option<Solved>], effect: Option<Effect>) -> Option<Vec<u32>> {
     match effect? {
-        Effect::Direct(body) => Some(vec![solved.get(body as usize)?.as_ref()?.source]),
+        Effect::Direct(body) | Effect::Super(body) => Some(vec![solved.get(body as usize)?.as_ref()?.source]),
         Effect::Callee(slot) => {
             let functions = closures(stage, slot)?;
             (!functions.is_empty() && records(stage, slot)).then_some(functions)
@@ -406,9 +406,10 @@ fn scalar_calls(solved: &[Option<Solved>]) -> bool {
 
 fn scalar_effect(effect: Effect) -> bool {
     match effect {
-        Effect::Abrupt | Effect::FreshView(_) | Effect::TimeRecord(_) | Effect::Callee(_) | Effect::Call(..) | Effect::Pack(None) => false,
+        Effect::Abrupt | Effect::FreshView(_) | Effect::TimeRecord(_) | Effect::Callee(_) | Effect::Call(..) | Effect::SuperCall(_)
+        | Effect::Pack(None) => false,
         Effect::ReturnWindow { .. } | Effect::TimeValue | Effect::Clock | Effect::Pack(Some(_)) | Effect::Virtual => true,
-        Effect::Direct(_) | Effect::Line | Effect::Alias(_) | Effect::Constant(_) | Effect::Choice(_) | Effect::Recognize { .. }
+        Effect::Direct(_) | Effect::Super(_) | Effect::SuperError(_) | Effect::Line | Effect::Alias(_) | Effect::Constant(_) | Effect::Choice(_) | Effect::Recognize { .. }
         | Effect::Branch(_) | Effect::Literal(_) | Effect::Input(_) | Effect::TextNumber(_)
         | Effect::Math { .. } | Effect::Concatenate(_) | Effect::EmptyRecord(_) | Effect::Open(_)
         | Effect::Environment { .. } | Effect::Field { .. } | Effect::Allocated(_) | Effect::Element { .. } => true,

@@ -142,13 +142,13 @@ impl Definer<'_, '_, '_> {
 
     /// Whether register `register` holds `undefined` as a constant: the message a construction with none is given, which
     /// the record holds as the empty string (`held_undefined`, the solve's criterion too).
-    fn undefined_message(&self, register: Register) -> bool {
+    pub(super) fn undefined_message(&self, register: Register) -> bool {
         self.proven(|proofs| proofs.held_undefined(self.index, self.row, register))
     }
 
     /// The word an Error record's message word holds: the message register's value, or the empty string where the
     /// construction passed none (`message` is `None`).
-    fn message_word(&mut self, message: Option<Register>, before: &RowFacts) -> Result<ir::Value, Missing> {
+    pub(super) fn message_word(&mut self, message: Option<Register>, before: &RowFacts) -> Result<ir::Value, Missing> {
         match message {
             Some(register) => self.operand(Operand::register(register), Rep::Word, before),
             None => self.empty_word(),

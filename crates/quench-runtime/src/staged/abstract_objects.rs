@@ -6,7 +6,7 @@
 //! except an atom the realm's prototype at that end holds, which reads any value.
 
 use super::abstract_program::Location;
-use super::error_class::ErrorClass;
+use super::abstract_errors::ErrorRecord;
 use super::abstract_frame::{AbstractFrame, Slot, constant_word};
 use super::abstract_stage::{Abstract, AbstractValue, Site};
 use super::{Allocation, Constant, Frame, NamedStore};
@@ -110,7 +110,7 @@ pub struct Objects {
     /// The atom `message`: the own field an Error record holds its message at (`abstract_errors`).
     pub(super) message: u32,
     /// The sites that are Error records, by class: each holds its message at its record's `MESSAGE_WORD`.
-    pub(super) errors: BTreeMap<Site, ErrorClass>,
+    pub(super) errors: BTreeMap<Site, ErrorRecord>,
     /// The text of the empty string (`ProgramSet::empty_text`): the message of an Error record its construction gave none.
     pub(super) empty: Option<crate::staged::program_set::TextId>,
 }
@@ -208,7 +208,10 @@ impl Abstract {
         }
         let (position, allocation) = self.sites[site as usize];
         let own = self.own(site, atom);
-        if self.objects.definite.contains(&(site, atom)) || self.proven_field(site, atom, stored) {
+        if self.objects.definite.contains(&(site, atom))
+            || self.proven_field(site, atom, stored)
+            || self.messageless(site, atom)
+        {
             return own;
         }
         let inherited = match self.objects.links.get(&site).copied() {

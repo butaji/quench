@@ -116,7 +116,7 @@ impl Flow<'_> {
                 (site, array),
             )),
             // An open world's callee is the rest of the program's: it returns any word.
-            (Some(Effect::Call(site, _)), None) => {
+            (Some(Effect::Call(site, _) | Effect::SuperCall(site)), None) => {
                 frame.write(
                     self.stage.get_mut(),
                     site.result,
@@ -125,6 +125,12 @@ impl Flow<'_> {
                 );
                 None
             }
+            (Some(Effect::SuperCall(site)), Some((set, caller, calls))) => Some(realize_super(
+                (self.stage.get_mut(), calls),
+                set,
+                (*caller, frame),
+                site,
+            )),
             (effect, _) => effect,
         };
         let effect = self.observed(pc, frame, effect);
@@ -210,7 +216,7 @@ impl Flow<'_> {
     /// The body the call at `pc` enters: its `Direct` body, or the one closure its `Callee` names.
     fn callee_body(&self, pc: usize) -> Option<u32> {
         match self.effect_at(pc)? {
-            Effect::Direct(body) => Some(body),
+            Effect::Direct(body) | Effect::Super(body) => Some(body),
             Effect::Callee(slot) => super::super::abstract_program::closure(&self.stage.borrow(), slot),
             _ => None,
         }
@@ -322,6 +328,8 @@ impl Flow<'_> {
         };
         match row.effect {
             Some(Effect::Direct(body)) => calls.counts[body as usize],
+            // A `super(...)` answers its `this` once, whatever the parent returns.
+            Some(Effect::Super(_) | Effect::SuperError(_)) => Count::One,
             Some(Effect::Callee(slot)) if slot == Slot::UNSET => Count::Pending,
             effect => match effect.and_then(Effect::normal_results) {
                 Some(NormalResults::One) => Count::One,
