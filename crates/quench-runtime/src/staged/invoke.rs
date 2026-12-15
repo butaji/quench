@@ -445,6 +445,7 @@ fn enter_direct<S: ArenaStage, F: CallFrame<S> + PropertyFrame<S>>(
 
 /// The callee's entry of a direct call whose window is filled: the frame calls the entry of its
 /// cell, the call's completion is taken, and the frame settles the call with the value.
+#[inline(always)]
 fn enter_cell<S: ArenaStage, F: CallFrame<S> + PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
