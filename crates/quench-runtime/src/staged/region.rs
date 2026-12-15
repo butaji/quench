@@ -43,7 +43,7 @@ pub enum Region {
     /// The dispatch's record-reservation bases: set when a native run is entered, and a
     /// reservation never moves while the run executes.
     RecordBases,
-    /// A sealed record's field word (`sealed::read`, `sealed::write`): its region is the property
+    /// A sealed record's field word (`optic::FieldLens`): its region is the property
     /// the word holds where the access names one (`Access::property`), else its byte offset in the
     /// record, so a field of one word never aliases a field of another, whatever the record.
     Fields,

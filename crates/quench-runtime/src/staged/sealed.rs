@@ -4,13 +4,11 @@
 //! layout facts are eliminated (rule 1), so the row is the place lookup alone (a transformation is a
 //! table lookup). An element of a fixed array literal is a word at its index; a record whose class
 //! must be told apart (a union of classes) holds its class in its first word, read and written as a
-//! field. Every tier that keeps an object in this layout lowers through these rows.
+//! field. Every tier that keeps an object in this layout reads and writes it through the lenses of
+//! `staged::optic` (`FieldLens`, `ElementLens`), which hold the one load and the one store of each.
 
-use super::machine::Staged;
 use super::Stage;
-use super::lifetime::StoredValue;
-use super::machine::{Lane, Machine, MachineScalar, Unary};
-use super::region::Region;
+use super::machine::{Lane, Machine, MachineScalar, Staged, Unary};
 
 /// The bytes of one field word: every field takes a word, whatever it holds.
 pub const FIELD_BYTES: usize = 8;
@@ -46,55 +44,6 @@ impl Place {
             held,
             property: None,
         }
-    }
-}
-
-/// The field at `place` of `record`: a field word's region is its property, else its offset (`Region::Fields`).
-#[inline(always)]
-pub fn read<S: Stage>(stage: &mut S, record: S::Word, place: Place) -> S::Word {
-    load(stage, Region::Fields, record, place)
-}
-
-/// Writes `value` to the field at `place` of `record`. The value takes its `StoredValue`, so a record's word is written
-/// only with the proof its store carries (`StoredValue::with`).
-#[inline(always)]
-pub fn write<S: Stage>(stage: &mut S, record: S::Word, place: Place, value: StoredValue<S::Word>) {
-    store(stage, Region::Fields, record, place, value.word())
-}
-
-/// The element at `place` past `address` (an array's word, by a computed index or by its constant
-/// one): every element word is in one region, apart from field words, since an index can reach any.
-#[inline(always)]
-pub fn read_element<S: Stage>(stage: &mut S, address: S::Word, place: Place) -> S::Word {
-    load(stage, Region::ObjectSlots, address, place)
-}
-
-/// Writes `value` to the element at `place` past `address` (`read_element`), with the proof its store carries
-/// (`StoredValue::with`), as `write` does for a field.
-#[inline(always)]
-pub fn write_element<S: Stage>(stage: &mut S, address: S::Word, place: Place, value: StoredValue<S::Word>) {
-    store(stage, Region::ObjectSlots, address, place, value.word())
-}
-
-#[inline(always)]
-fn load<S: Stage>(stage: &mut S, region: Region, base: S::Word, place: Place) -> S::Word {
-    let at = region.mutable().holding(place.property);
-    match place.held {
-        Held::Int32 => stage.load_i32(at, base, place.offset),
-        Held::Float64 => stage.load_f64(at, base, place.offset),
-        Held::Word | Held::Optional => stage.load_u64(at, base, place.offset),
-        Held::Byte => stage.load_u8(at, base, place.offset),
-    }
-}
-
-#[inline(always)]
-fn store<S: Stage>(stage: &mut S, region: Region, base: S::Word, place: Place, value: S::Word) {
-    let at = region.mutable().holding(place.property);
-    match place.held {
-        Held::Int32 => stage.store_u32(at, base, place.offset, value),
-        Held::Float64 => stage.store_f64(at, base, place.offset, value),
-        Held::Word | Held::Optional => stage.store_u64(at, base, place.offset, value),
-        Held::Byte => stage.store_u8(at, base, place.offset, value),
     }
 }
 

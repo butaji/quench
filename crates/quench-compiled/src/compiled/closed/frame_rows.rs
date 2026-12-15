@@ -2,6 +2,7 @@
 //! frame locals and allocations.
 use super::frame::ClosedFrame;
 use super::*;
+use quench_runtime::staged::optic::{ElementLens, Lens};
 
 impl<H: Homes> staged::Frame<Emit<'_, '_>> for ClosedFrame<'_, '_, H> {
     type Fact = Rep;
@@ -342,9 +343,10 @@ impl<H: Homes> staged::AllocationFrame<Emit<'_, '_>> for ClosedFrame<'_, '_, H> 
         };
         let proof = self.plans.proofs.stored.mint(write.store);
         let stored = staged::lifetime::StoredValue::with(value, proof);
-        staged::sealed::write_element(stage, array, write.place, stored);
+        let word = stored.word();
+        ElementLens(write.place).put(stage, array, stored);
         if let Some(kept) = write.kept {
-            stage.builder.def_var(kept, stored.word())
+            stage.builder.def_var(kept, word)
         }
         Some(())
     }
