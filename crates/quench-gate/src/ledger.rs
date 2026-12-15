@@ -2,7 +2,7 @@
 //! ledger is its leading `#` comment lines (its header, kept on a rewrite) and one row per name.
 //! A row type says what its fields after the name are; `LedgerMode` says what the step may write.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// What a step may write back to its ledger.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -44,6 +44,15 @@ pub fn header(text: &str) -> String {
     text.lines()
         .take_while(|line| line.starts_with('#'))
         .map(|line| format!("{line}\n"))
+        .collect()
+}
+
+/// The names of a list's text, one per line: blank and `#` comment lines are skipped.
+pub fn names(text: &str) -> BTreeSet<String> {
+    text.lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .map(str::to_owned)
         .collect()
 }
 

@@ -37,7 +37,7 @@ use crate::{
     config::Config,
     ir::Ir,
     ir_budget::callgrind::total_of,
-    ledger::LedgerMode,
+    ledger::{LedgerMode, header},
     process,
     step::Verdict,
     tiers::{DEFAULT_MODE, INTERPRETER},
@@ -191,14 +191,6 @@ fn parse_budgets(text: &str) -> Result<Ceilings, String> {
         }
     }
     Ok(rows)
-}
-
-/// The header of the budget file: its leading comment lines, kept verbatim on a rewrite.
-fn header(text: &str) -> String {
-    text.lines()
-        .take_while(|line| line.starts_with('#'))
-        .map(|line| format!("{line}\n"))
-        .collect()
 }
 
 fn render(header: &str, rows: &Ceilings) -> String {

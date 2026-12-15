@@ -28,7 +28,7 @@ use crate::{
     cparity,
     ir::Ir,
     ir_budget::callgrind::total_of,
-    ledger::LedgerMode,
+    ledger::{self, LedgerMode},
     process,
     step::Verdict,
     tiers::INTERPRETER,
@@ -128,13 +128,6 @@ pub fn violations(name: &str, counts: &BTreeMap<&str, Ir>) -> Vec<String> {
             let (high, low) = (counts.get(higher)?.0, counts.get(lower)?.0);
             (high > low + low / SAME_COUNT_DIVISOR).then(|| format!("{name} {higher}>{lower}"))
         })
-        .collect()
-}
-
-fn listed(text: &str) -> BTreeSet<String> {
-    text.lines()
-        .filter(|line| !line.is_empty() && !line.starts_with('#'))
-        .map(str::to_owned)
         .collect()
 }
 
@@ -239,7 +232,7 @@ pub fn run(config: &Config) -> Verdict {
     let mut measured = measure_runs(config, &host, &programs);
     let (table, found) = tabulate(&programs, &mut measured)?;
     let path = config.root.join(TIER_ORDER);
-    let recorded = listed(&fs::read_to_string(&path).unwrap_or_default());
+    let recorded = ledger::names(&fs::read_to_string(&path).unwrap_or_default());
     let new: Vec<&String> = found.difference(&recorded).collect();
     let gone = recorded.difference(&found).count();
     let kept = kept_lines(&recorded, &found, &table);
