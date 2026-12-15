@@ -1,8 +1,9 @@
 //! Pipe reads: delivering received chunks and end-of-stream to the handle's `onread`, adopting
 //! the handles a read carried (`prepare_read`), and completing a read (`read_complete`).
+use crate::modules::host_members::define_data;
 use super::id;
 use crate::host::{NodeHost, SharedNodeState};
-use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::ipc_pipe::Chunk;
 use crate::modules::js::{node_state, Context};
 use crate::modules::native_async_wrap::Resource;
@@ -153,16 +154,7 @@ pub(crate) fn prepare_read(
         let _trigger =
             crate::modules::async_hooks_shared_vm::enter_default_trigger(&shared, id as f64);
         let native = adopt_received(c, descriptor)?;
-        install_members(
-            c,
-            handle,
-            &[Member::Data(
-                Key::Name("pendingHandle"),
-                DataValue::Capture(0),
-            )],
-            Attrs::ENUMERABLE,
-            &[native],
-        )?;
+        define_data(c, handle, &[(Key::Name("pendingHandle"), native)], Attrs::ENUMERABLE)?;
     }
     Ok(c.undefined())
 }
@@ -243,13 +235,7 @@ pub(crate) fn read_complete(
         crate::modules::stream_binding::call_onread(c, handle, buffer, count, 0)
     } else {
         let no = c.boolean(false);
-        install_members(
-            c,
-            handle,
-            &[Member::Data(Key::Name("reading"), DataValue::Capture(0))],
-            Attrs::ENUMERABLE,
-            &[no],
-        )?;
+        define_data(c, handle, &[(Key::Name("reading"), no)], Attrs::ENUMERABLE)?;
         let null = c.null();
         crate::modules::stream_binding::call_onread(
             c,
