@@ -154,6 +154,8 @@ impl LaneView {
         self.record_hints.borrow_mut().entry(pc).or_insert_with(|| {
             std::rc::Rc::new(RecordHint { view: std::ptr::from_ref(self), pc, retired: Some(retired), reader: Default::default() })
         }).clone()
+    }
+
     /// The proof of the allocation at `pc` of the view's function, `None` where it has none (the collector's arena).
     ///
     /// # Safety

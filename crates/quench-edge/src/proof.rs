@@ -26,11 +26,6 @@ pub(crate) fn check<F: Holds>(fact: F, subject: F::Subject) -> Option<Proven<F>>
     check_with(fact, subject, holds)
 }
 
-/// The proof of a fact that holds of its subject by construction: the caller's answer is the fact, never refused.
-pub(crate) fn proven<F: Fact>(fact: F, subject: F::Subject) -> Proven<F> {
-    Proven { fact, subject }
-}
-
 /// The proof of a fact whose check the prover made itself (it reads a table, or the runtime's reads): the proof
 /// exists only where `holds` is true. Crate-private, so the caller's `holds` is always one of this crate's provers'.
 pub(crate) fn check_with<F: Fact>(fact: F, subject: F::Subject, holds: bool) -> Option<Proven<F>> {

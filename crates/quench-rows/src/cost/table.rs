@@ -164,7 +164,7 @@ impl CostTable {
 
 /// The calibrated costs, in Ir (`CompileWallShare` a per-mille share), parsed at compile time from
 /// `cost_table.txt`, which documents each row and its seed.
-pub const CALIBRATED: CostTable = CostTable::parse(include_str!("cost_table.txt").as_bytes());
+pub const CALIBRATED: CostTable = CostTable::parse(include_str!("../cost_table.txt").as_bytes());
 
 const fn is_blank(byte: u8) -> bool {
     matches!(byte, b' ' | b'\t' | b'\r')

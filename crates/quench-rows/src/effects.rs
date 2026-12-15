@@ -59,29 +59,13 @@ pub type MayExit = Eff<{ Effects::MAY_EXIT.bits() }>;
 pub type CallSig = Union<Union<Control, Throws>, Union<Reads, Writes>>;
 
 impl Effects {
-    /// The alias regions a row can name.
-    pub const REGIONS: u32 = 16;
-    /// The region that is the frame, not heap memory.
-    pub const FRAME: u32 = 0;
-    const FLAGS: u32 = 2 * Self::REGIONS;
-    const FLAG_COUNT: u32 = 6;
-    const REGION_MASK: u64 = (1 << Self::REGIONS) - 1;
-    const HEAP_MASK: u64 = Self::REGION_MASK & !(1 << Self::FRAME);
-
     pub const PURE: Effects = Effects(0);
-    /// Reads every heap region.
-    pub const READS_HEAP: Effects = Effects(Self::HEAP_MASK);
-    /// Writes every heap region.
-    pub const WRITES_HEAP: Effects = Effects(Self::HEAP_MASK << Self::REGIONS);
-    /// Allocates a heap value: a collection may come due after it.
-    pub const ALLOCATES: Effects = Self::flag(0);
-    /// A safepoint: a due collection runs there.
-    pub const MAY_COLLECT: Effects = Self::flag(1);
-    /// May run guest code (a call, a getter, a conversion, a resumption).
-    pub const CALLS_JS: Effects = Self::flag(2);
-    pub const MAY_THROW: Effects = Self::flag(3);
+    pub const READS_HEAP: Effects = Effects(1 << 0);
+    pub const WRITES_HEAP: Effects = Effects(1 << 1);
+    pub const ALLOCATES: Effects = Effects(1 << 2);
+    pub const MAY_THROW: Effects = Effects(1 << 3);
     /// Leaves the straight line: a jump, a call, a return.
-    pub const CONTROL: Effects = Self::flag(4);
+    pub const CONTROL: Effects = Effects(1 << 4);
     /// May leave the residual for the interpreter (a miss): the one exit every projection shares.
     pub const MAY_EXIT: Effects = Effects(1 << 5);
     /// May run guest code: a call, a getter, a setter, a proxy trap or a conversion method.
@@ -117,22 +101,11 @@ impl Effects {
     pub const fn bits(self) -> u64 {
         self.0
     }
-    /// Whether `self` allows everything `other` may do.
     pub const fn contains(self, other: Effects) -> bool {
         self.0 & other.0 == other.0
     }
     pub const fn is_pure(self) -> bool {
         self.0 == 0
-    }
-    pub const fn reads_region(self, region: u32) -> bool {
-        self.0 & (1 << region) != 0
-    }
-    pub const fn writes_region(self, region: u32) -> bool {
-        self.0 & (1 << (Self::REGIONS + region)) != 0
-    }
-    /// Whether the row writes heap memory (any region but the frame).
-    pub const fn writes_heap(self) -> bool {
-        self.0 & Self::WRITES_HEAP.0 != 0
     }
 
     /// The effects of `self` and `other` together.

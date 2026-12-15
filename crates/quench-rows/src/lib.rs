@@ -52,6 +52,8 @@ pub mod region;
 pub mod registry;
 pub mod row;
 pub mod session;
+#[path = "../../quench-bjit/src/call_record.rs"]
+pub mod call_record;
 pub mod snapshot;
 pub mod specialization;
 pub mod trace;

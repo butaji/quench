@@ -85,11 +85,14 @@ pub fn narrow(value: Value<Any>) -> Narrowed {
         .map_or(Narrowed::Other(value), |(_, lift)| lift(word))
 }
 
-/// Widening is free and total: a word with fact `F` has every fact `G` with `F: Weaker<G>` (`fact::Weaker`). Narrowing has
-/// no `From`: it goes only through `prove` and `narrow`.
-impl<F: Weaker<G>, G: Word> From<Value<F>> for Value<G> {
+impl<F: Word> Value<F> {
+    /// Widening is free and total: a word with fact `F` has every fact `G` with `F: Weaker<G>` (`fact::Weaker`).
+    /// Narrowing has no method: it goes only through `prove` and `narrow`.
     #[inline(always)]
-    fn from(value: Value<F>) -> Self {
-        Self::new(value.word)
+    pub fn widen<G: Word>(self) -> Value<G>
+    where
+        F: Weaker<G>,
+    {
+        Value::new(self.word)
     }
 }

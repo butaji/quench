@@ -1,7 +1,6 @@
 //! Site facts: what a site was seen to do, and what an edge observed there. The edge checks a `SiteFact` against an
 //! `Observed` (`prove_site`), so a specialization is always a checked fact.
 
-use crate::prove::{prove_int32, prove_number};
 use crate::proof::{Fact, Holds, sealed::Sealed};
 
 /// The argument positions a call's observed kinds name: one bit per position, the first `ARG_SLOTS` of a call.
@@ -24,8 +23,8 @@ impl ArgFactBits {
     pub fn of_words(words: &[u64]) -> Self {
         words.iter().take(ARG_SLOTS).enumerate().fold(Self::NONE, |bits, (k, &word)| {
             let at = 1 << k;
-            let int32 = prove_int32(word).is_some();
-            let number = int32 || prove_number(word).is_some();
+            let int32 = crate::predicate::int32(word);
+            let number = int32 || crate::predicate::number(word);
             Self {
                 numbers: bits.numbers | if number { at } else { 0 },
                 int32s: bits.int32s | if int32 { at } else { 0 },
@@ -97,6 +96,10 @@ impl Holds for SiteFact {
             SiteFact::Range { signed, bits } => {
                 matches!(*seen, Observed::Int(seen) if fits(i64::from(seen), signed, bits))
             }
+            SiteFact::Args(fact) => matches!(
+                *seen,
+                Observed::Args(seen) if fact.numbers & !seen.numbers == 0 && fact.int32s & !seen.int32s == 0
+            ),
         }
     }
 }

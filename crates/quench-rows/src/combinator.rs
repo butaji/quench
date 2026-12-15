@@ -105,7 +105,7 @@ impl Combinator {
         }
     }
 
-    /// Borrow a straight-line run without flattening away guards, branches, loops or calls.
+    /// Borrow a straight-line run without flattening away guards, calls or kernels.
     pub fn linear_rows(&self) -> Option<&[RowRef]> {
         match self {
             Self::Id => Some(&[]),
@@ -177,14 +177,6 @@ impl Combinator {
     }
 }
 
-/// A block is the `seq` of its parts, in order: the one way a straight-line run is built (`seq` keeps adjacent
-/// leaves in one `Run`, so a block of any length stays flat).
-impl FromIterator<Combinator> for Combinator {
-    fn from_iter<I: IntoIterator<Item = Combinator>>(parts: I) -> Self {
-        parts.into_iter().fold(Self::Id, Self::seq)
-    }
-}
-
 /// `first`, then `then`: the algebra's composition, the one `Combinator::seq` defines.
 pub fn compose(first: Combinator, then: Combinator) -> Combinator {
     Combinator::seq(first, then)
@@ -216,7 +208,7 @@ mod tests {
         for end in 0..=rows.len() {
             let prefix = rows[..end].iter().copied();
             let expected = prefix.clone().map(Combinator::leaf).fold(Combinator::id(), Combinator::seq);
-            let sequence: Combinator = prefix.map(Combinator::leaf).collect();
+            let sequence = Combinator::sequence(prefix);
             assert_eq!(sequence, expected);
             assert_eq!(sequence.linear_rows(), Some(&rows[..end]));
         }

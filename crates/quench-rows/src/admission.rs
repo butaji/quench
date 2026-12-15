@@ -2,7 +2,7 @@
 //! for compiling, publishing, entering, exiting and (once) invalidating it, within the code budget. `admit` is the
 //! only way to get an `Admitted`, and `Registry::install` takes one: an install that skipped the model does not type.
 
-use crate::{Ir, Runs};
+use crate::{Ir, cost::Runs};
 
 /// What installing one plan costs and saves, all in exact Ir (and code bytes).
 #[derive(Clone, Copy, Debug)]

@@ -112,13 +112,6 @@ impl<K: Eq + Hash + Clone, R> Memo<K, R> {
         affected.frames.iter().filter_map(|frame| self.drop_frame(*frame)).collect()
     }
 
-    /// Evicts the entries whose frame `live` no longer holds, and returns their residuals: what a change retired in the
-    /// registry without this memo following it, so the memo frees them.
-    pub fn sweep(&mut self, live: impl Fn(FrameId) -> bool) -> Vec<R> {
-        let dead: Vec<FrameId> = self.frames.keys().copied().filter(|frame| !live(*frame)).collect();
-        dead.into_iter().filter_map(|frame| self.drop_frame(frame)).collect()
-    }
-
     /// Removes the entry of `frame` and returns its residual. The caller frees the frame in the registry when no change
     /// retired it (a dead consumer's release).
     pub fn drop_frame(&mut self, frame: FrameId) -> Option<R> {

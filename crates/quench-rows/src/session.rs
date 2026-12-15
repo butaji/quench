@@ -9,7 +9,7 @@
 //! (`LaneExit::Retired`) mints one.
 
 use core::marker::PhantomData;
-use quench_bjit::call_record::{CallOutcome, Outcome as LaneCallOutcome, Word, helper_outcome};
+use crate::call_record::{CallOutcome, Outcome as LaneCallOutcome, Word, helper_outcome};
 
 /// The outcome of a callee's run: the call outcome every tier decodes its status words into.
 pub type Outcome = CallOutcome<Word>;

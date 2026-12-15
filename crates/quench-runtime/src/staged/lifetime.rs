@@ -210,44 +210,7 @@ impl Placed {
             Self::Register(proof) => Self::Register(proof.mint()),
             Self::Heap(proof) => Self::Heap(proof.mint()),
         }
-
-        impl Lifetime {
-            pub const fn placement(self) -> Placement {
-                match self { $(Self::$life => Placement::$place),+ }
-            }
-        }
-
-        $(
-            #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-            pub enum $life {}
-        )+
-
-        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-        pub enum AllocationPlan { $($life(Alloc<$life>)),+ }
-
-        impl AllocationPlan {
-            pub fn lifetime(&self) -> Lifetime {
-                match self { $(Self::$life(_) => Lifetime::$life),+ }
-            }
-
-            pub fn site(&self) -> Site {
-                match self { $(Self::$life(proof) => proof.site()),+ }
-            }
-
-            pub fn owner(&self, stage: &Abstract) -> Option<u32> {
-                match stage.sites[self.site() as usize].0 {
-                    Position::Allocation(owner, _) => Some(owner),
-                    _ => None,
-                }
-            }
-        }
-    };
-}
-
-lifetimes! {
-    Heap => Collector,
-    Static => StaticData,
-    Region => ActivationFrame,
+    }
 }
 
 /// The placement proof of every site the solve names (indexed by site, as a slice), and the confinement facts the solve
@@ -350,7 +313,6 @@ fn candidate(stage: &Abstract, site: Site) -> bool {
         }
         _ => false,
     }
-    AllocationPlan::Heap(Alloc::new(site))
 }
 
 /// Whether `allocation` makes an object or an array: a record whose fields the backend lays out as words.

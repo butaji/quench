@@ -175,6 +175,7 @@ impl Kind {
             Kind::Mul => Some(1),
             Kind::And => Some(-1),
             Kind::Move | Kind::Const | Kind::Div | Kind::UShr | Kind::Lt | Kind::Le => None,
+            Kind::JumpTrueNullishOrFalse | Kind::JumpFalseNullishOrFalse | Kind::NotNullishOrFalse => None,
             Kind::Gt | Kind::Ge | Kind::Eq | Kind::Ne | Kind::Jump | Kind::JumpPoll => None,
             Kind::Guard | Kind::Unbox | Kind::UnboxInt | Kind::TagInit | Kind::Spill => None,
             Kind::JumpWatch | Kind::Poll | Kind::JumpTrue | Kind::JumpFalse | Kind::Not => None,

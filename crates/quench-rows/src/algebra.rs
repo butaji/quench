@@ -8,7 +8,7 @@ use crate::effects::{CallSig, EffectSet};
 use crate::region::FunctionId;
 use crate::row::{RowRef, RowTable};
 use crate::trace::{Step, Trace};
-use crate::{Effects, Ir, Lattice, Runs};
+use crate::{Effects, Ir, Lattice, cost::Runs};
 
 /// The images of the row algebra's generators and composition forms.
 pub trait Algebra {
