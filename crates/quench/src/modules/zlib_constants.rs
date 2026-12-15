@@ -6,10 +6,20 @@ use crate::modules::event_target_shared_vm::{
 use crate::modules::js::memo;
 use quench_runtime::{NativeContext, RootId, RootedError};
 
-/// node_zlib.cc `node_zlib_mode`: the numbers lib/zlib.js passes to the handles.
+/// node_zlib.cc `node_zlib_mode`: the modes lib/zlib.js passes to the handles.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Mode {
+    Zlib(ZlibMode),
+    BrotliDecompress,
+    BrotliCompress,
+    ZstdCompress,
+    ZstdDecompress,
+}
+
+/// The modes a zlib-backed `binding.Zlib` handle takes; the numbers are Node's.
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[repr(i32)]
-pub(crate) enum Mode {
+pub(crate) enum ZlibMode {
     Deflate = 1,
     Inflate = 2,
     Gzip = 3,
@@ -17,20 +27,11 @@ pub(crate) enum Mode {
     DeflateRaw = 5,
     InflateRaw = 6,
     Unzip = 7,
-    BrotliDecompress = 8,
-    BrotliCompress = 9,
-    ZstdCompress = 10,
-    ZstdDecompress = 11,
 }
 
-impl Mode {
-    /// Whether the mode compresses or decompresses Zstandard.
-    pub(crate) fn is_zstd(self) -> bool {
-        matches!(self, Self::ZstdCompress | Self::ZstdDecompress)
-    }
-
+impl ZlibMode {
     /// The modes a `binding.Zlib` handle accepts.
-    pub(crate) const ZLIB: [Self; 7] = [
+    pub(crate) const ALL: [Self; 7] = [
         Self::Deflate,
         Self::Inflate,
         Self::Gzip,
@@ -39,6 +40,24 @@ impl Mode {
         Self::InflateRaw,
         Self::Unzip,
     ];
+}
+
+impl Mode {
+    /// The number lib/zlib.js passes for the mode.
+    pub(crate) fn number(self) -> i32 {
+        match self {
+            Self::Zlib(mode) => mode as i32,
+            Self::BrotliDecompress => 8,
+            Self::BrotliCompress => 9,
+            Self::ZstdCompress => 10,
+            Self::ZstdDecompress => 11,
+        }
+    }
+
+    /// Whether the mode compresses or decompresses Zstandard.
+    pub(crate) fn is_zstd(self) -> bool {
+        matches!(self, Self::ZstdCompress | Self::ZstdDecompress)
+    }
 }
 
 /// The constants lib/zlib.js reads by name, each the value of its table entry.

@@ -1,16 +1,16 @@
 //! Constant tables of the zlib module: exported classes, convenience methods, factories, return codes and parameter prefixes.
 
-use crate::modules::zlib_constants::Mode;
+use crate::modules::zlib_constants::{Mode, ZlibMode};
 
 /// The exported constructors, their modes and parents.
 pub(super) const PUBLIC_CLASSES: [(&str, Mode); 11] = [
-    ("Deflate", Mode::Deflate),
-    ("Inflate", Mode::Inflate),
-    ("Gzip", Mode::Gzip),
-    ("Gunzip", Mode::Gunzip),
-    ("DeflateRaw", Mode::DeflateRaw),
-    ("InflateRaw", Mode::InflateRaw),
-    ("Unzip", Mode::Unzip),
+    ("Deflate", Mode::Zlib(ZlibMode::Deflate)),
+    ("Inflate", Mode::Zlib(ZlibMode::Inflate)),
+    ("Gzip", Mode::Zlib(ZlibMode::Gzip)),
+    ("Gunzip", Mode::Zlib(ZlibMode::Gunzip)),
+    ("DeflateRaw", Mode::Zlib(ZlibMode::DeflateRaw)),
+    ("InflateRaw", Mode::Zlib(ZlibMode::InflateRaw)),
+    ("Unzip", Mode::Zlib(ZlibMode::Unzip)),
     ("BrotliCompress", Mode::BrotliCompress),
     ("BrotliDecompress", Mode::BrotliDecompress),
     ("ZstdCompress", Mode::ZstdCompress),
