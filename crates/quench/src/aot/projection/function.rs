@@ -422,10 +422,10 @@ impl<'f> Definer<'_, '_, 'f> {
         let target = self.proven(|proofs| proofs.target_at(self.index, pc));
         let text = self.text_host(pc);
         let (field, store) = self.field_plans(pc, instruction, &mut tickets)?;
-        let (element_read, element_store, element_write) = self.element_plans(pc, &mut tickets)?;
+        let (element_read, element_store, element_write) = self.element_plans(pc, &mut tickets).map_err(Missing::Storage)?;
         let made = match self.proven(|proofs| proofs.making_at(self.index, pc)) {
             Some(Making::Record(site)) => Some(self.record(self.proof_of(site))),
-            Some(Making::Array(site)) => Some(self.allocate_array(site)?),
+            Some(Making::Array(site)) => Some(self.allocate_array(site).map_err(Missing::Storage)?),
             None => None,
         };
         let named = self.proven(|proofs| proofs.field_at(self.index, pc).map(|access| access.atom()));

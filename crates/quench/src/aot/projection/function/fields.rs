@@ -37,9 +37,11 @@ impl Definer<'_, '_, '_> {
         if let Some(plans) = self.register_read(pc, access, atom)? {
             return Ok(plans);
         }
-        if let Access::Read(destination, _) = access
-            && self.defines_static(pc, instruction, destination)?
-        {
+        let defined = match access {
+            Access::Read(destination, _) => self.defines_static(pc, instruction, destination)?,
+            _ => false,
+        };
+        if defined {
             return Ok((Some(FieldAt::Known(None)), None));
         }
         self.refuse_error_name(access, atom, sites)?;

@@ -16,7 +16,7 @@ use quench_layers::engine::closed::{Rep, AllocatedRecord};
 use quench_layers::engine::closed_code::{self as code, ir, ir::types};
 use quench_runtime::bytecode::{Operand, Register};
 use quench_runtime::staged::lifetime::{
-    self, Alloc, Heap, HeldLifetime, Holds, Lifetime, Placed, Region, Static, StoredProof, StoredValue,
+    self, Alloc, Heap, Holds, Lifetime, Placed, Region, Static, StoredProof, StoredValue,
 };
 use quench_runtime::staged::proofs::{RowFacts, Site};
 use quench_runtime::staged::sealed::Place;
