@@ -5,6 +5,8 @@
 
 use quench_bjit::call_record::MAX_DIRECT_ARGC;
 
+use quench_edge::{LayoutId, ShapeId};
+
 use crate::lattice::Lattice;
 
 /// The Number language bit (`ValueType::Number`), the bit an int32 refines.
@@ -26,9 +28,9 @@ pub const UNKNOWN_LANGUAGES: u16 = !INT32_LANGUAGE;
 /// is the shape with its prototype link, flags and storage form, so one word proves the form too.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ExactShape {
-    pub shape: u32,
+    pub shape: ShapeId,
     pub link: Option<u32>,
-    pub layout: Option<u32>,
+    pub layout: Option<LayoutId>,
 }
 
 impl ExactShape {
@@ -248,7 +250,7 @@ mod tests {
     use crate::lattice::assert_laws;
 
     const SHAPE: ExactShape = ExactShape {
-        shape: 7,
+        shape: ShapeId::from_raw(7),
         link: Some(3),
         layout: None,
     };
@@ -275,7 +277,7 @@ mod tests {
         let object = ArgFact::new(OBJECT_LANGUAGE | 1, Some(SHAPE));
         let joined = ArgFact::join_all([object, ArgFact::new(OBJECT_LANGUAGE | 2, Some(SHAPE))].into_iter());
         assert_eq!(joined, ArgFact::new(OBJECT_LANGUAGE | 3, Some(SHAPE)));
-        let other_shape = ExactShape { shape: 8, ..SHAPE };
+        let other_shape = ExactShape { shape: ShapeId::from_raw(8), ..SHAPE };
         let rival = ArgFact::new(OBJECT_LANGUAGE, Some(other_shape));
         assert_eq!(ArgFact::join_all([object, rival].into_iter()).shape, None);
         let number = ArgFact::new(NUMBER_LANGUAGE, None);
@@ -294,13 +296,13 @@ mod tests {
     #[test]
     fn a_meet_of_two_shapes_admits_no_object() {
         let left = ArgFact::new(OBJECT_LANGUAGE | NUMBER_LANGUAGE, Some(SHAPE));
-        let right = ArgFact::new(OBJECT_LANGUAGE | NUMBER_LANGUAGE, Some(ExactShape { shape: 8, ..SHAPE }));
+        let right = ArgFact::new(OBJECT_LANGUAGE | NUMBER_LANGUAGE, Some(ExactShape { shape: ShapeId::from_raw(8), ..SHAPE }));
         assert_eq!(left.meet(right), ArgFact::new(NUMBER_LANGUAGE, None));
     }
 
     #[test]
     fn argument_facts_are_a_bounded_lattice() {
-        let other_shape = ExactShape { shape: 8, ..SHAPE };
+        let other_shape = ExactShape { shape: ShapeId::from_raw(8), ..SHAPE };
         assert_laws(&[
             ArgFact::INT32,
             ArgFact::new(NUMBER_LANGUAGE, None),
@@ -315,12 +317,12 @@ mod tests {
     fn a_shape_guarantee_names_its_link_and_form() {
         let key = ArgFacts::of_call(0, 1, |_| ArgFact::new(1, Some(SHAPE)));
         let shape_only = ExactShape {
-            shape: 7,
+            shape: ShapeId::from_raw(7),
             link: None,
             layout: None,
         };
         let laid = ExactShape {
-            layout: Some(9),
+            layout: Some(LayoutId::from_raw(9)),
             ..shape_only
         };
         assert!(key.guarantees_shape(0, shape_only));

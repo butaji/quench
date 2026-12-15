@@ -1,17 +1,17 @@
 use super::*;
 use crate::lifecycle::{Change, install, invalidate, specialize};
-use quench_edge::prove_site;
+use quench_edge::{ShapeId, SiteId, prove_site};
 use crate::region::FunctionId;
 use crate::snapshot::Snapshot;
 use crate::specialization::{self, Observed, SiteFact, Specialization};
 use crate::testing::{Relabel, admitted, leaf, program};
 
 const AT: Instr = Instr {
-    function: FunctionId(3),
-    pc: 17,
+    function: FunctionId::from_raw(3),
+    pc: SiteId::from_raw(17),
 };
-const LAYOUT: Dep = Dep::shape(2);
-const CALLEE: Dep = Dep::owner(Space(9), 5);
+const LAYOUT: Dep = Dep::shape(ShapeId::from_raw(2));
+const CALLEE: Dep = Dep::owner(Space::from_raw(9), 5);
 
 use crate::region::Instr;
 
