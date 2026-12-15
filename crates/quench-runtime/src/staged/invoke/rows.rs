@@ -18,7 +18,7 @@ macro_rules! non_return_rows {
          Operation::GuardRealm { .. } | Operation::GuardShape { .. } | Operation::GuardStores { .. } |
          Operation::IncDecLocal { .. } | Operation::IndexGetHost { .. } | Operation::IndexSetHelper { .. } |
          Operation::IndexWrite { .. } | Operation::InitializeLocal { .. } | Operation::InstanceOf { .. } |
-         Operation::IteratorCleanupPop { .. } | Operation::IteratorCleanupPush { .. } | Operation::Jump { .. } |
+         Operation::IteratorCleanupPop { .. } | Operation::IteratorCleanupPush { .. } | Operation::Jump { .. } | Operation::CountedLoop { .. } |
          Operation::JumpIf { .. } | Operation::LoadCallee { .. } | Operation::LoadCapture { .. } |
          Operation::LoadConst { .. } | Operation::LoadEnvLocal { .. } | Operation::LoadLocalChecked { .. } |
          Operation::LoadLocalPlain { .. } | Operation::LoadName { .. } | Operation::LoadThis { .. } |

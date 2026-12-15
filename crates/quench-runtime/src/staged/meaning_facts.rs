@@ -207,6 +207,7 @@ pub fn frame_effect<W, P>(operation: &Operation<W, P>) -> FrameEffect {
         | Operation::LoadCapture { .. }
         | Operation::StoreCapture { .. }
         | Operation::Number(_)
+        | Operation::CountedLoop { .. }
         | Operation::CompareJump { .. }
         | Operation::ElementRead { .. }
         | Operation::ElementWrite { .. }

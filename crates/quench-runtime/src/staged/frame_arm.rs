@@ -87,7 +87,7 @@ pub(crate) const fn frame_arm(op: Op) -> FrameArm {
         Op::Delete { .. } | Op::CheckPrivate { .. } | Op::PrivateIn { .. } | Op::Call { .. } |
         Op::CallArray { .. } | Op::CallSpread { .. } | Op::CallKnown { .. } |
         Op::CallMethod { .. } | Op::CallThisMethod { .. } | Op::Construct { .. } |
-        Op::Jump { .. } | Op::Return { .. } | Op::Throw { .. } | Op::NumericAdd { .. } |
+        Op::CountedLoopPrep | Op::CountedLoopStep | Op::Jump { .. } | Op::Return { .. } | Op::Throw { .. } | Op::NumericAdd { .. } |
         Op::NumericMultiply { .. } | Op::InitializeThis { .. } | Op::CacheTemplateObject { .. } |
         Op::LoadCachedTemplateObject { .. } | Op::DefineField { .. } |
         Op::ValidateClassHeritage { .. } | Op::CallForwardingArguments { .. } |
@@ -212,7 +212,7 @@ const fn frame_arm_past_fields(op: Op) -> FrameArm {
         Op::StringConcat { .. } | Op::Delete { .. } | Op::CheckPrivate { .. } |
         Op::PrivateIn { .. } | Op::Move { .. } | Op::Call { .. } | Op::CallArray { .. } |
         Op::CallSpread { .. } | Op::CallKnown { .. } | Op::CallMethod { .. } |
-        Op::CallThisMethod { .. } | Op::Construct { .. } | Op::Jump { .. } |
+        Op::CallThisMethod { .. } | Op::Construct { .. } | Op::CountedLoopPrep | Op::CountedLoopStep | Op::Jump { .. } |
         Op::JumpFalse { .. } | Op::JumpBinaryFalse { .. } | Op::Return { .. } | Op::Throw { .. } |
         Op::InitializeThis { .. } | Op::CacheTemplateObject { .. } |
         Op::LoadCachedTemplateObject { .. } | Op::DefineField { .. } |

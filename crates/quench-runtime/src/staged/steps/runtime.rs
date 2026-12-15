@@ -183,7 +183,7 @@ fn step_wasm_jump_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFr
         Operation::Move { .. } | Operation::LoadConst { .. } | Operation::LoadLocalPlain { .. } |
         Operation::StoreLocalPlain { .. } | Operation::LoadLocalChecked { .. } |
         Operation::StoreLocalChecked { .. } | Operation::InitializeLocal { .. } |
-        Operation::Jump { .. } | Operation::JumpIf { .. } | Operation::LoadThis { .. } |
+        Operation::Jump { .. } | Operation::CountedLoop { .. } | Operation::JumpIf { .. } | Operation::LoadThis { .. } |
         Operation::LoadCallee { .. } | Operation::Number { .. } |
         Operation::RequireObjectCoercible { .. } | Operation::RequireIteratorResult { .. } |
         Operation::LogicalNot { .. } | Operation::TypeofIndex { .. } |
