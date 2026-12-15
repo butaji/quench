@@ -39,13 +39,13 @@ fn check(test: u32, stride: i32, fuel: u32, expected: u32) {
     let mut initial = [Value::integer(0); 16];
     initial[0] = Value::TRUE;
     let array = array_of(&mut heap, &initial);
-    let mut frame = probe(&heap, [array, Value::integer(0), Value::TRUE], Type::ANY);
+    let mut frame = probe([array, Value::integer(0), Value::TRUE], Type::ANY);
     frame.registers.extend([1, 13, stride].map(|n| Value::integer(n).to_bits()));
-    frame.chain = Some(0);
+    frame.hooks.chain = Some(0);
     // SAFETY: this mode is the pair from the same validated code above.
     let plan = unsafe { AffineStore::installed(mode) }.unwrap();
     let store = Operation::decode_element(code[STORE]).unwrap();
-    let mut stage = frame.stage;
+    let mut stage = Concrete::reading(&heap);
     let offset = |op: Operand| (op.constant_index() == Some(0)).then_some(1);
     let spent = plan.repeat(&mut stage, &mut frame, store, offset, fuel).unwrap_or(0);
     assert_eq!(spent, expected);
