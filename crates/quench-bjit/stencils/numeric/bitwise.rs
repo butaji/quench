@@ -34,7 +34,7 @@ pub(super) fn bitwise_row<const K: u8, const D: u8>(mut frame: Places) -> Out {
             operation,
             mode: ArithmeticMode::Canonical,
         }),
-        Kind::<{ numeric::kind::BITWISE }>,
+        Kind::<numeric::kind::Bitwise_>,
     )
     .is_some();
     if done || holds_int(D) || operation != NumberBitwise::ShiftRightUnsigned {

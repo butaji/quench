@@ -1,6 +1,7 @@
 //! The value rows: equality, `void`, local initialization, object coercibility and value-form relations of a stencil,
 //! run as each row's own step.
 
+use crate::staged::op_kind::KindGroup;
 use super::super::numeric::step_of as number_step_of;
 use super::super::steps::{step_generic_of, step_local_of, step_value_of};
 use super::super::{Domain, NumberOperation, NumericFrame, NumericStage, Operation, Step};
@@ -12,7 +13,7 @@ use crate::vm::operations::NumberRelation;
 
 /// `InitializeTdz` of local slot `slot` (the deleted marker), run as its local step.
 #[inline(always)]
-pub(crate) fn step_initialize_local_of<const KIND: u16, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
+pub(crate) fn step_initialize_local_of<KIND: KindGroup, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     slot: u16,
@@ -22,7 +23,7 @@ pub(crate) fn step_initialize_local_of<const KIND: u16, S: NumericStage + crate:
 
 /// `RequireObjectCoercible` of `register`: continues where it is neither `null` nor `undefined`, run as its value step.
 #[inline(always)]
-pub(crate) fn step_coercible_of<const KIND: u16, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
+pub(crate) fn step_coercible_of<KIND: KindGroup, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     register: Register,
@@ -32,7 +33,7 @@ pub(crate) fn step_coercible_of<const KIND: u16, S: NumericStage + crate::staged
 
 /// `Void` into `destination` (`undefined`), run as its generic step.
 #[inline(always)]
-pub(crate) fn step_void_of<const KIND: u16, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
+pub(crate) fn step_void_of<KIND: KindGroup, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,
@@ -43,7 +44,7 @@ pub(crate) fn step_void_of<const KIND: u16, S: NumericStage + crate::staged::Are
 /// `Equality` of registers `left` and `right` into `destination` for the flags `STRICT` and `NEGATED`, run as its row.
 #[inline(always)]
 pub(crate) fn step_equality_of<
-    const KIND: u16,
+    KIND: KindGroup,
     const STRICT: bool,
     const NEGATED: bool,
     S: NumericStage + crate::staged::ArenaStage,

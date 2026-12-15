@@ -1,12 +1,13 @@
 //! The key rows: property keys, `typeof` tests and names, for-in and iterator results of a stencil, run as each row's own step.
 
+use crate::staged::op_kind::KindGroup;
 use super::super::steps::{step_generic_of, step_names_of, step_of, step_value_of};
 use super::super::{NumericFrame, NumericStage, Operation, Step};
 use crate::bytecode::Register;
 
 /// `RequireIteratorResult` of `register`: continues where it holds an object or array record, run as its value step.
 #[inline(always)]
-pub(crate) fn step_iterator_result_of<const KIND: u16, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
+pub(crate) fn step_iterator_result_of<KIND: KindGroup, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     register: Register,
@@ -16,7 +17,7 @@ pub(crate) fn step_iterator_result_of<const KIND: u16, S: NumericStage + crate::
 
 /// `PropertyKey` of the string in `source` into `destination`, run as its generic step.
 #[inline(always)]
-pub(crate) fn step_property_key_of<const KIND: u16, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
+pub(crate) fn step_property_key_of<KIND: KindGroup, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,
@@ -34,7 +35,7 @@ pub(crate) fn step_property_key_of<const KIND: u16, S: NumericStage + crate::sta
 
 /// `TypeofIndex` of `source` into `destination`, run as its step.
 #[inline(always)]
-pub(crate) fn step_typeof_index_of<const KIND: u16, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
+pub(crate) fn step_typeof_index_of<KIND: KindGroup, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,
@@ -52,7 +53,7 @@ pub(crate) fn step_typeof_index_of<const KIND: u16, S: NumericStage + crate::sta
 
 /// `TypeofString` of `source` into `destination`, run as its step.
 #[inline(always)]
-pub(crate) fn step_typeof_string_of<const KIND: u16, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
+pub(crate) fn step_typeof_string_of<KIND: KindGroup, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,
@@ -71,7 +72,7 @@ pub(crate) fn step_typeof_string_of<const KIND: u16, S: NumericStage + crate::st
 /// `TypeofTest` of `source` against the name at `index` (negated where `NEGATED`) into `destination`, run as its row.
 #[inline(always)]
 pub(crate) fn step_typeof_test_of<
-    const KIND: u16,
+    KIND: KindGroup,
     const NEGATED: bool,
     S: NumericStage + crate::staged::ArenaStage,
     F: NumericFrame<S>,
@@ -82,7 +83,7 @@ pub(crate) fn step_typeof_test_of<
     source: Register,
     index: u64,
 ) -> Step<S::Word, F::Control> {
-    if const { crate::staged::op_kind::admits(KIND, &[crate::staged::op_kind::TYPEOF_TEST]) } {
+    if const { crate::staged::op_kind::admits::<KIND, crate::staged::op_kind::kind_types::TypeofTest_>() } {
         super::super::control::typeof_test_instance::<S, F, NEGATED>(stage, frame, destination, source, index)
     } else {
         unreachable!()
@@ -91,7 +92,7 @@ pub(crate) fn step_typeof_test_of<
 
 /// `ForInNext` of the for-in state in `state` into `destination`, run as its names step.
 #[inline(always)]
-pub(crate) fn step_for_in_next_of<const KIND: u16, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
+pub(crate) fn step_for_in_next_of<KIND: KindGroup, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,

@@ -24,7 +24,7 @@ use crate::words::{HOLE_A, HOLE_B, HOLE_FOURTH, LAST_HOLE, Out, S, context_word,
 fn field_row<const D: u8>(s: S, payload: usize) -> Out {
     let mut stage = bound_stage(&s, HOLE_A);
     let mut places = Places::new::<D, MEM, MEM>(s);
-    let step = step_field_read_of::<{ op_kind::GET_FIELD }, _, _>(
+    let step = step_field_read_of::<op_kind::kind_types::GetField_, _, _>(
         &mut stage,
         &mut planned_frame(&mut places, [], Callout::LoopEntry),
         FieldBase::register(LEFT),
@@ -44,7 +44,7 @@ fn field_row<const D: u8>(s: S, payload: usize) -> Out {
 fn site_row<const D: u8, const CHAIN: bool>(s: S, payload: usize, object: u64) -> Out {
     let mut stage = StencilStage::with_payload(HOLE_B, payload as u64);
     let mut places = Places::new::<D, MEM, MEM>(s);
-    let step = step_host_read_of::<{ op_kind::FIELD_GET_HOST }, _, _>(
+    let step = step_host_read_of::<op_kind::kind_types::FieldGetHost_, _, _>(
         &mut stage,
         &mut planned_frame(&mut places, [], Callout::SiteRead { chained: CHAIN }),
         object,
@@ -98,7 +98,7 @@ fn store_through_site<const A: u8, const GATED: bool>(
 ) -> Out {
     let mut stage = StencilStage::with_payload(HOLE_B, payload as u64);
     let mut places = Places::new::<MEM, A, MEM>(s);
-    let step = step_host_store_of::<{ op_kind::STORE_FIELD }, _, _>(
+    let step = step_host_store_of::<op_kind::kind_types::StoreField_, _, _>(
         &mut stage,
         &mut planned_frame(&mut places, [], Callout::SiteStore { gated: GATED }),
         base,
@@ -128,7 +128,7 @@ fn held_row<const D: u8, const ENTRY: bool>(s: S, payload: usize) -> Out {
         held: Some(held),
         receiver: None,
     };
-    let word = match step_field_read_of::<{ op_kind::GET_FIELD }, _, _>(
+    let word = match step_field_read_of::<op_kind::kind_types::GetField_, _, _>(
         &mut stage,
         &mut frame,
         FieldBase::THIS,
@@ -145,7 +145,7 @@ fn held_row<const D: u8, const ENTRY: bool>(s: S, payload: usize) -> Out {
 #[inline(always)]
 fn live_row(s: S) -> Out {
     let mut frame = Places::new::<MEM, MEM, MEM>(s);
-    let held = step_guard_live_of::<{ op_kind::GUARD_LIVE }, _, _>(
+    let held = step_guard_live_of::<op_kind::kind_types::GuardLive_, _, _>(
         &mut bound_stage(&s, 0),
         &mut frame,
     );
@@ -158,7 +158,7 @@ fn live_row(s: S) -> Out {
 #[inline(always)]
 fn realm_row(s: S) -> Out {
     let mut frame = Places::new::<MEM, MEM, MEM>(s);
-    let held = step_guard_realm_of::<{ op_kind::GUARD_REALM }, _, _>(
+    let held = step_guard_realm_of::<op_kind::kind_types::GuardRealm_, _, _>(
         &mut bound_stage(&s, 0),
         &mut frame,
         hole64::<HOLE_B>(),
@@ -175,7 +175,7 @@ fn realm_row(s: S) -> Out {
 fn constant_row<const D: u8>(s: S) -> Out {
     let mut stage = bound_stage(&s, HOLE_A);
     let mut frame = Places::new::<D, MEM, MEM>(s);
-    let stepped = step_constant_of::<{ op_kind::LOAD_CONST }, _, _>(
+    let stepped = step_constant_of::<op_kind::kind_types::LoadConst_, _, _>(
         &mut stage,
         &mut frame,
         DEST,

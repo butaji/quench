@@ -415,7 +415,7 @@ fn defined_word(
     frame: &mut EmitNumberFrame,
     operation: NumberOperation,
 ) -> Option<(ir::Value, Domain)> {
-    let step = staged::step_of::<{ staged::op_kind::NUMBER }, _, _>(
+    let step = staged::step_of::<staged::op_kind::kind_types::Number_, _, _>(
         stage,
         frame,
         staged::Operation::Number(operation),

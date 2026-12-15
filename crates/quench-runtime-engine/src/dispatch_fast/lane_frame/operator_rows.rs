@@ -97,7 +97,7 @@ fn returning_operator_miss_step<const OPERATOR: u32, const LEAF: u8>(cx: *mut La
     let mut stage = read_stage(cx);
     let mut frame = operator_frame::<{ quench_runtime::bytecode::index::BINARY as u16 }, ACC_NONE>(cx, r, ip, view, false);
     frame.reads = Reads::of_jump(cx, Some(i.constant()));
-    match quench_runtime::staged::numeric::step_of::<{ quench_runtime::staged::numeric::kind::ANY }, _, _>(&mut stage, &mut frame, number) {
+    match quench_runtime::staged::numeric::step_of::<quench_runtime::staged::numeric::kind::Any_, _, _>(&mut stage, &mut frame, number) {
         Step::Value(value) => {
             let value = Value::from_bits(value);
             let value = if OPERATOR >= quench_runtime::vm::operations::BINARY_OP_EXACT_ADD {
@@ -127,7 +127,7 @@ fn equality_step<const OP: u16, const ACC: u8>(cx: *mut LaneContext, r: Register
     let operation = Operation::decode_equality(quench_runtime::staged::Fields::wide(LaneFields::<OP>(i)))?;
     let mut stage = read_stage(cx);
     let mut frame = row_frame::<OP, ACC, FLAG_UNREAD>(cx, r, ip, i, view);
-    match quench_runtime::staged::step_of::<{ quench_runtime::staged::op_kind::EQUALITY }, _, _>(&mut stage, &mut frame, operation) {
+    match quench_runtime::staged::step_of::<quench_runtime::staged::op_kind::kind_types::Equality_, _, _>(&mut stage, &mut frame, operation) {
         Step::Value(value) => Some(Resumed::At(r, following(ip), Carried { acc: Slot::of(Value::from_bits(value)), ..view })),
         Step::Control(_) | Step::Unresolved => None,
     }
@@ -223,27 +223,27 @@ script_handler! {
 /// of the Number step (`numeric::step_of`) rather than every arm: `returning_operator_row` had 110 instances of
 /// about 14 KB each that a line shift in a widely inlined helper re-codegened. `ANY` for an operator no Number
 /// operation denotes.
-pub(crate) const fn binary_number_kind(operator: u32) -> u8 {
-    use quench_runtime::staged::numeric::{ArithmeticMode, kind};
+pub(crate) const fn binary_number_kind(operator: u32) -> u128 {
+    use quench_runtime::staged::{numeric::{ArithmeticMode, kind}, op_kind::KindGroup};
     use quench_runtime::vm::operations::{
         BINARY_OP_FLOOR_REMAINDER, BINARY_OP_INT64_AND, BINARY_OP_INT64_OR, BINARY_OP_INT64_XOR,
         NumberBitwise, NumberRelation, binary_operator as code,
     };
     if ArithmeticMode::from_operator(operator).is_some() {
-        kind::ARITHMETIC
+        <kind::Arithmetic_ as KindGroup>::MASK
     } else if operator == code::Remainder || operator == BINARY_OP_FLOOR_REMAINDER {
-        kind::REMAINDER
+        <kind::Remainder_ as KindGroup>::MASK
     } else if NumberBitwise::from_operator(operator).is_some()
         || matches!(
             operator,
             BINARY_OP_INT64_AND | BINARY_OP_INT64_OR | BINARY_OP_INT64_XOR
         )
     {
-        kind::BITWISE
+        <kind::Bitwise_ as KindGroup>::MASK
     } else if NumberRelation::from_operator(operator).is_some() {
-        kind::RELATION_VALUE
+        <kind::RelationValue_ as KindGroup>::MASK
     } else {
-        kind::ANY
+        <kind::Any_ as KindGroup>::MASK
     }
 }
 /// The Number step of a row whose binary operator `OPERATOR` is static: only the arm `binary_number_kind` names.
@@ -258,22 +258,24 @@ pub(crate) fn step_binary_number<
     number: NumberOperation,
 ) -> Step<S::Word, F::Control> {
     use quench_runtime::staged::numeric::{kind, step_of};
-    if const { binary_number_kind(OPERATOR as u32) == kind::ARITHMETIC } {
-        step_of::<{ kind::ARITHMETIC }, S, F>(stage, frame, number)
-    } else if const { binary_number_kind(OPERATOR as u32) == kind::REMAINDER } {
-        step_of::<{ kind::REMAINDER }, S, F>(stage, frame, number)
-    } else if const { binary_number_kind(OPERATOR as u32) == kind::BITWISE } {
-        step_of::<{ kind::BITWISE }, S, F>(stage, frame, number)
-    } else if const { binary_number_kind(OPERATOR as u32) == kind::RELATION_VALUE } {
-        step_of::<{ kind::RELATION_VALUE }, S, F>(stage, frame, number)
+    use quench_runtime::staged::op_kind::KindGroup;
+    if const { binary_number_kind(OPERATOR as u32) == <kind::Arithmetic_ as KindGroup>::MASK } {
+        step_of::<kind::Arithmetic_, S, F>(stage, frame, number)
+    } else if const { binary_number_kind(OPERATOR as u32) == <kind::Remainder_ as KindGroup>::MASK } {
+        step_of::<kind::Remainder_, S, F>(stage, frame, number)
+    } else if const { binary_number_kind(OPERATOR as u32) == <kind::Bitwise_ as KindGroup>::MASK } {
+        step_of::<kind::Bitwise_, S, F>(stage, frame, number)
+    } else if const { binary_number_kind(OPERATOR as u32) == <kind::RelationValue_ as KindGroup>::MASK } {
+        step_of::<kind::RelationValue_, S, F>(stage, frame, number)
     } else {
-        step_of::<{ kind::ANY }, S, F>(stage, frame, number)
+        step_of::<kind::Any_, S, F>(stage, frame, number)
     }
 }
 
 #[cfg(test)]
 mod binary_number_kind_tests {
     use quench_runtime::bytecode::Operand;
+    use quench_runtime::staged::op_kind::KindGroup;
     use quench_runtime::staged::{NumberOperation, numeric};
     use quench_runtime::vm::operations::LAST_BINARY_OPERATOR;
 
@@ -284,12 +286,12 @@ mod binary_number_kind_tests {
             let built =
                 numeric::binary_operation(operator, 0, Operand::register(1), Operand::register(2));
             let expected = match built {
-                Some(NumberOperation::Arithmetic(_)) => numeric::kind::ARITHMETIC,
-                Some(NumberOperation::Remainder(_)) => numeric::kind::REMAINDER,
-                Some(NumberOperation::Bitwise(_)) => numeric::kind::BITWISE,
-                Some(NumberOperation::RelationValue(_)) => numeric::kind::RELATION_VALUE,
+                Some(NumberOperation::Arithmetic(_)) => <numeric::kind::Arithmetic_ as KindGroup>::MASK,
+                Some(NumberOperation::Remainder(_)) => <numeric::kind::Remainder_ as KindGroup>::MASK,
+                Some(NumberOperation::Bitwise(_)) => <numeric::kind::Bitwise_ as KindGroup>::MASK,
+                Some(NumberOperation::RelationValue(_)) => <numeric::kind::RelationValue_ as KindGroup>::MASK,
                 Some(_) => panic!("operator {operator}: unexpected variant"),
-                None => numeric::kind::ANY,
+                None => <numeric::kind::Any_ as KindGroup>::MASK,
             };
             assert_eq!(
                 super::super::binary_number_kind(operator),

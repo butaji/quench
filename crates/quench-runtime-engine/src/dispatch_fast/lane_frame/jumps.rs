@@ -201,7 +201,7 @@ macro_rules! row_jump_body {
             // A comparison instance's operation is a `CompareJump` by its decode (`compare_jump_with`): its
             // step is that kind's alone, not every operator's.
             let step = if const { compares_alone(FLAG) } {
-                operator.step_of::<OP, { quench_runtime::staged::op_kind::COMPARE_JUMP }>(operation)
+                operator.step_of::<OP, quench_runtime::staged::op_kind::kind_types::CompareJump_>(operation)
             } else {
                 operator.step::<OP>(operation)
             };

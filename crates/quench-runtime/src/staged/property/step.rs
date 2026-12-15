@@ -1,6 +1,7 @@
 //! The property operations as staged rows: each operation's admission under its kind, then the
 //! word its plan or its frame produces. The stores go through `property_write`.
 
+use crate::staged::op_kind::{KindGroup, kind_group};
 use super::super::{
     NamedStore, NumericFrame, NumericStage, Operation, Step, callout, op_kind, property_write,
 };
@@ -12,7 +13,7 @@ use super::ArenaStage;
 /// The property operations of `step`: the word each produces, or `Unresolved` where the
 /// frame holds no plan or callout for it.
 #[inline(always)]
-pub(in crate::staged) fn property_step_of<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
+pub(in crate::staged) fn property_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -36,13 +37,13 @@ pub(in crate::staged) fn property_step_of<const KIND: u16, S: NumericStage + Are
 
 /// `GetField`: the read through the site's plan; where the plan leaves, the VM's named read.
 #[inline(always)]
-fn get_step<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
+fn get_step<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
     miss: S::Miss,
 ) -> Step<S::Word, F::Control> {
-    if const { op_kind::admits(KIND, &[op_kind::GET_FIELD]) } {
+    if const { op_kind::admits::<KIND, op_kind::kind_types::GetField_>() } {
         let Operation::GetField {
             base,
             lookup,
@@ -68,13 +69,13 @@ fn get_step<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
 /// store. A store to `this` has no base register: the VM takes `this` where the frame holds it
 /// (`Frame::this_value`).
 #[inline(always)]
-fn set_step<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
+fn set_step<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
     miss: S::Miss,
 ) -> Option<S::Word> {
-    if const { op_kind::admits(KIND, &[op_kind::SET_FIELD]) } {
+    if const { op_kind::admits::<KIND, op_kind::kind_types::SetField_>() } {
         let Operation::SetField {
             value,
             base,
@@ -124,13 +125,13 @@ fn store_callout<S: NumericStage, F: NumericFrame<S>>(
 
 /// `StoreField`: a store of a word no register names, through the site's plan.
 #[inline(always)]
-fn store_step<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
+fn store_step<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
     miss: S::Miss,
 ) -> Option<S::Word> {
-    if const { op_kind::admits(KIND, &[op_kind::STORE_FIELD]) } {
+    if const { op_kind::admits::<KIND, op_kind::kind_types::StoreField_>() } {
         let Operation::StoreField {
             base,
             value,
@@ -149,13 +150,13 @@ fn store_step<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>
 
 /// `FieldGetHost`: the VM's read of an object no register names.
 #[inline(always)]
-fn host_get_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+fn host_get_step<KIND: KindGroup, S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
     miss: S::Miss,
 ) -> Option<S::Word> {
-    if const { op_kind::admits(KIND, &[op_kind::FIELD_GET_HOST]) } {
+    if const { op_kind::admits::<KIND, op_kind::kind_types::FieldGetHost_>() } {
         let Operation::FieldGetHost { object, atom, site } = operation else {
             unreachable!()
         };
@@ -167,13 +168,13 @@ fn host_get_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 
 /// `FieldAdd`: the VM's adding store, which produces the stored value.
 #[inline(always)]
-fn add_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+fn add_step<KIND: KindGroup, S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
     miss: S::Miss,
 ) -> Option<S::Word> {
-    if const { op_kind::admits(KIND, &[op_kind::FIELD_ADD]) } {
+    if const { op_kind::admits::<KIND, op_kind::kind_types::FieldAdd_>() } {
         let Operation::FieldAdd {
             object,
             atom,
@@ -193,13 +194,13 @@ fn add_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 
 /// `IndexGetHost`: the VM's keyed read where no dense element read answers it.
 #[inline(always)]
-fn index_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+fn index_step<KIND: KindGroup, S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
     miss: S::Miss,
 ) -> Option<S::Word> {
-    if const { op_kind::admits(KIND, &[op_kind::INDEX_GET_HOST]) } {
+    if const { op_kind::admits::<KIND, op_kind::kind_types::IndexGetHost_>() } {
         let Operation::IndexGetHost { base, key } = operation else {
             unreachable!()
         };
@@ -210,20 +211,13 @@ fn index_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 }
 
 /// The kinds of the named property operations (`property_step_of`).
-pub(in crate::staged) const PROPERTY_KINDS: &[u16] = &[
-    op_kind::GET_FIELD,
-    op_kind::SET_FIELD,
-    op_kind::STORE_FIELD,
-    op_kind::FIELD_GET_HOST,
-    op_kind::FIELD_ADD,
-    op_kind::INDEX_GET_HOST,
-];
+kind_group!(PropertyKinds_ = op_kind::kind_types::GetField_, op_kind::kind_types::SetField_, op_kind::kind_types::StoreField_, op_kind::kind_types::FieldGetHost_, op_kind::kind_types::FieldAdd_, op_kind::kind_types::IndexGetHost_);
 
 /// The operations of no kind the property rows admit under `KIND`: none reaches a property row.
 #[inline(always)]
-fn outside_step<const KIND: u16, S: NumericStage>() -> Option<S::Word> {
+fn outside_step<KIND: KindGroup, S: NumericStage>() -> Option<S::Word> {
     if const {
-        op_kind::outside(KIND, PROPERTY_KINDS)
+        op_kind::outside::<KIND, PropertyKinds_>()
     } {
         None
     } else {

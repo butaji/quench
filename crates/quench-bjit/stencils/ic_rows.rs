@@ -72,7 +72,7 @@ fn holder_read(stage: &mut StencilStage, places: &mut Places, receiver: u64) -> 
     ];
     let mut frame = planned_frame(places, ops, Callout::Plan);
     frame.receiver = Some(receiver);
-    step_field_read_of::<{ op_kind::GET_FIELD }, _, _>(
+    step_field_read_of::<op_kind::kind_types::GetField_, _, _>(
         stage,
         &mut frame,
         FieldBase::register(LEFT),
@@ -94,7 +94,7 @@ fn own_read(stage: &mut StencilStage, places: &mut Places, receiver: u64) -> Ste
     ];
     let mut frame = planned_frame(places, ops, Callout::Plan);
     frame.receiver = Some(receiver);
-    step_field_read_of::<{ op_kind::GET_FIELD }, _, _>(
+    step_field_read_of::<op_kind::kind_types::GetField_, _, _>(
         stage,
         &mut frame,
         FieldBase::register(LEFT),
@@ -126,7 +126,7 @@ fn get_row<const HOLDER: bool, const CHAINED: bool, const D: u8>(s: S, payload: 
 fn set_row<const INT: bool, const CHAINED: bool, const A: u8>(s: S, payload: usize) -> Out {
     let mut stage = StencilStage::with_payload(ENTRY_HOLES, payload as u64);
     let mut places = Places::new::<MEM, A, MEM>(s);
-    let step = step_field_set_of::<{ op_kind::SET_FIELD }, _, _>(
+    let step = step_field_set_of::<op_kind::kind_types::SetField_, _, _>(
         &mut stage,
         &mut planned_frame(&mut places, [], Callout::FlatStore { int: INT }),
         LEFT,

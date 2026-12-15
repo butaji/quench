@@ -1,6 +1,7 @@
 //! `kind`: the variant numbers of `Operation` that the dispatchers choose their arms by, and the
 //! `OpKind` markers that type each variant's operands.
 
+use crate::staged::op_kind::KindGroup;
 use super::variants::Operation;
 
 pub use super::variants::kind_types;

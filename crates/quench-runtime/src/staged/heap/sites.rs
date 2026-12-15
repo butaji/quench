@@ -1,12 +1,13 @@
 //! The property-add, naming and `instanceof` operations of a staged frame, each over the frame's
 //! miss edge or its operand words.
 
+use crate::staged::op_kind::KindGroup;
 use super::*;
 
 /// The property-add and naming sites over the frame's miss edge: a hit defines the written word, a
 /// decline leaves the record to the VM (`add::site_add`, `naming::site_name`).
 #[inline(always)]
-pub(super) fn site_step_of<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
+pub(super) fn site_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -25,7 +26,7 @@ pub(super) fn site_step_of<const KIND: u16, S: NumericStage + ArenaStage, F: Num
 
 /// A property-add site: the written value is the word the add defines.
 #[inline(always)]
-fn add_site_step_of<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
+fn add_site_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -40,7 +41,7 @@ fn add_site_step_of<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFra
     else {
         unreachable!()
     };
-    if const { op_kind::admits(KIND, &[op_kind::ADD_SITE]) } {
+    if const { op_kind::admits::<KIND, op_kind::kind_types::AddSite_>() } {
         let done = add::site_add(
             stage,
             object,
@@ -57,7 +58,7 @@ fn add_site_step_of<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFra
 
 /// A naming site: the defined word is the name.
 #[inline(always)]
-fn naming_site_step_of<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
+fn naming_site_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -65,7 +66,7 @@ fn naming_site_step_of<const KIND: u16, S: NumericStage + ArenaStage, F: Numeric
     let Operation::NamingSite { function, naming, form, name } = operation else {
         unreachable!()
     };
-    if const { op_kind::admits(KIND, &[op_kind::NAMING_SITE]) } {
+    if const { op_kind::admits::<KIND, op_kind::kind_types::NamingSite_>() } {
         let done = naming::site_name(stage, function, naming, form, name, frame.miss());
         defined_step(name, done)
     } else {
@@ -76,7 +77,7 @@ fn naming_site_step_of<const KIND: u16, S: NumericStage + ArenaStage, F: Numeric
 /// `instanceof` over the frame's constructor check: the boolean it decides is written to the
 /// destination, and a frame that cannot decide leaves the row.
 #[inline(always)]
-fn instance_of_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+fn instance_of_step_of<KIND: KindGroup, S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -89,7 +90,7 @@ fn instance_of_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
     else {
         unreachable!()
     };
-    if const { op_kind::admits(KIND, &[op_kind::INSTANCE_OF]) } {
+    if const { op_kind::admits::<KIND, op_kind::kind_types::InstanceOf_>() } {
         let (value, constructor) = (frame.tagged(stage, value), frame.tagged(stage, constructor));
         let Some(holds) = frame.instance_of(stage, value, constructor) else {
             return Step::Unresolved;

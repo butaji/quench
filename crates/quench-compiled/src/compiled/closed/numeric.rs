@@ -201,7 +201,7 @@ pub fn number(
         called: None,
         context: DecodeContext::EMPTY,
     };
-    let step = staged::numeric::step_of::<{ staged::numeric::kind::ANY }, _, _>(
+    let step = staged::numeric::step_of::<staged::numeric::kind::Any_, _, _>(
         &mut stage, &mut frame, operation,
     );
     let residue = frame.residue;

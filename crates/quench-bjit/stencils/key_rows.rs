@@ -24,7 +24,7 @@ fn object_row(s: S) -> Out {
     let mut frame = Places::new::<MEM, MEM, MEM>(s);
     let mut stage = bound_stage(&s, 0);
     let done = matches!(
-        step_iterator_result_of::<{ op_kind::REQUIRE_ITERATOR_RESULT }, _, _>(
+        step_iterator_result_of::<op_kind::kind_types::RequireIteratorResult_, _, _>(
             &mut stage, &mut frame, LEFT
         ),
         Step::Value(_)
@@ -39,7 +39,7 @@ fn key_row(s: S) -> Out {
     let mut frame = Places::new::<MEM, MEM, MEM>(s);
     let mut stage = bound_stage(&s, 0);
     let done = matches!(
-        step_property_key_of::<{ op_kind::PROPERTY_KEY }, _, _>(&mut stage, &mut frame, DEST, LEFT),
+        step_property_key_of::<op_kind::kind_types::PropertyKey_, _, _>(&mut stage, &mut frame, DEST, LEFT),
         Step::Value(_)
     );
     finish_fast(frame, done)
@@ -52,7 +52,7 @@ fn typeof_index_row(s: S) -> Out {
     let mut frame = Places::new::<MEM, MEM, MEM>(s);
     let mut stage = bound_stage(&s, 0);
     let done = matches!(
-        step_typeof_index_of::<{ op_kind::TYPEOF_INDEX }, _, _>(&mut stage, &mut frame, DEST, LEFT),
+        step_typeof_index_of::<op_kind::kind_types::TypeofIndex_, _, _>(&mut stage, &mut frame, DEST, LEFT),
         Step::Value(_)
     );
     finish_fast(frame, done)
@@ -65,7 +65,7 @@ fn typeof_string_row(s: S) -> Out {
     let mut frame = Places::new::<MEM, MEM, MEM>(s);
     let mut stage = bound_stage(&s, 0);
     let done = matches!(
-        step_typeof_string_of::<{ op_kind::TYPEOF_STRING }, _, _>(
+        step_typeof_string_of::<op_kind::kind_types::TypeofString_, _, _>(
             &mut stage, &mut frame, DEST, LEFT
         ),
         Step::Value(_)
@@ -103,7 +103,7 @@ fn typeof_is_row<const NEGATED: bool>(s: S) -> Out {
     let mut stage = bound_stage(&s, HOLE_B);
     let index = stage.site(0);
     let done = matches!(
-        step_typeof_test_of::<{ op_kind::TYPEOF_TEST }, NEGATED, _, _>(
+        step_typeof_test_of::<op_kind::kind_types::TypeofTest_, NEGATED, _, _>(
             &mut stage, &mut frame, DEST, LEFT, index,
         ),
         Step::Value(_)
@@ -120,7 +120,7 @@ fn for_in_row(s: S) -> Out {
     let mut frame = Places::new::<MEM, MEM, MEM>(s);
     let mut stage = bound_stage(&s, 0);
     let done = matches!(
-        step_for_in_next_of::<{ op_kind::FOR_IN_NEXT }, _, _>(&mut stage, &mut frame, DEST, LEFT),
+        step_for_in_next_of::<op_kind::kind_types::ForInNext_, _, _>(&mut stage, &mut frame, DEST, LEFT),
         Step::Control(())
     );
     finish_fast(frame, done)

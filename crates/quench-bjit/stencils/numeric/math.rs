@@ -24,7 +24,7 @@ fn remainder(frame: &mut Places, domain: Domain) -> bool {
             divisor_nonzero: false,
             mode: crate::staged::ArithmeticMode::Canonical,
         }),
-        Kind::<{ numeric::kind::REMAINDER }>,
+        Kind::<numeric::kind::Remainder_>,
     )
     .is_some()
 }
@@ -56,7 +56,7 @@ fn extreme_row<const K: u8>(mut frame: Places) -> Out {
         right: Operand::register(RIGHT),
         maximum: K == MAX,
     });
-    let done = number_step(&mut frame, operation, Kind::<{ numeric::kind::EXTREME }>).is_some();
+    let done = number_step(&mut frame, operation, Kind::<numeric::kind::Extreme_>).is_some();
     finish(frame, done)
 }
 
@@ -74,7 +74,7 @@ fn imul_row<const SPEC: bool>(mut frame: Places) -> Out {
                 left: Operand::register(LEFT),
                 right: Operand::register(RIGHT),
             }),
-            Kind::<{ numeric::kind::IMUL }>,
+            Kind::<numeric::kind::Imul_>,
         )
         .is_some()
     }
@@ -107,7 +107,7 @@ fn math_row<const K: u8>(mut frame: Places) -> Out {
             source: Operand::register(LEFT),
             operation,
         }),
-        Kind::<{ numeric::kind::MATH }>,
+        Kind::<numeric::kind::Math_>,
     )
     .is_some();
     finish(frame, done)
@@ -150,7 +150,7 @@ fn int_case_row(mut frame: Places) -> Out {
         maximum,
         count,
     });
-    let done = number_step(&mut frame, operation, Kind::<{ numeric::kind::INT_CASE }>).is_some();
+    let done = number_step(&mut frame, operation, Kind::<numeric::kind::IntCase_>).is_some();
     finish(frame, done)
 }
 
@@ -164,7 +164,7 @@ fn neg_row(mut frame: Places) -> Out {
         operation: NumberUnary::Negate,
         domain: Domain::Float64,
     });
-    let done = number_step(&mut frame, operation, Kind::<{ numeric::kind::UNARY }>).is_some();
+    let done = number_step(&mut frame, operation, Kind::<numeric::kind::Unary_>).is_some();
     finish(frame, done)
 }
 

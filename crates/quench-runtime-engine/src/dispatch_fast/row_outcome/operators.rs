@@ -97,7 +97,7 @@ fn note_value<const OP: u16, const ACC: u8, const OPERATOR: u8, const FORM: u8>(
 ) {
     // A relation's result is a Boolean, which only its operands' tags decide.
     let relation = const {
-        binary_number_kind(OPERATOR as u32) == quench_runtime::staged::numeric::kind::RELATION_VALUE
+        binary_number_kind(OPERATOR as u32) == <quench_runtime::staged::numeric::kind::RelationValue_ as quench_runtime::staged::op_kind::KindGroup>::MASK
     };
     let result = if relation { operands.0 } else { Value::from_bits(value) };
     // SAFETY: the record is this arithmetic record of the running view.

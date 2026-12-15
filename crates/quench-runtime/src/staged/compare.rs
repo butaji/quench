@@ -3,6 +3,7 @@
 //! control edge through the frame's `branch`, so the interpreter, the lane and every other tier
 //! jump on one definition. A pair the words do not decide is the VM's (`NumericFrame::general_decision`).
 
+use crate::staged::op_kind::KindGroup;
 #[path = "compare/equality.rs"]
 mod equality;
 #[path = "compare/instanceof.rs"]
@@ -165,7 +166,7 @@ impl<W, P> Operation<W, P> {
 /// Run the comparison jump `operation`: the edge its answer takes, or `Unresolved` where the
 /// tier decides the comparison itself.
 #[inline(always)]
-pub(super) fn step_of<const KIND: u16, S: NumericStage + ArenaStage, F: ArithFrame<S>>(
+pub(super) fn step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,

@@ -12,6 +12,7 @@
 //! The interpreter's reads and replacements of a record array are the same rows without a
 //! frame (`elements::concrete_record_element`, `concrete_record_replace`).
 
+use crate::staged::op_kind::{KindGroup, kind_group};
 use super::elements::{DenseView, prove_view, read_element, replace_present};
 use super::property::Owner;
 use super::typed_elements::{
@@ -330,21 +331,14 @@ fn element_store_call<S: NumericStage, F: ElementFrame<S>>(
         .map_or(Step::Unresolved, Step::Value)
 }
 
+kind_group!(ElementRowKinds_ = super::op_kind::kind_types::ElementRead_, super::op_kind::kind_types::ElementReadOperand_, super::op_kind::kind_types::ElementWrite_);
+
 /// The element rows of an operation no element row admits: the frame's catch-all arm.
 #[cfg_attr(not(stencil_build), inline)]
 #[cfg_attr(stencil_build, inline(always))]
-fn unlisted_step<const KIND: u16, S: NumericStage, F: ElementFrame<S>>() -> Step<S::Word, F::Control>
+fn unlisted_step<KIND: KindGroup, S: NumericStage, F: ElementFrame<S>>() -> Step<S::Word, F::Control>
 {
-    if const {
-        super::op_kind::outside(
-            KIND,
-            &[
-                super::op_kind::ELEMENT_READ,
-                super::op_kind::ELEMENT_READ_OPERAND,
-                super::op_kind::ELEMENT_WRITE,
-            ],
-        )
-    } {
+    if const { super::op_kind::outside::<KIND, ElementRowKinds_>() } {
         Step::Unresolved
     } else {
         unreachable!()
@@ -354,7 +348,7 @@ fn unlisted_step<const KIND: u16, S: NumericStage, F: ElementFrame<S>>() -> Step
 /// The element rows of `step`: the word each produces, or `Unresolved` where the frame holds
 /// no array records or no host path for what the dense arm leaves.
 #[inline(always)]
-pub(super) fn step_of<const KIND: u16, S: NumericStage + ArenaStage, F: ElementFrame<S>>(
+pub(super) fn step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: ElementFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,

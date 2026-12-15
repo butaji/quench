@@ -4,11 +4,14 @@
 //! source once and a read defines its destination once. A binding the frame's own access does
 //! not take (an uninitialized `let`, a `const`, a shared slot) is the interpreter's exact path.
 
+use crate::staged::op_kind::{KindGroup, kind_group};
 use super::{NumericFrame, NumericStage, Operation, Register, Step};
 
 /// Run the capture row `operation`: its word, or `Unresolved` where the frame's access declines.
 #[inline(always)]
-pub(super) fn step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+kind_group!(CaptureKinds_ = super::op_kind::kind_types::LoadCapture_, super::op_kind::kind_types::StoreCapture_);
+
+pub(super) fn step_of<KIND: KindGroup, S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -26,12 +29,7 @@ pub(super) fn step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
             slot,
         } => store_capture_of::<KIND, S, F>(stage, frame, source, depth, slot),
         _ => {
-            if const {
-                super::op_kind::outside(
-                    KIND,
-                    &[super::op_kind::LOAD_CAPTURE, super::op_kind::STORE_CAPTURE],
-                )
-            } {
+            if const { super::op_kind::outside::<KIND, CaptureKinds_>() } {
                 Step::Unresolved
             } else {
                 unreachable!()
@@ -43,7 +41,7 @@ pub(super) fn step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 /// The capture load of `slot`, `depth` scopes out, defining `destination`, where the frame's
 /// access takes it.
 #[inline(always)]
-fn load_capture_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+fn load_capture_of<KIND: KindGroup, S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,
@@ -51,7 +49,7 @@ fn load_capture_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
     slot: u16,
     root: bool,
 ) -> Step<S::Word, F::Control> {
-    if const { super::op_kind::admits(KIND, &[super::op_kind::LOAD_CAPTURE]) } {
+    if const { super::op_kind::admits::<KIND, super::op_kind::kind_types::LoadCapture_>() } {
         match frame.capture_slot(stage, depth, slot, root) {
             Some((value, fact)) => {
                 frame.write(stage, destination, value, fact);
@@ -66,14 +64,14 @@ fn load_capture_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 
 /// The capture store of `source` to `slot`, `depth` scopes out, where the frame's access takes it.
 #[inline(always)]
-fn store_capture_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+fn store_capture_of<KIND: KindGroup, S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     source: Register,
     depth: u16,
     slot: u16,
 ) -> Step<S::Word, F::Control> {
-    if const { super::op_kind::admits(KIND, &[super::op_kind::STORE_CAPTURE]) } {
+    if const { super::op_kind::admits::<KIND, super::op_kind::kind_types::StoreCapture_>() } {
         let value = frame.tagged(stage, source);
         match frame.store_capture(stage, depth, slot, value) {
             Some(()) => Step::Value(value),

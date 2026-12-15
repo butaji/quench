@@ -89,7 +89,7 @@ impl<const ACC: u8> OperatorFrame<ACC> {
         &mut self,
         operation: Operation<u64, ()>,
     ) -> Step<u64, LaneControl> {
-        self.step_of::<OP, { quench_runtime::staged::op_kind::ANY }>(operation)
+        self.step_of::<OP, quench_runtime::staged::op_kind::Any_>(operation)
     }
 
     /// `step` of an instance that steps only operations of kind `KIND` (`op_kind`), known when the instance is

@@ -1,20 +1,15 @@
 //! The local-slot operations of `step`: plain and checked slot reads and writes, initialization, and
 //! the `++` and `--` of a local.
+use crate::staged::op_kind::{KindGroup, kind_group};
 use super::*;
 use crate::staged::LocalStep;
 
 /// The kinds of the local-slot operations (`local_step_of`).
-pub(super) const LOCAL_KINDS: &[u16] = &[
-    super::op_kind::LOAD_LOCAL_PLAIN,
-    super::op_kind::STORE_LOCAL_PLAIN,
-    super::op_kind::LOAD_LOCAL_CHECKED,
-    super::op_kind::STORE_LOCAL_CHECKED,
-    super::op_kind::INITIALIZE_LOCAL,
-];
+kind_group!(LocalKinds_ = super::op_kind::kind_types::LoadLocalPlain_, super::op_kind::kind_types::StoreLocalPlain_, super::op_kind::kind_types::LoadLocalChecked_, super::op_kind::kind_types::StoreLocalChecked_, super::op_kind::kind_types::InitializeLocal_);
 
 /// The operations that read or write a local through the frame.
 #[inline(always)]
-pub(super) fn local_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn local_step_of<KIND: KindGroup, S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -22,7 +17,7 @@ pub(super) fn local_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>
     match operation {
         Operation::LoadLocalPlain { destination, slot } => admitted_arm!(
             KIND,
-            &[super::op_kind::LOAD_LOCAL_PLAIN],
+            super::op_kind::kind_types::LoadLocalPlain_,
             load_plain_local(stage, frame, destination, slot)
         ),
         Operation::StoreLocalPlain {
@@ -31,7 +26,7 @@ pub(super) fn local_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>
             result,
         } => admitted_arm!(
             KIND,
-            &[super::op_kind::STORE_LOCAL_PLAIN],
+            super::op_kind::kind_types::StoreLocalPlain_,
             store_plain_local(stage, frame, source, slot, result)
         ),
         rest => local_checked_step_of::<KIND, _, _>(stage, frame, rest),
@@ -40,7 +35,7 @@ pub(super) fn local_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>
 
 /// The checked slot reads and writes and the initialization of `local_step_of`, and its catch-all.
 #[inline(always)]
-fn local_checked_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+fn local_checked_step_of<KIND: KindGroup, S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -52,7 +47,7 @@ fn local_checked_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
             numeric,
         } => admitted_arm!(
             KIND,
-            &[super::op_kind::LOAD_LOCAL_CHECKED],
+            super::op_kind::kind_types::LoadLocalChecked_,
             load_checked_local(stage, frame, destination, slot, numeric)
         ),
         Operation::StoreLocalChecked {
@@ -62,7 +57,7 @@ fn local_checked_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
             initializing,
         } => admitted_arm!(
             KIND,
-            &[super::op_kind::STORE_LOCAL_CHECKED],
+            super::op_kind::kind_types::StoreLocalChecked_,
             store_checked_local(stage, frame, source, slot, result, initializing)
         ),
         rest => local_initialize_step_of::<KIND, _, _>(stage, frame, rest),
@@ -71,7 +66,7 @@ fn local_checked_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 
 /// The initialization arm of `local_step_of`, and its catch-all.
 #[inline(always)]
-fn local_initialize_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+fn local_initialize_step_of<KIND: KindGroup, S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -79,10 +74,10 @@ fn local_initialize_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>
     match operation {
         Operation::InitializeLocal { slot } => admitted_arm!(
             KIND,
-            &[super::op_kind::INITIALIZE_LOCAL],
+            super::op_kind::kind_types::InitializeLocal_,
             initialize_local(stage, frame, slot)
         ),
-        _ => excluded_arm!(KIND, LOCAL_KINDS, Step::Unresolved),
+        _ => excluded_arm!(KIND, LocalKinds_, Step::Unresolved),
     }
 }
 

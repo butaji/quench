@@ -36,7 +36,7 @@ pub use plan::{
 pub use read::receiver;
 pub(super) use read::{base_word, get_field};
 pub(super) use slots::guard_receiver_layout;
-pub(super) use step::{PROPERTY_KINDS, property_step_of};
+pub(super) use step::{PropertyKinds_, property_step_of};
 
 /// The value `plan` reads from `owner`'s `object`, or a leave at `miss`; `readable` where the
 /// plan admits a function's record as the receiver. Inlined, so a tier whose plan is static data

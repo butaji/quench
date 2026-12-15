@@ -18,7 +18,7 @@ fn fixed_unary_step<const OP: u16, const OPERATOR: u8>(cx: *mut LaneContext, r: 
         let mut stage = read_stage(cx);
         let mut frame = operator_frame::<OP, ACC_NONE>(cx, r, ip, view, false);
         frame.general = false;
-        let step = quench_runtime::staged::numeric::step_of::<{ quench_runtime::staged::numeric::kind::UNARY }, _, _>(&mut stage, &mut frame, number);
+        let step = quench_runtime::staged::numeric::step_of::<quench_runtime::staged::numeric::kind::Unary_, _, _>(&mut stage, &mut frame, number);
         if let Step::Value(value) = step {
             return Some(Resumed::At(r, following(ip), Carried { acc: Slot::of(Value::from_bits(value)), ..view }));
         }

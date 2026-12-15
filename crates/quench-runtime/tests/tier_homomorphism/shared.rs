@@ -359,7 +359,7 @@ pub(crate) fn run(left: NumberWord, right: NumberWord, operation: NumberOperatio
     let mut frame = NumberFrame {
         values: vec![left, right, NumberWord::Int(0)],
     };
-    match step_of::<{ op_kind::NUMBER }, _, _>(&mut stage, &mut frame, Operation::Number(operation))
+    match step_of::<op_kind::kind_types::Number_, _, _>(&mut stage, &mut frame, Operation::Number(operation))
     {
         Step::Value(predicate) if is_relation => Some(NumberWord::Int(i32::from(predicate != 0))),
         Step::Value(_) => Some(frame.values[2]),
