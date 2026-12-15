@@ -2,10 +2,10 @@
 //!
 //! The contract is shared by every publication and every tier. AOT and JIT are two
 //! invocations of it: they differ in the `Division` they fold and in where the residual
-//! code is published, never in what a specializer is. Implementations live beside the
-//! lowering they drive (`CallThreaded` in `vm::specialize`, `RegionSpecializer` in
-//! `vm::compiled::lane_region`), and `WasmSpecializer` in `vm::compiled::wasm_specializer`
-//! (the u-jit's Cranelift body and entry, and the b-jit's stitched rows).
+//! code is published, never in what a specializer is. The implementation lives beside the
+//! lowering it drives: `WasmSpecializer` in `quench_compiled::compiled::wasm_specializer`,
+//! whose publications are the u-jit's Cranelift body and entry, the b-jit's stitched rows,
+//! and the AOT image's rows.
 
 use crate::bytecode::ResidualProgram;
 

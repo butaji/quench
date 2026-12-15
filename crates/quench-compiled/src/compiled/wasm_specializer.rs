@@ -1,7 +1,7 @@
-//! The Wasm tiers as specializers of the interpreter onto one program (`vm::specializer`), as
-//! the JS tiers are (`RegionSpecializer`). The u-jit's Cranelift body and entry
-//! (`Analysis::build_function`, `build_entry`) and the b-jit's stitched rows (`stitched_entry`,
-//! which runs `wasm_stitch::stitch`) are the two publications. The callers keep their drivers,
+//! The Wasm tiers as specializers of the interpreter onto one program (`vm::specializer`). The
+//! u-jit's Cranelift body and entry (`Analysis::build_function`, `build_entry`), the b-jit's
+//! stitched rows (`stitched_entry`, which runs `wasm_stitch::stitch`) and the AOT image's named
+//! rows (`WasmTierChoice::Image`) are the publications. The callers keep their drivers,
 //! their order and their fallbacks: a failed specialization is an `Err`, which they read as the
 //! function running in the interpreter (or as a callee without an entry).
 
