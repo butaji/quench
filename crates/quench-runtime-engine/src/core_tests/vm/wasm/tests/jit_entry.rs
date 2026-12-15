@@ -32,11 +32,11 @@ fn javascript_and_wasm_jit_share_one_vm_and_backend() {
     vm.programs.compile_wasm_modules_at_first_entry();
     vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
     vm.execute(&script).unwrap();
-    assert!(matches!(
+    assert!(
         vm.programs
-            .js_tier(super::super::super::program_store::ProgramId::MAIN, 1),
-        Some(super::super::super::program_store::JsTierState::Compiled(_))
-    ));
+            .js_tier_ref(super::super::super::program_store::ProgramId::MAIN, 1)
+            .is_some_and(|memo| memo.is_installed())
+    );
     let js_mapped_bytes = vm.programs.jit_mapped_bytes();
     assert!(js_mapped_bytes > 0);
     assert_eq!(vm.execute_wasm_i32(&wasm, &[]).unwrap(), Some(42));

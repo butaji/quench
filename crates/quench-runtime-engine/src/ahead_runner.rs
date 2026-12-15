@@ -89,6 +89,7 @@ fn ahead_lane_view(
         records,
         entries: first_entry_bits(count),
         tiers,
+        cap: quench_rows::depth_state::CapFor::of(quench_runtime::jit_mode::process()),
         memory_register: None,
         activation: ActivationShape::of(function),
         this_rows: true,

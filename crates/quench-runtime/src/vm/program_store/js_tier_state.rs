@@ -3,11 +3,7 @@
 use super::*;
 
 impl ProgramStore {
-    pub fn js_tier(&self, id: ProgramId, function: u32) -> Option<JsTierState> {
-        self.entry(id)?.jit_tiers.js(function).cloned()
-    }
-
-    pub fn js_tier_ref(&self, id: ProgramId, function: u32) -> Option<&JsTierState> {
+    pub fn js_tier_ref(&self, id: ProgramId, function: u32) -> Option<&JsMemo> {
         self.entry(id)?.jit_tiers.js(function)
     }
 

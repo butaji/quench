@@ -122,7 +122,7 @@ const _: [fn(&quench_runtime::vm::Vm, Miss) -> u64; 2] = [miss, crate::compiled:
 
 thread_local! { static DECLINE: std::cell::Cell<&'static str> = const { std::cell::Cell::new("") }; }
 
-/// Names why the decision in progress declines a body, which the view's `LaneBody::Declined`
+/// Names why the decision in progress declines a body, which the view's declined body (`LaneBodyHistory::declined`)
 /// keeps for the diagnostics report (`QUENCH_LANE_STATE`).
 pub(crate) fn decline(reason: &'static str) {
     DECLINE.with(|cell| {

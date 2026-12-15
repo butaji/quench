@@ -23,7 +23,7 @@ const REGEXP_STITCH_DIVISOR: u32 = 32;
 #[quench_macros::test_visible]
 pub struct Tiers {
     pub loops: Loops,
-    pub lane_body: LaneBody,
+    pub lane_body: LaneBodyTunables,
     pub wasm: Wasm,
     pub stitch: Stitch,
     pub priors: Priors,
@@ -96,16 +96,11 @@ pub struct Loops {
 }
 
 /// The frameless lane-body tier (`LaneView::tier_lane`).
-pub struct LaneBody {
+pub struct LaneBodyTunables {
     /// The entries a function makes before a body it dropped specializes again, and the executions a site's
     /// record is credited with at planning (`SiteEvidence::of`): enough that its call sites have linked their
     /// targets, which the body inlines, and that only a function called repeatedly pays for compiling one.
     pub warmup_entries: u16,
-    /// The entries a function makes before its lane body specializes (`LaneBody::warmup`). Its
-    /// whole-function body (`Vm::base_body_work`) is stitched from stencils in microseconds, with
-    /// no register allocator or code generator thread to pay for: a few entries show a function's
-    /// parameters their types (the int32s its entry rows assume).
-    pub(crate) base_entries: u16,
     /// The most bodies of one function lifecycle edges may discard before it runs in the lane
     /// for good: past them a compile costs more than its runs regain.
     pub max_lifetimes: u8,
@@ -197,13 +192,6 @@ impl TierRows {
             Self::Measured => &MEASURED,
             Self::Floor => &FLOOR,
         }
-    }
-}
-
-impl LaneBody {
-    /// The entries before a function's body specializes in this process's mode.
-    pub fn warmup(&self) -> u16 {
-        self.base_entries
     }
 }
 

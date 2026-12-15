@@ -49,6 +49,7 @@ pub mod shape_transitions;
 pub mod snapshot;
 pub mod startup_intrinsics;
 pub mod switches;
+pub mod memo_entry;
 pub mod tier_events;
 pub mod tier_machine;
 pub mod wasm;

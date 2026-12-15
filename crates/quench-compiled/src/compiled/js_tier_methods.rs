@@ -59,14 +59,12 @@ impl Vm {
         let Some(facts) = self.programs.js_entry_facts(id, function) else {
             return false;
         };
-        let state = self.programs.js_tier(id, function);
+        let state = self.programs.js_tier_ref(id, function);
         // Lane bodies claim only bodies that can amortize an entry (`amortizes_entry`): a claim
         // costs a short call-free one its leaf calls. A function the numeric tier cannot take
         // is still theirs to claim.
         let lane_claims = self.lane_body_claims(program, function);
-        if quench_runtime::vm::tier_machine::js_tier_state(state.as_ref())
-            == quench_runtime::vm::tier_machine::TierState::Declined
-        {
+        if matches!(state, Some(quench_runtime::vm::program_store::JsTierState::Unsupported)) {
             return lane_claims;
         }
         // Inlining may erase a short body's calls; a call-free candidate still has

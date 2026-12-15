@@ -18,18 +18,9 @@ pub(crate) const HOT_LOOP_BACK_EDGES: u16 = 16;
 /// and source-map.
 pub(crate) const LANE_VIEW_LOOP_PAYBACK: u32 = 8;
 
-/// The entries and the milliseconds of warming past which a function specializes by its
-/// recurrence alone (`LaneView::recurrent`).
-pub const RECURRENT_ENTRIES: u32 = 16;
-
 /// The completed handler runs of a body per credit to the callees it calls natively: a callee's
 /// completions inside those runs are bounded by the caller's, so the credit lags by fewer than this.
 pub const NATIVE_CREDIT_RUNS: u64 = 64;
-
-pub const RECURRENT_TICKS: u32 = 256;
-
-/// The most times a dropped body doubles the warm-up of the next.
-pub const MAX_DOUBLINGS: u8 = 7;
 
 /// The runs a function must make before the cost model prices it: the sample size it needs before
 /// it derives a lane view or lowers an unlowered function. A run count, not a separate threshold.

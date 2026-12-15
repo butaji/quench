@@ -22,7 +22,7 @@ pub enum CalleeBinding {
 #[derive(Clone)]
 pub struct DirectCallee {
     pub target: ScriptCallTarget,
-    /// The callee's published body (`LaneBody::Specialized`): the caller's code calls its entry,
+    /// The callee's published body (`LaneView::installed`): the caller's code calls its entry,
     /// so the caller retires with it, at a shape compaction (`LaneMethod::names_shapes`) or at
     /// a lifecycle edge (`ProgramStore::retire_dead_native_calls`).
     /// `None` where the call runs what the callee's `cell` holds then, as a call of the function itself.

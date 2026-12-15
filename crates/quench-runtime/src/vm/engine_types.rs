@@ -14,7 +14,6 @@ use super::lane_activations::LaneActivations;
 use super::lane_values::HEAP_WINDOW;
 use super::lane_values::LaneValues;
 use super::operations::{NumberArithmetic, NumberBitwise, NumberRelation};
-use super::tier_machine::{TierEvent, TierState};
 use super::*;
 use crate::bytecode::Function;
 use crate::bytecode::InstructionField;

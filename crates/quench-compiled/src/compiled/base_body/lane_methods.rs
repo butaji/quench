@@ -391,7 +391,8 @@ impl Vm {
         key: ArgFacts,
     ) -> LaneBodyOutcome {
         match self.publish_lane_method_outcome(method) {
-            LaneBodyOutcome::Published(published) if publish_keyed(caller, key, published.clone()) => {
+            LaneBodyOutcome::Published(published) => {
+                publish_keyed(caller, key, published.clone());
                 LaneBodyOutcome::Published(published)
             }
             _ => LaneBodyOutcome::Declined,

@@ -79,44 +79,12 @@ impl LaneView {
         if completions.is_multiple_of(NATIVE_CREDIT_RUNS) {
             credit_native_callees(method);
         }
-        // A body compiled quick weighs the optimizing compile at each doubling of its runs.
-        let quick_ir = self.tier().history.get().quick_ir;
-        if quick_ir != 0
-            && completions.is_power_of_two()
-            && crate::compiled::lane_facts::optimizes_quick_body(
-                self.tiers,
-                ops,
-                u32::try_from(completions).unwrap_or(u32::MAX),
-            )
-        {
-            self.optimize_body();
-            return true;
+        // A body installed at stencils weighs the optimizing compile at each doubling of its completions: the cost
+        // layer decides its full promotion on them (`promote`), which starts it compiling.
+        if completions.is_power_of_two() {
+            self.promote(completions);
+            return self.compiling();
         }
         false
-    }
-
-    /// Retires its quick body for the optimizing compile its runs repaid, which starts at its next
-    /// entry (`LaneBodyHistory::optimize`); the quick body's direct callers keep running it.
-    fn optimize_body(&self) {
-        let history = self.tier().history.get();
-        self.tier().history.set(LaneBodyHistory {
-            quick_ir: 0,
-            optimize: true,
-            ..history
-        });
-        // SAFETY: as `lane_body`; the run that ended has finished, and nothing reads its body.
-        let body = unsafe { &mut *self.tier().tier_lane.get() };
-        let LaneBody::Specialized {
-            recompiles, stuck, ..
-        } = body
-        else {
-            return;
-        };
-        let next = LaneBody::Unspecialized {
-            entries: u32::from(self.tiers.lane_body.warmup()) - 1,
-            recompiles: *recompiles,
-            stuck: *stuck,
-        };
-        self.retire_body(body, next);
     }
 }

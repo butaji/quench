@@ -5,7 +5,7 @@
 use super::tier_policy::{SPECULATION, Tiers};
 
 /// What a site's record holds, with no per-execution counter: its executions are bounded below
-/// by the entries its function made before planning (`LaneBody::warmup_entries`), its leaves are
+/// by the entries its function made before planning (`LaneBodyTunables::warmup_entries`), its leaves are
 /// the byte its leave path writes (`Vm::record_field_leave`), and each shape its cache holds past
 /// the first was a miss of the one before it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

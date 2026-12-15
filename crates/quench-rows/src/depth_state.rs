@@ -147,9 +147,9 @@ pub enum FromZero {
 /// A promotion decided from an installed stencil: the unit keeps its stencil residual, or it moves to full facts
 /// and keeps the stencil under them (`Layered`).
 #[derive(Debug)]
-pub enum FromStencil<R> {
-    Stay(Live<Stencil, R>),
-    Full(Pending<Full>, Live<Stencil, R>),
+pub enum FromStencil<S> {
+    Stay(Live<Stencil, S>),
+    Full(Pending<Full>, Live<Stencil, S>),
 }
 
 /// A promotion decided and not yet installed: the unit's code at depth `D` is to be compiled.
@@ -165,18 +165,18 @@ pub struct Live<D: DepthLevel, R> {
     _depth: PhantomData<D>,
 }
 
-/// An installed full residual with the stencil residual below it, kept while the full one is installed: retiring the
-/// full residual leaves the unit at the stencil where the stencil is still valid.
+/// An installed full residual (`F`) with the stencil residual (`S`) below it, kept while the full one is installed:
+/// retiring the full residual leaves the unit at the stencil where the stencil is still valid.
 #[derive(Debug)]
-pub struct Layered<R> {
-    full: Live<Full, R>,
-    stencil: Option<Live<Stencil, R>>,
+pub struct Layered<S, F> {
+    full: Live<Full, F>,
+    stencil: Option<Live<Stencil, S>>,
 }
 
 /// Where a retired full residual leaves its unit: at the stencil it kept, or at zero facts.
 #[derive(Debug)]
-pub enum Retired<R> {
-    Stencil(Live<Stencil, R>),
+pub enum Retired<S> {
+    Stencil(Live<Stencil, S>),
     Zero(At<Zero>),
 }
 
@@ -220,7 +220,7 @@ where
     Live { residual, _depth: PhantomData }
 }
 
-impl<R> Live<Stencil, R> {
+impl<S> Live<Stencil, S> {
     /// The one decision from an installed stencil after `runs` entries, under cap `C`, priced as `unit`. A promotion to
     /// full facts keeps this stencil residual under the pending one.
     pub fn promote<C: CapLevel>(
@@ -230,7 +230,7 @@ impl<R> Live<Stencil, R> {
         unit: Unit,
         runs: u64,
         cap: Capped<C>,
-    ) -> FromStencil<R> {
+    ) -> FromStencil<S> {
         match next_depth(table, prices, unit, Depth::Stencil, runs, cap.cap()) {
             Depth::Full => FromStencil::Full(Pending::new(), self),
             Depth::Zero | Depth::Stencil | Depth::Closed => FromStencil::Stay(self),
@@ -238,14 +238,14 @@ impl<R> Live<Stencil, R> {
     }
 
     /// Retires the stencil residual: it is handed back, and the unit is at zero facts, to be decided again from there.
-    pub fn retire(self) -> (R, At<Zero>) {
+    pub fn retire(self) -> (S, At<Zero>) {
         (self.residual, At::start())
     }
 }
 
-impl<R> Live<Full, R> {
+impl<F> Live<Full, F> {
     /// Installs the full residual over `stencil`, the residual it was promoted from (`FromStencil::Full`), if any.
-    pub fn over(self, stencil: Option<Live<Stencil, R>>) -> Layered<R> {
+    pub fn over<S>(self, stencil: Option<Live<Stencil, S>>) -> Layered<S, F> {
         Layered { full: self, stencil }
     }
 }
@@ -262,15 +262,15 @@ impl<D: DepthLevel, R> Live<D, R> {
     }
 }
 
-impl<R> Layered<R> {
+impl<S, F> Layered<S, F> {
     /// The installed full residual.
-    pub fn residual(&self) -> &R {
+    pub fn residual(&self) -> &F {
         self.full.residual()
     }
 
     /// Retires the full residual: it is handed back, and the unit is at the deepest depth still valid for the facts
     /// that remain (the kept stencil), or at zero facts where none remain.
-    pub fn retire(self) -> (R, Retired<R>) {
+    pub fn retire(self) -> (F, Retired<S>) {
         let residual = self.full.into_residual();
         match self.stencil {
             Some(stencil) => (residual, Retired::Stencil(stencil)),

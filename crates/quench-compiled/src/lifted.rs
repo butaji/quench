@@ -6,7 +6,7 @@ use crate::aot_image::{self, ImageTarget};
 use crate::compiled_prelude::*;
 #[allow(unused_imports)]
 use crate::compiled_ext_traits::*;
-use quench_runtime::vm::engine_types::{AheadImages, LaneBody, LaneView};
+use quench_runtime::vm::engine_types::{AheadImages, LaneView};
 
 #[quench_macros::ext(AheadImagesLifted160)]
 impl AheadImages {
@@ -48,21 +48,18 @@ impl LaneView {
     /// Retires field hints and native bodies (and plans) that name shape IDs when compaction renumbers them.
     pub fn invalidate_shape_bindings(&self) {
         // SAFETY: no lane body runs during a collection.
-        let body = unsafe { &mut *self.tier().tier_lane.get() };
-        if let LaneBody::Specialized {
-            method,
-            tier_prologue,
-            ..
-        } = body
-            && method.lease().is_some_and(|method| method.names_shapes)
-        {
+        let names_shapes = self
+            .installed()
+            .filter(|live| live.method.lease().is_some_and(|method| method.names_shapes))
+            .map(|live| (live.tier_prologue, live.method.clone()));
+        if let Some((tier_prologue, method)) = names_shapes {
             // SAFETY: as `claim_for_tier`; no lane body or handler runs during a collection,
             // and no method borrower is held.
             unsafe {
-                self.restore_prologue(*tier_prologue);
+                self.restore_prologue(tier_prologue);
                 method.retire();
             }
-            self.drop_body(body);
+            self.drop_body();
         }
         self.tier().retired.borrow_mut().clear();
         self.clear_hints(&self.field_records);

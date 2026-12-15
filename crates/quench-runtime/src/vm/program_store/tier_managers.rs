@@ -1,18 +1,12 @@
 //! ProgramStore: per-program JavaScript and Wasm tier state.
 
 use super::*;
+use crate::vm::memo_entry::MemoEntry;
+use std::convert::Infallible;
 
-#[derive(Clone)] // AUDIT(TOD-2542 #45) open work order (do it, then delete this comment; never delete it unfixed): delete this parallel tier enum; use the one TierState transition table in vm/tier_machine.rs for JS tiers.
-pub enum JsTierState {
-    Rejected {
-        entries: u64,
-        reason: &'static str,
-    },
-    /// Terminal: no tier compiles the function again. Its rejections are deterministic (the same
-    /// bytecode lowers to the same code), so a retry only repeats the compile.
-    Unsupported,
-    Compiled(Rc<crate::vm::engine_types::CompiledJsFunction>),
-}
+/// A JavaScript function's memo entry. No JS residual is installed yet, so its residual types are uninhabited: the
+/// entry reaches only depth zero and its compiling states.
+pub type JsMemo = MemoEntry<Infallible, Infallible>;
 
 /// One tier-state table per program, indexed by function. Frontend-specific transitions and
 /// artifacts stay typed, while JS and Wasm share the same state owner and
@@ -21,7 +15,7 @@ pub enum JsTierState {
 pub(super) enum JitTierManager {
     #[default]
     Empty,
-    JavaScript(Vec<Option<JsTierState>>),
+    JavaScript(Vec<Option<JsMemo>>),
     Wasm(WasmTiers),
 }
 
@@ -122,21 +116,21 @@ impl JitTierManager {
         }
     }
 
-    pub(super) fn js(&self, function: u32) -> Option<&JsTierState> {
+    pub(super) fn js(&self, function: u32) -> Option<&JsMemo> {
         match self {
             Self::JavaScript(functions) => functions.get(function as usize)?.as_ref(),
             Self::Empty | Self::Wasm(_) => None,
         }
     }
 
-    pub(super) fn js_mut(&mut self, function: u32) -> Option<&mut JsTierState> {
+    pub(super) fn js_mut(&mut self, function: u32) -> Option<&mut JsMemo> {
         match self {
             Self::JavaScript(functions) => functions.get_mut(function as usize)?.as_mut(),
             Self::Empty | Self::Wasm(_) => None,
         }
     }
 
-    pub(super) fn js_insert(&mut self, function: u32, state: JsTierState) -> bool {
+    pub(super) fn js_insert(&mut self, function: u32, state: JsMemo) -> bool {
         if matches!(self, Self::Empty) {
             *self = Self::JavaScript(Vec::new());
         }
@@ -154,7 +148,7 @@ impl JitTierManager {
         }
     }
 
-    pub(super) fn js_values(&self) -> impl Iterator<Item = &JsTierState> {
+    pub(super) fn js_values(&self) -> impl Iterator<Item = &JsMemo> {
         let functions = match self {
             Self::JavaScript(functions) => Some(functions),
             Self::Empty | Self::Wasm(_) => None,

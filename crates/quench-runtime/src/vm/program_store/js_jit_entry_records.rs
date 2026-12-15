@@ -86,57 +86,25 @@ impl ProgramStore {
         }
     }
 
-    /// Memoize an unsupported bytecode shape separately from tier candidates.
-    /// Cold bootstrap helpers therefore cannot consume the hot-function
-    /// promotion table. Return its accumulated count only once diagnostic
-    /// reporting becomes useful.
-    pub(in crate::vm) fn reject_js_function(
-        &mut self,
-        id: ProgramId,
-        function: u32,
-        reason: &'static str,
-    ) -> Option<u64> {
-        let can_reject = self.js_jit_rejected_functions < JS_JIT_MAX_REJECTED_FUNCTIONS;
-        let entry = self.entry_mut(id)?;
-        let mut inserted = false;
-        let count =
-            if let Some(JsTierState::Rejected { entries, .. }) = entry.jit_tiers.js_mut(function) {
-                *entries = entries.saturating_add(1);
-                *entries
-            } else {
-                if !can_reject {
-                    return None;
-                }
-                inserted = entry
-                    .jit_tiers
-                    .js_insert(function, JsTierState::Rejected { entries: 1, reason });
-                if !inserted {
-                    return None;
-                }
-                1
-            };
-        if inserted {
-            self.js_jit_rejected_functions += 1;
+    /// Memoizes an unsupported bytecode shape as refused (`MemoEntry::refuse`), separately from tier candidates, so
+    /// cold bootstrap helpers cannot consume the hot-function promotion table. Returns whether it was memoized: the
+    /// store holds at most `JS_JIT_MAX_REJECTED_FUNCTIONS` refused functions.
+    pub(in crate::vm) fn reject_js_function(&mut self, id: ProgramId, function: u32) -> bool {
+        if self.js_jit_rejected_functions >= JS_JIT_MAX_REJECTED_FUNCTIONS {
+            return false;
         }
-        (count >= JS_JIT_REJECTION_DIAGNOSTIC_ENTRIES).then_some(count)
-    }
-
-    pub(in crate::vm) fn note_js_rejected_entry(
-        &mut self,
-        id: ProgramId,
-        function: u32,
-    ) -> Option<(u64, &'static str)> {
-        let JsTierState::Rejected { entries, reason } =
-            self.entry_mut(id)?.jit_tiers.js_mut(function)?
-        else {
-            return None;
+        let Some(entry) = self.entry_mut(id) else {
+            return false;
         };
-        *entries = entries.saturating_add(1);
-        (*entries >= JS_JIT_REJECTION_DIAGNOSTIC_ENTRIES).then_some((*entries, *reason))
+        if !entry.jit_tiers.js_insert(function, JsMemo::start().refuse()) {
+            return false;
+        }
+        self.js_jit_rejected_functions += 1;
+        true
     }
 
     /// Counts, in the diagnostics report, an entry of a function no tier path claims: its entries
-    /// and, once rejected, its reason. The entry takes its general path whatever this finds.
+    /// and, once refused, its reason. The entry takes its general path whatever this finds.
     pub fn observe_unclaimed_entry(
         &mut self,
         program: &ResidualProgram,
@@ -154,25 +122,15 @@ impl ProgramStore {
             return;
         };
         let numeric = arguments.iter().all(|value| value.as_number().is_some());
-        let rejected = matches!(
-            self.js_tier_ref(id, function),
-            Some(JsTierState::Rejected { .. })
-        )
-        .then(|| self.note_js_rejected_entry(id, function))
-        .flatten();
-        let reported = match rejected {
-            Some(rejection) => Some(rejection),
-            None if self.js_tier_ref(id, function).is_none() => {
-                let reason = crate::vm::engine_calls::candidate_rejection_reason(program, function);
-                self.reject_js_function(id, function, reason)
-                    .map(|entries| (entries, reason))
-            }
-            None => None,
-        };
-        if let Some((entries, reason)) = reported {
-            self.record_js_jit_entry(id, function, numeric, body.params);
-            self.record_js_jit_rejection(id, function, reason, entries);
+        if self.js_tier_ref(id, function).is_none() && !self.reject_js_function(id, function) {
+            return;
         }
+        if !self.js_tier_ref(id, function).is_some_and(JsMemo::is_refused) {
+            return;
+        }
+        let reason = crate::vm::engine_calls::candidate_rejection_reason(program, function);
+        self.record_js_jit_entry(id, function, numeric, body.params);
+        self.record_js_jit_rejection(id, function, reason);
     }
 
     pub fn record_js_jit_entry(
@@ -241,7 +199,6 @@ impl ProgramStore {
         id: ProgramId,
         function: u32,
         reason: &'static str,
-        entries: u64,
     ) {
         if let Some(counters) = self
             .js_jit_diagnostics
@@ -249,7 +206,6 @@ impl ProgramStore {
             .and_then(|diagnostics| diagnostics.get_mut(&(id.raw(), function)))
         {
             counters.rejection_reason = Some(reason);
-            counters.entries = entries;
         }
     }
 

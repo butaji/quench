@@ -214,14 +214,6 @@ pub(crate) fn lane_view_optimize_due(view: &LaneView) -> bool {
 }
 const _: [fn(&LaneView) -> bool; 2] = [lane_view_optimize_due, crate::compiled::lane_interface::lane_view_optimize_due];
 
-/// `LaneView::note_compile_level`: records the compile level a body reached.
-#[unsafe(export_name = "quench_lane_lane_view_note_compile_level")]
-pub(crate) fn lane_view_note_compile_level(view: &LaneView, quick: bool, ir: usize) {
-    view.note_compile_level(quick, ir);
-}
-const _: [fn(&LaneView, bool, usize); 2] =
-    [lane_view_note_compile_level, crate::compiled::lane_interface::lane_view_note_compile_level];
-
 /// `LaneView::note_caller`: notes the caller a callee's view learns of.
 #[unsafe(export_name = "quench_lane_lane_view_note_caller")]
 pub(crate) fn lane_view_note_caller(view: &LaneView, caller: &LaneView) {

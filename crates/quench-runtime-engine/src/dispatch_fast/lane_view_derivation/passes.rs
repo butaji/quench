@@ -387,6 +387,7 @@ impl<'a, 'live> Lane<'a, 'live> {
             keyed_calls: Default::default(),
             records,
             tiers,
+            cap: quench_rows::depth_state::CapFor::of(quench_runtime::jit_mode::process()),
             target_body: std::cell::OnceCell::new(),
             _string_case_filters: string_case_filters,
             prologue: SpecializedRegion::fresh_prologue(),

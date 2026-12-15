@@ -96,17 +96,12 @@ fn function_status(
     function: u32,
     counters: &JsJitCounters,
 ) -> &'static str {
-    entry
-        .and_then(|entry| entry.jit_tiers.js(function))
-        .map(|tier| match tier {
-            JsTierState::Rejected { .. } | JsTierState::Unsupported => "unsupported",
-            JsTierState::Compiled(_) => "compiled",
-        })
-        .unwrap_or(if counters.lane_entries != 0 {
-            "lane-only"
-        } else {
-            "reclaimed"
-        })
+    match entry.and_then(|entry| entry.jit_tiers.js(function)) {
+        Some(memo) if memo.is_refused() => "unsupported",
+        Some(memo) if memo.is_installed() => "compiled",
+        _ if counters.lane_entries != 0 => "lane-only",
+        _ => "reclaimed",
+    }
 }
 
 fn function_name<'a>(

@@ -6,9 +6,7 @@ use crate::compiled::base_region::arg_facts::ArgFacts;
 use crate::compiled::base_region::keyed_calls::KeyedCalls;
 use crate::compiled::entry_cell::EntryCell;
 use crate::compiled_ext_traits::*;
-use quench_runtime::jit_mode::Tier;
 use quench_runtime::vm::engine_types::KeyedBody;
-use quench_runtime::vm::tier_machine::{self, TierEvent, TierState};
 use std::rc::Rc;
 
 /// Where a published base body goes: the view's generic body, or its keyed body for the argument facts `key` its
@@ -31,24 +29,17 @@ impl Slot {
 
 /// Publishes `method` as the keyed body of `key` on `view`. The body is boxed before it publishes, since the retirement
 /// hooks hold its cell's fields' addresses; the keyed body it replaces is withdrawn and kept (`keyed_retired`).
-pub(super) fn publish_keyed(
-    view: &crate::compiled::lane_interface::LaneView,
-    key: ArgFacts,
-    method: Rc<PublishedLaneMethod>,
-) -> bool {
+pub(super) fn publish_keyed(view: &crate::compiled::lane_interface::LaneView, key: ArgFacts, method: Rc<PublishedLaneMethod>) {
     let body = Box::new(KeyedBody {
         key,
         cell: EntryCell::new(),
         method: method.clone(),
     });
-    if tier_machine::publish(&body.cell, TierState::Compiling, Tier::Base, &method).is_none() {
-        return false;
-    }
+    body.cell.publish(&method);
     if let Some(previous) = view.keyed.replace(Some(body)) {
-        tier_machine::withdraw(&previous.cell, TierState::BJit, TierEvent::Demote);
+        previous.cell.withdraw();
         view.keyed_retired.borrow_mut().push(previous);
     }
-    true
 }
 
 /// Adopts the keyed callees a published body's plans chose into its caller's view, which keeps them with the body, and
