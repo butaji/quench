@@ -29,6 +29,8 @@ mod loops;
 mod matching;
 #[path = "machine/resume.rs"]
 mod resume;
+#[path = "machine/restart.rs"]
+mod restart;
 pub use backward::{
     backreference, capture_close_back, class_widths, give_back_back, take_more_back, unit_back,
     unit_repeat_back,
@@ -38,6 +40,7 @@ pub use interface::Machine;
 pub use loops::{empty_check, loop_head, loop_init, loop_iterate, loop_tail};
 pub use matching::{assertion, dispatch, guarded_split, look, look_succeed, split, unit, unit_repeat};
 pub use resume::{give_back, resume, take_more, Resumed};
+pub use restart::{leading_asserts, next_restart, Restarts};
 pub use step::step;
 
 /// `Machine::class_ends`' result (`native::native_class_ends`) where no match of the class is at the position.

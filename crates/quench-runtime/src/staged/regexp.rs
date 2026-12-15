@@ -11,13 +11,10 @@ use quench_bjit::regexp::{
     RESUME_CHOICE, RESUME_GREEDY, RESUME_GREEDY_BACK, RESUME_LAZY, RESUME_LAZY_BACK,
     RESUME_LOOK_FAIL,
 };
-use quench_regexp::backtrack::matcher::{
-    Admission, admits, ascii_units_are_words, assertion_holds, takes_unit, word_assertion_given,
-};
+use quench_regexp::backtrack::machine::{Restarts, leading_asserts, next_restart};
 use quench_regexp::backtrack::native::{
     NATIVE_FAIL, NATIVE_FRAME_WORDS, NATIVE_OVERFLOW, NativePlan, NativeRestarts,
 };
-use quench_regexp::backtrack::{Inst, UnitTest};
 use smallvec::SmallVec;
 use tables::PcTables;
 
@@ -321,95 +318,47 @@ impl<'a, M: RegexpMachine> Emit<'a, M> {
         debug_assert_eq!(self.resumes.len(), listed, "no resume made another");
     }
 
-    /// The barrier: the run from this start failed. The caller finds the next start, or the
-    /// code moves to the next position past it that the start set admits (`Program::next_start`)
-    /// and runs from there, failing past `last`.
+    /// The barrier: the run from this start failed. The next start is the one `next_restart`
+    /// finds, and the code runs from it above a new barrier, failing where none is left.
     fn restart(&mut self) {
         let admission = match self.plan.restarts {
-            NativeRestarts::Caller => None,
-            NativeRestarts::Every => Some(None),
-            NativeRestarts::Admitted(admission) => Some(Some(admission)),
-        };
-        let Some(admission) = admission else {
-            let failed = self.constant(NATIVE_FAIL as i64);
-            self.b.leave(Staged::WITNESS, &[failed]);
-            return;
-        };
-        let (next, exhausted, run) = (self.b.new_block(Staged::WITNESS), self.b.new_block(Staged::WITNESS), self.b.new_block(Staged::WITNESS));
-        if let Some(test) = self.plan.restart_skip {
-            self.skip_taken_units(test);
-        }
-        self.b.goto(Staged::WITNESS, next, &[]);
-        self.b.enter_open(Staged::WITNESS, next);
-        let start = self.b.read_variable(Staged::WITNESS, self.start);
-        let start = self.b.raw_binary_imm(Staged::WITNESS, Binary::Add, start, 1);
-        self.b.define_variable(Staged::WITNESS, self.start, start);
-        let past = self.compare(Relation::UnsignedGreater, start, self.last);
-        let candidate = self.b.new_block(Staged::WITNESS);
-        self.branch(past, exhausted, candidate);
-        self.b.enter_open(Staged::WITNESS, candidate);
-        match admission {
-            None => self.b.goto(Staged::WITNESS, run, &[]),
-            Some(admission) => {
-                let admitted = admits(self, admission, start);
-                self.branch(admitted, run, next);
+            NativeRestarts::Caller => {
+                let failed = self.constant(NATIVE_FAIL as i64);
+                self.b.leave(Staged::WITNESS, &[failed]);
+                return;
             }
-        }
+            NativeRestarts::Every => None,
+            NativeRestarts::Admitted(admission) => Some(admission),
+        };
+        let leading = leading_asserts(&self.plan.insts, self.plan.entry);
+        let restarts = Restarts {
+            admission,
+            skip: self.plan.restart_skip,
+            leading: &leading,
+        };
+        let failed = self.b.read_variable(Staged::WITNESS, self.start);
+        let last = self.last;
+        let (found, start) = next_restart(self, failed, last, restarts);
+        let (run, exhausted) = (self.b.new_block(Staged::WITNESS), self.b.new_block(Staged::WITNESS));
+        self.branch(found, run, exhausted);
         self.b.enter_open(Staged::WITNESS, exhausted);
         let failed = self.constant(NATIVE_FAIL as i64);
         self.b.leave(Staged::WITNESS, &[failed]);
         self.b.enter_open(Staged::WITNESS, run);
-        self.run_from_start(admission, next);
+        self.run_from_start(start, leading.len());
     }
 
-    /// Runs from the restart's start, `admission` having admitted it: past its leading
-    /// assertions, which fail on to `next` with no frame of their own to undo, and above a
-    /// new barrier.
-    fn run_from_start(&mut self, admission: Option<Admission<UnitTest>>, next: M::Block) {
-        let start = self.b.read_variable(Staged::WITNESS, self.start);
-        // The start set may say whether the unit at the start is a word unit, which leaves
-        // `\b` and `\B` only the unit before it to read.
-        let word = match admission {
-            Some(Admission {
-                units: UnitTest::Set(set),
-                at_end,
-                ..
-            }) => ascii_units_are_words(self.plan.masks[set as usize])
-                .filter(|word| !(*word && at_end)),
-            _ => None,
-        };
-        let mut entry = self.plan.entry;
-        while let Some(Inst::Assert(test)) = self.plan.insts.get(entry as usize) {
-            let given = word.and_then(|word| word_assertion_given(self, *test, start, word));
-            let holds = given.unwrap_or_else(|| assertion_holds(self, *test, start));
-            let held = self.b.new_block(Staged::WITNESS);
-            self.branch(holds, held, next);
-            self.b.enter_open(Staged::WITNESS, held);
-            entry += 1;
-        }
+    /// Runs from the restart's `start` above a new barrier, past the `skipped` leading
+    /// assertions the restart has checked.
+    fn run_from_start(&mut self, start: M::Word, skipped: usize) {
+        self.b.define_variable(Staged::WITNESS, self.start, start);
         self.b
             .raw_store(Staged::WITNESS, Lane::I64, self.flags, (start, false), self.found, 0);
         self.set_position(start);
         let barrier = self.constant(BARRIER);
         let zero = self.constant(0);
         self.push_frame(barrier, zero, zero);
-        self.goto(entry);
-    }
-
-    /// Moves the failed start to the end of the units its leading atomic repeat took
-    /// (`Program::next_candidate`), whose next position the restart tries.
-    fn skip_taken_units(&mut self, test: UnitTest) {
-        let (scan, step, done) = (self.b.new_block(Staged::WITNESS), self.b.new_block(Staged::WITNESS), self.b.new_block(Staged::WITNESS));
-        self.b.goto(Staged::WITNESS, scan, &[]);
-        self.b.enter_open(Staged::WITNESS, scan);
-        let at = self.b.read_variable(Staged::WITNESS, self.start);
-        let takes = takes_unit(self, test, at);
-        self.branch(takes, step, done);
-        self.b.enter_open(Staged::WITNESS, step);
-        let after = self.b.raw_binary_imm(Staged::WITNESS, Binary::Add, at, 1);
-        self.b.define_variable(Staged::WITNESS, self.start, after);
-        self.b.goto(Staged::WITNESS, scan, &[]);
-        self.b.enter_open(Staged::WITNESS, done);
+        self.goto(self.plan.entry + skipped as u32);
     }
 
     /// Jumps by `id` to the restore block, the barrier block or a resume block.

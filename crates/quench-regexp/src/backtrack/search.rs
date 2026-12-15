@@ -164,4 +164,16 @@ impl Program {
             None => failed + 1,
         }
     }
+
+    /// The next start a search moves on to once the run from `failed` failed: the first start
+    /// past `next_candidate` that the start finders find, up to `last`.
+    #[inline(always)]
+    pub(super) fn next_after_failure<T: Text + ?Sized>(
+        &self,
+        text: &T,
+        failed: usize,
+        last: usize,
+    ) -> Option<usize> {
+        self.next_start(text, self.next_candidate(text, failed), last)
+    }
 }
