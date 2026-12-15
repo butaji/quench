@@ -115,10 +115,10 @@ impl fmt::Display for Missing {
             Self::CatchTarget => f.write_str("a catch whose target no block starts"),
             Self::BranchTable => f.write_str("a branch table"),
             Self::NoWordOperand => f.write_str("an operand no word holds"),
-            Self::NoHome { register, rep } => write!(f, "register {} has no home for a {rep:?}", register.index()),
+            Self::NoHome { register, rep } => write!(f, "register {} has no home for a {rep:?}", register.raw()),
             Self::Conversion { held, rep } => write!(f, "a {held:?} value with no conversion to {rep:?}"),
             Self::HomeClash { register, held, rep } => {
-                write!(f, "register {} holds {held:?}, written {rep:?}", register.index())
+                write!(f, "register {} holds {held:?}, written {rep:?}", register.raw())
             }
             Self::GrowingArray => f.write_str("a growing array"),
             Self::NotRecord { name } => write!(f, "a field access of a value that may be no record (`{name}`)"),

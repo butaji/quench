@@ -73,6 +73,9 @@ impl Flow<'_> {
             .zip(&self.blocks.kinds[block])
             .any(|(_, kind)| *kind == ControlEdge::Handler);
         if caught {
+            if self.owner().is_none() {
+                self.stage.get_mut().release([thrown]);
+            }
             self.caught[block] = self.caught[block].join(self.stage.get_mut(), thrown);
             self.caught_kinds[block] = self.caught_kinds[block].join(kinds);
         } else {

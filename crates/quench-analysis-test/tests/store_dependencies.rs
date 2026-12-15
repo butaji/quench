@@ -1,6 +1,8 @@
 //! A writer reached after a reader must invalidate that reader and its callers.
 
 mod common;
+use quench_runtime::bytecode::Atom;
+use quench_runtime::typed_ir::Lattice;
 
 use common::solved_from_script;
 use quench_runtime::typed_ir::Type;
@@ -79,8 +81,7 @@ fn an_uncalled_function_keeps_its_released_record() {
 
     let source = "function unused(n){let x=n+1;return x+n+1}";
     let program = Engine::specialize(source, "deferred.js").unwrap();
-    let mut entry = AbstractFrame::new(usize::from(program.function(0).registers), Slot::ANY);
-    entry.slots.fill(Slot::ANY);
+    let entry = AbstractFrame::entry(program.function(0), Slot::ANY);
     assert!(program.functions[1].record().is_none());
     let constant_at = |index| staged::Constant::from_pool(&program, index);
     let context = DecodeContext {
@@ -248,9 +249,9 @@ fn a_mixed_field_can_expose_callbacks_without_proving_a_callee() {
     let untouched = callback(3);
     let mixed = first.join(&mut stage, Slot::ANY);
     assert!(stage.sites(mixed.value).is_empty());
-    stage.named_store(object, 9, mixed);
-    stage.named_store(object, 9, second);
-    stage.named_store(untouched, 9, first);
+    stage.named_store(object, Atom::from_raw(9), mixed);
+    stage.named_store(object, Atom::from_raw(9), second);
+    stage.named_store(untouched, Atom::from_raw(9), first);
     assert!(stage.take_released().is_empty());
     stage.release([object]);
     let mut entries = stage.take_released();

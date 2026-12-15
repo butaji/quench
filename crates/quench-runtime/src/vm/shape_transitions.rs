@@ -3,6 +3,7 @@
 //! The child's shape supplies the parent and key. Snapshots keep the inline
 //! child with its parent and copy the branch slots as they are.
 
+use super::property_key::PropertyKey;
 use super::{NO_LAST_CHILD, Shape, ShapeFacts, ShapeTransition, ShapeTransitionKey};
 use quench_edge::ShapeId;
 use std::hash::{Hash, Hasher};
@@ -22,6 +23,26 @@ pub(super) struct ShapeTransitionIndex {
     /// half full; each holds `slot_of(hash, child)` or `EMPTY`.
     slots: Vec<u64>,
     len: usize,
+    names: ChainNames,
+}
+
+/// Upper bound on string atoms introduced by any chain. Atom zero is
+/// conservatively possible even in an empty table. Owned dictionaries keep
+/// keys outside the chain and must consult their own index first.
+#[derive(Default)]
+struct ChainNames(crate::bytecode::Atom);
+
+impl ChainNames {
+    #[inline]
+    fn include(&mut self, shape: &Shape) {
+        if let ShapeTransition::Add {
+            key: PropertyKey::String(atom),
+            ..
+        } = shape.transition
+        {
+            self.0 = self.0.max(atom);
+        }
+    }
 }
 
 /// The slot word of `child` indexed under `hash`.
@@ -74,6 +95,18 @@ fn is_transition(shapes: &[Shape], child: ShapeId, parent: ShapeId, key: ShapeTr
 }
 
 impl ShapeTransitionIndex {
+    /// Publish a transition and its facts together, even for uncached shapes.
+    #[inline]
+    pub(super) fn append(&mut self, shapes: &mut Vec<Shape>, child: Shape) {
+        self.names.include(&child);
+        shapes.push(child);
+    }
+
+    #[inline]
+    pub(super) fn excludes_chain_key(&self, key: PropertyKey) -> bool {
+        matches!(key, PropertyKey::String(atom) if atom > self.names.0)
+    }
+
     #[inline]
     pub(super) fn get(
         &self,
@@ -191,13 +224,13 @@ impl ShapeTransitionIndex {
         &self.slots
     }
 
-    /// The index whose slots a snapshot kept (`slots`), for the shape table of `shape_count`
+    /// The index whose slots a snapshot kept (`slots`), for the shape table of
     /// shapes it was saved with. Each held child must be a shape of the table; the slots are
     /// otherwise taken as written, as the shape table is. Restoring runs once per loaded
     /// snapshot, never per operation, so the allocation it makes is cold.
     #[cold]
     pub(super) fn from_slots(
-        shape_count: usize,
+        shapes: &[Shape],
         slots: impl ExactSizeIterator<Item = u64>,
     ) -> Option<Self> {
         let count = slots.len();
@@ -208,22 +241,32 @@ impl ShapeTransitionIndex {
         let mut table = Vec::with_capacity(count);
         for slot in slots {
             if slot != EMPTY {
-                if slot as u32 as usize >= shape_count {
+                if slot as u32 as usize >= shapes.len() {
                     return None;
                 }
                 len += 1;
             }
             table.push(slot);
         }
-        (len * HALF_FULL_RATIO <= count).then_some(Self { slots: table, len })
+        let mut names = ChainNames::default();
+        for shape in shapes {
+            names.include(shape);
+        }
+        (len * HALF_FULL_RATIO <= count).then_some(Self {
+            slots: table,
+            len,
+            names,
+        })
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::bytecode::Atom;
+    use quench_edge::ShapeMint;
     use crate::vm::{
-        DEFAULT_SHAPE_ATTRIBUTES, DataAttributes, DictionaryTrigger, property_key::PropertyKey,
+        DEFAULT_SHAPE_ATTRIBUTES, DataAttributes, DictionaryTrigger, ROOT_SHAPE,
     };
 
     /// Pushes an add of `key` from the root shape and the dictionary shape that enters from
@@ -267,28 +310,32 @@ mod tests {
         let mut index = ShapeTransitionIndex::default();
         let root = ROOT_SHAPE;
         let attributes = DEFAULT_SHAPE_ATTRIBUTES.data().unwrap();
-        let key = PropertyKey::string(0);
+        let key = PropertyKey::string(Atom::from_raw(0));
         let (added, wrapped) = push_add_and_dictionary(&mut shapes, &mut ids, key, attributes);
         let child = if dictionary { wrapped } else { added };
         let add = ShapeTransitionKey::Add(key, attributes);
         index.insert(&mut shapes, root, add, child);
         assert!(index.slots().is_empty());
         assert_eq!(index.get(&shapes, root, add), Some(child));
-        let second = PropertyKey::string(1);
+        let second = PropertyKey::string(Atom::from_raw(1));
         let other = ShapeTransitionKey::Add(second, attributes);
         assert_eq!(index.get(&shapes, root, other), None);
         let (sibling, _) = push_add_and_dictionary(&mut shapes, &mut ids, second, attributes);
         index.insert(&mut shapes, root, other, sibling);
         assert_eq!(index.children().count(), 2);
         let restored =
-            ShapeTransitionIndex::from_slots(shapes.len(), index.slots().iter().copied()).unwrap();
+            ShapeTransitionIndex::from_slots(&shapes, index.slots().iter().copied()).unwrap();
+        assert!(!restored.excludes_chain_key(second));
+        assert!(restored.excludes_chain_key(PropertyKey::string(Atom::from_raw(2))));
         assert_eq!(restored.get(&shapes, root, add), Some(child));
         assert_eq!(restored.get(&shapes, root, other), Some(sibling));
         assert_eq!(
-            restored.get(&shapes, root, ShapeTransitionKey::FunctionName(0)),
+            restored.get(&shapes, root, ShapeTransitionKey::FunctionName(Atom::from_raw(0))),
             None
         );
-        assert!(ShapeTransitionIndex::from_slots(1, index.slots().iter().copied()).is_none());
+        assert!(
+            ShapeTransitionIndex::from_slots(&shapes[..1], index.slots().iter().copied()).is_none()
+        );
     }
 
     #[test]

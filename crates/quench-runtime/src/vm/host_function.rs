@@ -12,8 +12,27 @@ enum HostEnvironmentSlot {
 }
 
 impl HostEnvironmentSlot {
-    const COUNT: usize = Self::Data as usize + 1;
-    const CONSTRUCTOR_COUNT: usize = Self::Constructible as usize + 1;
+    // The first capture occupies Data for single-value API compatibility.
+    // Subsequent captures follow the reserved constructor flag.
+    fn capture(index: usize) -> usize {
+        if index == 0 {
+            Self::Data as usize
+        } else {
+            Self::Constructible as usize + index
+        }
+    }
+
+    fn count(captures: usize) -> Option<usize> {
+        captures.checked_sub(1).map(|last| Self::capture(last) + 1)
+    }
+}
+
+/// Constructors carry at most their one public API data value. Only a
+/// callable can own a tuple, whose second capture skips the constructor bit.
+#[derive(Clone, Copy)]
+enum Binding<'a> {
+    Function(&'a [Value]),
+    Constructor(Value),
 }
 
 /// Arguments a host call roots without allocating their list: all but 12 of the 906 host
@@ -42,14 +61,18 @@ impl Vm {
         let Some(key) = key.or(descriptor.global) else {
             return Ok(());
         };
-        let function = self.host_callback(id, descriptor, None, false, None);
+        let function = self.host_callback(id, descriptor, Binding::Function(&[]), None);
         let atom = self.intern_atom(key);
         self.set_property_with_attributes(target, atom, function, DEFAULT_PROPERTY_ATTRIBUTES)
     }
 
     /// A native function's private environment: traced slots outside any scope chain.
     pub(super) fn native_environment(&mut self, slots: &[Value]) -> Value {
-        let run = self.heap.environment_runs.from_values(slots.iter().copied());
+        self.native_environment_from(slots.iter().copied())
+    }
+
+    fn native_environment_from(&mut self, slots: impl ExactSizeIterator<Item = Value>) -> Value {
+        let run = self.heap.environment_runs.from_values(slots);
         let scope = crate::heap::EnvironmentScopeRef::shared(None);
         self.heap
             .alloc_environment(
@@ -62,11 +85,11 @@ impl Vm {
     }
 
     pub(crate) fn create_host_function(&mut self, id: HostFunctionId) -> Result<Value, JsError> {
-        self.create_host_function_with_capture(id, None, false, None)
+        self.bind_host_function(id, Binding::Function(&[]), None)
     }
 
     pub(crate) fn create_host_constructor(&mut self, id: HostFunctionId) -> Result<Value, JsError> {
-        self.create_host_function_with_capture(id, None, true, None)
+        self.bind_host_function(id, Binding::Constructor(Value::UNDEFINED), None)
     }
 
     pub(crate) fn create_host_constructor_with_data(
@@ -74,15 +97,15 @@ impl Vm {
         id: HostFunctionId,
         data: Value,
     ) -> Result<Value, JsError> {
-        self.create_host_function_with_capture(id, Some(data), true, None)
+        self.bind_host_function(id, Binding::Constructor(data), None)
     }
 
-    pub(crate) fn create_host_function_with_data(
+    pub(crate) fn create_host_function_with_captures(
         &mut self,
         id: HostFunctionId,
-        data: Value,
+        data: &[Value],
     ) -> Result<Value, JsError> {
-        self.create_host_function_with_capture(id, Some(data), false, None)
+        self.bind_host_function(id, Binding::Function(data), None)
     }
 
     pub(crate) fn create_named_host_constructor(
@@ -90,7 +113,7 @@ impl Vm {
         id: HostFunctionId,
         name: &str,
     ) -> Result<Value, JsError> {
-        self.create_host_function_with_capture(id, None, true, Some(name))
+        self.bind_host_function(id, Binding::Constructor(Value::UNDEFINED), Some(name))
     }
 
     pub(crate) fn create_named_host_constructor_with_data(
@@ -99,7 +122,7 @@ impl Vm {
         name: &str,
         data: Value,
     ) -> Result<Value, JsError> {
-        self.create_host_function_with_capture(id, Some(data), true, Some(name))
+        self.bind_host_function(id, Binding::Constructor(data), Some(name))
     }
 
     pub(crate) fn create_named_host_function(
@@ -107,7 +130,7 @@ impl Vm {
         id: HostFunctionId,
         name: &str,
     ) -> Result<Value, JsError> {
-        self.create_host_function_with_capture(id, None, false, Some(name))
+        self.bind_host_function(id, Binding::Function(&[]), Some(name))
     }
 
     pub(crate) fn create_named_host_function_with_data(
@@ -116,20 +139,19 @@ impl Vm {
         name: &str,
         data: Value,
     ) -> Result<Value, JsError> {
-        self.create_host_function_with_capture(id, Some(data), false, Some(name))
+        self.bind_host_function(id, Binding::Function(&[data]), Some(name))
     }
 
-    fn create_host_function_with_capture(
+    fn bind_host_function(
         &mut self,
         id: HostFunctionId,
-        data: Option<Value>,
-        constructible: bool,
+        binding: Binding<'_>,
         name_override: Option<&str>,
     ) -> Result<Value, JsError> {
         self.embedding_program()?;
         let descriptor = self.host_descriptor(id)?;
-        let function = self.host_callback(id, descriptor, data, constructible, name_override);
-        if constructible {
+        let function = self.host_callback(id, descriptor, binding, name_override);
+        if matches!(binding, Binding::Constructor(_)) {
             self.install_constructor_prototype(function)?;
         }
         Ok(function)
@@ -139,12 +161,11 @@ impl Vm {
         &mut self,
         id: HostFunctionId,
         descriptor: crate::HostFunctionDescriptor,
-        data: Option<Value>,
-        constructible: bool,
+        binding: Binding<'_>,
         name_override: Option<&str>,
     ) -> Value {
-        let environment = self.host_function_environment(id, data, constructible);
-        if !constructible
+        let environment = self.host_function_environment(id, binding);
+        if matches!(binding, Binding::Function(_))
             && name_override.is_none()
             && self.execution.host_statics.callback_surface == crate::CallbackSurface::Opaque
         {
@@ -163,29 +184,51 @@ impl Vm {
     fn host_function_environment(
         &mut self,
         id: HostFunctionId,
-        data: Option<Value>,
-        constructible: bool,
+        binding: Binding<'_>,
     ) -> Value {
-        // Plain callbacks need only the exact numeric operation index. A captured
-        // callback adds ordinary traced environment slots, not a side registry.
         let operation = Value::number(f64::from(id.0));
-        match (data, constructible) {
-            (None, false) => operation,
-            (data, constructible) => {
-                let count = if constructible {
-                    HostEnvironmentSlot::CONSTRUCTOR_COUNT
-                } else {
-                    HostEnvironmentSlot::COUNT
-                };
-                let mut slots = [Value::UNDEFINED; HostEnvironmentSlot::CONSTRUCTOR_COUNT];
-                slots[HostEnvironmentSlot::Operation as usize] = operation;
-                slots[HostEnvironmentSlot::Data as usize] = data.unwrap_or(Value::UNDEFINED);
-                if constructible {
-                    slots[HostEnvironmentSlot::Constructible as usize] = Value::TRUE;
-                }
-                self.native_environment(&slots[..count])
+        match binding {
+            Binding::Function([]) => operation,
+            Binding::Constructor(data) => self.native_environment(&[operation, data, Value::TRUE]),
+            Binding::Function([data]) => self.native_environment(&[operation, *data]),
+            Binding::Function(captures) => {
+                let count = HostEnvironmentSlot::capture(captures.len() - 1) + 1;
+                // Write directly to the traced run. The constructor slot
+                // always stays empty, even for a boolean second capture.
+                let mut values = captures.iter().copied();
+                self.native_environment_from((0..count).map(|slot| {
+                    if slot == HostEnvironmentSlot::Operation as usize {
+                        operation
+                    } else if slot == HostEnvironmentSlot::Constructible as usize {
+                        Value::UNDEFINED
+                    } else {
+                        values.next().expect("one value per capture slot")
+                    }
+                }))
             }
         }
+    }
+
+    /// Validate the erased callback boundary once, before exposing any
+    /// captures. The binding site and the callback share the same arity.
+    pub(crate) fn host_captures<const N: usize>(
+        &self,
+        id: HostFunctionId,
+    ) -> Result<[Value; N], JsError> {
+        let environment = self.active_native_env()
+            .ok_or_else(|| JsError("captures require an active native callback".into()))?;
+        let count = HostEnvironmentSlot::count(N);
+        if self.host_operation_index(environment) != Some(id.0)
+            || self.heap.environment_slot_count(environment) != count
+        {
+            return Err(JsError("wrong host callback or capture count".into()));
+        }
+        let mut values = [Value::UNDEFINED; N];
+        for (index, value) in values.iter_mut().enumerate() {
+            *value = self.heap.environment_slot(environment, HostEnvironmentSlot::capture(index))
+                .ok_or_else(|| JsError("invalid host capture".into()))?;
+        }
+        Ok(values)
     }
 
     /// Gives the constructor `function` its `prototype` object, whose `constructor` is `function`.

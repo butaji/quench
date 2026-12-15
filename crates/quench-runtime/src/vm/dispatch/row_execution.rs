@@ -45,7 +45,7 @@ impl Vm {
             i,
             (operation, own_locals),
         );
-        self.follow_row_edge(p, f, i, pc, operation, run)
+        self.follow_row_edge(p, f, i, pc, run)
     }
 
     /// The PC a row's run leaves: a branch table's entry, or the target of a taken jump, which a back
@@ -56,7 +56,6 @@ impl Vm {
         f: usize,
         i: WideInstruction,
         pc: &mut usize,
-        operation: crate::staged::Operation<u64, ()>,
         run: RowRun,
     ) -> RowRun {
         use crate::staged::Edge;
@@ -66,17 +65,22 @@ impl Vm {
             *pc += entry as usize;
         }
         if matches!(run, RowRun::Done(Edge::Target)) {
-            *pc = i.jump_target() as usize;
-            if crate::staged::meaning_facts::is_jump_operation(Some(&operation)) {
-                // The target is the next instruction to run, so a collection scans the roots
-                // live before it: a resume PC would name the instruction before the target,
-                // an unrelated one whose liveness can drop registers the target reads.
-                self.frames[f].pc = *pc;
-                self.frames[f].pc_is_resume = false;
-                self.maybe_collect(p);
+            let target = i.jump_target() as usize;
+            if target < *pc {
+                self.collect_at_target(p, f, target);
             }
+            *pc = target;
         }
         run
+    }
+
+    /// At a taken back edge the live roots are the inputs of the target.
+    /// A resume PC would instead scan the unrelated instruction before it.
+    #[inline]
+    fn collect_at_target(&mut self, p: &ResidualProgram, f: usize, target: usize) {
+        self.frames[f].pc = target;
+        self.frames[f].pc_is_resume = false;
+        self.maybe_collect(p);
     }
 
     /// The staged row `i` decodes to under `context`: a general row, a name load (under no context:

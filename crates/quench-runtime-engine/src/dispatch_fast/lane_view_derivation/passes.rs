@@ -193,28 +193,26 @@ impl<'a, 'live> Lane<'a, 'live> {
         }
     }
 
-    /// The int32 kinds of the registers and the operator records they prove.
+    /// Project both results of one solve. Vector regions write their own registers.
     pub(super) fn specialize_operators(
         &mut self,
         function_id: u32,
         publish: &dyn Fn(quench_runtime::staged::lifetime::PlacementColumns),
     ) {
-        // The int32 kinds of the registers (`int_kinds`), which pick the operator records' proven forms.
-        // A vector region writes its registers from its own code, under no kind.
-        self.spec.int_kinds = (!self.facts.wasm && self.spec.vector_regions.is_empty())
-        .then(|| {
-            int_kinds::analyze(
-                (self.facts.function, function_id),
-                &self.facts.decoded,
-                self.facts.constants,
-                live_masks(self.facts.live),
-                self.facts.resolves_names,
-                !self.spec.loops.is_empty(),
-                self.facts.plan.speculates,
-                publish,
-            )
-        })
-        .flatten();
+        if self.facts.wasm || !self.spec.vector_regions.is_empty() {
+            return;
+        }
+        let Some((kinds, placements)) = int_kinds::analyze(
+            (self.facts.function, function_id),
+            &self.facts.decoded,
+            self.facts.constants,
+            || live_masks(self.facts.live),
+            self.facts.resolves_names,
+            !self.spec.loops.is_empty(),
+            self.facts.plan.speculates,
+        ) else { return };
+        self.spec.int_kinds = kinds;
+        publish(placements);
     }
 
     /// The fusion passes, then the compare proofs. Returns the fused spans.

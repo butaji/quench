@@ -2,14 +2,15 @@
 //! and its length, the proofs that make it writable, and the element reads through it.
 
 use super::*;
-use crate::heap::{ELEMENT_RUN_LEN_OFFSET, ELEMENT_RUN_OWNERS_OFFSET};
+use crate::heap::ELEMENT_RUN_LEN_OFFSET;
 use super::super::stage::{Family, id_of_bits};
 use super::super::{ArenaStage, Table};
 
 #[path = "backing/writes.rs"]
 mod writes;
 pub use writes::writable_backing;
-pub(crate) use writes::object_writable_header;
+pub(super) use writes::unbarred_record;
+pub(crate) use writes::{object_writable_header, resizable_backing};
 
 /// The array arena's records: a direct array's record id names one by its index.
 #[derive(Clone, Copy)]
@@ -20,12 +21,21 @@ impl Family for ArrayRecords {
     const STRIDE: u64 = crate::heap::NATIVE_ARRAY_LAYOUT.record_size as u64;
 }
 
+/// Plain payload, before the ownership and integrity checks.
+#[derive(Clone, Copy)]
+pub struct Plain;
+
+/// Owned and extensible. Only the integrity edge can promote a plain backing.
+#[derive(Clone, Copy)]
+pub(crate) struct Resizable;
+
 /// A dense array's backing as an access reaches it from the array value: the record, the
 /// backing's header, its first value and its length.
 #[derive(Clone, Copy)]
-pub struct Backing<W> {
-    pub(crate) record: W,
-    pub(crate) header: W,
+pub struct Backing<W, Permission = Plain> {
+    permission: std::marker::PhantomData<Permission>,
+    pub(super) record: W,
+    pub(super) header: W,
     pub values: W,
     pub length: W,
 }
@@ -48,7 +58,7 @@ pub fn array_backing<S: ArenaStage>(
 }
 
 #[inline(always)]
-fn guarded_array_record<S: ArenaStage>(
+pub(super) fn guarded_array_record<S: ArenaStage>(
     stage: &mut S,
     base: S::Word,
     miss: S::Miss,
@@ -142,13 +152,10 @@ pub(super) fn flagged_backing<S: ArenaStage>(
     base: S::Word,
     miss: S::Miss,
 ) -> Option<Backing<S::Word>> {
-    use crate::heap::NATIVE_ARRAY_LAYOUT as ARRAY;
-    let record = guarded_array_record(stage, base, miss)?;
-    let object = stage.add_imm(record, ARRAY.object_offset as u64);
-    let inline = super::super::object::inline_storage(stage, object);
-    let backed = stage.not(inline);
-    stage.guard(backed, miss)?;
-    record_backing(stage, record, miss)
+    let edge = quench_facts::fact_edge::FactEdge::core_check_debt();
+    let array = super::super::proof::ArrayRecord::guard(stage, base, miss, &edge)?;
+    let header = array.plain_header(stage, miss, &edge)?;
+    Some(from_header(stage, array.record(), header))
 }
 
 /// The header of the indexed store of `base`: a direct array's among the array records
@@ -263,18 +270,19 @@ pub fn record_backing<S: ArenaStage>(
     miss: S::Miss,
 ) -> Option<Backing<S::Word>> {
     let header = array_header(stage, record, miss)?;
-    let length = stage.load_u32(
-        Region::Elements.mutable(),
-        header,
-        ELEMENT_RUN_LEN_OFFSET as i32,
-    );
-    let values = first_value(stage, header);
-    Some(Backing {
+    Some(from_header(stage, record, header))
+}
+
+#[inline(always)]
+fn from_header<S: Stage>(stage: &mut S, record: S::Word, header: S::Word) -> Backing<S::Word> {
+    let (values, length) = header_backing(stage, header);
+    Backing {
+        permission: std::marker::PhantomData,
         record,
         header,
         values,
         length,
-    })
+    }
 }
 
 /// The header of the array record at `record`'s element run: its object's payload word names it,
@@ -282,6 +290,14 @@ pub fn record_backing<S: ArenaStage>(
 /// facts) leaves at `miss`.
 #[inline(always)]
 pub(crate) fn array_header<S: ArenaStage>(stage: &mut S, record: S::Word, miss: S::Miss) -> Option<S::Word> {
+    let word = plain_run(stage, record, miss)?;
+    let run = id_of_bits::<_, ElementRuns>(stage, word);
+    Some(element_run(stage, run))
+}
+
+/// A span already holds the resolved values. Only the payload tag remains live.
+#[inline(always)]
+pub(super) fn plain_run<S: Stage>(stage: &mut S, record: S::Word, miss: S::Miss) -> Option<S::Word> {
     use crate::heap::NATIVE_ARRAY_LAYOUT as ARRAY;
     let word = stage.load_u64(
         Region::Payload.mutable(),
@@ -290,8 +306,7 @@ pub(crate) fn array_header<S: ArenaStage>(stage: &mut S, record: S::Word, miss: 
     );
     let plain = super::super::object::plain_payload(stage, word);
     stage.guard(plain, miss)?;
-    let run = id_of_bits::<_, ElementRuns>(stage, word);
-    Some(element_run(stage, run))
+    Some(word)
 }
 
 /// `flagged_backing` and `writable_backing` in one: the array's payload word is proved plain (no
@@ -303,29 +318,9 @@ pub(super) fn writable_array_backing<S: ArenaStage>(
     base: S::Word,
     miss: S::Miss,
 ) -> Option<Backing<S::Word>> {
-    let (record, header, length) = plain_array_parts(stage, base, miss)?;
-    owned(stage, header, miss)?;
-    let values = first_value(stage, header);
-    Some(Backing {
-        record,
-        header,
-        values,
-        length,
-    })
-}
-
-/// The owner proof of `writable_array_backing`: the backing's elements are owned by its array alone.
-/// The array's frozen bit is not read: a row that writes through this backing is installed under the
-/// proof of `Heap::holds_ordinary_elements`, which an edge that freezes the array retires.
-#[inline(always)]
-fn owned<S: Stage>(stage: &mut S, header: S::Word, miss: S::Miss) -> Option<()> {
-    let owners = stage.load_u32(
-        Region::Elements.mutable(),
-        header,
-        ELEMENT_RUN_OWNERS_OFFSET as i32,
-    );
-    let unique = stage.eq_imm(owners, 1u32);
-    stage.guard(unique, miss)
+    let backing = flagged_backing(stage, base, miss)?;
+    writable_backing(stage, backing, miss)?;
+    Some(backing)
 }
 
 /// The `length` of the direct array `base` as the int32 word it reads as: its dense backing's
@@ -338,28 +333,9 @@ pub fn array_length<S: ArenaStage>(
     base: S::Word,
     miss: S::Miss,
 ) -> Option<S::Word> {
-    let (_, _, length) = plain_array_parts(stage, base, miss)?;
+    let length = flagged_backing(stage, base, miss)?.length;
     // A narrow or double backing flags its length's top bits (capacities stay below them): the
     // count is the word without them, as the interpreter reads it.
     let length = stage.and_imm(length, u64::from(!crate::heap::LEN_FLAGS_MASK));
     super::super::value::length_value(stage, length, miss)
-}
-
-/// Prove the plain backing once and carry its flagged length with the header.
-#[inline(always)]
-fn plain_array_parts<S: ArenaStage>(
-    stage: &mut S,
-    base: S::Word,
-    miss: S::Miss,
-) -> Option<(S::Word, S::Word, S::Word)> {
-    let edge = quench_facts::fact_edge::FactEdge::core_check_debt();
-    let proved = super::super::proof::ArrayRecord::guard(stage, base, miss, &edge)?;
-    let (record, header) = (proved.record(), proved.plain_header(stage, miss, &edge)?);
-    // The length word keeps its flags: `prove_view` reads the backing's form from them.
-    let length = stage.load_u32(
-        Region::Elements.mutable(),
-        header,
-        ELEMENT_RUN_LEN_OFFSET as i32,
-    );
-    Some((record, header, length))
 }

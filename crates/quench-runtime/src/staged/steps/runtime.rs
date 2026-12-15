@@ -50,7 +50,7 @@ pub enum RowStep {
 /// The part of `step` opcode `op`'s row reaches.
 pub const fn row_step(op: Op) -> RowStep {
     match op.staged() {
-        Some(Decoder::Flow) => RowStep::Flow,
+        Some(Decoder::Flow | Decoder::CountedLoop) => RowStep::Flow,
         Some(Decoder::Local) => RowStep::Local,
         Some(Decoder::Names) | Some(Decoder::Proved) => RowStep::Names,
         Some(Decoder::Property) => match op {

@@ -9,6 +9,8 @@ use super::*;
 macro_rules! with_fused_chains {
     ($callback:ident) => {
         $callback!(
+            // The loop latch consumes the store's continuation, including the fuel edge.
+            [$crate::bytecode::Op::LoadConst as u16, $crate::bytecode::Op::SetIndex as u16, $crate::bytecode::Op::CountedLoopStep as u16, $crate::staged::NO_LINK],
             // A local or capture read, then a register comparison, then its branch. Subsumes the value
             // jump of `specialize_value_jumps` (`lane_value_jump`) after a read.
             [$crate::bytecode::Op::LoadLocalPlain as u16, $crate::bytecode::Op::Binary as u16, $crate::bytecode::Op::JumpFalse as u16, $crate::staged::NO_LINK],

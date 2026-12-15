@@ -200,7 +200,7 @@ fn kind_repr(
     operands: Option<Rep>,
     widened: bool,
 ) -> Option<Rep> {
-    if kind == Kind::Not || operands == Some(Rep::Tagged) {
+    if matches!(kind, Kind::Not | Kind::NotNullishOrFalse) || operands == Some(Rep::Tagged) {
         return Some(Rep::Tagged);
     }
     rounded_repr(kind, operands, widened).or_else(|| arithmetic_repr(kind, operands, widened))
@@ -476,3 +476,15 @@ pub fn ranked(
     ranked.into_iter().map(|(web, _)| web).collect()
 }
 
+/// The wider of two representations, where `None` is unseen and joins as nothing does (`Rep::join`).
+fn widest(a: Option<Rep>, b: Option<Rep>) -> Option<Rep> {
+    match (a, b) {
+        (Some(a), Some(b)) => Some(Rep::join(a, b)),
+        (rep, None) | (None, rep) => rep,
+    }
+}
+
+/// Whether a representation is seen and at least as wide as `bound`, by `Rep::numeric_rank`.
+fn at_least(operands: Option<Rep>, bound: Rep) -> bool {
+    operands.is_some_and(|rep| rep.numeric_rank() >= bound.numeric_rank())
+}

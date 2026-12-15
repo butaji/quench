@@ -126,7 +126,9 @@ done
 "$symbols" "$start/bin/quench" "$work/start.order" --sets "$start/profiles"/*.out
 "$symbols" "$start/bin/quench" "$work/interpreter.order" --sets "$start/profiles"/no-jit-*.out
 # The Lua start's code (between the Lua marks): every function a Lua start executes under --no-jit.
-printf 'print(1)\n' >"$start/hello.lua"
+# A single text argument streams bytes directly. Multiple arguments take
+# the conversion path. Keep both implementations in the startup span.
+cp tools/layout-corpus/hello.lua "$start/hello.lua"
 start_run hello.lua valgrind --tool=cachegrind --cache-sim=no --demangle=no --smc-check=all \
     --cachegrind-out-file="$start/lua.out" "$start/bin/quench" --no-jit 2>/dev/null
 "$symbols" "$start/bin/quench" "$work/lua.order" --sets "$start/lua.out"
@@ -150,7 +152,12 @@ only() { grep -vxFf "$2" "$1" || true; }
     echo quench_start_text_begin
     only "$work/start.names" "$work/interpreter.names" | { grep -vxFf "$work/lua.names" || true; }
     echo quench_interpreter_start_text_begin
-    only "$work/interpreter.names" "$work/lua.names"
+    # At the edge of the JS-only span, cluster paths also used after Lua
+    # startup. Both starts retain their contiguous spans, and the shared
+    # paths no longer bring unrelated JS bootstrap pages into the run.
+    only "$work/interpreter.names" "$work/lua.names" >"$work/js-only.names"
+    only "$work/js-only.names" "$work/lua-run.names"
+    grep -xFf "$work/lua-run.names" "$work/js-only.names" || true
     echo quench_lua_start_text_begin
     grep -xFf "$work/lua.names" "$work/start.names" || true
     echo quench_start_text_end

@@ -16,8 +16,7 @@ fn project(source: &str) -> Vec<Option<Solved>> {
         ..DecodeContext::of(&program)
     };
     let mut stage = Abstract::bare_host(&LuaHost::new("returns.lua", Vec::new()), "_G");
-    let mut entry = AbstractFrame::new(usize::from(program.function(0).registers), Slot::ANY);
-    entry.slots.fill(Slot::ANY);
+    let entry = AbstractFrame::entry(program.function(0), Slot::ANY);
     abstract_program::project(&mut stage, &program, context, (0, entry))
 }
 

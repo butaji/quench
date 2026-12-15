@@ -17,7 +17,7 @@ pub(crate) use native::CompiledScriptState;
 pub use native::{
     ArrayPrimordial, BufferStorage, BuiltinBrand, BuiltinData, CollectionContext,
     CollectionPreview, CompiledScript, CoroutineResume, CoroutineStatus, DescriptorFields,
-    DeserializerDelegate, Detach, ErrorSourcePosition, HostCallback, HostFunction,
+    DeserializerDelegate, Detach, ErrorSourcePosition, HostCallback, HostClosure, HostFunction,
     HostFunctionDescriptor, HostFunctionId, HostWeakRoot, IntactBuiltin, META_HOOK_COUNT, MetaHook,
     ModuleAcceptArguments, ModuleAcceptCallback, NativeArithmetic, NativeContext, PreparedScript,
     PromiseSnapshot, RootScopeMark, RootedIterator, SerializerDelegate, SourceStackFrame,

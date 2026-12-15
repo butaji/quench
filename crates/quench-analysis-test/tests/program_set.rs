@@ -2,6 +2,7 @@
 //! numbered globally, so the solve of one file's function over the set names that file's own ids.
 
 mod common;
+use quench_runtime::bytecode::Atom;
 
 use common::{compile, named};
 use quench_runtime::bytecode::Constant;
@@ -95,7 +96,7 @@ const STORE_SECOND: &str = "var p = 0; var o = {x: 1}; o.x = 2;";
 
 /// The global atoms of the field stores (`SetField`) of global function `global` of `set`, each decoded under the
 /// function's own file.
-fn stored_atoms(set: &ProgramSet<'_>, global: u32) -> Vec<u32> {
+fn stored_atoms(set: &ProgramSet<'_>, global: u32) -> Vec<Atom> {
     let context = set.context(global);
     set.instructions(global)
         .into_iter()
@@ -107,9 +108,9 @@ fn stored_atoms(set: &ProgramSet<'_>, global: u32) -> Vec<u32> {
 }
 
 /// The local atom of `name` in `program`.
-fn local_atom(program: &ResidualProgram, name: &str) -> u32 {
+fn local_atom(program: &ResidualProgram, name: &str) -> Atom {
     let atom = (0..program.atoms.len()).find(|&atom| program.atoms.get(atom) == Some(name));
-    atom.expect("the program names the atom") as u32
+    quench_runtime::bytecode::Atom::from_raw(u32::try_from(atom.expect("the program names the atom")).unwrap())
 }
 
 #[test]
@@ -117,9 +118,9 @@ fn each_file_of_a_set_stores_a_field_on_one_global_atom() {
     let (first, second) = (compile(STORE_FIRST), compile(STORE_SECOND));
     assert_ne!(local_atom(&first, "x"), local_atom(&second, "x"), "the files number x apart");
     let set = ProgramSet::new(vec![&first, &second]).expect("the files share a key rule");
-    let x = set.atom(0, local_atom(&first, "x"));
-    assert_eq!(set.atom(1, local_atom(&second, "x")), x, "both files name x by one global atom");
-    assert_eq!(&*set.names()[x as usize], "x");
+    let x = set.atom(0, local_atom(&first, "x").raw());
+    assert_eq!(set.atom(1, local_atom(&second, "x").raw()), x, "both files name x by one global atom");
+    assert_eq!(&*set.names()[x.index()], "x");
     assert!(stored_atoms(&set, set.global(0, 0)).contains(&x), "the first file stores x on the global atom");
     assert!(stored_atoms(&set, set.global(1, 0)).contains(&x), "the second file stores x on the global atom");
 }
@@ -149,7 +150,7 @@ fn each_file_of_a_set_names_a_shared_string_by_one_text_id_and_key_atom() {
     let objects = Objects::of(&set);
     let atom = objects.string_key(first_text).expect("k keys a property");
     assert_eq!(objects.string_key(second_text), Some(atom), "both files key k by one atom");
-    assert_eq!(&*set.names()[atom as usize], "k");
+    assert_eq!(&*set.names()[atom.index()], "k");
 }
 
 /// The module `source`, compiled as a file of its own.
@@ -163,7 +164,7 @@ fn root_slot(program: &ResidualProgram, name: &str) -> u16 {
     let position = root
         .local_atoms
         .iter()
-        .position(|&atom| program.atoms.get(atom as usize) == Some(name));
+        .position(|&atom| program.atoms.get(atom.index()) == Some(name));
     u16::try_from(position.expect("the module's root holds the local")).expect("the slot fits a u16")
 }
 
@@ -197,7 +198,7 @@ fn an_unlinked_import_is_its_own_binding() {
 }
 
 /// Every field has a place, as the storage gives it when the program compiles.
-fn every_field_placed(_: Site, _: u32) -> bool {
+fn every_field_placed(_: Site, _: Atom) -> bool {
     true
 }
 
@@ -210,7 +211,7 @@ fn a_module_body_record_of_a_second_file_is_static() {
     let body = set.global(1, 0);
     let placements: Vec<Placed> = plans(Some(&set), &stage, &solved, &every_field_placed)
         .iter()
-        .copied()
+        .map(Placed::mint)
         .filter(|plan| plan.origin().map(|(owner, _)| owner) == Some(body))
         .collect();
     assert!(

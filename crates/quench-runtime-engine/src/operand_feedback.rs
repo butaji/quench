@@ -128,6 +128,15 @@ pub(crate) const fn notes_number_operands(op: Op) -> bool {
 pub(crate) unsafe fn note_element(cx: *mut LaneContext, ip: Ip, element: OperandKinds, value: Value) {
     // SAFETY: the lane owns the VM and the feedback byte is in the region.
     let kinds = OperandKinds::of(unsafe { vm(cx) }.heap_reads(), value).join(element);
+    unsafe { note_element_kinds(cx, ip, kinds) };
+}
+
+/// Join an already classified element at the same site as a dynamic store.
+///
+/// # Safety
+/// As `note_element`. The kinds must describe the completed access.
+#[inline(always)]
+pub(crate) unsafe fn note_element_kinds(cx: *mut LaneContext, ip: Ip, kinds: OperandKinds) {
     // SAFETY: as the function's own.
     let cell = unsafe { feedback_cell(cx, ip) };
     if cell.get().contains(kinds) {

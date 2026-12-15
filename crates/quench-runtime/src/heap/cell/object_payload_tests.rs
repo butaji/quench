@@ -78,3 +78,18 @@ fn out_of_line_extras_keep_arena_storage_mode_and_integrity() {
     assert!(!object.properties(&extras).has_inline_property_storage());
     assert!(!object.is_extensible(&extras));
 }
+
+#[test]
+fn indexed_storage_follows_the_receiver_protocol() {
+    let mut extras = ExtrasArena::default();
+    let mut elements = ElementArena::default();
+    let mut arguments = Object::new(Value::NULL);
+    assert!(arguments.owns_indexed_store(&extras));
+    arguments.set_arguments_object(&mut extras, &mut elements);
+    assert!(arguments.owns_indexed_store(&extras));
+
+    let mut namespace = Object::new(Value::NULL);
+    namespace.set_module_namespace(&mut extras, &mut elements);
+    assert!(!namespace.owns_indexed_store(&extras));
+    assert!(!Object::proxy(Value::NULL).owns_indexed_store(&extras));
+}

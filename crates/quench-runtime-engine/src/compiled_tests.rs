@@ -30,7 +30,7 @@ fn semantic_program(program: ResidualProgram) -> Vm {
     vm.initialize_for_snapshot(&program).unwrap();
     let program = vm.programs.get(ProgramId::MAIN).unwrap();
     let body = program.function(0);
-    let mut frame = Box::new(Frame::empty(ProgramId::MAIN, 0, 0));
+    let mut frame = Box::new(Frame::empty(ProgramId::MAIN, 0, Default::default()));
     frame
         .registers
         .resize(usize::from(body.registers), Value::UNDEFINED);

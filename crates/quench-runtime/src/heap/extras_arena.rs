@@ -200,7 +200,7 @@ impl ExtrasArena {
     }
 
     /// The records' base address, fixed for the arena's life: the base staged code adds `id * RECORD_SIZE` to.
-    #[inline]
+    #[inline(always)]
     pub(crate) fn records_base(&self) -> *const ExtrasRecord {
         self.records.base_ptr()
     }

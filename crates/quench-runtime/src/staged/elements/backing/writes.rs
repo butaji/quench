@@ -60,24 +60,62 @@ fn extras_of_record<S: ArenaStage>(stage: &mut S, record: S::Word, miss: S::Miss
 /// ordinary-elements proof (`Heap::holds_ordinary_elements`, `space::INTEGRITY`), which every edge
 /// that breaks those bits retires. `None` leaves at `miss`.
 #[inline(always)]
-pub fn writable_backing<S: ArenaStage>(
+pub fn writable_backing<S: Stage>(
     stage: &mut S,
     backing: Backing<S::Word>,
     miss: S::Miss,
 ) -> Option<()> {
+    unshared_header(stage, backing.header, miss).map(|_| ())
+}
+
+/// `writable_backing` of an array that is also extensible, which a change of its length
+/// (`push`, `pop`) needs: `Object::holds_ordinary_elements`' integrity bits are all clear.
+#[inline(always)]
+pub(crate) fn resizable_backing<S: ArenaStage>(
+    stage: &mut S,
+    backing: Backing<S::Word>,
+    miss: S::Miss,
+) -> Option<Backing<S::Word, Resizable>> {
+    use crate::heap::NATIVE_ARRAY_LAYOUT as ARRAY;
+    unbarred_backing(stage, backing, ARRAY.integrity_mask, miss)?;
+    Some(Backing {
+        permission: std::marker::PhantomData,
+        record: backing.record,
+        header: backing.header,
+        values: backing.values,
+        length: backing.length,
+    })
+}
+
+/// The private backing constructor already proved a plain payload. Ownership
+/// and the requested integrity bits are the only remaining obligations.
+#[inline(always)]
+fn unbarred_backing<S: ArenaStage>(
+    stage: &mut S,
+    backing: Backing<S::Word>,
+    barred: u32,
+    miss: S::Miss,
+) -> Option<()> {
+    unshared_header(stage, backing.header, miss)?;
+    unbarred_record(stage, backing.record, barred, miss)
+}
+
+#[inline(always)]
+pub(in super::super) fn unbarred_record<S: ArenaStage>(
+    stage: &mut S,
+    record: S::Word,
+    barred: u32,
+    miss: S::Miss,
+) -> Option<()> {
     use crate::heap::{NATIVE_ARRAY_LAYOUT as ARRAY, NATIVE_OBJECT_LAYOUT as OBJECT};
-    let owners = stage.load_u32(
-        Region::Elements.mutable(),
-        backing.header,
-        ELEMENT_RUN_OWNERS_OFFSET as i32,
+    let object = stage.add_imm(record, ARRAY.object_offset as u64);
+    let meta = crate::staged::object::header_u32(
+        stage,
+        Region::ShapeWord.mutable(),
+        object,
+        OBJECT.meta_offset,
     );
-    let unique = stage.eq_imm(owners, 1u32);
-    stage.guard(unique, miss)?;
-    let payload = stage.load_u64(
-        Region::Payload.mutable(),
-        backing.record,
-        (ARRAY.object_offset + OBJECT.payload_offset) as i32,
-    );
-    let plain = crate::staged::object::plain_payload(stage, payload);
-    stage.guard(plain, miss)
+    let held = stage.and_imm(meta, u64::from(barred));
+    let clear = stage.eq_imm(held, 0u32);
+    stage.guard(clear, miss)
 }

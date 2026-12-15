@@ -31,7 +31,7 @@ impl Vm {
         let PropertyKey::String(atom) = key else {
             return None;
         };
-        if !self.atom_class(atom).contains(AtomClass::ARRAY_INDEX) {
+        if !self.is_array_index_atom(atom) {
             return None;
         }
         let length = self.string_wrapper_length(object)?;

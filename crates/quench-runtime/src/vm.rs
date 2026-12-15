@@ -442,7 +442,7 @@ pub struct Vm {
         std::cell::RefCell<Vec<(ProgramId, u32, crate::staged::lifetime::PlacementColumns)>>,
     /// The object records of the live activations' `ActivationFrame` allocations, in allocation order; an
     /// activation frees those above its mark on return or unwind (`leave_region`).
-    pub(crate) region_records: Vec<u32>,
+    pub(crate) region_records: placements::RegionRecords,
     /// The realm's intrinsics as the host bootstrap left them (`seal_startup_intrinsics`).
     startup_intrinsics: startup_intrinsics::StartupIntrinsics,
     /// Dynamic scope state: `with` objects and what lane reads of names past an eval rely on.

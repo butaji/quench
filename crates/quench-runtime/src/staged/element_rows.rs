@@ -218,7 +218,6 @@ fn read<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
                 let (view, index) = span_access(stage, view, word);
                 return read_element(stage, view, index, miss);
             }
-            // A frame that keeps no views reads the element of any backing in place.
             None if frame.reads_any_backing() => {
                 return read_any_backing(stage, frame, object, key, miss);
             }

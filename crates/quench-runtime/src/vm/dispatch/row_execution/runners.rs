@@ -81,9 +81,7 @@ impl Vm {
         };
         if jump {
             *pc = edge.target as usize;
-            self.frames[f].pc = *pc;
-            self.frames[f].pc_is_resume = false;
-            self.maybe_collect(p);
+            self.collect_at_target(p, f, *pc);
         }
         Ok(())
     }

@@ -214,6 +214,17 @@ impl ArrayStorageProofs {
         (values, Bound::new(length, false), origin)
     }
 
+    /// An in-place append can leave a valid prefix shorter than the live run.
+    /// On a miss, let the next access bind the current length. Keep a settled
+    /// decline until a structural change retires it.
+    #[inline]
+    pub fn forget_prefix(&mut self, register: u16) {
+        let bound = &mut self.bounds[Self::slot(register)];
+        if bound.admits(false) {
+            *bound = Bound::EMPTY;
+        }
+    }
+
     /// Proves nothing, until the next `prove`.
     #[inline]
     pub fn retire(&mut self) {

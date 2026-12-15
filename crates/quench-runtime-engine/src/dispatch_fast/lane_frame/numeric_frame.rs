@@ -128,22 +128,31 @@ macro_rules! lane_arith_frame {
                 operand: Operand,
                 _miss: (),
             ) -> Option<Int32<u64>> {
-                let edge = FactEdge::at(EdgeEvent::Miss);
-                // A register no accumulator stands for: its tag half-word tested in memory
-                // (`Registers::int`), not the whole word loaded and masked.
-                if ACC == ACC_NONE
-                    && let Some(register) = operand.register_index()
-                {
-                    if self.operands_int() {
-                        return Some(Int32::by_fact(quench_edge::Held::pinned(
-                            u64::from(self.registers.get(register).to_bits() as u32),
-                            quench_edge::Pinned::int32(),
-                        ))); // The operand form fixed int32 homes.
-                    }
-                    return self.registers.int(register, &edge); // The staged guard, lowered to the register's two dwords.
+                if let Some(register) = operand.register_index() {
+                    return self.int_register(stage, register, ());
                 }
-                let word = self.operand_word(stage, operand)?;
-                Int32::checked(Value::from_bits(word), &edge)
+                Int32::checked(self.reads.word(operand)?, &FactEdge::at(EdgeEvent::Miss))
+            }
+
+            #[inline(always)]
+            fn int_register(
+                &mut self,
+                stage: &mut Concrete<Arenas>,
+                register: Register,
+                _miss: (),
+            ) -> Option<Int32<u64>> {
+                let edge = FactEdge::at(EdgeEvent::Miss);
+                if ACC != ACC_NONE {
+                    return Int32::checked(Value::from_bits(self.read(stage, register)), &edge);
+                }
+                if self.operands_int() {
+                    return Some(Int32::by_fact(quench_edge::Held::pinned(
+                        u64::from(self.registers.get(register).to_bits() as u32),
+                        quench_edge::Pinned::int32(),
+                    )));
+                }
+                // A tagged register's guard can test the tag half directly in memory.
+                self.registers.int(register, &edge)
             }
 
             /// The program constant a constant operand names (`Reads::word`), which the numeric stage folds.

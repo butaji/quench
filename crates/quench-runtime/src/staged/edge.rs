@@ -16,3 +16,42 @@ pub enum Edge {
     /// the jump record `k` places after the table record.
     Entry(u32),
 }
+
+/// What a jump commits before it selects a successor. A register-writing
+/// edge cannot be replayed once its row has run.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum JumpEffect {
+    ControlOnly,
+    WritesRegisters,
+}
+
+#[cfg(not(stencil_build))]
+impl JumpEffect {
+    /// Derive the effect at specialization time from the operand schema.
+    pub const fn of(op: crate::bytecode::Op) -> Self {
+        use crate::bytecode::{FieldLayout, InstructionField};
+        let a = op.field_layout(InstructionField::A);
+        if a.writes_register()
+            || matches!(a, FieldLayout::ResultRegister | FieldLayout::LoopWindowBase)
+        {
+            Self::WritesRegisters
+        } else {
+            Self::ControlOnly
+        }
+    }
+}
+
+#[test]
+fn jump_effect_follows_the_operand_schema_across_frontends() {
+    use crate::bytecode::Op;
+    for op in [
+        Op::CountedLoopPrep,
+        Op::CountedLoopStep,
+        Op::WasmI32AddImmediateJumpNonZero,
+    ] {
+        assert_eq!(JumpEffect::of(op), JumpEffect::WritesRegisters);
+    }
+    for op in [Op::Jump, Op::JumpFalse, Op::JumpTrue] {
+        assert_eq!(JumpEffect::of(op), JumpEffect::ControlOnly);
+    }
+}

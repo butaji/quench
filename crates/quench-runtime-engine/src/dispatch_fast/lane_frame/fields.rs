@@ -298,6 +298,7 @@ impl<const OP: u16, const FLAG: u8> LaneFields<'_, OP, FLAG> {
         use quench_runtime::staged::{DecodeContext, Fields};
         static_cases! { Self::OPCODE.staged();
             Some(D::Flow) => Operation::decode_flow(self, DecodeContext::EMPTY),
+            Some(D::CountedLoop) => Operation::decode(self.wide(), DecodeContext::EMPTY),
             Some(D::Local) => Operation::decode_local(self.wide()),
             Some(D::Value) => Operation::decode_value(self.wide()),
             Some(D::Generic) => Operation::decode_generic(self.wide()),

@@ -34,6 +34,7 @@ pub(crate) fn first_value<S: Stage>(stage: &mut S, header: S::Word) -> S::Word {
 
 /// The byte offset from a run's first value to its header field at `field` (an `ELEMENT_RUN_*_OFFSET`):
 /// the header sits `ELEMENT_RUN_HEADER_BYTES` before its values.
+#[inline(always)]
 pub(crate) const fn from_values(field: usize) -> i32 {
     field as i32 - ELEMENT_RUN_HEADER_BYTES as i32
 }

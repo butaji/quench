@@ -30,6 +30,7 @@ struct Head {
     r: Registers,
     view: Carried,
     mode: u64,
+    first: Ip,
 }
 
 /// Where a fused record's run leaves: on at the record `ip` with `carried`, as a resumed jump, or at a leaf's miss
@@ -65,6 +66,9 @@ fn run_seq<S: Seq, const FAMILY: u8, const BACKWARD: bool>(head: &Head, ip: Ip) 
 fn value_leaf<const L: u16, const FAMILY: u8>(head: &Head, ip: Ip, raw: u64) -> Result<(), Handler> {
     // SAFETY: the record `ip` of the running view (the install checked the record count).
     let i = unsafe { &*ip };
+    if const { quench_runtime::staged::element_write_family(LaneFields::<L>::OPCODE) } {
+        return span_store::<L, false>(head.cx, head.r, ip, i, head.view, stored_kind(head, ip));
+    }
     if LaneFields::<L>::FLAG_ROLE {
         if i.imm() != 0 {
             value_at::<L, FLAG_SET>(head, ip, raw)
@@ -94,7 +98,7 @@ fn value_at<const L: u16, const FLAG: u8>(head: &Head, ip: Ip, raw: u64) -> Resu
     match step_row::<L, _>(&mut stage, &mut frame, operation) {
         Step::Value(value) => {
             if const { !quench_runtime::staged::row_writes_result(LaneFields::<L>::OPCODE) }
-                && head.mode & quench_runtime::staged::MODE_DEAD_FIRST == 0
+                && (ip != head.first || head.mode & quench_runtime::staged::MODE_DEAD_FIRST == 0)
             {
                 head.r.set(Register::from_raw(i.a), raw_word(raw_result, value));
             }
@@ -124,6 +128,12 @@ impl<const L: u16> Seq for Last<L> {
         }
         // SAFETY: as `value_leaf`.
         let i = unsafe { &*ip };
+        if const { quench_runtime::staged::element_write_family(LaneFields::<L>::OPCODE) } {
+            return match span_store::<L, false>(head.cx, head.r, ip, i, head.view, stored_kind(head, ip)) {
+                Ok(()) => SeqFlow::Next(following(ip), head.view),
+                Err(miss) => SeqFlow::Miss(miss, ip),
+            };
+        }
         if LaneFields::<L>::FLAG_ROLE {
             if i.imm() != 0 {
                 last_at::<L, FLAG_SET>(head, ip)
@@ -153,28 +163,12 @@ fn last_jump<const L: u16, const BACKWARD: bool>(head: &Head, ip: Ip) -> SeqFlow
     } else {
         head.mode & quench_runtime::staged::MODE_BACKWARD != 0
     };
-    let carried = if const { LaneFields::<L>::RESULT_A } { Carried::past_result(head.view) } else { head.view };
-    let mut frame = row_frame::<L, ACC_NONE, FLAG_UNREAD>(head.cx, head.r, ip, i, head.view);
-    match step_row::<L, _>(&mut stage, &mut frame, operation) {
-        Step::Control(LaneControl::Edge(Edge::Target)) => {
-            SeqFlow::Resumed(crate::dispatch_fast::take_jump(head.cx, head.r, ip, backward, carried, None))
-        }
-        Step::Control(LaneControl::Edge(Edge::Entry(k))) => SeqFlow::Resumed(crate::dispatch_fast::take_jump(
-            head.cx,
-            head.r,
-            unsafe { ip.add(1 + k as usize) },
-            backward,
-            carried,
-            None,
-        )),
-        Step::Control(LaneControl::Edge(Edge::Leave)) => unreachable!("a jump leaves no lane run"),
-        Step::Control(LaneControl::Resumed(_) | LaneControl::Suspend(_) | LaneControl::Edge(Edge::Transfer)) => {
-            unreachable!("a jump transfers no control")
-        }
-        Step::Control(LaneControl::Edge(Edge::Following)) | Step::Value(_) => {
-            SeqFlow::Next(following(ip), carried)
-        }
-        Step::Unresolved => SeqFlow::Miss(
+    match project_jump::<L>(head.cx, head.r, ip, backward, head.view, || {
+        let mut frame = row_frame::<L, ACC_NONE, FLAG_UNREAD>(head.cx, head.r, ip, i, head.view);
+        step_row::<L, _>(&mut stage, &mut frame, operation)
+    }) {
+        Some(resumed) => SeqFlow::Resumed(resumed),
+        None => SeqFlow::Miss(
             if backward {
                 jump_row_miss::<true>(LaneFields::<L>::OPCODE)
             } else {
@@ -227,9 +221,20 @@ sharded_handler! { view_handler, fused_rows_shards, fused_rows_handler, [A, B];
     /// `MODE_RAW_OUT`).
     #[inline(never)]
     pub(crate) fn fused_rows<A: u16, B: u16, BACKWARD: bool, FAMILY: u8>(cx, r, ip, i, view) {
-        let head = Head { cx: row_context::<A>(cx), r, view, mode: i.mode };
+        let head = Head { cx: row_context::<A>(cx), r, view, mode: i.mode, first: ip };
         match run_seq::<Then<A, Last<B>>, FAMILY, BACKWARD>(&head, ip) {
-            SeqFlow::Next(ip, carried) => next!(head.cx, r, ip, carried),
+            SeqFlow::Next(next, carried) => {
+                if const { quench_runtime::staged::loads_constant(LaneFields::<A>::OPCODE)
+                    && quench_runtime::staged::element_write_family(LaneFields::<B>::OPCODE) }
+                {
+                    let store_ip = following(ip);
+                    // SAFETY: the installer owns the packed plan and the second record.
+                    if let Some(plan) = unsafe { quench_runtime::staged::affine_store::AffineStore::installed(head.mode) } {
+                        affine_store::<B>(head.cx, r, store_ip, unsafe { &*store_ip }, carried, plan);
+                    }
+                }
+                next!(head.cx, r, next, carried)
+            },
             SeqFlow::Resumed(resumed) => resume!(head.cx, resumed),
             SeqFlow::Miss(handler, ip) => sibling!(handler, r, ip, view),
         }
@@ -245,17 +250,85 @@ sharded_handler! { view_handler, chain_rows_shards, chain_rows_handler, [L0, L1,
     /// double result raw, which the next link reads as its operand or key.
     #[inline(never)]
     pub(crate) fn chain_rows<L0: u16, L1: u16, L2: u16, L3: u16, FAMILY: u8>(cx, r, ip, i, view) {
-        let head = Head { cx: row_context::<L0>(cx), r, view, mode: i.mode };
-        let flow = if const { L3 == quench_runtime::staged::NO_LINK } {
-            run_seq::<Then<L0, Then<L1, Last<L2>>>, FAMILY, false>(&head, ip)
-        } else {
-            run_seq::<Then<L0, Then<L1, Then<L2, Last<L3>>>>, FAMILY, false>(&head, ip)
-        };
-        match flow {
-            SeqFlow::Next(ip, carried) => next!(head.cx, r, ip, carried),
-            SeqFlow::Resumed(resumed) => resume!(head.cx, resumed),
-            SeqFlow::Miss(handler, ip) => sibling!(handler, r, ip, view),
+        let cx = row_context::<L0>(cx);
+        let mut head = Head { cx, r, view, mode: i.mode, first: ip };
+        loop {
+            let flow = if const { L3 == quench_runtime::staged::NO_LINK } {
+                run_seq::<Then<L0, Then<L1, Last<L2>>>, FAMILY, false>(&head, ip)
+            } else {
+                run_seq::<Then<L0, Then<L1, Then<L2, Last<L3>>>>, FAMILY, false>(&head, ip)
+            };
+            match flow {
+                SeqFlow::Resumed(Resumed::At(registers, target, carried)) if target == ip => {
+                    if const { L3 == quench_runtime::staged::NO_LINK
+                        && quench_runtime::staged::loads_constant(LaneFields::<L0>::OPCODE)
+                        && quench_runtime::staged::element_write_family(LaneFields::<L1>::OPCODE) }
+                    {
+                        let jump = following(following(ip));
+                        // SAFETY: the chain's three-link install validated every record.
+                        if let Some(operation) = LaneFields::<L2>(unsafe { &*jump }).decode() {
+                            repeat_store::<L0, L1>(cx, registers, ip, carried, operation);
+                        }
+                    }
+                    head.r = registers;
+                    head.view = carried;
+                }
+                SeqFlow::Next(next, carried) => next!(cx, head.r, next, carried),
+                SeqFlow::Resumed(resumed) => resume!(cx, resumed),
+                SeqFlow::Miss(handler, miss) => sibling!(handler, head.r, miss, head.view),
+            }
         }
+    }
+}
+
+/// The second link can inherit the first link's literal classification.
+#[inline(always)]
+fn stored_kind(head: &Head, ip: Ip) -> Option<crate::dispatch_fast::operand_feedback::OperandKinds> {
+    if ip == following(head.first) { passes::stored_kind(head.mode) } else { None }
+}
+
+/// Project the store's repeated continuation through the ordinary frame.
+#[inline]
+fn affine_store<const STORE: u16>(
+    cx: *mut LaneContext,
+    r: Registers,
+    ip: Ip,
+    i: &LaneInstruction,
+    view: Carried,
+    plan: quench_runtime::staged::affine_store::AffineStore,
+) {
+    let Some(write) = LaneFields::<STORE>(i).decode() else { return };
+    let mut frame = row_frame::<STORE, ACC_NONE, FLAG_SET>(cx, r, ip, i, view);
+    let mut stage = read_stage(cx);
+    let constant = |op: Operand| operand_value_in_lane(cx, r, op.0)?.as_int();
+    // SAFETY: the active lane has exclusive access through the whole prefix.
+    let fuel = unsafe { (*cx).fuel };
+    if let Some(spent) = plan.repeat(&mut stage, &mut frame, write, constant, fuel) {
+        unsafe { (*cx).fuel = fuel - spent };
+    }
+}
+
+/// The first traversal already published feedback and proved this exact
+/// backedge. A batch only spends available fuel. The ordinary jump keeps
+/// responsibility for the next safepoint and every exit.
+#[inline]
+fn repeat_store<const LOAD: u16, const STORE: u16>(
+    cx: *mut LaneContext,
+    r: Registers,
+    head: Ip,
+    view: Carried,
+    jump: Operation<u64, ()>,
+) {
+    let ip = following(head);
+    // SAFETY: a three-link chain owns both records and this lane's credit.
+    let (load, store, fuel) = unsafe { (&*head, &*ip, (*cx).fuel) };
+    let Some(load) = LaneFields::<LOAD>(load).decode() else { return };
+    let Some(write) = LaneFields::<STORE>(store).decode() else { return };
+    let mut frame = row_frame::<STORE, ACC_NONE, FLAG_SET>(cx, r, ip, store, view);
+    let mut stage = read_stage(cx);
+    if let Some(spent) = jump.repeat_store(&mut stage, &mut frame, [load, write], fuel) {
+        // SAFETY: no calls or safepoints inside the proved prefix.
+        unsafe { (*cx).fuel = fuel - spent };
     }
 }
 

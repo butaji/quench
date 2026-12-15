@@ -183,7 +183,8 @@ pub use binary_class::BinaryClass;
 mod operator_plan;
 pub use operator_plan::{BinaryProbe, RelationProbe, binary_probes, is_relation, relation_probes};
 mod edge;
-pub use edge::Edge;
+pub use edge::{Edge, JumpEffect};
+pub use quench_facts::fact_edge::{EdgeEvent, FactEdge};
 
 mod captures;
 pub mod compare;
@@ -361,6 +362,8 @@ pub mod wasm_float;
 pub(crate) mod wasm_int;
 pub(crate) mod wasm_jump;
 pub(crate) mod counted_loop;
+#[cfg(not(stencil_build))]
+pub mod affine_store;
 pub use counted_loop::{CountedLoop, LoopPhase, LoopWindow};
 pub(crate) mod wasm_state;
 pub(crate) use wasm_jump::BranchTable;

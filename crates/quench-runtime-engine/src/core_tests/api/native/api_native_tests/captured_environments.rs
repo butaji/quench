@@ -158,3 +158,41 @@ function dropSites(){sites=null}
         }
     }
 }
+
+fn tuple_capture_host() -> TestHost {
+    use quench_runtime::HostClosure;
+    const READ: HostClosure<3> = HostClosure::new(HostFunctionId(0));
+
+    fn read(cx: &mut NativeContext<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+        cx.collect()?;
+        let [object, flag, key] = READ.captures(cx)?;
+        assert!(cx.truthy_rooted(flag)?);
+        assert!(HostClosure::<2>::new(HostFunctionId(0)).captures(cx).is_err());
+        assert!(HostClosure::<3>::new(HostFunctionId(1)).captures(cx).is_err());
+        cx.get_property_rooted(object, key)
+    }
+
+    TestHost::default()
+        .with_natives(quench_runtime::host_functions![method "read" (0) => read])
+        .with_install(|cx| {
+            let object = cx.object_rooted()?;
+            let key = cx.string_rooted("answer");
+            let answer = cx.number(42.0);
+            cx.set_property_rooted(object, key, answer, object)?;
+            let flag = cx.boolean(true);
+            let function = READ.bind(cx, [object, flag, key])?;
+            let global = cx.global_root()?;
+            let name = cx.string_rooted("read");
+            cx.set_property_rooted(global, name, function, global)?;
+            Ok(())
+        })
+}
+
+#[test]
+fn host_captures_survive_collection_and_preserve_callability() {
+    let program = Engine::specialize(
+        "if (read() !== 42) throw 1; try { new read(); throw 2 } catch (e) { if (!(e instanceof TypeError)) throw e }",
+        "host-captures.js",
+    ).unwrap();
+    Runtime::new(tuple_capture_host()).execute(&program).unwrap();
+}

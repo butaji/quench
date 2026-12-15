@@ -6,26 +6,30 @@ use super::*;
 use quench_edge::ShapeId;
 
 impl Vm {
+    /// An index is always classified at registration. Asking only about
+    /// indices never forces a numeric parse of an unrelated name.
+    #[inline(always)]
+    pub(in crate::vm) fn is_array_index_atom(&self, atom: Atom) -> bool {
+        self.atom.classes[atom.index()]
+            .get()
+            .is_some_and(|class| class.contains(AtomClass::ARRAY_INDEX))
+    }
+
     /// Name-derived property classes, computed from the atom text once per atom.
     #[inline(always)]
     pub fn atom_class(&self, atom: Atom) -> AtomClass {
-        let known = AtomClass(self.atom.classes[atom.index()].get());
-        if known.contains(AtomClass::DERIVED) {
-            return known;
-        }
-        self.derive_atom_class(atom)
+        self.atom.classes[atom.index()]
+            .get()
+            .unwrap_or_else(|| self.derive_atom_class(atom))
     }
 
     #[cold]
     #[inline(never)]
     fn derive_atom_class(&self, atom: Atom) -> AtomClass {
         let name = self.atom_name(atom);
-        let mut bits = AtomClass::DERIVED;
+        let mut bits = 0;
         if name.starts_with(PRIVATE_NAME_PREFIX) {
             bits |= AtomClass::PRIVATE;
-        }
-        if super::super::object_static::array_index(name).is_some() {
-            bits |= AtomClass::ARRAY_INDEX;
         }
         if !matches!(
             Self::typed_array_index_key(name),
@@ -48,8 +52,9 @@ impl Vm {
         if name.contains(crate::bytecode::SELF_BINDING_MARKER) {
             bits |= AtomClass::SELF_BINDING;
         }
-        self.atom.classes[atom.index()].set(bits);
-        AtomClass(bits)
+        let class = AtomClass::from_bits(bits);
+        self.atom.classes[atom.index()].set(Some(class));
+        class
     }
 
     #[inline(always)]
@@ -79,6 +84,9 @@ impl Vm {
                 .shape_lookup_index(shape)
                 .slot(key)
                 .map(SlotIndex::from_word);
+        }
+        if self.shape.transitions.excludes_chain_key(key) {
+            return None;
         }
         if let Some(slot) = self.shape.slot_memo.get(shape, key) {
             return slot.map(SlotIndex::from_word);
@@ -239,6 +247,15 @@ impl Vm {
             Value::UNDEFINED
         }
     }
+    /// Only an undefined data slot can be a retained nil. A raw read
+    /// masks accessors as undefined, including still-pending host members.
+    pub(in crate::vm) fn retained_nil_slot(&self, data: &Object, slot: SlotIndex) -> bool {
+        self.heap.property_get(data, slot.index()).is_some_and(Value::is_undefined)
+            && self.shape_slot_attributes(data.shape(), slot)
+                .and_then(ShapeAttributes::data)
+                .is_some()
+    }
+
     /// `object`'s data value at `slot`, as a raw read sees it: `undefined` for an accessor,
     /// whose slot holds its getter or nothing.
     pub(in crate::vm) fn slot_data_value(&self, object: &Object, slot: SlotIndex) -> Option<Value> {

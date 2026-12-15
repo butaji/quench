@@ -154,6 +154,15 @@ pub struct HostExecutionContext(pub u64);
 
 pub use interface::{CallbackSurface, Host, HostIntrinsic, HostProfile};
 
+/// Process memory policy for hosts using the default collection hook.
+/// An embedding that supplies its own hook retains full control.
+static DEFAULT_COLLECTION: std::sync::OnceLock<fn()> = std::sync::OnceLock::new();
+
+/// Install the default action once, before starting the first runtime.
+pub fn set_default_collection_boundary(action: fn()) {
+    let _ = DEFAULT_COLLECTION.set(action);
+}
+
 /// The host's associated functions, taken once when the VM is built for a host type, so the
 /// VM itself names no host type: every row and native in `quench-runtime` is compiled once,
 /// and only these boundary calls go through a pointer.

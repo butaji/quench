@@ -9,7 +9,7 @@
 //! prototype chain holding no index, which is a dependency, not a per-call test.
 
 use super::elements::{
-    Backing, append_element, array_backing, from_values, other, recount, writable_backing,
+    Backing, append_at_end, array_backing, from_values, other, recount, resizable_backing,
 };
 use crate::heap::{ELEMENT_RUN_LEN_OFFSET, ELEMENT_RUN_OTHERS_OFFSET};
 use super::math::FloatUnary;
@@ -161,16 +161,19 @@ pub fn array_push_one<S: ArenaStage>(
     value: S::Word,
     miss: S::Miss,
 ) -> Option<S::Word> {
-    writable_backing(stage, backing, miss)?;
+    let backing = resizable_backing(stage, backing, miss)?;
     let past = stage.ugt_imm(backing.length, PUSH_FROM_MAX);
     let within = stage.not(past);
     stage.guard(within, miss)?;
-    let grown = append_element(
+    let flagged = stage.load_u32(
+        Region::Elements.mutable(), backing.values, from_values(ELEMENT_RUN_LEN_OFFSET),
+    );
+    let grown = append_at_end(
         stage,
         backing.values,
         backing.length,
+        flagged,
         room,
-        backing.length,
         value,
         miss,
     )?;
@@ -254,7 +257,7 @@ pub fn array_pop<S: ArenaStage>(
     backing: Backing<S::Word>,
     miss: S::Miss,
 ) -> Option<S::Word> {
-    writable_backing(stage, backing, miss)?;
+    let backing = resizable_backing(stage, backing, miss)?;
     pop_last(stage, backing.values, backing.length, miss)
 }
 

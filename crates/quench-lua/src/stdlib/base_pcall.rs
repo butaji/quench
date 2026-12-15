@@ -2,7 +2,7 @@
 
 use crate::compiler::{Helper, compile_chunk};
 use quench_runtime::bytecode::{
-    Atom, CallResult, CodeBuffer, FunctionDraft, GlobalBody, Handler, KeyRule, ProgramBuilder,
+    Atom, CallResult, CodeBuffer, FunctionDraft, GlobalBody, Handler, ProgramBuilder,
     Register, ThrownValueSlot, Window,
 };
 use quench_runtime::bytecode::{Emit as _, Operations as _};
@@ -12,23 +12,6 @@ pub(crate) const GLOBAL_BODIES: &[GlobalBody] = &[
     GlobalBody { name: "pcall", draft: pcall },
     GlobalBody { name: "xpcall", draft: xpcall },
 ];
-
-/// Install capture-free protected calls directly as program entries.
-pub(crate) fn install_yieldable_pcall_xpcall(
-    cx: &mut NativeContext<'_>,
-    globals: RootId,
-) -> Result<(), RootedError> {
-    for binding in GLOBAL_BODIES {
-        let mut builder = ProgramBuilder::new(KeyRule::TypedValue, format!("=({})", binding.name));
-        let mut draft = (binding.draft)(&mut builder);
-        draft.parent = None;
-        builder.add_function(draft);
-        let closure = cx.instantiate_program(builder.build_validated().map_err(RootedError::host)?)?;
-        let key = cx.string_rooted(binding.name);
-        cx.raw_set(globals, key, closure)?;
-    }
-    Ok(())
-}
 
 pub(super) fn ipairs_next(cx: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     let ipairs_src = br#"

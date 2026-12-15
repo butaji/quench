@@ -272,7 +272,7 @@ macro_rules! util {
     }
     family crate::modules::util_lazy_shared_vm {
         method "utilDefineLazyProperties" (0) => define_lazy_properties,
-        method "utilLazyPropertyInitialize" (0) => initialize_lazy_property,
+        method "utilLazyPropertyInitialize" (0) => initialize_lazy_export,
     }
     family crate::modules::serdes_shared_vm {
         method "serdesSerializer" (0) => serializer,

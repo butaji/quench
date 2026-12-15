@@ -15,7 +15,7 @@ impl Vm {
         let next = self.shape_ids.mint();
         let child = self.grown_shape(parent, transition, storage_len);
         debug_assert_eq!(next.index(), self.shapes.len());
-        self.shapes.push(child);
+        self.shape.transitions.append(&mut self.shapes, child);
         let parent_length = self.shapes[parent.index()].storage_len();
         self.heap
             .register_property_shape(next, storage_len, Some((parent, parent_length)));
@@ -224,7 +224,7 @@ impl Vm {
         let (length, index) = match key {
             PropertyKey::String(atom) => (
                 atom == self.atom.length,
-                self.atom_class(atom).contains(AtomClass::ARRAY_INDEX),
+                self.is_array_index_atom(atom),
             ),
             _ => (false, false),
         };

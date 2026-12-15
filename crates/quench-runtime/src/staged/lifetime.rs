@@ -345,6 +345,21 @@ impl Clone for PlacementColumns {
 }
 
 impl PlacementColumns {
+    /// Interpreter activation records are retired directly. Unlike AOT's
+    /// stack slots, they cannot contain references the collector must trace.
+    pub(super) fn for_interpreter(stage: &Abstract, solved: &[Option<Solved>]) -> Self {
+        let pool = plans(None, stage, solved, &|_, _| false);
+        let proofs: Vec<_> = pool.iter().map(|proof| {
+            let site = proof.site();
+            if interpreter_fields_immediate(stage, site) {
+                proof.mint()
+            } else {
+                Placed::Heap(Proof::new(site, proof.origin()))
+            }
+        }).collect();
+        Self::from_plans(stage, &proofs)
+    }
+
     /// The columns of `plans`, each site placed by its `Position::Allocation(owner, pc)`. A `Heap` site is absent. Two
     /// sites at one pc whose proofs disagree are both dropped, so that pc is absent too.
     pub fn from_plans(stage: &Abstract, plans: &[Placed]) -> Self {
@@ -377,6 +392,15 @@ impl PlacementColumns {
             .ok()
             .map(|index| &entries[index].1)
     }
+}
+
+fn interpreter_fields_immediate(stage: &Abstract, site: Site) -> bool {
+    stage
+        .objects
+        .fields(site)
+        .all(|slot| slot.ty.is_subtype(crate::typed_ir::Type::IMMEDIATE))
+        && !stage.objects.links.contains_key(&site)
+        && !stage.stored_cells().any(|(owner, _)| owner == site)
 }
 
 /// `entries` sorted by pc, keeping one entry per pc, and only where the pc's entries agree.

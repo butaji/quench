@@ -176,10 +176,10 @@ impl PartialEq for AbstractFrame {
 
 impl AbstractFrame {
     #[cold]
-    pub fn new(registers: usize, this: Slot) -> Self {
+    fn with_slots(slots: Registers, this: Slot) -> Self {
         Self {
             copies: copies::Copies::default(),
-            slots: Registers::new(registers),
+            slots,
             this,
             refinements: Vec::new(),
             rounds: 0,

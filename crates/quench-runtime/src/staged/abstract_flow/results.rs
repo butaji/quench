@@ -115,13 +115,8 @@ impl Flow<'_> {
                 (site, array),
             )),
             // An open world's callee is the rest of the program's: it returns any word.
-            (Some(Effect::Call(site, _) | Effect::SuperCall(site)), None) => {
-                frame.write(
-                    &mut **self.stage.get_mut(),
-                    site.result,
-                    AbstractValue::TOP,
-                    crate::typed_ir::Type::ANY,
-                );
+            (Some(Effect::Call(..) | Effect::SuperCall(_)), None) => {
+                super::rows::unknown(self.stage.get_mut(), frame, self.code[pc].split_return().0);
                 None
             }
             (Some(Effect::SuperCall(site)), Some((set, caller, calls))) => Some(realize_super(

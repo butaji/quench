@@ -63,7 +63,7 @@ impl Vm {
     /// The string value spelling `atom`, shared for program atoms and the anonymous name.
     /// Other dynamic atoms grow with guest input, so their strings stay collectable.
     pub fn atom_string(&mut self, atom: Atom) -> Value {
-        let keep = atom.index() < self.atom.text.len() || atom == self.atom.runtime.empty;
+        let keep = atom.index() < self.atom.sequence.base().len() || atom == self.atom.runtime.empty;
         self.atom_string_kept(atom, keep)
     }
 

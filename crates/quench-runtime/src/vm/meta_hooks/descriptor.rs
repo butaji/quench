@@ -207,19 +207,13 @@ impl Vm {
         let Some(data) = self.object_data(target) else {
             return SmallVec::new();
         };
-        let facts = self.shapes[data.shape().index()].facts;
-        if !facts.slot_getters()
-            && !facts.accessor_pairs()
-            && !self.heap.may_hold_undefined_value(data)
-        {
+        if !self.heap.may_hold_undefined_value(data) {
             return SmallVec::new();
         }
         let mut atoms = SmallVec::new();
         let mut visit = |key: PropertyKey, slot: u32| {
             if let PropertyKey::String(atom) = key
-                && self
-                    .slot_data_value(data, SlotIndex::from_word(slot))
-                    .is_some_and(Value::is_undefined)
+                && self.retained_nil_slot(data, SlotIndex::from_word(slot))
                 && !self.is_internal_property_name(atom)
             {
                 atoms.push(atom);
@@ -234,8 +228,7 @@ impl Vm {
             .into_iter()
             .filter(|&(_, slot)| {
                 self.object_data(target)
-                    .and_then(|data| self.slot_data_value(data, slot))
-                    .is_some_and(Value::is_undefined)
+                    .is_some_and(|data| self.retained_nil_slot(data, slot))
             })
             .map(|(atom, _)| atom)
             .collect()
@@ -280,9 +273,7 @@ impl Vm {
         let Some(slot) = self.own_shape_slot(object, atom) else {
             return;
         };
-        let key = PropertyKey::string(atom);
-        self.atom.meta_hooks.last_deleted_named = Some((object, atom));
-        self.delete_shape_slot(object, slot, key);
+        self.delete_typed_slot(object, atom, slot);
     }
 
     /// Whether `receiver`'s prototype chain defines `atom`, asked only for an atom some
@@ -356,8 +347,7 @@ impl Vm {
                     self.write_shape_slot(receiver, key, slot, Value::UNDEFINED);
                     self.note_nil_retained_on_object(receiver, atom);
                 } else {
-                    self.atom.meta_hooks.last_deleted_named = Some((receiver, atom));
-                    self.delete_shape_slot(receiver, slot, key);
+                    self.delete_typed_slot(receiver, atom, slot);
                 }
             }
             return Ok(true);

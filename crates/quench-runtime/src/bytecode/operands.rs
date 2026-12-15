@@ -169,6 +169,63 @@ pub enum FieldLookup {
     Site(usize),
 }
 
+/// The order of the registers in a counted loop, shared by the producer,
+/// validator, staged projections and exact fallback.
+#[repr(u16)]
+enum LoopSlot {
+    Counter,
+    Limit,
+    Step,
+    Remaining,
+    Mode,
+}
+
+pub const LOOP_WINDOW_LEN: u16 = LoopSlot::Mode as u16 + 1;
+
+/// A counted loop's register window. The producer reserves the full width
+/// and bytecode validation checks it before the row can execute.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(transparent)]
+pub struct LoopWindow(Register);
+
+impl LoopWindow {
+    /// The exclusive end must fit the register file.
+    #[inline(always)]
+    pub fn new(base: Register) -> Option<Self> {
+        base.raw().checked_add(LOOP_WINDOW_LEN).map(|_| Self(base))
+    }
+
+    #[inline(always)]
+    pub const fn from_base(base: Register) -> Self {
+        Self(base)
+    }
+
+    #[inline(always)]
+    pub const fn counter(self) -> Register {
+        self.0.offset(LoopSlot::Counter as u16)
+    }
+
+    #[inline(always)]
+    pub const fn limit(self) -> Register {
+        self.0.offset(LoopSlot::Limit as u16)
+    }
+
+    #[inline(always)]
+    pub const fn step(self) -> Register {
+        self.0.offset(LoopSlot::Step as u16)
+    }
+
+    #[inline(always)]
+    pub const fn remaining(self) -> Register {
+        self.0.offset(LoopSlot::Remaining as u16)
+    }
+
+    #[inline(always)]
+    pub const fn mode(self) -> Register {
+        self.0.offset(LoopSlot::Mode as u16)
+    }
+}
+
 /// A run of consecutive registers: a call's arguments, an object literal's values.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RegisterWindow {

@@ -276,6 +276,14 @@ impl Homes for Registers<'_> {
         self.this
     }
 
+    fn checked_argument(&self, arguments: quench_runtime::staged::Arguments, index: u16) -> Option<(Register, Rep)> {
+        let (program, _) = self.module.set.function(self.source);
+        let register = arguments.registers(&program.method_arguments).nth(usize::from(index))?;
+        let (function, pc) = self.at;
+        let rep = self.module.world.proven(|proofs| proofs.rep_at(function, pc, register)).ok()??;
+        Some((register, rep))
+    }
+
     fn call_registers(&self, arguments: quench_runtime::staged::Arguments) -> Option<Vec<Register>> {
         let (program, _) = self.module.set.function(self.source);
         Some(arguments.registers(&program.method_arguments).collect())

@@ -91,7 +91,6 @@ pub(super) fn watch_encoding(context: &mut NativeContext<'_>, value: RootId) -> 
         context,
         value,
         "encoding",
-        crate::modules::util_shared_vm::Accepts::TextOrBuffer,
     )?;
     Ok(encoding.name().into())
 }

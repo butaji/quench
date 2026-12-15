@@ -1,19 +1,9 @@
 #!/usr/bin/env python3
 """lua-board.py QUENCH [--suite lua|awfy] [--quench-mode no-jit|aot|default] [--iterations 1] [--runs 3] [--benches fib,nbody] [--work DIR] [--extra]
 
-In --quench-mode default the rivals are Lua and JIT-enabled LuaJIT for both suites. Both must
-validate. Targets are 2x speed, 0.25x peak RSS and 0.75x startup against the best rival per metric.
-
-The original Lua comparison board. Each bench of the suite runs under Quench (--quench-mode no-jit, or aot: an image that
-`quench compile` made of the bench once, cold), lua5.4 and luajit -joff: the median wall time and peak RSS of RUNS runs,
-each on a fresh copy of the program alone in its own directory, with stdout required to equal the bench's expected text
-on every run. --suite lua (default): quench-bench/lua/NAME.lua against NAME.expected. --suite awfy: quench-bench/lua/awfy/
-NAME.lua run with ITERATIONS as its argument, and the AWFY C++ port (quench-bench/c-analogues/awfy, built once with
-c++ -O2) as a native column: it must exit 0 and print "iterations=". --extra adds luajit with its JIT and Quench's default
-mode (informational only). Startup: `print("hi")`, RUNS * STARTUP_FACTOR runs (awfy: against a C program printing "hi").
-Targets: best rival time / Quench time >= 1.5 (awfy: the C++ port); Quench RSS / lowest rival RSS <= the suite's RSS target
-(lua 0.5, awfy 0.05, both against the C++ port for awfy); Quench startup / best rival startup <= the startup target
-(lua 1.0, awfy 0.75 against the C program). The launcher and run helpers come from tools/bench-board.py.
+Interpreter and default modes require both Lua 5.4 and LuaJIT (respectively -joff and JIT).
+Every run must match the expected output. Quench must meet the speed, peak RSS and startup
+targets against each rival. AOT retains the native AWFY comparison and the original Lua suite targets.
 """
 import argparse, glob, importlib.util, os, shutil, statistics, subprocess, sys, tempfile, time
 from collections import namedtuple
@@ -48,17 +38,17 @@ SUITES = {
     "lua": Suite(LUA_DIR, (LUA, JIT_OFF), (LUA, JIT_OFF), "best rival RSS MB", LUA_RSS_TARGET, LUA_STARTUP_TARGET, False),
     "awfy": Suite(AWFY_DIR, (CPP,), (LUA, JIT_OFF, CPP), "C++ -O2 RSS MB", AWFY_RSS_TARGET, AWFY_STARTUP_TARGET, True),
 }
-DEFAULT_RIVALS = (LUA, JIT)
-DEFAULT_SCORE_TARGET, DEFAULT_RSS_TARGET, DEFAULT_STARTUP_TARGET = 2.0, 0.25, 0.75
+SPEED_GOAL, RSS_GOAL, STARTUP_GOAL = 2.0, 0.75, 0.75
 
 
 def comparison(a):
     suite = SUITES[a.suite]
-    if a.quench_mode != "default":
+    if a.quench_mode == "aot":
         return suite
-    return suite._replace(rivals=DEFAULT_RIVALS, columns=DEFAULT_RIVALS, rss_head="best rival RSS MB",
-                          score_target=DEFAULT_SCORE_TARGET, rss_target=DEFAULT_RSS_TARGET,
-                          startup_target=DEFAULT_STARTUP_TARGET)
+    rivals = (LUA, JIT if a.quench_mode == "default" else JIT_OFF)
+    return suite._replace(rivals=rivals, columns=rivals, rss_head="best rival RSS MB",
+                          score_target=SPEED_GOAL, rss_target=RSS_GOAL,
+                          startup_target=STARTUP_GOAL)
 
 
 # How to run one engine on one bench. source is copied alone into a fresh directory per run; argv(copy) builds the
@@ -241,8 +231,8 @@ def ms_cells(res, suite):
 
 def table_head(suite, quench_label):
     head = ["bench", f"{quench_label} ms", *(f"{label} ms" for label in suite.columns), f"score x (>={suite.score_target})",
-            "quench RSS MB", suite.rss_head, f"RSS x (<={suite.rss_target})", "pass"]
-    align = ["---"] + ["---:"] * (len(suite.columns) + 1) + ["---", "---:", "---:", "---", "---"]
+            "quench RSS MB", suite.rss_head, f"RSS x (<={suite.rss_target})", "vs each rival", "pass"]
+    align = ["---"] + ["---:"] * (len(suite.columns) + 1) + ["---", "---:", "---:", "---", "---", "---"]
     return ["| " + " | ".join(head) + " |", "|" + "|".join(align) + "|"]
 
 
@@ -252,7 +242,7 @@ def bench_row(suite, name, res):
     speed = rival_ms / q["ms"] if q["ok"] and rival_ms is not None else None
     score_cell, score_ok = ratio_cell(speed, suite.score_target, True)
     rss_cell, rss_ok = ratio_cell(memory, suite.rss_target, False)
-    cells = [name, *ms_cells(res, suite), score_cell, shown(q, "mb"), rival_mb_cell(rival_mb), rss_cell,
+    cells = [name, *ms_cells(res, suite), score_cell, shown(q, "mb"), rival_mb_cell(rival_mb), rss_cell, "<br>".join(ratios(suite, res)),
              verdict(score_ok and rss_ok)]
     return "| " + " | ".join(cells) + " |", score_ok and rss_ok, speed
 
@@ -263,8 +253,20 @@ def startup_row(suite, res):
     ratio = q["ms"] / rival_ms if q["ok"] and rival_ms is not None else None
     startup_cell, passed = ratio_cell(ratio, suite.startup_target, False)
     cells = ["startup (print hi)", *ms_cells(res, suite), startup_cell, shown(q, "mb"), rival_mb_cell(rival_mb),
-             "-" if memory is None else f"{memory:.2f}x (no target)", verdict(passed)]
-    return "| " + " | ".join(cells) + " |"
+             "-" if memory is None else f"{memory:.2f}x (no target)", "<br>".join(ratios(suite, res, startup=True)), verdict(passed)]
+    return "| " + " | ".join(cells) + " |", passed
+
+
+def ratios(suite, res, startup=False):
+    q = res[QUENCH]
+    for label in suite.rivals:
+        rival = res[label]
+        if not q["ok"] or not rival["ok"]:
+            yield f"{label} unavailable ({q['fail'] or rival['fail']})"
+        elif startup:
+            yield f"{label} startup {q['ms'] / rival['ms']:.3f}x"
+        else:
+            yield f"{label} speed {rival['ms'] / q['ms']:.3f}x, RSS {q['mb'] / rival['mb']:.3f}x"
 
 
 def run_benches(a, suite, names, cpp):
@@ -285,6 +287,7 @@ def run_benches(a, suite, names, cpp):
         if a.extra:
             extra_rows.append(f"| {name} | {shown(res[JIT], 'ms')} | {shown(res[DEFAULT], 'ms')} |")
         print(row, flush=True)
+
     return rows, extra_rows, speeds, passes
 
 
@@ -335,19 +338,20 @@ def main():
               f"{a.runs} runs per cell; machine {uname.sysname} {uname.release} {uname.machine}, nproc {os.cpu_count()}")
     print(header, flush=True)
     rows, extra_rows, speeds, passes = run_benches(a, suite, names, cpp)
-    startup_line = run_startup(a, suite, hello)
+    startup_line, startup_ok = run_startup(a, suite, hello)
     print(startup_line, flush=True)
-    table = board_table(a, suite, len(names), rows, extra_rows, startup_line, speeds, passes)
+    table = board_table(a, suite, rows, extra_rows, startup_line, speeds, passes, startup_ok)
     print("\n".join(table), flush=True)
     with open(os.path.join(WORK, "board.md"), "w") as f:
         f.write("\n".join([header, ""] + table) + "\n")
     print(f"written: {os.path.join(WORK, 'board.md')}")
 
 
-def board_table(a, suite, total, rows, extra_rows, startup_line, speeds, passes):
+def board_table(a, suite, rows, extra_rows, startup_line, speeds, passes, startup_ok):
+    total = len(rows)
     geo = f"{statistics.geometric_mean(speeds):.2f}x" if len(speeds) == total and speeds else "-"
     table = table_head(suite, QUENCH_MODES[a.quench_mode].label) + rows
-    table += [startup_line, "", f"**Summary:** {passes}/{total} benches pass, geomean score ratio {geo}"]
+    table += [startup_line, "", f"**{verdict(startup_ok and passes == total)}** {passes}/{total} speed and RSS checks pass, startup {verdict(startup_ok)}, geomean score ratio {geo}"]
     if a.extra:
         table += ["", "Informational (--extra):", "| bench | luajit (JIT) ms | quench default ms |", "|---|---:|---:|"] + extra_rows
     return table

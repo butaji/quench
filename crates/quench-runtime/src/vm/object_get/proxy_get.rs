@@ -5,7 +5,6 @@
 
 use quench_rows::SlotIndex;
 
-use super::super::object::AtomClass;
 use super::super::*;
 use super::PropertyKey;
 use crate::vm::proxy::ProxyTrap;
@@ -204,7 +203,7 @@ impl Vm {
         if let Some(answer) = self.array_leaves_unconstrained(target, atom) {
             return answer;
         }
-        if self.atom_class(atom).contains(AtomClass::ARRAY_INDEX)
+        if self.is_array_index_atom(atom)
             || !self.shape_names_own_keys(target)
         {
             return false;
@@ -291,7 +290,7 @@ impl Vm {
         if atom == self.atom.length {
             return Some(!array.has_length_descriptor(&self.heap.extras_arena));
         }
-        if self.atom_class(atom).contains(AtomClass::ARRAY_INDEX) {
+        if self.is_array_index_atom(atom) {
             return Some(array.is_extensible(&self.heap.extras_arena) && !array.has_indexed_descriptors(&self.heap.extras_arena));
         }
         None

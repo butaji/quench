@@ -12,6 +12,7 @@ mod collection;
 mod coroutines;
 #[path = "api_native/host_callbacks.rs"]
 mod host_callbacks;
+pub use host_callbacks::HostClosure;
 #[path = "api_native/lazy_properties.rs"]
 mod lazy_properties;
 #[path = "api_native/promises_and_microtasks.rs"]

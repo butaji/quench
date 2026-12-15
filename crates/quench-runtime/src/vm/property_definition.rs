@@ -89,6 +89,22 @@ impl Vm {
         }
     }
 
+    /// Resolve an already converted public key once, before any definition can reenter.
+    pub(super) fn definition_key(&mut self, key: Value) -> Result<PropertyKey, JsError> {
+        if let Some(atom) = self.string_key_atom(key) {
+            Ok(PropertyKey::string(atom))
+        } else if self.heap.is_symbol(key) {
+            Ok(PropertyKey::symbol(key))
+        } else {
+            Err(Self::invalid_definition_key())
+        }
+    }
+
+    // Only the host's lazy member list can supply an unconverted key.
+    fn invalid_definition_key() -> JsError {
+        JsError("lazy data property key is a string or symbol".into())
+    }
+
     #[quench_macros::test_visible]
     pub(super) fn define_own_property_record(
         &mut self,
@@ -102,6 +118,11 @@ impl Vm {
             return Err(self.wasm_gc_opaque_error(p));
         }
         if matches!(self.heap.get(target), Some(Cell::Proxy { .. })) {
+            // The trap sees the guest key. Interning a fresh string here would
+            // retain it even when the trap never creates a property.
+            if !self.heap.is_string(key) && !self.heap.is_symbol(key) {
+                return Err(Self::invalid_definition_key());
+            }
             if self.is_host_private_symbol(key) {
                 return Ok(false);
             }
@@ -115,19 +136,26 @@ impl Vm {
             self.heap.release_root(target);
             return outcome;
         }
-        // The heap does not move values, so the call roots keep each of them, unchanged,
-        // across whatever guest code a deferred namespace or a lazy member runs.
-        let start = self.active.call_roots.len();
-        self.active.call_roots.extend(
-            [target, key]
-                .into_iter()
-                .chain(record.value)
-                .chain(record.get)
-                .chain(record.set),
-        );
-        let outcome = self.define_ordinary_own_property(p, target, key, record);
-        self.active.call_roots.truncate(start);
-        outcome
+        let property = self.definition_key(key)?;
+        if let Some(slot) = self.vacant_property(target, property) {
+            slot.define(record);
+            return Ok(true);
+        }
+        self.define_rooted_property(p, target, key, property, record)
+    }
+
+    fn define_rooted_property(
+        &mut self,
+        p: &ResidualProgram,
+        target: Value,
+        key: Value,
+        property: PropertyKey,
+        record: DescriptorFields<Value>,
+    ) -> Result<bool, JsError> {
+        let roots = [target, key].into_iter().chain(record.value).chain(record.get).chain(record.set);
+        self.with_call_roots(roots, |vm| {
+            vm.define_ordinary_own_property(p, target, property, record)
+        })
     }
 
     /// DefineOwnProperty of an index an exotic object answers outside its shape: a typed
@@ -172,14 +200,9 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         object: Value,
-        key: Value,
+        property: PropertyKey,
         descriptor: DescriptorFields<Value>,
     ) -> Result<bool, JsError> {
-        let property = match self.string_key_atom(key) {
-            Some(atom) => PropertyKey::string(atom),
-            None if self.heap.is_symbol(key) => PropertyKey::symbol(key),
-            _ => unreachable!("DefineOwnProperty receives a property key"),
-        };
         if let PropertyKey::String(atom) = property {
             self.retire_on_integrity_break(object, atom, &descriptor);
             if let Some(defined) = self.define_exotic_index(p, object, atom, descriptor)? {

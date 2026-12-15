@@ -8,6 +8,10 @@ use super::{Edge, GatheredCall, GlobalName, LocalStep, Protocol, Stage};
 use crate::bytecode::Register;
 use crate::typed_ir::Type;
 
+#[path = "register_frame/row.rs"]
+mod row;
+pub(crate) use row::Row;
+
 #[path = "register_frame/operands.rs"]
 mod operands;
 pub(crate) use operands::{bound_this, wasm_operand, wasm_result};

@@ -81,7 +81,6 @@ impl Vm {
     /// Completes `ins` where its arm runs no guest code and neither allocates, collects nor
     /// throws, so it needs neither the published root-map PC nor the general step result;
     /// whether it did.
-    #[inline]
     fn fast_arm(
         &mut self,
         s: &mut GeneralLoop<'_>,

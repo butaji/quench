@@ -56,8 +56,17 @@ impl Vm {
             });
             return entries;
         }
-        // Shape entries are already in insertion order; an object's index keys live in its
-        // indexed store, so no index atom is among them.
+        // Objects without an indexed store keep added indices in their shape.
+        // A string wrapper's virtual units already precede this suffix
+        // (ECMA-262 10.4.3.3). Keep other names in insertion order.
+        if !data.owns_indexed_store(self.heap.extras_arena())
+            && entries.iter().any(|&(atom, _)| self.is_array_index_atom(atom))
+        {
+            const AFTER_INDICES: u32 = u32::MAX;
+            entries.sort_by_cached_key(|&(atom, _)| {
+                array_index(self.atom_name(atom)).unwrap_or(AFTER_INDICES)
+            });
+        }
         entries
     }
 

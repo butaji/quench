@@ -2,7 +2,7 @@
 //!
 //! `Confined` is keyed by global function and parameter index: index 0 is `this`, index `k + 1` the positional parameter
 //! `k`, which the argument at position `k` of a call binds. A parameter is confined when no value it may hold escapes
-//! the callee. An escape is one of: a return (`Solved::returned`), a write to a binding (`Effect::Environment`), a store
+//! the callee. An escape is one of: a normal or abrupt exit (`Solved::exits`), a write to a binding (`Effect::Environment`), a store
 //! into a home that is not a region of the callee's own activation (`Effect::Field`, `Effect::Element`), a pass to a
 //! callee whose parameter is not confined, or a row whose operands the solve cannot name (a forwarding call, a packed
 //! argument array, an undecoded call form), which makes every value of the body escape.
@@ -130,7 +130,7 @@ fn walk_body<'s>(
     if record.wide.len() != body.before.len() {
         return unknown_body(record, stage, body);
     }
-    let start = Found { sites: stage.sites(body.returned.value).to_vec(), unknown: false };
+    let start = Found { sites: exit_sites(stage, body).collect(), unknown: false };
     let escapes = Escapes { set, stage, solved, bits };
     let found = fold_body(set, body, &escapes, start);
     if found.unknown {
@@ -148,14 +148,20 @@ fn unknown_body(record: &Function, stage: &Abstract, body: &Solved) -> (Vec<usiz
     ((0..=usize::from(record.params)).collect(), named_sites(stage, body))
 }
 
-/// Every site any slot or `this` of any row names, and the returned value's.
+/// Every site any slot or `this` of any row names, and each exit payload.
 fn named_sites(stage: &Abstract, body: &Solved) -> Vec<Site> {
     let rows = body.before.iter().flatten();
     let values = rows.flat_map(|snapshot| snapshot.slots.iter().map(|slot| slot.value).chain([snapshot.this.value]));
     values
-        .chain([body.returned.value])
         .flat_map(|value| stage.sites(value).iter().copied())
+        .chain(exit_sites(stage, body))
         .collect()
+}
+
+/// Values that leave through either exit can carry a parameter with them.
+fn exit_sites<'a>(stage: &'a Abstract, body: &Solved) -> impl Iterator<Item = Site> + 'a {
+    body.exits.normal.into_iter().chain(body.exits.abrupt)
+        .flat_map(|slot| stage.reachable_sites(slot.value).iter().copied())
 }
 
 /// The sites each parameter of `body`'s function holds on entry: index 0 is `this`, index `k + 1` the position `k`.

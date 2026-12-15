@@ -62,7 +62,9 @@ fn holders(stage: &Abstract, solved: &[Option<Solved>]) -> Vec<Holder> {
     let links = stage.objects.links.iter().map(|(&site, slot)| (Some(site), slot.value));
     let stored = stage.stored_cells().map(|(site, value)| (Some(site), value));
     let bound = stage.bindings().bound_slots().map(|slot| (None, slot.value));
-    let returned = solved.iter().flatten().map(|body| (None, body.returned.value));
+    let returned = solved.iter().flatten()
+        .flat_map(|body| body.exits.normal.into_iter().chain(body.exits.abrupt))
+        .map(|slot| (None, slot.value));
     cells.chain(links).chain(stored).chain(bound).chain(returned).collect()
 }
 

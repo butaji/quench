@@ -30,3 +30,43 @@ type FusedPair = (
 /// A chain's install entry (its links are its record's image, `chain_links`): its record handler, its raw-eligible and keyed link masks,
 /// and its last row.
 type ChainRow = (LaneRow, u8, u8, u16);
+
+use crate::dispatch_fast::{
+    operand_feedback::{OperandKinds, OperandKindsOps1},
+    proof::Why,
+    rewrite,
+};
+use quench_rows::Lattice;
+
+/// Install both lengths through one edge. Only a store consuming the preceding
+/// literal may inherit its kind. A cell whose tag is insufficient stays dynamic.
+fn install(
+    records: &mut [RecordDraft],
+    decoded: &[quench_runtime::bytecode::WideInstruction],
+    pc: usize,
+    row: LaneRow,
+    mut mode: u64,
+) {
+    use quench_runtime::staged::{element_write_family, loads_constant};
+    let first = &records[pc];
+    let second = &records[pc + 1];
+    if loads_constant(decoded[pc].op())
+        && element_write_family(decoded[pc + 1].op())
+        && first.a == second.a
+        && let Some(kind) = OperandKinds::of_word(first.constant())
+    {
+        mode |= quench_runtime::staged::affine_store::AffineStore::install(decoded, pc).unwrap_or(0);
+        mode |= u64::from(kind.join(OperandKinds::DENSE).0) << STORE_SHIFT;
+    }
+    rewrite::draft(&mut records[pc], row, Why::FUSE.rule());
+    records[pc].mode = mode;
+}
+
+/// First byte above the raw link mask. Zero requests dynamic feedback.
+const STORE_SHIFT: u32 = quench_runtime::staged::RAW_SHIFT + u8::BITS;
+
+#[inline(always)]
+pub(super) fn stored_kind(mode: u64) -> Option<OperandKinds> {
+    let kind = OperandKinds((mode >> STORE_SHIFT) as u8);
+    (kind != OperandKinds::NONE).then_some(kind)
+}

@@ -89,7 +89,7 @@ impl Vm {
             with_stack: vec![],
             placements: Default::default(),
             unpublished_placements: Default::default(),
-            region_records: Vec::new(),
+            region_records: Default::default(),
             reuse: ReuseSlots::new(),
             specializations: Default::default(),
             program: ProgramState::new(),
@@ -120,7 +120,6 @@ impl Vm {
     fn empty_atoms() -> AtomState {
         AtomState {
             name_memo: Default::default(),
-            text: AtomTable::default(),
             array_index: IndexAtoms::default(),
             sequence: Rc::new(crate::bytecode::AtomSequence::new(Default::default())),
             concat_memo: Default::default(),

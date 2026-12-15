@@ -67,7 +67,7 @@ fn row(
 /// The effect of an instruction no row ran: what it reads is released (`Abstract::release`), what it writes
 /// is any word, and the cells its effect row reaches (`Abstract::escape_by`).
 #[cold]
-fn unknown(stage: &mut Abstract, frame: &mut AbstractFrame, instruction: WideInstruction) {
+pub(super) fn unknown(stage: &mut Abstract, frame: &mut AbstractFrame, instruction: WideInstruction) {
     let read: Vec<Slot> = match crate::bytecode::unfold::read_registers(instruction) {
         Ok(registers) => registers
             .into_iter()

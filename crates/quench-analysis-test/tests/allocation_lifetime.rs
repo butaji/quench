@@ -4,16 +4,17 @@
 //! `Region`, `Heap`, `Static` and `Register`; a site with no proof (`PlacementColumns::at` = `None`) is the collector's.
 
 mod common;
+use quench_runtime::bytecode::Atom;
 
 use common::{named, solve_program};
 use quench_runtime::staged::Allocation;
 use quench_runtime::staged::abstract_stage::{Abstract, Site};
-use quench_runtime::staged::lifetime::{Placed, PlacementColumns, Plans, plans};
+use quench_runtime::staged::lifetime::{FieldPlacement, Placed, PlacementColumns, Plans, plans};
 use quench_runtime::staged::program_set::ProgramSet;
 use quench_runtime::staged::DecodeContext;
 
 /// Every field has a place, as the storage gives it when the program compiles.
-fn placed(_: Site, _: u32) -> bool {
+fn placed(_: Site, _: Atom) -> bool {
     true
 }
 
@@ -22,7 +23,7 @@ fn placed(_: Site, _: u32) -> bool {
 fn plans_of(
     source: &str,
     owner: Option<&str>,
-    placed: &dyn Fn(Site, u32) -> bool,
+    placed: FieldPlacement<'_>,
 ) -> (Plans, Abstract, u32) {
     let (program, stage, solved) = solve_program(source, None);
     let index = owner.map_or(0, |name| named(&program, name)) as u32;
@@ -43,17 +44,18 @@ fn placements_in(source: &str, owner: Option<&str>) -> Vec<(Allocation, Placed)>
         .iter()
         .enumerate()
         .filter(|(_, plan)| owner_of(plan) == Some(index))
-        .map(|(site, plan)| (stage.allocation(site as u32), plan))
+        .map(|(site, plan)| (stage.allocation(site as u32), plan.mint()))
         .collect()
 }
 
 /// The placements of the records `owner` makes in the solve of `source` from its script, under the field placement
 /// `placed`. Site order.
-fn placements_placed(source: &str, owner: Option<&str>, placed: &dyn Fn(Site, u32) -> bool) -> Vec<Placed> {
+fn placements_placed(source: &str, owner: Option<&str>, placed: FieldPlacement<'_>) -> Vec<Placed> {
     let (plans, _, index) = plans_of(source, owner, placed);
     plans
         .iter()
         .filter(|plan| owner_of(plan) == Some(index))
+        .map(Placed::mint)
         .collect()
 }
 
@@ -206,22 +208,55 @@ fn the_placement_columns_have_no_placement_where_no_record_is_made() {
     assert!(columns.at(owner, u32::MAX).is_none());
 }
 
+/// Count activation-owned sites with the same open solve the interpreter uses.
+fn open_regions(source: &str) -> usize {
+    use quench_runtime::staged::{Constant, DecodeContext, int32_facts::Demand, region_facts::RegionFacts};
+
+    let program = quench_runtime::Engine::specialize(source, "placement.js").unwrap();
+    let at = named(&program, "run");
+    let function = program.function(at);
+    let constants = |i| Constant::from_pool(&program, i);
+    let context = DecodeContext {
+        constant_at: Some(&constants),
+        ..DecodeContext::of(&program)
+    };
+    let code: Vec<_> = function.instructions().collect();
+    let (_, columns) = RegionFacts::solve_open(
+        (function, at as u32), context, &code, true, Demand::Operands,
+    );
+    (0..code.len())
+        .filter(|&pc| matches!(columns.at(at as u32, pc as u32), Some(Placed::Region(_))))
+        .count()
+}
+
 #[test]
-fn placement_codes_are_the_lane_indices_and_keep_the_image_format() {
-    use quench_runtime::staged::lifetime::PlacementColumns;
-    let expected = [Placement::Collector, Placement::StaticData, Placement::ActivationFrame];
-    assert_eq!(Placement::ALL, expected);
-    let mut bytes = Vec::from([1, 0, 0, 0, 3, 0, 0, 0]);
-    for (pc, placement) in expected.into_iter().enumerate() {
-        assert_eq!(placement as usize, pc);
-        bytes.extend_from_slice(&(pc as u32).to_le_bytes());
-        bytes.push(pc as u8);
+fn open_calls_release_every_argument_but_keep_unrelated_records_local() {
+    assert_eq!(open_regions("function run(f) { return f({a:1}, {b:2}); }"), 0);
+    assert_eq!(open_regions("function run(f) { const a = {x:1}; f(a); return 0; }"), 0);
+    assert_eq!(open_regions("function run(f) { const a = {x:1}; f(); return a.x; }"), 1);
+}
+
+#[test]
+fn open_resumable_functions_keep_local_objects_on_the_collector() {
+    assert_eq!(open_regions("function run(f) { const a = {x:1}; f(); return a.x; }"), 1);
+    assert_eq!(open_regions("function* run(f) { const a = {x:1}; f(); return a.x; }"), 0);
+    assert_eq!(open_regions("async function run(f) { const a = {x:1}; f(); return a.x; }"), 0);
+}
+
+#[test]
+fn thrown_records_outlive_their_activation() {
+    for source in [
+        "function run() { throw {x:1}; }",
+        "function run(n) { const x = {x:1}; if (n+1) throw x; return 0; }",
+        "function run() { try { throw {x:1}; } catch (caught) { return caught; } }",
+        "function run(f) { const x = {x:1}; f(); throw x; }",
+    ] {
+        assert_eq!(open_regions(source), 0, "{source}");
     }
-    let columns = PlacementColumns::decode(&bytes).unwrap();
-    assert_eq!(columns.encode(), bytes);
-    for (pc, placement) in expected.into_iter().enumerate() {
-        assert_eq!(columns.at(0, pc as u32), placement);
-    }
-    *bytes.last_mut().unwrap() = 3;
-    assert!(PlacementColumns::decode(&bytes).is_none());
+}
+
+#[test]
+fn an_abrupt_exit_only_excludes_records_it_reaches() {
+    let source = "function run(n) { const a = {x:1}; if (n) throw {y:2}; return a.x; }";
+    assert_eq!(open_regions(source), 1);
 }

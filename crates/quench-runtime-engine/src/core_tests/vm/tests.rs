@@ -181,7 +181,7 @@ fn assert_lane_matches_interpreter(source: &str, name: &str, globals: &[&str]) {
 /// evaluated once (`PrivateClasses::unique_name`), so its warm sites answer from shapes alone.
 fn private_name_unique(vm: &Vm, label: &str) -> bool {
     let suffix = format!(":{label}");
-    let count = vm.atom.text.len() + vm.atom.sequence.appended_len();
+    let count = vm.atom.sequence.len();
     let names = (0..count as u32)
         .map(quench_runtime::bytecode::Atom::from_raw)
         .filter(|atom| {

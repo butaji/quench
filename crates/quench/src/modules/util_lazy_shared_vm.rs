@@ -2,7 +2,11 @@
 //! access (SetLazyDataProperty), and the globals the bootstrap defines that way.
 use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
 use crate::modules::js::get;
-use quench_runtime::{NativeContext, RootId, RootedError};
+use quench_runtime::{HostClosure, NativeContext, RootId, RootedError};
+
+fn lazy_initializer() -> HostClosure<5> {
+    HostClosure::new(crate::host::shared_vm::operation!("utilLazyPropertyInitialize"))
+}
 
 /// Node's native SetLazyDataProperty protocol, using Core's genuine lazy data slots.
 pub(crate) fn define_lazy_properties(
@@ -40,11 +44,7 @@ fn define_lazy_export(
 ) -> Result<(), RootedError> {
     let name = context.to_string(property)?;
     let flag = context.boolean(enumerable);
-    let data = context.array_rooted(&[target, id, property, flag, export])?;
-    let initializer = context.host_function_with_data(
-        crate::host::shared_vm::operation!("utilLazyPropertyInitialize"),
-        data,
-    )?;
+    let initializer = lazy_initializer().bind(context, [target, id, property, flag, export])?;
     context.define_lazy_data_properties_rooted(target, &[&name], enumerable, initializer)
 }
 
@@ -86,17 +86,12 @@ pub(crate) fn install_lazy_globals(context: &mut NativeContext<'_>) -> Result<()
     Ok(())
 }
 
-pub(crate) fn initialize_lazy_property(
+pub(crate) fn initialize_lazy_export(
     context: &mut NativeContext<'_>,
     _: RootId,
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let data = context.host_function_data()?;
-    let target = get(context, data, "0")?;
-    let id = get(context, data, "1")?;
-    let key = get(context, data, "2")?;
-    let flag = get(context, data, "3")?;
-    let export = get(context, data, "4")?;
+    let [target, id, key, flag, export] = lazy_initializer().captures(context)?;
     let export = if context
         .rooted_value(export)
         .is_some_and(|value| value.is_undefined())

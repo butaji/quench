@@ -20,6 +20,13 @@ pub trait ArithFrame<S: Stage>: Frame<S> {
     /// The int32 word of `operand`, proved here; `None` where it is none (a frame whose
     /// facts prove it, or whose guard branches away at `miss`, always answers `Some`).
     fn int_operand(&mut self, stage: &mut S, operand: Operand, miss: S::Miss) -> Option<IntOf<S>>;
+    /// A register selected by the row layout has no operand kind to decode.
+    /// Frames that carry operand facts can use the same proof as a general read.
+    #[inline(always)]
+    fn int_register(&mut self, stage: &mut S, register: Register, miss: S::Miss) -> Option<IntOf<S>> {
+        self.int_operand(stage, Operand::register(register), miss)
+    }
+
     /// The binary64 word of `operand`, proved here; `None` where it is no Number.
     fn number_operand(
         &mut self,

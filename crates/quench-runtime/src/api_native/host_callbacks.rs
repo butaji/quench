@@ -2,6 +2,31 @@
 
 use super::*;
 
+/// A host operation with a fixed private capture layout. Captures live in
+/// the traced callback environment and never need a guest object or array.
+#[derive(Clone, Copy)]
+pub struct HostClosure<const N: usize>(HostFunctionId);
+
+impl<const N: usize> HostClosure<N> {
+    pub const fn new(id: HostFunctionId) -> Self {
+        Self(id)
+    }
+
+    pub fn bind(self, cx: &mut NativeContext<'_>, roots: [RootId; N]) -> Result<RootId, RootedError> {
+        let mut values = [Value::UNDEFINED; N];
+        for (slot, root) in values.iter_mut().zip(roots) {
+            *slot = cx.vm.embedding_value(root).map_err(|error| cx.error(error))?;
+        }
+        let result = cx.vm.create_host_function_with_captures(self.0, &values);
+        cx.completion(result)
+    }
+
+    pub fn captures(self, cx: &mut NativeContext<'_>) -> Result<[RootId; N], RootedError> {
+        let values = cx.vm.host_captures::<N>(self.0).map_err(|error| cx.error(error))?;
+        Ok(values.map(|value| cx.scoped_value(value)))
+    }
+}
+
 impl<'a> NativeContext<'a> {
     /// Install a host's declared operations as ordinary own data properties.
     /// The target is a fresh record owned by the host, as during global setup.
@@ -25,11 +50,7 @@ impl<'a> NativeContext<'a> {
         id: HostFunctionId,
         data: RootId,
     ) -> Result<RootId, RootedError> {
-        let result = self
-            .vm
-            .embedding_value(data)
-            .and_then(|value| self.vm.create_host_function_with_data(id, value));
-        self.completion(result)
+        HostClosure::new(id).bind(self, [data])
     }
 
     pub fn host_function_data(&mut self) -> Result<RootId, RootedError> {

@@ -64,11 +64,15 @@ fn store_present<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
     (object, word): (S::Word, S::Word),
     general: S::Miss,
 ) -> Option<()> {
-    let (view, index) = match frame.proved_view(stage, (base, object), true) {
-        Some(view) => span_access(stage, view, tagged_key),
-        None => decline(stage, general)?,
+    use super::super::elements::{admit_span_hole, replace_with};
+    let Some(view) = frame.proved_view(stage, (base, object), true) else {
+        return decline(stage, general);
     };
-    replace_present(stage, view, index, word, general)
+    let (view, index) = span_access(stage, view, tagged_key);
+    replace_with(stage, view, index, word, general, #[inline(always)] |stage| {
+        frame.addition_records(stage)?;
+        admit_span_hole(stage, |stage| frame.index_free_chain(stage), object, general)
+    })
 }
 
 /// Leaves at `miss` unconditionally: a store that no proof of its array's storage gives takes the general step, which
