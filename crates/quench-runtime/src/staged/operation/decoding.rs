@@ -27,6 +27,9 @@ impl<W, P> Operation<W, P> {
     /// The decoders `decode` routes beyond flow and Wasm: the local, generic, value, property, element, call and
     /// name rows, and the counted loop. The proved, literal and lane rows are the tier's own (`decode_literal`,
     /// `decode_lane`), so none here.
+    // Keep the catalog decoder constant through this split so a residual row
+    // contains only its own family and never constructs the full operation.
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn decode_other(decoder: Decoder, instruction: WideInstruction, context: DecodeContext<'_>) -> Option<Self> {
         match decoder {
             Decoder::Local => Self::decode_local(instruction),
