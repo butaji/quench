@@ -17,13 +17,12 @@ fn array_row(s: S) -> Out {
 
 /// An element read: the array word is hole 1; an entry row's record offset is hole 1 too. A dense
 /// read is the staged `ElementRead` (`key` the register at hole 2); an entry row's read is the same
-/// operation through the loop entry's view (`PlacesView` over `entry_dense`).
+/// operation through the loop entry's view (`Viewed` over `entry_dense`).
 #[inline(always)]
 fn index_row<const ENTRY: bool, const D: u8, const B: u8>(s: S, payload: usize) -> Out {
     if ENTRY {
         let view = entry_dense::<HOLE_A>(payload);
-        let mut places = Places::new::<D, MEM, B>(s);
-        let mut frame = PlacesView::new(&mut places, LEFT, view);
+        let mut frame = Places::new::<D, MEM, B>(s).with_view(Viewed::new(LEFT, view));
         match step_element_read_of::<{ op_kind::ELEMENT_READ }, _, _>(
             &mut StencilStage::from_hole(ELEMENT_SITES),
             &mut frame,
@@ -31,8 +30,8 @@ fn index_row<const ENTRY: bool, const D: u8, const B: u8>(s: S, payload: usize) 
             RIGHT,
             DEST,
         ) {
-            Some(word) => deliver::<D>(places.s, word),
-            None => Out::Exit(places.s),
+            Some(word) => deliver::<D>(frame.s, word),
+            None => Out::Exit(frame.s),
         }
     } else {
         let mut frame = Places::new::<D, MEM, B>(s);
@@ -50,13 +49,12 @@ fn index_row<const ENTRY: bool, const D: u8, const B: u8>(s: S, payload: usize) 
 }
 
 /// An element store: the array is hole 0, the value hole 1, the index hole 2. A dense store is the
-/// staged `ElementWrite`; an entry row's store is the same operation through the loop entry's view (`PlacesView`).
+/// staged `ElementWrite`; an entry row's store is the same operation through the loop entry's view (`Viewed`).
 #[inline(always)]
 fn store_row<const ENTRY: bool, const A: u8, const B: u8>(s: S, payload: usize) -> Out {
     if ENTRY {
         let view = entry_dense::<0>(payload);
-        let mut places = Places::new::<MEM, A, B>(s);
-        let mut frame = PlacesView::new(&mut places, DEST, view);
+        let mut frame = Places::new::<MEM, A, B>(s).with_view(Viewed::new(DEST, view));
         match step_element_write_of::<{ op_kind::ELEMENT_WRITE }, _, _>(
             &mut StencilStage::from_hole(ELEMENT_SITES),
             &mut frame,
@@ -64,8 +62,8 @@ fn store_row<const ENTRY: bool, const A: u8, const B: u8>(s: S, payload: usize) 
             DEST,
             RIGHT,
         ) {
-            Some(()) => Out::Next(places.s),
-            None => Out::Exit(places.s),
+            Some(()) => Out::Next(frame.s),
+            None => Out::Exit(frame.s),
         }
     } else {
         let mut frame = Places::new::<MEM, A, B>(s);
@@ -81,7 +79,7 @@ fn store_row<const ENTRY: bool, const A: u8, const B: u8>(s: S, payload: usize) 
     }
 }
 
-/// A typed element read (`PlacesView` over the typed view of the kind): the entry words' offset is hole 1, and the
+/// A typed element read (`Viewed` over the typed view of the kind): the entry words' offset is hole 1, and the
 /// Number is delivered as `Value::number` makes it.
 #[inline(always)]
 fn typed_index_row<const KIND: u8, const ENTRY: bool, const D: u8, const B: u8>(
@@ -104,7 +102,7 @@ fn typed_index_row<const KIND: u8, const ENTRY: bool, const D: u8, const B: u8>(
             index_row::<false, D, B>(s, payload)
         };
     };
-    let mut frame = PlacesView::new(&mut places, LEFT, view);
+    let mut frame = places.with_view(Viewed::new(LEFT, view));
     let word = step_element_read_of::<{ op_kind::ELEMENT_READ }, _, _>(
         &mut StencilStage::from_hole(ELEMENT_SITES),
         &mut frame,
@@ -117,13 +115,13 @@ fn typed_index_row<const KIND: u8, const ENTRY: bool, const D: u8, const B: u8>(
     }
     // The entry's view is typed, so the Number is the double its bits hold, delivered canonical.
     match word {
-        Some(word) => deliver::<D>(places.s, canonical(f64::from_bits(word))),
-        None => Out::Exit(places.s),
+        Some(word) => deliver::<D>(frame.s, canonical(f64::from_bits(word))),
+        None => Out::Exit(frame.s),
     }
 }
 
 /// A typed element store of the Number operand (hole 1): the entry words' offset is hole 0, the index hole 2
-/// (`PlacesView` over the typed view of the kind).
+/// (`Viewed` over the typed view of the kind).
 #[inline(always)]
 fn typed_store_row<const KIND: u8, const ENTRY: bool, const A: u8, const B: u8>(
     s: S,
@@ -146,7 +144,7 @@ fn typed_store_row<const KIND: u8, const ENTRY: bool, const A: u8, const B: u8>(
             store_row::<false, A, B>(s, payload)
         };
     };
-    let mut frame = PlacesView::new(&mut places, DEST, view);
+    let mut frame = places.with_view(Viewed::new(DEST, view));
     let written = step_element_write_of::<{ op_kind::ELEMENT_WRITE }, _, _>(
         &mut StencilStage::from_hole(ELEMENT_SITES),
         &mut frame,
@@ -155,9 +153,9 @@ fn typed_store_row<const KIND: u8, const ENTRY: bool, const A: u8, const B: u8>(
         RIGHT,
     );
     match written {
-        Some(()) => Out::Next(places.s),
+        Some(()) => Out::Next(frame.s),
         None if !ENTRY => store_row::<false, A, B>(s, payload),
-        None => Out::Exit(places.s),
+        None => Out::Exit(frame.s),
     }
 }
 

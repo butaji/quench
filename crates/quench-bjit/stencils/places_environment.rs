@@ -7,13 +7,13 @@ use crate::bytecode::Register;
 use crate::heap_rows::{context_word, payload, word_at};
 use crate::layout::shared_words::{capture_len, capture_stores, capture_values};
 use crate::layout::{CONTEXT_BODY, JS_STEP_ENV_STORAGE, JS_STEP_OBJECT_RECORD_BASE};
-use crate::places::Places;
-use crate::places_property::PlannedPlaces;
-use crate::places_view::PlacesView;
+use crate::places::{Places, View};
 use crate::stage::StencilStage;
 use crate::staged::object::{self, Layout, Slots};
 use crate::staged::region::Region;
-use crate::staged::{EnvironmentFrame, Frame, GlobalFrame, Stage, environment};
+use crate::staged::{
+    EnvironmentFrame, Frame, GlobalBinding, GlobalFrame, Stage, environment, lexical_read,
+};
 use crate::typed_ir::Representation;
 use crate::typed_ir::Type;
 use crate::words::{HOLE_A, hole};
@@ -38,7 +38,7 @@ fn global_layout(stage: &mut Concrete, payload: usize, id: u64) -> Option<Layout
     object::arena_extras_layout(stage, record, inline, GLOBAL_SLOT_COUNT, ())
 }
 
-impl Places {
+impl<V: View> Places<V> {
     /// `Frame::capture_slot`: the depth-0 dense run's slot, from the window's capture word (its values and
     /// length); a root read and deeper scopes are the interpreter's.
     #[inline(always)]
@@ -86,7 +86,7 @@ impl Places {
     }
 }
 
-impl EnvironmentFrame<Concrete> for Places {
+impl<V: View> EnvironmentFrame<Concrete> for Places<V> {
     /// The environment window's storage word the payload holds, whose slots are read as tagged
     /// words.
     #[inline(always)]
@@ -117,13 +117,31 @@ impl EnvironmentFrame<Concrete> for Places {
     }
 }
 
-impl<'a, const N: usize> EnvironmentFrame<Concrete> for PlannedPlaces<'a, N> {}
-impl<'a, const N: usize> crate::staged::HostStepFrame<Concrete> for PlannedPlaces<'a, N> {}
+impl<V: View> GlobalFrame<Concrete> for Places<V> {
+    /// The lexical binding the view names (`View::lexical`), else the dynamic global the read answers.
+    #[inline(always)]
+    fn global_binding(&mut self, _proof: ()) -> GlobalBinding {
+        match self.view.lexical() {
+            Some(address) => GlobalBinding::Lexical { address },
+            None => GlobalBinding::Dynamic,
+        }
+    }
 
-impl<'a> EnvironmentFrame<Concrete> for PlacesView<'a> {}
-impl<'a> crate::staged::HostStepFrame<Concrete> for PlacesView<'a> {}
+    /// The word of the lexical binding at `address`, read live and defined into `destination`; `None`
+    /// where the binding is in its dead zone (the VM raises).
+    #[inline(always)]
+    fn global_lexical(
+        &mut self,
+        stage: &mut Concrete,
+        destination: Register,
+        address: u64,
+        _proof: (),
+    ) -> Option<()> {
+        let word = lexical_read(stage, address, ())?;
+        Frame::write(self, stage, destination, word, Representation::Tagged);
+        Some(())
+    }
 
-impl GlobalFrame<Concrete> for Places {
     /// The global object's slot (the id is hole 1, the byte offset the stage's next site) read into
     /// `destination`, as the lane's global read.
     #[inline(always)]
@@ -142,9 +160,10 @@ impl GlobalFrame<Concrete> for Places {
         Some(())
     }
 
-    /// The store of `value` to the global object's slot (the record id is hole 0, the byte offset the
-    /// stage's next site). The caller passes the store gate (`store_gate`) where the value may be a
-    /// heap reference.
+    /// The store of `value` to the lexical binding the view names, which must be initialized (`lexical_read`):
+    /// its cell is one write (the record is a root the collector scans whole). Otherwise the store of `value` to the
+    /// global object's slot (the record id is hole 0, the byte offset the stage's next site). The caller passes
+    /// the store gate (`store_gate`) where the value may be a heap reference.
     #[inline(always)]
     fn global_write(
         &mut self,
@@ -154,6 +173,11 @@ impl GlobalFrame<Concrete> for Places {
         value: u64,
         _initialize: bool,
     ) -> Option<()> {
+        if let Some(address) = self.view.lexical() {
+            lexical_read(stage, address, ())?;
+            stage.store_u64(Region::Cells.mutable(), address, 0, value);
+            return Some(());
+        }
         let layout = global_layout(stage, payload(&self.s), hole::<0>() as u64)?;
         let Slots::Flat(base) = layout.slots else {
             return None;

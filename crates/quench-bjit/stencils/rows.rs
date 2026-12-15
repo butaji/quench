@@ -71,7 +71,6 @@ macro_rules! row_entry {
 mod call_rows;
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
 #[macro_use]
-mod places_forward;
 #[cfg(any(fixed_rows, stencil_family = "call"))]
 mod direct_frame;
 #[macro_use]

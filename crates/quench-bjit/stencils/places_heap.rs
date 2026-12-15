@@ -17,7 +17,7 @@ use crate::layout::{
 };
 use crate::numeric::{HOLE_A, HOLE_B};
 use crate::places::on_place;
-use crate::places::{LEFT, Places, RIGHT, index_of};
+use crate::places::{LEFT, Places, RIGHT, View, index_of};
 use crate::staged::barrier::{MarkList, counted_store_unlogged};
 use crate::staged::element_rows::ElementView;
 use crate::staged::typed_view::{TypedRecords, ViewAccess, prove_typed_view, prove_viewed};
@@ -32,7 +32,7 @@ fn record_table(payload_base: usize) -> Option<u64> {
     (records != 0).then_some(records)
 }
 
-impl ElementFrame<Concrete> for Places {
+impl<V: View> ElementFrame<Concrete> for Places<V> {
     /// The array record table the activation's dispatch payload holds.
     #[inline(always)]
     fn array_records(&mut self, _stage: &mut Concrete) -> Option<u64> {
@@ -85,7 +85,7 @@ impl ElementFrame<Concrete> for Places {
     /// A typed array's element reads deliver the element's Value word (`typed_read_value`), as the rows' places hold.
     #[inline(always)]
     fn typed_values(&self) -> bool {
-        true
+        self.view.typed_values()
     }
 
     /// A typed array this access proves the view of (`prove_typed_view`, any native kind, read from the payload's
@@ -98,6 +98,9 @@ impl ElementFrame<Concrete> for Places {
         base: u64,
         writable: bool,
     ) -> Option<ElementView<u64>> {
+        if let Some(view) = self.view.entry_view() {
+            return Some(view);
+        }
         if value::is_kind(stage, base, value::Kind::DirectArray) {
             return None;
         }
@@ -122,7 +125,7 @@ impl ElementFrame<Concrete> for Places {
     }
 }
 
-impl Places {
+impl<V: View> Places<V> {
     /// The typed view of the array in `register`, proved for the kind `native` the interpreter's record
     /// observed (`prove_typed_view` with the kind fixed): a value of another kind, or no typed array,
     /// leaves (`None`). An element row then reads or stores in place with no dispatch on the kind.
@@ -147,7 +150,7 @@ impl Places {
     }
 }
 
-impl Places {
+impl<V: View> Places<V> {
     /// `Frame::direct_array`: whether the register `source` holds a direct array.
     #[inline(always)]
     pub(crate) fn heap_direct_array(

@@ -44,8 +44,8 @@ pub(super) fn within_plain_depth(payload: usize, depth: u64, frames: u64) -> boo
     depth + frames <= word_at(word_at(payload, PLAIN_DEPTH_LIMIT) as usize, 0)
 }
 
-impl<'p, const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: bool>
-    DirectFrame<'p, ARGC, MODE, CHECKED, PLACED>
+impl<const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: bool>
+    Direct<ARGC, MODE, CHECKED, PLACED>
 {
     /// Pops the frame the call pushed: the plain depth, innermost window and body top it found, and the values' top.
     /// Where Rust observed the frame, the activation pops where Rust keeps it (`LaneStack::pop_observed_header`), as the
@@ -94,9 +94,9 @@ impl<'p, const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: b
 
     /// Runs the pushed callee: its row entry (the row ABI) where it has one, else its lane body entry.
     #[inline(always)]
-    pub(super) fn run_body(&self, a: &Admitted, this: u64, captures: u64) -> BodyReturn {
+    pub(super) fn run_body(&self, s: &S, a: &Admitted, this: u64, captures: u64) -> BodyReturn {
         let rows = self.row_entry(a.cell);
-        let ctx = self.places.s.ctx;
+        let ctx = s.ctx;
         // SAFETY: the cell's entries are the callee's published body, entered with the window `admit` proved.
         unsafe {
             if rows != 0 {
@@ -135,10 +135,10 @@ impl<'p, const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: b
     /// The header the callee's native frame records: the call, the caller's register file and base, the packed
     /// instruction and the callee.
     #[inline(always)]
-    pub(super) fn body_header(&self) -> protocol::BodyHeader<u64> {
+    pub(super) fn body_header(&self, s: &S) -> protocol::BodyHeader<u64> {
         protocol::BodyHeader {
             call: self.field(offset_of!(CallRecord, call)),
-            caller_registers: self.places.s.frame as u64,
+            caller_registers: s.frame as u64,
             caller_base: self.field(offset_of!(CallRecord, caller_base)),
             packed: self.field(offset_of!(CallRecord, packed)),
             callee: self.field(offset_of!(CallRecord, callee)),

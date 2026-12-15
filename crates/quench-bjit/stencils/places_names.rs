@@ -10,13 +10,13 @@ use crate::layout::{
     JS_STEP_EMPTY_STRING, JS_STEP_FUNCTION_RECORD_BASE, JS_STEP_OBJECT_RECORD_BASE,
 };
 use crate::numeric::HOLE_B;
-use crate::places::Places;
+use crate::places::{Places, View};
 use crate::staged::region::Region;
 use crate::staged::{Concrete, Frame, Register, Stage, iteration};
 use crate::typed_ir::Representation;
 use crate::words::hole64;
 
-impl Places {
+impl<V: View> Places<V> {
     /// The object record table the object-walking rows read (`JS_STEP_OBJECT_RECORD_BASE`).
     #[inline(always)]
     pub(crate) fn object_records(&self) -> u64 {

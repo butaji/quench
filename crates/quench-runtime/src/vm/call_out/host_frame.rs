@@ -363,6 +363,8 @@ impl<R: HostRegisters> crate::staged::ElementFrame<Concrete> for HostFrame<'_, R
 impl<R: HostRegisters> crate::staged::AllocationFrame<Concrete> for HostFrame<'_, R> {}
 
 impl<R: HostRegisters> ArithFrame<Concrete> for HostFrame<'_, R> {
+    type Number = quench_edge::Value<quench_edge::Number>;
+
     fn int_operand(
         &mut self,
         _stage: &mut Concrete,
@@ -386,7 +388,7 @@ impl<R: HostRegisters> ArithFrame<Concrete> for HostFrame<'_, R> {
         _stage: &mut Concrete,
         _register: Register,
         _miss: (),
-    ) -> Option<()> {
+    ) -> Option<quench_edge::Value<quench_edge::Number>> {
         None
     }
 

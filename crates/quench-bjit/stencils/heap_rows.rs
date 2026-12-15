@@ -65,7 +65,7 @@ use crate::layout::{
 };
 use crate::numeric::{HOLE_A, HOLE_B, Out, S, deliver, index_of};
 use crate::places::{DEST, LEFT, Places, RIGHT, finish, finish_fast};
-use crate::places_view::{ELEMENT_SITES, PlacesView, entry_dense, entry_typed, typed_kind};
+use crate::places_view::{ELEMENT_SITES, Viewed, entry_dense, entry_typed, typed_kind};
 use crate::stage::StencilStage;
 pub(crate) use crate::stage::stage_site;
 use crate::staged::bump::Template;
