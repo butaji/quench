@@ -36,10 +36,10 @@ impl<W, P> Operation<W, P> {
     /// Both halves of projection decode the same row with their respective
     /// allocation and name proofs. A zero-result return still carries the
     /// ordinary register value. Only its count needs the general VM path.
-    pub fn decode_projected(
+    pub fn decode_projected<A: FnMut() -> P>(
         instruction: WideInstruction,
         context: DecodeContext<'_>,
-        (allocation, name): (P, P),
+        (allocation, name): (A, P),
         unobserved_count: bool,
     ) -> Option<Self> {
         match instruction.op().staged()? {
@@ -139,13 +139,13 @@ impl<W, P> Operation<W, P> {
     /// superinstruction parts `parts` of `decode_literal_with`: the operation and the flags its record completes
     /// the frame by.
     #[inline]
-    pub fn decode_literal_completed_with(
+    pub fn decode_literal_completed_with<F: FnMut() -> P>(
         instruction: WideInstruction,
         parts: Option<[WideInstruction; 4]>,
-        proof: P,
+        proofs: F,
     ) -> Option<(Self, crate::bytecode::Register)> {
         let (plain, flags) = Self::completion_split(instruction)?;
-        Some((Self::decode_literal_with(plain, parts, proof)?, flags))
+        Some((Self::decode_literal_with(plain, parts, proofs)?, flags))
     }
 
     /// The record `instruction` is without its completion flags, and those flags: a return, or a `this` write.
@@ -194,18 +194,19 @@ impl<W, P> Operation<W, P> {
     /// (`Allocation::decode`, which an array literal's element definitions do not change: the
     /// array is a hole array and each definition is `DefineElement`), and an element definition.
     #[inline(always)]
-    pub fn decode_literal(instruction: WideInstruction, proof: P) -> Option<Self> {
-        Self::decode_literal_with(instruction, None, proof)
+    pub fn decode_literal<F: FnMut() -> P>(instruction: WideInstruction, proofs: F) -> Option<Self> {
+        Self::decode_literal_with(instruction, None, proofs)
     }
 
     /// `decode_literal`, where `parts` are the four records of the superinstruction a
     /// `SuperConstArrayObject2` record names (the program's table entry); `None` for any other record,
-    /// and for a pair whose `parts` are none.
+    /// and for a pair whose `parts` are none. `proofs` supplies one proof per allocation the record
+    /// makes (a single allocation asks once, a pair asks once per allocation), since a proof is linear.
     #[inline(always)]
-    pub fn decode_literal_with(
+    pub fn decode_literal_with<F: FnMut() -> P>(
         instruction: WideInstruction,
         parts: Option<[WideInstruction; 4]>,
-        proof: P,
+        mut proofs: F,
     ) -> Option<Self> {
         match instruction.op() {
             Op::DefineArrayElement => Some(Self::DefineElement {
@@ -214,8 +215,11 @@ impl<W, P> Operation<W, P> {
                 value: instruction.register_a(),
             }),
             Op::SuperConstArrayObject2 => {
-                let pair =
-                    super::superinstructions::ConstArrayPair::decode(instruction, parts?, proof)?;
+                let pair = super::superinstructions::ConstArrayPair::decode(
+                    instruction,
+                    parts?,
+                    proofs,
+                )?;
                 Some(Self::SuperConstArrayObject2(pair))
             }
             _ => {
@@ -223,7 +227,7 @@ impl<W, P> Operation<W, P> {
                 Some(Self::Allocate {
                     destination,
                     allocation,
-                    proof,
+                    proof: proofs(),
                 })
             }
         }

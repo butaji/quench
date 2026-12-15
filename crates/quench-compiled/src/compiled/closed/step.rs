@@ -193,7 +193,7 @@ fn decoded_operation<W>(
     let decoded = staged::Operation::<W, EmitProof>::decode_projected(
         instruction,
         context,
-        (EmitProof::Allocation, EmitProof::GlobalRead),
+        (|| EmitProof::Allocation, EmitProof::GlobalRead),
         plans.unobserved_return_count,
     );
     decoded.map(|operation| {

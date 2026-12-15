@@ -100,7 +100,7 @@ fn own_step(instruction: WideInstruction) -> Option<crate::compiled::LaneHelper>
     }
     // An array literal's element define (`base_body::define_element_step`).
     if staged::meaning_facts::define_element_parts(
-        staged::Operation::<(), ()>::decode_literal(instruction, ()).as_ref(),
+        staged::Operation::<(), ()>::decode_literal(instruction, || ()).as_ref(),
     )
     .is_some()
     {

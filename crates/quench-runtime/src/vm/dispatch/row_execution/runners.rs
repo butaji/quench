@@ -161,7 +161,7 @@ impl Vm {
         let parts = crate::staged::super_const_array_family(i.op())
             .then(|| p.superinstructions[i.superinstruction_index()].wide);
         let (operation, completes) =
-            crate::staged::Operation::<u64, ()>::decode_literal_completed_with(i, parts, ())
+            crate::staged::Operation::<u64, ()>::decode_literal_completed_with(i, parts, || ())
                 .expect("a literal row decodes");
         match self.run_row_completed(p, f, i, pc, allow_inline_calls, operation, completes) {
             RowRun::Done(_) => Ok(StepResult::Continue),
