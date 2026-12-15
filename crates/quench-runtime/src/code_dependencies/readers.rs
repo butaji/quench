@@ -6,6 +6,7 @@
 //! reader of that number, which may over-retire across holders of one thread.
 
 use super::DependentCode;
+use quench_rows::binding::spaces;
 use quench_rows::lifecycle::{self, AffectedFrames, Change};
 use quench_rows::depth_state::Full;
 use quench_rows::memo::Memo;
@@ -201,15 +202,15 @@ pub(crate) fn retire(space: Space, owner: u32) -> bool {
 /// feedback `Feedback`, the rest `Callee`.
 fn class_of(space: Space) -> DependencyClass {
     match space {
-        Space::SHAPE
-        | Space::SLOT
-        | Space::LAYOUT
-        | Space::GLOBAL_LAYOUT
-        | Space::PROTOTYPE_LAYOUT
-        | Space::FIELD_CACHE
-        | Space::INTEGRITY
-        | Space::FIELD_TABLE => DependencyClass::Shape,
-        Space::SITE_FEEDBACK => DependencyClass::Feedback,
+        spaces::SHAPE
+        | spaces::SLOT
+        | spaces::LAYOUT
+        | spaces::GLOBAL_LAYOUT
+        | spaces::PROTOTYPE_LAYOUT
+        | spaces::FIELD_CACHE
+        | spaces::INTEGRITY
+        | spaces::FIELD_TABLE => DependencyClass::Shape,
+        spaces::SITE_FEEDBACK => DependencyClass::Feedback,
         _ => DependencyClass::Callee,
     }
 }

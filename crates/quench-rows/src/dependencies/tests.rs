@@ -219,3 +219,29 @@ fn replacing_one_reader_does_not_rescan_the_stable_readers_each_time() {
     assert_eq!(registry.capacity(), READERS);
     assert_eq!(registry.retire(LAYOUT), live);
 }
+
+#[test]
+fn retiring_an_intrinsic_fuse_preserves_the_same_owner_in_other_spaces() {
+    use crate::binding::spaces;
+
+    let mut registry = Dependencies::new();
+    let owner = 1;
+    let [fuse, chain, flags, arguments] =
+        [spaces::FUSE, spaces::CHAIN_CELL, spaces::FOR_IN_GC, spaces::CALL_ARGUMENTS]
+            .map(|space| Dep::owner(space, owner));
+    let frames = [fuse, chain, flags, arguments].map(|dependency| {
+        let facts = snapshot(&[shape(&registry, dependency, 1)]);
+        let plan = specialize::<Full, _, _>(&program(leaf(1)), &facts, &mut Relabel)
+            .expect("specializes");
+        install(plan, Certificate::exact(), admitted(), &mut registry)
+            .expect("current")
+            .frame()
+    });
+    for (index, dependency) in [fuse, chain, flags, arguments].into_iter().enumerate() {
+        assert_eq!(registry.generation(dependency), Generation::INITIAL);
+        let retired = invalidate(Change { dependency }, &mut registry);
+        assert_eq!(retired.frames, vec![frames[index]]);
+        assert!(!registry.live(frames[index]));
+        assert!(frames[index + 1..].iter().all(|&frame| registry.live(frame)));
+    }
+}

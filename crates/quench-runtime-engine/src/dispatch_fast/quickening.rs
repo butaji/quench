@@ -5,6 +5,7 @@
 //! `specialize` builds from this projection: the row whose image is that combinator (`RowKind::quickened_leaf`).
 //! Every quickened-form choice (operator forms, field-site forms) goes through `SiteEdge::quicken`.
 
+use quench_rows::binding::spaces;
 use quench_rows::ShapeId;
 
 use quench_rows::lifecycle::{Subject, specialize};
@@ -191,7 +192,7 @@ impl FieldSite {
     /// Makes the record's hint a dependent of the prototype `dependency` names (`Dep::prototype`): a write to it
     /// resets this record to a generic hint (`RecordHint`), at the write. A hint that reads no prototype needs none.
     pub(super) fn subscribe_hint(self, dependency: Dep) -> bool {
-        if dependency.space() != Space::PROTOTYPE {
+        if dependency.space() != spaces::PROTOTYPE {
             return true;
         }
         self.record_hint().is_some_and(|hint| subscribe_prototype_hint(dependency.index(), &hint))

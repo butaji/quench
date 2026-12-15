@@ -36,50 +36,73 @@ pub type Space = SpaceId;
 pub mod spaces {
     use super::Space;
 
-    /// The program-wide facts (`Global`).
-    pub const GLOBAL: Space = Space::from_raw(0);
-    /// A shape: its field offsets and forms, and its departures.
-    pub const SHAPE: Space = Space::from_raw(1);
-    /// A prototype object's identity and contents.
-    pub const PROTOTYPE: Space = Space::from_raw(2);
-    /// A slot owner's type (`ValueArena::slot_owner`), retired by a write that widens it.
-    pub const SLOT: Space = Space::from_raw(3);
-    /// A heap subject's layout (`heap::Dependencies`), retired by a change of the subject.
-    pub const LAYOUT: Space = Space::from_raw(4);
-    /// A program's written-once root constants (`ProgramStore::record_root_constants`), by program.
-    pub const ROOT_CONSTANT: Space = Space::from_raw(5);
-    /// A global table's cell, by index (`heap::cell::global_values`): a slot, and a binding apart.
-    pub const GLOBAL_SLOT: Space = Space::from_raw(6);
-    pub const GLOBAL_BINDING: Space = Space::from_raw(7);
-    /// A global table's object layout, by table.
-    pub const GLOBAL_LAYOUT: Space = Space::from_raw(8);
-    /// The lane's trusted `this` (`heap::this_holders`): one owner.
-    pub const THIS_HOLDER: Space = Space::from_raw(9);
-    /// The typed views held (`heap::view_holders`): one owner.
-    pub const VIEW_HOLDER: Space = Space::from_raw(10);
-    /// A prototype's values, by holder shape (`heap::cell::prototype_values`).
-    pub const PROTOTYPE_VALUE: Space = Space::from_raw(11);
-    /// Code whose prototype chain names no subject: one owner (`prototype_values`).
-    pub const PROTOTYPE_LAYOUT: Space = Space::from_raw(12);
-    /// A site's operand feedback, by the site's owner (`SpecializedRegion::site_owner`), unique across the thread's
-    /// views: a feedback byte gaining a bit retires the code that read it (`retire_site_feedback`).
-    pub const SITE_FEEDBACK: Space = Space::from_raw(13);
-    /// A field cache site's shape set (`Vm::field_cache_index`, unique across the VM), by its lattice step: the code that
-    /// read the site's set retires when the set steps up a rung (`retire_field_cache`).
-    pub const FIELD_CACHE: Space = Space::from_raw(14);
-    /// An element store row's proof that its records keep ordinary elements (`Heap::holds_ordinary_elements`): one
-    /// owner, retired by every edge that breaks the fact (`retire_integrity`). Spaces 15 and 16 are the fuse and for-in
-    /// spaces of the interpreter's branch; the ids match it so the two branches name one space.
-    pub const INTEGRITY: Space = Space::from_raw(17);
-    /// The heap's finished collections, one owner (`retire_collection`): every cache that was valid for the collection
-    /// count it read at its fill retires here.
-    pub const COLLECTION: Space = Space::from_raw(18);
-    /// The field cache table's mapping, one owner (`retire_field_table`): every pointer into it retires when the table
-    /// grows or is replaced.
-    pub const FIELD_TABLE: Space = Space::from_raw(19);
-    /// A heap subject's chain cells (`heap::Dependencies::chain_cell`), by subject: a change to the subject retires the
-    /// cells of the chains through it, and `retire_cells` retires them all.
-    pub const CHAIN_CELL: Space = Space::from_raw(20);
+    // Dep packs this id alongside an owner. Two spaces with the same id would
+    // silently share readers and generations, even for unrelated owners.
+    macro_rules! owner_spaces {
+        ($( $(#[$doc:meta])* $name:ident = $id:literal, )+) => {
+            $( $(#[$doc])* pub const $name: Space = Space::from_raw($id); )+
+            const _: () = {
+                let ids = [$($name.raw()),+];
+                let mut i = 1;
+                while i < ids.len() {
+                    assert!(ids[i - 1] < ids[i], "space ids must be unique and ordered");
+                    i += 1;
+                }
+            };
+        };
+    }
+
+    owner_spaces! {
+        /// The program-wide facts (`Global`).
+        GLOBAL = 0,
+        /// A shape: its field offsets and forms, and its departures.
+        SHAPE = 1,
+        /// A prototype object's identity and contents.
+        PROTOTYPE = 2,
+        /// A slot owner's type (`ValueArena::slot_owner`), retired by a write that widens it.
+        SLOT = 3,
+        /// A heap subject's layout (`heap::Dependencies`), retired by a change of the subject.
+        LAYOUT = 4,
+        /// A program's written-once root constants (`ProgramStore::record_root_constants`), by program.
+        ROOT_CONSTANT = 5,
+        /// A global table's cell, by index (`heap::cell::global_values`): a slot, and a binding apart.
+        GLOBAL_SLOT = 6,
+        GLOBAL_BINDING = 7,
+        /// A global table's object layout, by table.
+        GLOBAL_LAYOUT = 8,
+        /// The lane's trusted `this` (`heap::this_holders`): one owner.
+        THIS_HOLDER = 9,
+        /// The typed views held (`heap::view_holders`): one owner.
+        VIEW_HOLDER = 10,
+        /// A prototype's values, by holder shape (`heap::cell::prototype_values`).
+        PROTOTYPE_VALUE = 11,
+        /// Code whose prototype chain names no subject: one owner (`prototype_values`).
+        PROTOTYPE_LAYOUT = 12,
+        /// A site's operand feedback, by the site's owner (`SpecializedRegion::site_owner`), unique across the thread's
+        /// views: a feedback byte gaining a bit retires the code that read it (`retire_site_feedback`).
+        SITE_FEEDBACK = 13,
+        /// A field cache site's shape set (`Vm::field_cache_index`, unique across the VM), by its lattice step: the code that
+        /// read the site's set retires when the set steps up a rung (`retire_field_cache`).
+        FIELD_CACHE = 14,
+        /// An intact intrinsic, retired when its fuse changes.
+        FUSE = 15,
+        /// All for-in validity flags, retired when a collection finishes.
+        FOR_IN_GC = 16,
+        /// An element store row's proof that its records keep ordinary elements (`Heap::holds_ordinary_elements`): one
+        /// owner, retired by every edge that breaks the fact (`retire_integrity`).
+        INTEGRITY = 17,
+        /// The heap's finished collections, one owner (`retire_collection`): every cache that was valid for the collection
+        /// count it read at its fill retires here.
+        COLLECTION = 18,
+        /// The field cache table's mapping, one owner (`retire_field_table`): every pointer into it retires when the table
+        /// grows or is replaced.
+        FIELD_TABLE = 19,
+        /// A heap subject's chain cells (`heap::Dependencies::chain_cell`), by subject: a change to the subject retires the
+        /// cells of the chains through it, and `retire_cells` retires them all.
+        CHAIN_CELL = 20,
+        /// A call site's argument observations, retired when its domain widens.
+        CALL_ARGUMENTS = 22,
+    }
 }
 
 /// A shape's id: the edge's dense `Id<Shape>`, the one `ShapeId` the workspace uses.
