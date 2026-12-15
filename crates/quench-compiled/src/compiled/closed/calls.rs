@@ -71,7 +71,7 @@ impl<H: Homes> ClosedFrame<'_, '_, H> {
     fn edge_test(&mut self, stage: &mut Emit<'_, '_>, site: &staged::Invocation, guard: &EdgeGuard) -> Option<Tested> {
         let registers = self.homes.call_registers(site.arguments)?;
         let register = *registers.get(usize::from(guard.check.argument()))?;
-        let rep = (*guard.reps.get(usize::from(register))?)?;
+        let rep = (*guard.reps.get(register.index())?)?;
         match guard.check.test(rep) {
             EdgeTest::Holds => Some(Tested::Passed),
             EdgeTest::Never => self.raise_type_error(stage).map(|()| Tested::Raised),

@@ -10,15 +10,24 @@ use quench_layers::engine::closed::{
 };
 use quench_layers::engine::closed_code::frontend::Variable;
 use quench_layers::engine::closed_code::{self as code, ir, ir::types};
-use quench_runtime::bytecode::Register;
+use quench_runtime::bytecode::{Atom, Register};
 use quench_runtime::staged::lifetime::{Placed};
 use quench_facts::held::{ConstantKind, StoredProof, StoredValue};
-use quench_runtime::staged::proofs::{Access, RowFacts, Site};
+use quench_runtime::staged::proofs::{Access, Property, RowFacts, Site};
 use quench_runtime::staged::proofs::Constructed;
 use quench_runtime::staged::sealed::Held;
 
 /// The element plans of one instruction: a read's, a store's and a literal definition's (`ClosedPlans`).
 pub(super) type ElementPlans = (Option<ElementAt>, Option<ElementStore>, Option<ElementWrite>);
+
+/// A named access the solve proves of one row, copied out of the query: its atom, its access, its receiver's one site
+/// (`Field::sole_site`) and its receiver's sites where the solve proves it a record (`Field::record_sites`).
+pub(super) struct FieldAccess {
+    pub(super) atom: Atom,
+    access: Access,
+    sole: Option<Site>,
+    records: Result<Vec<Site>, Atom>,
+}
 
 impl Definer<'_, '_, '_> {
     /// Supply the shared property row with a sealed place or a value held by the solve.
@@ -29,12 +38,12 @@ impl Definer<'_, '_, '_> {
         tickets: &mut ClosedProofs,
     ) -> Result<(Option<FieldAt>, Option<StoreAt>), Missing> {
         let module = self.module;
-        let Some(field) = module.world.proven(|proofs| proofs.field_at(self.index, pc)) else {
+        let Some(field) = self.field_access(pc) else {
             return Ok((None, None));
         };
-        let (atom, access) = (field.atom(), field.access());
+        let (atom, access) = (field.atom, field.access);
         // The receiver must be a record even when its field has no residual word.
-        let sites = field.record_sites().map_err(|atom| Missing::NotRecord { name: module.atom_name(atom).to_owned() })?;
+        let sites = field.records.map_err(|atom| Missing::NotRecord { name: module.atom_name(atom).to_owned() })?;
         if let Some(plans) = self.register_read(pc, access, atom)? {
             return Ok(plans);
         }
@@ -42,15 +51,15 @@ impl Definer<'_, '_, '_> {
         if static_result && matches!(access, Access::Read(..)) {
             return Ok((Some(FieldAt::Known(None)), None));
         }
-        self.refuse_error_name(access, atom, sites)?;
+        self.refuse_error_name(access, atom, &sites)?;
         if let Some(plans) = self.register_store(pc, access, atom, tickets)? {
             return Ok(plans);
         }
-        let place = module.storage.place(sites, atom).map_err(|why| Missing::Place { name: module.atom_name(atom).to_owned(), why })?;
+        let place = module.storage.place(&sites, atom).map_err(|why| Missing::Place { name: module.atom_name(atom).to_owned(), why })?;
         match (access, place) {
             (Access::Read(..), Some(place)) => Ok((Some(FieldAt::Sealed(place)), None)),
             (Access::Store(_), Some(place)) => {
-                let proof = tickets.stored.push(self.stored(pc, atom)?);
+                let proof = tickets.push(self.stored(pc, atom)?);
                 Ok((None, Some(StoreAt::Sealed(place, proof))))
             }
             (Access::Store(value), None)
@@ -64,7 +73,7 @@ impl Definer<'_, '_, '_> {
 
     /// The plan of a read of a field of a record kept in variables (`Placement::Register`): the variable's value, which
     /// the row's `Known` plan takes. `None` where the record is kept in memory, or the access is no read.
-    fn register_read(&mut self, pc: usize, access: Access, atom: u32) -> Result<Option<(Option<FieldAt>, Option<StoreAt>)>, Missing> {
+    fn register_read(&mut self, pc: usize, access: Access, atom: Atom) -> Result<Option<(Option<FieldAt>, Option<StoreAt>)>, Missing> {
         match (access, self.register_access(pc)) {
             (Access::Read(..), Some((site, _, _))) => {
                 let (variable, rep) = self.field_variable(site, atom)?;
@@ -81,13 +90,13 @@ impl Definer<'_, '_, '_> {
         &mut self,
         pc: usize,
         access: Access,
-        atom: u32,
+        atom: Atom,
         tickets: &mut ClosedProofs,
     ) -> Result<Option<(Option<FieldAt>, Option<StoreAt>)>, Missing> {
         match (access, self.register_access(pc)) {
             (Access::Store(_), Some((site, _, _))) => {
                 let (variable, rep) = self.field_variable(site, atom)?;
-                let proof = tickets.stored.push(self.stored(pc, atom)?);
+                let proof = tickets.push(self.stored(pc, atom)?);
                 Ok(Some((None, Some(StoreAt::Variable { variable, rep, proof }))))
             }
             _ => Ok(None),
@@ -96,7 +105,7 @@ impl Definer<'_, '_, '_> {
 
     /// Refuses a store of `atom` into `sites` where it is the `name` of an Error record: its printer reads the record's
     /// class word where a name would be.
-    fn refuse_error_name(&self, access: Access, atom: u32, sites: &[Site]) -> Result<(), Missing> {
+    fn refuse_error_name(&self, access: Access, atom: Atom, sites: &[Site]) -> Result<(), Missing> {
         let module = self.module;
         let stores_name = matches!(access, Access::Store(_)) && module.atom_name(atom) == "name";
         match stores_name && sites.iter().any(|&site| module.storage.error_class(site).is_some()) {
@@ -111,14 +120,17 @@ impl Definer<'_, '_, '_> {
     /// access the solve does not bound takes none, and the row refuses it.
     pub(super) fn element_plans(&self, pc: usize, tickets: &mut ClosedProofs) -> Result<ElementPlans, String> {
         let module = self.module;
-        let Some(element) = module.world.proven(|proofs| proofs.element_at(self.index, pc)) else {
+        let Some((sites, write)) = module.world.proven(|proofs| match proofs.property_at(self.index, pc)? {
+            Property::Element(element) => Some((element.sites().to_vec(), element.write())),
+            Property::Field(_) => None,
+        }) else {
             return Ok((None, None, None));
         };
         let place = module
             .storage
-            .element_place(element.sites())?
+            .element_place(&sites)?
             .ok_or("an element of records that keep no element word")?;
-        let Some(proof) = element.write() else {
+        let Some(proof) = write else {
             return Ok((Some(ElementAt::Indexed(place)), None, None));
         };
         let rep = homes::proven_rep(proof).map_err(|why| why.to_string())?;
@@ -128,7 +140,7 @@ impl Definer<'_, '_, '_> {
             (Some(Rep::Int32), Held::Int32) | (Some(Rep::Float64), Held::Float64) | (Some(Rep::Word), Held::Word) => false,
             _ => return Err("an element stored a representation its place does not keep".into()),
         };
-        let store = tickets.stored.push(
+        let store = tickets.push(
             self.proven(|proofs| proofs.element_store_proof(self.index, pc))
                 .ok_or("an element stored where its array's home may not hold its value")?,
         );
@@ -199,12 +211,25 @@ impl Definer<'_, '_, '_> {
 
     /// The record a field access at `pc` names, where that record is kept in variables (`Placed::Register`): its site, the
     /// atom and the access. Its base names no other site.
-    fn register_access(&self, pc: usize) -> Option<(Site, u32, Access)> {
+    fn register_access(&self, pc: usize) -> Option<(Site, Atom, Access)> {
         let module = self.module;
-        let field = module.world.proven(|proofs| proofs.field_at(self.index, pc))?;
+        let field = self.field_access(pc)?;
         let register = |site: &Site| matches!(module.world.proven(|proofs| proofs.placed(*site)), Placed::Register(_));
-        let site = field.sole_site().filter(register)?;
-        Some((site, field.atom(), field.access()))
+        let site = field.sole.filter(register)?;
+        Some((site, field.atom, field.access))
+    }
+
+    /// The named access row `pc` makes, copied out of the solve (`Proofs::property_at`): `None` where the row names none.
+    pub(super) fn field_access(&self, pc: usize) -> Option<FieldAccess> {
+        self.proven(|proofs| match proofs.property_at(self.index, pc)? {
+            Property::Field(field) => Some(FieldAccess {
+                atom: field.atom(),
+                access: field.access(),
+                sole: field.sole_site(),
+                records: field.record_sites().map(<[Site]>::to_vec),
+            }),
+            Property::Element(_) => None,
+        })
     }
 
     /// Defines the variable of a register-kept field with the word it takes: the word leaves its store only with the proof
@@ -215,14 +240,14 @@ impl Definer<'_, '_, '_> {
 
     /// The proof that the field store at `pc` may hold its value in its object's home (`Proofs::store_proof`): a
     /// refusal where the rule refuses it.
-    fn stored(&self, pc: usize, atom: u32) -> Result<StoredProof, Missing> {
+    fn stored(&self, pc: usize, atom: Atom) -> Result<StoredProof, Missing> {
         self.proven(|proofs| proofs.store_proof(self.index, pc)).ok_or_else(|| Missing::StoreHome {
             name: self.module.atom_name(atom).to_owned(),
         })
     }
 
     /// The variable and representation holding field `atom` of `site`'s record (`declare_fields`).
-    fn field_variable(&self, site: Site, atom: u32) -> Result<(Variable, Rep), Missing> {
+    fn field_variable(&self, site: Site, atom: Atom) -> Result<(Variable, Rep), Missing> {
         self.fields.get(&(site, atom)).copied().ok_or_else(|| Missing::NoRegisterField {
             name: self.module.atom_name(atom).to_owned(),
         })

@@ -11,10 +11,9 @@ use quench_layers::engine::closed::{AllocatedRecord, Rep};
 use quench_layers::engine::closed_code::{self as code, ir};
 use quench_runtime::bytecode::{Operand, Register};
 use quench_runtime::staged::closed_numbers::Absent;
-use quench_runtime::staged::lifetime::{Passable, Placed, Proven, passable};
-use quench_facts::held::{StoredValue};
+use quench_runtime::staged::lifetime::{Passable, Proven, passable};
 use quench_runtime::staged::proofs::RowFacts;
-use quench_runtime::staged::proofs::{BodyExit, Site, Target};
+use quench_runtime::staged::proofs::{BodyExit, Target};
 use quench_facts::thrown::Thrown;
 use quench_runtime::staged::{Invocation, Receiver};
 

@@ -5,7 +5,7 @@ use super::super::refusal::Missing;
 use super::allocated::Emitted;
 use super::{Definer, source_of};
 use quench_layers::engine::closed::{CallPlan, ClosedPlans, ClosedProofs, EdgeGuard, Rep};
-use quench_runtime::bytecode::WideInstruction;
+use quench_runtime::bytecode::{Register, WideInstruction};
 use quench_runtime::staged::proofs::{Making, RowFacts, Target};
 
 impl Definer<'_, '_, '_> {
@@ -23,12 +23,12 @@ impl Definer<'_, '_, '_> {
         let (element_read, element_store, element_write) = self.element_plans(pc, &mut tickets).map_err(Missing::Storage)?;
         let made = self.making(pc)?;
         let environment = self.environment_plan(self.proven(|proofs| proofs.environment_at(self.index, pc)), &mut tickets)?;
-        let truncated_sum = self.signature.wraps.proof_at(pc).map(|proof| tickets.wraps.push(proof));
+        let truncated_sum = self.signature.wraps.proof_at(pc);
         let error_message = self.error_message_plan(pc, instruction, &target, &mut tickets)?;
         Ok(ClosedPlans {
             allocated: made.as_ref().map(Emitted::record),
             text: self.text_host(pc),
-            named: self.proven(|proofs| proofs.field_at(self.index, pc).map(|access| access.atom())),
+            named: self.field_access(pc).map(|field| field.atom),
             clock: matches!(target, Target::Clock),
             line: matches!(target, Target::Line),
             slot: environment,
@@ -91,7 +91,7 @@ impl Definer<'_, '_, '_> {
         let edge = self.proven(|proofs| proofs.edge_check_at(self.index, pc)).map(|check| {
             let registers = self.module.set.record(self.source).registers;
             let reps: Vec<Option<Rep>> = self.proven(|proofs| {
-                (0..registers).map(|register| proofs.register_facts(self.index, pc, register).rep().ok().flatten()).collect()
+                (0..registers).map(|register| proofs.register_facts(self.index, pc, Register::from_raw(register)).rep().ok().flatten()).collect()
             });
             EdgeGuard { check, reps }
         });

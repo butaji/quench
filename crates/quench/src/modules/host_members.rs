@@ -160,7 +160,7 @@ pub(crate) fn accessors<M: Members>(
 }
 
 /// Defines each `(key, value)` entry on `holder` as a data member with `attrs`, in order.
-pub(crate) fn define_data(
+pub(in crate::modules) fn define_data(
     c: &mut Context<'_>,
     holder: RootId,
     entries: &[(Key, RootId)],

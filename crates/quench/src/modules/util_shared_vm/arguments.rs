@@ -399,7 +399,6 @@ impl Encoding {
 /// Whether `buffer` is an accepted encoding name beside the canonical text encodings.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Accepts {
-    Text,
     TextOrBuffer,
 }
 
