@@ -3,7 +3,6 @@
 
 use super::*;
 use quench_runtime::staged::AllocationFrame;
-use quench_runtime::staged::lifetime::Placement;
 
 /// The `Frame` steps of a value frame (`LiteralFrame`, `OperatorFrame`): a value carries no `this`, its fact is
 /// boxed, and its constants, branches and booleans are the row's own. Each frame names its `read` and `truthiness`.
@@ -55,20 +54,22 @@ macro_rules! value_frame_steps {
     };
 }
 
-/// `value`, an object a row of `FLAG` allocated, under the placement its form names: the activation's region or
-/// static data. The placement is the row's constant, so a row of any other form places nothing.
+/// `value`, an object a row of `FLAG` allocated, under the proof its form was derived from: the activation's region
+/// (`Placed::Region`, `Register`) or static data (`Placed::Static`), applied by the same `Vm` actions `place_allocated`
+/// takes. The form is the row's constant, so a row of any other form places nothing.
 ///
 /// # Safety
 /// `cx` is the running lane's context.
 #[inline(always)]
 unsafe fn placed_allocation<const FLAG: u8>(cx: *mut LaneContext, value: Value) -> Value {
-    let placement = match FLAG {
-        FLAG_ACTIVATION_FRAME => Placement::ActivationFrame,
-        FLAG_STATIC_DATA => Placement::StaticData,
-        _ => return value,
-    };
     // SAFETY: the context's VM outlives the lane run.
-    unsafe { vm(cx) }.place_allocated(placement, value)
+    let vm = unsafe { vm(cx) };
+    match FLAG {
+        FLAG_ACTIVATION_FRAME => vm.record_region(value),
+        FLAG_STATIC_DATA => vm.pin_static_allocation(value),
+        _ => {}
+    }
+    value
 }
 
 /// The frame a literal row steps over (`literal_step`): the allocation capability the literal step names

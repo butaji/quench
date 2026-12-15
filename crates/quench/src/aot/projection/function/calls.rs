@@ -14,7 +14,7 @@ use quench_runtime::staged::edge_checks::EdgeTest;
 use quench_runtime::staged::closed_numbers::Absent;
 use quench_runtime::staged::error_class::CLASS_WORD;
 use quench_runtime::staged::sealed::{Held, Place};
-use quench_runtime::staged::lifetime::{Passable, Placement, Proven, StoredValue};
+use quench_runtime::staged::lifetime::{Passable, Placed, Proven, StoredValue};
 use quench_runtime::staged::proofs::RowFacts;
 use quench_runtime::staged::proofs::{Exit, RepResult, Site, Target};
 use quench_runtime::staged::thrown::Thrown;
@@ -261,7 +261,7 @@ impl Definer<'_, '_, '_> {
     ) -> Result<bool, Missing> {
         let this = self.this.ok_or(Missing::NoThis)?;
         // A record kept in registers has no memory for its message word.
-        if self.proof_of(record).placement() == Placement::Register {
+        if matches!(self.proof_of(record), Placed::Register(_)) {
             return Err(Missing::Storage("an Error record kept in registers".into()));
         }
         let message = arguments.next().filter(|&register| !self.undefined_message(register));

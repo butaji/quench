@@ -12,7 +12,7 @@ use quench_runtime::staged::abstract_frame::{AbstractFrame, Slot};
 use quench_runtime::staged::abstract_objects::Objects;
 use quench_runtime::staged::abstract_program::{closure, solve_modules, solve_set};
 use quench_runtime::staged::abstract_stage::{Abstract, Site};
-use quench_runtime::staged::lifetime::{Placement, plans};
+use quench_runtime::staged::lifetime::{Placed, plans};
 use quench_runtime::typed_ir::Type;
 use quench_runtime::staged::program_set::ProgramSet;
 use quench_runtime::staged::abstract_flow::Solved;
@@ -208,13 +208,15 @@ fn a_module_body_record_of_a_second_file_is_static() {
     let mut stage = Abstract::default();
     let solved = solve_modules(&mut stage, &set, &[0, 1]);
     let body = set.global(1, 0);
-    let placements: Vec<Placement> = plans(Some(&set), &stage, &solved, &every_field_placed)
+    let placements: Vec<Placed> = plans(Some(&set), &stage, &solved, &every_field_placed)
         .iter()
         .copied()
         .filter(|plan| plan.origin().map(|(owner, _)| owner) == Some(body))
-        .map(|plan| plan.placement())
         .collect();
-    assert_eq!(placements, [Placement::StaticData], "the second file's body makes its literal once per run");
+    assert!(
+        matches!(placements.as_slice(), [Placed::Static(_)]),
+        "the second file's body makes its literal once per run: {placements:?}"
+    );
 }
 
 /// File 0 stores its export on every path. File 1 calls a function that reads the import, so the read runs after

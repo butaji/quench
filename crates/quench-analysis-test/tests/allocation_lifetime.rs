@@ -1,14 +1,14 @@
 //! The lifetime of each allocation (`staged::lifetime`): a record only its activation holds is a region, a record the
 //! activation reads only through its fields is a register, a record the module body makes once and nothing releases
-//! is static, and a record a function returns is on the heap. Each is asserted by its derived `Placement` tag:
-//! `Region` is `ActivationFrame`, `Heap` is `Collector`, `Static` is `StaticData`, `Register` is `Register`.
+//! is static, and a record a function returns is on the heap. Each is asserted by its `Placed` variant:
+//! `Region`, `Heap`, `Static` and `Register`; a site with no proof (`PlacementColumns::at` = `None`) is the collector's.
 
 mod common;
 
 use common::{named, solve_program};
 use quench_runtime::staged::Allocation;
 use quench_runtime::staged::abstract_stage::{Abstract, Site};
-use quench_runtime::staged::lifetime::{Placed, Placement, PlacementColumns, Plans, plans};
+use quench_runtime::staged::lifetime::{Placed, PlacementColumns, Plans, plans};
 use quench_runtime::staged::program_set::ProgramSet;
 use quench_runtime::staged::DecodeContext;
 
@@ -37,26 +37,25 @@ fn owner_of(plan: &Placed) -> Option<u32> {
 
 /// The placements of the records `owner` makes in the solve of `source` from its script, with each record's kind. Site
 /// order.
-fn placements_in(source: &str, owner: Option<&str>) -> Vec<(Allocation, Placement)> {
+fn placements_in(source: &str, owner: Option<&str>) -> Vec<(Allocation, Placed)> {
     let (plans, stage, index) = plans_of(source, owner, &placed);
     plans
         .iter()
         .copied()
         .enumerate()
         .filter(|(_, plan)| owner_of(plan) == Some(index))
-        .map(|(site, plan)| (stage.allocation(site as u32), plan.placement()))
+        .map(|(site, plan)| (stage.allocation(site as u32), plan))
         .collect()
 }
 
 /// The placements of the records `owner` makes in the solve of `source` from its script, under the field placement
 /// `placed`. Site order.
-fn placements_placed(source: &str, owner: Option<&str>, placed: &dyn Fn(Site, u32) -> bool) -> Vec<Placement> {
+fn placements_placed(source: &str, owner: Option<&str>, placed: &dyn Fn(Site, u32) -> bool) -> Vec<Placed> {
     let (plans, _, index) = plans_of(source, owner, placed);
     plans
         .iter()
         .copied()
         .filter(|plan| owner_of(plan) == Some(index))
-        .map(|plan| plan.placement())
         .collect()
 }
 
@@ -80,7 +79,7 @@ const PASSED_ON: &str =
 
 #[test]
 fn a_record_touched_only_through_its_fields_is_a_register() {
-    assert_eq!(placements_placed(FIELDS_ONLY, Some("run"), &placed), [Placement::Register]);
+    assert!(matches!(placements_placed(FIELDS_ONLY, Some("run"), &placed).as_slice(), [Placed::Register(_)]));
 }
 
 #[test]
@@ -90,7 +89,7 @@ fn a_record_read_only_through_its_fields_is_a_register_of_its_kind() {
     assert!(
         matches!(
             sites.as_slice(),
-            [(Allocation::ObjectLiteral { .. }, Placement::Register)]
+            [(Allocation::ObjectLiteral { .. }, Placed::Register(_))]
         ),
         "{sites:?}"
     );
@@ -98,24 +97,24 @@ fn a_record_read_only_through_its_fields_is_a_register_of_its_kind() {
 
 #[test]
 fn a_record_passed_to_a_call_is_a_region_not_a_register() {
-    assert_eq!(placements_placed(PASSED_ON, Some("run"), &placed), [Placement::ActivationFrame]);
+    assert!(matches!(placements_placed(PASSED_ON, Some("run"), &placed).as_slice(), [Placed::Region(_)]));
 }
 
 #[test]
 fn a_record_whose_field_has_no_place_is_a_region_not_a_register() {
-    assert_eq!(placements_placed(FIELDS_ONLY, Some("run"), &|_, _| false), [Placement::ActivationFrame]);
+    assert!(matches!(placements_placed(FIELDS_ONLY, Some("run"), &|_, _| false).as_slice(), [Placed::Region(_)]));
 }
 
 #[test]
 fn a_record_with_a_string_field_used_in_one_function_is_a_region() {
     let source = r#"function run() { const o = { s: "abc", x: 3 }; return o.s; } run();"#;
-    assert_eq!(placements_placed(source, Some("run"), &placed), [Placement::ActivationFrame]);
+    assert!(matches!(placements_placed(source, Some("run"), &placed).as_slice(), [Placed::Region(_)]));
 }
 
 #[test]
 fn a_record_with_a_record_field_used_in_one_function_has_a_region() {
     let source = "function run() { const o = { p: { x: 1 } }; return o.p.x; } run();";
-    assert!(placements_placed(source, Some("run"), &placed).contains(&Placement::ActivationFrame));
+    assert!(placements_placed(source, Some("run"), &placed).iter().any(|plan| matches!(plan, Placed::Region(_))));
 }
 
 #[test]
@@ -125,7 +124,7 @@ fn a_record_a_function_returns_is_on_the_heap() {
     assert!(
         matches!(
             sites.as_slice(),
-            [(Allocation::ObjectLiteral { .. }, Placement::Collector)]
+            [(Allocation::ObjectLiteral { .. }, Placed::Heap(_))]
         ),
         "{sites:?}"
     );
@@ -141,15 +140,15 @@ const RETURNED_WITH_FIELD: &str = "function g() { var a = {x: 1}; return {p: a};
 fn a_record_held_in_a_field_of_a_local_record_is_a_region() {
     let placements = placements_placed(CONTAINED, Some("f"), &placed);
     assert_eq!(placements.len(), 2);
-    assert!(placements.iter().all(|tag| matches!(tag, Placement::ActivationFrame | Placement::Register)));
+    assert!(placements.iter().all(|plan| matches!(plan, Placed::Region(_) | Placed::Register(_))));
 }
 
 #[test]
 fn a_record_held_in_a_field_of_a_returned_record_is_on_the_heap() {
-    assert_eq!(
-        placements_placed(RETURNED_WITH_FIELD, Some("g"), &placed),
-        [Placement::Collector, Placement::Collector]
-    );
+    assert!(matches!(
+        placements_placed(RETURNED_WITH_FIELD, Some("g"), &placed).as_slice(),
+        [Placed::Heap(_), Placed::Heap(_)]
+    ));
 }
 
 #[test]
@@ -160,8 +159,8 @@ fn a_module_body_record_nothing_releases_is_static() {
         matches!(
             sites.as_slice(),
             [
-                (Allocation::Closure { .. }, Placement::Collector),
-                (Allocation::ObjectLiteral { .. }, Placement::StaticData),
+                (Allocation::Closure { .. }, Placed::Heap(_)),
+                (Allocation::ObjectLiteral { .. }, Placed::Static(_)),
             ]
         ),
         "{sites:?}"
@@ -173,7 +172,7 @@ fn the_placement_columns_find_a_register_record_at_its_instruction() {
     let (columns, keys) = table_of(FIELDS_ONLY, Some("run"));
     assert_eq!(keys.len(), 1);
     let (owner, pc) = keys[0];
-    assert_eq!(columns.at(owner, pc), Placement::Register);
+    assert!(matches!(columns.at(owner, pc), Some(Placed::Register(_))));
 }
 
 #[test]
@@ -181,7 +180,7 @@ fn the_placement_columns_find_a_region_record_passed_to_a_call() {
     let (columns, keys) = table_of(PASSED_ON, Some("run"));
     assert_eq!(keys.len(), 1);
     let (owner, pc) = keys[0];
-    assert_eq!(columns.at(owner, pc), Placement::ActivationFrame);
+    assert!(matches!(columns.at(owner, pc), Some(Placed::Region(_))));
 }
 
 #[test]
@@ -190,7 +189,7 @@ fn the_placement_columns_find_a_module_body_record_as_static() {
     let (columns, keys) = table_of(source, None);
     assert_eq!(keys.len(), 1);
     let (owner, pc) = keys[0];
-    assert_eq!(columns.at(owner, pc), Placement::StaticData);
+    assert!(matches!(columns.at(owner, pc), Some(Placed::Static(_))));
 }
 
 #[test]
@@ -199,12 +198,12 @@ fn the_placement_columns_leave_a_returned_record_on_the_collector() {
     let (columns, keys) = table_of(source, Some("make"));
     assert_eq!(keys.len(), 1);
     let (owner, pc) = keys[0];
-    assert_eq!(columns.at(owner, pc), Placement::Collector);
+    assert!(columns.at(owner, pc).is_none());
 }
 
 #[test]
 fn the_placement_columns_have_no_placement_where_no_record_is_made() {
     let (columns, keys) = table_of(FIELDS_ONLY, Some("run"));
     let (owner, _) = keys[0];
-    assert_eq!(columns.at(owner, u32::MAX), Placement::Collector);
+    assert!(columns.at(owner, u32::MAX).is_none());
 }

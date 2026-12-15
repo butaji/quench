@@ -124,7 +124,7 @@ fn store_inlined_view(
                     diagnostics,
                     proper_tail_calls,
                     tiers,
-                    &|_| quench_runtime::staged::lifetime::Placement::Collector,
+                    &|_| None,
                     // A unit's columns name its own pcs, not the function's: nothing is published.
                     &|_| {},
                 ))

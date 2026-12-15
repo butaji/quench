@@ -2,7 +2,7 @@
 //! names, read once here at derivation; the view keeps the forms, so `Vm::retire_placements` re-forms the record from them.
 use super::*;
 use crate::dispatch_fast::rewrite;
-use quench_runtime::staged::lifetime::Placement;
+use quench_runtime::staged::lifetime::Placed;
 use quench_runtime::vm::allocation_forms::{ALLOCATION_FORMS, form_index};
 use crate::dispatch_fast::lane_frame::{FLAG_ACTIVATION_FRAME, FLAG_STATIC_DATA};
 
@@ -35,9 +35,9 @@ impl<'a, 'live> Lane<'a, 'live> {
     /// Gives each allocating record the form its placement names, and keeps the forms for retirement. `placement`
     /// is read once per record here, the edge at which the form is chosen. A record that is no generic row of its
     /// opcode (fused, or flagged) keeps its row and is not placed.
-    pub(in crate::dispatch_fast::lane_view_derivation) fn specialize_allocations(
+    pub(in crate::dispatch_fast::lane_view_derivation) fn specialize_allocations<'p>(
         &mut self,
-        placement: &dyn Fn(u32) -> Placement,
+        placed: &dyn Fn(u32) -> Option<&'p Placed>,
     ) {
         for pc in 0..self.facts.decoded.len() {
             let instruction = self.facts.decoded[pc];
@@ -51,7 +51,7 @@ impl<'a, 'live> Lane<'a, 'live> {
             if record.kind() != forms[0].kind() {
                 continue;
             }
-            rewrite::draft(record, forms[form_index(placement(pc as u32))], rewrite::Rule::Quicken);
+            rewrite::draft(record, forms[form_index(placed(pc as u32))], rewrite::Rule::Quicken);
             self.spec.allocations.push((pc as u32, forms));
         }
     }

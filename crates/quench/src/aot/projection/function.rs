@@ -228,7 +228,7 @@ struct Definer<'m, 'b, 'f> {
     blocks: Vec<Option<ir::Block>>,
     /// The function's `this`, where it takes one (`Signature::this`).
     this: Option<ir::Value>,
-    /// The variable and representation of each field of each record kept in variables (`Placement::Register`).
+    /// The variable and representation of each field of each record kept in variables (`Placed::Register`).
     fields: HashMap<(Site, u32), (Variable, Rep)>,
     /// The catch block a call or throw in the row being defined resumes at, where the row lies in a try (`catch_at`).
     catching: Option<ir::Block>,

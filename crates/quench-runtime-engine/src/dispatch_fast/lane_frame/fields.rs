@@ -148,7 +148,7 @@ pub(crate) const FLAG_COMPLETING: u8 = 20;
 /// back (`numeric_local_slot`, as `Vm::run_row_completed`). Other rows' `FLAG`s are site facts (21 is `HELD_OTHER_THIS`).
 pub(crate) use quench_runtime::staged::helpers::requicken::FLAG_LOCAL_RESULT;
 /// `FLAG`s of an object allocation record whose site is placed in the running activation's region
-/// (`Placement::ActivationFrame`) or in static data (`Placement::StaticData`): the forms `allocation_forms` derives.
+/// (`Placed::Region`) or in static data (`Placed::Static`): the forms `allocation_forms` derives.
 /// Past every own-site value (at most 120) and below the comparison flags (200).
 pub(crate) const FLAG_ACTIVATION_FRAME: u8 = 150;
 pub(crate) const FLAG_STATIC_DATA: u8 = 151;

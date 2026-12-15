@@ -16,7 +16,7 @@ use quench_layers::engine::closed::{Rep, AllocatedRecord};
 use quench_layers::engine::closed_code::{self as code, ir, ir::types};
 use quench_runtime::bytecode::{Operand, Register};
 use quench_runtime::staged::lifetime::{
-    self, Alloc, Heap, HeldLifetime, Holds, Lifetime, Placed, Placement, Region, Static, StoredProof, StoredValue,
+    self, Alloc, Heap, HeldLifetime, Holds, Lifetime, Placed, Region, Static, StoredProof, StoredValue,
 };
 use quench_runtime::staged::proofs::{RowFacts, Site};
 use quench_runtime::staged::sealed::Place;
@@ -113,7 +113,7 @@ impl Definer<'_, '_, '_> {
         let place: Place = self.module.storage.error_message(site).ok_or_else(no_place)?;
         let proof = self.proof_of(site);
         // A record kept in registers has no memory for its message word, so its message cannot be stored.
-        if proof.placement() == Placement::Register {
+        if matches!(proof, Placed::Register(_)) {
             return Err(Missing::Storage("an Error record kept in registers".into()));
         }
         let stored = self.message_proof(message, site)?;

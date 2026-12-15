@@ -11,7 +11,7 @@ use quench_layers::engine::closed::{
 use quench_layers::engine::closed_code::frontend::Variable;
 use quench_layers::engine::closed_code::{self as code, ir, ir::types};
 use quench_runtime::bytecode::{Operand, Register, WideInstruction};
-use quench_runtime::staged::lifetime::{Placed, Placement, StoredProof, StoredValue};
+use quench_runtime::staged::lifetime::{Placed, StoredProof, StoredValue};
 use quench_runtime::staged::proofs::{Access, RowFacts, Site};
 use quench_runtime::staged::proofs::Constructed;
 use quench_runtime::staged::sealed::Held;
@@ -186,7 +186,7 @@ impl Definer<'_, '_, '_> {
         self.module.world.proven(|proofs| proofs.placed(site))
     }
 
-    /// The variables of a record `Placement::Register` keeps, in place of its memory: each named field's, declared here
+    /// The variables of a record `Placed::Register` keeps, in place of its memory: each named field's, declared here
     /// and given the word its memory would start with (`initial_word`). The record's own word is a constant no row
     /// reads, since every use of the record is a field access (`register_field`) or a copy of the word.
     pub(super) fn declare_fields(&mut self, site: Site) -> ir::Value {
@@ -204,12 +204,12 @@ impl Definer<'_, '_, '_> {
         code::constant(self.builder, types::I64, 0)
     }
 
-    /// The record a field access at `pc` names, where that record is kept in variables (`Placement::Register`): its site, the
+    /// The record a field access at `pc` names, where that record is kept in variables (`Placed::Register`): its site, the
     /// atom and the access. Its base names no other site.
     fn register_access(&self, pc: usize) -> Option<(Site, u32, Access)> {
         let module = self.module;
         let field = module.world.proven(|proofs| proofs.field_at(self.index, pc))?;
-        let register = |site: &Site| module.world.proven(|proofs| proofs.placed(*site)).placement() == Placement::Register;
+        let register = |site: &Site| matches!(module.world.proven(|proofs| proofs.placed(*site)), Placed::Register(_));
         let site = field.sole_site().filter(register)?;
         Some((site, field.atom(), field.access()))
     }

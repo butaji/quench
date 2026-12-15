@@ -16,7 +16,7 @@ impl Vm {
         // A Wasm function that may loop, or one of a program with an AOT image, gets its view at entry; any
         // other derives it once a loop turns hot (`Vm::note_back_edge`).
         let image = self.holds_ahead_image(program, code);
-        self.programs.entry_lane_view(program, function, |code| image || may_loop(code), |code, constants, kind, live, sites| crate::ahead_runner::view_in_lane(self, function, code, constants, kind, live, sites, image, &|pc| self.site_placement(program, function, pc), &|columns| self.queue_placements(program, function, columns)))
+        self.programs.entry_lane_view(program, function, |code| image || may_loop(code), |code, constants, kind, live, sites| crate::ahead_runner::view_in_lane(self, function, code, constants, kind, live, sites, image, &|pc| self.site_placed(program, function, pc), &|columns| self.queue_placements(program, function, columns)))
             .unwrap_or(std::ptr::null())
     }
 

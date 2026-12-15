@@ -11,7 +11,7 @@ mod passes;
 use passes::Lane;
 
 #[cfg(feature = "lane")]
-pub(crate) fn derive_lane_view<'live>(
+pub(crate) fn derive_lane_view<'live, 'p>(
     function_id: u32,
     function: &Function,
     constants: &[Value],
@@ -26,7 +26,7 @@ pub(crate) fn derive_lane_view<'live>(
     diagnostics: bool,
     proper_tail_calls: bool,
     tiers: &'static Tiers,
-    placement: &dyn Fn(u32) -> quench_runtime::staged::lifetime::Placement,
+    placed: &dyn Fn(u32) -> Option<&'p quench_runtime::staged::lifetime::Placed>,
     publish: &dyn Fn(quench_runtime::staged::lifetime::PlacementColumns),
 ) -> LaneView {
     let mut lane = Lane::scan(function, constants, live, kind, plan, proper_tail_calls);
@@ -37,7 +37,7 @@ pub(crate) fn derive_lane_view<'live>(
     lane.specialize_operators(function_id, publish);
     let fused = lane.fuse_records();
     lane.fall_back_hazards(fused);
-    lane.specialize_allocations(placement);
+    lane.specialize_allocations(placed);
     lane.specialize_tail(super::quickening::SiteEdge::new(specializations, function_id));
     lane.run_entries();
     lane.into_view(heap, sites, tiers)
@@ -46,7 +46,7 @@ pub(crate) fn derive_lane_view<'live>(
 /// A host without lane execution (`Execution::runs_lane`) derives no lane view.
 #[cfg(not(feature = "lane"))]
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn derive_lane_view<'live>(
+pub(crate) fn derive_lane_view<'live, 'p>(
     _: u32,
     _: &Function,
     _: &[Value],
@@ -61,7 +61,7 @@ pub(crate) fn derive_lane_view<'live>(
     _: bool,
     _: bool,
     _: &'static Tiers,
-    _: &dyn Fn(u32) -> quench_runtime::staged::lifetime::Placement,
+    _: &dyn Fn(u32) -> Option<&'p quench_runtime::staged::lifetime::Placed>,
     _: &dyn Fn(quench_runtime::staged::lifetime::PlacementColumns),
 ) -> LaneView {
     unreachable!("a host without the base JIT runs no lane")

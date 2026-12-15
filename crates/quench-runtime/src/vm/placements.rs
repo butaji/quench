@@ -2,16 +2,16 @@
 //! and function, and the activation's region records, which the activation frees on return or unwind.
 
 use crate::Value;
-use crate::staged::lifetime::Placement;
+use crate::staged::lifetime::Placed;
 use crate::vm::{ProgramId, Vm};
 
 impl Vm {
-    /// The placement of the allocation at `pc` of `function` in `program`: the published columns' answer, else
-    /// `Placement::Collector`. A generator or async body is always on the collector (`placeable`).
-    pub fn site_placement(&self, program: ProgramId, function: u32, pc: u32) -> Placement {
+    /// The proof of the allocation at `pc` of `function` in `program`: the published columns' answer, `None` (the
+    /// collector's arena) else. A generator or async body is always on the collector (`placeable`).
+    pub fn site_placed(&self, program: ProgramId, function: u32, pc: u32) -> Option<&Placed> {
         match self.placements.get(&(program, function)) {
             Some(columns) if self.placeable(program, function) => columns.at(function, pc),
-            _ => Placement::Collector,
+            _ => None,
         }
     }
 
@@ -24,17 +24,24 @@ impl Vm {
             .is_some_and(|code| !(code.is_async || code.is_generator))
     }
 
-    /// Applies `placement` to `value`, the object a site just allocated: a static object is pinned as a root, an
-    /// activation's is recorded in the running activation's region, and a collector object is left as it is. A
-    /// scalar-replaced (`Placement::Register`) object keeps its heap record here, so it is region-recorded like an
-    /// activation's.
-    pub fn place_allocated(&mut self, placement: Placement, value: Value) -> Value {
-        match placement {
-            Placement::Collector => {}
-            Placement::StaticData => self.heap.pin_static(value),
-            Placement::ActivationFrame | Placement::Register => self.record_region(value),
+    /// Applies the proof `placed` gives to `value`, the object a site just allocated, through the site's typed handle
+    /// (`Proof::alloc`). `None` and `Placed::Heap` are the collector's arena, which records nothing. A `Static` object is
+    /// pinned as a root. A `Region` object is recorded in the running activation's region. A `Register` object keeps its
+    /// heap record here: the interpreter keeps no variables, so it is region-recorded like a region object.
+    pub fn place_allocated(&mut self, placed: Option<&Placed>, value: Value) -> Value {
+        match placed {
+            None | Some(Placed::Heap(_)) => {}
+            Some(Placed::Static(proof)) => self.pin_static_allocation(proof.alloc(value).word()),
+            Some(Placed::Region(proof)) => self.record_region(proof.alloc(value).word()),
+            Some(Placed::Register(proof)) => self.record_region(proof.alloc(value).word()),
         }
         value
+    }
+
+    /// Pins `value`, a static site's object, as a root: the action of a `Static` proof (`place_allocated`), also taken
+    /// by a lane row whose form the static proof chose.
+    pub fn pin_static_allocation(&mut self, value: Value) {
+        self.heap.pin_static(value);
     }
 
     /// The region mark an activation saves on entry: the number of region records held now.
@@ -42,7 +49,7 @@ impl Vm {
         self.region_records.len()
     }
 
-    /// Records `value`, an object an `ActivationFrame` allocation made, as a region record of the running
+    /// Records `value`, an object a `Region` or `Register` allocation made, as a region record of the running
     /// activation. A value that is not a direct object is not recorded: its site stays on the collector.
     pub fn record_region(&mut self, value: Value) {
         if let Some(index) = value.direct_object_index() {
