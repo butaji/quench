@@ -262,6 +262,12 @@ pub trait PlanSource {
     fn field_plan(&self, lookup: FieldLookup) -> Option<FieldPlan<'_>>;
     /// The store plan of cache site `site`.
     fn store_plan(&self, site: u16) -> Option<StorePlan<'_>>;
+    /// The proof a sealed store at cache site `site` carries (`StoredProof`): a plan that names a sealed place gives
+    /// it, so the store writes its word only with that proof. `None` where the plan names no sealed place.
+    #[inline]
+    fn stored_proof(&self, _site: u16) -> Option<crate::staged::lifetime::StoredProof> {
+        None
+    }
     /// The two own hops `(guard, slot, form)` of a nested read `a.b.c` the source holds as data (a
     /// lane record's hint and its site's second entry): the guard an exact shape's compare
     /// (`IcOp::GuardShape`), or a layout id's that proves the form too (`IcOp::GuardFormed`); each form
@@ -280,6 +286,10 @@ impl<P: PlanSource> PlanSource for &P {
     }
     fn store_plan(&self, site: u16) -> Option<StorePlan<'_>> {
         (**self).store_plan(site)
+    }
+    #[inline(always)]
+    fn stored_proof(&self, site: u16) -> Option<crate::staged::lifetime::StoredProof> {
+        (**self).stored_proof(site)
     }
     #[inline(always)]
     fn nested_hops(&self) -> Option<[(IcOp<'static>, u16, Form); 2]> {

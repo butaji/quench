@@ -11,7 +11,7 @@ use quench_layers::engine::closed::{
 use quench_layers::engine::closed_code::frontend::Variable;
 use quench_layers::engine::closed_code::{self as code, ir, ir::types};
 use quench_runtime::bytecode::{Operand, Register, WideInstruction};
-use quench_runtime::staged::lifetime::{Placed, Placement, StoreProof};
+use quench_runtime::staged::lifetime::{Placed, Placement, StoredProof, StoredValue};
 use quench_runtime::staged::proofs::{Access, RowFacts, Site};
 use quench_runtime::staged::proofs::Constructed;
 use quench_runtime::staged::sealed::Held;
@@ -205,14 +205,14 @@ impl Definer<'_, '_, '_> {
                 self.write(destination, value, rep, before)?;
             }
             Access::Store(source) => {
-                // The field's variable takes the value only where the value's lifetime may live in a register home.
-                let _proof = self.stored(pc, atom)?;
+                // The field's variable takes the value only with the proof that its lifetime may live in a register home.
+                let proof = self.stored(pc, atom)?;
                 let (builder, mut homes) = self.registers(before);
                 let (word, held) = homes
                     .read(builder, Operand::register(source))
                     .ok_or(Missing::NoWordOperand)?;
                 let converted = convert(builder, word, held, rep).map_err(|held| Missing::Conversion { held, rep })?;
-                builder.def_var(variable, converted);
+                builder.def_var(variable, StoredValue::with(converted, proof).word());
             }
         }
         Ok(true)
@@ -220,7 +220,7 @@ impl Definer<'_, '_, '_> {
 
     /// The proof that the field store at `pc` may hold its value in its object's home (`Proofs::store_proof`): a
     /// refusal where the rule refuses it.
-    fn stored(&self, pc: usize, atom: u32) -> Result<StoreProof, Missing> {
+    fn stored(&self, pc: usize, atom: u32) -> Result<StoredProof, Missing> {
         self.proven(|proofs| proofs.store_proof(self.index, pc)).ok_or_else(|| Missing::StoreHome {
             name: self.module.atom_name(atom).to_owned(),
         })

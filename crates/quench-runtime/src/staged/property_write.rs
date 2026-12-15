@@ -7,6 +7,7 @@ use super::Stage;
 use super::property::{
     Owner, PlanSource, PropertyFrame, StoreArm, StoreJoin, StorePlan, base_word,
 };
+use super::lifetime::{StoredProof, StoredValue};
 use super::store::{own_store, slot_holds};
 use crate::bytecode::{FieldBase, Register};
 use crate::typed_ir::Type;
@@ -36,7 +37,8 @@ pub(super) fn set_field<S: Stage, F: PropertyFrame<S>>(
     let plan = plans.store_plan(site);
     match plan {
         Some(StorePlan::Sealed(place)) => {
-            return sealed_store(stage, frame, (value, base), place, miss);
+            let proof = plans.stored_proof(site)?;
+            return sealed_store(stage, frame, (value, base), (place, proof), miss);
         }
         Some(StorePlan::Folded) => return Some(stage.constant(0)),
         _ => {}
@@ -63,14 +65,15 @@ pub(super) fn store_word<S: Stage, F: PropertyFrame<S>>(
 }
 
 /// The store of `value` to its place of the sealed record `base` (or `this`) names: the value's word in
-/// the place's representation (a binary64 place takes the Number word, `PropertyFrame::stored_number`).
+/// the place's representation (a binary64 place takes the Number word, `PropertyFrame::stored_number`), with
+/// the proof its lifetime carries (`StoredProof`).
 #[cfg_attr(not(quench_unoptimized), inline(always))]
 #[cfg_attr(quench_unoptimized, inline(never))]
 fn sealed_store<S: Stage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     (value, base): (Register, Option<Register>),
-    place: super::sealed::Place,
+    (place, proof): (super::sealed::Place, StoredProof),
     miss: S::Miss,
 ) -> Option<S::Word> {
     let record = base_word(
@@ -86,8 +89,20 @@ fn sealed_store<S: Stage, F: PropertyFrame<S>>(
             frame.read(stage, value)
         }
     };
+    Some(emit_sealed_store(stage, record, place, StoredValue::with(word, proof)))
+}
+
+/// The one write of a sealed record's field: the only emitter a sealed store goes through, and it takes the value as
+/// a `StoredValue`, so a record's word reaches memory only with the proof `StoredValue::with` took.
+fn emit_sealed_store<S: Stage>(
+    stage: &mut S,
+    record: S::Word,
+    place: super::sealed::Place,
+    value: StoredValue<S::Word>,
+) -> S::Word {
+    let word = value.word();
     super::sealed::write(stage, record, place, word);
-    Some(word)
+    word
 }
 
 /// Each plan's route. The host completion reads the same word that an

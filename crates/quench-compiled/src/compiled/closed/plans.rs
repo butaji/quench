@@ -11,12 +11,12 @@ pub enum FieldAt {
     Known(Option<(ir::Value, Rep)>),
 }
 
-/// Where a field store of the running instruction goes: a sealed record's place, with the proof that its value's
-/// lifetime may be held by the record's home (`StoreProof`, built by the solve's `Proofs::store_proof`), or nowhere (a
-/// store the build made, a prototype's method).
+/// Where a field store of the running instruction goes: a sealed record's place, with the proof its value carries
+/// (`StoredProof`, built by the solve's `Proofs::store_proof`: a record's `StoreProof`, or none for a scalar), or nowhere
+/// (a store the build made, a prototype's method).
 #[derive(Debug, Clone, Copy)]
 pub enum StoreAt {
-    Sealed(staged::sealed::Place, staged::lifetime::StoreProof),
+    Sealed(staged::sealed::Place, staged::lifetime::StoredProof),
     Folded,
 }
 
@@ -275,6 +275,12 @@ impl staged::property::PlanSource for ClosedPlans {
             StoreAt::Sealed(place, _proof) => staged::property::StorePlan::Sealed(place),
             StoreAt::Folded => staged::property::StorePlan::Folded,
         })
+    }
+    fn stored_proof(&self, _site: u16) -> Option<staged::lifetime::StoredProof> {
+        match self.store? {
+            StoreAt::Sealed(_, proof) => Some(proof),
+            StoreAt::Folded => None,
+        }
     }
 }
 

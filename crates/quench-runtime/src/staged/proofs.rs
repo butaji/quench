@@ -7,7 +7,7 @@ use super::abstract_flow::Solved;
 use super::abstract_frame::{Effect, Snapshot};
 use super::abstract_stage::Abstract;
 use super::closed_numbers::Absent;
-use super::lifetime::{Evidence, HeldLifetime, Passable, Plans, StoreProof};
+use super::lifetime::{Evidence, HeldLifetime, Passable, Plans, StoredProof};
 use crate::bytecode::{Function, Operand, Register, WideInstruction, unfold};
 use crate::staged::demand::{self, Wraps};
 use crate::staged::edge_checks::EdgeCheck;
@@ -372,13 +372,13 @@ impl<'a> Proofs<'a> {
     /// The proof that the field store at row `pc` of `function` may hold its value in its object's home: the value's
     /// lifetime against the lifetime of the sites the object names. `None` where the row is not a store, or the rule
     /// refuses it.
-    pub fn store_proof(&self, function: u32, pc: usize) -> Option<StoreProof> {
+    pub fn store_proof(&self, function: u32, pc: usize) -> Option<StoredProof> {
         let Effect::Field { base, access: Access::Store(value), .. } = self.effect(function, pc)? else {
             return None;
         };
         let held = self.lifetime_at(function, pc, value);
         let home = self.sites_lifetime(self.stage.sites(base.value));
-        StoreProof::new(held, home)
+        StoredProof::new(held, home)
     }
 
     /// The class of the value register `register` holds before row `pc` of `function`.

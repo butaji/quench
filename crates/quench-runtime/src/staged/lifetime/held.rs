@@ -43,6 +43,24 @@ pub struct StoreProof {
     home: HeldLifetime,
 }
 
+/// What a field store's value carries into the store: a record's word with its `StoreProof`, or a scalar word that
+/// names no record and needs none. Built only by `Proofs::store_proof`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StoredProof {
+    /// A value no record backs (`HeldLifetime::Unallocated`): a number, a string, a value the build holds whole.
+    Scalar,
+    /// A record's word, whose lifetime its object's home may hold.
+    Record(StoreProof),
+}
+
+/// A value a sealed field store writes, with the proof a record's word needs. Only `StoredValue::with` builds one, from
+/// a word and its `StoredProof`, so a record word is never written without its proof.
+#[derive(Clone, Copy, Debug)]
+pub enum StoredValue<W> {
+    Scalar(W),
+    Record(W, StoreProof),
+}
+
 impl HeldLifetime {
     /// The lifetime one site's placement proves.
     pub fn of(placed: &Placed) -> Self {
@@ -132,5 +150,33 @@ impl StoreProof {
     /// The lifetime of the home the value is stored into.
     pub fn home(self) -> HeldLifetime {
         self.home
+    }
+}
+
+impl StoredProof {
+    /// The proof of a store of a value of lifetime `value` into a home of lifetime `home`. A value no record backs
+    /// needs only a home; any other value takes the `StoreProof` rule. `None` where the rule refuses the store.
+    pub(in crate::staged) fn new(value: HeldLifetime, home: HeldLifetime) -> Option<Self> {
+        match value {
+            HeldLifetime::Unallocated => home.is_home().then_some(Self::Scalar),
+            _ => StoreProof::new(value, home).map(Self::Record),
+        }
+    }
+}
+
+impl<W: Copy> StoredValue<W> {
+    /// The value `word` takes under `proof`: a record's word carries the proof, a scalar's needs none.
+    pub fn with(word: W, proof: StoredProof) -> Self {
+        match proof {
+            StoredProof::Scalar => Self::Scalar(word),
+            StoredProof::Record(proof) => Self::Record(word, proof),
+        }
+    }
+
+    /// The word the value stores.
+    pub fn word(self) -> W {
+        match self {
+            Self::Scalar(word) | Self::Record(word, _) => word,
+        }
     }
 }
