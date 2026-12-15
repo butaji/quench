@@ -6,7 +6,7 @@ impl Object {
     /// The property storage descriptor, assembled from the header and, without inline
     /// storage, the payload.
     #[inline(always)]
-    pub(crate) fn properties(&self, extras: &ExtrasArena) -> ValueVec {
+    pub(crate) fn properties(&self, extras: &impl ExtrasRead) -> ValueVec {
         self.properties_in(|| self.storage_position(extras))
     }
 

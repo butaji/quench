@@ -2,7 +2,7 @@
 //! functions and strings), and the state a visit writes to (`Visit`).
 
 use super::*;
-use crate::heap::{small_strings, string_parts};
+use crate::heap::trace_walk::{self, MarkVisitor};
 use quench_edge::ShapeId;
 
 /// What one value's visit writes to: the worklist, the batch the collector applies, the object
@@ -61,8 +61,8 @@ impl MarkVisitor for Visit<'_> {
 /// deferred to the collector in `deferred` (`ParallelMarkBatch::object_roots`).
 pub(super) fn object_roots_sink<'a>(
     parallel: Option<&'a ParallelObjectRootTrace<'_>>,
-    deferred: &'a mut Vec<(Value, u32, bool)>,
-) -> impl FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>) + 'a {
+    deferred: &'a mut Vec<(Value, quench_edge::ShapeId, bool)>,
+) -> impl FnMut(GcTraceKind, Value, quench_edge::ShapeId, bool, &mut Vec<Value>) + 'a {
     move |kind: GcTraceKind, owner: Value, shape: ShapeId, prototype: bool, roots: &mut Vec<Value>| {
         match parallel {
             Some(trace) => trace.append(kind, owner, shape, prototype, roots),

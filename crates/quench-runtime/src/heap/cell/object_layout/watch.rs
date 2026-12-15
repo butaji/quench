@@ -28,13 +28,13 @@ impl Object {
 
     /// Retires the proofs that read this prototype's elements (`Heap::note_prototype_elements`).
     #[inline(always)]
-    pub(crate) fn note_prototype_elements_change(&self, extras: &ExtrasArena) {
+    pub(crate) fn note_prototype_elements_change(&self, extras: &impl ExtrasRead) {
         if self.was_used_as_prototype(extras) {
             self.retire_watch(extras);
         }
     }
 
-    pub(in crate::heap::cell) fn retire_watch(&self, extras: &ExtrasArena) {
+    pub(in crate::heap::cell) fn retire_watch(&self, extras: &impl ExtrasRead) {
         if let Some(rare) = self.rare(extras) {
             rare.watch.retire();
         }

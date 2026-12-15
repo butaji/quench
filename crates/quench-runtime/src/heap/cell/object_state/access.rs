@@ -28,7 +28,7 @@ impl Object {
             .map_or(ObjectBrand::Ordinary, |rare| rare.brand)
     }
     #[inline(always)]
-    pub(crate) fn element_facts(&self, extras: &ExtrasArena) -> ElementFacts {
+    pub(crate) fn element_facts(&self, extras: &impl ExtrasRead) -> ElementFacts {
         self.extras(extras)
             .map_or(ElementFacts(0), |record| ElementFacts(record.element_facts))
     }

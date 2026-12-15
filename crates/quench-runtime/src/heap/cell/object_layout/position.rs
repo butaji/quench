@@ -8,7 +8,7 @@ impl Object {
     /// prototype's do (its `PrototypeLookupState` lives there): the start the extras hold
     /// (`storage_position`). `None` for inline storage or no extras.
     #[inline(always)]
-    pub(crate) fn extras_storage_start(&self, records: &ExtrasArena) -> Option<usize> {
+    pub(crate) fn extras_storage_start(&self, records: &impl ExtrasRead) -> Option<usize> {
         if self.meta() & OBJECT_INLINE_STORAGE != 0 {
             return None;
         }
@@ -28,7 +28,7 @@ impl Object {
     }
 
     #[inline(always)]
-    pub(in crate::heap::cell) fn storage_position(&self, records: &ExtrasArena) -> u32 {
+    pub(in crate::heap::cell) fn storage_position(&self, records: &impl ExtrasRead) -> u32 {
         match self.extras(records) {
             Some(record) => record.arena_start,
             None => self.payload_position(),

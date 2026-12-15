@@ -51,7 +51,7 @@ impl Object {
     }
 
     /// A function's creation realm when it is not the main realm (`FunctionRecord::realm_override`).
-    pub(crate) fn function_realm_override(&self, extras: &ExtrasArena) -> Option<Value> {
+    pub(crate) fn function_realm_override(&self, extras: &impl ExtrasRead) -> Option<Value> {
         self.rare(extras)?.function_realm
     }
 

@@ -19,7 +19,7 @@ impl Object {
         self.brand(extras) == ObjectBrand::Arguments
     }
     #[inline]
-    pub(crate) fn has_indexed_descriptors(&self, extras: &ExtrasArena) -> bool {
+    pub(crate) fn has_indexed_descriptors(&self, extras: &impl ExtrasRead) -> bool {
         self.element_facts(extras)
             .has(ElementFacts::INDEXED_DESCRIPTORS)
     }

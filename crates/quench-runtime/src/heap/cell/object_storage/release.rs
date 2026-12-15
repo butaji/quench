@@ -2,12 +2,17 @@
 
 use super::*;
 
-impl Object {
+/// Drop the backing owner before returning its extras slot to the arena.
+pub(crate) fn release_extras_record(
+    id: ArenaId<ExtrasRecord>,
+    extras: &mut ExtrasArena,
+    elements: &mut ElementArena,
+) {
+    elements.release(super::super::ArrayElements::from_record(&extras.record(id).elements).run());
+    extras.release(id);
+}
 
-    /// Releases a dead object's storage in `arena` (`ValueArena::release`), and answers
-    /// whether it owns extras, which its drop frees. Inline values hold no arena words;
-    /// without extras the payload word is the storage position alone, upper half zero
-    /// (`plain_storage_start`).
+impl Object {
     /// Releases a dead object's storage: its values in `values`, and its extras record and rare
     /// extras in `extras`. Inline values hold no arena words; without extras the payload word is
     /// the storage position alone, upper half zero (`plain_storage_start`).
@@ -20,8 +25,7 @@ impl Object {
     ) {
         self.release_values(values, extras);
         if let Some(id) = self.extras_id() {
-            elements.release(extras.record(id).elements.run());
-            extras.release(id);
+            release_extras_record(id, extras, elements);
         }
     }
 

@@ -63,7 +63,7 @@ impl InlineObjectHeader {
     /// apart from the run's position.
     #[inline]
     pub fn of_run(proto: Value, shape: ShapeId, extras: &mut ExtrasArena, elements: &mut ElementArena) -> Self {
-        Self::of_storage(proto, ValueVec::from_parts(0, shape), extras, elements)
+        Self::of_storage(proto, ValueVec::from_parts(0, shape.raw()), extras, elements)
     }
 
     pub(super) fn of_storage(
@@ -209,7 +209,7 @@ impl Object {
     /// extras and owns nothing, for a copy to `duplicate` (`Heap::object_copy`).
     pub(crate) fn from_stored_words(payload: u64, layout: u32) -> Self {
         Self {
-            head: ObjectHead { payload, layout },
+            head: ObjectHead { payload, layout: LayoutId::from_raw(layout) },
         }
     }
 

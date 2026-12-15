@@ -5,7 +5,7 @@ use super::*;
 impl Object {
     #[quench_macros::test_visible]
     #[inline]
-    pub(crate) fn was_used_as_prototype(&self, extras: &ExtrasArena) -> bool {
+    pub(crate) fn was_used_as_prototype(&self, extras: &impl ExtrasRead) -> bool {
         self.rare(extras)
             .is_some_and(|rare| rare.prototype_lookup != PrototypeLookupState::Ordinary)
     }

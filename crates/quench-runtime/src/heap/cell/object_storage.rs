@@ -6,6 +6,7 @@ use crate::typed_ir::Referent;
 use quench_edge::ShapeId;
 
 mod release;
+pub(crate) use release::release_extras_record;
 mod extras;
 mod inline;
 mod construct;

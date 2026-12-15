@@ -47,9 +47,7 @@ impl ParallelShapeTrace<'_> {
 
     /// Whether this call first sets `mask` in `bits[word]`; always when verifying.
     fn first_to_set(bits: &[AtomicU64], word: usize, mask: u64, verify: bool) -> bool {
-        verify
-            || (bits[word].load(Ordering::Relaxed) & mask == 0
-                && bits[word].fetch_or(mask, Ordering::Relaxed) & mask == 0)
+        verify || crate::staged::object_encoding::mark_word_if_new(&bits[word], mask)
     }
 
     /// A shape's first-reached edges: symbol and accessor keys, and its base constructor.
@@ -61,12 +59,9 @@ impl ParallelShapeTrace<'_> {
         prototype: bool,
         roots: &mut Vec<Value>,
     ) {
-        let (index, verify, mask) = (
-            shape.index(),
-            trace_kind == GcTraceKind::VerifyFull,
-            1_u64 << (index % u64::BITS as usize),
-        );
-        let word = index / u64::BITS as usize;
+        let index = shape.index();
+        let verify = trace_kind == GcTraceKind::VerifyFull;
+        let (word, mask) = crate::bitset::slot_bit(index);
         // SAFETY: the shape table is borrowed immutably until all workers join.
         let shapes = unsafe { std::slice::from_raw_parts(self.shapes, self.shape_count) };
         if Self::first_to_set(self.marked_shapes, word, mask, verify)

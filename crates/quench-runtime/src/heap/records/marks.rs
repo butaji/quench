@@ -47,7 +47,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     pub(in crate::heap) fn parallel_marks(&self) -> ParallelRecordMarks<'_, T> {
         ParallelRecordMarks {
             blocks: &self.blocks,
-            records: self.base.as_ptr().cast::<T>().cast_const(),
+            records: self.base().cast::<T>().cast_const(),
             _space: std::marker::PhantomData,
         }
     }

@@ -1,6 +1,7 @@
 //! What a sweep does beside freeing: checking its result, and which records its visit must show.
 
 use super::RecordSpace;
+#[cfg(debug_assertions)]
 use std::sync::atomic::Ordering;
 
 impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE> {

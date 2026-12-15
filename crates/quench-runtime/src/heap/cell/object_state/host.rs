@@ -61,7 +61,7 @@ impl Object {
     ) {
         self.rare_mut(extras, elements).deferred_module = module;
     }
-    pub(crate) fn allocated_extra_bytes(&self, extras: &ExtrasArena) -> usize {
+    pub(crate) fn allocated_extra_bytes(&self, extras: &impl ExtrasRead) -> usize {
         self.extras(extras)
             .map_or(0, |_| std::mem::size_of::<ExtrasRecord>())
             + self.rare(extras).map_or(0, RareExtras::allocated_bytes)

@@ -25,7 +25,7 @@ struct CellEdges<'a, F, X, E> {
     last_proto: &'a mut PushedProtos,
 }
 
-impl<F: FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>), X: ExtrasRead, E: ElementRead>
+impl<F: FnMut(GcTraceKind, Value, quench_edge::ShapeId, bool, &mut Vec<Value>), X: ExtrasRead, E: ElementRead>
     ChildVisitor for CellEdges<'_, F, X, E>
 {
     fn work(&mut self) -> &mut Vec<Value> {
@@ -92,7 +92,7 @@ impl Heap {
         elements: &impl ElementRead,
         promises: &PromiseRareTable,
         work: &mut Vec<Value>,
-        object_roots: &mut impl FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
+        object_roots: &mut impl FnMut(GcTraceKind, Value, quench_edge::ShapeId, bool, &mut Vec<Value>),
         trace_kind: GcTraceKind,
         last_proto: &mut PushedProtos,
     ) {

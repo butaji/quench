@@ -5,7 +5,6 @@
 #![allow(dangerous_implicit_autorefs)]
 
 use super::*;
-use crate::heap::element_arena::ElementRun;
 use quench_edge::LayoutId;
 
 mod indexed_store;

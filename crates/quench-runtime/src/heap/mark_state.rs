@@ -4,13 +4,7 @@
 use super::*;
 use quench_edge::ShapeId;
 
-#[inline(always)]
-pub(super) fn mark_word_if_new(word: &AtomicU64, mask: u64) -> bool {
-    if word.load(Ordering::Relaxed) & mask != 0 {
-        return false;
-    }
-    word.fetch_or(mask, Ordering::Relaxed) & mask == 0
-}
+pub(super) use crate::staged::object_encoding::mark_word_if_new;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) enum CollectionState {
@@ -32,7 +26,7 @@ pub enum GcTraceKind {
 /// tests that bit inline and calls the trace only for a shape it does not hold. Empty where
 /// every holder must reach the trace (owned roots, or a verifying trace).
 pub(crate) struct ParallelObjectRootTrace<'a> {
-    pub(crate) trace: &'a (dyn Fn(GcTraceKind, Value, u32, bool, &mut Vec<Value>) + Sync + 'a),
+    pub(crate) trace: &'a (dyn Fn(GcTraceKind, Value, quench_edge::ShapeId, bool, &mut Vec<Value>) + Sync + 'a),
     pub(crate) seen_shapes: &'a [std::sync::atomic::AtomicU64],
 }
 

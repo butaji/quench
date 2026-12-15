@@ -12,7 +12,7 @@ impl Object {
 
     /// The object's extras record, where it has one.
     #[inline]
-    pub(crate) fn extras<'a>(&self, arena: &'a ExtrasArena) -> Option<&'a ExtrasRecord> {
+    pub(crate) fn extras<'a>(&self, arena: &'a impl ExtrasRead) -> Option<&'a ExtrasRecord> {
         self.extras_id().map(|id| arena.record(id))
     }
 
@@ -40,7 +40,7 @@ impl Object {
 
     /// The object's rare extras, where it has any.
     #[inline]
-    pub(crate) fn rare<'a>(&self, arena: &'a ExtrasArena) -> Option<&'a RareExtras> {
+    pub(crate) fn rare<'a>(&self, arena: &'a impl ExtrasRead) -> Option<&'a RareExtras> {
         self.extras_id().and_then(|id| arena.rare(id))
     }
 
@@ -82,7 +82,7 @@ impl Object {
             "a narrow run widens before its owner takes extras"
         );
         let (inline, arena_start) = self.payload_inline_and_position();
-        let elements = self.payload_backing();
+        let elements = self.payload_backing().run().raw();
         let id = arena.alloc().expect("the object extras arena's range");
         *arena.record_mut(id) = ExtrasRecord {
             inline_properties: inline,
