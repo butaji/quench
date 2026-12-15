@@ -43,12 +43,16 @@ pub enum ExactUnary {
     Floor,
     Ceil,
     Sqrt,
+    Sin,
+    Cos,
 }
 
 impl ExactUnary {
     pub fn from_intrinsic(intrinsic: crate::HostIntrinsic) -> Option<Self> {
         use crate::HostIntrinsic;
         match intrinsic {
+            HostIntrinsic::FloatSin => Some(Self::Sin),
+            HostIntrinsic::FloatCos => Some(Self::Cos),
             HostIntrinsic::FloatSqrt => Some(Self::Sqrt),
             HostIntrinsic::ExactAbs => Some(Self::Abs),
             HostIntrinsic::ExactFloor => Some(Self::Floor),
@@ -67,6 +71,8 @@ impl ExactUnary {
         match (self, number) {
             (Self::Abs, Int(n)) => Int(n.wrapping_abs()),
             (Self::Floor | Self::Ceil, Int(_)) => number,
+            (Self::Sin, x) => Float(x.float().sin()),
+            (Self::Cos, x) => Float(x.float().cos()),
             (Self::Sqrt, x) => Float(apply(FloatUnary::Sqrt, x.float())),
             (Self::Abs, Float(n)) => Float(apply(FloatUnary::Abs, n)),
             (round, Float(n)) => {
@@ -256,6 +262,7 @@ impl HostRow {
             HostIntrinsic::ReturnMultiIfFirstHolds => Self::ReturnMultiIfFirstHolds,
             HostIntrinsic::PackTrailingReturns => Self::PackTrailingReturns,
             HostIntrinsic::TakeFirstExtraReturn => Self::TakeFirstExtraReturn,
+            HostIntrinsic::FloatSin | HostIntrinsic::FloatCos |
             HostIntrinsic::FloatSqrt | HostIntrinsic::ExactFloor |
             HostIntrinsic::ExactCeil | HostIntrinsic::ExactAbs |
             HostIntrinsic::TakeExtraReturns | HostIntrinsic::RawNext |

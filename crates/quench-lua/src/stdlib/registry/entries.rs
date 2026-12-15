@@ -54,7 +54,7 @@ quench_runtime::host_functions! {
         method "math_asin" (1, beside) => m::host_math_asin as "asin";
         method "math_atan" (1, beside) => m::host_math_atan as "atan";
         method "math_ceil" (1, beside) => m::host_math_ceil as "ceil", ExactCeil;
-        method "math_cos" (1, beside) => m::host_math_cos as "cos";
+        method "math_cos" (1, beside) => m::host_math_cos as "cos", FloatCos;
         method "math_deg" (1, beside) => m::host_math_deg as "deg";
         method "math_exp" (1, beside) => m::host_math_exp as "exp";
         method "math_floor" (1, beside) => m::host_math_floor as "floor", ExactFloor;
@@ -66,7 +66,7 @@ quench_runtime::host_functions! {
         method "math_rad" (1, beside) => m::host_math_rad as "rad";
         method "math_random" (0, beside) => m::host_math_random as "random";
         method "math_randomseed" (0, beside) => m::host_math_randomseed as "randomseed";
-        method "math_sin" (1, beside) => m::host_math_sin as "sin";
+        method "math_sin" (1, beside) => m::host_math_sin as "sin", FloatSin;
         method "math_sqrt" (1, beside) => m::host_math_sqrt as "sqrt", FloatSqrt;
         method "math_tan" (1, beside) => m::host_math_tan as "tan";
         method "math_tointeger" (1, beside) => m::host_math_tointeger as "tointeger";

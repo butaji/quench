@@ -58,8 +58,6 @@ macro_rules! float_unary {
 }
 
 float_unary! {
-    host_math_sin => "sin", sin;
-    host_math_cos => "cos", cos;
     host_math_tan => "tan", tan;
     host_math_asin => "asin", asin;
     host_math_acos => "acos", acos;
@@ -68,20 +66,23 @@ float_unary! {
     host_math_rad => "rad", to_radians;
 }
 
-pub(crate) fn host_math_abs(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    exact_unary(cx, args, "abs", ExactUnary::Abs)
+macro_rules! numeric_unary {
+    ($($host:ident => $name:literal, $op:ident;)*) => {
+        $(
+            pub(crate) fn $host(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+                exact_unary(cx, args, $name, ExactUnary::$op)
+            }
+        )*
+    };
 }
 
-pub(crate) fn host_math_floor(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    exact_unary(cx, args, "floor", ExactUnary::Floor)
-}
-
-pub(crate) fn host_math_ceil(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    exact_unary(cx, args, "ceil", ExactUnary::Ceil)
-}
-
-pub(crate) fn host_math_sqrt(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    exact_unary(cx, args, "sqrt", ExactUnary::Sqrt)
+numeric_unary! {
+    host_math_abs => "abs", Abs;
+    host_math_floor => "floor", Floor;
+    host_math_ceil => "ceil", Ceil;
+    host_math_sqrt => "sqrt", Sqrt;
+    host_math_sin => "sin", Sin;
+    host_math_cos => "cos", Cos;
 }
 
 pub(crate) fn host_math_atan(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
