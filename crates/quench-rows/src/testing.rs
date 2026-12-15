@@ -134,7 +134,7 @@ pub fn admitted() -> crate::admission::Admitted {
 /// The cost of a hot plan: admitted under any budget of `1 << 16` code bytes.
 pub fn profitable() -> crate::admission::Admission {
     crate::admission::Admission {
-        remaining: crate::Runs::measured(1_000),
+        remaining: crate::cost::Runs::measured(1_000),
         saving: Ir::measured(100),
         compile: Ir::measured(1_000),
         publish: Ir::measured(100),

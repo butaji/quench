@@ -6,6 +6,7 @@
 use super::abstract_flow::Solved;
 use super::abstract_frame::{Access, Effect, Slot, Snapshot};
 use super::abstract_stage::{Abstract, Site};
+use crate::bytecode::Atom;
 use super::closed_numbers::NumberHeld;
 use super::error_class::ErrorClass;
 use super::program_set::ProgramSet;

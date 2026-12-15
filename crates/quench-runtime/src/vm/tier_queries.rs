@@ -282,25 +282,6 @@ impl Vm {
         (!elements.is_empty(arena) && !elements.is_double(arena)).then_some(())
     }
 
-    /// Stores `value` at element `index` of the array `array` in place where its backing is its
-    /// alone (`Heap::unlogged_array_store_unique`).
-    #[inline(always)]
-    pub fn unlogged_array_store_unique(
-        &mut self,
-        array: Value,
-        index: usize,
-        value: Value,
-    ) -> Option<()> {
-        self.heap.unlogged_array_store_unique(array, index, value)
-    }
-
-    /// The first element, length and capacity of the backing of `array` for an in-place loop
-    /// store, where the backing is its alone (`Heap::unlogged_array_storage`).
-    #[inline(always)]
-    pub fn unlogged_array_storage(&mut self, array: Value) -> Option<(*mut Value, usize, usize)> {
-        self.heap.unlogged_array_storage(array)
-    }
-
     /// The extras and element arenas, to build an object's header (`Heap::arenas_mut`).
     #[inline(always)]
     pub fn arenas_mut(
