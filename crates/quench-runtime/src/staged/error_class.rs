@@ -13,6 +13,12 @@ pub enum ErrorClass {
     ReferenceError = 3,
 }
 
+/// Each class's name, one definition shared by `name` and `named`.
+const ERROR_NAME: &str = "Error";
+const TYPE_ERROR_NAME: &str = "TypeError";
+const RANGE_ERROR_NAME: &str = "RangeError";
+const REFERENCE_ERROR_NAME: &str = "ReferenceError";
+
 impl ErrorClass {
     /// Every class, in class-word order.
     pub const ALL: [ErrorClass; 4] = [
@@ -25,10 +31,10 @@ impl ErrorClass {
     /// The class's name: its constructor's global name, and the name an uncaught throw prints.
     pub const fn name(self) -> &'static str {
         match self {
-            Self::Error => "Error",
-            Self::TypeError => "TypeError",
-            Self::RangeError => "RangeError",
-            Self::ReferenceError => "ReferenceError",
+            Self::Error => ERROR_NAME,
+            Self::TypeError => TYPE_ERROR_NAME,
+            Self::RangeError => RANGE_ERROR_NAME,
+            Self::ReferenceError => REFERENCE_ERROR_NAME,
         }
     }
 
@@ -44,7 +50,13 @@ impl ErrorClass {
 
     /// The class whose constructor is the global `name`, where one is.
     pub fn named(name: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|class| class.name() == name)
+        match name {
+            ERROR_NAME => Some(Self::Error),
+            TYPE_ERROR_NAME => Some(Self::TypeError),
+            RANGE_ERROR_NAME => Some(Self::RangeError),
+            REFERENCE_ERROR_NAME => Some(Self::ReferenceError),
+            _ => None,
+        }
     }
 }
 

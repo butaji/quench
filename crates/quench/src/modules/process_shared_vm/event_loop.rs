@@ -28,23 +28,23 @@ fn active_network_counts(state: &crate::host::SharedNodeState) -> (usize, usize)
         .net
         .sockets
         .iter()
-        .filter(|(id, socket)| {
-            crate::modules::net_shared_vm::socket_has_ref(tcp, **id) == Some(true)
+        .filter(|&(id, socket)| {
+            crate::modules::net_shared_vm::socket_has_ref(tcp, id) == Some(true)
                 && (socket.parent_server.is_none()
-                    || crate::modules::net_shared_vm::connection_delivery_started(tcp, **id))
+                    || crate::modules::net_shared_vm::connection_delivery_started(tcp, id))
         })
         .count()
         + state
             .net
             .closing_sockets
             .keys()
-            .filter(|id| crate::modules::net_shared_vm::socket_has_ref(tcp, **id) == Some(true))
+            .filter(|&id| crate::modules::net_shared_vm::socket_has_ref(tcp, id) == Some(true))
             .count();
     let active_servers = state
         .net
         .servers
         .keys()
-        .filter(|id| crate::modules::net_shared_vm::listener_has_ref(tcp, **id) == Some(true))
+        .filter(|&id| crate::modules::net_shared_vm::listener_has_ref(tcp, id) == Some(true))
         .count();
     (active_sockets, active_servers)
 }

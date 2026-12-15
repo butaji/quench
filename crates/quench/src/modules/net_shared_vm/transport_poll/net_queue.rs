@@ -109,7 +109,7 @@ pub(super) fn emit_net_server_events(
             .filter_map(|(id, server)| {
                 (server.phase == NetServerPhase::PendingListen).then(|| {
                     server.phase = NetServerPhase::Listening;
-                    (*id, server.root)
+                    (id, server.root)
                 })
             })
             .collect::<Vec<_>>();
@@ -117,12 +117,12 @@ pub(super) fn emit_net_server_events(
             .iter()
             .filter_map(|(id, server)| {
                 (server.phase == NetServerPhase::Closing && server.connections.is_empty())
-                    .then_some(*id)
+                    .then_some(id)
             })
             .collect::<Vec<_>>();
         let closed = ids
             .into_iter()
-            .filter_map(|id| servers.remove(&id).map(|server| server.root))
+            .filter_map(|id| servers.remove(id).map(|server| server.root))
             .collect::<Vec<_>>();
         (listening, closed)
     };
@@ -149,7 +149,7 @@ pub(super) fn queue_tls_announcement(
         .borrow()
         .net
         .sockets
-        .get(&socket)
+        .get(socket)
         .map(|socket| socket.root);
     let Some(root) = root else {
         return Ok(false);
@@ -406,7 +406,7 @@ pub(super) fn live_net_socket_root(
         .borrow()
         .net
         .sockets
-        .get(&socket)
+        .get(socket)
         .map(|socket| socket.root)
 }
 

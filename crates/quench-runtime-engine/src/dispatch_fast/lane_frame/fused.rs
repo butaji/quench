@@ -91,6 +91,22 @@ fn value_leaf<const L: u16, const FAMILY: u8>(head: &Head, ip: Ip, raw: u64) -> 
     }
 }
 
+/// Composing a read must retain access to the lane's array storage proof.
+/// Like a fused store, an indexed leaf requests the span from the frame.
+/// The proof owner decides its lifetime across mutations and calls.
+#[inline(always)]
+fn value_frame<const L: u16, const FLAG: u8>(
+    head: &Head,
+    ip: Ip,
+    i: &LaneInstruction,
+) -> LaneFrame<ACC_NONE> {
+    if const { quench_runtime::staged::element_read_family(LaneFields::<L>::OPCODE) } {
+        row_frame::<L, ACC_NONE, FLAG_SET>(head.cx, head.r, ip, i, head.view)
+    } else {
+        row_frame::<L, ACC_NONE, FLAG>(head.cx, head.r, ip, i, head.view)
+    }
+}
+
 /// `value_leaf` at its flag `FLAG`: a value row's step, its result written to its register unless the head's dead-first
 /// bit skips it. A miss or a control other than a value is `Err` with its row's miss.
 #[inline(always)]
@@ -101,7 +117,7 @@ fn value_at<const L: u16, const FLAG: u8>(head: &Head, ip: Ip, raw: u64) -> Resu
         return Err(general_step_in_lane as Handler);
     };
     let mut stage = read_stage(head.cx);
-    let mut frame = row_frame::<L, ACC_NONE, FLAG>(head.cx, head.r, ip, i, head.view);
+    let mut frame = value_frame::<L, FLAG>(head, ip, i);
     let raw_result = head.mode & raw != 0;
     frame.raw_result = raw_result;
     match step_row::<L, _>(&mut stage, &mut frame, operation) {
@@ -198,7 +214,7 @@ fn last_at<const L: u16, const FLAG: u8>(head: &Head, ip: Ip) -> SeqFlow {
         return SeqFlow::Miss(general_step_in_lane as Handler, ip);
     };
     let mut stage = read_stage(head.cx);
-    let mut frame = row_frame::<L, ACC_NONE, FLAG>(head.cx, head.r, ip, i, head.view);
+    let mut frame = value_frame::<L, FLAG>(head, ip, i);
     let raw_result = head.mode & quench_runtime::staged::MODE_RAW_OUT != 0;
     frame.raw_result = raw_result;
     match step_row::<L, _>(&mut stage, &mut frame, operation) {

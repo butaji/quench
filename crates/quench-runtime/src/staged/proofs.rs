@@ -386,20 +386,34 @@ impl<'a> Proofs<'a> {
         }
         let homes = unfold::parameter_homes(function);
         if homes.len() != usize::from(function.params) {
-            for parameter in 0..function.params {
-                if homes.binary_search_by_key(&parameter, |&(position, _)| position).is_ok() {
-                    continue;
-                }
-                let value = self
-                    .stage
-                    .captured_parameter(source, parameter)
-                    .ok_or_else(|| format!("an unproven environment parameter {parameter}"))?;
-                if rep_of_slot(self.stage, value).map_err(|why| why.to_string())? != Some(ClosedRep::Static) {
-                    return Err(format!("a dynamic environment parameter {parameter}"));
-                }
-            }
+            self.check_environment_parameters(function, source, &homes)?;
         }
         Ok(homes)
+    }
+
+    /// Proves each environment parameter that `homes` omits is a static capture of `source`. Setup of a lowering
+    /// (`parameter_homes`), and its refusals build their messages, so it is off the hot path.
+    #[cold]
+    #[cfg_attr(stencil_build, inline(always))]
+    fn check_environment_parameters(
+        &self,
+        function: &Function,
+        source: u32,
+        homes: &[(u16, Register)],
+    ) -> Result<(), String> {
+        for parameter in 0..function.params {
+            if homes.binary_search_by_key(&parameter, |&(position, _)| position).is_ok() {
+                continue;
+            }
+            let value = self
+                .stage
+                .captured_parameter(source, parameter)
+                .ok_or_else(|| format!("an unproven environment parameter {parameter}"))?;
+            if rep_of_slot(self.stage, value).map_err(|why| why.to_string())? != Some(ClosedRep::Static) {
+                return Err(format!("a dynamic environment parameter {parameter}"));
+            }
+        }
+        Ok(())
     }
 
     /// How often body `function` runs in one run of the program.

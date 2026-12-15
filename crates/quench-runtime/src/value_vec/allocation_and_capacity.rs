@@ -37,6 +37,21 @@ impl ValueArena {
             }
             return;
         }
+        self.move_to_run(vector, young, next, class, predicted, max_start);
+    }
+
+    /// Moves `vector` to a new range of `next` values (`take_run`), reserving the predicted tail where `predicted`, or
+    /// gives it up for a dictionary where no range can hold it.
+    fn move_to_run(
+        &mut self,
+        vector: &mut ValueVec,
+        young: bool,
+        next: usize,
+        class: usize,
+        predicted: bool,
+        max_start: usize,
+    ) {
+        let len = self.len(*vector);
         let Some(start) = self.take_run(young, next, max_start) else {
             self.grow_to_dictionary(vector, len);
             return;

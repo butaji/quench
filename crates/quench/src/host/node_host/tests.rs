@@ -4,7 +4,7 @@ use crate::modules::trace_state::EnabledTracing;
 use crate::modules::util_shared_vm::UtilIntrinsics;
 use quench_runtime::{Engine, RootId, Runtime};
 
-const TEST_HANDLE_ID: u64 = 1;
+const TEST_HANDLE_ID: u64 = crate::handle_table::test_handle(1);
 
 fn dummy_child_process(root: RootId) -> SharedChildProcess {
     let (sender, _) = std::sync::mpsc::channel();

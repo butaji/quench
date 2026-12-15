@@ -244,7 +244,7 @@ impl Flow<'_> {
         let effect = if array.is_some() {
             match self.packed(pc, &mut site, original) {
                 Ok(effect) => effect,
-                Err(result) => return *result,
+                Err(result) => return result,
             }
         } else if let Some(effect) = self.take_first(pc, frame, site) {
             return Some(effect);
@@ -269,15 +269,15 @@ impl Flow<'_> {
         pc: usize,
         site: &mut Invocation,
         original: Option<Effect>,
-    ) -> Result<Effect, Box<Option<Effect>>> {
+    ) -> Result<Effect, Option<Effect>> {
         match self.before[pc - 1].as_ref().and_then(|row| row.effect) {
             Some(Effect::Pack(Some(arguments))) => {
                 let Some(row) = self.before[pc].as_mut() else {
-                    return Err(Box::new(None));
+                    return Err(None);
                 };
                 row.arguments = Some(arguments);
                 site.arguments = arguments;
-                Err(Box::new(Some(Effect::Call(*site, None))))
+                Err(Some(Effect::Call(*site, None)))
             }
             Some(Effect::Pack(None)) => Ok(Effect::Callee(Slot::UNSET)),
             None
@@ -294,7 +294,7 @@ impl Flow<'_> {
                 | Effect::Predicate(_) | Effect::TakeFirst(_)
                 | Effect::Literal { .. }
                 | plain_effects!(),
-            ) => Err(Box::new(original)),
+            ) => Err(original),
         }
     }
 

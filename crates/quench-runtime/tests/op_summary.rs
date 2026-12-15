@@ -37,3 +37,65 @@ fn projections_agree_with_independent_rows() {
         assert_eq!(actual, expected, "{op:?}");
     }
 }
+
+fn pair() -> (WideInstruction, [WideInstruction; 4]) {
+    (
+        WideInstruction::new(Op::SuperConstArrayObject2, 3, 0, 0, 0),
+        [
+            WideInstruction::new(Op::MakeConstArray, 0, 0, 0, 0),
+            WideInstruction::new(Op::Binary, 1, 0, 0, 0),
+            WideInstruction::new(Op::Binary, 2, 1, 0, 0),
+            WideInstruction::new(Op::MakeObject2, 3, 0, 2, 0),
+        ],
+    )
+}
+
+#[test]
+fn invalid_pair_never_consumes_an_allocation_proof() {
+    let (op, parts) = pair();
+    for index in 0..parts.len() {
+        let mut invalid = parts;
+        invalid[index] = WideInstruction::new(Op::Nop, 0, 0, 0, 0);
+        assert!(
+            Operation::<AbstractValue, ()>::decode_literal_with(op, Some(invalid), || {
+                panic!("proof requested before validating part {index}")
+            })
+            .is_none()
+        );
+    }
+}
+
+#[test]
+fn fused_pair_preserves_the_four_rows() {
+    let (op, parts) = pair();
+    let mut proofs = 0;
+    let fused = Operation::decode_literal_with(op, Some(parts), || proofs += 1).unwrap();
+    assert_eq!(proofs, 2);
+    let binary = |i: WideInstruction| Operation::Binary {
+        destination: i.result_register(),
+        left: i.operand_b(),
+        right: i.operand_c(),
+        operator: i.binary_operator(),
+    };
+    let expanded = [
+        Operation::decode_literal(parts[0], || ()).unwrap(),
+        binary(parts[1]),
+        binary(parts[2]),
+        Operation::decode_literal(parts[3], || ()).unwrap(),
+    ];
+    let run = |rows: &[Operation<AbstractValue, ()>]| {
+        let mut stage = Summarized::<(Effects, Ir)>::default();
+        let mut frame = AbstractFrame::new(4, Slot::ANY);
+        for &row in rows {
+            assert!(matches!(
+                staged::step(&mut stage, &mut frame, row),
+                staged::Step::Value(_)
+            ));
+        }
+        (
+            stage.summary(),
+            std::array::from_fn::<_, 4, _>(|i| frame.slots[i]),
+        )
+    };
+    assert_eq!(run(&[fused]), run(&expanded));
+}

@@ -5,14 +5,14 @@
 //! in place.
 use super::string_record::StringRecord;
 use super::*;
+use crate::dense_map::DenseMap;
 use crate::vm::wtf16::{Part, Parts, Units};
-use std::collections::HashMap;
 
 /// The parts of the strings of parts, by record id. A record of kind `KIND_PARTS` has its parts
 /// here until its first read writes them out; the sweep forgets a dead one's.
 #[derive(Default)]
 pub(crate) struct StringParts {
-    held: HashMap<u32, Parts>,
+    held: DenseMap<Parts>,
 }
 
 impl StringParts {

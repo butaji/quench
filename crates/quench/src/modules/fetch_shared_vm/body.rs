@@ -56,7 +56,7 @@ pub(crate) enum Consume {
 }
 
 impl Consume {
-    const ALL: [Self; 7] = [
+    pub(crate) const ALL: [Self; 7] = [
         Self::ArrayBuffer,
         Self::Blob,
         Self::Buffer,
