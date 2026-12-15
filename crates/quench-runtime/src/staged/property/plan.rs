@@ -76,16 +76,6 @@ pub enum FieldPlan<'a> {
     /// The ops of `staged::ic` over the receiver's record: own slot, prototype slot, or a
     /// prototype constant.
     Ops(&'a [IcOp<'a>]),
-    /// An own read of the receiver's record by its layout word and slot: the ops
-    /// `[GuardLayout(layout), LoadSlot { slot, storage_len: slot + 1, rep: Tagged, .. }]` held by
-    /// value, so a frame whose plan is run-time data (a lane record's hint) keeps it in registers
-    /// rather than in a list it addresses. `form` is the storage form the site fixed (the layout's
-    /// own, `ic::layout_form`), which the read takes as a constant; `None` reads it from the layout.
-    Own {
-        layout: quench_edge::LayoutId,
-        slot: u16,
-        form: Option<u32>,
-    },
     /// The VM's entry lookup of `kind` for the receiver (`PropertyFrame::field_entry`), with no
     /// op over its record.
     Entry(EntryLookup),
@@ -282,6 +272,29 @@ pub trait PlanSource {
     /// the storage form its site fixed (`Form::Either` where it fixed none); `None` where it holds none.
     #[inline]
     fn nested_hops(&self) -> Option<[(IcOp<'static>, u16, Form); 2]> {
+        None
+    }
+}
+
+/// A single guarded own slot. The site may also fix the storage form of its layout.
+/// Keeping this proof by value excludes all other plan families from the read.
+#[derive(Clone, Copy)]
+pub struct OwnRead {
+    pub layout: quench_edge::LayoutId,
+    pub slot: u16,
+    pub form: Option<u32>,
+}
+
+impl PlanSource for OwnRead {
+    type Read<'a> = Self;
+
+    #[inline]
+    fn field_plan(&self, _: FieldLookup) -> Option<Self> {
+        Some(*self)
+    }
+
+    #[inline]
+    fn store_plan(&self, _: u16) -> Option<StorePlan<'_>> {
         None
     }
 }

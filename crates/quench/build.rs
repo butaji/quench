@@ -131,7 +131,7 @@ fn link_binaries_for_target() {
     export_link_arguments(layout);
 }
 
-/// The Linux link arguments: the dynamic list and the unwinder of a dynamic runtime, the
+/// The Linux link arguments: the dynamic list of a dynamic runtime, the
 /// deferred crypto probe, and the relocations of a static one.
 fn link_linux_binaries(static_runtime: bool, inputs: &mut BinaryInputs) {
     if !static_runtime {
@@ -140,9 +140,6 @@ fn link_linux_binaries(static_runtime: bool, inputs: &mut BinaryInputs) {
             "cargo:rustc-link-arg-bins=-Wl,--dynamic-list={}",
             list.display()
         );
-        if env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("gnu") {
-            link_static_unwinder();
-        }
     }
     if env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("x86_64")
         && env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("gnu")
@@ -166,32 +163,6 @@ const HUGE_PAGE_OPTION: &str = "-Wl,-z,max-page-size=0x200000";
 fn align_code_to_huge_pages() {
     println!("cargo:rustc-link-arg-bin=quench={HUGE_PAGE_OPTION}");
     println!("cargo:rustc-link-arg-bin=quench=-Wl,-z,separate-loadable-segments");
-}
-
-/// The C compiler's static unwinder, which `-static-libgcc` links.
-const STATIC_UNWINDER: &str = "libgcc_eh.a";
-
-/// Links the unwinder from the C compiler's archive (`STATIC_UNWINDER`) ahead of the shared
-/// `libgcc_s` the standard library names, so the loader neither maps nor relocates it at every
-/// start (P0, x86_64, 2026-11-29: 0.1 ms and 100 KB resident of a 3.1 ms start). The linker
-/// takes each symbol from the first definition it meets, this archive, and drops the shared
-/// library as unneeded. Without the archive the link keeps `libgcc_s`.
-fn link_static_unwinder() {
-    let Ok(output) = std::process::Command::new("cc")
-        .arg(format!("-print-file-name={STATIC_UNWINDER}"))
-        .output()
-    else {
-        return;
-    };
-    let path = std::path::PathBuf::from(String::from_utf8_lossy(&output.stdout).trim());
-    let Some(directory) = path
-        .parent()
-        .filter(|_| path.is_absolute() && path.is_file())
-    else {
-        return;
-    };
-    println!("cargo:rustc-link-search=native={}", directory.display());
-    println!("cargo:rustc-link-lib=static:+verbatim={STATIC_UNWINDER}");
 }
 
 /// The CLI's own capability probe of the static OpenSSL (`src/bin/quench.rs`, `crypto_capabilities`)

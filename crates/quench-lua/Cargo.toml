@@ -27,5 +27,8 @@ rustc-hash = "2.1"
 [target.'cfg(unix)'.dependencies]
 quench-alloc = { path = "../quench-alloc" }
 
+[target.'cfg(all(target_os = "linux", target_env = "gnu"))'.dependencies]
+libc = "0.2"
+
 [lints]
 workspace = true

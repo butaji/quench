@@ -39,6 +39,7 @@ impl StringArenas {
 
     /// The base addresses of the two arenas, which native code adds a run's id times the unit
     /// size to (`Table::LatinUnits`, `Table::WideUnits`).
+    #[inline]
     pub(crate) fn unit_bases(&self) -> (usize, usize) {
         (self.latin1.base_addr(), self.wide.base_addr())
     }

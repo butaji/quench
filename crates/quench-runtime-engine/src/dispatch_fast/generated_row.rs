@@ -129,6 +129,7 @@ view_handler! {
         } else { reader };
         let mut frame = row_frame::<OP, ACC, FLAG>(cx, r, ip, i, view);
         frame.trust_this = TRUSTS_THIS;
+        let mut own = None;
         // A numeric local target: the frame's slot the value moves to, and the register of that number the
         // row writes, put back once it has (`FLAG_LOCAL_RESULT`). A record outside a frame run takes the
         // general step.
@@ -162,12 +163,12 @@ view_handler! {
             if const { FLAG == crate::dispatch_fast::LOCAL_FIELD_SITE } {
                 // A local's read through the own-field hint its record holds (`local_field_handler`): the hint's
                 // layout over the bound object records. An unbound table or hint leaves to the local's miss.
-                let bound = quench_runtime::staged::family_base::<_, quench_runtime::staged::ObjectRecords>(&mut read_stage(script));
+                let bound = quench_runtime::staged::family_base::<_, quench_runtime::staged::ObjectRecords>(&mut stage);
                 let hint = i.field_hint();
                 if bound == 0 || hint.receiver == quench_runtime::vm::NO_FIELD_RECEIVER {
                     sibling!(crate::dispatch_fast::local_field_miss, r, ip, Carried::script_in(script, view))
                 }
-                frame.plan = Some(RecordPlan::own_word(LayoutId::from_raw(hint.receiver), hint.staged_slot(), None));
+                own = Some(quench_runtime::staged::property::OwnRead { layout: LayoutId::from_raw(hint.receiver), slot: hint.staged_slot(), form: None });
             } else if const { crate::dispatch_fast::inherited_site(FLAG) } {
                 // A read through the record's inherited hint (`IcOp::Held` over the layout its proof
                 // last answered); at the other site, of any receiver's object part.
@@ -224,11 +225,11 @@ view_handler! {
             } else if const { crate::dispatch_fast::returning_field_site(FLAG) } {
                 // A returning own read of the record's hint (`RecordPlan::own`); the lane's unbound
                 // object records are the miss's to bind.
-                let bound = quench_runtime::staged::family_base::<_, quench_runtime::staged::ObjectRecords>(&mut read_stage(script));
+                let bound = quench_runtime::staged::family_base::<_, quench_runtime::staged::ObjectRecords>(&mut stage);
                 if bound == 0 { property_miss!() }
                 if const { crate::dispatch_fast::own_site_this(FLAG) } { frame.this = r.this(); }
                 let hint = i.field_hint();
-                frame.plan = Some(RecordPlan::own_word(LayoutId::from_raw(hint.receiver), hint.staged_slot(), None));
+                own = Some(quench_runtime::staged::property::OwnRead { layout: LayoutId::from_raw(hint.receiver), slot: hint.staged_slot(), form: None });
             } else if const { crate::dispatch_fast::cell_own_site(FLAG) } {
                 // A receiver outside the object records (a function) by its layout id; a direct
                 // object, should the site meet one, through the bound records.
@@ -304,7 +305,7 @@ view_handler! {
                 let other = if const { crate::dispatch_fast::held_other_site(FLAG) } { Some(std::ptr::from_ref::<Vm>(machine)) } else { None };
                 frame.plan = Some(RecordPlan::held(i.baked_layout(), i.mode, other));
             } else {
-            let bound = quench_runtime::staged::family_base::<_, quench_runtime::staged::ObjectRecords>(&mut read_stage(script));
+            let bound = quench_runtime::staged::family_base::<_, quench_runtime::staged::ObjectRecords>(&mut stage);
             if const { crate::dispatch_fast::own_site_form(FLAG) == HINTED_FORM } {
                 // The form of no particular hint is the row a site starts on, before the heap reserves
                 // its object records: its first miss finds them unreserved.
@@ -322,7 +323,7 @@ view_handler! {
             let fixed = (form != HINTED_FORM).then_some(form & !quench_runtime::staged::TAGGED_SLOTS);
             // A fixed form is the hint's layout's own (`own_formed_handler` chose the row by it): the
             // plan carries it, so the read takes it as a constant, not from the layout table.
-            frame.plan = Some(RecordPlan::own_word(LayoutId::from_raw(hint.receiver), hint.staged_slot(), fixed));
+            own = Some(quench_runtime::staged::property::OwnRead { layout: LayoutId::from_raw(hint.receiver), slot: hint.staged_slot(), form: fixed });
             }
         }
         // An arithmetic row completes a double, an int32 overflow and a `% 0` itself, so no miss sees them: it
@@ -338,6 +339,11 @@ view_handler! {
         if notes && arithmetic { frame.feedback = Some((cx, ip)); }
         let step = if const { literal_row(LaneFields::<OP, FLAG>::OPCODE) } { literal_step::<OP, ACC, FLAG>(cx, r, ip, view, operation) }
             else if const { operator_frame_row(LaneFields::<OP, FLAG>::OPCODE) } { operator_frame::<OP, ACC>(cx, r, ip, view, notes && arithmetic).step::<OP>(operation) }
+            else if const { OP == crate::dispatch_fast::FIELD_LEAF_READ } && let Some(read) = own {
+                quench_runtime::staged::property::property_step_with::<quench_runtime::staged::op_kind::kind_types::GetField_, _, _, _>(
+                    &mut stage, &mut frame, operation, |_| read,
+                )
+            }
             else { step_row::<OP, _>(&mut stage, &mut frame, operation) };
         if notes && !arithmetic && let Step::Value(value) = step {
             // SAFETY: the record is this arithmetic record of the running view.

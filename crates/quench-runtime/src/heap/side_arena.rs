@@ -208,6 +208,7 @@ impl<T: Relocatable> SideArena<T> {
     }
 
     /// The address of the arena's first element, which a native reader adds a run's index to.
+    #[inline]
     pub(crate) fn base_addr(&self) -> usize {
         self.base.as_ptr() as usize
     }
