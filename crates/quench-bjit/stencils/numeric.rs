@@ -19,7 +19,7 @@ use crate::staged::stencil_rows::{
 };
 use crate::staged::{
     ArithFrame, ArithmeticMode, Comparison, Concrete, Domain, Frame, Int32, NegativeZero,
-    NumberOperation, Overflow, Step, numeric, op_kind,
+    NumberOperation, Overflow, Step, TruthRule, numeric, op_kind,
 };
 use crate::typed_ir::Representation;
 use crate::vm::operations::{
@@ -141,24 +141,26 @@ fn control_row<const K: u8, const D: u8, const A: u8, const B: u8>(frame: Places
 /// A conditional jump on the first operand's truthiness: to the taken successor where it is `WHEN`;
 /// a value whose heap cell decides it leaves.
 #[inline(always)]
-fn truth_row<const WHEN: bool>(mut frame: Places) -> Out {
+fn truth_row<const WHEN: bool>(mut frame: Places, truth: TruthRule) -> Out {
     let jumped = step_jump_if_of::<{ op_kind::JUMP_IF }, _, _>(
         &mut Concrete::from_hole(0),
         &mut frame,
         LEFT,
         WHEN,
+        truth,
     );
     branched(jumped, frame)
 }
 
 /// The logical negation of the first operand's truthiness into the destination.
 #[inline(always)]
-fn not_row(mut frame: Places) -> Out {
+fn not_row(mut frame: Places, truth: TruthRule) -> Out {
     let negated = step_logical_not_of::<{ op_kind::LOGICAL_NOT }, _, _>(
         &mut Concrete::from_hole(0),
         &mut frame,
         DEST,
         LEFT,
+        truth,
     );
     finish(frame, matches!(negated, Step::Value(_)))
 }
@@ -185,8 +187,10 @@ fn control_run<const K: u8, const D: u8, const A: u8, const B: u8>(frame: Places
         GUARD => guard::guard_row::<D>(frame),
         UNBOX => guard::unbox_row(frame),
         UNBOX_INT => guard::unbox_int_row(frame),
-        JUMP_TRUE => truth_row::<true>(frame),
-        JUMP_FALSE => truth_row::<false>(frame),
+        JUMP_TRUE => truth_row::<true>(frame, TruthRule::Coercive),
+        JUMP_FALSE => truth_row::<false>(frame, TruthRule::Coercive),
+        JUMP_TRUE_NF => truth_row::<true>(frame, TruthRule::NullishOrFalse),
+        JUMP_FALSE_NF => truth_row::<false>(frame, TruthRule::NullishOrFalse),
         _ => test_run::<K, D, A, B>(frame),
     }
 }

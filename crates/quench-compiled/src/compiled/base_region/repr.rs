@@ -178,7 +178,7 @@ fn kind_repr(
     widened: bool,
 ) -> Option<Representation> {
     match kind {
-        Kind::Not => Some(Representation::Tagged),
+        Kind::Not | Kind::NotNullishOrFalse => Some(Representation::Tagged),
         _ if operands == Some(Representation::Tagged) => Some(Representation::Tagged),
         _ => rounded_repr(kind, operands, widened)
             .or_else(|| arithmetic_repr(kind, operands, widened)),
