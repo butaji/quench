@@ -373,6 +373,7 @@ pub use operand_layouts::*;
 mod opcode_rows;
 #[path = "bytecode/operator_rows.rs"]
 mod operator_rows;
+pub use operator_rows::{BINARY_ARITHMETIC, BINARY_BITWISE, BINARY_RELATION, DECREMENT, INC_DEC, UNARY};
 pub use opcode_rows::*;
 
 #[path = "bytecode/declarations.rs"]
