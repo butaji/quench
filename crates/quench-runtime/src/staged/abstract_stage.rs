@@ -382,7 +382,7 @@ impl Stage for Abstract {
     }
     fn shape_in(&mut self, shape: AbstractValue, shapes: &[ShapeId]) -> AbstractCond {
         let inside = |bits: u64| {
-            u32::try_from(bits).is_ok_and(|bits| shapes.binary_search(&ShapeId::from_word(bits)).is_ok())
+            u32::try_from(bits).is_ok_and(|bits| shapes.binary_search(&ShapeId::from_raw(bits)).is_ok())
         };
         match shape.word.as_constant() {
             Some(bits) => AbstractCond::of(inside(bits)),

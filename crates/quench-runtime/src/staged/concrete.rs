@@ -330,7 +330,7 @@ impl<A: Copy> Stage for Concrete<A> {
     }
     #[inline(always)]
     fn shape_in(&mut self, shape: u64, shapes: &[ShapeId]) -> bool {
-        u32::try_from(shape).is_ok_and(|shape| shapes.binary_search(&ShapeId::from_word(shape)).is_ok())
+        u32::try_from(shape).is_ok_and(|shape| shapes.binary_search(&ShapeId::from_raw(shape)).is_ok())
     }
     #[inline(always)]
     fn guard(&mut self, cond: bool, _miss: ()) -> Option<()> {

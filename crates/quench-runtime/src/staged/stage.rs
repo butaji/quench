@@ -54,7 +54,7 @@ pub trait Stage: Machine + crate::projection::Sealed {
     /// number, which the Cranelift stage emits as the symbol its loader resolves.
     #[inline(always)]
     fn shape_site(&mut self, shape: ShapeId) -> Self::Imm {
-        self.site(u64::from(shape))
+        self.site(u64::from(shape.raw()))
     }
     /// A word of an ahead image's link (`ImageWord`) for holder guard key `key`, as this stage's
     /// `Imm`: the symbol the image's loader resolves. Only an ahead image's lowering, the

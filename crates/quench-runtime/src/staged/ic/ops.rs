@@ -18,8 +18,8 @@ macro_rules! other_kinds {
             | IcOp::HeldNumber { .. }
             | IcOp::GetterOwn { .. }
             | IcOp::OwnConstant { .. }
-            | IcOp::ArrayLength { .. }
-            | IcOp::StringLength { .. }
+            | IcOp::ArrayLength
+            | IcOp::StringLength
     };
     (loads) => {
         IcOp::GuardShape(_)
@@ -33,8 +33,8 @@ macro_rules! other_kinds {
             | IcOp::HeldNumber { .. }
             | IcOp::GetterOwn { .. }
             | IcOp::OwnConstant { .. }
-            | IcOp::ArrayLength { .. }
-            | IcOp::StringLength { .. }
+            | IcOp::ArrayLength
+            | IcOp::StringLength
     };
     (held) => {
         IcOp::GuardShape(_)
@@ -48,8 +48,8 @@ macro_rules! other_kinds {
             | IcOp::PrototypeConstants(_)
             | IcOp::HolderConstant(_)
             | IcOp::OwnConstant { .. }
-            | IcOp::ArrayLength { .. }
-            | IcOp::StringLength { .. }
+            | IcOp::ArrayLength
+            | IcOp::StringLength
     };
     (own) => {
         IcOp::GuardShape(_)
@@ -93,7 +93,7 @@ pub(super) fn run_op<S: ArenaStage>(
         | IcOp::HeldString { .. }
         | IcOp::HeldNumber { .. }
         | IcOp::GetterOwn { .. } => run_held_op(stage, op, at, miss),
-        IcOp::OwnConstant { .. } | IcOp::ArrayLength { .. } | IcOp::StringLength { .. } => {
+        IcOp::OwnConstant { .. } | IcOp::ArrayLength | IcOp::StringLength => {
             run_own_op(stage, op, at.record, miss)
         }
     }

@@ -256,7 +256,7 @@ pub fn layout_form(id: u32) -> u32 {
 /// The exact shape of layout `id` (`Object::exact_shape`), any word (`layouts::auxiliary`).
 #[inline(always)]
 pub fn layout_shape(id: u32) -> ShapeId {
-    ShapeId::from_word(crate::heap::layouts::auxiliary(id) & !UNSHAPED_BITS)
+    ShapeId::from_raw(crate::heap::layouts::auxiliary(id) & !UNSHAPED_BITS)
 }
 
 /// The auxiliary bits an exact shape leaves out: the storage form, a fact of the layout that no

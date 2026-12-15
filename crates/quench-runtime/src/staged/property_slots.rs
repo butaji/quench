@@ -20,7 +20,7 @@ use crate::typed_ir::Rep;
 pub(super) fn formed_slot<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
-    (owner, direct, shape): (Owner, bool, u32),
+    (owner, direct, shape): (Owner, bool, ShapeId),
     at: &Reached<S::Word, S::Cond>,
     (slot, rep, storage_len): (u16, Rep, usize),
     miss: S::Miss,
@@ -131,7 +131,7 @@ pub(in crate::staged) fn guard_receiver_layout<S: ArenaStage, F: PropertyFrame<S
     if frame.proven_shape(stage, owner) == Some(id) {
         return Some(super::super::Shaped::of_guard(at.record));
     }
-    let shaped = ic::guard_image_layout(stage, at, id.word() & !ic::SYMBOLIC_SHAPE, miss)?;
+    let shaped = ic::guard_image_layout(stage, at, id.raw() & !ic::SYMBOLIC_SHAPE, miss)?;
     frame.prove_shape(stage, owner, (id, shaped), direct);
     Some(shaped)
 }
@@ -149,7 +149,7 @@ pub(super) fn image_layout_slot<S: ArenaStage, F: PropertyFrame<S>>(
     (slot, rep, storage_len): (u16, Rep, usize),
     miss: S::Miss,
 ) -> Option<S::Word> {
-    let (owner, id) = (owned.0, key | ic::SYMBOLIC_SHAPE);
+    let (owner, id) = (owned.0, ShapeId::from_raw(key | ic::SYMBOLIC_SHAPE));
     if frame.proven_shape(stage, owner) == Some(id)
         && let Some(layout) = frame
             .kept_layout(owner, id)

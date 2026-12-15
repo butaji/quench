@@ -8,7 +8,7 @@ use quench_rows::ShapeId;
 
 use super::super::ic::Reached;
 use super::super::object::Layout;
-use super::super::{Frame, Shaped, Stage, register_frame};
+use super::super::{Frame, Shaped, register_frame};
 use super::read::receiver;
 use super::{EntryLookup, Owner, PlanSource};
 use crate::bytecode::{FieldLookup, Register};
