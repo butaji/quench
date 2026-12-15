@@ -73,7 +73,7 @@ fn allocation_step_of<KIND: KindGroup, S: Stage, F: AllocationFrame<S>>(
             destination,
             allocation,
             proof,
-        } => {
+        }) => {
             if const { op_kind::admits(KIND, &[op_kind::ALLOCATE]) } {
                 stage.allocate(AllocKind::Record);
                 frame.allocate_value(stage, destination, allocation, proof)
@@ -295,7 +295,7 @@ fn index_step_of<KIND: KindGroup, S: NumericStage, F: NumericFrame<S>>(
             index,
             value,
             proof,
-        } => {
+        }) => {
             if const { op_kind::admits(KIND, &[op_kind::INDEX_WRITE]) } {
                 defined_step(value, frame.index_write(stage, index, value, proof))
             } else {
