@@ -23,6 +23,7 @@ use crate::compiled_ext_traits::*;
 use oxc_ast::ast::{BinaryOperator, UnaryOperator};
 use quench_bjit::numeric::{self, Kind, Place};
 use quench_bjit::{PINNED, PINNED_F, Row as Placed, Stencil};
+use quench_runtime::bitset::BitSet;
 use quench_runtime::bytecode::{
     Atom, FieldBase, FieldLookup, Register, ResidualProgram, WideInstruction,
 };
@@ -390,7 +391,7 @@ fn analyze(
 ) -> (Reprs, Homes, Webs, Vec<Decoded>) {
     // A register with several webs may not have a web in an int slot, whose writes keep a
     // tagged word's high half; such a register is left whole.
-    let mut merged = Bits::default();
+    let mut merged = BitSet::default();
     loop {
         let (webs, renamed) = Webs::split(span, decoded, &merged);
         let reprs = representations(span, &renamed, widened, seen, &webs);
@@ -410,7 +411,7 @@ fn analyze(
             return (reprs, homes, webs, renamed);
         }
         for register in split {
-            merged.insert(register.index());
+            merged.insert_growing(register.index());
         }
     }
 }

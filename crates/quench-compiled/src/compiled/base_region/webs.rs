@@ -25,29 +25,6 @@ type Pc = u32;
 type WebId = Register;
 const NO_WEB: WebId = Register::from_raw(u16::MAX);
 
-/// A set of small numbers, one bit each.
-#[derive(Default)]
-pub struct Bits(Vec<u64>);
-
-impl Bits {
-    pub fn insert(&mut self, member: usize) {
-        if self.0.len() <= member / WORD {
-            self.0.resize(member / WORD + 1, 0);
-        }
-        self.0[member / WORD] |= 1 << (member % WORD);
-    }
-
-    pub fn contains(&self, member: usize) -> bool {
-        self.0
-            .get(member / WORD)
-            .is_some_and(|word| word >> (member % WORD) & 1 != 0)
-    }
-
-    pub fn count(&self) -> usize {
-        self.0.iter().map(|word| word.count_ones() as usize).sum()
-    }
-}
-
 /// Where control goes after a row: a row of the region, or a PC outside it (which includes
 /// falling off its last row).
 #[derive(Clone, Copy)]
@@ -255,7 +232,7 @@ fn join_held(sets: &mut Sets, defs: &Defs, state: &[u64], column: usize) {
 
 /// The union-find of definitions where one value of a register is live or read, or the register
 /// is left whole (`merged`).
-fn joined(span: &Span, decoded: &[Decoded], merged: &Bits, defs: &Defs, flow: &Flow) -> Sets {
+fn joined(span: &Span, decoded: &[Decoded], merged: &BitSet, defs: &Defs, flow: &Flow) -> Sets {
     let mut sets = Sets::new(defs.total());
     let whole = |register: Register| merged.contains(register.index());
     for (k, row) in decoded.iter().enumerate() {
@@ -385,7 +362,7 @@ impl Renamer<'_> {
 
 impl Webs {
     /// The rows renamed to webs. A register in `merged` is one web.
-    pub fn split(span: &Span, decoded: &[Decoded], merged: &Bits) -> (Self, Vec<Decoded>) {
+    pub fn split(span: &Span, decoded: &[Decoded], merged: &BitSet) -> (Self, Vec<Decoded>) {
         let defs = Defs::of(decoded);
         let flow = flow(span, decoded, &defs);
         let sets = joined(span, decoded, merged, &defs, &flow);

@@ -13,20 +13,9 @@ const WIDE_UNIT_BYTES: usize = super::code_units::WIDE_UNIT_BYTES as usize;
 pub(crate) const PAD_FILL: &[u8] = b" ";
 
 /// The ECMAScript WhiteSpace and LineTerminator code points (StrWhiteSpaceChar) that `trim`,
-/// number parsing and the host's parsers strip: one definition for every crate.
+/// number parsing and the host's parsers strip: the regexp crate's set, read by every crate.
 pub fn is_ecma_whitespace_char(character: char) -> bool {
-    u16::try_from(u32::from(character)).is_ok_and(is_ecma_whitespace)
-}
-
-/// The ECMAScript WhiteSpace and LineTerminator code units that `trim` strips: the staged test
-/// (`strings::is_trim_space`) on `Concrete`.
-pub(crate) fn is_ecma_whitespace(unit: u16) -> bool {
-    let mut stage = super::Concrete::new();
-    super::strings::is_trim_space(
-        &mut stage,
-        super::builtins::UnitWidth::Wide,
-        u64::from(unit),
-    )
+    quench_regexp::is_ecma_whitespace(character)
 }
 
 /// The units that `trim`, `trimStart` or `trimEnd` keeps of `units` (bytes of an ASCII or Latin-1

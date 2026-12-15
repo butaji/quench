@@ -77,7 +77,7 @@ fn radix_literal_value(digits: &[u8], radix: u32) -> f64 {
 
 /// parseFloat of `text`: the longest StrDecimalLiteral prefix after its leading whitespace.
 pub(super) fn parse_float(text: &str) -> f64 {
-    let text = text.trim_start_matches(super::primitives::is_ecma_whitespace_character);
+    let text = text.trim_start_matches(crate::staged::is_ecma_whitespace_char);
     parse_float_bytes(text.as_bytes())
 }
 
