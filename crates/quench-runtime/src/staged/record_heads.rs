@@ -88,6 +88,19 @@ pub struct FunctionRecord<O, K, V> {
     pub env: V,
 }
 
+/// A Map or a Set: its ordinary object, its tag (`MAP_TAG` or `SET_TAG`) and its entries, the runs the collection arenas
+/// hold as the record names them (`E`, `quench_facts::collection::ArenaEntries`). The runtime instantiates it with its
+/// object type, and the stencils and the image's layouts with the head itself, which has the same size and offsets.
+#[derive(Debug)]
+#[repr(C)]
+pub struct CollectionHead<O, E> {
+    pub object: O,
+    pub tag: u8,
+    /// Zeroed padding up to the entries' alignment, so an image never carries uninitialised bytes.
+    pub pad: [u8; 3],
+    pub entries: E,
+}
+
 /// The ABI prefix of a compiled function's call context (`vm::crate::vm::engine_types::CallContext`): every field up
 /// to and including `adapter_payload`, in order, which generated code loads by offset. The runtime embeds
 /// it as the first field `head` of `CallContext`, with `Deref`/`DerefMut`. Its non-word fields are

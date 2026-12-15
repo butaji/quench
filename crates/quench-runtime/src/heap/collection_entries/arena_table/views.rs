@@ -5,7 +5,8 @@
 use super::super::{
     Compaction, HOLE, MIN_COMPACTED_HOLES, folded_hash, index, slot_count,
 };
-use super::{ArenaEntries, ArenaEntry, CollectionArenas, CollectionReader, run_of_mut, write_hole};
+use super::{ArenaEntry, CollectionArenas, CollectionReader, run_of_mut, write_hole};
+use quench_facts::collection::ArenaEntries;
 use crate::value::Value;
 use std::marker::PhantomData;
 

@@ -8,6 +8,7 @@
 extern crate std;
 
 pub mod call_facts;
+pub mod collection;
 pub mod for_in;
 pub mod held;
 pub mod host_edges;

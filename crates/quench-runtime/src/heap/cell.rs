@@ -124,8 +124,6 @@ pub(super) use object_record::NATIVE_ARRAY_EXTRAS_ELEMENTS_OFFSET;
 pub(super) use object_record::NATIVE_ARRAY_OBJECT_OFFSET;
 pub(super) use object_record::NATIVE_ARRAY_RECORD_ALIGN;
 pub(super) use object_record::NATIVE_ARRAY_RECORD_SIZE;
-pub(super) use object_record::NATIVE_COLLECTION_OBJECT_OFFSET;
-pub(super) use object_record::NATIVE_COLLECTION_RECORD_SIZE;
 pub(super) use object_record::NATIVE_FUNCTION_OBJECT_OFFSET;
 pub(super) use object_record::NATIVE_FUNCTION_RECORD_SIZE;
 pub(super) use object_record::NATIVE_OBJECT_ARRAY_MASK;

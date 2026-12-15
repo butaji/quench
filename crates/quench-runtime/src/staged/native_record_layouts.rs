@@ -13,6 +13,7 @@ use super::object_encoding::{
     RecordBlock,
     START_MASK, VALUE_VEC_FROZEN, VALUE_VEC_INTEGRITY_BITS, WASM_GC_RECORD_CAPACITY,
 };
+use quench_facts::collection::ArenaEntries;
 use super::object_extras::{
     RECORD_ARENA_START_OFFSET, RECORD_ELEMENT_FACTS_OFFSET, RECORD_ELEMENTS_OFFSET,
     RECORD_INLINE_PROPERTIES_OFFSET, RECORD_SIZE,
@@ -274,4 +275,16 @@ pub const NATIVE_WASM_GC_LAYOUT: NativeWasmGcLayout = NativeWasmGcLayout {
     payload_offset: core::mem::offset_of!(super::record_heads::WasmGcHead, payload),
     length_offset: core::mem::offset_of!(super::record_heads::WasmGcHead, length),
     type_offset: core::mem::offset_of!(super::record_heads::WasmGcHead, ty),
+};
+
+/// A Map or Set record's size and where its object part starts: the `CollectionHead` of the object and the entries.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CollectionLayout {
+    pub record_size: usize,
+    pub object_offset: usize,
+}
+
+pub const NATIVE_COLLECTION_LAYOUT: CollectionLayout = CollectionLayout {
+    record_size: size_of::<super::record_heads::CollectionHead<super::record_heads::ObjectHead, ArenaEntries>>(),
+    object_offset: core::mem::offset_of!(super::record_heads::CollectionHead<super::record_heads::ObjectHead, ArenaEntries>, object),
 };

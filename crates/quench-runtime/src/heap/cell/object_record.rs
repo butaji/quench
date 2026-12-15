@@ -276,8 +276,3 @@ pub(in crate::heap) const NATIVE_FUNCTION_RECORD_SIZE: usize =
 pub(in crate::heap) const NATIVE_FUNCTION_OBJECT_OFFSET: usize =
     std::mem::offset_of!(FunctionRecord, object);
 
-pub(in crate::heap) const NATIVE_COLLECTION_RECORD_SIZE: usize =
-    std::mem::size_of::<CollectionRecord>();
-
-pub(in crate::heap) const NATIVE_COLLECTION_OBJECT_OFFSET: usize =
-    std::mem::offset_of!(CollectionRecord, object);
