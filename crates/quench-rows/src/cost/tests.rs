@@ -137,3 +137,13 @@ fn first_move_and_next_agree_even_at_saturation() {
         }
     }
 }
+
+#[test]
+fn entry_cost_is_subtracted_before_narrowing() {
+    let once = Runs::ONE;
+    assert_eq!(Ir::MAX.net_over(1, once, Ir::MAX), None);
+    assert_eq!(Ir::MAX.net_over(2, once, Ir::MAX), Some(Ir::MAX));
+    assert_eq!(Ir::MAX.net_over(1, runs(2), Ir::MAX), Some(Ir::MAX));
+    assert_eq!(Ir::MAX.net_over(u64::MAX, Runs::MAX, Ir::MAX), Some(Ir::MAX));
+    assert_eq!(Ir::MAX.net_over(u64::MAX, Runs::ZERO, Ir::ZERO), None);
+}

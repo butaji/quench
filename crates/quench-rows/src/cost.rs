@@ -106,12 +106,11 @@ pub fn executed_ir(table: &CostTable, depth: Depth, ops: u64, trips: Runs) -> Ir
 /// `None` where it saves nothing. Saturate positive savings after subtracting the entry
 /// cost so increasing work (including an unbounded trip prior) can never revoke repayment.
 pub fn entry_saving(table: &CostTable, unit: Unit, from: Depth, to: Depth) -> Option<Ir> {
-    let per_op = i128::from(exec_per_op(table, from).0) - i128::from(exec_per_op(table, to).0);
-    let net = per_op
-        .saturating_mul(i128::from(unit.ops))
-        .saturating_mul(i128::from(unit.trips.0))
-        .saturating_sub(i128::from(table.ir(unit.entry).0));
-    (net > 0).then(|| Ir(u64::try_from(net).unwrap_or(u64::MAX)))
+    let saved = exec_per_op(table, from) - exec_per_op(table, to);
+    if saved == Ir::ZERO {
+        return None;
+    }
+    saved.net_over(unit.ops, unit.trips, table.ir(unit.entry))
 }
 
 /// Whether one entry of `unit` repays its entry going from `from` to `to`: the Ir it saves exceed its entry's cost.
