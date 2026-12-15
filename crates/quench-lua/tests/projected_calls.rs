@@ -463,3 +463,14 @@ fn unknown_calls_can_retain_arguments_and_receivers() {
 
 #[path = "projected_calls/repeated.rs"]
 mod repeated;
+
+#[test]
+fn replay_of_nested_field_updates_can_reference_an_outer_allocation() {
+    for source in [
+        include_str!("../../../quench-bench/lua/awfy/permute.lua"),
+        include_str!("../../../quench-bench/lua/awfy/towers.lua"),
+    ] {
+        let solved = project(source);
+        assert!(solved[0].is_some());
+    }
+}

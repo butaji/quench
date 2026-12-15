@@ -99,53 +99,75 @@ impl Abstract {
         if !bindings.once.contains(owner as usize) {
             return None;
         }
-        ((pc as usize) < bindings.bodies[owner as usize].prefix?).then_some((owner, pc))
+        self.allocation_activation(owner, pc).map(|_| (owner, pc))
+    }
+
+    /// Closed row replay can see an allocation from the outer solve without
+    /// owning its binding table. Only a local prefix proves an activation.
+    fn allocation_activation(&self, owner: u32, pc: u32) -> Option<Activation> {
+        let body = self.bindings().bodies.get(owner as usize)?;
+        ((pc as usize) < body.prefix?).then_some(body.activation)
     }
 
     /// Whether the instruction at `pc` runs at most once per activation of `owner`: it lies before the first backward
     /// target of a body the solve enters once or from one edge. Read after the solve, so it watches nothing.
     pub(in crate::staged) fn at_most_once(&self, owner: u32, pc: u32) -> bool {
-        let Some(body) = self.bindings().bodies.get(owner as usize) else {
-            return false;
-        };
-        body.activation.is_once_per_activation(!self.closed())
-            && body.prefix.is_some_and(|end| (pc as usize) < end)
+        self.allocation_activation(owner, pc)
+            .is_some_and(|activation| activation.is_once_per_activation(!self.closed()))
     }
 
     pub(in crate::staged) fn allocated_once(&mut self, owner: u32, pc: u32) -> bool {
-        let body = &self.bindings().bodies[owner as usize];
-        if !body.prefix.is_some_and(|end| (pc as usize) < end) {
-            return false;
+        match self.allocation_activation(owner, pc) {
+            Some(Activation::Entry) => true,
+            Some(Activation::Direct(_)) => {
+                self.watch(Location::Activation(owner));
+                true
+            }
+            _ => false,
         }
-        if matches!(body.activation, Activation::Direct(_)) {
-            self.watch(Location::Activation(owner));
-        }
-        self.runs_once_activation(owner)
-    }
-
-    /// Whether the activations of body `index` run at most once in total: it is a run-once entry, or it is only
-    /// called from the allocation prefix of a run-once entry, which still runs once. The caller
-    /// watches a direct body's activation (`allocated_once`).
-    fn runs_once_activation(&self, index: u32) -> bool {
-        matches!(
-            self.bindings().bodies[index as usize].activation,
-            Activation::Entry | Activation::Direct(_)
-        )
     }
 
     /// Whether the allocation at `pc` of `owner` runs at most once in each activation of `owner`,
     /// whatever their count: it precedes every backward target (`allocation_prefix`).
     pub(in crate::staged) fn allocated_per_activation(&self, owner: u32, pc: u32) -> bool {
-        self.bindings().bodies[owner as usize]
-            .prefix
-            .is_some_and(|end| (pc as usize) < end)
+        self.allocation_activation(owner, pc).is_some()
     }
 
     /// Whether body `index` runs at most once in a run of the program and holds no backward target, so no
     /// instruction of it repeats: the entry, or a body only called from the entry's allocation prefix, while the
     /// entry is still run once. Read after the solve.
     pub fn runs_once(&self, index: u32) -> bool {
-        self.bindings().bodies[index as usize].prefix == Some(usize::MAX)
-            && self.runs_once_activation(index)
+        matches!(
+            self.bindings().bodies.get(index as usize),
+            Some(Body { prefix: Some(usize::MAX), activation: Activation::Entry | Activation::Direct(_) })
+        )
     }
+}
+
+#[test]
+fn replay_without_a_binding_table_cannot_prove_an_outer_allocation_unique() {
+    let mut replay = Abstract::default();
+    assert!(!replay.allocated_once(3, 0));
+    assert!(!replay.allocated_per_activation(3, 0));
+    assert!(!replay.at_most_once(3, 0));
+    assert!(!replay.runs_once(3));
+    assert_eq!(replay.entry_edge((3, 0)), None);
+}
+
+#[test]
+fn a_second_call_edge_retires_uniqueness_but_preserves_the_local_prefix() {
+    let mut stage = Abstract::default();
+    stage.bindings_mut().bodies.push(Body {
+        activation: Activation::Unseen,
+        prefix: Some(4),
+    });
+    stage.observe_call(0, Some((1, 2)));
+    assert!(stage.allocated_once(0, 3));
+    assert!(!stage.allocated_once(0, 4));
+    stage.observe_call(0, Some((1, 2)));
+    assert!(stage.allocated_once(0, 3));
+    stage.observe_call(0, Some((1, 3)));
+    assert!(!stage.allocated_once(0, 3));
+    assert!(stage.allocated_per_activation(0, 3));
+    assert!(!stage.allocated_per_activation(0, 4));
 }
