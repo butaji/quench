@@ -367,7 +367,7 @@ fn release_deserializer(
 /// After a collection: release what collected handles root, through `serdesPrune`.
 pub(crate) fn prune(runtime: &mut quench_runtime::Runtime<NodeHost>) -> Result<(), RootedError> {
     let shared = runtime.host_mut().shared_state();
-    if shared.borrow().modules.serdes.is_empty() {
+    if shared.borrow().modules.serdes.serializers.is_empty() && shared.borrow().modules.serdes.deserializers.is_empty() {
         return Ok(());
     }
     let prune = runtime.host_function(crate::host::shared_vm::operation!("serdesPrune"))?;
@@ -377,25 +377,4 @@ pub(crate) fn prune(runtime: &mut quench_runtime::Runtime<NodeHost>) -> Result<(
     Ok(())
 }
 
-impl State {
-    fn is_empty(&self) -> bool {
-        self.serializers.is_empty() && self.deserializers.is_empty()
-    }
-
-    pub(crate) fn write_snapshot(
-        &self,
-        writer: &mut quench_runtime::snapshot::Writer<'_>,
-    ) -> quench_runtime::snapshot::SnapshotResult<()> {
-        use quench_runtime::snapshot::Snap;
-        use crate::host::startup_snapshot::require_quiescent;
-        require_quiescent(self.is_empty(), "a v8 serializer")?;
-        self.next_id.snap(writer)
-    }
-    pub(crate) fn read_snapshot(
-        &mut self,
-        reader: &mut quench_runtime::snapshot::Reader<'_>,
-    ) -> quench_runtime::snapshot::SnapshotResult<()> {
-        self.next_id = quench_runtime::snapshot::Snap::unsnap(reader)?;
-        Ok(())
-    }
-}
+crate::host::startup_snapshot::snap_fields!(State { next_id, serializers, deserializers } quiescent(serializers.is_empty() && deserializers.is_empty(), "a v8 serializer") snapped(next_id));

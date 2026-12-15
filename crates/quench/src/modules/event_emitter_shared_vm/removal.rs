@@ -205,10 +205,9 @@ pub(crate) fn remove_listener(
     _: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let missing = context.undefined();
-    let target = args.first().copied().unwrap_or(missing);
-    let event = args.get(1).copied().unwrap_or(missing);
-    let listener = args.get(THIRD_ARGUMENT).copied().unwrap_or(missing);
+    let target = arg(context, args, 0);
+    let event = arg(context, args, 1);
+    let listener = arg(context, args, THIRD_ARGUMENT);
     validate_listener(context, listener)?;
     let Some((events, record)) = stored_entry(context, target, event)? else {
         return Ok(target);
@@ -376,10 +375,9 @@ pub(crate) fn remove_all_listeners(
     _: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let missing = context.undefined();
-    let target = args.first().copied().unwrap_or(missing);
-    let event = args.get(1).copied().unwrap_or(missing);
-    let provided = args.get(THIRD_ARGUMENT).copied().unwrap_or(missing);
+    let target = arg(context, args, 0);
+    let event = arg(context, args, 1);
+    let provided = arg(context, args, THIRD_ARGUMENT);
     let provided = context.truthy_rooted(provided)?;
     let events = get(context, target, "_events")?;
     if is_undefined(context, events) {

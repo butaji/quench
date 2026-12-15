@@ -410,25 +410,4 @@ pub(crate) fn cleanup(runtime: &mut quench_runtime::Runtime<NodeHost>) {
     }
 }
 
-impl State {
-    pub(crate) fn write_snapshot(
-        &self,
-        writer: &mut quench_runtime::snapshot::Writer<'_>,
-    ) -> quench_runtime::snapshot::SnapshotResult<()> {
-        use quench_runtime::snapshot::Snap;
-        use crate::host::startup_snapshot::require_quiescent;
-        let Self {
-            array_factory,
-            pending,
-        } = self;
-        require_quiescent(pending.is_empty(), "a DNS query")?;
-        array_factory.snap(writer)
-    }
-    pub(crate) fn read_snapshot(
-        &mut self,
-        reader: &mut quench_runtime::snapshot::Reader<'_>,
-    ) -> quench_runtime::snapshot::SnapshotResult<()> {
-        self.array_factory = quench_runtime::snapshot::Snap::unsnap(reader)?;
-        Ok(())
-    }
-}
+crate::host::startup_snapshot::snap_fields!(State { array_factory, pending } quiescent(pending.is_empty(), "a DNS query") snapped(array_factory));

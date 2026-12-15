@@ -446,33 +446,4 @@ pub(crate) fn cleanup_requests(runtime: &mut quench_runtime::Runtime<NodeHost>) 
     }
 }
 
-impl State {
-    pub(crate) fn write_snapshot(
-        &self,
-        writer: &mut quench_runtime::snapshot::Writer<'_>,
-    ) -> quench_runtime::snapshot::SnapshotResult<()> {
-        use quench_runtime::snapshot::Snap;
-        use crate::host::startup_snapshot::require_quiescent;
-        let Self {
-            readers,
-            requests,
-            identities,
-            array,
-            buffer_getter,
-        } = self;
-        require_quiescent(
-            readers.is_empty() && requests.is_empty() && identities.is_empty(),
-            "a stream request",
-        )?;
-        array.snap(writer)?;
-        buffer_getter.snap(writer)
-    }
-    pub(crate) fn read_snapshot(
-        &mut self,
-        reader: &mut quench_runtime::snapshot::Reader<'_>,
-    ) -> quench_runtime::snapshot::SnapshotResult<()> {
-        self.array = quench_runtime::snapshot::Snap::unsnap(reader)?;
-        self.buffer_getter = quench_runtime::snapshot::Snap::unsnap(reader)?;
-        Ok(())
-    }
-}
+crate::host::startup_snapshot::snap_fields!(State { readers, requests, identities, array, buffer_getter } quiescent(readers.is_empty() && requests.is_empty() && identities.is_empty(), "a stream request") snapped(array, buffer_getter));
