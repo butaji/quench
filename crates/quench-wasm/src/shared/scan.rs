@@ -1,6 +1,7 @@
 //! Walks a shared module's sections once, collecting what lowering needs from each.
 
 use super::*;
+use crate::index::{FuncIndex, TypeIndex};
 
 use std::ops::Range;
 
@@ -8,7 +9,7 @@ use std::ops::Range;
 #[derive(Default)]
 pub(super) struct SharedSections<'a> {
     pub(super) types: WasmTypes,
-    pub(super) functions: Vec<u32>,
+    pub(super) functions: Vec<TypeIndex>,
     pub(super) function_imports: Vec<quench_runtime::WasmFunctionImport>,
     pub(super) bodies: Vec<wasmparser::FunctionBody<'a>>,
     pub(super) globals: Vec<WasmGlobal>,
@@ -16,17 +17,17 @@ pub(super) struct SharedSections<'a> {
     pub(super) data: Vec<WasmData>,
     pub(super) tables: Vec<quench_runtime::WasmTable>,
     pub(super) elements: Vec<quench_runtime::WasmElement>,
-    pub(super) start: Option<u32>,
+    pub(super) start: Option<FuncIndex>,
     pub(super) tags: Vec<quench_runtime::WasmTag>,
     pub(super) exports: Vec<quench_runtime::WasmExport>,
     pub(super) custom_sections: Vec<quench_runtime::WasmCustomSection>,
     pub(super) code_section: Option<Range<usize>>,
-    pub(super) selected: Option<u32>,
+    pub(super) selected: Option<FuncIndex>,
 }
 
 impl<'a> SharedSections<'a> {
     /// Decodes every section of `bytes`; `export` selects the function export to lower.
-    pub(super) fn scan(bytes: &'a [u8], export: Option<&str>) -> Result<Self, Error> {
+    pub(super) fn scan(bytes: &'a [u8], export: Option<&str>) -> Result<Self, WasmError> {
         let mut sections = Self::default();
         for payload in Parser::new(0).parse_all(bytes) {
             sections.push(payload.map_err(parse_error)?)?;
@@ -36,7 +37,7 @@ impl<'a> SharedSections<'a> {
                 .exports
                 .iter()
                 .rfind(|item| item.name == name && item.kind == ExternalKind::Func)
-                .map(|item| item.index)
+                .map(|item| FuncIndex::new(item.index))
         });
         Ok(sections)
     }
@@ -71,7 +72,7 @@ impl<'a> SharedSections<'a> {
                 .map(|(ty, body)| {
                     let span = body.range();
                     quench_runtime::WasmLazyBody {
-                        ty: *ty,
+                        ty: ty.get(),
                         start: span.start as u32,
                         end: span.end as u32,
                     }
@@ -83,13 +84,13 @@ impl<'a> SharedSections<'a> {
     /// Each defined function's type and decoded locals and operators, in code order.
     pub(super) fn function_inputs(
         &self,
-    ) -> Result<Vec<WasmFunctionBody<wasmparser::OperatorsReader<'a>>>, Error> {
+    ) -> Result<Vec<WasmFunctionBody<wasmparser::OperatorsReader<'a>>>, WasmError> {
         self.functions
             .iter()
             .zip(&self.bodies)
             .map(|(type_index, body)| {
                 Ok(WasmFunctionBody {
-                    ty: quench_runtime::WasmCallableType::Declared(*type_index),
+                    ty: quench_runtime::WasmCallableType::Declared(type_index.get()),
                     locals: body_locals(body)?,
                     operators: body.get_operators_reader().map_err(parse_error)?,
                 })
@@ -97,7 +98,7 @@ impl<'a> SharedSections<'a> {
             .collect()
     }
 
-    fn push(&mut self, payload: Payload<'a>) -> Result<(), Error> {
+    fn push(&mut self, payload: Payload<'a>) -> Result<(), WasmError> {
         match payload {
             Payload::Version {
                 encoding: Encoding::Module,
@@ -122,14 +123,14 @@ impl<'a> SharedSections<'a> {
                 Ok(())
             }
             Payload::StartSection { func, .. } => {
-                self.start = Some(func);
+                self.start = Some(FuncIndex::new(func));
                 Ok(())
             }
             section => self.push_declarations(section),
         }
     }
 
-    fn push_declarations(&mut self, payload: Payload<'a>) -> Result<(), Error> {
+    fn push_declarations(&mut self, payload: Payload<'a>) -> Result<(), WasmError> {
         match payload {
             Payload::TypeSection(reader) => self.decode_types(reader),
             Payload::ImportSection(reader) => decode_import_section(
@@ -148,7 +149,7 @@ impl<'a> SharedSections<'a> {
         }
     }
 
-    fn push_definitions(&mut self, payload: Payload<'a>) -> Result<(), Error> {
+    fn push_definitions(&mut self, payload: Payload<'a>) -> Result<(), WasmError> {
         match payload {
             Payload::GlobalSection(reader) => {
                 decode_globals(reader, &mut self.globals, &self.types)
@@ -164,13 +165,11 @@ impl<'a> SharedSections<'a> {
             Payload::DataSection(reader) => {
                 decode_data_section(reader, &mut self.data, &self.globals, &self.memories)
             }
-            _ => Err(Error::Unsupported(
-                "module requires state, imports, or an unsupported section".into(),
-            )),
+            _ => Err(WasmError::Unsupported(UnsupportedReason::StatefulSection)),
         }
     }
 
-    fn decode_types(&mut self, reader: wasmparser::TypeSectionReader<'a>) -> Result<(), Error> {
+    fn decode_types(&mut self, reader: wasmparser::TypeSectionReader<'a>) -> Result<(), WasmError> {
         let groups = reader
             .into_iter()
             .collect::<Result<Vec<_>, _>>()
@@ -179,7 +178,7 @@ impl<'a> SharedSections<'a> {
         Ok(())
     }
 
-    fn decode_tags(&mut self, reader: wasmparser::TagSectionReader<'a>) -> Result<(), Error> {
+    fn decode_tags(&mut self, reader: wasmparser::TagSectionReader<'a>) -> Result<(), WasmError> {
         for tag in reader {
             self.tags.push(quench_runtime::WasmTag {
                 ty: tag.map_err(parse_error)?.func_type_idx,
@@ -192,14 +191,18 @@ impl<'a> SharedSections<'a> {
     fn decode_functions(
         &mut self,
         reader: wasmparser::FunctionSectionReader<'a>,
-    ) -> Result<(), Error> {
+    ) -> Result<(), WasmError> {
         for ty in reader {
-            self.functions.push(ty.map_err(parse_error)?);
+            self.functions
+                .push(TypeIndex::new(ty.map_err(parse_error)?));
         }
         Ok(())
     }
 
-    fn decode_exports(&mut self, reader: wasmparser::ExportSectionReader<'a>) -> Result<(), Error> {
+    fn decode_exports(
+        &mut self,
+        reader: wasmparser::ExportSectionReader<'a>,
+    ) -> Result<(), WasmError> {
         for item in reader {
             let item = item.map_err(parse_error)?;
             self.exports.push(quench_runtime::WasmExport {
@@ -214,7 +217,7 @@ impl<'a> SharedSections<'a> {
     fn decode_memories(
         &mut self,
         reader: wasmparser::MemorySectionReader<'a>,
-    ) -> Result<(), Error> {
+    ) -> Result<(), WasmError> {
         for memory in reader {
             self.memories.push(WasmMemory {
                 ty: memory.map_err(parse_error)?,
@@ -226,17 +229,17 @@ impl<'a> SharedSections<'a> {
 }
 
 /// Decodes a function body's locals, each declared run expanded to one entry per local.
-fn body_locals(body: &wasmparser::FunctionBody<'_>) -> Result<Vec<ValType>, Error> {
+fn body_locals(body: &wasmparser::FunctionBody<'_>) -> Result<Vec<ValType>, WasmError> {
     let mut locals = Vec::new();
     for local in body.get_locals_reader().map_err(parse_error)? {
         let (count, ty) = local.map_err(parse_error)?;
-        let count =
-            usize::try_from(count).map_err(|_| Error::Unsupported("too many locals".into()))?;
+        let count = usize::try_from(count)
+            .map_err(|_| WasmError::Unsupported(UnsupportedReason::TooManyLocals))?;
         let length = locals
             .len()
             .checked_add(count)
             .filter(|length| *length <= usize::from(u16::MAX))
-            .ok_or_else(|| Error::Unsupported("too many locals".into()))?;
+            .ok_or_else(|| WasmError::Unsupported(UnsupportedReason::TooManyLocals))?;
         locals.resize(length, ty);
     }
     Ok(locals)
