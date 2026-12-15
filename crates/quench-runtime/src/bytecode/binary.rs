@@ -49,8 +49,8 @@ pub(super) use writer::BinaryWriter;
 use writer::{AtomEncoding, CompactAtoms};
 
 pub(crate) use record::{
-    LoadEncoding, LoadRecords, PackedUnlowered, decode_deferred_function, deferred_record_bytes,
-    pack_unlowered, packs_alike, unpack_unlowered,
+    LoadEncoding, LoadRecords, PackedUnlowered, decode_deferred_function, pack_unlowered,
+    packs_alike, unpack_unlowered,
 };
 
 /// The encoded kinds of `Handler::slot`: none, a frame local, or a register.

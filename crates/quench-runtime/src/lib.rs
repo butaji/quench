@@ -150,7 +150,6 @@ pub use wasm::{
 
 pub use bytecode::{
     KeptBytes, ModuleRequest, ModuleRequestPhase, ResidualProgram, set_record_built,
-    set_record_read,
 };
 pub use snapshot::MappedImage;
 /// Lets this binary compile source after load (`compile::source_routes`).
