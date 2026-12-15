@@ -3,16 +3,17 @@
 use super::*;
 use crate::dispatch_fast::rewrite;
 use quench_runtime::staged::lifetime::Placed;
-use quench_runtime::vm::allocation_forms::{ALLOCATION_FORMS, form_index};
-use crate::dispatch_fast::lane_frame::{FLAG_ACTIVATION_FRAME, FLAG_STATIC_DATA};
+use quench_runtime::vm::allocation_forms::{ALLOCATION_FORMS, form_index, placement_entry};
+use crate::dispatch_fast::lane_frame::{FLAG_PLACED_REGION, FLAG_PLACED_STATIC};
 
-/// The forms of opcode `$op`'s row (its object allocation): the collector's generic row, then the placed rows.
+/// The forms of opcode `$op`'s row (its object allocation): the collector's generic row, then the placed rows. The
+/// placed rows are selected by form only; their placement's action is the record's proof (`LaneView::placed_at`).
 macro_rules! forms_of {
     ($op:expr) => {
         [
             lane_row!(generated_row; $op as u16, ACC_NONE, FLAG_UNREAD),
-            lane_row!(generated_row; $op as u16, ACC_NONE, FLAG_ACTIVATION_FRAME),
-            lane_row!(generated_row; $op as u16, ACC_NONE, FLAG_STATIC_DATA),
+            lane_row!(generated_row; $op as u16, ACC_NONE, FLAG_PLACED_REGION),
+            lane_row!(generated_row; $op as u16, ACC_NONE, FLAG_PLACED_STATIC),
         ]
     };
 }
@@ -53,6 +54,9 @@ impl<'a, 'live> Lane<'a, 'live> {
             }
             rewrite::draft(record, forms[form_index(placed(pc as u32))], rewrite::Rule::Quicken);
             self.spec.allocations.push((pc as u32, forms));
+            if let Some(entry) = placement_entry(pc as u32, placed) {
+                self.spec.placements.push(entry);
+            }
         }
     }
 }

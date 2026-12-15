@@ -79,11 +79,26 @@ pub struct LaneView {
     /// Each allocating record's forms by pc, the collector's first (`allocation_forms::form_index`), which
     /// `Vm::retire_placements` re-forms the record from.
     pub allocations: Box<[(u32, [LaneRow; crate::vm::allocation_forms::ALLOCATION_FORMS])]>,
+    /// The proof each allocating record's placement names, by pc ascending: the view's own minted copy, made at
+    /// derivation and re-made at each publication (`reform_allocations`). A pc absent here is the collector's arena.
+    pub placements: std::cell::UnsafeCell<Box<[(u32, crate::staged::lifetime::Placed)]>>,
     /// The registers its records read as `Speculative` int32s (`int_steps::native_handed_doubles`).
     pub speculative_registers: Box<[u16]>,
 }
 
 impl LaneView {
+    /// The proof of the allocation at `pc` of the view's function, `None` where it has none (the collector's arena).
+    ///
+    /// # Safety
+    /// No `reform_allocations` runs while the reference is held: a publication runs at a lane exit, where no lane run
+    /// holds the view's proofs.
+    #[inline]
+    pub unsafe fn placed_at(&self, pc: u32) -> Option<&crate::staged::lifetime::Placed> {
+        // SAFETY: as the caller promises.
+        let table = unsafe { &*self.placements.get() };
+        table.binary_search_by_key(&pc, |entry| entry.0).ok().map(|index| &table[index].1)
+    }
+
     /// Points the entry back at its tier prologue (`tier_prologue`): the specialized body it ran
     /// retires, a rewrite of the runtime's own.
     ///
