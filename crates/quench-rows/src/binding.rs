@@ -31,7 +31,8 @@ pub trait Dependency: Copy {
 /// the thread is named in `spaces` once: the fixed ones, then the runtime's owner spaces, numbered from 3.
 pub type Space = SpaceId;
 
-/// The owner spaces of the thread.
+/// The owner spaces of the thread. The table is a fixed edge: its numbers are the spaces' identities, decoded here
+/// with `Space::from_raw` because they are constants, not minted at run time.
 pub mod spaces {
     use super::Space;
 

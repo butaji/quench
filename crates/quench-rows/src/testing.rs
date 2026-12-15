@@ -151,5 +151,5 @@ pub fn observed(dep: Dep, generation: Generation) -> Snapshot {
     let stable = Stable::lift(Static::new(4), dep, generation);
     let proven = prove_site(SiteFact::Target(4), Observed::Target(4)).expect("target 4 is 4");
     let stamp = Stamp { dependency: dep, generation };
-    Snapshot::new(Vec::new(), vec![stable], Vec::new(), vec![Proof::new(1, proven, stamp)])
+    Snapshot::new(Vec::new(), vec![stable], Vec::new(), vec![Proof::new(1, &proven, stamp)])
 }

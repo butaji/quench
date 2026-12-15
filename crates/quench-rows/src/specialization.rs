@@ -9,6 +9,7 @@
 pub use quench_edge::{Observed, SiteFact};
 
 use crate::binding::{Dep, Proven, Stamp};
+use crate::guard::{Assumes, Discharge};
 use crate::region::Instr;
 use crate::registry::Registry;
 use crate::snapshot::Proof;
@@ -65,6 +66,24 @@ impl Specialization {
     }
 }
 
+/// A site's observation: its specialization and the proof the fact rests on. The rewrites the fact licenses take
+/// their token from that proof (`discharge`), so the edge's check is read once and never re-derived.
+pub struct Observation {
+    specialization: Specialization,
+    proof: Proven<SiteFact>,
+}
+
+impl Observation {
+    pub const fn specialization(&self) -> &Specialization {
+        &self.specialization
+    }
+
+    /// The token of a rewrite that assumes the facts `N`, where the observed proof discharges them (`Discharge`).
+    pub fn discharge<N: Discharge>(&self) -> Option<Assumes<N>> {
+        N::discharge(std::slice::from_ref(&self.proof))
+    }
+}
+
 /// The one constructor of `Specialization`: stamps the proof of a site's fact with `dependency`'s current generation.
 /// The proof comes only from an edge's mint, so a specialization is always a checked fact.
 pub fn observe(
@@ -72,16 +91,16 @@ pub fn observe(
     site: impl Into<Site>,
     dependency: Dep,
     proven: Proven<SiteFact>,
-) -> Option<Specialization> {
+) -> Option<Observation> {
     let fact = proven.fact();
     let id = fact.id()?;
     let stamp = Stamp {
         dependency,
         generation: registry.generation(dependency),
     };
-    Some(Specialization {
-        site: site.into(),
-        fact,
-        proof: Proof::new(id, proven, stamp),
+    let proof = Proof::new(id, &proven, stamp);
+    Some(Observation {
+        specialization: Specialization { site: site.into(), fact, proof },
+        proof: proven,
     })
 }

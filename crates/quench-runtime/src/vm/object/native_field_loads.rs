@@ -1,6 +1,7 @@
 //! Native field loads: the descriptors generated code reads from inline or arena storage.
 
 use super::*;
+use quench_edge::ShapeId;
 use quench_rows::Dep;
 use quench_rows::specialization::{Observed, Site, SiteFact, Specialization};
 
@@ -276,11 +277,14 @@ impl Vm {
     /// The specialization of cache site `site` to receiver `shape` (`SiteFact::Shape`), resting on that shape
     /// (`Dep::shape`), which the native loads of the site carry; `None` where `observe` refuses it.
     fn field_shape_specialization(&self, site: u16, shape: u32) -> Option<Specialization> {
-        self.specializations().borrow().observe(
-            Site::cache(self.active.program.raw(), u32::from(site)),
-            Dep::shape(shape),
-            (SiteFact::Shape(shape), Observed::Shape(shape)),
-        )
+        self.specializations()
+            .borrow()
+            .observe(
+                Site::cache(self.active.program.raw(), u32::from(site)),
+                Dep::shape(ShapeId::from_raw(shape)),
+                (SiteFact::Shape(shape), Observed::Shape(shape)),
+            )
+            .map(|observation| *observation.specialization())
     }
 
     /// The type `slot` of `shape` holds where a reader may take its words as tagged values, which

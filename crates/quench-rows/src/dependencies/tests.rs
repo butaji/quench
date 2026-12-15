@@ -24,6 +24,7 @@ fn observe(
     seen: &Observed,
 ) -> Option<Specialization> {
     specialization::observe(registry, site, dependency, prove_site(fact, *seen)?)
+        .map(|observation| *observation.specialization())
 }
 
 fn shape(registry: &Dependencies, dependency: Dep, id: u32) -> Specialization {

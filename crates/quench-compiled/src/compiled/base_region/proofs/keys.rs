@@ -2,6 +2,7 @@
 //! prototype link and layout they hold it at.
 
 use super::*;
+use quench_edge::LayoutId;
 use quench_runtime::vm::engine_types::FrameFacts;
 
 /// The exact shape `register` holds at a row `held` proves: the shape and link of a class-typed receiver (`Proved::shapes`,
@@ -20,7 +21,7 @@ pub(super) fn exact_shape(
     let (_, shape) = exact.iter().find(|(checked, _)| *checked == root)?;
     Some(ExactShape {
         link: shape.link.filter(|_| linked),
-        layout: held.layout(root).and_then(LayoutSet::single),
+        layout: held.layout(root).and_then(LayoutSet::single).map(LayoutId::from_raw),
         ..*shape
     })
 }

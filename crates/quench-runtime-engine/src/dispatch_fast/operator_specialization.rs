@@ -3,7 +3,7 @@ use super::*;
 use crate::dispatch_fast::rewrite;
 use super::quickening::{OPERAND_KINDS, PROGRAM_TEXT, SiteEdge};
 use quench_rows::Dep;
-use quench_rows::specialization::{Observed, SiteFact};
+use quench_rows::specialization::{Observation, Observed, SiteFact};
 
 #[path = "operator_specialization/proved_arrays.rs"]
 mod proved_arrays;
@@ -143,8 +143,8 @@ fn specialize_operator_record(
     if form == OPERANDS_REGISTER_INT32 {
         fold_int32_constant(constants, right, record);
     }
-    if let Some(row) = arithmetic_row(site, edge, acc, form) {
-        rewrite::draft::<rewrite::Quicken>(record, row, rewrite::UNCONDITIONAL);
+    if let Some(projected) = arithmetic_row(site, edge, acc, form) {
+        projected.draft_into(record);
         specialize_proven_operator(site, edge, instruction, record, (form, acc), kinds, speculating);
     } else if let Some(row) = equality_row_of(acc, site.operator) {
         rewrite::draft::<rewrite::Quicken>(record, row, rewrite::UNCONDITIONAL);
@@ -221,9 +221,24 @@ fn is_int32_constant(constants: &[Value], operand: quench_runtime::bytecode::Ope
         .is_some_and(|constant| constant.as_int().is_some())
 }
 
+/// An operator row quickened on the operand kinds its site observed, with the observation that proves them.
+struct Projected {
+    row: LaneRow,
+    observation: Observation,
+}
+
+impl Projected {
+    /// Gives `record` the row, as `QuickenOperands` justifies by the observation's proof of the kinds.
+    fn draft_into(self, record: &mut RecordDraft) {
+        if let Some(assumed) = self.observation.discharge() {
+            rewrite::draft::<rewrite::QuickenOperands>(record, self.row, assumed);
+        }
+    }
+}
+
 /// The arithmetic operator row of `operator` for the record's accumulator `acc` and operand `form`
 /// (`specialize_operator_record`): the projection of `guard(form, Binary at acc and operator)`.
-fn arithmetic_row(site: OperatorSite, edge: SiteEdge<'_>, acc: usize, form: u8) -> Option<LaneRow> {
+fn arithmetic_row(site: OperatorSite, edge: SiteEdge<'_>, acc: usize, form: u8) -> Option<Projected> {
     let acc = acc.min(OPERATOR_ACCS.len() - 1);
     project_operator(site, edge, acc, form, PROGRAM_TEXT)
 }
@@ -288,14 +303,15 @@ fn project_operator(
     acc: usize,
     form: u8,
     dependency: Dep,
-) -> Option<LaneRow> {
+) -> Option<Projected> {
     let class = quench_runtime::vm::engine_types::operand_class(form);
-    let specialization =
+    let observation =
         edge.observe(site.pc, dependency, SiteFact::Operands(class), Observed::Operands(class))?;
     let op = quench_runtime::bytecode::BINARY_ROW as u16;
     let candidate = operator_candidate(site.operator, acc, form)?;
     let acc = OPERATOR_ACCS[acc];
-    edge.quicken(candidate, (op, acc, u8::try_from(site.operator).ok()?), &specialization)
+    let row = edge.quicken(candidate, (op, acc, u8::try_from(site.operator).ok()?), &observation)?;
+    Some(Projected { row, observation })
 }
 
 /// An operator record's site: its pc and its operator, observed at the edge its function is.
@@ -324,13 +340,13 @@ fn specialize_proven_operator(
     };
     let speculative = speculative_register(kinds, pc, left) || speculative_register(kinds, pc, right);
     let dependency = if speculative { OPERAND_KINDS } else { PROGRAM_TEXT };
-    let Some(proven_handler) = project_operator(site, edge, 0, proven_form, dependency) else {
+    let Some(proven) = project_operator(site, edge, 0, proven_form, dependency) else {
         return;
     };
     if speculative {
-        speculating.push((pc as u32, proven_handler, generic));
+        speculating.push((pc as u32, proven.row, generic));
     }
-    rewrite::draft::<rewrite::Quicken>(record, proven_handler, rewrite::UNCONDITIONAL);
+    rewrite::draft::<rewrite::Quicken>(record, proven.row, rewrite::UNCONDITIONAL);
 }
 
 /// The proven operand form of a record at `pc` (`OPERANDS_PROVEN`, `OPERANDS_PROVEN_INT32`): the kinds
@@ -391,9 +407,9 @@ fn specialize_guarded_operator(
     use lane_frame::{OPERANDS_GUARDED, OPERANDS_REGISTERS};
     if form == OPERANDS_REGISTERS
         && acc == 0
-        && let Some(guarded_row) = project_operator(site, edge, 0, OPERANDS_GUARDED, PROGRAM_TEXT)
+        && let Some(guarded) = project_operator(site, edge, 0, OPERANDS_GUARDED, PROGRAM_TEXT)
     {
-        rewrite::draft::<rewrite::Quicken>(record, guarded_row, rewrite::UNCONDITIONAL);
+        guarded.draft_into(record);
     }
 }
 

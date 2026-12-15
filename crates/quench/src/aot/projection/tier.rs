@@ -39,7 +39,7 @@ pub(super) fn contract(program: &ResidualProgram) -> Result<quench_rows::snapsho
     let open_because = program.dynamic_code();
     match quench_edge::prove_closed_world(open_because) {
         Some(proven) => {
-            let proof = Proof::new(CLOSED_WORLD, proven, stamp);
+            let proof = Proof::new(CLOSED_WORLD, &proven, stamp);
             Ok(Snapshot::new(Vec::new(), Vec::new(), Vec::new(), vec![proof]))
         }
         None => Err(Rule::DynamicCode(open_because.unwrap_or_default().to_string())),

@@ -5,6 +5,7 @@ use crate::compiled::region_facts::parameter_register;
 use quench_rows::guard::{Assumes, Shape, Unassumed};
 use quench_runtime::bytecode::Function;
 use quench_runtime::vm::engine_types::FrameFacts;
+use quench_edge::{LayoutId, ShapeId};
 
 /// An entry row: its stencil and hole values, and where its miss goes. A Number guard's miss is its
 /// taken successor; a declared test's (`Heap::Declared`) is its exit 0. Either leaves to the failed entry.
@@ -247,17 +248,17 @@ fn home_slot(layout: &Layout, web: Register) -> u64 {
 pub fn entry_facts(layout: &Layout) -> FrameFacts {
     let shapes = layout.shapes.iter().map(|proto| {
         let shape = ExactShape {
-            shape: proto.shape,
+            shape: ShapeId::from_raw(proto.shape),
             link: None,
-            layout: proto.layout,
+            layout: proto.layout.map(LayoutId::from_raw),
         };
         (proto.register, direct_object(Some(shape)))
     });
     let classes = layout.prototypes.iter().map(|proto| {
         let shape = ExactShape {
-            shape: proto.shape,
+            shape: ShapeId::from_raw(proto.shape),
             link: Some(proto.link),
-            layout: proto.layout,
+            layout: proto.layout.map(LayoutId::from_raw),
         };
         (proto.register, direct_object(Some(shape)))
     });

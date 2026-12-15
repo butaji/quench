@@ -30,6 +30,10 @@ impl Stage for Emit<'_, '_> {
     type Cond = ir::Value;
     type Miss = ir::Block;
     type Imm = EmitImm;
+    fn call(&mut self, _kind: quench_runtime::staged::CallKind) {}
+    fn allocate(&mut self, _kind: quench_runtime::staged::AllocKind) {}
+    fn heap_read(&mut self) {}
+    fn heap_write(&mut self) {}
 
     fn site(&mut self, v: u64) -> EmitImm {
         EmitImm::Const(v)

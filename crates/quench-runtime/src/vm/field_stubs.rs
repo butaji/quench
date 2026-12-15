@@ -16,6 +16,7 @@ use super::*;
 use quench_rows::lifecycle::{self, AffectedFrames, Entry, Live};
 use quench_rows::memo::Memo;
 use quench_rows::registry::Registry;
+use quench_edge::ShapeId;
 use quench_rows::{Dep, Dependencies, Space, Stamp};
 
 /// Bits of an entry's index (`shape_key_index`).
@@ -80,7 +81,7 @@ impl FieldStubs {
         }
         let slot = shape_key_index(entry.receiver, atom, FIELD_STUB_BITS) as u32;
         self.evict(registry, slot);
-        let dependency = Dep::shape(entry.receiver);
+        let dependency = Dep::shape(ShapeId::from_raw(entry.receiver));
         let stamp = Stamp { dependency, generation: registry.generation(dependency) };
         let residue = Resident { slot, shape: entry.receiver };
         let Ok(resident) = lifecycle::publish(residue, &[stamp], registry) else {
@@ -136,7 +137,7 @@ impl FieldStubs {
 /// free, and its number may name another frame now, so only a frame still resting is released.
 fn release_resting(registry: &mut Dependencies, resident: &Entry<Live, Resident>) {
     let frame = resident.frame();
-    if registry.resting_on(Dep::shape(resident.residual().shape)).any(|resting| resting == frame) {
+    if registry.resting_on(Dep::shape(ShapeId::from_raw(resident.residual().shape))).any(|resting| resting == frame) {
         registry.release(frame);
     }
 }

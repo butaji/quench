@@ -4,6 +4,7 @@
 use super::*;
 use super::super::arg_facts::ExactShape;
 use quench_rows::call_facts::ReturnFact;
+use quench_edge::ShapeId;
 use super::super::declared::EntryGuard;
 
 /// The rows of a body once the analysis has proved them (`analyse`), with the layout they are placed by.
@@ -140,7 +141,7 @@ pub(super) fn prove(
 fn exact_shapes(prototypes: &[ClassProto], shapes: &[ShapeProto]) -> Vec<(Register, ExactShape)> {
     let class = prototypes.iter().map(|proto| {
         let shape = ExactShape {
-            shape: proto.shape,
+            shape: ShapeId::from_raw(proto.shape),
             link: Some(proto.link),
             layout: None,
         };
@@ -148,7 +149,7 @@ fn exact_shapes(prototypes: &[ClassProto], shapes: &[ShapeProto]) -> Vec<(Regist
     });
     let loops = shapes.iter().map(|proto| {
         let shape = ExactShape {
-            shape: proto.shape,
+            shape: ShapeId::from_raw(proto.shape),
             link: None,
             layout: None,
         };

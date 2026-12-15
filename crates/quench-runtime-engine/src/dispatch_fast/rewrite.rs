@@ -5,8 +5,8 @@ use super::*;
 use quench_runtime::staged::Concrete;
 use quench_runtime::staged::helpers::requicken::{LaneRecord, Requicken};
 pub(crate) use quench_runtime::vm::rewrite::{
-    Fuse, Install, Quicken, Retire, UNCONDITIONAL, detached, draft, every_view, live, loop_header,
-    loop_header_take, region,
+    Fuse, Install, Quicken, QuickenOperands, Retire, UNCONDITIONAL, detached, draft, every_view, live,
+    loop_header, loop_header_take, region,
 };
 
 /// Switches the record at `ip` to `row` for the rest of its view's life, in the running lane's view

@@ -58,6 +58,9 @@ pub mod abstract_stage;
 pub mod abstract_word;
 #[cfg(not(stencil_build))]
 pub mod guided;
+pub mod sem_cost;
+pub mod sem_effects;
+pub mod sem_fold;
 #[cfg(not(stencil_build))]
 pub mod int32_facts;
 pub mod region_facts;
@@ -373,7 +376,7 @@ pub use region::Access;
 
 mod stage;
 pub use stage::{
-    ImageWord, Passed, Stage, StagedRecordSpace, Table, fill_by_rows, word_bytes, word_offset,
+    AllocKind, CallKind, ImageWord, Passed, Stage, StagedRecordSpace, Table, fill_by_rows, word_bytes, word_offset,
 };
 
 mod register_frame;

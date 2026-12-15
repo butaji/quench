@@ -8,7 +8,7 @@
 //! Every entry is typed by its `RuleSite`: the facts the rewrite assumes (`Needs`) must be discharged
 //! as an `Assumes` token, which an unconditional rewrite takes as `Assumes::NONE`.
 
-use quench_rows::guard::{Assumes, Discharge, Nil};
+use quench_rows::guard::{Assumes, Cons, Discharge, Nil, Operands};
 
 use crate::vm::engine_types::{
     Ip, LaneInstruction, LaneRow, LaneView, LoopSite, RecordDraft, RowKind, SpecializedRegion,
@@ -24,6 +24,8 @@ pub trait RuleSite {
 
 /// A fact proved at an edge selects the row: the record quickens to the form that fact admits.
 pub struct Quicken;
+/// A record quickens to an operator row whose operand kinds its site observed (`SiteFact::Operands`).
+pub struct QuickenOperands;
 /// A fact the record ran on was refused: the record widens to a more general row.
 pub struct Widen;
 /// A record and its neighbour take one fused row (`FUSED_ROWS`, the fused passes).
@@ -38,6 +40,9 @@ pub struct Switch;
 
 impl RuleSite for Quicken {
     type Needs = Nil;
+}
+impl RuleSite for QuickenOperands {
+    type Needs = Cons<Operands, Nil>;
 }
 impl RuleSite for Widen {
     type Needs = Nil;

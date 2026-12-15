@@ -28,7 +28,7 @@ mod encoding;
 
 pub use family::{Family, direct_index, is_object_family};
 pub use fact::{Any, DirectObject, Function, Int32, Number, Object, Str, Weaker, Word};
-pub use id::{FrameId, FunctionId, Id, IdFamily, LayoutId, ShapeId, SiteId, SpaceId};
+pub use id::{FrameId, FrameMint, FunctionId, Id, IdFamily, IdMint, LayoutId, ShapeId, SiteId, SpaceId};
 pub use immediate::{Immediate, immediate_kind};
 pub use kind::Kind;
 pub use lattice::Lattice;

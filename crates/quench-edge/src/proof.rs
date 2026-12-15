@@ -27,9 +27,9 @@ pub(crate) fn check<F: Holds>(fact: F, subject: F::Subject) -> Option<Proven<F>>
 
 /// A fact an edge proved of a subject. No public constructor: holding one is the proof.
 ///
-/// Linear: no `Clone`, no `Copy`. A proof is moved into the one place that consumes it (`Proof::new`,
-/// `specialization::observe`, `Stable::proved`), so it backs at most one specialization or stable value.
-#[must_use = "a proof backs one specialization or stable value; move it into `Proof::new`, `observe` or `Stable::proved`"]
+/// Linear: no `Clone`, no `Copy`. A proof is moved into the one place that keeps it (`specialization::observe`, which
+/// keeps it in the `Observation` its rewrites discharge, or `Stable::proved`), so it backs at most one of them.
+#[must_use = "a proof backs one observation or stable value; move it into `observe` or `Stable::proved`"]
 pub struct Proven<F: Fact> {
     fact: F,
     subject: F::Subject,

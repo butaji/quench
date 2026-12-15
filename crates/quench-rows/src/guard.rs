@@ -27,6 +27,7 @@ pub enum GuardKind {
     Stores,
     BackEdge,
     Int32,
+    Operands,
 }
 
 mod sealed {
@@ -75,7 +76,7 @@ macro_rules! guard_kinds {
     };
 }
 
-guard_kinds!(Identity, SameWord, Live, Realm, Declared, Prototype, Shape, Stores, BackEdge, Int32);
+guard_kinds!(Identity, SameWord, Live, Realm, Declared, Prototype, Shape, Stores, BackEdge, Int32, Operands);
 
 /// `$k` lacks from every set whose head is one of the other kinds, and whose rest lacks it too.
 macro_rules! lacks_past {
@@ -86,16 +87,17 @@ macro_rules! lacks_past {
     };
 }
 
-lacks_past!(Identity: SameWord, Live, Realm, Declared, Prototype, Shape, Stores, BackEdge, Int32);
-lacks_past!(SameWord: Identity, Live, Realm, Declared, Prototype, Shape, Stores, BackEdge, Int32);
-lacks_past!(Live: Identity, SameWord, Realm, Declared, Prototype, Shape, Stores, BackEdge, Int32);
-lacks_past!(Realm: Identity, SameWord, Live, Declared, Prototype, Shape, Stores, BackEdge, Int32);
-lacks_past!(Declared: Identity, SameWord, Live, Realm, Prototype, Shape, Stores, BackEdge, Int32);
-lacks_past!(Prototype: Identity, SameWord, Live, Realm, Declared, Shape, Stores, BackEdge, Int32);
-lacks_past!(Shape: Identity, SameWord, Live, Realm, Declared, Prototype, Stores, BackEdge, Int32);
-lacks_past!(Stores: Identity, SameWord, Live, Realm, Declared, Prototype, Shape, BackEdge, Int32);
-lacks_past!(BackEdge: Identity, SameWord, Live, Realm, Declared, Prototype, Shape, Stores, Int32);
-lacks_past!(Int32: Identity, SameWord, Live, Realm, Declared, Prototype, Shape, Stores, BackEdge);
+lacks_past!(Identity: SameWord, Live, Realm, Declared, Prototype, Shape, Stores, BackEdge, Int32, Operands);
+lacks_past!(SameWord: Identity, Live, Realm, Declared, Prototype, Shape, Stores, BackEdge, Int32, Operands);
+lacks_past!(Live: Identity, SameWord, Realm, Declared, Prototype, Shape, Stores, BackEdge, Int32, Operands);
+lacks_past!(Realm: Identity, SameWord, Live, Declared, Prototype, Shape, Stores, BackEdge, Int32, Operands);
+lacks_past!(Declared: Identity, SameWord, Live, Realm, Prototype, Shape, Stores, BackEdge, Int32, Operands);
+lacks_past!(Prototype: Identity, SameWord, Live, Realm, Declared, Shape, Stores, BackEdge, Int32, Operands);
+lacks_past!(Shape: Identity, SameWord, Live, Realm, Declared, Prototype, Stores, BackEdge, Int32, Operands);
+lacks_past!(Stores: Identity, SameWord, Live, Realm, Declared, Prototype, Shape, BackEdge, Int32, Operands);
+lacks_past!(BackEdge: Identity, SameWord, Live, Realm, Declared, Prototype, Shape, Stores, Int32, Operands);
+lacks_past!(Int32: Identity, SameWord, Live, Realm, Declared, Prototype, Shape, Stores, BackEdge, Operands);
+lacks_past!(Operands: Identity, SameWord, Live, Realm, Declared, Prototype, Shape, Stores, BackEdge, Int32);
 
 /// A kind an edge's site fact establishes: the fact's shape decides it (`admits`), so only a proof of that fact yields
 /// the kind.
@@ -106,6 +108,12 @@ pub trait Establishes: Guard {
 impl Establishes for Shape {
     fn admits(fact: SiteFact) -> bool {
         matches!(fact, SiteFact::Shape(_))
+    }
+}
+
+impl Establishes for Operands {
+    fn admits(fact: SiteFact) -> bool {
+        matches!(fact, SiteFact::Operands(_))
     }
 }
 

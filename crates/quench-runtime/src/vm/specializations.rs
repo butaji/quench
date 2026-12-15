@@ -12,9 +12,10 @@ use quench_rows::lifecycle::{AffectedFrames, Change, Decline, Pending, Plan, pub
 use quench_rows::memo::{Key, Memo};
 use quench_rows::registry::Registry;
 use quench_rows::snapshot::Snapshot;
-use quench_rows::specialization::{Observed, Site, SiteFact, observe};
+use quench_rows::specialization::{Observation, Observed, Site, SiteFact, observe};
 use crate::code_dependencies::readers::{self as code_readers, registry};
 use quench_rows::{Combinator, Dep, FunctionId, Global, GuardedLeaf, Instr, RowRef, Specialization, Stamp, Ir};
+use quench_edge::SiteId;
 use std::rc::Rc;
 
 /// The dependency a site's operand kinds rest on: the solver's speculative kinds, which nothing retires.
@@ -35,7 +36,7 @@ const META_ASSUMPTIONS: [Dep; 2] = [META_HOOKS, PROTOTYPE_AFTER_NIL];
 
 /// The instruction at `pc` of `function`, as the site its specialization names; `None` past a `u32` pc.
 pub fn instr_site(function: u32, pc: usize) -> Option<Instr> {
-    Some(Instr { function: FunctionId(function), pc: u32::try_from(pc).ok()? })
+    Some(Instr { function: FunctionId::from_raw(function), pc: SiteId::from_raw(u32::try_from(pc).ok()?) })
 }
 
 /// A quickened form adds no code (its row is one of the staged rows) and costs one record write to install; it
@@ -83,7 +84,7 @@ impl Specializations {
         site: impl Into<Site>,
         dependency: Dep,
         (fact, seen): (SiteFact, Observed),
-    ) -> Option<Specialization> {
+    ) -> Option<Observation> {
         let proven = quench_edge::prove_site(fact, seen)?;
         registry(|registry| observe(registry, site, dependency, proven))
     }
@@ -157,9 +158,9 @@ impl Specializations {
     pub fn region_key(&self, function: u32, header: u32) -> Option<Key> {
         let site = instr_site(function, header as usize)?;
         let fact = SiteFact::Target(function);
-        let specialization = self.observe(site, OPERAND_FEEDBACK, (fact, Observed::Target(function)))?;
-        let combinator = Combinator::kernel(header, 0, Combinator::call(FunctionId(function)));
-        Some(Key::single(combinator, specialization.stamp()))
+        let observation = self.observe(site, OPERAND_FEEDBACK, (fact, Observed::Target(function)))?;
+        let combinator = Combinator::kernel(header, 0, Combinator::call(FunctionId::from_raw(function)));
+        Some(Key::single(combinator, observation.specialization().stamp()))
     }
 
     /// The published region under `key`: a region whose stamp has retired misses.
@@ -208,7 +209,7 @@ impl Vm {
         self.invalidate_method_caches();
         for site in retired.sites {
             if let Site::Instr(Instr { function, pc }) = site {
-                self.programs.reset_field_hint(function.0, pc);
+                self.programs.reset_field_hint(function.raw(), pc.raw());
             }
         }
     }

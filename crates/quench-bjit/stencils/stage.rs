@@ -12,7 +12,7 @@ use crate::layout::{
 use crate::staged::barrier::{MarkList, held_unlogged, store_unlogged};
 use crate::staged::region::{Access, Region};
 use crate::staged::machine::Machine;
-use crate::staged::{Passed, Stage, StagedRecordSpace, Table};
+use crate::staged::{AllocKind, CallKind, Passed, Stage, StagedRecordSpace, Table};
 use crate::typed_ir::Type;
 use crate::words::{HOLE_FOURTH, HOLE_THIRD, LAST_HOLE, WORD_BYTES, WORD_BYTES_I32, hole};
 
@@ -158,6 +158,10 @@ impl Stage for StencilStage {
     type Cond = bool;
     type Miss = ();
     type Imm = u64;
+    fn call(&mut self, _kind: CallKind) {}
+    fn allocate(&mut self, _kind: AllocKind) {}
+    fn heap_read(&mut self) {}
+    fn heap_write(&mut self) {}
 
     #[inline(always)]
     fn site(&mut self, _v: u64) -> u64 {

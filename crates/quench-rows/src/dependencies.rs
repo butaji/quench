@@ -5,6 +5,7 @@
 
 use crate::binding::{Dep, Generation, Space, Stamp};
 use crate::registry::{FrameId, Registry};
+use quench_edge::FrameMint;
 
 /// A frame slot: its occupant's epoch and whether it is live. A retired slot is reused with the next epoch, so a
 /// stale mention of the slot in another dependency's list (an older epoch) names no one.
@@ -34,6 +35,7 @@ pub struct Dependencies {
     spaces: Vec<Owners>,
     slots: Vec<Slot>,
     free: Vec<FrameId>,
+    frames: FrameMint,
 }
 
 impl Dependencies {
@@ -128,7 +130,7 @@ impl Dependencies {
     fn occupy(&mut self) -> Mention {
         let frame = self.free.pop().unwrap_or_else(|| {
             self.slots.push(Slot::default());
-            FrameId::from_raw(self.slots.len() as u32 - 1)
+            self.frames.mint()
         });
         let slot = &mut self.slots[frame.index()];
         slot.epoch = slot.epoch.wrapping_add(1);

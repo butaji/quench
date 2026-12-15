@@ -79,6 +79,32 @@ impl<F: IdFamily> Id<F> {
     }
 }
 
+/// The mint of one family's ids: dense numbers from zero, one per entity the runtime creates, in creation order.
+pub struct IdMint<F: IdFamily> {
+    next: u32,
+    family: PhantomData<F>,
+}
+
+impl<F: IdFamily> IdMint<F> {
+    /// A mint whose first id is zero.
+    pub const fn new() -> Self {
+        Self { next: 0, family: PhantomData }
+    }
+
+    /// Mints the next dense id of the family.
+    pub fn mint(&mut self) -> Id<F> {
+        let id = Id::new(self.next);
+        self.next += 1;
+        id
+    }
+}
+
+impl<F: IdFamily> Default for IdMint<F> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl<F: IdFamily> fmt::Debug for Id<F> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}({})", F::NAME, self.0)
@@ -95,5 +121,7 @@ pub type FunctionId = Id<Function>;
 pub type SiteId = Id<Site>;
 /// The id of a registry frame.
 pub type FrameId = Id<Frame>;
+/// The mint of registry frame ids.
+pub type FrameMint = IdMint<Frame>;
 /// The id of a dependency's owner space.
 pub type SpaceId = Id<Space>;

@@ -204,6 +204,7 @@ impl Frame<Retired> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use quench_edge::{LayoutId, ShapeId};
     use quench_rows::call_facts::{ExactShape, UNKNOWN_LANGUAGES};
     use quench_rows::optics::assert_lens_laws;
 
@@ -239,11 +240,11 @@ mod tests {
 
     #[test]
     fn a_shape_requirement_needs_the_same_shape_and_layout() {
-        let shape = ExactShape { shape: 7, link: None, layout: Some(9) };
+        let shape = ExactShape { shape: ShapeId::from_raw(7), link: None, layout: Some(LayoutId::from_raw(9)) };
         let wanted = FrameFacts::of([(1, ArgFact::new(UNKNOWN_LANGUAGES, Some(shape)))]);
-        let held = ExactShape { shape: 7, link: Some(2), layout: Some(9) };
+        let held = ExactShape { shape: ShapeId::from_raw(7), link: Some(2), layout: Some(LayoutId::from_raw(9)) };
         assert!(FrameFacts::of([(1, ArgFact::new(UNKNOWN_LANGUAGES, Some(held)))]).satisfies(&wanted));
-        let other = ExactShape { layout: Some(4), ..held };
+        let other = ExactShape { layout: Some(LayoutId::from_raw(4)), ..held };
         assert!(!FrameFacts::of([(1, ArgFact::new(UNKNOWN_LANGUAGES, Some(other)))]).satisfies(&wanted));
     }
 

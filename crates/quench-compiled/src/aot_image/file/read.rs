@@ -1,4 +1,5 @@
 use super::*;
+use quench_edge::{LayoutId, ShapeId};
 use crate::aot_image::unbound_callee;
 use quench_rows::call_facts::{ArgFact, ExactShape};
 
@@ -88,9 +89,9 @@ fn read_frame_facts(words: &mut Words<'_>) -> Result<FrameFacts, String> {
             let shape = match words.byte()? {
                 0 => None,
                 1 => Some(ExactShape {
-                    shape: words.half()?,
+                    shape: ShapeId::from_raw(words.half()?),
                     link: read_optional(words)?,
-                    layout: read_optional(words)?,
+                    layout: read_optional(words)?.map(LayoutId::from_raw),
                 }),
                 _ => return Err("a frame shape flag the image cannot name".to_string()),
             };
