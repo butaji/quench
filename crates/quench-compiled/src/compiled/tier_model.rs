@@ -5,8 +5,9 @@
 
 use super::admission::Tier;
 use super::tier_policy::{Priors, Tiers};
-use quench_rows::cost::{CostKind, CostTable, DependencyClass, PER_MILLE, Prices, Unit, next_depth};
-use quench_rows::depth::{Depth, DepthCap};
+use quench_rows::cost::{CostKind, CostTable, DependencyClass, PER_MILLE, Prices, Unit};
+use quench_rows::depth::Depth;
+use quench_rows::depth_state::{At, FromStencil, Capped, Stencil, UJit};
 use quench_runtime::vm::cost_facts;
 
 /// The part per thousand of a compile's time that waits on the running program: the table's
@@ -51,5 +52,6 @@ pub fn optimizes(tiers: &Tiers, ops: u64, entries: u32) -> bool {
     let (table, prices) = pricing(&tiers.priors);
     let runs = future_count(&tiers.priors, u64::from(entries));
     let unit = Unit::body(ops, DependencyClass::Shape);
-    next_depth(&table, &prices, unit, Depth::Stencil, runs, DepthCap(Depth::Full)) == Depth::Full
+    let decided = At::<Stencil>::quick(unit).promote(&table, &prices, runs, Capped::<UJit>::new());
+    matches!(decided, FromStencil::Full(_))
 }
