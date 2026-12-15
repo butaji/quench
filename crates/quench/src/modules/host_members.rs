@@ -1,6 +1,9 @@
 //! Host function families: one registered operation per family, dispatching on the member
 //! index its function data leads with; the data's other entries are a closure's captures.
 
+use crate::modules::event_target_shared_vm::{
+    Accessor, AccessorName, Attrs, Key, Member, Method, MethodData, install_members,
+};
 use crate::modules::js::{get, Context, Outcome};
 use quench_runtime::{RootId, RootedError};
 
@@ -33,19 +36,24 @@ pub(crate) fn function<M: Members>(
     name: &str,
     captures: &[RootId],
 ) -> Outcome {
-    let data = member_data(c, member, captures)?;
+    let data = data_array(c, member.index(), captures)?;
     c.host_function_named_with_data(M::OPERATION.id(), name, data)
 }
 
 /// Member `member` as a constructor named `name`, with a fresh `prototype`.
 pub(crate) fn constructor<M: Members>(c: &mut Context<'_>, member: M, name: &str) -> Outcome {
-    let data = member_data(c, member, &[])?;
+    let data = data_array(c, member.index(), &[])?;
     c.host_constructor_named_with_data(M::OPERATION.id(), name, data)
 }
 
-fn member_data<M: Members>(c: &mut Context<'_>, member: M, captures: &[RootId]) -> Outcome {
+/// The function data of a family member: an array of its member `index`, then `captures`.
+pub(crate) fn data_array(
+    c: &mut Context<'_>,
+    index: usize,
+    captures: &[RootId],
+) -> Result<RootId, RootedError> {
     let mut values = Vec::with_capacity(captures.len() + 1);
-    values.push(c.number(member.index() as f64));
+    values.push(c.number(index as f64));
     values.extend_from_slice(captures);
     c.array_rooted(&values)
 }
@@ -84,41 +92,42 @@ pub(crate) fn leading<'a, const N: usize>(
     (named, args.get(N..).unwrap_or_default())
 }
 
-/// Methods as Node assigns them to a prototype: enumerable, writable and configurable.
+/// Methods as Node assigns them to a prototype: enumerable, writable and configurable. Each
+/// function dispatches on its member's index, with no captures.
 pub(crate) fn methods<M: Members>(
     c: &mut Context<'_>,
     target: RootId,
     members: &[(&str, M)],
 ) -> Result<(), RootedError> {
+    let mut table = Vec::with_capacity(members.len());
     for &(name, member) in members {
-        let value = function(c, member, name, &[])?;
-        let key = c.string_rooted(name);
-        c.define_data_property_rooted(target, key, value, true, true, true)?;
+        let key = Key::Rooted(c.string_rooted(name));
+        let method = Method::keyed(key, M::OPERATION, MethodData::Members(member.index()));
+        table.push(Member::Method(method));
     }
-    Ok(())
+    install_members(c, target, &table, Attrs::ENUMERABLE, &[])
 }
 
-/// Accessors as `ObjectDefineProperty(prototype, name, { get, set })` installs them.
+/// Accessors as `ObjectDefineProperty(prototype, name, { get, set })` installs them: configurable
+/// and not enumerable, each side's function dispatching on its member's index.
 pub(crate) fn accessors<M: Members>(
     c: &mut Context<'_>,
     target: RootId,
     members: &[(&str, M, Option<M>)],
 ) -> Result<(), RootedError> {
+    let mut table = Vec::with_capacity(members.len());
     for &(name, getter, setter) in members {
-        let get = function(c, getter, &format!("get {name}"), &[])?;
-        let set = match setter {
-            Some(setter) => function(c, setter, &format!("set {name}"), &[])?,
-            None => c.undefined(),
-        };
-        let key = c.string_rooted(name);
-        let fields = quench_runtime::DescriptorFields {
-            get: Some(get),
-            set: Some(set),
-            enumerable: Some(false),
-            configurable: Some(true),
-            ..Default::default()
-        };
-        c.define_property_fields_rooted(target, key, fields)?;
+        let key = Key::Rooted(c.string_rooted(name));
+        table.push(Member::Accessor(Accessor {
+            key,
+            getter: M::OPERATION,
+            setter: setter.map(|_| M::OPERATION),
+            getter_data: MethodData::Members(getter.index()),
+            setter_data: setter.map_or(MethodData::Plain, |setter| {
+                MethodData::Members(setter.index())
+            }),
+            naming: AccessorName::Keyed,
+        }));
     }
-    Ok(())
+    install_members(c, target, &table, Attrs::CONFIGURABLE, &[])
 }

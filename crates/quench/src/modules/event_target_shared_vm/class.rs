@@ -3,6 +3,7 @@
 use super::event::EventView;
 use super::*;
 use crate::host::shared_vm::MarkedOperation;
+use crate::modules::host_members;
 
 /// The argument position of a custom inspection's `inspect` function.
 const INSPECT_FN_ARG: usize = 2;
@@ -113,6 +114,8 @@ pub(in crate::modules) enum FunctionName {
     Empty,
     /// This name, whatever the key is.
     Exact(&'static str),
+    /// The string at this position of the `captures` the installer is given.
+    Runtime(usize),
 }
 
 /// The names an accessor's getter and setter carry.
@@ -124,6 +127,11 @@ pub(in crate::modules) enum AccessorName {
     Bare,
     /// This name for both the getter and the setter.
     Exact(&'static str),
+    /// Each side's own name.
+    Split {
+        get: &'static str,
+        set: &'static str,
+    },
 }
 
 /// The function data of a method member.
@@ -137,6 +145,9 @@ pub(in crate::modules) enum MethodData {
     Text(&'static str),
     /// The value at this position of the `captures` the installer is given.
     Capture(usize),
+    /// The member index the host dispatches on, leading an array of function data whose other
+    /// entries are the installer's `captures`.
+    Members(usize),
 }
 
 /// A method member: its key, function name, operation, function data and, when given, the
@@ -225,6 +236,9 @@ pub(in crate::modules) enum Member {
     Alias(Key, usize, Attrs),
     /// A data property with a value computed at install time.
     Data(Key, DataValue),
+    /// The own property at `key` of the object at position `from` of the `captures`, copied
+    /// with its whole descriptor.
+    Copy { from: usize, key: Key },
 }
 
 impl Member {
@@ -257,7 +271,7 @@ impl Member {
 
 /// Defines `members` on `holder` with `attrs` for each member, as Node's classes define them
 /// (`Attrs` gives writability, enumerability and configurability). `captures` are the values
-/// `MethodData::Capture` refers to.
+/// the members' `Capture`, `Members`, `Runtime` and `Copy` slots refer to.
 pub(in crate::modules) fn install_members(
     c: &mut Context<'_>,
     holder: RootId,
@@ -280,6 +294,17 @@ pub(in crate::modules) fn install_members(
                     .flatten()
                     .ok_or_else(|| RootedError::host("alias target is not a method"))?;
                 define_member(c, holder, key, function, alias_attrs)?;
+                None
+            }
+            Member::Copy { from, key } => {
+                let source = *captures
+                    .get(from)
+                    .ok_or_else(|| RootedError::host("missing captured copy source"))?;
+                let key = key_value(c, key)?;
+                let fields = c
+                    .own_property_fields_rooted(source, key)?
+                    .ok_or_else(|| RootedError::host("a copied member is not an own property"))?;
+                check_defined(c.define_property_fields_rooted(holder, key, fields)?)?;
                 None
             }
             Member::Data(key, value) => {
@@ -366,6 +391,13 @@ fn install_method(
         FunctionName::Key => method.key.function_name(c)?,
         FunctionName::Empty => String::new(),
         FunctionName::Exact(name) => name.to_owned(),
+        FunctionName::Runtime(slot) => {
+            let value = *captures
+                .get(slot)
+                .ok_or_else(|| RootedError::host("missing captured function name"))?;
+            c.string_text(value)?
+                .ok_or_else(|| RootedError::host("a function name is not a string"))?
+        }
     };
     let function = function_with_data(c, method.op, &name, method.data, captures)?;
     if let Some(length) = method.length {
@@ -402,6 +434,10 @@ fn function_with_data(
                 .ok_or_else(|| RootedError::host("missing captured method data"))?;
             c.host_function_named_with_data(op, name, data)
         }
+        MethodData::Members(index) => {
+            let data = host_members::data_array(c, index, captures)?;
+            c.host_function_named_with_data(op, name, data)
+        }
     }
 }
 
@@ -420,6 +456,7 @@ fn install_accessor(
         }
         AccessorName::Bare => ("get".to_owned(), "set".to_owned()),
         AccessorName::Exact(name) => (name.to_owned(), name.to_owned()),
+        AccessorName::Split { get, set } => (get.to_owned(), set.to_owned()),
     };
     let get_fn = function_with_data(
         c,
