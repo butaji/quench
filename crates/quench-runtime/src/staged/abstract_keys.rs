@@ -135,6 +135,12 @@ impl Abstract {
         if !bounded {
             self.holed(base);
         }
+        // A typed nil key raises before it can write a property. Under
+        // string coercion the same key can instead name "undefined".
+        let key = self.normal_access(key, crate::ValueType::Undefined);
+        if key.ty == Type::NEVER {
+            return KeyWrite::Element { bounded: false };
+        }
         if key.ty.is_subtype(index()) {
             self.store_index(base, key, value);
         } else {

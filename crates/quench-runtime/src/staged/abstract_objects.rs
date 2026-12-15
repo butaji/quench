@@ -151,11 +151,17 @@ impl Abstract {
     /// table access or expose a stored value to a hook. Narrow only the
     /// normal edge. The field effect keeps the original, possibly throwing
     /// receiver. Strings and numbers can have primitive descriptors.
-    pub(super) fn record_access(&self, mut base: Slot) -> bool {
+    pub(super) fn record_access(&self, base: Slot) -> bool {
+        records(self, self.normal_access(base, ValueType::Boolean))
+    }
+
+    /// Refine only the value reaching a table cell. Bounds and effects
+    /// must continue to use the original operand, including errors.
+    pub(super) fn normal_access(&self, mut slot: Slot, rejected: ValueType) -> Slot {
         if self.objects.key_rule == crate::bytecode::KeyRule::TypedValue {
-            base.ty = base.ty.meet(Type::language(ValueType::Boolean).complement_languages());
+            slot.ty = slot.ty.meet(Type::language(rejected).complement_languages());
         }
-        records(self, base)
+        slot
     }
 
     /// The VM's named read of `atom` from `base`: any value where `base` may be no record of a

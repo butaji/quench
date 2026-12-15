@@ -215,3 +215,26 @@ fn a_throwing_boolean_access_keeps_the_guard_and_the_normal_method() {
         }
     }
 }
+
+#[test]
+fn a_nil_index_may_raise_but_cannot_overwrite_a_method() {
+    for (alternative, direct) in [("nil", true), ("'get'", false)] {
+        let source = format!(
+            "local t={{get=function() return 1 end}}
+             local k=arg[1] and 1 or {alternative}
+             t[k]=function() return 2 end
+             print(t.get())"
+        );
+        let bodies = project(&source);
+        let root = bodies[0].as_ref().unwrap();
+        assert!(super::effects(root).any(|effect| matches!(
+            effect,
+            Effect::Element { bounded: false, write: Some(_), .. }
+        )));
+        assert_eq!(
+            super::effects(root).any(|effect| matches!(effect, Effect::Direct(1))),
+            direct,
+            "{alternative}"
+        );
+    }
+}
