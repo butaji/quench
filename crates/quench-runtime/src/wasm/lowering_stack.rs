@@ -29,15 +29,8 @@ impl Lowering<'_> {
     /// Pack the row when it fits, otherwise keep the same instruction in the wide table.
     #[inline]
     pub(super) fn emit_emission(&mut self, row: WideInstruction) -> Result<(), Diagnostic> {
-        let instruction = match Instr::try_new(row.op(), row.a(), row.b(), row.c(), row.imm()) {
-            Some(instruction) => instruction,
-            None => {
-                let marker = Instr::wide(self.wide.len())
-                    .ok_or_else(|| Diagnostic::unsupported(self.name, WasmUnsupported::ResidualTooLarge))?;
-                self.wide.push(row);
-                marker
-            }
-        };
+        let instruction = crate::bytecode::pack_row(&mut self.wide, row)
+            .map_err(|()| Diagnostic::unsupported(self.name, WasmUnsupported::ResidualTooLarge))?;
         self.code.push(instruction);
         Ok(())
     }

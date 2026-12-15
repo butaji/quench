@@ -1,4 +1,5 @@
 use super::*;
+use crate::bytecode::ConstantKey;
 
 impl<'a> Compiler<'a> {
     /// Records the comments and goal of the program being compiled as its script facts.

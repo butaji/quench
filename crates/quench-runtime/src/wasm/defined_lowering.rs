@@ -73,7 +73,7 @@ impl ModuleBindings<'_> {
             previous: None,
             code: Vec::new(),
             wide: Vec::new(),
-            constants: std::mem::replace(constants, ConstantPool::with(std::iter::empty())),
+            constants: std::mem::take(constants),
             settled_constants: settled,
             signatures,
             globals: self.globals,
