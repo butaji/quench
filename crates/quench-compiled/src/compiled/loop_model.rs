@@ -19,12 +19,30 @@ use quench_runtime::vm::tier_policy::ASSUMED_LOOP_TRIP;
 /// The depth a loop region's code runs at: the stencil stage (b-jit).
 const REGION_DEPTH: Depth = Depth::Stencil;
 
-/// The cost decision of a loop's memo after `entries` entries whose measured mean trip is `measured`
-/// (`MemoEntry::decide`): it stays, or it decides the region's stencil compile. The cap is the b-jit stencil, the
-/// depth a region's code runs at.
-pub fn decide(tiers: &Tiers, memo: LoopMemo, span: u64, entries: u64, measured: Option<u64>) -> Decided<LoopPending> {
+/// Before a native sample, the interpreter has counted backward jumps. Afterwards
+/// the region knows both its entries and the iterations per run.
+pub enum LoopHistory {
+    Backedges(u32),
+    Native { entries: u64, trip: u64 },
+}
+
+/// Backward jumps charged per prospective entry, shared by warm-up and promotion.
+fn jumps_per_entry(priors: &Priors) -> u64 {
+    ASSUMED_LOOP_TRIP.saturating_mul(priors.remaining_divisor)
+}
+
+/// Price the same evidence that admitted the site. At its first promotion the native
+/// entry count is necessarily zero, regardless of the work the interpreter has done.
+pub fn decide(tiers: &Tiers, memo: LoopMemo, span: u64, history: LoopHistory) -> Decided<LoopPending> {
     let (table, prices) = pricing(&tiers.priors);
-    let unit = Unit::region(span, Runs::measured(measured.unwrap_or(ASSUMED_LOOP_TRIP)));
+    let (entries, trip) = match history {
+        LoopHistory::Backedges(taken) => (
+            u64::from(taken).checked_div(jumps_per_entry(&tiers.priors)).unwrap_or(u64::MAX),
+            ASSUMED_LOOP_TRIP,
+        ),
+        LoopHistory::Native { entries, trip } => (entries, trip),
+    };
+    let unit = Unit::region(span, Runs::measured(trip));
     memo.decide(&table, &prices, unit, Runs::measured(entries), Capped::<BJit>::new())
 }
 
@@ -65,8 +83,7 @@ fn region_threshold(priors: &Priors, span: u64, trips: Runs) -> Runs {
 #[quench_macros::test_visible]
 fn required_taken(priors: &Priors, loops: &Loops, span: u64) -> u32 {
     region_threshold(priors, span, Runs::measured(ASSUMED_LOOP_TRIP))
-        .scaled(ASSUMED_LOOP_TRIP)
-        .scaled(priors.remaining_divisor)
+        .scaled(jumps_per_entry(priors))
         .saturating_u32()
         .max(loops.warmup_taken)
 }
