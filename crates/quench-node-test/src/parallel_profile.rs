@@ -1,8 +1,9 @@
 //! The checked-in Node `test/parallel` manifest is the profile selection authority.
 
 use crate::case_process::{
-    CaseObservation, NODE_PARALLEL_DIR, RunResult, cleanup_adopted_children, observe_parallel_case,
+    CaseObservation, NODE_PARALLEL_DIR, cleanup_adopted_children, observe_parallel_case,
 };
+use quench_stack::verdict::{Tally, Verdict};
 use std::{path::PathBuf, process::ExitCode, time::Duration};
 
 const MANIFEST: &str = "crates/quench-node-test/node-tests/parallel.txt";
@@ -21,26 +22,21 @@ pub fn run(profile: Option<&str>, filter: Option<&str>, timeout_secs: u64) -> Ex
         }
     };
     let executable = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("run-parallel"));
-    let mut counts = [0usize; RunResult::COUNT];
+    let mut tally = Tally::default();
     for fixture in &fixtures {
         let observation =
             observe_parallel_case(&executable, fixture, Duration::from_secs(timeout_secs));
-        let (result, reason) = classify(observation);
-        counts[result as usize] += 1;
-        print_fixture_line(result, reason, fixture);
+        let (verdict, reason) = classify(observation);
+        tally.record(&verdict);
+        print_fixture_line(&verdict, reason, fixture);
     }
     cleanup_adopted_children();
-    println!(
-        "parallel: pass={} skip={} fail={} timeout={} crash={} unclassified={} total={}",
-        counts[0],
-        counts[1],
-        counts[2],
-        counts[3],
-        counts[4],
-        counts[5],
-        fixtures.len()
-    );
-    if counts[RunResult::Pass as usize] + counts[RunResult::Skip as usize] == fixtures.len() {
+    let rows: Vec<String> = tally
+        .rows()
+        .map(|(label, count)| format!("{label}={count}"))
+        .collect();
+    println!("parallel: {} total={}", rows.join(" "), fixtures.len());
+    if tally.pass + tally.skip == fixtures.len() {
         ExitCode::SUCCESS
     } else {
         ExitCode::from(1)
@@ -48,12 +44,12 @@ pub fn run(profile: Option<&str>, filter: Option<&str>, timeout_secs: u64) -> Ex
 }
 
 /// Map one fixture observation to its result and the reason shown beside it.
-fn classify(observation: Result<CaseObservation, String>) -> (RunResult, Option<String>) {
+fn classify(observation: Result<CaseObservation, String>) -> (Verdict, Option<String>) {
     match observation {
         Ok(observation) => {
             let reason = match observation.worker.as_ref() {
-                Some(crate::NodeOutcome::Fail { reason }) => Some(reason.clone()),
-                Some(crate::NodeOutcome::GuestExit { code }) => Some(format!(
+                Some(Verdict::Fail { reason }) => Some(reason.clone()),
+                Some(Verdict::GuestExit { code }) => Some(format!(
                     "guest exit status {code} requires harness classification"
                 )),
                 _ => observation.signal.map(|signal| {
@@ -65,25 +61,25 @@ fn classify(observation: Result<CaseObservation, String>) -> (RunResult, Option<
                     )
                 }),
             };
-            let result = observation.outcome();
-            if result != RunResult::Pass {
+            let verdict = observation.outcome();
+            if verdict != Verdict::Pass {
                 print_failure_output(&observation.stdout, &observation.stderr);
             }
-            (result, reason)
+            (verdict, reason)
         }
-        Err(error) => (RunResult::Unclassified, Some(error)),
+        Err(error) => (Verdict::Unclassified, Some(error)),
     }
 }
 
 /// Print the one-line verdict for a fixture, with its reason when it has one.
-fn print_fixture_line(result: RunResult, reason: Option<String>, fixture: &std::path::Path) {
+fn print_fixture_line(verdict: &Verdict, reason: Option<String>, fixture: &std::path::Path) {
     match reason {
         Some(reason) => println!(
             "{}  {}: {reason}",
-            result.label().to_uppercase(),
+            verdict.label().to_uppercase(),
             fixture.display()
         ),
-        None => println!("{}  {}", result.label().to_uppercase(), fixture.display()),
+        None => println!("{}  {}", verdict.label().to_uppercase(), fixture.display()),
     }
 }
 

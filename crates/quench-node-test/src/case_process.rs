@@ -8,7 +8,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use crate::NodeOutcome;
+use quench_stack::verdict::Verdict;
 mod process_wait;
 mod reaping;
 mod worker;
@@ -27,30 +27,12 @@ const CASE_ID_ENV: &str = "QUENCH_NODE_TEST_CASE_ID";
 use quench::CASE_RESULT_ENV;
 static NEXT_CASE_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
-macro_rules! case_results {
-    ($($variant:ident => $label:literal),+ $(,)?) => {
-        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-        pub enum RunResult { $($variant),+ }
-        impl RunResult {
-            const ALL: &'static [Self] = &[$(Self::$variant),+];
-            pub const COUNT: usize = Self::ALL.len();
-            pub fn label(self) -> &'static str {
-                match self { $(Self::$variant => $label),+ }
-            }
-        }
-    };
-}
-case_results! {
-    Pass => "pass", Skip => "skip", Fail => "fail",
-    Timeout => "timeout", Crash => "crash", Unclassified => "unclassified",
-}
-
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct CaseObservation {
     pub exit_code: Option<i32>,
     pub signal: Option<i32>,
     pub timed_out: bool,
-    pub worker: Option<NodeOutcome>,
+    pub worker: Option<Verdict>,
     pub stdout: Vec<u8>,
     pub stderr: Vec<u8>,
     /// The observed process's resource usage (`wait4`), where the platform reports it.
@@ -68,27 +50,46 @@ pub struct ResourceUsage {
     pub cpu: Duration,
 }
 
+/// The stdout line a fixture prints before it skips itself (TAP plan with no tests).
+const SKIP_MARKER: &str = "1..0 # Skipped:";
+
 impl CaseObservation {
-    pub fn outcome(&self) -> RunResult {
+    /// The case's verdict: the process's deadline and exit come first, then the worker's report.
+    pub fn outcome(&self) -> Verdict {
         if self.timed_out {
-            return RunResult::Timeout;
+            return Verdict::Timeout;
         }
         if self.exit_code.is_none() {
-            return RunResult::Crash;
+            return Verdict::Crash;
         }
         match (&self.worker, self.exit_code == Some(0)) {
-            (Some(NodeOutcome::Pass), true) => RunResult::Pass,
-            (Some(NodeOutcome::GuestExit { code: 0 }), true)
-                if self.stdout.starts_with(b"1..0 # Skipped:") =>
-            {
-                RunResult::Skip
-            }
-            (Some(NodeOutcome::GuestExit { code: 0 }), true) => RunResult::Pass,
-            (Some(NodeOutcome::GuestExit { code }), true) if *code != 0 => RunResult::Fail,
-            (Some(NodeOutcome::Skip { .. }), true) => RunResult::Skip,
-            (Some(NodeOutcome::Fail { .. }), false) => RunResult::Fail,
-            (Some(NodeOutcome::GuestExit { .. }), false) => RunResult::Fail,
-            _ => RunResult::Unclassified,
+            (Some(Verdict::Pass), true) => Verdict::Pass,
+            (Some(Verdict::GuestExit { code: 0 }), true) => self.guest_success(),
+            (Some(Verdict::GuestExit { code }), true) => Verdict::Fail {
+                reason: format!("guest exit code {code}"),
+            },
+            (Some(Verdict::Skip { reason }), true) => Verdict::Skip {
+                reason: reason.clone(),
+            },
+            (Some(Verdict::Fail { reason }), false) => Verdict::Fail {
+                reason: reason.clone(),
+            },
+            (Some(Verdict::GuestExit { code }), false) => Verdict::Fail {
+                reason: format!("guest exit code {code}"),
+            },
+            _ => Verdict::Unclassified,
+        }
+    }
+
+    /// A guest that exited 0 passes, unless it printed the skip marker first.
+    fn guest_success(&self) -> Verdict {
+        match self.stdout.strip_prefix(SKIP_MARKER.as_bytes()) {
+            Some(rest) => Verdict::Skip {
+                reason: String::from_utf8_lossy(rest.split(|byte| *byte == b'\n').next().unwrap_or_default())
+                    .trim()
+                    .to_owned(),
+            },
+            None => Verdict::Pass,
         }
     }
 }
