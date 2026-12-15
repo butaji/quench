@@ -5,6 +5,7 @@
 
 use quench_bjit::call_record::MAX_DIRECT_ARGC;
 pub use quench_edge::ArgFactBits;
+use crate::specialization::{Specialization, SiteFact};
 
 /// Every language bit set: an argument of any value (`typed_ir::lattice::ANY_LANGUAGES`).
 pub const UNKNOWN_LANGUAGES: u16 = u16::MAX;
@@ -82,8 +83,14 @@ impl ArgFacts {
         Self { args, seen: ArgFactBits::NONE }
     }
 
-    /// The key with the run-time kinds `seen` of its arguments (`ArgFactBits`), in place of the ones it had.
-    pub fn with_seen(self, seen: ArgFactBits) -> Self {
+    /// The key with the run-time kinds its call site was observed to hold, read through the registry: `observed` is the
+    /// call's `Specialization` (`Specializations::observed_call`), so no caller can key unobserved kinds. `None` where
+    /// the call was never observed, which keys no kinds.
+    pub fn with_seen(self, observed: Option<&Specialization>) -> Self {
+        let seen = match observed.map(Specialization::fact) {
+            Some(SiteFact::Args(bits)) => bits,
+            _ => ArgFactBits::NONE,
+        };
         Self { seen, ..self }
     }
 
@@ -136,7 +143,8 @@ mod tests {
 
     #[test]
     fn observed_kinds_key_their_positions() {
-        let key = ArgFacts::UNKNOWN.with_seen(ArgFactBits { numbers: 0b10, int32s: 0b10 });
+        let seen = ArgFactBits { numbers: 0b10, int32s: 0b10 };
+        let key = ArgFacts { seen, ..ArgFacts::UNKNOWN };
         assert!(key.guarantees_number(1));
         assert!(key.guarantees_int32(1));
         assert!(!key.guarantees_number(0));

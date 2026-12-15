@@ -96,6 +96,9 @@ pub struct Body {
     /// The feedback owners of the PCs whose operand feedback the body's plan read (`StableFacts::sites`), a gained
     /// bit retiring it.
     pub sites: Box<[u32]>,
+    /// The Dep of each call site observation its plans keyed by, which its publication subscribes: a widened
+    /// observation retires the body (`StableFacts::arguments`).
+    pub arguments: Box<[quench_rows::Dep]>,
 }
 
 impl Body {
@@ -111,6 +114,7 @@ impl Body {
             slots: std::mem::take(&mut self.slot_types),
             shapes: std::mem::take(&mut self.shapes),
             sites: std::mem::take(&mut self.sites),
+            arguments: std::mem::take(&mut self.arguments),
             ..Default::default()
         }
     }
@@ -170,8 +174,8 @@ pub struct BodySpec<'a> {
     /// The typed array kind each spanned instruction's interpreter record observed, from the header
     /// (`Observation::typed_rows`); empty where nothing was recorded.
     pub typed: &'a [Option<quench_runtime::tier_surface::TypedArrayKind>],
-    /// The argument kinds each call site of the function was observed to hold, by PC (`FunctionCaches::observed_args`).
-    pub observed_args: &'a [(u32, quench_rows::call_facts::ArgFactBits)],
+    /// The argument observations of the function's call sites, by PC, read through the registry (`Vm::observed_calls`).
+    pub observed_args: &'a [(u32, quench_rows::specialization::Specialization)],
     /// The frame register each parameter enters in, by parameter index (`parameter_register`); the argument `k` of a
     /// call is the parameter `k`'s, so `ArgFacts`' positions name these registers.
     pub param_registers: &'a [quench_runtime::bytecode::Register],

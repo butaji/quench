@@ -298,6 +298,7 @@ fn body_of(layout: &Layout, placed: Placed, rows: Rows, sites: &Sites, spec: &Bo
         entries: placed.linked.entries.into(),
         generic: placed.generic,
         sites: rows.inlined_sites,
+        arguments: Box::new([]),
     }
 }
 

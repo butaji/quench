@@ -282,6 +282,9 @@ pub(crate) mod space {
     /// An element store row's proof that its records keep ordinary elements (`Heap::holds_ordinary_elements`): one
     /// owner, retired by every edge that breaks the fact (`retire_integrity`).
     pub(crate) const INTEGRITY: Space = Space(17);
+    /// A call site's argument observation, by the site's dense owner (`Specializations::call_site_dependency`): a widened
+    /// observation retires every body and link that planned its kinds (`Vm::observe_call_arguments`).
+    pub(crate) const CALL_ARGUMENTS: Space = Space(18);
 }
 
 /// The one owner of `space::INTEGRITY`: an edge that breaks an element record's fact (an integrity bit, an element
@@ -303,6 +306,12 @@ pub(crate) fn retire_integrity() {
 /// or a shared prototype epoch, retires it (`heap::cell::prototype_values`). `false` where the reader table is full.
 pub fn subscribe_prototype_hint(holder: u32, code: &Rc<dyn DependentCode>) -> bool {
     subscribe(space::PROTOTYPE, holder, code)
+}
+
+/// Subscribes `code` to a call site's argument observation (`Specializations::call_site_dependency`): its widening
+/// retires `code`.
+pub fn subscribe_argument_observation(dependency: quench_rows::Dep, code: &Rc<dyn DependentCode>) -> bool {
+    subscribe(dependency.space(), dependency.index(), code)
 }
 
 /// A site's operand feedback gained a bit (`operand_feedback::observe`): retires the code enrolled on the site.

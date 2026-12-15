@@ -96,6 +96,9 @@ pub struct StableFacts {
     /// The feedback owners of the PCs whose operand feedback it read (`Vm::region_operand_specializations`): a site
     /// gaining a bit retires it (`code_dependencies::subscribe_site_feedback`).
     pub sites: Box<[u32]>,
+    /// The argument observations of the call sites its plans read (`Specializations::observed_calls`): a widened
+    /// observation retires it (`code_dependencies::subscribe_argument_observation`).
+    pub arguments: Box<[quench_rows::Dep]>,
 }
 
 /// A loop analysis failure attributed to the function PC whose requirement blocked it.
