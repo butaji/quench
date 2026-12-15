@@ -153,11 +153,11 @@ impl<H: Homes> ClosedFrame<'_, H> {
         stage: &mut Emit<'_, '_>,
         step: StepAt,
         place: staged::sealed::Place,
-        word: ir::Value,
+        value: staged::lifetime::StoredValue<ir::Value>,
     ) -> Option<ir::Value> {
         let address = self.stepped_address(stage, step)?;
-        staged::sealed::write_element(stage, address, place, word);
-        Some(word)
+        staged::sealed::write_element(stage, address, place, value);
+        Some(value.word())
     }
 
     /// The address of a stepped access's element: `step`'s, at the int32 `step.index`, widened by zero-extension where

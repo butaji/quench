@@ -69,10 +69,11 @@ pub fn read_element<S: Stage>(stage: &mut S, address: S::Word, place: Place) -> 
     load(stage, Region::ObjectSlots, address, place)
 }
 
-/// Writes `value` to the element at `place` past `address` (`read_element`).
+/// Writes `value` to the element at `place` past `address` (`read_element`), with the proof its store carries
+/// (`StoredValue::with`), as `write` does for a field.
 #[inline(always)]
-pub fn write_element<S: Stage>(stage: &mut S, address: S::Word, place: Place, value: S::Word) {
-    store(stage, Region::ObjectSlots, address, place, value)
+pub fn write_element<S: Stage>(stage: &mut S, address: S::Word, place: Place, value: StoredValue<S::Word>) {
+    store(stage, Region::ObjectSlots, address, place, value.word())
 }
 
 #[inline(always)]

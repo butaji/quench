@@ -386,14 +386,28 @@ impl<'a> Proofs<'a> {
         let Effect::Field { base, access: Access::Store(value), .. } = self.effect(function, pc)? else {
             return None;
         };
-        let home = self.sites_lifetime(self.stage.sites(base.value));
-        StoredProof::new(self.lifetime_at(function, pc, value), home)
+        self.store_of(self.lifetime_at(function, pc, value), self.stage.sites(base.value))
     }
 
     /// The proof that register `value`, before row `pc` of `function`, may be stored into a home naming `sites` (the
     /// rule `store_proof` applies to a field store, for a store the row makes into records of `sites` itself).
     pub fn store_into(&self, function: u32, pc: usize, value: Register, sites: &[Site]) -> Option<StoredProof> {
-        StoredProof::new(self.lifetime_at(function, pc, value), self.sites_lifetime(sites))
+        self.store_of(self.lifetime_at(function, pc, value), sites)
+    }
+
+    /// The one store rule: a value of lifetime `held` into a home naming `sites` (`StoredProof::new`).
+    fn store_of(&self, held: HeldLifetime, sites: &[Site]) -> Option<StoredProof> {
+        StoredProof::new(held, self.sites_lifetime(sites))
+    }
+
+    /// The proof that the element write at row `pc` of `function` (an element store or a literal's definition) may hold
+    /// its value in its array's home: the rule `store_into` applies, to the write's value slot against its base's sites.
+    /// `None` where the row is no bounded write, or the rule refuses it.
+    pub fn element_store_proof(&self, function: u32, pc: usize) -> Option<StoredProof> {
+        let Effect::Element { base, bounded: true, write: Some(written) } = self.effect(function, pc)? else {
+            return None;
+        };
+        self.store_of(self.sites_lifetime(self.stage.sites(written.value)), self.stage.sites(base.value))
     }
 
     /// The class of the value register `register` holds before row `pc` of `function`.

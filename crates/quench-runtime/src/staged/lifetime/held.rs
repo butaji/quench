@@ -186,6 +186,17 @@ impl StoreProof {
     }
 }
 
+/// The kind of a constant word a store writes: a value the build holds whole, which names no allocation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ConstantKind {
+    /// `undefined`, or its absent word in an optional or binary64 place.
+    Undefined,
+    /// The empty string a construction without a message holds.
+    Text,
+    /// A record's class word, an integer the build names.
+    Class,
+}
+
 impl StoredProof {
     /// The proof of a store of a value of lifetime `value` into a home of lifetime `home`. A value no record backs
     /// needs only a home; any other value takes the `StoreProof` rule. `None` where the rule refuses the store.
@@ -194,6 +205,12 @@ impl StoredProof {
             HeldLifetime::Unallocated => home.is_home().then_some(Self::Scalar),
             _ => StoreProof::new(value, home).map(Self::Record),
         }
+    }
+
+    /// The proof of a store of a constant word. Every `ConstantKind` names no allocation, so its store needs no record
+    /// proof: the single constructor of `Scalar` for the build's constants, and the only one outside `new`.
+    pub fn of_constant(_kind: ConstantKind) -> Self {
+        Self::Scalar
     }
 }
 

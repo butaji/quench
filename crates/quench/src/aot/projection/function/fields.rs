@@ -11,7 +11,7 @@ use quench_layers::engine::closed::{
 use quench_layers::engine::closed_code::frontend::Variable;
 use quench_layers::engine::closed_code::{self as code, ir, ir::types};
 use quench_runtime::bytecode::{Operand, Register, WideInstruction};
-use quench_runtime::staged::lifetime::{Placed, StoredProof, StoredValue};
+use quench_runtime::staged::lifetime::{ConstantKind, Placed, StoredProof, StoredValue};
 use quench_runtime::staged::proofs::{Access, RowFacts, Site};
 use quench_runtime::staged::proofs::Constructed;
 use quench_runtime::staged::sealed::Held;
@@ -104,10 +104,12 @@ impl Definer<'_, '_, '_> {
             (Some(Rep::Int32), Held::Int32) | (Some(Rep::Float64), Held::Float64) | (Some(Rep::Word), Held::Word) => false,
             _ => return Err("an element stored a representation its place does not keep".into()),
         };
+        let store = self.proven(|proofs| proofs.element_store_proof(self.index, pc))
+            .ok_or("an element stored where its array's home may not hold its value")?;
         Ok((
             None,
-            Some(ElementStore { place, widen, through: None, grow: None, step: None }),
-            Some(ElementWrite { place, widen, kept: None }),
+            Some(ElementStore { place, widen, store, through: None, grow: None, step: None }),
+            Some(ElementWrite { place, widen, store, kept: None }),
         ))
     }
 
@@ -197,7 +199,7 @@ impl Definer<'_, '_, '_> {
             };
             let variable = self.builder.declare_var(ty);
             if let Some(value) = initial_word(self.builder, place.held) {
-                self.define_field(variable, StoredValue::with(value, StoredProof::Scalar));
+                self.define_field(variable, StoredValue::with(value, StoredProof::of_constant(ConstantKind::Undefined)));
             }
             self.fields.insert((site, atom), (variable, rep));
         }

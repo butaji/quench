@@ -331,9 +331,10 @@ impl<H: Homes> staged::AllocationFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
         } else {
             value
         };
-        staged::sealed::write_element(stage, array, write.place, value);
+        let stored = staged::lifetime::StoredValue::with(value, write.store);
+        staged::sealed::write_element(stage, array, write.place, stored);
         if let Some(kept) = write.kept {
-            stage.builder.def_var(kept, value)
+            stage.builder.def_var(kept, stored.word())
         }
         Some(())
     }

@@ -3,7 +3,7 @@
 //! A site has one contiguous run of fields in property order, then its elements. Captured slots and fields share the same
 //! packing rule.
 use super::{CellWrite, Rep, SlotAt, closed_code, ir};
-use quench_runtime::staged::lifetime::{StoredProof, StoredValue};
+use quench_runtime::staged::lifetime::{ConstantKind, StoredProof, StoredValue};
 use quench_runtime::staged::closed_numbers::{Absent, absent_bytes, absent_number_bits};
 use quench_runtime::staged::error_class::{CLASS_WORD, ErrorClass, MESSAGE_WORD, RECORD_WORDS};
 use quench_runtime::staged::proofs::{EnvironmentCell, Site};
@@ -161,11 +161,11 @@ impl Storage {
         };
         if let Some(class) = self.error_class(site) {
             let word = closed_code::constant(builder, ir::types::I64, class.word() as i64);
-            super::field_write(builder, address, Place::word(CLASS_WORD, Held::Word), StoredValue::with(word, StoredProof::Scalar));
+            super::field_write(builder, address, Place::word(CLASS_WORD, Held::Word), StoredValue::with(word, StoredProof::of_constant(ConstantKind::Class)));
         }
         for place in fields.iter().filter_map(|(_, place)| *place) {
             if let Some(value) = initial_word(builder, place.held) {
-                super::field_write(builder, address, place, StoredValue::with(value, StoredProof::Scalar));
+                super::field_write(builder, address, place, StoredValue::with(value, StoredProof::of_constant(ConstantKind::Undefined)));
             }
         }
         // An element a literal has not defined yet is `undefined` too, since a collection may run before its definition.
@@ -178,7 +178,7 @@ impl Storage {
             };
             for index in 0..record.length {
                 let at = Place::word(record.words + index, elements.held);
-                super::field_write(builder, address, at, StoredValue::with(value, StoredProof::Scalar));
+                super::field_write(builder, address, at, StoredValue::with(value, StoredProof::of_constant(ConstantKind::Undefined)));
             }
         }
     }
