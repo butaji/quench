@@ -2,7 +2,8 @@
 
 use crate::modules::host_members::define_data;
 use super::*;
-use crate::modules::event_target_shared_vm::{install_members, Attr, Attrs, Key, Member};
+use crate::modules::event_target_shared_vm::{Attr, Attrs, Key};
+use crate::modules::js::accessor;
 
 /// The native prototype a method of the binding is defined on.
 #[derive(Clone, Copy)]
@@ -137,23 +138,11 @@ fn define_native_methods(
 fn define_native_getter(
     c: &mut Context<'_>,
     target: RootId,
-    key: &str,
+    key: &'static str,
     operation: quench_runtime::HostFunctionId,
 ) -> Result<(), RootedError> {
     let getter = c.host_function(operation)?;
-    let key = c.string_rooted(key);
-    install_members(
-        c,
-        target,
-        &[Member::AccessorValues {
-            key: Key::Rooted(key),
-            get: Some(0),
-            set: None,
-        }],
-        Attrs::of(&[Attr::Enumerable]),
-        &[getter],
-    )?;
-    Ok(())
+    accessor(c, target, Key::Name(key), getter, None, Attrs::of(&[Attr::Enumerable]))
 }
 /// Defines the native methods on their prototypes, then the `fd` and `writeQueueSize` accessors.
 pub(super) fn define_native_surface(

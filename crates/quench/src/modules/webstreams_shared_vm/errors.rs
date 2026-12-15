@@ -3,6 +3,7 @@
 use crate::modules::util_shared_vm::{out_of_range, Decoration};
 use super::*;
 use crate::modules::node_errors_shared_vm::codes::Code;
+use crate::modules::node_errors_shared_vm::{ErrorClass, build_coded};
 use crate::modules::util_shared_vm::{argument_type_error, argument_value_error};
 
 /// The coded errors the module raises.
@@ -102,16 +103,12 @@ fn not_iterable(c: &mut Context<'_>, value: RootId) -> Outcome {
 
 /// The coded error `message` with `code`: a `RangeError` when `range`, else a `TypeError`.
 fn coded(c: &mut Context<'_>, message: &str, code: Code, range: bool) -> Outcome {
-    use crate::modules::node_errors_shared_vm::{decorate_range_error, decorate_type_error};
-    if range {
-        let error = c.range_error_rooted(message)?;
-        decorate_range_error(c, error, code)?;
-        Ok(error)
+    let class = if range {
+        ErrorClass::RangeError
     } else {
-        let error = c.type_error_rooted(message)?;
-        decorate_type_error(c, error, code)?;
-        Ok(error)
-    }
+        ErrorClass::TypeError
+    };
+    build_coded(c, class, code, message)
 }
 
 pub(crate) fn throw(c: &mut Context<'_>, error: WebError<'_>) -> RootedError {

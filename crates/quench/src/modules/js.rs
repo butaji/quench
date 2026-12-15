@@ -2,7 +2,7 @@
 //! argument reads, predicates and host closures every binding module composes. A module
 //! imports these words; it never re-states them.
 
-use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
+use crate::modules::event_target_shared_vm::{Attr, Attrs, DataValue, Key, Member, install_members};
 use quench_runtime::{HostFunctionId, RootId, RootedError, ValueType};
 
 pub(crate) use quench_runtime::NativeContext as Context;
@@ -124,6 +124,32 @@ pub(crate) fn set_checked_string(
 #[inline]
 pub(crate) fn set(c: &mut Context<'_>, object: RootId, name: &str, value: RootId) -> Done {
     c.set_named_property_rooted(object, name, value).map(drop)
+}
+
+/// The attributes of an accessor a binding installs: enumerable and configurable.
+pub(crate) const ENUMERABLE_CONFIGURABLE: Attrs =
+    Attrs::of(&[Attr::Enumerable, Attr::Configurable]);
+
+/// `Object.defineProperty(target, key, { get, set })` with `attrs`; a missing setter is absent.
+pub(crate) fn accessor(
+    c: &mut Context<'_>,
+    target: RootId,
+    key: Key,
+    get: RootId,
+    set: Option<RootId>,
+    attrs: Attrs,
+) -> Done {
+    let set = match set {
+        Some(set) => set,
+        None => c.undefined(),
+    };
+    install_members(
+        c,
+        target,
+        &[Member::AccessorValues { key, get: Some(0), set: Some(1) }],
+        attrs,
+        &[get, set],
+    )
 }
 
 /// `target.emit(event, ...args)`, through the target's own `emit`.

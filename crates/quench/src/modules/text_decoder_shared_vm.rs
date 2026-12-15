@@ -1,7 +1,7 @@
 //! Shared-VM TextDecoder facade over the Node-owned decoder semantics.
 
 use crate::modules::host_members::define_data;
-use crate::modules::event_target_shared_vm::{install_members, Attr, Attrs, Key, Member};
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
 pub(crate) const GLOBAL_NAMES: &[&str] = &["TextDecoder"];
@@ -30,11 +30,13 @@ pub(crate) fn initialize(
         "TextDecoder",
     )?;
     let decoder_prototype = context.get_named_property_rooted(decoder, "prototype")?;
-    method(
+    functions(
         context,
         decoder_prototype,
-        "decode",
-        crate::host::shared_vm::operation!("textDecoderDecodeMethod"),
+        &[(
+            "decode",
+            crate::host::shared_vm::operation!("textDecoderDecodeMethod"),
+        )],
     )?;
     for (name, getter) in [
         (
@@ -50,7 +52,15 @@ pub(crate) fn initialize(
             crate::host::shared_vm::operation!("textDecoderIgnoreBomGet"),
         ),
     ] {
-        accessor(context, decoder_prototype, name, getter)?;
+        let function = context.host_function_named(getter, &format!("get {name}"))?;
+        accessor(
+            context,
+            decoder_prototype,
+            Key::Name(name),
+            function,
+            None,
+            ENUMERABLE_CONFIGURABLE,
+        )?;
     }
     to_string_tag(context, decoder_prototype, "TextDecoder")?;
     let global = context.global_root()?;
@@ -72,41 +82,10 @@ fn reset_stream(context: &mut NativeContext<'_>, state: RootId) -> Result<(), Ro
     context.assign_named_property_rooted(state, BOM_SEEN, no)
 }
 
-fn accessor(
-    context: &mut NativeContext<'_>,
-    prototype: RootId,
-    name: &str,
-    operation: quench_runtime::HostFunctionId,
-) -> Result<(), RootedError> {
-    let getter = context.host_function_named(operation, &format!("get {name}"))?;
-    let key = context.string_rooted(name);
-    install_members(
-        context,
-        prototype,
-        &[Member::AccessorValues {
-            key: Key::Rooted(key),
-            get: Some(0),
-            set: None,
-        }],
-        Attrs::of(&[Attr::Enumerable, Attr::Configurable]),
-        &[getter],
-    )
-}
-
-fn method(
-    context: &mut NativeContext<'_>,
-    prototype: RootId,
-    name: &str,
-    operation: quench_runtime::HostFunctionId,
-) -> Result<(), RootedError> {
-    let function = context.host_function_named(operation, name)?;
-    let key = context.string_rooted(name);
-    define_data(context, prototype, &[(Key::Rooted(key), function)], Attrs::ENUMERABLE)?;
-    Ok(())
-}
-
 use crate::modules::js::define_to_string_tag as to_string_tag;
-use crate::modules::js::{FOURTH_ARGUMENT, THIRD_ARGUMENT};
+use crate::modules::js::{
+    ENUMERABLE_CONFIGURABLE, FOURTH_ARGUMENT, THIRD_ARGUMENT, accessor, functions,
+};
 
 fn argument(context: &mut NativeContext<'_>, args: &[RootId], index: usize) -> RootId {
     match args.get(index) {
