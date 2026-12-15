@@ -9,8 +9,9 @@ use crate::modules::js::{call_method, get, Context, Outcome};
 use super::utils;
 use crate::modules::event_target_shared_vm::{
     install_members, Accessor, AccessorName, Attr, Attrs, DataValue, FunctionName,
-    Key as MemberKey, Member, Method, MethodData,
+    Key as MemberKey, Member, MethodData,
 };
+use super::plain_method;
 
 /// Fills the `stream` export object, in Node's order of definition.
 pub(super) fn exports(
@@ -51,38 +52,22 @@ pub(super) fn exports(
 /// The stream functions that pipe and end streams.
 fn define_pipe_methods(c: &mut Context<'_>, stream: RootId) -> Result<(), RootedError> {
     let members = [
-        Member::Method(
-            Method::keyed(
-                MemberKey::Name("duplexPair"),
-                marked_operation!("streamDuplexPair"),
-                MethodData::Plain,
-            )
-            .with_function_name(FunctionName::Exact("duplexPair")),
+        plain_method(
+            "duplexPair",
+            marked_operation!("streamDuplexPair"),
+            FunctionName::Exact("duplexPair"),
         ),
-        Member::Method(
-            Method::keyed(
-                MemberKey::Name("pipeline"),
-                marked_operation!("streamPipeline"),
-                MethodData::Plain,
-            )
-            .with_function_name(FunctionName::Exact("pipeline")),
+        plain_method(
+            "pipeline",
+            marked_operation!("streamPipeline"),
+            FunctionName::Exact("pipeline"),
         ),
-        Member::Method(
-            Method::keyed(
-                MemberKey::Name("addAbortSignal"),
-                marked_operation!("streamAddAbortSignal"),
-                MethodData::Plain,
-            )
-            .with_function_name(FunctionName::Exact("addAbortSignal")),
+        plain_method(
+            "addAbortSignal",
+            marked_operation!("streamAddAbortSignal"),
+            FunctionName::Exact("addAbortSignal"),
         ),
-        Member::Method(
-            Method::keyed(
-                MemberKey::Name("finished"),
-                marked_operation!("streamFinished"),
-                MethodData::Plain,
-            )
-            .with_function_name(FunctionName::Exact("eos")),
-        ),
+        plain_method("finished", marked_operation!("streamFinished"), FunctionName::Exact("eos")),
     ];
     install_members(c, stream, &members, Attrs::ENUMERABLE, &[])
 }
@@ -90,29 +75,20 @@ fn define_pipe_methods(c: &mut Context<'_>, stream: RootId) -> Result<(), Rooted
 /// The stream functions that destroy streams and set the high-water marks.
 fn define_limit_methods(c: &mut Context<'_>, stream: RootId) -> Result<(), RootedError> {
     let members = [
-        Member::Method(
-            Method::keyed(
-                MemberKey::Name("destroy"),
-                marked_operation!("streamDestroyer"),
-                MethodData::Plain,
-            )
-            .with_function_name(FunctionName::Exact("destroyer")),
+        plain_method(
+            "destroy",
+            marked_operation!("streamDestroyer"),
+            FunctionName::Exact("destroyer"),
         ),
-        Member::Method(
-            Method::keyed(
-                MemberKey::Name("setDefaultHighWaterMark"),
-                marked_operation!("streamSetDefaultHighWaterMark"),
-                MethodData::Plain,
-            )
-            .with_function_name(FunctionName::Exact("setDefaultHighWaterMark")),
+        plain_method(
+            "setDefaultHighWaterMark",
+            marked_operation!("streamSetDefaultHighWaterMark"),
+            FunctionName::Exact("setDefaultHighWaterMark"),
         ),
-        Member::Method(
-            Method::keyed(
-                MemberKey::Name("getDefaultHighWaterMark"),
-                marked_operation!("streamGetDefaultHighWaterMark"),
-                MethodData::Plain,
-            )
-            .with_function_name(FunctionName::Exact("getDefaultHighWaterMark")),
+        plain_method(
+            "getDefaultHighWaterMark",
+            marked_operation!("streamGetDefaultHighWaterMark"),
+            FunctionName::Exact("getDefaultHighWaterMark"),
         ),
     ];
     install_members(c, stream, &members, Attrs::ENUMERABLE, &[])
@@ -136,29 +112,20 @@ fn define_promises(c: &mut Context<'_>, stream: RootId) -> Result<(), RootedErro
 /// The helpers `stream` carries for other Node modules.
 fn define_helper_methods(c: &mut Context<'_>, stream: RootId) -> Result<(), RootedError> {
     let members = [
-        Member::Method(
-            Method::keyed(
-                MemberKey::Name("_isArrayBufferView"),
-                marked_operation!("streamIsArrayBufferView"),
-                MethodData::Plain,
-            )
-            .with_function_name(FunctionName::Exact("isView")),
+        plain_method(
+            "_isArrayBufferView",
+            marked_operation!("streamIsArrayBufferView"),
+            FunctionName::Exact("isView"),
         ),
-        Member::Method(
-            Method::keyed(
-                MemberKey::Name("_isUint8Array"),
-                marked_operation!("streamIsUint8Array"),
-                MethodData::Plain,
-            )
-            .with_function_name(FunctionName::Exact("isUint8Array")),
+        plain_method(
+            "_isUint8Array",
+            marked_operation!("streamIsUint8Array"),
+            FunctionName::Exact("isUint8Array"),
         ),
-        Member::Method(
-            Method::keyed(
-                MemberKey::Name("_uint8ArrayToBuffer"),
-                marked_operation!("streamUint8ArrayToBuffer"),
-                MethodData::Plain,
-            )
-            .with_function_name(FunctionName::Exact("_uint8ArrayToBuffer")),
+        plain_method(
+            "_uint8ArrayToBuffer",
+            marked_operation!("streamUint8ArrayToBuffer"),
+            FunctionName::Exact("_uint8ArrayToBuffer"),
         ),
     ];
     install_members(c, stream, &members, Attrs::ENUMERABLE, &[])
@@ -190,21 +157,15 @@ const fn constant_getter(key: MemberKey) -> Accessor {
 fn promises_module(c: &mut Context<'_>) -> Outcome {
     let module = c.object_rooted()?;
     let members = [
-        Member::Method(
-            Method::keyed(
-                MemberKey::Name("finished"),
-                marked_operation!("streamPromisesFinished"),
-                MethodData::Plain,
-            )
-            .with_function_name(FunctionName::Exact("finished")),
+        plain_method(
+            "finished",
+            marked_operation!("streamPromisesFinished"),
+            FunctionName::Exact("finished"),
         ),
-        Member::Method(
-            Method::keyed(
-                MemberKey::Name("pipeline"),
-                marked_operation!("streamPromisesPipeline"),
-                MethodData::Plain,
-            )
-            .with_function_name(FunctionName::Exact("pipeline")),
+        plain_method(
+            "pipeline",
+            marked_operation!("streamPromisesPipeline"),
+            FunctionName::Exact("pipeline"),
         ),
     ];
     install_members(c, module, &members, Attrs::ENUMERABLE, &[])?;

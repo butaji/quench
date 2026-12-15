@@ -4,7 +4,7 @@ use super::errors::{self, StreamError};
 use super::readable::{adopt_options, needs_new, shape_events, READABLE_EVENTS};
 use super::state::{self, change};
 use super::writable::{WRITABLE_EVENTS, WRITABLE_OPTIONS};
-use super::{get_slot, intrinsic, next_tick, number, on, put_bool, put_slot, Class, Slot};
+use super::{get_slot, intrinsic, next_tick, number, on, plain_method, put_bool, put_slot, Class, Slot};
 use crate::host::shared_vm::marked_operation;
 use crate::modules::event_target_shared_vm::{
     install_members, Attrs, FunctionName, Key as MemberKey, Member, Method, MethodData,
@@ -347,37 +347,25 @@ pub(crate) fn build_transform(c: &mut Context<'_>, duplex: RootId) -> Outcome {
     c.set_prototype_rooted(prototype, duplex_prototype)?;
     c.set_prototype_rooted(constructor, duplex)?;
     let members = [
-        Member::Method(
-            Method::keyed(
-                MemberKey::Name("_final"),
-                crate::host::shared_vm::marked_operation!("streamTransformFinal"),
-                MethodData::Plain,
-            )
-            .with_function_name(FunctionName::Exact("final")),
+        plain_method(
+            "_final",
+            crate::host::shared_vm::marked_operation!("streamTransformFinal"),
+            FunctionName::Exact("final"),
         ),
-        Member::Method(
-            Method::keyed(
-                MemberKey::Name("_transform"),
-                crate::host::shared_vm::marked_operation!("streamTransformDefault"),
-                MethodData::Plain,
-            )
-            .with_function_name(FunctionName::Empty),
+        plain_method(
+            "_transform",
+            crate::host::shared_vm::marked_operation!("streamTransformDefault"),
+            FunctionName::Empty,
         ),
-        Member::Method(
-            Method::keyed(
-                MemberKey::Name("_write"),
-                crate::host::shared_vm::marked_operation!("streamTransformWrite"),
-                MethodData::Plain,
-            )
-            .with_function_name(FunctionName::Empty),
+        plain_method(
+            "_write",
+            crate::host::shared_vm::marked_operation!("streamTransformWrite"),
+            FunctionName::Empty,
         ),
-        Member::Method(
-            Method::keyed(
-                MemberKey::Name("_read"),
-                crate::host::shared_vm::marked_operation!("streamTransformRead"),
-                MethodData::Plain,
-            )
-            .with_function_name(FunctionName::Empty),
+        plain_method(
+            "_read",
+            crate::host::shared_vm::marked_operation!("streamTransformRead"),
+            FunctionName::Empty,
         ),
     ];
     install_members(c, prototype, &members, Attrs::ENUMERABLE, &[])?;

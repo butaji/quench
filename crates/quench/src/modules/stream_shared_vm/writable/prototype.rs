@@ -4,56 +4,39 @@ use super::*;
 use crate::modules::event_target_shared_vm::{
     install_members, Attrs, DataValue, FunctionName, Key as MemberKey, Member, Method, MethodData,
 };
+use crate::modules::stream_shared_vm::plain_method;
 
 /// `Writable.prototype`'s methods before its accessors, as Node defines them.
 const PROTOTYPE_METHODS: &[Member] = &[
-    Member::Method(
-        Method::keyed(
-            MemberKey::Name("pipe"),
-            crate::host::shared_vm::marked_operation!("streamWritablePipe"),
-            MethodData::Plain,
-        )
-        .with_function_name(FunctionName::Empty),
+    plain_method(
+        "pipe",
+        crate::host::shared_vm::marked_operation!("streamWritablePipe"),
+        FunctionName::Empty,
     ),
-    Member::Method(
-        Method::keyed(
-            MemberKey::Name("write"),
-            crate::host::shared_vm::marked_operation!("streamWritableWrite"),
-            MethodData::Plain,
-        )
-        .with_function_name(FunctionName::Empty),
+    plain_method(
+        "write",
+        crate::host::shared_vm::marked_operation!("streamWritableWrite"),
+        FunctionName::Empty,
     ),
-    Member::Method(
-        Method::keyed(
-            MemberKey::Name("cork"),
-            crate::host::shared_vm::marked_operation!("streamWritableCork"),
-            MethodData::Plain,
-        )
-        .with_function_name(FunctionName::Empty),
+    plain_method(
+        "cork",
+        crate::host::shared_vm::marked_operation!("streamWritableCork"),
+        FunctionName::Empty,
     ),
-    Member::Method(
-        Method::keyed(
-            MemberKey::Name("uncork"),
-            crate::host::shared_vm::marked_operation!("streamWritableUncork"),
-            MethodData::Plain,
-        )
-        .with_function_name(FunctionName::Empty),
+    plain_method(
+        "uncork",
+        crate::host::shared_vm::marked_operation!("streamWritableUncork"),
+        FunctionName::Empty,
     ),
-    Member::Method(
-        Method::keyed(
-            MemberKey::Name("setDefaultEncoding"),
-            crate::host::shared_vm::marked_operation!("streamWritableSetDefaultEncoding"),
-            MethodData::Plain,
-        )
-        .with_function_name(FunctionName::Exact("setDefaultEncoding")),
+    plain_method(
+        "setDefaultEncoding",
+        crate::host::shared_vm::marked_operation!("streamWritableSetDefaultEncoding"),
+        FunctionName::Exact("setDefaultEncoding"),
     ),
-    Member::Method(
-        Method::keyed(
-            MemberKey::Name("_write"),
-            crate::host::shared_vm::marked_operation!("streamWritableDefaultWrite"),
-            MethodData::Plain,
-        )
-        .with_function_name(FunctionName::Empty),
+    plain_method(
+        "_write",
+        crate::host::shared_vm::marked_operation!("streamWritableDefaultWrite"),
+        FunctionName::Empty,
     ),
 ];
 

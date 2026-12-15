@@ -5,6 +5,7 @@ use super::*;
 use crate::modules::event_target_shared_vm::{
     install_members, Attrs, DataValue, FunctionName, Key as MemberKey, Member, Method, MethodData,
 };
+use crate::modules::stream_shared_vm::plain_method;
 
 pub(crate) fn build(c: &mut Context<'_>, stream: RootId, state_class: RootId) -> Outcome {
     let (constructor, prototype) = build_constructor(c, stream, state_class)?;
@@ -42,29 +43,20 @@ fn build_constructor(
 
 fn define_statics(c: &mut Context<'_>, constructor: RootId) -> Result<(), RootedError> {
     let members = [
-        Member::Method(
-            Method::keyed(
-                MemberKey::Name("_fromList"),
-                crate::host::shared_vm::marked_operation!("streamReadableFromList"),
-                MethodData::Plain,
-            )
-            .with_function_name(FunctionName::Exact("fromList")),
+        plain_method(
+            "_fromList",
+            crate::host::shared_vm::marked_operation!("streamReadableFromList"),
+            FunctionName::Exact("fromList"),
         ),
-        Member::Method(
-            Method::keyed(
-                MemberKey::Name("from"),
-                crate::host::shared_vm::marked_operation!("streamReadableFrom"),
-                MethodData::Plain,
-            )
-            .with_function_name(FunctionName::Empty),
+        plain_method(
+            "from",
+            crate::host::shared_vm::marked_operation!("streamReadableFrom"),
+            FunctionName::Empty,
         ),
-        Member::Method(
-            Method::keyed(
-                MemberKey::Name("wrap"),
-                crate::host::shared_vm::marked_operation!("streamReadableWrapStatic"),
-                MethodData::Plain,
-            )
-            .with_function_name(FunctionName::Empty),
+        plain_method(
+            "wrap",
+            crate::host::shared_vm::marked_operation!("streamReadableWrapStatic"),
+            FunctionName::Empty,
         ),
     ];
     install_members(c, constructor, &members, Attrs::ENUMERABLE, &[])
@@ -83,29 +75,20 @@ fn define_stream_core(c: &mut Context<'_>, prototype: RootId) -> Result<(), Root
     install_members(c, prototype, &members, Attrs::ENUMERABLE, &[])?;
     crate::modules::stream_shared_vm::destroy::define_default_destroy_methods(c, prototype)?;
     let members = [
-        Member::Method(
-            Method::keyed(
-                MemberKey::Name("push"),
-                crate::host::shared_vm::marked_operation!("streamReadablePush"),
-                MethodData::Plain,
-            )
-            .with_function_name(FunctionName::Empty),
+        plain_method(
+            "push",
+            crate::host::shared_vm::marked_operation!("streamReadablePush"),
+            FunctionName::Empty,
         ),
-        Member::Method(
-            Method::keyed(
-                MemberKey::Name("unshift"),
-                crate::host::shared_vm::marked_operation!("streamReadableUnshift"),
-                MethodData::Plain,
-            )
-            .with_function_name(FunctionName::Empty),
+        plain_method(
+            "unshift",
+            crate::host::shared_vm::marked_operation!("streamReadableUnshift"),
+            FunctionName::Empty,
         ),
-        Member::Method(
-            Method::keyed(
-                MemberKey::Name("isPaused"),
-                crate::host::shared_vm::marked_operation!("streamReadableIsPaused"),
-                MethodData::Plain,
-            )
-            .with_function_name(FunctionName::Empty),
+        plain_method(
+            "isPaused",
+            crate::host::shared_vm::marked_operation!("streamReadableIsPaused"),
+            FunctionName::Empty,
         ),
     ];
     install_members(c, prototype, &members, Attrs::ENUMERABLE, &[])
@@ -114,53 +97,35 @@ fn define_stream_core(c: &mut Context<'_>, prototype: RootId) -> Result<(), Root
 /// The consumer side: encodings, `read`, `pipe` and `on`.
 fn define_consumer_methods(c: &mut Context<'_>, prototype: RootId) -> Result<(), RootedError> {
     let members = [
-        Member::Method(
-            Method::keyed(
-                MemberKey::Name("setEncoding"),
-                crate::host::shared_vm::marked_operation!("streamReadableSetEncoding"),
-                MethodData::Plain,
-            )
-            .with_function_name(FunctionName::Empty),
+        plain_method(
+            "setEncoding",
+            crate::host::shared_vm::marked_operation!("streamReadableSetEncoding"),
+            FunctionName::Empty,
         ),
-        Member::Method(
-            Method::keyed(
-                MemberKey::Name("read"),
-                crate::host::shared_vm::marked_operation!("streamReadableRead"),
-                MethodData::Plain,
-            )
-            .with_function_name(FunctionName::Empty),
+        plain_method(
+            "read",
+            crate::host::shared_vm::marked_operation!("streamReadableRead"),
+            FunctionName::Empty,
         ),
-        Member::Method(
-            Method::keyed(
-                MemberKey::Name("_read"),
-                crate::host::shared_vm::marked_operation!("streamReadableDefaultRead"),
-                MethodData::Plain,
-            )
-            .with_function_name(FunctionName::Empty),
+        plain_method(
+            "_read",
+            crate::host::shared_vm::marked_operation!("streamReadableDefaultRead"),
+            FunctionName::Empty,
         ),
-        Member::Method(
-            Method::keyed(
-                MemberKey::Name("pipe"),
-                crate::host::shared_vm::marked_operation!("streamReadablePipe"),
-                MethodData::Plain,
-            )
-            .with_function_name(FunctionName::Empty),
+        plain_method(
+            "pipe",
+            crate::host::shared_vm::marked_operation!("streamReadablePipe"),
+            FunctionName::Empty,
         ),
-        Member::Method(
-            Method::keyed(
-                MemberKey::Name("unpipe"),
-                crate::host::shared_vm::marked_operation!("streamReadableUnpipe"),
-                MethodData::Plain,
-            )
-            .with_function_name(FunctionName::Empty),
+        plain_method(
+            "unpipe",
+            crate::host::shared_vm::marked_operation!("streamReadableUnpipe"),
+            FunctionName::Empty,
         ),
-        Member::Method(
-            Method::keyed(
-                MemberKey::Name("on"),
-                crate::host::shared_vm::marked_operation!("streamReadableOn"),
-                MethodData::Plain,
-            )
-            .with_function_name(FunctionName::Empty),
+        plain_method(
+            "on",
+            crate::host::shared_vm::marked_operation!("streamReadableOn"),
+            FunctionName::Empty,
         ),
     ];
     install_members(c, prototype, &members, Attrs::ENUMERABLE, &[])
@@ -192,45 +157,30 @@ fn define_listener_methods(c: &mut Context<'_>, prototype: RootId) -> Result<(),
 /// The flow controls (`resume`, `pause`, `wrap`, `iterator`) and the readable accessors.
 fn define_flow_methods(c: &mut Context<'_>, prototype: RootId) -> Result<(), RootedError> {
     let members = [
-        Member::Method(
-            Method::keyed(
-                MemberKey::Name("removeAllListeners"),
-                crate::host::shared_vm::marked_operation!("streamReadableRemoveAllListeners"),
-                MethodData::Plain,
-            )
-            .with_function_name(FunctionName::Empty),
+        plain_method(
+            "removeAllListeners",
+            crate::host::shared_vm::marked_operation!("streamReadableRemoveAllListeners"),
+            FunctionName::Empty,
         ),
-        Member::Method(
-            Method::keyed(
-                MemberKey::Name("resume"),
-                crate::host::shared_vm::marked_operation!("streamReadableResume"),
-                MethodData::Plain,
-            )
-            .with_function_name(FunctionName::Empty),
+        plain_method(
+            "resume",
+            crate::host::shared_vm::marked_operation!("streamReadableResume"),
+            FunctionName::Empty,
         ),
-        Member::Method(
-            Method::keyed(
-                MemberKey::Name("pause"),
-                crate::host::shared_vm::marked_operation!("streamReadablePause"),
-                MethodData::Plain,
-            )
-            .with_function_name(FunctionName::Empty),
+        plain_method(
+            "pause",
+            crate::host::shared_vm::marked_operation!("streamReadablePause"),
+            FunctionName::Empty,
         ),
-        Member::Method(
-            Method::keyed(
-                MemberKey::Name("wrap"),
-                crate::host::shared_vm::marked_operation!("streamReadableWrap"),
-                MethodData::Plain,
-            )
-            .with_function_name(FunctionName::Empty),
+        plain_method(
+            "wrap",
+            crate::host::shared_vm::marked_operation!("streamReadableWrap"),
+            FunctionName::Empty,
         ),
-        Member::Method(
-            Method::keyed(
-                MemberKey::Name("iterator"),
-                crate::host::shared_vm::marked_operation!("streamReadableIterator"),
-                MethodData::Plain,
-            )
-            .with_function_name(FunctionName::Empty),
+        plain_method(
+            "iterator",
+            crate::host::shared_vm::marked_operation!("streamReadableIterator"),
+            FunctionName::Empty,
         ),
     ];
     install_members(c, prototype, &members, Attrs::ENUMERABLE, &[])?;
