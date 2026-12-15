@@ -21,7 +21,7 @@ pub use numbers::{
 };
 mod control;
 pub use control::{
-    branch, branch_below, branch_on_answer, branch_on_nullish, branch_with, chosen, dispatch, jump, nonzero_or,
+    branch, branch_below, branch_on_answer, branch_with, chosen, jump, nonzero_or,
     cold_block, ret, unreachable,
 };
 mod arithmetic;
@@ -30,5 +30,5 @@ mod calls;
 pub use calls::{call, call_protected};
 mod memory;
 pub use memory::{data_address, record_slot, slot_address};
-/// The field access of a sealed record: the one load and store the closed rows make (`closed::field_read`, `field_write`).
-pub use super::closed::{field_read, field_write};
+/// The field write of a sealed record that the closed rows make (`closed::field_write`).
+pub use super::closed::field_write;
