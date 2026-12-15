@@ -9,6 +9,9 @@ pub(crate) mod child;
 pub(crate) mod primary;
 
 use crate::host::shared_vm::{MarkedOperation, marked_operation};
+use crate::modules::event_target_shared_vm::{
+    Attrs, Member, Method, MethodData, install_members,
+};
 use crate::modules::js::{Context, call_method, get, node_state, set};
 use quench_runtime::{RootId, RootedError};
 use std::collections::{BTreeMap, HashMap, VecDeque};
@@ -177,11 +180,12 @@ fn worker_class(c: &mut Context<'_>, events: RootId) -> Result<RootId, RootedErr
     } else {
         &primary::WORKER_METHODS
     };
-    for (name, operation) in SHARED_METHODS.iter().chain(side) {
-        let method = function(c, operation.id(), name, undefined)?;
-        let key = c.string_rooted(name);
-        c.define_data_property_rooted(prototype, key, method, true, false, true)?;
-    }
+    let members: Vec<Member> = SHARED_METHODS
+        .iter()
+        .chain(side)
+        .map(|&(name, operation)| Member::Method(Method::named(name, operation, MethodData::Capture(0))))
+        .collect();
+    install_members(c, prototype, &members, Attrs::HIDDEN, &[undefined])?;
     let prototype = c.retain(prototype)?;
     with_state(c, |state| state.worker_prototype = Some(prototype));
     Ok(constructor)

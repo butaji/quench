@@ -1,6 +1,7 @@
 //! `events.on`'s async iterator: the queue of event argument lists, the waiting `next()`
 //! promises, and the error, abort and close paths that end the iteration.
 use super::*;
+use crate::modules::event_target_shared_vm::{Attrs, FunctionName, Key, Member, Method, MethodData, install_members};
 
 /// `on`'s default low water mark.
 const DEFAULT_LOW_WATER_MARK: f64 = 1.0;
@@ -109,25 +110,35 @@ fn on_state(c: &mut Context<'_>, emitter: RootId, options: RootId) -> Result<Roo
 /// The iterator object: its `next`, `return` and `throw`, and its own `[Symbol.asyncIterator]`.
 fn iterator_object(c: &mut Context<'_>, state: RootId) -> Result<RootId, RootedError> {
     let iterator = c.object_rooted()?;
-    for (method, op) in [
-        ("next", crate::host::shared_vm::operation!("eventsOnNext")),
-        (
-            "return",
-            crate::host::shared_vm::operation!("eventsOnReturn"),
-        ),
-        ("throw", crate::host::shared_vm::operation!("eventsOnThrow")),
-    ] {
-        let function = c.host_function_named_with_data(op, method, state)?;
-        c.define_named_data_property_rooted(iterator, method, function, true, true, true)?;
-    }
     let global = c.global_root()?;
     let symbol = get(c, global, "Symbol")?;
     let key = get(c, symbol, "asyncIterator")?;
-    let identity = c.host_function_named(
-        crate::host::shared_vm::operation!("timersIntervalIterator"),
-        "[Symbol.asyncIterator]",
-    )?;
-    c.define_data_property_rooted(iterator, key, identity, true, true, true)?;
+    let members = [
+        Member::Method(Method::named(
+            "next",
+            crate::host::shared_vm::marked_operation!("eventsOnNext"),
+            MethodData::Capture(0),
+        )),
+        Member::Method(Method::named(
+            "return",
+            crate::host::shared_vm::marked_operation!("eventsOnReturn"),
+            MethodData::Capture(0),
+        )),
+        Member::Method(Method::named(
+            "throw",
+            crate::host::shared_vm::marked_operation!("eventsOnThrow"),
+            MethodData::Capture(0),
+        )),
+        Member::Method(
+            Method::keyed(
+                Key::Rooted(key),
+                crate::host::shared_vm::marked_operation!("timersIntervalIterator"),
+                MethodData::Plain,
+            )
+            .with_function_name(FunctionName::Exact("[Symbol.asyncIterator]")),
+        ),
+    ];
+    install_members(c, iterator, &members, Attrs::ENUMERABLE, &[state])?;
     Ok(iterator)
 }
 

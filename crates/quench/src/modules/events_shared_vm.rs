@@ -3,6 +3,9 @@
 //! family on first use.
 
 use crate::host::shared_vm::{MarkedOperation, marked_operation};
+use crate::modules::event_target_shared_vm::{
+    Attrs, DataValue, FunctionName, Key, Member, Method, MethodData, install_members,
+};
 use crate::modules::js::{Context, THIRD_ARGUMENT, arg, get, node_state};
 use quench_runtime::{RootId, RootedError};
 
@@ -37,9 +40,8 @@ pub(crate) fn module(context: &mut Context<'_>) -> Result<RootId, RootedError> {
     set(context, module, "EventEmitter", module)?;
     for (property, name, operation, length) in STATICS {
         let function = context.host_function_named(operation.id(), name)?;
-        let length = context.number(length);
-        context
-            .define_named_data_property_rooted(function, "length", length, false, false, true)?;
+        let length_member = Member::Data(Key::Name("length"), DataValue::Number(length));
+        install_members(context, function, &[length_member], Attrs::CONFIGURABLE, &[])?;
         set(context, module, property, function)?;
     }
     let data = super::event_target_shared_vm::api(context)?;
@@ -179,7 +181,8 @@ fn install_abort_listener_options(
     let options = context.null_object_rooted()?;
     let yes = context.boolean(true);
     set(context, options, "once", yes)?;
-    context.define_data_property_rooted(options, resist_key, yes, true, true, true)?;
+    let resist = Member::Data(Key::Rooted(resist_key), DataValue::Capture(0));
+    install_members(context, options, &[resist], Attrs::ENUMERABLE, &[yes])?;
     let object = get(context, global, "Object")?;
     let freeze = get(context, object, "freeze")?;
     context.call_rooted(freeze, object, &[options])?;
@@ -228,11 +231,13 @@ pub(crate) fn initialize_event_globals(
 ) -> Result<RootId, RootedError> {
     let data = event_family(context)?;
     let global = context.global_root()?;
+    let mut members = Vec::with_capacity(EVENT_CLASSES.len());
+    let mut classes = Vec::with_capacity(EVENT_CLASSES.len());
     for (name, member) in EVENT_CLASSES {
-        let class = get(context, data, member)?;
-        let key = context.string_rooted(name);
-        context.define_data_property_rooted(global, key, class, true, false, true)?;
+        classes.push(get(context, data, member)?);
+        members.push(Member::Data(Key::Name(name), DataValue::Capture(classes.len() - 1)));
     }
+    install_members(context, global, &members, Attrs::HIDDEN, &classes)?;
     Ok(context.undefined())
 }
 
@@ -440,12 +445,15 @@ pub(crate) fn disposable_factory(
 ) -> Result<RootId, RootedError> {
     let (dispose, key) = (arg(context, args, 0), arg(context, args, 1));
     let disposable = context.null_object_rooted()?;
-    let method = context.host_function_named_with_data(
-        crate::host::shared_vm::operation!("disposableDispose"),
-        "[Symbol.dispose]",
-        dispose,
-    )?;
-    context.define_data_property_rooted(disposable, key, method, true, true, true)?;
+    let method = Member::Method(
+        Method::keyed(
+            Key::Rooted(key),
+            crate::host::shared_vm::marked_operation!("disposableDispose"),
+            MethodData::Capture(0),
+        )
+        .with_function_name(FunctionName::Exact("[Symbol.dispose]")),
+    );
+    install_members(context, disposable, &[method], Attrs::ENUMERABLE, &[dispose])?;
     Ok(disposable)
 }
 

@@ -1,4 +1,5 @@
 //! `fs.watch` and `fs.watchFile` registration: the watcher cache, its references and listeners.
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use super::*;
 use crate::modules::fs_watch_shared_vm::LISTENER_ARGUMENT;
 
@@ -41,13 +42,29 @@ fn watch_options(
     let options = context.object_rooted()?;
     let default_interval = context.number(f64::from(DEFAULT_POLL_INTERVAL_MS));
     let persistent = context.boolean(true);
-    define(context, options, "interval", default_interval)?;
-    define(context, options, "persistent", persistent)?;
+    install_members(
+        context,
+        options,
+        &[
+            Member::Data(Key::Name("interval"), DataValue::Capture(0)),
+            Member::Data(Key::Name("persistent"), DataValue::Capture(1)),
+        ],
+        Attrs::ENUMERABLE,
+        &[default_interval, persistent],
+    )?;
     let object = context.is_object_rooted(supplied)? && !context.is_callable_rooted(supplied)?;
     if object {
         for key in context.enumerable_own_keys_rooted(supplied, true, true)? {
             let value = context.get_property_rooted(supplied, key)?;
-            context.define_data_property_rooted(options, key, value, true, true, true)?;
+            install_members(
+                context,
+                options,
+                &[
+                    Member::Data(Key::Rooted(key), DataValue::Capture(0)),
+                ],
+                Attrs::ENUMERABLE,
+                &[value],
+            )?;
         }
     } else {
         listener = supplied;
@@ -156,7 +173,15 @@ pub(crate) fn stop(
                 &[watcher],
             )?;
             let null = context.null();
-            define(context, watcher, "_handle", null)?;
+            install_members(
+                context,
+                watcher,
+                &[
+                    Member::Data(Key::Name("_handle"), DataValue::Capture(0)),
+                ],
+                Attrs::ENUMERABLE,
+                &[null],
+            )?;
             context.release_root(active.watcher);
         }
     }
@@ -227,7 +252,15 @@ fn new_watcher_roots(
     let constructor = get(context, api, "StatWatcher")?;
     let watcher = context.construct_rooted(constructor, constructor, &[])?;
     let handle = context.object_rooted()?;
-    define(context, watcher, "_handle", handle)?;
+    install_members(
+        context,
+        watcher,
+        &[
+            Member::Data(Key::Name("_handle"), DataValue::Capture(0)),
+        ],
+        Attrs::ENUMERABLE,
+        &[handle],
+    )?;
     let identity = context.host_weak_root(watcher)?;
     let watcher = context.retain(watcher)?;
     let cache_root = context.retain(watcher)?;

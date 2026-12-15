@@ -1,4 +1,5 @@
 //! Encodes a crypto job's native output into the JavaScript value its callback receives.
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use super::errors::native_error;
 use super::*;
 
@@ -107,8 +108,16 @@ fn encode_webcrypto_kem(
     }
     let ciphertext = encode_bytes(c, &result.ciphertext)?;
     let output = c.object_rooted()?;
-    define(c, output, "sharedKey", shared_key)?;
-    define(c, output, "ciphertext", ciphertext)?;
+    install_members(
+        c,
+        output,
+        &[
+            Member::Data(Key::Name("sharedKey"), DataValue::Capture(0)),
+            Member::Data(Key::Name("ciphertext"), DataValue::Capture(1)),
+        ],
+        Attrs::ENUMERABLE,
+        &[shared_key, ciphertext],
+    )?;
     Ok(output)
 }
 #[cfg(quench_openssl_provider)]
@@ -153,8 +162,16 @@ fn encode_webcrypto_pair(
         Some((algorithm, priv_usage, extractable)),
     )?;
     let result = c.object_rooted()?;
-    define(c, result, "publicKey", public)?;
-    define(c, result, "privateKey", private)?;
+    install_members(
+        c,
+        result,
+        &[
+            Member::Data(Key::Name("publicKey"), DataValue::Capture(0)),
+            Member::Data(Key::Name("privateKey"), DataValue::Capture(1)),
+        ],
+        Attrs::ENUMERABLE,
+        &[public, private],
+    )?;
     Ok(result)
 }
 #[cfg(quench_openssl_provider)]

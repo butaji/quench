@@ -1,7 +1,8 @@
 //! Draft native SecretKeyGenJob. Uses the configured SDK's key policy and classes.
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use super::crypto_secret_material::Material;
 use crate::modules::js::weak_position;
-use crate::modules::js::{Context, define, get, node_state};
+use crate::modules::js::{Context, get, node_state};
 use quench_runtime::{HostWeakRoot, RootId, RootedError};
 use std::sync::mpsc::Receiver;
 
@@ -256,8 +257,16 @@ pub(crate) fn executor(
     let missing = c.undefined();
     let [resolve, reject]: [RootId; 2] = arguments(args, missing);
     let record = c.host_function_data()?;
-    define(c, record, "resolve", resolve)?;
-    define(c, record, "reject", reject)?;
+    install_members(
+        c,
+        record,
+        &[
+            Member::Data(Key::Name("resolve"), DataValue::Capture(0)),
+            Member::Data(Key::Name("reject"), DataValue::Capture(1)),
+        ],
+        Attrs::ENUMERABLE,
+        &[resolve, reject],
+    )?;
     Ok(c.undefined())
 }
 fn record(c: &mut Context<'_>, job: RootId) -> Result<RootId, RootedError> {
@@ -284,7 +293,15 @@ fn register(
     let shared = node_state(c);
     let id = super::async_hooks_shared_vm::create_context(&shared);
     let id_value = c.number(id as f64);
-    define(c, record, "asyncId", id_value)?;
+    install_members(
+        c,
+        record,
+        &[
+            Member::Data(Key::Name("asyncId"), DataValue::Capture(0)),
+        ],
+        Attrs::ENUMERABLE,
+        &[id_value],
+    )?;
     let identity = c.host_weak_root(job)?;
     shared
         .borrow_mut()
@@ -309,10 +326,21 @@ fn register(
 fn build_record(c: &mut Context<'_>, fields: &[(&str, RootId)]) -> Result<RootId, RootedError> {
     let record = c.null_object_rooted()?;
     for (name, value) in fields {
-        define(c, record, name, *value)?;
+        {
+            let member_key = c.string_rooted(name);
+            install_members(c, record, &[Member::Data(Key::Rooted(member_key), DataValue::Capture(0))], Attrs::ENUMERABLE, &[*value])?;
+        }
     }
     let no = c.boolean(false);
-    define(c, record, "started", no)?;
+    install_members(
+        c,
+        record,
+        &[
+            Member::Data(Key::Name("started"), DataValue::Capture(0)),
+        ],
+        Attrs::ENUMERABLE,
+        &[no],
+    )?;
     Ok(record)
 }
 #[cfg(quench_openssl_provider)]

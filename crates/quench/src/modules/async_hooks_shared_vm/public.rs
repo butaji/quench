@@ -1,7 +1,11 @@
 //! Public async-hooks classes over the shared context and hook engines.
+use crate::modules::event_target_shared_vm::{
+    Accessor, AccessorName, Attr, Attrs, DataValue, Key, Member as TableMember, Method,
+    MethodData, install_members,
+};
 use crate::host::shared_vm::{marked_operation, MarkedOperation};
 use crate::modules::js::{arg, call_method, get, node_state, put, Context};
-use quench_runtime::{DescriptorFields, RootId, RootedError};
+use quench_runtime::{RootId, RootedError};
 
 #[path = "public/resources.rs"]
 mod resources;
@@ -185,7 +189,15 @@ pub(crate) fn set_private(
 ) -> Result<(), RootedError> {
     let data = c.host_function_data()?;
     let key = get(c, data, name)?;
-    c.define_data_property_rooted(object, key, value, true, false, false)?;
+    install_members(
+        c,
+        object,
+        &[
+            TableMember::Data(Key::Rooted(key), DataValue::Capture(0)),
+        ],
+        Attrs::of(&[Attr::Writable]),
+        &[value],
+    )?;
     Ok(())
 }
 pub(crate) use crate::modules::util_shared_vm::require_new as new_only;
@@ -216,26 +228,25 @@ pub(crate) fn microtask_carries_context(c: &mut Context<'_>) -> Result<bool, Roo
 fn method(
     c: &mut Context<'_>,
     holder: RootId,
-    name: &str,
+    name: &'static str,
     op: MarkedOperation,
     data: RootId,
 ) -> Result<(), RootedError> {
-    let value = c.host_function_named_with_data(op.id(), name, data)?;
-    c.define_named_data_property_rooted(holder, name, value, true, false, true)?;
-    Ok(())
+    let member = TableMember::Method(Method::named(name, op, MethodData::Capture(0)));
+    install_members(c, holder, &[member], Attrs::HIDDEN, &[data])
 }
 /// Module functions, enumerable, each with `data`.
 fn module_functions(
     c: &mut Context<'_>,
     module: RootId,
-    functions: &[(&str, MarkedOperation)],
+    functions: &[(&'static str, MarkedOperation)],
     data: RootId,
 ) -> Result<(), RootedError> {
-    for &(name, op) in functions {
-        let function = c.host_function_named_with_data(op.id(), name, data)?;
-        c.define_named_data_property_rooted(module, name, function, true, true, true)?;
-    }
-    Ok(())
+    let members: Vec<TableMember> = functions
+        .iter()
+        .map(|&(name, op)| TableMember::Method(Method::named(name, op, MethodData::Capture(0))))
+        .collect();
+    install_members(c, module, &members, Attrs::ENUMERABLE, &[data])
 }
 
 pub(crate) fn build(c: &mut Context<'_>, api: RootId) -> Result<RootId, RootedError> {
@@ -278,28 +289,33 @@ fn install_class(
 ) -> Result<(), RootedError> {
     let constructor = c.host_constructor_named_with_data(class.operation.id(), class.name, data)?;
     let prototype = get(c, constructor, "prototype")?;
-    c.define_named_data_property_rooted(constructor, "prototype", prototype, false, false, false)?;
+    install_members(
+        c,
+        constructor,
+        &[
+            TableMember::Data(Key::Name("prototype"), DataValue::Capture(0)),
+        ],
+        Attrs::of(&[]),
+        &[prototype],
+    )?;
     put(c, data, class.name, constructor)?;
     if class.exported {
-        c.define_named_data_property_rooted(module, class.name, constructor, true, true, true)?;
+        let export = TableMember::Data(Key::Name(class.name), DataValue::Capture(0));
+        install_members(c, module, &[export], Attrs::ENUMERABLE, &[constructor])?;
     }
     for &(name, member) in class.members {
         match member {
             Member::Method(op) => method(c, prototype, name, op, data)?,
             Member::NameGetter => {
-                let getter = c.host_function_named_with_data(
-                    crate::host::shared_vm::operation!("asyncPublicStorageName"),
-                    "get name",
-                    data,
-                )?;
-                let key = c.string_rooted(name);
-                let fields = DescriptorFields {
-                    get: Some(getter),
-                    enumerable: Some(false),
-                    configurable: Some(true),
-                    ..Default::default()
-                };
-                c.define_property_fields_rooted(prototype, key, fields)?;
+                let getter = TableMember::Accessor(Accessor {
+                    key: Key::Name(name),
+                    getter: crate::host::shared_vm::marked_operation!("asyncPublicStorageName"),
+                    setter: None,
+                    getter_data: MethodData::Capture(0),
+                    setter_data: MethodData::Capture(0),
+                    naming: AccessorName::Exact("get name"),
+                });
+                install_members(c, prototype, &[getter], Attrs::CONFIGURABLE, &[data])?;
             }
         }
     }
@@ -318,7 +334,15 @@ fn install_scope_dispose(c: &mut Context<'_>, data: RootId) -> Result<(), Rooted
         "[Symbol.dispose]",
         data,
     )?;
-    c.define_data_property_rooted(prototype, dispose, callback, true, false, true)?;
+    install_members(
+        c,
+        prototype,
+        &[
+            TableMember::Data(Key::Rooted(dispose), DataValue::Capture(0)),
+        ],
+        Attrs::HIDDEN,
+        &[callback],
+    )?;
     Ok(())
 }
 

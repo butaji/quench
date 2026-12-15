@@ -1,5 +1,6 @@
 //! Native key errors as thrown JavaScript errors: a provider stack decorates the error, and
 //! the other key errors carry Node's error class and code.
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use super::*;
 
 pub(super) fn native_error(c: &mut Context<'_>, error: KeyError) -> RootedError {
@@ -84,8 +85,9 @@ fn decoder_unsupported(c: &mut Context<'_>) -> RootedError {
         Ok(error) => {
             let key = c.string_rooted("library");
             let value = c.string_rooted("DECODER routines");
-            match c.define_data_property_rooted(error, key, value, true, true, true) {
-                Ok(_) => c.throw(error),
+            let member = Member::Data(Key::Rooted(key), DataValue::Capture(0));
+            match install_members(c, error, &[member], Attrs::ENUMERABLE, &[value]) {
+                Ok(()) => c.throw(error),
                 Err(error) => error,
             }
         }

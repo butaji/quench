@@ -5,9 +5,10 @@
 //! handle's parts own the bytes, so slices share them.
 
 use crate::modules::blob_binding_shared_vm as binding;
-use crate::modules::js::{
-    Context, Outcome, THIRD_ARGUMENT, arg, call_method, get, is_nullish, is_undefined, put,
+use crate::modules::event_target_shared_vm::{
+    Attrs, DataValue, Key, Member as TableMember, install_members,
 };
+use crate::modules::js::{Context, Outcome, THIRD_ARGUMENT, arg, call_method, get, is_nullish, is_undefined, put};
 use crate::modules::webstreams_shared_vm::{
     self as web, Brand, ClassMember, WebError, custom_inspect, deferred, install, literal, record,
     rejected_with, throw,
@@ -166,12 +167,24 @@ fn class(c: &mut Context<'_>, member: Member, name: &str, length: u32, inspect: 
     let constructor = crate::modules::host_members::constructor(c, member, name)?;
     web::set_length(c, constructor, length)?;
     let prototype = get(c, constructor, "prototype")?;
-    c.define_named_data_property_rooted(constructor, "prototype", prototype, false, false, false)?;
+    install_members(
+        c,
+        constructor,
+        &[TableMember::Data(Key::Name("prototype"), DataValue::Capture(0))],
+        Attrs::of(&[]),
+        &[prototype],
+    )?;
     let global = c.global_root()?;
     let symbol = get(c, global, "Symbol")?;
     let tag = get(c, symbol, "toStringTag")?;
     let value = c.string_rooted(name);
-    c.define_data_property_rooted(prototype, tag, value, false, false, true)?;
+    install_members(
+        c,
+        prototype,
+        &[TableMember::Data(Key::Rooted(tag), DataValue::Capture(0))],
+        Attrs::CONFIGURABLE,
+        &[value],
+    )?;
     let registry = get(c, symbol, "for")?;
     let description = c.string_rooted("nodejs.util.inspect.custom");
     let key = c.call_rooted(registry, symbol, &[description])?;
@@ -181,7 +194,13 @@ fn class(c: &mut Context<'_>, member: Member, name: &str, length: u32, inspect: 
         "[nodejs.util.inspect.custom]",
         INSPECT_CUSTOM_LENGTH,
     )?;
-    c.define_data_property_rooted(prototype, key, function, true, false, true)?;
+    install_members(
+        c,
+        prototype,
+        &[TableMember::Data(Key::Rooted(key), DataValue::Capture(0))],
+        Attrs::HIDDEN,
+        &[function],
+    )?;
     Ok(constructor)
 }
 
@@ -443,10 +462,11 @@ pub(crate) fn clone(c: &mut Context<'_>, value: RootId) -> Result<Option<RootId>
 pub(crate) fn initialize_globals(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Outcome {
     let (blob, file) = classes(c)?;
     let global = c.global_root()?;
-    for (name, class) in [(BLOB, blob), (FILE, file)] {
-        let key = c.string_rooted(name);
-        c.define_data_property_rooted(global, key, class, true, false, true)?;
-    }
+    let members = [
+        TableMember::Data(Key::Name(BLOB), DataValue::Capture(0)),
+        TableMember::Data(Key::Name(FILE), DataValue::Capture(1)),
+    ];
+    install_members(c, global, &members, Attrs::HIDDEN, &[blob, file])?;
     Ok(c.undefined())
 }
 

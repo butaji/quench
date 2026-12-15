@@ -1,6 +1,7 @@
 //! `AssertionError`: its class, its constructor, and the error object every failed assertion
 //! throws.
 use super::exports::function_of;
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use super::message::generated_message;
 use super::{cache, cached, Invocation, DEFAULT_DIFF};
 use crate::modules::js::{arg, get, is_nullish, is_undefined, put, Context};
@@ -50,8 +51,10 @@ pub(super) fn error_class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         crate::host::shared_vm::operation!("assertErrorToString"),
         "toString",
     )?;
-    c.define_named_data_property_rooted(prototype, "toString", to_string, true, false, true)?;
-    c.define_named_data_property_rooted(class, "prototype", prototype, false, false, false)?;
+    let to_string_member = Member::Data(Key::Name("toString"), DataValue::Capture(0));
+    install_members(c, prototype, &[to_string_member], Attrs::HIDDEN, &[to_string])?;
+    let prototype_member = Member::Data(Key::Name("prototype"), DataValue::Capture(0));
+    install_members(c, class, &[prototype_member], Attrs::of(&[]), &[prototype])?;
     cache(c, ERROR_CLASS_KEY, class)?;
     Ok(class)
 }
@@ -176,7 +179,8 @@ fn stackless_pair(
 /// then the error's name is the class's.
 fn capture_stack(c: &mut Context<'_>, error: RootId, start: RootId) -> Result<(), RootedError> {
     let coded = c.string_rooted(&format!("{ERROR_NAME} [{ERROR_CODE}]"));
-    c.define_named_data_property_rooted(error, "name", coded, true, false, true)?;
+    let coded_member = Member::Data(Key::Name("name"), DataValue::Capture(0));
+    install_members(c, error, &[coded_member], Attrs::HIDDEN, &[coded])?;
     let global = c.global_root()?;
     let error_constructor = get(c, global, "Error")?;
     let capture = get(c, error_constructor, "captureStackTrace")?;
@@ -187,7 +191,8 @@ fn capture_stack(c: &mut Context<'_>, error: RootId, start: RootId) -> Result<()
     }
     get(c, error, "stack")?;
     let name = c.string_rooted(ERROR_NAME);
-    c.define_named_data_property_rooted(error, "name", name, true, false, true)?;
+    let name_member = Member::Data(Key::Name("name"), DataValue::Capture(0));
+    install_members(c, error, &[name_member], Attrs::HIDDEN, &[name])?;
     Ok(())
 }
 
@@ -216,7 +221,8 @@ fn copy_error(c: &mut Context<'_>, source: RootId) -> Result<RootId, RootedError
     let assign = get(c, object, "assign")?;
     c.call_rooted(assign, object, &[target, source])?;
     let message = get(c, source, "message")?;
-    c.define_named_data_property_rooted(target, "message", message, false, false, false)?;
+    let message_member = Member::Data(Key::Name("message"), DataValue::Capture(0));
+    install_members(c, target, &[message_member], Attrs::of(&[]), &[message])?;
     if c.has_own_property_rooted(source, "cause")? {
         let cause = get(c, source, "cause")?;
         let cause = if crate::modules::util_inspect_shared_vm::is_error(c, cause)? {
@@ -224,7 +230,8 @@ fn copy_error(c: &mut Context<'_>, source: RootId) -> Result<RootId, RootedError
         } else {
             cause
         };
-        c.define_named_data_property_rooted(target, "cause", cause, false, false, false)?;
+        let cause_member = Member::Data(Key::Name("cause"), DataValue::Capture(0));
+        install_members(c, target, &[cause_member], Attrs::of(&[]), &[cause])?;
     }
     Ok(target)
 }

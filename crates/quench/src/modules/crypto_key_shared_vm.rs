@@ -1,6 +1,7 @@
 //! Native key slot ownership for the configured Node key classes.
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use super::crypto_secret_material::Material;
-use crate::modules::js::{Context, define, get, node_state};
+use crate::modules::js::{Context, get, node_state};
 use quench_runtime::{RootId, RootedError};
 use std::sync::Arc;
 
@@ -48,11 +49,27 @@ fn function(
     };
     let key = c.string_rooted("name");
     let display = c.string_rooted(display);
-    c.define_data_property_rooted(function, key, display, false, false, true)?;
+    install_members(
+        c,
+        function,
+        &[
+            Member::Data(Key::Rooted(key), DataValue::Capture(0)),
+        ],
+        Attrs::CONFIGURABLE,
+        &[display],
+    )?;
     if matches!(op, "getKeyObjectHandle" | "getKeyObjectType") {
         let key = c.string_rooted("length");
         let length = c.number(1.0);
-        c.define_data_property_rooted(function, key, length, false, false, true)?;
+        install_members(
+            c,
+            function,
+            &[
+                Member::Data(Key::Rooted(key), DataValue::Capture(0)),
+            ],
+            Attrs::CONFIGURABLE,
+            &[length],
+        )?;
     }
     Ok(function)
 }
@@ -75,7 +92,10 @@ fn state(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     };
     for name in ["handles", "keys", "cryptoKeys"] {
         let map = c.construct_rooted(wm, wm, &[])?;
-        define(c, state, name, map)?;
+        {
+            let member_key = c.string_rooted(name);
+            install_members(c, state, &[Member::Data(Key::Rooted(member_key), DataValue::Capture(0))], Attrs::ENUMERABLE, &[map])?;
+        }
     }
     let map = get(c, state, "handles")?;
     let prototype = c.prototype_rooted(map)?;
@@ -83,7 +103,15 @@ fn state(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         Some(value) => value,
         None => get(c, map, "set")?,
     };
-    define(c, state, "set", setter)?;
+    install_members(
+        c,
+        state,
+        &[
+            Member::Data(Key::Name("set"), DataValue::Capture(0)),
+        ],
+        Attrs::ENUMERABLE,
+        &[setter],
+    )?;
     let root = c.retain(state)?;
     node_state(c)
         .borrow_mut()
@@ -146,11 +174,27 @@ fn new_slots(
     let handle = new_handle(c, state)?;
     let record = lookup(c, state, "handles", handle)?;
     let kind = c.number(kind);
-    define(c, record, "type", kind)?;
+    install_members(
+        c,
+        record,
+        &[
+            Member::Data(Key::Name("type"), DataValue::Capture(0)),
+        ],
+        Attrs::ENUMERABLE,
+        &[kind],
+    )?;
     if secret {
         register_slot_secret(c, handle, bytes)?;
     } else {
-        define(c, record, "bytes", bytes)?;
+        install_members(
+            c,
+            record,
+            &[
+                Member::Data(Key::Name("bytes"), DataValue::Capture(0)),
+            ],
+            Attrs::ENUMERABLE,
+            &[bytes],
+        )?;
     }
     let slots = c.array_rooted(&[kind, handle])?;
     store(c, state, "keys", key, slots)?;
@@ -214,16 +258,30 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         ("getCryptoKeySlots", "cryptoSlots", false),
     ] {
         let f = function(c, state, op, ctor)?;
-        define(c, module, name, f)?;
+        {
+            let member_key = c.string_rooted(name);
+            install_members(c, module, &[Member::Data(Key::Rooted(member_key), DataValue::Capture(0))], Attrs::ENUMERABLE, &[f])?;
+        }
         if name == "KeyObjectHandle" {
             define_handle_methods(c, state, f)?;
         }
     }
     for &(name, n) in super::crypto_key_layout::CONSTANTS {
         let value = c.number(f64::from(n));
-        define(c, module, name, value)?;
+        {
+            let member_key = c.string_rooted(name);
+            install_members(c, module, &[Member::Data(Key::Rooted(member_key), DataValue::Capture(0))], Attrs::ENUMERABLE, &[value])?;
+        }
     }
-    define(c, state, "binding", module)?;
+    install_members(
+        c,
+        state,
+        &[
+            Member::Data(Key::Name("binding"), DataValue::Capture(0)),
+        ],
+        Attrs::ENUMERABLE,
+        &[module],
+    )?;
     Ok(module)
 }
 
@@ -232,7 +290,15 @@ fn define_handle_methods(
     state: RootId,
     handle: RootId,
 ) -> Result<(), RootedError> {
-    define(c, state, "handleConstructor", handle)?;
+    install_members(
+        c,
+        state,
+        &[
+            Member::Data(Key::Name("handleConstructor"), DataValue::Capture(0)),
+        ],
+        Attrs::ENUMERABLE,
+        &[handle],
+    )?;
     let proto = get(c, handle, "prototype")?;
     for name in [
         "init",
@@ -252,7 +318,10 @@ fn define_handle_methods(
         "checkEcKeyData",
     ] {
         let method = function(c, state, name, false)?;
-        define(c, proto, name, method)?;
+        {
+            let member_key = c.string_rooted(name);
+            install_members(c, proto, &[Member::Data(Key::Rooted(member_key), DataValue::Capture(0))], Attrs::ENUMERABLE, &[method])?;
+        }
     }
     Ok(())
 }
@@ -270,7 +339,15 @@ pub(crate) fn generated_secret(
     let record = lookup(c, state, "handles", handle)?;
     super::crypto_key_material_shared_vm::register_secret(c, handle, Arc::new(bytes))?;
     let kind = c.number(KEY_TYPE_SECRET);
-    define(c, record, "type", kind)?;
+    install_members(
+        c,
+        record,
+        &[
+            Member::Data(Key::Name("type"), DataValue::Capture(0)),
+        ],
+        Attrs::ENUMERABLE,
+        &[kind],
+    )?;
     if let Some((algorithm, usages, extractable)) = crypto {
         let constructor = get(c, state, "internalCryptoKeyConstructor")?;
         if !c.is_callable_rooted(constructor)? {
@@ -320,7 +397,15 @@ pub(crate) fn generated_asymmetric(
             KEY_TYPE_PUBLIC
         },
     );
-    define(c, record, "type", kind)?;
+    install_members(
+        c,
+        record,
+        &[
+            Member::Data(Key::Name("type"), DataValue::Capture(0)),
+        ],
+        Attrs::ENUMERABLE,
+        &[kind],
+    )?;
     super::crypto_asymmetric_shared_vm::register(c, handle, key)?;
     if let Some((algorithm, usages, extractable)) = crypto {
         let constructor = get(c, state, "internalCryptoKeyConstructor")?;

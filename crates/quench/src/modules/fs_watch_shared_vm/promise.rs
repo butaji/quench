@@ -1,5 +1,6 @@
 //! Promise consumers own a private FIFO; the shared event handle owns kernel work.
-use crate::modules::js::{THIRD_ARGUMENT, define, get, is_nullish, node_state};
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
+use crate::modules::js::{THIRD_ARGUMENT, get, is_nullish, node_state};
 use crate::modules::node_errors_shared_vm::{Plain, plain_coded};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
@@ -27,11 +28,27 @@ pub(super) fn abort_error(
     context.set_prototype_rooted(error, prototype)?;
     let cause = get(context, signal, "reason")?;
     let key = context.string_rooted("cause");
-    context.define_data_property_rooted(error, key, cause, true, false, true)?;
+    install_members(
+        context,
+        error,
+        &[
+            Member::Data(Key::Rooted(key), DataValue::Capture(0)),
+        ],
+        Attrs::HIDDEN,
+        &[cause],
+    )?;
     let code = context.string_rooted("ABORT_ERR");
     let name = context.string_rooted("AbortError");
-    define(context, error, "code", code)?;
-    define(context, error, "name", name)?;
+    install_members(
+        context,
+        error,
+        &[
+            Member::Data(Key::Name("code"), DataValue::Capture(0)),
+            Member::Data(Key::Name("name"), DataValue::Capture(1)),
+        ],
+        Attrs::ENUMERABLE,
+        &[code, name],
+    )?;
     Ok(error)
 }
 /// The range rule a `maxQueue` value violates, when it does.
@@ -91,7 +108,15 @@ pub(super) fn create(
     let persistent = get(context, saved, "persistent")?;
     let persistent = context.truthy_rooted(persistent)?;
     let handle = super::raw_watch(context, filename, persistent, encoding, callback)?;
-    define(context, data, "handle", handle)?;
+    install_members(
+        context,
+        data,
+        &[
+            Member::Data(Key::Name("handle"), DataValue::Capture(0)),
+        ],
+        Attrs::ENUMERABLE,
+        &[handle],
+    )?;
     if !is_nullish(context, signal) {
         cancel_on_abort(context, signal, data)?;
     }
@@ -125,7 +150,10 @@ fn saved_options(context: &mut NativeContext<'_>, options: RootId) -> Result<Roo
                 _ => value,
             };
         }
-        define(context, saved, name, value)?;
+        {
+            let member_key = context.string_rooted(name);
+            install_members(context, saved, &[Member::Data(Key::Rooted(member_key), DataValue::Capture(0))], Attrs::ENUMERABLE, &[value])?;
+        }
     }
     Ok(saved)
 }
@@ -186,11 +214,27 @@ fn watch_data(
 ) -> Result<RootId, RootedError> {
     let data = context.object_rooted()?;
     let queue = context.array_rooted(&[])?;
-    define(context, data, "queue", queue)?;
-    define(context, data, "options", saved)?;
-    define(context, data, "matcher", matcher)?;
+    install_members(
+        context,
+        data,
+        &[
+            Member::Data(Key::Name("queue"), DataValue::Capture(0)),
+            Member::Data(Key::Name("options"), DataValue::Capture(1)),
+            Member::Data(Key::Name("matcher"), DataValue::Capture(2)),
+        ],
+        Attrs::ENUMERABLE,
+        &[queue, saved, matcher],
+    )?;
     let phase = context.string_rooted("watching");
-    define(context, data, "phase", phase)?;
+    install_members(
+        context,
+        data,
+        &[
+            Member::Data(Key::Name("phase"), DataValue::Capture(0)),
+        ],
+        Attrs::ENUMERABLE,
+        &[phase],
+    )?;
     Ok(data)
 }
 
@@ -204,7 +248,15 @@ fn cancel_on_abort(
         crate::host::shared_vm::operation!("fsPromiseWatchCancel"),
         data,
     )?;
-    define(context, data, "cancel", cancel)?;
+    install_members(
+        context,
+        data,
+        &[
+            Member::Data(Key::Name("cancel"), DataValue::Capture(0)),
+        ],
+        Attrs::ENUMERABLE,
+        &[cancel],
+    )?;
     let add = get(context, signal, "addEventListener")?;
     let event = context.string_rooted("abort");
     let shared = node_state(context);
@@ -233,10 +285,26 @@ fn clear_queue(context: &mut NativeContext<'_>, queue: RootId) -> Result<(), Roo
 fn result(context: &mut NativeContext<'_>, item: Option<RootId>) -> Result<RootId, RootedError> {
     let result = context.null_object_rooted()?;
     if let Some(item) = item {
-        define(context, result, "value", item)?;
+        install_members(
+            context,
+            result,
+            &[
+                Member::Data(Key::Name("value"), DataValue::Capture(0)),
+            ],
+            Attrs::ENUMERABLE,
+            &[item],
+        )?;
     }
     let done = context.boolean(item.is_none());
-    define(context, result, "done", done)?;
+    install_members(
+        context,
+        result,
+        &[
+            Member::Data(Key::Name("done"), DataValue::Capture(0)),
+        ],
+        Attrs::ENUMERABLE,
+        &[done],
+    )?;
     Ok(result)
 }
 fn take(
@@ -293,7 +361,15 @@ fn settle(context: &mut NativeContext<'_>, data: RootId) -> Result<(), RootedErr
             if rejected { "reject" } else { "resolve" },
         )?;
         let null = context.null();
-        define(context, data, "pending", null)?;
+        install_members(
+            context,
+            data,
+            &[
+                Member::Data(Key::Name("pending"), DataValue::Capture(0)),
+            ],
+            Attrs::ENUMERABLE,
+            &[null],
+        )?;
         if rejected {
             let undefined = context.undefined();
             finish(context, undefined, &[data])?;
@@ -326,9 +402,25 @@ pub(crate) fn executor(
     let pending = context.object_rooted()?;
     let resolve = args.first().copied().unwrap_or_else(|| context.undefined());
     let reject = args.get(1).copied().unwrap_or_else(|| context.undefined());
-    define(context, pending, "resolve", resolve)?;
-    define(context, pending, "reject", reject)?;
-    define(context, data, "pending", pending)?;
+    install_members(
+        context,
+        pending,
+        &[
+            Member::Data(Key::Name("resolve"), DataValue::Capture(0)),
+            Member::Data(Key::Name("reject"), DataValue::Capture(1)),
+        ],
+        Attrs::ENUMERABLE,
+        &[resolve, reject],
+    )?;
+    install_members(
+        context,
+        data,
+        &[
+            Member::Data(Key::Name("pending"), DataValue::Capture(0)),
+        ],
+        Attrs::ENUMERABLE,
+        &[pending],
+    )?;
     settle(context, data)?;
     Ok(context.undefined())
 }
@@ -350,9 +442,25 @@ pub(crate) fn event(
     let record = context.object_rooted()?;
     if queue_length(context, queue)? < capacity {
         let value = context.null_object_rooted()?;
-        define(context, value, "eventType", kind)?;
-        define(context, value, "filename", filename)?;
-        define(context, record, "value", value)?;
+        install_members(
+            context,
+            value,
+            &[
+                Member::Data(Key::Name("eventType"), DataValue::Capture(0)),
+                Member::Data(Key::Name("filename"), DataValue::Capture(1)),
+            ],
+            Attrs::ENUMERABLE,
+            &[kind, filename],
+        )?;
+        install_members(
+            context,
+            record,
+            &[
+                Member::Data(Key::Name("value"), DataValue::Capture(0)),
+            ],
+            Attrs::ENUMERABLE,
+            &[value],
+        )?;
         call(context, "push", queue, &[record])?;
         settle(context, data)?;
     } else {
@@ -405,7 +513,15 @@ fn overflow(
         crate::modules::codes::FS_WATCH_QUEUE_OVERFLOW,
         &format!("fs.watch() queued more than {capacity} events"),
     )?;
-    define(context, record, "error", error)?;
+    install_members(
+        context,
+        record,
+        &[
+            Member::Data(Key::Name("error"), DataValue::Capture(0)),
+        ],
+        Attrs::ENUMERABLE,
+        &[error],
+    )?;
     call(context, "push", queue, &[record])?;
     settle(context, data)
 }
@@ -438,7 +554,15 @@ pub(crate) fn finish(
     let data = args.first().copied().unwrap_or_else(|| context.undefined());
     if !is_closed(context, data)? {
         let phase = context.string_rooted("closed");
-        define(context, data, "phase", phase)?;
+        install_members(
+            context,
+            data,
+            &[
+                Member::Data(Key::Name("phase"), DataValue::Capture(0)),
+            ],
+            Attrs::ENUMERABLE,
+            &[phase],
+        )?;
         let handle = get(context, data, "handle")?;
         super::handle_close(context, handle, &[handle])?;
         let signal = signal(context, data)?;

@@ -1,4 +1,5 @@
 //! Tree maintenance: arming per-path watchers and walking directory entries.
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use super::*;
 
 /// The tracked record of a path: its stats and whether it is a symbolic link.
@@ -8,9 +9,25 @@ fn new_record(
     symbolic: bool,
 ) -> Result<RootId, RootedError> {
     let record = context.object_rooted()?;
-    define(context, record, "stats", stat)?;
+    install_members(
+        context,
+        record,
+        &[
+            Member::Data(Key::Name("stats"), DataValue::Capture(0)),
+        ],
+        Attrs::ENUMERABLE,
+        &[stat],
+    )?;
     let symbolic = context.boolean(symbolic);
-    define(context, record, "symbolic", symbolic)?;
+    install_members(
+        context,
+        record,
+        &[
+            Member::Data(Key::Name("symbolic"), DataValue::Capture(0)),
+        ],
+        Attrs::ENUMERABLE,
+        &[symbolic],
+    )?;
     Ok(record)
 }
 
@@ -64,9 +81,25 @@ fn arm_path(
     let options = get(context, data, "options")?;
     let persistent = get(context, options, "persistent")?;
     let child_options = context.object_rooted()?;
-    define(context, child_options, "persistent", persistent)?;
+    install_members(
+        context,
+        child_options,
+        &[
+            Member::Data(Key::Name("persistent"), DataValue::Capture(0)),
+        ],
+        Attrs::ENUMERABLE,
+        &[persistent],
+    )?;
     let child = fs_call(context, "watch", &[file, child_options, callback])?;
-    define(context, record, "watcher", child)?;
+    install_members(
+        context,
+        record,
+        &[
+            Member::Data(Key::Name("watcher"), DataValue::Capture(0)),
+        ],
+        Attrs::ENUMERABLE,
+        &[child],
+    )?;
     Ok(())
 }
 pub(super) fn relative(
@@ -120,7 +153,15 @@ fn scan_folder_entries(
 ) -> Result<(), RootedError> {
     let options = context.object_rooted()?;
     let yes = context.boolean(true);
-    define(context, options, "withFileTypes", yes)?;
+    install_members(
+        context,
+        options,
+        &[
+            Member::Data(Key::Name("withFileTypes"), DataValue::Capture(0)),
+        ],
+        Attrs::ENUMERABLE,
+        &[yes],
+    )?;
     let entries = fs_call(context, "readdirSync", &[folder, options])?;
     let iterator = context.iterator_rooted(entries)?;
     while let Some(entry) = context.iterator_step_rooted(&iterator)? {

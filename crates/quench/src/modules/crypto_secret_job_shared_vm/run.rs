@@ -1,4 +1,5 @@
 //! The worker life of a crypto job: `run` starts it, `poll` and `complete` deliver its outcome.
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use super::encode::encode_output;
 use super::errors::{exception, native_error};
 use super::*;
@@ -15,7 +16,15 @@ pub(crate) fn run(c: &mut Context<'_>, job: RootId, _: &[RootId]) -> Result<Root
     let mode = uint(c, mode)?;
     let work = take_work(c, job, record, mode)?;
     let yes = c.boolean(true);
-    define(c, record, "started", yes)?;
+    install_members(
+        c,
+        record,
+        &[
+            Member::Data(Key::Name("started"), DataValue::Capture(0)),
+        ],
+        Attrs::ENUMERABLE,
+        &[yes],
+    )?;
     if mode == SYNC {
         return run_sync(c, record, mode, work);
     }
@@ -203,8 +212,16 @@ pub(crate) fn complete(
         settle_async(c, job, result, undefined)?;
     } else {
         settle_webcrypto(c, record, result, undefined)?;
-        define(c, record, "resolve", undefined)?;
-        define(c, record, "reject", undefined)?;
+        install_members(
+            c,
+            record,
+            &[
+                Member::Data(Key::Name("resolve"), DataValue::Capture(0)),
+                Member::Data(Key::Name("reject"), DataValue::Capture(1)),
+            ],
+            Attrs::ENUMERABLE,
+            &[undefined, undefined],
+        )?;
     }
     Ok(undefined)
 }
@@ -247,7 +264,15 @@ fn resolve_webcrypto(
     // Suppress inherited then hooks during intrinsic promise
     // resolution for object results (CryptoKeys and byte arrays).
     let then = c.string_rooted("then");
-    c.define_data_property_rooted(key, then, undefined, true, false, true)?;
+    install_members(
+        c,
+        key,
+        &[
+            Member::Data(Key::Rooted(then), DataValue::Capture(0)),
+        ],
+        Attrs::HIDDEN,
+        &[undefined],
+    )?;
     let settled = c.call_rooted(resolve, undefined, &[key]);
     let api = api(c)?;
     let delete = get(c, api, "delete")?;
@@ -267,8 +292,16 @@ fn reject_webcrypto(
     let ctor = get(c, api, "DOMException")?;
     let options = c.null_object_rooted()?;
     let name = c.string_rooted("OperationError");
-    define(c, options, "name", name)?;
-    define(c, options, "cause", cause)?;
+    install_members(
+        c,
+        options,
+        &[
+            Member::Data(Key::Name("name"), DataValue::Capture(0)),
+            Member::Data(Key::Name("cause"), DataValue::Capture(1)),
+        ],
+        Attrs::ENUMERABLE,
+        &[name, cause],
+    )?;
     let message = c.string_rooted("The operation failed for an operation-specific reason");
     let error = c.construct_rooted(ctor, ctor, &[message, options])?;
     let reject = get(c, record, "reject")?;

@@ -1,8 +1,9 @@
 //! Native getaddrinfo subset of cares_wrap. Deliberately no ChannelWrap facade.
 use crate::host::{NodeHost, SharedNodeState};
-use crate::modules::js::{
-    Context, FIFTH_ARGUMENT, FOURTH_ARGUMENT, THIRD_ARGUMENT, define, node_state,
+use crate::modules::event_target_shared_vm::{
+    Attrs, DataValue, Key, Member, install_members,
 };
+use crate::modules::js::{Context, FIFTH_ARGUMENT, FOURTH_ARGUMENT, THIRD_ARGUMENT, node_state};
 use quench_runtime::{RootId, RootedError, Value};
 use std::cell::RefCell;
 use std::sync::mpsc;
@@ -50,33 +51,42 @@ impl State {
         !self.pending.is_empty()
     }
 }
+/// The address-family and DNS order constants.
+const CONSTANTS: [Member; 9] = [
+    Member::Data(Key::Name("AF_INET"), DataValue::Number(libc::AF_INET as f64)),
+    Member::Data(Key::Name("AF_INET6"), DataValue::Number(libc::AF_INET6 as f64)),
+    Member::Data(Key::Name("AF_UNSPEC"), DataValue::Number(libc::AF_UNSPEC as f64)),
+    Member::Data(Key::Name("AI_ADDRCONFIG"), DataValue::Number(libc::AI_ADDRCONFIG as f64)),
+    Member::Data(Key::Name("AI_ALL"), DataValue::Number(libc::AI_ALL as f64)),
+    Member::Data(Key::Name("AI_V4MAPPED"), DataValue::Number(libc::AI_V4MAPPED as f64)),
+    Member::Data(Key::Name("DNS_ORDER_VERBATIM"), DataValue::Number(DNS_ORDER_VERBATIM as f64)),
+    Member::Data(Key::Name("DNS_ORDER_IPV4_FIRST"), DataValue::Number(DNS_ORDER_IPV4_FIRST as f64)),
+    Member::Data(Key::Name("DNS_ORDER_IPV6_FIRST"), DataValue::Number(DNS_ORDER_IPV6_FIRST as f64)),
+];
+
 pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let object = c.object_rooted()?;
     let factory = c.host_function(crate::host::shared_vm::operation!("dnsAddressArray"))?;
     let factory = c.retain(factory)?;
     node_state(c).borrow_mut().modules.dns.array_factory = Some(factory);
     let request = c.host_constructor(crate::host::shared_vm::operation!("dnsRequestConstruct"))?;
-    define(c, object, "GetAddrInfoReqWrap", request)?;
-    let operation = c.host_function(crate::host::shared_vm::operation!("dnsGetAddrInfo"))?;
-    define(c, object, "getaddrinfo", operation)?;
-    let request = c.host_constructor(crate::host::shared_vm::operation!("dnsRequestConstruct"))?;
-    define(c, object, "GetNameInfoReqWrap", request)?;
-    let operation = c.host_function(crate::host::shared_vm::operation!("dnsGetNameInfo"))?;
-    define(c, object, "getnameinfo", operation)?;
-    for (name, number) in [
-        ("AF_INET", libc::AF_INET),
-        ("AF_INET6", libc::AF_INET6),
-        ("AF_UNSPEC", libc::AF_UNSPEC),
-        ("AI_ADDRCONFIG", libc::AI_ADDRCONFIG),
-        ("AI_ALL", libc::AI_ALL),
-        ("AI_V4MAPPED", libc::AI_V4MAPPED),
-        ("DNS_ORDER_VERBATIM", DNS_ORDER_VERBATIM),
-        ("DNS_ORDER_IPV4_FIRST", DNS_ORDER_IPV4_FIRST),
-        ("DNS_ORDER_IPV6_FIRST", DNS_ORDER_IPV6_FIRST),
-    ] {
-        let value = c.number(number as f64);
-        define(c, object, name, value)?;
-    }
+    let getaddrinfo = c.host_function(crate::host::shared_vm::operation!("dnsGetAddrInfo"))?;
+    let name_request = c.host_constructor(crate::host::shared_vm::operation!("dnsRequestConstruct"))?;
+    let getnameinfo = c.host_function(crate::host::shared_vm::operation!("dnsGetNameInfo"))?;
+    let lookups = [
+        Member::Data(Key::Name("GetAddrInfoReqWrap"), DataValue::Capture(0)),
+        Member::Data(Key::Name("getaddrinfo"), DataValue::Capture(1)),
+        Member::Data(Key::Name("GetNameInfoReqWrap"), DataValue::Capture(2)),
+        Member::Data(Key::Name("getnameinfo"), DataValue::Capture(3)),
+    ];
+    install_members(
+        c,
+        object,
+        &lookups,
+        Attrs::ENUMERABLE,
+        &[request, getaddrinfo, name_request, getnameinfo],
+    )?;
+    install_members(c, object, &CONSTANTS, Attrs::ENUMERABLE, &[])?;
     super::dns_shared_vm::install_channel(c, object)?;
     Ok(object)
 }

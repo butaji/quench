@@ -1,5 +1,8 @@
 //! Raw directory scanning for the configured Node filesystem policy.
 use super::fs_shared_vm::{self as fs, UV_DIRENT_DIR, UV_DIRENT_LINK, UV_DIRENT_UNKNOWN};
+use crate::modules::event_target_shared_vm::{
+    Attrs, DataValue, Key, Member, install_members,
+};
 use crate::modules::js::{Context, FOURTH_ARGUMENT, THIRD_ARGUMENT, arg, get, node_state};
 use quench_runtime::{RootId, RootedError};
 use std::path::{Path, PathBuf};
@@ -121,6 +124,8 @@ fn encode(
 pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     crate::host::shared_vm::commonjs::cached_native_binding(c, "\0binding:fs", |c| {
         let binding = c.object_rooted()?;
+        let mut members = Vec::new();
+        let mut functions = Vec::new();
         for (name, operation) in [
             (
                 "writeFileUtf8",
@@ -140,12 +145,19 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
             ),
         ] {
             let function = c.host_function(operation.id())?;
-            let key = c.string_rooted("name");
-            let value = c.string_rooted(name);
-            c.define_data_property_rooted(function, key, value, false, false, true)?;
-            let key = c.string_rooted(name);
-            c.define_data_property_rooted(binding, key, function, true, true, true)?;
+            let function_name = c.string_rooted(name);
+            let function_name_member = Member::Data(Key::Name("name"), DataValue::Capture(0));
+            install_members(
+                c,
+                function,
+                &[function_name_member],
+                Attrs::CONFIGURABLE,
+                &[function_name],
+            )?;
+            members.push(Member::Data(Key::Name(name), DataValue::Capture(functions.len())));
+            functions.push(function);
         }
+        install_members(c, binding, &members, Attrs::ENUMERABLE, &functions)?;
         Ok(binding)
     })
 }

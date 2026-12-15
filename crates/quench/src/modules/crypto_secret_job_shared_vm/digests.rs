@@ -1,4 +1,5 @@
 //! Hash jobs and the digest inventory: the constructor and the names `getHashes` reports.
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use super::errors::native_error;
 use super::requests::HashRequest;
 use super::*;
@@ -147,7 +148,9 @@ pub(crate) fn digest_inventory(c: &mut Context<'_>, aliases: bool) -> Result<Roo
         let result = c.null_object_rooted()?;
         for (name, id) in values {
             let value = c.number(id as f64);
-            define(c, result, &name, value)?;
+            let key = c.string_rooted(&name);
+            let member = Member::Data(Key::Rooted(key), DataValue::Capture(0));
+            install_members(c, result, &[member], Attrs::ENUMERABLE, &[value])?;
         }
         Ok(result)
     } else {

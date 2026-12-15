@@ -157,7 +157,15 @@ pub(super) fn attach_slot(
 ) -> Result<(), RootedError> {
     let data = api(c)?;
     let key = get(c, data, slot)?;
-    c.define_data_property_rooted(object, key, value, true, false, true)?;
+    install_members(
+        c,
+        object,
+        &[
+            Member::Data(Key::Rooted(key), DataValue::Capture(0)),
+        ],
+        Attrs::HIDDEN,
+        &[value],
+    )?;
     Ok(())
 }
 

@@ -1,5 +1,8 @@
 //! Callable EventEmitter construction and the canonical capture policy.
 
+use crate::modules::event_target_shared_vm::{
+    Accessor, AccessorName, Attr, Attrs, DataValue, Key, Member, MethodData, install_members,
+};
 use crate::modules::js::{get, is_nullish, node_state};
 use crate::modules::util_shared_vm::validate_boolean;
 use quench_runtime::{NativeContext, RootId, RootedError};
@@ -53,18 +56,22 @@ fn define_emitter_prototype_fields(
     let prototype = get(context, constructor, "prototype")?;
     let zero = context.number(0.0);
     let undefined = context.undefined();
-    for (name, value) in [
-        ("_events", undefined),
-        ("_eventsCount", zero),
-        ("_maxListeners", undefined),
-    ] {
-        let key = context.string_rooted(name);
-        context.define_data_property_rooted(prototype, key, value, true, true, true)?;
-    }
-    let key = get(context, data, "captureKey")?;
+    let fields = [
+        Member::Data(Key::Name("_events"), DataValue::Capture(0)),
+        Member::Data(Key::Name("_eventsCount"), DataValue::Capture(1)),
+        Member::Data(Key::Name("_maxListeners"), DataValue::Capture(2)),
+    ];
+    install_members(
+        context,
+        prototype,
+        &fields,
+        Attrs::ENUMERABLE,
+        &[undefined, zero, undefined],
+    )?;
+    let capture_key = get(context, data, "captureKey")?;
     let no = context.boolean(false);
-    context.define_data_property_rooted(prototype, key, no, true, false, false)?;
-    Ok(())
+    let capture = Member::Data(Key::Rooted(capture_key), DataValue::Capture(0));
+    install_members(context, prototype, &[capture], Attrs::of(&[Attr::Writable]), &[no])
 }
 
 /// Defines `EventEmitter.captureRejections` as the accessor pair that reads and writes the
@@ -74,25 +81,21 @@ fn define_capture_rejections(
     data: RootId,
     constructor: RootId,
 ) -> Result<(), RootedError> {
-    let descriptor = context.null_object_rooted()?;
-    for (name, operation) in [
-        (
-            "get",
-            crate::host::shared_vm::operation!("emitterCaptureDefaultGet"),
-        ),
-        (
-            "set",
-            crate::host::shared_vm::operation!("emitterCaptureDefaultSet"),
-        ),
-    ] {
-        let accessor = context.host_function_named_with_data(operation, name, data)?;
-        context.assign_named_property_rooted(descriptor, name, accessor)?;
-    }
-    let yes = context.boolean(true);
-    context.assign_named_property_rooted(descriptor, "enumerable", yes)?;
-    let key = context.string_rooted("captureRejections");
-    context.define_property_descriptor_rooted(constructor, key, descriptor)?;
-    Ok(())
+    let accessor = Member::Accessor(Accessor {
+        key: Key::Name("captureRejections"),
+        getter: crate::host::shared_vm::marked_operation!("emitterCaptureDefaultGet"),
+        setter: Some(crate::host::shared_vm::marked_operation!("emitterCaptureDefaultSet")),
+        getter_data: MethodData::Capture(0),
+        setter_data: MethodData::Capture(0),
+        naming: AccessorName::Bare,
+    });
+    install_members(
+        context,
+        constructor,
+        &[accessor],
+        Attrs::of(&[Attr::Enumerable]),
+        &[data],
+    )
 }
 
 /// The `options.captureRejections` check of `EventEmitter.init`: a non-boolean throws Node's

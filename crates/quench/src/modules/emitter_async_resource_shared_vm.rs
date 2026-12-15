@@ -1,9 +1,12 @@
 //! `events.EventEmitterAsyncResource`: an EventEmitter whose emits run in the scope of its own
 //! `AsyncResource`, an `EventEmitterReferencingAsyncResource` that names it back.
+use super::event_target_shared_vm::{
+    Accessor, AccessorName, Attrs, DataValue, Key, Member, Method, MethodData, install_members,
+};
 use super::event_target_shared_vm::{api, attach_slot, receiver_slot, require_new};
-use crate::host::shared_vm::{marked_operation, MarkedOperation};
+use crate::host::shared_vm::{MarkedOperation, marked_operation};
 use crate::modules::js::{arg, get, is_nullish, put, Context};
-use quench_runtime::{DescriptorFields, RootId, RootedError};
+use quench_runtime::{RootId, RootedError};
 
 /// The event group's members naming the private slots: an emitter's resource, a resource's
 /// emitter.
@@ -12,66 +15,53 @@ pub(super) const EMITTER_SLOT: &str = "asyncResourceEmitterSlot";
 const CLASS: &str = "EventEmitterAsyncResource";
 const REFERENCING_CLASS: &str = "EventEmitterReferencingAsyncResource";
 
-/// `(name, getter operation)` of the class's accessors.
-const ACCESSORS: [(&str, MarkedOperation); 3] = [
-    ("asyncId", marked_operation!("emitterAsyncId")),
-    ("triggerAsyncId", marked_operation!("emitterAsyncTriggerId")),
-    ("asyncResource", marked_operation!("emitterAsyncResource")),
+/// The methods of the class, named by their keys.
+const METHODS: [Member; 2] = [
+    Member::Method(Method::named(
+        "emit",
+        marked_operation!("emitterAsyncEmit"),
+        MethodData::Plain,
+    )),
+    Member::Method(Method::named(
+        "emitDestroy",
+        marked_operation!("emitterAsyncDestroy"),
+        MethodData::Plain,
+    )),
 ];
+
+/// A getter-only accessor named `get name`, as the class's accessors are.
+const fn getter_only(name: &'static str, getter: MarkedOperation) -> Member {
+    Member::Accessor(Accessor {
+        key: Key::Name(name),
+        getter,
+        setter: None,
+        getter_data: MethodData::Plain,
+        setter_data: MethodData::Plain,
+        naming: AccessorName::Keyed,
+    })
+}
+
+/// The getters of the class's own accessors.
+const ACCESSORS: [Member; 3] = [
+    getter_only("asyncId", marked_operation!("emitterAsyncId")),
+    getter_only("triggerAsyncId", marked_operation!("emitterAsyncTriggerId")),
+    getter_only("asyncResource", marked_operation!("emitterAsyncResource")),
+];
+
+/// The referencing class's `eventEmitter` getter.
+const EVENT_EMITTER: Member = getter_only("eventEmitter", marked_operation!("emitterAsyncEventEmitter"));
 
 /// `EventEmitter.EventEmitterAsyncResource`, a getter that builds the class on first use.
 pub(super) fn install(c: &mut Context<'_>, emitter: RootId) -> Result<(), RootedError> {
-    let getter = c.host_function_named(
-        crate::host::shared_vm::operation!("emitterAsyncConstructor"),
-        "get EventEmitterAsyncResource",
-    )?;
-    let key = c.string_rooted(CLASS);
-    let undefined = c.undefined();
-    c.define_property_fields_rooted(
-        emitter,
-        key,
-        DescriptorFields {
-            get: Some(getter),
-            set: Some(undefined),
-            enumerable: Some(true),
-            configurable: Some(true),
-            ..Default::default()
-        },
-    )?;
-    Ok(())
-}
-
-fn define_accessor(
-    c: &mut Context<'_>,
-    holder: RootId,
-    name: &str,
-    operation: quench_runtime::HostFunctionId,
-) -> Result<(), RootedError> {
-    let getter = c.host_function_named(operation, &format!("get {name}"))?;
-    let key = c.string_rooted(name);
-    let undefined = c.undefined();
-    c.define_property_fields_rooted(
-        holder,
-        key,
-        DescriptorFields {
-            get: Some(getter),
-            set: Some(undefined),
-            enumerable: Some(false),
-            configurable: Some(true),
-            ..Default::default()
-        },
-    )?;
-    Ok(())
-}
-
-fn define_method(
-    c: &mut Context<'_>,
-    holder: RootId,
-    name: &str,
-    operation: quench_runtime::HostFunctionId,
-) -> Result<(), RootedError> {
-    let method = c.host_function_named(operation, name)?;
-    c.define_named_data_property_rooted(holder, name, method, true, false, true)?;
+    let class_getter = Member::Accessor(Accessor {
+        key: Key::Name(CLASS),
+        getter: crate::host::shared_vm::marked_operation!("emitterAsyncConstructor"),
+        setter: None,
+        getter_data: MethodData::Plain,
+        setter_data: MethodData::Plain,
+        naming: AccessorName::Exact("get EventEmitterAsyncResource"),
+    });
+    install_members(c, emitter, &[class_getter], Attrs::ENUMERABLE, &[])?;
     Ok(())
 }
 
@@ -87,7 +77,13 @@ fn subclass(
     let prototype = get(c, class, "prototype")?;
     let base_prototype = get(c, base, "prototype")?;
     c.set_prototype_rooted(prototype, base_prototype)?;
-    c.define_named_data_property_rooted(class, "prototype", prototype, false, false, false)?;
+    install_members(
+        c,
+        class,
+        &[Member::Data(Key::Name("prototype"), DataValue::Capture(0))],
+        Attrs::of(&[]),
+        &[prototype],
+    )?;
     Ok((class, prototype))
 }
 
@@ -110,21 +106,8 @@ pub(crate) fn constructor(
         crate::host::shared_vm::operation!("emitterAsyncResourceConstructor"),
         emitter,
     )?;
-    define_method(
-        c,
-        prototype,
-        "emit",
-        crate::host::shared_vm::operation!("emitterAsyncEmit"),
-    )?;
-    define_method(
-        c,
-        prototype,
-        "emitDestroy",
-        crate::host::shared_vm::operation!("emitterAsyncDestroy"),
-    )?;
-    for (name, operation) in ACCESSORS {
-        define_accessor(c, prototype, name, operation.id())?;
-    }
+    install_members(c, prototype, &METHODS, Attrs::HIDDEN, &[])?;
+    install_members(c, prototype, &ACCESSORS, Attrs::CONFIGURABLE, &[])?;
     put(c, data, "asyncEmitterClass", class)?;
     Ok(class)
 }
@@ -139,12 +122,7 @@ fn define_referencing_class(c: &mut Context<'_>, data: RootId) -> Result<(), Roo
         crate::host::shared_vm::operation!("emitterAsyncReferencingConstructor"),
         resource,
     )?;
-    define_accessor(
-        c,
-        prototype,
-        "eventEmitter",
-        crate::host::shared_vm::operation!("emitterAsyncEventEmitter"),
-    )?;
+    install_members(c, prototype, &[EVENT_EMITTER], Attrs::CONFIGURABLE, &[])?;
     put(c, data, "asyncReferencingClass", referencing)
 }
 
