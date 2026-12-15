@@ -2,6 +2,7 @@
 //! `Observed` (`prove_site`), so a specialization is always a checked fact.
 
 use crate::fact::{Int32, Number};
+use crate::id::ShapeId;
 use crate::value::Value;
 use crate::proof::{Fact, Holds, sealed::Sealed};
 

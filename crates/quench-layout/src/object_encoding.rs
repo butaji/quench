@@ -94,7 +94,7 @@ pub const BLOCK_WORDS: usize = RECORDS_PER_BLOCK / OCCUPANCY_WORD_BITS;
 pub struct RecordBlock {
     pub occupied: [u64; BLOCK_WORDS],
     /// Atomic: parallel markers set bits of one word at once (`mark_if_new`); native code reads the words plainly.
-    pub marked: [core::sync::atomic::AtomicU64; BLOCK_WORDS],
+    pub marked: [AtomicU64; BLOCK_WORDS],
     /// Young records that survived one minor collection (`PromotionAge::Second`): unmarked,
     /// swept by the next minor collection, which frees or promotes them.
     pub aged: [u64; BLOCK_WORDS],
@@ -109,7 +109,7 @@ impl RecordBlock {
         Self {
             occupied: [0; BLOCK_WORDS],
             withheld: [0; BLOCK_WORDS],
-            marked: core::array::from_fn(|_| core::sync::atomic::AtomicU64::new(0)),
+            marked: core::array::from_fn(|_| AtomicU64::new(0)),
             aged: [0; BLOCK_WORDS],
         }
     }
@@ -174,7 +174,6 @@ impl RecordBlock {
     /// markers. The caller checks occupancy.
     #[inline(always)]
     pub fn mark_if_new(&self, index: usize) -> bool {
-        use core::sync::atomic::Ordering;
         let word_index = index / OCCUPANCY_WORD_BITS;
         let mask = 1_u64 << (index % OCCUPANCY_WORD_BITS);
         debug_assert!(self.occupied[word_index] & mask != 0);
@@ -189,6 +188,6 @@ impl RecordBlock {
     pub fn is_marked(&self, index: usize) -> bool {
         let word_index = index / OCCUPANCY_WORD_BITS;
         let bit = index % OCCUPANCY_WORD_BITS;
-        self.marked[word_index].load(core::sync::atomic::Ordering::Relaxed) & (1_u64 << bit) != 0
+        self.marked[word_index].load(Ordering::Relaxed) & (1_u64 << bit) != 0
     }
 }

@@ -80,7 +80,7 @@ impl Observation {
 
     /// The specialization by value, for a caller that keeps it past the observation.
     pub fn into_specialization(self) -> Specialization {
-        self.specialization
+        self.specialization()
     }
 
     /// The token of a rewrite that assumes the facts `N`, where the observed proof discharges them (`Discharge`).

@@ -18,7 +18,6 @@ pub(super) struct HolderHint {
     /// The receiver's header words (`Object::guard_word`): its shape and storage form with
     /// its prototype link, `holder`'s.
     pub(super) guard: u64,
-    pub(super) atom: Atom,
     pub(super) holder: Value,
     /// The own field's name the hint answers for (`own_constant_hint_hit` tests it).
     pub(super) atom: Atom,
@@ -28,29 +27,7 @@ pub(super) struct HolderHint {
     pub(super) shape: ShapeId,
 }
 
-impl<T: 'static> Hint<T> {
-    pub(super) fn hold(guard: u64, atom: Atom, holder: Value, value: T, shape: ShapeId) -> Option<HeldCache<Self>> {
-        let hint = Self { guard, atom, holder, value, shape };
-        HeldCache::hold(hint, |dependent| hold_values(dependent, shape))
-    }
-
-    fn dependency(&self) -> quench_rows::Dep {
-        quench_rows::Dep::prototype(self.shape.raw())
-    }
-}
-
-/// Refill the record's slot, or append only while its index fits the site.
-pub(super) fn place<T>(table: &mut Vec<T>, owned: Option<u16>, entry: T, limit: u16) -> Option<u16> {
-    if let Some(index) = owned.filter(|&index| usize::from(index) < table.len()) {
-        table[usize::from(index)] = entry;
-        return Some(index);
-    }
-    let index = u16::try_from(table.len()).ok().filter(|&index| index < limit)?;
-    table.push(entry);
-    Some(index)
-}
-
-/// How many times a record's `Hint<u16>` is made again before its site is left to the general
+/// How many times a record's `GetterHint` is made again before its site is left to the general
 /// read: a site that keeps meeting receivers of other shapes gains nothing from a hint.
 const GETTER_HINT_REMAKES: u8 = 2;
 
@@ -72,11 +49,11 @@ pub(super) struct GetterSlot {
 /// The hints of every `GetField` record, by index within their kind.
 #[derive(Default)]
 pub(super) struct PrototypeHints {
-    pub(super) holder: Vec<HeldCache<Hint<Value>>>,
+    pub(super) holder: Vec<HeldCache<HolderHint>>,
     pub(super) getter: Vec<GetterSlot>,
-    /// Own constants (`Vm::own_constant_hint_hit`): a `Hint<Value>` whose holder is the receiver
+    /// Own constants (`Vm::own_constant_hint_hit`): a `HolderHint` whose holder is the receiver
     /// itself and whose guard is its record's address.
-    pub(super) own: Vec<HeldCache<Hint<Value>>>,
+    pub(super) own: Vec<HeldCache<HolderHint>>,
     /// First direct receiver per program field site. Views of the same site share
     /// evidence. A value is folded only under the resulting hint's own guard and hold.
     pub(super) probes: site_table::CacheSiteTable<u32>,
@@ -101,7 +78,6 @@ impl PrototypeHints {
         self.own.clear();
         self.probes.clear();
     }
-}
 
 }
 
