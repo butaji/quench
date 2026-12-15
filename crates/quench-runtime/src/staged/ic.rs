@@ -24,12 +24,10 @@ mod ops;
 
 use ops::run_op;
 
-#[cfg(all(test, not(stencil_build)))]
-pub(crate) use concrete::concrete_site_read;
 #[cfg(not(stencil_build))]
 pub use concrete::{
     concrete_global_field_hit, concrete_hinted_own_field_hit, concrete_own_field_hit,
-    concrete_site_own_chain, concrete_site_own_read, concrete_site_store,
+    concrete_site_own_chain, concrete_site_own_read, concrete_site_read, concrete_site_store,
 };
 
 /// One step of a proved property read, over the record the read has reached.

@@ -178,8 +178,8 @@ pub unsafe fn concrete_site_own_read(
 ///
 /// # Safety
 /// As `concrete_site_own_read`.
-#[cfg(test)]
-pub(crate) unsafe fn concrete_site_read(
+#[cfg(not(stencil_build))]
+pub unsafe fn concrete_site_read(
     heap: &crate::heap::Heap,
     (entries, records): (u64, u64),
     object: crate::Value,

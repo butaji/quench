@@ -236,7 +236,6 @@ fn own_entry_value<S: ArenaStage>(
 /// entry's slot. `None` (leaving at `miss`) for any other receiver, link or holder, so a changed
 /// prototype is a miss.
 #[inline(always)]
-#[cfg(any(stencil_build, test))]
 fn holder_entry_value<S: ArenaStage>(
     stage: &mut S,
     records: S::Word,
@@ -342,7 +341,6 @@ pub(crate) fn shape_link_matches<S: ArenaStage>(
 /// `None` (leaving at `miss`) where the word is no direct object or the entry is no entry for
 /// the record (`own_entry_value`, `holder_entry_value`).
 #[inline(always)]
-#[cfg(any(stencil_build, test))]
 fn site_read_in<S: ArenaStage>(
     stage: &mut S,
     (entries, records, functions): (S::Word, S::Word, S::Word),
@@ -367,7 +365,6 @@ fn site_read_in<S: ArenaStage>(
 /// `NATIVE_FUNCTION_LAYOUT.object_offset`), which a cache entry keys by its shape as any object's.
 /// `None` (leaving at `miss`) for any other word.
 #[inline(always)]
-#[cfg(any(stencil_build, test))]
 fn readable_record<S: Stage>(
     stage: &mut S,
     (records, functions): (S::Word, S::Word),
@@ -449,7 +446,6 @@ pub(crate) fn site_own_chain<S: ArenaStage>(
 /// offset is the row's only per-site operand, so a site is read as the interpreter's cached
 /// read reads it.
 #[inline(always)]
-#[cfg(any(stencil_build, test))]
 pub(crate) fn site_read<S: ArenaStage>(
     stage: &mut S,
     (entries, records, functions): (S::Word, S::Word, S::Word),
