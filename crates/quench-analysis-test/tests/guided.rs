@@ -3,7 +3,7 @@
 //! the abstract half leaves them undecided.
 
 use quench_runtime::Value;
-use quench_runtime::bytecode::{Op, WideInstruction};
+use quench_runtime::bytecode::{Op, Register, WideInstruction};
 use quench_runtime::staged::abstract_frame::{AbstractFrame, Slot, constant_word};
 use quench_runtime::staged::abstract_stage::Abstract;
 use quench_runtime::staged::abstract_word::AbstractCond;
@@ -67,7 +67,7 @@ fn an_int32_add_of_two_slots_writes_the_slot_of_their_sum() {
     let mut inner = AbstractFrame::new(3, Slot::ANY);
     inner.slots[0] = number_slot(2.0);
     inner.slots[1] = number_slot(3.0);
-    let mut frame = GuidedFrame::new(&mut inner, 3, |_, reg| match reg {
+    let mut frame = GuidedFrame::new(&mut inner, 3, |_, reg| match reg.raw() {
         0 => number_slot(2.0),
         1 => number_slot(3.0),
         _ => Slot::UNSET,
@@ -82,7 +82,7 @@ fn an_int32_add_of_two_slots_writes_the_slot_of_their_sum() {
     });
     // The row runs as a binary64 add (the operator's domain), so its sum is the constant 5.0.
     assert_eq!(
-        frame.slot(2).value.word.as_constant(),
+        frame.slot(Register::from_raw(2)).value.word.as_constant(),
         Some(5.0_f64.to_bits())
     );
 }
@@ -97,7 +97,7 @@ fn a_guard_the_slots_decide_never_reaches_the_inner_stage() {
     let mut stage = Abstract::default();
     let facts = Facts::unsolved(Default::default());
     let decided = Guided::run(&mut stage, &facts, |guided| {
-        let word = frame.read(guided, 0);
+        let word = frame.read(guided, Register::from_raw(0));
         let holds = guided.eq_imm(word, 2_u32);
         guided.guard(holds, ())
     });
@@ -105,7 +105,7 @@ fn a_guard_the_slots_decide_never_reaches_the_inner_stage() {
     // Without the slot's proof the inner half decides alone, and it refuses.
     let mut frame = GuidedFrame::new(&mut inner, 1, |_, _| Slot::ANY);
     let undecided = Guided::run(&mut stage, &facts, |guided| {
-        let word = frame.read(guided, 0);
+        let word = frame.read(guided, Register::from_raw(0));
         let holds = guided.eq_imm(word, 2_u32);
         guided.guard(holds, ())
     });
@@ -117,11 +117,11 @@ fn guided_facts_only_visit_demanded_registers() {
     let mut visits = Cell::new(0);
     let frame = GuidedFrame::new(&mut visits, usize::from(u16::MAX), |visits, reg| {
         visits.set(visits.get() + 1);
-        number_slot(f64::from(reg))
+        number_slot(f64::from(reg.raw()))
     });
     assert_eq!(frame.inner.get(), 0);
-    assert_eq!(frame.slot(60000), number_slot(60000.0));
-    assert_eq!(frame.slot(u16::MAX), Slot::ANY);
+    assert_eq!(frame.slot(Register::from_raw(60000)), number_slot(60000.0));
+    assert_eq!(frame.slot(Register::from_raw(u16::MAX)), Slot::ANY);
     assert_eq!(frame.inner.get(), 1);
 }
 
@@ -129,15 +129,15 @@ fn guided_facts_only_visit_demanded_registers() {
 fn later_reads_see_each_destination_and_its_overwrites() {
     let mut inner = AbstractFrame::new(3, Slot::ANY);
     inner.slots.fill(number_slot(4.0));
-    let mut frame = GuidedFrame::new(&mut inner, 3, |_, reg| number_slot(f64::from(reg)));
+    let mut frame = GuidedFrame::new(&mut inner, 3, |_, reg| number_slot(f64::from(reg.raw())));
     let facts = Facts::unsolved(Default::default());
     Guided::run(&mut Abstract::default(), &facts, |guided| {
-        frame.move_register(guided, 1, 0);
-        frame.move_register(guided, 0, 2);
-        frame.move_register(guided, 2, 1);
-        frame.move_register(guided, 1, 0);
+        frame.move_register(guided, Register::from_raw(1), Register::from_raw(0));
+        frame.move_register(guided, Register::from_raw(0), Register::from_raw(2));
+        frame.move_register(guided, Register::from_raw(2), Register::from_raw(1));
+        frame.move_register(guided, Register::from_raw(1), Register::from_raw(0));
     });
-    assert_eq!(frame.slot(0), number_slot(2.0));
-    assert_eq!(frame.slot(1), number_slot(2.0));
-    assert_eq!(frame.slot(2), number_slot(0.0));
+    assert_eq!(frame.slot(Register::from_raw(0)), number_slot(2.0));
+    assert_eq!(frame.slot(Register::from_raw(1)), number_slot(2.0));
+    assert_eq!(frame.slot(Register::from_raw(2)), number_slot(0.0));
 }

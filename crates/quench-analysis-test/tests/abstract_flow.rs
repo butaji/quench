@@ -5,6 +5,10 @@
 mod common;
 
 use common::{returns, solved};
+use quench_runtime::bytecode::{Atom, Register};
+use quench_runtime::typed_ir::Lattice;
+
+const R0: Register = Register::from_raw(0);
 
 #[test]
 fn constants_fold_through_the_operator_rows() {
@@ -274,7 +278,7 @@ fn nil_jump(negated: bool, negate: bool) -> quench_runtime::staged::Operation<qu
     use quench_runtime::staged::{Comparison, Operation};
     Operation::CompareJump {
         comparison: Comparison::ValueEquality { negated },
-        left: Operand::register(0),
+        left: Operand::register(R0),
         right: Operand::constant(0).unwrap(),
         negate,
     }
@@ -317,7 +321,7 @@ fn value_equality_excludes_only_the_tested_nil_on_the_unequal_edge() {
     let record = stage.allocate((0, 0), staged::Allocation::Empty);
     let method = stage.allocate((0, 1), staged::Allocation::Closure { function: 7 });
     let receiver = Slot { value: record, ty: object };
-    stage.define(receiver, 0, Slot { value: method, ty: Type::language(ValueType::Function) });
+    stage.define(receiver, Atom::from_raw(0), Slot { value: method, ty: Type::language(ValueType::Function) });
     frame.slots[0] = Slot { value: record, ty: object.join(nil) };
     frame.constants = Constants([Some(Constant::untyped(Value::UNDEFINED))].into());
     let _ = staged::step(&mut stage, &mut frame, nil_jump(false, true));
@@ -369,7 +373,7 @@ fn an_impossible_edge_cannot_erase_a_later_return_value() {
 
     let mut frame = AbstractFrame::new(1, Slot::ANY);
     frame.slots[0] = Slot::of_type(Type::language(ValueType::Undefined));
-    frame.narrow(0, Type::language(ValueType::Undefined).complement_languages());
+    frame.narrow(R0, Type::language(ValueType::Undefined).complement_languages());
     let dead = frame.slots[0];
     let live = Slot::of_ints(IntRange::singleton(7));
     let mut stage = Abstract::default();

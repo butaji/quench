@@ -157,7 +157,7 @@ impl Scopes {
 
     /// The binding of `slot` in the environment of `owner`: a root slot's projection where the
     /// declaration makes it a global.
-    pub(super) fn slot(&self, owner: u32, slot: u16) -> Binding {
+    pub fn slot(&self, owner: u32, slot: u16) -> Binding {
         let rule = self
             .root_slots
             .get(owner as usize)

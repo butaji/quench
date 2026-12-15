@@ -4,16 +4,17 @@
 //! `Region`, `Heap`, `Static` and `Register`; a site with no proof (`PlacementColumns::at` = `None`) is the collector's.
 
 mod common;
+use quench_runtime::bytecode::Atom;
 
 use common::{named, solve_program};
 use quench_runtime::staged::Allocation;
 use quench_runtime::staged::abstract_stage::{Abstract, Site};
-use quench_runtime::staged::lifetime::{Placed, PlacementColumns, Plans, plans};
+use quench_runtime::staged::lifetime::{FieldPlacement, Placed, PlacementColumns, Plans, plans};
 use quench_runtime::staged::program_set::ProgramSet;
 use quench_runtime::staged::DecodeContext;
 
 /// Every field has a place, as the storage gives it when the program compiles.
-fn placed(_: Site, _: u32) -> bool {
+fn placed(_: Site, _: Atom) -> bool {
     true
 }
 
@@ -22,7 +23,7 @@ fn placed(_: Site, _: u32) -> bool {
 fn plans_of(
     source: &str,
     owner: Option<&str>,
-    placed: &dyn Fn(Site, u32) -> bool,
+    placed: FieldPlacement<'_>,
 ) -> (Plans, Abstract, u32) {
     let (program, stage, solved) = solve_program(source, None);
     let index = owner.map_or(0, |name| named(&program, name)) as u32;
@@ -43,17 +44,18 @@ fn placements_in(source: &str, owner: Option<&str>) -> Vec<(Allocation, Placed)>
         .iter()
         .enumerate()
         .filter(|(_, plan)| owner_of(plan) == Some(index))
-        .map(|(site, plan)| (stage.allocation(site as u32), plan))
+        .map(|(site, plan)| (stage.allocation(site as u32), plan.mint()))
         .collect()
 }
 
 /// The placements of the records `owner` makes in the solve of `source` from its script, under the field placement
 /// `placed`. Site order.
-fn placements_placed(source: &str, owner: Option<&str>, placed: &dyn Fn(Site, u32) -> bool) -> Vec<Placed> {
+fn placements_placed(source: &str, owner: Option<&str>, placed: FieldPlacement<'_>) -> Vec<Placed> {
     let (plans, _, index) = plans_of(source, owner, placed);
     plans
         .iter()
         .filter(|plan| owner_of(plan) == Some(index))
+        .map(Placed::mint)
         .collect()
 }
 

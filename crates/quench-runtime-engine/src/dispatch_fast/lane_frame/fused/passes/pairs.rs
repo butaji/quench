@@ -2,7 +2,6 @@
 //! (`fuse_rows`).
 
 use super::*;
-use crate::dispatch_fast::proof::Why;
 
 use super::raw::{jump_targets, raw_out_link};
 use quench_runtime::staged::{family_count, family_indices, fusion_family, table_family};

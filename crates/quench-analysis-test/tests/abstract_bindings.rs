@@ -2,6 +2,8 @@
 //! globals, and a function's environment slots its closures read and write.
 
 mod common;
+use quench_runtime::bytecode::Atom;
+use quench_runtime::typed_ir::Lattice;
 
 use common::{returns_number, solved_from_script};
 use quench_runtime::ValueType;
@@ -335,9 +337,9 @@ fn stored_facts_intersect_by_identity_across_different_initialization_orders() {
     use quench_runtime::staged::abstract_stage::Abstract;
     let cells = [
         Stored::Local(1),
-        Stored::Binding(Binding::Name(1)),
-        Stored::Field(1, 1),
-        Stored::Captured(Binding::Name(1)),
+        Stored::Binding(Binding::Name(Atom::from_raw(1))),
+        Stored::Field(1, Atom::from_raw(1)),
+        Stored::Captured(Binding::Name(Atom::from_raw(1))),
     ];
     let mut stage = Abstract::default();
     for mask in 0..(1 << cells.len()) {

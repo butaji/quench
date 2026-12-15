@@ -12,7 +12,7 @@ pub fn status(error: ResolveError) -> i32 {
         ResolveError::Gai(code) => uv(gai_name(code)),
         ResolveError::System(errno) => -errno.expect("EAI_SYSTEM preserves errno"),
         // A platform code libuv does not name reports the generic failure.
-        ResolveError::Unrecognized(_) => uv("EAI_FAIL"),
+        ResolveError::Unrecognized => uv("EAI_FAIL"),
     }
 }
 

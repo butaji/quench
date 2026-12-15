@@ -27,7 +27,7 @@ pub enum ResolveError {
     /// `EAI_SYSTEM`, with the errno the failed call left.
     System(Option<i32>),
     /// A platform code outside the named set.
-    Unrecognized(i32),
+    Unrecognized,
 }
 
 /// The named `getaddrinfo` failure codes, as this platform defines them.
@@ -145,6 +145,6 @@ pub fn gai_error(code: i32) -> ResolveError {
         native::EAI_SOCKTYPE => ResolveError::Gai(GaiCode::SockType),
         // Preserve errno before another system call can overwrite it.
         libc::EAI_SYSTEM => ResolveError::System(io::Error::last_os_error().raw_os_error()),
-        _ => ResolveError::Unrecognized(code),
+        _ => ResolveError::Unrecognized,
     }
 }

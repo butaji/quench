@@ -4,6 +4,7 @@
 //! does not see is entered with any arguments.
 
 mod common;
+use quench_runtime::bytecode::Register;
 
 use common::{returns_number, solved_from_script};
 
@@ -158,10 +159,10 @@ fn an_array_call_defers_its_result_until_the_arguments_are_read() {
     let list = Slot::of_type(quench_runtime::typed_ir::Type::language(quench_runtime::ValueType::Object));
     frame.slots[2] = list;
     let call = |passing| Operation::SpreadCall {
-        destination: 2,
-        callee: 0,
-        receiver: 1,
-        arguments: Arguments::Window { first: 2, count: 1 },
+        destination: Register::from_raw(2),
+        callee: Register::from_raw(0),
+        receiver: Register::from_raw(1),
+        arguments: Arguments::Window { first: Register::from_raw(2), count: 1 },
         passing,
     };
     let answer = staged::step(&mut stage, &mut frame, call(Passing::Array));
@@ -259,13 +260,13 @@ fn release_visits_each_reachable_closure_once_across_cycles_and_new_stores() {
     }
     let last = closure(130);
     let later = closure(131);
-    stage.named_store(first, 0, last);
-    stage.named_store(last, 0, first);
+    stage.named_store(first, quench_runtime::bytecode::Atom::from_raw(0), last);
+    stage.named_store(last, quench_runtime::bytecode::Atom::from_raw(0), first);
     stage.release([first]);
     assert_eq!(stage.take_released(), vec![0, 130]);
     stage.release([last]);
     assert!(stage.take_released().is_empty());
-    stage.named_store(last, 1, later);
+    stage.named_store(last, quench_runtime::bytecode::Atom::from_raw(1), later);
     assert_eq!(stage.take_released(), vec![131]);
 }
 
