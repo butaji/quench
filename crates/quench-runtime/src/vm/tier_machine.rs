@@ -169,12 +169,7 @@ pub fn decide(slot: &mut LaneMemo, table: &CostTable, prices: &Prices, unit: Uni
         return;
     }
     let memo = std::mem::replace(slot, LaneMemo::start());
-    let decided = match cap {
-        CapFor::NoJit(cap) => memo.decide(table, prices, unit, runs, cap),
-        CapFor::BJit(cap) => memo.decide(table, prices, unit, runs, cap),
-        CapFor::UJit(cap) => memo.decide(table, prices, unit, runs, cap),
-        CapFor::Compile(cap) => memo.decide(table, prices, unit, runs, cap),
-    };
+    let decided = memo.decide(table, prices, unit, runs, cap);
     if let Decided::Compile(promotion) = &decided {
         if let Some(from) = promotion.full_from() {
             report_install(table, prices, unit, runs, from);

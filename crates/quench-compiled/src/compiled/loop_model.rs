@@ -8,7 +8,7 @@ use super::tier_policy::{Loops, Priors, Tiers};
 use crate::compiled::admission::{Tier, tier_runs};
 use quench_rows::cost::{DependencyClass, Runs, Unit, repays_entry, threshold};
 use quench_rows::depth::Depth;
-use quench_rows::depth_state::{BJit, Capped};
+use quench_rows::depth_state::{BJit, CapFor, Capped};
 use quench_runtime::vm::engine_types::{LoopMemo, LoopPending, LoopResidual};
 use quench_runtime::vm::memo_entry::{Decided, Promotion};
 use quench_runtime::vm::tier_machine::{CodeResidual, Codes, loop_id};
@@ -43,7 +43,7 @@ pub fn decide(tiers: &Tiers, memo: LoopMemo, span: u64, history: LoopHistory) ->
         LoopHistory::Native { entries, trip } => (entries, trip),
     };
     let unit = Unit::region(span, Runs::measured(trip));
-    memo.decide(&table, &prices, unit, Runs::measured(entries), Capped::<BJit>::new())
+    memo.decide(&table, &prices, unit, Runs::measured(entries), CapFor::BJit(Capped::new()))
 }
 
 /// Installs a loop region's code as the stencil its compile decided (`Promotion::install_stencil`). The code memo holds
