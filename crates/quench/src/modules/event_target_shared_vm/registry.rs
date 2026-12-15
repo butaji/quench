@@ -144,36 +144,6 @@ pub(super) fn listener_registers(
 }
 
 /// `process.emitWarning(warning)`.
-pub(in crate::modules) fn emit_warning(
-    c: &mut Context<'_>,
-    warning: RootId,
-) -> Result<(), RootedError> {
-    let process = node_state(c)
-        .borrow()
-        .process
-        .module
-        .ok_or_else(|| RootedError::host("process is not initialized"))?;
-    let emit = get(c, process, "emitWarning")?;
-    c.call_rooted(emit, process, &[warning])?;
-    Ok(())
-}
-
-/// A warning `Error` named `name` with `fields` set on it.
-pub(super) fn warning(
-    c: &mut Context<'_>,
-    name: &str,
-    message: &str,
-    fields: &[(&str, RootId)],
-) -> Result<RootId, RootedError> {
-    let warning = c.error_rooted(message)?;
-    let name = c.string_rooted(name);
-    put(c, warning, "name", name)?;
-    for &(field, value) in fields {
-        put(c, warning, field, value)?;
-    }
-    Ok(warning)
-}
-
 /// `kNewListener`: the first registration past the target's limit warns once.
 fn new_listener(
     c: &mut Context<'_>,
@@ -197,13 +167,13 @@ fn new_listener(
         "Possible EventTarget memory leak detected. {size} {kind_text} listeners added to {subject}. MaxListeners is {maximum}. Use events.setMaxListeners() to increase limit"
     );
     let count = c.number(size);
-    let warning = warning(
+    let warning = crate::modules::warnings::make(
         c,
         "MaxListenersExceededWarning",
         &message,
         &[("target", target), ("type", kind), ("count", count)],
     )?;
-    emit_warning(c, warning)
+    crate::modules::warnings::emit(c, warning)
 }
 
 /// The target's listener limit, read through `max_key`; a non-number reads as 0.

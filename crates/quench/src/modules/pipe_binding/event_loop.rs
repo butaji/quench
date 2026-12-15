@@ -5,6 +5,7 @@ use super::reads::{deliver_chunk, deliver_end};
 use super::WriteRequest;
 use crate::host::{NodeHost, SharedNodeState};
 use crate::modules::ipc_pipe::Progress;
+use crate::modules::weak_entries;
 use quench_runtime::{RootId, Runtime, Value};
 use std::{cell::RefCell, rc::Rc};
 
@@ -48,20 +49,14 @@ pub(crate) fn poll(
 
 /// Drops the identities of receivers the host has collected, keeping the live ones.
 fn prune_identities(runtime: &mut Runtime<NodeHost>, shared: &Rc<RefCell<SharedNodeState>>) {
-    let identities = std::mem::take(&mut shared.borrow_mut().native.pipe.identities);
-    let mut live = Vec::with_capacity(identities.len());
-    for (weak, id) in identities {
-        if runtime.host_weak_root_is_live(weak) {
-            live.push((weak, id));
-        } else {
-            runtime.release_host_weak_root(weak);
-            debug_assert!(
-                !shared.borrow().native.pipe.entries.contains_key(&id),
-                "live native Pipe owns strong receiver"
-            );
-        }
-    }
-    shared.borrow_mut().native.pipe.identities = live;
+    let mut identities = std::mem::take(&mut shared.borrow_mut().native.pipe.identities);
+    weak_entries::prune_with(&mut identities, runtime, |_, (_, id)| {
+        debug_assert!(
+            !shared.borrow().native.pipe.entries.contains_key(&id),
+            "live native Pipe owns strong receiver"
+        );
+    });
+    shared.borrow_mut().native.pipe.identities = identities;
 }
 
 /// The endpoints whose pipes moved something: reads, writes, end-of-stream or an error.

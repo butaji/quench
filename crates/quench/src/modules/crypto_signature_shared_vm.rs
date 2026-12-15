@@ -14,8 +14,9 @@ use crate::modules::host_members::define_data;
 use crate::modules::js::weak_position;
 use crate::modules::js::{
     Context, FIFTH_ARGUMENT, FOURTH_ARGUMENT, SEVENTH_ARGUMENT, SIXTH_ARGUMENT, THIRD_ARGUMENT,
-    functions, node_state, remove_dead,
+    functions, node_state,
 };
+use crate::modules::weak_entries;
 use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
 use quench_runtime::{HostWeakRoot, RootId, RootedError, Runtime};
 #[derive(Default)]
@@ -26,6 +27,7 @@ struct Handle {
     identity: HostWeakRoot,
     value: Signature,
 }
+weak_entries::identified_by_field!(Handle);
 
 fn error(c: &mut Context<'_>, error: Error) -> RootedError {
     match error {
@@ -93,13 +95,7 @@ pub(crate) fn new(
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
     let shared = node_state(c);
-    let dead = remove_dead(
-        &mut shared.borrow_mut().modules.crypto_signatures.handles,
-        |handle| c.host_weak_root_is_live(handle.identity),
-    );
-    for handle in dead {
-        c.release_host_weak_root(handle.identity);
-    }
+    weak_entries::prune(&mut shared.borrow_mut().modules.crypto_signatures.handles, c);
     let identity = c.host_weak_root(receiver)?;
     shared
         .borrow_mut()
@@ -267,21 +263,12 @@ pub(crate) fn install(c: &mut Context<'_>, binding: RootId) -> Result<(), Rooted
 impl crate::host::Teardown for State {
     fn teardown(runtime: &mut Runtime<NodeHost>) {
         let shared = runtime.host_mut().shared_state();
-        let handles = std::mem::take(&mut shared.borrow_mut().modules.crypto_signatures.handles);
-        for handle in handles {
-            runtime.release_host_weak_root(handle.identity);
-        }
+        weak_entries::drain(&mut shared.borrow_mut().modules.crypto_signatures.handles, runtime);
     }
 
     fn prune(runtime: &mut Runtime<NodeHost>) {
         let shared = runtime.host_mut().shared_state();
-        let dead = remove_dead(
-            &mut shared.borrow_mut().modules.crypto_signatures.handles,
-            |handle| runtime.host_weak_root_is_live(handle.identity),
-        );
-        for handle in dead {
-            runtime.release_host_weak_root(handle.identity);
-        }
+        weak_entries::prune(&mut shared.borrow_mut().modules.crypto_signatures.handles, runtime);
     }
 }
 

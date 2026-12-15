@@ -68,6 +68,11 @@ struct SendBrand {
     weak: HostWeakRoot,
     resource: Rc<Cell<Option<u64>>>,
 }
+impl crate::modules::weak_entries::HasIdentity for SendBrand {
+    fn identity(&self) -> HostWeakRoot {
+        self.weak
+    }
+}
 enum Closed {
     WaitingNativeClose {
         handle: Option<RootId>,
