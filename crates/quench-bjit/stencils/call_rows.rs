@@ -48,7 +48,7 @@
 
 use crate::codes::{LAST_INT_PIN, PIN, PINF};
 use crate::direct_frame::{Direct, LEXICAL, SLOPPY, STRICT};
-use crate::heap_rows::{payload, word_at};
+use crate::words::{payload, word_at};
 use crate::layout::call_record::{
     DirectHole, HelperHole, LANE_BODY_RETIRED, Leave, Outcome, helper_outcome,
 };
@@ -62,7 +62,9 @@ use crate::staged::protocol::step_leave_of;
 use crate::staged::region::Region;
 use crate::staged::{Held, Pinned, Stage, Step};
 use crate::words::{Out, S, dead, hole64, leaving};
-use crate::{Row, Value};
+use crate::{HOLE_NEXT, HOLE_TAKEN, HOLE_EXIT0, Value};
+#[cfg(fixed_rows)]
+use crate::HOLE_EXIT1;
 use core::mem::transmute;
 
 /// A semantic helper (`body_call_helper`): (vm, residual, lane context, call pc) -> status.

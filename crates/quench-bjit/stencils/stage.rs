@@ -14,7 +14,7 @@ use crate::layout::{
 use crate::staged::barrier::{MarkList, held_unlogged, store_unlogged};
 use crate::staged::region::{Access, Region};
 use crate::staged::machine::Machine;
-use crate::staged::{AllocKind, CallKind, Passed, Stage, StagedRecordSpace, Table};
+use crate::staged::{AllocKind, ArenaStage, CallKind, LoadCell, Resolve, StoreCell, Passed, Stage, StagedRecordSpace, Table};
 use crate::typed_ir::Type;
 use crate::words::{HOLE_FOURTH, HOLE_THIRD, LAST_HOLE, S, WORD_BYTES, WORD_BYTES_I32, hole, payload};
 
@@ -151,7 +151,7 @@ impl<A> crate::staged::requicken_trait::Requicken for StencilStage<A> {
     type Row = ();
 
     #[inline(always)]
-    fn requicken<A: Copy>(&mut self, _record: (), _to: (), _assumed: A, _miss: ()) -> Option<()> {
+    fn requicken<T: Copy>(&mut self, _record: (), _to: (), _assumed: T, _miss: ()) -> Option<()> {
         None
     }
 }
@@ -194,7 +194,7 @@ impl<A> Stage for StencilStage<A> {
         unsafe { ((base.wrapping_add(offset)) as *const u64).read() }
     }
     #[inline(always)]
-    fn shape_in_site(&mut self, shape: u64, _shapes: &[u32]) -> bool {
+    fn shape_in_site(&mut self, shape: u64, _shapes: &[quench_edge::ShapeId]) -> bool {
         let _ = shape;
         unsupported!(UNSUPPORTED_shape_in) != 0
     }
@@ -313,7 +313,7 @@ impl<A> Stage for StencilStage<A> {
         watch & crate::layout::STORE_WATCH_COUNTS == 0
     }
     #[inline(always)]
-    fn shape_in(&mut self, shape: u64, _shapes: &[u32]) -> bool {
+    fn shape_in(&mut self, shape: u64, _shapes: &[quench_edge::ShapeId]) -> bool {
         let _ = shape;
         unsupported!(UNSUPPORTED_shape_in) != 0
     }
@@ -487,7 +487,7 @@ fn store_passed<A>(
             } => stage.load_u64(
                 Region::Frame.mutable(),
                 file,
-                i32::from(indices[index]) * WORD_BYTES_I32,
+                i32::from(indices[index].raw()) * WORD_BYTES_I32,
             ),
         };
         store_window_word(top, next, value);

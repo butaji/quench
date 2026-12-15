@@ -5,11 +5,9 @@
 //! `Frame<Concrete> for Places` is one impl in `places.rs`, so that impl forwards to these methods:
 //! `for_in_next` to `listed_next_key`, `typeof_string` to `typeof_entry` (the lead adds the forwarders).
 
-use crate::heap_rows::{payload, word_at};
 use crate::layout::{
     JS_STEP_EMPTY_STRING, JS_STEP_FUNCTION_RECORD_BASE, JS_STEP_OBJECT_RECORD_BASE,
 };
-use crate::numeric::HOLE_B;
 use crate::places::{Places, View};
 use crate::staged::region::Region;
 use crate::staged::{Concrete, Frame, Register, Stage, iteration};

@@ -34,11 +34,6 @@ pub(crate) trait View: Sized {
     fn tagged_override(&self, _register: Register) -> Option<u64> {
         None
     }
-    /// The object record table (`Frame::object_records`).
-    #[inline(always)]
-    fn object_records(&self, _s: &S, _stage: &mut Concrete) -> Option<u64> {
-        None
-    }
     /// The address of the lexical binding the frame names (`GlobalFrame::global_binding`, `global_write`).
     #[inline(always)]
     fn lexical(&self) -> Option<u64> {

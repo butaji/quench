@@ -109,19 +109,19 @@ pub(crate) mod heap {
         use crate::layout::LAYOUT_CAPACITY;
         /// `heap::layouts::word`: the header word of the interned layout `id`.
         #[inline(always)]
-        pub(crate) fn word(id: u32) -> u64 {
+        pub(crate) fn word(id: quench_edge::LayoutId) -> u64 {
             // SAFETY: an interned id's entry, written before the id existed.
-            unsafe { *(crate::layout::LAYOUT_TABLE_BASE as *const u64).add(id as usize) }
+            unsafe { *(crate::layout::LAYOUT_TABLE_BASE as *const u64).add(id.raw() as usize) }
         }
         /// `heap::layouts::auxiliary`: the low half of layout `id`'s header word, 0 past the table.
         #[inline(always)]
-        pub(crate) fn auxiliary(id: u32) -> u32 {
-            if id as usize >= LAYOUT_CAPACITY {
+        pub(crate) fn auxiliary(id: quench_edge::LayoutId) -> u32 {
+            if id.raw() as usize >= LAYOUT_CAPACITY {
                 return 0;
             }
             // SAFETY: the runtime maps the table before any stencil runs; an entry below the
             // capacity is readable (zero until interned).
-            unsafe { *(crate::layout::LAYOUT_TABLE_BASE as *const u64).add(id as usize) as u32 }
+            unsafe { *(crate::layout::LAYOUT_TABLE_BASE as *const u64).add(id.raw() as usize) as u32 }
         }
     }
 }

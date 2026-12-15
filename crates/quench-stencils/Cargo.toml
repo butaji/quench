@@ -20,6 +20,10 @@ test-support = []
 quench-bjit = { path = "../quench-bjit" }
 
 [build-dependencies]
+# The runtime's operation_kinds expander runs once for all JS shards.
+proc-macro2 = "1"
+quote = "1"
+syn = { version = "2", features = ["full"] }
 iced-x86 = { version = "1.22", default-features = false, features = ["std", "decoder", "block_encoder", "instr_info"] }
 object = { version = "=0.40.0", default-features = false, features = ["read_core", "elf", "macho", "std"] }
 

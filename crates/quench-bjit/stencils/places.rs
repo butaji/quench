@@ -324,9 +324,9 @@ impl Places {
             ints: None,
             refused: false,
             taken: false,
-            d: D,
-            a: A,
-            b: B,
+            d,
+            a,
+            b,
             view: Plain,
         }
     }
@@ -421,7 +421,7 @@ impl<V: View> crate::staged::PropertyFrame<Concrete> for Places<V> {
         &mut self,
         stage: &mut Concrete,
         object: u64,
-        _atom: u32,
+        _atom: crate::bytecode::Atom,
         _site: u16,
         miss: (),
     ) -> Option<u64> {
@@ -433,7 +433,7 @@ impl<V: View> crate::staged::PropertyFrame<Concrete> for Places<V> {
         &mut self,
         stage: &mut Concrete,
         object: u64,
-        _atom: u32,
+        _atom: crate::bytecode::Atom,
         _site: u16,
         value: u64,
         miss: (),

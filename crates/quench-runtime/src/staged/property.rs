@@ -41,6 +41,8 @@ pub use read::receiver;
 pub(crate) use read::{inherited, ops_read};
 pub(super) use read::{base_word, get_field};
 pub(super) use slots::guard_receiver_layout;
+#[cfg(stencil_build)]
+pub(super) use step::{get_step, host_get_step, set_step, store_step};
 pub(super) use step::{PropertyKinds_, property_step_of};
 
 /// The value `plan` reads from `owner`'s `object`, or a leave at `miss`; `readable` where the

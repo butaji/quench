@@ -1,14 +1,20 @@
 //! The staged operation an instruction denotes: the `Operation` enum, its decode by the catalog
 //! decoder for the opcode (`Op::staged`), and its queries over instructions. `staged.rs` re-exports it.
 
+#[cfg(not(stencil_build))]
 use super::wasm_jump::WasmJump;
 use super::*;
 
 #[cfg(not(stencil_build))]
 const ZERO: u16 = 0;
 
+#[cfg(not(stencil_build))]
 #[path = "operation/variants.rs"]
 mod variants;
+#[cfg(stencil_build)]
+mod variants {
+    include!(concat!(env!("OUT_DIR"), "/operation_kinds.rs"));
+}
 pub use variants::Operation;
 
 /// Each `Operation` variant as a number, for the dispatchers' compile-time choice of arm (`step_of` and the other

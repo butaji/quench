@@ -46,7 +46,7 @@ fn write_or_host_word<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericF
 
 /// `GetField`: the read through the site's plan; where the plan leaves, the VM's named read.
 #[inline(always)]
-fn get_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
+pub(in crate::staged) fn get_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     fields: GetFieldFields,
@@ -69,7 +69,7 @@ fn get_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
 /// store. A store to `this` has no base register: the VM takes `this` where the frame holds it
 /// (`Frame::this_value`).
 #[inline(always)]
-fn set_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
+pub(in crate::staged) fn set_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     fields: SetFieldFields,
@@ -120,7 +120,7 @@ fn store_callout<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
 
 /// `StoreField`: a store of a word no register names, through the site's plan.
 #[inline(always)]
-fn store_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
+pub(in crate::staged) fn store_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     fields: StoreFieldFields<S::Word>,
@@ -138,7 +138,7 @@ fn store_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
 
 /// `FieldGetHost`: the VM's read of an object no register names.
 #[inline(always)]
-fn host_get_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
+pub(in crate::staged) fn host_get_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     fields: FieldGetHostFields<S::Word>,

@@ -4,12 +4,13 @@
 //! whose operation the family `stencil_rows/environment.rs` builds. The lexical rows run the same
 //! names over `Planned` with the binding's address (`lexical_frame`).
 
+use crate::stage::bound_stage;
 use crate::codes::{
     CALLEE_CAPTURE_ROW, CAPTURE_ROW, CAPTURE_SET_ROW, ENV_ROW, ENV_SET_ROW, GLOBAL_READ_ROW,
     GLOBAL_STORE_ROW, LEXICAL_READ_ROW, LEXICAL_WRITE_ROW,
 };
 use crate::layout::{JS_STEP_PROPERTY_BUFFER, PROPERTY_BUFFER_BASE};
-use crate::numeric::{HOLE_A, HOLE_B, Out, S, deliver};
+use crate::places::deliver;
 use crate::places::{DEST, LEFT, Places, settle, tagged_place};
 use crate::places_property::lexical_frame;
 use crate::stage::StencilStage;
@@ -98,11 +99,11 @@ fn lexical_row<const WRITE: bool, const P: u8>(s: S) -> Out {
     let mut stage = StencilStage::from_hole(0);
     if WRITE {
         let mut frame = lexical_frame::<0, P, 0>(s, hole64::<HOLE_B>());
-        let step = step_names_of::<{ op_kind::GLOBAL_WRITE }, _, _>(&mut stage, &mut frame, global_write_row(LEFT));
+        let step = step_names_of::<op_kind::kind_types::GlobalWrite_, _, _>(&mut stage, &mut frame, global_write_row(LEFT));
         settle(frame, step, Out::Next)
     } else {
         let mut frame = lexical_frame::<P, 0, 0>(s, hole64::<HOLE_A>());
-        let step = step_names_of::<{ op_kind::LOAD_NAME }, _, _>(&mut stage, &mut frame, name_read_row(DEST));
+        let step = step_names_of::<op_kind::kind_types::LoadName_, _, _>(&mut stage, &mut frame, name_read_row(DEST));
         settle(frame, step, Out::Next)
     }
 }

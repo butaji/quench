@@ -13,7 +13,8 @@
 //! typed rows the same site at hole 1 (read) or 0 (store), exactly as the hand rows read them.
 
 use crate::bytecode::Register;
-use crate::heap_rows::{stage_site, word_at};
+use crate::stage::stage_site;
+use crate::words::word_at;
 use crate::layout::{JS_STEP_LOOP_ENTRY, LOOP_ENTRY_ARRAY_COUNT_AT, TypedArrayKind};
 use crate::places::View;
 use crate::stage::StencilStage;

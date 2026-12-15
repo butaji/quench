@@ -1,20 +1,16 @@
-//! The property rows' view: a row's places with the plan its holes name and the VM callout its site
-//! answers, so a property row runs its staged `Operation` (`GetField`, `SetField`, `StoreField`,
-//! `FieldGetHost`) through `step_property`, the same definition the interpreter and the specializers
-//! run (`staged/property.rs`, `staged/property_write.rs`).
-//!
-//! `Planned<N>` is the `View` of such a frame (`places/view.rs`): its `[IcOp; N]` plan, the callout,
-//! the lexical binding a name row names, the prototype-held read and the receiver word `LEFT` reads.
-//! The property hooks answer the row's plan (`RowPlans`, a copy of the `ops`, so the `FieldPlan` it
-//! hands out borrows that copy for the read) and the callouts below. Each callout reads the row's holes
-//! through `stage.site(..)` in the order the hand row read them, so the hole order of every row is unchanged.
+//! A property's holes bind a read plan and its frame's VM callout. The stencil passes the
+//! decoded fields directly to the interpreter's property steps (`staged/property/step.rs`).
+//! The plan type fixes the read, either IC operations or a linked prototype constant.
+//! `stage.site(..)` consumes the holes in the order the stitcher supplies them.
 
-use crate::bytecode::{FieldLookup, Register};
+use crate::stage::{StencilStage, stage_site};
+use crate::staged::{Step, stencil_rows::step_field_read_of};
+use crate::bytecode::{FieldBase, FieldLookup, Register};
 use crate::codes::{CHAIN_SECOND_AT, HELD_LINK_AT};
 use crate::layout::{
     CONTEXT_THIS, JS_STEP_FIELD_ENTRIES, JS_STEP_LOOP_ENTRY,
 };
-use crate::places::{LEFT, Places, View, site_object};
+use crate::places::{DEST, LEFT, Places, View, site_object};
 use crate::staged::ic::IcOp;
 use crate::staged::object::direct_object_record;
 use crate::staged::property::{self, Owner, PlanSource, PrototypeProof, ReadPlan, StorePlan};
@@ -138,35 +134,19 @@ impl<P: ReadPlan> PlanSource for RowPlans<P> {
     }
 }
 
-/// A row's property view: the plan `ops`, the callout, the lexical binding a name row reads (`lexical`),
-/// the prototype-held read the row folds (`held`, whose receiver is `this`) and the receiver word
-/// `LEFT` reads where the row's holes name it elsewhere than hole 1.
-pub(crate) struct Planned<const N: usize> {
-    pub(crate) ops: [IcOp<'static>; N],
+/// A row's property view: the plan `read`, the callout, the lexical binding a name row reads (`lexical`),
+/// and the receiver word `LEFT` reads when the row supplies it separately.
+pub(crate) struct Planned<P> {
+    read: P,
     pub(crate) callout: Callout,
     pub(crate) lexical: Option<u64>,
-    pub(crate) held: Option<HeldRead>,
     /// The receiver word register `LEFT` reads, where the row's holes name it elsewhere than hole 1: an IC
     /// get's receiver sits above the destination in hole 0 (`site_object`), and hole 1 is the upper-word table.
-    pub(crate) receiver: Option<u64>,
+    receiver: Option<u64>,
 }
 
-impl<const N: usize> Planned<N> {
-    /// The view of a row whose plan is `ops` and callout `callout`, naming no lexical binding.
-    #[inline(always)]
-    pub(crate) fn new(ops: [IcOp<'static>; N], callout: Callout) -> Self {
-        Self {
-            ops,
-            callout,
-            lexical: None,
-            held: None,
-            receiver: None,
-        }
-    }
-}
-
-impl<const N: usize> View for Planned<N> {
-    type Plans = RowPlans<N>;
+impl<P: ReadPlan> View for Planned<P> {
+    type Plans = RowPlans<P>;
 
     #[inline(always)]
     fn plans(&self) -> RowPlans<P> {
@@ -183,16 +163,6 @@ impl<const N: usize> View for Planned<N> {
         self.read_override(register)
     }
 
-    /// The object record table, which a row's receiver and prototype reads address; a table the
-    /// process has not reserved leaves.
-    #[inline(always)]
-    fn object_records(&self, s: &S, stage: &mut Concrete) -> Option<u64> {
-        let records = word_at(payload(s), JS_STEP_OBJECT_RECORD_BASE);
-        let present = stage.ne_imm(records, 0u32);
-        stage.guard(present, ())?;
-        Some(records)
-    }
-
     #[inline(always)]
     fn lexical(&self) -> Option<u64> {
         self.lexical
@@ -204,13 +174,10 @@ impl<const N: usize> View for Planned<N> {
         None
     }
 
-    /// The activation's bound receiver, from the payload (the `THIS_*` rows); a held read's receiver.
+    /// The activation's bound receiver, from the payload (the `THIS_*` rows).
     #[inline(always)]
     fn field_this(&self, s: &S) -> Option<u64> {
-        match self.held {
-            Some(held) => Some(held.object),
-            None => Some(context_word(s.frame, CONTEXT_THIS)),
-        }
+        Some(context_word(s.frame, CONTEXT_THIS))
     }
 
     /// The loop entry's field (`FIELD_ROW`): the entry record's word at hole 1.
@@ -232,7 +199,7 @@ impl<const N: usize> View for Planned<N> {
         let Callout::SiteRead { chained } = self.callout else {
             return None;
         };
-        let (entries, records) = field_tables(s);
+        let entries = field_entries(s);
         // No function record table (`entry::readable_record`): a read of a function's own field misses, so
         // the call that follows runs the interpreter's builtin row (265 Ir) and not a body's native call
         // (`region_call_in_lane`, 1,250 Ir); it takes the table once a body's native call costs no more.
@@ -265,7 +232,7 @@ impl<const N: usize> View for Planned<N> {
     ) -> Option<()> {
         match self.callout {
             Callout::SiteStore { gated } => {
-                let tables = field_tables(s);
+                let entries = field_entries(s);
                 let offset = stage_site(stage);
                 entry::site_store(stage, entries, object, offset, (value, gated, None), miss)
             }
@@ -275,15 +242,35 @@ impl<const N: usize> View for Planned<N> {
     }
 }
 
-/// The planned frame for a row: `places` with the plan `ops` and the callout, the frame the rows that
+/// The planned frame for a row: `places` with the plan `read` and the callout, the frame the rows that
 /// run the staged step themselves build (`site_rows`, `ic_rows`), so the row names the `Operation` it runs.
 #[inline(always)]
-pub(crate) fn planned_frame<const N: usize>(
+pub(crate) fn planned_frame<P: ReadPlan>(
     places: Places,
-    ops: [IcOp<'static>; N],
+    read: P,
     callout: Callout,
-) -> Places<Planned<N>> {
-    places.with_view(Planned::new(ops, callout))
+) -> Places<Planned<P>> {
+    places.with_view(Planned { read, callout, lexical: None, receiver: None })
+}
+
+/// An IC or held read uses the same GetField row. The plan fixes the guards and
+/// the caller provides the receiver word its holes or activation identify.
+#[inline(always)]
+pub(crate) fn planned_read<P: ReadPlan>(
+    stage: &mut StencilStage,
+    places: Places,
+    receiver: u64,
+    read: P,
+) -> (Step<u64, ()>, S) {
+    let mut frame = planned_frame(places, read, Callout::Plan);
+    frame.view.receiver = Some(receiver);
+    let step = step_field_read_of(
+        stage,
+        &mut frame,
+        FieldBase::register(LEFT),
+        DEST,
+    );
+    (step, frame.s)
 }
 
 /// The frame of a name row whose binding is the global lexical one at `address` (`GlobalBinding::Lexical`).
@@ -291,7 +278,7 @@ pub(crate) fn planned_frame<const N: usize>(
 pub(crate) fn lexical_frame<const D: u8, const A: u8, const B: u8>(
     s: S,
     address: u64,
-) -> Places<Planned<0>> {
+) -> Places<Planned<[IcOp<'static>; 0]>> {
     let mut frame = planned_frame(Places::new::<D, A, B>(s), [], Callout::Plan);
     frame.view.lexical = Some(address);
     frame
@@ -325,7 +312,7 @@ fn flat_store(stage: &mut Concrete, s: &S, object: u64, value: u64, int: bool) -
         stage,
         record,
         id,
-        0,
+        quench_edge::ShapeId::from_raw(0),
         0,
         (value, rep, crate::typed_ir::Type::ANY),
         (),

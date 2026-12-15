@@ -55,12 +55,13 @@ pub(crate) fn step_equality_of<
     destination: Register,
     (left, right): (Register, Register),
 ) -> Step<S::Word, F::Control> {
-    super::super::generic::equality_row_of::<KIND, STRICT, NEGATED, S, F>(
-        stage,
-        frame,
+    step_generic_of::<KIND, _, _>(stage, frame, Operation::Equality {
         destination,
-        [Operand::register(left), Operand::register(right)],
-    )
+        left: Operand::register(left),
+        right: Operand::register(right),
+        strict: STRICT,
+        negated: NEGATED,
+    })
 }
 
 /// The Number relation a value-form relation row of code `kind` computes, from the one table the operator rows define.

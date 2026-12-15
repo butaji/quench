@@ -190,6 +190,30 @@ fn manifest_dir() -> &'static Path {
     })
 }
 
+#[path = "../quench-macros/src/operation_kinds.rs"]
+mod operation_kinds;
+
+/// Expand the runtime's operation catalog once, before shard rustc invocations.
+/// Keep cfgs on the generated markers so kind numbers match the runtime's.
+fn write_operation_kinds(out: &Path) {
+    use quote::ToTokens;
+    const SOURCE: &str = "../quench-runtime/src/staged/operation/variants.rs";
+    println!("cargo::rerun-if-changed={SOURCE}");
+    let source = fs::read_to_string(SOURCE).expect("read operation variants");
+    let file = syn::parse_file(&source).expect("parse operation variants");
+    let mut tokens = proc_macro2::TokenStream::new();
+    for item in file.items {
+        match item {
+            syn::Item::Enum(mut op) if op.ident == "Operation" => {
+                op.attrs.retain(|attr| !attr.path().segments.last().is_some_and(|s| s.ident == "operation_kinds"));
+                tokens.extend(operation_kinds::derive_operation_kinds(op));
+            }
+            other => other.to_tokens(&mut tokens),
+        }
+    }
+    fs::write(out.join("operation_kinds.rs"), tokens.to_string()).expect("write stencil operation kinds");
+}
+
 fn main() {
     let manifest = manifest_dir();
     // The stencil sources and arguments are relative to the `quench-bjit` crate.
@@ -201,6 +225,7 @@ fn main() {
         write_empty_table(&out, &table);
         return;
     };
+    write_operation_kinds(&out);
     let (listed, _) = supernodes::load(manifest);
     let instances = all_instances(&listed, arch);
     let parts = shard_parts(&instances);
@@ -309,6 +334,9 @@ fn shard_inputs(
         let mut digest = cache::Inputs::new();
         for source in sources.iter().map(PathBuf::as_path).chain(linked.rlibs()) {
             files.add(&mut digest, source);
+        }
+        if !matches!(family, Family::Wasm | Family::Regexp) {
+            files.add(&mut digest, &out.join("operation_kinds.rs"));
         }
         inputs.insert(family, digest);
         watched.extend(sources);

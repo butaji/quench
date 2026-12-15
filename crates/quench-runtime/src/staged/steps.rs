@@ -57,6 +57,7 @@ mod locals;
 mod registers;
 #[path = "steps/rows.rs"]
 mod rows;
+#[path = "steps/run.rs"]
 mod run;
 #[path = "steps/values.rs"]
 mod values;

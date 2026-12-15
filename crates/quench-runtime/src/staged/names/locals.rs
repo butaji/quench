@@ -197,6 +197,7 @@ pub(super) fn store_environment<S: NumericStage + ArenaStage, F: NumericFrame<S>
     stage.allocate(AllocKind::Storage);
     #[cfg(not(stencil_build))]
     stage.heap_read();
+    #[cfg(not(stencil_build))]
     if frame.environment_copy(stage, slot, source).is_some() {
         return Step::Value(copied_environment_store(stage, frame, source, result));
     }

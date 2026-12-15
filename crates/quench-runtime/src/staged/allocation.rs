@@ -5,8 +5,8 @@
 //! allocates in place, a specializer calls out to an allocator that leaves for a due
 //! collection first.
 
-#[cfg(not(stencil_build))]
 use quench_facts::ids::ConstantId;
+#[cfg(not(stencil_build))]
 use crate::bytecode::{AllocationRoute, WideInstruction};
 use crate::bytecode::{Register, RegisterList, RegisterWindow};
 

@@ -11,7 +11,7 @@ pub(crate) mod requicken_trait;
 #[path = "../../quench-runtime/src/staged/word_ops.rs"]
 pub(crate) mod word_ops;
 pub(crate) use stage::{
-    ArenaStage, Family, LoadCell, Passed, Resolve, Stage, StagedRecordSpace, StoreCell, Table,
+    AllocKind, ArenaStage, CallKind, Family, LoadCell, Passed, Resolve, Stage, StagedRecordSpace, StoreCell, Table,
     run_words_loop, word_bytes, word_offset,
 };
 pub(crate) type Arenas = ();
@@ -38,7 +38,7 @@ pub(crate) mod numeric;
 #[path = "../../quench-runtime/src/staged/proof.rs"]
 pub(crate) mod proof;
 pub(crate) use proof::{
-    Float64, Held, Int32, IntOf, Linked, NumberOf, Pinned, Shaped, Tested, Viewed,
+    Float64, Int32, IntOf, Linked, NumberOf, Pinned, Shaped, Tested, Viewed,
 };
 #[path = "../../quench-runtime/src/staged/builtins.rs"]
 pub(crate) mod builtins;
@@ -200,3 +200,10 @@ pub(crate) mod poll;
 mod edge;
 pub(crate) use edge::Edge;
 pub(crate) use quench_facts::fact_edge::{EdgeEvent, FactEdge};
+
+pub(crate) use quench_edge::Held;
+#[path = "../../quench-runtime/src/staged/strictness.rs"]
+mod strictness;
+pub(crate) use strictness::{Sloppy, Strict, Strictness};
+#[path = "../../quench-runtime/src/staged/optic.rs"]
+pub(crate) mod optic;

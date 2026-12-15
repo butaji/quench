@@ -1,5 +1,5 @@
 //! The heap rows of a stencil: `this`, the plain and checked locals, a constant and the entry guards (identity,
-//! declared, prototype, shape, stores, live, realm) over the stencil's places, each run as the row's own step.
+//! declared, prototype, shape, stores, realm) over the stencil's places, each run as the row's own step.
 
 use crate::staged::op_kind::KindGroup;
 use super::super::object::Form;
@@ -200,15 +200,6 @@ pub(crate) fn step_guard_stores_of<KIND: KindGroup, S: NumericStage + crate::sta
         frame,
         Operation::GuardStores { specialized },
     ))
-}
-
-/// `GuardLive`: whether the code's invalidation word is zero (`step_of`).
-#[inline(always)]
-pub(crate) fn step_guard_live_of<KIND: KindGroup, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-) -> bool {
-    holds(step_of::<KIND, _, _>(stage, frame, Operation::GuardLive))
 }
 
 /// `GuardRealm`: whether the active realm's global object is `expected` (`step_of`).

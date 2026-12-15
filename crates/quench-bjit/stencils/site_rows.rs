@@ -1,18 +1,16 @@
 //! The site rows: a field read or store through the site's cache entry, a prototype-held field,
-//! a code dependency's liveness and the realm proof, each the staged entry rows
-//! (`staged/entry.rs`) run on `StencilStage`.
+//! and the realm proof, run on `StencilStage`.
 
 use crate::bytecode::{FieldBase, Register};
 use crate::codes::{
     FIELD_ROW, HELD_ROW, MEM, REALM_ROW, SITE_ROW, SITE_STORE_ROW, THIS_SITE_ROW,
     THIS_STORE_ROW,
 };
-use crate::heap_rows::{context_word, word_at};
-use crate::layout::{CONTEXT_THIS, JS_STEP_PROPERTY_BUFFER, JS_STEP_VM, PROPERTY_BUFFER_BASE};
-use crate::numeric::{HOLE_A, HOLE_B, Out, S, deliver};
+use crate::layout::CONTEXT_THIS;
+use crate::places::deliver;
 use crate::places::{DEST, LEFT, Places, finish, settle, site_object, stage, tagged_place};
-use crate::places_property::{Callout, HeldRead, planned_frame};
-use crate::stage::StencilStage;
+use crate::places_property::{Callout, HeldRead, planned_frame, planned_read};
+use crate::stage::{StencilStage, bound_stage};
 use crate::staged::stencil_rows::{
     step_constant_of, step_field_read_of, step_guard_realm_of,
     step_host_read_of, step_host_store_of,
@@ -24,9 +22,9 @@ use crate::words::{HOLE_A, HOLE_B, HOLE_FOURTH, LAST_HOLE, Out, S, context_word,
 /// in hole 1.
 #[inline(always)]
 fn field_row<const D: u8>(s: S, payload: usize) -> Out {
-    let mut stage = StencilStage::from_hole(HOLE_A);
+    let mut stage = StencilStage::with_payload(HOLE_A, payload as u64);
     let mut frame = planned_frame(Places::new::<D, MEM, MEM>(s), [], Callout::LoopEntry);
-    let step = step_field_read_of::<{ op_kind::GET_FIELD }, _, _>(
+    let step = step_field_read_of(
         &mut stage,
         &mut frame,
         FieldBase::register(LEFT),
@@ -44,14 +42,13 @@ fn field_row<const D: u8>(s: S, payload: usize) -> Out {
 /// `object` is the receiver the row names, read as the site's VM callout (`FieldGetHost`).
 #[inline(always)]
 fn site_row<const D: u8, const CHAIN: bool>(s: S, payload: usize, object: u64) -> Out {
-    let header = word_at(payload, JS_STEP_PROPERTY_BUFFER) as usize;
-    let mut stage = StencilStage::with_values(HOLE_B, word_at(header, PROPERTY_BUFFER_BASE));
+    let mut stage = StencilStage::with_payload(HOLE_B, payload as u64);
     let mut frame = planned_frame(
         Places::new::<D, MEM, MEM>(s),
         [],
         Callout::SiteRead { chained: CHAIN },
     );
-    let step = step_host_read_of::<{ op_kind::FIELD_GET_HOST }, _, _>(&mut stage, &mut frame, object);
+    let step = step_host_read_of(&mut stage, &mut frame, object);
     let word = match step {
         Step::Value(word) => Some(word),
         _ => None,
@@ -99,14 +96,13 @@ fn store_through_site<const A: u8, const GATED: bool>(
     base: Option<Register>,
     value: u64,
 ) -> Out {
-    let header = word_at(payload, JS_STEP_PROPERTY_BUFFER) as usize;
-    let mut stage = StencilStage::storing(HOLE_B, word_at(header, PROPERTY_BUFFER_BASE), payload);
+    let mut stage = StencilStage::with_payload(HOLE_B, payload as u64);
     let mut frame = planned_frame(
         Places::new::<MEM, A, MEM>(s),
         [],
         Callout::SiteStore { gated: GATED },
     );
-    let step = step_host_store_of::<{ op_kind::STORE_FIELD }, _, _>(&mut stage, &mut frame, base, value);
+    let step = step_host_store_of(&mut stage, &mut frame, base, value);
     let stored = match step {
         Step::Value(word) => Some(word),
         _ => None,
@@ -117,35 +113,18 @@ fn store_through_site<const A: u8, const GATED: bool>(
 
 /// A prototype-held field folded to its value (hole 2): the object, the activation's receiver for an `ENTRY` row and else
 /// the register the site names, is read as the staged `GetField` of its exact shape and prototype link (hole 1's low and
-/// high halves), which leaves the row otherwise (`PrototypeProof::Linked`, the planned frame of `Planned::held`).
+/// high halves), which leaves the row otherwise (`PrototypeProof::Linked`).
 #[inline(always)]
 fn held_row<const D: u8, const ENTRY: bool>(s: S, payload: usize) -> Out {
-    let held = HeldRead::of::<ENTRY>(&s);
-    let mut stage = StencilStage::from_hole(HOLE_B);
-    let mut frame = planned_frame(Places::new::<D, MEM, MEM>(s), [], Callout::Plan);
-    frame.view.held = Some(held);
-    let word = match step_field_read_of::<{ op_kind::GET_FIELD }, _, _>(
-        &mut stage,
-        &mut frame,
-        FieldBase::THIS,
-        DEST,
-    ) {
+    let (receiver, held) = HeldRead::of::<ENTRY>(&s);
+    let mut stage = StencilStage::with_payload(HOLE_B, payload as u64);
+    let places = Places::new::<D, MEM, MEM>(s);
+    let (step, s) = planned_read(&mut stage, places, receiver, held);
+    let word = match step {
         Step::Value(word) => Some(word),
         _ => None,
     };
-    deliver::<D>(frame.s, need!(frame.s, word))
-}
-
-/// Continues while the invalidation word is zero: a Stable fact the code holds changed where it is set
-/// (`guard::live`, whose frame reads the word at the address in hole 1).
-#[inline(always)]
-fn live_row(s: S) -> Out {
-    let mut frame = Places::new::<MEM, MEM, MEM>(s);
-    let held = step_guard_live_of::<op_kind::kind_types::GuardLive_, _, _>(
-        &mut bound_stage(&s, 0),
-        &mut frame,
-    );
-    finish(frame, held)
+    deliver::<D>(s, need!(s, word))
 }
 
 /// Continues while the active realm's global object (the word at hole 1's byte offset in the VM the

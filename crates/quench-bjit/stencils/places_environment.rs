@@ -119,7 +119,7 @@ impl<V: View> EnvironmentFrame<Concrete> for Places<V> {
 impl<V: View> GlobalFrame<Concrete> for Places<V> {
     /// The lexical binding the view names (`View::lexical`), else the dynamic global the read answers.
     #[inline(always)]
-    fn global_binding(&mut self, _proof: ()) -> GlobalBinding {
+    fn global_binding(&mut self, _proof: &()) -> GlobalBinding {
         match self.view.lexical() {
             Some(address) => GlobalBinding::Lexical { address },
             None => GlobalBinding::Dynamic,

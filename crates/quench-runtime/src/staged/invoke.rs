@@ -470,6 +470,7 @@ fn enter_direct<S: ArenaStage, F: CallFrame<S> + PropertyFrame<S>>(
     Some(Direct::Returned(value))
 }
 
+#[path = "invoke/rows.rs"]
 mod rows;
 
 

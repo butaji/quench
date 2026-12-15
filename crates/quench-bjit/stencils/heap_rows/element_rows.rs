@@ -24,7 +24,7 @@ fn index_row<const ENTRY: bool, const D: u8, const B: u8>(s: S, payload: usize) 
     if ENTRY {
         let view = entry_dense::<HOLE_A>(payload);
         let mut frame = Places::new::<D, MEM, B>(s).with_view(Viewed::new(LEFT, view));
-        match step_element_read_of::<{ op_kind::ELEMENT_READ }, _, _>(
+        match step_element_read_of::<op_kind::kind_types::ElementRead_, _, _>(
             &mut StencilStage::from_hole(ELEMENT_SITES),
             &mut frame,
             LEFT,
@@ -56,7 +56,7 @@ fn store_row<const ENTRY: bool, const A: u8, const B: u8>(s: S, payload: usize) 
     if ENTRY {
         let view = entry_dense::<0>(payload);
         let mut frame = Places::new::<MEM, A, B>(s).with_view(Viewed::new(DEST, view));
-        match step_element_write_of::<{ op_kind::ELEMENT_WRITE }, _, _>(
+        match step_element_write_of::<op_kind::kind_types::ElementWrite_, _, _>(
             &mut StencilStage::from_hole(ELEMENT_SITES),
             &mut frame,
             LEFT,
@@ -104,7 +104,7 @@ fn typed_index_row<const KIND: u8, const ENTRY: bool, const D: u8, const B: u8>(
         };
     };
     let mut frame = places.with_view(Viewed::new(LEFT, view));
-    let word = step_element_read_of::<{ op_kind::ELEMENT_READ }, _, _>(
+    let word = step_element_read_of::<op_kind::kind_types::ElementRead_, _, _>(
         &mut StencilStage::from_hole(ELEMENT_SITES),
         &mut frame,
         LEFT,
@@ -146,7 +146,7 @@ fn typed_store_row<const KIND: u8, const ENTRY: bool, const A: u8, const B: u8>(
         };
     };
     let mut frame = places.with_view(Viewed::new(DEST, view));
-    let written = step_element_write_of::<{ op_kind::ELEMENT_WRITE }, _, _>(
+    let written = step_element_write_of::<op_kind::kind_types::ElementWrite_, _, _>(
         &mut StencilStage::from_hole(ELEMENT_SITES),
         &mut frame,
         LEFT,
