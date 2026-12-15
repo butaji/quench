@@ -134,6 +134,27 @@ fn parse(input: &str, base: Option<&str>) -> Result<Url, bool> {
         .map_err(|_| false)
 }
 
+/// The `input` and `base` arguments `URL`, `URL.parse` and `URL.canParse` take: `input` is
+/// required, and an undefined `base` is absent.
+fn input_and_base(
+    c: &mut Context<'_>,
+    args: &[RootId],
+) -> Result<(String, Option<String>), RootedError> {
+    if args.is_empty() {
+        return Err(missing_args(c, &["url"])?);
+    }
+    let input = usv_string(c, args[0])?;
+    let base = match args
+        .get(1)
+        .copied()
+        .filter(|base| type_of(c, *base) != ValueType::Undefined)
+    {
+        Some(base) => Some(usv_string(c, base)?),
+        None => None,
+    };
+    Ok((input, base))
+}
+
 /// A new URL object for `url`, as `new URL(href)` makes it.
 pub(crate) fn url_object(c: &mut Context<'_>, url: &Url) -> Result<RootId, RootedError> {
     let (class, _) = classes(c)?;
@@ -152,18 +173,7 @@ pub(crate) fn construct(
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
     crate::modules::util_shared_vm::require_new(c, "URL", None)?;
-    if args.is_empty() {
-        return Err(missing_args(c, &["url"])?);
-    }
-    let input = usv_string(c, args[0])?;
-    let base = match args
-        .get(1)
-        .copied()
-        .filter(|base| type_of(c, *base) != ValueType::Undefined)
-    {
-        Some(base) => Some(usv_string(c, base)?),
-        None => None,
-    };
+    let (input, base) = input_and_base(c, args)?;
     let url = match parse(&input, base.as_deref()) {
         Ok(url) => url,
         Err(_) => return Err(invalid_url(c, &input, base.as_deref())?),
@@ -179,18 +189,7 @@ pub(crate) fn parse_static(
     _: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    if args.is_empty() {
-        return Err(missing_args(c, &["url"])?);
-    }
-    let input = usv_string(c, args[0])?;
-    let base = match args
-        .get(1)
-        .copied()
-        .filter(|base| type_of(c, *base) != ValueType::Undefined)
-    {
-        Some(base) => Some(usv_string(c, base)?),
-        None => None,
-    };
+    let (input, base) = input_and_base(c, args)?;
     match parse(&input, base.as_deref()) {
         Ok(url) => url_object(c, &url),
         Err(_) => Ok(c.null()),
@@ -203,18 +202,7 @@ pub(crate) fn can_parse(
     _: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    if args.is_empty() {
-        return Err(missing_args(c, &["url"])?);
-    }
-    let input = usv_string(c, args[0])?;
-    let base = match args
-        .get(1)
-        .copied()
-        .filter(|base| type_of(c, *base) != ValueType::Undefined)
-    {
-        Some(base) => Some(usv_string(c, base)?),
-        None => None,
-    };
+    let (input, base) = input_and_base(c, args)?;
     let parsed = parse(&input, base.as_deref()).is_ok();
     Ok(c.boolean(parsed))
 }

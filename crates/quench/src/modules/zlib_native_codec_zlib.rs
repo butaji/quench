@@ -274,7 +274,7 @@ impl Codec {
         self.stream.avail_out = output.len() as c_uint;
         self.process(input);
         let outcome = self.error_info().map(|()| Step {
-            consumed: input.len() - self.stream.avail_in as usize,
+            consumed: self.consumed(input),
             produced: output.len() - self.stream.avail_out as usize,
         });
         // No borrowed Rust buffer stays in native state across callbacks or Drop.
