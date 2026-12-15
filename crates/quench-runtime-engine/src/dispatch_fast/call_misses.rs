@@ -26,39 +26,25 @@ pub(super) fn forward_return_window(
     ip: Ip,
     i: &LaneInstruction,
 ) -> Option<Resumed> {
-    if i.returns_from_frame() || inlined_views::may_be_inlined(ip) {
+    if i.mode == 0 || i.returns_from_frame() || inlined_views::may_be_inlined(ip) {
         return None;
     }
-    // SAFETY: the running non-returning call owns this register window and
-    // has a successor in the same (non-inlined) view.
-    let (args, pc) = unsafe { (call_window_in_lane(r, i), record_pc(cx, ip)) };
-    let callee = r.get(Register::from_raw(i.b));
-    let passed = unsafe { vm(cx) }.borrowed_return_window(callee, args)?;
-    let body = running_body_in_lane(cx);
-    let next = body.widened(*body.code.get(pc + 1)?);
-    let site = quench_runtime::staged::GatheredCall::applied_from(next, Register::from_raw(i.a))?;
-    if !site.returns {
+    // The mode is installed by specialize_script_calls for this exact successor.
+    // Only the operand word is needed to check for a rewritten record.
+    let next = WideInstruction::from_words(i.mode, 0)?;
+    if !next.returns_from_frame() || !quench_runtime::staged::call_array_family(next.op()) {
         return None;
     }
     let successor = following(ip);
-    // SAFETY: the successor was decoded as an array call above. Check the
-    // live operands before using its link and completion for the activation.
+    // SAFETY: the running non-returning call falls through in this view.
     let consumer = unsafe { &*successor };
     if (consumer.a, consumer.b, consumer.c) != (next.a(), next.b(), next.c()) {
         return None;
     }
-    activate_returned_window(cx, r, successor, consumer, passed)
-}
-
-/// `forward_return_window` past its checks: the packed window is the linked consumer's argument
-/// array, so the consumer's callee activates over it in place.
-fn activate_returned_window(
-    cx: *mut LaneContext,
-    r: Registers,
-    successor: Ip,
-    consumer: &LaneInstruction,
-    passed: &[Value],
-) -> Option<Resumed> {
+    // SAFETY: the caller's window stays live until the linked activation copies it.
+    let args = unsafe { call_window_in_lane(r, i) };
+    let callee = r.get(Register::from_raw(i.b));
+    let passed = unsafe { vm(cx) }.borrowed_return_window(callee, args)?;
     let count = u16::try_from(passed.len()).ok()?;
     let mut slot = None;
     let call = passed_linked_binding_in_lane(

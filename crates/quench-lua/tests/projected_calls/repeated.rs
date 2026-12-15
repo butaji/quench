@@ -376,3 +376,24 @@ fn distinct_factory_calls_keep_their_record_sites_through_updates() {
         assert_ne!(records[0], records[1]);
     }
 }
+
+#[test]
+fn only_a_single_read_can_exclude_a_later_capture_store() {
+    let loader = "local value
+        local function load()
+            local prior = value
+            value = 7
+            return prior
+        end";
+    for (calls, absent) in [
+        ("return load()", true),
+        ("value = 7 return load()", false),
+        ("load() return load()", false),
+        ("local r for i=1,2 do r=load() end return r", false),
+        ("local function seed() value=7 end seed() return load()", false),
+    ] {
+        let bodies = project(&format!("{loader} {calls}"));
+        let result = bodies[0].as_ref().unwrap().returned.ty;
+        assert_eq!(result == super::NIL, absent, "{calls} returned {result:?}");
+    }
+}
