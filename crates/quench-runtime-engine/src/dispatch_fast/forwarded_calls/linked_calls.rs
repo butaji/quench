@@ -57,7 +57,7 @@ pub(in crate::dispatch_fast) fn passed_linked_binding_in_lane<'a>(
     slot: &'a mut Option<ScriptCallTarget>,
 ) -> Option<LinkedCall<'a>> {
     let vm = unsafe { vm(cx) };
-    let callee = r.get(i.b);
+    let callee = r.get(Register::from_raw(i.b));
     if constructing_in_lane(vm, callee) {
         return None;
     }
@@ -103,7 +103,7 @@ fn gathering_linked_binding_in_lane<'a>(
     {
         return None;
     }
-    let this = call_this_in_lane(vm, target, r.get(i.c))?;
+    let this = call_this_in_lane(vm, target, r.get(Register::from_raw(i.c)))?;
     let target = if target.forms & TARGET_REST_VIEW != 0 {
         target
     } else {
@@ -144,7 +144,7 @@ fn plain_linked_binding_in_lane<'a>(
     if !plain_linked_admits_in_lane(cx, i, target, argc) {
         return None;
     }
-    let this = call_this_in_lane(vm, target, r.get(i.c))?;
+    let this = call_this_in_lane(vm, target, r.get(Register::from_raw(i.c)))?;
     let argc = argc.min(target.params);
     if valid < argc {
         return None;

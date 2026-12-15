@@ -165,7 +165,7 @@ impl<'a> GetterCall<Concrete<Arenas>> for LaneGetter<'a> {
     #[inline(always)]
     fn answer(&mut self, _: &mut Concrete<Arenas>, value: Value) -> Self::Out {
         let r = unsafe { (*self.answer.cx).registers };
-        r.set(self.i.a, value);
+        r.set(Register::from_raw(self.i.a), value);
         Ok((r, following(self.ip)))
     }
 
@@ -455,7 +455,7 @@ fn getter_refresh_resumed(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneIn
         requicken(cx, ip, protocol_handler::<{ quench_runtime::bytecode::FIELD_READ as u16 }, ACC_NONE, { protocol_family::ELEMENT | protocol_misses::element::GET_FIELD_GETTER as u16 }>(), crate::dispatch_fast::rewrite::Why::WIDEN);
         return None;
     };
-    r.set(i.a, value);
+    r.set(Register::from_raw(i.a), value);
     Some(Resumed::At(r, following(ip), Carried::script(cx)))
 }
 

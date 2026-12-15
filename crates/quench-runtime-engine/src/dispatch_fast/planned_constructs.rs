@@ -50,9 +50,9 @@ impl<const FULL: bool> PlannedConstruct<Concrete<Arenas>> for LanePlannedConstru
     fn receiver(&mut self, _stage: &mut Concrete<Arenas>) -> Result<u64, ()> {
         let (vm, i) = (unsafe { vm(self.cx) }, unsafe { &*self.i });
         let planned = if FULL {
-            planned_construction_in_lane(vm, self.r.get(i.b), self.r, i)
+            planned_construction_in_lane(vm, self.r.get(Register::from_raw(i.b)), self.r, i)
         } else {
-            planned_inline_quick_in_lane(vm, self.r.get(i.b), self.r, i)
+            planned_inline_quick_in_lane(vm, self.r.get(Register::from_raw(i.b)), self.r, i)
         };
         planned.map(Value::to_bits).ok_or(())
     }
@@ -80,7 +80,7 @@ impl PlannedConstruct<Concrete<Arenas>> for LaneReturnedConstruct {
         let i = unsafe { &*self.ip };
         let vm = unsafe { vm(self.cx) };
         let planned = finishes_construction_in_lane(self.cx, i)
-            .then(|| planned_construction_in_lane(vm, self.r.get(i.b), self.r, i));
+            .then(|| planned_construction_in_lane(vm, self.r.get(Register::from_raw(i.b)), self.r, i));
         planned.flatten().map(Value::to_bits).ok_or(())
     }
 

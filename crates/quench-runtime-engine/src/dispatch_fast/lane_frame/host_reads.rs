@@ -88,13 +88,13 @@ pub(super) struct WasmVectors {
 pub(super) struct EnvironmentReads {
     pub(super) context: *mut LaneContext,
     /// The register the record's window starts at (`staged::window_base`), 0 outside a window.
-    pub(super) window: u16,
+    pub(super) window: Register,
 }
 
 impl EnvironmentReads {
     /// The running frame's captured environment reads for window register base `window`.
     #[inline]
-    pub(super) fn of(context: *mut LaneContext, window: u16) -> Self {
+    pub(super) fn of(context: *mut LaneContext, window: Register) -> Self {
         Self { context, window }
     }
 }

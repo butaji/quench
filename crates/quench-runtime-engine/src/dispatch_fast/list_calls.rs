@@ -49,7 +49,7 @@ pub(crate) fn apply_binding_in_lane<'a>(
     let args = unsafe { call_window_in_lane(r, i) };
     let argument = |index: usize| args.get(index).copied().unwrap_or(Value::UNDEFINED);
     let (callee, receiver, list) = match native {
-        Native::FunctionApply => (r.get(i.c), argument(0), argument(1)),
+        Native::FunctionApply => (r.get(Register::from_raw(i.c)), argument(0), argument(1)),
         _ => (argument(0), argument(1), *args.get(ARRAYLIKE_ARGUMENT)?),
     };
     let absent = native == Native::FunctionApply && (list.is_undefined() || list.is_null());

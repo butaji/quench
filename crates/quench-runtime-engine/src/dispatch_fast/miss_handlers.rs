@@ -162,7 +162,7 @@ miss_projection! { @raw
         let depth = ImmediateLayout::capture_depth(i.imm());
         let Some(value) = read_capture_value::<true>(cx, depth, ImmediateLayout::capture_slot(i.imm())), else general;
         step requicken_capture_root(cx, ip, depth);
-        step r.set(i.a, value);
+        step r.set(Register::from_raw(i.a), value);
         resume Resumed::At(r, following(ip), Carried::script_in(cx, view))
     ]
 }
@@ -176,7 +176,7 @@ fn own_hit<const THIS: bool>(cx: *mut LaneContext, r: Registers, i: &LaneInstruc
     // A receiver outside the object records (a Lua table made empty, an array record) is the
     // miss's to place: the own-field rows address object records only, so a formed row would
     // miss it on every read.
-    (unsafe { known_field_base_in_lane::<THIS>(cx, r, i.b) }).and_then(|object| {
+    (unsafe { known_field_base_in_lane::<THIS>(cx, r, FieldBase(i.b)) }).and_then(|object| {
         let id = object.direct_object_index()?;
         Some((object, id, own_entry_hit(vm, code, object, i.c)?))
     })
@@ -191,7 +191,7 @@ fn own_hint_resumed<const THIS: bool>(cx: *mut LaneContext, r: Registers, ip: Ip
     // The formed row already holds this hint and missed this object (a storage form it does
     // not read, as a Lua table's array part): the hit is the read's value, with no step.
     if i.field_hint().receiver == hint.receiver {
-        r.set(i.a, value);
+        r.set(Register::from_raw(i.a), value);
         return Resumed::At(r, following(ip), Carried::script_in(cx, view));
     }
     // The hit is the read's value: the record only moves to the receiver's layout, with no
@@ -217,7 +217,7 @@ fn own_refresh_resumed<const THIS: bool>(cx: *mut LaneContext, r: Registers, ip:
                 }
                 requicken(cx, ip, lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, OWN_CONSTANT_REGISTER, false), crate::dispatch_fast::rewrite::Why::quicken(proof));
             }
-            r.set(i.a, value);
+            r.set(Register::from_raw(i.a), value);
             return Resumed::At(r, following(ip), Carried::script_in(cx, view));
         }
     }
@@ -228,7 +228,7 @@ fn own_refresh_resumed<const THIS: bool>(cx: *mut LaneContext, r: Registers, ip:
             lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, GENERAL_REGISTER, false)
         };
         requicken(cx, ip, general, crate::dispatch_fast::rewrite::Why::WIDEN);
-        r.set(i.a, value);
+        r.set(Register::from_raw(i.a), value);
         return Resumed::At(r, following(ip), Carried::script_in(cx, view));
     }
     own_hint_resumed::<THIS>(cx, r, ip, i, view, object, value)

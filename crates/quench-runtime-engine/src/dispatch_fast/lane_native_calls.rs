@@ -20,12 +20,12 @@ pub(super) unsafe fn call_window_in_lane<'a>(r: Registers, i: &LaneInstruction) 
 #[inline(always)]
 pub(super) unsafe fn window_in_lane<'a>(
     r: Registers,
-    window: u16,
+    window: Register,
     i: &LaneInstruction,
 ) -> &'a [Value] {
     unsafe {
         std::slice::from_raw_parts(
-            r.0.add(usize::from(window)),
+            r.0.add(window.index()),
             usize::from(ImmediateLayout::argument_count(i.imm())),
         )
     }

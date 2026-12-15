@@ -258,13 +258,10 @@ pub(crate) const fn general_site(site: u8) -> bool {
 
 /// The generated general read of a `GetField` by its base: `GENERAL_THIS` for `this`,
 /// `GENERAL_REGISTER` for a register, and `general_step_in_lane` for a nested or local base.
-pub(super) fn general_handler(at: FieldSite, base: u16) -> LaneRow {
-    if base == quench_runtime::bytecode::FieldBase::THIS.0 {
+pub(super) fn general_handler(at: FieldSite, base: FieldBase) -> LaneRow {
+    if base == FieldBase::THIS {
         read_form::<GENERAL_THIS>().project(at, PROGRAM_TEXT, false).expect("a general read")
-    } else if quench_runtime::bytecode::FieldBase(base)
-        .register_index()
-        .is_some()
-    {
+    } else if base.register_index().is_some() {
         read_form::<GENERAL_REGISTER>().project(at, PROGRAM_TEXT, false).expect("a general read")
     } else {
         lane_row!(general_step_in_lane)

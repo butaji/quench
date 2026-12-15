@@ -235,8 +235,8 @@ fn passes_in_order(
         .passed_registers(callee)
         .enumerate()
         .all(|(k, (home, value))| {
-            usize::from(home) == usize::from(frame.base) + k
-                && usize::from(value) == usize::from(frame.window) + k
+            home.index() == frame.base.index() + k
+                && value.index() == frame.window.index() + k
         })
         && frame.passed_registers(callee).count() == passed
 }

@@ -221,8 +221,8 @@ fn store_indexed<const TYPED: bool>(
     ip: Ip,
     i: &LaneInstruction,
 ) -> bool {
-    let (object, key) = (r.get(i.b), r.get(i.c));
-    let stored = index_write::<TYPED>(cx, unsafe { vm(cx) }, ip, object, key, r.get(i.a));
+    let (object, key) = (r.get(Register::from_raw(i.b)), r.get(Register::from_raw(i.c)));
+    let stored = index_write::<TYPED>(cx, unsafe { vm(cx) }, ip, object, key, r.get(Register::from_raw(i.a)));
     if stored {
         quicken_ordinary_store::<TYPED>(cx, ip, i, object);
     }

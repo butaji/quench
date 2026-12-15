@@ -123,17 +123,17 @@ pub(crate) fn integer_increment<const DECREMENT: bool>(value: Value) -> Option<i
 pub(super) unsafe fn clone_environment_of(
     cx: *mut LaneContext,
     r: Registers,
-    window: u16,
+    window: Register,
     plan: u32,
 ) -> bool {
     let vm = unsafe { vm(cx) };
     let env_set = !unsafe { (*cx).registers }.env().is_deleted();
-    if window == 0 || !env_set {
+    if window.raw() == 0 || !env_set {
         return unsafe { clone_frame_environment_of(cx, vm, plan) };
     }
     // An environment activation's window, which starts `window` registers into the file.
     // SAFETY: the running environment activation's window starts at `r + window`.
-    let entries = unsafe { r.0.add(usize::from(window)) };
+    let entries = unsafe { r.0.add(window.index()) };
     let source = unsafe { *entries.add(usize::from(WINDOW_ENVIRONMENT)) };
     if source.is_deleted() {
         return true;

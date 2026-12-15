@@ -56,7 +56,7 @@ miss_projection! { @lane @raw
     /// `return_general_in_lane`'s order.
     pub(super) fn lane_return_wasm<>(cx, r, ip, i, view)
         let lane = &mut LaneReturn { cx, ip: std::ptr::null() };
-        => let Some(resumed) = quench_runtime::staged::wasm_activation::step_wasm_return_of(lane, r.get(i.a)), resume, else sibling!(return_general_in_lane)
+        => let Some(resumed) = quench_runtime::staged::wasm_activation::step_wasm_return_of(lane, r.get(Register::from_raw(i.a))), resume, else sibling!(return_general_in_lane)
 }
 
 struct ConstantReturnStage<const LEAF: u8> {
@@ -124,7 +124,7 @@ fn constant_return_step<const LEAF: u8>(cx: *mut LaneContext, r: Registers, ip: 
     // one register), which completes every other activation in the lane: a general step
     // left the lane for the rest of the activation (semver-ranges: a constructor's
     // implicit `return;`, 184K general steps; 1.7% of its steady instructions).
-    r.set(i.a, value);
+    r.set(Register::from_raw(i.a), value);
     Resumed::At(r, following(ip), view)
 }
 
@@ -162,7 +162,7 @@ miss_projection! { @return @raw
         => let Some(resumed) = if i.b == quench_runtime::bytecode::RETURN_NO_VALUES {
             // SAFETY: `cx` points to the active `LaneContext`, whose `vm` outlives every lane call.
             unsafe { (*(*cx).vm).settle_return_count(true) };
-            return_counted_in_lane::<LEAF>(cx, r, r.get(i.a))
+            return_counted_in_lane::<LEAF>(cx, r, r.get(Register::from_raw(i.a)))
         } else {
             None
         }, resume, else sibling!(return_general_in_lane)
@@ -173,7 +173,7 @@ fn return_general_step(cx: *mut LaneContext, r: Registers, i: &LaneInstruction) 
     let no_values = i.b == quench_runtime::bytecode::RETURN_NO_VALUES;
     // SAFETY: `cx` points to the active `LaneContext`, whose `vm` outlives every lane call.
     unsafe { (*(*cx).vm).settle_return_count(no_values) };
-    let value = r.get(i.a);
+    let value = r.get(Register::from_raw(i.a));
     if let Some(resumed) = complete_native_step_in_lane(cx, value) {
         return Some(resumed);
     }
@@ -207,7 +207,7 @@ miss_projection! { @lane @raw
     /// general step's (`Vm::step` of the `Return` record, which leaves the lane to pop the frame).
     #[inline(never)]
     pub(super) fn return_other_in_lane<>(cx, r, ip, i, view)
-        => let Some(resumed) = complete_returning_in_lane(cx, ip, r.get(i.a)), resume
+        => let Some(resumed) = complete_returning_in_lane(cx, ip, r.get(Register::from_raw(i.a))), resume
 }
 
 /// The lane's primitives of a Wasm activation's and a JavaScript import's return (`WasmReturn`):

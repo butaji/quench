@@ -109,7 +109,7 @@ impl AccessorCall {
     ) {
         let vm = unsafe { vm(self.cx) };
         let slot = self.getter_field_slot(getter, base).filter(|_| {
-            !vm.is_private_name(i.imm()) && vm.cached_accessor_on_prototype(base, i.imm(), site)
+            !vm.is_private_name(Atom::from_raw(i.imm())) && vm.cached_accessor_on_prototype(base, Atom::from_raw(i.imm()), site)
         });
         if !slot.is_some_and(|slot| set_getter_hint(self.cx, vm, ip, site, i.imm(), base, slot)) {
             requicken(
@@ -199,7 +199,7 @@ impl AccessorCall {
         i: &LaneInstruction,
         value: Value,
     ) -> Result<(Registers, Ip), Ip> {
-        r.set(i.a, value);
+        r.set(Register::from_raw(i.a), value);
         Ok((r, following(ip)))
     }
 

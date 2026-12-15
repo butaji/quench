@@ -10,15 +10,15 @@ pub(crate) struct EdgeReads<'a>(pub(crate) &'a Vm);
 
 impl Reads for EdgeReads<'_> {
     fn is_private_name(&self, atom: u32) -> bool {
-        self.0.is_private_name(atom)
+        self.0.is_private_name(quench_runtime::bytecode::Atom::from_raw(atom))
     }
 
     fn reads_function_info(&self, atom: u32) -> bool {
-        self.0.reads_function_info(atom)
+        self.0.reads_function_info(quench_runtime::bytecode::Atom::from_raw(atom))
     }
 
     fn length_atom(&self) -> u32 {
-        self.0.atom.length
+        self.0.atom.length.raw()
     }
 
     fn is_string(&self, value: u64) -> bool {

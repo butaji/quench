@@ -120,7 +120,7 @@ macro_rules! row_jump_body {
         // plain `instanceof` instance's, which runs the whole decision.
         if const { FLAG == FLAG_COMPARE_INSTANCEOF } {
             let payload = quench_runtime::bytecode::Operand::PAYLOAD_MASK;
-            let Some(holds) = unsafe { vm(cx) }.record_instanceof(r.get(i.b & payload), r.get(i.c & payload)) else {
+            let Some(holds) = unsafe { vm(cx) }.record_instanceof(r.get(Register::from_raw(i.b & payload)), r.get(Register::from_raw(i.c & payload))) else {
                 sibling!(plain_compare_jump::<BACKWARD>(slot_operator(INSTANCEOF_SLOT)).dispatch(), r, ip, view)
             };
             let negate = Operation::<u64, ()>::decode_generic(quench_runtime::staged::Fields::wide(LaneFields::<OP>(i))).is_some_and(|row| row.jumps_when_false());

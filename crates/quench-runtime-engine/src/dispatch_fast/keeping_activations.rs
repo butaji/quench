@@ -66,7 +66,7 @@ pub(super) fn activate_initializer_in_lane(
         cx,
         (r, ip),
         target,
-        ActivationArguments::Window(0),
+        ActivationArguments::Window(Register::from_raw(0)),
         (this, false),
         None,
     )
@@ -205,7 +205,7 @@ impl EntersCall<Concrete<Arenas>> for LaneKeepingCall<'_> {
         // new window or in a frame, outside it.
         let passed = match self.arguments {
             ActivationArguments::Window(base) => unsafe {
-                self.r.0.add(usize::from(base)).cast_const()
+                self.r.0.add(base.index()).cast_const()
             },
             ActivationArguments::Kept(values, _) => values,
         };
@@ -314,7 +314,7 @@ fn keeping_rest_array(
         let passed: &[Value] = match arguments {
             // SAFETY: the window holds `argc` registers of the caller.
             ActivationArguments::Window(base) => unsafe {
-                std::slice::from_raw_parts(r.0.add(usize::from(base)), plan.argc)
+                std::slice::from_raw_parts(r.0.add(base.index()), plan.argc)
             },
             // SAFETY: kept values hold `argc` values.
             ActivationArguments::Kept(values, _) => unsafe {

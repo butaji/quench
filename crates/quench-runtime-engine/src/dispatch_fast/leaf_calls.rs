@@ -49,7 +49,7 @@ pub(crate) unsafe fn lane_run_leaf<const LEAF: u8>(
     unsafe {
         let window = Registers(vm(cx).lane_stack.values.top());
         let passed =
-            r.0.add(usize::from(ImmediateLayout::call_window_base(i.imm())));
+            r.0.add(ImmediateLayout::call_window_base(i.imm()).index());
         lane_enter_leaf(
             cx,
             AdmittedWindow::of(target, passed, argc),

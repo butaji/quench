@@ -15,7 +15,7 @@ pub(crate) fn local_field_handler(cx: *mut LaneContext, i: &LaneInstruction) -> 
     // A function's `name` or `length` is prepared only by the general read; a string's or an array's
     // `length` is no function's.
     let lengthy = vm.heap_reads().is_string(local) || vm.array_length_value(local).is_some();
-    if vm.is_private_name(i.imm()) || (vm.reads_function_info(i.imm()) && !lengthy) {
+    if vm.is_private_name(Atom::from_raw(i.imm())) || (vm.reads_function_info(Atom::from_raw(i.imm())) && !lengthy) {
         return None;
     }
     let object = local.direct_object_index().is_some();

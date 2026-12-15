@@ -147,12 +147,12 @@ pub(super) unsafe fn constant_fields_value(
 pub(super) unsafe fn name_value_in_lane(
     cx: *mut LaneContext,
     read: NameRead,
-    atom: u32,
+    atom: Atom,
 ) -> Option<Value> {
     let vm = unsafe { vm(cx) };
     match read {
         NameRead::Native => {
-            let native = vm.native.intrinsics.get(atom as usize).copied().flatten()?;
+            let native = vm.native.intrinsics.get(atom.index()).copied().flatten()?;
             Some(vm.native_value(native))
         }
         NameRead::Intrinsic => vm.intrinsic_name_value(atom),
@@ -228,12 +228,11 @@ pub(super) fn concat_value_in_lane(
     window: RegisterWindow,
 ) -> Option<Value> {
     let vm = unsafe { vm(cx) };
-    let base = usize::from(window.base);
     // SAFETY: the context's program outlives the lane run.
     let value = vm.pure_string_concat(
         unsafe { &*(*cx).code },
         usize::from(window.count),
-        |_: &Vm, part: usize| r.get(Register::from_raw((base + part) as u16)),
+        |_: &Vm, part: usize| r.get(window.base.offset(part as u16)),
     )?;
     note_allocation(vm);
     Some(value)

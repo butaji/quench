@@ -104,10 +104,10 @@ fn array_callback_resumed(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneIn
     // SAFETY: the call's window is registers of the running function, which the native call copies
     // before anything can move them, or reads in place where nothing does (`call_native_admitted_in_lane`).
     let args = unsafe { call_window_in_lane(r, i) };
-    if let Some(resumed) = begin_array_iteration_in_lane(cx, ip, native, r.get(i.c), args) {
+    if let Some(resumed) = begin_array_iteration_in_lane(cx, ip, native, r.get(Register::from_raw(i.c)), args) {
         return resumed;
     }
-    let value = call_native_admitted_in_lane(cx, ip, native, callee, r.get(i.c), args);
+    let value = call_native_admitted_in_lane(cx, ip, native, callee, r.get(Register::from_raw(i.c)), args);
     native_complete_in_lane(cx, ip, i, value)
 }
 
@@ -118,7 +118,7 @@ miss_projection! {
     /// this lane (`Vm::native_callback_in_lane`). Any other callee takes `native_call_miss`.
     #[inline(never)]
     pub(super) fn call_array_callback_miss<>(cx, r, ip, i, view) chain [
-        let callee = r.get(i.b);
+        let callee = r.get(Register::from_raw(i.b));
         let Some(native) = array_callback_native(unsafe { vm(cx) }, callee), else sibling!(native_call_miss);
         resume array_callback_resumed(cx, r, ip, i, native, callee)
     ]
@@ -129,7 +129,7 @@ miss_projection! {
     /// call of Number arguments in place (`step_in_place_call_of` over `MathLane`). Any other callee or
     /// argument takes `native_call_miss`.
     pub(super) fn call_math_miss<>(cx, r, ip, i, view)
-        let callee = r.get(i.b);
+        let callee = r.get(Register::from_raw(i.b));
         let registers = r.0.expose_provenance() as u64;
         => MathLane::of(unsafe { vm(cx) }, callee, i).is_some_and(|mut body| {
             step_in_place_call_of(&mut read_stage(cx), &mut body, registers, callee.to_bits(), in_place_site(i), ()).is_some()
@@ -266,7 +266,7 @@ fn keeping_construct_resumed(cx: *mut LaneContext, r: Registers, ip: Ip, i: &Lan
 /// where the construction returns from its frame.
 fn finished_construction_resumed(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction, view: Carried, this: Value) -> Resumed {
     if !i.returns_from_frame() {
-        r.set(i.a, this);
+        r.set(Register::from_raw(i.a), this);
         return Resumed::At(r, following(ip), Carried::script_in(cx, view));
     }
     if let Some(resumed) = complete_activation_in_lane(cx, ip, this) {

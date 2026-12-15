@@ -242,7 +242,7 @@ fn forwarded_arguments_in_lane(
     (0..count)
         .map(|index| {
             if index < argc {
-                r.get(i.c + index as u16)
+                r.get(Register::from_raw(i.c + index as u16))
             } else {
                 Value::UNDEFINED
             }
@@ -273,11 +273,11 @@ pub(super) fn keeping_binding_in_lane<'a>(
     if !unsafe { hosts_script_calls_in_lane(cx) } {
         return Err(Some(exit(cx, LaneExit::At((ip) as usize))));
     }
-    let target = forwarding_target_in_lane(cx, r.get(i.b), i, slot).ok_or(None)?;
+    let target = forwarding_target_in_lane(cx, r.get(Register::from_raw(i.b)), i, slot).ok_or(None)?;
     if !target.forwards() {
         return Err(None);
     }
-    let this = call_this_in_lane(unsafe { vm(cx) }, target, r.get(i.c))
+    let this = call_this_in_lane(unsafe { vm(cx) }, target, r.get(Register::from_raw(i.c)))
         .ok_or_else(|| Some(exit(cx, LaneExit::At((ip) as usize))))?;
     Ok(forwarding_call(cx, (r, ip), i, target, this))
 }
@@ -295,7 +295,7 @@ fn forwarding_call<'a>(
     let window = ImmediateLayout::call_window_base(i.imm());
     if gathers_window(target) {
         // SAFETY: the call's window of `r` holds its `argc` values.
-        let passed = unsafe { r.0.add(usize::from(window)).cast_const() };
+        let passed = unsafe { r.0.add(window.index()).cast_const() };
         let argc = ImmediateLayout::argument_count(i.imm());
         return ForwardingCall::Window(LaneWindowCall::gathering(
             cx,

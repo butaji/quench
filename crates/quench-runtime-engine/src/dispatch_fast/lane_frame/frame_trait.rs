@@ -390,14 +390,14 @@ impl<const ACC: u8> EnvironmentFrame<Concrete<Arenas>> for LaneFrame<ACC> {
         _stage: &mut Concrete<Arenas>,
         destination: Register,
         receiver: Option<Register>,
-        atom: u32,
+        atom: Atom,
     ) -> Option<()> {
         self.frame_scoped_name(_stage, destination, receiver, atom)
     }
 
     /// The store of `value` to the `with` object the window's scope holds the name in (`ScopeReads::store`).
     #[inline(always)]
-    fn scoped_store(&mut self, _stage: &mut Concrete<Arenas>, atom: u32, value: u64) -> Option<()> {
+    fn scoped_store(&mut self, _stage: &mut Concrete<Arenas>, atom: Atom, value: u64) -> Option<()> {
         self.frame_scoped_store(_stage, atom, value)
     }
 

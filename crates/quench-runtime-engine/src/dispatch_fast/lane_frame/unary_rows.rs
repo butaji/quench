@@ -25,7 +25,7 @@ fn fixed_unary_step<const OP: u16, const OPERATOR: u8>(cx: *mut LaneContext, r: 
     }
     // A string part is its operand where its ToString is pure (`Vm::pure_string_part`); a Number operator's
     // leftover operand, the VM's pure unary.
-    let source = r.get(i.b);
+    let source = r.get(Register::from_raw(i.b));
     // SAFETY: the running lane's context, live for the row.
     let string_part = const {
         OPERATOR as u32 == quench_runtime::bytecode::UNARY_TO_STRING_PRIMITIVE
@@ -38,7 +38,7 @@ fn fixed_unary_step<const OP: u16, const OPERATOR: u8>(cx: *mut LaneContext, r: 
     };
     match value {
         Some(value) => {
-            r.set(i.a, value);
+            r.set(Register::from_raw(i.a), value);
             Some(Resumed::At(r, following(ip), Carried { acc: Slot::of(value), ..view }))
         }
         None => None,

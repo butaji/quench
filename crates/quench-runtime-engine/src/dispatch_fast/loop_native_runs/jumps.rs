@@ -24,7 +24,7 @@ pub(in crate::dispatch_fast) fn take_jump(
     ip: Ip,
     backward: bool,
     view: Carried,
-    commit: Option<(u16, Value)>,
+    commit: Option<(Register, Value)>,
 ) -> Resumed {
     let jump = unsafe { (*ip).jump() };
     // SAFETY: the view records the distance to a validated jump target.

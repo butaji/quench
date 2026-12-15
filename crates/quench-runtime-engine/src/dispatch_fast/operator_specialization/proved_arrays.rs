@@ -45,16 +45,16 @@ fn proved_row_of<const TYPED: bool>(kind: RowKind) -> Option<LaneRow> {
 #[inline(always)]
 pub(crate) unsafe fn proof_span(
     context: *mut u8,
-    register: u16,
+    register: Register,
     base: Value,
     writable: bool,
 ) -> Option<(std::ptr::NonNull<Value>, usize, u8)> {
     // SAFETY: the context's proofs are the running lane's, live for the run.
     let proofs = unsafe { &(*context.cast::<LaneContext>()).proofs };
-    if let Some(span) = proofs.span(register, base, writable) {
+    if let Some(span) = proofs.span(register.raw(), base, writable) {
         return Some(span);
     }
-    if proofs.declines(register, base) {
+    if proofs.declines(register.raw(), base) {
         return None;
     }
     // SAFETY: as above.
@@ -70,7 +70,7 @@ pub(crate) unsafe fn proof_span(
 #[inline(never)]
 unsafe fn proved_span(
     context: *mut u8,
-    register: u16,
+    register: Register,
     base: Value,
     writable: bool,
 ) -> Option<(std::ptr::NonNull<Value>, usize, u8)> {
@@ -78,10 +78,10 @@ unsafe fn proved_span(
     // SAFETY: the context's proofs and its VM are distinct, both live for the run.
     let (proofs, vm) = unsafe { (&mut (*cx).proofs, vm(cx)) };
     // A slot that proves `base` already proves no in-place store of it: nothing to prove again.
-    if proofs.holds(register, base) || !vm.prove_array_storage(proofs, register, base) {
+    if proofs.holds(register.raw(), base) || !vm.prove_array_storage(proofs, register.raw(), base) {
         return None;
     }
-    proofs.span(register, base, writable)
+    proofs.span(register.raw(), base, writable)
 }
 
 /// Gives each element read and store whose register base its innermost loop does not

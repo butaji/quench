@@ -20,7 +20,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
         _stage: &mut Concrete<Arenas>,
         destination: Register,
         receiver: Option<Register>,
-        atom: u32,
+        atom: Atom,
     ) -> Option<()> {
         let ScopeReads {
             context, ip, site, ..
@@ -44,7 +44,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
     pub(super) fn frame_scoped_store(
         &mut self,
         _stage: &mut Concrete<Arenas>,
-        atom: u32,
+        atom: Atom,
         value: u64,
     ) -> Option<()> {
         let ScopeReads { context, ip, .. } = self.scope?;

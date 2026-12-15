@@ -159,18 +159,18 @@ pub(super) fn own_bound_handlers() -> [LaneRow; OWN_FORMS.len() + OWN_FORMS.len(
 pub(super) fn memo_first_step(
     vm: &Vm,
     field: quench_runtime::vm::FieldCache,
-    base: u16,
+    base: Register,
     arguments: ReadArguments,
     this: Value,
     this_record: Option<&quench_runtime::tier_surface::Object>,
 ) -> Option<Value> {
     match this_record {
-        Some(record) if base == quench_runtime::bytecode::FieldBase::THIS.0 => {
+        Some(record) if base.raw() == quench_runtime::bytecode::FieldBase::THIS.0 => {
             vm.record_field_formed_hit_in(field, record)
         }
         _ => vm.record_field_formed_hit(
             field,
-            read_base_in_lane(quench_runtime::bytecode::FieldBase(base), arguments, this)?,
+            read_base_in_lane(super::memo_leaves::field_base(base), arguments, this)?,
         ),
     }
 }
@@ -299,7 +299,7 @@ fn run_memo_steps<const SHAPE: u8>(
             read,
         } if SHAPE & MEMO_FORWARD != 0 => {
             let base =
-                read_base_in_lane(quench_runtime::bytecode::FieldBase(*base), arguments, this)?;
+                read_base_in_lane(quench_runtime::bytecode::FieldBase(base.raw()), arguments, this)?;
             let receiver = vm.record_field_formed_hit(*field, base)?;
             let record = vm
                 .heap_reads()
@@ -372,7 +372,7 @@ pub(super) fn operation_in_place(
 ) -> Result<Value, Ip> {
     let operator = i.imm();
     if unary {
-        let operand = r.get(i.b);
+        let operand = r.get(Register::from_raw(i.b));
         return unwound_in_place(cx, ip, |vm, code| vm.unary(code, operator, operand));
     }
     let (Some(left), Some(right)) = (
@@ -416,12 +416,12 @@ pub(super) fn returning_field_first_kind<const LEAF: u8>(
     code: &ResidualProgram,
     i: &LaneInstruction,
 ) -> LaneRow {
-    if i.b != quench_runtime::bytecode::FieldBase::NESTED && vm.is_private_name(i.imm()) {
+    if i.b != quench_runtime::bytecode::FieldBase::NESTED && vm.is_private_name(Atom::from_raw(i.imm())) {
         return field_return_row::<LEAF>(RETURNING_FIELD_PRIVATE);
     }
-    if is_single_field_base(i.b) && !vm.reads_function_info(i.imm()) {
+    if is_single_field_base(FieldBase(i.b)) && !vm.reads_function_info(Atom::from_raw(i.imm())) {
         by_leaf!(LEAF, |L| single_base_handler(
-            i.b,
+            FieldBase(i.b),
             lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, returning_site(true, L), false),
             lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, returning_site(false, L), false),
             lane_row!(returning_row; quench_runtime::bytecode::FIELD_READ as u16, L, protocol_family::RETURN | (returning_code(RETURNING_FIELD, L) as u16))

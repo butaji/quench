@@ -34,7 +34,7 @@ pub(super) fn start_async_call_in_lane(
         return None;
     }
     let arguments = window_arguments(r, i);
-    let this = r.get(i.c);
+    let this = r.get(Register::from_raw(i.c));
     // SAFETY: `ip` is a record of the active view, which is the running function's.
     let call_pc = unsafe { record_pc(cx, ip) };
     let beside = park_async_caller_in_lane(vm, cx, call_pc);
@@ -50,7 +50,7 @@ pub(super) fn start_async_call_in_lane(
 /// The first register and the argument count of the call window `i` names.
 fn call_window(i: &LaneInstruction) -> (usize, usize) {
     (
-        usize::from(ImmediateLayout::call_window_base(i.imm())),
+        ImmediateLayout::call_window_base(i.imm()).index(),
         usize::from(ImmediateLayout::argument_count(i.imm())),
     )
 }
@@ -86,7 +86,7 @@ pub(super) fn async_call_resumed_in_lane(
         Ok(promise) => {
             // The activations may have become frames, whose registers the context now names.
             let r = unsafe { (*cx).registers };
-            r.set(i.a, promise);
+            r.set(Register::from_raw(i.a), promise);
             Resumed::At(r, following(ip), Carried::script(cx))
         }
         Err(error) => {

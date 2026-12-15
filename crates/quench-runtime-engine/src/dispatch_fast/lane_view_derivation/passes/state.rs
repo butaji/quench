@@ -14,7 +14,7 @@ pub(super) struct FunctionFacts<'a, 'live> {
     pub(super) plan: crate::compiled::admission::RecordPlan,
     pub(super) resolves_names: bool,
     pub(super) admits_returns: bool,
-    pub(super) memory_register: Option<u16>,
+    pub(super) memory_register: Option<quench_runtime::bytecode::Register>,
     pub(super) entered: InstructionSet,
     /// The program keys its tables by value (`KeyRule::TypedValue`): the row each record installs.
     pub(super) typed: bool,

@@ -28,7 +28,7 @@ impl<const ACC: u8> quench_runtime::staged::GlobalFrame<Concrete<Arenas>> for La
         &mut self,
         _stage: &mut Concrete<Arenas>,
         destination: Register,
-        atom: u32,
+        atom: Atom,
         _site: u16,
         _ty: Type,
         _proof: (),
@@ -50,7 +50,7 @@ impl<const ACC: u8> quench_runtime::staged::GlobalFrame<Concrete<Arenas>> for La
         &mut self,
         _stage: &mut Concrete<Arenas>,
         destination: Register,
-        atom: u32,
+        atom: Atom,
         _site: u16,
     ) -> Option<()> {
         let host = self.host?;

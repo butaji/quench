@@ -11,18 +11,15 @@ use super::*;
 pub(super) unsafe fn single_field_base_in_lane(
     cx: *mut LaneContext,
     r: Registers,
-    base: u16,
+    base: FieldBase,
 ) -> Option<Value> {
-    if quench_runtime::bytecode::FieldBase(base)
-        .local_index()
-        .is_some()
-    {
+    if base.local_index().is_some() {
         return None;
     }
-    if base == quench_runtime::bytecode::FieldBase::NESTED {
+    if base.0 == FieldBase::NESTED {
         return None;
     }
-    match quench_runtime::bytecode::FieldBase(base).register_index() {
+    match base.register_index() {
         Some(register) => Some(r.get(register)),
         None => unsafe { fixed_this_in_lane(cx, r) },
     }
@@ -65,15 +62,15 @@ pub(super) unsafe fn held_this_in_lane(_cx: *mut LaneContext, r: Registers) -> V
 pub(super) unsafe fn known_field_base_in_lane<const THIS: bool>(
     cx: *mut LaneContext,
     r: Registers,
-    base: u16,
+    base: FieldBase,
 ) -> Option<Value> {
     if THIS {
-        debug_assert_eq!(base, quench_runtime::bytecode::FieldBase::THIS.0);
+        debug_assert_eq!(base, FieldBase::THIS);
         // Every caller reads a cached object field of it, which declines `DELETED`.
         Some(unsafe { held_this_in_lane(cx, r) })
     } else {
-        debug_assert!(base < quench_runtime::bytecode::FieldBase::NESTED);
-        Some(r.get(base))
+        debug_assert!(base.0 < FieldBase::NESTED);
+        Some(r.get(base.register_index()?))
     }
 }
 
@@ -81,19 +78,14 @@ pub(super) unsafe fn known_field_base_in_lane<const THIS: bool>(
 /// one for `this` or the one for a register. A nested record, which names no single base,
 /// takes `nested`.
 pub(super) fn single_base_handler(
-    base: u16,
+    base: FieldBase,
     this: LaneRow,
     register: LaneRow,
     nested: LaneRow,
 ) -> LaneRow {
     match base {
-        base if base == quench_runtime::bytecode::FieldBase::THIS.0 => this,
-        base if quench_runtime::bytecode::FieldBase(base)
-            .register_index()
-            .is_some() =>
-        {
-            register
-        }
+        base if base == FieldBase::THIS => this,
+        base if base.register_index().is_some() => register,
         // A nested record names no single base, and a local base (`FieldBase::local`) is no
         // register the single-base handlers could read.
         _ => nested,
@@ -102,9 +94,6 @@ pub(super) fn single_base_handler(
 
 /// Whether a field record's base is one the single-base handlers read
 /// (`known_field_base_in_lane`): `this` or a register, not a nested chain or a local slot.
-pub(super) fn is_single_field_base(base: u16) -> bool {
-    base == quench_runtime::bytecode::FieldBase::THIS.0
-        || quench_runtime::bytecode::FieldBase(base)
-            .register_index()
-            .is_some()
+pub(super) fn is_single_field_base(base: FieldBase) -> bool {
+    base == FieldBase::THIS || base.register_index().is_some()
 }

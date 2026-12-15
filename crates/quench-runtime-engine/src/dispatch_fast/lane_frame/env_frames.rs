@@ -18,14 +18,14 @@ mod global_frame;
 pub(super) unsafe fn environment_of(
     cx: *mut LaneContext,
     store: Option<u16>,
-    window: u16,
+    window: Register,
 ) -> Option<(*mut usize, Value)> {
     let registers = unsafe { (*cx).registers };
     if !registers.env().is_deleted() {
         // A window's record of this row addresses a slot its environment holds, and its handler already
         // left for the general step where the function's `arguments` alias its parameters or the record
         // stores to its own name (`window_local_handler`): the window's storage answers every slot.
-        if window == 0 {
+        if window.raw() == 0 {
             return None;
         }
         // SAFETY: the running environment activation's window starts `window` registers into its file.
@@ -61,10 +61,10 @@ unsafe fn frame_environment_of(
 #[inline(always)]
 unsafe fn window_environment(
     registers: Registers,
-    window: u16,
+    window: Register,
 ) -> (*mut usize, Value) {
     unsafe {
-        let entries = registers.0.add(usize::from(window));
+        let entries = registers.0.add(window.index());
         (
             (*entries.add(usize::from(WINDOW_SLOTS))).to_bits()
                 as *mut usize,
@@ -337,7 +337,7 @@ pub(crate) unsafe fn window_slot_write(
 /// `cx` is the running lane's context.
 pub(super) unsafe fn environment_read(
     cx: *mut LaneContext,
-    window: u16,
+    window: Register,
 ) -> Option<*mut usize> {
     unsafe { environment_of(cx, None, window) }.map(|(storage, _)| storage)
 }
@@ -359,7 +359,7 @@ pub(super) unsafe fn environment_stage(cx: *mut LaneContext) -> Concrete<Arenas>
 pub(super) unsafe fn environment_write_storage(
     cx: *mut LaneContext,
     slot: u16,
-    window: u16,
+    window: Register,
 ) -> Option<*mut usize> {
     let (storage, environment) = unsafe { environment_of(cx, Some(slot), window) }?;
     // Storage a window holds in place takes no barrier; a made environment's does.

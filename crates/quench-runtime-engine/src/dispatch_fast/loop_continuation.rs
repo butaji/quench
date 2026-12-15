@@ -55,7 +55,7 @@ fn f64_sqrt_step<const ACC: u8>(r: Registers, ip: Ip, i: &LaneInstruction, view:
     let input = f64::from_bits(read::<ACC, ACC_B>(r, i.b, view).float_bits64());
     let root = quench_runtime::staged::math::float_unary(quench_runtime::staged::math::FloatUnary::Sqrt, input);
     let value = Value::from_float_bits64(root.to_bits());
-    r.set(i.a, value);
+    r.set(Register::from_raw(i.a), value);
     Resumed::At(r, following(ip), Carried { acc: Slot::of(value), ..view })
 }
 

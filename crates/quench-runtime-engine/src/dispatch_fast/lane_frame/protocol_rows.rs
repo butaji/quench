@@ -151,7 +151,7 @@ sharded_handler! { view_handler, protocol_row_shards, protocol_row_handler, [OP]
             };
             match step {
                 Step::Value(value) => {
-                    r.set(i.a, Value::from_bits(value));
+                    r.set(Register::from_raw(i.a), Value::from_bits(value));
                     next!(cx, r, following(ip), Carried::script_in(cx, view))
                 }
                 Step::Control(LaneControl::Edge(Edge::Following)) => next!(cx, r, following(ip), Carried::script_in(cx, view)),
@@ -183,7 +183,7 @@ sharded_handler! { view_handler, protocol_row_shards, protocol_row_handler, [OP]
         match step {
             Step::Value(value) => {
                 if const { !quench_runtime::staged::row_writes_result(LaneFields::<OP>::OPCODE) } {
-                    r.set(i.a, Value::from_bits(value));
+                    r.set(Register::from_raw(i.a), Value::from_bits(value));
                 }
                 next!(cx, r, following(ip), Carried::script_in(cx, view))
             }

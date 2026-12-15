@@ -116,7 +116,7 @@ pub(crate) fn resume_called_generator(
     i: &LaneInstruction,
     native: Native,
 ) -> Option<Resumed> {
-    let (method, generator) = (r.get(i.b), r.get(i.c));
+    let (method, generator) = (r.get(Register::from_raw(i.b)), r.get(Register::from_raw(i.c)));
     if native != Native::GeneratorNext
         || !quench_runtime::staged::call_iteration::resumes_at_site(i.a)
         || !unsafe { hosts_script_calls_in_lane(cx) }
@@ -160,7 +160,7 @@ pub(crate) fn start_called_generator(
     // SAFETY: the call's window is registers of the running function, copied before the
     // generator's frame takes them.
     let arguments = unsafe { call_window_in_lane(r, i) };
-    start_passed_generator(cx, ip, i, (callee, r.get(i.c)), arguments)
+    start_passed_generator(cx, ip, i, (callee, r.get(Register::from_raw(i.c))), arguments)
 }
 
 /// `start_called_generator` over the `passed` values with receiver `this`, which a forwarded or

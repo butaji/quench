@@ -160,7 +160,7 @@ in_place_rows!(
 /// The steady call of builtin row `ROW` at `ip` (`builtin_miss`): the native's value completes the call in
 /// place, the record after it continuing. `None` where the call declines, which `native_call_miss` takes.
 fn builtin_call_resumed<const ROW: u8>(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction) -> Option<Resumed> {
-    let receiver = r.get(i.c);
+    let receiver = r.get(Register::from_raw(i.c));
     let mut body = SteadyLane::<ROW> { cx, i, raised: None };
     let called = in_place_call(cx, r, i, ROW as usize, const { row_native(ROW) }, &mut body);
     let vm = unsafe { vm(cx) };
@@ -278,7 +278,7 @@ miss_projection! { @script
 /// then the record after it. `None` where the callee or case declines, which `native_call_miss` takes.
 fn lane_call_in_place_resumed<const ROW: u8>(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction) -> Option<Resumed> {
     // SAFETY: the context's program outlives the lane run.
-    let mut body = InPlaceLane::<ROW> { cx, code: unsafe { &*(*cx).code }, callee: r.get(i.b), count: usize::from(ImmediateLayout::argument_count(i.imm())) };
+    let mut body = InPlaceLane::<ROW> { cx, code: unsafe { &*(*cx).code }, callee: r.get(Register::from_raw(i.b)), count: usize::from(ImmediateLayout::argument_count(i.imm())) };
     if in_place_call(cx, r, i, const { in_place_slot(ROW) }, const { in_place_row_native(ROW) }, &mut body).is_none() {
         return None;
     }
@@ -315,7 +315,7 @@ fn in_place_call<B: quench_runtime::staged::call_native::InPlaceBody<Concrete<Ar
 ) -> Option<u64> {
     let vm = unsafe { vm(cx) };
     // A callee the slot does not hold yet is proved first, out of line (`prove_native_identity`).
-    let (callee, held) = (r.get(i.b), vm.lane_stack.resolved.native_identities.0[slot]);
+    let (callee, held) = (r.get(Register::from_raw(i.b)), vm.lane_stack.resolved.native_identities.0[slot]);
     let identity = if callee.to_bits() == held {
         held
     } else if prove_native_identity(vm, callee, slot, native) {

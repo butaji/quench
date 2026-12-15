@@ -242,6 +242,6 @@ impl Completion {
 /// values a forwarding activation or frame kept (`f.apply(this, arguments)`).
 #[derive(Clone, Copy)]
 pub(super) enum ActivationArguments {
-    Window(u16),
+    Window(Register),
     Kept(*const Value, usize),
 }

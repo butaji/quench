@@ -3,7 +3,7 @@
 fn field_read_slow_step<const OP: u16, const ACC: u8, const FLAG: u8>(r: Registers, ip: Ip, i: &LaneInstruction, view: Carried) -> Option<Resumed> {
     let script: *mut LaneContext = view.memory.bytes.cast();
     // The base: `this` for a `this` site, else the register the record names.
-    let receiver = if const { crate::dispatch_fast::own_site_this(FLAG) } { r.this() } else { r.get(i.b) };
+    let receiver = if const { crate::dispatch_fast::own_site_this(FLAG) } { r.this() } else { r.get(Register::from_raw(i.b)) };
     // A deleted `this` is no object for a private read; the general read takes it as before.
     if const { !crate::dispatch_fast::general_site(FLAG) } && receiver.is_deleted() {
         return None;
@@ -17,7 +17,7 @@ fn field_read_slow_step<const OP: u16, const ACC: u8, const FLAG: u8>(r: Registe
     };
     match read {
         Some(value) => {
-            r.set(i.a, value);
+            r.set(Register::from_raw(i.a), value);
             Some(Resumed::At(r, following(ip), Carried::script_in(script, view)))
         }
         // A general read its quick reads leave is the record's general step (`property_miss_of`'s
@@ -48,7 +48,7 @@ miss_projection! { @view
 /// which the instance's layout guard reads, so the instance retires (`store_miss!`) before it could store.
 #[inline(always)]
 fn typed_nil_store<const TYPED: bool>(r: Registers, i: &LaneInstruction) -> bool {
-    TYPED && r.get(i.a).is_undefined()
+    TYPED && r.get(Register::from_raw(i.a)).is_undefined()
 }
 
 /// Whether a `KeyRule::TypedValue` field store must fall back to the general step
@@ -65,7 +65,7 @@ fn typed_key_store_misses<const TYPED: bool>(
         if !TYPED {
             return false;
         }
-        let receiver = if this_store { r.this() } else { r.get(i.b) };
-        vm(script).typed_store_needs_general(receiver, i.imm(), r.get(i.a), is_add_site)
+        let receiver = if this_store { r.this() } else { r.get(Register::from_raw(i.b)) };
+        vm(script).typed_store_needs_general(receiver, i.imm(), r.get(Register::from_raw(i.a)), is_add_site)
     }
 }

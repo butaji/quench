@@ -450,17 +450,18 @@ fn seed_inlined_registers(
     let live = unsafe { &*(*cx).code }
         .register_root_masks(target.function)
         .expect("an inlined callee has its register roots (`inlining_region_in_lane`)");
-    for register in 0..frame.registers {
+    for offset in 0..frame.registers {
+        let register = Register::from_raw(offset);
         let bound = frame
             .bound
-            .get(usize::from(register))
+            .get(register.index())
             .copied()
             .flatten()
             .map(|source| r.get(source));
         // SAFETY: native code wrote back the registers live where it left.
         let held = || {
             live.is_live(callee_pc as usize, register)
-                .then(|| unsafe { entry.scratch_value(inlining, frame.base + register) })
+                .then(|| unsafe { entry.scratch_value(inlining, frame.base.offset(offset)) })
         };
         registers.set(register, bound.or_else(held).unwrap_or(Value::UNDEFINED));
     }

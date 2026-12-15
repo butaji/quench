@@ -160,10 +160,10 @@ fn steady_number<const ACC: u8, const OPERATOR: u8, const FORM: u8>(r: Registers
     let (left, right) = (Operand(i.b).payload(), Operand(i.c).payload());
     // A guarded pair of int32s runs the proven body here, its operands already decoded.
     let edge = quench_runtime::staged::FactEdge::at(quench_runtime::staged::EdgeEvent::Miss);
-    if const { form_facts(FORM).guarded } && (r.int(left, &edge).is_none() || r.int(right, &edge).is_none()) {
+    if const { form_facts(FORM).guarded } && (r.int(Register::from_raw(left), &edge).is_none() || r.int(Register::from_raw(right), &edge).is_none()) {
         return None;
     }
-    if const { form_facts(FORM).int32_constant && !form_facts(FORM).proven } && r.int(left, &edge).is_none() {
+    if const { form_facts(FORM).int32_constant && !form_facts(FORM).proven } && r.int(Register::from_raw(left), &edge).is_none() {
         return None;
     }
     let (left, right) = (Operand::new(OperandKind::Register, left), Operand::new(right_kind, right));

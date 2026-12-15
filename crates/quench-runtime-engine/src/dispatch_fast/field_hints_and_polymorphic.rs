@@ -228,7 +228,7 @@ pub(super) fn polymorphic_entry(cx: *mut LaneContext, ip: Ip, object: Value) -> 
 #[inline(always)]
 fn holds_arms(i: &LaneInstruction) -> bool {
     // SAFETY: the view writes `field` for every `GetField` record, the only records whose handlers read it.
-    unsafe { i.operand.field.shape } == ARMS_HINT
+    (unsafe { i.operand.field.shape }) == ARMS_HINT
 }
 
 /// The span of `LaneView::baked_arms` the record's mode names, while it holds arms.

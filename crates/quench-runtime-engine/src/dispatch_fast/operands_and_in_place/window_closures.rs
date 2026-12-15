@@ -12,7 +12,7 @@ pub(in crate::dispatch_fast) unsafe fn window_closure_into(
     r: Registers,
     _ip: Ip,
     function: u32,
-    registers: u16,
+    registers: Register,
 ) -> Option<Value> {
     if unsafe { (*cx).registers }.env().is_deleted() {
         return closure_value_of_in_lane(cx, function);
@@ -28,7 +28,7 @@ pub(in crate::dispatch_fast) fn window_closure_value_in_lane(
     cx: *mut LaneContext,
     r: Registers,
     function: u32,
-    registers: u16,
+    registers: Register,
 ) -> Option<Value> {
     let vm = unsafe { vm(cx) };
     // The innermost read where it is: a plain header's eval record is its side record's
@@ -119,7 +119,7 @@ unsafe fn activation_window(
     vm: &mut Vm,
     cx: *mut LaneContext,
     r: Registers,
-    registers: u16,
+    registers: Register,
     activation: ActivationView,
     code: &ResidualProgram,
     parent: Value,
@@ -130,7 +130,7 @@ unsafe fn activation_window(
         window_environment(
             vm,
             code,
-            r.0.add(usize::from(registers)),
+            r.0.add(registers.index()),
             owner,
             parent,
             (*cx).program,

@@ -273,7 +273,7 @@ fn int_pair_steady_step<const OP: u16>(cx: *mut LaneContext, r: Registers, ip: I
         std::hint::assert_unchecked(i.a <= quench_runtime::bytecode::REGISTER_MASK);
     }
     let edge = quench_runtime::staged::FactEdge::at(quench_runtime::staged::EdgeEvent::Miss);
-    if r.int(i.b, &edge).is_none() || r.int(i.c, &edge).is_none() {
+    if r.int(Register::from_raw(i.b), &edge).is_none() || r.int(Register::from_raw(i.c), &edge).is_none() {
         return None;
     }
     let fields = LaneFields::<OP, FLAG_REGISTERS>(i);
@@ -292,7 +292,7 @@ fn int_pair_steady_step<const OP: u16>(cx: *mut LaneContext, r: Registers, ip: I
     match step {
         Step::Value(value) => {
             if const { !quench_runtime::staged::row_writes_result(LaneFields::<OP, FLAG_REGISTERS>::OPCODE) } {
-                r.set(i.a, Value::from_bits(value));
+                r.set(Register::from_raw(i.a), Value::from_bits(value));
             }
             Some(Resumed::At(r, following(ip), Carried { acc: Slot::of(Value::from_bits(value)), ..view }))
         }

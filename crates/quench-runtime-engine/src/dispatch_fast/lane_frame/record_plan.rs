@@ -76,7 +76,7 @@ impl RecordPlan {
 
     /// The private name's read of the record (`FieldPlan::Private`), whose atom the lookup names.
     #[inline(always)]
-    pub(crate) fn private(atom: u32) -> Self {
+    pub(crate) fn private(atom: Atom) -> Self {
         Self::host_read(quench_runtime::staged::property::FieldPlan::Private { atom })
     }
 }

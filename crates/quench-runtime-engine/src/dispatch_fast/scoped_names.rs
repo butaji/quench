@@ -40,7 +40,7 @@ pub(crate) fn window_scope(
     let body = code.function(activation.function() as usize);
     // SAFETY: the activation's window follows its registers (`activate_environment_in_lane`).
     let entries = unsafe { r.0.add(usize::from(body.registers)) };
-    let (env, captured) = capture_environment(r, body.registers);
+    let (env, captured) = capture_environment(r, Register::from_raw(body.registers));
     Some(WindowScope {
         function: activation.function(),
         program: unsafe { (*cx).program },
@@ -59,8 +59,8 @@ pub(crate) fn window_scope(
 
 /// The environment an environment window's captures read from, and whether it is the window's own (made
 /// when a closure captured its locals) rather than its closure's: registers `r` of a function of `registers`.
-fn capture_environment(r: Registers, registers: u16) -> (Value, bool) {
-    let own = r.get(registers + WINDOW_ENVIRONMENT);
+fn capture_environment(r: Registers, registers: Register) -> (Value, bool) {
+    let own = r.get(registers.offset(WINDOW_ENVIRONMENT));
     match own.is_deleted() {
         false => (own, true),
         true => (r.env(), false),
@@ -82,9 +82,11 @@ pub(crate) fn running_environment(cx: *mut LaneContext) -> (Value, bool) {
         // SAFETY: the context's program outlives the lane run.
         Some(_) => capture_environment(
             r,
-            unsafe { &*(*cx).code }
-                .function(activation.function() as usize)
-                .registers,
+            Register::from_raw(
+                unsafe { &*(*cx).code }
+                    .function(activation.function() as usize)
+                    .registers,
+            ),
         ),
         None => (r.env(), false),
     }
@@ -225,7 +227,7 @@ fn window_closure_environment(
     code: &ResidualProgram,
     cx: *mut LaneContext,
     r: Registers,
-    registers: u16,
+    registers: Register,
     scope: &mut WindowScope,
 ) -> Value {
     let bindings = scope.record_bindings_mut().map(std::mem::take);
@@ -235,7 +237,7 @@ fn window_closure_environment(
         window_environment(
             vm,
             code,
-            r.0.add(usize::from(registers)),
+            r.0.add(registers.index()),
             scope.function,
             (*cx).registers.env(),
             scope.program,
@@ -275,7 +277,7 @@ fn scoped_closure_value(
     r: Registers,
     ip: Ip,
     function: u32,
-    registers: u16,
+    registers: Register,
 ) -> Option<Value> {
     let mut scope = window_scope(cx, r, ip, true)?;
     let vm = unsafe { vm(cx) };
@@ -297,7 +299,7 @@ pub(crate) unsafe fn scoped_name_into(
     cx: *mut LaneContext,
     r: Registers,
     ip: Ip,
-    atom: u32,
+    atom: Atom,
     destination: Register,
     receiver: Option<Register>,
     site: u16,
@@ -320,7 +322,7 @@ pub(crate) unsafe fn scoped_store_into(
     cx: *mut LaneContext,
     r: Registers,
     ip: Ip,
-    atom: u32,
+    atom: Atom,
     value: u64,
 ) -> bool {
     let vm = unsafe { vm(cx) };
@@ -373,7 +375,7 @@ pub(crate) unsafe fn scoped_closure_into(
     r: Registers,
     ip: Ip,
     function: u32,
-    window: u16,
+    window: Register,
 ) -> Option<Value> {
     if unsafe { (*cx).registers }.env().is_deleted() {
         return closure_value_of_in_lane(cx, function);

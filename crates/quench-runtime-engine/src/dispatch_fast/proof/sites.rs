@@ -92,7 +92,7 @@ pub(crate) fn prove_field_miss_row(
 /// The table row a by-name load's resolution takes (`name_table_row`).
 pub(crate) fn prove_name_table(
     cx: *mut LaneContext,
-    atom: u32,
+    atom: Atom,
     load: quench_runtime::staged::NameLoad,
 ) -> Option<(LaneRow, Proven<Found<NameTable>>)> {
     let row = name_table_row(crate::dispatch_fast::script_call_rows::name_resolution(cx, atom), load);
@@ -113,7 +113,7 @@ pub(crate) fn prove_window_scope(cx: *mut LaneContext) -> Option<Proven<Found<Wi
 /// A declared name's binding index, which the global lexical bindings never move.
 pub(crate) fn prove_declared_binding(
     vm: &Vm,
-    atom: u32,
+    atom: Atom,
 ) -> Option<(u16, Proven<Found<DeclaredBindingTable>>)> {
     let index = u16::try_from(vm.realm.binding_index(atom)?).ok().filter(|&index| index != NO_CALL_LINK);
     prove_found(atom, index)

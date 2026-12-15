@@ -36,7 +36,7 @@ pub(super) struct Scan<'a, 'live> {
     pub(super) live: &'a dyn Fn() -> Option<
         &'live std::rc::Rc<quench_runtime::compile::liveness::RegisterMasks>,
     >,
-    pub(super) memory_register: Option<u16>,
+    pub(super) memory_register: Option<quench_runtime::bytecode::Register>,
     pub(super) entries: &'a InstructionSet,
     pub(super) wasm: bool,
     pub(super) resolves_names: bool,
@@ -75,11 +75,11 @@ fn scan_record<'live>(
     let instruction = scan.decoded[pc];
     let op = instruction.op();
     let binds_memory = quench_runtime::staged::wasm_instance_binding(op)
-        && Some(instruction.a()) == scan.memory_register;
+        && Some(quench_runtime::bytecode::Register::from_raw(instruction.a())) == scan.memory_register;
     let operand = operand_of(scan, pc, instruction, binds_memory);
     let carried = carried_accumulator(producer, scan.entries, pc);
     let acc = carried.map_or(ACC_NONE, |register| {
-        accumulator_field(instruction, register)
+        accumulator_field(instruction, quench_runtime::bytecode::Register::from_raw(register))
     });
     let has_operand = operand.is_some();
     let selected = selected_handler(scan, pc, instruction, binds_memory, has_operand, acc);
@@ -166,7 +166,7 @@ fn operand_of(
     let memory_access =
         MemoryLoad::from_direct_op(op).is_some() || MemoryStore::from_direct_op(op).is_some();
     let keeps_view = if memory_access {
-        Some(instruction.b()) == memory_register
+        Some(quench_runtime::bytecode::Register::from_raw(instruction.b())) == memory_register
     } else {
         binds_memory
             || memory_register.is_none_or(|register| !writes_in_lane(instruction, register))

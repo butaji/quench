@@ -143,7 +143,7 @@ fn names_frame<const OP: u16, const ACC: u8, const FLAG: u8>(
     let heap: *const Vm = unsafe { vm(cx) };
     let is_arg_get = const { OP == quench_runtime::bytecode::index::ARGUMENT_GET };
     let kept = if is_arg_get { i.c } else { 0 };
-    let window = quench_runtime::staged::window_base(i.imm());
+    let window = Register::from_raw(quench_runtime::staged::window_base(i.imm()));
     LaneFrame::<ACC> {
         heap: Some(heap),
         arguments: Some((cx, FLAG)),
@@ -184,7 +184,7 @@ fn clone_window_of<const OP: u16>(
     if const { OP == quench_runtime::bytecode::index::CLONE_ENV } {
         Some(EnvironmentClones {
             context: cx,
-            window: (i.imm() >> super::super::ENVIRONMENT_WINDOW_SHIFT) as u16,
+            window: Register::from_raw((i.imm() >> super::super::ENVIRONMENT_WINDOW_SHIFT) as u16),
         })
     } else {
         None

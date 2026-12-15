@@ -67,7 +67,7 @@ miss_projection! {
     /// lane, as the branching rows decide theirs; a pair it leaves (a relation that converts)
     /// takes the general step.
     pub(super) fn returning_relation_miss<OP: u32, LEAF: u8>(cx, r, ip, i, view)
-        => let Some(holds) = unsafe { vm(cx) }.relation_without_guest(OP, r.get(i.b), i.constant()).map(|holds| if holds { Value::TRUE } else { Value::FALSE }), return LEAF
+        => let Some(holds) = unsafe { vm(cx) }.relation_without_guest(OP, r.get(Register::from_raw(i.b)), i.constant()).map(|holds| if holds { Value::TRUE } else { Value::FALSE }), return LEAF
 }
 
 miss_projection! {
@@ -89,11 +89,11 @@ pub(crate) fn returning_field_row<const LEAF: u8>(cx: *mut LaneContext, r: Regis
     let code = unsafe { &*(*cx).code };
     // The single-entry tiers read the object records alone; a receiver in a heap cell
     // keeps the general cached read.
-    let cell_receiver = unsafe { single_field_base_in_lane(cx, r, i.b) }
+    let cell_receiver = unsafe { single_field_base_in_lane(cx, r, FieldBase(i.b)) }
         .is_some_and(|object| object.direct_object_index().is_none());
     let kind = returning_kind(
         field_site_tier_in_lane(unsafe { vm(cx) }, code, i),
-        is_single_field_base(i.b),
+        is_single_field_base(FieldBase(i.b)),
         cell_receiver,
     )?;
     Some(field_return_row::<LEAF>(kind))
@@ -107,7 +107,7 @@ fn returning_field_miss_resumed<const LEAF: u8>(cx: *mut LaneContext, r: Registe
     let code = unsafe { &*(*cx).code };
     // The row's own hint is stale: the primary own entry answers as the single-entry kind did,
     // and a direct object's hit rebinds the hint the row reads.
-    if let Some(object) = unsafe { single_field_base_in_lane(cx, r, i.b) } {
+    if let Some(object) = unsafe { single_field_base_in_lane(cx, r, FieldBase(i.b)) } {
         let vm = unsafe { vm(cx) };
         if let Some(value) = vm.primary_own_field_hit(code, object, i.c) {
             if object.direct_object_index().is_some() {

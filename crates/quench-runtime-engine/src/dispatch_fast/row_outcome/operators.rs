@@ -44,7 +44,7 @@ fn guarded_outcome<const OP: u16, const ACC: u8, const OPERATOR: u8>(r: Register
         (Operand(i.b).register_index().unwrap_unchecked(), Operand(i.c).register_index().unwrap_unchecked())
     };
     let edge = FactEdge::at(EdgeEvent::Miss);
-    if r.int(left, &edge).is_some() && r.int(right, &edge).is_some() {
+    if r.int(Register::from_raw(left), &edge).is_some() && r.int(Register::from_raw(right), &edge).is_some() {
         return RowOutcome::Sibling(lane_row!(operator_row::<OP, ACC, OPERATOR, OPERANDS_PROVEN>; OP, ACC, OPERATOR, OPERANDS_PROVEN));
     }
     let general = lane_row!(operator_row::<OP, ACC, OPERATOR, OPERANDS_REGISTERS>; OP, ACC, OPERATOR, OPERANDS_REGISTERS);

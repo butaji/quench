@@ -30,15 +30,11 @@ fn forward_memo_read(
     let inner_read = unsafe { LeafRead::of(&inner) }?;
     let leaf = MemoLeaf::of(vm, code, inner_read)?;
     let (field, method_field) = (hit_entry(vm, forward.field), hit_entry(vm, forward.method));
-    let base = read_base_in_lane(
-        quench_runtime::bytecode::FieldBase(forward.base),
-        arguments,
-        this,
-    );
+    let base = read_base_in_lane(forward.base, arguments, this);
     let receiver = base.and_then(|base| vm.record_field_entry_hit(field, base));
     let read = method_leaf(vm, target, &inner, receiver, leaf, arguments);
     Some(MemoRead::Forward {
-        base: forward.base,
+        base: crate::dispatch_fast::memo_leaves::memo_base(forward.base),
         field: base.map_or(field, |base| vm.formed_entry(field, base)),
         method_field: receiver.map_or(method_field, |receiver| {
             vm.formed_entry(method_field, receiver)

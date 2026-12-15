@@ -117,7 +117,7 @@ impl CallbackTrampoline {
 /// The native's caller's registers restored and the callback's value its completion, leaving the lane at its call.
 fn callback_trampoline_step(cx: *mut LaneContext, r: Registers, i: &LaneInstruction) -> Resumed {
     let vm = unsafe { vm(cx) };
-    let value = r.get(i.a);
+    let value = r.get(Register::from_raw(i.a));
     let stack = &mut vm.lane_stack;
     let (call, caller_registers) = (stack.callback_return.call.get(), stack.callback_return.caller_registers.get());
     // SAFETY: the running lane's context, which nothing else accesses.

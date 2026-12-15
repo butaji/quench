@@ -35,6 +35,7 @@ use crate::compiled::tier_policy::Tiers;
 use crate::compiled::{CALLEE_ACTIVATION_PENDING, NO_PENDING_ACTIVATIONS};
 use crate::compiled::LaneExit;
 use crate::engine_prelude::*;
+use quench_runtime::bytecode::{Atom, FieldBase, Register};
 use quench_runtime::bytecode::{
     FieldLayout, FieldStore, Function, ImmediateLayout, ImmediateRole, InstructionField,
     RegisterList, StoreReceiver, Traits, WideInstruction,

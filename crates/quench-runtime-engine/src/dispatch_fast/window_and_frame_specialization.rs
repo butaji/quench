@@ -7,11 +7,11 @@ use crate::dispatch_fast::rewrite;
 
 /// An environment-window record's own immediate and the window's register count.
 #[inline(always)]
-pub(super) fn environment_window_fields(i: &LaneInstruction) -> (usize, u16) {
+pub(super) fn environment_window_fields(i: &LaneInstruction) -> (usize, Register) {
     let imm = i.imm();
     (
         usize::from(quench_runtime::staged::window_slot(imm)),
-        quench_runtime::staged::window_base(imm),
+        Register::from_raw(quench_runtime::staged::window_base(imm)),
     )
 }
 
@@ -379,10 +379,10 @@ pub(super) fn closes_loop(decoded: &[WideInstruction], exits: &BitSet) -> bool {
 /// The register field of `instruction` that reads `register`, as an
 /// accumulator position; `ACC_NONE` when no register field reads it, or more
 /// than one does. A register pair's first register is the last resort.
-pub(super) fn accumulator_field(instruction: WideInstruction, register: u16) -> u8 {
+pub(super) fn accumulator_field(instruction: WideInstruction, register: Register) -> u8 {
     let mut fields = InstructionField::ALL.iter().copied().filter(|&field| {
         instruction.op().field_layout(field).reads_register()
-            && instruction.field_value(field) == register
+            && instruction.field_value(field) == register.raw()
     });
     match (fields.next(), fields.next()) {
         (Some(field), None) => field.accumulator(),

@@ -24,10 +24,10 @@ script_handler! {
         let Some(new_target) = caller.script().map(|script| script.callee) else {
             return exit(cx, LaneExit::At(ip as usize));
         };
-        let parent = r.get(i.b);
+        let parent = r.get(Register::from_raw(i.b));
         let listed;
         let (arguments, argc) = if ImmediateLayout::construct_array_arguments(i.imm()) {
-            let Some(values) = vm.dense_super_arguments(r.get(i.c)) else {
+            let Some(values) = vm.dense_super_arguments(r.get(Register::from_raw(i.c))) else {
                 return exit(cx, LaneExit::At(ip as usize));
             };
             listed = values;
@@ -37,7 +37,7 @@ script_handler! {
             };
             (ActivationArguments::Kept(values.as_ptr(), values.len()), argc)
         } else {
-            (ActivationArguments::Window(i.c), ImmediateLayout::argument_count(i.imm()))
+            (ActivationArguments::Window(Register::from_raw(i.c)), ImmediateLayout::argument_count(i.imm()))
         };
         let Some(target) = super_parent_in_lane(cx, vm, parent, argc) else {
             return exit(cx, LaneExit::At(ip as usize));
@@ -59,14 +59,14 @@ script_handler! {
     #[inline(never)]
     pub(crate) fn derived_construct_miss<>(cx, r, ip, i, view) {
         let vm = unsafe { vm(cx) };
-        let callee = r.get(i.b);
+        let callee = r.get(Register::from_raw(i.b));
         // A chain whose plan finishes the construction (`super_construction`), as the lane's miss takes it first.
         if let Some(this) = super_construction(cx, r, i, callee) {
             note_allocation(vm);
             if i.returns_from_frame() {
                 resume!(cx, return_constructed_in_lane(cx, ip, this))
             }
-            r.set(i.a, this);
+            r.set(Register::from_raw(i.a), this);
             next!(cx, r, following(ip), Carried::script_in(cx, view))
         }
         let Some(target) = derived_target_in_lane(cx, vm, callee, i) else {
@@ -77,7 +77,7 @@ script_handler! {
             r,
             ip,
             &target,
-            ActivationArguments::Window(i.c),
+            ActivationArguments::Window(Register::from_raw(i.c)),
             Value::DELETED,
             true,
             None,

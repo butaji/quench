@@ -72,8 +72,8 @@ view_handler! {
         // A private read of a class evaluated once answers in the row from the record's hint
         // (`Vm::hinted_private_field`), which the slow row's hit leaves (`hinting_private_field`).
         if property && const { crate::dispatch_fast::private_field_site(FLAG) }
-            && let Some(value) = unsafe { vm(view.memory.bytes.cast::<LaneContext>()) }.hinted_private_field(i.field_hint(), if const { crate::dispatch_fast::own_site_this(FLAG) } { r.this() } else { r.get(i.b) }, i.imm()) {
-            r.set(i.a, value);
+            && let Some(value) = unsafe { vm(view.memory.bytes.cast::<LaneContext>()) }.hinted_private_field(i.field_hint(), if const { crate::dispatch_fast::own_site_this(FLAG) } { r.this() } else { r.get(Register::from_raw(i.b)) }, i.imm()) {
+            r.set(Register::from_raw(i.a), value);
             next!(view.memory.bytes.cast::<LaneContext>(), r, following(ip), Carried::script_in(view.memory.bytes.cast::<LaneContext>(), view))
         }
         if property && const { crate::dispatch_fast::private_field_site(FLAG) || crate::dispatch_fast::general_site(FLAG) } {
@@ -82,7 +82,7 @@ view_handler! {
         if property && const { crate::dispatch_fast::cached_field_site(FLAG) } {
             let script: *mut LaneContext = view.memory.bytes.cast();
             // The base: `this` for a `this` site, else the register the record names.
-            let receiver = if const { crate::dispatch_fast::own_site_this(FLAG) } { r.this() } else { r.get(i.b) };
+            let receiver = if const { crate::dispatch_fast::own_site_this(FLAG) } { r.this() } else { r.get(Register::from_raw(i.b)) };
             // A deleted `this` is no object for a cached read; the general read takes it as before.
             if receiver.is_deleted() { property_miss!() }
             // SAFETY: the context's program outlives the lane run.
@@ -90,7 +90,7 @@ view_handler! {
             let read = LaneFrame::<ACC>::cached_read(script, code, receiver, i.imm(), i.c, 0);
             match read {
                 Some(value) => {
-                    r.set(i.a, value);
+                    r.set(Register::from_raw(i.a), value);
                     next!(script, r, following(ip), Carried::script_in(script, view))
                 }
                 None => property_miss!(),
@@ -209,7 +209,7 @@ view_handler! {
             } else if const { crate::dispatch_fast::private_field_site(FLAG) } {
                 // A private name's field of the record, under the brand its site names (`FieldPlan::Private`).
                 if const { crate::dispatch_fast::own_site_this(FLAG) } { frame.this = r.this(); }
-                frame.plan = Some(RecordPlan::private(i.imm()));
+                frame.plan = Some(RecordPlan::private(Atom::from_raw(i.imm())));
             } else if const { crate::dispatch_fast::cached_field_site(FLAG) } {
                 // The cached read of the site's atom, which the VM answers (`FieldPlan::Host`).
                 if const { crate::dispatch_fast::own_site_this(FLAG) } { frame.this = r.this(); }
@@ -323,7 +323,7 @@ view_handler! {
         let notes = const { crate::dispatch_fast::operand_feedback::notes_number_operands(LaneFields::<OP, FLAG>::OPCODE) };
         // A `FLAG_REGISTERS` record's operands are two registers, read without the operand-kind decode.
         let operands = if notes && FLAG == FLAG_REGISTERS {
-            (r.get(i.b & quench_runtime::bytecode::Operand::PAYLOAD_MASK), r.get(i.c & quench_runtime::bytecode::Operand::PAYLOAD_MASK))
+            (r.get(Register::from_raw(i.b & quench_runtime::bytecode::Operand::PAYLOAD_MASK)), r.get(Register::from_raw(i.c & quench_runtime::bytecode::Operand::PAYLOAD_MASK)))
         } else if notes { crate::dispatch_fast::operand_feedback::row_operands(cx, r, i) } else { (Value::integer(0), Value::integer(0)) };
         // Number arithmetic notes on its binary64 path itself (`observe_operands`), so its int32 result
         // tests nothing after the step; any other arithmetic row notes the pair its step completed.
@@ -340,7 +340,7 @@ view_handler! {
         // (`note_element`); a store's value is its `a` register, which its step leaves in place.
         if const { element_row(LaneFields::<OP, FLAG>::OPCODE) } && let Step::Value(value) = step {
             let element = if const { crate::dispatch_fast::typed_site_kind(FLAG).is_some() } { OperandKinds::TYPED } else { OperandKinds::DENSE };
-            let moved = if const { quench_runtime::staged::element_read_family(LaneFields::<OP, FLAG>::OPCODE) } { Value::from_bits(value) } else { r.get(i.a) };
+            let moved = if const { quench_runtime::staged::element_read_family(LaneFields::<OP, FLAG>::OPCODE) } { Value::from_bits(value) } else { r.get(Register::from_raw(i.a)) };
             // SAFETY: the record is this element record of the running view.
             unsafe { crate::dispatch_fast::operand_feedback::note_element(cx, ip, element, moved) };
         }
@@ -370,7 +370,7 @@ view_handler! {
                     r.set(quench_runtime::bytecode::Register::from_raw(i.a & quench_runtime::bytecode::REGISTER_MASK), value);
                     next!(script, r, following(ip), Carried::script_in(script, view))
                 }
-                r.set(i.a, value);
+                r.set(Register::from_raw(i.a), value);
                 if const { crate::dispatch_fast::math_site(FLAG) } {
                     let resume = crate::dispatch_fast::native_calls::math_row_resume::<_, FLAG>(&mut frame, &mut stage, r, ip, value.to_bits());
                     next!(script, r, resume, Carried::script_in(script, view))
@@ -387,7 +387,7 @@ view_handler! {
             }
             Step::Value(value) => {
                 if const { !quench_runtime::staged::row_writes_result(LaneFields::<OP, FLAG>::OPCODE) } {
-                    r.set(i.a, Value::from_bits(value));
+                    r.set(Register::from_raw(i.a), Value::from_bits(value));
                 }
                 if const { row_produces(LaneFields::<OP, FLAG>::OPCODE) } {
                     next!(cx, r, following(ip), Carried { acc: Slot::of(Value::from_bits(value)), ..view })
