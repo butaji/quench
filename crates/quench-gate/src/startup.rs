@@ -32,8 +32,6 @@ use crate::ratchet::DEBT_WRITE;
 use crate::{
     build::NODE,
     config::Config,
-    ir::Ir,
-    ir_budget::callgrind::total_of,
     ledger::{LedgerMode, header},
     process,
     step::Verdict,
