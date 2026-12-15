@@ -241,7 +241,7 @@ macro_rules! opcodes {
 
             /// Whether the opcode's row may write a record of the heap (its effect class).
             #[inline(always)] pub const fn writes_heap(self) -> bool {
-                self.effect().contains(Effects::WRITES_HEAP)
+                self.effect().writes_heap()
             }
 
             #[inline(always)] pub const fn immediate_layout(self) -> ImmediateLayout {
@@ -360,7 +360,7 @@ pub mod unfold;
 pub use this_reads::activation_reads_this;
 mod written_once;
 
-pub(crate) use quench_rows::Effects;
+pub(crate) use crate::staged::effects::Effects;
 #[path = "bytecode/layouts.rs"]
 mod layouts;
 pub use layouts::*;

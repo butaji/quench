@@ -6,7 +6,7 @@
 use super::Op;
 use super::opcode_rows::READ_THROW;
 use crate::vm::operations::{binary_operator, unary_operator};
-use quench_rows::Effects;
+use super::Effects;
 use quench_rows::cost::CostKind;
 
 /// A family of rows: the opcode they run, the effects they have, the cost kind that prices one of them, and the
@@ -38,7 +38,7 @@ macro_rules! row_family {
 }
 
 /// The effects of every row that reads a value which may need guest code to coerce, and allocates its result.
-const VALUE_EFFECTS: Effects = READ_THROW.union(Effects::ALLOCATES);
+const VALUE_EFFECTS: Effects = READ_THROW.union(Effects::MAY_ALLOC);
 
 row_family! {
     BINARY_ARITHMETIC: Binary, effects VALUE_EFFECTS, cost InterpPerBytecode, oracle fn(f64, f64) -> f64;
@@ -82,7 +82,7 @@ row_family! {
 
 /// Whether two effect sets are the same set.
 const fn same_effects(left: Effects, right: Effects) -> bool {
-    left.contains(right) && right.contains(left)
+    left.includes(right) && right.includes(left)
 }
 
 /// Whether no operator code is covered twice: a code's oracle is one entry of its family.

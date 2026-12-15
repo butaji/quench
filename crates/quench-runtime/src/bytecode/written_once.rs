@@ -14,7 +14,6 @@
 // Read through `Vm::root_slot_written_once`, whose caller is the u-jit's root constant fold
 // (`FactTables::root_constants`); the interpreter's root-constant load is not part of it.
 
-use quench_rows::Effects;
 use super::{Function, ImmediateRole, Op, ResidualProgram, WideInstruction, may_repeat};
 use crate::bitset::BitSet;
 

@@ -11,7 +11,6 @@
 #[path = "abstract_stage/operate.rs"]
 mod operate;
 
-use super::effects::Effects;
 use super::abstract_word::{AbstractCond, AbstractWord};
 use super::region::Access;
 use super::{ArenaStage, LoadCell, Resolve, Stage, StoreCell, Table};
@@ -184,7 +183,7 @@ impl Abstract {
         let all = effects.may_call_js() || effects.writes_set().contains(super::region::Region::Cells);
         if all {
             self.escape_to(Escape::All);
-        } else if effects.contains(Effects::WRITES_HEAP) {
+        } else if effects.writes_heap() {
             self.escape_to(Escape::Records);
         }
     }

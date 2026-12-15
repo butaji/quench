@@ -7,7 +7,7 @@ macro_rules! layout_result_accessors {
             pub(crate) fn effect(self) -> Effects {
                 let mut effect = self.op().effect();
                 if self.writes_current_this() {
-                    effect = effect.union(crate::staged::effects::HEAP_WRITE);
+                    effect = effect.union(Effects::HEAP_WRITE);
                 }
                 if self.returns_from_frame() {
                     effect = effect.union(Effects::CONTROL);

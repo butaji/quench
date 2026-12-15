@@ -311,12 +311,12 @@ const _:
 fn quench_engine_fn_retire_read_memos(memos: &mut Vec<quench_runtime::vm::engine_types::ReadMemo>) {
     crate::dispatch_fast::retire_read_memos(memos)
 }
-const _: fn(&mut Vec<quench_runtime::vm::engine_types::ReadMemo>) = quench_engine_fn_retire_read_memos;
+const _: quench_runtime::vm::engine_calls::signatures::quench_engine_fn_retire_read_memos = quench_engine_fn_retire_read_memos;
 #[unsafe(no_mangle)]
 fn quench_engine_fn_retire_linked_calls(calls: &mut Vec<quench_runtime::vm::engine_types::LinkedCall>) {
     crate::dispatch_fast::retire_linked_calls(calls)
 }
-const _: quench_runtime::vm::engine_calls::signatures::QuenchEngineFnRetireLinkedCalls =
+const _: quench_runtime::vm::engine_calls::signatures::quench_engine_fn_retire_linked_calls =
     quench_engine_fn_retire_linked_calls;
 #[unsafe(no_mangle)]
 fn quench_engine_fn_names_dead_callee(

@@ -70,7 +70,13 @@ impl Abstract {
     /// within an activation, however many activations the body has. Include
     /// handler and table edges in the proof.
     pub(in crate::staged) fn allocation_prefix(&mut self, index: u32, blocks: &Blocks) {
-        let Some(body) = self.bindings_mut().bodies.get_mut(index as usize) else {
+        // An open solve enters its body once per activation, whatever calls it: the prefix alone bounds its allocations.
+        let open = !self.closed();
+        let bindings = self.bindings_mut();
+        if open && bindings.bodies.len() <= index as usize {
+            bindings.bodies.resize_with(index as usize + 1, Body::default);
+        }
+        let Some(body) = bindings.bodies.get_mut(index as usize) else {
             return;
         };
         if !body.activation.is_once_per_activation(open) {

@@ -96,7 +96,7 @@ define_engine_contract! {
                 safe fn offer_compiled => quench_engine_vm_offer_compiled(caller: usize, id: u32) -> Option<std::rc::Rc<CompiledProgram>>;
                 safe fn run_offered => quench_engine_vm_run_offered(compiled: std::rc::Rc<CompiledProgram>, caller: usize, id: u32, window: crate::bytecode::RegisterWindow) -> Option<Result<Value, JsError>>;
                 unsafe fn run_fast_lane => quench_engine_vm_run_fast_lane(code: &ResidualProgram, program: ProgramId, view: *const LaneView, frame: &mut usize, pc: usize, pending: &mut Vec<PendingGeneralCall>, executing: &mut crate::vm::dispatch_frame::ExecutingProgram, inline_calls: bool) -> usize;
-                safe fn trap_result_error => quench_engine_vm_trap_result_error(p: &ResidualProgram, pending: &PendingGeneralCall, frame: usize, value: Value) -> Option<(u32, JsError)>;
+                safe fn trap_result_error => quench_engine_vm_trap_result_error(p: &ResidualProgram, pending: &crate::vm::dispatch_frame::CallRecord, frame: usize, value: Value) -> Option<(u32, JsError)>;
                 safe fn record_native_execution_rejection => quench_engine_vm_record_native_execution_rejection() -> ();
                 safe fn wasm_table_step => quench_engine_vm_wasm_table_step(f: usize, i: WideInstruction) -> Result<(), super::JsError>;
                 safe fn stack_sites_in_lane => quench_engine_vm_lane_stack_sites() -> Option<LaneSites>;
