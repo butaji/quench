@@ -15,7 +15,6 @@ use crate::layout::{
     JS_STEP_LOOP_ENTRY, JS_STEP_STORE_WATCH, JS_STEP_TYPED_VIEW_DIRECTORY,
     JS_STEP_TYPED_VIEW_PAGES, LOOP_ENTRY_ARRAY_COUNT_AT, STORE_WATCH_COUNTS,
 };
-use crate::numeric::{HOLE_A, HOLE_B};
 use crate::places::on_place;
 use crate::places::{LEFT, Places, RIGHT, index_of};
 use crate::staged::barrier::{MarkList, counted_store_unlogged};
@@ -23,7 +22,7 @@ use crate::staged::element_rows::ElementView;
 use crate::staged::typed_view::{TypedRecords, ViewAccess, prove_typed_view, prove_viewed};
 use crate::staged::{Concrete, ElementFrame, Frame, elements, entry, value};
 use crate::typed_ir::Representation;
-use crate::words::{int_bits, is_double_bits, is_int_bits, payload, word_at};
+use crate::words::{HOLE_A, HOLE_B, int_bits, is_double_bits, is_int_bits, payload, word_at};
 
 /// The table of array records the dispatch payload holds, where one is reserved.
 #[inline(always)]

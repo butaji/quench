@@ -88,7 +88,7 @@ pub(crate) fn checked_range(
     Ok(start..end)
 }
 
-use crate::staged::wasm_simd_lanes::wasm_lists::{memory_load_list, wasm_page_bits};
+use crate::staged::wasm_lists::{memory_load_list, wasm_page_bits};
 
 /// The page size of a Wasm memory as a shift, from the one list the b-jit codes also read.
 macro_rules! page_bits_const {

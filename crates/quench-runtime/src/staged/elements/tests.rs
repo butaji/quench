@@ -8,6 +8,18 @@ use crate::Value;
 use crate::heap::ElementArena;
 
 #[test]
+fn replacing_a_present_number_updates_the_backing_count() {
+    let mut arena = ElementArena::default();
+    let mut backing = crate::heap::ArrayElements::from_slice(&mut arena, &[Value::integer(1)]);
+    let elements = backing.make_mut(&mut arena);
+    let values = elements.as_mut_ptr(&mut arena);
+    // SAFETY: make_mut gives us a unique backing containing the first element.
+    unsafe { concrete_replace_element(values, 0, Value::number(0.5)) };
+    assert_eq!(others_of(&mut arena, elements), 1);
+    assert_eq!(backing.get(&arena, 0), Some(Value::number(0.5)));
+}
+
+#[test]
 fn dense_headers_keep_origin_independent_of_length_and_encoding() {
     use crate::heap::{DOUBLE_LEN, LEN_FLAGS_MASK, NARROW_LEN, Origin};
 
@@ -216,7 +228,7 @@ fn an_append_writes_the_slot_past_the_length_within_room_and_counts_it() {
         2,
         "the double counts, the int32 does not"
     );
-    let values = elements.values(&*arena);
+    let values = elements.values(&arena);
     assert_eq!(
         concrete_dense_element(values, 2).map(Value::to_bits),
         Some(Value::integer(7).to_bits())
@@ -321,22 +333,21 @@ fn the_interpreter_appends_in_room_and_leaves_references_holes_and_full_backings
         .make_mut(&mut heap.element_arena)
         .reserve(&mut heap.element_arena, 2);
     let array = heap.alloc_fresh_array(Value::NULL, backing);
-    let records = heap.array_record_base().expect("an array record");
-    assert!(concrete_append_in_room(records, array, Value::number(2.5)));
+    assert!(concrete_append_in_room(&mut heap, array, Value::number(2.5)));
     assert!(
-        !concrete_append_in_room(records, array, array),
+        !concrete_append_in_room(&mut heap, array, array),
         "a reference passes the write barrier"
     );
     assert!(
-        !concrete_append_in_room(records, array, Value::DELETED),
+        !concrete_append_in_room(&mut heap, array, Value::DELETED),
         "a hole is no element"
     );
     assert!(
-        !concrete_append_in_room(records, Value::NULL, Value::integer(1)),
+        !concrete_append_in_room(&mut heap, Value::NULL, Value::integer(1)),
         "no array"
     );
     let mut length = 2;
-    while concrete_append_in_room(records, array, Value::integer(0)) {
+    while concrete_append_in_room(&mut heap, array, Value::integer(0)) {
         length += 1;
         assert!(length < 64, "the room is the capacity word's");
     }

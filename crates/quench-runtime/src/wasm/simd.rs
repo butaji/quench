@@ -22,7 +22,7 @@ macro_rules! wasm_operators {
         }
     };
 }
-crate::staged::wasm_simd_lanes::simd_operator_list!(wasm_operators);
+crate::staged::wasm_lists::simd_operator_list!(wasm_operators);
 
 /// The bytes a shuffle selects from: both operands'.
 const SHUFFLE_SOURCE_BYTES: usize = V128_BYTES * 2;

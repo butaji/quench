@@ -6,7 +6,7 @@
 //! helper step that is its slow arm.
 
 use super::region::Region;
-use super::{Concrete, Frame, Stage, Step, elements, entry, value};
+use super::{Frame, Stage, Step, elements, entry, value};
 use crate::bytecode::Register;
 use crate::heap::NATIVE_OBJECT_LAYOUT as OBJECT;
 
@@ -249,20 +249,20 @@ fn for_in_own_read<S: Stage>(
     ))
 }
 
-/// The interpreter's reading of `for_in_next`: the key the step over `state` yields, among the array
-/// records at `arrays` and object records at `objects`, in collection epoch `epoch`; `None` leaves the
-/// step to the VM's full one, which also advances nothing the row did not.
+/// Bind the records and their element runs to the same heap. A miss leaves
+/// the cursor untouched for the general walk.
 #[inline(always)]
+#[cfg(not(stencil_build))]
 pub(crate) fn concrete_for_in_next(
-    arrays: *const crate::heap::ArrayObject,
-    objects: *const crate::heap::Object,
+    heap: &crate::heap::Heap,
     state: crate::Value,
     epoch: u64,
 ) -> Option<crate::Value> {
-    let mut stage = Concrete::new(std::ptr::null());
+    let mut stage = super::Concrete::for_elements(heap.element_arena());
+    let records = (heap.array_record_base()? as u64, heap.object_record_base()? as u64);
     for_in_next(
         &mut stage,
-        (arrays as u64, objects as u64),
+        records,
         state.to_bits(),
         epoch,
         (),
@@ -309,12 +309,7 @@ mod tests {
     }
 
     fn step(heap: &Heap, state: Value, epoch: u64) -> Option<Value> {
-        concrete_for_in_next(
-            heap.array_record_base().expect("array records"),
-            heap.object_record_base().expect("object records"),
-            state,
-            epoch,
-        )
+        concrete_for_in_next(heap, state, epoch)
     }
 
     fn cursor(heap: &Heap, state: Value) -> Value {

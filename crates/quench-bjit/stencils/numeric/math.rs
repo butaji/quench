@@ -13,7 +13,7 @@ use crate::staged::numeric::{
 #[inline(always)]
 fn remainder(frame: &mut Places, domain: Domain) -> bool {
     let (left, right) = (Operand::register(LEFT), Operand::register(RIGHT));
-    staged(
+    number_step(
         frame,
         NumberOperation::Remainder(RemainderOperation {
             destination: DEST,
@@ -56,7 +56,7 @@ fn extreme_row<const K: u8>(mut frame: Places) -> Out {
         right: Operand::register(RIGHT),
         maximum: K == MAX,
     });
-    let done = staged(&mut frame, operation, Kind::<{ numeric::kind::EXTREME }>).is_some();
+    let done = number_step(&mut frame, operation, Kind::<{ numeric::kind::EXTREME }>).is_some();
     finish(frame, done)
 }
 
@@ -67,7 +67,7 @@ fn imul_row<const SPEC: bool>(mut frame: Places) -> Out {
     // run-time fields every row of the shard shares it, so LLVM kept it as a call.
     #[inline(always)]
     fn product(frame: &mut Places) -> bool {
-        staged(
+        number_step(
             frame,
             NumberOperation::Imul(ImulOperation {
                 destination: DEST,
@@ -100,7 +100,7 @@ fn math_row<const K: u8>(mut frame: Places) -> Out {
         SIGN => FloatUnary::Sign,
         _ => FloatUnary::Sqrt,
     };
-    let done = staged(
+    let done = number_step(
         &mut frame,
         NumberOperation::Math(MathOperation {
             destination: DEST,
@@ -150,7 +150,7 @@ fn int_case_row(mut frame: Places) -> Out {
         maximum,
         count,
     });
-    let done = staged(&mut frame, operation, Kind::<{ numeric::kind::INT_CASE }>).is_some();
+    let done = number_step(&mut frame, operation, Kind::<{ numeric::kind::INT_CASE }>).is_some();
     finish(frame, done)
 }
 
@@ -164,7 +164,7 @@ fn neg_row(mut frame: Places) -> Out {
         operation: NumberUnary::Negate,
         domain: Domain::Float64,
     });
-    let done = staged(&mut frame, operation, Kind::<{ numeric::kind::UNARY }>).is_some();
+    let done = number_step(&mut frame, operation, Kind::<{ numeric::kind::UNARY }>).is_some();
     finish(frame, done)
 }
 

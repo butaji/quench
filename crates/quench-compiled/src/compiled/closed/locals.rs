@@ -5,6 +5,7 @@ use super::{Builder, Rep, Variable, ir};
 use quench_runtime::bytecode::{Function, Initialized, ResidualProgram};
 
 pub struct Locals {
+    pub(super) backings: super::views::Backings,
     written: Initialized,
     variables: Vec<Option<(Variable, Rep)>>,
 }
@@ -14,6 +15,7 @@ impl Locals {
         Self {
             written: function.written_frame_slots(program),
             variables: Vec::new(),
+            backings: Default::default(),
         }
     }
 

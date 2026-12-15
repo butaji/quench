@@ -129,6 +129,13 @@ pub trait ElementFrame<S: Stage>: PropertyFrame<S> + ArithFrame<S> {
         self.object_records(stage)
     }
 
+    /// A wrapping element consumes only ToInt32 of the value. A frame
+    /// may also produce that word by a total numeric conversion.
+    #[inline(always)]
+    fn wrapping_element(&mut self, stage: &mut S, operand: Operand) -> Option<S::Word> {
+        self.held_int(stage, operand).map(super::Int32::word)
+    }
+
     /// The tagged word of an element access's key operand; a register's by default.
     #[inline(always)]
     fn key_word(&mut self, stage: &mut S, key: Operand) -> Option<S::Word> {

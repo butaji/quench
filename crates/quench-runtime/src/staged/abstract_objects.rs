@@ -23,6 +23,7 @@ mod rest;
 mod store;
 mod views;
 pub(super) use views::Contents;
+pub use views::ViewAccess;
 
 /// Where a site's records come from: an instruction's allocation, a construction's receiver, the
 /// prototype object the functions of a closure site carry, a realm object a holder's rows

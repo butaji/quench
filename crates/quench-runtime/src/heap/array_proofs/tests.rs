@@ -94,7 +94,7 @@ fn proved_replacements_preserve_element_kinds_and_copy_on_write() {
     let _scope = LaneProofScope::enter();
     assert!(heap.prove_array_storage(&mut proofs, 0, base));
     for value in [Value::number(0.5), Value::NULL, Value::integer(3)] {
-        assert!(proofs.replace(0, base, 0, value));
+        assert!(proofs.replace(&mut heap, 0, base, 0, value));
         assert_eq!(proofs.element(0, base, 0), Some(value));
         assert_eq!(
             heap.array(base)
@@ -107,7 +107,7 @@ fn proved_replacements_preserve_element_kinds_and_copy_on_write() {
     let copy = share(&mut heap, base);
     assert!(!proofs.holds(0, base), "sharing retires the writable proof");
     assert!(heap.prove_array_storage(&mut proofs, 0, base));
-    assert!(!proofs.replace(0, base, 0, Value::integer(4)));
+    assert!(!proofs.replace(&mut heap, 0, base, 0, Value::integer(4)));
     let (array, extras, arena) = parts(&mut heap, base);
     array
         .elements_mut(extras, arena)
@@ -129,13 +129,13 @@ fn further_shared_owners_preserve_read_proofs_until_detachment() {
     let second = first.retain(&mut heap.element_arena);
     assert!(proofs.holds(0, base));
     assert_eq!(proofs.element(0, base, 0), Some(Value::integer(1)));
-    assert!(!proofs.replace(0, base, 0, Value::integer(9)));
+    assert!(!proofs.replace(&mut heap, 0, base, 0, Value::integer(9)));
     first.release(&mut heap.element_arena);
     second.release(&mut heap.element_arena);
     // Becoming unique cannot upgrade an existing read-only proof to writable.
-    assert!(!proofs.replace(0, base, 0, Value::integer(9)));
+    assert!(!proofs.replace(&mut heap, 0, base, 0, Value::integer(9)));
     assert!(heap.prove_array_storage(&mut proofs, 0, base));
-    assert!(proofs.replace(0, base, 0, Value::integer(9)));
+    assert!(proofs.replace(&mut heap, 0, base, 0, Value::integer(9)));
     let copy = share(&mut heap, base);
     assert!(!proofs.holds(0, base));
     assert!(heap.prove_array_storage(&mut proofs, 0, base));
@@ -171,11 +171,11 @@ fn proved_storage_retires_before_mutation_collection_and_nested_lanes() {
     for mutate in mutations {
         let base = array(&mut heap);
         assert!(heap.prove_array_storage(&mut proofs, 0, base));
-        assert!(proofs.replace(0, base, 0, Value::integer(2)));
+        assert!(proofs.replace(&mut heap, 0, base, 0, Value::integer(2)));
         let (array, extras, arena) = parts(&mut heap, base);
         mutate(array, extras, arena);
         assert!(!proofs.holds(0, base));
-        assert!(!proofs.replace(0, base, 0, Value::integer(3)));
+        assert!(!proofs.replace(&mut heap, 0, base, 0, Value::integer(3)));
     }
     let base = array(&mut heap);
     assert!(heap.prove_array_storage(&mut proofs, 0, base));

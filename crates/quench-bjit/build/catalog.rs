@@ -15,9 +15,11 @@ pub(super) mod supernode_rules;
 #[path = "supernodes.rs"]
 pub(super) mod supernodes;
 
+/// Checked by Cargo and by the direct rustc invocations that build each shard.
+pub(super) const FAMILY_CFG: &str =
+    r#"cfg(stencil_family, values("numeric", "heap", "wasm", "regexp", "call"))"#;
+
 pub(super) fn declare_cfg() {
     println!("cargo::rustc-check-cfg=cfg(stencil_build)");
-    println!(
-        "cargo::rustc-check-cfg=cfg(stencil_family, values(\"js\", \"wasm\", \"regexp\", \"call\"))"
-    );
+    println!("cargo::rustc-check-cfg={FAMILY_CFG}");
 }

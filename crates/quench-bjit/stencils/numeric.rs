@@ -11,7 +11,8 @@
 //! any write to a pinned register).
 
 use crate::bytecode::Operand;
-use crate::places::{DEST, LEFT, Places, RIGHT, finish};
+use crate::codes::*;
+use crate::places::{DEST, Kind, LEFT, Places, RIGHT, any_double, finish, number_step, read_place, widen};
 use crate::staged::stencil_rows::{
     step_back_edge_of, step_compare_jump_of, step_jump_if_of, step_jump_of, step_logical_not_of,
     step_move_of, step_safepoint_of,
@@ -25,10 +26,7 @@ use crate::vm::operations::{
     I32BitwiseStage, NumberArithmetic, NumberBitwise, NumberRelation, NumberUnary,
     number_bitwise_f64_result,
 };
-pub(crate) use crate::words::*;
-
-pub(crate) use crate::codes::*;
-pub(crate) use crate::places::{deliver, index_of, number_word, read_place, widen};
+use crate::words::*;
 
 #[path = "numeric/arith.rs"]
 mod arith;
@@ -40,11 +38,6 @@ mod guard;
 mod math;
 
 /// A row over a pinned double, other than a bitwise row (which reads a double as its ToInt32).
-/// Whether one of a row's places is a pinned double, so the row computes in binary64.
-pub(crate) const fn any_double(d: u8, a: u8, b: u8) -> bool {
-    d >= PINF || a >= PINF || b >= PINF
-}
-
 const fn is_double_row<const K: u8, const D: u8, const A: u8, const B: u8>() -> bool {
     any_double(D, A, B) && K <= NE && !is_bitwise(K)
 }
@@ -57,22 +50,6 @@ fn branched(decided: Step<u64, ()>, frame: Places) -> Out {
         Step::Control(()) if frame.taken => Out::Taken(frame.s),
         Step::Control(()) => Out::Next(frame.s),
         _ => Out::Exit(frame.s),
-    }
-}
-
-/// The variant `K` of the `NumberOperation` a row runs (`numeric::kind`), so `staged` instantiates only its arm.
-pub(crate) struct Kind<const K: u8>;
-
-/// The staged Number operation over the row's places: its word, `None` where it left.
-#[inline(always)]
-fn staged<const KIND: u8>(
-    frame: &mut Places,
-    operation: NumberOperation,
-    _: Kind<KIND>,
-) -> Option<u64> {
-    match numeric::step_of::<KIND, _, _>(&mut Concrete::from_hole(0), frame, operation) {
-        Step::Value(word) => Some(word),
-        _ => None,
     }
 }
 
@@ -102,21 +79,6 @@ fn copy_row(mut frame: Places) -> Out {
         LEFT,
     );
     finish(frame, matches!(copied, Step::Value(_)))
-}
-
-/// Whether an interrupt was requested: the staged `gated_poll` row over the process-wide attention
-/// byte (hole 3, an absolute word the planner patches with `execution_interrupt::attention_address`)
-/// and the run's own byte (the context's pointer at hole 0). The frame's `safepoint` answers it for
-/// the staged safepoint row.
-#[inline(always)]
-pub(crate) fn interrupted(s: &S) -> bool {
-    crate::staged::poll::gated_poll(
-        &mut Concrete::from_hole(0),
-        hole64::<HOLE_FOURTH>(),
-        (s.ctx + hole::<0>()) as u64,
-        (),
-    )
-    .is_none()
 }
 
 /// The staged safepoint over the row's places: whether the row may continue.

@@ -65,18 +65,14 @@ pub(super) fn heap_unit(kind: u8) -> usize {
 /// and places were selected by the same library that supplies single rows.
 fn stencil(nodes: &[supernode_rules::Node]) -> Instance {
     use supernode_rules::{Node, constituent, name};
-    let mut family = Family::Numeric;
-    let mut weight = 0;
-    let mut units = 0;
-    for node in nodes {
-        let (w, u, step) = match node {
+    let (weight, units, family) = nodes
+        .iter()
+        .map(|node| match node {
             Node::Number(code) => (number_weight(code.0), shards::UNIT_NUMBER, Family::Numeric),
-            Node::Heap(code) => (heap_weight(code.0), heap_unit(code.0), Family::Js),
-        };
-        family = family.join(step);
-        weight += w;
-        units += u;
-    }
+            Node::Heap(code) => (heap_weight(code.0), heap_unit(code.0), Family::Heap),
+        })
+        .reduce(|(weight, units, family), (w, u, step)| (weight + w, units + u, family.join(step)))
+        .expect("a stencil contains at least one step");
     let steps = nodes.iter().map(constituent).collect::<Vec<_>>().join(", ");
     (
         format!("stencil_row!({}, {steps});\n", name(nodes)),
@@ -146,7 +142,7 @@ fn fusion_and_packing_require_the_same_sources() {
         ([number, number], Family::Numeric),
         ([number, heap], Family::Js),
         ([heap, number], Family::Js),
-        ([heap, heap], Family::Js),
+        ([heap, heap], Family::Heap),
     ] {
         assert_eq!(stencil(&pair).2, required);
         let rows = pair.map(|node| stencil(&[node]));

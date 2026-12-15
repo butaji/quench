@@ -61,6 +61,44 @@ impl Abstract {
         TypedArrayKind::of_constructor(native).filter(|kind| !kind.is_bigint())
     }
 
+    /// A window aliases the existing storage. Only the original zero
+    /// constructor may introduce a backing in this activation.
+    pub(in crate::staged) fn local_bytes(&self, site: Site) -> Option<Effect> {
+        let view = self.objects.views.get(&site)?;
+        let Position::View(owner, pc, _, source) = self.sites[site as usize].0 else {
+            return None;
+        };
+        if source.is_some() {
+            return Some(Effect::Virtual);
+        }
+        if view.initial != Initial::Zero || !self.at_most_once(owner, pc) {
+            return None;
+        }
+        let bytes = self.element_kind(site)?.byte_length(view.length?)?;
+        Some(Effect::LocalBytes {
+            backing: view.backing,
+            bytes: bytes.try_into().ok()?,
+        })
+    }
+
+    pub(in crate::staged) fn local_element(
+        &self,
+        site: Site,
+        range: IntRange,
+        write: bool,
+    ) -> Option<Effect> {
+        let access = self.access(site, range)?;
+        NativeKind::new(access.kind)?;
+        let view = self.objects.views.get(&site)?;
+        Some(Effect::LocalElement(ViewAccess {
+            backing: view.backing,
+            offset: view.offset.try_into().ok()?,
+            length: view.length?.try_into().ok()?,
+            kind: access.kind,
+            write,
+        }))
+    }
+
     /// A single in-bounds numeric element interpreted in backing coordinates.
     fn access(&self, site: Site, range: IntRange) -> Option<Access> {
         let kind = self.element_kind(site)?;
@@ -209,4 +247,65 @@ fn literal_bytes(
         start += count;
     }
     Some(())
+}
+
+/// A proved element operation. A projection supplies only the address
+/// of the backing, the index word and, on a store, the value word.
+#[derive(Clone, Copy, Debug)]
+pub struct ViewAccess {
+    backing: Site,
+    offset: i32,
+    length: u32,
+    kind: TypedArrayKind,
+    write: bool,
+}
+
+impl ViewAccess {
+    pub fn backing(self) -> Site {
+        self.backing
+    }
+    pub fn offset(self) -> i32 {
+        self.offset
+    }
+    pub fn write(self) -> bool {
+        self.write
+    }
+    pub fn integer(self) -> bool {
+        self.native().is_int32()
+    }
+
+    fn native(self) -> NativeKind {
+        NativeKind::new(self.kind).expect("proved native element")
+    }
+
+    pub fn view<S: crate::staged::Stage>(
+        self,
+        stage: &mut S,
+        values: S::Word,
+    ) -> crate::staged::typed_elements::TypedView<S::Word> {
+        use crate::staged::typed_elements::{TypedView, ViewKind};
+        TypedView {
+            values,
+            length: stage.constant(self.length.into()),
+            kind: ViewKind::Static(self.native()),
+            within: true,
+        }
+    }
+
+    pub fn load<S: crate::staged::NumericStage>(
+        self,
+        stage: &mut S,
+        values: S::Word,
+        index: S::Word,
+        miss: S::Miss,
+    ) -> Option<S::Word> {
+        use crate::staged::typed_elements::{typed_read, typed_read_integer};
+        let view = self.view(stage, values);
+        let index = stage.uextend32(index);
+        if self.integer() {
+            typed_read_integer(stage, view, index, miss)
+        } else {
+            typed_read(stage, view, index, miss)
+        }
+    }
 }
