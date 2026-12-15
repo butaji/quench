@@ -27,6 +27,9 @@ import re
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.join(ROOT, "tools", "lib"))
+import callgrind
 TABLE = os.path.join(ROOT, "crates", "quench-rows", "src", "cost_table.txt")
 QUENCH = "target/experiment/quench"
 
@@ -80,20 +83,6 @@ MICROS = {
 # ExitReplay (speculation's costs need a guard/exit micro), and CompileWallShare (not Ir).
 
 
-def callgrind_ir(path):
-    """The Ir total of a callgrind output: the last `totals:` (or `summary:`) line, Ir's column."""
-    events, total = None, None
-    with open(path, encoding="utf-8", errors="replace") as out:
-        for line in out:
-            if line.startswith("events:"):
-                events = line.split()[1:]
-            elif line.startswith(("totals:", "summary:")):
-                total = line.split()[1:]
-    if events is None or total is None or "Ir" not in events:
-        raise ValueError(f"{path}: not a callgrind output with Ir")
-    return int(total[events.index("Ir")])
-
-
 def parse_runs(args):
     """`KIND@N=PATH` arguments to {(kind, n): ir}."""
     runs = {}
@@ -102,7 +91,7 @@ def parse_runs(args):
         kind, _, n = label.partition("@")
         if not (kind and n.isdigit() and path):
             sys.exit(f"bad run '{arg}': expected KIND@N=PATH")
-        runs[(kind, int(n))] = callgrind_ir(path)
+        runs[(kind, int(n))] = callgrind.profile_total(path)
     return runs
 
 
@@ -135,7 +124,7 @@ def value_of(kind, micro, runs, current):
     if lo is None or hi is None:
         return f"missing {kind}@{LO} or {kind}@{HI}"
     delta_units = micro.units_per_n * (HI - LO)
-    value = (hi - lo) / delta_units
+    value = callgrind.per_iter(hi, lo, delta_units)
     for other, per_unit in micro.deduct:
         if per_unit is None:
             return f"deduction {other} per unit unknown"

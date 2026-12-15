@@ -22,6 +22,8 @@ PRIMS = os.path.join(ROOT, "quench-bench", "primitives")
 spec = importlib.util.spec_from_file_location("bench_board", os.path.join(ROOT, "tools", "bench-board.py"))
 board = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(board)
+sys.path.insert(0, os.path.join(ROOT, "tools", "lib"))
+import callgrind
 LO, HI = 2, 6
 CELLS = ("Ir/op", "RSS KB", "size B", "compile s")
 
@@ -40,20 +42,20 @@ def ops_per_iter(name):
 
 def callgrind_ir(argv, work):
     """Total Ir and last stdout line of one run under callgrind, or None where the run is not clean."""
-    out = os.path.join(tempfile.mkdtemp(dir=work), "cg")
     env = {"PATH": "/usr/bin:/bin", "HOME": os.environ.get("HOME", "/"), "QUENCH_STARTUP_SNAPSHOT": "off",
            "XDG_CACHE_HOME": tempfile.mkdtemp(dir=work)}
-    done = subprocess.run(["setarch", "-R", "valgrind", "--tool=callgrind", "--dump-instr=no", f"--callgrind-out-file={out}"]
-                          + argv, env=env, capture_output=True, text=True, timeout=1800)
-    m = re.search(r"Collected : (\d+)", done.stderr)
-    return (int(m.group(1)), done.stdout.strip().splitlines()[-1:]) if m and done.returncode == 0 else None
+    try:
+        done = callgrind.profile(argv, env=env)
+    except callgrind.CallgrindError:
+        return None
+    return (done.ir, done.stdout.strip().splitlines()[-1:]) if done.returncode == 0 else None
 
 
 def ir_per_op(exe, ops, work):
     lo, hi = callgrind_ir([exe, str(LO)], work), callgrind_ir([exe, str(HI)], work)
     if not lo or not hi:
         return None
-    return lo[0] if ops == 0 else (hi[0] - lo[0]) / (HI - LO) / ops
+    return lo[0] if ops == 0 else callgrind.per_iter(hi[0], lo[0], (HI - LO) * ops)
 
 
 def last_line_and_rss(exe, work):

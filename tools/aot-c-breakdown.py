@@ -18,6 +18,9 @@ sys.dont_write_bytecode = True
 spec = importlib.util.spec_from_file_location("bench_board", os.path.join(ROOT, "tools", "bench-board.py"))
 board = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(board)
+sys.path.insert(0, os.path.join(ROOT, "tools", "lib"))
+import callgrind
+from callgrind import CallgrindError
 CLEAN_ENV = board.CLEAN_ENV
 PROFILE_JOBS = 2
 OTHER = "other"
@@ -58,9 +61,6 @@ BUCKETS = [
     ("program", r"aot_|jsfn|js_fn|residual|image_fn|unit_"),
 ]
 BUCKET_RES = [(bucket, re.compile(rx, re.I)) for bucket, rx in BUCKETS]
-NAME_FILE = re.compile(r"^[^\s:]*:(?!:)")  # the "file:" before a function name, not a C++ "::"
-NAME_BINARY = re.compile(r"\s+\[[^\]]*\]$")
-ANNOTATE_ROW = re.compile(r"^\s*([0-9][0-9,]*)\s+(?:\([^)]*\)\s+)?(\S.*?)\s*$")
 CALL_LOOP = re.compile(r"for \(int j = 0; j < ([0-9]+); j\+\+\)")
 
 
@@ -136,12 +136,13 @@ def profile_one(work, job):
     label, argv, cg, expect = job
     env = {"PATH": "/usr/bin:/bin", "HOME": os.environ.get("HOME", "/"), "QUENCH_STARTUP_SNAPSHOT": "off",
            "XDG_CACHE_HOME": tempfile.mkdtemp(dir=work)}
-    cmd = ["setarch", "-R", "valgrind", "--tool=callgrind", "--dump-instr=no", f"--callgrind-out-file={cg}"] + argv
-    done = subprocess.run(cmd, env=env, capture_output=True, text=True)
-    m = re.search(r"Collected : (\d+)", done.stderr)
-    if done.returncode or not m or (expect and expect not in done.stdout.splitlines()):
+    try:
+        done = callgrind.profile(argv, env=env, cg_out=cg)
+    except CallgrindError as error:
+        fail(f"{label} run not clean", str(error))
+    if done.returncode or (expect and expect not in done.stdout.splitlines()):
         fail(f"{label} run not clean (exit {done.returncode})", done.stdout + done.stderr)
-    return label, Profile(int(m.group(1)), cg)
+    return label, Profile(done.ir, cg)
 
 
 def run_profiles(work, jobs):
@@ -149,28 +150,11 @@ def run_profiles(work, jobs):
         return dict(pool.map(lambda job: profile_one(work, job), jobs))
 
 
-def function_ir(cg):
-    """Self Ir per function name of one callgrind profile: the function table, every function."""
-    text = subprocess.run(["callgrind_annotate", "--auto=no", "--inclusive=no", "--threshold=100", cg],
-                          capture_output=True, text=True).stdout
-    counts = {}
-    table = text.split("file:function", 1)[-1].splitlines()[1:]  # after the header and its rule
-    for line in table:
-        m = ANNOTATE_ROW.match(line)
-        if not m:
-            if counts:
-                break
-            continue
-        name = NAME_FILE.sub("", NAME_BINARY.sub("", m.group(2)))
-        counts[name] = counts.get(name, 0) + int(m.group(1).replace(",", ""))
-    return counts
-
-
 def per_run(hi, lo, runs):
     """(self Ir per function, total Ir) per run: the difference of two profiles over `runs` runs."""
-    fn_hi, fn_lo = function_ir(hi.cg), function_ir(lo.cg)
-    funcs = {n: (fn_hi.get(n, 0) - fn_lo.get(n, 0)) / runs for n in fn_hi.keys() | fn_lo.keys()}
-    return funcs, (hi.collected - lo.collected) / runs
+    fn_hi, fn_lo = callgrind.function_table(callgrind.annotate(hi.cg)), callgrind.function_table(callgrind.annotate(lo.cg))
+    funcs = {n: callgrind.per_iter(fn_hi.get(n, 0), fn_lo.get(n, 0), runs) for n in fn_hi.keys() | fn_lo.keys()}
+    return funcs, callgrind.per_iter(hi.collected, lo.collected, runs)
 
 
 def bucket_totals(funcs):

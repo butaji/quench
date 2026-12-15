@@ -10,7 +10,7 @@ Q=$1; ROOT=$(cd "$(dirname "$0")/.." && pwd)
 # the binary is an experiment-profile build (target/experiment/quench from `cargo quench`), and the V8 v7 sources the
 # Jones/checks census reads are present. Either missing makes the measurement incomparable, so refuse.
 case "$Q" in */experiment/quench) ;; *) echo "NOT CANONICAL: $Q is not <target>/experiment/quench (build with cargo quench)"; exit 7;; esac
-for b in base richards deltablue crypto raytrace earley-boyer regexp splay navier-stokes; do
+for b in base $(python3 "$ROOT/tools/lib/benches.py" v8-v7); do
   [ -s "$ROOT/quench-bench/js-engine-benchmark/v8-v7/$b.js" ] || { echo "MISSING V8 SOURCE v8-v7/$b.js: git submodule update --init quench-bench/js-engine-benchmark"; exit 6; }; done
 # A tree with merge-conflict markers never reaches v2-merged (19b61ba did, 2026-12-05): refuse any tracked file
 # holding a conflict marker line, and any uncommitted merge.
@@ -23,7 +23,7 @@ OUT=$(mktemp)
 # The V8 v7 benches join the fixtures (tier order per bench, user rule 2026-12-13 "by design it must be
 # no-jit < b-jit < u-jit < aot"): each runs every benchmark of its suite 5 times per unit of the run count.
 VF=$(mktemp -d); V8_FIXTURES=""
-for b in richards deltablue crypto raytrace earley-boyer regexp splay navier-stokes; do
+for b in $(python3 "$ROOT/tools/lib/benches.py" v8-v7); do
   { cat "$ROOT/quench-bench/js-engine-benchmark/v8-v7/base.js" "$ROOT/quench-bench/js-engine-benchmark/v8-v7/$b.js"
     echo 'var n = 5 * +process.argv[process.argv.length - 1]; BenchmarkSuite.suites.forEach(function (s) { s.benchmarks.forEach(function (b) { b.Setup(); for (var i = 0; i < n; i++) b.run(); b.TearDown(); }); });'; } > "$VF/$b.js"
   V8_FIXTURES="$V8_FIXTURES v8-$b:$VF/$b.js"
@@ -50,7 +50,7 @@ done
 # u-jit region and body reports its Static-only rows and static-trip loops (QUENCH_TRACE=jones, static_loops::static_rows);
 # the total over the fixtures and the V8 v7 benches is written as the log's "jones total N" line.
 V8=$ROOT/quench-bench/js-engine-benchmark/v8-v7; JW=$(mktemp -d)
-jones() { { for f in $FIXTURES; do echo "${f#*:}"; done; for b in richards deltablue crypto raytrace earley-boyer regexp splay navier-stokes; do
+jones() { { for f in $FIXTURES; do echo "${f#*:}"; done; for b in $(python3 "$ROOT/tools/lib/benches.py" v8-v7); do
     { cat "$V8/base.js" "$V8/$b.js"; echo 'BenchmarkSuite.suites.forEach(function (s) { s.benchmarks.forEach(function (b) { b.Setup(); for (var i = 0; i < 100; i++) b.run(); b.TearDown(); }); });'; } > "$JW/$b.js"
     echo "$JW/$b.js"; done; } | while read -r js; do for m in --u-jit ""; do
     QUENCH_STARTUP_SNAPSHOT=off QUENCH_DEV=sync-compile QUENCH_TRACE=jones XDG_CACHE_HOME="$JW/xdg-$(basename "$js")$m" setarch -R "$Q" $m "$js" 2 2>&1 | awk -v js="$(basename "$js") ${m:-default}" '/^QUENCH_JONES/ && !seen[$0]++ {
