@@ -1,15 +1,14 @@
 //! The codes and offsets the stencil rows read, which the stencil crate and the lib share: the frame's
 //! header words, `CallContext`'s and `TableTarget`'s offsets, the callout's absent operand, the value
-//! types `T_*` name, the page size, and the memory loads and vector loads the rows dispatch on. Each is
-//! asserted equal to the runtime's own layout in `quench-runtime/src/vm/compiled/wasm_codes_check.rs`.
+//! types `T_*` name, the page size, and the memory loads and vector loads the rows dispatch on. The layouts
+//! are asserted equal to the runtime's own beside their stitchers (`quench-compiled/src/compiled/wasm_stitch_indirect.rs`).
 //! The build script does not include this file (no row is built from these), so none of it compiles there.
 
 use crate::wasm_kinds::*;
 
 macro_rules! page_bits_constant {
     ($bits:expr) => {
-        /// The log2 of a Wasm page. The runtime asserts it equals its `WASM_PAGE_BITS`
-        /// (`wasm_codes_check.rs`).
+        /// The log2 of a Wasm page. The runtime expands the same `wasm_page_bits!` list for its `WASM_PAGE_BITS`.
         pub const WASM_PAGE_BITS: u32 = $bits;
     };
 }
@@ -47,7 +46,7 @@ pub const FRAME_LENGTH_WORD: usize = WASM_LENGTH_WORD;
 pub const FRAME_HEADER_WORDS: u64 = WASM_HEADER_WORDS as u64;
 
 /// `CallContext`'s byte offsets the `call_indirect` row reads (`wasm_rows_indirect.rs`). The
-/// runtime's `offset_of!` values are asserted equal to these in `wasm_codes_check.rs`.
+/// runtime's `offset_of!` values are asserted equal to these in `quench-compiled/src/compiled/wasm_stitch_indirect.rs`.
 pub const CONTEXT_TABLE_WORDS_AT: usize = 0x48;
 pub const CONTEXT_CALL_REFERENCE_AT: usize = 0x58;
 pub const CONTEXT_MEMORY_LENGTH_AT: usize = 0x90;
@@ -58,7 +57,7 @@ pub const CALLOUT_ABSENT: u32 = u32::MAX;
 
 /// `TableTarget`'s size and the offsets of its fields (`SIGNATURE`, `ENTRY`, `INSTANCE`, `BODY`),
 /// and `TableWords`' (`BASE`, `LENGTH`). Asserted against the runtime's types in
-/// `wasm_codes_check.rs`.
+/// `quench-compiled/src/compiled/wasm_stitch_indirect.rs`.
 /// `TableTarget`'s layout as a row reads it: `#[repr(C)]` with the runtime struct's fields
 /// (`heap/cell/wasm_fields.rs`), the signature one word. The runtime asserts each offset and the size.
 #[repr(C)]

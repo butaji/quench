@@ -28,6 +28,9 @@ mod specialize;
 mod workspace;
 use dispatch::Dispatch;
 use matcher::{Admission, AssertionTest};
+// The assertion and repeat-shape codes, which the stencil build mounts beside the rows too.
+mod codes;
+pub use codes::repeat_shape;
 // The instructions and unit tests, which the stencil build mounts beside the rows.
 mod insts;
 pub use insts::{Assertion, Inst, UnitTest};

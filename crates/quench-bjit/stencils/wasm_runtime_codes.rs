@@ -1,5 +1,5 @@
-//! The Wasm codes only the lib's runtime reads (`quench-runtime`'s `wasm_codes_check.rs` and the Wasm
-//! lowering): the SIMD operator tags, and the table and target layouts the runtime checks.
+//! The Wasm codes only the lib's runtime reads (the Wasm lowering): the SIMD operator tags, and the table
+//! and target layouts the runtime checks.
 //! The stencil crate and the build script do not include this file (`src/lib.rs` does), so
 //! none of it compiles there.
 
@@ -35,9 +35,6 @@ pub const TABLE_WORDS_BASE_AT: usize = core::mem::offset_of!(TableWordsLayout, b
 pub const TABLE_WORDS_LENGTH_AT: usize = core::mem::offset_of!(TableWordsLayout, length);
 /// `TableTarget::NO_ENTRY`: an element that is no module function's body.
 pub const NO_ENTRY: u32 = u32::MAX;
-
-/// The number of SIMD operators, which the runtime asserts equals `SimdOperator::ALL`.
-pub const SIMD_OPERATOR_COUNT: u32 = SIMD_FAMILY_OF.len() as u32;
 
 /// The row kind of an operator in a `SIMD_MORE_*` family, `None` for any other operator.
 pub const fn simd_more_kind(tag: u32) -> Option<u8> {

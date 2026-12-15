@@ -134,8 +134,7 @@ const fn position_of(names: &[&str], name: &str) -> u32 {
 }
 
 // The counts and bounds of the operator lists (`wasm_scalar_lists.rs`), counted from the list's entries:
-// the runtime's families expand the same lists, and `wasm_codes_check.rs` asserts each count equals
-// its family's.
+// the runtime's enums expand the same lists in the same order, so each count is the runtime's by construction.
 macro_rules! i64_binary_counts {
     ($aliases:tt, $arguments:tt; $($name:ident, $i32:ident, $i64:ident [$($machine:tt)+] => $body:expr;)+ @i64 $($wide:ident, $wide_wasm:ident [$($wide_machine:tt)+] => $wide_body:expr;)+) => {
         /// The i32 operators' count: the shared operators, which the i64 family starts with.
