@@ -4,6 +4,7 @@ use super::frame::ClosedFrame;
 use super::*;
 use quench_runtime::bytecode::{ControlFlowLayout, Decoder};
 use quench_runtime::staged::abstract_stage::Abstract;
+use quench_runtime::staged::proofs::RowFacts;
 use quench_runtime::staged::guided::{Guided, GuidedFrame, GuidedWord};
 use std::cell::RefCell;
 
@@ -33,7 +34,7 @@ pub fn step(
 ) -> Result<Option<Stepped>, Residue> {
     let mut plans = plans;
     complete_plans(&mut plans, builder, homes, instruction)?;
-    let Some(operation) = decoded_operation(plans, instruction, context, homes.snapshot()) else {
+    let Some(operation) = decoded_operation(plans, instruction, context, homes.row()) else {
         return Ok(None);
     };
     // A projected no-op has no residual access requiring a plan.
@@ -55,14 +56,14 @@ fn complete_plans(
     homes: &mut impl Homes,
     instruction: WideInstruction,
 ) -> Result<(), Residue> {
-    use staged::abstract_frame::Effect;
-    let effect = homes.snapshot().and_then(|s| s.effect);
-    if let Some(Effect::Constant(value)) = effect
+    let constant = homes.row().and_then(RowFacts::constant);
+    if let Some(value) = constant
         && matches!(instruction.op().staged(), Some(Decoder::Property | Decoder::Element))
     {
         plans.host = Some(immediate(builder, value).ok_or(Residue)?);
     }
-    if let Some(Effect::Literal(index)) = effect {
+    let literal = homes.row().and_then(RowFacts::literal);
+    if let Some(index) = literal {
         let address = homes.string_address(builder, index).ok_or(Residue)?;
         plans.host = Some((address, Rep::Word));
     }
@@ -189,7 +190,7 @@ fn decoded_operation<W>(
     plans: ClosedPlans,
     instruction: WideInstruction,
     context: DecodeContext<'_>,
-    snapshot: Option<&staged::abstract_frame::Snapshot>,
+    facts: Option<&RowFacts>,
 ) -> Option<staged::Operation<W, EmitProof>> {
     let decoded = staged::Operation::<W, EmitProof>::decode_projected(
         instruction,
@@ -199,7 +200,7 @@ fn decoded_operation<W>(
     );
     decoded.map(|operation| {
         operation
-            .projected(snapshot)
+            .projected(facts)
             .initialized(plans.initialized)
             .defined(&plans)
             .decided(plans.truth)

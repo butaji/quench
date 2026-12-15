@@ -29,9 +29,7 @@ use quench_runtime::bytecode::{
     Operand, Register, WideInstruction, falls_into_next, instruction_successors,
 };
 use quench_runtime::staged::abstract_flow::Solved;
-use quench_runtime::staged::abstract_stage::Site;
-use quench_runtime::staged::abstract_frame::{Effect, Snapshot};
-use quench_runtime::staged::proofs::{HeldClass, Making, Proofs};
+use quench_runtime::staged::proofs::{EnvironmentCell, HeldClass, Making, Proofs, RowFacts, Site};
 use quench_runtime::staged::demand::Wraps;
 
 /// A reached function's calling convention, from the solve: its parameters' homes and machine types, and what
@@ -87,7 +85,7 @@ fn reps(module: &Unit<'_>, index: u32) -> Result<(Vec<Reps>, Wraps), Refused> {
             .map_err(|why| Refused::at_instruction(pc, op, why))?;
     }
     let wraps = match function.handlers.is_empty() {
-        true => wrapped(module, index, (&code, &solved), &reps),
+        true => wrapped(module, index, &code, &reps),
         false => Wraps::default(),
     };
     let wrapped = wraps.wrapping_proofs().map(|proof| code[proof.pc()]);
@@ -147,8 +145,11 @@ fn definition_reps(
 
 /// The wrapping sums of the function's `code` (`staged::demand`): its operands are int32 where the solve proves them
 /// so and their homes keep them so. A function with handlers wraps none: a handler may read any register.
-fn wrapped(module: &Unit<'_>, index: u32, (code, solved): (&[WideInstruction], &Solved), reps: &[Reps]) -> Wraps {
-    let (program, _) = module.set.function(solved.source);
+fn wrapped(module: &Unit<'_>, index: u32, code: &[WideInstruction], reps: &[Reps]) -> Wraps {
+    let Some(source) = proven(module, |proofs| proofs.source_of(index)) else {
+        return Wraps::default();
+    };
+    let (program, _) = module.set.function(source);
     let int32 = |pc: usize, operand: Operand| match operand.register_index() {
         Some(register) => {
             proven(module, |proofs| proofs.holds_int32(index, pc, register))
@@ -156,13 +157,7 @@ fn wrapped(module: &Unit<'_>, index: u32, (code, solved): (&[WideInstruction], &
         }
         None => homes::constant_is_int32(program, operand),
     };
-    quench_runtime::staged::demand::wraps(
-        code,
-        reps.len(),
-        |pc| quench_runtime::staged::Operation::number_of(code[pc]),
-        int32,
-        &solved.demand,
-    )
+    proven(module, |proofs| proofs.wraps_of(index, code, reps.len(), int32)).unwrap_or_default()
 }
 
 /// The signature of reached function `index`: the entry is `main`, which returns the process's status.
@@ -314,7 +309,6 @@ impl<'f> Definer<'_, '_, 'f> {
 
     /// Every instruction of the function, in order, each block opened at its leader.
     pub(super) fn body(&mut self, code: &[WideInstruction]) -> Result<(), Refused> {
-        let solved = solved(self.module, self.index)?;
         let mut open = false;
         for (pc, &instruction) in code.iter().enumerate() {
             self.row = pc;
@@ -328,14 +322,14 @@ impl<'f> Definer<'_, '_, 'f> {
             if !open {
                 continue;
             }
-            let Some(Some(before)) = solved.before.get(pc) else {
+            let Some(before) = self.proven(|proofs| proofs.row(self.index, pc)) else {
                 // No path reaches this pc: its block traps, which no run reaches.
                 code::unreachable(self.builder);
                 open = false;
                 continue;
             };
             open = self
-                .instruction(pc, instruction, before)
+                .instruction(pc, instruction, &before)
                 .map_err(|why| Refused::at_instruction(pc, instruction.op(), why))?;
         }
         if open {
@@ -349,13 +343,15 @@ impl<'f> Definer<'_, '_, 'f> {
         &mut self,
         pc: usize,
         instruction: WideInstruction,
-        before: &Snapshot,
+        before: &RowFacts,
     ) -> Result<bool, Missing> {
         let (instruction, returning) = instruction.split_return();
         let falls = self.step(pc, instruction, before)?;
         if returning {
-            let after = before.returned.as_deref().ok_or(Missing::NoReturnValue)?;
-            self.ret(instruction.result_register(), after)?;
+            if !before.returns() {
+                return Err(Missing::NoReturnValue);
+            }
+            self.ret(instruction.result_register(), before)?;
             return Ok(false);
         }
         Ok(falls)
@@ -366,7 +362,7 @@ impl<'f> Definer<'_, '_, 'f> {
         &mut self,
         pc: usize,
         instruction: WideInstruction,
-        before: &Snapshot,
+        before: &RowFacts,
     ) -> Result<bool, Missing> {
         if self.static_fold(pc, instruction)? {
             return Ok(falls_into_next(pc, instruction));
@@ -394,9 +390,9 @@ impl<'f> Definer<'_, '_, 'f> {
         successors
     }
 
-    fn environment_plan(&mut self, effect: Option<Effect>) -> Result<Option<closed::SlotAt>, Missing> {
+    fn environment_plan(&mut self, cell: Option<EnvironmentCell>) -> Result<Option<closed::SlotAt>, Missing> {
         let module = self.module;
-        module.storage.cell(&module.stage(), effect, || {
+        module.storage.cell(&module.stage(), cell, || {
             module.cells.map(|cells| super::module::data_address(self.builder, cells.index()))
         }).map_err(Missing::Storage)
     }
@@ -405,7 +401,7 @@ impl<'f> Definer<'_, '_, 'f> {
         &mut self,
         pc: usize,
         instruction: WideInstruction,
-        before: &Snapshot,
+        before: &RowFacts,
     ) -> Result<ClosedPlans, Missing> {
         let host = self.host_value(pc, before)?;
         let (field, store) = self.field_plans(pc, instruction)?;
@@ -419,11 +415,11 @@ impl<'f> Definer<'_, '_, 'f> {
         Ok(ClosedPlans {
             allocated: made.map(Emitted::word),
             named,
-            slot: self.environment_plan(before.effect)?,
+            slot: self.environment_plan(before.environment())?,
             environment: true,
             generic: true,
             call: true,
-            unobserved_return_count: self.module.stage().unobserved_return_count(solved(self.module, self.index)?.source),
+            unobserved_return_count: self.module.stage().unobserved_return_count(self.source),
             truncated_sum: self.signature.wraps.proof_at(pc),
             host,
             field,
@@ -438,7 +434,7 @@ impl<'f> Definer<'_, '_, 'f> {
     }
 
     /// All row, call and edge accesses use the same Cranelift homes.
-    fn registers<'a>(&'a mut self, before: &'a Snapshot) -> (&'a mut Builder<'f>, Registers<'a>) {
+    fn registers<'a>(&'a mut self, before: &'a RowFacts) -> (&'a mut Builder<'f>, Registers<'a>) {
         let homes = Registers {
             locals: &mut self.locals,
             module: self.module,
@@ -458,7 +454,7 @@ impl<'f> Definer<'_, '_, 'f> {
         &mut self,
         pc: usize,
         instruction: WideInstruction,
-        before: &Snapshot,
+        before: &RowFacts,
         plans: ClosedPlans,
     ) -> Result<Stepped, Missing> {
         let module = self.module;

@@ -7,8 +7,7 @@ use quench_layers::engine::closed::Rep;
 use quench_layers::engine::closed_code::{self as code, ir};
 
 use quench_runtime::bytecode::{Operand, Register};
-use quench_runtime::staged::abstract_frame::{Snapshot, TextPart};
-use quench_runtime::staged::abstract_host::Input;
+use quench_runtime::staged::proofs::{Input, RowFacts, TextPart};
 use quench_runtime::staged::closed_numbers::Absent;
 use quench_runtime::staged::proofs::Host;
 
@@ -17,7 +16,7 @@ impl Definer<'_, '_, '_> {
     pub(super) fn host_value(
         &mut self,
         pc: usize,
-        before: &Snapshot,
+        before: &RowFacts,
     ) -> Result<Option<(ir::Value, Rep)>, Missing> {
         match self.proven(|proofs| proofs.host_at(self.index, pc)) {
             Host::Input(input) => self.input(input, before),
@@ -37,7 +36,7 @@ impl Definer<'_, '_, '_> {
     }
 
     /// Appends one part of a concatenation to the text being built.
-    fn text_part(&mut self, part: TextPart, before: &Snapshot) -> Result<(), String> {
+    fn text_part(&mut self, part: TextPart, before: &RowFacts) -> Result<(), String> {
         match part {
             TextPart::Text(op) => {
                 let value = self.operand(op, Rep::Word, before)?;
@@ -77,7 +76,7 @@ impl Definer<'_, '_, '_> {
     fn input(
         &mut self,
         input: Input,
-        before: &Snapshot,
+        before: &RowFacts,
     ) -> Result<Option<(ir::Value, Rep)>, Missing> {
         let index = match input {
             Input::Count => return Ok(Some((self.edge(Edge::ArgumentCount, &[])[0], Rep::Int32))),
@@ -92,7 +91,7 @@ impl Definer<'_, '_, '_> {
         &mut self,
         arguments: impl Iterator<Item = Register>,
         pc: usize,
-        before: &quench_runtime::staged::abstract_frame::Snapshot,
+        before: &quench_runtime::staged::proofs::RowFacts,
     ) -> Result<bool, Missing> {
         for (at, argument) in arguments.enumerate() {
             if at > 0 {

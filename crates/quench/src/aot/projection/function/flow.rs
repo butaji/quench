@@ -13,7 +13,7 @@ impl Definer<'_, '_, '_> {
     pub(super) fn flow(
         &mut self,
         flow: Flow,
-        before: &quench_runtime::staged::abstract_frame::Snapshot,
+        before: &quench_runtime::staged::proofs::RowFacts,
     ) -> Result<bool, Missing> {
         match flow {
             Flow::Return(register) => self.ret(register, before)?,
@@ -28,7 +28,7 @@ impl Definer<'_, '_, '_> {
     pub(super) fn ret(
         &mut self,
         register: Register,
-        before: &quench_runtime::staged::abstract_frame::Snapshot,
+        before: &quench_runtime::staged::proofs::RowFacts,
     ) -> Result<(), Missing> {
         if self.module.is_root(self.index) {
             let status = code::constant(self.builder, types::I32, 0);

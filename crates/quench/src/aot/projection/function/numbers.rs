@@ -12,7 +12,7 @@ impl Definer<'_, '_, '_> {
         &mut self,
         operand: Operand,
         rep: Rep,
-        before: &quench_runtime::staged::abstract_frame::Snapshot,
+        before: &quench_runtime::staged::proofs::RowFacts,
     ) -> Result<ir::Value, Missing> {
         let (builder, mut homes) = self.registers(before);
         let (value, held) = homes
