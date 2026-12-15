@@ -236,10 +236,6 @@ enum ForceVeneers {
 /// `MachBuffer` is finalized; once `finish()` is called, they become
 /// code offsets.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(
-    feature = "enable-serde",
-    derive(serde_derive::Serialize, serde_derive::Deserialize)
-)]
 pub struct LabelOrOffset(u32);
 
 impl LabelOrOffset {
@@ -400,10 +396,6 @@ pub struct MachBuffer<I: VCodeInst> {
 /// two `MachBuffer` variants so accesses to these fields are
 /// transparent.
 #[derive(PartialEq, Debug, Clone)]
-#[cfg_attr(
-    feature = "enable-serde",
-    derive(serde_derive::Serialize, serde_derive::Deserialize)
-)]
 pub struct MachBufferInner {
     /// The buffer contents, as raw bytes.
     pub(crate) data: SmallVec<[u8; 1024]>,
@@ -475,10 +467,6 @@ impl MachBufferFinalized {
 /// A `MachBuffer` once emission is completed: holds generated code and records,
 /// without fixups. This allows the type to be independent of the backend.
 #[derive(PartialEq, Debug, Clone)]
-#[cfg_attr(
-    feature = "enable-serde",
-    derive(serde_derive::Serialize, serde_derive::Deserialize)
-)]
 pub struct MachBufferFinalized {
     /// The raw data and finalization-invariant metadata attached to it.
     pub(crate) inner: Box<MachBufferInner>,
@@ -2055,10 +2043,6 @@ impl MachBufferFinalized {
 /// references.  Items are interpreted in left-to-right order and the
 /// first match wins.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(
-    feature = "enable-serde",
-    derive(serde_derive::Serialize, serde_derive::Deserialize)
-)]
 pub enum MachExceptionHandler {
     /// A specific tag (in the current dynamic context) should be
     /// handled by the code at the given offset.
@@ -2088,10 +2072,6 @@ impl MachExceptionHandler {
 
 /// A location for a dynamic exception context value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(
-    feature = "enable-serde",
-    derive(serde_derive::Serialize, serde_derive::Deserialize)
-)]
 pub enum ExceptionContextLoc {
     /// An offset from SP at the callsite.
     SPOffset(u32),
@@ -2170,10 +2150,6 @@ impl<I: VCodeInst> Ord for MachLabelFixup<I> {
 
 /// A relocation resulting from a compilation.
 #[derive(Clone, Debug, PartialEq)]
-#[cfg_attr(
-    feature = "enable-serde",
-    derive(serde_derive::Serialize, serde_derive::Deserialize)
-)]
 pub struct MachReloc {
     /// The offset at which the relocation applies, *relative to the
     /// containing section*.
@@ -2188,10 +2164,6 @@ pub struct MachReloc {
 
 /// A Relocation target
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-#[cfg_attr(
-    feature = "enable-serde",
-    derive(serde_derive::Serialize, serde_derive::Deserialize)
-)]
 pub enum RelocTarget {
     /// Points to an [ExternalName] outside the current function.
     ExternalName(ExternalName),
@@ -2239,10 +2211,6 @@ impl RelocTarget {
 
 /// A trap record resulting from a compilation.
 #[derive(Clone, Debug, PartialEq)]
-#[cfg_attr(
-    feature = "enable-serde",
-    derive(serde_derive::Serialize, serde_derive::Deserialize)
-)]
 pub struct MachTrap {
     /// The offset at which the trap instruction occurs, *relative to the
     /// containing section*.
@@ -2253,10 +2221,6 @@ pub struct MachTrap {
 
 /// A call site record resulting from a compilation.
 #[derive(Clone, Debug, PartialEq)]
-#[cfg_attr(
-    feature = "enable-serde",
-    derive(serde_derive::Serialize, serde_derive::Deserialize)
-)]
 pub struct MachCallSite {
     /// The offset of the call's return address, *relative to the
     /// start of the buffer*.
@@ -2300,10 +2264,6 @@ pub struct MachCallSiteItem<'a> {
 
 /// A patchable call site record resulting from a compilation.
 #[derive(Clone, Debug, PartialEq)]
-#[cfg_attr(
-    feature = "enable-serde",
-    derive(serde_derive::Serialize, serde_derive::Deserialize)
-)]
 pub struct MachPatchableCallSite {
     /// The offset of the call's return address (i.e., the address
     /// after the end of the patchable region), *relative to the start
@@ -2316,10 +2276,6 @@ pub struct MachPatchableCallSite {
 
 /// A source-location mapping resulting from a compilation.
 #[derive(PartialEq, Debug, Clone)]
-#[cfg_attr(
-    feature = "enable-serde",
-    derive(serde_derive::Serialize, serde_derive::Deserialize)
-)]
 pub struct MachSrcLoc {
     /// The start of the region of code corresponding to a source location.
     /// This is relative to the start of the function, not to the start of the
@@ -2368,10 +2324,6 @@ impl MachBranch {
 /// code. This provides sufficient information to interpret an active
 /// stack frame from a running function, if provided.
 #[derive(Clone, Debug, PartialEq)]
-#[cfg_attr(
-    feature = "enable-serde",
-    derive(serde_derive::Serialize, serde_derive::Deserialize)
-)]
 pub struct MachBufferFrameLayout {
     /// Offset from bottom of frame to FP (near top of frame). This
     /// allows reading the frame given only FP.
@@ -2385,10 +2337,6 @@ pub struct MachBufferFrameLayout {
 
 /// Descriptor for a single stack slot in the compiled function.
 #[derive(Clone, Debug, PartialEq, Default)]
-#[cfg_attr(
-    feature = "enable-serde",
-    derive(serde_derive::Serialize, serde_derive::Deserialize)
-)]
 pub struct MachBufferStackSlot {
     /// Offset from the bottom of the stack frame.
     pub offset: u32,
@@ -2400,10 +2348,6 @@ pub struct MachBufferStackSlot {
 /// Debug tags: a sequence of references to a stack slot, or a
 /// user-defined value, at a particular PC.
 #[derive(Clone, Debug, PartialEq)]
-#[cfg_attr(
-    feature = "enable-serde",
-    derive(serde_derive::Serialize, serde_derive::Deserialize)
-)]
 pub(crate) struct MachDebugTags {
     /// Offset at which this tag applies.
     pub offset: CodeOffset,
@@ -2447,10 +2391,6 @@ pub(crate) struct MachDebugTags {
 /// 4: trapping_store ...
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(
-    feature = "enable-serde",
-    derive(serde_derive::Serialize, serde_derive::Deserialize)
-)]
 pub enum MachDebugTagPos {
     /// Tags attached after the instruction that ends at this offset.
     ///

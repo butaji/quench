@@ -30,7 +30,6 @@ repository = "https://github.com/bytecodealliance/wasmtime"
 resolver = "2"
 
 [features]
-core = ["cranelift-codegen/core"]
 default = ["std"]
 std = ["cranelift-codegen/std"]
 
@@ -41,10 +40,6 @@ path = "src/lib.rs"
 [dependencies.cranelift-codegen]
 version = "0.137.1"
 features = ["unwind"]
-default-features = false
-
-[dependencies.hashbrown]
-version = "0.17"
 default-features = false
 
 [dependencies.log]

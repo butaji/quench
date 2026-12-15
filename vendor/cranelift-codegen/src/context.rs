@@ -26,13 +26,8 @@ use crate::trace;
 use crate::unreachable_code::eliminate_unreachable_code;
 use crate::verifier::{VerifierErrors, VerifierResult, verify_context};
 use crate::{CompileError, timing};
-#[cfg(feature = "souper-harvest")]
-use alloc::string::String;
 use alloc::vec::Vec;
 use cranelift_control::ControlPlane;
-
-#[cfg(feature = "souper-harvest")]
-use crate::souper_harvest::do_souper_harvest;
 
 /// Persistent data structures and compilation pipeline.
 pub struct Context {
@@ -357,16 +352,6 @@ impl Context {
     pub fn replace_redundant_loads(&mut self) -> CodegenResult<()> {
         let mut analysis = AliasAnalysis::new(&self.func, &self.domtree);
         analysis.compute_and_update_aliases(&mut self.func, &self.cfg);
-        Ok(())
-    }
-
-    /// Harvest candidate left-hand sides for superoptimization with Souper.
-    #[cfg(feature = "souper-harvest")]
-    pub fn souper_harvest(
-        &mut self,
-        out: &mut std::sync::mpsc::Sender<String>,
-    ) -> CodegenResult<()> {
-        do_souper_harvest(&self.func, out);
         Ok(())
     }
 

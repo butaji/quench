@@ -30,22 +30,16 @@ fn main() {
     let out_dir = std::path::Path::new(&out_dir);
     let target_triple = env::var("TARGET").expect("The TARGET environment variable must be set");
 
-    let all_arch = env::var("CARGO_FEATURE_ALL_ARCH").is_ok();
-    let all_native_arch = env::var("CARGO_FEATURE_ALL_NATIVE_ARCH").is_ok();
-
     let mut isas = meta::isa::Isa::all()
         .iter()
         .cloned()
         .filter(|isa| {
             is_vendored_isa(isa)
-                && (all_arch
-                    || env::var(format!("CARGO_FEATURE_{}", isa.to_string().to_uppercase()))
-                        .is_ok())
+                && env::var(format!("CARGO_FEATURE_{}", isa.to_string().to_uppercase())).is_ok()
         })
         .collect::<Vec<_>>();
 
-    // Don't require host isa if under 'all-arch' feature.
-    let host_isa = env::var("CARGO_FEATURE_HOST_ARCH").is_ok() && !all_native_arch;
+    let host_isa = env::var("CARGO_FEATURE_HOST_ARCH").is_ok();
 
     if isas.is_empty() || host_isa {
         // Try to match native target.
@@ -197,13 +191,6 @@ fn build_isle(
             had_error = true;
             eprintln!("Error building ISLE files:");
             eprintln!("{e}");
-            #[cfg(not(feature = "isle-errors"))]
-            {
-                eprintln!("To see a more detailed error report, run: ");
-                eprintln!();
-                eprintln!("    $ cargo check -p cranelift-codegen --features isle-errors");
-                eprintln!();
-            }
         }
     }
 
@@ -238,28 +225,17 @@ fn run_compilation(compilation: &IsleCompilation) -> Result<(), Errors> {
         // https://github.com/rust-lang/rust/issues/47995.)
         options.exclude_global_allow_pragmas = true;
 
-        // When `cranelift-codegen` is built with detailed tracing enabled, also
-        // ask the ISLE compiler to emit `log::{debug,trace}!` invocations in
-        // the generated code to help debug rule matching.
-        options.emit_logging = std::env::var("CARGO_FEATURE_TRACE_LOG").is_ok();
-
-        // Enable optional match-arm splitting in iterator terms for
-        // faster compile times in release builds.
-        //
-        // In debug builds, *always* split with an aggressive
-        // threshold, because we cannot rely on rustc doing regalloc
-        // on all of the local bindings to shrink the stack frame to a
-        // reasonable size.
+        // In debug builds, *always* split match arms with an aggressive threshold, because we
+        // cannot rely on rustc doing regalloc on all of the local bindings to shrink the stack
+        // frame to a reasonable size. Release builds keep the arms whole unless a threshold is
+        // given.
         if cfg!(debug_assertions) {
             options.split_match_arms = true;
             options.match_arm_split_threshold = Some(4);
-        } else {
-            options.split_match_arms = std::env::var("CARGO_FEATURE_ISLE_SPLIT_MATCH").is_ok();
-            if let Ok(value) = std::env::var("ISLE_SPLIT_MATCH_THRESHOLD") {
-                options.match_arm_split_threshold = Some(value.parse().unwrap_or_else(|err| {
-                    panic!("invalid ISLE_SPLIT_MATCH_THRESHOLD value '{value}': {err}");
-                }));
-            }
+        } else if let Ok(value) = std::env::var("ISLE_SPLIT_MATCH_THRESHOLD") {
+            options.match_arm_split_threshold = Some(value.parse().unwrap_or_else(|err| {
+                panic!("invalid ISLE_SPLIT_MATCH_THRESHOLD value '{value}': {err}");
+            }));
         }
 
         if let Ok(out_dir) = std::env::var("OUT_DIR") {

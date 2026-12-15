@@ -12,9 +12,6 @@ use core::fmt::{self, Display, Formatter};
 use core::ops::{Deref, DerefMut};
 use core::str::FromStr;
 
-#[cfg(feature = "enable-serde")]
-use serde_derive::{Deserialize, Serialize};
-
 use crate::bitset::ScalarBitSet;
 use crate::entity;
 use crate::ir::{
@@ -50,7 +47,6 @@ pub type ValueListPool = entity::ListPool<Value>;
 /// in as the first element of the EntityList. Any subsequent entries are always assumed to be real
 /// Values.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[cfg_attr(feature = "enable-serde", derive(Serialize, Deserialize))]
 pub struct BlockCall {
     /// The underlying storage for the BlockCall. The first element of the values EntityList is
     /// guaranteed to always be a Block encoded as a Value via BlockCall::block_to_value.

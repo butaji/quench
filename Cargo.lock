@@ -500,10 +500,8 @@ dependencies = [
  "log",
  "regalloc2",
  "rustc-hash",
- "serde",
  "smallvec",
  "target-lexicon",
- "wasmtime-internal-core",
 ]
 
 [[package]]
@@ -548,7 +546,6 @@ name = "cranelift-frontend"
 version = "0.137.1"
 dependencies = [
  "cranelift-codegen",
- "hashbrown 0.17.1",
  "log",
  "smallvec",
  "target-lexicon",

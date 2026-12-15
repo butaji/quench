@@ -56,10 +56,6 @@ impl ToBackwardsInsnIndex for InsnIndex {
 /// An index referring to an instruction in the VCode when it is backwards,
 /// during VCode construction.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-#[cfg_attr(
-    feature = "enable-serde",
-    derive(::serde::Serialize, ::serde::Deserialize)
-)]
 pub struct BackwardsInsnIndex(InsnIndex);
 
 impl BackwardsInsnIndex {
@@ -1273,18 +1269,13 @@ impl<I: VCodeInst> VCode<I> {
             let loc = if let Some(preg) = alloc.as_reg() {
                 LabelValueLoc::Reg(Reg::from(preg))
             } else {
-                #[cfg(not(feature = "unwind"))]
-                continue;
-                #[cfg(feature = "unwind")]
-                {
-                    let slot = alloc.as_stack().unwrap();
-                    let slot_offset = self.abi.get_spillslot_offset(slot);
-                    let slot_base_to_caller_sp_offset = self.abi.slot_base_to_caller_sp_offset();
-                    let caller_sp_to_cfa_offset = crate::isa::unwind::systemv::caller_sp_to_cfa_offset();
-                    let cfa_to_sp_offset =
-                        -((slot_base_to_caller_sp_offset + caller_sp_to_cfa_offset) as i64);
-                    LabelValueLoc::CFAOffset(cfa_to_sp_offset + slot_offset)
-                }
+                let slot = alloc.as_stack().unwrap();
+                let slot_offset = self.abi.get_spillslot_offset(slot);
+                let slot_base_to_caller_sp_offset = self.abi.slot_base_to_caller_sp_offset();
+                let caller_sp_to_cfa_offset = crate::isa::unwind::systemv::caller_sp_to_cfa_offset();
+                let cfa_to_sp_offset =
+                    -((slot_base_to_caller_sp_offset + caller_sp_to_cfa_offset) as i64);
+                LabelValueLoc::CFAOffset(cfa_to_sp_offset + slot_offset)
             };
             let point_index = |point: ProgPoint| {
                 point.inst().index() + usize::from(point.pos() == InstPosition::After)
