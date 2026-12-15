@@ -107,6 +107,9 @@ static LIMIT_THREAD_CACHE: extern "C" fn(
     *mut *mut libc::c_char,
 ) = limit_thread_cache;
 
+#[path = "../../../cli_entry.rs"]
+mod cli_entry;
+
 quench::install_process_start!();
 
 /// The status of a run whose result file could not be written.
@@ -121,9 +124,7 @@ const RESULT_WRITE_FAILURE_STATUS: u8 = 2;
 extern "C" fn main(_: libc::c_int, _: *const *const libc::c_char) -> libc::c_int {
     #[cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))]
     crypto_capabilities::MAIN.store(true, std::sync::atomic::Ordering::Release);
-    let status = run();
-    let _ = std::io::Write::flush(&mut std::io::stdout());
-    status.exit_process()
+    cli_entry::exit(run())
 }
 
 fn run() -> std::process::ExitCode {

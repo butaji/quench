@@ -2262,6 +2262,7 @@ dependencies = [
 name = "quench-lua"
 version = "0.1.0"
 dependencies = [
+ "libc",
  "quench-alloc",
  "quench-layers",
  "quench-runtime",

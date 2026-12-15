@@ -7,7 +7,6 @@ target="${CARGO_TARGET_DIR:-target}"
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 cargo build --locked --profile experiment -p quench-symbols --bin data-order
-cargo rustc --locked --profile experiment -p quench --bin quench -- -C "link-arg=-Wl,-Map=$work/link.map"
 cp tools/layout-corpus/hello.lua "$work/hello.lua"
 printf 'console.log(1, "ready")\n' >"$work/hello.cjs"
 # Stream the accesses. Keeping the full instruction traces would require
@@ -15,9 +14,9 @@ printf 'console.log(1, "ready")\n' >"$work/hello.cjs"
 trace_layout() {
     env -i PATH="$PATH" HOME="$work" ${VALGRIND_LIB:+VALGRIND_LIB="$VALGRIND_LIB"} \
         valgrind --tool=lackey --trace-mem=yes --log-fd=3 \
-        "$target/experiment/quench" --no-jit "$@" 3>&1 >/dev/null
+        "$target/experiment/$binary" --no-jit "$@" 3>&1 >/dev/null
 }
-{
+trace_corpus() {
     trace_layout "$work/hello.lua"
     # Use the same programs as link-order. Bound allocation churn in
     # the memory trace while exercising the protected error path once.
@@ -27,6 +26,23 @@ trace_layout() {
             *) trace_layout "$program" ;;
         esac
     done
-    trace_layout "$work/hello.cjs"
-} | "$target/experiment/data-order" "$work/link.map" >"$work/data.ld"
+    if [[ $binary == quench ]]; then
+        trace_layout "$work/hello.cjs"
+    fi
+}
+
+# Resolve each trace with its own link map. The combined executable's
+# first-touch order leads, followed by the standalone-only sections.
+train() {
+    local binary=$1
+    shift
+    local map="$work/$binary.map"
+    cargo rustc --locked --profile experiment -p "$binary" --bin "$binary" "${features[@]}" \
+        -- -C "link-arg=-Wl,-Map=$map"
+    trace_corpus | "$target/experiment/data-order" "$map" "$@"
+}
+features=()
+train quench >"$work/combined.ld"
+features=(--no-default-features --features lane,native-execution,quench-runtime/source,quench-layers/intl,quench-layers/wasm)
+train quench-lua "$work/combined.ld" >"$work/data.ld"
 mv "$work/data.ld" crates/quench/link/x86_64-linux.ld
