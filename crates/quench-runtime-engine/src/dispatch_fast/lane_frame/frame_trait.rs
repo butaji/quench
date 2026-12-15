@@ -31,7 +31,27 @@ impl<const ACC: u8> Frame<Concrete<Arenas>> for LaneFrame<ACC> {
         fixed: usize,
         key: Option<Register>,
     ) -> Option<(u64, Self::Fact)> {
-        self.frame_rest_view(_stage, get, fixed, key)
+        let host = self.host?;
+        // SAFETY: the context is the running lane's.
+        let (argc, first) = unsafe { kept_values(host.cx) }?;
+        // A rest view's fixed parameters are a function's (`Function::params`), a `u16`.
+        let fixed = fixed as u16;
+        let length = argc.saturating_sub(fixed);
+        if !get {
+            return Some((Value::integer(i32::from(length)).to_bits(), Boxing::Value));
+        }
+        // A negative index wraps past every length, so one unsigned compare bounds it.
+        let index = self
+            .registers
+            .get(key?)
+            .as_int()
+            .map(|index| index as u32)
+            .filter(|index| *index < u32::from(length))?;
+        // SAFETY: `first` holds `argc` values, past `fixed + index`.
+        Some((
+            unsafe { *first.add(usize::from(fixed) + index as usize) }.to_bits(),
+            Boxing::Value,
+        ))
     }
 
     #[inline(always)]
@@ -67,12 +87,21 @@ impl<const ACC: u8> Frame<Concrete<Arenas>> for LaneFrame<ACC> {
 
     #[inline(always)]
     fn truthiness(&mut self, _stage: &mut Concrete<Arenas>, register: Register) -> Option<bool> {
-        self.frame_truthiness(_stage, register)
+        let value = self.read_value(register);
+        match value.truthiness() {
+            Some(truthy) => Some(truthy),
+            // A string or another cell the word leaves: its cell decides it in place, where the
+            // row carries the heap (a truthiness jump's, `row_frame_of`).
+            // SAFETY: the heap outlives the row's step.
+            None => self
+                .heap
+                .map(|heap| unsafe { &*heap }.heap_cell_truthy(value)),
+        }
     }
 
     #[inline(always)]
     fn branch(&mut self, _stage: &mut Concrete<Arenas>, condition: bool) -> LaneControl {
-        self.frame_branch(_stage, condition)
+        LaneControl::branch(condition)
     }
 
     #[inline]
@@ -87,7 +116,10 @@ impl<const ACC: u8> Frame<Concrete<Arenas>> for LaneFrame<ACC> {
         index: u64,
         entries: u32,
     ) -> Option<LaneControl> {
-        self.frame_branch_table(_stage, index, entries)
+        // The selector is an int32 word, zero-extended; any selector past the cases takes the default.
+        Some(LaneControl::Edge(Edge::Entry(
+            (index as u32).min(entries - 1),
+        )))
     }
 
     #[inline(always)]
@@ -127,7 +159,19 @@ impl<const ACC: u8> Frame<Concrete<Arenas>> for LaneFrame<ACC> {
         start: u32,
         count: u16,
     ) -> Option<(u64, Self::Fact)> {
-        self.frame_case_index(_stage, source, start, count)
+        let cases = self.string_cases?;
+        let value = self.read_value(source);
+        // SAFETY: the running lane's context, and the filter the record's operand names (null where none).
+        let index = unsafe {
+            crate::dispatch_fast::string_case_filter::case_index_in_lane(
+                cases.context,
+                cases.filter,
+                value,
+                start as usize,
+                usize::from(count),
+            )
+        };
+        Some((Value::integer(index as i32).to_bits(), Boxing::Value))
     }
 
     #[inline(always)]
@@ -137,7 +181,12 @@ impl<const ACC: u8> Frame<Concrete<Arenas>> for LaneFrame<ACC> {
         iterator: Register,
         done: Register,
     ) -> Option<()> {
-        self.frame_iterator_push(_stage, iterator, done)
+        let cleanups = self.cleanups?;
+        // SAFETY: the context the cleanup stack was made for is the running lane's.
+        unsafe {
+            super::super::string_types::iterator_push_in_lane(cleanups.context, iterator, done)
+        };
+        Some(())
     }
 
     #[inline(always)]
@@ -155,7 +204,12 @@ impl<const ACC: u8> Frame<Concrete<Arenas>> for LaneFrame<ACC> {
         value: u64,
         _miss: Option<()>,
     ) -> bool {
-        self.frame_store_local(_stage, slot, value, _miss)
+        let Some(local) = self.local_slot(slot) else {
+            return false;
+        };
+        // SAFETY: as `frame_load_local`'s read of the same local.
+        unsafe { *local = Value::from_bits(value) };
+        true
     }
 
     /// A loop site's backward jump spends the lane's fuel (`LoopEdge`).
@@ -171,7 +225,8 @@ impl<const ACC: u8> Frame<Concrete<Arenas>> for LaneFrame<ACC> {
 
     #[inline(always)]
     fn for_in_valid_flags(&mut self, _stage: &mut Concrete<Arenas>) -> Option<u64> {
-        self.frame_for_in_valid_flags(_stage)
+        self.heap?;
+        Some(quench_runtime::tier_surface::for_in_valid_base())
     }
 
     /// The `typeof` kind of the heap value `word` (`type_of_in_lane`), for a `typeof` row.
@@ -225,7 +280,8 @@ impl<const ACC: u8> Frame<Concrete<Arenas>> for LaneFrame<ACC> {
     /// (`Decisions::instance`), which runs no guest code; `None` where only the full algorithm decides.
     #[inline(always)]
     fn instance_of(&mut self, _stage: &mut Concrete<Arenas>, value: u64, constructor: u64) -> Option<bool> {
-        self.frame_instance_of(_stage, value, constructor)
+        self.decisions?
+            .instance(Value::from_bits(value), Value::from_bits(constructor))
     }
 
     #[inline(always)]
@@ -246,7 +302,19 @@ impl<const ACC: u8> Frame<Concrete<Arenas>> for LaneFrame<ACC> {
         slot: u16,
         root: bool,
     ) -> Option<(u64, Boxing)> {
-        self.frame_capture_slot(_stage, depth, slot, root)
+        // The own scope's slot first, each test its own branch: the read is the hot capture.
+        if depth == 0 && !root
+            && let Some(slots) = self.capture_slots
+            // SAFETY: the running function's dense storage, found this run
+            // (`LaneContext::capture`); the scoped read retains the bounds and marker checks.
+            && let Some(value) = unsafe { quench_runtime::tier_surface::EnvironmentRuns::read_storage(slots, slot) }
+        {
+            return Some((value.to_bits(), Boxing::Value));
+        }
+        Some((
+            self.reads.capture(depth, slot, root)?.to_bits(),
+            Boxing::Value,
+        ))
     }
 
     #[inline(always)]
@@ -276,7 +344,11 @@ impl<const ACC: u8> Frame<Concrete<Arenas>> for LaneFrame<ACC> {
     /// return to, leaves the row to its miss.
     #[inline(always)]
     fn return_raw(&mut self, stage: &mut Concrete<Arenas>, register: Register) -> Option<LaneControl> {
-        self.frame_return_raw(stage, register)
+        let cx = self.wasm_return?;
+        let value = Value::from_bits64(self.raw_read(stage, register)?)?;
+        // SAFETY: the running lane's context, which `row_frame` took the completion from.
+        let resumed = super::super::lane_complete_wasm_activation(cx, value)?;
+        Some(LaneControl::Resumed(resumed))
     }
 
     /// A `Return` record's value completes its activation in the lane (`return_record_in_lane`) at the
@@ -284,7 +356,12 @@ impl<const ACC: u8> Frame<Concrete<Arenas>> for LaneFrame<ACC> {
     /// completion the lane's rules decline, which leaves the record to its miss.
     #[inline(always)]
     fn ret(&mut self, _stage: &mut Concrete<Arenas>, register: Register) -> Option<LaneControl> {
-        self.frame_ret(_stage, register)
+        let (cx, leaf) = self.returns?;
+        let value = self.read_value(register);
+        // A leaf past the table's last form completes as the last form.
+        let form = usize::from(leaf).min(RETURN_IN_LANE.len() - 1);
+        let resumed = RETURN_IN_LANE[form](cx, self.registers, value)?;
+        Some(LaneControl::Resumed(resumed))
     }
 }
 
@@ -299,7 +376,13 @@ impl<const ACC: u8> quench_runtime::staged::AllocationFrame<Concrete<Arenas>> fo
         allocation: Allocation,
         _proof: (),
     ) -> Option<u64> {
-        self.frame_allocate_value(_stage, destination, allocation, _proof)
+        let host = self.host?;
+        // SAFETY: the maker was made for the lane context this frame runs in, and the scope was read for
+        // the record's ip (`ScopeReads::closure`).
+        let value =
+            unsafe { allocation_value(self.scope, host.cx, self.registers, allocation) }?;
+        self.registers.set(destination, value);
+        Some(value.to_bits())
     }
 
     /// The VM's definition into a literal's fresh hole (`define_element_in_lane`).
@@ -361,7 +444,10 @@ impl<const ACC: u8> quench_runtime::staged::HostStepFrame<Concrete<Arenas>> for 
 impl<const ACC: u8> EnvironmentFrame<Concrete<Arenas>> for LaneFrame<ACC> {
     #[inline(always)]
     fn environment(&mut self, _stage: &mut Concrete<Arenas>) -> Option<(u64, Boxing)> {
-        self.frame_environment(_stage)
+        let EnvironmentReads { context, window } = self.environment?;
+        // SAFETY: the running lane's context, live for the row's step.
+        let storage = unsafe { environment_read(context, window) }?;
+        Some((storage as u64, Boxing::Value))
     }
 
     #[inline(always)]
@@ -372,7 +458,31 @@ impl<const ACC: u8> EnvironmentFrame<Concrete<Arenas>> for LaneFrame<ACC> {
         value: u64,
         initialize: bool,
     ) -> Option<()> {
-        self.frame_environment_write(_stage, slot, value, initialize)
+        // A window whose names resolve through its scope leaves its local stores to the scope's rules (`scoped_local_store`).
+        if self.scope.is_some() {
+            return None;
+        }
+        let EnvironmentReads { context, window } = self.environment?;
+        // SAFETY: as `environment`; `write` took the environment's barrier, and no collection runs in the lane.
+        let storage = unsafe { environment_write_storage(context, slot, window) }?;
+        // An initializing store defines over the binding's dead zone; any other stores to a live binding.
+        let value = Value::from_bits(value);
+        let mut stage = unsafe { environment_stage(context) };
+        let storage = storage as u64;
+        let stored = if initialize {
+            unsafe {
+                quench_runtime::staged::environment::concrete_environment_slot_define(
+                    &mut stage, storage, slot, value,
+                )
+            }
+        } else {
+            unsafe {
+                quench_runtime::staged::environment::concrete_environment_slot_store(
+                    &mut stage, storage, slot, value,
+                )
+            }
+        };
+        stored.then_some(())
     }
 
     #[inline(always)]
@@ -387,14 +497,35 @@ impl<const ACC: u8> EnvironmentFrame<Concrete<Arenas>> for LaneFrame<ACC> {
     /// value after the running function's registers (`kept`), in range of the activation's count.
     #[inline(always)]
     fn argument(&mut self, _stage: &mut Concrete<Arenas>, slot: u16, index: u64) -> Option<(u64, Boxing)> {
-        self.frame_argument(_stage, slot, index)
+        let (cx, flag) = self.arguments?;
+        // SAFETY: the running lane's context, live for the row's step.
+        let count = unsafe { Self::read_arguments_count(cx, flag, slot) }?.as_int()?;
+        let index = Value::from_bits(index)
+            .as_int()
+            .and_then(|index| u16::try_from(index).ok())?;
+        if i32::from(index) >= count {
+            return None;
+        }
+        Some((
+            self.registers.get(Register::from_raw(self.kept + index)).to_bits(),
+            Boxing::Value,
+        ))
     }
 
     /// The keeping activation's `arguments` binding in local `slot` (`kept_binding`): the marker a forwarding
     /// read passes on, the object it makes at its last read, or a frame's binding as the Vm reads it.
     #[inline(always)]
     fn arguments_binding(&mut self, _stage: &mut Concrete<Arenas>, slot: u16) -> Option<(u64, Boxing)> {
-        self.frame_arguments_binding(_stage, slot)
+        let (cx, object) = self.kept_binding?;
+        // SAFETY: the running lane's context and register file, live for the row's step.
+        let value = unsafe {
+            if object {
+                crate::dispatch_fast::kept_arguments_binding::<true>(cx, self.registers, slot)
+            } else {
+                crate::dispatch_fast::kept_arguments_binding::<false>(cx, self.registers, slot)
+            }
+        }?;
+        Some((value.to_bits(), Boxing::Value))
     }
 
     /// The by-name read through the window's scope (`ScopeReads::name`): the destination and the call
@@ -407,18 +538,49 @@ impl<const ACC: u8> EnvironmentFrame<Concrete<Arenas>> for LaneFrame<ACC> {
         receiver: Option<Register>,
         atom: Atom,
     ) -> Option<()> {
-        self.frame_scoped_name(_stage, destination, receiver, atom)
+        let ScopeReads {
+            context, ip, site, ..
+        } = self.scope?;
+        // SAFETY: the running lane's context and register file, live for the row's step.
+        unsafe {
+            super::super::scoped_names::scoped_name_into(
+                context,
+                self.registers,
+                ip,
+                atom,
+                destination,
+                receiver,
+                site,
+            )
+        }
+        .then_some(())
     }
 
     /// The store of `value` to the `with` object the window's scope holds the name in (`ScopeReads::store`).
     #[inline(always)]
     fn scoped_store(&mut self, _stage: &mut Concrete<Arenas>, atom: Atom, value: u64) -> Option<()> {
-        self.frame_scoped_store(_stage, atom, value)
+        let ScopeReads { context, ip, .. } = self.scope?;
+        // SAFETY: as `scoped_name`.
+        unsafe {
+            super::super::scoped_names::scoped_store_into(context, self.registers, ip, atom, value)
+        }
+        .then_some(())
     }
 
     /// The store of `value` to local `slot` through the window's scope (`ScopeReads::local`).
     #[inline(always)]
     fn scoped_local_store(&mut self, _stage: &mut Concrete<Arenas>, slot: u16, value: u64) -> Option<()> {
-        self.frame_scoped_local_store(_stage, slot, value)
+        let ScopeReads { context, ip, .. } = self.scope?;
+        // SAFETY: as `scoped_name`.
+        unsafe {
+            super::super::scoped_names::scoped_local_store_into(
+                context,
+                self.registers,
+                ip,
+                slot,
+                value,
+            )
+        }
+        .then_some(())
     }
 }

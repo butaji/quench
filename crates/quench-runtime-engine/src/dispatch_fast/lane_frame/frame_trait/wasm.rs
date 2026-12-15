@@ -14,7 +14,7 @@ impl<const ACC: u8> WasmFrame<Concrete<Arenas>> for LaneFrame<ACC> {
         register: Register,
         rep: WasmRep,
     ) -> Option<u64> {
-        self.frame_wasm_read(_stage, register, rep)
+        crate::dispatch_fast::vector_region::wasm_read_in(&self.registers, register, rep)
     }
 
     /// Define `register` with a Wasm scalar `word` in `rep`'s representation: an i32 or f32 as an
@@ -28,7 +28,7 @@ impl<const ACC: u8> WasmFrame<Concrete<Arenas>> for LaneFrame<ACC> {
         word: u64,
         rep: WasmRep,
     ) -> Option<u64> {
-        self.frame_wasm_write(_stage, register, word, rep)
+        crate::dispatch_fast::vector_region::wasm_write_in(&mut self.registers, &self.view.integers, register, word, rep)
     }
 
     /// A raw register's word, read as it is: a raw i64 or f64 record's operand (`raw_representation`)
@@ -49,21 +49,43 @@ impl<const ACC: u8> WasmFrame<Concrete<Arenas>> for LaneFrame<ACC> {
     /// The VM's load of the global bound in `binding`, where the frame holds the rules (`globals`).
     #[inline(always)]
     fn wasm_global_load(&mut self, _stage: &mut Concrete<Arenas>, binding: u64) -> Option<u64> {
-        self.frame_wasm_global_load(_stage, binding)
+        let globals = self.globals?;
+        // SAFETY: the context is the running lane's, which `row_frame` took it from.
+        let value = unsafe {
+            crate::dispatch_fast::wasm_instance::wasm_global_load(
+                globals.context,
+                Value::from_bits(binding),
+            )?
+        };
+        Some(value.to_bits())
     }
 
     /// The VM's store of `value` to the mutable global bound in `binding`, where the frame holds the
     /// rules (`globals`); a binding that is no such global leaves the row to its miss.
     #[inline(always)]
     fn wasm_global_store(&mut self, _stage: &mut Concrete<Arenas>, binding: u64, value: u64) -> Option<()> {
-        self.frame_wasm_global_store(_stage, binding, value)
+        let globals = self.globals?;
+        // SAFETY: as for `wasm_global_load`.
+        let stored = unsafe {
+            crate::dispatch_fast::wasm_instance::wasm_global_store(
+                globals.context,
+                Value::from_bits(binding),
+                Value::from_bits(value),
+            )
+        };
+        stored.then_some(())
     }
 
     /// The running instance's slot `slot`, as its register encoding, where the lane holds the
     /// instance-state rules (`globals`).
     #[inline(always)]
     fn wasm_instance_slot(&mut self, _stage: &mut Concrete<Arenas>, slot: u32) -> Option<u64> {
-        self.frame_wasm_instance_slot(_stage, slot)
+        let globals = self.globals?;
+        // SAFETY: the context is the running lane's, which `row_frame` took it from.
+        let value = unsafe {
+            crate::dispatch_fast::wasm_instance::wasm_instance_slot(globals.context, slot)
+        }?;
+        Some(value.to_bits())
     }
 
     /// The 16 bytes of the vector `register` holds, where the lane holds the vector rules (`vectors`).
@@ -82,7 +104,15 @@ impl<const ACC: u8> WasmFrame<Concrete<Arenas>> for LaneFrame<ACC> {
     /// The 16 bytes of the vector constant `constant` names: the constant's word, read as a vector.
     #[inline(always)]
     fn vector_constant(&mut self, stage: &mut Concrete<Arenas>, constant: Constant) -> Option<[u8; 16]> {
-        self.frame_vector_constant(stage, constant)
+        let vectors = self.vectors?;
+        let (word, _) = <Self as Frame<Concrete<Arenas>>>::constant(self, stage, constant);
+        // SAFETY: as for `vector`.
+        unsafe {
+            crate::dispatch_fast::wasm_instance::wasm_vector_read(
+                vectors.context,
+                Value::from_bits(word),
+            )
+        }
     }
 
     /// Define `register` with the vector `bytes` in a fresh cell, answering its word.
@@ -93,13 +123,25 @@ impl<const ACC: u8> WasmFrame<Concrete<Arenas>> for LaneFrame<ACC> {
         register: Register,
         bytes: [u8; 16],
     ) -> Option<u64> {
-        self.frame_set_vector(_stage, register, bytes)
+        let vectors = self.vectors?;
+        // SAFETY: as for `vector`.
+        let value = unsafe {
+            crate::dispatch_fast::wasm_instance::wasm_vector_alloc(vectors.context, bytes)
+        }?;
+        self.registers.set(register, value);
+        Some(value.to_bits())
     }
 
     /// The bytes of the function's memory, where the row addresses them directly (`memory`).
     #[inline(always)]
     fn direct_memory(&mut self) -> Option<&mut [u8]> {
-        self.frame_direct_memory()
+        let (bytes, length) = self.memory?;
+        if length == 0 {
+            return Some(Default::default());
+        }
+        // SAFETY: `bytes` is the memory the view resolved in this lane run, `length` bytes long; the
+        // frame holds no other borrow of it.
+        Some(unsafe { std::slice::from_raw_parts_mut(bytes, length) })
     }
 
     /// The bytes of the Wasm memory value in `register`, resolved through the lane context
@@ -110,12 +152,32 @@ impl<const ACC: u8> WasmFrame<Concrete<Arenas>> for LaneFrame<ACC> {
         _stage: &mut Concrete<Arenas>,
         register: Register,
     ) -> Option<(&mut [u8], bool)> {
-        self.frame_wasm_memory(_stage, register)
+        let WasmMemories { context } = self.memories?;
+        // SAFETY: the context is the running lane's, live for the row's step.
+        let (bytes, length, wide) = unsafe {
+            super::super::host_reads::wasm_memory_of(context, self.registers.get(register))
+        }?;
+        if length == 0 {
+            return Some((Default::default(), wide));
+        }
+        // SAFETY: `bytes` is the memory the value names in this lane run, `length` bytes long; the
+        // frame holds no other borrow of it.
+        Some((
+            unsafe { std::slice::from_raw_parts_mut(bytes, length) },
+            wide,
+        ))
     }
 
     /// The page size of the Wasm memory value in `register`, through the lane context.
     #[inline(always)]
     fn wasm_memory_page_bits(&mut self, _stage: &mut Concrete<Arenas>, register: Register) -> Option<u32> {
-        self.frame_wasm_memory_page_bits(_stage, register)
+        let WasmMemories { context } = self.memories?;
+        // SAFETY: the context is the running lane's, live for the row's step.
+        unsafe {
+            super::super::host_reads::wasm_memory_page_bits_of(
+                context,
+                self.registers.get(register),
+            )
+        }
     }
 }
