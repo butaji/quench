@@ -53,7 +53,7 @@ use source::*;
 use string_props::*;
 use subject::*;
 
-pub use lowering::{decode_identifier_escapes, UNICODE_ESCAPE_DIGITS};
+pub use lowering::{decode_identifier_escapes, identifier_name, UNICODE_ESCAPE_DIGITS};
 pub use properties::{compile_property_matcher, property_matches, PropertyMatcher};
 pub use source::validate_property_escapes;
 pub use subject::{Subject, INLINE_SUBJECT_BYTES};

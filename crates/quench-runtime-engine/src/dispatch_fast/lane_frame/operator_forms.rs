@@ -222,13 +222,25 @@ impl FormFacts {
 
 /// The facts of operand form `form`, the base form's facts with a noted form's feedback dropped: a noted
 /// form runs the same step as its base form and notes nothing.
-pub(crate) const fn form_facts(form: u8) -> FormFacts {
+const fn form_facts(form: u8) -> FormFacts {
     let base = derive(form & !OPERANDS_NOTED);
     if (form & OPERANDS_NOTED) == 0 {
         base
     } else {
         FormFacts { notes: false, twin: NO_TWIN, ..base }
     }
+}
+
+/// The residual facts of a row instance. A dynamic form cannot enter the row.
+pub(crate) struct OperandForm<const FORM: u8>;
+
+impl<const FORM: u8> OperandForm<FORM> {
+    pub(crate) const FACTS: FormFacts = form_facts(FORM);
+}
+
+#[cfg(test)]
+pub(crate) fn test_form_facts(form: u8) -> FormFacts {
+    form_facts(form)
 }
 
 #[cfg(test)]
