@@ -14,10 +14,6 @@
 use crate::regexp_layout::{CONTEXT_FOUND, CONTEXT_LAST, CONTEXT_STACK_END, CONTEXT_START};
 use crate::words::HOLE_V0;
 
-unsafe extern "C" {
-    static HOLE_NEXT: u8;
-}
-
 /// The bytes the six saved registers and the return address take above the context words.
 const SAVED: usize = 7 * 8;
 
@@ -44,7 +40,7 @@ pub unsafe extern "C" fn entry_regexp() {
         "add rsp, rcx",
         "pop r15\npop r14\npop r13\npop r12\npop rbx\npop rbp\nret",
         frame = sym HOLE_V0,
-        first = sym HOLE_NEXT,
+        first = sym crate::HOLE_NEXT,
         stack_end = const CONTEXT_STACK_END,
         last = const CONTEXT_LAST,
         found = const CONTEXT_FOUND,

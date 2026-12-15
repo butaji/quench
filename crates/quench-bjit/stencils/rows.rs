@@ -32,58 +32,59 @@ macro_rules! need {
     };
 }
 
-/// A stencil row's entry: the row ABI's arguments as the state `$s`, then `$body`, which goes on
-/// to a successor. The one spelling of a row's signature every family's row macro expands to.
+/// Both ends of every row use these register banks, in this order.
+macro_rules! row_abi {
+    ($emit:ident $($args:tt)*) => {
+        $emit! { [p0, p1, p2, p3] [f0, f1, f2, f3, f4, f5, f6, f7] $($args)* }
+    };
+}
+
 macro_rules! row_entry {
-    ($(#[$doc:meta])* $name:ident, $s:ident, $body:block) => {
+    ([$($p:ident),+] [$($f:ident),+] $(#[$doc:meta])* $name:ident, $s:ident, $body:block) => {
         $(#[$doc])*
         #[unsafe(no_mangle)]
         pub unsafe extern "rust-preserve-none" fn $name(
-            frame: usize,
-            ctx: usize,
-            p0: usize,
-            p1: usize,
-            p2: usize,
-            p3: usize,
-            f0: f64,
-            f1: f64,
-            f2: f64,
-            f3: f64,
-            f4: f64,
-            f5: f64,
-            f6: f64,
-            f7: f64,
+            frame: usize, ctx: usize, $($p: usize,)+ $($f: f64,)+
         ) -> usize {
             unsafe {
-                let $s = S {
-                    frame,
-                    ctx,
-                    p: [p0, p1, p2, p3],
-                    f: [f0, f1, f2, f3, f4, f5, f6, f7],
-                };
+                let $s = $crate::S { frame, ctx, p: [$($p),+], f: [$($f),+] };
                 $body
             }
         }
     };
 }
 
-/// Every successor takes the row ABI. Destructuring checks both register counts at
-/// compile time and evaluates the outgoing state exactly once, even on helper exits.
-macro_rules! go {
-    ($hole:ident, $state:expr) => {
-        go!(@address &raw const $hole, $state)
+/// A fixed successor is a function symbol with the exact entry signature.
+/// Only a computed regexp backtrack address needs a pointer conversion.
+macro_rules! transfers {
+    ([$($p:ident),+] [$($f:ident),+]) => {
+        #[cfg(stencil_family = "regexp")]
+        type Row = unsafe extern "rust-preserve-none" fn(
+            frame: usize, ctx: usize, $($p: usize,)+ $($f: f64,)+
+        ) -> usize;
+
+        macro_rules! successor {
+            ($hole:ident) => {
+                unsafe extern "rust-preserve-none" {
+                    fn $hole(frame: usize, ctx: usize, $($p: usize,)+ $($f: f64,)+) -> usize;
+                }
+            };
+        }
+        successor!(HOLE_NEXT);
+        successor!(HOLE_TAKEN);
+        successor!(HOLE_EXIT0);
+        #[cfg(fixed_rows)]
+        successor!(HOLE_EXIT1);
+
+        macro_rules! go {
+            ($target:expr, $state:expr) => {{
+                let $crate::S { frame, ctx, p: [$($p),+], f: [$($f),+] } = $state;
+                become $target(frame, ctx, $($p,)+ $($f,)+)
+            }};
+        }
     };
-    (@address $address:expr, $state:expr) => {{
-        let $crate::S {
-            frame,
-            ctx,
-            p: [p0, p1, p2, p3],
-            f: [f0, f1, f2, f3, f4, f5, f6, f7],
-        } = $state;
-        let next: $crate::Row = core::mem::transmute($address);
-        become next(frame, ctx, p0, p1, p2, p3, f0, f1, f2, f3, f4, f5, f6, f7)
-    }};
 }
+row_abi!(transfers);
 
 #[cfg(any(fixed_rows, stencil_family = "call"))]
 mod call_rows;
@@ -183,39 +184,15 @@ pub(crate) use wasm::{WasmTrap, WasmType};
 
 use words::{Out, S};
 
-/// The row ABI: (frame, context, p0..p3, f0..f7).
-pub(crate) type Row = unsafe extern "rust-preserve-none" fn(
-    usize,
-    usize,
-    usize,
-    usize,
-    usize,
-    usize,
-    f64,
-    f64,
-    f64,
-    f64,
-    f64,
-    f64,
-    f64,
-    f64,
-) -> usize;
-
-unsafe extern "C" {
-    static HOLE_NEXT: u8;
-    static HOLE_TAKEN: u8;
-    static HOLE_EXIT0: u8;
-}
-
 /// Exit row `exit_here`: leaves through EXIT0 with every register as it came, so the exit stub writes the live
 /// pinned registers back: the lowering of an instruction whose operation only the interpreter runs.
 #[cfg(fixed_rows)]
-row_entry!(exit_here, s, { go!(HOLE_EXIT0, s) });
+row_abi!(row_entry exit_here, s, { go!(HOLE_EXIT0, s) });
 
 /// JS and Wasm share the three successors of a staged row.
 macro_rules! out_row {
     ($name:ident, $s:ident, $out:expr) => {
-        row_entry!($name, $s, {
+        row_abi!(row_entry $name, $s, {
             match $out {
                 Out::Next(s) => go!(HOLE_NEXT, s),
                 Out::Taken(s) => go!(HOLE_TAKEN, s),
@@ -251,12 +228,15 @@ macro_rules! wasm_row {
 /// address (`regexp_stage::Way::Jump`).
 macro_rules! regexp_row {
     ($name:ident, $k:expr, $a:expr, $b:expr) => {
-        row_entry!($name, s, {
+        row_abi!(row_entry $name, s, {
             match regexp_rows::row::<{ $k }, { $a }, { $b }>(s) {
                 regexp_stage::Way::Next(s) => go!(HOLE_NEXT, s),
                 regexp_stage::Way::Taken(s) => go!(HOLE_TAKEN, s),
                 regexp_stage::Way::Fail(s) => go!(HOLE_EXIT0, s),
-                regexp_stage::Way::Jump(s, address) => go!(@address address, s),
+                regexp_stage::Way::Jump(s, address) => {
+                    let next: Row = core::mem::transmute(address);
+                    go!(next, s)
+                }
             }
         });
     };
