@@ -1,12 +1,11 @@
 //! The plans the running instruction's row reads (`ClosedPlans`), planned from the solve's facts at its pc: the host value,
 //! the field, element and environment plans, the allocation a literal makes, the Error record's message (`message`), and the
 //! call the row realizes (`CallPlan`: a direct call's ABI and its words' `Passable` proofs, or the record a call makes).
-use super::super::homes;
 use super::super::refusal::Missing;
 use super::allocated::Emitted;
-use super::{Definer, Signature, source_of};
+use super::{Definer, Signature};
 use quench_facts::thrown::Thrown;
-use quench_layers::engine::closed::{AllocatedRecord, Answer, Argument, CallPlan, ClosedPlans, ClosedProofs, DirectCall, Made, Receiving, Rep};
+use quench_layers::engine::closed::{AllocatedRecord, Answer, Argument, CallPlan, ClosedPlans, ClosedProofs, DirectCall, Made, Receiving};
 use quench_runtime::bytecode::{Register, WideInstruction};
 use quench_runtime::staged::lifetime::{Passable, ProofTable, passable as held_passable};
 use quench_runtime::staged::proofs::{BodyExit, Making, Property, RowFacts, Target};
@@ -24,12 +23,14 @@ impl Definer<'_, '_, '_> {
         let mut passable = ProofTable::<Passable>::default();
         let target = self.proven(|proofs| proofs.target_at(self.index, pc));
         let call_plan = self.call_plan(pc, instruction, before, &target, &mut passable)?;
-        let static_result = self.static_result(pc, instruction)?;
+        let static_result = self
+            .proven(|proofs| proofs.static_result(self.module.set, self.index, pc, instruction))
+            .map_err(|why| Missing::Representation(why.to_string()))?;
         let index = self.index;
         let (named, field, store, (element_read, element_store, element_write)) =
             self.module.world.proven(|proofs| match proofs.property_at(index, pc) {
                 Some(Property::Field(access)) => {
-                    let (field, store) = self.field_plans(pc, static_result, &access, &mut tickets)?;
+                    let (field, store) = self.field_plans(pc, static_result.is_some(), &access, &mut tickets)?;
                     Ok((Some(access.atom()), field, store, (None, None, None)))
                 }
                 Some(Property::Element(access)) => {
@@ -69,35 +70,6 @@ impl Definer<'_, '_, '_> {
             passable,
             ..ClosedPlans::default()
         })
-    }
-
-    /// Whether the row at `pc` defines a value the build holds whole, `Rep::Static` where the solve proves it: a register
-    /// its successors read so, or a binding's stored register, or a slot the function keeps as a plain local. The shared
-    /// row takes this as `ClosedPlans::static_result` and defines no word for it. A script call is never Static here,
-    /// since its effects run whatever it returns.
-    fn static_result(&self, pc: usize, instruction: WideInstruction) -> Result<bool, Missing> {
-        use quench_runtime::bytecode::{Decoder, FieldLayout, InstructionField};
-        if let Some(slot) = self.proven(|proofs| proofs.open_at(self.index, pc)) {
-            let (program, local) = self.module.set.function(source_of(self.module, self.index)?);
-            return Ok(program.function(local as usize).plain_local(program, usize::from(slot)));
-        }
-        if instruction.op().makes_script_call() {
-            return Ok(false);
-        }
-        let family = instruction.op().staged();
-        let binding = matches!(family, Some(Decoder::Names | Decoder::Local));
-        if !binding && !matches!(family, Some(Decoder::Value | Decoder::Literal | Decoder::Proved | Decoder::Property)) {
-            return Ok(false);
-        }
-        if let Some(register) = instruction.defined_register() {
-            let defined = self.proven(|proofs| proofs.rep_normal(self.index, pc, instruction, register));
-            return Ok(homes::proven_rep(defined)? == Some(Rep::Static));
-        }
-        if binding && instruction.op().field_layout(InstructionField::A) == FieldLayout::Register {
-            let stored = self.proven(|proofs| proofs.rep_at(self.index, pc, instruction.register_a()));
-            return Ok(homes::proven_rep(stored)? == Some(Rep::Static));
-        }
-        Ok(false)
     }
 
     /// The call the row at `pc` realizes where its target is one the closed row emits: a direct or super call (its callee

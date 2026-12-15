@@ -124,6 +124,11 @@ impl ClosedWorld {
         &self.storage
     }
 
+    /// The solve's index space includes specialized bodies beyond the lexical functions.
+    pub fn summary_count(&self) -> usize {
+        self.solved.len()
+    }
+
     /// Whether the solve reaches global function `function`.
     pub fn reached(&self, function: u32) -> bool {
         self.solved.get(function as usize).is_some_and(Option::is_some)

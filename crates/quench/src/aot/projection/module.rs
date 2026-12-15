@@ -237,8 +237,8 @@ pub(super) fn object(closed: &Closed, target: &NativeTarget) -> Result<Vec<u8>, 
         image: &image,
         set: &set,
         roots,
+        declared: vec![None; world.summary_count()],
         world,
-        declared: vec![None; set.function_count()],
         storage,
         cells: None,
         statics: std::cell::RefCell::new(HashMap::new()),
@@ -269,7 +269,7 @@ fn declare(unit: &mut Unit<'_>) -> Result<Vec<u32>, ProgramRefusal> {
         let cells = unit.image.data.borrow_mut().rooted("quench_module_slots".to_owned(), bytes);
         unit.cells = Some(cells);
     }
-    let reached: Vec<u32> = (0..unit.set.function_count() as u32)
+    let reached: Vec<u32> = (0..unit.world.summary_count() as u32)
         .filter(|&index| unit.world.reached(index))
         .collect();
     let mut refusals = Vec::new();
@@ -369,11 +369,13 @@ fn run_body(builder: &mut Builder<'_>, image: &Image, number: u32) {
 /// A reached function's symbol: `main` for the only file's root, `quench_body` of its file for a root of several files,
 /// or else its file-local index under its file's symbol.
 fn function_symbol(unit: &Unit<'_>, index: u32) -> String {
-    let file = unit.set.file(index) as u32;
-    let (_, local) = unit.set.function(index);
+    let source = unit.world.proven(|proofs| proofs.source_of(index)).expect("reached body");
+    let file = unit.set.file(source) as u32;
+    let (_, local) = unit.set.function(source);
     match (unit.is_root(index), unit.image.several) {
         (true, false) => "main".to_owned(),
         (true, true) => symbol(file, "quench_body"),
+        (false, _) if source != index => symbol(file, &format!("quench_function_{local}_{index}")),
         (false, _) => symbol(file, &format!("quench_function_{local}")),
     }
 }
