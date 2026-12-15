@@ -469,6 +469,7 @@ fn enter_direct<S: ArenaStage, F: CallFrame<S> + PropertyFrame<S>>(
     Some(Direct::Returned(value))
 }
 
+#[cfg(not(stencil_build))]
 mod rows;
 
 

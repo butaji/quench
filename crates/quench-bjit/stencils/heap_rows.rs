@@ -62,10 +62,10 @@ use crate::layout::{
     JS_STEP_EMPTY_OBJECT_LAYOUT, JS_STEP_EMPTY_OBJECT_PAYLOAD, JS_STEP_OBJECT_CURSOR,
     NATIVE_RECORD_CURSOR_LAYOUT,
 };
-use crate::numeric::{HOLE_A, HOLE_B, Out, S, deliver, index_of};
-use crate::places::{DEST, LEFT, Places, RIGHT, finish, finish_fast};
+use crate::places::{DEST, LEFT, Places, RIGHT, deliver, finish, finish_fast};
+use crate::places_proof::index_of;
 use crate::places_view::{ELEMENT_SITES, Viewed, entry_dense, entry_typed, typed_kind};
-use crate::stage::StencilStage;
+use crate::stage::{StencilStage, bound_stage};
 pub(crate) use crate::stage::stage_site;
 use crate::staged::bump::Template;
 use crate::staged::object::Form;

@@ -4,7 +4,7 @@ use super::*;
 use crate::layout::JS_STEP_FOR_IN_FLAGS;
 
 impl<V: View> Frame<Concrete> for Places<V> {
-    type Fact = Representation;
+    type Fact = Rep;
     type Control = ();
 
     #[inline(always)]
@@ -52,11 +52,6 @@ impl<V: View> Frame<Concrete> for Places<V> {
         }
     }
 
-    /// The array and object record tables the row's view names (`View::object_records`).
-    #[inline(always)]
-    fn object_records(&mut self, stage: &mut Concrete) -> Option<u64> {
-        self.view.object_records(&self.s, stage)
-    }
 
     #[inline(always)]
     fn write(

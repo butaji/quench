@@ -14,6 +14,8 @@ use crate::words::S;
 
 /// The answers of a row's frame that differ from `Places`' own (see the module docs). The defaults are `Places`'.
 pub(crate) trait View: Sized {
+    /// The forms the direct call hooks of this view can select (`CallFrame::CALL_FORMS`).
+    const CALL_FORMS: crate::staged::plan::CallForms = crate::staged::plan::CallForms::General;
     /// The property plan the frame answers (`PropertyFrame::Plans`).
     type Plans: PlanSource + Copy;
     /// The plan the frame's property operations read (`PropertyFrame::plans`).

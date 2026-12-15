@@ -12,9 +12,7 @@ use crate::staged::plan::WordList;
 use crate::staged::{CallEntry, CallFrame, Concrete, Invocation};
 
 impl<V: View> CallFrame<Concrete> for Places<V> {
-    const NATIVE_CALLEES: bool = V::NATIVE_CALLEES;
-    const THIS_PATHS: bool = V::THIS_PATHS;
-    const METHOD_CALLEES: bool = V::METHOD_CALLEES;
+    const CALL_FORMS: crate::staged::plan::CallForms = V::CALL_FORMS;
 
     #[inline(always)]
     fn call_entry(&self, site: &Invocation) -> CallEntry {

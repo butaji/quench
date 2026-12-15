@@ -1,4 +1,4 @@
-use quench_rows::ShapeId;
+use quench_edge::ShapeId;
 
 use super::*;
 use crate::Value;

@@ -1,7 +1,7 @@
 //! Staged property tests: stores.
 
 use crate::bytecode::Atom;
-use quench_rows::ShapeId;
+use quench_edge::ShapeId;
 
 use super::*;
 

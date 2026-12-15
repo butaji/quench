@@ -3,7 +3,7 @@
 //! `Stage`, so the interpreter (`Concrete`) and the native tiers (`Emit`, the stencils) run the one definition.
 
 use quench_edge::LayoutId;
-use quench_rows::ShapeId;
+use quench_edge::ShapeId;
 
 use super::Shaped;
 use super::ic::Reached;

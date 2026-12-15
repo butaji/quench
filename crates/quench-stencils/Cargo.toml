@@ -20,6 +20,8 @@ test-support = []
 quench-bjit = { path = "../quench-bjit" }
 
 [build-dependencies]
+# The `quench_macros` procedural macro the stencil rows expand (`build/deps.rs` passes its library to every shard).
+quench-macros = { path = "../quench-macros" }
 iced-x86 = { version = "1.22", default-features = false, features = ["std", "decoder", "block_encoder", "instr_info"] }
 object = { version = "=0.40.0", default-features = false, features = ["read_core", "elf", "macho", "std"] }
 

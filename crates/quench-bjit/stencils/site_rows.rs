@@ -7,10 +7,9 @@ use crate::codes::{
     FIELD_ROW, HELD_ROW, MEM, REALM_ROW, SITE_ROW, SITE_STORE_ROW, THIS_SITE_ROW,
     THIS_STORE_ROW,
 };
-use crate::heap_rows::{context_word, word_at};
+use crate::words::word_at;
 use crate::layout::{CONTEXT_THIS, JS_STEP_PROPERTY_BUFFER, JS_STEP_VM, PROPERTY_BUFFER_BASE};
-use crate::numeric::{HOLE_A, HOLE_B, Out, S, deliver};
-use crate::places::{DEST, LEFT, Places, finish, settle, site_object, stage, tagged_place};
+use crate::places::{DEST, LEFT, Places, deliver, finish, settle, site_object, stage, tagged_place};
 use crate::places_property::{Callout, HeldRead, planned_frame};
 use crate::stage::{StencilStage, bound_stage};
 use crate::staged::stencil_rows::{

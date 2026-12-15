@@ -19,7 +19,7 @@ use super::effects::Effects;
 use super::abstract_word::{AbstractCond, AbstractWord};
 use super::region::Access;
 use super::{AllocKind, CallKind, Stage, Table};
-use quench_rows::ShapeId;
+use quench_edge::ShapeId;
 use crate::typed_ir::{IntRange, Reals};
 use std::collections::HashMap;
 

@@ -9,10 +9,9 @@ use crate::codes::{
     GLOBAL_STORE_ROW, LEXICAL_READ_ROW, LEXICAL_WRITE_ROW,
 };
 use crate::layout::{JS_STEP_PROPERTY_BUFFER, PROPERTY_BUFFER_BASE};
-use crate::numeric::{HOLE_A, HOLE_B, Out, S, deliver};
-use crate::places::{DEST, LEFT, Places, settle, tagged_place};
+use crate::places::{DEST, LEFT, Places, deliver, settle, tagged_place};
 use crate::places_property::lexical_frame;
-use crate::stage::StencilStage;
+use crate::stage::{StencilStage, bound_stage};
 use crate::staged::stencil_rows::{
     global_write_row, name_read_row, step_capture_read_of, step_capture_store_of, step_env_read_of,
     step_env_store_of,

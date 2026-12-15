@@ -3,7 +3,7 @@
 
 use crate::bytecode::Atom;
 use quench_edge::LayoutId;
-use quench_rows::ShapeId;
+use quench_edge::ShapeId;
 
 use super::super::ic::IcOp;
 use super::super::sealed::Place;

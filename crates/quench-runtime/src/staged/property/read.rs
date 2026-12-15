@@ -3,7 +3,7 @@
 //! reads a `GetField` site through its base and its plan.
 
 use quench_edge::LayoutId;
-use quench_rows::ShapeId;
+use quench_edge::ShapeId;
 
 use super::super::ic::{self, IcOp, Reached};
 use super::super::object::{Form, object_record_at};

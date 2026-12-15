@@ -52,7 +52,7 @@ use crate::layout::call_record::{
     DirectHole, HelperHole, Leave, Outcome, helper_outcome,
 };
 use crate::layout::{JS_STEP_LANE_CONTEXT, JS_STEP_RESIDUAL, JS_STEP_VM};
-use crate::stage::StencilStage;
+use crate::stage::{StencilStage, bound_stage};
 use crate::staged::call_outcome::{
     CallOutcome, LANE_BODY_NOT_ENTERED, LANE_BODY_RETURNED, NATIVE_JS_STOPPED, TERMINATED_STATUS,
     Word, return_status,

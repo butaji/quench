@@ -19,7 +19,7 @@ mod routes;
 
 #[cfg(not(stencil_build))]
 pub(super) use decoders::decode;
-pub(super) use routes::step_of;
+pub(in crate::staged) use routes::step_of;
 #[cfg(not(stencil_build))]
 pub use decoders::{GlobalLexicalAccess, global_lexical_access};
 pub use globals::GlobalName;

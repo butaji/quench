@@ -14,7 +14,7 @@ use crate::staged::region::Region;
 use crate::staged::{
     EnvironmentFrame, Frame, GlobalBinding, GlobalFrame, Stage, environment, lexical_read,
 };
-use crate::typed_ir::Representation;
+use crate::typed_ir::Rep;
 use crate::typed_ir::Type;
 use crate::words::{HOLE_A, context_word, hole, payload, word_at};
 
@@ -119,7 +119,7 @@ impl<V: View> EnvironmentFrame<Concrete> for Places<V> {
 impl<V: View> GlobalFrame<Concrete> for Places<V> {
     /// The lexical binding the view names (`View::lexical`), else the dynamic global the read answers.
     #[inline(always)]
-    fn global_binding(&mut self, _proof: ()) -> GlobalBinding {
+    fn global_binding(&mut self, _proof: &()) -> GlobalBinding {
         match self.view.lexical() {
             Some(address) => GlobalBinding::Lexical { address },
             None => GlobalBinding::Dynamic,
@@ -137,7 +137,7 @@ impl<V: View> GlobalFrame<Concrete> for Places<V> {
         _proof: (),
     ) -> Option<()> {
         let word = lexical_read(stage, address, ())?;
-        Frame::write(self, stage, destination, word, Representation::Tagged);
+        Frame::write(self, stage, destination, word, Rep::Tagged);
         Some(())
     }
 

@@ -2454,6 +2454,7 @@ dependencies = [
  "iced-x86",
  "object",
  "quench-bjit",
+ "quench-macros",
 ]
 
 [[package]]

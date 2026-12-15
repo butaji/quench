@@ -4,7 +4,7 @@ use crate::staged::ArenaStage;
 use crate::staged::stage::LoadCell;
 use crate::staged::Resolve;
 use crate::staged::stage::StoreCell;
-use quench_rows::ShapeId;
+use quench_edge::ShapeId;
 use super::machine::Machine;
 use super::region::Access;
 use super::wasm::Width;

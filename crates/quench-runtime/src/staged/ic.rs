@@ -4,7 +4,7 @@
 //! writing the read again.
 
 use quench_edge::LayoutId;
-use quench_rows::ShapeId;
+use quench_edge::ShapeId;
 
 use super::ArenaStage;
 use super::object::{

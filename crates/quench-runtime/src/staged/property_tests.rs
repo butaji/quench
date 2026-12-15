@@ -1,7 +1,7 @@
 //! The property rows on the concrete stage, against the heap's own object model.
 
 use crate::bytecode::Atom;
-use quench_rows::ShapeId;
+use quench_edge::ShapeId;
 
 use super::ic::IcOp;
 use super::property::{

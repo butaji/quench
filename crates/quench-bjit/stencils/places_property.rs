@@ -16,12 +16,14 @@ use crate::layout::{
 };
 use crate::places::{LEFT, Places, View, site_object};
 use crate::staged::ic::IcOp;
+use crate::staged::{ArenaStage, PropertyFrame};
+use crate::stage::stage_site;
 use crate::staged::object::direct_object_record;
 use crate::staged::property::{self, Owner, PlanSource, PrototypeProof, ReadPlan, StorePlan};
 use crate::staged::region::Region;
 use crate::staged::slot_store::{own_flat_store, store_admitted};
 use crate::staged::{Concrete, Stage, entry};
-use crate::typed_ir::Representation;
+use crate::typed_ir::Rep;
 use crate::words::{
     HOLE_A, HOLE_B, S, context_word, hole64, is_double_bits, is_int_bits, payload, word_at,
 };
@@ -168,7 +170,7 @@ impl<const N: usize> View for Planned<N> {
     type Plans = RowPlans<N>;
 
     #[inline(always)]
-    fn plans(&self) -> RowPlans<P> {
+    fn plans(&self) -> RowPlans<N> {
         RowPlans(self.read)
     }
 

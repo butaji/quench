@@ -8,6 +8,7 @@
 //! result's (an int32 into a pinned double, a Number into a tagged word or a pinned int32).
 //! Only representation is decided here; what an operation computes never is.
 
+use crate::stage::bound_stage;
 use crate::bytecode::{Atom, Operand, Register};
 use crate::codes::*;
 use crate::layout::{CONTEXT_THIS, JS_STEP_LOCAL_COUNT, JS_STEP_NATIVE_LOCALS};
@@ -20,7 +21,7 @@ use crate::staged::{
 use crate::staged::op_kind::KindGroup;
 use crate::staged::{NumberOperation, numeric};
 use std::marker::PhantomData;
-use crate::typed_ir::{Representation, Type};
+use crate::typed_ir::{Rep, Type};
 use crate::words::*;
 
 pub(crate) const DEST: Register = Register::from_raw(0);
@@ -323,9 +324,9 @@ impl Places {
             ints: None,
             refused: false,
             taken: false,
-            d: D,
-            a: A,
-            b: B,
+            d,
+            a,
+            b,
             view: Plain,
         }
     }

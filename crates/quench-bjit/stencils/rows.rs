@@ -21,11 +21,7 @@
 #![feature(rustc_attrs)]
 #![allow(incomplete_features, non_upper_case_globals, unused_imports)]
 extern crate core as std;
-// `quench_edge` names this root, so the runtime's `use quench_edge as edge` (`staged/proof.rs`) resolves in the
-// stencil crate as it does in the runtime. The edge's names and the modules its mounted files reach by `crate::`.
-extern crate self as quench_edge;
-pub(crate) use facade::edge::*;
-pub(crate) use facade::{encoding, fact, held, id, kind, lattice, predicate, proof, site, types};
+pub(crate) use facade::encoding;
 
 /// The row's staged work's word, or the row leaves through exit 0 with nothing written.
 macro_rules! need {
@@ -63,7 +59,6 @@ macro_rules! row_entry {
 /// Only a computed regexp backtrack address needs a pointer conversion.
 macro_rules! transfers {
     ([$($p:ident),+] [$($f:ident),+]) => {
-        #[cfg(stencil_family = "regexp")]
         type Row = unsafe extern "rust-preserve-none" fn(
             frame: usize, ctx: usize, $($p: usize,)+ $($f: f64,)+
         ) -> usize;

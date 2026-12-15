@@ -33,6 +33,7 @@ use host_steps::read_host;
 #[path = "element_rows/write_steps.rs"]
 mod write_steps;
 use write_steps::write;
+#[cfg(not(stencil_build))]
 mod rows;
 #[cfg(not(stencil_build))]
 use rows::non_element_ops;

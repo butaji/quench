@@ -3,7 +3,7 @@
 //! a plain arena run.
 
 use quench_edge::LayoutId;
-use quench_rows::ShapeId;
+use quench_edge::ShapeId;
 
 use super::super::ic::{self, Reached};
 use super::super::object::{Form, Layout, read_slot_value};

@@ -3,7 +3,7 @@
 //! calls these with itself as the machine; the rule's words are the primitives' words, so no
 //! builder emits a primitive by hand. Every primitive call passes `Staged::WITNESS`.
 
-use quench_rows::ShapeId;
+use quench_edge::ShapeId;
 use super::machine::{
     Binary, CallTarget, EntrySource, Lane, MachineAccess, MachineFlow, MachineScalar,
     Relation, SlowPath, Staged, Unary,

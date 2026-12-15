@@ -3,7 +3,7 @@
 //! receiver's arena slot forms through its own word.
 
 use quench_edge::LayoutId;
-use quench_rows::ShapeId;
+use quench_edge::ShapeId;
 
 use super::super::Shaped;
 use super::super::ic::{self, IcOp, Reached};

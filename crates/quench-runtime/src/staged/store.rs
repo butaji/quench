@@ -2,7 +2,7 @@
 //! a value at a slot, whichever of the two plain storage forms it keeps its values in. The
 //! interpreter runs it on `Concrete`; a specializer emits it from the same rows.
 
-use quench_rows::ShapeId;
+use quench_edge::ShapeId;
 
 use super::{ArenaStage, Stage};
 use super::narrow::{narrow_form, packed_form, storable_form};

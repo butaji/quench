@@ -4,7 +4,7 @@
 //! alone, so its slot operand is the run's byte offset and nothing else.
 
 use quench_edge::LayoutId;
-use quench_rows::ShapeId;
+use quench_edge::ShapeId;
 
 use super::{ArenaStage, Stage};
 use super::narrow::packed_form;

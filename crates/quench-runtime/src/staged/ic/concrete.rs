@@ -2,7 +2,7 @@
 //! heap's stores): the entry points the VM and the heap call, each the proved read a stencil runs too.
 
 use quench_edge::LayoutId;
-use quench_rows::ShapeId;
+use quench_edge::ShapeId;
 
 use super::super::ic_read::SlotReceiver;
 use super::super::object::proved_own_layout;

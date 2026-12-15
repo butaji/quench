@@ -3,6 +3,7 @@
 //! the pop, and how the call ended (`CallOutcome`).
 
 use crate::stage::StencilStage;
+use crate::words::S;
 use super::*;
 use crate::layout::JS_STEP_ACTIVATION_LIMIT;
 use crate::staged::call::NativeStack;

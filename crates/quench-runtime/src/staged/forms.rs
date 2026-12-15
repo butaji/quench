@@ -9,9 +9,11 @@
 //! - the arguments are a window of consecutive registers, or a list of registers the call
 //!   records keep.
 
-#[cfg(not(stencil_build))]
 use crate::bytecode::Atom;
+#[cfg(not(stencil_build))]
 use super::DecodeContext;
+#[cfg(stencil_build)]
+use quench_edge::FunctionId;
 use crate::bytecode::Register;
 #[cfg(not(stencil_build))]
 use crate::bytecode::{

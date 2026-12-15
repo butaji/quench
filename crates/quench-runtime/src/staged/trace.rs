@@ -3,7 +3,7 @@
 //! its operand values never change; this stage is the check (the same row over two sites
 //! gives one trace, and only the hole values differ).
 
-use quench_rows::ShapeId;
+use quench_edge::ShapeId;
 
 use super::machine::Machine;
 use super::region::Access;

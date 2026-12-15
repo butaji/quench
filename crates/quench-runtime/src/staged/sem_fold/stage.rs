@@ -8,7 +8,7 @@ use crate::staged::abstract_word::AbstractCond;
 use crate::staged::region::{Access, Region};
 use crate::staged::stage::{LoadCell, StoreCell};
 use crate::staged::{AllocKind, ArenaStage, CallKind, Float64, Resolve, Stage, StagedRecordSpace, Table};
-use quench_rows::ShapeId;
+use quench_edge::ShapeId;
 
 impl<S: Summary> Stage for Summarized<S> {
     type Proof = ();

@@ -68,6 +68,7 @@ mod locals;
 mod registers;
 #[path = "steps/rows.rs"]
 mod rows;
+#[cfg(not(stencil_build))]
 mod run;
 #[path = "steps/values.rs"]
 mod values;
@@ -85,6 +86,7 @@ mod runtime;
 pub use runtime::*;
 
 pub use rows::step_number_of;
+#[cfg(not(stencil_build))]
 pub use run::run_op;
 #[cfg(stencil_build)]
 pub(crate) use rows::{
