@@ -73,12 +73,14 @@ impl LaneView {
     /// (the stub enters nothing).
     fn pinned_callee(
         &self,
-        own: bool,
+        ownership: crate::compiled::lane_interface::Ownership,
     ) -> (
         Option<std::rc::Rc<crate::compiled::PublishedLaneMethod>>,
         Option<std::rc::Rc<crate::compiled::LaneMethod>>,
     ) {
-        let method = self.published_lane_body().filter(|_| !own);
+        let method = self
+            .published_lane_body()
+            .filter(|_| ownership == crate::compiled::lane_interface::Ownership::Other);
         let body = method
             .as_ref()
             .and_then(|method| method.lease())

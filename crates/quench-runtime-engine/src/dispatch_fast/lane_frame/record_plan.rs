@@ -40,7 +40,7 @@ pub(crate) struct RecordPlan {
     pub(super) host: Option<quench_runtime::staged::property::FieldPlan<'static>>,
     /// The VM's entry lookup the plan takes where its ops miss, or alone where `len` is zero
     /// (`FieldPlan::Entry`, `FieldPlan::Hinted`); `None` for every other plan.
-    pub(super) entry: Option<quench_runtime::staged::property::EntryKind>,
+    pub(super) entry: Option<quench_runtime::staged::property::EntryLookup>,
     /// An own read of the hint's `(layout, slot)` held by value (`FieldPlan::Own`), in place of
     /// `ops`, so the row's plan never lives in a list it addresses; `None` for every other plan.
     pub(super) own: Option<(u32, u16, Option<u32>)>,
@@ -48,18 +48,18 @@ pub(crate) struct RecordPlan {
 
 impl RecordPlan {
     /// The polymorphic read of the record's hint `(layout, slot)`: the own-slot read of the hint, else
-    /// the site's inline or hashed entries through the VM (`EntryKind::Polymorphic`).
+    /// the site's inline or hashed entries through the VM (`EntryLookup::Polymorphic`).
     #[inline(always)]
     pub(crate) fn polymorphic(layout: LayoutId, slot: u16, records: u64) -> Self {
         Self {
-            entry: Some(quench_runtime::staged::property::EntryKind::Polymorphic),
+            entry: Some(quench_runtime::staged::property::EntryLookup::Polymorphic),
             ..Self::own(layout, slot)
         }
     }
 
     /// A read the VM's entry lookup of `kind` answers alone.
     #[inline(always)]
-    pub(crate) fn entry(kind: quench_runtime::staged::property::EntryKind) -> Self {
+    pub(crate) fn entry(kind: quench_runtime::staged::property::EntryLookup) -> Self {
         let none = quench_runtime::staged::ic::IcOp::GuardLayout(0);
         Self {
             ops: [none, none],
@@ -111,7 +111,7 @@ impl RecordPlan {
             slot,
             form: quench_runtime::staged::ic::form_of_layout(layout),
             storage_len: usize::from(slot) + 1,
-            rep: quench_runtime::typed_ir::Representation::Tagged,
+            rep: quench_runtime::typed_ir::Rep::Tagged,
         };
         Self {
             ops: [IcOp::GuardLayout(layout), load],

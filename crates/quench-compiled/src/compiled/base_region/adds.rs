@@ -153,7 +153,7 @@ pub(super) fn memory_row_run(
     let mut run = Planned::single(stencil, holes, Some(pc + 1), slow.is_none().then_some(pc));
     Ok(match slow {
         Some(slow) => {
-            run.exits = vec![Exit::Ahead(1)];
+            run.exits = vec![HoleKind::Ahead(1)];
             steps::behind(run, slow)
         }
         None => run,

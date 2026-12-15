@@ -9,7 +9,7 @@ use super::super::ic::Reached;
 use super::super::object::Layout;
 use super::super::{Frame, Shaped, Stage, register_frame};
 use super::read::receiver;
-use super::{EntryKind, Owner, PlanSource};
+use super::{EntryLookup, Owner, PlanSource};
 use crate::bytecode::{FieldLookup, Register};
 use crate::typed_ir::Type;
 
@@ -223,7 +223,7 @@ pub trait PropertyFrame<S: ArenaStage>: Frame<S> {
         stage: &mut S,
         owner: Owner,
         object: S::Word,
-        kind: EntryKind,
+        kind: EntryLookup,
         miss: S::Miss,
         fast: impl FnOnce(&mut S, &mut Self, S::Miss) -> Option<S::Word>,
     ) -> Option<S::Word> {
@@ -233,7 +233,7 @@ pub trait PropertyFrame<S: ArenaStage>: Frame<S> {
         }
     }
 
-    /// The VM's entry lookup of `kind` for `owner`'s `object` (`EntryKind`), a host call whose
+    /// The VM's entry lookup of `kind` for `owner`'s `object` (`EntryLookup`), a host call whose
     /// answer the frame's record keeps where the VM keeps a hint for it; a miss leaves at `miss`.
     #[inline]
     fn field_entry(
@@ -241,7 +241,7 @@ pub trait PropertyFrame<S: ArenaStage>: Frame<S> {
         _stage: &mut S,
         _owner: Owner,
         _object: S::Word,
-        _kind: EntryKind,
+        _kind: EntryLookup,
         _miss: S::Miss,
     ) -> Option<S::Word> {
         None

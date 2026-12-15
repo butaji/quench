@@ -67,7 +67,7 @@ struct LaneRun {
     activation: (ProgramId, u32, usize),
     registers: *mut quench_runtime::value::Value,
     interrupt: *const quench_runtime::execution_interrupt::ExecutionInterrupt,
-    lane: (usize, Option<bool>),
+    lane: (usize, Option<region_lend::CalleeEntries>),
     body: (BodyEntry, u64),
 }
 
@@ -177,14 +177,14 @@ impl CompiledOsrRegion {
         function: u32,
         frame: usize,
         interrupt: *const quench_runtime::execution_interrupt::ExecutionInterrupt,
-        lane: (usize, bool),
+        lane: (usize, region_lend::CalleeEntries),
         (from, held): (u32, &quench_runtime::vm::engine_types::FrameFacts),
     ) -> RegionRun {
         let start = self.start_at(region, from, held);
         // SAFETY: the caller's contract covers `vm`.
         unsafe { Self::record_osr_run(vm) };
-        let (lane_context, direct_calls) = lane;
-        let lend = self.calls.enters_callees().then_some(direct_calls);
+        let (lane_context, entries) = lane;
+        let lend = self.calls.enters_callees().then_some(entries);
         let run = LaneRun {
             vm,
             activation: (program, function, frame),

@@ -148,7 +148,7 @@ const MAX_INLINING_DEPTH: usize = 5;
 fn call_length(alternatives: &[InlinedPlan]) -> u32 {
     alternatives
         .iter()
-        .map(|callee| 1 + callee.plan.length(false))
+        .map(|callee| 1 + callee.plan.length(UnitRole::Callee))
         .sum()
 }
 
@@ -214,7 +214,7 @@ fn decoded(function: &Function) -> Vec<WideInstruction> {
 }
 
 /// A function's code as the unit splices it: per PC, the call it inlines there, if any.
-struct Plan {
+struct SplicePlan {
     code: Vec<WideInstruction>,
     /// Per PC, the callees its call inlines, as a switch on the callee; empty for none.
     calls: Vec<Vec<InlinedPlan>>,
@@ -232,33 +232,49 @@ struct InlinedPlan {
     /// The callee's register 0 in the unit.
     base: Register,
     registers: u16,
-    plan: Plan,
+    plan: SplicePlan,
 }
 
-impl Plan {
-    /// The unit PCs the function takes where `root` keeps its own instructions; an inlined
-    /// callee's completions add their moves and jumps.
-    fn length(&self, root: bool) -> u32 {
-        self.lengths(root).sum()
+/// The role of a spliced body in its unit: `Root` is the unit's own function, which keeps its
+/// instructions where no call is inlined; `Callee` is an inlined body, whose completions are the
+/// moves and jumps that return to its call.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum UnitRole {
+    Root,
+    Callee,
+}
+
+impl UnitRole {
+    /// The role of the body in `frame`: the unit's root when no frame is named.
+    fn of_frame(frame: Option<usize>) -> Self {
+        if frame.is_none() { Self::Root } else { Self::Callee }
+    }
+}
+
+impl SplicePlan {
+    /// The unit PCs the function takes in `role`; an inlined callee's completions add their moves
+    /// and jumps.
+    fn length(&self, role: UnitRole) -> u32 {
+        self.lengths(role).sum()
     }
 
     /// The unit PCs each instruction takes, in order.
-    fn lengths(&self, root: bool) -> impl Iterator<Item = u32> + '_ {
+    fn lengths(&self, role: UnitRole) -> impl Iterator<Item = u32> + '_ {
         self.code
             .iter()
             .zip(&self.calls)
             .enumerate()
             .map(move |(pc, (instruction, calls))| match calls.as_slice() {
-                [] if root => 1,
+                [] if role == UnitRole::Root => 1,
                 [] => completion_length(*instruction),
-                alternatives => call_length(alternatives) + u32::from(self.keeps_call(pc, root)),
+                alternatives => call_length(alternatives) + u32::from(self.keeps_call(pc, role)),
             })
     }
 
     /// Whether the caller's call at `pc` keeps its own `Call` after its last alternative, which
     /// a callee none of several alternatives matched takes, not a leave of the unit.
-    fn keeps_call(&self, pc: usize, root: bool) -> bool {
-        root && self.calls[pc].len() > 1 && self.through_call[pc].is_none()
+    fn keeps_call(&self, pc: usize, role: UnitRole) -> bool {
+        role == UnitRole::Root && self.calls[pc].len() > 1 && self.through_call[pc].is_none()
     }
 }
 
@@ -288,7 +304,7 @@ impl Planner<'_, '_> {
         mut code: Vec<WideInstruction>,
         strict: bool,
         depth: usize,
-    ) -> Plan {
+    ) -> SplicePlan {
         let mut blocked = false;
         let mut through_call = vec![None; code.len()];
         let mut called = Vec::new();
@@ -309,7 +325,7 @@ impl Planner<'_, '_> {
         for (pc, call) in called {
             code[pc] = call;
         }
-        Plan {
+        SplicePlan {
             code,
             calls,
             blocked,

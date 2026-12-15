@@ -18,7 +18,7 @@ use super::region::Region;
 use super::slot_store::store_slot;
 use super::{ArenaStage, Stage, StagedRecordSpace};
 use crate::heap::NATIVE_OBJECT_LAYOUT as OBJECT;
-use crate::typed_ir::{Representation, Type};
+use crate::typed_ir::{Rep, Type};
 
 /// One resolved transition as the words a stage computes on: the layout id the object must hold,
 /// the layout id it moves to, and the slot the value takes, which is the storage length of the
@@ -105,7 +105,7 @@ pub(super) fn write_added<S: ArenaStage>(
         edge.slot,
         form,
         fact,
-        (value, Representation::Tagged),
+        (value, Rep::Tagged),
         miss,
     )?;
     stage.store_u32(

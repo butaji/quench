@@ -2,6 +2,8 @@
 
 use super::*;
 
+pub use quench_runtime::trace::Diagnostics;
+
 /// With `QUENCH_TRACE=perf-map`, names each function's code (`kind-index`) in `/tmp/perf-PID.map`
 /// and writes the code to `/tmp/quench-jit-PID-BASE.bin` for disassembly at `BASE` (diagnostics).
 pub(super) fn write_perf_map(

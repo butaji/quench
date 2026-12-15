@@ -45,7 +45,7 @@ fn own(shape: ShapeId, slot: u16, len: usize) -> FieldPlan<'static> {
             slot,
             form: Form::Either,
             storage_len: len,
-            rep: crate::typed_ir::Representation::Tagged,
+            rep: crate::typed_ir::Rep::Tagged,
         },
     ]))
 }

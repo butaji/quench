@@ -98,7 +98,7 @@ impl Abstract {
     /// The message an Error record holds for a construction that passed `message`: the message itself where it is a
     /// string; the empty string where it is `undefined` as a constant, which is what a construction with no message
     /// passes (`Error()`, `Error(undefined)`; `Error.prototype.message` reads as ""); `None` for any other value.
-    fn message_of(&self, message: Slot) -> Option<Slot> {
+    pub(super) fn message_of(&self, message: Slot) -> Option<Slot> {
         if message.ty.is_subtype(Type::language(ValueType::Undefined)) {
             return message
                 .value

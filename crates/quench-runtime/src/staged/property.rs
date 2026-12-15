@@ -31,7 +31,7 @@ use read::{arms_at, hold_arms, nested_read, proven_arm, record_read};
 pub use frame::PropertyFrame;
 pub(super) use owned::guard_receiver_shape;
 pub use plan::{
-    Arm, EntryKind, FieldPlan, NoPlans, Owner, PlanSource, PrototypeProof, ReadPlan, StoreArm, StoreJoin,
+    Arm, EntryLookup, FieldPlan, NoPlans, Owner, PlanSource, PrototypeProof, ReadPlan, StoreArm, StoreJoin,
     StorePlan,
 };
 pub use read::receiver;

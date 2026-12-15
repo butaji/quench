@@ -54,7 +54,7 @@ fn own_slot_load() -> IcOp<'static> {
         slot: 1,
         form: Form::Either,
         storage_len: 2,
-        rep: Representation::Tagged,
+        rep: Rep::Tagged,
     }
 }
 
@@ -148,7 +148,7 @@ fn site_values_change_holes_not_the_trace() {
                 slot,
                 form: Form::Either,
                 storage_len: usize::from(slot) + 1,
-                rep: Representation::Tagged,
+                rep: Rep::Tagged,
             },
         ];
         run(&mut trace, &ops, at, ()).expect("a load ends the read");

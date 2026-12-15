@@ -13,7 +13,7 @@ use super::object::{
 use super::region::Region;
 use super::{ArenaStage, Stage};
 use crate::heap::NATIVE_OBJECT_LAYOUT as OBJECT;
-use crate::typed_ir::Representation;
+use crate::typed_ir::Rep;
 
 /// The value the hint `(guard, value)` records for the object part at `record`: `None`
 /// (leaving at `miss`) where the record's layout (`Object::guard_word`: the interned pair of
@@ -71,7 +71,7 @@ pub(crate) fn getter_own_read<S: ArenaStage>(
             inline: at.inline,
             formed: None,
         },
-        (slot, Representation::Tagged),
+        (slot, Rep::Tagged),
         Form::Either,
         usize::from(slot) + 1,
         miss,
@@ -289,7 +289,7 @@ pub(super) fn form_of_bits(bits: u32) -> Form {
 pub(super) fn load_slot<S: ArenaStage>(
     stage: &mut S,
     at: SlotReceiver<S::Word, S::Cond>,
-    (slot, rep): (u16, Representation),
+    (slot, rep): (u16, Rep),
     form: Form,
     storage_len: usize,
     miss: S::Miss,

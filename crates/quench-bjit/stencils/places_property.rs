@@ -316,9 +316,9 @@ fn flat_store(stage: &mut Concrete, s: &S, object: u64, value: u64, int: bool) -
     store_admitted(stage, specialized, ())?;
     let (id, record) = direct_object_record(stage, object, ())?;
     let rep = if int {
-        Representation::Int32
+        Rep::Int32
     } else {
-        Representation::Tagged
+        Rep::Tagged
     };
     own_flat_store(
         stage,

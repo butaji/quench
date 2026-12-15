@@ -6,12 +6,12 @@ use crate::dataflow::WIDENING_ROUNDS;
 #[test]
 fn int32_representation_needs_a_range_proof() {
     for value in [-0.0, f64::NAN, f64::INFINITY, 2147483648.0, 0.5] {
-        assert!(!Representation::Int32.accepts(Type::immediate(Value::number(value))));
-        assert!(Representation::Float64.accepts(Type::immediate(Value::number(value))));
+        assert!(!Rep::Int32.accepts(Type::immediate(Value::number(value))));
+        assert!(Rep::Float64.accepts(Type::immediate(Value::number(value))));
     }
-    assert!(Representation::Tagged.accepts(Type::INT32));
-    assert!(!Representation::Float64.accepts(Type::ANY));
-    assert!(!Representation::Int32.accepts(Type::NEVER));
+    assert!(Rep::Tagged.accepts(Type::INT32));
+    assert!(!Rep::Float64.accepts(Type::ANY));
+    assert!(!Rep::Int32.accepts(Type::NEVER));
 }
 
 #[test]

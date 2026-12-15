@@ -12,7 +12,7 @@ use super::object::{
 };
 use super::region::Region;
 use crate::heap::NATIVE_OBJECT_LAYOUT as OBJECT;
-use crate::typed_ir::{Representation, Type};
+use crate::typed_ir::{Rep, Type};
 
 /// The auxiliary word of the record at `record` once its exact shape is `shape` and its values
 /// are plain (no extras, no narrow run); `None` (leaving at `miss`) otherwise. The word tells
@@ -188,7 +188,7 @@ pub(crate) fn store_flat<S: ArenaStage>(
     stage: &mut S,
     payload: S::Word,
     slot: u16,
-    (value, rep): (S::Word, Representation),
+    (value, rep): (S::Word, Rep),
 ) {
     let run = arena_run(stage, payload);
     let offset = stage.site(u64::from(slot) * OBJECT.property_value_size as u64);
@@ -207,7 +207,7 @@ pub(crate) fn own_flat_store<S: ArenaStage>(
     record_id: S::Word,
     shape: ShapeId,
     slot: u16,
-    (value, rep, fact): (S::Word, Representation, Type),
+    (value, rep, fact): (S::Word, Rep, Type),
     miss: S::Miss,
 ) -> Option<()> {
     let word = admitted_word(stage, record, shape, false, miss)?;
@@ -277,7 +277,7 @@ pub(crate) fn proved_known_store<S: ArenaStage>(
     record: S::Word,
     shape: ShapeId,
     slot: u16,
-    (value, rep): (S::Word, Representation),
+    (value, rep): (S::Word, Rep),
     miss: S::Miss,
 ) -> Option<()> {
     let word = super::object::header_u32(
@@ -308,7 +308,7 @@ fn known_flat_store<S: ArenaStage>(
     stage: &mut S,
     record: S::Word,
     offset: S::Imm,
-    (value, rep): (S::Word, Representation),
+    (value, rep): (S::Word, Rep),
 ) -> Option<S::Word> {
     let payload = stage.load_u64(
         Region::Payload.mutable(),
@@ -351,7 +351,7 @@ pub(crate) fn proved_flat_store<S: ArenaStage>(
     stage: &mut S,
     record: S::Word,
     slot: u16,
-    (value, rep): (S::Word, Representation),
+    (value, rep): (S::Word, Rep),
 ) {
     let payload = stage.load_u64(
         Region::Payload.mutable(),
@@ -378,11 +378,11 @@ pub(crate) fn store_slot<S: ArenaStage>(
     slot: S::Word,
     form: Form,
     fact: Type,
-    (value, rep): (S::Word, Representation),
+    (value, rep): (S::Word, Rep),
     miss: S::Miss,
 ) -> Option<()> {
     debug_assert!(
-        rep != Representation::Float64 || form == Form::Arena,
+        rep != Rep::Float64 || form == Form::Arena,
         "a packed slot holds a narrow value, never a raw double"
     );
     let inline = inline_storage(stage, record);
@@ -451,7 +451,7 @@ fn flat_slot_store<S: ArenaStage>(
     stage: &mut S,
     payload: S::Word,
     slot: S::Word,
-    (value, rep): (S::Word, Representation),
+    (value, rep): (S::Word, Rep),
     miss: S::Miss,
 ) -> Option<S::Word> {
     let run = flat_run(stage, payload, miss)?;
@@ -467,13 +467,13 @@ pub(crate) fn store_word<S: Stage>(
     stage: &mut S,
     address: S::Word,
     value: S::Word,
-    rep: Representation,
+    rep: Rep,
 ) {
     match rep {
-        Representation::Float64 => {
+        Rep::Float64 => {
             stage.store_f64(Region::ObjectSlots.mutable(), address, 0, value)
         }
-        Representation::Int32 | Representation::Int64 | Representation::Tagged => {
+        Rep::Int32 | Rep::Int64 | Rep::Tagged => {
             stage.store_u64(Region::ObjectSlots.mutable(), address, 0, value)
         }
     }

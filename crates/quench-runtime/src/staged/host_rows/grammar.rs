@@ -128,7 +128,7 @@ impl Grammar {
         let length = s.choose(
             present,
             |s| {
-                let header = sealed::read(s, text, sealed::Place::word(0, sealed::Held::Word));
+                let header = FieldLens(sealed::Place::word(0, sealed::Held::Word)).get(s, text);
                 s.and_imm(header, !ValueLayout::STRING_NON_ASCII)
             },
             |s| s.constant(0),

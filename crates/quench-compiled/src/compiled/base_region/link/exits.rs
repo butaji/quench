@@ -7,8 +7,8 @@ use quench_bjit::{EXIT_STUB_LEN, exit_stub};
 
 impl Stop {
     /// The leave row a stop jumps to.
-    pub fn leave(self) -> Exit {
-        self.returns.map_or(Exit::Pc(self.pc), |slot| Exit::Return {
+    pub fn leave(self) -> HoleKind {
+        self.returns.map_or(HoleKind::Pc(self.pc), |slot| HoleKind::Return {
             pc: self.pc,
             slot,
         })
@@ -27,38 +27,38 @@ fn word_row(layout: &Layout, word: u64) -> Result<Stencil, Refusal> {
 }
 
 /// The leave rows, each once, in the order they were asked for.
-pub struct Leaves(pub Vec<(Exit, Stencil)>);
+pub struct Leaves(pub Vec<(HoleKind, Stencil)>);
 
 impl Leaves {
     /// The leave rows every link starts with, and the index of the failed entry's (nothing to
     /// write back).
     pub fn open(layout: &Layout) -> Result<(Self, usize), Refusal> {
         let mut leaves = Self(Vec::new());
-        let failed = leaves.index(layout, Exit::Entry)?;
+        let failed = leaves.index(layout, HoleKind::Entry)?;
         Ok((leaves, failed))
     }
 
     /// The index of `leave` among the rows, which it joins if it is new. A body's `Ahead` exit is no
     /// leave: it names a part of its own run.
-    pub fn index(&mut self, layout: &Layout, leave: Exit) -> Result<usize, Refusal> {
+    pub fn index(&mut self, layout: &Layout, leave: HoleKind) -> Result<usize, Refusal> {
         if let Some(found) = self.0.iter().position(|(candidate, _)| *candidate == leave) {
             return Ok(found);
         }
         let ending = layout.ending;
         let stencil = match leave {
-            Exit::Pc(pc) => leave_row(leave_chain(
+            HoleKind::Pc(pc) => leave_row(leave_chain(
                 &layout.spills(pc),
                 layout.copies(pc),
                 ending.tails().0,
                 ending.holes(layout.exit_word(pc)),
             )?),
-            Exit::At(pc) => word_row(layout, u64::from(pc))?,
-            Exit::Entry => word_row(layout, crate::compiled::LaneExit::Entry.word())?,
-            Exit::Status => routine(call::LEAVE_STATUS)
+            HoleKind::At(pc) => word_row(layout, u64::from(pc))?,
+            HoleKind::Entry => word_row(layout, crate::compiled::LaneExit::Entry.word())?,
+            HoleKind::Status => routine(call::LEAVE_STATUS)
                 .map_err(|_| Refusal::Unlowered(None))?
                 .clone(),
-            Exit::Ahead(_) => return Err(Refusal::Layout),
-            Exit::Return { pc, slot } => {
+            HoleKind::Ahead(_) => return Err(Refusal::Layout),
+            HoleKind::Return { pc, slot } => {
                 let status = u64::from(crate::compiled::LANE_BODY_RETURNED);
                 leave_row(leave_chain(
                     &layout.spills(pc),
@@ -75,7 +75,7 @@ impl Leaves {
 
 /// Where an exit hole of a placed row goes: a stub in the cold area behind the leave rows, or a
 /// leave row.
-pub type Target = crate::compiled::stitcher::Exit<Stub>;
+pub type Target = crate::compiled::stitcher::HoleExit<Stub>;
 
 #[derive(Clone, Copy)]
 pub struct Stub {
@@ -116,11 +116,11 @@ pub fn exit_targets(
         let mut row_targets = Vec::with_capacity(row.exits.len());
         for exit in &row.exits {
             row_targets.push(match *exit {
-                Exit::Pc(pc) if !layout.inlined(pc) => Target::External(Stub {
+                HoleKind::Pc(pc) if !layout.inlined(pc) => Target::External(Stub {
                     pc: layout.record(pc),
                     routine: routine_index(layout, &mut routines, pc)?,
                 }),
-                Exit::Ahead(parts) => Target::Row(entry + at + parts),
+                HoleKind::Ahead(parts) => Target::Row(entry + at + parts),
                 leave => Target::Row(leaf_base + leaves.index(layout, leave)?),
             });
         }

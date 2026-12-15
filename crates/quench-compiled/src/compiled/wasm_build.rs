@@ -25,7 +25,7 @@ impl<'a> Analysis<'a> {
         guarded: bool,
         fixed_base: Option<i32>,
         reference_site_ids: &'a [(usize, usize)],
-        diagnostics_enabled: bool,
+        diagnostics: Diagnostics,
     ) -> Option<ir::Function> {
         build_body(BodyRequest {
             analysis: self,
@@ -35,7 +35,7 @@ impl<'a> Analysis<'a> {
             guarded,
             fixed_base,
             reference_site_ids,
-            diagnostics_enabled,
+            diagnostics,
             isa,
         })
     }
@@ -131,7 +131,7 @@ struct BodyRequest<'a> {
     guarded: bool,
     fixed_base: Option<i32>,
     reference_site_ids: &'a [(usize, usize)],
-    diagnostics_enabled: bool,
+    diagnostics: Diagnostics,
     isa: &'a dyn cranelift_codegen::isa::TargetIsa,
 }
 
@@ -145,7 +145,7 @@ struct BodyEmitterParts<'a, 'b> {
     plan: &'a Plan,
     plans: &'a [Option<Plan>],
     reference_site_ids: &'a [(usize, usize)],
-    diagnostics_enabled: bool,
+    diagnostics: Diagnostics,
     base: ir::Value,
     length: Option<ir::Value>,
     grows: bool,
@@ -167,7 +167,7 @@ fn body_emitter<'a, 'b>(mut parts: BodyEmitterParts<'a, 'b>) -> Emitter<'a, 'b> 
         plan: parts.plan,
         blocks: vec![None; parts.instructions.len()],
         reference_site_ids: parts.reference_site_ids,
-        diagnostics_enabled: parts.diagnostics_enabled,
+        diagnostics: parts.diagnostics,
         base: parts.base,
         length: parts.length,
         grows: parts.grows,

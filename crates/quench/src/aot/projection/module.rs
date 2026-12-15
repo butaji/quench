@@ -7,11 +7,12 @@ use super::function::{self, Signature};
 use super::refusal::{FunctionRefusal, ProgramRefusal, Refused, Rule};
 use super::statics::{Data, RootedData};
 use super::temperature;
+use quench_emit::call_signature::typed_signature;
 use quench_emit::jit_backend::CompileLevel;
 use quench_layers::engine::closed::Storage;
 use quench_layers::engine::closed_code as code;
 use quench_layers::engine::closed_code::frontend::{Builder, FunctionBuilderContext};
-use quench_layers::engine::closed_code::ir::{self, AbiParam, types};
+use quench_layers::engine::closed_code::ir::{self, types};
 use quench_layers::engine::{NATIVE_FUNCTION_NAMESPACE, NativeFunction, Temperature, emit_native_module_with_sites};
 use quench_runtime::ResidualProgram;
 use quench_runtime::staged::abstract_modules::{LinkedFile, ModuleLinks};
@@ -92,25 +93,12 @@ pub(super) struct Unit<'a> {
 impl Image {
     /// The ABI signature of an entry body: no parameters, and the process status returned.
     fn status_abi(&self) -> ir::Signature {
-        let mut abi = ir::Signature::new(self.call_conv);
-        abi.returns.push(AbiParam::new(types::I32));
-        abi
+        typed_signature(self.call_conv, &[], &[types::I32])
     }
 
     /// The ABI signature of a reached function's `signature`: the entry is `main`, returning its status.
     pub(super) fn abi(&self, signature: &Signature) -> ir::Signature {
-        let mut abi = ir::Signature::new(self.call_conv);
-        abi.params = signature
-            .params
-            .iter()
-            .map(|&ty| AbiParam::new(ty))
-            .collect();
-        abi.returns = signature
-            .returns
-            .iter()
-            .map(|&ty| AbiParam::new(ty))
-            .collect();
-        abi
+        typed_signature(self.call_conv, &signature.params, &signature.returns)
     }
 
     /// Import a support symbol in the function being defined.
@@ -143,10 +131,9 @@ impl Image {
     /// The ABI signature of `edge`, from its declared wires.
     fn edge_abi(&self, edge: Edge) -> ir::Signature {
         let row = edge.row();
-        let mut abi = ir::Signature::new(self.call_conv);
-        abi.params = row.params.iter().map(|&wire| AbiParam::new(wire_type(wire))).collect();
-        abi.returns = row.returns.iter().map(|&wire| AbiParam::new(wire_type(wire))).collect();
-        abi
+        let params: Vec<ir::Type> = row.params.iter().map(|&wire| wire_type(wire)).collect();
+        let returns: Vec<ir::Type> = row.returns.iter().map(|&wire| wire_type(wire)).collect();
+        typed_signature(self.call_conv, &params, &returns)
     }
 }
 

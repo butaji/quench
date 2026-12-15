@@ -9,7 +9,7 @@ use super::abstract_stage::Abstract;
 use super::declared_checks::{ARRAY, BOOLEAN, FUNCTION, NULL, NUMBER, OBJECT, OBJECT_PLAIN, STRING, UNDEFINED};
 use super::error_class::{ErrorClass, ErrorClasses};
 use super::program_set::ProgramSet;
-use super::proofs::RepProof;
+use super::proofs::ClosedRep;
 use super::value_encoding::ValueLayout;
 use crate::typed_ir::{ANY_LANGUAGES, Type};
 
@@ -62,7 +62,7 @@ impl EdgeCheck {
     }
 
     /// The test an argument held at `rep` takes against this check's declared languages. A fresh test per query.
-    pub fn test(&self, rep: RepProof) -> EdgeTest {
+    pub fn test(&self, rep: ClosedRep) -> EdgeTest {
         test_of(self.declared.language_bits().unwrap_or(0), rep, self.records)
     }
 
@@ -101,20 +101,20 @@ enum Relation {
 /// The languages a value held at `rep` may hold, a superset of what the solve proved it holds: a word home holds
 /// `null`, `undefined` or a record (a solve refuses any other word), so no word is `Any`. `None` for a static value,
 /// which the build holds whole and no word test decides.
-fn possible_languages(rep: RepProof) -> Option<u16> {
+fn possible_languages(rep: ClosedRep) -> Option<u16> {
     Some(match rep {
-        RepProof::Int32 | RepProof::Float64 => NUMBER,
-        RepProof::Optional | RepProof::MaybeNumber => ABSENTABLE,
-        RepProof::Byte => BOOLEAN,
-        RepProof::Word => NULL | UNDEFINED | RECORDS,
-        RepProof::Static => return None,
+        ClosedRep::Int32 | ClosedRep::Float64 => NUMBER,
+        ClosedRep::Optional | ClosedRep::MaybeNumber => ABSENTABLE,
+        ClosedRep::Byte => BOOLEAN,
+        ClosedRep::Word => NULL | UNDEFINED | RECORDS,
+        ClosedRep::Static => return None,
     })
 }
 
 /// The test of a value held at `rep` against the declared languages `bits`: `Holds` where every language it may hold is
 /// declared, `Never` where none is, and else the word test of its home. `records` are the Error classes of the records
 /// it may hold, where it may hold only Error records (`error_records`).
-fn test_of(bits: u16, rep: RepProof, records: Option<ErrorClasses>) -> EdgeTest {
+fn test_of(bits: u16, rep: ClosedRep, records: Option<ErrorClasses>) -> EdgeTest {
     match possible_languages(rep) {
         None => EdgeTest::Untested,
         Some(possible) if possible & !bits == 0 => EdgeTest::Holds,
@@ -135,8 +135,8 @@ fn nullish_words(bits: u16) -> Vec<i64> {
 /// The test of a value that is partly declared, in its home: only a word home has one. Its `null` and `undefined` words
 /// are constants; a record is tested by its class where its Error classes are known (`error_test`), and an unknown
 /// record's class is not tested yet.
-fn word_test(bits: u16, rep: RepProof, records: Option<ErrorClasses>) -> EdgeTest {
-    if rep != RepProof::Word {
+fn word_test(bits: u16, rep: ClosedRep, records: Option<ErrorClasses>) -> EdgeTest {
+    if rep != ClosedRep::Word {
         return EdgeTest::Untested;
     }
     match records {

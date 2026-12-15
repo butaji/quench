@@ -1,7 +1,8 @@
 //! The facts the closed-world analyses carry: what a register holds, and which binding a write
 //! reaches.
 
-use quench_edge::types::{Representation, Type};
+use quench_edge::Lattice;
+use crate::typed_ir::{Rep, Type};
 
 /// A binding: a global name (by atom), or a slot of the environment or frame of `owner`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -249,8 +250,8 @@ impl AotSlot {
     }
 
     /// The representation a register holding this fact at every point has.
-    pub(super) fn representation(self) -> Option<Representation> {
-        [Representation::Int32, Representation::Float64]
+    pub(super) fn representation(self) -> Option<Rep> {
+        [Rep::Int32, Rep::Float64]
             .into_iter()
             .find(|representation| representation.accepts(self.ty))
     }

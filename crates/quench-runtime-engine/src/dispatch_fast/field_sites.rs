@@ -342,18 +342,18 @@ pub(crate) const fn entry_site(site: u8) -> bool {
         || site == INHERITED_WALK_SITE
 }
 
-/// The entry lookup a non-polymorphic entry site makes (`EntryKind`); the polymorphic site's own
-/// plan is `FieldPlan::Hinted`, whose entry is `EntryKind::Polymorphic` too.
-pub(crate) const fn entry_kind(site: u8) -> quench_runtime::staged::property::EntryKind {
-    use quench_runtime::staged::property::EntryKind;
+/// The entry lookup a non-polymorphic entry site makes (`EntryLookup`); the polymorphic site's own
+/// plan is `FieldPlan::Hinted`, whose entry is `EntryLookup::Polymorphic` too.
+pub(crate) const fn entry_kind(site: u8) -> quench_runtime::staged::property::EntryLookup {
+    use quench_runtime::staged::property::EntryLookup;
     if site == POLYMORPHIC_SITE {
-        EntryKind::Polymorphic
+        EntryLookup::Polymorphic
     } else if site == HASHED_SITE {
-        EntryKind::Hashed
+        EntryLookup::Hashed
     } else if site == HOLDER_SITE {
-        EntryKind::Holder
+        EntryLookup::Holder
     } else {
-        EntryKind::Inherited
+        EntryLookup::Inherited
     }
 }
 

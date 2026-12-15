@@ -78,7 +78,7 @@ pub(crate) use types::ValueType;
 pub(crate) use quench_layout::float_layout;
 
 /// The stencil's view of the runtime's `typed_ir`: the same `Type`, `TypeKind`, `IntRange` and
-/// `Representation` the interpreter and the u-jit use, so a row folds the same facts.
+/// `Rep` the interpreter and the u-jit use, so a row folds the same facts.
 pub(crate) mod typed_ir {
     pub(crate) use super::binding::{BindingTime, Division};
     pub(crate) use super::id::ShapeId;

@@ -13,7 +13,7 @@ use quench_layers::engine::closed::{convert, join};
 use super::refusal::Missing;
 
 /// The closed layer's representation of the solver's proof of a value (`Proofs::rep_at` and its siblings), or the
-/// refusal the solver gave it. The closed layer's `Rep` is the solver's `RepProof`, so the proof is the representation.
+/// refusal the solver gave it. The closed layer's `Rep` is the solver's `Rep`, so the proof is the representation.
 pub(super) fn proven_rep(proof: RepResult) -> Result<Option<Rep>, Missing> {
     proof.map_err(|why| Missing::Representation(why.to_string()))
 }

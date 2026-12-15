@@ -74,6 +74,10 @@ pub mod closed_world;
 /// The storage each field, cell and element of a closed program keeps, as the solve proves it (`StorageFacts`).
 #[cfg(not(stencil_build))]
 pub mod storage_facts;
+/// The one fold over a closed solve's reached rows: post-solve analyses are `Semantics` (`quench_rows::interpret`)
+/// plugged into it.
+#[cfg(not(stencil_build))]
+pub mod solved_fold;
 /// The lifetime each allocation site's records have, proven from the solve (`plans`).
 #[cfg(not(stencil_build))]
 pub mod lifetime;
@@ -237,6 +241,7 @@ pub(crate) mod parse_int;
 #[cfg_attr(stencil_build, allow(dead_code))]
 // the b-jit keeps no sealed records; its property rows name the plan
 pub mod sealed;
+pub mod optic;
 #[cfg(feature = "test-support")]
 pub mod slot_store;
 #[cfg(not(feature = "test-support"))]

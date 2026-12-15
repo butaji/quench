@@ -19,7 +19,7 @@ struct Emitter {
 /// completions move to, and the unit PC of each of its instructions (`flat`, and past its last).
 #[derive(Clone, Copy)]
 struct Placement<'a> {
-    plan: &'a Plan,
+    plan: &'a SplicePlan,
     frame: Option<usize>,
     base: Register,
     receiver: Register,
@@ -46,7 +46,7 @@ impl Emitter {
     /// `receiver`, and its completions move to `result` and jump to `continuation`.
     fn emit(
         &mut self,
-        plan: &Plan,
+        plan: &SplicePlan,
         frame: Option<usize>,
         base: Register,
         receiver: Register,
@@ -54,7 +54,7 @@ impl Emitter {
         continuation: u32,
     ) -> Option<()> {
         // Unit PCs of each instruction of the function, and past its last.
-        let flat = self.flat_pcs(plan, frame.is_none());
+        let flat = self.flat_pcs(plan, UnitRole::of_frame(frame));
         let placement = Placement {
             plan,
             frame,
@@ -116,10 +116,10 @@ impl Emitter {
     }
 
     /// The unit PC of each instruction of `plan`, and of the position past its last.
-    fn flat_pcs(&self, plan: &Plan, root: bool) -> Vec<u32> {
+    fn flat_pcs(&self, plan: &SplicePlan, role: UnitRole) -> Vec<u32> {
         let mut flat = Vec::with_capacity(plan.code.len() + 1);
         let mut at = self.unit.instructions.len() as u32;
-        for length in plan.lengths(root) {
+        for length in plan.lengths(role) {
             flat.push(at);
             at += length;
         }
@@ -154,7 +154,7 @@ impl Emitter {
         // through; the caller uses its original final Return so SourcePc recovery
         // can never execute an already-completed Call again.
         let completion = Self::call_completion(placement, pc, instruction)?;
-        let keeps = placement.plan.keeps_call(pc, placement.frame.is_none());
+        let keeps = placement.plan.keeps_call(pc, UnitRole::of_frame(placement.frame));
         for (alternative, call) in calls.iter().enumerate() {
             let more = alternative + 1 < calls.len() + usize::from(keeps);
             self.push_inlined_alternative(
@@ -188,8 +188,8 @@ impl Emitter {
         let index = self.unit.frames.len();
         let marker = self.unit.instructions.len();
         self.unit.markers.push(marker);
-        let callee_base = call.base;
-        let next = more.then(|| marker + 1 + call.plan.length(false) as usize);
+        let callee_base = Register::try_from(call.base).ok()?;
+        let next = more.then(|| marker + 1 + call.plan.length(UnitRole::Callee) as usize);
         let frame_record = Self::inlined_call_record(
             placement,
             pc,

@@ -185,10 +185,10 @@ fn bind_program_caches(
 unsafe fn payload_for(
     vm: &mut Vm,
     dispatch: &mut JsStepDispatch,
-    lend: Option<bool>,
+    lend: Option<region_lend::CalleeEntries>,
 ) -> *mut JsStepDispatch {
     match lend {
-        Some(direct_calls) => unsafe { region_lend::lend(vm, dispatch, direct_calls) },
+        Some(entries) => unsafe { region_lend::lend(vm, dispatch, entries) },
         None => &raw mut *dispatch,
     }
 }
@@ -208,7 +208,7 @@ pub unsafe fn enter(
     (code, resume): (BodyEntry, u64),
     registers: *mut quench_runtime::value::Value,
     interrupt: *const quench_runtime::execution_interrupt::ExecutionInterrupt,
-    (lane_context, lend): (usize, Option<bool>),
+    (lane_context, lend): (usize, Option<region_lend::CalleeEntries>),
 ) -> RegionRun {
     let receiver = unsafe { bind_region_receiver(lane_context, registers) };
     let mut context = CallContext::interrupt_only(unsafe { &*interrupt });
@@ -286,7 +286,7 @@ unsafe fn bind_region_receiver(
 ///
 /// # Safety
 /// The run `lend` lent for is over.
-unsafe fn reclaim_lent(dispatch: &mut JsStepDispatch, lend: Option<bool>) {
+unsafe fn reclaim_lent(dispatch: &mut JsStepDispatch, lend: Option<region_lend::CalleeEntries>) {
     if lend.is_some() {
         // SAFETY: `payload` is the one `lend` was given, and the run it lent for is over.
         unsafe { region_lend::reclaim(dispatch) };
@@ -295,7 +295,7 @@ unsafe fn reclaim_lent(dispatch: &mut JsStepDispatch, lend: Option<bool>) {
 
 /// Refuses the direct calls of a leaf that lends its payload (`enter`).
 fn refuse_leaf_calls(
-    lend: Option<bool>,
+    lend: Option<region_lend::CalleeEntries>,
     lane_context: usize,
     registers: *mut quench_runtime::value::Value,
 ) {

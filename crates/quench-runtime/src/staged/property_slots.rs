@@ -9,7 +9,7 @@ use super::super::ic::{self, Reached};
 use super::super::object::{Form, Layout, read_slot_value};
 use super::{Owner, PropertyFrame};
 use crate::staged::ArenaStage;
-use crate::typed_ir::Representation;
+use crate::typed_ir::Rep;
 
 /// The value at `slot` of `owner`'s object, which must have exact `shape` and keep its values in
 /// a plain wide arena run: one compare of the record's auxiliary word, whose storage-form bits
@@ -22,7 +22,7 @@ pub(super) fn formed_slot<S: ArenaStage, F: PropertyFrame<S>>(
     frame: &mut F,
     (owner, direct, shape): (Owner, bool, u32),
     at: &Reached<S::Word, S::Cond>,
-    (slot, rep, storage_len): (u16, Representation, usize),
+    (slot, rep, storage_len): (u16, Rep, usize),
     miss: S::Miss,
 ) -> Option<S::Word> {
     let shaped = ic::guard_shape_formed(stage, at, shape, miss)?;
@@ -63,7 +63,7 @@ pub(super) fn kept_slot<S: ArenaStage, F: PropertyFrame<S>>(
     frame: &mut F,
     (owner, shape): (Owner, ShapeId),
     at: &Reached<S::Word, S::Cond>,
-    (slot, form, storage_len, rep): (u16, Form, usize, Representation),
+    (slot, form, storage_len, rep): (u16, Form, usize, Rep),
     miss: S::Miss,
 ) -> Option<S::Word> {
     let layout = match frame
@@ -99,7 +99,7 @@ pub(super) fn word_formed_slot<S: ArenaStage, F: PropertyFrame<S>>(
     (owner, direct): (Owner, bool),
     at: &Reached<S::Word, S::Cond>,
     (word, form): (u32, Option<u32>),
-    (slot, rep, storage_len): (u16, Representation, usize),
+    (slot, rep, storage_len): (u16, Rep, usize),
     miss: S::Miss,
 ) -> Option<S::Word> {
     let shape = ic::layout_shape(word);
@@ -156,7 +156,7 @@ pub(super) fn image_layout_slot<S: ArenaStage, F: PropertyFrame<S>>(
     owned: (Owner, bool),
     at: &Reached<S::Word, S::Cond>,
     key: u32,
-    (slot, rep, storage_len): (u16, Representation, usize),
+    (slot, rep, storage_len): (u16, Rep, usize),
     miss: S::Miss,
 ) -> Option<S::Word> {
     let (owner, id) = (owned.0, key | ic::SYMBOLIC_SHAPE);

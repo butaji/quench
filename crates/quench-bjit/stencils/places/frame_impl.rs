@@ -8,7 +8,7 @@ impl<V: View> Frame<Concrete> for Places<V> {
     type Control = ();
 
     #[inline(always)]
-    fn fact(&self, register: Register) -> Representation {
+    fn fact(&self, register: Register) -> Rep {
         match register {
             LEFT => rep_of(self.a),
             RIGHT => rep_of(self.b),
@@ -29,9 +29,9 @@ impl<V: View> Frame<Concrete> for Places<V> {
         match place {
             CONST | IMM => None,
             _ => match rep_of(place) {
-                Representation::Int32 | Representation::Int64 => Some(Type::INT32),
-                Representation::Float64 => Some(Type::NUMBER),
-                Representation::Tagged => None,
+                Rep::Int32 | Rep::Int64 => Some(Type::INT32),
+                Rep::Float64 => Some(Type::NUMBER),
+                Rep::Tagged => None,
             },
         }
     }
@@ -64,7 +64,7 @@ impl<V: View> Frame<Concrete> for Places<V> {
         _stage: &mut Concrete,
         _register: Register,
         value: u64,
-        fact: Representation,
+        fact: Rep,
     ) {
         self.refused |= !at_place!(self.d, |P| put::<P>(&mut self.s, value, fact));
     }
@@ -78,14 +78,14 @@ impl<V: View> Frame<Concrete> for Places<V> {
         self.refused |= !at_place!(self.d, |P| put::<P>(
             &mut self.s,
             this,
-            Representation::Tagged
+            Rep::Tagged
         ));
     }
     /// A program constant as its tagged word (`Constant::value`, the runtime's `Value` bits): the staged rows read
     /// `void`'s `undefined` this way, where a Number row's constants are its places.
     #[inline(always)]
-    fn constant(&mut self, _stage: &mut Concrete, constant: Constant) -> (u64, Representation) {
-        (constant.value.to_bits(), Representation::Tagged)
+    fn constant(&mut self, _stage: &mut Concrete, constant: Constant) -> (u64, Rep) {
+        (constant.value.to_bits(), Rep::Tagged)
     }
     #[inline(always)]
     fn truthiness(&mut self, _stage: &mut Concrete, register: Register) -> Option<bool> {
@@ -110,7 +110,7 @@ impl<V: View> Frame<Concrete> for Places<V> {
         &mut self,
         stage: &mut Concrete,
         source: Register,
-    ) -> Option<(u64, Representation)> {
+    ) -> Option<(u64, Rep)> {
         self.heap_array_length(stage, source)
     }
 
@@ -119,7 +119,7 @@ impl<V: View> Frame<Concrete> for Places<V> {
         &mut self,
         stage: &mut Concrete,
         source: Register,
-    ) -> Option<(u64, Representation)> {
+    ) -> Option<(u64, Rep)> {
         self.heap_typed_length(stage, source)
     }
 
@@ -130,7 +130,7 @@ impl<V: View> Frame<Concrete> for Places<V> {
 
     /// The typeof string table at hole 2 (`places_names`).
     #[inline(always)]
-    fn typeof_string(&mut self, stage: &mut Concrete, name: u64) -> Option<(u64, Representation)> {
+    fn typeof_string(&mut self, stage: &mut Concrete, name: u64) -> Option<(u64, Rep)> {
         self.typeof_entry(stage, name)
     }
 
@@ -141,7 +141,7 @@ impl<V: View> Frame<Concrete> for Places<V> {
         depth: u16,
         slot: u16,
         root: bool,
-    ) -> Option<(u64, Representation)> {
+    ) -> Option<(u64, Rep)> {
         self.capture_read(stage, depth, slot, root)
     }
 
@@ -152,7 +152,7 @@ impl<V: View> Frame<Concrete> for Places<V> {
         depth: u16,
         slot: u16,
         value: u64,
-        _fact: Representation,
+        _fact: Rep,
     ) -> Option<()> {
         self.capture_store(stage, depth, slot, value)
     }
@@ -171,7 +171,7 @@ impl<V: View> Frame<Concrete> for Places<V> {
         crate::places_guard::count_edge(&self.s).then_some(())
     }
     #[inline(always)]
-    fn boolean(&mut self, _stage: &mut Concrete, condition: bool) -> (u64, Representation) {
+    fn boolean(&mut self, _stage: &mut Concrete, condition: bool) -> (u64, Rep) {
         (
             if condition {
                 crate::Value::TRUE
@@ -179,7 +179,7 @@ impl<V: View> Frame<Concrete> for Places<V> {
                 crate::Value::FALSE
             }
             .to_bits(),
-            Representation::Tagged,
+            Rep::Tagged,
         )
     }
 
@@ -190,9 +190,9 @@ impl<V: View> Frame<Concrete> for Places<V> {
         _stage: &mut Concrete,
         slot: u16,
         _miss: Option<()>,
-    ) -> Option<(u64, Representation)> {
+    ) -> Option<(u64, Rep)> {
         let locals = local_slot(&self.s, slot)?;
-        Some((word_at(locals, 0), Representation::Tagged))
+        Some((word_at(locals, 0), Rep::Tagged))
     }
 
     /// The for-in valid-flag table the dispatch payload holds (the lane frame's `for_in_valid_flags`).
@@ -223,7 +223,7 @@ impl<V: View> Frame<Concrete> for Places<V> {
 impl<V: View> crate::staged::HostStepFrame<Concrete> for Places<V> {
     /// ForInNext's fast arm (`places_names`).
     #[inline(always)]
-    fn for_in_next(&mut self, stage: &mut Concrete, state: Register) -> Option<(u64, Representation)> {
+    fn for_in_next(&mut self, stage: &mut Concrete, state: Register) -> Option<(u64, Rep)> {
         self.listed_next_key(stage, state)
     }
 }

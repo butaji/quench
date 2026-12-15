@@ -21,7 +21,7 @@ pub(crate) fn int_place<const P: u8, const H: u8>(
         Representation::Int32 | Representation::Int64 => {
             Some(Int32::by_fact(Held::pinned(word, Pinned::int32())))
         }
-        Representation::Tagged => match ints {
+        Rep::Tagged => match ints {
             Some((left, right)) if H == HOLE_A || H == HOLE_B => {
                 Some(if H == HOLE_A { left } else { right })
             }
@@ -47,7 +47,7 @@ pub(crate) fn number_place<const P: u8, const H: u8>(s: &S) -> Option<Float64<u6
             &mut stage(),
             Int32::by_fact(Held::pinned(word, Pinned::int32())),
         )),
-        Representation::Tagged => {
+        Rep::Tagged => {
             Float64::guard(&mut stage(), word, (), &FactEdge::at(EdgeEvent::Miss))
         }
     }
@@ -67,7 +67,7 @@ pub(crate) fn bitwise_place<const P: u8, const H: u8>(s: &S, numbers: bool) -> O
             Int32::exact_truncation(Float64::by_fact(Held::pinned(word, Pinned::float64())), &edge)
         }
         // A `match`, not `or_else`: a closure can't be marked always-inline, and a call is no stencil's.
-        Representation::Tagged => match Int32::guard(&mut stage(), word, (), &edge) {
+        Rep::Tagged => match Int32::guard(&mut stage(), word, (), &edge) {
             Some(int) => Some(int),
             None if numbers => match Float64::guard(&mut stage(), word, (), &edge) {
                 Some(number) => Int32::exact_truncation(number, &edge),
@@ -81,7 +81,7 @@ pub(crate) fn bitwise_place<const P: u8, const H: u8>(s: &S, numbers: bool) -> O
 /// The int32 an array index operand holds: an int32, or a double equal to one.
 #[inline(always)]
 pub(crate) fn index_of<const P: u8, const H: u8>(s: &S) -> Option<i32> {
-    if rep_of(P) != Representation::Float64 {
+    if rep_of(P) != Rep::Float64 {
         return int_place::<P, H>(s, None).map(|int| int.word() as u32 as i32);
     }
     let f = f64::from_bits(read_place::<P, H>(s));

@@ -37,7 +37,7 @@ pub fn chained_reads(plan: &CallPlan) -> Result<Option<CallChain>, Refusal> {
         parts.push(part(
             read.stencil,
             read.holes,
-            vec![Exit::Ahead(PARTS_PER_READ)],
+            vec![HoleKind::Ahead(PARTS_PER_READ)],
         ));
         direct.taken = Some(past);
         parts.push(direct);

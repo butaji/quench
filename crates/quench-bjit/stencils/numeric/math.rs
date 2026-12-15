@@ -130,7 +130,7 @@ pub(super) fn leading_zeros_row(mut frame: Places) -> Out {
     );
     let done = match answer {
         Some(value) => {
-            frame.write(&mut stage, DEST, value, Representation::Tagged);
+            frame.write(&mut stage, DEST, value, Rep::Tagged);
             true
         }
         None => false,

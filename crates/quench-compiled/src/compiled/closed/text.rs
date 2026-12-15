@@ -4,6 +4,7 @@
 use quench_edge::Held;
 use super::frame::ClosedFrame;
 use super::*;
+use quench_runtime::staged::optic::{FieldLens, Lens};
 
 pub use staged::proofs::text_word;
 
@@ -101,11 +102,7 @@ pub(super) fn word_truth(
         missing,
         |s| s.constant(0),
         |s| {
-            staged::sealed::read(
-                s,
-                word,
-                staged::sealed::Place::word(0, staged::sealed::Held::Word),
-            )
+            FieldLens(staged::sealed::Place::word(0, staged::sealed::Held::Word)).get(s, word)
         },
     );
     stage.ne_imm(length, 0u64)

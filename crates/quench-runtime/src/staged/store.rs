@@ -11,7 +11,7 @@ use super::region::Region;
 use super::slot_store::{admitted_payload, admitted_word, gate_open, store_flat};
 use super::value::{upper_is_int, upper_word};
 use crate::heap::NATIVE_OBJECT_LAYOUT as OBJECT;
-use crate::typed_ir::{Representation, Type};
+use crate::typed_ir::{Rep, Type};
 use crate::{Value, ValueType};
 #[cfg(not(stencil_build))]
 use crate::typed_ir::SlotType;
@@ -98,7 +98,7 @@ fn own_store_behind_extras<S: ArenaStage>(
     };
     let offset = stage.site(u64::from(slot) * OBJECT.property_value_size as u64);
     let address = stage.add_imm(run, offset);
-    super::slot_store::store_word(stage, address, value, Representation::Tagged);
+    super::slot_store::store_word(stage, address, value, Rep::Tagged);
     Some(())
 }
 
@@ -113,7 +113,7 @@ fn own_store_formed<S: ArenaStage>(
     miss: S::Miss,
 ) -> Option<()> {
     if !packed {
-        store_flat(stage, payload, slot, (value, Representation::Tagged));
+        store_flat(stage, payload, slot, (value, Rep::Tagged));
         return Some(());
     }
     let narrow = narrow_form(stage, value, fact);
@@ -164,7 +164,7 @@ pub(crate) fn own_store_flat_proved<S: ArenaStage>(
         record,
         OBJECT.payload_offset as i32,
     );
-    store_flat(stage, payload, slot, (value.0, Representation::Tagged));
+    store_flat(stage, payload, slot, (value.0, Rep::Tagged));
     Some(())
 }
 
@@ -191,7 +191,7 @@ fn own_store_with<S: ArenaStage>(
         },
         #[inline(always)]
         |stage| {
-            store_flat(stage, payload, slot, (value, Representation::Tagged));
+            store_flat(stage, payload, slot, (value, Rep::Tagged));
             stage.constant(0)
         },
     );

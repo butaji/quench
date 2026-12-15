@@ -72,7 +72,7 @@ impl Emitter<'_, '_> {
             .ok()
             .map(|index| self.reference_site_ids[index].1)
             .expect("compiled indirect call has a cache site id");
-        let offset = if self.diagnostics_enabled {
+        let offset = if self.diagnostics.is_on() {
             CONTEXT_CALL_REFERENCE_DIAGNOSTIC
         } else {
             CONTEXT_CALL_REFERENCE

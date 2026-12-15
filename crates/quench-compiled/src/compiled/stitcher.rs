@@ -87,7 +87,7 @@ pub fn place_rows(
 
 #[derive(Clone, Copy)]
 pub struct Routine(pub usize);
-pub type Behind = Exit<Routine>;
+pub type Behind = HoleExit<Routine>;
 
 /// Routines then rows in one code buffer, as the Wasm and regexp families lay a unit out: the entry
 /// routine first (its holes, its call the first row), then `routines` copied as they are, then the

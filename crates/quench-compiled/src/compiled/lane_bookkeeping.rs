@@ -1,7 +1,7 @@
 //! Bookkeeping a lane body runs with: field reads and leaves, nested lane runs, window adoption, direct-call rearming and region base refresh.
 
 use super::*;
-use super::lane_body_run::{EntryCall, EntryKind, EntrySite};
+use super::lane_body_run::{EntryCall, EntryPath, EntrySite};
 
 /// The caller's lane frame, saved by a nested entry (`enter_nested_entry`) and handed back by `leave_nested_entry`.
 struct NestedEntry {
@@ -146,9 +146,9 @@ impl Vm {
     }
 
     /// Runs a lane body entered as `kind` at `site` by `call`; the PC the lane continues at, or that it returned.
-    /// A nested entry (`EntryKind::Nested`) keeps the entry words of the body running around it, which it hands back.
+    /// A nested entry (`EntryPath::Nested`) keeps the entry words of the body running around it, which it hands back.
     /// A native `Return` leaves at its own record, whose register already holds the result.
-    pub fn run_lane_method(&mut self, kind: EntryKind, site: EntrySite<'_>, call: EntryCall) -> LaneExit {
+    pub fn run_lane_method(&mut self, kind: EntryPath, site: EntrySite<'_>, call: EntryCall) -> LaneExit {
         let nested = kind.rules().nests.then(|| self.enter_nested_entry());
         let (context, word) = (site.lane_context, site.method.invalidation.address());
         let outer = set_running_invalidation(context, word);
@@ -284,18 +284,18 @@ impl Vm {
     /// Reloads the heap bases of the payload of the native loop region the lane entered, whose address the
     /// lane context holds (`dispatch_fast::region_payload_in_lane`; zero where none runs), as
     /// `refresh_body_bases` does the body frame's, and the lane stack's room the call may have moved
-    /// (`region_lend::bind_stacks`, `direct_calls` as the region was entered with).
+    /// (`region_lend::bind_stacks`, `entries` as the region was entered with).
     ///
     /// The stacks are rebound only where no plain frame stands above the region: the region's entry spilled
     /// every one below it (`region_lend::lend`), so a plain frame here is a direct call's still running (a
     /// stencil call row's push, whose pop restores the plain depth, window and body top it found). Binding
     /// spills it into a record that pop never removes: each such call that allocated left one record more,
     /// until the walk over them outgrew the activation limit (ai-astar under `--b-jit`).
-    pub fn refresh_region_bases(&mut self, payload: usize, direct_calls: bool) {
+    pub fn refresh_region_bases(&mut self, payload: usize, entries: region_lend::CalleeEntries) {
         // SAFETY: a region's payload lives for its run, which the helper that calls this is made from.
         if let Some(payload) = unsafe { (payload as *mut JsStepDispatch).as_mut() } {
             payload.refresh_object_bases(self);
-            region_lend::bind_stacks(self, payload, direct_calls);
+            region_lend::bind_stacks(self, payload, entries);
         }
     }
 

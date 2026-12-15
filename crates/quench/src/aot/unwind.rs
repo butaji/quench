@@ -25,13 +25,13 @@ pub(crate) struct Span {
 /// A catching call site: its return address's offset in its span's code, the stack pointer's distance below the frame
 /// pointer there, and its handler's offset in the code.
 #[repr(C)]
-pub(crate) struct Site {
+pub(crate) struct CatchSite {
     ret: u32,
     frame: u32,
     handler: u32,
 }
 
-const _: () = assert!(size_of::<Span>() == SPAN_BYTES && size_of::<Site>() == SITE_BYTES);
+const _: () = assert!(size_of::<Span>() == SPAN_BYTES && size_of::<CatchSite>() == SITE_BYTES);
 
 /// Where a throw resumes: the handler's code, and the stack and frame pointers of its frame.
 pub(crate) struct Resume {
@@ -43,7 +43,7 @@ pub(crate) struct Resume {
 /// The image's site table.
 pub(crate) struct Table {
     spans: &'static [Span],
-    sites: &'static [Site],
+    sites: &'static [CatchSite],
 }
 
 impl Table {
@@ -63,7 +63,7 @@ impl Table {
             let [spans, sites] = *(address as *const [u32; HEADER_COUNTS]);
             let first = (address + HEADER_BYTES) as *const Span;
             let spans = core::slice::from_raw_parts(first, spans as usize);
-            let first_site = first.add(spans.len()) as *const Site;
+            let first_site = first.add(spans.len()) as *const CatchSite;
             Self {
                 spans,
                 sites: core::slice::from_raw_parts(first_site, sites as usize),
@@ -81,7 +81,7 @@ impl Table {
 
     /// The catching call site whose return address is `pc`, if one is, in the function whose code holds it, with the
     /// span.
-    fn site(&self, pc: usize) -> Option<(Option<&Site>, &Span)> {
+    fn site(&self, pc: usize) -> Option<(Option<&CatchSite>, &Span)> {
         let (at, span) = self.span(pc)?;
         let start = at
             .checked_sub(1)

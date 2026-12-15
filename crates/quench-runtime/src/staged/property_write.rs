@@ -110,7 +110,7 @@ fn emit_sealed_store<S: Stage>(
     value: StoredValue<S::Word>,
 ) -> S::Word {
     let word = value.word();
-    super::sealed::write(stage, record, place, value);
+    FieldLens(place).put(stage, record, value);
     word
 }
 
@@ -341,7 +341,7 @@ fn tagged_through_layout<S: Stage>(
         stage,
         address,
         value,
-        crate::typed_ir::Representation::Tagged,
+        crate::typed_ir::Rep::Tagged,
     );
     Some(())
 }

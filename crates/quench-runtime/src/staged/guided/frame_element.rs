@@ -159,7 +159,7 @@ impl<S: ArenaStage, F: PropertyFrame<S>> PropertyFrame<Guided<S>> for GuidedFram
         stage: &mut Guided<S>,
         owner: Owner,
         object: GuidedWord<S>,
-        kind: EntryKind,
+        kind: EntryLookup,
         miss: S::Miss,
     ) -> Option<GuidedWord<S>> {
         self.inner

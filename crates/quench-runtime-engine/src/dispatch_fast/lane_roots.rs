@@ -294,7 +294,7 @@ impl Vm {
             .enter_generation(self.realm.globals);
         // The tier's diagnostics, which no proved call runs under (`Admission::DIAGNOSED`).
         self.lane_stack
-            .set_diagnosed(self.programs.js_jit_diagnostics_enabled());
+            .set_diagnosed(self.programs.js_jit_diagnostics_enabled().is_on());
         let uncollected = quench_runtime::code_dependencies::Validity::until_collection();
         let cx: *mut LaneContext = context;
         // The lane's admission takes the run's script-host condition; the outer run's resumes after this one.

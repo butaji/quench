@@ -13,10 +13,13 @@ mod fields;
 mod flow;
 #[path = "function/host.rs"]
 mod host;
+#[path = "function/message.rs"]
+mod message;
 #[path = "function/numbers.rs"]
 mod numbers;
+#[path = "function/plans.rs"]
+mod plans;
 
-use allocated::Emitted;
 use super::homes::{self, Registers, Reps, Vars};
 use std::collections::HashMap;
 use super::module::{Edge, FIRST_FILE, Unit};
@@ -30,7 +33,7 @@ use quench_layers::engine::NATIVE_FUNCTION_NAMESPACE;
 use quench_runtime::bytecode::{
     Handler, Operand, Register, WideInstruction, falls_into_next, instruction_successors,
 };
-use quench_runtime::staged::proofs::{EnvironmentCell, HeldClass, Making, Proofs, RowFacts, Site, Target};
+use quench_runtime::staged::proofs::{EnvironmentCell, HeldClass, Proofs, RowFacts, Site};
 use quench_runtime::staged::demand::Wraps;
 
 /// A reached function's calling convention, from the solve: its parameters' homes and machine types, and what
@@ -387,12 +390,14 @@ impl<'f> Definer<'_, '_, 'f> {
             return Ok(falls_into_next(pc, instruction));
         }
         let plans = self.plans(pc, instruction, before)?;
+        // The row's message write, minted before the plans go to the row: the call writes it once its record is allocated.
+        let message = plans.message_write();
         let stepped = self.emit(pc, instruction, before, plans)?;
         match stepped {
             Stepped::Value => Ok(falls_into_next(pc, instruction)),
             Stepped::Realized => Ok(false),
             Stepped::Control(flow) => self.flow(flow, before),
-            Stepped::Call(site) => self.call(pc, site, before),
+            Stepped::Call(site) => self.call(pc, site, message, before),
         }
     }
 
@@ -415,52 +420,6 @@ impl<'f> Definer<'_, '_, 'f> {
         module.storage.cell(cell, &mut tickets.stored, || {
             module.cells.map(|cells| super::module::data_address(self.builder, cells.index()))
         }).map_err(Missing::Storage)
-    }
-
-    fn plans(
-        &mut self,
-        pc: usize,
-        instruction: WideInstruction,
-        before: &RowFacts,
-    ) -> Result<ClosedPlans, Missing> {
-        let host = self.host_value(pc, before)?;
-        let mut tickets = ClosedProofs::default();
-        let target = self.proven(|proofs| proofs.target_at(self.index, pc));
-        let text = self.text_host(pc);
-        let (field, store) = self.field_plans(pc, instruction, &mut tickets)?;
-        let (element_read, element_store, element_write) = self.element_plans(pc, &mut tickets).map_err(Missing::Storage)?;
-        let made = match self.proven(|proofs| proofs.making_at(self.index, pc)) {
-            Some(Making::Record(site)) => Some(self.record(self.proof_of(site))),
-            Some(Making::Array(site)) => Some(self.allocate_array(site).map_err(Missing::Storage)?),
-            None => None,
-        };
-        let named = self.proven(|proofs| proofs.field_at(self.index, pc).map(|access| access.atom()));
-        let environment = self.environment_plan(self.proven(|proofs| proofs.environment_at(self.index, pc)), &mut tickets)?;
-        let unobserved = self.proven(|proofs| proofs.unobserved_return_count(self.source));
-        let truncated_sum = self.signature.wraps.proof_at(pc).map(|proof| tickets.wraps.push(proof));
-        Ok(ClosedPlans {
-            allocated: made.as_ref().map(Emitted::record),
-            clock: matches!(target, Target::Clock),
-            line: matches!(target, Target::Line),
-            text,
-            named,
-            slot: environment,
-            environment: true,
-            generic: true,
-            call: true,
-            unobserved_return_count: unobserved,
-            truncated_sum,
-            host,
-            field,
-            store,
-            element_read,
-            element_store,
-            element_write,
-            this: self.this.is_some(),
-            successors: self.successors(pc, instruction),
-            proofs: tickets,
-            ..ClosedPlans::default()
-        })
     }
 
     /// All row, call and edge accesses use the same Cranelift homes.

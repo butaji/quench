@@ -25,7 +25,7 @@ mod renames;
 
 /// A call site as the unfolding needs it.
 #[derive(Clone, Copy, Debug)]
-pub struct Site {
+pub struct UnfoldSite {
     /// The register the call's value goes to.
     pub result: Register,
     /// The receiver register (`this` of the callee).
@@ -133,7 +133,7 @@ pub struct Body<'a> {
 }
 
 /// `callee` unfolded at `site`.
-pub fn unfold(callee: Body<'_>, site: Site) -> Result<Unfolded, Refused> {
+pub fn unfold(callee: Body<'_>, site: UnfoldSite) -> Result<Unfolded, Refused> {
     let (code, homes) = (callee.code, callee.homes);
     let reached = super::reachable_from(code, [0]);
     if homes.iter().any(|(argument, _)| *argument >= site.argc) {
@@ -184,7 +184,7 @@ pub fn unfold(callee: Body<'_>, site: Site) -> Result<Unfolded, Refused> {
 /// Splits the parameter homes into those the callee writes, which are copied into the window
 /// first, and those it never writes, which are read in place from their argument register.
 fn split_parameters<'h>(
-    site: Site,
+    site: UnfoldSite,
     homes: &'h [(u16, Register)],
     written: &[Register],
 ) -> (Vec<&'h (u16, Register)>, Vec<(Register, Register)>) {
@@ -320,7 +320,7 @@ impl Out {
 }
 
 struct Unfolding {
-    site: Site,
+    site: UnfoldSite,
     base: Register,
     aliases: Vec<(Register, Register)>,
     reached: BitSet,

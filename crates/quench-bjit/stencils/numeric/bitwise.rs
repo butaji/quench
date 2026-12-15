@@ -46,7 +46,7 @@ pub(super) fn bitwise_row<const K: u8, const D: u8>(mut frame: Places) -> Out {
 }
 
 /// The zero-fill shift `bitwise_row` leaves to the Number path: its operands proved once more on this leave path only,
-/// and the Number written to the destination (`Representation::Tagged`) where no int32 holds it.
+/// and the Number written to the destination (`Rep::Tagged`) where no int32 holds it.
 #[cold]
 #[inline(always)]
 fn unsigned_shift_number(
@@ -65,12 +65,12 @@ fn unsigned_shift_number(
     let (x, y) = (x as u32 as i32, y as u32 as i32);
     let bits = operation.apply(&mut I32BitwiseStage, x, y);
     let result = if operation.keeps_int32(bits) {
-        (u64::from(bits as u32), Representation::Int32)
+        (u64::from(bits as u32), Rep::Int32)
     } else {
         // A Number past `i32::MAX` is no int word, so its bits are its tagged word.
         (
             number_bitwise_f64_result(operation, x, y).to_bits(),
-            Representation::Tagged,
+            Rep::Tagged,
         )
     };
     frame.write(&mut stage, DEST, result.0, result.1);

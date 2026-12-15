@@ -74,7 +74,7 @@ fn chain_read(
 
 /// The site read of a method call's callee (`call_plan::Method`): the field cache entry `cache` answers for the
 /// receiver register `receiver`, written to the frame slot of `scratch`, where the call's direct row checks it. A miss
-/// leaves with nothing written (`Exit::At` the call), so the interpreter runs the call instruction again.
+/// leaves with nothing written (`HoleKind::At` the call), so the interpreter runs the call instruction again.
 pub fn method_read(
     receiver: Register,
     cache: u16,

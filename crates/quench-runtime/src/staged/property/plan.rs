@@ -48,7 +48,7 @@ pub struct Arm<'a> {
 /// VM's polymorphic entries, its hashed entries, a prototype holder's entry, or an inherited
 /// entry's chain walk. Each is one frame host call (`PropertyFrame::field_entry`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum EntryKind {
+pub enum EntryLookup {
     /// The site's inline megamorphic entries, own or of the immediate prototype.
     Polymorphic,
     /// The site's hashed entries past the inline ones (`Vm::polymorphic_field_hit`).
@@ -88,12 +88,12 @@ pub enum FieldPlan<'a> {
     },
     /// The VM's entry lookup of `kind` for the receiver (`PropertyFrame::field_entry`), with no
     /// op over its record.
-    Entry(EntryKind),
+    Entry(EntryLookup),
     /// `ops` over the receiver's record (its hint) first; where they miss, the VM's entry lookup
     /// of `entry` (`PropertyFrame::entried`).
     Hinted {
         ops: &'a [IcOp<'a>],
-        entry: EntryKind,
+        entry: EntryLookup,
     },
     /// The first arm whose shape set holds the receiver's exact shape reads; none leaves.
     Arms(&'a [Arm<'a>]),

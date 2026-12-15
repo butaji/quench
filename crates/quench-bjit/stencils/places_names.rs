@@ -13,7 +13,7 @@ use crate::numeric::HOLE_B;
 use crate::places::{Places, View};
 use crate::staged::region::Region;
 use crate::staged::{Concrete, Frame, Register, Stage, iteration};
-use crate::typed_ir::Representation;
+use crate::typed_ir::Rep;
 use crate::words::{HOLE_B, hole64, payload, word_at};
 
 impl<V: View> Places<V> {
@@ -43,11 +43,11 @@ impl<V: View> Places<V> {
         &mut self,
         stage: &mut Concrete,
         state: Register,
-    ) -> Option<(u64, Representation)> {
+    ) -> Option<(u64, Rep)> {
         let state = self.tagged(stage, state);
         let flags = self.for_in_valid_flags(stage)?;
         iteration::for_in_next(stage, state, flags, ())
-            .map(|key| (key, Representation::Tagged))
+            .map(|key| (key, Rep::Tagged))
     }
 
     /// The interned `typeof` result string of the name index `name`: the entry at that index of the
@@ -57,12 +57,12 @@ impl<V: View> Places<V> {
         &mut self,
         stage: &mut Concrete,
         name: u64,
-    ) -> Option<(u64, Representation)> {
+    ) -> Option<(u64, Rep)> {
         let offset = stage.mul_imm(name, core::mem::size_of::<crate::Value>() as u64);
         let entry = stage.add(hole64::<HOLE_B>(), offset);
         Some((
             stage.load_table(Region::HeapMeta.readonly(), entry),
-            Representation::Tagged,
+            Rep::Tagged,
         ))
     }
 }

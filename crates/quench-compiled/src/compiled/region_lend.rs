@@ -8,13 +8,21 @@
 
 use super::*;
 
+/// How a lane run's callees are entered: `Direct` by their compiled entries, which make their
+/// activations on the lane stack, or `Lane`, through the lane, which makes none.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CalleeEntries {
+    Direct,
+    Lane,
+}
+
 /// Binds `payload`'s lane stack words to the room the lane has now (`Vm::stack_words_in_lane`): the tops
 /// the callees' windows and frames are pushed through, and, where the lane may make their
-/// activations (`direct_calls`), the end of the frames they may nest; none is pushed. A call the
+/// activations (`CalleeEntries::Direct`), the end of the frames they may nest; none is pushed. A call the
 /// region made that ran lane code (`region_call_in_lane`) may have moved the stacks' storage.
-pub fn bind_stacks(vm: &mut Vm, payload: &mut JsStepDispatch, direct_calls: bool) {
-    crate::compiled::lane_interface::stack_words_in_lane(vm, if direct_calls { SHADOW_FRAMES } else { 0 })
-        .bind(payload);
+pub fn bind_stacks(vm: &mut Vm, payload: &mut JsStepDispatch, entries: CalleeEntries) {
+    let shadow = if entries == CalleeEntries::Direct { SHADOW_FRAMES } else { 0 };
+    crate::compiled::lane_interface::stack_words_in_lane(vm, shadow).bind(payload);
 }
 
 /// Gives the lane frame's place to `payload`, a region's, with the room a lane body's direct calls
@@ -27,9 +35,9 @@ pub fn bind_stacks(vm: &mut Vm, payload: &mut JsStepDispatch, direct_calls: bool
 pub unsafe fn lend(
     vm: &mut Vm,
     payload: &mut JsStepDispatch,
-    direct_calls: bool,
+    entries: CalleeEntries,
 ) -> *mut JsStepDispatch {
-    bind_stacks(vm, payload, direct_calls);
+    bind_stacks(vm, payload, entries);
     let lane = unsafe { &raw mut (*frame_in_lane()).dispatch };
     // A callee's leave inside a frame it inlined writes that frame's registers to the lane frame's
     // scratch window (`reserve_lane_scratch`), which the lane reads: a lending region inlines

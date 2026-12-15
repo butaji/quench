@@ -47,8 +47,7 @@ use crate::staged::{
     Arguments, CallEntry, Callee, CalleeKind, Concrete, DirectPlan, Identity, Invocation,
     Held, Pinned, Receiver, Stage, call::admit_native, protocol, value, word_offset,
 };
-use crate::typed_ir::Representation;
-use crate::words::S;
+use crate::typed_ir::Rep;
 use core::mem::{offset_of, transmute};
 
 /// Shift from a word count to bytes.

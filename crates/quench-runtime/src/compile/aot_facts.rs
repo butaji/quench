@@ -30,8 +30,8 @@ use std::collections::BTreeMap;
 
 use crate::dense_map::DenseMap;
 
-use crate::bytecode::{Atom, ResidualProgram};
-use crate::typed_ir::Representation;
+use crate::bytecode::ResidualProgram;
+use crate::typed_ir::Rep;
 use census::Census;
 use flow::FunctionFlow;
 pub use gate::World;
@@ -54,7 +54,7 @@ pub struct AotFacts {
     /// `(function, pc)` of a construction (`new`) → the function it always constructs.
     pub(crate) construct_targets: BTreeMap<(u32, u32), u32>,
     /// Function id → register → the Number representation it always holds.
-    pub(crate) numbers: DenseMap<Box<[Option<Representation>]>>,
+    pub(crate) numbers: DenseMap<Box<[Option<Rep>]>>,
     /// Per function, the names its `prototype` is given, in code order (`prototype_fields`).
     pub(crate) prototype_fields: DenseMap<Vec<u32>>,
     /// Per field name, the type of the values every store of it writes (`types`): what a slot of
@@ -151,7 +151,7 @@ impl<'a> FunctionFacts<'a> {
     }
 
     /// Per register, the Number representation it always holds.
-    pub fn numbers(&self) -> Option<&'a [Option<Representation>]> {
+    pub fn numbers(&self) -> Option<&'a [Option<Rep>]> {
         self.facts
             .numbers
             .get(&self.function)
