@@ -99,7 +99,7 @@ pub(crate) unsafe fn constant(s: S) -> Out {
 pub(crate) unsafe fn load(s: S) -> Out {
     let index = unsafe { read::<HOLE_A>(&s) };
     let mut memory = StencilMemory::of(&s);
-    match load_vector(&mut memory, index, 0, false) {
+    match load_vector(&mut memory, index, 0, None) {
         Ok(value) => {
             unsafe { vector_write::<0>(&s, value) };
             Out::Next(s)
@@ -114,7 +114,7 @@ pub(crate) unsafe fn store(s: S) -> Out {
     let index = unsafe { read::<HOLE_A>(&s) };
     let value = unsafe { vector_read::<0>(&s) };
     let mut memory = StencilMemory::of(&s);
-    match store_vector(&mut memory, index, 0, value, false) {
+    match store_vector(&mut memory, index, 0, value, None) {
         Ok(()) => Out::Next(s),
         Err(error) => trap(s, error),
     }

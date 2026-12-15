@@ -14,6 +14,7 @@ use quench_emit::Variable;
 use quench_runtime::WasmType;
 use quench_runtime::bytecode::{Function, WideInstruction};
 use quench_runtime::staged::wasm_table_rules;
+use quench_runtime::staged::wasm_access_check::ReservationProof;
 use quench_runtime::staged::wasm_memory::effective_address;
 use quench_runtime::staged::wasm_memory_vector::{load_vector, store_vector};
 use quench_runtime::staged::wasm_simd::{Lanes, Native, Simd, WasmSimd, native_of, simd, simd_scalar};
@@ -143,9 +144,14 @@ impl Emitter<'_, '_> {
         }
     }
 
-    /// Whether the access at `pc` has a 32-bit address the guard reservation proves in range.
-    fn vector_proven(&self, pc: usize) -> bool {
-        self.plan.operand(pc) == Slot::Memory32Address
+    /// The reservation proof of the access at `pc` when its 32-bit address the guard reservation
+    /// proves in range; `None` otherwise, and for a memory that is not guarded.
+    fn vector_proof(&self, pc: usize) -> Option<ReservationProof> {
+        if self.plan.operand(pc) == Slot::Memory32Address {
+            self.reservation()
+        } else {
+            None
+        }
     }
 
     /// Lowers a vector step.
@@ -173,15 +179,15 @@ impl Emitter<'_, '_> {
             }
             Simd::Load => {
                 let index = self.read(c, Kind::I64);
-                let proven = self.vector_proven(pc);
-                let value = infallible(load_vector(self, index, 0, proven));
+                let proof = self.vector_proof(pc);
+                let value = infallible(load_vector(self, index, 0, proof));
                 self.write_vector(a, value);
             }
             Simd::Store => {
                 let index = self.read(c, Kind::I64);
-                let proven = self.vector_proven(pc);
+                let proof = self.vector_proof(pc);
                 let value = self.read_vector(a);
-                infallible(store_vector(self, index, 0, value, proven));
+                infallible(store_vector(self, index, 0, value, proof));
             }
         }
     }

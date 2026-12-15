@@ -31,7 +31,7 @@ pub(super) fn direct_load<F: WasmFrame<Concrete<Arenas>>>(
             access,
             index,
             offset,
-            false,
+            None,
         )
     };
     let Ok(word) = loaded else {
@@ -77,7 +77,7 @@ pub(super) fn direct_store<F: WasmFrame<Concrete<Arenas>>>(
             index,
             offset,
             word,
-            false,
+            None,
         )
     };
     stored.map_or(Step::Unresolved, |()| Step::Value(tagged))
@@ -111,7 +111,7 @@ pub(super) fn generic_load<F: WasmFrame<Concrete<Arenas>>>(
             access,
             index,
             0,
-            false,
+            None,
         )
     };
     let Ok(word) = loaded else {
@@ -155,7 +155,7 @@ pub(super) fn generic_store<F: WasmFrame<Concrete<Arenas>>>(
             index,
             0,
             word,
-            false,
+            None,
         )
     };
     stored.map_or(Step::Unresolved, |()| Step::Value(tagged))

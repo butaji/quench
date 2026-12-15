@@ -351,6 +351,7 @@ pub mod wasm_instance;
 pub mod wasm_invoke;
 pub(crate) mod wasm_lists;
 pub mod wasm_machine;
+pub mod wasm_access_check;
 pub mod wasm_memory;
 pub mod wasm_memory_bytes;
 pub mod wasm_memory_vector;
