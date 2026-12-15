@@ -52,6 +52,74 @@ impl Division {
     }
 }
 
+/// How an `EntryGuard` or `CanonicalValue` witness establishes a location or site fact.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SiteProof {
+    EntryGuard,
+    CanonicalValue,
+}
+
+/// Algebraic pairing of a [`BindingTime`] with its legal [`Proof`] witness.
+///
+/// Only 7 of the 25 `(BindingTime, Proof)` pairs are valid; representing them directly makes
+/// illegal provenance combinations unrepresentable where `VerifiedFact` or planners construct them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Provenance {
+    Static,
+    Location(SiteProof),
+    Stable,
+    Site(SiteProof),
+    Dynamic,
+}
+
+impl Provenance {
+    /// Returns the single valid [`Provenance`] for `(binding, proof)`, or `None` if illegal.
+    pub const fn from_parts(binding: BindingTime, proof: Proof) -> Option<Self> {
+        match (binding, proof) {
+            (BindingTime::Static, Proof::Static) => Some(Self::Static),
+            (BindingTime::Location, Proof::EntryGuard) => Some(Self::Location(SiteProof::EntryGuard)),
+            (BindingTime::Location, Proof::CanonicalValue) => {
+                Some(Self::Location(SiteProof::CanonicalValue))
+            }
+            (BindingTime::Stable, Proof::Dependency) => Some(Self::Stable),
+            (BindingTime::Site, Proof::EntryGuard) => Some(Self::Site(SiteProof::EntryGuard)),
+            (BindingTime::Site, Proof::CanonicalValue) => {
+                Some(Self::Site(SiteProof::CanonicalValue))
+            }
+            (BindingTime::Dynamic, Proof::Definition) => Some(Self::Dynamic),
+            _ => None,
+        }
+    }
+
+    pub const fn binding_time(self) -> BindingTime {
+        match self {
+            Self::Static => BindingTime::Static,
+            Self::Location(_) => BindingTime::Location,
+            Self::Stable => BindingTime::Stable,
+            Self::Site(_) => BindingTime::Site,
+            Self::Dynamic => BindingTime::Dynamic,
+        }
+    }
+
+    pub const fn proof(self) -> Proof {
+        match self {
+            Self::Static => Proof::Static,
+            Self::Location(SiteProof::EntryGuard) | Self::Site(SiteProof::EntryGuard) => {
+                Proof::EntryGuard
+            }
+            Self::Location(SiteProof::CanonicalValue) | Self::Site(SiteProof::CanonicalValue) => {
+                Proof::CanonicalValue
+            }
+            Self::Stable => Proof::Dependency,
+            Self::Dynamic => Proof::Definition,
+        }
+    }
+
+    pub const fn folds_under(self, division: Division) -> bool {
+        division.folds(self.binding_time())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::*;
@@ -70,6 +138,9 @@ mod tests {
             fact.verify(),
             "a callee's identity is stable under its dependency"
         );
+        assert!(VerifiedFact::static_fact(callee, Representation::Tagged).is_none());
+        let verified = VerifiedFact::stable(callee, Representation::Tagged).unwrap();
+        assert_eq!(verified.provenance(), Provenance::Stable);
         for proof in [
             Proof::Static,
             Proof::CanonicalValue,

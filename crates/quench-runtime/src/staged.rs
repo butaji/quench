@@ -91,9 +91,11 @@ pub mod proof;
 #[cfg(not(stencil_build))]
 mod row_queries;
 mod word_ops;
+#[cfg(not(stencil_build))]
+pub use proof::{DependencyStore, Held, HeldLayouts, HeldShapes, HeldViews};
 pub use proof::{
-    Float64, HeldLayouts, HeldShapes, HeldViews, Int32, IntFact, IntOf, Linked, NumberFact,
-    NumberOf, ShapeFact, Shaped, TypedViewFact, Viewed,
+    FactToken, Float64, Implies, Int32, IntFact, IntOf, Linked, NumberFact, NumberOf, ProofTag,
+    Proved, ShapeFact, Shaped, TypedViewFact, Viewed, tag,
 };
 pub(crate) mod encodings;
 /// The field cache entry's stored words and complement encoding, shared with the stencils.
@@ -401,8 +403,8 @@ pub use region::Access;
 
 mod stage;
 pub use stage::{
-    ArenaStage, Family, ImageWord, Passed, Resolve, Stage, StagedRecordSpace, Table, family_base, fill_by_rows,
-    word_bytes, word_offset,
+    ArenaStage, ImageWord, LoadCell, Passed, Resolve, Stage, StagedRecordSpace, StoreCell, Table,
+    fill_by_rows, word_bytes, word_offset,
 };
 pub use object::ObjectRecords;
 

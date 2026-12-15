@@ -44,3 +44,51 @@ pub fn run_words_loop<S, const N: usize>(
         }
     }
 }
+
+/// Default `Stage::choose_leaving` over `Stage::choose`: tracks arm exit via a local flag.
+#[inline(always)]
+pub fn choose_leaving_by_rows<S: super::Stage + ?Sized>(
+    stage: &mut S,
+    cond: S::Cond,
+    then: impl FnOnce(&mut S) -> Option<S::Word>,
+    otherwise: impl FnOnce(&mut S) -> Option<S::Word>,
+) -> Option<S::Word> {
+    let left = std::cell::Cell::new(false);
+    let word = stage.choose(
+        cond,
+        |stage| {
+            then(stage).unwrap_or_else(|| {
+                left.set(true);
+                stage.constant(0)
+            })
+        },
+        |stage| {
+            otherwise(stage).unwrap_or_else(|| {
+                left.set(true);
+                stage.constant(0)
+            })
+        },
+    );
+    (!left.get()).then_some(word)
+}
+
+/// Default `Stage::effect_if` over `Stage::choose`: runs `then` or `cold` without joining values.
+#[inline(always)]
+pub fn effect_if_by_rows<S: super::Stage + ?Sized>(
+    stage: &mut S,
+    cond: S::Cond,
+    then: impl FnOnce(&mut S),
+    cold: impl FnOnce(&mut S),
+) {
+    stage.choose(
+        cond,
+        |stage| {
+            then(stage);
+            stage.constant(0)
+        },
+        |stage| {
+            cold(stage);
+            stage.constant(0)
+        },
+    );
+}

@@ -246,14 +246,20 @@ impl<'a> Reader<'a> {
     }
 
     /// Read contiguous flags with one bounds check and one validity check.
-    /// The wire representation remains one zero-or-one byte per flag.
+    /// Returns a bitmask where bit `i` matches flag `i`; the wire representation
+    /// remains one zero-or-one byte per flag.
     #[inline]
-    pub(crate) fn bools<const N: usize>(&mut self) -> SnapshotResult<[bool; N]> {
+    pub(crate) fn flag_bits<const N: usize>(&mut self) -> SnapshotResult<u8> {
+        const { assert!(N <= u8::BITS as usize) };
         let bytes = self.array::<N>()?;
         if bytes.iter().fold(0, |bits, byte| bits | byte) > u8::from(true) {
             return Err(SnapshotError("invalid snapshot flag".into()));
         }
-        Ok(bytes.map(|byte| byte != 0))
+        let mut bits = 0_u8;
+        for (i, byte) in bytes.into_iter().enumerate() {
+            bits |= byte << i;
+        }
+        Ok(bits)
     }
 }
 
@@ -328,7 +334,14 @@ macro_rules! snap_struct {
                 Ok(())
             }
             fn unsnap(reader: &mut $crate::snapshot::Reader<'_>) -> $crate::snapshot::SnapshotResult<Self> {
-                $(let [$($flag),*] = reader.bools()?;)?
+                $(
+                    let mut flags = reader.flag_bits::<{ [$(stringify!($flag)),*].len() }>()?;
+                    $(
+                        let $flag = flags & 1 != 0;
+                        flags >>= 1;
+                    )*
+                    let _ = flags;
+                )?
                 Ok(Self { $($($flag,)*)? $($field: $crate::snapshot::Snap::unsnap(reader)?),* })
             }
         }

@@ -257,28 +257,6 @@ pub(crate) const fn is_double_bits(word: u64) -> bool {
     ((word >> TAG_SHIFT) as u32).wrapping_sub(FIRST_TAG_FIELD as u32) > TAG_FIELD_SPAN as u32
 }
 
-/// The value kinds the staged tests and the edge's predicates distinguish. Each kind's test is one row of
-/// `KINDS`, so a test is data: the table, not a branch per kind, says what a word of that kind looks like.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Kind {
-    Undefined,
-    Null,
-    Boolean,
-    Int32,
-    Double,
-    Heap,
-    Ordinary,
-    LegacyTag,
-    LegacySlot,
-    DirectObject,
-    DirectArray,
-    DirectFunction,
-    DirectPromise,
-    DirectIterator,
-    DirectCollection,
-    DirectString,
-}
-
 /// One kind's test over a word: `word >> shift`, less `lo`, is at most `span` (a point test when `span` is 0).
 /// `outside` negates that range: the double test holds past the tag fields' one range.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -308,36 +286,45 @@ const fn family_tag(tag: u64) -> KindTest {
     KindTest { shift: FAMILY_SHIFT, lo: tag >> FAMILY_SHIFT, span: 0, outside: false }
 }
 
-/// The row of each kind, indexed by `Kind as usize` (`Kind::test`). Rows follow the enum's order.
-pub const KINDS: [KindTest; 16] = [
-    word_tag(TAG_UNDEFINED),
-    word_tag(TAG_NULL),
-    // The two Boolean words: the shift drops bit 0, the payload, so both `false` and `true` match.
-    KindTest { shift: 1, lo: TAG_BOOL >> 1, span: 0, outside: false },
-    field_tag(TAG_INT),
-    KindTest { shift: TAG_SHIFT, lo: FIRST_TAG_FIELD, span: TAG_FIELD_SPAN, outside: true },
-    field_tag(TAG_HEAP),
-    KindTest { shift: TAG_SHIFT, lo: ValueLayout::INTERNAL_TAG >> TAG_SHIFT, span: 0, outside: true },
-    word_tag(TAG_HEAP),
-    family_tag(TAG_HEAP),
-    family_tag(DIRECT_OBJECT_TAG),
-    family_tag(DIRECT_ARRAY_TAG),
-    family_tag(DIRECT_FUNCTION_TAG),
-    family_tag(DIRECT_PROMISE_TAG),
-    family_tag(DIRECT_ITERATOR_TAG),
-    family_tag(DIRECT_COLLECTION_TAG),
-    family_tag(DIRECT_STRING_TAG),
-];
+/// Keep each discriminant and its encoding together. The array size follows
+/// from the same list, so reordering or adding a kind preserves the lookup.
+macro_rules! kinds {
+    ($($kind:ident => $test:expr,)+) => {
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub enum Kind { $($kind),+ }
 
-impl Kind {
-    /// The row of this kind in `KINDS`.
-    #[inline(always)]
-    pub const fn test(self) -> KindTest {
-        KINDS[self as usize]
-    }
+        pub const KINDS: [KindTest; [$(Kind::$kind),+].len()] = [$($test),+];
+    };
 }
 
-const _: () = assert!(KINDS.len() == Kind::DirectString as usize + 1);
+kinds! {
+    Undefined => word_tag(TAG_UNDEFINED),
+    Null => word_tag(TAG_NULL),
+    // The two Boolean words: the shift drops bit 0, the payload, so both `false` and `true` match.
+    Boolean => KindTest { shift: 1, lo: TAG_BOOL >> 1, span: 0, outside: false },
+    Int32 => field_tag(TAG_INT),
+    Double => KindTest { shift: TAG_SHIFT, lo: FIRST_TAG_FIELD, span: TAG_FIELD_SPAN, outside: true },
+    Heap => field_tag(TAG_HEAP),
+    Ordinary => KindTest { shift: TAG_SHIFT, lo: ValueLayout::INTERNAL_TAG >> TAG_SHIFT, span: 0, outside: true },
+    LegacyTag => word_tag(TAG_HEAP),
+    LegacySlot => family_tag(TAG_HEAP),
+    DirectObject => family_tag(DIRECT_OBJECT_TAG),
+    DirectArray => family_tag(DIRECT_ARRAY_TAG),
+    DirectFunction => family_tag(DIRECT_FUNCTION_TAG),
+    DirectPromise => family_tag(DIRECT_PROMISE_TAG),
+    DirectIterator => family_tag(DIRECT_ITERATOR_TAG),
+    DirectCollection => family_tag(DIRECT_COLLECTION_TAG),
+    DirectString => family_tag(DIRECT_STRING_TAG),
+}
+
+impl Kind {
+    #[inline(always)]
+    pub const fn test(self) -> KindTest {
+        // Promote the table once. Indexing a by-value array copies every row
+        // into each inlined test before the optimizer can fold the index.
+        (const { &KINDS })[self as usize]
+    }
+}
 
 /// The word of Number `value` (`Value::number`), with `integer` its truncation toward zero by the caller's own
 /// conversion (`cvttsd2si`, `fcvtzs`): any int32 whose conversion back differs from `value` where it has none.

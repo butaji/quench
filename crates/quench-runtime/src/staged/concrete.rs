@@ -4,7 +4,7 @@ use super::machine::Machine;
 use super::region::Access;
 use super::wasm::Width;
 use super::wasm_concrete::ConcreteWasm;
-use super::{ArenaStage, Resolve, Stage, Table};
+use super::{ArenaStage, LoadCell, Resolve, Stage, StoreCell, Table};
 use crate::wasm::conversion::ScalarConversionOperator;
 use crate::wasm::integer::I64BinaryOperator as IntegerBinary;
 
@@ -24,12 +24,23 @@ const SHORT_FILL_MAX: u64 = 16;
 const LOW_BYTE_MASK: u64 = 0xff;
 /// A byte repeated across a 64-bit word.
 const BYTE_REPEAT: u64 = 0x0101_0101_0101_0101;
+const ARENA_PROPERTY_VALUES: usize = 0;
+const ARENA_OBJECT_RECORDS: usize = 1;
+const ARENA_ARRAY_RECORDS: usize = 2;
+const ARENA_EXTRAS_RECORDS: usize = 3;
+const ARENA_ELEMENT_RUNS: usize = 4;
+const ARENA_ENVIRONMENT_RUNS: usize = 5;
+const ARENA_FUNCTION_RECORDS: usize = 6;
+const ARENA_STRING_RECORDS: usize = 7;
+const ARENA_ITERATOR_RECORDS: usize = 8;
+const ARENA_COLLECTION_RECORDS: usize = 9;
+const ARENA_COUNT: usize = 10;
 
 /// The arena bases the reads of an arena id resolve against, in `Table` order: the property values,
 /// object records, array records, extras records, element runs, environment runs, function records,
 /// string records, iterator records and collection records.
 #[derive(Clone, Copy)]
-pub struct Arenas([u64; 10]);
+pub struct Arenas([u64; ARENA_COUNT]);
 
 impl Arenas {
     /// The ten bases of the arenas an id resolves against, each read as `Heap::reading` reads it: the
@@ -184,16 +195,16 @@ impl ArenaStage for Concrete<Arenas> {
     #[inline(always)]
     fn table(&mut self, table: Table, _: Resolve) -> u64 {
         match table {
-            Table::PropertyValues => self.arenas.0[0],
-            Table::ObjectRecords => self.arenas.0[1],
-            Table::ArrayRecords => self.arenas.0[2],
-            Table::ExtrasRecords => self.arenas.0[3],
-            Table::ElementRuns => self.arenas.0[4],
-            Table::EnvironmentRuns => self.arenas.0[5],
-            Table::FunctionRecords => self.arenas.0[6],
-            Table::StringRecords => self.arenas.0[7],
-            Table::IteratorRecords => self.arenas.0[8],
-            Table::CollectionRecords => self.arenas.0[9],
+            Table::PropertyValues => self.arenas.0[ARENA_PROPERTY_VALUES],
+            Table::ObjectRecords => self.arenas.0[ARENA_OBJECT_RECORDS],
+            Table::ArrayRecords => self.arenas.0[ARENA_ARRAY_RECORDS],
+            Table::ExtrasRecords => self.arenas.0[ARENA_EXTRAS_RECORDS],
+            Table::ElementRuns => self.arenas.0[ARENA_ELEMENT_RUNS],
+            Table::EnvironmentRuns => self.arenas.0[ARENA_ENVIRONMENT_RUNS],
+            Table::FunctionRecords => self.arenas.0[ARENA_FUNCTION_RECORDS],
+            Table::StringRecords => self.arenas.0[ARENA_STRING_RECORDS],
+            Table::IteratorRecords => self.arenas.0[ARENA_ITERATOR_RECORDS],
+            Table::CollectionRecords => self.arenas.0[ARENA_COLLECTION_RECORDS],
             // A static's address: no field to load.
             Table::Layouts => crate::heap::layouts::table_base() as u64,
         }
@@ -221,15 +232,24 @@ impl<A: Copy> Stage for Concrete<A> {
     }
 
     #[inline(always)]
-    fn load_u32(&mut self, _at: Access, base: u64, offset: i32) -> u64 {
-        // SAFETY: a staged operation loads only from a live record or table at a layout offset.
-        u64::from(unsafe { ((base as *const u8).offset(offset as isize) as *const u32).read() })
-    }
-    #[inline(always)]
-    fn load_u64(&mut self, _at: Access, base: u64, offset: i32) -> u64 {
-        // SAFETY: as `load_u32`. Unaligned: an `ObjectHead` is `packed(4)`, so the payload word of every other record
-        // in its space sits 4 bytes off an 8-byte boundary (the same `mov` on x86-64 and AArch64).
-        unsafe { ((base as *const u8).offset(offset as isize) as *const u64).read_unaligned() }
+    fn load_cell(&mut self, cell: LoadCell, _at: Access, base: u64, offset: i32) -> u64 {
+        match cell {
+            // SAFETY: a staged operation loads only from a live record or table at a layout offset.
+            LoadCell::U32 => u64::from(unsafe {
+                ((base as *const u8).offset(offset as isize) as *const u32).read()
+            }),
+            // SAFETY: as `U32`. Unaligned: an `ObjectHead` is `packed(4)`, so the payload word of every other record
+            // in its space sits 4 bytes off an 8-byte boundary (the same `mov` on x86-64 and AArch64).
+            LoadCell::U64 => unsafe {
+                ((base as *const u8).offset(offset as isize) as *const u64).read_unaligned()
+            },
+            LoadCell::U8 => u64::from(self.read::<u8>(base, offset)),
+            LoadCell::U16 => u64::from(self.read::<u16>(base, offset)),
+            LoadCell::I8 => u64::from(self.read::<i8>(base, offset) as i32 as u32),
+            LoadCell::I16 => u64::from(self.read::<i16>(base, offset) as i32 as u32),
+            LoadCell::I32 | LoadCell::F32 => u64::from(self.read::<u32>(base, offset)),
+            LoadCell::F64 => self.read::<u64>(base, offset),
+        }
     }
     super::word_ops::word_stage_ops!();
     /// A plain Rust loop: the body runs on the state until it says the loop ends.
@@ -246,22 +266,21 @@ impl<A: Copy> Stage for Concrete<A> {
         a
     }
     #[inline(always)]
-    fn store_u32(&mut self, _at: Access, base: u64, offset: i32, value: u64) {
-        // SAFETY: a staged operation stores only into a live record or backing at a layout offset.
-        unsafe { ((base as *mut u8).offset(offset as isize) as *mut u32).write(value as u32) }
-    }
-    #[inline(always)]
-    fn store_u64(&mut self, _at: Access, base: u64, offset: i32, value: u64) {
-        // SAFETY: as `store_u32`; unaligned for the payload word of a `packed(4)` record (`load_u64`).
-        unsafe { ((base as *mut u8).offset(offset as isize) as *mut u64).write_unaligned(value) }
-    }
-    #[inline(always)]
-    fn load_u8(&mut self, _at: Access, base: u64, offset: i32) -> u64 {
-        u64::from(self.read::<u8>(base, offset))
-    }
-    #[inline(always)]
-    fn load_u16(&mut self, _at: Access, base: u64, offset: i32) -> u64 {
-        u64::from(self.read::<u16>(base, offset))
+    fn store_cell(&mut self, cell: StoreCell, _at: Access, base: u64, offset: i32, value: u64) {
+        match cell {
+            // SAFETY: a staged operation stores only into a live record or backing at a layout offset.
+            StoreCell::U32 => unsafe {
+                ((base as *mut u8).offset(offset as isize) as *mut u32).write(value as u32)
+            },
+            // SAFETY: as `U32`; unaligned for the payload word of a `packed(4)` record (`load_u64`).
+            StoreCell::U64 => unsafe {
+                ((base as *mut u8).offset(offset as isize) as *mut u64).write_unaligned(value)
+            },
+            StoreCell::U8 => self.write(base, offset, value as u8),
+            StoreCell::U16 => self.write(base, offset, value as u16),
+            StoreCell::F32 => self.write(base, offset, value as u32),
+            StoreCell::F64 => self.write(base, offset, value),
+        }
     }
     #[inline(always)]
     // `Value::number` without its call (`Value::number_inline`): an element or slot read boxes its Number in

@@ -11,7 +11,8 @@ pub(crate) mod requicken_trait;
 #[path = "../../quench-runtime/src/staged/word_ops.rs"]
 pub(crate) mod word_ops;
 pub(crate) use stage::{
-    ArenaStage, Passed, Resolve, Stage, StagedRecordSpace, Table, run_words_loop, word_bytes, word_offset,
+    ArenaStage, LoadCell, Passed, Resolve, Stage, StagedRecordSpace, StoreCell, Table,
+    run_words_loop, word_bytes, word_offset,
 };
 pub(crate) type Arenas = ();
 pub(crate) type Concrete<A = Arenas> = crate::stage::StencilStage<A>;
@@ -37,8 +38,8 @@ pub(crate) mod numeric;
 #[path = "../../quench-runtime/src/staged/proof.rs"]
 pub(crate) mod proof;
 pub(crate) use proof::{
-    Float64, Int32, IntFact, IntOf, Linked, NumberFact, NumberOf, ShapeFact, Shaped, TypedViewFact,
-    Viewed,
+    FactToken, Float64, Implies, Int32, IntFact, IntOf, Linked, NumberFact, NumberOf, ProofTag,
+    Proved, ShapeFact, Shaped, TypedViewFact, Viewed, tag,
 };
 #[path = "../../quench-runtime/src/staged/builtins.rs"]
 pub(crate) mod builtins;

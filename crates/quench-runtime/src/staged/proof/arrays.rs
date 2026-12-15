@@ -7,11 +7,9 @@ use crate::staged::ArenaStage;
 /// record table it indexes is present. Every array row (`elements::flagged_backing`,
 /// `elements::array_length`, `builtins::is_plain_array`, ...) starts from one, so the two tests
 /// live here alone. The field is private: a record is addressed only past this proof.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(transparent)]
-pub struct ArrayRecord<W>(W);
+pub type ArrayRecord<W> = Proved<W, tag::ArrayRecord>;
 
-impl<W: Copy> ArrayRecord<W> {
+impl<W: Copy> Proved<W, tag::ArrayRecord> {
     /// The single direct-array proof: `base` is a direct array among the array records (whose
     /// family table is present), else leave at `miss`; its record.
     #[inline(always)]
@@ -26,17 +24,17 @@ impl<W: Copy> ArrayRecord<W> {
         let present = super::super::stage::family_base::<S, super::super::elements::ArrayRecords>(stage);
         let present = stage.ne_imm(present, 0u32);
         stage.guard(present, miss)?;
-        Some(ArrayRecord(super::super::elements::array_record(stage, base)))
+        Some(Proved::new_proved(super::super::elements::array_record(stage, base)))
     }
     /// The proved record.
     #[inline]
     pub fn record(self) -> W {
-        self.0
+        self.word()
     }
     /// The embedded object is addressable only after proving the array and its table.
     #[inline(always)]
     pub(crate) fn object<S: Stage<Word = W>>(self, stage: &mut S) -> W {
-        stage.add_imm(self.0, crate::heap::NATIVE_ARRAY_LAYOUT.object_offset as u64)
+        stage.add_imm(self.word(), crate::heap::NATIVE_ARRAY_LAYOUT.object_offset as u64)
     }
 
     /// The backing's header of the proved array where its record holds no extras (the plain
@@ -56,7 +54,7 @@ impl<W: Copy> ArrayRecord<W> {
         stage.guard(backed, miss)?;
         let word = stage.load_u64(
             super::super::region::Region::Payload.mutable(),
-            self.0,
+            self.word(),
             ARRAY.elements_offset as i32,
         );
         let plain = super::super::object::plain_payload(stage, word);

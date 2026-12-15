@@ -1,13 +1,13 @@
 //! Facts as typed proofs (S1.5): the words a numeric row takes as an int32 or a binary64 operand.
 //!
-//! A numeric row computes only on an `Int32` or a `Float64`, never on a bare word. Each has a
-//! private field, so a word becomes one in only these ways:
+//! A numeric row computes only on an `Int32` or a `Float64`, never on a bare word. Each is an
+//! instantiation of `Proved<W, T>` (`carrier`), so a word becomes proved in only these ways:
 //! - `guard`: the single staged guard, the same in every projection: the tag test of a tagged
 //!   word, leaving at the frame's miss edge (`checked` is its concrete form). Every constructor that
 //!   tests takes a `&FactEdge` (`fact_edge`), which only an edge event holds: the core cannot test.
-//! - `by_fact`: a fact token (`IntFact`, `NumberFact`) that only a fact makes: a type the
-//!   analysis proved (`of_type`) or a representation the specializer fixed (`of_representation`).
-//!   No test runs, and none is needed: the fact is the proof.
+//! - `by_fact`: a fact token (`FactToken<T>`: `IntFact`, `NumberFact`, `ShapeFact`, `TypedViewFact`)
+//!   that only a fact makes: a type the analysis proved (`of_type`) or a representation the
+//!   specializer fixed (`of_representation`). No test runs, and none is needed: the fact is the proof.
 //! - a row's own result (`pub(crate)` constructors), and a constant the row folds (`constant`).
 
 use super::machine::{Machine, Staged};
@@ -17,79 +17,68 @@ use crate::typed_ir::{Representation, Type};
 
 #[path = "proof/arrays.rs"]
 mod arrays;
+#[path = "proof/carrier.rs"]
+mod carrier;
 #[path = "proof/numeric_guards.rs"]
 mod numeric_guards;
 #[path = "proof/word_guards.rs"]
 mod word_guards;
 pub use arrays::ArrayRecord;
+#[cfg(not(stencil_build))]
+pub use carrier::{DependencyStore, Held};
+pub use carrier::{FactToken, Implies, ProofTag, Proved, tag};
 
 /// The low 32 bits of an int32, proved; the stage's word otherwise.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(transparent)]
-pub struct Int32<W>(W);
+pub type Int32<W> = Proved<W, tag::Int32>;
 
 /// The IEEE bits of a binary64, proved.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(transparent)]
-pub struct Float64<W>(W);
+pub type Float64<W> = Proved<W, tag::Float64>;
 
 /// A fact that a word is an int32's low 32 bits. Only a fact makes one.
-#[derive(Clone, Copy, Debug)]
-pub struct IntFact(());
+pub type IntFact = FactToken<tag::Int32>;
 
 /// A fact that a word is a binary64's IEEE bits. Only a fact makes one.
-#[derive(Clone, Copy, Debug)]
-pub struct NumberFact(());
+pub type NumberFact = FactToken<tag::Float64>;
 
-impl IntFact {
+impl FactToken<tag::Int32> {
     /// `of_representation(Representation::Int32)` for a home the specializer fixed statically
     /// (a pinned int register, an int32 operand form): the same fact, with no match to fold.
     #[inline]
     pub const fn int32_home() -> Self {
-        IntFact(())
+        FactToken::mint()
     }
     /// The analysis proved the value an int32 (its type is a subtype of `INT32`).
     #[inline]
     pub fn of_type(ty: Type) -> Option<Self> {
-        ty.is_subtype(Type::INT32).then_some(IntFact(()))
+        ty.is_subtype(Type::INT32).then_some(FactToken::mint())
     }
     /// The specializer holds the value unboxed as an int32 (`Representation::Int32`).
     #[inline]
     pub fn of_representation(representation: Representation) -> Option<Self> {
-        (representation == Representation::Int32).then_some(IntFact(()))
+        (representation == Representation::Int32).then_some(FactToken::mint())
     }
 }
 
-impl NumberFact {
+impl FactToken<tag::Float64> {
     /// `of_representation(Representation::Float64)` for a home the specializer fixed statically
     /// (a pinned double register): the same fact, with no match to fold.
     #[inline]
     pub const fn float64_home() -> Self {
-        NumberFact(())
+        FactToken::mint()
     }
     /// The analysis proved the value a Number (its type is a subtype of `NUMBER`).
     #[inline]
     pub fn of_type(ty: Type) -> Option<Self> {
-        ty.is_subtype(Type::NUMBER).then_some(NumberFact(()))
+        ty.is_subtype(Type::NUMBER).then_some(FactToken::mint())
     }
     /// The specializer holds the value unboxed as a binary64 (`Representation::Float64`).
     #[inline]
     pub fn of_representation(representation: Representation) -> Option<Self> {
-        (representation == Representation::Float64).then_some(NumberFact(()))
+        (representation == Representation::Float64).then_some(FactToken::mint())
     }
 }
 
-impl<W: Copy> Int32<W> {
-    /// The int32 `word` holds by a fact; no test runs.
-    #[inline]
-    pub fn by_fact(word: W, _fact: IntFact) -> Self {
-        Int32(word)
-    }
-    /// The proved word.
-    #[inline]
-    pub fn word(self) -> W {
-        self.0
-    }
+impl<W: Copy> Proved<W, tag::Int32> {
     /// The single int32 guard: `tagged` is an int-tagged word, else leave at `miss`; its low half.
     #[inline(always)]
     pub fn guard<S: NumericStage<Word = W>>(
@@ -100,12 +89,12 @@ impl<W: Copy> Int32<W> {
     ) -> Option<Self> {
         let int = super::value::is_kind(stage, tagged, super::value::Kind::Int32);
         stage.guard(int, miss)?;
-        Some(Int32(stage.narrow(tagged)))
+        Some(Proved::new_proved(stage.narrow(tagged)))
     }
     /// The int32 constant `value`, folded into `stage`.
     #[inline(always)]
     pub fn constant<S: NumericStage<Word = W>>(stage: &mut S, value: i32) -> Self {
-        Int32(stage.i32_constant(value))
+        Proved::new_proved(stage.i32_constant(value))
     }
     /// ToInt32 of a proved binary64 by the stage's own conversion (`NumericStage::to_int32`).
     #[inline(always)]
@@ -115,25 +104,15 @@ impl<W: Copy> Int32<W> {
         miss: S::Miss,
         _edge: &FactEdge<'_>,
     ) -> Option<Self> {
-        stage.to_int32(number.0, miss).map(Int32)
+        stage.to_int32(number.word(), miss).map(Proved::new_proved)
     }
 }
 
-impl<W: Copy> Float64<W> {
-    /// The binary64 `word` holds by a fact; no test runs.
-    #[inline]
-    pub fn by_fact(word: W, _fact: NumberFact) -> Self {
-        Float64(word)
-    }
+impl<W: Copy> Proved<W, tag::Float64> {
     /// A word a staged row computed as a binary64.
     #[inline]
     pub(crate) fn of_row(word: W) -> Self {
-        Float64(word)
-    }
-    /// The proved word.
-    #[inline]
-    pub fn word(self) -> W {
-        self.0
+        Proved::new_proved(word)
     }
     /// The single Number guard: a double word is its own bits, an int-tagged word widens, and any
     /// other word leaves at `miss`. The double test comes first, as `Value::as_number` orders it:
@@ -162,16 +141,16 @@ impl<W: Copy> Float64<W> {
                     Some(stage.i32_to_f64(low))
                 },
             )
-            .map(Float64)
+            .map(Proved::new_proved)
     }
     /// The binary64 constant `value`, folded into `stage`.
     #[inline(always)]
     pub fn constant<S: NumericStage<Word = W>>(stage: &mut S, value: f64) -> Self {
-        Float64(stage.f64_constant(value))
+        Proved::new_proved(stage.f64_constant(value))
     }
 }
 
-impl<W: Copy> Int32<W> {
+impl<W: Copy> Proved<W, tag::Int32> {
     /// ToInt32 of a tagged word, as a bitwise operator reads it: an int-tagged word is its int32,
     /// a Boolean its 0 or 1 (`(a < b) | 0`: `true`'s word is `false`'s with the low bit set), `undefined` and
     /// `null` 0, a Number truncates (`NumericStage::to_int32`), and any other word leaves at `miss`.
@@ -210,11 +189,11 @@ impl<W: Copy> Int32<W> {
                     )
                 },
             )
-            .map(Int32)
+            .map(Proved::new_proved)
     }
 }
 
-impl<W: Copy> Float64<W> {
+impl<W: Copy> Proved<W, tag::Float64> {
     /// The binary64 of the tagged word `tagged` that `_fact` already proved a Number (a pinned double a
     /// spill wrote canonical): an int-tagged word widens, any other is its own double. The decode reads the
     /// representation only; the proof is the fact's, so no word leaves, unlike `guard`.
@@ -228,17 +207,18 @@ impl<W: Copy> Float64<W> {
         let low = stage.narrow(tagged);
         let widened = stage.i32_to_f64(low);
         let double = stage.f64_from_bits(tagged);
-        Float64(stage.select(int, widened, double))
+        Proved::new_proved(stage.select(int, widened, double))
     }
     /// The binary64 an int32 is.
     #[inline]
     pub fn of_int<S: NumericStage<Word = W>>(stage: &mut S, int: Int32<W>) -> Self {
-        Float64(stage.i32_to_f64(int.0))
+        Proved::new_proved(stage.i32_to_f64(int.word()))
     }
     /// The binary64 a signed 64-bit integer word converts to (every such word is a Number).
     #[inline]
     pub fn of_long<S: super::machine::MachineScalar<Word = W>>(stage: &mut S, word: W) -> Self {
-        Float64(stage.raw_unary(Staged::WITNESS,
+        Proved::new_proved(stage.raw_unary(
+            Staged::WITNESS,
             super::machine::Unary::FromSigned(super::machine::Lane::F64),
             word,
         ))
@@ -254,31 +234,29 @@ pub type NumberOf<S> = Float64<<S as Machine>::Word>;
 /// `guard::shape`, `guard::prototype`), or a fact holds (`by_fact`): its slots are read at the
 /// shape's offsets with no test of their own. The field is private, so a slot read
 /// (`ic::slot_layout`, `object::proved_own_layout`) runs only past a guard or a fact.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(transparent)]
-pub struct Shaped<W>(W);
+pub type Shaped<W> = Proved<W, tag::Shaped>;
 
 /// A fact that a record has the exact shape a read was planned for. Only a guard
 /// (`Shaped::fact`), a type (`of_type`), a region's entry guard (`entry_guard`) or a held code
 /// dependency (`HeldShapes::hold`, `HeldLayouts::hold`) makes one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ShapeFact(());
+pub type ShapeFact = FactToken<tag::Shaped>;
 
-impl ShapeFact {
+impl FactToken<tag::Shaped> {
     /// The analysis proved the value a direct object of one exact shape (`Type::object_shape`):
     /// that shape, and the fact.
     #[inline]
     pub fn of_type(ty: Type) -> Option<(u32, Self)> {
-        ty.object_shape().map(|shape| (shape, ShapeFact(())))
+        ty.object_shape().map(|shape| (shape, FactToken::mint()))
     }
     /// The region's entry guarded the receiver's exact shape and flat form (`guard::shape` at
     /// `Form::Arena`, `base_region::proofs`), and a row inside the region reads under it.
-    #[inline]
+    ///
     /// Only a stencil row makes one (and the tests): the region's entry guard runs in another
     /// compilation unit, so no runtime code can name the fact without its guard.
+    #[inline]
     #[cfg(any(stencil_build, test))]
     pub(crate) const fn entry_guard() -> Self {
-        ShapeFact(())
+        FactToken::mint()
     }
 }
 
@@ -287,20 +265,14 @@ impl ShapeFact {
 /// a read under a held shape always retires with the code the moment an object leaves it. The
 /// guard became the invalidation hook: the code tests nothing, the departure retires it.
 #[cfg(not(stencil_build))]
-#[derive(Default)]
-pub struct HeldShapes(crate::bitset::BitSet);
+pub type HeldShapes = Held<crate::bitset::BitSet, tag::Shaped>;
 
 #[cfg(not(stencil_build))]
-impl HeldShapes {
+impl Held<crate::bitset::BitSet, tag::Shaped> {
     /// Holds `shape`: the code depends on it from now on, and the fact is the proof.
     #[inline]
     pub fn hold(&mut self, shape: u32) -> ShapeFact {
-        self.0.insert_growing(shape as usize);
-        ShapeFact(())
-    }
-    /// The held shapes, leaving none.
-    pub fn take(&mut self) -> crate::bitset::BitSet {
-        std::mem::take(&mut self.0)
+        self.record(shape)
     }
 }
 
@@ -308,63 +280,45 @@ impl HeldShapes {
 /// (`StableFacts::layouts`, `subscribe_global_layout`): holding one is the only way a global
 /// object's slot read gets its `ShapeFact`, as `HeldShapes::hold` is for an object's shape.
 #[cfg(not(stencil_build))]
-#[derive(Default)]
-pub struct HeldLayouts(std::collections::BTreeSet<crate::heap::GlobalLayoutFact>);
+pub type HeldLayouts = Held<std::collections::BTreeSet<crate::heap::GlobalLayoutFact>, tag::Shaped>;
 
 #[cfg(not(stencil_build))]
-impl HeldLayouts {
+impl Held<std::collections::BTreeSet<crate::heap::GlobalLayoutFact>, tag::Shaped> {
     /// Holds `layout`: the code depends on it from now on, and the fact is the proof.
     #[inline]
     pub fn hold(&mut self, layout: crate::heap::GlobalLayoutFact) -> ShapeFact {
-        self.0.insert(layout);
-        ShapeFact(())
-    }
-    /// The held layouts, leaving none.
-    pub fn take(&mut self) -> std::collections::BTreeSet<crate::heap::GlobalLayoutFact> {
-        std::mem::take(&mut self.0)
+        self.record(layout)
     }
 }
 
-impl<W: Copy> Shaped<W> {
-    /// The record `record` of the shape a fact proved; no test runs.
-    #[inline]
-    pub fn by_fact(record: W, _fact: ShapeFact) -> Self {
-        Shaped(record)
-    }
+impl<W: Copy> Proved<W, tag::Shaped> {
     /// A record a staged guard in this module tree just tested.
     #[inline]
     pub(super) fn of_guard(record: W) -> Self {
-        Shaped(record)
+        Proved::new_proved(record)
     }
     /// The proved record.
     #[inline]
     pub fn record(self) -> W {
-        self.0
-    }
-    /// The fact this proof stands for, which a frame keeps for the later reads of the same record.
-    #[inline]
-    pub fn fact(self) -> ShapeFact {
-        ShapeFact(())
+        self.word()
     }
 }
 
 /// An object record whose exact shape and prototype link one guard proved together
 /// (`entry::shape_link_matches`): its holder is the one a prototype-held read was folded
 /// against, so the read's constant answers for it (`entry::held_constant`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(transparent)]
-pub struct Linked<W>(W);
+pub type Linked<W> = Proved<W, tag::Linked>;
 
-impl<W: Copy> Linked<W> {
+impl<W: Copy> Proved<W, tag::Linked> {
     /// A record the shape-and-link guard just tested.
     #[inline]
     pub(super) fn of_guard(record: W) -> Self {
-        Linked(record)
+        Proved::new_proved(record)
     }
     /// The record's shape proof, which the link proof includes.
     #[inline]
     pub fn shaped(self) -> Shaped<W> {
-        Shaped(self.0)
+        self.weaken()
     }
 }
 
@@ -384,8 +338,7 @@ pub struct Viewed<W> {
 /// A fact that a typed array's view proved earlier still holds: its bytes have not moved, its
 /// length has not changed, its buffer is attached and not shared. Only a view guard
 /// (`Viewed::fact`) or a held code dependency (`HeldViews::hold`) makes one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct TypedViewFact(());
+pub type TypedViewFact = FactToken<tag::TypedView>;
 
 impl<W: Copy> Viewed<W> {
     /// The view the guard in this module tree (`typed_view::prove_viewed`) just tested.
@@ -429,7 +382,7 @@ impl<W: Copy> Viewed<W> {
     /// The fact this proof stands for, which a frame keeps for the later accesses of the same array.
     #[inline]
     pub fn fact(self) -> TypedViewFact {
-        TypedViewFact(())
+        FactToken::mint()
     }
     /// The access form the element rows take: this kind, the index still to bound.
     #[inline]
@@ -443,12 +396,12 @@ impl<W: Copy> Viewed<W> {
     }
 }
 
-impl TypedViewFact {
+impl FactToken<tag::TypedView> {
     /// The loop's entry proved the view once (`entry::entry_typed` reads what it recorded), and a
     /// row inside the loop reads under it. Only a stencil row makes one.
     #[cfg(stencil_build)]
     pub(crate) const fn entry_guard() -> Self {
-        TypedViewFact(())
+        FactToken::mint()
     }
 }
 
@@ -458,19 +411,13 @@ impl TypedViewFact {
 /// `TypedViewFact`: a view proved before a call stays proved after it with no test, the call that
 /// changed one having retired the code (its invalidation word, read after the call).
 #[cfg(not(stencil_build))]
-#[derive(Default)]
-pub struct HeldViews(bool);
+pub type HeldViews = Held<bool, tag::TypedView>;
 
 #[cfg(not(stencil_build))]
-impl HeldViews {
+impl Held<bool, tag::TypedView> {
     /// Holds every view the code proved: the code depends on them from now on, and the fact is the proof.
     #[inline]
     pub fn hold(&mut self) -> TypedViewFact {
-        self.0 = true;
-        TypedViewFact(())
-    }
-    /// Whether the code holds them, leaving it not.
-    pub fn take(&mut self) -> bool {
-        std::mem::take(&mut self.0)
+        self.record(())
     }
 }
