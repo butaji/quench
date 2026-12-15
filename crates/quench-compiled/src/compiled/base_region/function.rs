@@ -157,6 +157,8 @@ pub struct BodySpec<'a> {
     pub known: Known<'a>,
     /// The realm the body proves active at its entry; none where it folds nothing realm-bound (an image's body).
     pub realm: Option<RealmProof>,
+    /// The argument facts the body's callers prove, which its entry need not test (`ArgFacts`); `UNKNOWN` for the generic body.
+    pub key: super::arg_facts::ArgFacts,
     pub widened: &'a [usize],
     /// The type each entry register held when the compile observed it, by register (a register past the slice
     /// is no observation: `Type::ANY`).
@@ -179,6 +181,7 @@ pub struct BodySpec<'a> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ClassProto {
     pub register: quench_runtime::bytecode::Register,
+    pub param: usize,
     pub shape: u32,
     pub link: u32,
     pub holder: u32,
@@ -193,6 +196,8 @@ pub struct ClassProto {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ShapeProto {
     pub register: quench_runtime::bytecode::Register,
+    /// The parameter the receiver is, where it is one (`None` for a loop's receiver).
+    pub param: Option<usize>,
     pub shape: u32,
     pub flat: bool,
 }

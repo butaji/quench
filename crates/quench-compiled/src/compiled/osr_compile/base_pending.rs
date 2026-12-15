@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::compiled::Refusal;
+use crate::compiled::base_region::arg_facts::ArgFacts;
 
 /// The loop region's compile from the facts it starts with (`LoopFacts`), as BaseJIT's rows.
 pub fn loop_pending(mut input: LoopCompile<'_>) -> Result<PendingOsrRegion, Refusal> {
@@ -159,6 +160,7 @@ fn base_body(
         registers,
         known,
         realm: Some(calls.realm),
+        key: ArgFacts::UNKNOWN,
         // A loop's int32 failures are its feedback (`kinds`), which `row_widened` reads; no leave list.
         widened: &[],
         seen: &observation.entry_types,

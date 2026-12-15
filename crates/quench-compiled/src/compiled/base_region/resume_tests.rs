@@ -4,6 +4,7 @@ use quench_emit::{Builder, FunctionBuilderContext, Variable};
 use std::rc::Rc;
 use crate::compiled::base_region::link::Target;
 use crate::compiled::base_region::*;
+use crate::compiled::base_region::arg_facts::ArgFacts;
 use crate::compiled_ext_traits::*;
 use quench_bjit::HOLES;
 use quench_runtime::vm::engine_types::ResumeTable;
@@ -126,6 +127,7 @@ fn spec_of<'a>(
         registers: program.function(id).registers,
         known,
         realm: Some(RealmProof::default()),
+        key: ArgFacts::UNKNOWN,
         widened: &[],
         seen: &[],
         kinds: &[],

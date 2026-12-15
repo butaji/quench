@@ -1,6 +1,7 @@
 //! The folded base body of a lane method: the region and facts a body's code folds, and the body built over them.
 
 use super::*;
+use crate::compiled::base_region::arg_facts::ArgFacts;
 use crate::compiled::base_region::sites::distinct;
 use quench_runtime::staged::add_plan::{AddSite, Transition};
 
@@ -170,6 +171,7 @@ impl Vm {
             registers,
             known,
             realm: Some(self.realm_proof()),
+            key: ArgFacts::UNKNOWN,
             widened: &[],
             seen: &inputs.seen,
             kinds: &specializations,

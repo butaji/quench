@@ -10,6 +10,7 @@
 //! access. A proof the entry seed alone reaches needs no such gate: a resume stub re-runs the declared entry rows.
 
 use super::*;
+use super::arg_facts::{ArgFacts, ExactShape};
 use quench_rows::guard::{Assumes, Cons, Nil, Shape};
 use quench_runtime::bitset::BitSet;
 
@@ -332,6 +333,7 @@ fn rechecks(rows: &[Decoded], span: &Span, before: &[Option<Proved>]) -> BitSet 
 /// in flat form too (`Known::shapes`): a proven access of one of them is `Decoded::flat`, with no compare. Each proven store the run-level stores test admits, with no
 /// call since the entry, is marked `Decoded::admitted`; a store a call cleared the test for re-reads the word (`Decoded::recheck`)
 /// where a proven store follows it before the next such clear.
+#[allow(clippy::too_many_arguments)]
 pub fn prove(
     span: &Span,
     rows: &mut [Decoded],
@@ -340,6 +342,7 @@ pub fn prove(
     shaped: &[Register],
     loops: &[Register],
     flat: &[Register],
+    exact: &[(Register, ExactShape)],
 ) {
     let count = rows.len();
     // `None`: no path reaches the row yet (the top of the meet).
@@ -357,7 +360,7 @@ pub fn prove(
         ..Proved::default()
     });
     propagate(rows, span, &mut before);
-    settle(rows, span, reached, &mut before);
+    settle(rows, span, reached, &mut before, exact);
 }
 
 /// Propagates the proofs of the rows from the row at `before[0]`, to a fixpoint: each row's `before` is the
@@ -389,7 +392,13 @@ fn propagate(rows: &[Decoded], span: &Span, before: &mut [Option<Proved>]) {
 
 /// Each reached row's proofs, from the `before` of the fixpoint: its receiver, its re-read (`Decoded::recheck`), its
 /// admission, and the constant reads the shapes settle.
-fn settle(rows: &mut [Decoded], span: &Span, reached: &Bits, before: &mut [Option<Proved>]) {
+fn settle(
+    rows: &mut [Decoded],
+    span: &Span,
+    reached: &Bits,
+    before: &mut [Option<Proved>],
+    exact: &[(Register, ExactShape)],
+) {
     let rechecked = rechecks(rows, span, before);
     for (k, row) in rows.iter_mut().enumerate() {
         let held = before[k].take().unwrap_or_default();
@@ -404,6 +413,11 @@ fn settle(rows: &mut [Decoded], span: &Span, reached: &Bits, before: &mut [Optio
                     || row.formed.is_some_and(|formed| held.layout(register) == Some(formed))
             });
         row.recheck = rechecked.contains(k);
+        if let Some(Step::Call(shape)) = row.step {
+            row.arg_facts = ArgFacts::of_call(shape.window, shape.argc, |register| {
+                object_fact(&held, exact, register)
+            });
+        }
         row.admitted =
             row.proven && matches!(row.heap, Some(Heap::SiteStore)) && (held.stores || row.recheck);
         if row.class_read
@@ -415,6 +429,34 @@ fn settle(rows: &mut [Decoded], span: &Span, reached: &Bits, before: &mut [Optio
             }
         }
     }
+}
+
+/// The exact shape `register` holds at a row `held` proves: the shape and link of a class-typed receiver (`Proved::shapes`,
+/// the link only where it holds), or the shape of a loop receiver (`Proved::loop_held`), in flat form where `Proved::flats`
+/// says so. `exact` names the shape the entry checked for each receiver.
+fn exact_shape(held: &Proved, exact: &[(Register, ExactShape)], register: Register) -> Option<ExactShape> {
+    let root = held.root(register);
+    let linked = held.shapes.contains(&root);
+    if !linked && !held.loop_held.contains(&root) {
+        return None;
+    }
+    let (_, shape) = exact.iter().find(|(checked, _)| *checked == root)?;
+    Some(ExactShape {
+        link: shape.link.filter(|_| linked),
+        flat: held.flats.contains(&root),
+        ..*shape
+    })
+}
+
+/// The object proof of `register` a call's argument key takes (`ArgFacts::of_call`): a direct object `held` holds, with the
+/// exact shape `exact_shape` gives it.
+fn object_fact(
+    held: &Proved,
+    exact: &[(Register, ExactShape)],
+    register: Register,
+) -> Option<Option<ExactShape>> {
+    held.holds(register)
+        .then(|| exact_shape(held, exact, register))
 }
 
 /// A receiver's shape at a site, as the proofs settle it: `Proved` where the residual assumes the shape (`Proved::shapes`),

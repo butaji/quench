@@ -47,6 +47,9 @@ pub struct Layout<'a> {
     /// The declared Number parameters the function never writes, which the entry's Number guards prove
     /// (`declared::entry_numbers`).
     pub numbers: Vec<Register>,
+    /// The facts the body's callers prove of its arguments: the key this variant was compiled for (`BodySpec::key`). The body's
+    /// entry drops the tests the key guarantees (`entry::guard_object_rows`), at its own entry only.
+    pub key: super::arg_facts::ArgFacts,
     /// The class-typed parameters the function never writes, with the prototype each entry checks (`declared::class_prototypes`).
     pub prototypes: Vec<super::function::ClassProto>,
     /// The loop-invariant receivers whose exact shape the entry checks, and the proofs seed (`Known::shapes`, `Heap::Shape`).

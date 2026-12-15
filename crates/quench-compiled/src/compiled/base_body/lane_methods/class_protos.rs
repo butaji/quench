@@ -33,7 +33,8 @@ impl Vm {
                     usize::from(entry.parameter),
                 )?;
                 let value = *parameters.get(usize::from(register))?;
-                self.class_prototype_of(program, code, (register, value), entry.class)
+                let param = usize::from(entry.parameter);
+                self.class_prototype_of(program, code, (param, register, value), entry.class)
             })
             .collect()
     }
@@ -47,7 +48,7 @@ impl Vm {
         &self,
         program: &ResidualProgram,
         code: &[WideInstruction],
-        (register, instance): (Register, Value),
+        (param, register, instance): (usize, Register, Value),
         class: u32,
     ) -> Option<ClassProto> {
         instance.direct_object_index()?;
@@ -73,6 +74,7 @@ impl Vm {
         let flat = self.flat_instance(code, (register, shape, instance));
         Some(ClassProto {
             register,
+            param,
             shape,
             link: link.bits(),
             holder: data.exact_shape(),

@@ -1,6 +1,7 @@
 //! The decoded row: an operand (`Source`), a row's fields (`Decoded`) and the fold of a row's pair (`Folded`).
 
 use super::*;
+use crate::compiled::base_region::arg_facts::ArgFacts;
 
 /// An operand: a register of the activation or a constant `Value` word.
 #[derive(Clone, Copy)]
@@ -181,6 +182,9 @@ pub struct Decoded {
     /// row and slow arm (`steps::step_helper`): the owner step of a local, capture or name access (`LaneHelper::OwnerStep`),
     /// a constant's load (`LaneHelper::ConstantStep`), an operator or comparison over registers and constants (`LaneHelper::ValueStep`).
     pub own_step: Option<crate::compiled::LaneHelper>,
+    /// The facts a call row proves of its arguments (`ArgFacts::of_call`, settled by `proofs::prove`): the key its callee's
+    /// variant is selected by. `UNKNOWN` on every other row.
+    pub arg_facts: ArgFacts,
 }
 
 impl Decoded {
@@ -224,6 +228,7 @@ impl Decoded {
         int_a: false,
         int_b: false,
         own_step: None,
+        arg_facts: ArgFacts::UNKNOWN,
     };
 
     pub fn number(

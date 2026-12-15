@@ -3,12 +3,16 @@
 //! variant keyed by these facts drops those rows; a caller whose facts change retires its own link and re-plans it, so no
 //! run-time check is added. This module holds the key and its coverage tests only.
 
-use super::super::declared_checks::{NUMBER, OBJECT_PLAIN};
+use super::super::declared_checks::{ARRAY, FUNCTION, OBJECT, OBJECT_PLAIN};
 use quench_bjit::call_record::MAX_DIRECT_ARGC;
 use quench_runtime::bytecode::Register;
 
 /// Every language bit set: an argument of any value (`typed_ir::lattice::ANY_LANGUAGES`).
 const UNKNOWN_LANGUAGES: u16 = u16::MAX;
+
+/// The language bits a proof of a direct object admits: the object family (which holds arrays and plain objects), arrays,
+/// plain objects and functions. A caller's object proof does not name which of these the value is, so the fact names all.
+const DIRECT_OBJECTS: u16 = OBJECT | ARRAY | OBJECT_PLAIN | FUNCTION;
 
 /// The exact shape of an object argument the caller proved (`Proved::shapes`): its shape, its prototype link where the
 /// proof names one (`None`: the shape alone), and whether its values are in flat form.
@@ -44,16 +48,10 @@ impl ArgFact {
         shape: None,
     };
 
-    /// A proven Number (`call_args::proven_arguments`).
-    pub const NUMBER: Self = Self {
-        languages: NUMBER,
-        shape: None,
-    };
-
-    /// A plain direct object, with the exact shape the caller proved of it, if any.
-    pub const fn plain_object(shape: Option<ExactShape>) -> Self {
+    /// A direct object the caller proved, with the exact shape it proved of it, if any (`Proved::holds`).
+    pub const fn object(shape: Option<ExactShape>) -> Self {
         Self {
-            languages: OBJECT_PLAIN,
+            languages: DIRECT_OBJECTS,
             shape,
         }
     }
@@ -78,19 +76,17 @@ impl ArgFacts {
         args: [ArgFact::UNKNOWN; MAX_DIRECT_ARGC],
     };
 
-    /// The key of a call at `window` of `argc` arguments. `proven_args` is the caller's mask of proven Numbers (bit `k`:
-    /// argument `k`, `call_args::proven_arguments`), which wins over an object proof of the same register. `object`
-    /// names a register the caller proved a plain object, with its exact shape where one was proved.
+    /// The key of a call at `window` of `argc` arguments. `object` names a register the caller proved a direct object, with
+    /// its exact shape where one was proved (`Some(None)`); `None` where nothing is proved of the register.
     pub fn of_call(
         window: Register,
         argc: u16,
-        proven_args: u64,
         object: impl Fn(Register) -> Option<Option<ExactShape>>,
     ) -> Self {
         let mut args = [ArgFact::UNKNOWN; MAX_DIRECT_ARGC];
         let count = usize::from(argc).min(MAX_DIRECT_ARGC);
         for (k, fact) in args.iter_mut().enumerate().take(count) {
-            *fact = argument_fact(proven_args, k, object(window + k as Register));
+            *fact = object(window + k as Register).map_or(ArgFact::UNKNOWN, ArgFact::object);
         }
         Self { args }
     }
@@ -113,18 +109,10 @@ impl ArgFacts {
     }
 }
 
-/// The fact of an argument at position `k`: a Number where its bit of `proven_args` is set, else the object proof.
-fn argument_fact(proven_args: u64, k: usize, object: Option<Option<ExactShape>>) -> ArgFact {
-    if (proven_args >> k) & 1 == 1 {
-        ArgFact::NUMBER
-    } else {
-        object.map_or(ArgFact::UNKNOWN, ArgFact::plain_object)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::compiled::declared_checks::NUMBER;
 
     const SHAPE: ExactShape = ExactShape {
         shape: 7,
@@ -133,25 +121,25 @@ mod tests {
     };
 
     #[test]
-    fn numbers_and_objects_key_their_positions() {
+    fn objects_key_their_positions() {
         let plain = Some(SHAPE);
-        let key = ArgFacts::of_call(4, 2, 0b1, |register| (register == 5).then_some(plain));
-        assert_eq!(key.at(0), ArgFact::NUMBER);
-        assert_eq!(key.at(1), ArgFact::plain_object(plain));
+        let key = ArgFacts::of_call(4, 2, |register| (register == 5).then_some(plain));
+        assert_eq!(key.at(0), ArgFact::UNKNOWN);
+        assert_eq!(key.at(1), ArgFact::object(plain));
         assert_eq!(key.at(2), ArgFact::UNKNOWN);
     }
 
     #[test]
-    fn declared_languages_cover_only_their_subsets() {
-        let key = ArgFacts::of_call(0, 1, 0, |_| Some(None));
-        assert!(key.guarantees_languages(0, OBJECT_PLAIN | NUMBER));
-        assert!(!key.guarantees_languages(0, NUMBER));
+    fn object_languages_cover_only_their_subsets() {
+        let key = ArgFacts::of_call(0, 1, |_| Some(None));
+        assert!(key.guarantees_languages(0, DIRECT_OBJECTS | NUMBER));
+        assert!(!key.guarantees_languages(0, OBJECT_PLAIN));
         assert!(!ArgFacts::UNKNOWN.guarantees_languages(0, u16::MAX - 1));
     }
 
     #[test]
     fn a_shape_guarantee_names_its_link_and_form() {
-        let key = ArgFacts::of_call(0, 1, 0, |_| Some(Some(SHAPE)));
+        let key = ArgFacts::of_call(0, 1, |_| Some(Some(SHAPE)));
         let shape_only = ExactShape {
             shape: 7,
             link: None,

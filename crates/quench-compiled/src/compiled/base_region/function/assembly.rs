@@ -67,6 +67,7 @@ pub(super) fn assemble(
         facts_fresh: &inputs.facts.facts_fresh,
         entry_reads: &inputs.facts.entry_reads,
         proven_args: &inputs.proven_args,
+        key: spec.key,
         guards: inputs.facts.guards,
         numbers: inputs.facts.numbers,
         prototypes: inputs.prototypes,
