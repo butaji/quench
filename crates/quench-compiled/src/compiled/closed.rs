@@ -40,7 +40,7 @@ mod step;
 
 pub use numeric::number;
 pub use plans::{
-    Absence, Absent, AllocatedRecord, ClosedPlans, ElementAt, ElementStore, ElementWrite, FieldAt, SlotAt,
+    Absence, Absent, AllocatedRecord, CellWrite, ClosedPlans, ElementAt, ElementStore, ElementWrite, FieldAt, SlotAt,
     StepAt, StoreAt,
 };
 pub use sealed::{

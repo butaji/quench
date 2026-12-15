@@ -2,7 +2,8 @@
 //! which cell, field and element keeps a word and in which representation; this module only places those words in memory.
 //! A site has one contiguous run of fields in property order, then its elements. Captured slots and fields share the same
 //! packing rule.
-use super::{Rep, SlotAt, closed_code, ir};
+use super::{CellWrite, Rep, SlotAt, closed_code, ir};
+use quench_runtime::staged::lifetime::{StoredProof, StoredValue};
 use quench_runtime::staged::closed_numbers::{Absent, absent_bytes, absent_number_bits};
 use quench_runtime::staged::error_class::{CLASS_WORD, ErrorClass, MESSAGE_WORD, RECORD_WORDS};
 use quench_runtime::staged::proofs::{EnvironmentCell, Site};
@@ -160,11 +161,11 @@ impl Storage {
         };
         if let Some(class) = self.error_class(site) {
             let word = closed_code::constant(builder, ir::types::I64, class.word() as i64);
-            super::field_write(builder, address, Place::word(CLASS_WORD, Held::Word), word);
+            super::field_write(builder, address, Place::word(CLASS_WORD, Held::Word), StoredValue::with(word, StoredProof::Scalar));
         }
         for place in fields.iter().filter_map(|(_, place)| *place) {
             if let Some(value) = initial_word(builder, place.held) {
-                super::field_write(builder, address, place, value);
+                super::field_write(builder, address, place, StoredValue::with(value, StoredProof::Scalar));
             }
         }
         // An element a literal has not defined yet is `undefined` too, since a collection may run before its definition.
@@ -177,7 +178,7 @@ impl Storage {
             };
             for index in 0..record.length {
                 let at = Place::word(record.words + index, elements.held);
-                super::field_write(builder, address, at, value);
+                super::field_write(builder, address, at, StoredValue::with(value, StoredProof::Scalar));
             }
         }
     }
@@ -222,12 +223,17 @@ impl Storage {
         if write && place.held == Held::Float64 && rep == Some(Rep::Optional) {
             return Err("an int32-or-undefined value written to a Number-or-undefined cell".into());
         }
-        let widen = write && place.held == Held::Float64 && rep == Some(Rep::Int32);
+        // A write carries the cell's representation and its store proof: a write the rule refuses has no home to enter.
+        let write = match (write, cell.store()) {
+            (false, _) => None,
+            (true, Some(store)) => Some(CellWrite { rep, store }),
+            (true, None) => return Err("an environment write of a value no heap home holds".into()),
+        };
         Ok(Some(SlotAt::Sealed {
             record: address().ok_or("a captured slot without storage")?,
             links: 0,
             place,
-            widen,
+            write,
         }))
     }
 }

@@ -2,6 +2,19 @@
 //! the row answers come from, and the global and call answers (`GlobalFrame`, `CallFrame`).
 use super::*;
 
+/// The word a write of representation `from` leaves in an environment cell of place `held`, decided by the two proofs:
+/// the operand's (`from`) and the cell's (`write.rep`). An int32 into a cell the solve proves an int32 widens to the
+/// binary64 its place keeps; an absent word a binary64 place takes is its Number-or-undefined; any other word is as it is.
+fn enter(stage: &mut Emit<'_, '_>, value: ir::Value, from: Rep, held: staged::sealed::Held, write: CellWrite) -> ir::Value {
+    match (held, from, write.rep) {
+        (staged::sealed::Held::Float64, _, Some(staged::proofs::RepProof::Int32)) => widened(stage, value, held),
+        (staged::sealed::Held::Float64, Rep::Word | Rep::Optional | Rep::Static, _) => {
+            closed_code::maybe_of_absent(stage.builder, value)
+        }
+        _ => value,
+    }
+}
+
 /// The register frame of a closed function (`staged::Frame` over `Emit`): its registers the caller's
 /// homes, its facts their representations, Static. A row that reads a register no word holds marks
 /// the frame `residue`.
@@ -68,17 +81,17 @@ impl<H: Homes> ClosedFrame<'_, H> {
                 || ty.is_subtype(quench_runtime::typed_ir::Type::NULLABLE_DIRECT_OBJECT)
         })
     }
-    /// The record holding `at` (`SlotAt::Sealed`), out `links` parent links, and its place.
+    /// The record holding `at` (`SlotAt::Sealed`), out `links` parent links, its place, and its write (`None` for a read).
     fn slot_record(
         &mut self,
         stage: &mut Emit<'_, '_>,
         at: SlotAt,
-    ) -> Option<(ir::Value, staged::sealed::Place, bool)> {
+    ) -> Option<(ir::Value, staged::sealed::Place, Option<CellWrite>)> {
         let SlotAt::Sealed {
             record,
             links,
             place,
-            widen,
+            write,
         } = at
         else {
             return None;
@@ -88,7 +101,7 @@ impl<H: Homes> ClosedFrame<'_, H> {
         for _ in 0..links {
             record = staged::sealed::read(stage, record, parent);
         }
-        Some((record, place, widen))
+        Some((record, place, write))
     }
     /// The planned environment slot's value: its word at its place, or nothing for one the build holds whole.
     pub(super) fn slot_read(&mut self, stage: &mut Emit<'_, '_>) -> Option<(ir::Value, Rep)> {
@@ -105,30 +118,31 @@ impl<H: Homes> ClosedFrame<'_, H> {
         let rep = held_rep(place.held);
         Some((byte_of(stage.builder, word, rep), rep))
     }
-    /// Writes `value` to the planned environment slot, widened where its place holds a binary64. A word a binary64 slot
-    /// takes is `undefined`'s (the slot's join admits no other word), which it holds as its Number-or-undefined binary64.
-    pub(super) fn slot_write(&mut self, stage: &mut Emit<'_, '_>, value: ir::Value) -> Option<()> {
+    /// Writes `value`, of representation `from` (the operand's proven one), to the planned environment slot. The value
+    /// enters the cell by the two proofs (`enter`), and is stored with the proof its cell write carries.
+    pub(super) fn slot_write(&mut self, stage: &mut Emit<'_, '_>, value: ir::Value, from: Rep) -> Option<()> {
         let at = self.plans.slot?;
         if let SlotAt::Known = at {
             return Some(());
         }
-        let (record, place, widen) = self.slot_record(stage, at)?;
-        let word = stage.builder.func().dfg.value_type(value) == ir::types::I64;
-        let value = match place.held {
-            _ if widen => widened(stage, value, place.held),
-            staged::sealed::Held::Float64 if word => closed_code::maybe_of_absent(stage.builder, value),
-            _ => value,
-        };
-        staged::sealed::write(stage, record, place, value);
+        let (record, place, write) = self.slot_record(stage, at)?;
+        let write = write?;
+        let value = enter(stage, value, from, place.held, write);
+        staged::sealed::write(stage, record, place, staged::lifetime::StoredValue::with(value, write.store));
         Some(())
     }
     /// The word of a register a row reads, or residue (and a placeholder) where no word holds it.
     pub(super) fn word(&mut self, stage: &mut Emit<'_, '_>, register: Register) -> ir::Value {
+        self.word_rep(stage, register).0
+    }
+    /// The word of a register a row reads with the representation the read gives it, or residue (and a placeholder)
+    /// where no word holds it.
+    pub(super) fn word_rep(&mut self, stage: &mut Emit<'_, '_>, register: Register) -> (ir::Value, Rep) {
         match self.operand(stage, Operand::register(register)) {
-            Some((word, _)) => word,
+            Some(read) => read,
             None => {
                 self.residue = true;
-                stage.constant(0)
+                (stage.constant(0), Rep::Static)
             }
         }
     }

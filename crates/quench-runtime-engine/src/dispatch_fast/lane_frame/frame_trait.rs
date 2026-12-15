@@ -264,6 +264,7 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
         depth: u16,
         slot: u16,
         value: u64,
+        _fact: Boxing,
     ) -> Option<()> {
         let captures = self.captures?;
         captures

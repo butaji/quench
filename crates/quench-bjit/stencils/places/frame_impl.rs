@@ -140,6 +140,7 @@ impl Frame<Concrete> for Places {
         depth: u16,
         slot: u16,
         value: u64,
+        _fact: Representation,
     ) -> Option<()> {
         self.capture_store(stage, depth, slot, value)
     }

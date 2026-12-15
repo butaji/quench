@@ -319,9 +319,10 @@ impl<S: Stage, F: Frame<S>> Frame<Guided<S>> for GuidedFrame<'_, F> {
         depth: u16,
         slot: u16,
         value: GuidedWord<S>,
+        fact: Self::Fact,
     ) -> Option<()> {
         self.inner
-            .store_capture(stage.inner(), depth, slot, value.0)
+            .store_capture(stage.inner(), depth, slot, value.0, fact)
     }
     fn instance_of(
         &mut self,

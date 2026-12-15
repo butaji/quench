@@ -8,6 +8,7 @@
 
 use super::machine::Staged;
 use super::Stage;
+use super::lifetime::StoredValue;
 use super::machine::{Lane, Machine, MachineScalar, Unary};
 use super::region::Region;
 
@@ -54,10 +55,11 @@ pub fn read<S: Stage>(stage: &mut S, record: S::Word, place: Place) -> S::Word {
     load(stage, Region::Fields, record, place)
 }
 
-/// Writes `value` to the field at `place` of `record`.
+/// Writes `value` to the field at `place` of `record`. The value takes its `StoredValue`, so a record's word is written
+/// only with the proof its store carries (`StoredValue::with`).
 #[inline(always)]
-pub fn write<S: Stage>(stage: &mut S, record: S::Word, place: Place, value: S::Word) {
-    store(stage, Region::Fields, record, place, value)
+pub fn write<S: Stage>(stage: &mut S, record: S::Word, place: Place, value: StoredValue<S::Word>) {
+    store(stage, Region::Fields, record, place, value.word())
 }
 
 /// The element at `place` past `address` (an array's word, by a computed index or by its constant
