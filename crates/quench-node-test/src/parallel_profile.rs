@@ -3,7 +3,7 @@
 use crate::case_process::{
     CaseObservation, NODE_PARALLEL_DIR, cleanup_adopted_children, observe_parallel_case,
 };
-use quench_stack::verdict::{Tally, Verdict};
+use quench_stack::verdict::{Kind, Tally, Verdict};
 use std::{path::PathBuf, process::ExitCode, time::Duration};
 
 const MANIFEST: &str = "crates/quench-node-test/node-tests/parallel.txt";
@@ -36,7 +36,7 @@ pub fn run(profile: Option<&str>, filter: Option<&str>, timeout_secs: u64) -> Ex
         .map(|(label, count)| format!("{label}={count}"))
         .collect();
     println!("parallel: {} total={}", rows.join(" "), fixtures.len());
-    if tally.pass + tally.skip == fixtures.len() {
+    if tally.get(Kind::Pass) + tally.get(Kind::Skip) == fixtures.len() {
         ExitCode::SUCCESS
     } else {
         ExitCode::from(1)
