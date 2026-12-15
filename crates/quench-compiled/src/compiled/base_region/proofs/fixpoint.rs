@@ -1,6 +1,7 @@
 //! The proofs' fixpoint over the rows, from the entry seed, and the entry of a region's proof.
 
 use super::*;
+use quench_runtime::dataflow::{self, Dataflow};
 
 /// Marks each reached row whose receiver every path proves a direct object (`Decoded::proven`), and
 /// each row a proof the body established reaches (`Decoded::relies`), which the code must not be resumed at.
@@ -25,14 +26,11 @@ pub fn prove(
     layouts: &[(Register, quench_edge::LayoutId)],
     exact: &[(Register, ExactShape)],
 ) -> ReturnFact {
-    let count = rows.len();
-    // `None`: no path reaches the row yet (the top of the meet).
-    let mut before: Vec<Option<Proved>> = vec![None; count];
-    if count == 0 {
+    if rows.is_empty() {
         return ReturnFact::forget(Forget::Unreached);
     }
     // The entry tests the run's stores (`Heap::Stores`) wherever a row is admitted, so the seed holds it.
-    before[0] = Some(Proved {
+    let seed = Proved {
         objects: entry.to_vec(),
         shapes: shaped.to_vec(),
         loop_held: loops.to_vec(),
@@ -42,37 +40,66 @@ pub fn prove(
             .collect(),
         stores: true,
         ..Proved::default()
-    });
-    propagate(rows, span, &mut before);
+    };
+    let mut before = dataflow::solve(&mut Proofs::new(rows, span, seed));
     let returns = returns::fact(rows, reached, &before, exact);
     settle(rows, span, reached, &mut before, exact);
     returns
 }
 
-/// Propagates the proofs of the rows from the row at `before[0]`, to a fixpoint: each row's `before` is the
-/// meet of its predecessors' outs, and a row whose `before` moves is queued again.
-pub(super) fn propagate(rows: &[Decoded], span: &Span, before: &mut [Option<Proved>]) {
-    let count = rows.len();
-    let mut pending = vec![0];
-    while let Some(k) = pending.pop() {
-        let Some(held) = before[k].clone() else {
-            continue;
-        };
-        let out = after(&rows[k], &held);
-        for next in rows[k].successors(k, count, span) {
-            let Next::Row(next) = next else { continue };
-            // The first row is the region's entry, where the entry seed holds. A back edge into it joins like any
-            // other edge: a row since may have reshaped a class-typed receiver the seed proved (`may_reshape`), and
-            // the seed's shape is then no longer held on the next iteration.
-            let joined = match &before[next] {
-                None => out.clone(),
-                Some(known) => meet(known, &out),
-            };
-            if before[next].as_ref() != Some(&joined) {
-                before[next] = Some(joined);
-                pending.push(next);
-            }
-        }
+/// The proofs of the rows as a dataflow problem: a row's input is the meet of its predecessors' outputs, and the
+/// entry row starts from `seed`. Each row's successors are fixed by its decoding, so they are tabled once.
+struct Proofs<'a> {
+    rows: &'a [Decoded],
+    seed: Proved,
+    edges: Vec<Vec<usize>>,
+}
+
+impl<'a> Proofs<'a> {
+    fn new(rows: &'a [Decoded], span: &Span, seed: Proved) -> Self {
+        let count = rows.len();
+        let edges = rows
+            .iter()
+            .enumerate()
+            .map(|(k, row)| {
+                row.successors(k, count, span)
+                    .filter_map(|next| match next {
+                        Next::Row(next) => Some(next),
+                        Next::Leave(_) => None,
+                    })
+                    .collect()
+            })
+            .collect();
+        Self { rows, seed, edges }
     }
 }
 
+impl Dataflow for Proofs<'_> {
+    type State = Proved;
+
+    fn blocks(&self) -> usize {
+        self.rows.len()
+    }
+
+    fn edges(&self, row: usize) -> &[usize] {
+        &self.edges[row]
+    }
+
+    fn entry_state(&self, row: usize) -> Option<Proved> {
+        (row == 0).then(|| self.seed.clone())
+    }
+
+    // The first row is the region's entry, where the entry seed holds. A back edge into it joins like any
+    // other edge: a row since may have reshaped a class-typed receiver the seed proved (`may_reshape`), and
+    // the seed's shape is then no longer held on the next iteration.
+    fn join(&self, into: &mut Proved, incoming: &Proved) -> bool {
+        let joined = meet(into, incoming);
+        let changed = joined != *into;
+        *into = joined;
+        changed
+    }
+
+    fn transfer(&mut self, row: usize, before: &Proved) -> Proved {
+        after(&self.rows[row], before)
+    }
+}
