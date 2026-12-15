@@ -31,7 +31,7 @@ mod row;
 pub use call_target::{MessageSource, Target};
 pub use facts::RegisterFacts;
 pub use rep::{ClosedRep, HeldClass, RepRefusal, RepResult, join_reps, rep_of_slot};
-pub use row::{EnvironmentCell, Fit, RowFacts};
+pub use row::{EnvironmentCell, Fit, RowFacts, StaticResult};
 use rep::held_class_of;
 
 /// The solve of a program: its stage's facts, each reached body's solve by global function id, and the placement

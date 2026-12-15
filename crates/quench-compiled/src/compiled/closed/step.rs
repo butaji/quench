@@ -36,8 +36,8 @@ pub fn step(
     let Some(operation) = decoded_operation(&plans, instruction, context, homes.row()) else {
         return Ok(None);
     };
-    // A projected no-op has no residual access requiring a plan, and a Static result needs none to define nothing.
-    if !matches!(operation, staged::Operation::Nop) && !plans.static_result && !admitted(&plans, instruction.op().staged()) {
+    // A projected no-op has no residual access requiring a plan.
+    if !matches!(operation, staged::Operation::Nop) && !admitted(&plans, instruction.op().staged()) {
         return Ok(None);
     }
     // A caller's trap block may be reached: no instruction since counts as a residue (`has_predecessor`).
@@ -93,8 +93,7 @@ fn run_row(
     emitters: Emitters<'_>,
 ) -> Result<(staged::Step<ir::Value, Flow>, Option<Called>), Residue> {
     let (step, called, residue) = execute(builder, homes, (plans, facts), miss.0, context, operation, emitters);
-    // A Static result reads its operands as the caller's values: a read with no word is no residue there.
-    if (residue && !plans.static_result) || has_predecessor(builder, miss) {
+    if residue || has_predecessor(builder, miss) {
         return Err(Residue);
     }
     Ok((step, called))
@@ -207,6 +206,7 @@ fn decoded_operation<W>(
         operation
             .projected(facts)
             .initialized(plans.initialized)
+            .transferred(plans.static_result.as_ref())
             .defined(plans)
             .decided(plans.truth)
             .resumed(plans.resumes)
@@ -231,7 +231,7 @@ fn settle(
     match step {
         staged::Step::Value(word) => {
             // A Static result defines no word: the caller holds its value whole.
-            if let Some((word, rep)) = plans.defined(word).filter(|_| !plans.static_result) {
+            if let Some((word, rep)) = plans.defined(word).filter(|_| plans.static_result.is_none()) {
                 let word = byte_of(builder, word, rep);
                 homes.write(builder, instruction.result_register(), word, rep)
             }
