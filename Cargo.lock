@@ -2217,6 +2217,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "quench-facts"
+version = "0.1.0"
+
+[[package]]
 name = "quench-fuzz"
 version = "0.1.0"
 dependencies = [
@@ -2355,6 +2359,7 @@ dependencies = [
  "quench-alloc",
  "quench-bjit",
  "quench-edge",
+ "quench-facts",
  "quench-intl",
  "quench-macros",
  "quench-regexp",
@@ -2391,6 +2396,7 @@ dependencies = [
  "quench-bjit",
  "quench-compiled",
  "quench-emit",
+ "quench-facts",
  "quench-macros",
  "quench-regexp",
  "quench-rows",

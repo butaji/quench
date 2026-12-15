@@ -47,7 +47,7 @@ fn guarded_array_record<S: Stage>(
     base: S::Word,
     miss: S::Miss,
 ) -> Option<S::Word> {
-    let edge = super::super::FactEdge::core_check_debt();
+    let edge = quench_facts::fact_edge::FactEdge::core_check_debt();
     Some(super::super::proof::ArrayRecord::guard(stage, record_base, base, miss, &edge)?.record())
 }
 
@@ -415,7 +415,7 @@ fn plain_array_parts<S: ArenaStage>(
     base: S::Word,
     miss: S::Miss,
 ) -> Option<(S::Word, S::Word, S::Word)> {
-    let edge = super::super::FactEdge::core_check_debt();
+    let edge = quench_facts::fact_edge::FactEdge::core_check_debt();
     let proved = super::super::proof::ArrayRecord::guard(stage, record_base, base, miss, &edge)?;
     let (record, header) = (proved.record(), proved.plain_header(stage, miss, &edge)?);
     // The length word keeps its flags: `prove_view` reads the backing's form from them.

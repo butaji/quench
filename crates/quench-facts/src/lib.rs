@@ -1,0 +1,6 @@
+//! The fact vocabulary: the pure data a row or projection names to state what it knows, with no runtime type in it.
+//!
+//! This crate depends on no other quench crate. Its imperative edge (`fact_edge`) is where a fact is tested, and only
+//! an edge event may open it.
+
+pub mod fact_edge;

@@ -1,8 +1,9 @@
 use super::*;
 use crate::staged::Arenas;
+use quench_facts::fact_edge::{EdgeEvent, FactEdge};
 use crate::bytecode::FieldLookup;
 use crate::staged::{
-    ArithFrame, EdgeEvent, ElementFrame, FactEdge, GeneralBinary, KeyedStore, NamedStore,
+    ArithFrame, ElementFrame, GeneralBinary, KeyedStore, NamedStore,
     NumericFrame,
 };
 

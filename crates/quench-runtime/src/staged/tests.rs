@@ -114,7 +114,7 @@ impl ArithFrame<Concrete> for ConcreteFrame<'_> {
         Some(
             crate::staged::Int32::checked(
                 Value::from_bits(self.read(stage, register)),
-                &crate::staged::FactEdge::at(crate::staged::EdgeEvent::Miss),
+                &quench_facts::fact_edge::FactEdge::at(quench_facts::fact_edge::EdgeEvent::Miss),
             )
                 .expect("a proved int"),
         )
@@ -131,7 +131,7 @@ impl ArithFrame<Concrete> for ConcreteFrame<'_> {
         Some(
             crate::staged::Float64::checked(
                 Value::from_bits(self.read(stage, register)),
-                &crate::staged::FactEdge::at(crate::staged::EdgeEvent::Miss),
+                &quench_facts::fact_edge::FactEdge::at(quench_facts::fact_edge::EdgeEvent::Miss),
             )
                 .expect("a proved Number"),
         )

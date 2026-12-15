@@ -10,10 +10,11 @@ use crate::ext_traits::*;
 use quench_runtime::bytecode::RegisterWindow;
 use quench_runtime::bytecode::{Operand, Register};
 use quench_runtime::staged::{
-    Allocation, ArithFrame, Concrete, Constant, Edge, EdgeEvent, EnvironmentFrame,
-    FactEdge, Float64, Form, Frame, GeneralBinary, GlobalBinding, Int32, IntFact, LocalStep,
+    Allocation, ArithFrame, Concrete, Constant, Edge, EnvironmentFrame,
+    Float64, Form, Frame, GeneralBinary, GlobalBinding, Int32, IntFact, LocalStep,
     NumberOperation, NumericFrame, Operation, Protocol, Step, WasmFrame, WasmRep,
 };
+use quench_facts::fact_edge::{EdgeEvent, FactEdge};
 use quench_runtime::typed_ir::Type;
 
 /// A record and its run ID belong to the same heap. Bind the tables only when
