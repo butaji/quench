@@ -8,10 +8,11 @@
 use super::event_target_shared_vm::missing_args;
 use super::node_errors_shared_vm::{throw_coded, ErrorClass};
 use super::perf_hooks::{
-    api, api_member, attach_slot, class, define_getter, define_inspect, define_methods, define_tag,
-    illegal_constructor, inspect_as, milestone_ms, number_of, plain_object, receiver_slot, slot,
-    to_text, type_error_arg, validate_function, validate_number, Getter, Method,
+    api, api_member, attach_slot, class, define_inspect, define_tag, getter, illegal_constructor,
+    inspect_as, method, milestone_ms, number_of, plain_object, receiver_slot, slot, to_text,
+    type_error_arg, validate_function, validate_number,
 };
+use crate::modules::event_target_shared_vm::{Attrs, Member, Method, MethodData, install_members};
 use crate::modules::js::{arg, call_method, get, is_nullish, is_undefined, put, Context, Outcome};
 use crate::modules::util_shared_vm::validate_object;
 use quench_runtime::{RootId, RootedError, Runtime};
@@ -168,22 +169,27 @@ const OBSERVER_FIELDS: [&str; 2] = ["callback", "kind"];
 const OBSERVE_SINGLE: f64 = 0.0;
 const OBSERVE_MULTIPLE: f64 = 1.0;
 
-const ENTRY_GETTERS: [Getter; 4] = [
-    (
+/// `PerformanceEntry.prototype`'s getters, each enumerable and reading its own field.
+const ENTRY_GETTERS: [Member; 4] = [
+    getter(
         "name",
         crate::host::shared_vm::marked_operation!("perfEntryName"),
+        MethodData::Plain,
     ),
-    (
+    getter(
         "entryType",
         crate::host::shared_vm::marked_operation!("perfEntryType"),
+        MethodData::Plain,
     ),
-    (
+    getter(
         "startTime",
         crate::host::shared_vm::marked_operation!("perfEntryStartTime"),
+        MethodData::Plain,
     ),
-    (
+    getter(
         "duration",
         crate::host::shared_vm::marked_operation!("perfEntryDuration"),
+        MethodData::Plain,
     ),
 ];
 /// `PerformanceResourceTiming.prototype`'s timing getters: (name, path in its timing info).
@@ -253,38 +259,40 @@ const TRANSFER_OVERHEAD: f64 = 300.0;
 const CACHE_LOCAL: &str = "local";
 const CACHE_VALIDATED: &str = "validated";
 
-const OBSERVER_METHODS: [Method; 3] = [
-    (
+/// `PerformanceObserver.prototype`'s methods, each enumerable.
+const OBSERVER_METHODS: [Member; 3] = [
+    method(
         "observe",
         crate::host::shared_vm::marked_operation!("perfObserverObserve"),
-        0.0,
+        0,
     ),
-    (
+    method(
         "disconnect",
         crate::host::shared_vm::marked_operation!("perfObserverDisconnect"),
-        0.0,
+        0,
     ),
-    (
+    method(
         "takeRecords",
         crate::host::shared_vm::marked_operation!("perfObserverTakeRecords"),
-        0.0,
+        0,
     ),
 ];
-const LIST_METHODS: [Method; 3] = [
-    (
+/// `PerformanceObserverEntryList.prototype`'s methods, each enumerable.
+const LIST_METHODS: [Member; 3] = [
+    method(
         "getEntries",
         crate::host::shared_vm::marked_operation!("perfListGetEntries"),
-        0.0,
+        0,
     ),
-    (
+    method(
         "getEntriesByType",
         crate::host::shared_vm::marked_operation!("perfListGetEntriesByType"),
-        1.0,
+        1,
     ),
-    (
+    method(
         "getEntriesByName",
         crate::host::shared_vm::marked_operation!("perfListGetEntriesByName"),
-        1.0,
+        1,
     ),
 ];
 

@@ -1,6 +1,7 @@
 //! `perf_hooks`' shared helpers: the group's shared data, private-slot and receiver checks,
 //! the errors, the class, method and getter definers, and the monotonic clock.
 use super::*;
+use crate::host::shared_vm::MarkedOperation;
 
 /// The group's shared data, building the module on first use.
 pub(in crate::modules) fn shared_api(c: &mut Context<'_>) -> Outcome {
@@ -102,41 +103,28 @@ pub(in crate::modules) fn number_of(c: &Context<'_>, value: RootId) -> Option<f6
     c.rooted_value(value).and_then(|value| value.as_number())
 }
 
-pub(in crate::modules) fn define_methods(
-    c: &mut Context<'_>,
-    holder: RootId,
-    methods: &[Method],
-    enumerable: bool,
-) -> Result<(), RootedError> {
-    for &(name, op, length) in methods {
-        let function = c.host_function_named(op.id(), name)?;
-        let length = c.number(length);
-        c.define_named_data_property_rooted(function, "length", length, false, false, true)?;
-        c.define_named_data_property_rooted(holder, name, function, true, enumerable, true)?;
-    }
-    Ok(())
+/// A method `name` of `length` parameters that runs `op`, as a member of a table.
+pub(in crate::modules) const fn method(
+    name: &'static str,
+    op: MarkedOperation,
+    length: u8,
+) -> Member {
+    Member::Method(Method::named(name, op, MethodData::Plain).with_length(length))
 }
 
-pub(in crate::modules) fn define_getter(
-    c: &mut Context<'_>,
-    holder: RootId,
-    name: &str,
-    op: crate::host::shared_vm::MarkedOperation,
-    data: RootId,
-    enumerable: bool,
-) -> Result<(), RootedError> {
-    let getter = c.host_function_named_with_data(op.id(), &format!("get {name}"), data)?;
-    let key = c.string_rooted(name);
-    let undefined = c.undefined();
-    let fields = DescriptorFields {
-        get: Some(getter),
-        set: Some(undefined),
-        enumerable: Some(enumerable),
-        configurable: Some(true),
-        ..DescriptorFields::default()
-    };
-    c.define_property_fields_rooted(holder, key, fields)?;
-    Ok(())
+/// A getter `name` that runs `op` with `data`, as a member of a table; it has no setter.
+pub(in crate::modules) const fn getter(
+    name: &'static str,
+    op: MarkedOperation,
+    data: MethodData,
+) -> Member {
+    Member::Accessor(Accessor {
+        key: Key::Name(name),
+        getter: op,
+        setter: None,
+        data,
+        naming: AccessorName::Keyed,
+    })
 }
 
 /// `[util.inspect.custom]`: operation `op` with the class's data.

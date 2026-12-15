@@ -1,11 +1,14 @@
 //! Installing the `Interface` class: its prototype members over the internal methods.
 
 use super::slot::Slot;
-use super::{slot, text};
+use super::slot;
 use crate::host::shared_vm::{MarkedOperation, marked_operation};
+use crate::modules::event_target_shared_vm::{
+    Accessor, AccessorName, Attrs, FunctionName, Key, Member, Method, MethodData, install_members,
+};
 use crate::modules::js::{Context, Outcome, node_state};
 use crate::modules::stream_shared_vm::{Class, inherit};
-use quench_runtime::{DescriptorFields, RootId, RootedError};
+use quench_runtime::{RootId, RootedError};
 
 /// The internal methods: their slot, operation and arity, in Node's class order.
 pub(super) const METHODS: [(Slot, MarkedOperation); 17] = [
@@ -55,148 +58,102 @@ pub(super) const LATE_METHODS: [(Slot, MarkedOperation); 2] = [
     (Slot::TtyWrite, marked_operation!("readlineTtyWrite")),
 ];
 
-pub(super) fn method(
-    c: &mut Context<'_>,
-    target: RootId,
-    key: RootId,
-    operation: quench_runtime::HostFunctionId,
-    name: &str,
-    enumerable: bool,
-) -> Result<(), RootedError> {
-    let function = c.host_function_named(operation, name)?;
-    c.define_data_property_rooted(target, key, function, true, enumerable, true)?;
-    Ok(())
+/// A method keyed by a symbol the interface holds at run time, named `name` exactly.
+fn keyed_method(key: RootId, name: &'static str, op: MarkedOperation) -> Member {
+    Member::Method(
+        Method::keyed(Key::Rooted(key), op, MethodData::Plain)
+            .with_function_name(FunctionName::Exact(name)),
+    )
 }
 
-pub(super) fn named_method(
+/// The internal methods `methods` name: each keyed by its slot's symbol and named
+/// `[description]`.
+fn slot_members(
     c: &mut Context<'_>,
-    target: RootId,
-    name: &str,
-    operation: quench_runtime::HostFunctionId,
-    enumerable: bool,
-) -> Result<(), RootedError> {
-    let key = text(c, name);
-    method(c, target, key, operation, name, enumerable)
+    methods: &[(Slot, MarkedOperation)],
+) -> Result<Vec<Member>, RootedError> {
+    methods
+        .iter()
+        .map(|&(which, op)| -> Result<Member, RootedError> {
+            let key = slot(c, which)?;
+            Ok(keyed_method(key, which.bracketed(), op))
+        })
+        .collect()
 }
 
-fn slot_method(
-    c: &mut Context<'_>,
-    target: RootId,
-    which: Slot,
-    operation: quench_runtime::HostFunctionId,
-) -> Result<(), RootedError> {
-    let key = slot(c, which)?;
-    let name = format!("[{}]", which.description());
-    method(c, target, key, operation, &name, false)
-}
-
-pub(super) fn accessor(
-    c: &mut Context<'_>,
-    target: RootId,
-    key: RootId,
-    getter: RootId,
-    setter: Option<RootId>,
-) -> Result<(), RootedError> {
-    let undefined = c.undefined();
-    let fields = DescriptorFields {
-        get: Some(getter),
-        set: Some(setter.unwrap_or(undefined)),
-        enumerable: Some(false),
-        configurable: Some(true),
-        ..DescriptorFields::default()
-    };
-    c.define_property_fields_rooted(target, key, fields)?;
-    Ok(())
-}
+/// `columns`: a hidden getter.
+const COLUMNS: [Member; 1] = [Member::Accessor(Accessor {
+    key: Key::Name("columns"),
+    getter: marked_operation!("readlineColumns"),
+    setter: None,
+    data: MethodData::Plain,
+    naming: AccessorName::Keyed,
+})];
 
 /// The prompt methods, which come before the internal methods in Node's class order.
-fn prompt_methods(c: &mut Context<'_>, prototype: RootId) -> Result<(), RootedError> {
-    for (name, operation) in [
-        (
-            "setPrompt",
-            crate::host::shared_vm::operation!("readlineSetPrompt"),
-        ),
-        (
-            "getPrompt",
-            crate::host::shared_vm::operation!("readlineGetPrompt"),
-        ),
-        (
-            "prompt",
-            crate::host::shared_vm::operation!("readlinePrompt"),
-        ),
-    ] {
-        named_method(c, prototype, name, operation, false)?;
-    }
-    Ok(())
-}
+const PROMPT_METHODS: [Member; 3] = [
+    Member::method(
+        "setPrompt",
+        marked_operation!("readlineSetPrompt"),
+        MethodData::Plain,
+    ),
+    Member::method(
+        "getPrompt",
+        marked_operation!("readlineGetPrompt"),
+        MethodData::Plain,
+    ),
+    Member::method("prompt", marked_operation!("readlinePrompt"), MethodData::Plain),
+];
 
 /// The methods after the internal ones and before the late internal methods.
-fn stream_methods(c: &mut Context<'_>, prototype: RootId) -> Result<(), RootedError> {
-    for (name, operation) in [
-        ("close", crate::host::shared_vm::operation!("readlineClose")),
-        ("pause", crate::host::shared_vm::operation!("readlinePause")),
-        (
-            "resume",
-            crate::host::shared_vm::operation!("readlineResume"),
-        ),
-        ("write", crate::host::shared_vm::operation!("readlineWrite")),
-        (
-            "clearLine",
-            crate::host::shared_vm::operation!("readlineClearCurrentLine"),
-        ),
-        (
-            "getCursorPos",
-            crate::host::shared_vm::operation!("readlineGetCursorPos"),
-        ),
-    ] {
-        named_method(c, prototype, name, operation, false)?;
-    }
-    Ok(())
+const STREAM_METHODS: [Member; 6] = [
+    Member::method("close", marked_operation!("readlineClose"), MethodData::Plain),
+    Member::method("pause", marked_operation!("readlinePause"), MethodData::Plain),
+    Member::method("resume", marked_operation!("readlineResume"), MethodData::Plain),
+    Member::method("write", marked_operation!("readlineWrite"), MethodData::Plain),
+    Member::method(
+        "clearLine",
+        marked_operation!("readlineClearCurrentLine"),
+        MethodData::Plain,
+    ),
+    Member::method(
+        "getCursorPos",
+        marked_operation!("readlineGetCursorPos"),
+        MethodData::Plain,
+    ),
+];
+
+/// The `Interface` members: `columns`, then the methods in Node's class order. All are hidden.
+fn install_interface_members(c: &mut Context<'_>, prototype: RootId) -> Result<(), RootedError> {
+    install_members(c, prototype, &COLUMNS, Attrs::HIDDEN, &[])?;
+    install_members(c, prototype, &PROMPT_METHODS, Attrs::HIDDEN, &[])?;
+    let methods = slot_members(c, &METHODS)?;
+    install_members(c, prototype, &methods, Attrs::HIDDEN, &[])?;
+    install_members(c, prototype, &STREAM_METHODS, Attrs::HIDDEN, &[])?;
+    let late = slot_members(c, &LATE_METHODS)?;
+    install_members(c, prototype, &late, Attrs::HIDDEN, &[])
 }
 
-/// The `Interface` members: `columns` and the methods, in Node's class order.
-fn install_members(c: &mut Context<'_>, prototype: RootId) -> Result<(), RootedError> {
-    let getter = c.host_function_named(
-        crate::host::shared_vm::operation!("readlineColumns"),
-        "get columns",
-    )?;
-    let key = text(c, "columns");
-    accessor(c, prototype, key, getter, None)?;
-    prompt_methods(c, prototype)?;
-    for (which, operation) in METHODS {
-        slot_method(c, prototype, which, operation.id())?;
-    }
-    stream_methods(c, prototype)?;
-    for (which, operation) in LATE_METHODS {
-        slot_method(c, prototype, which, operation.id())?;
-    }
-    Ok(())
-}
-
-/// The symbol-keyed members: `Symbol.asyncIterator` and `Symbol.dispose`.
+/// The symbol-keyed members: `Symbol.asyncIterator` (hidden) and `Symbol.dispose`.
 fn install_symbol_members(c: &mut Context<'_>, prototype: RootId) -> Result<(), RootedError> {
     let iterator = crate::modules::stream_shared_vm::intrinsic(c, |i| {
         i.slot(crate::modules::stream_shared_vm::Slot::AsyncIterator)
     })?;
-    method(
-        c,
-        prototype,
+    let members = [keyed_method(
         iterator,
-        crate::host::shared_vm::operation!("readlineAsyncIterator"),
         "[Symbol.asyncIterator]",
-        false,
-    )?;
+        marked_operation!("readlineAsyncIterator"),
+    )];
+    install_members(c, prototype, &members, Attrs::HIDDEN, &[])?;
     let dispose = crate::modules::stream_shared_vm::intrinsic(c, |i| {
         i.slot(crate::modules::stream_shared_vm::Slot::Dispose)
     })?;
-    method(
-        c,
-        prototype,
+    let members = [keyed_method(
         dispose,
-        crate::host::shared_vm::operation!("readlineDispose"),
         "[Symbol.dispose]",
-        true,
-    )
+        marked_operation!("readlineDispose"),
+    )];
+    install_members(c, prototype, &members, Attrs::ENUMERABLE, &[])
 }
 
 /// `internal/readline/interface`'s `Interface`, over `InterfaceConstructor`.
@@ -218,7 +175,7 @@ pub(super) fn base_interface(c: &mut Context<'_>) -> Outcome {
         "Interface",
     )?;
     let prototype = inherit(c, class, constructor)?;
-    install_members(c, prototype)?;
+    install_interface_members(c, prototype)?;
     install_symbol_members(c, prototype)?;
     let retained = c.retain(class)?;
     shared
