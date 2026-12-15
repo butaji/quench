@@ -100,12 +100,7 @@ impl Heap {
                     .is_none_or(|old| old.heap_index().is_none())
         );
         let class = class_of(value.to_bits());
-        if properties.tracks() {
-            let shape = data.exact_shape();
-            if shape == data.shape() && slot < properties.shape_length(shape) {
-                properties.note_slot_class(shape, slot, &class, Referent::Unseen);
-            }
-        }
+        note_tracked_slot_class(properties, data, slot, &class);
         data.note_value_write(extras, slot);
         let vector = data.properties(extras);
         if !vector.has_inline_property_storage() {
@@ -450,5 +445,21 @@ pub(super) fn direct_referent(records: &ObjectRecordSpace, value: Value) -> Refe
         }
     } else {
         Referent::Mixed
+    }
+}
+
+/// Notes the class a write stores at `slot` of `data` with, where the properties track their
+/// representations and `data`'s exact shape holds the slot.
+fn note_tracked_slot_class(
+    properties: &mut ValueArena,
+    data: &crate::heap::Object,
+    slot: usize,
+    class: &Proven<SlotClass>,
+) {
+    if properties.tracks() {
+        let shape = data.exact_shape();
+        if shape == data.shape() && slot < properties.shape_length(shape) {
+            properties.note_slot_class(shape, slot, class, Referent::Unseen);
+        }
     }
 }

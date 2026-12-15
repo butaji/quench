@@ -2,6 +2,9 @@
 #![allow(unused_imports)]
 use super::*;
 
+mod completed_values;
+use completed_values::*;
+
 /// The return of the record of form `LEAF` with `value` as one op, making no call
 /// (`call_return::step_return_one_op_of`), from the running plain frame's `window`. `None`,
 /// which changes nothing, for any other, which the past-op completion decides.
@@ -80,12 +83,7 @@ pub(super) fn return_from_in_lane<
     let then = resolution_then::<SETTLES>(vm, value)?;
     // The innermost read where it is: a header with its side record or a record (no spill: one-frame-one-call.md F4).
     let top = vm.lane_stack.top_frame()?;
-    let completion = top.completion();
-    if completion != Some(returning_completion(CROSSES, CONSTRUCTS, SETTLES))
-        || (CONSTRUCTS
-            && is_derived_construct(cx, &top)
-            && !derived_return_completes(cx, vm, value))
-    {
+    if !is_returning_hit::<CROSSES, CONSTRUCTS, SETTLES>(cx, vm, &top, value) {
         return None;
     }
     value = constructed_return::<CONSTRUCTS>(cx, vm, value);
@@ -94,6 +92,32 @@ pub(super) fn return_from_in_lane<
     if !INTO_BODY && quench_runtime::vm::engine_types::returns_from_frame_bits(destination) {
         return chain_return_fallback::<CROSSES, CONSTRUCTS, SETTLES>(cx, value);
     }
+    complete_return_in_lane::<CROSSES, SETTLES>(cx, top, value, then, destination)
+}
+
+/// Whether the innermost activation `top` is one this lane's return completes: its completion is the returning
+/// completion of the form, and a `new` of a derived constructor completes only with its own return.
+#[inline]
+fn is_returning_hit<const CROSSES: bool, const CONSTRUCTS: bool, const SETTLES: bool>(
+    cx: *mut LaneContext,
+    vm: &Vm,
+    top: &ActivationView,
+    value: Value,
+) -> bool {
+    top.completion() == Some(returning_completion(CROSSES, CONSTRUCTS, SETTLES))
+        && !(CONSTRUCTS && is_derived_construct(cx, top) && !derived_return_completes(cx, vm, value))
+}
+
+/// Pops `top` and delivers `value` into the caller's `destination` register, settling the promise of a settling
+/// return first where `SETTLES`.
+#[inline]
+fn complete_return_in_lane<const CROSSES: bool, const SETTLES: bool>(
+    cx: *mut LaneContext,
+    top: ActivationView,
+    mut value: Value,
+    then: Value,
+    destination: u16,
+) -> Option<(Registers, Ip)> {
     let (caller_registers, next) = pop_returning_frame::<CROSSES>(cx, top);
     if SETTLES {
         value = settle_promise_in_lane(cx, value, then, top.payload().settles());
@@ -322,138 +346,6 @@ fn complete_caller_chain(
 /// The `then` of the innermost activation, which its completion's exit makes first: the return of a JavaScript
 /// import's callee (`ToWasm`), a trap result that needs the general path, and a settling activation's resolution
 /// (`settled_then_in_lane`), which observes the value and returns it from the frame instead.
-#[inline]
-fn innermost_then(
-    cx: *mut LaneContext,
-    vm: &mut Vm,
-    ip: Ip,
-    top: &ActivationView,
-    completion: Option<Completion>,
-    value: Value,
-) -> Result<Value, Resumed> {
-    if completion == Some(Completion::ToWasm) {
-        return Err(lane_complete_to_wasm(cx, ip, value));
-    }
-    if is_derived_construct(cx, top) {
-        return Err(Resumed::Exit(frame_return(vm, ip, value)));
-    }
-    if proxy_traps::trap_result_needs_general_path(vm, top.payload(), value) {
-        return Err(Resumed::Exit(frame_return(vm, ip, value)));
-    }
-    if completion != Some(Completion::SettlesPromise) {
-        return Ok(Value::UNDEFINED);
-    }
-    match settled_then_in_lane(vm, value) {
-        Some(then) => Ok(then),
-        None => Err(Resumed::Exit(frame_return(vm, ip, value))),
-    }
-}
-
-/// The value a popped frame hands its caller (`Ok`), or the resumption that ends the run instead (`Err`).
-#[inline]
-fn frame_result(
-    cx: *mut LaneContext,
-    vm: &mut Vm,
-    frame: &ActivationView,
-    this: Value,
-    caller_memory: MemoryView,
-    value: Value,
-    then: Value,
-) -> Result<Value, Resumed> {
-    let Some(completion) = frame.completion() else {
-        return Ok(export_frame_value(cx, vm, frame, value));
-    };
-    if let Some(ended) = native_completion_resumption(cx, frame, completion, caller_memory, value) {
-        return Err(ended);
-    }
-    Ok(completed_frame_value(
-        cx, vm, frame, completion, this, value, then,
-    ))
-}
-
-/// The resumption a native's completion ends the run with (a callback's end, an array step, a generator's return, a
-/// request's), whatever the native's own call record is. `None` for any other completion.
-#[inline]
-fn native_completion_resumption(
-    cx: *mut LaneContext,
-    frame: &ActivationView,
-    completion: Completion,
-    caller_memory: MemoryView,
-    value: Value,
-) -> Option<Resumed> {
-    if let Some(ended) = body_calls::ends_run(cx, frame, completion, value) {
-        return Some(ended);
-    }
-    if completion == Completion::ArrayStep {
-        return Some(step_array_iteration_in_lane(cx, frame, value));
-    }
-    if completion.is_generator() {
-        return Some(generator_returned_in_lane(cx, frame, caller_memory, value));
-    }
-    if completion == Completion::AsyncRequest {
-        return Some(async_requests::request_returned_in_lane(
-            cx,
-            frame,
-            caller_memory,
-            value,
-        ));
-    }
-    None
-}
-
-/// The value a script frame's completion hands its caller: the caller's program entered where it differs, the
-/// completed value, and a settling call's resolution.
-#[inline]
-fn completed_frame_value(
-    cx: *mut LaneContext,
-    vm: &mut Vm,
-    frame: &ActivationView,
-    completion: Completion,
-    this: Value,
-    mut value: Value,
-    then: Value,
-) -> Value {
-    // [[Construct]] of an ordinary constructor yields its returned object, otherwise the receiver it allocated. A
-    // trap of another program (`AccessorCall::trap_target`) completes as a trap and leaves its program the same way.
-    if completion.crosses() || frame.caller_program() != unsafe { (*cx).program } {
-        enter_program_in_lane(cx, frame.caller_program());
-    }
-    value = setters::completed_value(vm, frame, completion, this, value);
-    if completion == Completion::Forwarder {
-        value = Value::from_bits(
-            quench_runtime::staged::call_construct::concrete_forwarder_value(
-                value.to_bits(),
-                this.to_bits(),
-            ),
-        );
-    }
-    if completion == Completion::SettlesPromise {
-        value = settle_promise_in_lane(cx, value, then, frame.payload().settles());
-    }
-    value
-}
-
-/// The value a frame without a completion hands its caller: the export's result, which its caller's program runs
-/// again as the run's JavaScript (`export_result`), else the value as it is.
-#[inline]
-fn export_frame_value(
-    cx: *mut LaneContext,
-    vm: &mut Vm,
-    frame: &ActivationView,
-    value: Value,
-) -> Value {
-    let Some(result) = frame.export_result() else {
-        return value;
-    };
-    enter_program_in_lane(cx, frame.caller_program());
-    unsafe {
-        (*cx).inline_calls = false;
-        set_hosts_script_calls_in_lane(cx, true);
-        (*cx).instance = Value::DELETED;
-    }
-    vm.wasm_export_result(value, result)
-}
-
 /// The return of a JavaScript import's callee (`Completion::ToWasm`) (`step_import_return_of`).
 #[inline(never)]
 pub(super) fn lane_complete_to_wasm(cx: *mut LaneContext, ip: Ip, value: Value) -> Resumed {

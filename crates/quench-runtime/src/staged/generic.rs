@@ -171,7 +171,7 @@ fn unary_step<S: NumericStage, F: ArithFrame<S>>(
 
 /// First try equality in the stored representation, then the frame's general operator.
 #[inline(always)]
-fn binary_row<S: NumericStage, F: ArithFrame<S>>(
+pub(super) fn binary_row<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     fields: BinaryFields,
@@ -242,16 +242,6 @@ fn string_part_guard<S: NumericStage, F: ArithFrame<S>>(
     let itself = stage.either(primitive, string);
     let miss = frame.miss();
     stage.guard(itself, miss)
-}
-
-/// `step_of` for any operation.
-#[inline(always)]
-pub(super) fn step<S: NumericStage + ArenaStage, F: ArithFrame<S> + HostStepFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    operation: Operation<S::Word, S::Proof>,
-) -> Step<S::Word, F::Control> {
-    step_of::<super::op_kind::Any_, S, F>(stage, frame, operation)
 }
 
 /// `undefined` into `destination`.

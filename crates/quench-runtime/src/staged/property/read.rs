@@ -4,21 +4,24 @@
 
 use super::super::ic::{self, IcOp, Reached};
 use super::super::object::{Form, object_record_at};
-use super::super::{CallKind, Shaped, entry, value};
+use super::super::{CallKind, Shaped, value};
 use super::callout::callout_read;
-use super::owned::{guard_receiver_shape, own_slot, run_owned};
+use super::owned::{own_slot, run_owned};
 use super::{
-    Arm, EntryLookup, FieldPlan, OwnRead, Owner, PlanSource, PropertyFrame, PrototypeProof, ReadPlan,
+    Arm, EntryLookup, FieldPlan, OwnRead, Owner, PlanSource, PropertyFrame, ReadPlan,
     read_with,
 };
 use crate::bytecode::{FieldBase, FieldLookup};
 use crate::staged::ArenaStage;
 use crate::typed_ir::Rep;
-use quench_edge::ShapeId;
 
 #[path = "read/chains.rs"]
 mod chains;
 use chains::chain;
+
+#[path = "read/inherited.rs"]
+mod inherited;
+pub(crate) use inherited::inherited;
 
 #[cfg(all(test, not(stencil_build)))]
 #[path = "read/tests.rs"]
@@ -157,17 +160,7 @@ fn record_read_other<S: ArenaStage, F: PropertyFrame<S>>(
         FieldPlan::Hinted { ops, entry } => {
             hinted_read(stage, frame, (owner, readable), object, ops, entry, miss)
         }
-        FieldPlan::Entry(_)
-        | FieldPlan::Arms(_)
-        | FieldPlan::Readable(_)
-        | FieldPlan::Probed { .. }
-        | FieldPlan::Chain(_)
-        | FieldPlan::Known
-        | FieldPlan::Host { .. }
-        | FieldPlan::Geometry { .. }
-        | FieldPlan::Length
-        | FieldPlan::Private { .. }
-        | FieldPlan::Sealed(_) => None,
+        _ => None,
     }
 }
 
@@ -306,57 +299,6 @@ fn hinted_read<S: ArenaStage, F: PropertyFrame<S>>(
         #[inline(always)]
         |stage, frame, miss| ops_read(stage, frame, (owner, readable), object, ops, miss),
     )
-}
-
-/// A prototype-held read (`FieldPlan::Inherited`) of `owner`'s `object`: the receiver's exact
-/// shape and the holder its proof names, then the constant the holder held.
-#[inline(always)]
-pub(crate) fn inherited<S: ArenaStage, F: PropertyFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    (owner, readable): (Owner, bool),
-    object: S::Word,
-    (shape, constants, proof): (ShapeId, &[(u32, u64)], PrototypeProof),
-    miss: S::Miss,
-) -> Option<S::Word> {
-    stage.heap_read();
-    let at = frame.receiver_record(stage, owner, object, readable, miss)?;
-    match proof {
-        PrototypeProof::Watched { holder } => {
-            let shaped = guard_receiver_shape(stage, frame, (owner, !readable), &at, shape, miss)?;
-            frame.hold_prototype(stage, holder, miss)?;
-            let at = Reached {
-                shaped: Some(shaped),
-                ..Reached::bare(at.record)
-            };
-            ic::run(stage, &[IcOp::PrototypeConstants(constants)], at, miss)
-        }
-        PrototypeProof::Linked { expected_link } => {
-            linked_constant(stage, &at, (shape, expected_link), constants, miss)
-        }
-    }
-}
-
-/// The constant of a `Linked` inherited read: the receiver's prototype link must still be
-/// `expected_link` (checked on each read), and `constants` holds one value.
-#[inline(always)]
-fn linked_constant<S: ArenaStage>(
-    stage: &mut S,
-    at: &Reached<S::Word, S::Cond>,
-    (shape, expected_link): (ShapeId, u32),
-    constants: &[(u32, u64)],
-    miss: S::Miss,
-) -> Option<S::Word> {
-    let &[(_, value)] = constants else {
-        return None;
-    };
-    entry::shape_link_matches(
-        stage,
-        at.record,
-        (u64::from(shape.raw()), u64::from(expected_link)),
-        miss,
-    )
-    .map(|linked| entry::held_constant(stage, linked, value))
 }
 
 /// One own hop of a nested read: `object`'s record, under `guard`, its `slot` in `form`.

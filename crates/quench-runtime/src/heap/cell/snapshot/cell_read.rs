@@ -20,28 +20,42 @@ impl Cell {
             tag::WEAK_MAP => read_weak_map(reader),
             tag::WEAK_SET => read_weak_set(reader),
             tag::WEAK_REF => read_weak_ref(reader),
-            tag::FINALIZATION_REGISTRY => read_finalization_registry(reader),
-            tag::SHADOW_REALM => read_shadow_realm(reader),
-            tag::PROXY => read_proxy(reader),
-            tag::BINDING_REFERENCE => read_binding_reference(reader),
-            tag::JS_TAG => Ok(crate::vm::js_tag_cell(read_boxed_object(reader)?)),
-            tag::BIGINT => Ok(Cell::bigint(num_bigint::BigInt::from_signed_bytes_le(
-                reader.bytes()?,
-            ))),
-            tag::EXACT_INT64 => Ok(Cell::ExactInt64(reader.u64()? as i64)),
-            tag::DATE => read_date(reader),
-            tag::REGEXP => read_regexp(reader),
-            tag::ERROR => Ok(Cell::Error(reader.string()?)),
-            tag::PROMISE_RESOLVING_STATE => Ok(Cell::PromiseResolvingState {
-                promise: reader.value()?,
-                already_resolved: reader.bool()?,
-            }),
-            tag::ACCESSOR_PAIR => Ok(Cell::AccessorPair {
-                getter: reader.value()?,
-                setter: reader.value()?,
-            }),
-            _ => Err(SnapshotError("invalid snapshot cell".into())),
+            kind => read_object_cell(reader, kind),
         }
+    }
+}
+
+/// The object-backed cells that follow the buffer and collection cells.
+fn read_object_cell(reader: &mut Reader<'_>, kind: u8) -> SnapshotResult<Cell> {
+    match kind {
+        tag::FINALIZATION_REGISTRY => read_finalization_registry(reader),
+        tag::SHADOW_REALM => read_shadow_realm(reader),
+        tag::PROXY => read_proxy(reader),
+        tag::BINDING_REFERENCE => read_binding_reference(reader),
+        tag::JS_TAG => Ok(crate::vm::js_tag_cell(read_boxed_object(reader)?)),
+        tag::DATE => read_date(reader),
+        tag::REGEXP => read_regexp(reader),
+        kind => read_value_cell(reader, kind),
+    }
+}
+
+/// The value cells: bigints, integers, errors, promise and accessor state.
+fn read_value_cell(reader: &mut Reader<'_>, kind: u8) -> SnapshotResult<Cell> {
+    match kind {
+        tag::BIGINT => Ok(Cell::bigint(num_bigint::BigInt::from_signed_bytes_le(
+            reader.bytes()?,
+        ))),
+        tag::EXACT_INT64 => Ok(Cell::ExactInt64(reader.u64()? as i64)),
+        tag::ERROR => Ok(Cell::Error(reader.string()?)),
+        tag::PROMISE_RESOLVING_STATE => Ok(Cell::PromiseResolvingState {
+            promise: reader.value()?,
+            already_resolved: reader.bool()?,
+        }),
+        tag::ACCESSOR_PAIR => Ok(Cell::AccessorPair {
+            getter: reader.value()?,
+            setter: reader.value()?,
+        }),
+        _ => Err(SnapshotError("invalid snapshot cell".into())),
     }
 }
 

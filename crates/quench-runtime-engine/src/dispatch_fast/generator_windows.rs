@@ -116,7 +116,8 @@ pub(crate) fn resume_called_generator(
     i: &LaneInstruction,
     native: Native,
 ) -> Option<Resumed> {
-    let (method, generator) = (r.get(Register::from_raw(i.b)), r.get(Register::from_raw(i.c)));
+    let method = r.get(Register::from_raw(i.b));
+    let generator = r.get(Register::from_raw(i.c));
     if native != Native::GeneratorNext
         || !quench_runtime::staged::call_iteration::resumes_at_site(Register::from_raw(i.a))
         || !unsafe { hosts_script_calls_in_lane(cx) }

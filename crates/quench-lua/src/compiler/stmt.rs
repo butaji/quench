@@ -147,7 +147,7 @@ impl Compiler {
         let regs = self.alloc_storage_eval_regs(&storages);
         if let Some(length) = super::tables::initial_extent(names, values, next) {
             self.emit_table_storage(regs[0], length);
-        } else {
+        } else if !self.init_register_record(&regs, values) {
             self.eval_rhs_adjusted_into(&regs, values);
         }
         for (idx, ((name, attr), &storage)) in names.iter().zip(&storages).enumerate() {

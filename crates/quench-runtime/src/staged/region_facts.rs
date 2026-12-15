@@ -16,7 +16,7 @@
 //! not take it does not: the two solves of one engine, not two analyses.
 
 use super::DecodeContext;
-use super::abstract_flow::Body;
+use super::abstract_flow::{Body, Open};
 use super::int32_facts::{Demand, Int32Facts};
 use super::abstract_frame::{AbstractFrame, Slot};
 use super::abstract_stage::Abstract;
@@ -60,23 +60,12 @@ impl RegionFacts {
         demand: Demand,
     ) -> (Self, PlacementColumns) {
         let body = Body::new(function, context, decoded.into());
-        let solve = |speculate| {
-            let entry = AbstractFrame::entry(function, Slot::ANY);
-            let mut stage = Abstract::open(speculate);
-            let (open, solved) = body.solve_open(&mut stage, context, (index, entry), demand);
-            let columns = if !open.speculated && !function.kind.is_async() && !function.kind.is_generator() {
-                PlacementColumns::for_interpreter(&stage, &[Some(solved)])
-            } else {
-                Default::default()
-            };
-            (open, columns)
-        };
         let operand_kinds = readers::registry(|registry| registry.generation(OPERAND_KINDS));
-        let (assumed, columns) = solve(speculate);
+        let (assumed, columns) = solve_once(&body, (function, index), context, demand, speculate);
         if !assumed.speculated {
             return (Self { proved: assumed.int32, assumed: None }, columns);
         }
-        let (proved, columns) = solve(false);
+        let (proved, columns) = solve_once(&body, (function, index), context, demand, false);
         let region = Self {
             proved: proved.int32,
             assumed: Some((assumed.int32, operand_kinds)),
@@ -160,4 +149,25 @@ mod tests {
             assert_eq!(region.speculative_registers(&allowed).unwrap(), expected);
         }
     }
+}
+
+/// One solve of `function`'s body from its entry at `index`, under `speculate`, with the placement
+/// columns it leaves for a plain function (the interpreter's).
+#[cfg_attr(stencil_build, inline(always))]
+fn solve_once(
+    body: &Body<'_>,
+    (function, index): (&Function, u32),
+    context: DecodeContext<'_>,
+    demand: Demand,
+    speculate: bool,
+) -> (Open, PlacementColumns) {
+    let entry = AbstractFrame::entry(function, Slot::ANY);
+    let mut stage = Abstract::open(speculate);
+    let (open, solved) = body.solve_open(&mut stage, context, (index, entry), demand);
+    let columns = if !open.speculated && !function.kind.is_async() && !function.kind.is_generator() {
+        PlacementColumns::for_interpreter(&stage, &[Some(solved)])
+    } else {
+        Default::default()
+    };
+    (open, columns)
 }

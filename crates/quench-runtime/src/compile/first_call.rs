@@ -14,7 +14,9 @@ use crate::bytecode::{RETURN_OP, Traits, the_op};
 use oxc_ast_visit::Visit;
 use program_shape::ParsedProgramShape;
 mod append;
+mod stub_options;
 mod stub_strictness;
+use stub_options::first_call_options;
 use stub_strictness::arrow_forwarding_stub_strict;
 mod room;
 mod template;
@@ -365,14 +367,7 @@ impl Compiler<'_> {
                 FunctionBody::Statements(&[]),
                 &context.scopes,
                 Some(context.parent),
-                FunctionOptions {
-                    source_span,
-                    rest_override: true,
-                    implicit_body: Some(ImplicitBody::FirstCallStub),
-                    kind: FunctionKind::Ordinary(Body::Plain),
-                    strictness: Strictness::of(strict),
-                    ..FunctionOptions::default()
-                },
+                first_call_options(source_span, strict),
             )
         });
         self.set_stub_length(id, &function.params);

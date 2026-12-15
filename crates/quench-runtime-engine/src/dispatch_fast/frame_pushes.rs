@@ -15,17 +15,6 @@ impl Vm {
         unsafe { &*code }
     }
 
-    /// The caller's program for a materialized activation, from the executing program the frame runs in.
-    fn caller_program_of(
-        &mut self,
-        executing_program: *mut quench_runtime::vm::dispatch_frame::ExecutingProgram,
-        activation: &Activation,
-        program: ProgramId,
-    ) -> Option<quench_runtime::vm::dispatch_frame::SavedProgram> {
-        // SAFETY: the executing program outlives the lane run, as the frame's caller holds it.
-        unsafe { self.activation_caller_program(executing_program, activation, program) }
-    }
-
     /// The program a materialized activation's caller ran in, set aside when the activation runs another
     /// program (`SavedProgram`), with the executing program taking the activation's.
     unsafe fn activation_caller_program(

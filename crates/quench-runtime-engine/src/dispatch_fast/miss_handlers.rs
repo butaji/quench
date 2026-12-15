@@ -1,6 +1,7 @@
 //! Miss handlers of the lane: the slow path a record takes when its fast form does not hold.
 
 use super::*;
+use quench_runtime::vm::OwnConstantProbe;
 
 miss_projection! { @view
     /// Not a lane instruction: the general path executes it.
@@ -201,26 +202,44 @@ fn own_hint_resumed<const THIS: bool>(cx: *mut LaneContext, r: Registers, ip: Ip
     general_step(cx, r, ip, Carried::script_in(cx, view))
 }
 
+/// The own-constant probe of a read that is not a `this` (`own_refresh_resumed`): a probe that finds an ordinary
+/// read leaves it to the caller (`None`); any other constant requickens the site and takes the read's value.
+fn own_constant_resumed(
+    cx: *mut LaneContext,
+    r: Registers,
+    ip: Ip,
+    i: &LaneInstruction,
+    view: Carried,
+    id: u32,
+    value: Value,
+) -> Option<Resumed> {
+    let vm = unsafe { vm(cx) };
+    let probe = vm.probe_own_constant(i.c, quench_runtime::bytecode::Atom::from_raw(i.imm()), id, value, NO_CALL_LINK);
+    if matches!(probe, OwnConstantProbe::Ordinary) {
+        return None;
+    }
+    if let Some((index, proof)) = crate::dispatch_fast::proof::sites::prove_own_constant(probe) {
+        if let Some(dependency) = vm.own_constant_dependency(index) {
+            set_target_hint(cx, ip, quench_edge::ShapeId::from_raw(OWN_CONSTANT_HINT), index, dependency);
+        }
+        requicken(cx, ip, lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, OWN_CONSTANT_REGISTER, false), crate::dispatch_fast::rewrite::Why::quicken(proof));
+    }
+    r.set(Register::from_raw(i.a), value);
+    Some(Resumed::At(r, following(ip), Carried::script_in(cx, view)))
+}
+
 /// The own-field row past its hit (`row_get_field_own_refresh`): the probe's own constant row, the general
 /// row for a receiver with no object record, or the hint the hit proves.
 fn own_refresh_resumed<const THIS: bool>(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction, view: Carried, hit: (Value, u32, Value)) -> Resumed {
     let (object, id, value) = hit;
-    let vm = unsafe { vm(cx) };
     // The own hit already produced the value. The probe selects only the next row.
-    if !THIS && !holds_loop_site(ip) {
-        use quench_runtime::vm::OwnConstantProbe;
-        let probe = vm.probe_own_constant(i.c, quench_runtime::bytecode::Atom::from_raw(i.imm()), id, value, NO_CALL_LINK);
-        if !matches!(probe, OwnConstantProbe::Ordinary) {
-            if let Some((index, proof)) = crate::dispatch_fast::proof::sites::prove_own_constant(probe) {
-                if let Some(dependency) = vm.own_constant_dependency(index) {
-                    set_target_hint(cx, ip, quench_edge::ShapeId::from_raw(OWN_CONSTANT_HINT), index, dependency);
-                }
-                requicken(cx, ip, lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, OWN_CONSTANT_REGISTER, false), crate::dispatch_fast::rewrite::Why::quicken(proof));
-            }
-            r.set(Register::from_raw(i.a), value);
-            return Resumed::At(r, following(ip), Carried::script_in(cx, view));
-        }
+    if !THIS
+        && !holds_loop_site(ip)
+        && let Some(resumed) = own_constant_resumed(cx, r, ip, i, view, id, value)
+    {
+        return resumed;
     }
+    let vm = unsafe { vm(cx) };
     if vm.heap_reads().record_object_value(object).is_none() {
         let general = if THIS {
             lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, GENERAL_THIS, false)

@@ -296,17 +296,24 @@ pub(crate) fn next(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootI
         settle(c, promise, value, false)?;
         return Ok(promise);
     }
+    wait_for_tick(c, state, promise)?;
+    Ok(promise)
+}
+
+/// `next()` past the counted ticks: the interval ends where its signal aborted, else the call waits
+/// for the next tick as the oldest waiter.
+fn wait_for_tick(c: &mut Context<'_>, state: RootId, promise: RootId) -> Result<(), RootedError> {
     let signal = get(c, state, SIGNAL)?;
     if !is_undefined(c, signal) && aborted(c, signal)? {
         finish(c, state)?;
         let error = abort_error(c, ABORTED, AbortLayout::NameCode, Some(Cause::EnumerableReason(signal)), None)?;
         c.reject_promise_rooted(promise, error)?;
-        return Ok(promise);
+        return Ok(());
     }
     let waiters = get(c, state, WAITERS)?;
     let push = get(c, waiters, "push")?;
     c.call_rooted(push, waiters, &[promise])?;
-    Ok(promise)
+    Ok(())
 }
 
 /// The interval's callback: the oldest waiting `next()` receives the value, or the tick is

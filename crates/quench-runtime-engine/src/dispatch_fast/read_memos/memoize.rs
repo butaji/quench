@@ -192,6 +192,19 @@ pub(super) fn memoize_read_in_lane(
     if !hold_baked_rests(vm, &read, arguments, this, view, pc) {
         return;
     }
+    hold_read_memo(cx, vm, site, target, view, read);
+}
+
+/// Holds `read` as the memo of `site` for the call `target` made in `view`, and installs the site's
+/// handler for the memo's form.
+fn hold_read_memo(
+    cx: *mut LaneContext,
+    vm: &mut Vm,
+    site: Ip,
+    target: &ScriptCallTarget,
+    view: &quench_runtime::vm::engine_types::LaneView,
+    read: MemoRead,
+) {
     let handler = script_call_memo_handler(read.shape());
     let memo = ReadMemo {
         site,

@@ -133,18 +133,27 @@ impl ProgramStore {
                 &mut tally.wasm_tiers,
                 &mut tally.wasm_baselines,
             );
-            if let Some(code) = entry.residual.if_decoded()
-                && let key = Rc::as_ptr(code) as usize
-                && self.shared_ids.get(&key).copied() == ProgramId::from_index(index)
-            {
-                self.shared_ids.remove(&key);
-            }
+            Self::forget_shared_id(&mut self.shared_ids, entry, index);
             crate::code_dependencies::retire(crate::code_dependencies::space::ROOT_CONSTANT, index as u32);
             *slot = None;
             self.context_epoch += 1;
             tally.reclaimed.extend(ProgramId::from_index(index));
         }
         tally
+    }
+
+    /// Forgets the shared-code key of the dropped program `index`, where `shared_ids` names that program for it.
+    fn forget_shared_id(
+        shared_ids: &mut FxHashMap<usize, ProgramId>,
+        entry: &ProgramEntry,
+        index: usize,
+    ) {
+        if let Some(code) = entry.residual.if_decoded()
+            && let key = Rc::as_ptr(code) as usize
+            && shared_ids.get(&key).copied() == ProgramId::from_index(index)
+        {
+            shared_ids.remove(&key);
+        }
     }
 
     pub(crate) fn reset(&mut self, main: Rc<ResidualProgram>) -> ProgramId {

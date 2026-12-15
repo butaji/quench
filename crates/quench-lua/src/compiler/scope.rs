@@ -438,7 +438,7 @@ pub(super) fn resolve_var(
     VarLookup::EnvCapture { depth, slot, atom }
 }
 
-fn find_in_fn(state: &mut FnState, name: &str, mark_captured: bool) -> Option<(VarStorage, bool)> {
+pub(super) fn find_in_fn(state: &mut FnState, name: &str, mark_captured: bool) -> Option<(VarStorage, bool)> {
     for scope in state.scopes.iter_mut().rev() {
         for var in scope.vars.iter_mut().rev() {
             if var.name == name {

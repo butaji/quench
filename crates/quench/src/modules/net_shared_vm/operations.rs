@@ -149,7 +149,7 @@ fn queue_write_callback(
     callback: RootId,
 ) -> Result<(), RootedError> {
     let state = node_state(context);
-    if !state.borrow().net.sockets.contains_key(&id) {
+    if !state.borrow().net.sockets.contains_key(id) {
         return Err(RootedError::host("socket is closed"));
     }
     let callback = context.retain(callback)?;
@@ -157,7 +157,7 @@ fn queue_write_callback(
         .borrow_mut()
         .net
         .sockets
-        .get_mut(&id)
+        .get_mut(id)
         .expect("checked live socket")
         .write_callbacks
         .push_back(callback);
@@ -322,7 +322,7 @@ pub(crate) fn set_encoding_operation(
         .copied()
         .map(|value| context.to_string(value))
         .transpose()?;
-    if let Some(socket) = node_state(context).borrow_mut().net.sockets.get_mut(&id) {
+    if let Some(socket) = node_state(context).borrow_mut().net.sockets.get_mut(id) {
         socket.encoding = encoding;
     }
     Ok(context.undefined())

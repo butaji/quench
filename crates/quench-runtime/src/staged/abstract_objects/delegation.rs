@@ -63,8 +63,12 @@ impl Abstract {
     /// their own declarations even when represented by an empty record.
     pub(in crate::staged) fn typed_table(&self, site: Site) -> bool {
         let (position, allocation) = self.sites[site as usize];
+        matches!(position, Position::Allocation(..)) && self.table_literal(allocation)
+    }
+
+    /// All table forms share the allocation identity of their constructing summary.
+    pub(super) fn table_literal(&self, allocation: Allocation) -> bool {
         self.typed_keys()
-            && matches!(position, Position::Allocation(..))
             && matches!(
                 allocation,
                 Allocation::Empty

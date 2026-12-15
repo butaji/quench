@@ -6,8 +6,8 @@
 //! can add a field offset to an id or reach a table base around its family: reading an id as a
 //! pointer does not compile.
 
-use super::{Stage, Table};
-use super::super::region::Access;
+use super::super::{Stage, Table};
+use super::super::super::region::Access;
 use std::marker::PhantomData;
 
 /// The proof that a table base is read by `Id::resolve`: `Stage::table`'s second argument, which
@@ -33,7 +33,7 @@ pub trait ArenaStage: Stage {
     where
         Self: Sized,
     {
-        super::super::object::walk_prototypes(self, object, target, max_depth)
+        super::super::super::object::walk_prototypes(self, object, target, max_depth)
     }
     /// The base of `table`. Only `Id::resolve` calls it: `Resolve` is its proof, which no other
     /// code can make, so a table base is reached through a family's id and nowhere else.

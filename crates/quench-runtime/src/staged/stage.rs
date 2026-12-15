@@ -4,29 +4,10 @@
 
 use quench_edge::ShapeId;
 
-#[path = "stage/arena.rs"]
-mod arena;
-#[path = "stage/cells.rs"]
-mod cells;
-#[path = "stage/table.rs"]
-mod table;
-#[path = "stage/window.rs"]
-mod window;
-#[path = "stage/words.rs"]
-mod words;
-#[path = "stage/kinds.rs"]
-mod kinds;
-
-pub use kinds::{AllocKind, CallKind};
-
-pub use words::{StagedRecordSpace, run_words_loop, word_bytes, word_offset};
-pub(in crate::staged) use words::choose_decided;
-
-pub use arena::{ArenaStage, Family, Id, IdField, Resolve, family_base};
-pub(crate) use arena::{id_of_bits, id_of_index, load_id};
-pub use cells::{LoadCell, StoreCell};
-pub use table::{ImageWord, Table};
-pub use window::{Passed, fill_by_rows};
+#[path = "stage/parts.rs"]
+mod parts;
+pub use parts::*;
+use parts::words;
 
 use super::machine::Machine;
 use super::region::Access;

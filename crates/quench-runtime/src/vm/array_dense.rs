@@ -111,11 +111,10 @@ impl Vm {
             if !elements.holds_only_int32(&self.heap.element_arena) && values.iter().any(|value| value.is_deleted()) {
                 return None;
             }
-            let (base, len) = (values.as_ptr(), values.len());
             // SAFETY: `source`'s backing is its own allocation or a nursery run behind the
             // cursor; making the new array's run bumps the cursor past it and frees, moves and
             // writes nothing of it, and no collection runs before the copy ends.
-            let part = unsafe { std::slice::from_raw_parts(base, len) };
+            let part = unsafe { std::slice::from_raw_parts(values.as_ptr(), values.len()) };
             return Some(
                 self.heap
                     .alloc_literal_array_from_parts(self.proto.array, &[part]),

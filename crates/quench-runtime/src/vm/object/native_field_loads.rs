@@ -263,7 +263,7 @@ impl Vm {
             storage_len,
             storage: None,
             ty: observed.ty(),
-            slot_layout: if holder.is_none() { observed.layout() } else { None },
+            slot_layout: holder.is_none().then(|| observed.layout()).flatten(),
             inherited: holder.and_then(|holder| self.inherited_constant(holder, slot)),
             function_shape: false,
             formed: layout.filter(|_| holder.is_none()).map(LayoutId::raw),

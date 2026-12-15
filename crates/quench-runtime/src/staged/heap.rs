@@ -41,16 +41,6 @@ pub(super) fn heap_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: Num
     }
 }
 
-/// `heap_step_of` for any operation.
-#[inline(always)]
-pub(super) fn heap_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    operation: Operation<S::Word, S::Proof>,
-) -> Step<S::Word, F::Control> {
-    heap_step_of::<op_kind::Any_, S, F>(stage, frame, operation)
-}
-
 /// The step of an operation whose frame answer defined `word`; a declined answer leaves the row.
 #[inline(always)]
 fn defined_step<W, C>(word: W, done: Option<()>) -> Step<W, C> {
@@ -67,18 +57,22 @@ fn allocation_step_of<KIND: KindGroup, S: Stage, F: AllocationFrame<S>>(
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
-    let value = match admitted::<KIND, Allocate_, _, _>(operation) {
-        Some(AllocateFields {
-            destination,
-            allocation,
-            proof,
-        }) => {
-            stage.allocate(AllocKind::Record);
-            frame.allocate_value(stage, destination, allocation, proof)
-        }
-        None => None,
-    };
-    match value {
+    match admitted::<KIND, Allocate_, _, _>(operation) {
+        Some(fields) => allocation_row(stage, frame, fields),
+        None => Step::Unresolved,
+    }
+}
+
+/// Run a decoded allocation, consuming its proof once.
+#[inline(always)]
+pub(super) fn allocation_row<S: Stage, F: AllocationFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    fields: AllocateFields<S::Proof>,
+) -> Step<S::Word, F::Control> {
+    let AllocateFields { destination, allocation, proof } = fields;
+    stage.allocate(AllocKind::Record);
+    match frame.allocate_value(stage, destination, allocation, proof) {
         Some(value) => Step::Value(value),
         None => Step::Unresolved,
     }

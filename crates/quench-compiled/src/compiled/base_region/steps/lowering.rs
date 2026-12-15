@@ -340,20 +340,12 @@ fn own_arm(step: Step, heap: Heap) -> bool {
     matches!(step, Step::Fast(fast) | Step::Guard(fast) if fast == heap)
 }
 
-/// The row of an instruction that is no `Nop`: its lowering step, and the operands, result and words the step
-/// takes.
-fn lowered_row(
-    pc: u32,
+/// The registers a step's row reads: its left operand and base (`fast_operands`), and a fast binary's right operand.
+fn step_operands(
     instruction: WideInstruction,
-    denoted: &Denoted,
+    step: Step,
     known: Known,
-    (helpers, polls): (LaneHelpers, bool),
-) -> Decoded {
-    let step = lowering_step(pc, instruction, denoted, known, (helpers, polls));
-    let helped = step.runs_helper();
-    let mut written = instruction.written_registers().filter(|_| helped);
-    let target = (helped && instruction.op().control_flow_layout().jumps())
-        .then(|| instruction.jump_target());
+) -> (Option<Source>, Option<Register>, Option<Source>) {
     let (read, base) = match step {
         Step::Fast(fast) | Step::Guard(fast) => fast_operands(instruction, fast),
         Step::Helper
@@ -379,6 +371,24 @@ fn lowered_row(
         | Step::Catch
         | Step::Switch => None,
     };
+    (read, base, right)
+}
+
+/// The row of an instruction that is no `Nop`: its lowering step, and the operands, result and words the step
+/// takes.
+fn lowered_row(
+    pc: u32,
+    instruction: WideInstruction,
+    denoted: &Denoted,
+    known: Known,
+    (helpers, polls): (LaneHelpers, bool),
+) -> Decoded {
+    let step = lowering_step(pc, instruction, denoted, known, (helpers, polls));
+    let helped = step.runs_helper();
+    let mut written = instruction.written_registers().filter(|_| helped);
+    let target = (helped && instruction.op().control_flow_layout().jumps())
+        .then(|| instruction.jump_target());
+    let (read, base, right) = step_operands(instruction, step, known);
     let operation = denoted.operation.as_ref();
     let add = adds::of(known, instruction, operation).filter(|add| own_arm(step, add.heap()));
     let result = written.next();

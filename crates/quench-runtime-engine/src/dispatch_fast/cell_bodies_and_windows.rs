@@ -32,10 +32,22 @@ pub(super) fn enter_cell_body_in_lane(
     let (window, receiver) = enter_body_in_lane(cx, r, ip, target, method, passed, argc, this)?;
     begin_cell_leaf_in_lane(cx, target, window, this);
     let receiver = entered_receiver_in_lane(cx, own.binds_this(), receiver);
+    Some(run_cell_body_in_lane(cx, target, method, own, window, receiver))
+}
+
+/// Runs the body of `target` on its entered leaf `window`, with the call's `receiver`, and completes the call.
+fn run_cell_body_in_lane(
+    cx: *mut LaneContext,
+    target: &ScriptCallTarget,
+    method: &crate::compiled::LaneMethod,
+    own: &LaneView,
+    window: Registers,
+    receiver: Value,
+) -> Resumed {
     let (direct_calls, materialized) = cell_direct_calls_in_lane(cx, method);
     let site = cell_entry_site(cx, method, target, window, receiver);
     let exit = unsafe { vm(cx) }.run_lane_method(EntryPath::Cell, site, EntryCall { direct_calls, materialized });
-    Some(cell_body_ended_in_lane(cx, window, own, target.function, method, exit))
+    cell_body_ended_in_lane(cx, window, own, target.function, method, exit)
 }
 
 /// The direct-call policy of a cell body, and whether its leaf materialized its activation already.

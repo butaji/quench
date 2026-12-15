@@ -169,7 +169,7 @@ impl Kind {
             | Kind::Shr => Some(0),
             Kind::Mul => Some(1),
             Kind::And => Some(-1),
-            Kind::Move | Kind::Const | Kind::Div | Kind::UShr | Kind::Lt | Kind::Le | Kind::JumpTrueNullishOrFalse | Kind::JumpFalseNullishOrFalse | Kind::NotNullishOrFalse | Kind::Gt | Kind::Ge | Kind::Eq | Kind::Ne | Kind::Jump | Kind::JumpPoll | Kind::Guard | Kind::Unbox | Kind::UnboxInt | Kind::TagInit | Kind::Spill | Kind::JumpWatch | Kind::Poll | Kind::JumpTrue | Kind::JumpFalse | Kind::Not | Kind::Neg | Kind::Rem | Kind::Sqrt | Kind::Floor | Kind::Ceil | Kind::Trunc | Kind::Abs | Kind::Round | Kind::Fround | Kind::Sign | Kind::Min | Kind::Max | Kind::Imul | Kind::Clz32 | Kind::IntCase | Kind::BitTest | Kind::NullishEq | Kind::NullishNe | Kind::BoolTrue | Kind::BoolFalse => None,
+            _ => None,
         }
     }
 

@@ -40,8 +40,8 @@ fn unknown_keys_and_structural_changes_wake_all_readers_of_the_site() {
     }
 }
 
-#[test]
-fn a_hole_retires_only_readers_of_the_affected_sequence() {
+/// Two dense arrays of three elements, one per base, each read once by its own reader.
+fn dense_arrays(stage: &mut Abstract) -> [crate::staged::abstract_frame::Slot; 2] {
     use crate::staged::Allocation;
     use crate::staged::abstract_frame::Slot;
     use crate::staged::abstract_objects::Position;
@@ -49,9 +49,8 @@ fn a_hole_retires_only_readers_of_the_affected_sequence() {
     use crate::typed_ir::{IntRange, Type};
     use crate::ValueType;
 
-    let mut stage = Abstract::default();
     let key = |min, max| Slot::of_ints(IntRange { min, max });
-    let arrays = [false, true].map(|one_based| {
+    [false, true].map(|one_based| {
         let origin = i64::from(one_based);
         let site = stage.site_at(
             Position::Allocation(0, one_based as u32),
@@ -68,7 +67,17 @@ fn a_hole_retires_only_readers_of_the_affected_sequence() {
         stage.readers.current = Some(one_based as usize);
         stage.element_at(array, key(1, 2));
         array
-    });
+    })
+}
+
+#[test]
+fn a_hole_retires_only_readers_of_the_affected_sequence() {
+    use crate::staged::abstract_frame::Slot;
+    use crate::typed_ir::IntRange;
+
+    let mut stage = Abstract::default();
+    let arrays = dense_arrays(&mut stage);
+    let key = |min, max| Slot::of_ints(IntRange { min, max });
     stage.readers.current = Some(3);
     assert!(stage.within_elements(arrays[1], key(1, 3)));
     stage.readers.current = Some(2);

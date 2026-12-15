@@ -344,22 +344,25 @@ impl Vm {
             });
         let mut main = match cached {
             Some(main) => main,
-            None => {
-                let (bytes, _) = entry.encode_compact();
-                let text = entry.source.as_ref().map_or_else(
-                    || crate::bytecode::SourceText::Static(""),
-                    |source| source.text.clone(),
-                );
-                let bytes: crate::KeptBytes = Rc::new(bytes);
-                ResidualProgram::decode_compact(bytes, &mut |name| self.intern_atom(name).raw(), text)
-                    .map_err(|error| SnapshotError(format!("snapshot entry: {error}")))?
-            }
+            None => self.compact_entry(entry)?,
         };
         main.atoms = AtomTable::shared(self.atom.sequence.clone(), self.atom.sequence.len());
         if entry.validated.holds() {
             main.validated.establish();
         }
         Ok(main)
+    }
+
+    /// `entry` encoded compactly and decoded again with this VM's atoms, its source text kept.
+    fn compact_entry(&mut self, entry: &ResidualProgram) -> SnapshotResult<ResidualProgram> {
+        let (bytes, _) = entry.encode_compact();
+        let text = entry.source.as_ref().map_or_else(
+            || crate::bytecode::SourceText::Static(""),
+            |source| source.text.clone(),
+        );
+        let bytes: crate::KeptBytes = Rc::new(bytes);
+        ResidualProgram::decode_compact(bytes, &mut |name| self.intern_atom(name).raw(), text)
+            .map_err(|error| SnapshotError(format!("snapshot entry: {error}")))
     }
 
     /// Every program's cache layout, in id order, with empty caches.

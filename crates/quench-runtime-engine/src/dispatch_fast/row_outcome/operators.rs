@@ -111,7 +111,8 @@ fn note_value<const OP: u16, const ACC: u8, const OPERATOR: u8, const FORM: u8>(
 }
 
 /// The step's refusal: the widened form over the same operands, else the general step of this execution.
-#[inline(always)]
+#[cold]
+#[inline(never)]
 fn widened_outcome<const OP: u16, const ACC: u8, const OPERATOR: u8, const FORM: u8>(
     cx: *mut LaneContext,
     r: Registers,
@@ -161,6 +162,14 @@ fn number_operation<const OPERATOR: u8, const FORM: u8>(i: &LaneInstruction) -> 
     }
 }
 
+/// The fallback of a record no Number form reads: the generic record, which requickens to itself.
+#[cold]
+#[inline(never)]
+fn generic_outcome<const OP: u16, const ACC: u8>() -> RowOutcome {
+    let generic = lane_row!(generated_row; OP, ACC, FLAG_UNREAD, false);
+    RowOutcome::Requicken(generic, Why::WIDEN, Then::Sibling(generic))
+}
+
 /// `operator_row_full`'s resolution: the Number step over the record's operands, which continues the record
 /// with its value; a value the form notes is noted, and the site requickens to its twin once settled. A step
 /// that refuses widens the record, and a pair no Number form takes runs the general step.
@@ -177,25 +186,30 @@ pub(crate) fn resolve_operator_row_full<const OP: u16, const ACC: u8, const OPER
         return guarded_outcome::<OP, ACC, OPERATOR>(r, i);
     }
     let Some(number) = number_operation::<OPERATOR, FORM>(i) else {
-        let generic = lane_row!(generated_row; OP, ACC, FLAG_UNREAD, false);
-        return RowOutcome::Requicken(generic, Why::WIDEN, Then::Sibling(generic));
+        return generic_outcome::<OP, ACC>();
     };
     let mut stage = read_stage(cx);
     let mut frame = number_frame::<OP, ACC, FORM>(cx, r, ip, i, view);
-    // A Number form notes its operand pair where the step left int32, read before the step writes its register.
     let notes = const { OperandForm::<FORM>::FACTS.notes };
-    let operands = if notes {
-        crate::dispatch_fast::operand_feedback::row_operands(cx, r, i)
-    } else {
-        (Value::integer(0), Value::integer(0))
-    };
+    let operands = noted_operands::<FORM>(cx, r, i);
     match step_binary_number::<OPERATOR, _, _>(&mut stage, &mut frame, number) {
         Step::Value(value) => {
             if notes {
                 note_value::<OP, ACC, OPERATOR, FORM>(cx, ip, operands, value);
             }
-            RowOutcome::Continue(r, following(ip), Carried { acc: Slot::of(Value::from_bits(value)), ..view })
+            let acc = Slot::of(Value::from_bits(value));
+            RowOutcome::Continue(r, following(ip), Carried { acc, ..view })
         }
-        Step::Control(_) | Step::Unresolved => widened_outcome::<OP, ACC, OPERATOR, FORM>(cx, r, ip, view),
+        _ => widened_outcome::<OP, ACC, OPERATOR, FORM>(cx, r, ip, view),
+    }
+}
+
+/// The operand pair a noting form reads before its step writes its register: the record's operands where
+/// the form notes, else nothing.
+fn noted_operands<const FORM: u8>(cx: *mut LaneContext, r: Registers, i: &LaneInstruction) -> (Value, Value) {
+    if const { OperandForm::<FORM>::FACTS.notes } {
+        crate::dispatch_fast::operand_feedback::row_operands(cx, r, i)
+    } else {
+        (Value::integer(0), Value::integer(0))
     }
 }

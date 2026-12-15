@@ -55,21 +55,53 @@ fn unsupported_error(c: &mut Context<'_>, text: &str) -> RootedError {
 /// The key errors whose message and code are fixed.
 fn fixed_coded_error(c: &mut Context<'_>, error: KeyError) -> RootedError {
     let (class, code, message) = match error {
-        KeyError::InvalidRawKey => (ErrorClass::TypeError, codes::INVALID_ARG_VALUE, "Invalid key data"),
-        KeyError::MissingPassphrase => (ErrorClass::TypeError, codes::MISSING_PASSPHRASE, "Passphrase required for encrypted key"),
-        KeyError::UnsupportedJwkKeyType => (ErrorClass::Error, codes::CRYPTO_JWK_UNSUPPORTED_KEY_TYPE, "Unsupported JWK Key Type."),
-        KeyError::UnsupportedJwkAlgorithm => (
-            ErrorClass::Error,
-            codes::CRYPTO_INVALID_JWK,
-            "Unsupported JWK AKP \"alg\"",
+        KeyError::InvalidRawKey => (
+            ErrorClass::TypeError,
+            codes::INVALID_ARG_VALUE,
+            "Invalid key data",
         ),
-        KeyError::MissingKeySeed => (ErrorClass::Error, codes::CRYPTO_OPERATION_FAILED, "key does not have an available seed"),
-        KeyError::InvalidJwk => (ErrorClass::TypeError, codes::CRYPTO_INVALID_JWK, "Invalid JWK key"),
+        KeyError::MissingPassphrase => (
+            ErrorClass::TypeError,
+            codes::MISSING_PASSPHRASE,
+            "Passphrase required for encrypted key",
+        ),
+        KeyError::UnsupportedJwkKeyType
+        | KeyError::UnsupportedJwkAlgorithm
+        | KeyError::MissingKeySeed
+        | KeyError::InvalidJwk => return jwk_coded_error(c, error),
         KeyError::OpenSsl(_)
         | KeyError::UnsupportedPrivatePkcs1
         | KeyError::InvalidCurve(_)
         | KeyError::UnsupportedJwkCurve(_)
         | KeyError::Unsupported(_) => unreachable!("dispatched by native_error"),
+    };
+    throw_plain_coded(c, class, code, message)
+}
+
+/// The JWK key errors whose message and code are fixed.
+fn jwk_coded_error(c: &mut Context<'_>, error: KeyError) -> RootedError {
+    let (class, code, message) = match error {
+        KeyError::UnsupportedJwkKeyType => (
+            ErrorClass::Error,
+            codes::CRYPTO_JWK_UNSUPPORTED_KEY_TYPE,
+            "Unsupported JWK Key Type.",
+        ),
+        KeyError::UnsupportedJwkAlgorithm => (
+            ErrorClass::Error,
+            codes::CRYPTO_INVALID_JWK,
+            "Unsupported JWK AKP \"alg\"",
+        ),
+        KeyError::MissingKeySeed => (
+            ErrorClass::Error,
+            codes::CRYPTO_OPERATION_FAILED,
+            "key does not have an available seed",
+        ),
+        KeyError::InvalidJwk => (
+            ErrorClass::TypeError,
+            codes::CRYPTO_INVALID_JWK,
+            "Invalid JWK key",
+        ),
+        _ => unreachable!("dispatched by fixed_coded_error"),
     };
     throw_plain_coded(c, class, code, message)
 }

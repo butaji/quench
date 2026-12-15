@@ -31,107 +31,12 @@ impl Cell {
                 buffer,
                 length,
             } => write_data_view(writer, extras, object, *buffer, *length),
-            Self::WeakMap { object, entries } => {
-                writer.u8(tag::WEAK_MAP);
-                write_object(writer, extras, object)?;
-                writer.len(entries.len());
-                for (key, value) in entries.iter() {
-                    writer.value(*key);
-                    writer.value(*value);
-                }
-                Ok(())
-            }
-            Self::WeakSet { object, entries } => {
-                writer.u8(tag::WEAK_SET);
-                write_object(writer, extras, object)?;
-                writer.values(&entries.to_vec());
-                Ok(())
-            }
-            Self::WeakRef { object, target } => {
-                writer.u8(tag::WEAK_REF);
-                write_object(writer, extras, object)?;
-                writer.option_value(target.map(|handle| handle.value));
-                Ok(())
-            }
             Self::FinalizationRegistry {
                 object,
                 callback,
                 entries,
             } => write_finalization_registry(writer, extras, object, *callback, entries),
-            Self::ShadowRealm {
-                object,
-                caller_global,
-                realm_global,
-            } => {
-                writer.u8(tag::SHADOW_REALM);
-                write_object(writer, extras, object)?;
-                writer.value(*caller_global);
-                writer.value(*realm_global);
-                Ok(())
-            }
-            Self::Proxy {
-                object,
-                kind,
-                target,
-                handler,
-            } => {
-                writer.u8(tag::PROXY);
-                write_object(writer, extras, object)?;
-                proxy_kind::write(writer, *kind);
-                writer.value(*target);
-                writer.value(*handler);
-                Ok(())
-            }
-            Self::BindingReference {
-                environment,
-                slot,
-                kind,
-            } => {
-                writer.u8(tag::BINDING_REFERENCE);
-                writer.value(*environment);
-                writer.u16(*slot);
-                lexical_binding_kind::write(writer, *kind);
-                Ok(())
-            }
-            Self::BigInt(value) => {
-                writer.u8(tag::BIGINT);
-                writer.bytes(&value.to_num().to_signed_bytes_le());
-                Ok(())
-            }
-            Self::ExactInt64(value) => {
-                writer.u8(tag::EXACT_INT64);
-                writer.u64(*value as u64);
-                Ok(())
-            }
-            Self::Date {
-                milliseconds,
-                object,
-            } => {
-                writer.u8(tag::DATE);
-                writer.f64(*milliseconds);
-                write_object(writer, extras, object)
-            }
             Self::RegExp { object, meta } => write_regexp(writer, extras, object, meta),
-            Self::Error(message) => {
-                writer.u8(tag::ERROR);
-                writer.str(message);
-                Ok(())
-            }
-            Self::PromiseResolvingState {
-                promise,
-                already_resolved,
-            } => {
-                writer.u8(tag::PROMISE_RESOLVING_STATE);
-                writer.value(*promise);
-                writer.bool(*already_resolved);
-                Ok(())
-            }
-            Self::AccessorPair { getter, setter } => {
-                writer.u8(tag::ACCESSOR_PAIR);
-                writer.value(*getter);
-                writer.value(*setter);
-                Ok(())
-            }
             Self::WasmTag {
                 object,
                 declarations,
@@ -140,8 +45,121 @@ impl Cell {
                 writer.u8(tag::JS_TAG);
                 write_object(writer, extras, object)
             }
-            _ => Err(unsupported_cell(self)),
+            _ => write_object_cell(self, writer, extras),
         }
+    }
+}
+
+/// Writes the cells that hold objects and references to other values.
+fn write_object_cell(
+    cell: &Cell,
+    writer: &mut Writer,
+    extras: &impl ExtrasRead,
+) -> SnapshotResult<()> {
+    match cell {
+        Cell::WeakMap { object, entries } => {
+            writer.u8(tag::WEAK_MAP);
+            write_object(writer, extras, object)?;
+            writer.len(entries.len());
+            for (key, value) in entries.iter() {
+                writer.value(*key);
+                writer.value(*value);
+            }
+            Ok(())
+        }
+        Cell::WeakSet { object, entries } => {
+            writer.u8(tag::WEAK_SET);
+            write_object(writer, extras, object)?;
+            writer.values(&entries.to_vec());
+            Ok(())
+        }
+        Cell::WeakRef { object, target } => {
+            writer.u8(tag::WEAK_REF);
+            write_object(writer, extras, object)?;
+            writer.option_value(target.map(|handle| handle.value));
+            Ok(())
+        }
+        Cell::ShadowRealm {
+            object,
+            caller_global,
+            realm_global,
+        } => {
+            writer.u8(tag::SHADOW_REALM);
+            write_object(writer, extras, object)?;
+            writer.value(*caller_global);
+            writer.value(*realm_global);
+            Ok(())
+        }
+        Cell::Proxy {
+            object,
+            kind,
+            target,
+            handler,
+        } => {
+            writer.u8(tag::PROXY);
+            write_object(writer, extras, object)?;
+            proxy_kind::write(writer, *kind);
+            writer.value(*target);
+            writer.value(*handler);
+            Ok(())
+        }
+        Cell::Date {
+            milliseconds,
+            object,
+        } => {
+            writer.u8(tag::DATE);
+            writer.f64(*milliseconds);
+            write_object(writer, extras, object)
+        }
+        _ => write_value_cell(cell, writer),
+    }
+}
+
+/// Writes the cells that hold only plain values, or refuses them.
+fn write_value_cell(cell: &Cell, writer: &mut Writer) -> SnapshotResult<()> {
+    match cell {
+        Cell::BindingReference {
+            environment,
+            slot,
+            kind,
+        } => {
+            writer.u8(tag::BINDING_REFERENCE);
+            writer.value(*environment);
+            writer.u16(*slot);
+            lexical_binding_kind::write(writer, *kind);
+            Ok(())
+        }
+        Cell::BigInt(value) => {
+            writer.u8(tag::BIGINT);
+            writer.bytes(&value.to_num().to_signed_bytes_le());
+            Ok(())
+        }
+        Cell::ExactInt64(value) => {
+            writer.u8(tag::EXACT_INT64);
+            writer.u64(*value as u64);
+            Ok(())
+        }
+        Cell::Error(message) => {
+            writer.u8(tag::ERROR);
+            writer.str(message);
+            Ok(())
+        }
+        Cell::PromiseResolvingState {
+            promise,
+            already_resolved,
+        } => {
+            writer.u8(tag::PROMISE_RESOLVING_STATE);
+            writer.value(*promise);
+            writer.bool(*already_resolved);
+            Ok(())
+        }
+        Cell::AccessorPair { getter, setter } => {
+            writer.u8(tag::ACCESSOR_PAIR);
+            writer.value(*getter);
+            writer.value(*setter);
+            Ok(())
+        }
+        _ => Err(unsupported_cell(cell)),
     }
 }
 

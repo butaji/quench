@@ -70,6 +70,26 @@ fn left_at(ip: Ip) -> (u32, Box<[InlinedCall]>, Vec<usize>, *const LaneView) {
     (pc, frames, chain, original)
 }
 
+/// The callee target, the record and window the activation runs in, the passed-argument pointer and its `this`.
+type InlinedBinding = (
+    ScriptCallTarget,
+    (super::Registers, Ip),
+    *const Value,
+    (Value, bool),
+);
+
+/// The callee's `this` of an inlined call: its receiver read from the parent's window, bound to the callee's target.
+fn inlined_this(
+    vm: &Vm,
+    target: &ScriptCallTarget,
+    registers: super::Registers,
+    receiver: Register,
+    parent: Register,
+) -> Value {
+    super::call_this_in_lane(vm, target, registers.get(super::body_targets_and_rooms::rebased(receiver, parent)))
+        .expect("a direct-object receiver binds itself")
+}
+
 /// The activation the inlined call `frames[index]` makes from the parent's `records` and the window
 /// `registers` holds: its callee's target, the call's place, the values it passes and its `this`.
 fn inlined_binding(
@@ -78,19 +98,13 @@ fn inlined_binding(
     index: usize,
     registers: super::Registers,
     records: Ip,
-) -> (
-    ScriptCallTarget,
-    (super::Registers, Ip),
-    *const Value,
-    (Value, bool),
-) {
+) -> InlinedBinding {
     let call = frames[index];
     let vm = unsafe { super::vm(cx) };
     // SAFETY: the context's program outlives the lane run.
     let target = inlined_callee_target(vm, unsafe { &*(*cx).code }, &call);
     let parent = call.parent_base(frames);
-    let this = super::call_this_in_lane(vm, &target, registers.get(super::body_targets_and_rooms::rebased(call.receiver, parent)))
-        .expect("a direct-object receiver binds itself");
+    let this = inlined_this(vm, &target, registers, call.receiver, parent);
     // SAFETY: the record is the call's in its parent's records; the call's window of `registers`
     // holds its values.
     unsafe {

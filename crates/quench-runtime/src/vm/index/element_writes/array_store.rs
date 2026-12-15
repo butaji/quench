@@ -61,14 +61,17 @@ impl Vm {
         } else {
             value
         };
-        let replaces = data
-            .element_at_where(is_array, slot, &self.heap.extras_arena, &self.heap.element_arena)
-            .is_some_and(|present| !present.is_deleted());
-        if replaces {
+        if self.dense_element_present(data, is_array, slot) {
             self.replace_dense_element(object, slot, stored);
             return true;
         }
         false
+    }
+
+    /// Whether `data` holds a present, not deleted, dense element at `slot`.
+    fn dense_element_present(&self, data: &Object, is_array: bool, slot: usize) -> bool {
+        data.element_at_where(is_array, slot, &self.heap.extras_arena, &self.heap.element_arena)
+            .is_some_and(|present| !present.is_deleted())
     }
 
     /// Whether `object` holds an element at `index`: a present dense one, or a sparse entry.
