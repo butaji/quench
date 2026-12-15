@@ -32,7 +32,7 @@ miss_projection! {
         let vm = unsafe { vm(cx) };
         => refresh Some((object, value)) = (unsafe { known_field_base_in_lane::<THIS>(cx, r, i.b) })
             .and_then(|object| vm.primary_record_holder_field_hit(code, object, i.c).map(|value| (object, value))),
-            hold set_prototype_hint(cx, ip, |owned| vm.hold_holder_hint(owned, i.imm(), object, value, NO_CALL_LINK)),
+            hold hold_holder_answer(cx, ip, i, object, value, lane_row!(row_get_field_holder_refresh::<THIS>)),
             else sibling!(lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, HOLDER_SITE, false).dispatch())
 }
 
@@ -81,7 +81,7 @@ miss_projection! {
         let vm = unsafe { vm(cx) };
         let base = r.get(i.b);
         => refresh Some(value) = vm.cell_holder_field_hit(code, base, i.c),
-            hold set_prototype_hint(cx, ip, |owned| vm.hold_holder_hint(owned, i.imm(), base, value, NO_CALL_LINK)),
+            hold hold_holder_answer(cx, ip, i, base, value, lane_row!(row_get_field_holder_cell_refresh)),
             else sibling!(lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, HOLDER_SITE, false).dispatch())
 }
 

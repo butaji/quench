@@ -123,6 +123,46 @@ pub(super) fn hold_primitive_answer(cx: *mut LaneContext, ip: Ip, i: &LaneInstru
     requicken(cx, ip, held, crate::dispatch_fast::rewrite::Why::INSTALL);
 }
 
+/// Bakes the answer of the hint `index` the record at `ip` holds (`hold_primitive_answer`'s template) into the
+/// record: `layout`, the receiver's layout, becomes the record's own word, which the held row compares, and
+/// `answer` its `mode`. Only a record whose word still holds `marker` and whose link is `index` is baked; its
+/// dependency resets it to `refresh` (`LaneView::reset_field_hint`). `layout` `None` bakes nothing.
+#[cold]
+#[inline(never)]
+pub(super) fn bake_hint_answer(cx: *mut LaneContext, ip: Ip, marker: u32, index: u16, layout: Option<u32>, answer: u64, refresh: LaneRow) {
+    let Some(layout) = layout else { return };
+    // SAFETY: `ip` is a field record of a live view.
+    let i = unsafe { &*ip };
+    if unsafe { i.operand.field.shape } != marker || i.call_link.get() != index {
+        return;
+    }
+    let site = crate::dispatch_fast::quickening::field_site_at(cx, ip);
+    if !site.bake_hint(refresh) {
+        return;
+    }
+    // SAFETY: as `requicken`; the answer is written with the layout the held row compares.
+    unsafe {
+        (*ip.cast_mut()).operand.field.shape = layout;
+        (*ip.cast_mut()).mode = answer;
+    }
+}
+
+/// Holds `value`, the answer the prototype of `object` gave a monomorphic held read's refresh, as the hint of the
+/// record at `ip` and bakes it (`bake_hint_answer`). `refresh` is the row the baked record returns to.
+#[cold]
+#[inline(never)]
+pub(super) fn hold_holder_answer(cx: *mut LaneContext, ip: Ip, i: &LaneInstruction, object: Value, value: Value, refresh: LaneRow) {
+    let vm = unsafe { vm(cx) };
+    let mut index = None;
+    set_prototype_hint(cx, ip, |owned| {
+        index = vm.hold_holder_hint(owned, i.imm(), object, value, NO_CALL_LINK);
+        index
+    });
+    if let Some(index) = index {
+        bake_hint_answer(cx, ip, HOLDER_HINT, index, vm.receiver_layout_hint(object), value.to_bits(), refresh);
+    }
+}
+
 /// The polymorphic read of `object` by the `GetField` record at `ip` (`RETURNING_FIELD_POLYMORPHIC`):
 /// its hint, the last own entry that answered it, first, then the site's inline entries, whose own
 /// hit becomes the hint; with whether a prototype's entry answered, which no hint holds.
@@ -232,7 +272,12 @@ pub(super) fn inherited_entry(cx: *mut LaneContext, ip: Ip, object: Value) -> Op
     // SAFETY: as `hashed_entry`.
     let code = unsafe { &*(*cx).code };
     let i = unsafe { &*ip };
-    let (value, entry) = unsafe { vm(cx) }.inherited_field_entry_hit(code, object, i.c)?;
+    let vm = unsafe { vm(cx) };
+    let (value, entry) = vm.inherited_field_entry_hit(code, object, i.c)?;
     set_inherited_hint(cx, ip, entry);
+    if let Ok(index) = u16::try_from(entry) {
+        let refresh = lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, INHERITED_WALK_SITE, false);
+        bake_hint_answer(cx, ip, INHERITED_HINT, index, vm.receiver_layout_hint(object), value.to_bits(), refresh);
+    }
     Some(value)
 }

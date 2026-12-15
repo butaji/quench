@@ -101,16 +101,6 @@ fn read_getter<R>(
 }
 
 impl Vm {
-    /// The operands of getter hint `index` for a read of `atom` (`IcOp::GetterOwn`): the guard
-    /// word of the receivers it answers and the own slot it returns. The site rests on the
-    /// holder's shape (`getter_hint_dependency`). `None` for any other name, or no such hint.
-    #[inline(always)]
-    pub fn getter_hint_operands(&self, index: u16, atom: Atom) -> Option<(u64, u16)> {
-        read_getter(&self.field.holder_hints.getter, index, |hint| {
-            (hint.atom == atom).then_some((hint.guard, hint.slot))
-        })
-    }
-
     /// Makes the own field `slot` of the direct object `object`, which its immediate prototype's
     /// getter returns for a read of `atom`, a record's hint: in place of `owned`, the hint the
     /// record holds, else as a new one, its index below `limit`. `None` once the record has made

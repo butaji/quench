@@ -111,7 +111,7 @@ impl Vm {
     }
 
     /// `inherited_field_hit` with the index of the entry that answered, which a lane record
-    /// keeps as its hint (`inherited_hint_operands`).
+    /// keeps as its hint (`bake_hint_answer` bakes its answer).
     #[inline(always)]
     pub fn inherited_field_entry_hit(
         &mut self,
@@ -167,29 +167,6 @@ impl Vm {
             return None;
         }
         self.proved_inherited_entry_value(index, object)
-    }
-
-    /// The operands of inherited hint `index` for a read of `atom` (`IcOp::Held`): the layout id
-    /// of the receivers the entry last answered and the answer's bits; `None` where no live entry of
-    /// that atom is held. `others`: a function, array or builtin receiver reads it too, which the entry
-    /// answers only where functions may stand on its chain and a builtin's own lookup is its shape's.
-    #[inline(always)]
-    pub fn inherited_hint_operands(&self, index: u16, atom: Atom, others: bool) -> Option<(u64, u64)> {
-        let tables = self.field.tables.borrow();
-        let cache = tables.inherited.get(usize::from(index))?;
-        if cache.atom != atom || cache.receiver == NO_FIELD_RECEIVER {
-            return None;
-        }
-        if others
-            && !(cache.function_links
-                && self.inherited_entry_answers(
-                    super::super::field_cache::InheritedReceiver::Builtin,
-                    u32::from(index),
-                ))
-        {
-            return None;
-        }
-        Some((u64::from(cache.layout), cache.constant.to_bits()))
     }
 
     /// The dependency of inherited hint `index`: the holder's shape its constant was read under

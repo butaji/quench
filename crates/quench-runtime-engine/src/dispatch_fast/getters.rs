@@ -486,5 +486,7 @@ pub(crate) fn set_getter_hint(cx: *mut LaneContext, vm: &mut Vm, ip: Ip, atom: A
         return false;
     };
     set_target_hint(cx, ip, GETTER_HINT, index, dependency);
+    let refresh = lane_row!(row_get_field_getter_refresh);
+    bake_hint_answer(cx, ip, GETTER_HINT, index, vm.receiver_layout_hint(base), u64::from(slot), refresh);
     true
 }

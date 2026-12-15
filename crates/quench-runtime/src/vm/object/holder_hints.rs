@@ -49,16 +49,6 @@ impl Vm {
             .or_else(|| holder_arms(mode).find_map(|(_, arm)| arm.and_then(read)))
     }
 
-    /// The operands of prototype hint `index` for a read of `atom` (`IcOp::Held`): its guard
-    /// word and its value's bits; `None` where no hint of that atom is held. The site rests on
-    /// the holder's shape (`holder_hint_dependency`).
-    #[inline(always)]
-    pub fn holder_hint_operands(&self, index: u16, atom: Atom) -> Option<(u64, u64)> {
-        read_hint(&self.field.holder_hints.holder, index, |hint| {
-            (hint.atom == atom).then(|| (hint.guard, hint.value.to_bits()))
-        })
-    }
-
     /// `holder_hint_hit` of the object part `receiver` (`hinted_receiver`).
     #[inline(always)]
     fn holder_hint_hit_in(
@@ -116,7 +106,7 @@ impl Vm {
     /// (`hinted_receiver`): a direct object or array, a function, a collection, DataView or
     /// buffer. A generated read row guards it with `IcOp::GuardLayout`, one compare that
     /// proves the shape, form and prototype link of a function's or cell's record too.
-    pub(in crate::vm) fn receiver_layout_hint(&self, object: Value) -> Option<u32> {
+    pub fn receiver_layout_hint(&self, object: Value) -> Option<u32> {
         self.hinted_receiver(object)
             .map(crate::heap::Object::hint_shape)
     }

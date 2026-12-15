@@ -70,13 +70,13 @@ pub(super) const NO_READ_MEMO: u32 = u32::MAX;
 #[derive(Clone, Copy)]
 #[repr(u32)]
 pub(super) enum HintCode {
-    /// An inherited entry (`Vm::inherited_hint_operands`).
+    /// An inherited entry, its answer baked (`bake_hint_answer`).
     Inherited = 1,
     /// A prototype-held read (`Vm::holder_hint_hit`), of a polymorphic read's record.
     Holder = 2,
     /// An own constant (`Vm::own_constant_word_operands`).
     OwnConstant = 3,
-    /// A getter's own-field return (`Vm::getter_hint_operands`).
+    /// A getter's own-field return, its slot baked (`bake_hint_answer`).
     Getter = 4,
 }
 
@@ -114,6 +114,13 @@ impl LaneInstruction {
             unsafe { self.operand.field.shape },
             self.call_link.get(),
         )
+    }
+
+    /// The receiver layout a baked hint's held row compares (`bake_hint_answer`): the record's own word.
+    #[inline(always)]
+    fn baked_layout(&self) -> u64 {
+        // SAFETY: the view writes `field` for every `GetField` record whose held rows read the word.
+        u64::from(unsafe { self.operand.field.shape })
     }
 
     #[inline(always)]
