@@ -1,7 +1,7 @@
 //! The tier guards and the taken back edge of `step`: each proves a fact where it holds, and leaves
 //! the row at its miss edge where it does not.
 use crate::staged::op_kind::KindGroup;
-use super::dispatch::GUARD_KINDS;
+use super::dispatch::GuardKinds_;
 use super::*;
 
 /// `BackEdge` under `proof`: polls the interrupt flag, then counts the taken edge, run as its step. The

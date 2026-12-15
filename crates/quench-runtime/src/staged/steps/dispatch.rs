@@ -5,7 +5,7 @@ use super::calls::call_step_of;
 use super::guards::guard_step_of;
 use super::locals::inc_dec_local;
 use super::registers::{RegisterKinds_, register_step_of};
-use super::property::PROPERTY_KINDS;
+use super::property::PropertyKinds_;
 use super::values::value_step_of;
 use super::*;
 
@@ -110,7 +110,7 @@ fn step_of_properties<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericF
         | Operation::FieldAdd { .. }
         | Operation::IndexGetHost { .. }) => admitted_arm!(
             KIND,
-            PROPERTY_KINDS,
+            PropertyKinds_,
             super::property::property_step_of::<KIND, _, _>(stage, frame, property)
         ),
         keyed @ (Operation::Delete { .. }
