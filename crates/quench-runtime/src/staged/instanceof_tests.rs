@@ -9,7 +9,7 @@ fn words(heap: &Heap, value: Value, prototype: Value) -> Option<bool> {
     let records = heap
         .object_record_base()
         .expect("object records are reserved") as u64;
-    let mut stage = Concrete::new();
+    let mut stage = Concrete::reading(heap);
     object::instanceof_by_words(
         &mut stage,
         records,
@@ -35,7 +35,7 @@ fn a_chain_of_object_records_is_walked_and_a_primitive_is_no_instance() {
         None,
         "a cell the walk does not follow is the VM's"
     );
-    let mut stage = Concrete::new();
+    let mut stage = super::tests::stage();
     assert_eq!(
         object::instanceof_by_words(
             &mut stage,

@@ -78,25 +78,6 @@ impl Frame<Concrete> for NumberFrame {
     }
 }
 
-impl crate::staged::GlobalFrame<Concrete> for NumberFrame {}
-
-impl crate::staged::EnvironmentFrame<Concrete> for NumberFrame {}
-impl crate::staged::HostStepFrame<Concrete> for NumberFrame {}
-
-impl crate::staged::CallFrame<Concrete> for NumberFrame {}
-
-impl crate::staged::PropertyFrame<Concrete> for NumberFrame {
-    type Plans = crate::staged::NoPlans;
-
-    fn plans(&self) -> crate::staged::NoPlans {
-        crate::staged::NoPlans
-    }
-}
-
-impl crate::staged::ElementFrame<Concrete> for NumberFrame {}
-
-impl crate::staged::AllocationFrame<Concrete> for NumberFrame {}
-
 impl ArithFrame<Concrete> for NumberFrame {
     fn int_operand(
         &mut self,
@@ -143,8 +124,6 @@ impl ArithFrame<Concrete> for NumberFrame {
     }
 }
 
-impl NumericFrame<Concrete> for NumberFrame {}
-
 fn number_frame(left: NumberWord, right: NumberWord) -> NumberFrame {
     NumberFrame {
         values: vec![left, right, NumberWord::Int(0)],
@@ -188,7 +167,7 @@ fn concrete_arithmetic_zero(
         zero,
         mode: ArithmeticMode::Canonical,
     }));
-    match step(&mut stage, &mut frame, operation) {
+    match step_number_of::<{ op_kind::NUMBER }, _, _>(&mut stage, &mut frame, operation) {
         Step::Value(_) => Some(frame.values[2]),
         Step::Unresolved => None,
         Step::Control(_) => panic!("arithmetic transfers no control"),
@@ -209,7 +188,7 @@ fn concrete_relation(
         relation,
         domain,
     }));
-    match step(&mut stage, &mut frame, operation) {
+    match step_number_of::<{ op_kind::NUMBER }, _, _>(&mut stage, &mut frame, operation) {
         Step::Value(word) => word != 0,
         _ => panic!("a relation produces a predicate"),
     }
@@ -225,7 +204,7 @@ fn concrete_increment(value: i32, decrement: bool, overflow: Overflow) -> Option
         decrement,
         overflow,
     }));
-    match step(&mut stage, &mut frame, operation) {
+    match step_number_of::<{ op_kind::NUMBER }, _, _>(&mut stage, &mut frame, operation) {
         Step::Value(_) => Some(frame.values[2]),
         Step::Unresolved => None,
         Step::Control(_) => panic!("an increment transfers no control"),
@@ -245,7 +224,7 @@ fn concrete_remainder(left: NumberWord, right: NumberWord, domain: Domain) -> Op
         divisor_nonzero: false,
         mode: ArithmeticMode::Canonical,
     }));
-    match step(&mut stage, &mut frame, operation) {
+    match step_number_of::<{ op_kind::NUMBER }, _, _>(&mut stage, &mut frame, operation) {
         Step::Value(_) => Some(frame.values[2]),
         Step::Unresolved => None,
         Step::Control(_) => panic!("a remainder transfers no control"),

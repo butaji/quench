@@ -140,6 +140,7 @@ fn assert_proxy_method_reads_stay_generic(vm: &mut Vm) {
     assert!(
         vm.method
             .megamorphic
+            .borrow()
             .iter()
             .all(|cache| cache.entries[..usize::from(cache.len)]
                 .iter()

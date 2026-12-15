@@ -354,7 +354,7 @@ pub unsafe fn concrete_environment_slot_store(
 mod tests {
     use super::*;
     use crate::Value;
-    use crate::heap::{ElementArena, EnvironmentRun, EnvironmentRuns};
+    use crate::heap::{ElementArena, EnvironmentRead, EnvironmentRun, EnvironmentRuns};
 
     #[test]
     fn a_dense_capture_reads_ordinary_values_and_leaves_past_the_run_or_at_a_marker() {

@@ -9,8 +9,8 @@ use crate::vm::rewrite::{self, Rule};
 use crate::vm::{ProgramId, Vm};
 use quench_rows::{Dep, Global};
 
-/// The forms an allocating record takes: `Collector`, `ActivationFrame`, `StaticData`, in `form_index` order.
-pub const ALLOCATION_FORMS: usize = 3;
+/// One lane form per persisted placement.
+pub const ALLOCATION_FORMS: usize = Placement::ALL.len();
 
 /// The dependency the placement forms rest on: a publication of a function's placements retires it.
 pub(in crate::vm) const PLACEMENTS: Dep = Dep::global(Global::Placements);
@@ -32,7 +32,7 @@ impl LaneView {
         for (pc, forms) in self.allocations.iter() {
             let current = self.records.kind(*pc as usize);
             if forms.iter().any(|form| form.kind() == current) {
-                let row: LaneRow = forms[form_index(placement(*pc))];
+                let row: LaneRow = forms[placement(*pc) as usize];
                 rewrite::region(&self.records, *pc as usize, row, Rule::Quicken);
             }
         }

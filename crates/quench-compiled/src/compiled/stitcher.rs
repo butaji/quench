@@ -11,10 +11,10 @@ use quench_bjit::{HOLES, Row, Stencil};
 mod algebra;
 pub use algebra::{Fragment, Piece, straight};
 
-/// Where a row's exit goes: an address, or a row of the same rows (its start once placed).
+/// Where a row's exit goes: an external address, or a row of the same rows (its start once placed).
 #[derive(Clone, Copy)]
-pub enum Exit {
-    Address(usize),
+pub enum Exit<T = usize> {
+    External(T),
     Row(usize),
 }
 
@@ -58,52 +58,26 @@ pub fn place_routine(
     Ok(())
 }
 
-/// The bytes `rows` take placed (`place_rows`), and each row's start from the first.
-pub fn placement(rows: &[Row]) -> (usize, Vec<usize>) {
-    quench_bjit::placement(rows)
-}
-
-/// The room `rows` need before placement drops their joins: every stencil's full length.
-pub fn room(rows: &[Row]) -> usize {
-    rows.iter().map(|row| row.stencil.code.len()).sum()
-}
-
-/// Copies `rows` into `code` at `at` and patches them, `exit` giving each row's exit of a kind.
-/// Returns the placed length and each row's code offset (from the code's start). The code is
-/// position independent: it may move to executable memory afterwards.
+/// Resolve row exits against the same layout used for sizing and symbol offsets.
 pub fn place_rows(
     code: &mut [u8],
     at: usize,
-    rows: &[Row],
+    layout: &quench_bjit::Layout<'_>,
     exit: impl Fn(usize, u32) -> Exit,
-) -> (usize, Vec<usize>) {
-    assert!(
-        code.len() >= at + room(rows),
-        "the code has room for every row"
-    );
-    let (len, starts) = placement(rows);
-    let base = code.as_ptr() as usize + at;
-    let address = |target: Exit| match target {
-        Exit::Address(address) => address,
-        Exit::Row(row) => base + starts[row],
-    };
-    // SAFETY: `code` holds every stencil's full length past `at` (asserted above), which bounds the copy.
-    let (copied, copied_starts) = unsafe {
-        quench_bjit::copy_patch(rows, code.as_mut_ptr().add(at), |row, kind| {
-            address(exit(row, kind))
-        })
-    };
-    debug_assert_eq!((copied, &copied_starts), (len, &starts));
-    (len, starts.into_iter().map(|start| at + start).collect())
+) {
+    let out = code[at..][..layout.code_len()].as_mut_ptr();
+    // SAFETY: the slice above covers the entire layout, disjoint from its borrowed stencils.
+    unsafe {
+        layout.copy_patch(out, |row, kind| match exit(row, kind) {
+            Exit::External(address) => address,
+            Exit::Row(index) => out as usize + layout.starts()[index],
+        });
+    }
 }
 
-/// Where every row's exit goes in a unit `stitch_behind` lays out: one of its routines, or one of
-/// its rows.
 #[derive(Clone, Copy)]
-pub enum Behind {
-    Routine(usize),
-    Row(usize),
-}
+pub struct Routine(pub usize);
+pub type Behind = Exit<Routine>;
 
 /// Routines then rows in one code buffer, as the Wasm and regexp families lay a unit out: the entry
 /// routine first (its holes, its call the first row), then `routines` copied as they are, then the
@@ -120,16 +94,16 @@ pub fn stitch_behind(
         routine_at.push(rows_at);
         rows_at += routine.code.len();
     }
-    let mut code = vec![0u8; rows_at + room(rows)];
+    let layout = quench_bjit::layout(rows);
+    let mut code = vec![0u8; rows_at + layout.code_len()];
     place_routine(&mut code, 0, entry.0, entry.1, rows_at)?;
     for (routine, at) in routines.iter().zip(&routine_at) {
         code[*at..*at + routine.code.len()].copy_from_slice(&routine.code);
     }
     let exit = match exit {
-        Behind::Routine(index) => Exit::Address(code.as_ptr() as usize + routine_at[index]),
+        Behind::External(Routine(index)) => Exit::External(code.as_ptr() as usize + routine_at[index]),
         Behind::Row(row) => Exit::Row(row),
     };
-    let (len, starts) = place_rows(&mut code, rows_at, rows, |_, _| exit);
-    code.truncate(rows_at + len);
-    Ok((code, routine_at, starts))
+    place_rows(&mut code, rows_at, &layout, |_, _| exit);
+    Ok((code, routine_at, layout.into_starts(rows_at)))
 }

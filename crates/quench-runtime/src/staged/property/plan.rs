@@ -1,9 +1,10 @@
 //! The proved plans a named read or store site runs: `FieldPlan` and `StorePlan` as static data,
 //! the arms and joins they hold, and the `PlanSource` a frame answers them from.
 
-use super::super::Form;
 use super::super::ic::IcOp;
 use super::super::sealed::Place;
+use super::super::{ArenaStage, Form};
+use super::PropertyFrame;
 use crate::bytecode::{FieldBase, FieldLookup, Register};
 use crate::typed_ir::Type;
 
@@ -251,6 +252,18 @@ impl<'a> StorePlan<'a> {
     }
 }
 
+/// A read specialized by its source, after the shared base resolution.
+pub trait ReadPlan: Copy {
+    fn read<S: ArenaStage, F: PropertyFrame<S>>(
+        self,
+        stage: &mut S,
+        frame: &mut F,
+        owner: Owner,
+        object: S::Word,
+        miss: S::Miss,
+    ) -> Option<S::Word>;
+}
+
 /// The plans a frame's tier proved, by site. A frame with none answers `None`, and the
 /// operation is left to the host path.
 pub trait PlanSource {
@@ -258,8 +271,13 @@ pub trait PlanSource {
     /// before LLVM inlines the property protocol into each frame.
     const ALWAYS_EMPTY: bool = false;
 
+    /// A source with a fixed plan need not instantiate unrelated readers.
+    type Read<'a>: ReadPlan
+    where
+        Self: 'a;
+
     /// The read plan of `lookup`.
-    fn field_plan(&self, lookup: FieldLookup) -> Option<FieldPlan<'_>>;
+    fn field_plan(&self, lookup: FieldLookup) -> Option<Self::Read<'_>>;
     /// The store plan of cache site `site`.
     fn store_plan(&self, site: u16) -> Option<StorePlan<'_>>;
     /// The proof a sealed store at cache site `site` carries (`StoredProof`): a plan that names a sealed place gives
@@ -279,9 +297,13 @@ pub trait PlanSource {
 }
 
 impl<P: PlanSource> PlanSource for &P {
+    type Read<'a>
+        = P::Read<'a>
+    where
+        Self: 'a;
     const ALWAYS_EMPTY: bool = P::ALWAYS_EMPTY;
 
-    fn field_plan(&self, lookup: FieldLookup) -> Option<FieldPlan<'_>> {
+    fn field_plan(&self, lookup: FieldLookup) -> Option<Self::Read<'_>> {
         (**self).field_plan(lookup)
     }
     fn store_plan(&self, site: u16) -> Option<StorePlan<'_>> {
@@ -302,6 +324,8 @@ impl<P: PlanSource> PlanSource for &P {
 pub struct NoPlans;
 
 impl PlanSource for NoPlans {
+    type Read<'a> = FieldPlan<'a>;
+
     const ALWAYS_EMPTY: bool = true;
 
     fn field_plan(&self, _lookup: FieldLookup) -> Option<FieldPlan<'_>> {

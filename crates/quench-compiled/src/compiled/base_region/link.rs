@@ -209,11 +209,11 @@ pub fn leave_chain(
         .collect();
     let fragment = straight(&pieces)?;
     let rows = fragment.rows();
-    let mut code = vec![0u8; crate::compiled::stitcher::room(&rows)];
-    let (len, _) = crate::compiled::stitcher::place_rows(&mut code, 0, &rows, |_, _| {
-        crate::compiled::stitcher::Exit::Address(0)
+    let layout = quench_bjit::layout(&rows);
+    let mut code = vec![0u8; layout.code_len()];
+    crate::compiled::stitcher::place_rows(&mut code, 0, &layout, |_, _| {
+        crate::compiled::stitcher::Exit::External(0)
     });
-    code.truncate(len);
     Ok(code)
 }
 

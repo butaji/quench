@@ -37,6 +37,12 @@ impl<W: Copy> ArrayRecord<W> {
     pub fn record(self) -> W {
         self.0
     }
+    /// The embedded object is addressable only after proving the array and its table.
+    #[inline(always)]
+    pub(crate) fn object<S: Stage<Word = W>>(self, stage: &mut S) -> W {
+        stage.add_imm(self.0, crate::heap::NATIVE_ARRAY_LAYOUT.object_offset as u64)
+    }
+
     /// The backing's header of the proved array where its record holds no extras (the plain
     /// payload word is the header, `elements::array_header`), else leave at `miss`: one load
     /// gives the plain test and the header.
@@ -48,7 +54,7 @@ impl<W: Copy> ArrayRecord<W> {
         _edge: &FactEdge<'_>,
     ) -> Option<W> {
         use crate::heap::NATIVE_ARRAY_LAYOUT as ARRAY;
-        let object = stage.add_imm(self.0, ARRAY.object_offset as u64);
+        let object = self.object(stage);
         let inline = super::super::object::inline_storage(stage, object);
         let backed = stage.not(inline);
         stage.guard(backed, miss)?;

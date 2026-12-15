@@ -7,7 +7,6 @@ use crate::dispatch_fast::*;
 use quench_edge::{self as edge, ArgumentShape, Found, ObservedStoreTable, OneArgumentField, PlacedAllocation,
     TwoArgumentTable, prove_found};
 use quench_runtime::staged::lifetime::Placement;
-use quench_runtime::vm::allocation_forms::form_index;
 
 /// Notes the operand pair and settles the record's feedback to `general` (`operand_feedback::form_noted`): whether the
 /// feedback settled. An action, so the caller installs its row with `Why::INSTALL` where this returns true.

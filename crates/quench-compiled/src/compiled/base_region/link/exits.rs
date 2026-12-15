@@ -78,9 +78,12 @@ impl Leaves {
 
 /// Where an exit hole of a placed row goes: a stub in the cold area behind the leave rows, or a
 /// leave row.
-pub enum Target {
-    Stub { pc: u32, routine: usize },
-    Row(usize),
+pub type Target = crate::compiled::stitcher::Exit<Stub>;
+
+#[derive(Clone, Copy)]
+pub struct Stub {
+    pub pc: u32,
+    pub routine: usize,
 }
 
 /// The index of the routine of the pinned registers live at `pc`, one per set of them.
@@ -119,10 +122,10 @@ pub fn exit_targets(
                 Exit::Spilling(pc) if layout.inlined(pc) => {
                     Target::Row(leaf_base + leaves.index(layout, Leave::Pc(pc))?)
                 }
-                Exit::Spilling(pc) => Target::Stub {
+                Exit::Spilling(pc) => Target::External(Stub {
                     pc: layout.record(pc),
                     routine: routine_index(layout, &mut routines, pc)?,
-                },
+                }),
                 Exit::At(pc) => {
                     Target::Row(leaf_base + leaves.index(layout, Leave::Word(u64::from(pc)))?)
                 }
@@ -177,7 +180,7 @@ pub fn exit_addresses(
         for target in row_exits {
             row_addresses.push(match *target {
                 Target::Row(row) => rows_at + starts[row],
-                Target::Stub { pc, routine } => {
+                Target::External(Stub { pc, routine }) => {
                     write_stub(code, at, pc, routine_at[routine])?;
                     at += EXIT_STUB_LEN;
                     base + at - EXIT_STUB_LEN

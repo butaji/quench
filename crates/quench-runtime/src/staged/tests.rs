@@ -1,8 +1,17 @@
+pub(super) type ArenaInterpreter = super::Concrete<Arenas>;
+use self::ArenaInterpreter as Concrete;
 use super::*;
 use crate::Value;
 use crate::bytecode::Operand;
 use crate::heap::{Cell, Heap, Object};
 mod steps;
+
+/// Arithmetic and control rows share the arena-capable interpreter frame.
+/// Rows that address a fixture's records use that fixture's own heap instead.
+pub(super) fn stage() -> Concrete {
+    thread_local! { static EMPTY: Heap = Heap::new(); }
+    EMPTY.with(Concrete::reading)
+}
 
 /// The registers an allocation row reads from its window.
 fn window_values(allocation: Allocation) -> i32 {
@@ -151,7 +160,7 @@ impl NumericFrame<Concrete> for ConcreteFrame<'_> {}
 /// The `typeof` name index the row defines for `value`, or `None` where it leaves for the
 /// value's cell.
 fn typeof_index_of(value: Value) -> Option<u64> {
-    let mut stage = Concrete::new();
+    let mut stage = crate::staged::tests::stage();
     let mut frame = ConcreteFrame {
         registers: vec![value.to_bits(), 0],
         heap: None,

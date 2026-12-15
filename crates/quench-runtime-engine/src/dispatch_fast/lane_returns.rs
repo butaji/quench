@@ -55,7 +55,7 @@ miss_projection! { @lane @raw
     /// returns to far more often than to a script caller; any other takes
     /// `return_general_in_lane`'s order.
     pub(super) fn lane_return_wasm<>(cx, r, ip, i, view)
-        let lane = &mut LaneReturn { cx, ip: std::ptr::null() };
+        let lane = LaneReturn::live(cx);
         => let Some(resumed) = quench_runtime::staged::wasm_activation::step_wasm_return_of(lane, r.get(i.a)), resume, else sibling!(return_general_in_lane)
 }
 
@@ -210,16 +210,29 @@ miss_projection! { @lane @raw
         => let Some(resumed) = complete_returning_in_lane(cx, ip, r.get(i.a)), resume
 }
 
-/// The lane's primitives of a Wasm activation's and a JavaScript import's return (`WasmReturn`):
-/// `ip` is the returning record.
-pub(super) struct LaneReturn {
-    pub(super) cx: *mut LaneContext,
-    pub(super) ip: Ip,
+/// A return consumes the live activation. Only its retired state can resume the caller.
+pub(super) struct LaneReturn<State = Live> {
+    cx: *mut LaneContext,
+    state: State,
 }
 
-impl quench_runtime::staged::wasm_activation::WasmReturn for LaneReturn {
+pub(super) struct Live;
+pub(super) struct Retired {
+    frame: ActivationView,
+    memory: MemoryView,
+}
+
+impl LaneReturn<Live> {
+    #[inline(always)]
+    pub(super) fn live(cx: *mut LaneContext) -> Self {
+        Self { cx, state: Live }
+    }
+}
+
+impl quench_runtime::staged::wasm_activation::WasmReturn for LaneReturn<Live> {
     type Resume = Resumed;
-    type Popped = (ActivationView, MemoryView);
+    type Popped = LaneReturn<Retired>;
+    type ReturnIp = Ip;
     type Value = Value;
     type Export = Option<quench_runtime::WasmType>;
     type Import = ToWasmCall;
@@ -233,27 +246,27 @@ impl quench_runtime::staged::wasm_activation::WasmReturn for LaneReturn {
         ))
     }
     #[inline(always)]
-    fn pop(&mut self) -> Self::Popped {
+    fn pop(self) -> Self::Popped {
         let frame = unsafe { vm(self.cx) }
             .lane_stack
             .pop_activation()
             .expect("the returning activation is the innermost");
         let memory = restore_caller_in_lane(self.cx, &frame).0;
-        (frame, memory)
+        LaneReturn { cx: self.cx, state: Retired { frame, memory } }
     }
-    fn export_result(&mut self, popped: &Self::Popped) -> Option<Self::Export> {
-        popped.0.export_result()
+    fn export_result(popped: &Self::Popped) -> Option<Self::Export> {
+        popped.state.frame.export_result()
     }
     #[inline(always)]
-    fn enter_script_caller(&mut self, popped: &Self::Popped) {
-        enter_program_in_lane(self.cx, popped.0.caller_program());
+    fn enter_script_caller(popped: &Self::Popped) {
+        enter_program_in_lane(popped.cx, popped.state.frame.caller_program());
         unsafe {
-            ((*self.cx).inline_calls, (*self.cx).instance) = (false, Value::DELETED);
-            set_hosts_script_calls_in_lane(self.cx, true)
+            ((*popped.cx).inline_calls, (*popped.cx).instance) = (false, Value::DELETED);
+            set_hosts_script_calls_in_lane(popped.cx, true)
         };
     }
-    fn export_value(&mut self, value: Value, export: Self::Export) -> Value {
-        unsafe { vm(self.cx) }.wasm_export_result(value, export)
+    fn export_value(popped: &Self::Popped, value: Value, export: Self::Export) -> Value {
+        unsafe { vm(popped.cx) }.wasm_export_result(value, export)
     }
     #[inline(always)]
     fn import(&mut self) -> ToWasmCall {
@@ -278,9 +291,9 @@ impl quench_runtime::staged::wasm_activation::WasmReturn for LaneReturn {
         }
     }
     #[inline(always)]
-    fn enter_wasm_caller(&mut self, call: ToWasmCall, popped: &mut Self::Popped) {
-        let cx = self.cx;
-        enter_program_in_lane(cx, popped.0.caller_program());
+    fn enter_wasm_caller(call: ToWasmCall, popped: &mut Self::Popped) {
+        let cx = popped.cx;
+        enter_program_in_lane(cx, popped.state.frame.caller_program());
         let memory = call.memory.map_or(MemoryView::NONE, |binding| {
             let fresh = memory_view(unsafe { vm(cx) }, binding);
             unsafe { (*cx).resolved = (binding, fresh) };
@@ -290,14 +303,14 @@ impl quench_runtime::staged::wasm_activation::WasmReturn for LaneReturn {
             ((*cx).inline_calls, (*cx).instance, (*cx).memory) = (true, call.instance, memory);
             set_hosts_script_calls_in_lane(cx, false)
         };
-        popped.1 = memory;
+        popped.state.memory = memory;
     }
-    fn return_from_frame(&mut self, value: Value) -> Resumed {
-        Resumed::Exit(frame_return(unsafe { vm(self.cx) }, self.ip, value))
+    fn return_from_frame(self, ip: Ip, value: Value) -> Resumed {
+        Resumed::Exit(frame_return(unsafe { vm(self.cx) }, ip, value))
     }
     #[inline(always)]
-    fn resume_caller(&mut self, (frame, memory): Self::Popped, value: Value) -> Resumed {
-        resume_after_call_in_lane(&frame, memory, value)
+    fn resume_caller(popped: Self::Popped, value: Value) -> Resumed {
+        resume_after_call_in_lane(&popped.state.frame, popped.state.memory, value)
     }
 }
 

@@ -4,9 +4,7 @@ use crate::heap::{
     NATIVE_OBJECT_LAYOUT as OBJECT,
 };
 
-fn stage() -> Concrete {
-    Concrete::new()
-}
+use crate::staged::tests::stage;
 
 #[test]
 fn length_is_an_int32_word_up_to_int32_and_leaves_past_it() {
@@ -34,7 +32,7 @@ fn backing_of(
     let run = elements.run();
     let header = arena.runs_base() as u64 + u64::from(run.raw()) * ELEMENT_RUN_STRIDE as u64;
     let record_address = record.as_mut_ptr() as u64;
-    let mut stage = stage();
+    let mut stage = Concrete::new();
     store_backing_pointers(&mut stage, record_address, u64::from(run.raw()), meta);
     let values = header + crate::heap::ELEMENT_RUN_HEADER_BYTES as u64;
     let length = stage.load_u32(

@@ -132,7 +132,6 @@ pub(super) fn lane_wasm_export_frame(
         r,
         ip,
         i: std::ptr::from_ref(i),
-        call: None,
     })
 }
 

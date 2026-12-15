@@ -16,7 +16,7 @@ impl Value {
     /// one rule (`number_bits`) over this build's truncation.
     #[inline(always)]
     pub(crate) fn number_inline(value: f64) -> Self {
-        Self(number_bits(value, truncate_to_i32(value)))
+        Self::from_bits(number_bits(value, truncate_to_i32(value)))
     }
 
     /// `number` without branches, for loops over many values: the same encoding, chosen by
@@ -28,7 +28,7 @@ impl Value {
         let integral = (f64::from(integer) == value) & ((integer != 0) | (value.to_bits() == 0));
         let double =
             std::hint::select_unpredictable(value.is_nan(), CANONICAL_NAN, value.to_bits());
-        Self(std::hint::select_unpredictable(
+        Self::from_bits(std::hint::select_unpredictable(
             integral,
             Self::integer(integer).0,
             double,
@@ -40,7 +40,7 @@ impl Value {
     #[inline(always)]
     pub(crate) fn overflowed_integer(value: f64) -> Self {
         debug_assert_eq!(Self::number(value).0, value.to_bits());
-        Self(value.to_bits())
+        Self::from_bits(value.to_bits())
     }
 
     #[inline(always)]
@@ -72,21 +72,8 @@ impl Value {
     /// two encodings of a slot apart from its 32-bit integer encoding.
     #[inline(always)]
     pub fn from_bits64(bits: u64) -> Option<Self> {
-        let value = Self(bits);
+        let value = Self::from_bits(bits);
         (!value.is_tagged()).then_some(value)
-    }
-
-    /// The value's encoding, which a snapshot writes as is: it restores every heap index the
-    /// value names at the same index (`crate::snapshot`).
-    #[inline]
-    pub const fn to_bits(self) -> u64 {
-        self.0
-    }
-
-    /// A value `to_bits` gave, read back from a snapshot of the same heap layout.
-    #[inline]
-    pub fn from_bits(bits: u64) -> Self {
-        Self(bits)
     }
 
     /// The 64-bit Wasm payload a value holds in place.
@@ -115,13 +102,13 @@ impl Value {
     /// arithmetic NaN, and the canonical one is.
     #[inline(always)]
     pub fn from_float_bits64(bits: u64) -> Self {
-        let value = Self(bits);
+        let value = Self::from_bits(bits);
         if value.is_tagged() {
             // Only a NaN whose payload collides with a tag: a predicted
             // branch keeps the check off the result's dependency chain,
             // where a conditional move would lengthen every float chain.
             std::hint::cold_path();
-            Self(CANONICAL_NAN)
+            Self::from_bits(CANONICAL_NAN)
         } else {
             value
         }
@@ -141,12 +128,6 @@ impl Value {
     #[inline(always)]
     pub(crate) fn int_key_offset(self) -> usize {
         self.0.wrapping_sub(TAG_INT) as usize
-    }
-
-    #[inline(always)]
-    pub fn int_pair(left: Self, right: Self) -> Option<(i32, i32)> {
-        let tags = (left.0 ^ TAG_INT) | (right.0 ^ TAG_INT);
-        (tags & TAG_MASK == 0).then_some((left.0 as u32 as i32, right.0 as u32 as i32))
     }
 
     /// `as_number` without branches, for loops over many values: whether the value is a

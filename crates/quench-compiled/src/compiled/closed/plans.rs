@@ -263,6 +263,8 @@ pub enum Absence {
 }
 
 impl staged::property::PlanSource for ClosedPlans {
+    type Read<'a> = staged::property::FieldPlan<'a>;
+
     fn field_plan(
         &self,
         _lookup: quench_runtime::bytecode::FieldLookup,

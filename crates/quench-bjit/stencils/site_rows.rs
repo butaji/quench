@@ -8,8 +8,10 @@ use crate::codes::{
     THIS_STORE_ROW,
 };
 use crate::layout::{CONTEXT_THIS, JS_STEP_VM};
-use crate::places::{DEST, LEFT, Places, deliver, finish, settle, site_object, stage, tagged_place};
-use crate::places_property::{Callout, HeldRead, PlannedPlaces, planned_frame};
+use crate::places::{
+    DEST, LEFT, Places, deliver, finish, settle, site_object, stage, tagged_place,
+};
+use crate::places_property::{Callout, HeldRead, planned_frame};
 use crate::stage::{StencilStage, bound_stage};
 use crate::staged::stencil_rows::{
     step_constant_of, step_field_read_of, step_guard_realm_of,
@@ -114,20 +116,14 @@ fn store_through_site<const A: u8, const GATED: bool>(
 
 /// A prototype-held field folded to its value (hole 2): the object, the activation's receiver for an `ENTRY` row and else
 /// the register the site names, is read as the staged `GetField` of its exact shape and prototype link (hole 1's low and
-/// high halves), which leaves the row otherwise (`PrototypeProof::Linked`, the planned frame of `PlannedPlaces::held`).
+/// high halves), which leaves the row otherwise (`PrototypeProof::Linked`, the planned frame of `HeldRead`).
 #[inline(always)]
 fn held_row<const D: u8, const ENTRY: bool>(s: S, payload: usize) -> Out {
-    let held = HeldRead::of::<ENTRY>(&s);
+    let (object, held) = HeldRead::of::<ENTRY>(&s);
     let mut stage = bound_stage(&s, HOLE_B);
     let mut places = Places::new::<D, MEM, MEM>(s);
-    let mut frame = PlannedPlaces {
-        places: &mut places,
-        ops: [],
-        callout: Callout::Plan,
-        lexical: None,
-        held: Some(held),
-        receiver: None,
-    };
+    let mut frame = planned_frame(&mut places, held, Callout::Plan);
+    frame.receiver = Some(object);
     let word = match step_field_read_of::<{ op_kind::GET_FIELD }, _, _>(
         &mut stage,
         &mut frame,

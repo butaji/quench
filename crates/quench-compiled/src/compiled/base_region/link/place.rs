@@ -28,7 +28,7 @@ pub struct SymbolSite {
 /// The symbolic fields of `rows` (`symbols` by row, the symbol of each row's named hole), at their code
 /// offsets from the code's start, `head` bytes past the entry thunk; a field must be an absolute word.
 fn symbol_sites(
-    rows: &[Placed],
+    layout: &quench_bjit::Layout<'_>,
     symbols: &[Symbolic],
     head: usize,
 ) -> Result<Vec<SymbolSite>, Refusal> {
@@ -41,7 +41,7 @@ fn symbol_sites(
             .find(|(index, _)| u32::from(*index) == hole)
             .map(|(_, symbol)| *symbol)
     };
-    quench_bjit::symbolic_fields(rows, |row, hole| named(row, hole).is_some())
+    layout.symbolic_fields(|row, hole| named(row, hole).is_some())
         .into_iter()
         .map(|field| -> Result<SymbolSite, Refusal> {
         // A value hole is an absolute word, a 32-bit immediate where the value is one (a guard's shape,
@@ -106,13 +106,15 @@ pub fn place_rows(
     let resume = resume_code(ending)?;
     // The rows' length and starts, known before any copy: the stubs and routines lie after the copied code, and the
     // exits' addresses (which the copy patches in) come from the starts.
-    let (len, starts) = stitcher::placement(rows);
-    let mut code = vec![0u8; head + stitcher::room(rows) + tail_len(exits, routines, resume.len())];
-    let (addresses, mut at) = route_exits(&mut code, head, len, (exits, routines), &starts)?;
+    let layout = quench_bjit::layout(rows);
+    let len = layout.code_len();
+    let starts = layout.starts();
+    let mut code = vec![0u8; head + len + tail_len(exits, routines, resume.len())];
+    let (addresses, mut at) = route_exits(&mut code, head, len, (exits, routines), starts)?;
     let fallback = code.as_ptr() as usize;
-    copy_rows(&mut code, head, rows, &addresses, fallback);
-    patch_jumps(&mut code, head, &starts, jumps)?;
-    let sites = symbol_sites(rows, symbols, head)?;
+    copy_rows(&mut code, head, &layout, &addresses, fallback);
+    patch_jumps(&mut code, head, starts, jumps)?;
+    let sites = symbol_sites(&layout, symbols, head)?;
     clear_branch_addends(&mut code, &sites)?;
     let proven_at = head + starts.get(proven_row).copied().unwrap_or(0);
     write_thunk(&mut code, ending, head, proven_at)?;
@@ -122,7 +124,7 @@ pub fn place_rows(
     code.truncate(at);
     Ok((
         code,
-        starts.iter().map(|start| head + start).collect(),
+        layout.into_starts(head),
         resume_at,
         sites,
     ))
@@ -142,7 +144,7 @@ fn tail_len(exits: &[Vec<Target>], routines: &[Vec<u8>], resume: usize) -> usize
     let stubs = exits
         .iter()
         .flatten()
-        .filter(|target| matches!(target, Target::Stub { .. }))
+        .filter(|target| matches!(target, Target::External(_)))
         .count();
     routines.iter().map(Vec::len).sum::<usize>() + stubs * EXIT_STUB_LEN + resume
 }
@@ -165,13 +167,13 @@ fn route_exits(
 fn copy_rows(
     code: &mut [u8],
     head: usize,
-    rows: &[Placed],
+    layout: &quench_bjit::Layout<'_>,
     addresses: &[Vec<usize>],
     fallback: usize,
 ) {
     // The stubs and routines written above lie after the copied code, so the copy does not overlap them.
-    let _ = stitcher::place_rows(code, head, rows, |row, kind| {
-        Exit::Address(
+    stitcher::place_rows(code, head, layout, |row, kind| {
+        Exit::External(
             addresses[row]
                 .get(kind as usize)
                 .copied()

@@ -171,7 +171,44 @@ impl Placed {
             Self::Register(_) => Placement::Register,
             Self::Heap(_) => Placement::Collector,
         }
-    }
+
+        impl Lifetime {
+            pub const fn placement(self) -> Placement {
+                match self { $(Self::$life => Placement::$place),+ }
+            }
+        }
+
+        $(
+            #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+            pub enum $life {}
+        )+
+
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub enum AllocationPlan { $($life(Alloc<$life>)),+ }
+
+        impl AllocationPlan {
+            pub fn lifetime(&self) -> Lifetime {
+                match self { $(Self::$life(_) => Lifetime::$life),+ }
+            }
+
+            pub fn site(&self) -> Site {
+                match self { $(Self::$life(proof) => proof.site()),+ }
+            }
+
+            pub fn owner(&self, stage: &Abstract) -> Option<u32> {
+                match stage.sites[self.site() as usize].0 {
+                    Position::Allocation(owner, _) => Some(owner),
+                    _ => None,
+                }
+            }
+        }
+    };
+}
+
+lifetimes! {
+    Heap => Collector,
+    Static => StaticData,
+    Region => ActivationFrame,
 }
 
 /// The placement proof of every site the solve names (indexed by site, as a slice), and the confinement facts the solve
@@ -268,6 +305,7 @@ fn candidate(stage: &Abstract, site: Site) -> bool {
         }
         _ => false,
     }
+    AllocationPlan::Heap(Alloc::new(site))
 }
 
 /// Whether `allocation` makes an object or an array: a record whose fields the backend lays out as words.
@@ -294,8 +332,8 @@ impl PlacementColumns {
     /// placements disagree are both dropped, so that pc takes `Placement::Collector`.
     pub fn from_plans(stage: &Abstract, plans: &[Placed]) -> Self {
         let mut functions: Vec<Vec<(u32, Placement)>> = Vec::new();
-        for (plan, (position, _)) in plans.iter().zip(stage.sites.iter()) {
-            let Position::Allocation(owner, pc) = *position else {
+        for plan in plans {
+            let Position::Allocation(owner, pc) = stage.sites[plan.site() as usize].0 else {
                 continue;
             };
             let placement = plan.placement();
@@ -315,7 +353,7 @@ impl PlacementColumns {
     }
 
     /// The bytes of these columns: a little-endian u32 function count, then per function a u32 entry count and
-    /// each entry as a u32 pc and a u8 placement code (`placement_code`).
+    /// each entry as a u32 pc and a u8 placement code.
     pub fn encode(&self) -> Vec<u8> {
         let mut bytes = Vec::new();
         bytes.extend_from_slice(&(self.functions.len() as u32).to_le_bytes());
@@ -323,7 +361,7 @@ impl PlacementColumns {
             bytes.extend_from_slice(&(entries.len() as u32).to_le_bytes());
             for &(pc, placement) in entries {
                 bytes.extend_from_slice(&pc.to_le_bytes());
-                bytes.push(placement_code(placement));
+                bytes.push(placement as u8);
             }
         }
         bytes
@@ -364,7 +402,7 @@ fn decode_function(bytes: &[u8], at: &mut usize) -> Option<Vec<(u32, Placement)>
     let mut entries: Vec<(u32, Placement)> = Vec::with_capacity(count);
     for _ in 0..count {
         let pc = take_u32(bytes, at)?;
-        let placement = placement_of(take_u8(bytes, at)?)?;
+        let placement = *Placement::ALL.get(usize::from(take_u8(bytes, at)?))?;
         if entries.last().is_some_and(|&(last, _)| last >= pc) {
             return None;
         }

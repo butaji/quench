@@ -7,58 +7,58 @@ impl Value {
     #[quench_macros::test_visible]
     #[inline]
     pub(crate) fn heap(index: u32) -> Self {
-        Self(TAG_HEAP | u64::from(index))
+        Self::from_bits(TAG_HEAP | u64::from(index))
     }
 
     #[inline(always)]
     pub fn direct_object(index: u32) -> Self {
-        Self(TAG_HEAP | DIRECT_OBJECT_HANDLE_BIT | u64::from(index))
+        Self::from_bits(TAG_HEAP | DIRECT_OBJECT_HANDLE_BIT | u64::from(index))
     }
 
     #[inline(always)]
     pub(crate) fn direct_array(index: u32) -> Self {
-        Self(TAG_HEAP | DIRECT_ARRAY_HANDLE_BIT | u64::from(index))
+        Self::from_bits(TAG_HEAP | DIRECT_ARRAY_HANDLE_BIT | u64::from(index))
     }
 
     #[inline(always)]
     pub(crate) fn direct_function(index: u32) -> Self {
-        Self(TAG_HEAP | DIRECT_FUNCTION_HANDLE_BITS | u64::from(index))
+        Self::from_bits(TAG_HEAP | DIRECT_FUNCTION_HANDLE_BITS | u64::from(index))
     }
 
     #[inline(always)]
     pub(crate) fn direct_iterator(index: u32) -> Self {
-        Self(TAG_HEAP | DIRECT_ITERATOR_HANDLE_BITS | u64::from(index))
+        Self::from_bits(TAG_HEAP | DIRECT_ITERATOR_HANDLE_BITS | u64::from(index))
     }
 
     #[inline(always)]
     pub(crate) fn direct_collection(index: u32) -> Self {
-        Self(TAG_HEAP | DIRECT_COLLECTION_HANDLE_BITS | u64::from(index))
+        Self::from_bits(TAG_HEAP | DIRECT_COLLECTION_HANDLE_BITS | u64::from(index))
     }
 
     #[quench_macros::test_visible]
     #[inline(always)]
     pub(crate) fn direct_string(index: u32) -> Self {
-        Self(TAG_HEAP | DIRECT_STRING_HANDLE_BITS | u64::from(index))
+        Self::from_bits(TAG_HEAP | DIRECT_STRING_HANDLE_BITS | u64::from(index))
     }
 
     #[inline(always)]
     pub(crate) fn direct_await(index: u32) -> Self {
-        Self(TAG_HEAP | DIRECT_AWAIT_HANDLE_BITS | u64::from(index))
+        Self::from_bits(TAG_HEAP | DIRECT_AWAIT_HANDLE_BITS | u64::from(index))
     }
 
     #[inline(always)]
     pub(crate) fn direct_v128(index: u32) -> Self {
-        Self(TAG_HEAP | DIRECT_V128_HANDLE_BIT | u64::from(index))
+        Self::from_bits(TAG_HEAP | DIRECT_V128_HANDLE_BIT | u64::from(index))
     }
 
     #[inline(always)]
     pub(crate) fn direct_wasm_gc(index: u32) -> Self {
-        Self(TAG_HEAP | DIRECT_WASM_GC_HANDLE_BITS | u64::from(index))
+        Self::from_bits(TAG_HEAP | DIRECT_WASM_GC_HANDLE_BITS | u64::from(index))
     }
 
     #[inline(always)]
     pub(crate) fn direct_promise(index: u32) -> Self {
-        Self(TAG_HEAP | DIRECT_PROMISE_HANDLE_BIT | u64::from(index))
+        Self::from_bits(TAG_HEAP | DIRECT_PROMISE_HANDLE_BIT | u64::from(index))
     }
 
     #[inline(always)]
@@ -130,7 +130,7 @@ impl Value {
 
     #[inline(always)]
     pub(crate) fn direct_environment(index: u32) -> Self {
-        Self(TAG_HEAP | DIRECT_ENVIRONMENT_HANDLE_BITS | u64::from(index))
+        Self::from_bits(TAG_HEAP | DIRECT_ENVIRONMENT_HANDLE_BITS | u64::from(index))
     }
 
     #[inline(always)]
@@ -140,7 +140,7 @@ impl Value {
 
     #[inline(always)]
     pub(crate) fn direct_symbol(index: u32) -> Self {
-        Self(TAG_HEAP | DIRECT_SYMBOL_HANDLE_BITS | u64::from(index))
+        Self::from_bits(TAG_HEAP | DIRECT_SYMBOL_HANDLE_BITS | u64::from(index))
     }
 
     #[inline(always)]

@@ -3,20 +3,19 @@
 use super::*;
 use quench_runtime::staged::Concrete;
 use quench_runtime::staged::call::room_fits;
+use quench_runtime::vm::call_arguments::INLINE_ARGUMENTS;
 
-/// The export a lane call resolved, as its program's code; the rest of the call stays in
-/// `LaneExportCall::call`, moved no further.
-type LaneExport = Rc<ResidualProgram>;
-
-/// A lane call's export as `Vm::wasm_export_frame_call` resolves it: its program, function,
-/// instance, encoded arguments and result type.
-pub(super) type ExportCall = Option<(
-    ProgramId,
-    u32,
-    Value,
-    smallvec::SmallVec<[Value; 8]>,
-    Option<quench_runtime::WasmType>,
-)>;
+/// An admitted export carries the activation choice from the same view that
+/// proved its prologue can be skipped. Both call paths use the encoded arguments.
+pub(super) struct LaneExport {
+    code: Rc<ResidualProgram>,
+    program: ProgramId,
+    function: u32,
+    instance: Value,
+    encoded: smallvec::SmallVec<[Value; INLINE_ARGUMENTS]>,
+    result: Option<quench_runtime::WasmType>,
+    activation: Option<(ActivationShape, Ip)>,
+}
 
 /// The lane's primitives of a JavaScript call of an exported Wasm function and of its frame's
 /// return (`wasm_activation::WasmExportCall`); `ip` and `i` are the call's record.
@@ -25,8 +24,6 @@ pub(super) struct LaneExportCall {
     pub(super) r: Registers,
     pub(super) ip: Ip,
     pub(super) i: *const LaneInstruction,
-    /// The call's export, which `export` fills.
-    pub(super) call: ExportCall,
 }
 
 impl quench_runtime::staged::wasm_activation::WasmExportCall for LaneExportCall {
@@ -49,10 +46,8 @@ impl quench_runtime::staged::wasm_activation::WasmExportCall for LaneExportCall 
         // SAFETY: the call's window is registers of the running function, read before any
         // activation becomes a frame.
         let args = unsafe { call_window_in_lane(r, i) };
-        self.call = vm.wasm_export_frame_call(r.get(i.b), args);
-        let &Some((program, function, ..)) = &self.call else {
-            return None;
-        };
+        let (program, function, instance, encoded, result) =
+            vm.wasm_export_frame_call(r.get(i.b), args)?;
         let callee_code = vm.programs.get(program)?;
         if !vm.admits_in_lane(program, &callee_code)
             || !vm.call_may_derive_in_lane(program, function)
@@ -60,10 +55,19 @@ impl quench_runtime::staged::wasm_activation::WasmExportCall for LaneExportCall 
             return None;
         }
         // A tier's prologue is entered by the calls of its view; the lane's activation skips it.
-        if super::inlined_views::prologue_claimed(export_view(vm, program, function)?) {
+        let view = export_view(vm, program, function)?;
+        if super::inlined_views::prologue_claimed(view) {
             return None;
         }
-        Some(callee_code)
+        Some(LaneExport {
+            code: callee_code,
+            program,
+            function,
+            instance,
+            encoded,
+            result,
+            activation: view.activation.map(|shape| (shape, view.records())),
+        })
     }
     /// The call as a frameless Wasm activation of the export (`ActivationKind::WasmEntry`) over its
     /// instance environment, pushed as a Wasm call's activation is (`wasm_invoke::step_call_known_of`)
@@ -72,11 +76,11 @@ impl quench_runtime::staged::wasm_activation::WasmExportCall for LaneExportCall 
     /// `None` where the callee has no activation shape, a tier prologue takes the call, or the guest stack
     /// or the Wasm activation limit refuses it: the export's frame is pushed instead (`export_frame`).
     #[inline(always)]
-    fn export_activation(&mut self, _: &LaneExport) -> Option<Resumed> {
+    fn export_activation(&mut self, export: &LaneExport) -> Option<Resumed> {
         let (cx, ip) = (self.cx, self.ip);
-        let &(program, function, instance, ref encoded, result) = self.call.as_ref()?;
+        let &LaneExport { program, function, instance, ref encoded, result, .. } = export;
+        let (shape, base) = export.activation?;
         let vm = unsafe { vm(cx) };
-        let (shape, base) = export_shape(vm, program, function)?;
         let count = shape.window_words();
         let frame_storage_bytes = count.saturating_mul(std::mem::size_of::<Value>());
         if !export_storage_admitted(vm, frame_storage_bytes) {
@@ -108,20 +112,20 @@ impl quench_runtime::staged::wasm_activation::WasmExportCall for LaneExportCall 
         ))
     }
     #[inline(never)]
-    fn export_frame(&mut self, callee_code: LaneExport) -> Resumed {
+    fn export_frame(&mut self, export: LaneExport) -> Resumed {
         // SAFETY: a call's primitives run with its record.
         let (cx, ip, i) = (self.cx, self.ip, unsafe { &*self.i });
         let vm = unsafe { vm(cx) };
-        let Some((program, function, env, ref encoded, result)) = self.call else {
-            unreachable!("the call resolved its export")
-        };
+        let LaneExport {
+            code: callee_code, program, function, instance, ref encoded, result, ..
+        } = export;
         let returns = i.returns_from_frame();
         let (caller, call_pc) = note_export_call_site(vm, cx, ip);
         // The callee runs in its own program, which its frame belongs to and the loop's executing
         // one sets aside as a frame call into another program does (`push_frame_call_in_lane`).
         let caller_program = unsafe { (*cx).program };
         enter_program_in_lane(cx, program);
-        let call_guard = match vm.push_wasm_frame_over(&callee_code, function, env, encoded) {
+        let call_guard = match vm.push_wasm_frame_over(&callee_code, function, instance, encoded) {
             Ok(guard) => guard,
             Err(error) => return trap_export_frame(vm, cx, ip, caller_program, error),
         };
@@ -199,14 +203,6 @@ fn export_view(
 ) -> Option<&quench_runtime::vm::engine_types::LaneView> {
     // SAFETY: views live as long as their program entry.
     vm.view_any_in_lane(program, function).map(|view| unsafe { &*view })
-}
-
-/// The activation shape of `function` of `program` in its lane view, with the record base the lane
-/// runs it from, where the view has an activation.
-#[inline]
-fn export_shape(vm: &Vm, program: ProgramId, function: u32) -> Option<(ActivationShape, Ip)> {
-    let view = export_view(vm, program, function)?;
-    Some((view.activation?, view.records()))
 }
 
 /// Whether the guest stack and the Wasm activation limit admit an export's activation of
@@ -337,7 +333,7 @@ fn note_export_call_site(vm: &mut Vm, cx: *mut LaneContext, ip: Ip) -> (usize, u
 fn enter_export_program(
     cx: *mut LaneContext,
     program: ProgramId,
-    code: LaneExport,
+    code: Rc<ResidualProgram>,
 ) -> quench_runtime::vm::dispatch_frame::SavedProgram {
     // SAFETY: the general loop's executing program outlives the lane run.
     let executing = unsafe { &mut *(*cx).executing };

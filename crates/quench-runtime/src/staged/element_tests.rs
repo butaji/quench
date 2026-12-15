@@ -1,5 +1,6 @@
 //! The element rows on the concrete stage, against the heap's own array model.
 
+use crate::staged::tests::ArenaInterpreter as Concrete;
 use super::element_rows::concrete_record_replace;
 use super::elements::concrete_record_element;
 use super::test_words::{ANSWER, READ, WRITE};
@@ -12,7 +13,6 @@ use crate::typed_ir::Type;
 
 /// A frame over a few registers and the heap's array records, whose host paths log their name.
 struct Probe {
-    stage: Concrete,
     registers: Vec<u64>,
     records: u64,
     chain: Option<u64>,
@@ -153,7 +153,6 @@ fn array_of(heap: &mut Heap, elements: &[Value]) -> Value {
 
 fn probe(heap: &Heap, registers: [Value; 3], fact: Type) -> Probe {
     Probe {
-        stage: Concrete::for_elements(heap.element_arena()),
         registers: registers.map(Value::to_bits).to_vec(),
         chain: None,
         span: None,
