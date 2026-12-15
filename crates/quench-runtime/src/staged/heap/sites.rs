@@ -3,6 +3,7 @@
 
 use crate::staged::op_kind::KindGroup;
 use super::*;
+use op_kind::{admitted, kind_types::*};
 
 /// The property-add and naming sites over the frame's miss edge: a hit defines the written word, a
 /// decline leaves the record to the VM (`add::site_add`, `naming::site_name`).
@@ -12,93 +13,73 @@ pub(super) fn site_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: Num
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
-    match operation {
-        add @ Operation::AddSite { .. } => add_site_step_of::<KIND, _, _>(stage, frame, add),
-        naming @ Operation::NamingSite { .. } => {
-            naming_site_step_of::<KIND, _, _>(stage, frame, naming)
-        }
-        instance @ Operation::InstanceOf { .. } => {
-            instance_of_step_of::<KIND, _, _>(stage, frame, instance)
-        }
-        _ => unreachable!(),
+    if let Some(fields) = admitted::<KIND, AddSite_, _, _>(operation) {
+        return add_site_step(stage, frame, fields);
+    }
+    if let Some(fields) = admitted::<KIND, NamingSite_, _, _>(operation) {
+        return naming_site_step(stage, frame, fields);
+    }
+    match admitted::<KIND, InstanceOf_, _, _>(operation) {
+        Some(fields) => instance_of_step(stage, frame, fields),
+        None => Step::Unresolved,
     }
 }
 
 /// A property-add site: the written value is the word the add defines.
 #[inline(always)]
-fn add_site_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
+fn add_site_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
-    operation: Operation<S::Word, S::Proof>,
+    fields: AddSiteFields<S::Word>,
 ) -> Step<S::Word, F::Control> {
-    let Operation::AddSite {
+    let AddSiteFields {
         object,
         edge,
         link,
         form,
         value,
-    } = operation
-    else {
-        unreachable!()
-    };
-    if const { op_kind::admits::<KIND, op_kind::kind_types::AddSite_>() } {
-        let done = add::site_add(
-            stage,
-            object,
-            (edge, link),
-            form,
-            value,
-            frame.miss(),
-        );
-        defined_step(value, done)
-    } else {
-        unreachable!()
-    }
+    } = fields;
+    let done = add::site_add(
+        stage,
+        object,
+        (edge, link),
+        form,
+        value,
+        frame.miss(),
+    );
+    defined_step(value, done)
 }
 
 /// A naming site: the defined word is the name.
 #[inline(always)]
-fn naming_site_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
+fn naming_site_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
-    operation: Operation<S::Word, S::Proof>,
+    fields: NamingSiteFields<S::Word>,
 ) -> Step<S::Word, F::Control> {
-    let Operation::NamingSite { function, naming, form, name } = operation else {
-        unreachable!()
-    };
-    if const { op_kind::admits::<KIND, op_kind::kind_types::NamingSite_>() } {
-        let done = naming::site_name(stage, function, naming, form, name, frame.miss());
-        defined_step(name, done)
-    } else {
-        unreachable!()
-    }
+    let NamingSiteFields { function, naming, form, name } = fields;
+    let done = naming::site_name(stage, function, naming, form, name, frame.miss());
+    defined_step(name, done)
 }
 
 /// `instanceof` over the frame's constructor check: the boolean it decides is written to the
 /// destination, and a frame that cannot decide leaves the row.
 #[inline(always)]
-fn instance_of_step_of<KIND: KindGroup, S: NumericStage, F: NumericFrame<S>>(
+fn instance_of_step<S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
-    operation: Operation<S::Word, S::Proof>,
+    fields: InstanceOfFields,
 ) -> Step<S::Word, F::Control> {
-    let Operation::InstanceOf {
+    let InstanceOfFields {
         destination,
         value,
         constructor,
-    } = operation
-    else {
-        unreachable!()
+    } = fields;
+    let (value, constructor) = (frame.tagged(stage, value), frame.tagged(stage, constructor));
+    let Some(holds) = frame.instance_of(stage, value, constructor) else {
+        return Step::Unresolved;
     };
-    if const { op_kind::admits::<KIND, op_kind::kind_types::InstanceOf_>() } {
-        let (value, constructor) = (frame.tagged(stage, value), frame.tagged(stage, constructor));
-        let Some(holds) = frame.instance_of(stage, value, constructor) else {
-            return Step::Unresolved;
-        };
-        let (boolean, fact) = frame.boolean(stage, holds);
-        frame.write(stage, destination, boolean, fact);
-        Step::Value(boolean)
-    } else {
-        unreachable!()
-    }
+    let (boolean, fact) = frame.boolean(stage, holds);
+    frame.write(stage, destination, boolean, fact);
+    Step::Value(boolean)
 }

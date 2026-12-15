@@ -9,6 +9,7 @@ use super::Owner;
 use super::read::get_field;
 use crate::bytecode::Register;
 use super::ArenaStage;
+use op_kind::{admitted, kind_types::*};
 
 /// The property operations of `step`: the word each produces, or `Unresolved` where the
 /// frame holds no plan or callout for it.
@@ -19,49 +20,57 @@ pub(in crate::staged) fn property_step_of<KIND: KindGroup, S: NumericStage + Are
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
     let miss = frame.miss();
-    let word = match operation {
-        Operation::GetField { .. } => {
-            return get_step::<KIND, S, F>(stage, frame, operation, miss);
-        }
-        Operation::SetField { .. } => set_step::<KIND, S, F>(stage, frame, operation, miss),
-        Operation::StoreField { .. } => store_step::<KIND, S, F>(stage, frame, operation, miss),
-        Operation::FieldGetHost { .. } => {
-            host_get_step::<KIND, S, F>(stage, frame, operation, miss)
-        }
-        Operation::FieldAdd { .. } => add_step::<KIND, S, F>(stage, frame, operation, miss),
-        Operation::IndexGetHost { .. } => index_step::<KIND, S, F>(stage, frame, operation, miss),
-        _ => outside_step::<KIND, S>(),
+    if let Some(fields) = admitted::<KIND, GetField_, _, _>(operation) {
+        return get_step(stage, frame, fields, miss);
+    }
+    let word = match admitted::<KIND, SetField_, _, _>(operation) {
+        Some(fields) => set_step(stage, frame, fields, miss),
+        None => write_or_host_word::<KIND, S, F>(stage, frame, operation, miss),
     };
     word.map_or(Step::Unresolved, Step::Value)
 }
 
-/// `GetField`: the read through the site's plan; where the plan leaves, the VM's named read.
+/// The stores and host operations of `property_step_of`, the word each produces.
 #[inline(always)]
-fn get_step<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
+fn write_or_host_word<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
     miss: S::Miss,
+) -> Option<S::Word> {
+    if let Some(fields) = admitted::<KIND, StoreField_, _, _>(operation) {
+        return store_step(stage, frame, fields, miss);
+    }
+    if let Some(fields) = admitted::<KIND, FieldGetHost_, _, _>(operation) {
+        return host_get_step(stage, frame, fields, miss);
+    }
+    if let Some(fields) = admitted::<KIND, FieldAdd_, _, _>(operation) {
+        return add_step(stage, frame, fields, miss);
+    }
+    let fields = admitted::<KIND, IndexGetHost_, _, _>(operation)?;
+    index_step(stage, frame, fields, miss)
+}
+
+/// `GetField`: the read through the site's plan; where the plan leaves, the VM's named read.
+#[inline(always)]
+fn get_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    fields: GetFieldFields,
+    miss: S::Miss,
 ) -> Step<S::Word, F::Control> {
-    if const { op_kind::admits::<KIND, op_kind::kind_types::GetField_>() } {
-        let Operation::GetField {
-            base,
-            lookup,
-            destination,
-        } = operation
-        else {
-            unreachable!()
-        };
-        match get_field(stage, frame, base, lookup, miss) {
-            Some(word) => Step::Value(word),
-            None if frame.general_loads() => {
-                let answer = frame.field_load(stage, lookup, destination);
-                callout::defining(stage, frame, answer, Some(destination))
-            }
-            None => Step::Unresolved,
+    let GetFieldFields {
+        base,
+        lookup,
+        destination,
+    } = fields;
+    match get_field(stage, frame, base, lookup, miss) {
+        Some(word) => Step::Value(word),
+        None if frame.general_loads() => {
+            let answer = frame.field_load(stage, lookup, destination);
+            callout::defining(stage, frame, answer, Some(destination))
         }
-    } else {
-        unreachable!()
+        None => Step::Unresolved,
     }
 }
 
@@ -69,34 +78,27 @@ fn get_step<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
 /// store. A store to `this` has no base register: the VM takes `this` where the frame holds it
 /// (`Frame::this_value`).
 #[inline(always)]
-fn set_step<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
+fn set_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
-    operation: Operation<S::Word, S::Proof>,
+    fields: SetFieldFields,
     miss: S::Miss,
 ) -> Option<S::Word> {
-    if const { op_kind::admits::<KIND, op_kind::kind_types::SetField_>() } {
-        let Operation::SetField {
-            value,
-            base,
-            atom,
-            site,
-            strict,
-        } = operation
-        else {
-            unreachable!()
-        };
-        match property_write::set_field(stage, frame, (value, base), (atom, site), miss) {
-            Some(word) => Some(word),
-            None if base.is_some() => {
-                store_callout(stage, frame, base, (value, atom, site, strict))
-            }
-            None => frame
-                .this_value(stage)
-                .and_then(|_| store_callout(stage, frame, base, (value, atom, site, strict))),
+    let SetFieldFields {
+        value,
+        base,
+        atom,
+        site,
+        strict,
+    } = fields;
+    match property_write::set_field(stage, frame, (value, base), (atom, site), miss) {
+        Some(word) => Some(word),
+        None if base.is_some() => {
+            store_callout(stage, frame, base, (value, atom, site, strict))
         }
-    } else {
-        unreachable!()
+        None => frame
+            .this_value(stage)
+            .and_then(|_| store_callout(stage, frame, base, (value, atom, site, strict))),
     }
 }
 
@@ -125,102 +127,64 @@ fn store_callout<S: NumericStage, F: NumericFrame<S>>(
 
 /// `StoreField`: a store of a word no register names, through the site's plan.
 #[inline(always)]
-fn store_step<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
+fn store_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
-    operation: Operation<S::Word, S::Proof>,
+    fields: StoreFieldFields<S::Word>,
     miss: S::Miss,
 ) -> Option<S::Word> {
-    if const { op_kind::admits::<KIND, op_kind::kind_types::StoreField_>() } {
-        let Operation::StoreField {
-            base,
-            value,
-            fact,
-            atom,
-            site,
-        } = operation
-        else {
-            unreachable!()
-        };
-        property_write::store_word(stage, frame, base, (value, fact), (atom, site), miss)
-    } else {
-        unreachable!()
-    }
+    let StoreFieldFields {
+        base,
+        value,
+        fact,
+        atom,
+        site,
+    } = fields;
+    property_write::store_word(stage, frame, base, (value, fact), (atom, site), miss)
 }
 
 /// `FieldGetHost`: the VM's read of an object no register names.
 #[inline(always)]
-fn host_get_step<KIND: KindGroup, S: NumericStage, F: NumericFrame<S>>(
+fn host_get_step<S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
-    operation: Operation<S::Word, S::Proof>,
+    fields: FieldGetHostFields<S::Word>,
     miss: S::Miss,
 ) -> Option<S::Word> {
-    if const { op_kind::admits::<KIND, op_kind::kind_types::FieldGetHost_>() } {
-        let Operation::FieldGetHost { object, atom, site } = operation else {
-            unreachable!()
-        };
-        frame.field_probe(stage, Owner::Temporary, object, atom, site, miss)
-    } else {
-        unreachable!()
-    }
+    let FieldGetHostFields { object, atom, site } = fields;
+    frame.field_probe(stage, Owner::Temporary, object, atom, site, miss)
 }
 
 /// `FieldAdd`: the VM's adding store, which produces the stored value.
 #[inline(always)]
-fn add_step<KIND: KindGroup, S: NumericStage, F: NumericFrame<S>>(
+fn add_step<S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
-    operation: Operation<S::Word, S::Proof>,
+    fields: FieldAddFields<S::Word>,
     miss: S::Miss,
 ) -> Option<S::Word> {
-    if const { op_kind::admits::<KIND, op_kind::kind_types::FieldAdd_>() } {
-        let Operation::FieldAdd {
-            object,
-            atom,
-            site,
-            value,
-        } = operation
-        else {
-            unreachable!()
-        };
-        frame
-            .field_add(stage, object, atom, site, value, miss)
-            .map(|()| value)
-    } else {
-        unreachable!()
-    }
+    let FieldAddFields {
+        object,
+        atom,
+        site,
+        value,
+    } = fields;
+    frame
+        .field_add(stage, object, atom, site, value, miss)
+        .map(|()| value)
 }
 
 /// `IndexGetHost`: the VM's keyed read where no dense element read answers it.
 #[inline(always)]
-fn index_step<KIND: KindGroup, S: NumericStage, F: NumericFrame<S>>(
+fn index_step<S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
-    operation: Operation<S::Word, S::Proof>,
+    fields: IndexGetHostFields<S::Word>,
     miss: S::Miss,
 ) -> Option<S::Word> {
-    if const { op_kind::admits::<KIND, op_kind::kind_types::IndexGetHost_>() } {
-        let Operation::IndexGetHost { base, key } = operation else {
-            unreachable!()
-        };
-        frame.index_get_host(stage, base, key, miss)
-    } else {
-        unreachable!()
-    }
+    let IndexGetHostFields { base, key } = fields;
+    frame.index_get_host(stage, base, key, miss)
 }
 
 /// The kinds of the named property operations (`property_step_of`).
 kind_group!(PropertyKinds_ = op_kind::kind_types::GetField_, op_kind::kind_types::SetField_, op_kind::kind_types::StoreField_, op_kind::kind_types::FieldGetHost_, op_kind::kind_types::FieldAdd_, op_kind::kind_types::IndexGetHost_);
-
-/// The operations of no kind the property rows admit under `KIND`: none reaches a property row.
-#[inline(always)]
-fn outside_step<KIND: KindGroup, S: NumericStage>() -> Option<S::Word> {
-    if const {
-        op_kind::outside::<KIND, PropertyKinds_>()
-    } {
-        None
-    } else {
-        unreachable!()
-    }
-}

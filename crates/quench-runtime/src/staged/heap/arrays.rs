@@ -3,6 +3,7 @@
 
 use crate::staged::op_kind::KindGroup;
 use super::*;
+use op_kind::{admitted, kind_types::*};
 
 /// The array and typed-array operations over a frame's heap: each answer is the frame's
 /// (`Frame::direct_array`, `array_length`, `typed_length`, `array_append`), and the default leaves
@@ -13,111 +14,82 @@ pub(super) fn array_step_of<KIND: KindGroup, S: NumericStage, F: NumericFrame<S>
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
-    match operation {
-        direct @ Operation::DirectArray { .. } => {
-            direct_array_step_of::<KIND, _, _>(stage, frame, direct)
-        }
-        length @ Operation::ArrayLength { .. } => {
-            array_length_step_of::<KIND, _, _>(stage, frame, length)
-        }
-        length @ Operation::TypedLength { .. } => {
-            typed_length_step_of::<KIND, _, _>(stage, frame, length)
-        }
-        append @ Operation::ArrayAppend { .. } => {
-            array_append_step_of::<KIND, _, _>(stage, frame, append)
-        }
-        _ => unreachable!(),
+    if let Some(fields) = admitted::<KIND, DirectArray_, _, _>(operation) {
+        return direct_array_step(stage, frame, fields);
+    }
+    if let Some(fields) = admitted::<KIND, ArrayLength_, _, _>(operation) {
+        return array_length_step(stage, frame, fields);
+    }
+    if let Some(fields) = admitted::<KIND, TypedLength_, _, _>(operation) {
+        return typed_length_step(stage, frame, fields);
+    }
+    match admitted::<KIND, ArrayAppend_, _, _>(operation) {
+        Some(fields) => array_append_step(stage, frame, fields),
+        None => Step::Unresolved,
     }
 }
 
 /// The direct array check: the frame's answer is the constant zero word.
 #[inline(always)]
-fn direct_array_step_of<KIND: KindGroup, S: NumericStage, F: NumericFrame<S>>(
+fn direct_array_step<S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
-    operation: Operation<S::Word, S::Proof>,
+    fields: DirectArrayFields,
 ) -> Step<S::Word, F::Control> {
-    let Operation::DirectArray { source } = operation else {
-        unreachable!()
-    };
-    if const { op_kind::admits::<KIND, op_kind::kind_types::DirectArray_>() } {
-        match frame.direct_array(stage, source) {
-            Some(()) => Step::Value(stage.constant(0)),
-            None => Step::Unresolved,
-        }
-    } else {
-        unreachable!()
+    match frame.direct_array(stage, fields.source) {
+        Some(()) => Step::Value(stage.constant(0)),
+        None => Step::Unresolved,
     }
 }
 
 /// An array length: the frame's length word is written to the destination.
 #[inline(always)]
-fn array_length_step_of<KIND: KindGroup, S: NumericStage, F: NumericFrame<S>>(
+fn array_length_step<S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
-    operation: Operation<S::Word, S::Proof>,
+    fields: ArrayLengthFields,
 ) -> Step<S::Word, F::Control> {
-    let Operation::ArrayLength {
+    let ArrayLengthFields {
         destination,
         source,
-    } = operation
-    else {
-        unreachable!()
-    };
-    if const { op_kind::admits::<KIND, op_kind::kind_types::ArrayLength_>() } {
-        match frame.array_length(stage, source) {
-            Some((value, fact)) => {
-                frame.write(stage, destination, value, fact);
-                Step::Value(value)
-            }
-            None => Step::Unresolved,
+    } = fields;
+    match frame.array_length(stage, source) {
+        Some((value, fact)) => {
+            frame.write(stage, destination, value, fact);
+            Step::Value(value)
         }
-    } else {
-        unreachable!()
+        None => Step::Unresolved,
     }
 }
 
 /// A typed array's length: the frame's length word is written to the destination.
 #[inline(always)]
-fn typed_length_step_of<KIND: KindGroup, S: NumericStage, F: NumericFrame<S>>(
+fn typed_length_step<S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
-    operation: Operation<S::Word, S::Proof>,
+    fields: TypedLengthFields,
 ) -> Step<S::Word, F::Control> {
-    let Operation::TypedLength {
+    let TypedLengthFields {
         destination,
         source,
-    } = operation
-    else {
-        unreachable!()
-    };
-    if const { op_kind::admits::<KIND, op_kind::kind_types::TypedLength_>() } {
-        match frame.typed_length(stage, source) {
-            Some((value, fact)) => {
-                frame.write(stage, destination, value, fact);
-                Step::Value(value)
-            }
-            None => Step::Unresolved,
+    } = fields;
+    match frame.typed_length(stage, source) {
+        Some((value, fact)) => {
+            frame.write(stage, destination, value, fact);
+            Step::Value(value)
         }
-    } else {
-        unreachable!()
+        None => Step::Unresolved,
     }
 }
 
 /// An array append: the appended word is the value the append defines.
 #[inline(always)]
-fn array_append_step_of<KIND: KindGroup, S: NumericStage, F: NumericFrame<S>>(
+fn array_append_step<S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
-    operation: Operation<S::Word, S::Proof>,
+    fields: ArrayAppendFields,
 ) -> Step<S::Word, F::Control> {
-    let Operation::ArrayAppend { array, value } = operation else {
-        unreachable!()
-    };
-    if const { op_kind::admits::<KIND, op_kind::kind_types::ArrayAppend_>() } {
-        let word = frame.tagged(stage, value);
-        defined_step(word, frame.array_append(stage, array, word))
-    } else {
-        unreachable!()
-    }
+    let ArrayAppendFields { array, value } = fields;
+    let word = frame.tagged(stage, value);
+    defined_step(word, frame.array_append(stage, array, word))
 }

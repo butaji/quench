@@ -47,13 +47,26 @@ pub trait OpKind<W, P> {
     fn fields(op: Operation<W, P>) -> Option<Self::Fields>;
 }
 
-/// Whether a dispatcher instantiated for `KIND` runs an arm of group `G`: they share a kind.
-pub(crate) const fn admits<KIND: KindGroup, G: KindGroup>() -> bool {
-    KIND::MASK & G::MASK != 0
+/// The fields of `op` where `op` is variant `V` and a dispatcher instantiated for `KIND` admits `V`; else `None`. A
+/// dispatcher is a chain of these tests: the first that yields fields runs its step, and the compiled-out ones drop.
+#[inline(always)]
+pub(crate) fn admitted<KIND: KindGroup, V: KindGroup + OpKind<W, P>, W, P>(
+    op: Operation<W, P>,
+) -> Option<V::Fields> {
+    if const { admits::<KIND, V>() } {
+        V::fields(op)
+    } else {
+        None
+    }
 }
 
 /// Whether a dispatcher instantiated for `KIND` runs a catch-all arm after the arms of group `G`: it has a kind
 /// outside `G`.
 pub(crate) const fn outside<KIND: KindGroup, G: KindGroup>() -> bool {
     KIND::MASK & !G::MASK != 0
+}
+
+/// Whether a dispatcher instantiated for `KIND` runs an arm of group `G`: they share a kind.
+pub(crate) const fn admits<KIND: KindGroup, G: KindGroup>() -> bool {
+    KIND::MASK & G::MASK != 0
 }
