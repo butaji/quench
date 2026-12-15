@@ -19,7 +19,7 @@ mod raw_ops;
 mod sequence;
 
 /// Number of hook slots in `MetaHook`.
-pub const META_HOOK_COUNT: usize = 22;
+pub const META_HOOK_COUNT: usize = 26;
 
 /// Maximum recursive redirect depth for read/write hook indirection chains.
 const MAX_META_CHAIN: usize = 2000;
@@ -50,6 +50,10 @@ pub enum MetaHook {
     Eq = 19,
     Lt = 20,
     Le = 21,
+    Tostring = 22,
+    Pairs = 23,
+    Metatable = 24,
+    Name = 25,
 }
 
 impl MetaHook {
@@ -77,6 +81,10 @@ impl MetaHook {
         Self::Eq,
         Self::Lt,
         Self::Le,
+        Self::Tostring,
+        Self::Pairs,
+        Self::Metatable,
+        Self::Name,
     ];
 
     #[inline]
@@ -441,6 +449,15 @@ impl Vm {
         let data = self.object_data(meta)?;
         let slot = self.shape_slot(data.shape(), atom)?;
         self.slot_data_value(data, slot)
+    }
+
+    /// Reads `hook` from `value`'s descriptor when `meta_hook_reachable` admits a lookup.
+    #[inline]
+    pub(crate) fn meta_hook_value(&self, value: Value, hook: MetaHook) -> Option<Value> {
+        if !self.meta_hook_reachable(hook, value) {
+            return None;
+        }
+        self.raw_meta_hook(value, hook)
     }
 
     /// Reports whether an absent own slot on `data` must fall back to `MetaHook::Index`.

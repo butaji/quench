@@ -4,10 +4,10 @@ use super::helpers::{
     ARG_2, ARG_3, ARG_4, alloc_lua_bytes, bad_arg, check_arg, lookup_meta_field, to_lua_integer,
 };
 use quench_runtime::staged::TruthRule;
-use quench_runtime::{NativeContext, RootId, RootedError, ValueType};
+use quench_runtime::{MetaHook, NativeContext, RootId, RootedError, ValueType};
 
 fn lua_len(cx: &mut NativeContext<'_>, t: RootId) -> Result<i64, RootedError> {
-    if let Some(hook) = lookup_meta_field(cx, t, "__len") {
+    if let Some(hook) = lookup_meta_field(cx, t, MetaHook::Len) {
         let undef = cx.undefined();
         let res = cx.call_rooted(hook, undef, &[t])?;
         return to_lua_integer(cx, res).ok_or_else(|| bad_arg(cx, "length", 1, "integer expected"));
@@ -21,7 +21,7 @@ fn tbl_get(cx: &mut NativeContext<'_>, t: RootId, i: i64) -> Result<RootId, Root
     if !matches!(cx.value_type_rooted(raw), None | Some(ValueType::Undefined | ValueType::Null)) {
         return Ok(raw);
     }
-    if let Some(hook) = lookup_meta_field(cx, t, "__index") {
+    if let Some(hook) = lookup_meta_field(cx, t, MetaHook::Index) {
         if cx.is_callable_rooted(hook)? {
             let undef = cx.undefined();
             return cx.call_rooted(hook, undef, &[t, key]);
@@ -33,7 +33,7 @@ fn tbl_get(cx: &mut NativeContext<'_>, t: RootId, i: i64) -> Result<RootId, Root
 
 fn tbl_set(cx: &mut NativeContext<'_>, t: RootId, i: i64, v: RootId) -> Result<(), RootedError> {
     let key = cx.exact_int64(i);
-    if let Some(hook) = lookup_meta_field(cx, t, "__newindex") {
+    if let Some(hook) = lookup_meta_field(cx, t, MetaHook::NewIndex) {
         let raw = cx.raw_get(t, key);
         if matches!(cx.value_type_rooted(raw), None | Some(ValueType::Undefined | ValueType::Null)) {
             if cx.is_callable_rooted(hook)? {
