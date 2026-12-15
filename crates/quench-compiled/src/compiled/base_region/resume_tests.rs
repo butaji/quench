@@ -157,6 +157,7 @@ fn built_body(
         fields: None,
         globals: None,
         classes: &[],
+        guards: &[],
         shapes: &[],
     };
     let spec = spec_of(program, id, known);

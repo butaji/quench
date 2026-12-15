@@ -224,8 +224,8 @@ pub fn decode_facts(
 
 /// The row of `instruction` at `pc` where a fold of its type or branch decides it.
 fn folded_row(sites: &Sites, pc: u32, instruction: WideInstruction) -> Option<Decoded> {
-    super::declared::typeof_fold(sites.function, instruction).or_else(|| {
-        super::declared::branch_fold(sites.function, sites.known.constants, pc, instruction)
+    super::declared::typeof_fold(sites.known.guards, instruction).or_else(|| {
+        super::declared::branch_fold(sites.known.guards, sites.known.constants, pc, instruction)
     })
 }
 

@@ -135,8 +135,11 @@ pub struct Known<'a> {
     pub globals: Option<&'a quench_runtime::vm::global_facts::GlobalReads>,
     /// The prototypes the class-typed parameters entered with, as the compiling VM observed them (`VM::class_prototypes`):
     /// a named read of such a parameter folds to its prototype's own value (`declared::class_member_read`), and the entry
-    /// checks each (`declared::class_prototypes`). Empty where none was observed.
+    /// seeds each the caller guarantees (`declared::class_prototypes`). Empty where none was observed.
     pub classes: &'a [function::ClassProto],
+    /// The declared parameters' language sets the caller guarantees (`declared::entry_guards`), which the folds read
+    /// (`declared::typeof_fold`, `declared::branch_fold`) and the entry seeds. Empty for the generic body.
+    pub guards: &'a [declared::EntryGuard],
     /// The exact shapes the region's field accesses of each loop-invariant receiver saw at entry (`osr_compile::loop_shapes`):
     /// the entry checks each (`Heap::Shape`). Empty for a body, whose parameters are `classes`.
     pub shapes: &'a [function::ShapeProto],

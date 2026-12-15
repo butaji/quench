@@ -247,10 +247,6 @@ crate::vm::layer_hooks::engine_hooks! {
         live: &dyn Fn(Value) -> bool,
     ) -> bool;
     safe fn quench_engine_fn_jit_wasm_selective_enabled() -> bool;
-    safe fn quench_engine_fn_candidate_rejection_reason(
-        program: &ResidualProgram,
-        function_id: u32,
-    ) -> &'static str;
     safe fn quench_engine_fn_settle_name_record(
         view: &LaneView,
         pc: usize,
@@ -308,11 +304,6 @@ pub fn names_dead_callee(
 #[inline(always)]
 pub fn jit_wasm_selective_enabled() -> bool {
     quench_engine_fn_jit_wasm_selective_enabled()
-}
-
-#[inline(always)]
-pub fn candidate_rejection_reason(program: &ResidualProgram, function_id: u32) -> &'static str {
-    quench_engine_fn_candidate_rejection_reason(program, function_id)
 }
 
 #[inline(always)]

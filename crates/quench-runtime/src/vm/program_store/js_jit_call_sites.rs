@@ -94,33 +94,6 @@ impl ProgramStore {
         attempts % JS_JIT_CALL_DIAGNOSTIC_SAMPLE_INTERVAL == 0
     }
 
-    pub fn record_js_jit_fallback_entry(&mut self, id: ProgramId, function: u32) {
-        if let Some(counters) = self
-            .js_jit_diagnostics
-            .as_mut()
-            .and_then(|diagnostics| diagnostics.get_mut(&(id.raw(), function)))
-        {
-            counters.fallback_entries = counters.fallback_entries.saturating_add(1);
-        }
-    }
-
-    pub(in crate::vm) fn record_js_jit_interpreter_completion(
-        &mut self,
-        id: ProgramId,
-        function: u32,
-        inclusive_ns: u64,
-    ) {
-        if let Some(counters) = self
-            .js_jit_diagnostics
-            .as_mut()
-            .and_then(|diagnostics| diagnostics.get_mut(&(id.raw(), function)))
-        {
-            counters.interpreter_completions = counters.interpreter_completions.saturating_add(1);
-            counters.interpreter_inclusive_ns = counters
-                .interpreter_inclusive_ns
-                .saturating_add(inclusive_ns);
-        }
-    }
 }
 
 /// The row for `(pc, opcode)`, inserted in key order the first time it is counted.

@@ -86,63 +86,6 @@ impl ProgramStore {
         }
     }
 
-    /// Memoizes an unsupported bytecode shape as refused (`MemoEntry::refuse`), separately from tier candidates, so
-    /// cold bootstrap helpers cannot consume the hot-function promotion table. Returns whether it was memoized: the
-    /// store holds at most `JS_JIT_MAX_REJECTED_FUNCTIONS` refused functions.
-    pub(in crate::vm) fn reject_js_function(&mut self, id: ProgramId, function: u32) -> bool {
-        if self.js_jit_rejected_functions >= JS_JIT_MAX_REJECTED_FUNCTIONS {
-            return false;
-        }
-        let Some(entry) = self.entry_mut(id) else {
-            return false;
-        };
-        if !entry.jit_tiers.js_insert(function, JsMemo::start().refuse()) {
-            return false;
-        }
-        self.js_jit_rejected_functions += 1;
-        true
-    }
-
-    /// Counts, in the diagnostics report, an entry of a function no tier path claims: its entries
-    /// and, once refused, its reason. The entry takes its general path whatever this finds.
-    pub fn observe_unclaimed_entry(
-        &mut self,
-        program: &ResidualProgram,
-        id: ProgramId,
-        function: u32,
-        parameters: &[Value],
-    ) {
-        if self.js_jit_diagnostics.is_none() {
-            return;
-        }
-        let Some(body) = program.function_get(function as usize) else {
-            return;
-        };
-        let Some(arguments) = parameters.get(..usize::from(body.params)) else {
-            return;
-        };
-        let numeric = arguments.iter().all(|value| value.as_number().is_some());
-        if self.js_tier_ref(id, function).is_none() && !self.reject_js_function(id, function) {
-            return;
-        }
-        if !self.js_tier_ref(id, function).is_some_and(JsMemo::is_refused) {
-            return;
-        }
-        let reason = crate::vm::engine_calls::candidate_rejection_reason(program, function);
-        self.record_js_jit_entry(id, function, numeric, body.params);
-        self.record_js_jit_rejection(id, function, reason);
-    }
-
-    pub fn record_js_jit_entry(
-        &mut self,
-        id: ProgramId,
-        function: u32,
-        numeric: bool,
-        parameter_count: u16,
-    ) {
-        self.record_js_jit_counter_entry(id, function, Some(numeric), parameter_count);
-    }
-
     #[inline(always)]
     pub fn record_js_jit_lane_entry(&mut self, id: ProgramId, function: u32) {
         if self.js_jit_diagnostics.is_some() {
@@ -156,14 +99,13 @@ impl ProgramStore {
             .entry(id)
             .and_then(|entry| entry.residual.function_get(function as usize))
             .map_or(0, |body| body.params);
-        self.record_js_jit_counter_entry(id, function, None, params);
+        self.record_js_jit_counter_entry(id, function, params);
     }
 
     pub(super) fn record_js_jit_counter_entry(
         &mut self,
         id: ProgramId,
         function: u32,
-        numeric: Option<bool>,
         parameter_count: u16,
     ) {
         let key = (id.raw(), function);
@@ -176,7 +118,7 @@ impl ProgramStore {
                 .as_mut()
                 .and_then(|diagnostics| diagnostics.get_mut(&key))
             {
-                update_js_jit_counters(counters, parameter_count, numeric);
+                update_js_jit_counters(counters, parameter_count);
             }
             return;
         }
@@ -190,22 +132,7 @@ impl ProgramStore {
         if let Some(diagnostics) = self.js_jit_diagnostics.as_mut() {
             let counters = diagnostics.entry(key).or_default();
             write_function_census(counters, census);
-            update_js_jit_counters(counters, parameter_count, numeric);
-        }
-    }
-
-    pub(in crate::vm) fn record_js_jit_rejection(
-        &mut self,
-        id: ProgramId,
-        function: u32,
-        reason: &'static str,
-    ) {
-        if let Some(counters) = self
-            .js_jit_diagnostics
-            .as_mut()
-            .and_then(|diagnostics| diagnostics.get_mut(&(id.raw(), function)))
-        {
-            counters.rejection_reason = Some(reason);
+            update_js_jit_counters(counters, parameter_count);
         }
     }
 
@@ -220,18 +147,9 @@ impl ProgramStore {
     }
 }
 
-fn update_js_jit_counters(
-    counters: &mut JsJitCounters,
-    parameter_count: u16,
-    numeric: Option<bool>,
-) {
+fn update_js_jit_counters(counters: &mut JsJitCounters, parameter_count: u16) {
     counters.parameter_count = parameter_count;
-    if let Some(numeric) = numeric {
-        counters.entries = counters.entries.saturating_add(1);
-        counters.numeric_entries = counters.numeric_entries.saturating_add(u64::from(numeric));
-    } else {
-        counters.lane_entries = counters.lane_entries.saturating_add(1);
-    }
+    counters.lane_entries = counters.lane_entries.saturating_add(1);
 }
 
 /// The static facts of one function's bytecode, which its diagnostics entry records once.

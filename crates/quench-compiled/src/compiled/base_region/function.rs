@@ -258,10 +258,14 @@ unsafe fn build(
     // SAFETY: the caller's contract.
     let targets = unsafe { callees.targets() };
     let function = spec.known.program.function(spec.function as usize);
-    // The prototypes the entry may check and the rows may fold on: none where the function's rows reshape an object.
-    let classes = super::declared::class_prototypes(function, spec.known.classes);
+    // The prototypes and declared languages the entry may seed and the rows may fold on: only those the caller's key guarantees.
+    let classes = super::declared::class_prototypes(function, &spec.key, spec.known.classes);
+    let shapes = super::declared::shape_protos(&spec.key, spec.known.shapes);
+    let guards = super::declared::entry_guards(function, &spec.key);
     let known = Known {
         classes: &classes,
+        shapes: &shapes,
+        guards: &guards,
         ..spec.known
     };
     let window_base = inline_base(function, spec.registers);
@@ -322,14 +326,13 @@ struct EntryFacts {
     invalidation: Option<usize>,
     realm: Option<RealmProof>,
     relies: BitSet,
-    guards: Vec<super::declared::EntryGuard>,
     numbers: Vec<Register>,
     entry_reads: super::numbers::EntryReads,
     number_held: BitSet,
     facts_fresh: BitSet,
 }
 
-/// The facts a body keeps once its rows are proved (`EntryFacts`): its invalidation and realm, the entry guards and Numbers
+/// The facts a body keeps once its rows are proved (`EntryFacts`): its invalidation and realm, the Numbers
 /// its rows rely on (a declared Number's rows rely on its entry guard, and an inlined frame's copies run at a leave), and
 /// the operand proofs over the span, whose int bounds the rows take.
 fn entry_facts(
@@ -349,10 +352,7 @@ fn entry_facts(
         .flatten()
         .or_else(|| held_realm(decoded));
     let relies = BitSet::from_fn(decoded.len(), |row| decoded[row].relies);
-    let (guards, numbers) = (
-        super::declared::entry_guards(ctx.function),
-        super::declared::entry_numbers(ctx.function),
-    );
+    let numbers = super::declared::entry_numbers(ctx.function);
     let (entry_reads, number_held) = number_proofs(ctx, decoded, (homes, webs), kinds, &numbers);
     assign_int_bounds(ctx, decoded, (homes, webs));
     let facts_fresh = numbers::facts_fresh(ctx.span, decoded, ctx.ending, &ctx.stitched.entries);
@@ -361,7 +361,6 @@ fn entry_facts(
         invalidation,
         realm,
         relies,
-        guards,
         numbers,
         entry_reads,
         number_held,

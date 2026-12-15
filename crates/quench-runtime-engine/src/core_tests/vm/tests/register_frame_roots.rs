@@ -59,7 +59,6 @@ fn push_frame(vm: &mut Vm, registers: super::super::register_file::RegisterFile,
         function: 0,
         pc: 0,
         pc_is_resume: true,
-        js_jit_skip_entry_once: false,
         source_field: None,
         binding_site_pc: None,
         env: Value::NULL,
@@ -73,7 +72,6 @@ fn push_frame(vm: &mut Vm, registers: super::super::register_file::RegisterFile,
         active_iterators: vec![],
         with_objects: Vec::new(),
         with_base: 0,
-        js_jit_interpreter_started: None,
         fixed_this: false,
     }));
 }
@@ -153,7 +151,6 @@ fn pooled_test_frame() -> super::super::Frame {
         function: 0,
         pc: 0,
         pc_is_resume: true,
-        js_jit_skip_entry_once: false,
         source_field: None,
         binding_site_pc: None,
         env: Value::NULL,
@@ -170,7 +167,6 @@ fn pooled_test_frame() -> super::super::Frame {
         active_iterators: vec![],
         with_objects: vec![Value::heap(16)],
         with_base: 0,
-        js_jit_interpreter_started: None,
         fixed_this: false,
     }
 }

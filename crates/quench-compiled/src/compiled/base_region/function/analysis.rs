@@ -3,6 +3,7 @@
 
 use super::*;
 use super::super::arg_facts::ExactShape;
+use super::super::declared::EntryGuard;
 
 /// The rows of a body once the analysis has proved them (`analyse`), with the layout they are placed by.
 pub(super) struct Analysed {
@@ -43,11 +44,11 @@ pub(super) struct Proofs<'a> {
 pub(super) fn analyse(
     ctx: &Proofs<'_>,
     rows: Vec<Decoded>,
-    (prototypes, shapes): (&[ClassProto], &[ShapeProto]),
+    (prototypes, shapes, guards): (&[ClassProto], &[ShapeProto], &[EntryGuard]),
     helpers: LaneHelpers,
 ) -> Result<Analysed, Refusal> {
     let (kinds, reprs, homes, webs, mut decoded) = decode_rows(ctx, rows);
-    let stores = prove(ctx, (prototypes, shapes), &homes, &mut decoded);
+    let stores = prove(ctx, (prototypes, shapes, guards), &homes, &mut decoded);
     // Ahead images cover every function, including ones the live tiers would decline.
     if helpers != LaneHelpers::Ahead {
         check_interpreted(ctx, &decoded)?;
@@ -97,13 +98,13 @@ pub(super) fn decode_rows(
 /// Returns whether a store is admitted on the run's stores word.
 pub(super) fn prove(
     ctx: &Proofs<'_>,
-    (prototypes, shapes): (&[ClassProto], &[ShapeProto]),
+    (prototypes, shapes, guards): (&[ClassProto], &[ShapeProto], &[EntryGuard]),
     homes: &Homes,
     decoded: &mut [Decoded],
 ) -> bool {
     let shaped: Vec<Register> = prototypes.iter().map(|proto| proto.register).collect();
-    // The entry seeds the direct objects it checks: the declared ones, and each shape-checked receiver (`Heap::Shape`).
-    let objects: Vec<Register> = super::super::declared::exact_objects(ctx.function, prototypes)
+    // The entry seeds the direct objects the caller guarantees: the declared ones, and each shape-checked receiver (`Heap::Shape`).
+    let objects: Vec<Register> = super::super::declared::exact_objects(guards, prototypes)
         .into_iter()
         .chain(shapes.iter().map(|proto| proto.register))
         .collect();

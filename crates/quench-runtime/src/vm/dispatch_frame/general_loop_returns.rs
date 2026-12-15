@@ -88,7 +88,6 @@ impl Vm {
         mut value: Value,
         mut yielded: Option<MaterializedStop>,
     ) -> Result<Flow, JsError> {
-        self.note_interpreted_completion(s.frame);
         while let Some(mut pending) = s.pending_calls.pop() {
             let (returned, settle_error) =
                 self.return_into_caller(s, &mut pending, value, &mut yielded);
@@ -105,20 +104,6 @@ impl Vm {
         }
         self.park_at_loop_pc(s);
         Ok(Flow::Done(FrameOutcome::Complete(value)))
-    }
-
-    /// Records the JS-JIT interpreter time of the returning frame's activation, where it was
-    /// timed.
-    #[inline]
-    fn note_interpreted_completion(&mut self, frame: usize) {
-        let completed = &mut self.frames[frame];
-        let Some(started) = completed.js_jit_interpreter_started.take() else {
-            return;
-        };
-        let (program, function) = (completed.program, completed.function);
-        let elapsed_ns = u64::try_from(started.elapsed().as_nanos()).unwrap_or(u64::MAX);
-        self.programs
-            .record_js_jit_interpreter_completion(program, function, elapsed_ns);
     }
 
     /// Retires the active frame into `pending`'s caller and makes the caller active: the

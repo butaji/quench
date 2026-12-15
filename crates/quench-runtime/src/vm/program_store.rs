@@ -61,7 +61,6 @@ pub use tier_managers::*;
 // independent compiled-artifact or executable-memory budgets.
 const JS_JIT_MAX_TRACKED_FUNCTIONS: usize = 2048;
 const JS_JIT_MAX_DIAGNOSTIC_FUNCTIONS: usize = 4096;
-const JS_JIT_MAX_REJECTED_FUNCTIONS: usize = 4096;
 /// When a Wasm module running under `--jit` compiles whole (`WasmModuleTier`). It starts in
 /// the interpreter with its hot roots promoted, so a module used briefly pays only for them;
 /// one that runs long gets the code eager compilation would have made at its first entry.
@@ -311,7 +310,6 @@ pub struct ProgramStore {
     /// VM-local bounds for the optional JavaScript tier cache.
     js_jit_tracked_functions: usize,
     js_jit_tracking_exhaustions: u64,
-    js_jit_rejected_functions: usize,
     /// Shared JS/Wasm executable-code cache admission and accounting.
     jit_code_cache: JitCodeCacheBudget,
     /// When a selective Wasm module compiles whole (`WasmModuleTier`).
@@ -369,7 +367,6 @@ impl Default for ProgramStore {
             no_entry_facts: Rc::default(),
             js_jit_tracked_functions: 0,
             js_jit_tracking_exhaustions: 0,
-            js_jit_rejected_functions: 0,
             jit_code_cache: JitCodeCacheBudget::default(),
             wasm_module_compile: initial_wasm_module_compile(),
             js_jit_diagnostics: crate::trace::Channel::JsJit.on().then(FxHashMap::default),

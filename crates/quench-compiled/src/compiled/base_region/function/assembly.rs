@@ -67,8 +67,6 @@ pub(super) fn assemble(
         facts_fresh: &inputs.facts.facts_fresh,
         entry_reads: &inputs.facts.entry_reads,
         proven_args: &inputs.proven_args,
-        key: spec.key,
-        guards: inputs.facts.guards,
         numbers: inputs.facts.numbers,
         prototypes: inputs.prototypes,
         shapes: inputs.shapes,
@@ -95,8 +93,9 @@ fn prepare<'a, 'b: 'a>(
     let span = Span::of(region, stitched.rows.len(), &stitched.live);
     let (rows, reached) = reached_rows(&mut stitched.rows, &span, sites.ending, helpers)?;
     let (prototypes, shapes) = (sites.known.classes.to_vec(), sites.known.shapes.to_vec());
+    let guards = sites.known.guards.to_vec();
     let proofs = proofs_of(region, spec, sites, &stitched, &span, &reached);
-    let proof = analyse(&proofs, rows, (&prototypes, &shapes), helpers)?;
+    let proof = analyse(&proofs, rows, (&prototypes, &shapes, &guards), helpers)?;
     let proven_args = argument_proofs(sites, spec, &proof, &span);
     let inlined_sites = callee_sites(&stitched);
     let rows = Rows {

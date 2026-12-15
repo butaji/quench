@@ -43,9 +43,6 @@ pub struct Frame {
     pub pc: usize,
     /// Whether pc is a saved continuation after a call rather than the executing operation.
     pub pc_is_resume: bool,
-    /// Skip one function-entry tier attempt after a native continuation stopped
-    /// on an already-executed backedge to PC zero.
-    pub js_jit_skip_entry_once: bool,
     pub(in crate::vm) source_field: Option<(usize, crate::bytecode::FieldPart)>,
     // The current operation's lexical projection, independent of the PC
     // published for GC roots or saved as the continuation after a call.
@@ -64,9 +61,6 @@ pub struct Frame {
     // Empty while active; owns the transferred scope stack while detached.
     pub with_objects: Vec<Value>,
     pub with_base: usize,
-    /// Opt-in interpreter time for a synchronous JIT-diagnostic activation.
-    /// Excludes compile work, native execution, suspended and exceptional exits.
-    pub js_jit_interpreter_started: Option<std::time::Instant>,
     /// The frame pushed its own `this` binding with a live value. Only `super()` rebinds
     /// `this`, and only in derived constructors, whose binding starts deleted; so for these
     /// frames `this` is authoritative and the binding lookup can be skipped.
@@ -155,7 +149,6 @@ impl Frame {
             function: 0,
             pc: 0,
             pc_is_resume: true,
-            js_jit_skip_entry_once: false,
             source_field: None,
             binding_site_pc: None,
             env: Value::NULL,
@@ -169,7 +162,6 @@ impl Frame {
             active_iterators: vec![],
             with_objects: Vec::new(),
             with_base,
-            js_jit_interpreter_started: None,
             fixed_this: false,
         }
     }
@@ -182,7 +174,6 @@ impl Frame {
         function: &crate::bytecode::Function,
         arguments: &[Value],
     ) {
-        self.js_jit_skip_entry_once = false;
         let initial = function.initial_register.value();
         let count = usize::from(function.registers);
         let (base, parameters) = wasm_parameter_window(function, arguments);
@@ -266,7 +257,6 @@ impl Frame {
     #[quench_macros::test_visible]
     #[inline(always)]
     pub(in crate::vm) fn prepare_registers_for(&mut self, function: &crate::bytecode::Function) {
-        self.js_jit_skip_entry_once = false;
         let register_count = usize::from(function.registers);
         if !function.register_roots.covered()
             || function.is_generator
@@ -301,7 +291,6 @@ impl Frame {
         registers: &[Value],
     ) {
         debug_assert_eq!(registers.len(), usize::from(function.registers));
-        self.js_jit_skip_entry_once = false;
         self.reserve_suspension_window(function);
         self.registers.clear();
         self.registers.extend_from_slice(registers);
