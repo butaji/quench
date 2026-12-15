@@ -15,14 +15,7 @@ pub(super) fn validated_pattern<'a>(
 ) -> Result<ast::Pattern<'a>, RegExpError> {
     let flags_text = flags.to_source_string();
     let parsed = LiteralParser::new(allocator, source, Some(&flags_text), Options::default())
-        .parse()
-        .map_err(|error| {
-            if oxc::regular_expression::is_stack_exhaustion(&error) {
-                RegExpError::StackExhausted
-            } else {
-                RegExpError::Syntax(error.to_string())
-            }
-        })?;
+        .parse()?;
     stack::validate(&parsed)?;
     if contains_invalid_string_property(&parsed.body, flags) {
         return Err(RegExpError::Syntax("invalid regular expression property of strings".into()));
