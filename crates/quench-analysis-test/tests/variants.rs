@@ -242,3 +242,6 @@ fn equal_return_values_do_not_hide_a_new_path_without_a_write() {
 
 #[path = "variants/views.rs"]
 mod views;
+
+#[path = "variants/local_views.rs"]
+mod local_views;

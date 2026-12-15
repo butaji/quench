@@ -61,6 +61,18 @@ fn element_or_absent(
     word
 }
 impl<H: Homes> staged::ElementFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
+    fn index_key(&mut self, stage: &mut Emit<'_, '_>, key: Operand, _miss: ir::Block) -> Option<ir::Value> {
+        self.plans.local_element?;
+        self.local_index(stage, key)
+    }
+
+    fn wrapping_element(&mut self, stage: &mut Emit<'_, '_>, operand: Operand) -> Option<ir::Value> {
+        let slot = self.homes.slot(operand.register_index()?);
+        let truncated = slot.ty.is_int32() || slot.value.reals().truncated().is_some();
+        let held = self.operand(stage, operand)?;
+        int32_word(stage, truncated, held)
+    }
+
     /// An element of a closed array literal is where its plan says (`ClosedPlans::element_read`): no view, no guard.
     fn planned_element(
         &mut self,
@@ -68,6 +80,9 @@ impl<H: Homes> staged::ElementFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
         base: Register,
         key: Operand,
     ) -> Option<ir::Value> {
+        if let Some((access, slot)) = self.plans.local_element {
+            return self.local_read(stage, access, slot, key);
+        }
         match self.plans.element_read? {
             ElementAt::Known(word, _) => Some(word),
             ElementAt::Sealed(place) => self.sealed_read(stage, base, place),
@@ -105,6 +120,23 @@ impl<H: Homes> staged::ElementFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
     /// key's fact bounds it into the literal, so no view, no bound test, no barrier (the arena holds no counts). A
     /// growing array's store past its length makes room first (`store_past_length`).
     fn planned_element_store(
+        &mut self,
+        stage: &mut Emit<'_, '_>,
+        base: Register,
+        key: Register,
+        value: Register,
+    ) -> Option<ir::Value> {
+        if let Some((access, slot)) = self.plans.local_element {
+            let values = staged::emitted_words::slot_address(stage.machine(), slot, access.offset());
+            let view = access.view(stage, values);
+            return staged::element_rows::write_typed(stage, self, view, (value, key));
+        }
+        self.literal_store(stage, base, key, value)
+    }
+}
+
+impl<H: Homes> ClosedFrame<'_, H> {
+    fn literal_store(
         &mut self,
         stage: &mut Emit<'_, '_>,
         base: Register,

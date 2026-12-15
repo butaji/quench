@@ -57,6 +57,7 @@ fn complete_plans(
 ) -> Result<(), Residue> {
     use staged::abstract_frame::Effect;
     let effect = homes.snapshot().and_then(|s| s.effect);
+    views::prepare(builder, homes, plans, effect)?;
     if let Some(Effect::Constant(value)) = effect
         && matches!(instruction.op().staged(), Some(Decoder::Property | Decoder::Element))
     {
@@ -150,12 +151,15 @@ fn admitted(plans: ClosedPlans, decoder: Option<Decoder>) -> bool {
         Some(Decoder::Value) => value_admitted(plans),
         Some(Decoder::Names | Decoder::Local) => environment_admitted(plans),
         Some(Decoder::Literal) => plans.allocated.is_some() || plans.element_write.is_some(),
-        Some(Decoder::Element) => {
-            plans.element_read.is_some() || plans.element_store.is_some() || plans.named.is_some()
-        }
+        Some(Decoder::Element) => element_admitted(plans),
         Some(other) => access_admitted(plans, other),
         None => false,
     }
+}
+
+fn element_admitted(plans: ClosedPlans) -> bool {
+    plans.local_element.is_some() || plans.element_read.is_some()
+        || plans.element_store.is_some() || plans.named.is_some()
 }
 
 /// Whether the plans admit the value rows: a number, `this`, an environment slot, an edge's value or a generic comparison.

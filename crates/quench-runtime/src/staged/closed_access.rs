@@ -90,3 +90,12 @@ pub fn element_word<M: MachineScalar>(m: &mut M, held: Held, word: M::Word) -> M
 pub fn branch_if<M: MachineFlow>(m: &mut M, flag: M::Word, taken: M::Block, otherwise: M::Block) {
     m.branch_if(Staged::WITNESS, flag, (taken, &[]), (otherwise, &[]));
 }
+
+/// Initialize a word-rounded activation slot before any view can read it.
+pub fn clear_words<M: MachineAccess>(m: &mut M, slot: M::Slot, words: u32) {
+    let zero = lane_constant(m, Lane::I64, 0);
+    for word in 0..words {
+        let offset = (word * RECORD_WORD_BYTES) as i32;
+        m.slot_store(Staged::WITNESS, slot, Lane::I64, zero, offset);
+    }
+}

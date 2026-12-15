@@ -7,6 +7,7 @@ use crate::staged::abstract_host::numbers::exact_number;
 use crate::vm::typed_array::accessors::{geometry_getter, geometry_value};
 use crate::vm::typed_array_construct::buffer_views::{aligned_offset, view_length};
 use elements::Initial;
+pub use elements::ViewAccess;
 pub(in crate::staged) use elements::Contents;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
