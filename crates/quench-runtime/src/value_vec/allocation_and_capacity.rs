@@ -4,7 +4,7 @@ use super::*;
 use quench_edge::ShapeId;
 
 impl ValueArena {
-    /// Moves `vector` to a range of the next size class. A young run's owner is a newborn
+    /// Grows `vector` to the next size class. A young run's owner is a newborn
     /// object (`Nursery`), so its next range is a young run too: grown in place when it ends
     /// the young range, as a new object's runs mostly do while its constructor adds
     /// properties, else bumped. An ordinary range for it left the young one dead in the
@@ -31,6 +31,12 @@ impl ValueArena {
         if in_place && self.bump_in_nursery(*vector, next, class) {
             return;
         }
+        if !young && self.can_extend_at_end(*vector, capacity, next) {
+            if self.allocate_fresh(next - capacity, max_start).is_none() {
+                self.grow_to_dictionary(vector, len);
+            }
+            return;
+        }
         let Some(start) = self.take_run(young, next, max_start) else {
             self.grow_to_dictionary(vector, len);
             return;
@@ -40,6 +46,14 @@ impl ValueArena {
         }
         self.relocate_values(*vector, start, len);
         vector.start = start as u32 | (vector.start & !START_MASK);
+    }
+
+    /// An ordinary run at the arena end can take just the class delta.
+    /// Prefer an already released run of the requested class to new words.
+    fn can_extend_at_end(&self, vector: ValueVec, capacity: usize, next: usize) -> bool {
+        capacity != 0
+            && vector.start() + capacity == self.values.len()
+            && self.free[Self::bucket(next)].is_empty()
     }
 
     /// The capacity a grow takes, and whether it is the predicted `want` (`predicted`): the

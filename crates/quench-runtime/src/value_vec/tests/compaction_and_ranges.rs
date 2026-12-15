@@ -263,3 +263,28 @@ fn raw_arena_word_accesses_outside_staged_and_value_vec_only_shrink() {
         );
     }
 }
+
+#[test]
+fn ordinary_tail_grows_in_place_until_another_run_owns_the_end() {
+    let mut arena = ValueArena::default();
+    let mut vector = ValueVec::new();
+    let full = capacity_class(65);
+    for n in 1..=full as u32 {
+        let shape = ShapeId::from_raw(n);
+        arena.register_shape(shape, n as usize);
+        arena.push(&mut vector, Value::integer(n as i32), 0);
+        vector.set_shape(shape);
+        assert_eq!(vector.start_offset(), 0);
+        assert_eq!(arena.resident_words(), capacity_class(n as usize));
+    }
+    let neighbor = arena.with_values(ShapeId::from_raw(1), &[Value::TRUE]);
+    let next = ShapeId::from_raw(full as u32 + 1);
+    arena.register_shape(next, full + 1);
+    arena.push(&mut vector, Value::integer(full as i32 + 1), 0);
+    vector.set_shape(next);
+    assert_ne!(vector.start_offset(), 0);
+    assert_eq!(arena.get(neighbor, 0), Some(Value::TRUE));
+    for i in 0..=full {
+        assert_eq!(arena.get(vector, i), Some(Value::integer(i as i32 + 1)));
+    }
+}
