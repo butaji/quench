@@ -1,44 +1,8 @@
 //! Node child-process conformance tests: sync child output.
 
 use super::*;
-
-#[test]
-#[cfg(unix)]
-fn synchronous_child_output_limits_match_node_values_and_errors() {
-    let source = r#"const {spawnSync,execFileSync}=require('child_process');
-for(const maxBuffer of [0,1,Infinity]) {
-  const args=['-e','process.stdout.write("hello")'];
-  const result=spawnSync(process.execPath,args,{maxBuffer});
-  const error=result.error;
-  console.log(JSON.stringify([maxBuffer,result.stdout.toString(),error?[error.name,error.code,error.errno,error.syscall===`spawnSync ${process.execPath}`,error.path===process.execPath,error.spawnargs]:null]));
-  try{console.log(execFileSync(process.execPath,args,{maxBuffer}).toString())}catch(error){console.log(error.name,error.code,error.errno,error.stdout.toString())}
-}
-const combined=spawnSync(process.execPath,['-e','process.stdout.write("a".repeat(16));process.stderr.write("b".repeat(16))'],{maxBuffer:24});
-console.log(combined.error.code,combined.stdout.length+combined.stderr.length>24);
-for(const maxBuffer of [-1,NaN,'2',null])try{spawnSync(process.execPath,[],{maxBuffer})}catch(error){console.log(error.name,error.code,error.message)}
-"#;
-    compare_node_source_within(source, &[], Duration::from_secs(5));
-}
-
-#[test]
-fn synchronous_child_outputs_preserve_buffer_identity_encoding_and_result_shape() {
-    const SOURCE: &str = r#"
-const cp=require('child_process'),assert=require('assert'),result=[];
-const source='process.stdout.write(Buffer.from("00ff4162","hex"));process.stderr.write("err")';
-for(const encoding of [undefined,'buffer','utf8','hex','base64','latin1']){
- const child=cp.spawnSync(process.execPath,['-e',source],{encoding});
- assert.strictEqual(child.status,0);assert.strictEqual(child.error,undefined);assert.strictEqual(Object.hasOwn(child,'error'),false);
- assert.strictEqual(child.output[0],null);assert.strictEqual(child.output[1],child.stdout);assert.strictEqual(child.output[2],child.stderr);
- result.push([encoding,Object.keys(child),Buffer.isBuffer(child.stdout),Buffer.isBuffer(child.stderr),child.stdout.toString(),child.stderr.toString()]);
-}
-const missing=cp.spawnSync('quench-oracle-command-does-not-exist');assert.strictEqual(missing.pid,0);assert.strictEqual(missing.output,null);assert.strictEqual(missing.stdout,undefined);assert.strictEqual(missing.stderr,undefined);result.push([Object.keys(missing),missing.error.code,missing.error.message]);
-const original=Buffer.from,marker={};Buffer.from=()=>{throw marker};try{const child=cp.spawnSync(process.execPath,['-e','process.stdout.write("safe")']);assert(Buffer.isBuffer(child.stdout));assert.strictEqual(child.stdout.toString(),'safe');}finally{Buffer.from=original;}
-const toString=Buffer.prototype.toString,trace=[];Buffer.prototype.toString=function(encoding){trace.push([encoding,this.length]);return Reflect.apply(toString,this,[encoding]);};
-try{const child=cp.spawnSync(process.execPath,['-e','process.stdout.write("a");process.stderr.write("b")'],{encoding:'hex'});assert.strictEqual(child.stdout,'61');assert.strictEqual(child.stderr,'62');}finally{Buffer.prototype.toString=toString;}
-result.push(trace);assert.strictEqual(cp.execFileSync(process.execPath,['-e','process.stdout.write("a")'],{encoding:'hex'}),'61');console.log(JSON.stringify(result));
-"#;
-    compare_node_source_within(SOURCE, &[], Duration::from_secs(10));
-}
+regression!(synchronous_child_output_limits_match_node_values_and_errors);
+regression!(synchronous_child_outputs_preserve_buffer_identity_encoding_and_result_shape);
 
 #[test]
 fn process_output_streams_preserve_raw_view_bytes_and_reject_invalid_chunks() {
@@ -76,32 +40,7 @@ console.log(JSON.stringify(result));
 }
 
 #[cfg(target_os = "linux")]
-#[test]
-fn synchronous_child_deadlines_reap_selected_signals_and_preserve_exit_handlers() {
-    const SOURCE: &str = r#"
-const cp=require('child_process'),assert=require('assert'),os=require('os'),result=[];
-const constants=os.constants.signals;assert.strictEqual(Object.getPrototypeOf(constants),null);assert.strictEqual(Object.getPrototypeOf(os.constants),null);assert.strictEqual(Object.isFrozen(constants),true);assert.strictEqual(Object.isExtensible(constants),false);assert.strictEqual(Reflect.set(constants,'NEW_SIGNAL',1),false);
-result.push([Object.keys(constants),Object.getOwnPropertyDescriptor(constants,'SIGKILL')]);
-for(const killSignal of [undefined,'sigkill',constants.SIGKILL,'SIGUSR1']){
- const child=cp.spawnSync('sleep',['5'],{timeout:50,killSignal});assert.strictEqual(child.error.code,'ETIMEDOUT');assert(child.error.errno<0);assert.strictEqual(child.status,null);result.push([child.error.code,child.error.errno,child.status,child.signal]);
-}
-const handled=cp.spawnSync(process.execPath,['-e','process.on("SIGTERM",()=>process.exit(7));setInterval(()=>{},1000)'],{timeout:300});assert.strictEqual(handled.error.code,'ETIMEDOUT');assert.strictEqual(handled.status,7);assert.strictEqual(handled.signal,null);result.push(['handled',handled.status]);
-const inherited=cp.spawnSync('sleep',['5'],{timeout:50,stdio:'ignore',killSignal:'SIGKILL'});assert.strictEqual(inherited.error.code,'ETIMEDOUT');assert.strictEqual(inherited.signal,'SIGKILL');assert.deepStrictEqual(inherited.output,[null,null,null]);
-for(const options of [{timeout:-1},{timeout:1.2},{timeout:'1'},{killSignal:true},{killSignal:0},{killSignal:'SIG_NO_SUCH_SIGNAL'}])try{cp.spawnSync('true',options);assert.fail('expected option validation error')}catch(error){result.push([error.name,error.code,error.message]);}
-console.log(JSON.stringify(result));
-"#;
-    compare_node_source_within(SOURCE, &[], Duration::from_secs(10));
-}
+regression!(synchronous_child_deadlines_reap_selected_signals_and_preserve_exit_handlers);
 
 #[cfg(target_os = "linux")]
-#[test]
-fn synchronous_child_timeout_closes_grandchild_pipes_after_direct_exit() {
-    const SOURCE: &str = r#"
-const cp=require('child_process'),assert=require('assert');
-const source='const cp=require("child_process");const child=cp.spawn("sleep",["5"],{stdio:["ignore","inherit","inherit"]});console.log(child.pid);child.unref();process.exit(0)';
-const child=cp.spawnSync(process.execPath,['-e',source],{timeout:500});
-const pid=Number(child.stdout.toString().trim());assert(pid>0);try{process.kill(pid,'SIGKILL')}catch(error){if(error.code!=='ESRCH')throw error;}
-assert.strictEqual(child.error.code,'ETIMEDOUT');assert.strictEqual(child.status,0);assert.strictEqual(child.signal,null);console.log(JSON.stringify([child.error.code,child.status,child.signal]));
-"#;
-    compare_node_source_within(SOURCE, &[], Duration::from_secs(10));
-}
+regression!(synchronous_child_timeout_closes_grandchild_pipes_after_direct_exit);

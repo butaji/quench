@@ -1,71 +1,10 @@
 //! Node child-process conformance tests: fs metadata.
 
 use super::*;
-
-#[test]
-fn module_path_to_file_url_uses_guest_cwd_and_original_resolver_hooks() {
-    compare_node_stream_source(
-        r#"
-const fs=require('fs'),path=require('path'),os=require('os'),assert=require('assert'),{pathToFileURL}=require('url');
-const dir=fs.mkdtempSync(path.join(os.tmpdir(),'quench-file-url-cwd-')),before=process.cwd();
-fs.mkdirSync(path.join(dir,'test'),{recursive:true});fs.mkdirSync(path.join(dir,'tests/node/test'),{recursive:true});fs.writeFileSync(path.join(dir,'test/target'),'ordinary');fs.writeFileSync(path.join(dir,'tests/node/test/target'),'other');process.chdir(dir);
-assert.strictEqual(pathToFileURL('./test/target').pathname,dir+'/test/target');assert.strictEqual(pathToFileURL('./test/').pathname,dir+'/test/');
-const resolve=path.posix.resolve,marker={};path.posix.resolve=function(value){assert.strictEqual(this,path.posix);assert.strictEqual(value,'input/');return '/hook/dir';};assert.strictEqual(pathToFileURL('input/').href,'file:///hook/dir/');path.posix.resolve=()=>{throw marker};assert.throws(()=>pathToFileURL('input'),e=>e===marker);path.posix.resolve=resolve;
-assert.throws(()=>pathToFileURL('input',{get windows(){throw marker}}),e=>e===marker);process.chdir(before);fs.rmSync(dir,{recursive:true,force:true});console.log('cwd-and-resolver');
-"#,
-    );
-}
-
-#[test]
-fn posix_resolve_validates_only_consumed_paths_and_queries_cwd_lazily() {
-    const SOURCE: &str = r#"
-const assert=require('assert'),path=require('path').posix,marker={},result=[];let calls=0;
-process.cwd=()=>{calls++;throw marker};
-assert.strictEqual(path.resolve('/absolute','leaf'),'/absolute/leaf');
-assert.strictEqual(path.resolve({get toString(){throw 'unused path'}},'/absolute','leaf'),'/absolute/leaf');
-assert.throws(()=>path.resolve('/absolute',42),{code:'ERR_INVALID_ARG_TYPE'});
-assert.strictEqual(calls,0);
-for(const args of [[],['.'],[''],['relative']])assert.throws(()=>path.resolve(...args),error=>error===marker);
-result.push(calls);process.cwd=()=>{calls++;return '/parent/base'};
-result.push(path.resolve('relative'),path.resolve('/root','..','leaf'),calls);
-for(const args of [[],['.'],['']]) {let reads=0;process.cwd=()=>++reads===1?'relative':'/second';result.push(path.resolve(...args),reads)}
-console.log(JSON.stringify(result));
-"#;
-    compare_node_source_within(SOURCE, &[], Duration::from_secs(5));
-}
-
-#[test]
-fn filesystem_relative_paths_follow_chdir_without_repository_aliases() {
-    compare_node_stream_source(
-        r#"
-const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),assert=require('node:assert');
-const original=process.cwd(),dir=fs.mkdtempSync(path.join(os.tmpdir(),'quench-relative-paths-')),out=[];
-try {
- for(const relative of ['test/common/index.js','tests/node/test/common/index.js']){const file=path.join(dir,relative);fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,'application-owned:'+relative);}
- process.chdir(dir);
- for(const relative of ['test/common/index.js','tests/node/test/common/index.js']){const content='application-owned:'+relative;assert.strictEqual(fs.readFileSync(relative,'utf8'),content);assert.strictEqual(fs.statSync(relative).size,Buffer.byteLength(content));out.push([relative,fs.readFileSync(relative,'utf8')]);}
-} finally {process.chdir(original);fs.rmSync(dir,{recursive:true,force:true});}
-console.log(JSON.stringify(out));
-"#,
-    );
-}
-
-#[test]
-fn filesystem_metadata_file_urls_validate_scheme_host_and_encoded_separators() {
-    compare_node_stream_source(
-        r#"
-const fs=require('node:fs'),assert=require('node:assert'),out=[];
-const cases=[['https://example.org/','ERR_INVALID_URL_SCHEME'],['file://example.org/','ERR_INVALID_FILE_URL_HOST'],['file:///a%2Fb','ERR_INVALID_FILE_URL_PATH']];
-for(const [input,code] of cases){
- const path=new URL(input);assert.strictEqual(fs.existsSync(path),false);
- for(const name of ['statSync','lstatSync','statfsSync']){assert.throws(()=>fs[name](path),e=>{out.push([name,e.name,e.code,e.message]);return e.code===code});}
- for(const name of ['stat','lstat','statfs']){let called=false;assert.throws(()=>fs[name](path,()=>{called=true}),e=>{out.push([name,e.name,e.code,e.message]);return e.code===code});assert.strictEqual(called,false);}
-}
-for(const name of ['statSync','lstatSync'])assert.strictEqual(fs[name](new URL('file:///')).isDirectory(),true);
-console.log(JSON.stringify(out));
-"#,
-    );
-}
+regression!(module_path_to_file_url_uses_guest_cwd_and_original_resolver_hooks);
+regression!(posix_resolve_validates_only_consumed_paths_and_queries_cwd_lazily);
+regression!(filesystem_relative_paths_follow_chdir_without_repository_aliases);
+regression!(filesystem_metadata_file_urls_validate_scheme_host_and_encoded_separators);
 
 #[test]
 fn filesystem_metadata_callback_exceptions_escape_without_second_delivery() {
@@ -88,46 +27,8 @@ fs[method]({path},function(error,stats){{count++;console.log('callback',count,er
         }
     }
 }
-
-#[test]
-fn file_url_conversion_observes_url_like_getters_options_and_primordials() {
-    compare_node_stream_source(
-        r#"
-const {fileURLToPath}=require('node:url'),assert=require('node:assert'),fs=require('node:fs'),out=[];
-function result(f){try{return ['value',f()]}catch(e){return ['error',e.name,e.code??null,e.message]}}
-for(const input of [undefined,null,1,true,{},[],Symbol('x')])out.push(result(()=>fileURLToPath(input)));
-for(const input of ['file:///tmp/a%20b','file://localhost/tmp/a','file://host/tmp','https://example.org/','file:///a%2fb','file:///a%5cb','file:///%FF','file:///%ZZ','file:///C:/foo','file://xn--bcher-kva/share'])for(const windows of [false,true,null])out.push([input,windows,result(()=>fileURLToPath(input,{windows}))]);
-for(const input of [new URL('file:///a%2Fb'),{href:'file:///',protocol:'file:',hostname:'',pathname:'/a%2Fb'}])assert.throws(()=>fileURLToPath(input),e=>{assert.strictEqual(e.input,input);const d=Object.getOwnPropertyDescriptor(e,'input');assert.deepStrictEqual([d.writable,d.enumerable,d.configurable],[true,true,true]);out.push([String(e),Reflect.ownKeys(e).filter(k=>k!=='stack')]);return true});
-const trace=[],u={};for(const [name,value] of Object.entries({href:'file:///',protocol:'file:',auth:undefined,path:undefined,hostname:'',pathname:'/tmp/a%20b'}))Object.defineProperty(u,name,{get(){trace.push(name);return value}});
-const options={get windows(){trace.push('windows');return false}};assert.strictEqual(fileURLToPath(u,options),'/tmp/a b');out.push(['order',trace]);
-const marker={};assert.throws(()=>fileURLToPath(null,{get windows(){throw marker}}),e=>e===marker);
-for(const name of ['href','protocol','auth','path','hostname','pathname']){const u=new URL('file:///');Object.defineProperty(u,name,{get(){throw marker}});assert.throws(()=>fileURLToPath(u),e=>e===marker);assert.throws(()=>fs.statSync(u),e=>e===marker);}
-{const pathname={length:0,toString(){return '/object-path'}},u={href:'file:///',protocol:'file:',hostname:'',pathname};assert.strictEqual(fileURLToPath(u),pathname);}
-{const pathname='\ud800',u={href:'file:///',protocol:'file:',hostname:'',pathname};assert.strictEqual(fileURLToPath(u),pathname);}
-const originalURL=globalThis.URL,originalIncludes=String.prototype.includes,originalDecode=globalThis.decodeURIComponent;
-try{globalThis.URL=function(){throw marker};String.prototype.includes=function(){throw marker};globalThis.decodeURIComponent=function(){throw marker};assert.strictEqual(fileURLToPath('file:///tmp/a%20b'),'/tmp/a b');}finally{globalThis.URL=originalURL;String.prototype.includes=originalIncludes;globalThis.decodeURIComponent=originalDecode;}
-console.log(JSON.stringify(out));
-"#,
-    );
-}
-
-#[test]
-fn file_url_byte_conversion_preserves_raw_paths_forgiving_escapes_and_hooks() {
-    compare_node_stream_source(
-        r#"
-const url=require('node:url'),assert=require('node:assert'),B=Buffer,out=[];
-function result(f){try{const b=f();assert(B.isBuffer(b));return ['bytes',Array.from(b)]}catch(e){return ['error',e.name,e.code??null,e.message]}}
-for(const path of ['file:///tmp/a%20b','file:///%82%A0%82%A2','file:///a%2Fb','file:///a%5Cb','file:///%ZZ%2%','file:///C:/%FF%2F%5C','file://xn--bcher-kva/share%FF','https://example.org/'])for(const windows of [false,true,null])out.push([path,windows,result(()=>url.fileURLToPathBuffer(path,{windows}))]);
-const trace=[],u={};for(const [name,value] of Object.entries({href:'file:///',protocol:'file:',auth:undefined,path:undefined,hostname:'',pathname:'/a%FF%2Fb'}))Object.defineProperty(u,name,{get(){trace.push(name);return value}});out.push(result(()=>url.fileURLToPathBuffer(u,{get windows(){trace.push('windows');return false}})),trace);
-for(const path of ['https://example.org/','file://remote/']){try{url.fileURLToPath(path)}catch(e){out.push([String(e),Reflect.ownKeys(e).filter(k=>k!=='stack')])}}
-const marker={};assert.throws(()=>url.fileURLToPathBuffer(null,{get windows(){throw marker}}),e=>e===marker);
-for(const name of ['href','protocol','auth','path','hostname','pathname']){const u=new URL('file:///');Object.defineProperty(u,name,{get(){throw marker}});assert.throws(()=>url.fileURLToPathBuffer(u),e=>e===marker);}
-const originalFrom=Buffer.from,originalGlobal=globalThis.Buffer,calls=[];
-try{Buffer.from=function(...args){calls.push([typeof args[0],args[0] instanceof ArrayBuffer,args.length,args[1]??null,args[2]??null]);return Reflect.apply(originalFrom,this,args)};globalThis.Buffer=function(){throw marker};out.push(result(()=>url.fileURLToPathBuffer('file:///tmp/a%FF',{windows:false})));}finally{globalThis.Buffer=originalGlobal;Buffer.from=originalFrom;}
-out.push(calls);console.log(JSON.stringify(out));
-"#,
-    );
-}
+regression!(file_url_conversion_observes_url_like_getters_options_and_primordials);
+regression!(file_url_byte_conversion_preserves_raw_paths_forgiving_escapes_and_hooks);
 
 #[cfg(unix)]
 #[test]
@@ -171,56 +72,9 @@ console.log(JSON.stringify(out));
 }
 
 #[cfg(target_os = "linux")]
-#[test]
-fn filesystem_metadata_relative_paths_follow_directory_identity_after_rename_and_unlink() {
-    compare_node_stream_source(
-        r#"
-const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),assert=require('node:assert');
-const original=process.cwd(),base=fs.mkdtempSync(path.join(os.tmpdir(),'quench-metadata-cwd-')),old=path.join(base,'old'),renamed=path.join(base,'renamed');
-try{fs.mkdirSync(old);fs.writeFileSync(path.join(old,'x'),'data');process.chdir(old);fs.renameSync(old,renamed);assert.strictEqual(fs.statSync('x').size,4);assert.strictEqual(fs.lstatSync('x').size,4);assert(fs.statfsSync('.'));fs.unlinkSync(path.join(renamed,'x'));fs.rmdirSync(renamed);assert(fs.statSync('.').isDirectory());assert(fs.lstatSync('.').isDirectory());assert(fs.statfsSync('.'));console.log('renamed and unlinked directory identity');}finally{process.chdir(original);fs.rmSync(base,{recursive:true,force:true});}
-"#,
-    );
-}
-
-#[test]
-fn filesystem_statfs_results_share_node_constructor_prototypes_and_field_descriptors() {
-    compare_node_stream_source(
-        r#"
-const fs=require('node:fs'),assert=require('node:assert'),out=[];
-const numeric=fs.statfsSync('/'),big=fs.statfsSync('/',{bigint:true}),C=numeric.constructor;
-assert.strictEqual(C,big.constructor);assert.strictEqual(C.name,'StatFs');assert.strictEqual(C.length,8);
-assert.strictEqual(Object.getPrototypeOf(numeric),C.prototype);assert.strictEqual(Object.getPrototypeOf(big),C.prototype);
-for(const value of [numeric,big]){out.push([value.constructor.name,Reflect.ownKeys(Object.getPrototypeOf(value)),Object.entries(Object.getOwnPropertyDescriptors(value)).map(([k,d])=>[k,typeof d.value,d.writable,d.enumerable,d.configurable])]);}
-const made=new C(1,2,3,4,5,6,7,8);out.push(Object.entries(made));assert.throws(()=>C(),TypeError);
-C.prototype.marker='shared-statfs';assert.strictEqual(fs.statfsSync('/').marker,'shared-statfs');delete C.prototype.marker;
-const marker={},seen=[];Object.defineProperty(C.prototype,'blocks',{configurable:true,set(value){seen.push(typeof value);throw marker}});for(const bigint of [false,true])assert.throws(()=>fs.statfsSync('/',{bigint}),e=>e===marker);delete C.prototype.blocks;out.push(seen);
-const callback=new Promise(resolve=>fs.statfs('/',(error,value)=>{assert.strictEqual(error,null);assert.strictEqual(value.constructor,C);resolve(['callback',value.constructor.name]);}));
-const promise=fs.promises.statfs('/',{bigint:true}).then(value=>{assert.strictEqual(value.constructor,C);assert.strictEqual(typeof value.blocks,'bigint');return ['promise',value.constructor.name]});
-Promise.all([callback,promise]).then(results=>{out.push(...results);console.log(JSON.stringify(out));});
-"#,
-    );
-}
-
-#[test]
-fn application_fs_utility_names_do_not_adopt_node_library_types_or_state() {
-    compare_node_stream_source(
-        r#"
-const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),assert=require('node:assert'),out=[];
-const dir=fs.mkdtempSync(path.join(os.tmpdir(),'quench-fs-library-identity-'));
-try{
- let C;
- for(const phase of ['before','after']){
-  const root=path.join(dir,phase,'internal/fs');fs.mkdirSync(root,{recursive:true});const file=path.join(root,'utils.js');
-  fs.writeFileSync(file,`module.exports={applicationValue:17,get BigIntStats(){throw Error('application getter')},get getStatFsFromBinding(){throw Error('application getter')},get vfsState(){throw Error('application getter')}};`);
-  const value=require(file);assert.strictEqual(value.applicationValue,17);
-  const stats=fs.statSync(dir,{bigint:true}),statfs=fs.statfsSync('/');assert.strictEqual(typeof stats.size,'bigint');assert.strictEqual(statfs.constructor.name,'StatFs');
-  if(C)assert.strictEqual(statfs.constructor,C);C=statfs.constructor;out.push([phase,value.applicationValue,typeof stats.size,C.name]);
- }
-}finally{fs.rmSync(dir,{recursive:true,force:true});}
-console.log(JSON.stringify(out));
-"#,
-    );
-}
+regression!(filesystem_metadata_relative_paths_follow_directory_identity_after_rename_and_unlink);
+regression!(filesystem_statfs_results_share_node_constructor_prototypes_and_field_descriptors);
+regression!(application_fs_utility_names_do_not_adopt_node_library_types_or_state);
 
 #[test]
 fn file_url_module_imports_share_plain_aliases_and_preserve_query_identity() {

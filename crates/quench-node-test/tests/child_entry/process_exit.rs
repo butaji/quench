@@ -75,25 +75,8 @@ fn really_exit_coerces_int32_and_skips_guest_exit_handlers() {
         assert_eq!(observations[0].stdout, observations[1].stdout, "{value}");
     }
 }
-
-#[test]
-fn before_exit_restarts_referenced_work_and_precedes_exit() {
-    const SOURCE: &str = r#"
-const result=[];let visits=0;process.on('beforeExit',code=>{result.push(['beforeExit',code]);if(visits++===0)setImmediate(()=>result.push(['immediate']));});process.on('exit',code=>{result.push(['exit',code]);console.log(JSON.stringify(result))});
-"#;
-    compare_node_source_within(SOURCE, &[], Duration::from_secs(5));
-}
-
-#[test]
-fn before_exit_routes_original_exceptions_before_restarting_work() {
-    const SOURCE: &str = r#"
-const marker={get stack(){throw 'handled stack read'}},result=[];let calls=0;
-process.on('beforeExit',()=>{result.push('before');if(calls++===0)throw marker});
-process.on('uncaughtException',error=>{result.push(error===marker);setImmediate(()=>result.push('immediate'))});
-process.on('exit',()=>console.log(JSON.stringify(result)));
-"#;
-    compare_node_source_within(SOURCE, &[], Duration::from_secs(5));
-}
+regression!(before_exit_restarts_referenced_work_and_precedes_exit);
+regression!(before_exit_routes_original_exceptions_before_restarting_work);
 
 #[test]
 fn fatal_before_exit_errors_retain_diagnostics_and_final_exit_status() {
@@ -189,41 +172,8 @@ fn fatal_promise_rejections_preserve_original_stack_and_intrinsic_wrapper() {
         Duration::from_secs(10),
     );
 }
-
-#[test]
-fn async_process_exit_preserves_requested_status_and_stops_rejection_dispatch() {
-    compare_node_stream_source(
-        r#"
-'use strict';
-const {spawnSync}=require('node:child_process');
-const output=[];
-for(const operation of ['exit','reallyExit'])for(const code of [0,7]) {
- const source=`process.on('exit',code=>console.log('exit',code));process.on('unhandledRejection',()=>console.log('unexpected rejection'));Promise.resolve().then(async()=>{process.nextTick(()=>console.log('unexpected tick'));process.${operation}(${code});});`;
- const result=spawnSync(process.execPath,['-e',source],{encoding:'utf8'});
- output.push([operation,code,result.status,result.signal,result.stdout,result.stderr]);
-}
-console.log(JSON.stringify(output));
-"#,
-    );
-}
-
-#[test]
-fn text_decoder_unicode_labels_bom_fatal_errors_and_recovery_match_node() {
-    compare_node_stream_source(
-        r#"
-const out=[];
-for(const label of ['utf8','utf-16','utf-16be','ascii'])for(const fatal of [false,true])for(const ignoreBOM of [false,true]){
- const decoder=new TextDecoder(label,{fatal,ignoreBOM});
- for(const bytes of [[],[65],[239,187,191,65],[255,254,65,0],[254,255,0,65],[0,216],[0,216,65],[195,40]]){
-  try{out.push([label,fatal,ignoreBOM,decoder.encoding,decoder.decode(new Uint8Array(bytes))])}
-  catch(e){out.push([label,fatal,ignoreBOM,e.name,e.code,e.message])}
- }
-}
-for(const label of ['bogus','replacement','iso-2022-cn','\u00a0utf-8\u00a0'])try{new TextDecoder(label)}catch(e){out.push([label,e.name,e.code,e.message])}
-console.log(JSON.stringify(out));
-"#,
-    );
-}
+regression!(async_process_exit_preserves_requested_status_and_stops_rejection_dispatch);
+regression!(text_decoder_unicode_labels_bom_fatal_errors_and_recovery_match_node);
 
 #[test]
 fn fatal_source_excerpts_follow_javascript_line_terminators_and_original_file_lines() {

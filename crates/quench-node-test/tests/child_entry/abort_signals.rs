@@ -30,57 +30,8 @@ process.on('exit',()=>console.log(JSON.stringify(result.map(value=>JSON.stringif
         Duration::from_secs(5),
     );
 }
-
-#[test]
-fn abort_listener_disposal_and_stopped_propagation_match_node() {
-    const SOURCE: &str = r#"
-const assert=require('assert'),{addAbortListener,getEventListeners}=require('events');
-const result=[],controller=new AbortController(),signal=controller.signal;
-signal.addEventListener('abort',e=>{result.push('stop');e.stopImmediatePropagation()});
-signal.addEventListener('abort',()=>result.push('ordinary'));
-const disposable=addAbortListener(signal,e=>result.push('resist',e.target===signal));
-assert.strictEqual(Object.getPrototypeOf(disposable),null);
-assert.strictEqual(disposable[Symbol.dispose].length,0);
-const removed=addAbortListener(signal,()=>result.push('removed'));removed[Symbol.dispose]();removed[Symbol.dispose]();
-controller.abort();disposable[Symbol.dispose]();
-const already=addAbortListener(AbortSignal.abort(),function(){'use strict';result.push('queued',this===undefined,arguments.length)});
-already[Symbol.dispose]();result.push('sync');
-const activeSignal=AbortSignal.abort(),EventConstructor=Event;let delivered;
-const active=addAbortListener(activeSignal,function(event){'use strict';delivered=event;assert(event instanceof EventConstructor);assert.strictEqual(event.type,'abort');assert.strictEqual(event.target,activeSignal);assert.strictEqual(event.currentTarget,activeSignal);assert.strictEqual(event.isTrusted,true);result.push('active',this===undefined,arguments.length)});
-globalThis.Event=function(){throw Error('public Event constructor was used')};
-for(const bad of [undefined,null,{},1])assert.throws(()=>addAbortListener(bad,()=>{}),{code:'ERR_INVALID_ARG_TYPE'});
-for(const bad of [undefined,null,{}])assert.throws(()=>addAbortListener(new AbortController().signal,bad),{code:'ERR_INVALID_ARG_TYPE'});
-let options,removedCalls=0;const foreign={aborted:false,addEventListener(type,callback,value){options=value},removeEventListener(){removedCalls++}};
-const foreignDisposable=addAbortListener(foreign,()=>{});foreignDisposable[Symbol.dispose]();foreignDisposable[Symbol.dispose]();
-assert.strictEqual(Object.getPrototypeOf(options),null);assert(Object.isFrozen(options));assert.strictEqual(options.once,true);
-result.push(removedCalls,Object.getOwnPropertySymbols(options).length);
-queueMicrotask(()=>{globalThis.Event=EventConstructor;assert.strictEqual(delivered.currentTarget,null);active[Symbol.dispose]();console.log(JSON.stringify(result))});
-"#;
-    compare_node_source_within(SOURCE, &[], Duration::from_secs(5));
-}
-
-#[test]
-fn abort_onabort_uses_the_ordered_handler_wrapper() {
-    const SOURCE: &str = r#"
-const assert=require('assert'),{getEventListeners,listenerCount}=require('events'),result=[];
-const c=new AbortController(),s=c.signal;
-function first(){result.push('first')}function original(){result.push('old')}function replacement(){result.push('handler')}
-s.addEventListener('abort',first);s.onabort=original;
-const wrapper=getEventListeners(s,'abort')[1];
-assert.notStrictEqual(wrapper,original);assert.strictEqual(wrapper.name,'eventHandler');assert.strictEqual(wrapper.handler,original);
-s.addEventListener('abort',()=>result.push('last'));s.onabort=replacement;
-assert.strictEqual(s.onabort,replacement);assert.strictEqual(getEventListeners(s,'abort')[1],wrapper);
-assert.strictEqual(wrapper.handler,replacement);c.abort();
-const d=new AbortController();d.signal.onabort={handleEvent(){result.push('must not call')}};
-assert.strictEqual(typeof d.signal.onabort,'object');d.abort();
-const inactive=new AbortController().signal;
-for(const value of [null,original,null,{},replacement,replacement,null]){
- inactive.onabort=value;result.push(listenerCount(inactive,'abort'),getEventListeners(inactive,'abort').length);
-}
-console.log(JSON.stringify(result));
-"#;
-    compare_node_source_within(SOURCE, &[], Duration::from_secs(5));
-}
+regression!(abort_listener_disposal_and_stopped_propagation_match_node);
+regression!(abort_onabort_uses_the_ordered_handler_wrapper);
 
 const EVENTS_ASYNC_ITERATOR_PRESERVES_QUEUES_CLEANUP_ABORT_AND_WATERMARKS_SOURCE: &str = r#"
 const assert=require('assert'),{EventEmitter,on}=require('events');
