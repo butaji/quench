@@ -78,7 +78,7 @@ impl NumberArithmetic {
 
 /// Whether an equality operator is strict and whether it is negated; `None` for any other.
 #[inline(always)]
-pub fn equality_operator(op: u32) -> Option<(bool, bool)> {
+pub const fn equality_operator(op: u32) -> Option<(bool, bool)> {
     const EQUALITY: u32 = binary_operator::Equality;
     // The four operators are consecutive from an aligned first, each negation right after
     // its test and the strict pair after the loose one, so two bits of the offset decide
@@ -92,7 +92,11 @@ pub fn equality_operator(op: u32) -> Option<(bool, bool)> {
             && EQUALITY.is_multiple_of(STRICT << 1)
     );
     let offset = op.wrapping_sub(EQUALITY);
-    (offset <= STRICT | NEGATED).then_some((offset & STRICT != 0, offset & NEGATED != 0))
+    if offset <= STRICT | NEGATED {
+        Some((offset & STRICT != 0, offset & NEGATED != 0))
+    } else {
+        None
+    }
 }
 
 /// The equality operator code of `(strict, negated)` (`equality_operator`'s inverse).

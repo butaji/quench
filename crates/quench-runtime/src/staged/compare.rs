@@ -115,20 +115,23 @@ impl Comparison {
     /// relation, an equality, a bitwise test, `instanceof`, else the operator itself. A tier with
     /// more facts than the operator narrows it (the observed Numbers, the proved domain).
     #[inline(always)]
-    pub fn of_operator(operator: u32) -> Self {
-        equality_operator(operator)
-            .map(|(strict, negated)| Self::Equality { strict, negated })
-            .or_else(|| (operator == BINARY_OP_VALUE_EQUAL).then_some(Self::ValueEquality { negated: false }))
-            .or_else(|| (operator == BINARY_OP_VALUE_NOT_EQUAL).then_some(Self::ValueEquality { negated: true }))
-            .or_else(|| {
-                NumberRelation::from_operator(operator).map(|relation| Self::Relation {
-                    relation,
-                    domain: Domain::Float64,
-                })
-            })
-            .or_else(|| NumberBitwise::from_operator(operator).map(Self::Bitwise))
-            .or_else(|| (operator == INSTANCEOF_OPERATOR).then_some(Self::Instanceof))
-            .unwrap_or(Self::Operator(operator))
+    pub const fn of_operator(operator: u32) -> Self {
+        if let Some((strict, negated)) = equality_operator(operator) {
+            return Self::Equality { strict, negated };
+        }
+        if matches!(operator, BINARY_OP_VALUE_EQUAL | BINARY_OP_VALUE_NOT_EQUAL) {
+            return Self::ValueEquality { negated: operator == BINARY_OP_VALUE_NOT_EQUAL };
+        }
+        if let Some(relation) = NumberRelation::from_operator(operator) {
+            return Self::Relation { relation, domain: Domain::Float64 };
+        }
+        if let Some(operation) = NumberBitwise::from_operator(operator) {
+            return Self::Bitwise(operation);
+        }
+        match operator {
+            INSTANCEOF_OPERATOR => Self::Instanceof,
+            _ => Self::Operator(operator),
+        }
     }
 
     /// The comparison where the VM's residual decides what no word does: `in`, which the decode

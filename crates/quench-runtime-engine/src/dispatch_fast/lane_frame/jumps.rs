@@ -201,7 +201,12 @@ macro_rules! row_jump_body {
                     right,
                 ),
             )
-        } else if const { compare_flag(FLAG).is_some() } {
+        } else if let Some(comparison) = const {
+            match compare_flag(FLAG) {
+                Some(operator) => Some(quench_runtime::staged::Comparison::of_operator(operator)),
+                None => None,
+            }
+        } {
             quench_runtime::staged::meaning_fast::compare_jump_with(
                 Operation::decode_generic(quench_runtime::staged::Fields::wide(fields)),
                 |_, left, right| {
@@ -213,7 +218,7 @@ macro_rules! row_jump_body {
                         Some(true) => (quench_runtime::bytecode::Operand(left.0 & payload), quench_runtime::bytecode::Operand((right.0 & payload) | CONSTANT_TAG)),
                         None => (left, right),
                     };
-                    (quench_runtime::staged::Comparison::of_operator(const { match compare_flag(FLAG) { Some(operator) => operator, None => 0 } }), left, right)
+                    (comparison, left, right)
                 },
             )
         } else {

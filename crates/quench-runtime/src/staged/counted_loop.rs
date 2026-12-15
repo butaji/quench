@@ -89,7 +89,9 @@ pub(crate) fn step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     if let Some(trips) = edge.trips {
         return trips.control(stage, frame, edge.phase, edge.window);
     }
-    if (matches!(edge.phase, LoopPhase::Step { .. }) || frame.tagged_number_fact().is_none())
+    // A tagged window already carries its prepared count. Only unboxed rows
+    // reconstruct the edge from the limit and direction.
+    if frame.tagged_number_fact().is_none()
         && let Some(result) = bounded::integer_window(stage, frame, edge.phase, edge.window)
     {
         return result;
@@ -139,12 +141,13 @@ fn results<S: NumericStage + ArenaStage, F: NumericFrame<S>, const N: usize>(
     let Some(fact) = frame.tagged_number_fact() else {
         return (words, frame.number_fact());
     };
-    let tagged = words.map(|word| {
-        let number = super::Float64::of_row(word);
+    let mut tagged = words;
+    for word in &mut tagged {
+        let number = super::Float64::of_row(*word);
         let integer = stage.box_number(number);
         let float = stage.box_float(number);
-        stage.select(counted, integer, float)
-    });
+        *word = stage.select(counted, integer, float);
+    }
     (tagged, fact)
 }
 
@@ -339,7 +342,7 @@ fn integer_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     let one = stage.i32_constant(1);
     let left = stage.int_wrapping(NumberArithmetic::Subtract, remaining, one);
     let done = stage.i32_is_zero(remaining);
-    let words = [next, left].map(|word| frame.int_result(stage, word));
+    let words = [frame.int_result(stage, next), frame.int_result(stage, left)];
     Some((words, frame.int_fact(), stage.not(done)))
 }
 
