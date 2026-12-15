@@ -6,7 +6,7 @@
 //! way it mounts the value encoding. `quench-rows` re-exports the trait and checks its laws (`lattice::assert_laws`).
 
 /// A bounded lattice. `leq` is the order: `a` is at most `b` where `b` already holds everything `a` does.
-pub trait Lattice: Copy + Eq {
+pub trait Lattice: Clone + Eq {
     /// The top: the fact nothing is known beyond. The unit of `meet`, absorbing for `join`.
     const TOP: Self;
     /// The bottom: the fact of no value. The unit of `join`, absorbing for `meet`.
@@ -20,6 +20,6 @@ pub trait Lattice: Copy + Eq {
 
     /// Whether `self` is at most `other`: joining it into `other` changes nothing.
     fn leq(self, other: Self) -> bool {
-        self.join(other) == other
+        self.join(other.clone()) == other
     }
 }

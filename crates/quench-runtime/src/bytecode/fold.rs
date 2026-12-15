@@ -42,7 +42,7 @@ pub trait Analysis<L: Lattice> {
     /// the output as is, which is the plain join; an analysis whose edges differ (a handler edge)
     /// overrides it.
     fn join_edge(&self, _edge: ControlEdge, out: &L) -> L {
-        *out
+        out.clone()
     }
 }
 
@@ -53,7 +53,7 @@ mod sealed {
 /// The direction a fold runs in, as a type: `Forward` flows each output to the instructions it
 /// reaches, `Backward` to the instructions that reach it.
 pub trait Direction: sealed::Sealed {
-    /// The output of each node's transfer at the fixpoint of `analysis` over `cfg`, by node.
+    /// The state each node starts with at the fixpoint of `analysis` over `cfg`, by node.
     fn fold<L: Lattice, C: Cfg + ?Sized, A: Analysis<L>>(cfg: &C, analysis: &mut A) -> Vec<L>;
 }
 
@@ -78,7 +78,7 @@ impl Direction for Backward {
     }
 }
 
-/// The fixpoint of `analysis` over `cfg` in direction `D`: each node's transfer output.
+/// The fixpoint of `analysis` over `cfg` in direction `D`: each node's input state.
 pub fn fold_cfg<L, D, C, A>(cfg: &C, analysis: &mut A) -> Vec<L>
 where
     L: Lattice,
@@ -104,13 +104,9 @@ fn run<L: Lattice, C: Cfg + ?Sized, A: Analysis<L>, const BACKWARD: bool>(
     } else {
         dataflow::solve(&mut flow)
     };
-    let analysis = flow.analysis;
     states
         .into_iter()
-        .enumerate()
-        .map(|(node, state)| {
-            analysis.transfer(node, &state.expect("every node is seeded"))
-        })
+        .map(|state| state.expect("every node is seeded"))
         .collect()
 }
 
@@ -179,7 +175,7 @@ impl<L: Lattice, A: Analysis<L>> Dataflow for Flow<'_, L, A> {
     }
 
     fn join(&self, into: &mut L, incoming: &L) -> bool {
-        let joined = (*into).join(*incoming);
+        let joined = into.clone().join(incoming.clone());
         let changed = joined != *into;
         *into = joined;
         changed
