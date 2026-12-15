@@ -34,7 +34,7 @@ mod ticks;
 pub(crate) use symbols::Slot;
 pub(crate) use ticks::Tick;
 
-use quench_runtime::{DescriptorFields, RootId, RootedError};
+use quench_runtime::{RootId, RootedError};
 
 use crate::modules::js::{call_method, get, is_undefined, node_state, put, Context, Outcome};
 
@@ -311,55 +311,6 @@ pub(crate) fn iterator_result(c: &mut Context<'_>, value: RootId, done: bool) ->
     put(c, result, "value", value)?;
     put_bool(c, result, "done", done)?;
     Ok(result)
-}
-
-/// A key a class member is installed under.
-#[derive(Clone, Copy)]
-pub(crate) enum Key {
-    Name(&'static str),
-    Symbol(Slot),
-}
-
-fn key_root(c: &mut Context<'_>, key: Key) -> Outcome {
-    Ok(match key {
-        Key::Name(name) => c.string_rooted(name),
-        Key::Symbol(slot) => intrinsic(c, |i| i.slot(slot))?,
-    })
-}
-
-/// Methods as Node assigns them: enumerable, writable and configurable.
-/// Each is `(key, operation, function name)`.
-pub(crate) fn define_methods(
-    c: &mut Context<'_>,
-    target: RootId,
-    methods: &[(Key, crate::host::shared_vm::MarkedOperation, &str)],
-) -> Result<(), RootedError> {
-    for &(key, operation, name) in methods {
-        let function = c.host_function_named(operation.id(), name)?;
-        let key = key_root(c, key)?;
-        c.define_data_property_rooted(target, key, function, true, true, true)?;
-    }
-    Ok(())
-}
-
-/// An accessor pair as `Object.defineProperties` installs it without `enumerable`.
-pub(crate) fn define_accessor(
-    c: &mut Context<'_>,
-    target: RootId,
-    name: &str,
-    getter: RootId,
-    setter: Option<RootId>,
-) -> Result<(), RootedError> {
-    let key = c.string_rooted(name);
-    let fields = DescriptorFields {
-        get: Some(getter),
-        set: Some(setter.unwrap_or_else(|| c.undefined())),
-        enumerable: Some(false),
-        configurable: Some(false),
-        ..DescriptorFields::default()
-    };
-    c.define_property_fields_rooted(target, key, fields)?;
-    Ok(())
 }
 
 /// The `stream` module, built on first use with the classes and utilities it exports.

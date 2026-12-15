@@ -2,6 +2,10 @@
 //! and setters that answer them.
 
 use super::*;
+use crate::modules::event_target_shared_vm::{
+    install_members, Accessor as AccessorMember, AccessorName, Attrs, Key as MemberKey, Member,
+    MethodData,
+};
 
 /// A readable or writable accessor on a stream prototype.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -102,22 +106,18 @@ pub(crate) fn define_stream_accessors(
     rows: &[AccessorRow],
 ) -> Result<(), RootedError> {
     for &(name, accessor, settable) in rows {
-        let data = c.number(accessor as usize as f64);
-        let getter = c.host_function_named_with_data(
-            crate::host::shared_vm::operation!("streamAccessorGet"),
-            "get",
-            data,
-        )?;
-        let setter = if settable {
-            Some(c.host_function_named_with_data(
-                crate::host::shared_vm::operation!("streamAccessorSet"),
-                "set",
-                data,
-            )?)
-        } else {
-            None
-        };
-        define_accessor(c, prototype, name, getter, setter)?;
+        let key = c.string_rooted(name);
+        let index = accessor as usize as f64;
+        let members = [Member::Accessor(AccessorMember {
+            key: MemberKey::Rooted(key),
+            getter: crate::host::shared_vm::marked_operation!("streamAccessorGet"),
+            setter: settable
+                .then(|| crate::host::shared_vm::marked_operation!("streamAccessorSet")),
+            getter_data: MethodData::Index(index),
+            setter_data: MethodData::Index(index),
+            naming: AccessorName::Bare,
+        })];
+        install_members(c, prototype, &members, Attrs::of(&[]), &[])?;
     }
     Ok(())
 }

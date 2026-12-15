@@ -6,6 +6,9 @@
 //! waiting `next()` or is counted; counted ticks are yielded before an abort is observed. An
 //! abort clears the interval and rejects the waiting `next()` with an `AbortError`; `return`
 //! and `throw` finish the generator.
+use crate::modules::event_target_shared_vm::{
+    install_members, Attrs, FunctionName, Key, Member, Method, MethodData,
+};
 use crate::modules::js::{get, is_undefined, put, Context};
 use quench_runtime::{RootId, RootedError};
 
@@ -95,31 +98,36 @@ pub(crate) fn set_interval(
 /// `[Symbol.asyncIterator]()` returning the iterator itself.
 fn interval_iterator(c: &mut Context<'_>, state: RootId) -> Result<RootId, RootedError> {
     let iterator = c.object_rooted()?;
-    for (name, operation) in [
-        (
+    let methods = [
+        Member::Method(Method::named(
             "next",
             crate::host::shared_vm::marked_operation!("timersIntervalNext"),
-        ),
-        (
+            MethodData::Capture(0),
+        )),
+        Member::Method(Method::named(
             "return",
             crate::host::shared_vm::marked_operation!("timersIntervalReturn"),
-        ),
-        (
+            MethodData::Capture(0),
+        )),
+        Member::Method(Method::named(
             "throw",
             crate::host::shared_vm::marked_operation!("timersIntervalThrow"),
-        ),
-    ] {
-        let method = c.host_function_named_with_data(operation.id(), name, state)?;
-        c.define_named_data_property_rooted(iterator, name, method, true, false, true)?;
-    }
+            MethodData::Capture(0),
+        )),
+    ];
+    install_members(c, iterator, &methods, Attrs::HIDDEN, &[state])?;
     let global = c.global_root()?;
     let symbol = get(c, global, "Symbol")?;
     let key = get(c, symbol, "asyncIterator")?;
-    let identity = c.host_function_named(
-        crate::host::shared_vm::operation!("timersIntervalIterator"),
-        "[Symbol.asyncIterator]",
-    )?;
-    c.define_data_property_rooted(iterator, key, identity, true, false, true)?;
+    let identity = [Member::Method(
+        Method::keyed(
+            Key::Rooted(key),
+            crate::host::shared_vm::marked_operation!("timersIntervalIterator"),
+            MethodData::Plain,
+        )
+        .with_function_name(FunctionName::Exact("[Symbol.asyncIterator]")),
+    )];
+    install_members(c, iterator, &identity, Attrs::HIDDEN, &[])?;
     Ok(iterator)
 }
 

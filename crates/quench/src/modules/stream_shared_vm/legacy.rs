@@ -1,7 +1,8 @@
 //! `internal/streams/legacy`: the `Stream` base class and its old-style `pipe`.
 
-use super::{
-    define_methods, emit, intrinsic, listener_count, on, put_bool, remove_listener, Class, Key,
+use super::{emit, intrinsic, listener_count, on, put_bool, remove_listener, Class};
+use crate::modules::event_target_shared_vm::{
+    install_members, Attrs, FunctionName, Key as MemberKey, Member, Method, MethodData,
 };
 use crate::modules::js::{
     arg, call_method, captures, closure, get, put, Context, Outcome, THIRD_ARGUMENT,
@@ -23,22 +24,25 @@ pub(crate) fn build(c: &mut Context<'_>, emitter: RootId) -> Outcome {
     let emitter_prototype = get(c, emitter, "prototype")?;
     c.set_prototype_rooted(prototype, emitter_prototype)?;
     c.set_prototype_rooted(constructor, emitter)?;
-    define_methods(
-        c,
-        prototype,
-        &[
-            (
-                Key::Name("pipe"),
+    let members = [
+        Member::Method(
+            Method::keyed(
+                MemberKey::Name("pipe"),
                 crate::host::shared_vm::marked_operation!("streamLegacyPipe"),
-                "",
-            ),
-            (
-                Key::Name("eventNames"),
+                MethodData::Plain,
+            )
+            .with_function_name(FunctionName::Empty),
+        ),
+        Member::Method(
+            Method::keyed(
+                MemberKey::Name("eventNames"),
                 crate::host::shared_vm::marked_operation!("streamLegacyEventNames"),
-                "eventNames",
-            ),
-        ],
-    )?;
+                MethodData::Plain,
+            )
+            .with_function_name(FunctionName::Exact("eventNames")),
+        ),
+    ];
+    install_members(c, prototype, &members, Attrs::ENUMERABLE, &[])?;
     Ok(constructor)
 }
 
@@ -254,8 +258,11 @@ pub(crate) fn prepend_listener(
 }
 
 pub(crate) fn prepend_listener_export(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
-    let (emitter, event, listener) =
-        (arg(c, args, 0), arg(c, args, 1), arg(c, args, THIRD_ARGUMENT));
+    let (emitter, event, listener) = (
+        arg(c, args, 0),
+        arg(c, args, 1),
+        arg(c, args, THIRD_ARGUMENT),
+    );
     prepend_listener(c, emitter, event, listener)?;
     Ok(c.undefined())
 }

@@ -1,7 +1,7 @@
 //! Timer and immediate handle objects: references, the shared `Timeout` and `Immediate` prototypes and cancellation.
 
 use super::*;
-use crate::host::shared_vm::{MarkedOperation, marked_operation};
+use crate::host::shared_vm::marked_operation;
 use crate::modules::handle_state::RefState;
 use quench_runtime::{HostFunctionId, HostWeakRoot, Runtime};
 use std::cell::RefCell;
@@ -101,9 +101,13 @@ pub(super) fn bind_handle(
     let identity = context.host_weak_root(handle)?;
     let key = context.string_rooted(id_key(kind));
     let value = context.string_rooted(&id.to_string());
-    if !context.set_property_rooted(handle, key, value, handle)? {
-        return Err(RootedError::host("cannot bind timer handle"));
-    }
+    install_members(
+        context,
+        handle,
+        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[value],
+    )?;
     node_state(context).borrow_mut().timer_handles.insert(
         kind,
         id,
@@ -208,10 +212,7 @@ pub(crate) fn handle_has_ref(
     let mut referenced = false;
     for kind in [HandleKind::Timeout, HandleKind::Immediate] {
         if let Some(id) = handle_id(context, receiver, kind)? {
-            referenced = node_state(context)
-                .borrow()
-                .timer_handles
-                .has_ref(kind, id);
+            referenced = node_state(context).borrow().timer_handles.has_ref(kind, id);
             break;
         }
     }
@@ -273,10 +274,16 @@ fn install_libuv_clock(
     binding: RootId,
 ) -> Result<(), RootedError> {
     let clock = context.host_function(crate::host::shared_vm::operation!("timerLibuvNow"))?;
-    let name = context.string_rooted("name");
-    let value = context.string_rooted("getLibuvNow");
-    context.define_data_property_rooted(clock, name, value, false, false, true)?;
-    install(context, binding, "getLibuvNow", clock)
+    let name = [Member::Data(
+        Key::Name("name"),
+        DataValue::Text("getLibuvNow"),
+    )];
+    install_members(context, clock, &name, Attrs::CONFIGURABLE, &[])?;
+    let getter = [Member::Data(
+        Key::Name("getLibuvNow"),
+        DataValue::Capture(0),
+    )];
+    install_members(context, binding, &getter, Attrs::ENUMERABLE, &[clock])
 }
 
 /// The `Timeout` and `Immediate` prototypes, in that order.
@@ -312,14 +319,17 @@ fn timer_handle_prototype(
             crate::host::shared_vm::operation!("timerRefresh"),
         )))
     {
-        install_method(context, prototype, owner, name, operation)?;
+        install_method(context, prototype, name, operation)?;
     }
-    install_method(context, prototype, owner, "hasRef", has_ref_operation)?;
+    install_method(context, prototype, "hasRef", has_ref_operation)?;
     install_symbol_methods(context, prototype, owner)?;
     if owner == "Timeout" {
-        let method = context
-            .host_function_named(crate::host::shared_vm::operation!("timerClose"), "close")?;
-        install(context, prototype, "close", method)?;
+        let close = [Member::Method(Method::named(
+            "close",
+            marked_operation!("timerClose"),
+            MethodData::Plain,
+        ))];
+        install_members(context, prototype, &close, Attrs::ENUMERABLE, &[])?;
     }
     Ok(prototype)
 }
@@ -343,32 +353,14 @@ fn ref_operations(owner: &str) -> Result<(HostFunctionId, HostFunctionId), Roote
 fn install_method(
     context: &mut NativeContext<'_>,
     prototype: RootId,
-    owner: &str,
-    name: &str,
+    name: &'static str,
     operation: HostFunctionId,
 ) -> Result<(), RootedError> {
     let method = context.host_function(operation)?;
-    let key = context.string_rooted(name);
-    if !context.define_data_property_rooted(prototype, key, method, true, false, true)? {
-        return Err(RootedError::host(format!(
-            "cannot install {owner}.prototype.{name}"
-        )));
-    }
-    let function_name = context.string_rooted("name");
-    let function_value = context.string_rooted(name);
-    if !context.define_data_property_rooted(
-        method,
-        function_name,
-        function_value,
-        false,
-        false,
-        true,
-    )? {
-        return Err(RootedError::host(format!(
-            "cannot name {owner}.prototype.{name}"
-        )));
-    }
-    Ok(())
+    let members = [Member::Data(Key::Name(name), DataValue::Capture(0))];
+    install_members(context, prototype, &members, Attrs::HIDDEN, &[method])?;
+    let function_name = [Member::Data(Key::Name("name"), DataValue::Text(name))];
+    install_members(context, method, &function_name, Attrs::CONFIGURABLE, &[])
 }
 
 /// `[Symbol.dispose]` on both handle kinds, and `[Symbol.toPrimitive]` on timeouts.
@@ -381,31 +373,36 @@ fn install_symbol_methods(
     let symbol = get(context, global, "Symbol")?;
     let dispose = get(context, symbol, "dispose")?;
     let to_primitive = get(context, symbol, "toPrimitive")?;
-    let methods: &[(RootId, &str, MarkedOperation)] = if owner == "Timeout" {
-        &[
-            (
-                dispose,
-                "[Symbol.dispose]",
-                marked_operation!("timerDispose"),
+    let members = if owner == "Timeout" {
+        vec![
+            Member::Method(
+                Method::keyed(
+                    Key::Rooted(dispose),
+                    marked_operation!("timerDispose"),
+                    MethodData::Plain,
+                )
+                .with_function_name(FunctionName::Exact("[Symbol.dispose]")),
             ),
-            (
-                to_primitive,
-                "[Symbol.toPrimitive]",
-                marked_operation!("timerToPrimitive"),
+            Member::Method(
+                Method::keyed(
+                    Key::Rooted(to_primitive),
+                    marked_operation!("timerToPrimitive"),
+                    MethodData::Plain,
+                )
+                .with_function_name(FunctionName::Exact("[Symbol.toPrimitive]")),
             ),
         ]
     } else {
-        &[(
-            dispose,
-            "[Symbol.dispose]",
-            marked_operation!("immediateDispose"),
+        vec![Member::Method(
+            Method::keyed(
+                Key::Rooted(dispose),
+                marked_operation!("immediateDispose"),
+                MethodData::Plain,
+            )
+            .with_function_name(FunctionName::Exact("[Symbol.dispose]")),
         )]
     };
-    for &(key, name, operation) in methods {
-        let method = context.host_function_named(operation.id(), name)?;
-        context.define_data_property_rooted(prototype, key, method, true, true, true)?;
-    }
-    Ok(())
+    install_members(context, prototype, &members, Attrs::ENUMERABLE, &[])
 }
 
 pub(super) fn timer_id(
@@ -481,9 +478,27 @@ fn cancel_timer(
     id: u64,
 ) -> Result<(), RootedError> {
     let cancelled = context.null();
-    install(context, handle, TIMER_CALLBACK, cancelled)?;
+    install_members(
+        context,
+        handle,
+        &[Member::Data(
+            Key::Name(TIMER_CALLBACK),
+            DataValue::Capture(0),
+        )],
+        Attrs::ENUMERABLE,
+        &[cancelled],
+    )?;
     let destroyed = context.boolean(true);
-    install(context, handle, TIMER_DESTROYED, destroyed)?;
+    install_members(
+        context,
+        handle,
+        &[Member::Data(
+            Key::Name(TIMER_DESTROYED),
+            DataValue::Capture(0),
+        )],
+        Attrs::ENUMERABLE,
+        &[destroyed],
+    )?;
     let undefined = context.undefined();
     primitive_cleanup(context, undefined, &[handle])?;
     let callback = node_state(context)
@@ -494,7 +509,13 @@ fn cancel_timer(
         release_callback(context, callback)?;
     }
     let inactive = context.number(-1.0);
-    install(context, handle, TIMER_DELAY, inactive)
+    install_members(
+        context,
+        handle,
+        &[Member::Data(Key::Name(TIMER_DELAY), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[inactive],
+    )
 }
 
 pub(crate) fn active_resources(

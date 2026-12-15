@@ -2,9 +2,13 @@
 
 pub(crate) mod codes;
 
+use crate::host::shared_vm::marked_operation;
+use crate::modules::event_target_shared_vm::{
+    install_members, Accessor, AccessorName, Attrs, Key, Member, Method, MethodData,
+};
 use crate::modules::js::{get, node_state};
 use codes::Code;
-use quench_runtime::{DescriptorFields, NativeContext, RootId, RootedError};
+use quench_runtime::{NativeContext, RootId, RootedError};
 
 pub(crate) struct NodeErrorApi {
     brand: RootId,
@@ -78,39 +82,27 @@ fn node_error_brand(context: &mut NativeContext<'_>) -> Result<RootId, RootedErr
     Ok(brand)
 }
 
-/// Defines a non-enumerable, configurable accessor reading `getter`.
-fn define_getter(
-    context: &mut NativeContext<'_>,
-    object: RootId,
-    key: RootId,
-    getter: RootId,
-) -> Result<(), RootedError> {
-    context.define_property_fields_rooted(
-        object,
-        key,
-        DescriptorFields {
-            get: Some(getter),
-            enumerable: Some(false),
-            configurable: Some(true),
-            ..Default::default()
-        },
-    )?;
-    Ok(())
-}
-
 /// The `constructor` getter that reports `constructor`.
 fn constructor_getter(
     context: &mut NativeContext<'_>,
     prototype: RootId,
     constructor: RootId,
 ) -> Result<(), RootedError> {
-    let getter = context.host_function_named_with_data(
-        crate::host::shared_vm::operation!("nodeErrorConstructor"),
-        "get constructor",
-        constructor,
-    )?;
-    let key = context.string_rooted("constructor");
-    define_getter(context, prototype, key, getter)
+    let members = [Member::Accessor(Accessor {
+        key: Key::Name("constructor"),
+        getter: marked_operation!("nodeErrorConstructor"),
+        setter: None,
+        getter_data: MethodData::Capture(0),
+        setter_data: MethodData::Plain,
+        naming: AccessorName::Keyed,
+    })];
+    install_members(
+        context,
+        prototype,
+        &members,
+        Attrs::CONFIGURABLE,
+        &[constructor],
+    )
 }
 
 fn coded_error_prototype(
@@ -129,18 +121,22 @@ fn coded_error_prototype(
     let prototype = context.object_rooted()?;
     context.set_prototype_rooted(prototype, base_prototype)?;
     constructor_getter(context, prototype, base)?;
-    let brand = context.host_function_named(
-        crate::host::shared_vm::operation!("nodeErrorBrand"),
-        "get [kIsNodeError]",
-    )?;
-    define_getter(context, prototype, brand_key, brand)?;
+    let brand = [Member::Accessor(Accessor {
+        key: Key::Rooted(brand_key),
+        getter: marked_operation!("nodeErrorBrand"),
+        setter: None,
+        getter_data: MethodData::Plain,
+        setter_data: MethodData::Plain,
+        naming: AccessorName::Exact("get [kIsNodeError]"),
+    })];
+    install_members(context, prototype, &brand, Attrs::CONFIGURABLE, &[])?;
     let code_root = context.string_rooted(code.as_str());
-    let string = context.host_function_named_with_data(
-        crate::host::shared_vm::operation!("nodeErrorToString"),
+    let to_string = [Member::Method(Method::named(
         "toString",
-        code_root,
-    )?;
-    context.define_named_data_property_rooted(prototype, "toString", string, true, false, true)?;
+        marked_operation!("nodeErrorToString"),
+        MethodData::Capture(0),
+    ))];
+    install_members(context, prototype, &to_string, Attrs::HIDDEN, &[code_root])?;
     record_prototype(context, key, prototype)
 }
 
@@ -371,7 +367,10 @@ const ERROR_PRESENTATIONS: [ErrorPresentation; 2] = [
 ];
 
 impl quench_runtime::snapshot::Snap for NodeErrorApi {
-    fn snap(&self, writer: &mut quench_runtime::snapshot::Writer<'_>) -> quench_runtime::snapshot::SnapshotResult<()> {
+    fn snap(
+        &self,
+        writer: &mut quench_runtime::snapshot::Writer<'_>,
+    ) -> quench_runtime::snapshot::SnapshotResult<()> {
         let Self { brand, prototypes } = self;
         writer.root(*brand)?;
         writer.len(prototypes.len());
@@ -394,7 +393,9 @@ impl quench_runtime::snapshot::Snap for NodeErrorApi {
         }
         Ok(())
     }
-    fn unsnap(reader: &mut quench_runtime::snapshot::Reader<'_>) -> quench_runtime::snapshot::SnapshotResult<Self> {
+    fn unsnap(
+        reader: &mut quench_runtime::snapshot::Reader<'_>,
+    ) -> quench_runtime::snapshot::SnapshotResult<Self> {
         let brand = reader.root()?;
         let mut prototypes = std::collections::HashMap::new();
         for _ in 0..reader.len()? {

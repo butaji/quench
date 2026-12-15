@@ -4,11 +4,11 @@ use super::errors::{self, StreamError};
 use super::readable::{adopt_options, needs_new, shape_events, READABLE_EVENTS};
 use super::state::{self, change};
 use super::writable::{WRITABLE_EVENTS, WRITABLE_OPTIONS};
-use super::{
-    define_methods, get_slot, intrinsic, next_tick, number, on, put_bool, put_slot, Class, Key,
-    Slot,
-};
+use super::{get_slot, intrinsic, next_tick, number, on, put_bool, put_slot, Class, Slot};
 use crate::host::shared_vm::marked_operation;
+use crate::modules::event_target_shared_vm::{
+    install_members, Attrs, FunctionName, Key as MemberKey, Member, Method, MethodData,
+};
 use crate::modules::js::{
     arg, call_method, captures, closure, get, is_nullish, methods, put, Context, Outcome,
     THIRD_ARGUMENT,
@@ -278,8 +278,11 @@ pub(crate) fn default_transform(c: &mut Context<'_>, _: RootId, _: &[RootId]) ->
 
 /// `Transform.prototype._write(chunk, encoding, callback)`.
 pub(crate) fn transform_write(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
-    let (chunk, encoding, callback) =
-        (arg(c, args, 0), arg(c, args, 1), arg(c, args, THIRD_ARGUMENT));
+    let (chunk, encoding, callback) = (
+        arg(c, args, 0),
+        arg(c, args, 1),
+        arg(c, args, THIRD_ARGUMENT),
+    );
     let readable = get(c, this, "_readableState")?;
     let length = get(c, readable, "length")?;
     let done = closure(
@@ -343,32 +346,41 @@ pub(crate) fn build_transform(c: &mut Context<'_>, duplex: RootId) -> Outcome {
     let duplex_prototype = get(c, duplex, "prototype")?;
     c.set_prototype_rooted(prototype, duplex_prototype)?;
     c.set_prototype_rooted(constructor, duplex)?;
-    define_methods(
-        c,
-        prototype,
-        &[
-            (
-                Key::Name("_final"),
+    let members = [
+        Member::Method(
+            Method::keyed(
+                MemberKey::Name("_final"),
                 crate::host::shared_vm::marked_operation!("streamTransformFinal"),
-                "final",
-            ),
-            (
-                Key::Name("_transform"),
+                MethodData::Plain,
+            )
+            .with_function_name(FunctionName::Exact("final")),
+        ),
+        Member::Method(
+            Method::keyed(
+                MemberKey::Name("_transform"),
                 crate::host::shared_vm::marked_operation!("streamTransformDefault"),
-                "",
-            ),
-            (
-                Key::Name("_write"),
+                MethodData::Plain,
+            )
+            .with_function_name(FunctionName::Empty),
+        ),
+        Member::Method(
+            Method::keyed(
+                MemberKey::Name("_write"),
                 crate::host::shared_vm::marked_operation!("streamTransformWrite"),
-                "",
-            ),
-            (
-                Key::Name("_read"),
+                MethodData::Plain,
+            )
+            .with_function_name(FunctionName::Empty),
+        ),
+        Member::Method(
+            Method::keyed(
+                MemberKey::Name("_read"),
                 crate::host::shared_vm::marked_operation!("streamTransformRead"),
-                "",
-            ),
-        ],
-    )?;
+                MethodData::Plain,
+            )
+            .with_function_name(FunctionName::Empty),
+        ),
+    ];
+    install_members(c, prototype, &members, Attrs::ENUMERABLE, &[])?;
     Ok(constructor)
 }
 
@@ -400,15 +412,15 @@ pub(crate) fn build_pass_through(c: &mut Context<'_>, transform: RootId) -> Outc
     let transform_prototype = get(c, transform, "prototype")?;
     c.set_prototype_rooted(prototype, transform_prototype)?;
     c.set_prototype_rooted(constructor, transform)?;
-    define_methods(
-        c,
-        prototype,
-        &[(
-            Key::Name("_transform"),
+    let members = [Member::Method(
+        Method::keyed(
+            MemberKey::Name("_transform"),
             crate::host::shared_vm::marked_operation!("streamPassThroughTransform"),
-            "",
-        )],
-    )?;
+            MethodData::Plain,
+        )
+        .with_function_name(FunctionName::Empty),
+    )];
+    install_members(c, prototype, &members, Attrs::ENUMERABLE, &[])?;
     Ok(constructor)
 }
 

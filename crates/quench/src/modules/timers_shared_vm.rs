@@ -1,5 +1,9 @@
 //! Shared timers, immediates and `timers/promises` for the shared VM.
-use crate::modules::js::{THIRD_ARGUMENT, arg, get, node_state};
+use crate::modules::event_target_shared_vm::{
+    install_members, Accessor, AccessorName, Attr, Attrs, DataValue, FunctionName, Key, Member,
+    Method, MethodData,
+};
+use crate::modules::js::{arg, get, node_state, THIRD_ARGUMENT};
 use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
 use crate::modules::shared_event_loop::SharedCallback;
 use quench_runtime::{NativeContext, RootId, RootedError};
@@ -17,12 +21,12 @@ mod promises;
 #[path = "timers_shared_vm/schedule.rs"]
 mod schedule;
 
-use handles::{bind_handle, timer_id, HandleKind};
 pub(crate) use handles::{
     active_resources, clear_timer, handle_has_ref, immediate_dispose, immediate_ref,
     immediate_unref, prune, settle_guest_immediate, timer_close, timer_dispose, timer_handle_api,
     timer_ref, timer_unref, HandleRefs,
 };
+use handles::{bind_handle, timer_id, HandleKind};
 pub(crate) use immediates::{clear_immediate, set_immediate};
 pub(crate) use invocation::{invoke_timeout, refresh, repeat_delay};
 pub(crate) use promises::{
@@ -108,14 +112,11 @@ pub(crate) fn timers_module(
     for name in CALLBACK_TIMER_EXPORTS {
         let key = context.string_rooted(name);
         let function = context.get_property_rooted(global, key)?;
-        if !context.set_property_rooted(module, key, function, module)? {
-            return Err(RootedError::host(format!("cannot install timers.{name}")));
-        }
+        let members = [Member::Data(Key::Name(*name), DataValue::Capture(0))];
+        install_members(context, module, &members, Attrs::ENUMERABLE, &[function])?;
     }
-    let promises_key = context.string_rooted("promises");
-    if !context.set_property_rooted(module, promises_key, promises, module)? {
-        return Err(RootedError::host("cannot install timers.promises"));
-    }
+    let members = [Member::Data(Key::Name("promises"), DataValue::Capture(0))];
+    install_members(context, module, &members, Attrs::ENUMERABLE, &[promises])?;
     Ok(module)
 }
 
@@ -129,20 +130,6 @@ fn invalid_callback(
         crate::modules::codes::INVALID_ARG_TYPE,
         &format!("The \"callback\" argument must be of type function. Received {received}"),
     ))
-}
-
-fn install(
-    context: &mut NativeContext<'_>,
-    object: RootId,
-    name: &str,
-    value: RootId,
-) -> Result<(), RootedError> {
-    let key = context.string_rooted(name);
-    if context.set_property_rooted(object, key, value, object)? {
-        Ok(())
-    } else {
-        Err(RootedError::host(format!("cannot install {name}")))
-    }
 }
 
 fn property_truthy(
@@ -202,19 +189,21 @@ pub(crate) fn install_promisify_globals(
     let custom = context.call_rooted(registry, symbol, &[name])?;
     for name in ["setTimeout", "setImmediate"] {
         let function = get(context, global, name)?;
-        let name = context.string_rooted(name);
-        let getter = context.host_function_with_data(
-            crate::host::shared_vm::operation!("timerPromisifyGet"),
-            name,
+        let members = [Member::Accessor(Accessor {
+            key: Key::Rooted(custom),
+            getter: crate::host::shared_vm::marked_operation!("timerPromisifyGet"),
+            setter: None,
+            getter_data: MethodData::Text(name),
+            setter_data: MethodData::Plain,
+            naming: AccessorName::Exact("get"),
+        })];
+        install_members(
+            context,
+            function,
+            &members,
+            Attrs::of(&[Attr::Enumerable]),
+            &[],
         )?;
-        let key = context.string_rooted("name");
-        let value = context.string_rooted("get");
-        context.define_data_property_rooted(getter, key, value, false, false, true)?;
-        let descriptor = context.null_object_rooted()?;
-        install(context, descriptor, "get", getter)?;
-        let yes = context.boolean(true);
-        install(context, descriptor, "enumerable", yes)?;
-        context.define_property_descriptor_rooted(function, custom, descriptor)?;
     }
     Ok(())
 }
@@ -301,18 +290,34 @@ pub(crate) fn set_unref_timeout(
     _: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    schedule_timer(context, &args[..args.len().min(SCHEDULE_ARGUMENTS)], false, false)
+    schedule_timer(
+        context,
+        &args[..args.len().min(SCHEDULE_ARGUMENTS)],
+        false,
+        false,
+    )
 }
 
 pub(crate) fn internal_module(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     let module = context.object_rooted()?;
-    let method = context.host_function_named(
-        crate::host::shared_vm::operation!("internalSetUnrefTimeout"),
+    let methods = [Member::Method(Method::named(
         "setUnrefTimeout",
-    )?;
-    install(context, module, "setUnrefTimeout", method)?;
+        crate::host::shared_vm::marked_operation!("internalSetUnrefTimeout"),
+        MethodData::Plain,
+    ))];
+    install_members(context, module, &methods, Attrs::ENUMERABLE, &[])?;
     let maximum = context.number(MAX_TIMER_DELAY_MS as f64);
-    install(context, module, "TIMEOUT_MAX", maximum)?;
+    let maximum_member = [Member::Data(
+        Key::Name("TIMEOUT_MAX"),
+        DataValue::Capture(0),
+    )];
+    install_members(
+        context,
+        module,
+        &maximum_member,
+        Attrs::ENUMERABLE,
+        &[maximum],
+    )?;
     Ok(module)
 }
 

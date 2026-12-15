@@ -3,7 +3,10 @@
 
 use super::errors;
 use super::state::{self, bits, change, raw_bits};
-use super::{attempt, define_methods, emit, intrinsic, tick, utils, Key, Slot, Tick};
+use super::{attempt, emit, intrinsic, tick, utils, Slot, Tick};
+use crate::modules::event_target_shared_vm::{
+    install_members, Attrs, FunctionName, Key as MemberKey, Member, Method, MethodData,
+};
 use crate::modules::js::{
     arg, call_method, captures, closure, get, put, set_capture, Context, Outcome, THIRD_ARGUMENT,
 };
@@ -22,22 +25,25 @@ pub(super) fn define_default_destroy_methods(
     c: &mut Context<'_>,
     prototype: RootId,
 ) -> Result<(), RootedError> {
-    define_methods(
-        c,
-        prototype,
-        &[
-            (
-                Key::Name("_undestroy"),
+    let members = [
+        Member::Method(
+            Method::keyed(
+                MemberKey::Name("_undestroy"),
                 crate::host::shared_vm::marked_operation!("streamUndestroy"),
-                "undestroy",
-            ),
-            (
-                Key::Name("_destroy"),
+                MethodData::Plain,
+            )
+            .with_function_name(FunctionName::Exact("undestroy")),
+        ),
+        Member::Method(
+            Method::keyed(
+                MemberKey::Name("_destroy"),
                 crate::host::shared_vm::marked_operation!("streamDefaultDestroy"),
-                "",
-            ),
-        ],
-    )
+                MethodData::Plain,
+            )
+            .with_function_name(FunctionName::Empty),
+        ),
+    ];
+    install_members(c, prototype, &members, Attrs::ENUMERABLE, &[])
 }
 
 /// The `called` slot of `onDestroy`'s captures: `[stream, callback, called]`.
@@ -356,7 +362,11 @@ pub(crate) fn error_or_destroy(
 
 /// `errorOrDestroy(stream, err, sync)`, as the destroy module exports it.
 pub(crate) fn error_or_destroy_export(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
-    let (stream, error, sync) = (arg(c, args, 0), arg(c, args, 1), arg(c, args, THIRD_ARGUMENT));
+    let (stream, error, sync) = (
+        arg(c, args, 0),
+        arg(c, args, 1),
+        arg(c, args, THIRD_ARGUMENT),
+    );
     let sync = c.truthy_rooted(sync)?;
     error_or_destroy(c, stream, error, sync)?;
     Ok(c.undefined())
