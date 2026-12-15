@@ -217,6 +217,7 @@ pub fn is_binding_store_operation<W, P>(operation: Option<&Operation<W, P>>) -> 
 }
 
 /// Whether the decoded `operation` reads or writes a capture (`LoadCapture`, `StoreCapture`).
+#[inline(always)]
 pub fn is_capture_access_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
     operation.is_some_and(|op| matches!(op, Operation::LoadCapture { .. } | Operation::StoreCapture { .. }))
 }

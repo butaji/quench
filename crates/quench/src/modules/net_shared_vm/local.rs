@@ -23,17 +23,16 @@ pub(super) fn listen_local(
     if let ListenerSocket::Local { listener, .. } = &socket {
         listener.set_nonblocking(true)?;
     }
-    let id = transport.id().map_err(std::io::Error::other)?;
-    transport.listeners.insert(id, Listener::new(socket));
-    Ok(id)
+    transport
+        .insert_endpoint(Endpoint::Listener(Listener::new(socket)))
+        .map_err(std::io::Error::other)
 }
 #[cfg(unix)]
-pub(super) fn connect_local(
-    transport: &mut Transport,
+fn spawn_local_connect(
+    id: u64,
     path: std::io::Result<std::path::PathBuf>,
     display: String,
-) -> Result<u64, String> {
-    let id = transport.id()?;
+) -> std::io::Result<Receiver<Result<SocketStream, ConnectFailure>>> {
     let (sender, receiver) = mpsc::channel();
     let wake = crate::modules::napi::thread_wake().ok();
     std::thread::Builder::new()
@@ -52,23 +51,38 @@ pub(super) fn connect_local(
             if let Some(wake) = &wake {
                 crate::modules::napi::notify_wake(wake);
             }
-        })
-        .map_err(|error| error.to_string())?;
-    transport.connecting.insert(
+        })?;
+    Ok(receiver)
+}
+#[cfg(unix)]
+pub(super) fn connect_local(
+    transport: &mut Transport,
+    path: std::io::Result<std::path::PathBuf>,
+    display: String,
+) -> Result<u64, String> {
+    let id = transport.reserve_endpoint()?;
+    let receiver = match spawn_local_connect(id, path, display) {
+        Ok(receiver) => receiver,
+        Err(error) => {
+            transport.endpoints.cancel_reserved(id);
+            return Err(error.to_string());
+        }
+    };
+    transport.endpoints.insert_reserved(
         id,
-        ConnectingSocket {
+        Endpoint::Connecting(ConnectingSocket {
             completion: ConnectCompletion::NativeRequest(receiver),
             referenced: RefState::Referenced,
             protocol: SocketProtocol::Local,
             options: TcpOptions::default(),
             read_demand: ReadDemand::Active,
             pending_write: Vec::new(),
-        },
+        }),
     );
     Ok(id)
 }
 pub(crate) fn listener_path(transport: &Transport, id: u64) -> Option<&str> {
-    match transport.listeners.get(&id)?.socket()? {
+    match transport.listener(id)?.socket()? {
         #[cfg(unix)]
         ListenerSocket::Local { display, .. } => Some(display),
         _ => None,

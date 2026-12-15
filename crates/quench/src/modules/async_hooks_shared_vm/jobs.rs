@@ -34,13 +34,9 @@ pub(super) fn snapshot_job_context(
     state: &mut crate::modules::async_hooks_state::SharedAsyncHooksState,
     resource: Option<quench_runtime::HostExecutionContext>,
 ) -> u64 {
-    let token = state.next_job_id;
-    state.next_job_id = token
-        .checked_add(1)
-        .expect("private Promise job token space exhausted");
     // Without a Promise hook a job has no async resource, and Node runs it with execution
     // and trigger ids 0 (`executionAsyncId()` in a `then` callback).
-    // Only a job that differs from `UNOBSERVED_JOB` is recorded.
+    // Only a job that differs from `UNOBSERVED_JOB` carries a recorded JobContext.
     let (execution, trigger) = match resource {
         Some(id) => (
             id.0,
@@ -60,9 +56,7 @@ pub(super) fn snapshot_job_context(
         execution,
         trigger,
     };
-    if job != UNOBSERVED_JOB {
-        state.job_resources.insert(token, job);
-    }
+    let token = state.jobs.insert((job != UNOBSERVED_JOB).then_some(job));
     let source = state.identity.store_context();
     inherit_stores(state, source, StoreContext::Job(token));
     token
@@ -75,16 +69,12 @@ pub(super) fn tracked_job(
     state: &mut crate::modules::async_hooks_state::SharedAsyncHooksState,
     token: u64,
 ) -> JobContext {
-    // Only jobs captured under a Promise hook are recorded: without one, every job is unobserved.
-    let job = if state.job_resources.is_empty() {
-        UNOBSERVED_JOB
-    } else {
-        state
-            .job_resources
-            .get(&token)
-            .copied()
-            .unwrap_or(UNOBSERVED_JOB)
-    };
+    let job = state
+        .jobs
+        .get(token)
+        .copied()
+        .flatten()
+        .unwrap_or(UNOBSERVED_JOB);
     if job.resource.is_some() || !state.tracks_promises() {
         return job;
     }
@@ -95,7 +85,9 @@ pub(super) fn tracked_job(
         execution: id,
         trigger,
     };
-    state.job_resources.insert(token, job);
+    if let Some(slot) = state.jobs.get_mut(token) {
+        *slot = Some(job);
+    }
     job
 }
 
@@ -134,11 +126,7 @@ pub(crate) fn enter_unobserved_job(
     let mut shared = shared_state.borrow_mut();
     let state = &mut shared.async_hooks;
     if state.tracks_promises() {
-        let token = state.next_job_id;
-        state.next_job_id = token
-            .checked_add(1)
-            .expect("private Promise job token space exhausted");
-        return Some(token);
+        return Some(state.jobs.insert(None));
     }
     if !entered {
         enter_unobserved_frame(state);
@@ -223,12 +211,7 @@ pub(crate) fn release_job_context(
     shared_state: &Rc<RefCell<crate::host::SharedNodeState>>,
     token: u64,
 ) -> Vec<RootId> {
-    {
-        let state = &mut shared_state.borrow_mut().async_hooks;
-        if !state.job_resources.is_empty() {
-            state.job_resources.remove(&token);
-        }
-    }
+    shared_state.borrow_mut().async_hooks.jobs.remove(token);
     take_store_context(shared_state, StoreContext::Job(token))
 }
 

@@ -94,6 +94,8 @@ impl Bindings {
 pub struct Bindings {
     scopes: Scopes,
     cells: HashMap<Binding, Slot>,
+    /// A prefix store that repeats a fresh activation's default value.
+    defaults: HashMap<Binding, u32>,
     /// Dense storage identities, shared by a local and every capture of it.
     addresses: HashMap<Binding, u16>,
     rounds: crate::dataflow::Widening<Binding>,
@@ -231,9 +233,41 @@ impl AbstractFrame {
         stage.binding(binding, initialized)
     }
 
+    /// A fresh slot already holds undefined. Its first explicit nil
+    /// contributes only the initial value, which definite writes kill.
+    /// If a new path discovers a prior store, or a closure can write the
+    /// binding, restore nil to the shared cell and wake all its readers.
+    fn default_store(&self, stage: &mut Abstract, binding: Binding, value: Slot) -> bool {
+        let Binding::Slot { owner, .. } = binding else { return false };
+        let (source, pc) = self.at;
+        let nil = value.ty == Type::language(crate::ValueType::Undefined);
+        if let Some(&first) = stage.bindings().defaults.get(&binding) {
+            if source == owner && pc > first {
+                return false;
+            }
+            if source == owner && pc == first && nil {
+                return true;
+            }
+            stage.bindings_mut().defaults.remove(&binding);
+            stage.bind(binding, super::abstract_objects::undefined());
+            return false;
+        }
+        if !nil || source != owner || !stage.allocated_per_activation(owner, pc)
+            || stage.bindings().cells.contains_key(&binding)
+            || stage.bindings().scopes.initial(binding) != Initial::Undefined
+        {
+            return false;
+        }
+        stage.bindings_mut().defaults.insert(binding, pc);
+        true
+    }
+
     /// Writes join the shared store. A definite store also rules out
     /// the initial value for this activation, even on repeated entries.
     fn store(&mut self, stage: &mut Abstract, binding: Binding, value: Slot) {
+        if self.default_store(stage, binding, value) {
+            return;
+        }
         stage.bind(binding, value);
         if stage.single(binding) {
             self.remember(Stored::Binding(binding));

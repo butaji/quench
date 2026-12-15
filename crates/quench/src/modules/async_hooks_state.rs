@@ -1,10 +1,12 @@
 //! Runtime-neutral identity and rooted state shared by async-hooks adapters.
 
+use crate::handle_table::HandleTable;
+use quench_runtime::bitset::BitSet;
+use quench_runtime::dense_map::FlatMap;
+use quench_runtime::RootId;
 use rustc_hash::FxHashMap;
 use std::cell::Cell;
 use std::rc::Rc;
-
-use quench_runtime::RootId;
 
 /// Native event-loop execution has no JavaScript async resource.
 pub(crate) const NATIVE_ASYNC_ID: u64 = 0;
@@ -97,38 +99,6 @@ impl AsyncIdentity {
     }
 }
 
-/// A set of AsyncLocalStorage IDs, one bit each: the IDs are allocated densely
-/// (`AsyncIdentity::allocate_local_storage_id`).
-#[derive(Default)]
-pub(super) struct StorageSet(Vec<u64>);
-
-impl StorageSet {
-    /// The word holding `id`'s bit, and the bit.
-    fn position(id: u64) -> (usize, u64) {
-        let bits = u64::from(u64::BITS);
-        ((id / bits) as usize, 1 << (id % bits))
-    }
-
-    pub(super) fn insert(&mut self, id: u64) {
-        let (word, bit) = Self::position(id);
-        if self.0.len() <= word {
-            self.0.resize(word + 1, 0);
-        }
-        self.0[word] |= bit;
-    }
-
-    pub(super) fn remove(&mut self, id: u64) {
-        let (word, bit) = Self::position(id);
-        if let Some(word) = self.0.get_mut(word) {
-            *word &= !bit;
-        }
-    }
-
-    fn is_empty(&self) -> bool {
-        self.0.iter().all(|&word| word == 0)
-    }
-}
-
 /// Rooted state owned exclusively by the shared-VM async-hooks adapter.
 pub(crate) struct SharedAsyncHooksState {
     pub(super) identity: AsyncIdentity,
@@ -136,10 +106,9 @@ pub(crate) struct SharedAsyncHooksState {
     pub(super) registry: super::async_hook_registry_shared_vm::Registry,
     pub(super) default_trigger_async_id: Option<f64>,
     pub(super) context_triggers: FxHashMap<u64, i64>,
-    /// Store snapshots have private identities; async-hooks observes their
-    /// actual Promise resource identity instead.
-    pub(super) job_resources: FxHashMap<u64, JobContext>,
-    pub(super) next_job_id: u64,
+    /// Store snapshots have private identities; async-hooks observes their actual Promise resource
+    /// identity instead. `None` marks a live job whose Promise resource is created lazily if a hook runs.
+    pub(super) jobs: HandleTable<Option<JobContext>>,
     pub(super) job_stack: Vec<(u64, i64, StoreContext)>,
     pub(super) promise_resources: FxHashMap<u64, quench_runtime::HostWeakRoot>,
     /// The collection epoch `promise_resources` was last pruned at: entries can only have
@@ -157,11 +126,11 @@ pub(crate) struct SharedAsyncHooksState {
     pub(super) entered_scopes: Vec<super::async_hooks_shared_vm::EnteredScope>,
     /// Each context's AsyncLocalStorage values, by storage ID: a context's frame is found,
     /// copied and dropped whole, without scanning the other contexts'.
-    pub(super) local_stores: FxHashMap<StoreContext, FxHashMap<u64, RootId>>,
+    pub(super) local_stores: FxHashMap<StoreContext, FlatMap<u64, RootId>>,
     pub(super) store_references: FxHashMap<RootId, usize>,
     /// The AsyncLocalStorage instances entered since their last `disable()`. Like Node's
     /// storage hook, an enabled one makes promises tracked (`tracks_promises`).
-    pub(super) enabled_local_storages: StorageSet,
+    pub(super) enabled_local_storages: BitSet,
 }
 
 impl SharedAsyncHooksState {
@@ -172,8 +141,7 @@ impl SharedAsyncHooksState {
             registry: super::async_hook_registry_shared_vm::Registry::new(),
             default_trigger_async_id: None,
             context_triggers: FxHashMap::default(),
-            job_resources: FxHashMap::default(),
-            next_job_id: 0,
+            jobs: HandleTable::new(),
             job_stack: Vec::new(),
             promise_resources: FxHashMap::default(),
             promise_resources_pruned_epoch: 0,
@@ -183,7 +151,7 @@ impl SharedAsyncHooksState {
             entered_scopes: Vec::new(),
             local_stores: FxHashMap::default(),
             store_references: FxHashMap::default(),
-            enabled_local_storages: StorageSet::default(),
+            enabled_local_storages: BitSet::default(),
         }
     }
 
@@ -266,7 +234,6 @@ impl SharedAsyncHooksState {
         let cells = &self.identity.0;
         cells.next_async_id.get().snap(writer)?;
         cells.next_local_storage_id.get().snap(writer)?;
-        self.next_job_id.snap(writer)?;
         self.module.snap(writer)?;
         self.registry.write_snapshot(writer)
     }
@@ -304,7 +271,7 @@ impl SharedAsyncHooksState {
         use crate::host::startup_snapshot::require_quiescent;
         let Self {
             context_triggers,
-            job_resources,
+            jobs,
             job_stack,
             promise_resources,
             promise_parents,
@@ -316,7 +283,7 @@ impl SharedAsyncHooksState {
         } = self;
         require_quiescent(
             context_triggers.is_empty()
-                && job_resources.is_empty()
+                && jobs.is_empty()
                 && job_stack.is_empty()
                 && promise_resources.is_empty()
                 && promise_parents.is_empty()
@@ -340,7 +307,6 @@ impl SharedAsyncHooksState {
             .0
             .next_local_storage_id
             .set(quench_runtime::snapshot::Snap::unsnap(reader)?);
-        self.next_job_id = quench_runtime::snapshot::Snap::unsnap(reader)?;
         self.module = quench_runtime::snapshot::Snap::unsnap(reader)?;
         self.registry.read_snapshot(reader)
     }

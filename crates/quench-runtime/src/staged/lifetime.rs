@@ -251,7 +251,8 @@ pub fn plans(
     placed: FieldPlacement<'_>,
 ) -> Plans {
     let confined = set.map_or_else(Confined::none, |set| Confined::compute(set, stage, solved));
-    let candidates = (0..stage.sites.len()).map(|index| candidate(stage, index as Site)).collect();
+    let candidates =
+        crate::bitset::BitSet::from_fn(stage.sites.len(), |index| candidate(stage, index as Site));
     let region = containment::region_sites(stage, solved, candidates, confined.escaped());
     let proofs = (0..stage.sites.len())
         .map(|index| prove(stage, solved, (set, placed), &region, index as Site))
@@ -266,7 +267,7 @@ fn prove(
     stage: &Abstract,
     solved: &[Option<Solved>],
     (set, placed): (Option<&ProgramSet<'_>>, FieldPlacement<'_>),
-    region: &[bool],
+    region: &crate::bitset::BitSet,
     site: Site,
 ) -> Placed {
     let (position, allocation) = stage.sites[site as usize];
@@ -282,7 +283,7 @@ fn prove(
         heap
     } else if is_static(stage, at) {
         Placed::Static(Proof::new(site, origin))
-    } else if !region[site as usize] {
+    } else if !region.contains(site as usize) {
         heap
     } else if is_object(allocation)
         && set.is_some_and(|set| fields_immediate(stage, site) && fields_only(set, stage, solved, site, placed))
