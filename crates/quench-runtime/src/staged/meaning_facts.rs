@@ -83,25 +83,13 @@ pub fn is_require_object_coercible_operation<W, P>(operation: Option<&Operation<
 
 /// Whether the decoded `operation` reads or writes a named field (`GetField`, `SetField`).
 pub fn is_field_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
-    matches!(
-        operation,
-        Some(Operation::GetField { .. } | Operation::SetField { .. })
-    )
+    operation.is_some_and(|op| op.as_get_field().is_some() || op.as_set_field().is_some())
 }
 
 /// Whether the decoded `operation` keeps every object shape it touches: a `this` or capture load, or an
 /// element read or write.
 pub fn keeps_object_shape_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
-    matches!(
-        operation,
-        Some(
-            Operation::LoadThis { .. }
-                | Operation::LoadCapture { .. }
-                | Operation::ElementRead { .. }
-                | Operation::ElementReadOperand { .. }
-                | Operation::ElementWrite { .. }
-        )
-    )
+    operation.is_some_and(|op| op.as_load_this().is_some() || op.as_load_capture().is_some() || op.as_element_read().is_some() || op.as_element_read_operand().is_some() || op.as_element_write().is_some())
 }
 
 /// Whether the decoded `operation` is an unconditional jump (`Jump`).
@@ -174,15 +162,7 @@ pub fn is_inc_dec_local_operation<W, P>(operation: Option<&Operation<W, P>>) -> 
 
 /// Whether the decoded `operation` branches: an unconditional jump, a truthiness jump or a comparison jump.
 pub fn is_branch_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
-    matches!(
-        operation,
-        Some(
-            Operation::Jump
-                | Operation::JumpIf { .. }
-                | Operation::CompareJump { .. }
-                | Operation::CountedLoop { .. }
-        )
-    )
+    operation.is_some_and(|op| op.as_jump().is_some() || op.as_jump_if().is_some() || op.as_compare_jump().is_some() || op.as_counted_loop().is_some())
 }
 
 /// Whether the decoded `operation` is a `super(...)` call (`SuperCall`).
@@ -305,10 +285,7 @@ pub fn is_binding_store_operation<W, P>(operation: Option<&Operation<W, P>>) -> 
 
 /// Whether the decoded `operation` reads or writes a capture (`LoadCapture`, `StoreCapture`).
 pub fn is_capture_access_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
-    matches!(
-        operation,
-        Some(Operation::LoadCapture { .. } | Operation::StoreCapture { .. })
-    )
+    operation.is_some_and(|op| op.as_load_capture().is_some() || op.as_store_capture().is_some())
 }
 
 /// Whether the decoded `operation` reads an element of a register base (`ElementRead`).
@@ -346,12 +323,5 @@ pub fn is_return_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
 /// plain locals (`LoadLocalChecked`, `StoreLocalChecked`, `InitializeLocal`).
 #[inline(always)]
 pub fn needs_plain_locals<W, P>(operation: Option<&Operation<W, P>>) -> bool {
-    matches!(
-        operation,
-        Some(
-            Operation::LoadLocalChecked { .. }
-                | Operation::StoreLocalChecked { .. }
-                | Operation::InitializeLocal { .. }
-        )
-    )
+    operation.is_some_and(|op| op.as_load_local_checked().is_some() || op.as_store_local_checked().is_some() || op.as_initialize_local().is_some())
 }
