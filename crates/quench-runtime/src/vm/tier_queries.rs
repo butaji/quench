@@ -301,13 +301,6 @@ impl Vm {
         self.heap.unlogged_array_storage(array)
     }
 
-    /// Makes room for one more element of `array` in its backing where the backing is its alone,
-    /// returning the room (`Heap::unlogged_array_reserve_append`).
-    #[inline(always)]
-    pub fn unlogged_array_reserve_append(&mut self, array: Value) -> Option<usize> {
-        self.heap.unlogged_array_reserve_append(array)
-    }
-
     /// The extras and element arenas, to build an object's header (`Heap::arenas_mut`).
     #[inline(always)]
     pub fn arenas_mut(

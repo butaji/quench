@@ -14,7 +14,6 @@
 //! atom of that one site, so no word of the record is ever read as an address. The driver then needs no memory for
 //! it: each field is one variable of the activation.
 
-use crate::bytecode::Atom;
 use crate::staged::program_set::ProgramSet;
 use crate::bytecode::unfold::read_registers;
 use crate::bytecode::{Atom, WideInstruction};
