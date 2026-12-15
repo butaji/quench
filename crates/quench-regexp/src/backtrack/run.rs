@@ -105,11 +105,7 @@ impl Program {
                         return None;
                     }
                     let next = search.and_then(|search| {
-                        self.next_start(
-                            stage.text,
-                            self.next_candidate(stage.text, *start),
-                            search.last,
-                        )
+                        self.next_after_failure(stage.text, *start, search.last)
                     })?;
                     stage.stack.push(Frame::Barrier);
                     *start = next;

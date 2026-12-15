@@ -27,8 +27,8 @@ pub(crate) mod matcher;
 pub(crate) use insts::{Assertion, Inst, UnitTest};
 /// The units of an ASCII subject (the matcher's `super::ASCII_UNITS`).
 pub(crate) const ASCII_UNITS: u32 = 128;
-use machine::{self as m, Cursor, Machine, Resumed, Step};
-use matcher::{Admission, AssertionTest, LookStage, MatchStage, NativeLook, admits};
+use machine::{self as m, Cursor, Machine, Restarts, Resumed, Step, next_restart};
+use matcher::{Admission, LookStage, MatchStage, NativeLook};
 
 /// A row's way on: the next pc's row, the taken pc's row, the backtrack row, or a row by its
 /// address (a pc or resume the stitcher does not patch in, or a leave routine).
@@ -355,58 +355,39 @@ pub(crate) unsafe fn backtrack(s: S) -> Way {
     }
 }
 
-/// The start past the units a leading repeat takes (`restart_skip`): the first start it does not.
+/// The restart's facts for the mode and the skip: the admission every start but
+/// `RESTART_EVERY` meets, and the leading repeat's skip where `SKIPS`. The rows run the leading
+/// assertions themselves, so none are checked here.
 #[inline(always)]
-fn skip_leading_repeat(stage: &mut Stencil, mut start: usize) -> usize {
-    let skipped = test_of(stage.program.restart_skip);
-    while matcher::takes_unit(stage, skipped, start) {
-        start += 1;
-    }
-    start
-}
-
-/// The first start after `start`, up to `last`, that the mode admits; none past `last`.
-#[inline(always)]
-fn next_admitted_start<const MODE: u8>(
-    stage: &mut Stencil,
-    mut start: usize,
-    last: usize,
-) -> Option<usize> {
+fn stencil_restarts<const MODE: u8, const SKIPS: u8>(stage: &Stencil) -> Restarts<'static> {
     let [at_start, at_end, units] = stage.program.restart;
     let admission = Admission {
         at_start: at_start != 0,
         at_end: at_end != 0,
         units: test_of(units),
     };
-    loop {
-        start += 1;
-        if start > last {
-            return None;
-        }
-        if MODE == RESTART_EVERY || admits(stage, admission, start) {
-            return Some(start);
-        }
+    Restarts {
+        admission: (MODE != RESTART_EVERY).then_some(admission),
+        skip: (SKIPS != 0).then(|| test_of(stage.program.restart_skip)),
+        leading: &[],
     }
 }
 
-/// The run from this start failed: the caller finds the next start (`RESTART_CALLER`), or the
-/// row moves to the next position past it (past the units its leading repeat took, where
-/// `SKIPS`) that the mode admits and runs from there above a new barrier (taken: the entry's
-/// row), failing past the last start.
+/// The run from this start failed: the driver finds the next start (`next_restart`), and the row
+/// moves on to it above a new barrier (taken: the entry's row), failing past the last start.
 #[inline(always)]
 pub(crate) unsafe fn restart<const MODE: u8, const SKIPS: u8>(s: S) -> Way {
     let mut stage = unsafe { Stencil::of(s) };
     if MODE == RESTART_CALLER {
         return Way::Jump(stage.s, stage.program.fail);
     }
-    let mut start = stage.context(CONTEXT_START);
-    if SKIPS != 0 {
-        start = skip_leading_repeat(&mut stage, start);
-    }
+    let restarts = stencil_restarts::<MODE, SKIPS>(&stage);
+    let failed = stage.context(CONTEXT_START);
     let last = stage.context(CONTEXT_LAST);
-    let Some(start) = next_admitted_start::<MODE>(&mut stage, start, last) else {
+    let (found, start) = next_restart(&mut stage, failed, last, restarts);
+    if !found {
         return Way::Jump(stage.s, stage.program.fail);
-    };
+    }
     stage.set_context(CONTEXT_START, start);
     // SAFETY: the entry's found word is the caller's start out-parameter.
     unsafe { *(stage.context(CONTEXT_FOUND) as *mut usize) = start };

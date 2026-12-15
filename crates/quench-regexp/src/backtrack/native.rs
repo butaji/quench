@@ -371,7 +371,7 @@ impl Program {
             if last.is_some() {
                 return Some(None);
             }
-            start = match self.next_start(text, self.next_candidate(text, start), search.last) {
+            start = match self.next_after_failure(text, start, search.last) {
                 Some(next) => next,
                 None => return Some(None),
             };
