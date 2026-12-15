@@ -74,7 +74,7 @@ pub(crate) fn resource_view(c: &mut Context<'_>, r: RootId) -> Result<View, Root
         .map_or(View::Detached, |e| View::Active(e.resource)))
 }
 
-/// `PipeWrap`'s binding, built once per runtime.
+// `PipeWrap`'s binding, built once per runtime.
 crate::modules::js::memo_binding!(Context, "\0binding:pipe_wrap", build_binding);
 
 fn build_binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
