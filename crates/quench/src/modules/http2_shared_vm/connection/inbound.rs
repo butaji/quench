@@ -6,13 +6,13 @@ use super::*;
 impl Connection {
     /// Read `bytes` from the peer.
     pub(in crate::modules::http2_shared_vm) fn receive(&mut self, bytes: &[u8]) {
-        if self.terminated {
+        if self.shutdown.terminated() {
             return;
         }
         self.input.extend_from_slice(bytes);
         let input = std::mem::take(&mut self.input);
         let mut at = 0;
-        if self.awaiting_preface {
+        if self.preface.awaiting() {
             let seen = input.len().min(frame::PREFACE.len());
             if input[..seen] != frame::PREFACE[..seen] {
                 self.connection_error(ErrorCode::ProtocolError);
@@ -22,10 +22,10 @@ impl Connection {
                 self.input = input;
                 return;
             }
-            self.awaiting_preface = false;
+            self.preface = Preface::Received;
             at = frame::PREFACE.len();
         }
-        while input.len() - at >= frame::HEADER_LENGTH && !self.terminated {
+        while input.len() - at >= frame::HEADER_LENGTH && !self.shutdown.terminated() {
             let header = frame::Header::read(&input[at..]);
             if header.length > self.local.max_frame_size as usize {
                 self.connection_error(ErrorCode::FrameSizeError);
@@ -38,7 +38,7 @@ impl Connection {
             self.frame(&header, &input[at + frame::HEADER_LENGTH..end]);
             at = end;
         }
-        if !self.terminated {
+        if !self.shutdown.terminated() {
             self.input = input[at..].to_vec();
         }
     }

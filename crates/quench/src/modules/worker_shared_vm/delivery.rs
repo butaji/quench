@@ -27,7 +27,7 @@ fn next_delivery(state: &mut State) -> Option<Delivery> {
 
 fn next_port_delivery(state: &State) -> Option<Delivery> {
     for (id, port) in &state.ports {
-        if port.started && port.liveness.is_open() {
+        if port.started.is_started() && port.liveness.is_open() {
             if let Some(message) = port.endpoint.receive() {
                 return Some(Delivery::Message(port.object, message));
             }

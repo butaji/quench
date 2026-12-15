@@ -2,6 +2,7 @@
 #[cfg(unix)]
 mod platform {
     use crate::host::NodeHost;
+    use crate::modules::handle_state::RefState;
     use crate::modules::js::node_state;
     use quench_runtime::{NativeContext, RootId, RootedError, Runtime, Value};
 
@@ -22,7 +23,7 @@ mod platform {
         stream: Option<RootId>,
         pump: Option<RootId>,
         phase: Stdin,
-        referenced: bool,
+        referenced: RefState,
     }
 
     impl State {
@@ -46,7 +47,7 @@ mod platform {
             stream.write(writer)?;
             pump.write(writer)?;
             matches!(phase, Stdin::Wanted).write(writer)?;
-            referenced.write(writer)
+            referenced.has_ref().write(writer)
         }
         pub(crate) fn read_snapshot(
             &mut self,
@@ -61,7 +62,8 @@ mod platform {
             } else {
                 Stdin::Idle
             };
-            self.referenced = HostSnap::read(reader)?;
+            let referenced: bool = HostSnap::read(reader)?;
+            self.referenced = RefState::from(referenced);
             Ok(())
         }
     }
@@ -126,7 +128,7 @@ mod platform {
         state.borrow_mut().modules.stdin = State {
             stream: Some(stream),
             pump: Some(pump),
-            referenced: true,
+            referenced: RefState::Referenced,
             ..State::default()
         };
         Ok(stream)
@@ -202,7 +204,7 @@ mod platform {
     ) -> Result<RootId, RootedError> {
         let data = context.host_function_data()?;
         let referenced = context.truthy_rooted(data)?;
-        node_state(context).borrow_mut().modules.stdin.referenced = referenced;
+        node_state(context).borrow_mut().modules.stdin.referenced = RefState::from(referenced);
         Ok(receiver)
     }
 
@@ -225,7 +227,7 @@ mod platform {
     }
 
     pub(crate) fn has_work(state: &State) -> bool {
-        matches!(state.phase, Stdin::Wanted) && state.referenced
+        matches!(state.phase, Stdin::Wanted) && state.referenced.has_ref()
     }
 
     /// Whether stdin is readable now, without blocking; an interrupted poll is not readable.

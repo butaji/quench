@@ -16,7 +16,7 @@ enum Flush {
 impl Connection {
     /// Frame queued data as the windows allow, ending streams whose shutdown was requested.
     pub(super) fn flush(&mut self) {
-        if self.terminated {
+        if self.shutdown.terminated() {
             return;
         }
         for id in self.opened.clone() {

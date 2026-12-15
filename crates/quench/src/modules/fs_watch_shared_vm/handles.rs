@@ -67,7 +67,7 @@ pub(crate) fn handle_ref(
         .handles
         .get_mut(&id)
         .expect("resolved handle")
-        .referenced = refed;
+        .referenced = RefState::from(refed);
     Ok(context.undefined())
 }
 pub(crate) fn handle_has_ref(
@@ -84,7 +84,8 @@ pub(crate) fn handle_has_ref(
         .handles
         .get(&id)
         .expect("resolved handle")
-        .referenced;
+        .referenced
+        .has_ref();
     Ok(context.boolean(referenced))
 }
 pub(crate) fn handle_initialized(

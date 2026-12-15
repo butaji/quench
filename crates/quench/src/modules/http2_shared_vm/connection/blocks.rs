@@ -149,7 +149,7 @@ impl Connection {
             return None;
         }
         self.last_peer_stream = id;
-        if self.goaway_sent {
+        if self.shutdown.goaway_sent() {
             frame::write(
                 &mut self.output,
                 Kind::RstStream,

@@ -227,17 +227,74 @@ struct Block {
     fragment: Vec<u8>,
 }
 
+/// How far the connection has shut down. A GOAWAY was sent, or the connection terminated and
+/// neither sends nor receives anything more.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Shutdown {
+    Open,
+    GoawaySent,
+    Terminated,
+}
+
+impl Shutdown {
+    fn goaway_sent(self) -> bool {
+        !matches!(self, Self::Open)
+    }
+
+    fn terminated(self) -> bool {
+        matches!(self, Self::Terminated)
+    }
+
+    fn send_goaway(&mut self) {
+        if matches!(self, Self::Open) {
+            *self = Self::GoawaySent;
+        }
+    }
+
+    fn terminate(&mut self) {
+        *self = Self::Terminated;
+    }
+}
+
+/// Whether the client connection preface is still due.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Preface {
+    Awaiting,
+    Received,
+}
+
+impl Preface {
+    fn awaiting(self) -> bool {
+        matches!(self, Self::Awaiting)
+    }
+}
+
+/// Whether the peer's first SETTINGS frame arrived, replacing the values assumed of it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PeerSettings {
+    Assumed,
+    Received,
+}
+
+impl PeerSettings {
+    /// Records a SETTINGS frame. True for the first one.
+    fn record(&mut self) -> bool {
+        let first = *self == Self::Assumed;
+        *self = Self::Received;
+        first
+    }
+}
+
 pub(super) struct Connection {
     role: Role,
     pub(super) local: Settings,
     sent_settings: VecDeque<(Vec<(u16, u32)>, Instant)>,
     pub(super) remote: Settings,
-    /// Whether the peer's first SETTINGS arrived, replacing what was assumed of it.
-    remote_settings_received: bool,
+    remote_settings: PeerSettings,
     encoder: Encoder,
     decoder: Decoder,
     input: Vec<u8>,
-    awaiting_preface: bool,
+    preface: Preface,
     output: Vec<u8>,
     streams: FxHashMap<u32, Stream>,
     /// The open streams' ids in the order they opened, the order their DATA is framed in.
@@ -249,8 +306,7 @@ pub(super) struct Connection {
     recv_unacked: i64,
     block: Option<Block>,
     pings: VecDeque<Instant>,
-    goaway_sent: bool,
-    terminated: bool,
+    shutdown: Shutdown,
     events: Vec<Event>,
 }
 

@@ -1,6 +1,7 @@
 //! The guest's handle to a child: its `_handle` methods and `hasRef`, which reference or
 //! unreference the child's process record, and the disposal of the child.
 use super::*;
+use crate::modules::handle_state::RefState;
 
 /// Node's generic disposable observes public killed/kill hooks and returns
 /// undefined, retaining the original thrown value from either hook.
@@ -107,7 +108,7 @@ pub(crate) fn reference_handle(
         .get_mut(&id)
     {
         if !matches!(process.handle_phase, crate::host::node_host::ChildHandlePhase::Closed(_)) {
-            process.referenced = reference;
+            process.referenced = RefState::from(reference);
         }
     }
     Ok(context.undefined())
@@ -124,7 +125,7 @@ pub(crate) fn handle_has_ref(
         .child_processes
         .get(&id)
         .filter(|process| !matches!(process.handle_phase, crate::host::node_host::ChildHandlePhase::Closed(_)))
-        .map(|process| process.referenced);
+        .map(|process| process.referenced.has_ref());
     Ok(match reference {
         Some(reference) => context.boolean(reference),
         None => context.undefined(),

@@ -2,6 +2,7 @@
 //! connect, names, receive control, queue sizes, disconnect and open.
 
 use super::*;
+use crate::modules::handle_state::RefState;
 
 fn connect(
     c: &mut Context<'_>,
@@ -103,7 +104,7 @@ pub(crate) fn reference(
     let shared = node_state(c);
     let mut state = shared.borrow_mut();
     if let Some(socket) = state.modules.udp.endpoints.get_mut(&id) {
-        socket.io.referenced = referenced;
+        socket.io.referenced = RefState::from(referenced);
     } else {
         crate::modules::net_shared_vm::udp_close_reference(&mut state.tcp, id, referenced);
     }
@@ -118,7 +119,7 @@ pub(crate) fn has_ref(c: &mut Context<'_>, r: RootId) -> Result<RootId, RootedEr
         .udp
         .endpoints
         .get(&id)
-        .map(|s| s.io.referenced)
+        .map(|s| s.io.referenced.has_ref())
         .or_else(|| crate::modules::net_shared_vm::udp_close_has_ref(&state.tcp, id))
         .unwrap_or(false);
     Ok(c.boolean(referenced))

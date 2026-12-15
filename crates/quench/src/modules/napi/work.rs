@@ -447,7 +447,7 @@ pub(crate) fn has_work() -> bool {
                     .is_empty()
                 || env.threadsafe_functions.borrow().iter().any(|&function| {
                     // SAFETY: listed functions are live until finalized and removed.
-                    unsafe { &*function }.referenced.get()
+                    unsafe { &*function }.referenced.get().has_ref()
                 })
         })
     })

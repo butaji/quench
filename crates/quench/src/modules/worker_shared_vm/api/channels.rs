@@ -141,7 +141,7 @@ pub(crate) fn port_start(
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
     let id = receiver_port(c, receiver)?;
-    super::super::with_port(c, id, |port| port.started = true);
+    super::super::with_port(c, id, |port| port.started.start());
     Ok(c.undefined())
 }
 
@@ -219,7 +219,9 @@ pub(crate) fn port_listener_hook(
     };
     super::super::with_port(c, id, |port| {
         port.referenced = RefState::from(size > 0.0);
-        port.started |= size > 0.0;
+        if size > 0.0 {
+            port.started.start();
+        }
     });
     Ok(c.undefined())
 }

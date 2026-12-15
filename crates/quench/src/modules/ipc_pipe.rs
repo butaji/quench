@@ -2,6 +2,7 @@
 //! The eventual PipeWrap projection refers to this owner; it never keeps a
 //! second socket reader or rewrites NODE_HANDLE/ACK messages.
 #![cfg(unix)]
+use super::handle_state::RefState;
 use super::unix_rights::{self as rights, PendingHandle};
 use std::collections::VecDeque;
 use std::io;
@@ -26,7 +27,7 @@ pub(crate) struct Pipe<T> {
     phase: Phase,
     writes: VecDeque<Write<T>>,
     reading: bool,
-    referenced: bool,
+    referenced: RefState,
 }
 
 pub(crate) struct Chunk {
@@ -60,7 +61,7 @@ impl<T> Pipe<T> {
             phase: Phase::Open(socket),
             writes: VecDeque::new(),
             reading: false,
-            referenced: true,
+            referenced: RefState::Referenced,
         })
     }
     fn socket(&self) -> Option<&UnixStream> {
@@ -73,7 +74,7 @@ impl<T> Pipe<T> {
         self.socket().map(|socket| socket.as_fd())
     }
     pub(crate) fn reference(&mut self, referenced: bool) {
-        self.referenced = referenced;
+        self.referenced = RefState::from(referenced);
     }
     pub(crate) fn read_start(&mut self) -> io::Result<()> {
         if self.socket().is_none() {
@@ -89,7 +90,7 @@ impl<T> Pipe<T> {
         self.reading = false;
     }
     pub(crate) fn has_work(&self) -> bool {
-        self.referenced && self.reading || !self.writes.is_empty()
+        self.referenced.has_ref() && self.reading || !self.writes.is_empty()
     }
     pub(crate) fn queued_bytes(&self) -> usize {
         self.writes

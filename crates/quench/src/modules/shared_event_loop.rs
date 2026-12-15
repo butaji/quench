@@ -1,5 +1,6 @@
 //! Scheduler queues and callbacks owned by the shared Node host.
 
+use crate::modules::handle_state::RefState;
 use crate::modules::js::node_state;
 use quench_runtime::{NativeContext, RootId, RootedError};
 use std::collections::{BTreeMap, HashMap, VecDeque};
@@ -162,14 +163,14 @@ type TimerPlace = (std::time::Instant, u64);
 /// A timer's lifecycle: queued at its place in firing order, or firing while its callback runs.
 /// The loop holds a queued timer's ref state here, beside its place.
 enum TimerState {
-    Queued { place: TimerPlace, refed: bool },
+    Queued { place: TimerPlace, refed: RefState },
     Firing(SharedFiringTimer),
 }
 
 /// A firing timer: the live projection of its handle's private `refed` slot, and what its
 /// callback did to it (a refresh, an interval's restart, a cancellation).
 struct SharedFiringTimer {
-    refed: bool,
+    refed: RefState,
     refreshed_due: Option<std::time::Instant>,
     repeat_started: Option<std::time::Instant>,
     cancelled: bool,
@@ -314,7 +315,7 @@ impl SharedEventLoop {
     pub fn shared_active_timer_counts(&self) -> (usize, usize) {
         let firing = self
             .firing_timers()
-            .filter(|timer| timer.refed && !timer.cancelled)
+            .filter(|timer| timer.refed.has_ref() && !timer.cancelled)
             .count();
         (
             self.shared.refed_queued_timers + firing,

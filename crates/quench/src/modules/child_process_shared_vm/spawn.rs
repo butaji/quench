@@ -13,6 +13,7 @@ use crate::modules::child_process_input_shared_vm::Input;
 use crate::modules::child_process_ipc_shared_vm::Serialization;
 use crate::modules::child_process_options_shared_vm::Identity;
 use crate::modules::child_process_output_shared_vm::Output;
+use crate::modules::handle_state::RefState;
 use crate::modules::child_process_stdio_shared_vm::{
     self as stdio_shared, Configured, Specification,
 };
@@ -245,7 +246,7 @@ impl Streams {
     ) -> SharedChildProcess {
         SharedChildProcess {
             cancel,
-            referenced: true,
+            referenced: RefState::Referenced,
             close_dispatched: false,
             handle_phase: ChildHandlePhase::Open,
             child: None,

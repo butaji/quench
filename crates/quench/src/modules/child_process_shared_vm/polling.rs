@@ -380,7 +380,7 @@ pub(crate) fn has_pending(
 
 #[cfg(unix)]
 fn has_work(process: &SharedChildProcess) -> bool {
-    (process.referenced && matches!(process.handle_phase, ChildHandlePhase::Open))
+    (process.referenced.has_ref() && matches!(process.handle_phase, ChildHandlePhase::Open))
         || matches!(process.handle_phase, ChildHandlePhase::Closing(_))
         || process.stdin.has_pending()
         || process
@@ -401,7 +401,7 @@ fn has_work(process: &SharedChildProcess) -> bool {
 
 #[cfg(not(unix))]
 fn has_work(process: &SharedChildProcess) -> bool {
-    process.referenced && process.handle_phase.exit().is_none()
+    process.referenced.has_ref() && process.handle_phase.exit().is_none()
         || !process.stdout_terminal
         || !process.stderr_terminal
         || process.stdin.has_pending()

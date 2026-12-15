@@ -46,11 +46,29 @@ use std::sync::Arc;
 pub(crate) use thread::{WorkerContext, capture_error, capture_fatal};
 use workers::{set_worker_referenced, start_worker, terminate_worker, worker_exited};
 
+/// Whether a port delivers messages. A port starts when it is listened to and stays started.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+enum PortStart {
+    #[default]
+    Idle,
+    Started,
+}
+
+impl PortStart {
+    fn start(&mut self) {
+        *self = Self::Started;
+    }
+
+    fn is_started(self) -> bool {
+        matches!(self, Self::Started)
+    }
+}
+
 /// A port this VM holds: its endpoint and its JavaScript object, retained while open.
 struct LocalPort {
     endpoint: Arc<Endpoint>,
     object: RootId,
-    started: bool,
+    started: PortStart,
     referenced: RefState,
     /// Closing here; the 'close' event is still due.
     liveness: Liveness,
@@ -96,7 +114,7 @@ impl State {
     fn has_work(&self) -> bool {
         self.ports.values().any(|port| {
             port.liveness.is_closing()
-                || (port.started && (port.referenced.has_ref() || port.endpoint.has_messages()))
+                || (port.started.is_started() && (port.referenced.has_ref() || port.endpoint.has_messages()))
                 || (port.referenced.has_ref() && port.endpoint.peer_closed())
         }) || self.workers.iter().any(|worker| worker.referenced.has_ref())
             || self
@@ -176,7 +194,11 @@ fn register(
     let port = LocalPort {
         endpoint,
         object: placeholder,
-        started: referenced,
+        started: if referenced {
+            PortStart::Started
+        } else {
+            PortStart::Idle
+        },
         referenced: RefState::from(referenced),
         liveness: Liveness::Open,
         broadcast,

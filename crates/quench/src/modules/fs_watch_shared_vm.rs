@@ -1,5 +1,6 @@
 //! Shared filesystem-event lifecycle over Linux inotify and Darwin transports.
 use crate::host::NodeHost;
+use crate::modules::handle_state::RefState;
 use quench_runtime::{
     BuiltinBrand, HostWeakRoot, NativeContext, RootId, RootedError, Runtime, Value,
 };
@@ -59,7 +60,7 @@ enum Phase {
 }
 struct Handle {
     weak: HostWeakRoot,
-    referenced: bool,
+    referenced: RefState,
     phase: Phase,
 }
 struct Group {

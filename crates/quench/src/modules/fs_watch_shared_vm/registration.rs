@@ -34,7 +34,7 @@ pub(super) fn register(
         id,
         Handle {
             weak,
-            referenced,
+            referenced: RefState::from(referenced),
             phase,
         },
     );
