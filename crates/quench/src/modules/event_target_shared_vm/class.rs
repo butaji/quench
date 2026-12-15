@@ -7,48 +7,110 @@ use crate::host::shared_vm::MarkedOperation;
 /// The argument position of a custom inspection's `inspect` function.
 const INSPECT_FN_ARG: usize = 2;
 
+/// The attributes of a defined property: whether it is writable, enumerable and configurable.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(in crate::modules) struct Attrs(u8);
+
+/// One attribute of an `Attrs` set.
+#[derive(Clone, Copy)]
+pub(in crate::modules) enum Attr {
+    Writable,
+    Enumerable,
+    Configurable,
+}
+
+impl Attrs {
+    /// Writable and configurable, not enumerable: a class method.
+    pub(in crate::modules) const HIDDEN: Self = Self::of(&[Attr::Writable, Attr::Configurable]);
+    /// Writable, enumerable and configurable: a method Node assigns to its prototype.
+    pub(in crate::modules) const ENUMERABLE: Self =
+        Self::of(&[Attr::Writable, Attr::Enumerable, Attr::Configurable]);
+
+    /// The set holding `attrs`.
+    pub(in crate::modules) const fn of(attrs: &[Attr]) -> Self {
+        let mut bits = 0;
+        let mut index = 0;
+        while index < attrs.len() {
+            let bit: u8 = 1 << (attrs[index] as u8);
+            bits |= bit;
+            index += 1;
+        }
+        Self(bits)
+    }
+
+    /// Whether `attr` is in the set.
+    pub(in crate::modules) const fn has(self, attr: Attr) -> bool {
+        self.0 & (1 << (attr as u8)) != 0
+    }
+}
+
+/// The function data of a method member.
+#[derive(Clone, Copy)]
+pub(in crate::modules) enum MethodData {
+    /// No data: the function is a plain host function.
+    Plain,
+    /// The member index the operation dispatches on.
+    Index(f64),
+    /// A string the operation reads from its data.
+    Text(&'static str),
+}
+
 /// A class member the installer defines on a prototype or constructor.
 pub(in crate::modules) enum Member {
-    /// A method: name, operation, data index.
-    Method(&'static str, MarkedOperation, f64),
+    /// A method: name, operation, function data.
+    Method(&'static str, MarkedOperation, MethodData),
     /// An accessor: name, getter operation, optional setter operation, data index.
     Accessor(&'static str, MarkedOperation, Option<MarkedOperation>, f64),
 }
 
-/// Defines `members` on `holder` as Node's classes define them: enumerable methods and
-/// accessors, each operation's function data its index (`Member`).
+/// Defines `members` on `holder` with `attrs` for each method and accessor, as Node's classes
+/// define them (`Attrs` gives writability, enumerability and configurability).
 pub(in crate::modules) fn install_members(
     c: &mut Context<'_>,
     holder: RootId,
     members: &[Member],
-    enumerable: bool,
+    attrs: Attrs,
 ) -> Result<(), RootedError> {
     for member in members {
         match *member {
-            Member::Method(name, op, index) => {
-                install_method(c, holder, name, op, index, enumerable)?
-            }
+            Member::Method(name, op, data) => install_method(c, holder, name, op, data, attrs)?,
             Member::Accessor(name, getter, setter, index) => {
-                install_accessor(c, holder, name, getter, setter, index, enumerable)?
+                install_accessor(c, holder, name, getter, setter, index, attrs)?
             }
         }
     }
     Ok(())
 }
 
-/// A method member: a function named `name` whose function data is `index`.
+/// A method member: a function named `name` with `data`, defined with `attrs`.
 fn install_method(
     c: &mut Context<'_>,
     holder: RootId,
     name: &str,
     op: MarkedOperation,
-    index: f64,
-    enumerable: bool,
+    data: MethodData,
+    attrs: Attrs,
 ) -> Result<(), RootedError> {
-    let data = c.number(index);
-    let function = c.host_function_named_with_data(op.id(), name, data)?;
+    let function = match data {
+        MethodData::Plain => c.host_function_named(op.id(), name)?,
+        MethodData::Index(index) => {
+            let data = c.number(index);
+            c.host_function_named_with_data(op.id(), name, data)?
+        }
+        MethodData::Text(text) => {
+            let data = c.string_rooted(text);
+            c.host_function_named_with_data(op.id(), name, data)?
+        }
+    };
     let key = c.string_rooted(name);
-    c.define_data_property_rooted(holder, key, function, true, enumerable, true)?;
+    c.define_data_property_rooted(
+        holder,
+        key,
+        function,
+        attrs.has(Attr::Writable),
+        attrs.has(Attr::Enumerable),
+        attrs.has(Attr::Configurable),
+    )?;
     Ok(())
 }
 
@@ -60,7 +122,7 @@ fn install_accessor(
     getter: MarkedOperation,
     setter: Option<MarkedOperation>,
     index: f64,
-    enumerable: bool,
+    attrs: Attrs,
 ) -> Result<(), RootedError> {
     let data = c.number(index);
     let get_fn = c.host_function_named_with_data(getter.id(), &format!("get {name}"), data)?;
@@ -77,8 +139,8 @@ fn install_accessor(
         DescriptorFields {
             get: Some(get_fn),
             set: Some(set_fn),
-            enumerable: Some(enumerable),
-            configurable: Some(true),
+            enumerable: Some(attrs.has(Attr::Enumerable)),
+            configurable: Some(attrs.has(Attr::Configurable)),
             ..Default::default()
         },
     )?;
@@ -211,7 +273,7 @@ fn install_event(
         c.define_named_data_property_rooted(event, name, value, false, true, false)?;
     }
     let prototype = get(c, event, "prototype")?;
-    install_members(c, prototype, &EVENT_MEMBERS, true)?;
+    install_members(c, prototype, &EVENT_MEMBERS, Attrs::ENUMERABLE)?;
     install_is_trusted(c, prototype)?;
     install_tag_and_inspect(
         c,
@@ -270,7 +332,7 @@ fn install_custom_event(
             None,
             0.0,
         )],
-        true,
+        Attrs::ENUMERABLE,
     )?;
     install_tag_and_inspect(c, custom_prototype, "CustomEvent", None)?;
     put(c, data, "customEventCtor", custom)
@@ -284,7 +346,7 @@ fn install_event_target(c: &mut Context<'_>, data: RootId) -> Result<(), RootedE
         "EventTarget",
     )?;
     let target_prototype = get(c, target, "prototype")?;
-    install_members(c, target_prototype, &TARGET_MEMBERS, true)?;
+    install_members(c, target_prototype, &TARGET_MEMBERS, Attrs::ENUMERABLE)?;
     install_tag_and_inspect(
         c,
         target_prototype,
@@ -304,17 +366,17 @@ const EVENT_MEMBERS: [Member; 17] = [
     Member::Method(
         "initEvent",
         crate::host::shared_vm::marked_operation!("eventInitEvent"),
-        0.0,
+        MethodData::Index(MethodData::Index(0.0)),
     ),
     Member::Method(
         "stopImmediatePropagation",
         crate::host::shared_vm::marked_operation!("eventStopImmediatePropagation"),
-        0.0,
+        MethodData::Index(MethodData::Index(0.0)),
     ),
     Member::Method(
         "preventDefault",
         crate::host::shared_vm::marked_operation!("eventPreventDefault"),
-        0.0,
+        MethodData::Index(MethodData::Index(0.0)),
     ),
     Member::Accessor(
         "target",
@@ -361,7 +423,7 @@ const EVENT_MEMBERS: [Member; 17] = [
     Member::Method(
         "composedPath",
         crate::host::shared_vm::marked_operation!("eventComposedPath"),
-        0.0,
+        MethodData::Index(MethodData::Index(0.0)),
     ),
     Member::Accessor(
         "returnValue",
@@ -400,7 +462,7 @@ const EVENT_MEMBERS: [Member; 17] = [
     Member::Method(
         "stopPropagation",
         crate::host::shared_vm::marked_operation!("eventStopPropagation"),
-        0.0,
+        MethodData::Index(MethodData::Index(0.0)),
     ),
 ];
 
@@ -409,16 +471,16 @@ const TARGET_MEMBERS: [Member; 3] = [
     Member::Method(
         "addEventListener",
         crate::host::shared_vm::marked_operation!("eventTargetAddEventListener"),
-        0.0,
+        MethodData::Index(MethodData::Index(0.0)),
     ),
     Member::Method(
         "removeEventListener",
         crate::host::shared_vm::marked_operation!("eventTargetRemoveEventListener"),
-        0.0,
+        MethodData::Index(MethodData::Index(0.0)),
     ),
     Member::Method(
         "dispatchEvent",
         crate::host::shared_vm::marked_operation!("eventTargetDispatchEvent"),
-        0.0,
+        MethodData::Index(MethodData::Index(0.0)),
     ),
 ];

@@ -1,7 +1,7 @@
 //! The WebIDL `DOMException` class (`lib/internal/per_context/domexception.js`).
 use super::event_target_shared_vm::{
-    api, attach_slot, install_members, install_tag_and_inspect, invalid_this, require_new, slot,
-    to_dom_string, Member,
+    Attrs, Member, api, attach_slot, install_members, install_tag_and_inspect, invalid_this,
+    require_new, slot, to_dom_string,
 };
 use crate::modules::js::{arg, get, put, Context};
 use quench_runtime::{RootId, RootedError};
@@ -101,7 +101,7 @@ pub(crate) fn class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let error = get(c, global, "Error")?;
     let error_prototype = get(c, error, "prototype")?;
     c.set_prototype_rooted(prototype, error_prototype)?;
-    install_members(c, prototype, &MEMBERS, true)?;
+    install_members(c, prototype, &MEMBERS, Attrs::ENUMERABLE)?;
     for holder in [constructor, prototype] {
         for (index, (_, constant)) in LEGACY_CODES.iter().enumerate() {
             let value = c.number((index + 1) as f64);

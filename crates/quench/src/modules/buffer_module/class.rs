@@ -3,11 +3,222 @@
 use super::accessors::ACCESSORS;
 use super::query::is_buffer_value;
 use super::*;
+use crate::host::shared_vm::marked_operation;
+use crate::modules::event_target_shared_vm::{Attrs, Member, MethodData, install_members};
 use crate::modules::js::node_state;
-use quench_runtime::HostFunctionId;
+
+/// `Buffer.from`, `Buffer.alloc` and the other allocators.
+const ALLOCATORS: [Member; 5] = [
+    Member::Method(
+        "from",
+        marked_operation!("bufferFrom"),
+        MethodData::Plain,
+    ),
+    Member::Method("of", marked_operation!("bufferOf"), MethodData::Plain),
+    Member::Method(
+        "alloc",
+        marked_operation!("bufferAlloc"),
+        MethodData::Plain,
+    ),
+    Member::Method(
+        "allocUnsafe",
+        marked_operation!("bufferAllocUnsafe"),
+        MethodData::Plain,
+    ),
+    Member::Method(
+        "allocUnsafeSlow",
+        marked_operation!("bufferAllocUnsafe"),
+        MethodData::Plain,
+    ),
+];
+
+/// The `Buffer.is*` predicates and the static byte queries.
+const QUERIES: [Member; 6] = [
+    Member::Method(
+        "isBuffer",
+        marked_operation!("bufferIsBuffer"),
+        MethodData::Plain,
+    ),
+    Member::Method(
+        "isEncoding",
+        marked_operation!("bufferIsEncoding"),
+        MethodData::Plain,
+    ),
+    Member::Method(
+        "byteLength",
+        marked_operation!("bufferByteLength"),
+        MethodData::Plain,
+    ),
+    Member::Method(
+        "compare",
+        marked_operation!("bufferStaticCompare"),
+        MethodData::Plain,
+    ),
+    Member::Method(
+        "concat",
+        marked_operation!("bufferConcat"),
+        MethodData::Plain,
+    ),
+    Member::Method(
+        "copyBytesFrom",
+        marked_operation!("bufferCopyBytesFrom"),
+        MethodData::Plain,
+    ),
+];
+
+/// `toString`, `equals`, `compare`, `copy`, `fill` and `write` on the prototype.
+const BYTE_METHODS: [Member; 6] = [
+    Member::Method(
+        "toString",
+        marked_operation!("bufferToString"),
+        MethodData::Plain,
+    ),
+    Member::Method(
+        "equals",
+        marked_operation!("bufferEquals"),
+        MethodData::Plain,
+    ),
+    Member::Method(
+        "compare",
+        marked_operation!("bufferCompare"),
+        MethodData::Plain,
+    ),
+    Member::Method("copy", marked_operation!("bufferCopy"), MethodData::Plain),
+    Member::Method("fill", marked_operation!("bufferFill"), MethodData::Plain),
+    Member::Method("write", marked_operation!("bufferWrite"), MethodData::Plain),
+];
+
+/// `toJSON`, `subarray`, `slice` and `inspect` on the prototype.
+const VIEW_METHODS: [Member; 4] = [
+    Member::Method(
+        "toJSON",
+        marked_operation!("bufferToJson"),
+        MethodData::Plain,
+    ),
+    Member::Method(
+        "subarray",
+        marked_operation!("bufferSlice"),
+        MethodData::Plain,
+    ),
+    Member::Method("slice", marked_operation!("bufferSlice"), MethodData::Plain),
+    Member::Method(
+        "inspect",
+        marked_operation!("bufferInspect"),
+        MethodData::Plain,
+    ),
+];
+
+/// `indexOf`, `lastIndexOf` and `includes`, each dispatching on its search mode.
+const SEARCHES: [Member; 3] = [
+    Member::Method(
+        "indexOf",
+        marked_operation!("bufferIndexOf"),
+        MethodData::Index(SEARCH_FIRST as f64),
+    ),
+    Member::Method(
+        "lastIndexOf",
+        marked_operation!("bufferIndexOf"),
+        MethodData::Index(SEARCH_LAST as f64),
+    ),
+    Member::Method(
+        "includes",
+        marked_operation!("bufferIndexOf"),
+        MethodData::Index(SEARCH_INCLUDES as f64),
+    ),
+];
 
 /// The `buf.swapN()` methods, each with the unit width its data carries.
-const SWAP_WIDTHS: [(&str, f64); 3] = [("swap16", 2.0), ("swap32", 4.0), ("swap64", 8.0)];
+const SWAPS: [Member; 3] = [
+    Member::Method(
+        "swap16",
+        marked_operation!("bufferSwap"),
+        MethodData::Index(2.0),
+    ),
+    Member::Method(
+        "swap32",
+        marked_operation!("bufferSwap"),
+        MethodData::Index(4.0),
+    ),
+    Member::Method(
+        "swap64",
+        marked_operation!("bufferSwap"),
+        MethodData::Index(8.0),
+    ),
+];
+
+/// The `*Slice` and `*Write` methods of each encoding, each dispatching on its encoding.
+const ENCODING_METHODS: [Member; 14] = [
+    Member::Method(
+        "asciiSlice",
+        marked_operation!("bufferEncodingSlice"),
+        MethodData::Text("ascii"),
+    ),
+    Member::Method(
+        "asciiWrite",
+        marked_operation!("bufferEncodingWrite"),
+        MethodData::Text("ascii"),
+    ),
+    Member::Method(
+        "base64Slice",
+        marked_operation!("bufferEncodingSlice"),
+        MethodData::Text("base64"),
+    ),
+    Member::Method(
+        "base64Write",
+        marked_operation!("bufferEncodingWrite"),
+        MethodData::Text("base64"),
+    ),
+    Member::Method(
+        "base64urlSlice",
+        marked_operation!("bufferEncodingSlice"),
+        MethodData::Text("base64url"),
+    ),
+    Member::Method(
+        "base64urlWrite",
+        marked_operation!("bufferEncodingWrite"),
+        MethodData::Text("base64url"),
+    ),
+    Member::Method(
+        "latin1Slice",
+        marked_operation!("bufferEncodingSlice"),
+        MethodData::Text("latin1"),
+    ),
+    Member::Method(
+        "latin1Write",
+        marked_operation!("bufferEncodingWrite"),
+        MethodData::Text("latin1"),
+    ),
+    Member::Method(
+        "hexSlice",
+        marked_operation!("bufferEncodingSlice"),
+        MethodData::Text("hex"),
+    ),
+    Member::Method(
+        "hexWrite",
+        marked_operation!("bufferEncodingWrite"),
+        MethodData::Text("hex"),
+    ),
+    Member::Method(
+        "ucs2Slice",
+        marked_operation!("bufferEncodingSlice"),
+        MethodData::Text("ucs2"),
+    ),
+    Member::Method(
+        "ucs2Write",
+        marked_operation!("bufferEncodingWrite"),
+        MethodData::Text("ucs2"),
+    ),
+    Member::Method(
+        "utf8Slice",
+        marked_operation!("bufferEncodingSlice"),
+        MethodData::Text("utf8"),
+    ),
+    Member::Method(
+        "utf8Write",
+        marked_operation!("bufferEncodingWrite"),
+        MethodData::Text("utf8"),
+    ),
+];
 
 /// Defines the `Buffer` class: a constructor inheriting from `Uint8Array`, its statics and
 /// its prototype.
@@ -34,235 +245,55 @@ pub(crate) fn build_class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     Ok(buffer)
 }
 
-/// Defines `name` on `target` as a host function over `operation`, with `data` when given.
-fn define_method(
-    c: &mut Context<'_>,
-    target: RootId,
-    name: &str,
-    operation: HostFunctionId,
-    data: Option<RootId>,
-) -> Result<RootId, RootedError> {
-    let function = match data {
-        Some(data) => c.host_function_named_with_data(operation, name, data)?,
-        None => c.host_function_named(operation, name)?,
-    };
-    // Node assigns its Buffer methods, so they are ordinary enumerable data properties.
-    let key = c.string_rooted(name);
-    c.define_data_property_rooted(target, key, function, true, true, true)?;
-    Ok(function)
-}
-
 /// `Buffer.from`, `Buffer.alloc` and the other statics, then `Buffer.poolSize`.
 fn define_statics(c: &mut Context<'_>, buffer: RootId) -> Result<(), RootedError> {
-    define_allocators(c, buffer)?;
-    define_queries(c, buffer)?;
+    install_members(c, buffer, &ALLOCATORS, Attrs::ENUMERABLE)?;
+    install_members(c, buffer, &QUERIES, Attrs::ENUMERABLE)?;
     let pool = c.number(POOL_SIZE);
     c.assign_named_property_rooted(buffer, "poolSize", pool)?;
-    Ok(())
-}
-
-/// The `Buffer.from` and `Buffer.alloc` families.
-fn define_allocators(c: &mut Context<'_>, buffer: RootId) -> Result<(), RootedError> {
-    for (name, operation_name) in [
-        (
-            "from",
-            crate::host::shared_vm::marked_operation!("bufferFrom"),
-        ),
-        ("of", crate::host::shared_vm::marked_operation!("bufferOf")),
-        (
-            "alloc",
-            crate::host::shared_vm::marked_operation!("bufferAlloc"),
-        ),
-        (
-            "allocUnsafe",
-            crate::host::shared_vm::marked_operation!("bufferAllocUnsafe"),
-        ),
-        (
-            "allocUnsafeSlow",
-            crate::host::shared_vm::marked_operation!("bufferAllocUnsafe"),
-        ),
-    ] {
-        define_method(c, buffer, name, operation_name.id(), None)?;
-    }
-    Ok(())
-}
-
-/// The `Buffer.is*` predicates and the static byte queries.
-fn define_queries(c: &mut Context<'_>, buffer: RootId) -> Result<(), RootedError> {
-    for (name, operation_name) in [
-        (
-            "isBuffer",
-            crate::host::shared_vm::marked_operation!("bufferIsBuffer"),
-        ),
-        (
-            "isEncoding",
-            crate::host::shared_vm::marked_operation!("bufferIsEncoding"),
-        ),
-        (
-            "byteLength",
-            crate::host::shared_vm::marked_operation!("bufferByteLength"),
-        ),
-        (
-            "compare",
-            crate::host::shared_vm::marked_operation!("bufferStaticCompare"),
-        ),
-        (
-            "concat",
-            crate::host::shared_vm::marked_operation!("bufferConcat"),
-        ),
-        (
-            "copyBytesFrom",
-            crate::host::shared_vm::marked_operation!("bufferCopyBytesFrom"),
-        ),
-    ] {
-        define_method(c, buffer, name, operation_name.id(), None)?;
-    }
     Ok(())
 }
 
 /// `Buffer.prototype`'s byte methods and views, then `toLocaleString`, which is the same
 /// function as `toString`.
 fn define_prototype_methods(c: &mut Context<'_>, prototype: RootId) -> Result<(), RootedError> {
-    define_byte_methods(c, prototype)?;
-    define_view_methods(c, prototype)?;
+    install_members(c, prototype, &BYTE_METHODS, Attrs::ENUMERABLE)?;
+    install_members(c, prototype, &VIEW_METHODS, Attrs::ENUMERABLE)?;
     let to_string = get(c, prototype, "toString")?;
     c.assign_named_property_rooted(prototype, "toLocaleString", to_string)?; // one function, as Node assigns it
     Ok(())
 }
 
-/// `toString`, `equals`, `compare`, `copy`, `fill` and `write` on the prototype.
-fn define_byte_methods(c: &mut Context<'_>, prototype: RootId) -> Result<(), RootedError> {
-    for (name, operation_name) in [
-        (
-            "toString",
-            crate::host::shared_vm::marked_operation!("bufferToString"),
-        ),
-        (
-            "equals",
-            crate::host::shared_vm::marked_operation!("bufferEquals"),
-        ),
-        (
-            "compare",
-            crate::host::shared_vm::marked_operation!("bufferCompare"),
-        ),
-        (
-            "copy",
-            crate::host::shared_vm::marked_operation!("bufferCopy"),
-        ),
-        (
-            "fill",
-            crate::host::shared_vm::marked_operation!("bufferFill"),
-        ),
-        (
-            "write",
-            crate::host::shared_vm::marked_operation!("bufferWrite"),
-        ),
-    ] {
-        define_method(c, prototype, name, operation_name.id(), None)?;
-    }
-    Ok(())
-}
-
-/// `toJSON`, `subarray`, `slice` and `inspect` on the prototype.
-fn define_view_methods(c: &mut Context<'_>, prototype: RootId) -> Result<(), RootedError> {
-    for (name, operation_name) in [
-        (
-            "toJSON",
-            crate::host::shared_vm::marked_operation!("bufferToJson"),
-        ),
-        (
-            "subarray",
-            crate::host::shared_vm::marked_operation!("bufferSlice"),
-        ),
-        (
-            "slice",
-            crate::host::shared_vm::marked_operation!("bufferSlice"),
-        ),
-        (
-            "inspect",
-            crate::host::shared_vm::marked_operation!("bufferInspect"),
-        ),
-    ] {
-        define_method(c, prototype, name, operation_name.id(), None)?;
-    }
-    Ok(())
-}
-
 /// `indexOf`, `lastIndexOf` and `includes`, then the `swapN` methods.
 fn define_search_and_swap(c: &mut Context<'_>, prototype: RootId) -> Result<(), RootedError> {
-    for (name, mode) in [
-        ("indexOf", SEARCH_FIRST),
-        ("lastIndexOf", SEARCH_LAST),
-        ("includes", SEARCH_INCLUDES),
-    ] {
-        let data = c.number(f64::from(mode));
-        define_method(
-            c,
-            prototype,
-            name,
-            crate::host::shared_vm::operation!("bufferIndexOf"),
-            Some(data),
-        )?;
-    }
-    for (name, width) in SWAP_WIDTHS {
-        let data = c.number(width);
-        define_method(
-            c,
-            prototype,
-            name,
-            crate::host::shared_vm::operation!("bufferSwap"),
-            Some(data),
-        )?;
-    }
-    Ok(())
+    install_members(c, prototype, &SEARCHES, Attrs::ENUMERABLE)?;
+    install_members(c, prototype, &SWAPS, Attrs::ENUMERABLE)
 }
 
 /// The `*Slice` and `*Write` methods of each encoding.
 fn define_encoding_methods(c: &mut Context<'_>, prototype: RootId) -> Result<(), RootedError> {
-    for encoding in [
-        "ascii",
-        "base64",
-        "base64url",
-        "latin1",
-        "hex",
-        "ucs2",
-        "utf8",
-    ] {
-        let data = c.string_rooted(encoding);
-        define_method(
-            c,
-            prototype,
-            &format!("{encoding}Slice"),
-            crate::host::shared_vm::operation!("bufferEncodingSlice"),
-            Some(data),
-        )?;
-        define_method(
-            c,
-            prototype,
-            &format!("{encoding}Write"),
-            crate::host::shared_vm::operation!("bufferEncodingWrite"),
-            Some(data),
-        )?;
-    }
-    Ok(())
+    install_members(c, prototype, &ENCODING_METHODS, Attrs::ENUMERABLE)
 }
 
 /// The numeric readers and writers, each `UInt` one also under its `Uint` name.
 fn define_numeric_accessors(c: &mut Context<'_>, prototype: RootId) -> Result<(), RootedError> {
-    for (index, accessor) in ACCESSORS.iter().enumerate() {
-        let data = c.number(index as f64);
-        let function = define_method(
-            c,
-            prototype,
-            accessor.name,
-            crate::host::shared_vm::operation!("bufferNumeric"),
-            Some(data),
-        )?;
-        // Node aliases each `UInt` accessor as `Uint`: the same function under a second name.
-        if accessor.name.contains("UInt") {
-            let alias = c.string_rooted(&accessor.name.replace("UInt", "Uint"));
-            c.define_data_property_rooted(prototype, alias, function, true, true, true)?;
-        }
+    let numeric: Vec<Member> = ACCESSORS
+        .iter()
+        .enumerate()
+        .map(|(index, accessor)| {
+            Member::Method(
+                accessor.name,
+                marked_operation!("bufferNumeric"),
+                MethodData::Index(index as f64),
+            )
+        })
+        .collect();
+    install_members(c, prototype, &numeric, Attrs::ENUMERABLE)?;
+    // Node aliases each `UInt` accessor as `Uint`: the same function under a second name.
+    for accessor in ACCESSORS.iter().filter(|accessor| accessor.name.contains("UInt")) {
+        let function = get(c, prototype, accessor.name)?;
+        let alias = c.string_rooted(&accessor.name.replace("UInt", "Uint"));
+        c.define_data_property_rooted(prototype, alias, function, true, true, true)?;
     }
     Ok(())
 }
