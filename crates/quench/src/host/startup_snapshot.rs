@@ -12,7 +12,7 @@
 use crate::modules::js::node_host;
 
 /// Bump when the serialized host state or its bootstrap/resume invariants change.
-pub(crate) const BOOTSTRAP_SCHEMA_VERSION: u64 = 8;
+pub(crate) const BOOTSTRAP_SCHEMA_VERSION: u64 = 9;
 
 /// Refuses a snapshot unless `quiescent`: the named state must be empty at the snapshot point.
 pub(crate) fn require_quiescent(quiescent: bool, what: &str) -> quench_runtime::snapshot::SnapshotResult<()> {

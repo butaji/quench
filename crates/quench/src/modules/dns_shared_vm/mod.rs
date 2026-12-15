@@ -13,14 +13,14 @@ mod system;
 mod transport;
 mod wire;
 
-use crate::modules::host_members::define_data;
-use crate::modules::event_target_shared_vm::{Attr, Attrs, Key};
+use crate::handle_table::HandleTable;
 use crate::host::NodeHost;
+use crate::modules::event_target_shared_vm::{Attr, Attrs, Key};
+use crate::modules::host_members::define_data;
 use crate::modules::js::{Context, FOURTH_ARGUMENT, THIRD_ARGUMENT, arg, node_state};
 use answers::{Answer, Item, QUERIES, QueryKind, Reply, Status};
 use quench_runtime::{RootId, RootedError, Value};
 use requests::{Completion, Completions, Pending, push};
-use std::collections::HashMap;
 use std::net::IpAddr;
 use system::Source;
 use transport::Config;
@@ -37,18 +37,12 @@ const CHANNEL_SETTINGS: usize = 3;
 /// This VM's in-flight requests and resolver channels.
 #[derive(Default)]
 pub(crate) struct State {
-    next_id: u64,
-    pending: HashMap<u64, Pending>,
-    channels: HashMap<u64, Config>,
+    pending: HandleTable<Pending>,
+    channels: HandleTable<Config>,
     completions: Completions,
 }
 
 impl State {
-    fn allocate(&mut self) -> u64 {
-        self.next_id += 1;
-        self.next_id
-    }
-
     /// Forget guest handles when the VM heap is replaced; in-flight results are dropped.
     pub(crate) fn reset(&mut self) {
         *self = Self::default();
@@ -248,12 +242,11 @@ fn register(
     let request = c.retain(request)?;
     let shared = state(c);
     let mut shared = shared.borrow_mut();
-    let id = shared.modules.dns_channels.allocate();
-    shared
+    let id = shared
         .modules
         .dns_channels
         .pending
-        .insert(id, Pending { request, channel });
+        .insert(Pending { request, channel });
     shared.poll_on(crate::host::node_host::PollSlot::Dns, poll);
     Ok((id, shared.modules.dns_channels.completions.clone()))
 }
@@ -312,8 +305,7 @@ pub(crate) fn channel(
     );
     let shared = state(c);
     let mut shared = shared.borrow_mut();
-    let id = shared.modules.dns_channels.allocate();
-    shared.modules.dns_channels.channels.insert(id, config);
+    let id = shared.modules.dns_channels.channels.insert(config);
     Ok(c.number(id as f64))
 }
 
@@ -337,7 +329,7 @@ fn with_channel<T>(
         .modules
         .dns_channels
         .channels
-        .get_mut(&id)
+        .get_mut(id)
         .ok_or_else(|| RootedError::host("released DNS channel"))?;
     Ok(use_config(config))
 }
@@ -354,7 +346,7 @@ pub(crate) fn channel_release(
         .modules
         .dns_channels
         .channels
-        .remove(&id);
+        .remove(id);
     Ok(c.undefined())
 }
 
@@ -461,7 +453,7 @@ pub(crate) fn cancel(
         .pending
         .iter()
         .filter(|(_, pending)| pending.channel == id)
-        .map(|(request, _)| *request)
+        .map(|(request, _)| request)
         .collect();
     requests.sort_unstable();
     for request in requests {

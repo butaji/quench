@@ -31,12 +31,10 @@ pub(super) struct Pending {
 impl State {
     pub(crate) fn write_snapshot(
         &self,
-        writer: &mut quench_runtime::snapshot::Writer<'_>,
+        _: &mut quench_runtime::snapshot::Writer<'_>,
     ) -> quench_runtime::snapshot::SnapshotResult<()> {
         use crate::host::startup_snapshot::require_quiescent;
-        use quench_runtime::snapshot::Snap;
         let Self {
-            next_id,
             pending,
             channels,
             completions,
@@ -48,14 +46,14 @@ impl State {
                     .lock()
                     .is_ok_and(|completions| completions.is_empty()),
             "a DNS channel",
-        )?;
-        next_id.snap(writer)
+        )
     }
     pub(crate) fn read_snapshot(
         &mut self,
-        reader: &mut quench_runtime::snapshot::Reader<'_>,
+        _: &mut quench_runtime::snapshot::Reader<'_>,
     ) -> quench_runtime::snapshot::SnapshotResult<()> {
-        self.next_id = quench_runtime::snapshot::Snap::unsnap(reader)?;
+        self.pending.clear();
+        self.channels.clear();
         Ok(())
     }
 }

@@ -14,9 +14,8 @@ use crate::modules::js::{
     Context, FIFTH_ARGUMENT, FOURTH_ARGUMENT, THIRD_ARGUMENT, arg, functions, get, is_null,
     node_state,
 };
+use crate::handle_table::HandleTable;
 use quench_runtime::{CompiledScript, DescriptorFields, HostWeakRoot, RootId, RootedError};
-use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 /// A live `ContextifyScript`: its object, compiled code and source hash.
 struct Script {
@@ -28,12 +27,10 @@ struct Script {
 /// Each live script by the id its private slot holds.
 #[derive(Default)]
 pub(crate) struct State {
-    scripts: HashMap<u64, Script>,
+    scripts: HandleTable<Script>,
     /// The index the next unnamed context's default name takes.
     pub(crate) next_context_name: u64,
 }
-
-static NEXT_SCRIPT: AtomicU64 = AtomicU64::new(1);
 
 mod globals;
 mod magic_comment;
@@ -190,10 +187,10 @@ pub(crate) fn prune(runtime: &mut quench_runtime::Runtime<NodeHost>) {
         .scripts
         .iter()
         .filter(|(_, script)| !runtime.host_weak_root_is_live(script.identity))
-        .map(|(id, _)| *id)
+        .map(|(id, _)| id)
         .collect();
     for id in dead {
-        let removed = shared.borrow_mut().modules.vm_scripts.scripts.remove(&id);
+        let removed = shared.borrow_mut().modules.vm_scripts.scripts.remove(id);
         if let Some(script) = removed {
             runtime.release_host_weak_root(script.identity);
         }

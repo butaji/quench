@@ -1,6 +1,39 @@
 //! Registers a watch handle: takes its id, subscribes it to the kernel and records it.
 use super::*;
 
+fn reserve_watch(
+    context: &mut NativeContext<'_>,
+    state: &std::cell::RefCell<crate::host::SharedNodeState>,
+    handle: RootId,
+) -> Result<(u64, HostWeakRoot), RootedError> {
+    let weak = context.host_weak_root(handle)?;
+    let Some(id) = state.borrow_mut().modules.fs_watch.handles.reserve() else {
+        context.release_host_weak_root(weak);
+        return Err(RootedError::host("filesystem watcher id space exhausted"));
+    };
+    Ok((id, weak))
+}
+
+fn record_watch(
+    state: &std::cell::RefCell<crate::host::SharedNodeState>,
+    id: u64,
+    weak: HostWeakRoot,
+    referenced: bool,
+    phase: Phase,
+) {
+    let entry = Handle {
+        weak,
+        referenced: RefState::from(referenced),
+        phase,
+    };
+    state
+        .borrow_mut()
+        .modules
+        .fs_watch
+        .handles
+        .insert_reserved(id, entry);
+}
+
 pub(super) fn register(
     context: &mut NativeContext<'_>,
     handle: RootId,
@@ -12,46 +45,19 @@ pub(super) fn register(
     options: Option<RootId>,
 ) -> Result<(), RootedError> {
     let state = node_state(context);
-    let weak = context.host_weak_root(handle)?;
-    let id = reserve_watch_id(&state).inspect_err(|_| {
-        context.release_host_weak_root(weak);
-    })?;
+    let (id, weak) = reserve_watch(context, &state, handle)?;
     let phase = match kernel_subscribe(&state, &_pathname) {
         Ok(descriptor) => subscribe(
             context,
             &state,
-            Subscription {
-                target,
-                id,
-                descriptor,
-                encoding,
-            },
+            Subscription { target, id, descriptor, encoding },
             &_pathname,
-        )?,
-        Err(error) => unsubscribed_phase(context, weak, error, options, filename)?,
-    };
-    state.borrow_mut().modules.fs_watch.handles.insert(
-        id,
-        Handle {
-            weak,
-            referenced: RefState::from(referenced),
-            phase,
-        },
-    );
-    Ok(())
-}
-
-/// Takes the next watch id, or fails when the id space that a JS number represents is spent.
-fn reserve_watch_id(
-    state: &std::cell::RefCell<crate::host::SharedNodeState>,
-) -> Result<u64, RootedError> {
-    let mut state = state.borrow_mut();
-    let id = state.modules.fs_watch.next_id;
-    if id > MAX_WATCH_ID {
-        return Err(RootedError::host("filesystem watcher id space exhausted"));
+        ),
+        Err(error) => unsubscribed_phase(context, weak, error, options, filename),
     }
-    state.modules.fs_watch.next_id += 1;
-    Ok(id)
+    .inspect_err(|_| state.borrow_mut().modules.fs_watch.handles.cancel_reserved(id))?;
+    record_watch(&state, id, weak, referenced, phase);
+    Ok(())
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]

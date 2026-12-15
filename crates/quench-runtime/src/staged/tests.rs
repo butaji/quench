@@ -7,25 +7,7 @@ use crate::heap::{Cell, Heap, Object};
 mod row_laws;
 mod steps;
 
-/// The registers an allocation row reads from its window.
-fn window_values(allocation: Allocation) -> i32 {
-    match allocation {
-        Allocation::ObjectLiteral { window, .. } | Allocation::Concat { window } => {
-            i32::from(window.count)
-        }
-        Allocation::ObjectPair { .. } => 2,
-        Allocation::RegExp {
-            callee: Some(_), ..
-        } => 1,
-        Allocation::ArrayOf { elements, .. } => elements.registers().len() as i32,
-        Allocation::Empty
-        | Allocation::Array { .. }
-        | Allocation::RegExp { .. }
-        | Allocation::ConstArray { .. }
-        | Allocation::Closure { .. }
-        | Allocation::Template { .. } => 0,
-    }
-}
+use super::test_frame::window_values;
 
 /// A concrete register frame: the interpreter keeps no facts about its registers. A heap
 /// value whose cell decides its truthiness reads the cell through `heap`, as the lane does.

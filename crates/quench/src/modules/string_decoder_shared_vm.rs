@@ -2,7 +2,7 @@
 use crate::modules::host_members::define_data;
 use super::string_decoder_codec::{DecoderState, ENCODINGS, Layout, StringTooLong};
 use crate::modules::event_target_shared_vm::{
-    Accessor, AccessorName, Attrs, DataValue, Key, Member, Method, MethodData, install_members,
+    Accessor, AccessorName, Attrs, Key, LENGTH_ONE, Member, Method, MethodData, install_members,
 };
 use crate::modules::js::{Context, memo, node_state};
 use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
@@ -209,9 +209,6 @@ const fn field_getter(name: &'static str, index: f64) -> Member {
         naming: AccessorName::Bare,
     })
 }
-
-/// `StringDecoder.length`: one.
-const LENGTH_ONE: [Member; 1] = [Member::Data(Key::Name("length"), DataValue::Number(1.0))];
 
 /// `node:string_decoder` (lib/string_decoder.js): `{ StringDecoder }`.
 pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {

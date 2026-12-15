@@ -63,6 +63,14 @@ fn poll_due(watch: &mut State, index: usize, now: Instant) -> Option<Change> {
     change
 }
 
+fn previous_metadata(previous: PollState) -> Option<std::fs::Metadata> {
+    match previous {
+        PollState::Present(old) => Some(old),
+        PollState::Missing(_, old) => old,
+        PollState::Initial => None,
+    }
+}
+
 /// The state of a file that exists, and the change from the last poll's state to it.
 fn present_transition(
     active: &Active,
@@ -74,11 +82,7 @@ fn present_transition(
         PollState::Present(old) => !same_stat(old, &metadata),
         PollState::Missing(..) => true,
     };
-    let old = match previous {
-        PollState::Present(old) => Some(old),
-        PollState::Missing(_, old) => old,
-        PollState::Initial => None,
-    };
+    let old = previous_metadata(previous);
     let notification = change.then(|| Change {
         watcher: active.watcher,
         bigint: active.bigint,
@@ -97,11 +101,7 @@ fn missing_transition(
     let errno = error.raw_os_error().unwrap_or(libc::EIO);
     let change = !matches!(&previous, PollState::Missing(old, _) if *old == errno)
         && !(matches!(&previous, PollState::Initial) && errno == libc::EPERM);
-    let old = match previous {
-        PollState::Present(old) => Some(old),
-        PollState::Missing(_, old) => old,
-        PollState::Initial => None,
-    };
+    let old = previous_metadata(previous);
     let notification = change.then(|| Change {
         watcher: active.watcher,
         bigint: active.bigint,

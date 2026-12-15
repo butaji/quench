@@ -1,7 +1,8 @@
 //! Shared filesystem-event lifecycle over Linux inotify and Darwin transports.
-use crate::modules::host_members::define_data;
-use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
+use crate::handle_table::HandleTable;
 use crate::host::NodeHost;
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
+use crate::modules::host_members::define_data;
 use crate::modules::handle_state::RefState;
 use quench_runtime::{BuiltinBrand, HostWeakRoot, NativeContext, RootId, RootedError, Runtime, Value};
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -25,10 +26,8 @@ use matcher::ignore_matcher;
 use options::{clone_options, watch_encoding};
 use registration::register;
 
-const FIRST_WATCH_ID: u64 = 1;
 /// The position of `watch`'s listener argument.
 pub(crate) const LISTENER_ARGUMENT: usize = 2;
-const MAX_WATCH_ID: u64 = (1_u64 << f64::MANTISSA_DIGITS) - 1;
 
 #[derive(Clone, Copy)]
 enum WatchTarget {
@@ -74,10 +73,9 @@ struct Delivery {
     name: Vec<u8>,
 }
 pub(crate) struct State {
-    next_id: u64,
     api: Option<RootId>,
     dispatch: Option<RootId>,
-    handles: HashMap<u64, Handle>,
+    handles: HandleTable<Handle>,
     groups: HashMap<WatchDescriptor, Group>,
     deliveries: VecDeque<Delivery>,
     #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -86,10 +84,9 @@ pub(crate) struct State {
 impl Default for State {
     fn default() -> Self {
         Self {
-            next_id: FIRST_WATCH_ID,
             api: None,
             dispatch: None,
-            handles: HashMap::new(),
+            handles: HandleTable::new(),
             groups: HashMap::new(),
             deliveries: VecDeque::new(),
             #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -486,7 +483,6 @@ impl State {
         use quench_runtime::snapshot::Snap;
         use crate::host::startup_snapshot::require_quiescent;
         let Self {
-            next_id,
             api,
             dispatch,
             handles,
@@ -501,7 +497,6 @@ impl State {
         )?;
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         require_quiescent(kernel.snapshot_quiescent(), "a filesystem-event transport")?;
-        next_id.snap(writer)?;
         api.snap(writer)?;
         dispatch.snap(writer)
     }
@@ -509,7 +504,7 @@ impl State {
         &mut self,
         reader: &mut quench_runtime::snapshot::Reader<'_>,
     ) -> quench_runtime::snapshot::SnapshotResult<()> {
-        self.next_id = quench_runtime::snapshot::Snap::unsnap(reader)?;
+        self.handles.clear();
         self.api = quench_runtime::snapshot::Snap::unsnap(reader)?;
         self.dispatch = quench_runtime::snapshot::Snap::unsnap(reader)?;
         Ok(())

@@ -47,7 +47,7 @@ fn next_delivery(
             .modules
             .dns_channels
             .pending
-            .remove(&completion.request)
+            .remove(completion.request)
         {
             return Some((pending, completion.outcome));
         }

@@ -70,17 +70,10 @@ impl AbstractCond {
 
     /// The disjunction: true where either holds.
     pub const fn or(self, other: Self) -> Self {
-        match self {
-            Self::True => Self::True,
-            Self::False => match other {
-                Self::True => Self::True,
-                Self::False => Self::False,
-                Self::Unknown => Self::Unknown,
-            },
-            Self::Unknown => match other {
-                Self::True => Self::True,
-                Self::False | Self::Unknown => Self::Unknown,
-            },
+        match (self, other) {
+            (Self::True, _) | (_, Self::True) => Self::True,
+            (Self::False, value) | (value, Self::False) => value,
+            (Self::Unknown, Self::Unknown) => Self::Unknown,
         }
     }
 

@@ -76,7 +76,7 @@ pub fn write_element<S: Stage>(stage: &mut S, address: S::Word, place: Place, va
 }
 
 #[inline(always)]
-fn load<S: Stage>(stage: &mut S, region: Region, base: S::Word, place: Place) -> S::Word {
+pub(super) fn load<S: Stage>(stage: &mut S, region: Region, base: S::Word, place: Place) -> S::Word {
     let at = region.mutable().holding(place.property);
     match place.held {
         Held::Int32 => stage.load_i32(at, base, place.offset),
@@ -87,7 +87,7 @@ fn load<S: Stage>(stage: &mut S, region: Region, base: S::Word, place: Place) ->
 }
 
 #[inline(always)]
-fn store<S: Stage>(stage: &mut S, region: Region, base: S::Word, place: Place, value: S::Word) {
+pub(super) fn store<S: Stage>(stage: &mut S, region: Region, base: S::Word, place: Place, value: S::Word) {
     let at = region.mutable().holding(place.property);
     match place.held {
         Held::Int32 => stage.store_u32(at, base, place.offset, value),
