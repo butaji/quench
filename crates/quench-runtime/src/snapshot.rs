@@ -15,6 +15,8 @@
 //! their indices, which are stable only within one build, so the header carries the
 //! runtime's ABI fingerprint and the host keys the file by its own build identity.
 
+use crate::wire::{WireError, WireReader, WireWriter};
+
 /// Why a snapshot could not be written or read.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SnapshotError(pub String);
@@ -57,7 +59,7 @@ const WRITER_RESERVED_BYTES: usize = 1 << 20;
 /// A snapshot's bytes as they are written. A writer that holds a heap also writes the roots
 /// that heap holds (`root`).
 pub struct Writer<'h> {
-    bytes: Vec<u8>,
+    wire: WireWriter,
     heap: Option<&'h crate::heap::Heap>,
 }
 
@@ -90,40 +92,40 @@ impl<'h> Writer<'h> {
 
     fn start(heap: Option<&'h crate::heap::Heap>, magic: &[u8; 8], id: u64) -> Self {
         let mut writer = Self {
-            bytes: Vec::with_capacity(WRITER_RESERVED_BYTES),
+            wire: WireWriter::with_capacity(WRITER_RESERVED_BYTES),
             heap,
         };
-        writer.bytes.extend_from_slice(magic);
+        writer.wire.raw(magic);
         writer.u64(id);
         writer
     }
 
     pub fn finish(self) -> Vec<u8> {
-        self.bytes
+        self.wire.finish()
     }
 
     pub fn u8(&mut self, value: u8) {
-        self.bytes.push(value);
+        self.wire.u8(value);
     }
 
     pub fn bool(&mut self, value: bool) {
-        self.u8(u8::from(value));
+        self.wire.bool(value);
     }
 
     pub fn u16(&mut self, value: u16) {
-        self.bytes.extend_from_slice(&value.to_le_bytes());
+        self.wire.u16(value);
     }
 
     pub fn u32(&mut self, value: u32) {
-        self.bytes.extend_from_slice(&value.to_le_bytes());
+        self.wire.u32(value);
     }
 
     pub fn u64(&mut self, value: u64) {
-        self.bytes.extend_from_slice(&value.to_le_bytes());
+        self.wire.u64(value);
     }
 
     pub fn i32(&mut self, value: i32) {
-        self.bytes.extend_from_slice(&value.to_le_bytes());
+        self.wire.i32(value);
     }
 
     pub fn f64(&mut self, value: f64) {
@@ -132,7 +134,7 @@ impl<'h> Writer<'h> {
 
     /// A length or index, which a snapshot keeps below `u32::MAX`.
     pub fn len(&mut self, value: usize) {
-        self.u32(u32::try_from(value).expect("snapshot lengths fit u32"));
+        self.wire.len(value);
     }
 
     /// A `Value`, as its bits: every heap index it names is restored at the same index.
@@ -155,33 +157,23 @@ impl<'h> Writer<'h> {
     }
 
     pub fn bytes(&mut self, bytes: &[u8]) {
-        self.len(bytes.len());
-        self.bytes.extend_from_slice(bytes);
+        self.wire.bytes(bytes);
     }
 
     pub fn str(&mut self, text: &str) {
-        self.bytes(text.as_bytes());
+        self.wire.str(text);
     }
 
     pub fn u16s(&mut self, units: &[u16]) {
-        self.len(units.len());
-        for unit in units {
-            self.u16(*unit);
-        }
+        self.wire.u16s(units);
     }
 
     pub fn u32s(&mut self, values: &[u32]) {
-        self.len(values.len());
-        for value in values {
-            self.u32(*value);
-        }
+        self.wire.u32s(values);
     }
 
     pub fn u64s(&mut self, values: &[u64]) {
-        self.len(values.len());
-        for value in values {
-            self.u64(*value);
-        }
+        self.wire.u64s(values);
     }
 
     /// Fixed-width records, which `Reader::records` reads back as one span.
@@ -189,18 +181,14 @@ impl<'h> Writer<'h> {
         &mut self,
         records: impl ExactSizeIterator<Item = [u8; WIDTH]>,
     ) {
-        self.len(records.len());
-        for record in records {
-            self.bytes.extend_from_slice(&record);
-        }
+        self.wire.records(records);
     }
 }
 
 /// A snapshot's bytes as they are read back. A reader that holds a heap resolves the roots
 /// the snapshot names in it (`root`).
 pub struct Reader<'a> {
-    bytes: &'a [u8],
-    cursor: usize,
+    wire: WireReader<'a>,
     /// Given each stretch of read bytes once (`Host::kept_bytes_read`).
     release: Option<fn(&[u8])>,
     /// Where the bytes not yet given to `release` start.
@@ -234,8 +222,7 @@ impl<'a> Reader<'a> {
         id: u64,
     ) -> SnapshotResult<Self> {
         let mut reader = Self {
-            bytes,
-            cursor: 0,
+            wire: WireReader::new(bytes),
             release,
             released: 0,
             heap: None,
@@ -255,8 +242,7 @@ impl<'a> Reader<'a> {
         'a: 'h,
     {
         Reader {
-            bytes: self.bytes,
-            cursor: self.cursor,
+            wire: self.wire,
             release: self.release,
             released: self.released,
             heap: Some(heap),
@@ -264,10 +250,8 @@ impl<'a> Reader<'a> {
     }
 
     pub fn finish(mut self) -> SnapshotResult<()> {
-        self.release_through(self.cursor);
-        (self.cursor == self.bytes.len())
-            .then_some(())
-            .ok_or_else(|| SnapshotError("trailing snapshot bytes".into()))
+        self.release_through(self.wire.position());
+        Ok(self.wire.finish()?)
     }
 
     /// Gives the bytes read since the last release to `release`. A program's encoding, which
@@ -275,48 +259,27 @@ impl<'a> Reader<'a> {
     /// when the next read follows.
     fn release_through(&mut self, end: usize) {
         if let Some(release) = self.release {
-            release(&self.bytes[self.released..end]);
+            release(self.wire.span(self.released..end));
             self.released = end;
         }
     }
 
+    /// Runs one wire read after giving the bytes read so far to `release` once they fill a
+    /// stride, so each read releases what the reads before it left behind.
+    #[inline(always)]
+    fn read<T>(
+        &mut self,
+        read: impl FnOnce(&mut WireReader<'a>) -> Result<T, WireError>,
+    ) -> SnapshotResult<T> {
+        if self.wire.position() - self.released >= RELEASE_STRIDE {
+            self.release_through(self.wire.position());
+        }
+        Ok(read(&mut self.wire)?)
+    }
+
     #[inline]
     fn take(&mut self, len: usize) -> SnapshotResult<&'a [u8]> {
-        if self.cursor - self.released >= RELEASE_STRIDE {
-            self.release_through(self.cursor);
-        }
-        let end = self
-            .cursor
-            .checked_add(len)
-            .ok_or_else(|| SnapshotError("snapshot overflow".into()))?;
-        let bytes = self
-            .bytes
-            .get(self.cursor..end)
-            .ok_or_else(|| SnapshotError("truncated snapshot".into()))?;
-        self.cursor = end;
-        Ok(bytes)
-    }
-
-    /// The next `N` bytes. Read without a call while the read stretch has not reached
-    /// `RELEASE_STRIDE` (every fixed-width read of a snapshot is one of these), else through
-    /// `take`, which releases the stretch and reports a truncated snapshot.
-    #[inline(always)]
-    fn array<const N: usize>(&mut self) -> SnapshotResult<[u8; N]> {
-        if self.cursor - self.released < RELEASE_STRIDE
-            && let Some(bytes) = self
-                .bytes
-                .get(self.cursor..)
-                .and_then(<[u8]>::first_chunk::<N>)
-        {
-            self.cursor += N;
-            return Ok(*bytes);
-        }
-        self.array_through_take()
-    }
-
-    #[inline(never)]
-    fn array_through_take<const N: usize>(&mut self) -> SnapshotResult<[u8; N]> {
-        Ok(self.take(N)?.try_into().expect("take returns N bytes"))
+        self.read(|wire| wire.take(len))
     }
 
     /// Read contiguous flags with one bounds check and one validity check.
@@ -325,7 +288,7 @@ impl<'a> Reader<'a> {
     #[inline]
     pub(crate) fn flag_bits<const N: usize>(&mut self) -> SnapshotResult<u8> {
         const { assert!(N <= u8::BITS as usize) };
-        let bytes = self.array::<N>()?;
+        let bytes = self.read(|wire| wire.array::<N>())?;
         if bytes.iter().fold(0, |bits, byte| bits | byte) > u8::from(true) {
             return Err(SnapshotError("invalid snapshot flag".into()));
         }
@@ -334,6 +297,21 @@ impl<'a> Reader<'a> {
             bits |= byte << i;
         }
         Ok(bits)
+    }
+}
+
+impl From<WireError> for SnapshotError {
+    fn from(error: WireError) -> Self {
+        Self(
+            match error {
+                WireError::Truncated => "truncated snapshot",
+                WireError::Overflow => "snapshot overflow",
+                WireError::InvalidBool => "invalid snapshot flag",
+                WireError::InvalidText => "invalid snapshot text",
+                WireError::Trailing => "trailing snapshot bytes",
+            }
+            .into(),
+        )
     }
 }
 

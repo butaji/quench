@@ -119,12 +119,10 @@ impl Abstract {
     pub fn bare_host(host: &impl crate::Host, alias: &'static str) -> Self {
         let mut globals = std::collections::HashMap::new();
         let mut names = host.additional_globals();
-        for id in host.global_functions() {
+        for binding in host.global_functions().iter() {
+            let id = binding.id();
             let index = id.0 as usize;
-            let Some(name) = host.function_descriptor(index).and_then(|d| d.global) else {
-                names = None;
-                continue;
-            };
+            let name = binding.key();
             if let Some(row) = host.function_row(index) {
                 globals.insert(name, HostObject::Operation(id.0, row));
             } else if let Some(names) = &mut names {

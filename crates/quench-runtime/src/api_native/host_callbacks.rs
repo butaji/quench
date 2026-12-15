@@ -39,7 +39,7 @@ impl<'a> NativeContext<'a> {
         let target = self.vm.embedding_value(target).map_err(|e| self.error(e))?;
         for &(key, id) in members {
             self.vm
-                .install_host_function(target, Some(key), id)
+                .install_host_function(target, key, id)
                 .map_err(|error| self.error(error))?;
         }
         Ok(())

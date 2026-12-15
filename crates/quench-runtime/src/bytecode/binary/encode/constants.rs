@@ -14,11 +14,11 @@ fn write_constant(out: &mut BinaryWriter, value: &Constant) {
     match value {
         Constant::WasmV128(bits) => {
             out.u8(WASM_V128_TAG);
-            out.bytes.extend_from_slice(bits);
+            out.wire.raw(bits);
         }
         Constant::WasmBits64(bits) => {
             out.u8(WASM_BITS64_TAG);
-            out.u64(*bits);
+            out.wire.u64(*bits);
         }
         Constant::String(value) => {
             out.u8(CONSTANT_STRING);
@@ -40,15 +40,15 @@ fn write_scalar_constant(out: &mut BinaryWriter, value: &Constant) -> bool {
     match value {
         Constant::Number(value) => {
             out.u8(CONSTANT_NUMBER);
-            out.u64(value.to_bits());
+            out.wire.u64(value.to_bits());
         }
         Constant::ExactInt64(value) => {
             out.u8(CONSTANT_EXACT_INT64);
-            out.u64(*value as u64);
+            out.wire.u64(*value as u64);
         }
         Constant::Float64(value) => {
             out.u8(CONSTANT_FLOAT64);
-            out.u64(value.to_bits());
+            out.wire.u64(value.to_bits());
         }
         Constant::Boolean(value) => {
             out.u8(if *value { CONSTANT_TRUE } else { CONSTANT_FALSE });

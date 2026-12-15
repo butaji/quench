@@ -237,24 +237,18 @@ pub trait Host: core::any::Any {
 
     /// The host functions the runtime installs as globals (`Vm::initialize_host`): those whose
     /// descriptor names a global.
-    fn global_functions(&self) -> Vec<crate::HostFunctionId> {
+    fn global_functions(&self) -> std::borrow::Cow<'static, [crate::HostBinding<'static>]> {
         (0..self.function_count())
-            .filter(|&index| {
-                self.function_descriptor(index)
-                    .is_some_and(|descriptor| descriptor.global.is_some())
+            .filter_map(|index| {
+                let id = crate::HostFunctionId(u32::try_from(index).ok()?);
+                crate::HostBinding::resolve(id, self.function_descriptor(index)?)
             })
-            .filter_map(|index| u32::try_from(index).ok().map(crate::HostFunctionId))
-            .collect()
+            .collect::<Vec<_>>()
+            .into()
     }
 
     fn function_descriptor(&self, index: usize) -> Option<crate::HostFunctionDescriptor> {
-        self.functions()
-            .get(index)
-            .map(|binding| crate::HostFunctionDescriptor {
-                name: binding.name,
-                length: binding.length,
-                global: binding.global,
-            })
+        self.functions().get(index).map(crate::HostFunction::descriptor)
     }
 
     fn function_callback(&self, index: usize) -> Option<crate::HostCallback> {

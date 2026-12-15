@@ -1,8 +1,8 @@
 //! A summary instance of `Stage`: a row run over `Summarized<S>` runs every operation on the abstract stage
 //! (`inner`, so the row's words and conditions are the analysis's) and adds each primitive it runs to the summary `S`,
-//! what `S` says of that primitive. The two summaries are the effects (`sem_effects`) and the cost (`sem_cost`), so
-//! each row's declaration (its loads, stores, calls, allocations, guards) is read by both from one run. A condition's
-//! arms join (`Summary::either`); the statements around them follow (`Summary::then`).
+//! what `S` says of that primitive. Each run projects one summary from the same primitives, either effects
+//! (`sem_effects`) or cost (`sem_cost`). A condition joins its arms with `Summary::either`.
+//! Statements compose in order with `Summary::then`.
 
 mod numeric;
 mod stage;

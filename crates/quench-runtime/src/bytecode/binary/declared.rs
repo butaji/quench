@@ -37,7 +37,7 @@ fn write_declared_entries(out: &mut BinaryWriter, declared: &crate::bytecode::De
         match value {
             crate::bytecode::EnumConstant::Number(number) => {
                 out.u8(0);
-                out.u64(number.to_bits());
+                out.wire.u64(number.to_bits());
             }
             crate::bytecode::EnumConstant::String(text) => {
                 out.u8(1);
@@ -140,7 +140,7 @@ fn read_declared_entries(
         let enumeration = input.string()?.into_boxed_str();
         let member = input.string()?.into_boxed_str();
         let value = match input.u8()? {
-            0 => crate::bytecode::EnumConstant::Number(f64::from_bits(input.u64()?)),
+            0 => crate::bytecode::EnumConstant::Number(f64::from_bits(input.wire.u64()?)),
             1 => crate::bytecode::EnumConstant::String(input.string()?.into_boxed_str()),
             _ => return Err("invalid enum constant tag".to_string()),
         };

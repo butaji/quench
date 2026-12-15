@@ -32,7 +32,7 @@ impl<'a> Reader<'a> {
     /// The reader's position in its bytes.
     #[inline]
     pub(crate) fn position(&self) -> usize {
-        self.cursor
+        self.wire.position()
     }
 
     /// Moves past `len` bytes another reader decodes (a program's encoding).

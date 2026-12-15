@@ -22,7 +22,7 @@ pub(super) struct Header {
 #[inline]
 pub(super) fn read_magic_and_abi(input: &mut BinaryReader<'_>) -> Result<(), String> {
     input.magic(RESIDUAL_MAGIC)?;
-    if input.u64()? != crate::bytecode::ResidualProgram::RUNTIME_ABI_FINGERPRINT {
+    if input.wire.u64()? != crate::bytecode::ResidualProgram::RUNTIME_ABI_FINGERPRINT {
         return Err("residual runtime ABI mismatch".into());
     }
     Ok(())
@@ -186,7 +186,7 @@ fn read_interned_names(
     let mut ids = Vec::with_capacity(count);
     for _ in 0..count {
         let len = input.u32()? as usize;
-        let name = std::str::from_utf8(input.take(len)?).map_err(|_| "invalid residual string")?;
+        let name = std::str::from_utf8(input.wire.take(len)?).map_err(|_| "invalid residual string")?;
         ids.push(intern(name));
     }
     Ok(ids)
@@ -204,7 +204,7 @@ fn read_compact_names(
     let total = lengths
         .iter()
         .try_fold(0usize, |total, &len| total.checked_add(len));
-    let text = std::str::from_utf8(input.take(total.ok_or("invalid residual string")?)?)
+    let text = std::str::from_utf8(input.wire.take(total.ok_or("invalid residual string")?)?)
         .map_err(|_| "invalid residual string")?;
     let mut ids = Vec::with_capacity(count);
     let mut start = 0;
@@ -227,8 +227,8 @@ fn read_constant(input: &mut BinaryReader<'_>) -> Result<Constant, String> {
         }
         CONSTANT_TRUE => Ok(Constant::Boolean(true)),
         CONSTANT_FALSE => Ok(Constant::Boolean(false)),
-        CONSTANT_EXACT_INT64 => Ok(Constant::ExactInt64(input.u64()? as i64)),
-        CONSTANT_FLOAT64 => Ok(Constant::Float64(f64::from_bits(input.u64()?))),
+        CONSTANT_EXACT_INT64 => Ok(Constant::ExactInt64(input.wire.u64()? as i64)),
+        CONSTANT_FLOAT64 => Ok(Constant::Float64(f64::from_bits(input.wire.u64()?))),
         CONSTANT_NULL => Ok(Constant::Null),
         CONSTANT_UNDEFINED => Ok(Constant::Undefined),
         _ => Err("invalid residual constant".into()),
@@ -238,17 +238,17 @@ fn read_constant(input: &mut BinaryReader<'_>) -> Result<Constant, String> {
 /// A wasm constant's payload: its 64 bits, or its 128-bit vector.
 fn read_wasm_constant(input: &mut BinaryReader<'_>, tag: u8) -> Result<Constant, String> {
     if tag == WASM_BITS64_TAG {
-        return Ok(Constant::WasmBits64(input.u64()?));
+        return Ok(Constant::WasmBits64(input.wire.u64()?));
     }
     Ok(Constant::WasmV128(
-        input.take(crate::wasm::V128_BYTES)?.try_into().unwrap(),
+        input.wire.take(crate::wasm::V128_BYTES)?.try_into().unwrap(),
     ))
 }
 
 /// A constant that carries a number, string or big integer payload.
 fn read_payload_constant(input: &mut BinaryReader<'_>, tag: u8) -> Result<Constant, String> {
     match tag {
-        CONSTANT_NUMBER => Ok(Constant::Number(f64::from_bits(input.u64()?))),
+        CONSTANT_NUMBER => Ok(Constant::Number(f64::from_bits(input.wire.u64()?))),
         CONSTANT_STRING => Ok(Constant::String(input.string()?.into())),
         CONSTANT_STRING_UNITS => Ok(Constant::StringUnits(input.u16s()?.into())),
         _ => Ok(Constant::BigInt(Box::new(

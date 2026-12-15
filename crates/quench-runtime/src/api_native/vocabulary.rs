@@ -287,3 +287,69 @@ pub struct HostFunction {
     pub global: Option<&'static str>,
     pub call: HostCallback,
 }
+
+impl HostFunction {
+    pub const fn descriptor(&self) -> HostFunctionDescriptor {
+        HostFunctionDescriptor { name: self.name, length: self.length, global: self.global }
+    }
+}
+
+/// A catalog operation with a resolved property key. The binding
+/// may be an alias and is independent of the function's observable name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HostBinding<'a> {
+    id: HostFunctionId,
+    key: &'a str,
+    pub(crate) name: &'static str,
+    pub(crate) length: u16,
+}
+
+impl<'a> HostBinding<'a> {
+    pub(crate) const fn named(id: HostFunctionId, key: &'a str, descriptor: HostFunctionDescriptor) -> Self {
+        Self { id, key, name: descriptor.name, length: descriptor.length }
+    }
+
+    pub const fn id(self) -> HostFunctionId {
+        self.id
+    }
+
+    pub const fn key(self) -> &'a str {
+        self.key
+    }
+}
+
+impl HostBinding<'static> {
+    pub const fn resolve(id: HostFunctionId, descriptor: HostFunctionDescriptor) -> Option<Self> {
+        let Some(key) = descriptor.global else { return None };
+        Some(Self::named(id, key, descriptor))
+    }
+
+    #[doc(hidden)]
+    pub const fn count(catalog: &[HostFunctionDescriptor]) -> usize {
+        let mut count = 0;
+        let mut index = 0;
+        while index < catalog.len() {
+            count += catalog[index].global.is_some() as usize;
+            index += 1;
+        }
+        count
+    }
+
+    #[doc(hidden)]
+    pub const fn project<const N: usize>(catalog: &[HostFunctionDescriptor]) -> [Self; N] {
+        let mut rows = [Self { id: HostFunctionId(0), key: "", name: "", length: 0 }; N];
+        let mut index = 0;
+        let mut next = 0;
+        while index < catalog.len() {
+            assert!(index <= u32::MAX as usize);
+            let id = HostFunctionId(index as u32);
+            if let Some(row) = Self::resolve(id, catalog[index]) {
+                rows[next] = row;
+                next += 1;
+            }
+            index += 1;
+        }
+        assert!(next == N);
+        rows
+    }
+}

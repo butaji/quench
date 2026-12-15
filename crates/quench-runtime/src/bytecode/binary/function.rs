@@ -38,7 +38,7 @@ fn write_constant_fields(out: &mut BinaryWriter, fields: &[crate::bytecode::Cons
         };
         out.u8(tag.binary_tag());
         match field.value {
-            FieldConstant::Number(number) => out.u64(number.to_bits()),
+            FieldConstant::Number(number) => out.wire.u64(number.to_bits()),
             FieldConstant::String(atom) => out.atom(atom),
             _ => {}
         }
@@ -86,10 +86,10 @@ fn write_function_names(out: &mut BinaryWriter, function: &Function) {
     if out.packed {
         return;
     }
-    let start = out.bytes.len();
+    let start = out.wire.bytes.len();
     out.option_u32(function.parent);
     out.option_atom(function.name);
-    debug_assert!(out.bytes.len() - start == RECORD_INFERRED_NAME_AT);
+    debug_assert!(out.wire.bytes.len() - start == RECORD_INFERRED_NAME_AT);
     out.option_atom(function.inferred_name);
     out.u8(u8::from(function.kind.is_arrow()));
 }

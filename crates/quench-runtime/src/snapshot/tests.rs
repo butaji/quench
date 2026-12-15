@@ -73,9 +73,10 @@ fn word_spans_release_only_preceding_bytes() {
     let mut bytes = vec![0; RELEASE_STRIDE];
     bytes.extend_from_slice(&1_u32.to_le_bytes());
     bytes.extend_from_slice(&u64::MAX.to_le_bytes());
+    let mut wire = WireReader::new(&bytes);
+    wire.seek(RELEASE_STRIDE);
     let mut reader = Reader {
-        bytes: &bytes,
-        cursor: RELEASE_STRIDE,
+        wire,
         released: 0,
         release: Some(|read| assert!(!read.is_empty())),
         heap: None,
@@ -100,7 +101,7 @@ fn large_value_spans_release_completed_batches() {
     let restored = reader.values().unwrap();
     assert_eq!(restored.len(), values.len());
     assert!(restored.iter().all(|value| value.to_bits() == u64::MAX));
-    assert_eq!(reader.cursor - reader.released, size_of::<u64>());
+    assert_eq!(reader.wire.position() - reader.released, size_of::<u64>());
     reader.finish().unwrap();
 }
 
@@ -148,9 +149,10 @@ fn batched_flags_match_scalar_encoding_and_reject_invalid_bytes() {
 fn batched_flags_cross_the_release_boundary() {
     let mut bytes = vec![0; RELEASE_STRIDE];
     bytes.extend_from_slice(&[0, 1, 0, 1]);
+    let mut wire = WireReader::new(&bytes);
+    wire.seek(RELEASE_STRIDE);
     let mut reader = Reader {
-        bytes: &bytes,
-        cursor: RELEASE_STRIDE,
+        wire,
         released: 0,
         release: Some(|read| assert!(!read.is_empty())),
         heap: None,

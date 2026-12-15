@@ -39,7 +39,7 @@ pub use values::Detach;
 mod vocabulary;
 pub use vocabulary::{
     ArrayPrimordial, BoxedBrand, BufferStorage, BuiltinBrand, BuiltinData, CollectionPreview,
-    DescriptorFields, ErrorSourcePosition, HostCallback, HostFunction, HostFunctionDescriptor, HostFunctionId,
+    DescriptorFields, ErrorSourcePosition, HostCallback, HostFunction, HostFunctionDescriptor, HostFunctionId, HostBinding,
     HostWeakRoot, IntactBuiltin, ModuleAcceptArguments, ModuleAcceptCallback, NativeArithmetic,
     PromiseSnapshot, RootedIterator, SourceStackFrame, SynchronousModule, ValueType,
 };
@@ -187,6 +187,28 @@ impl<D: DeserializerDelegate + ?Sized> crate::vm::ReadHooks for Scripted<'_, D> 
 /// Declare global and module-owned native descriptors from one binding table.
 #[macro_export]
 macro_rules! host_functions {
+    // Only the compact projection is emitted. Combined and split catalogs
+    // share the same declaration order without retaining callback addresses.
+    (@globals $catalog:expr) => {{
+        const DESCRIPTORS: &[$crate::HostFunctionDescriptor] = &{
+            let mut entries = [$crate::HostFunctionDescriptor {
+                name: "", length: 0, global: None,
+            }; $catalog.len()];
+            let mut index = 0;
+            while index < entries.len() {
+                entries[index] = $catalog[index].descriptor();
+                index += 1;
+            }
+            entries
+        };
+        $crate::host_functions!(@global_descriptors DESCRIPTORS)
+    }};
+    (@global_descriptors $catalog:expr) => {{
+        const GLOBALS: &[$crate::HostBinding<'static>] = &$crate::HostBinding::project::<{
+            $crate::HostBinding::count($catalog)
+        }>($catalog);
+        ::std::borrow::Cow::Borrowed(GLOBALS)
+    }};
     // Both split descriptors and combined HostFunctions use catalog order as identity.
     (@id $catalog:expr, $name:expr) => {{
         let mut index = 0;
