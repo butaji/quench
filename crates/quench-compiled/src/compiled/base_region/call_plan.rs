@@ -191,8 +191,8 @@ pub fn choose_direct<F: CallSource>(argc: u16, direct: Option<&F>) -> Choice {
     let Some(facts) = direct else {
         return Choice::Helper(Declined::NoTarget);
     };
-    // A returning call is a candidate only where the helper would admit it: `lane_direct_callees` withholds
-    // returning sites under a host with proper tail calls and a strict body (`lane_returning_call_admitted`).
+    // A returning call is a candidate only where the helper would admit it: `direct_callee::direct_callees_in_lane`
+    // withholds returning sites under a host with proper tail calls and a strict body (`direct_call_row`).
     facts.declined(argc).map_or(Choice::Direct, Choice::Helper)
 }
 

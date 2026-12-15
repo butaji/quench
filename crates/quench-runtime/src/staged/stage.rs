@@ -20,6 +20,7 @@ mod kinds;
 pub use kinds::{AllocKind, CallKind};
 
 pub use words::{StagedRecordSpace, run_words_loop, word_bytes, word_offset};
+pub(in crate::staged) use words::choose_decided;
 
 pub use arena::{ArenaStage, Family, Id, IdField, Resolve, family_base};
 pub(crate) use arena::{id_of_bits, id_of_index, load_id};
