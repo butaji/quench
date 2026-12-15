@@ -4,7 +4,43 @@
 
 use super::*;
 use crate::dispatch_fast::leaf_calls::{leaf_this_in_lane, lane_run_leaf, other_leaf_form};
+use crate::dispatch_fast::lane_native_calls::call_window_in_lane;
 use crate::dispatch_fast::proof::{self, Why};
+use crate::dispatch_fast::script_call_entries::retire_linked_calls;
+use crate::dispatch_fast::this_trust::record_pc;
+use quench_rows::call_facts::ArgFactBits;
+
+/// Notes the kinds the arguments of the call record `ip` hold at its miss, widening the call site's observation
+/// (`FunctionCaches::observed_args`). The first observation of a site is its kinds; a later one keeps only the kinds
+/// every call had, and a narrowed site retires the lane's linked calls, which their keyed callees' facts no longer hold.
+///
+/// # Safety
+/// `cx` is the running lane's context and `ip` a record of its view, with `r` the registers `i` belongs to.
+unsafe fn note_call_arguments(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction) {
+    let words: Vec<u64> = unsafe { call_window_in_lane(r, i) }.iter().map(|value| value.to_bits()).collect();
+    let seen = ArgFactBits::of_words(&words);
+    let pc = unsafe { record_pc(cx, ip) } as u32;
+    let function = crate::dispatch_fast::running_function_in_lane(cx);
+    // SAFETY: the context's program outlives the lane run.
+    let code = unsafe { &*(*cx).code };
+    let Some(body) = code.function_get(function as usize) else {
+        return;
+    };
+    let mut observed = body.caches().observed_args.borrow_mut();
+    let Some(at) = observed.iter().position(|(site, _)| *site == pc) else {
+        observed.push((pc, seen));
+        return;
+    };
+    let next = observed[at].1.widen(seen);
+    if next == observed[at].1 {
+        return;
+    }
+    observed[at].1 = next;
+    drop(observed);
+    // SAFETY: as above; the retirement reads only the lane's linked calls.
+    let vm = unsafe { vm(cx) };
+    retire_linked_calls(&mut vm.lane_stack.resolved.linked_calls);
+}
 
 /// `script_call_prove_miss`: the decision for a call record whose link is unproved or unlinked.
 pub(crate) fn resolve_script_call_prove_miss<const ARGC: u16, const PLAIN: bool>(
@@ -16,6 +52,8 @@ pub(crate) fn resolve_script_call_prove_miss<const ARGC: u16, const PLAIN: bool>
     if !unsafe { hosts_script_calls_in_lane(cx) } {
         return RowOutcome::Exit(LaneExit::At((ip) as usize));
     }
+    // SAFETY: `ip` is the running record of `r`'s registers (`resolve_script_call_prove_miss`'s callers).
+    unsafe { note_call_arguments(cx, r, ip, i) };
     let vm = unsafe { vm(cx) };
     let Some(target) = vm.linked_script_call_entry(r.get(i.b), &i.call_link) else {
         return match resolved_call_form(cx, ip, i, r.get(i.b)) {

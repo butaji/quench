@@ -132,6 +132,8 @@ fn spec_of<'a>(
         seen: &[],
         kinds: &[],
         typed: &[],
+        observed_args: &[],
+        param_registers: &[],
     }
 }
 

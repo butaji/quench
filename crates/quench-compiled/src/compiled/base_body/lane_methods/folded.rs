@@ -16,6 +16,10 @@ pub(super) struct FoldedInputs {
     pub(super) invalidation: Invalidation,
     /// The argument facts the body's callers prove, which its entry need not test (`BodySpec::key`).
     pub(super) key: ArgFacts,
+    /// The argument kinds the body's call sites were observed to hold (`BodySpec::observed_args`).
+    observed_args: Vec<(u32, quench_rows::call_facts::ArgFactBits)>,
+    /// The frame registers the parameters enter in (`BodySpec::param_registers`).
+    param_registers: Vec<quench_runtime::bytecode::Register>,
 }
 
 #[quench_macros::ext(CompiledFoldedBodyVm)]
@@ -49,7 +53,13 @@ impl Vm {
             body,
         );
         let classes = self.class_prototypes(program, function, region.instructions(), parameters);
+        let observed_args = body.caches().observed_args.borrow().clone();
+        let param_registers = (0..body.params)
+            .filter_map(|index| crate::compiled::region_facts::parameter_register(body, usize::from(index)))
+            .collect();
         Some(FoldedInputs {
+            observed_args,
+            param_registers,
             region,
             callees,
             seen,
@@ -160,6 +170,8 @@ impl Vm {
             seen: &inputs.seen,
             kinds: &specializations,
             typed: &typed,
+            observed_args: &inputs.observed_args,
+            param_registers: &inputs.param_registers,
         };
         // SAFETY: the callees' views and entry cells outlive the body that owns them (`DirectCallee`).
         let body = unsafe {

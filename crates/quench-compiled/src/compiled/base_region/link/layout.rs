@@ -66,9 +66,21 @@ pub struct Layout<'a> {
     pub builtins: &'a [Option<super::call_plan::builtin::BuiltinCall>],
     /// The keyed direct callees and demands the plans plant (`keyed_calls::choose`), owned by the body's callees.
     pub keyed: &'a super::keyed_calls::KeyedCalls,
+    /// The argument kinds each call site was observed to hold, by PC (`BodySpec::observed_args`).
+    pub observed_args: &'a [(u32, quench_rows::call_facts::ArgFactBits)],
+    /// The frame register each parameter enters in, by parameter index (`BodySpec::param_registers`).
+    pub param_registers: &'a [quench_runtime::bytecode::Register],
 }
 
 impl Layout<'_> {
+    /// The argument kinds the call at caller PC `pc` was observed to hold, none where it was never observed.
+    pub fn observed(&self, pc: u32) -> quench_rows::call_facts::ArgFactBits {
+        self.observed_args
+            .iter()
+            .find(|(site, _)| *site == pc)
+            .map_or(quench_rows::call_facts::ArgFactBits::NONE, |(_, bits)| *bits)
+    }
+
     /// What the call at caller PC `pc` recorded of each callee it reached, latest first.
     pub fn callees(&self, pc: u32) -> &[DirectFacts] {
         self.callees.get(pc as usize).map_or(&[], Vec::as_slice)

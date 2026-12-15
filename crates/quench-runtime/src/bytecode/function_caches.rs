@@ -23,6 +23,9 @@ pub struct FunctionCaches {
     /// The proven-argument masks of b-jit compiles by their seeds (declared and pinned Number registers, pinned int32
     /// registers), at most `PROVEN_ARGS_SEEDS` of them (`base_region::call_args::ProvenArgs`).
     pub proven_args: std::cell::RefCell<Vec<ProvenArgsEntry>>,
+    /// The argument kinds each call site was observed to hold, by PC: widened on each observation that finds a kind
+    /// missing (`ArgFactBits::widen`), so a bit names a kind every call of the site had. Read by the b-jit's callers' plans.
+    pub observed_args: std::cell::RefCell<Vec<(u32, quench_rows::call_facts::ArgFactBits)>>,
 }
 
 /// One seeding of `FunctionCaches::proven_args`: its Number registers, its int32 registers, the masks per PC.

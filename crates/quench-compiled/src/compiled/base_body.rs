@@ -357,6 +357,8 @@ fn image_spec<'a>(
         seen: &[],
         kinds: &[],
         typed: &[],
+        observed_args: &[],
+        param_registers: &[],
     }
 }
 

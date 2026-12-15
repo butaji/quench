@@ -4,6 +4,7 @@
 //! run-time check is added. The key is data both the runtime (`DirectCallee`) and the compiled tier name, so it lives here.
 
 use quench_bjit::call_record::MAX_DIRECT_ARGC;
+pub use quench_edge::ArgFactBits;
 
 /// Every language bit set: an argument of any value (`typed_ir::lattice::ANY_LANGUAGES`).
 pub const UNKNOWN_LANGUAGES: u16 = u16::MAX;
@@ -55,16 +56,19 @@ impl ArgFact {
 }
 
 /// The facts a call proves of its arguments, by position: `args[k]` is argument `k`, unknown past the call's arguments
-/// and past `MAX_DIRECT_ARGC`, which no direct row passes.
+/// and past `MAX_DIRECT_ARGC`, which no direct row passes. `seen` holds the Number and int32 kinds the call's arguments
+/// were observed to hold at run time (`ArgFactBits`, a widened observation), which a keyed body's entry need not test.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ArgFacts {
     pub args: [ArgFact; MAX_DIRECT_ARGC],
+    pub seen: ArgFactBits,
 }
 
 impl ArgFacts {
     /// No argument proved: the key of a callee's generic variant.
     pub const UNKNOWN: Self = Self {
         args: [ArgFact::UNKNOWN; MAX_DIRECT_ARGC],
+        seen: ArgFactBits::NONE,
     };
 
     /// The key of a call of `argc` arguments whose argument `k` is `fact(window + k)`, where `window` is the call's
@@ -75,7 +79,22 @@ impl ArgFacts {
         for (k, slot) in args.iter_mut().enumerate().take(count) {
             *slot = fact(window + k as u16);
         }
-        Self { args }
+        Self { args, seen: ArgFactBits::NONE }
+    }
+
+    /// The key with the run-time kinds `seen` of its arguments (`ArgFactBits`), in place of the ones it had.
+    pub fn with_seen(self, seen: ArgFactBits) -> Self {
+        Self { seen, ..self }
+    }
+
+    /// Whether the key guarantees argument `k` is a Number (observed, `ArgFactBits::number`).
+    pub fn guarantees_number(&self, k: usize) -> bool {
+        self.seen.number(k)
+    }
+
+    /// Whether the key guarantees argument `k` is an int32 (observed, `ArgFactBits::int32`).
+    pub fn guarantees_int32(&self, k: usize) -> bool {
+        self.seen.int32(k)
     }
 
     /// The fact of argument `k`, unknown past the key.
@@ -113,6 +132,15 @@ mod tests {
         assert_eq!(key.at(0), ArgFact::UNKNOWN);
         assert_eq!(key.at(1), fact);
         assert_eq!(key.at(2), ArgFact::UNKNOWN);
+    }
+
+    #[test]
+    fn observed_kinds_key_their_positions() {
+        let key = ArgFacts::UNKNOWN.with_seen(ArgFactBits { numbers: 0b10, int32s: 0b10 });
+        assert!(key.guarantees_number(1));
+        assert!(key.guarantees_int32(1));
+        assert!(!key.guarantees_number(0));
+        assert_ne!(key, ArgFacts::UNKNOWN);
     }
 
     #[test]

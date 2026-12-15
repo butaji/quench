@@ -170,6 +170,11 @@ pub struct BodySpec<'a> {
     /// The typed array kind each spanned instruction's interpreter record observed, from the header
     /// (`Observation::typed_rows`); empty where nothing was recorded.
     pub typed: &'a [Option<quench_runtime::tier_surface::TypedArrayKind>],
+    /// The argument kinds each call site of the function was observed to hold, by PC (`FunctionCaches::observed_args`).
+    pub observed_args: &'a [(u32, quench_rows::call_facts::ArgFactBits)],
+    /// The frame register each parameter enters in, by parameter index (`parameter_register`); the argument `k` of a
+    /// call is the parameter `k`'s, so `ArgFacts`' positions name these registers.
+    pub param_registers: &'a [quench_runtime::bytecode::Register],
 }
 
 /// A class-typed parameter's prototype as the entry observed it: the parameter's register, the receiver's exact shape
