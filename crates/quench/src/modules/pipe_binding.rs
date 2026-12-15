@@ -2,14 +2,14 @@
 //! binding. The operations live in `pipe_binding/`: handles, writes, lifecycle, reads and the
 //! event-loop progress.
 use crate::modules::host_members::define_data;
-use crate::modules::event_target_shared_vm::{Attr, Attrs, Key, Member, install_members};
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::{
     ipc_pipe::Pipe,
     native_async_wrap::{Resource, View},
 };
 use crate::host::NodeHost;
 use crate::modules::handle_state::{Liveness, RefState};
-use crate::modules::js::{functions, get, node_state, Context};
+use crate::modules::js::{accessor, functions, get, node_state, Context, ENUMERABLE_CONFIGURABLE};
 use crate::handle_table::HandleTable;
 use quench_runtime::dense_map::FlatMap;
 use quench_runtime::{HostWeakRoot, RootId, RootedError, Runtime};
@@ -84,7 +84,7 @@ fn error_status(error: &std::io::Error) -> i32 {
 
 /// `PipeWrap`'s binding, built once per runtime.
 pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    crate::host::shared_vm::commonjs::cached_native_binding(c, "\0binding:pipe_wrap", build_binding)
+    crate::modules::js::memo(c, "\0binding:pipe_wrap", build_binding)
 }
 
 fn build_binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
@@ -94,7 +94,7 @@ fn build_binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         crate::host::shared_vm::operation!("nativePipeConstruct"),
         "Pipe",
     )?;
-    crate::host::shared_vm::commonjs::cached_native_binding(c, "\0native:PipeConstructor", |_| {
+    crate::modules::js::memo(c, "\0native:PipeConstructor", |_| {
         Ok(ctor)
     })?;
     let p = get(c, ctor, "prototype")?;
@@ -164,17 +164,7 @@ fn define_handle_getters(c: &mut Context<'_>, p: RootId) -> Result<(), RootedErr
         ),
     ] {
         let f = c.host_function(op.id())?;
-        install_members(
-            c,
-            p,
-            &[Member::AccessorValues {
-                key: Key::Name(name),
-                get: Some(0),
-                set: None,
-            }],
-            Attrs::of(&[Attr::Enumerable, Attr::Configurable]),
-            &[f],
-        )?;
+        accessor(c, p, Key::Name(name), f, None, ENUMERABLE_CONFIGURABLE)?;
     }
     Ok(())
 }

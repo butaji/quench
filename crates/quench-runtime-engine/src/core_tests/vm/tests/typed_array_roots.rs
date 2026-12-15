@@ -357,17 +357,7 @@ fn typed_array_getter_diagnostics_do_not_observe_guest_conversion_hooks() {
       }
       if(hooks!==0)throw Error('diagnostics invoked guest conversion');
     "#;
-    for program in [
-        Engine::compile(quench_runtime::ExecutionRequest {
-            source,
-            name: "typed-getter-diagnostics.js",
-            kind: quench_runtime::SourceKind::Script,
-        })
-        .unwrap(),
-        Engine::specialize(source, "typed-getter-diagnostics.js").unwrap(),
-    ] {
-        Vm::new(TestHost::default()).execute(&program).unwrap();
-    }
+    run_both_forms(source, "typed-getter-diagnostics.js");
 }
 
 #[test]
@@ -384,17 +374,7 @@ fn nullish_property_diagnostics_include_original_property_names() {
       }
       if(hooks!==0)throw Error('rejected base invoked key conversion');
     "#;
-    for program in [
-        Engine::compile(quench_runtime::ExecutionRequest {
-            source,
-            name: "nullish-property-errors.js",
-            kind: quench_runtime::SourceKind::Script,
-        })
-        .unwrap(),
-        Engine::specialize(source, "nullish-property-errors.js").unwrap(),
-    ] {
-        Vm::new(TestHost::default()).execute(&program).unwrap();
-    }
+    run_both_forms(source, "nullish-property-errors.js");
 }
 
 #[test]
@@ -457,15 +437,5 @@ fn typed_array_base_methods_validate_backing_before_arguments_with_node_diagnost
         }
       }
     "#;
-    for program in [
-        Engine::compile(quench_runtime::ExecutionRequest {
-            source,
-            name: "typed-method-diagnostics.js",
-            kind: quench_runtime::SourceKind::Script,
-        })
-        .unwrap(),
-        Engine::specialize(source, "typed-method-diagnostics.js").unwrap(),
-    ] {
-        Vm::new(TestHost::default()).execute(&program).unwrap();
-    }
+    run_both_forms(source, "typed-method-diagnostics.js");
 }

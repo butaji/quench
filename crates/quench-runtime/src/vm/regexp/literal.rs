@@ -253,9 +253,20 @@ impl Vm {
             constructor,
             holder_shape,
         };
+        self.hold_regexp_argument_share(program, site_index, share);
+    }
+
+    /// Holds `share` as the argument of literal site `site_index`, or forgets the site's share
+    /// where the share cannot be held.
+    fn hold_regexp_argument_share(
+        &mut self,
+        program: ProgramId,
+        site_index: usize,
+        share: crate::vm::program_store::RegExpArgumentShare,
+    ) {
+        let holder_shape = share.holder_shape;
         let held = HeldCache::hold(share, |dependent| {
-            hold_values(dependent, holder_shape)
-                && hold_fuse(dependent, IntactFuse::RegExpSpecies)
+            hold_values(dependent, holder_shape) && hold_fuse(dependent, IntactFuse::RegExpSpecies)
         });
         match held {
             Some(cache) => self

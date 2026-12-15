@@ -97,11 +97,11 @@ fn declared(function: &Function) -> impl Iterator<Item = (usize, Register, Decla
 }
 
 /// The registers some instruction of `function` writes.
-fn written(function: &Function) -> Bits {
-    let mut written = Bits::default();
+fn written(function: &Function) -> BitSet {
+    let mut written = BitSet::default();
     for instruction in function.instructions() {
         for register in instruction.written_registers() {
-            written.insert(register.index());
+            written.insert_growing(register.index());
         }
     }
     written

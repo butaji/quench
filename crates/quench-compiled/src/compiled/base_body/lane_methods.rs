@@ -101,8 +101,7 @@ fn base_lane_method(
         closed,
         _records: body.records,
         constructors: body.constructors, inlined: body.frames,
-        scalar: None, rows,
-        realm_bound,
+        scalar: None, rows, realm_bound,
         proven: None, summary: None,
         withdrawn: Default::default(),
     }

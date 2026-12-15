@@ -8,25 +8,13 @@ fn a_loop_compiled_by_the_region_specializer_runs() {
     let program = quench_runtime::Engine::specialize(
         "function run(){ let s=0; for(let k=0;k<2000;k++){ for(let i=0;i<100;i++){s=s+i;} } return s; } throw run();",
         "lane-osr.js").unwrap();
-    let mut vm = quench_runtime::test_support::vm(quench_runtime::test_host::TestHost::default());
-    quench_runtime::vm::engine_calls::EngineVm::set_execution_mode(
-        &mut vm,
-        quench_runtime::ExecutionMode::Compiled,
-    );
-    vm.programs.enable_js_jit_diagnostics();
-    vm.programs.enable_js_lane_methods();
-    vm.programs.disable_js_entry_specializations();
+    let mut vm = osr_vm(TestHost::default(), ExecutionMode::Compiled, true);
     let error = quench_runtime::test_support::execute(&mut vm, &program).unwrap_err();
     assert_eq!(
         error.thrown_value(),
         Some(quench_runtime::Value::integer(9_900_000))
     );
-    assert!(
-        vm.tier_events()
-            .count(quench_runtime::vm::tier_events::Event::OsrRun)
-            > 0,
-        "the lane OSR path ran"
-    );
+    assert_osr_ran(&vm);
 }
 
 /// A loop taking a Number remainder runs through the lane unit's shared remainder, keeping
@@ -43,16 +31,7 @@ fn a_remainder_loop_runs_through_the_lane_unit() {
          let calls = 0; print(remainderLoop({valueOf() {calls++; return 7;}}, 3)); print(calls);",
         "lane-osr-remainder.js").unwrap();
     let output = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
-    let mut vm = quench_runtime::test_support::vm(quench_runtime::test_host::TestHost::writing_to(
-        output.clone(),
-    ));
-    quench_runtime::vm::engine_calls::EngineVm::set_execution_mode(
-        &mut vm,
-        quench_runtime::ExecutionMode::Compiled,
-    );
-    vm.programs.enable_js_jit_diagnostics();
-    vm.programs.enable_js_lane_methods();
-    vm.programs.disable_js_entry_specializations();
+    let mut vm = osr_vm(TestHost::writing_to(output.clone()), ExecutionMode::Compiled, true);
     quench_runtime::test_support::execute(&mut vm, &program).unwrap();
     assert_eq!(
         output.borrow().as_slice(),
@@ -62,12 +41,7 @@ fn a_remainder_loop_runs_through_the_lane_unit() {
             "64",
         ]
     );
-    assert!(
-        vm.tier_events()
-            .count(quench_runtime::vm::tier_events::Event::OsrRun)
-            > 0,
-        "the lane OSR path ran"
-    );
+    assert_osr_ran(&vm);
 }
 
 /// A loop appending to a fresh array runs natively through the lane unit: the append
@@ -89,24 +63,10 @@ fn an_append_growth_loop_runs_through_the_lane_unit() {
     )
     .unwrap();
     let output = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
-    let mut vm = quench_runtime::test_support::vm(quench_runtime::test_host::TestHost::writing_to(
-        output.clone(),
-    ));
-    quench_runtime::vm::engine_calls::EngineVm::set_execution_mode(
-        &mut vm,
-        quench_runtime::ExecutionMode::Compiled,
-    );
-    vm.programs.enable_js_jit_diagnostics();
-    vm.programs.enable_js_lane_methods();
-    vm.programs.disable_js_entry_specializations();
+    let mut vm = osr_vm(TestHost::writing_to(output.clone()), ExecutionMode::Compiled, true);
     quench_runtime::test_support::execute(&mut vm, &program).unwrap();
     assert_eq!(*output.borrow(), *expected.borrow());
-    assert!(
-        vm.tier_events()
-            .count(quench_runtime::vm::tier_events::Event::OsrRun)
-            > 0,
-        "the lane OSR path ran"
-    );
+    assert_osr_ran(&vm);
 }
 
 /// A loop negating a Number runs through the lane unit's shared Number unary denotation,
@@ -121,24 +81,10 @@ fn a_float_unary_loop_runs_through_the_lane_unit() {
          if(negate(-2147483648)!==2147483648) throw Error('int32 minimum');
          print('ok');", "lane-osr-unary.js")).unwrap();
     let output = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
-    let mut vm = quench_runtime::test_support::vm(quench_runtime::test_host::TestHost::writing_to(
-        output.clone(),
-    ));
-    quench_runtime::vm::engine_calls::EngineVm::set_execution_mode(
-        &mut vm,
-        quench_runtime::ExecutionMode::Compiled,
-    );
-    vm.programs.enable_js_jit_diagnostics();
-    vm.programs.enable_js_lane_methods();
-    vm.programs.disable_js_entry_specializations();
+    let mut vm = osr_vm(TestHost::writing_to(output.clone()), ExecutionMode::Compiled, true);
     quench_runtime::test_support::execute(&mut vm, &program).unwrap();
     assert_eq!(output.borrow().as_slice(), ["ok"]);
-    assert!(
-        vm.tier_events()
-            .count(quench_runtime::vm::tier_events::Event::OsrRun)
-            > 0,
-        "the lane OSR path ran"
-    );
+    assert_osr_ran(&vm);
 }
 
 /// A loop reading a static own field lowers through the lane unit's field sites.
@@ -147,25 +93,13 @@ fn a_field_loop_compiled_by_the_region_specializer_runs() {
     let program = quench_runtime::Engine::specialize(
         "function helper(o){ let s=0; for(let k=0;k<2000;k++){ for(let i=0;i<100;i++){ s=(s+i+o.x)|0; } } return s; } throw helper({x:1});",
         "lane-osr-field.js").unwrap();
-    let mut vm = quench_runtime::test_support::vm(quench_runtime::test_host::TestHost::default());
-    quench_runtime::vm::engine_calls::EngineVm::set_execution_mode(
-        &mut vm,
-        quench_runtime::ExecutionMode::Compiled,
-    );
-    vm.programs.enable_js_jit_diagnostics();
-    vm.programs.enable_js_lane_methods();
-    vm.programs.disable_js_entry_specializations();
+    let mut vm = osr_vm(TestHost::default(), ExecutionMode::Compiled, true);
     let error = quench_runtime::test_support::execute(&mut vm, &program).unwrap_err();
     assert_eq!(
         error.thrown_value(),
         Some(quench_runtime::Value::integer(10_100_000))
     );
-    assert!(
-        vm.tier_events()
-            .count(quench_runtime::vm::tier_events::Event::OsrRun)
-            > 0,
-        "the lane OSR path ran"
-    );
+    assert_osr_ran(&vm);
 }
 
 /// A loop indexing a dense record array lowers through the lane unit's array views.
@@ -174,25 +108,13 @@ fn an_array_loop_compiled_by_the_region_specializer_runs() {
     let program = quench_runtime::Engine::specialize(
         "function helper(arr){ let s=0; for(let k=0;k<2000;k++){ for(let i=0;i<100;i++){ s=(s+i+arr[i&3])|0; } } return s; } throw helper([1,2,3,4]);",
         "lane-osr-array.js").unwrap();
-    let mut vm = quench_runtime::test_support::vm(quench_runtime::test_host::TestHost::default());
-    quench_runtime::vm::engine_calls::EngineVm::set_execution_mode(
-        &mut vm,
-        quench_runtime::ExecutionMode::Compiled,
-    );
-    vm.programs.enable_js_jit_diagnostics();
-    vm.programs.enable_js_lane_methods();
-    vm.programs.disable_js_entry_specializations();
+    let mut vm = osr_vm(TestHost::default(), ExecutionMode::Compiled, true);
     let error = quench_runtime::test_support::execute(&mut vm, &program).unwrap_err();
     assert_eq!(
         error.thrown_value(),
         Some(quench_runtime::Value::integer(10_400_000))
     );
-    assert!(
-        vm.tier_events()
-            .count(quench_runtime::vm::tier_events::Event::OsrRun)
-            > 0,
-        "the lane OSR path ran"
-    );
+    assert_osr_ran(&vm);
 }
 
 /// A loop reading a typed array takes the typed element views its entry observed.
@@ -258,14 +180,7 @@ fn a_capture_loop_keeps_its_capture_value() {
     let program = quench_runtime::Engine::specialize(
         "function helper(){ let add=1; let f=()=>add; let s=0; for(let k=0;k<2000;k++){ for(let i=0;i<100;i++){ s=s+i+add; } } return s; } function main(){ return helper(); } throw main();",
         "lane-osr-capture.js").unwrap();
-    let mut vm = quench_runtime::test_support::vm(quench_runtime::test_host::TestHost::default());
-    quench_runtime::vm::engine_calls::EngineVm::set_execution_mode(
-        &mut vm,
-        quench_runtime::ExecutionMode::Compiled,
-    );
-    vm.programs.enable_js_jit_diagnostics();
-    vm.programs.enable_js_lane_methods();
-    vm.programs.disable_js_entry_specializations();
+    let mut vm = osr_vm(TestHost::default(), ExecutionMode::Compiled, true);
     let error = quench_runtime::test_support::execute(&mut vm, &program).unwrap_err();
     assert_eq!(
         error.thrown_value(),
@@ -337,12 +252,7 @@ fn a_field_store_loop_keeps_its_result() {
         "function helper(o){ let s=0; for(let k=0;k<2000;k++){ for(let i=0;i<100;i++){ o.x=(o.x+i)|0; s=(s+o.x)|0; } } return s; } throw helper({x:1});",
         "lane-osr-field-store.js").unwrap();
     let run = |mode| {
-        let mut vm =
-            quench_runtime::test_support::vm(quench_runtime::test_host::TestHost::default());
-        quench_runtime::vm::engine_calls::EngineVm::set_execution_mode(&mut vm, mode);
-        vm.programs.enable_js_jit_diagnostics();
-        vm.programs.enable_js_lane_methods();
-        vm.programs.disable_js_entry_specializations();
+        let mut vm = osr_vm(TestHost::default(), mode, true);
         quench_runtime::test_support::execute(&mut vm, &program)
             .unwrap_err()
             .thrown_value()

@@ -14,8 +14,10 @@ pub(super) fn coalesce_distant_producer_moves(
     current: &mut Option<CodeFacts>,
     scratch: &mut CompileScratch,
 ) -> bool {
-    let Some(mut analysis) = coalescing_facts(
+    // Liveness is the expensive part; a function without a `Move` has nothing to coalesce.
+    let Some(mut analysis) = candidate_analysis(
         function,
+        |instruction| instruction.op() == MOVE,
         methods,
         field_sites,
         superinstructions,
@@ -41,37 +43,6 @@ pub(super) fn coalesce_distant_producer_moves(
         superinstructions,
         current,
     )
-}
-
-/// The liveness the coalescing starts from, or None where the code has no `Move` to coalesce.
-fn coalescing_facts(
-    function: &BcFunction,
-    methods: &(impl liveness::MethodArguments + ?Sized),
-    field_sites: &[FieldSite],
-    superinstructions: &[Superinstruction],
-    current: &mut Option<CodeFacts>,
-    scratch: &mut CompileScratch,
-) -> Option<CodeLiveness> {
-    // Liveness is the expensive part; a function without a `Move` has nothing to coalesce.
-    if !has_move(function) {
-        return None;
-    }
-    CodeLiveness::of(
-        current,
-        function,
-        methods,
-        field_sites,
-        superinstructions,
-        scratch,
-    )
-}
-
-/// Whether the code has a `Move`.
-fn has_move(function: &BcFunction) -> bool {
-    function
-        .code
-        .iter()
-        .any(|instruction| instruction.op() == MOVE)
 }
 
 /// Coalesces the moves of `analysis`'s code in code order: the pcs changed, and whether the live

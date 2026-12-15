@@ -199,43 +199,55 @@ const NATIVES: &[(&str, MarkedOperation, Registration)] = &[
 ];
 
 pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    crate::host::shared_vm::commonjs::cached_native_binding(c, "\0binding:buffer", |c| {
+    crate::modules::js::memo(c, "\0binding:buffer", |c| {
         c.with_startup_intrinsics(|c| {
             let binding = c.object_rooted()?;
             let global = c.global_root()?;
             let array_buffer = c.get_named_property_rooted(global, "ArrayBuffer")?;
-            for &(name, operation, registration) in NATIVES {
-                let display = match registration {
-                    Registration::Method => name,
-                    Registration::Fast => "",
-                };
-                let function =
-                    c.host_function_named_with_data(operation.id(), display, array_buffer)?;
-                {
-                    let member_key = c.string_rooted(name);
-                    define_data(
-                        c,
-                        binding,
-                        &[(Key::Rooted(member_key), function)],
-                        Attrs::ENUMERABLE,
-                    )?;
-                }
-            }
-            let max_length = c.number(MAX_LENGTH as f64);
-            define_data(
-                c,
-                binding,
-                &[(Key::Name("kMaxLength"), max_length)],
-                Attrs::ENUMERABLE,
-            )?;
-            let max_string_length = c.number(Context::MAX_STRING_CODE_UNITS as f64);
-            define_data(
-                c,
-                binding,
-                &[(Key::Name("kStringMaxLength"), max_string_length)],
-                Attrs::ENUMERABLE,
-            )?;
+            define_natives(c, binding, array_buffer)?;
+            define_limits(c, binding)?;
             Ok(binding)
         })
     })
+}
+
+/// Defines each native of `NATIVES` on the binding, bound to the `ArrayBuffer` constructor.
+fn define_natives(
+    c: &mut Context<'_>,
+    binding: RootId,
+    array_buffer: RootId,
+) -> Result<(), RootedError> {
+    for &(name, operation, registration) in NATIVES {
+        let display = match registration {
+            Registration::Method => name,
+            Registration::Fast => "",
+        };
+        let function = c.host_function_named_with_data(operation.id(), display, array_buffer)?;
+        let member_key = c.string_rooted(name);
+        define_data(
+            c,
+            binding,
+            &[(Key::Rooted(member_key), function)],
+            Attrs::ENUMERABLE,
+        )?;
+    }
+    Ok(())
+}
+
+/// Defines the `kMaxLength` and `kStringMaxLength` limits on the binding.
+fn define_limits(c: &mut Context<'_>, binding: RootId) -> Result<(), RootedError> {
+    let max_length = c.number(MAX_LENGTH as f64);
+    define_data(
+        c,
+        binding,
+        &[(Key::Name("kMaxLength"), max_length)],
+        Attrs::ENUMERABLE,
+    )?;
+    let max_string_length = c.number(Context::MAX_STRING_CODE_UNITS as f64);
+    define_data(
+        c,
+        binding,
+        &[(Key::Name("kStringMaxLength"), max_string_length)],
+        Attrs::ENUMERABLE,
+    )
 }

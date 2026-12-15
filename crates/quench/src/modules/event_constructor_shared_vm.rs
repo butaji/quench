@@ -48,6 +48,9 @@ pub(crate) fn install(context: &mut NativeContext<'_>) -> Result<(), RootedError
 }
 
 /// Defines the EventEmitter prototype's own state fields and the private capture key.
+/// The capture slot of the `_maxListeners` field, whose value is undefined until set.
+const MAX_LISTENERS_CAPTURE: usize = 2;
+
 fn define_emitter_prototype_fields(
     context: &mut NativeContext<'_>,
     data: RootId,
@@ -59,7 +62,7 @@ fn define_emitter_prototype_fields(
     let fields = [
         Member::Data(Key::Name("_events"), DataValue::Capture(0)),
         Member::Data(Key::Name("_eventsCount"), DataValue::Capture(1)),
-        Member::Data(Key::Name("_maxListeners"), DataValue::Capture(2)),
+        Member::Data(Key::Name("_maxListeners"), DataValue::Capture(MAX_LISTENERS_CAPTURE)),
     ];
     install_members(
         context,

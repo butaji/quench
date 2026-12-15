@@ -75,11 +75,21 @@ impl FunctionCompiler<'_, '_> {
 
     fn loop_statement(&mut self, statement: &Statement<'_>) {
         match statement {
-            Statement::WhileStatement(item) => self.looping(|this| this.while_statement(item)),
-            Statement::DoWhileStatement(item) => self.looping(|this| this.do_while_statement(item)),
-            Statement::ForStatement(item) => self.looping(|this| this.for_statement(item)),
-            Statement::ForInStatement(item) => self.looping(|this| this.for_in_statement(item)),
-            Statement::ForOfStatement(item) => self.looping(|this| this.for_of_statement(item)),
+            Statement::WhileStatement(item) => {
+                self.looping(|this| this.while_statement_labeled(item, None))
+            }
+            Statement::DoWhileStatement(item) => {
+                self.looping(|this| this.do_while_statement_labeled(item, None))
+            }
+            Statement::ForStatement(item) => {
+                self.looping(|this| this.for_statement_labeled(item, None))
+            }
+            Statement::ForInStatement(item) => {
+                self.looping(|this| this.for_in_statement_labeled(item, None))
+            }
+            Statement::ForOfStatement(item) => {
+                self.looping(|this| this.for_of_statement_labeled(item, None))
+            }
             _ => self.jump_statement(statement),
         }
     }

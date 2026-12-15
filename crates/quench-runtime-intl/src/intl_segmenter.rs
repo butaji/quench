@@ -114,8 +114,8 @@ impl Vm {
         let result = self.allocate_object(Self::empty_object(
             self.realm_object_prototype(self.realm.globals),
         ));
-        self.set_intl_string_property(result, "locale", locale)?;
-        self.set_intl_string_property(result, "granularity", granularity.name())?;
+        self.set_hidden_string(result, "locale", locale)?;
+        self.set_hidden_string(result, "granularity", granularity.name())?;
         Ok(result)
     }
 

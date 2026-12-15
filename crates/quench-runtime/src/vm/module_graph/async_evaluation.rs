@@ -3,16 +3,17 @@
 use super::*;
 
 impl Vm {
+    /// The module record cached under `name` (a JavaScript module's cache key).
+    fn module_record_named(&self, name: &str) -> Option<&ModuleRecord> {
+        self.realm.promise.modules.get(&javascript_cache_key(name))
+    }
+
     pub(crate) fn module_evaluation_pending(&self, p: &ResidualProgram) -> Result<bool, JsError> {
         if !p.is_module() {
             return Ok(false);
         }
-        let key = javascript_cache_key(&p.source_name);
         let record = self
-            .realm
-            .promise
-            .modules
-            .get(&key)
+            .module_record_named(&p.source_name)
             .ok_or_else(|| JsError::validation("module evaluation has not started".into()))?;
         Ok(matches!(record.outcome, ModuleOutcome::Pending(_)))
     }
@@ -65,8 +66,7 @@ impl Vm {
         if !seen.insert(identity) {
             return Ok(());
         }
-        let key = javascript_cache_key(&module.name);
-        if self.realm.promise.modules.get(&key).is_some_and(|record| {
+        if self.module_record_named(&module.name).is_some_and(|record| {
             !matches!(
                 record.phase(),
                 ModulePhase::Loading | ModulePhase::Linking | ModulePhase::Deferred
@@ -102,8 +102,7 @@ impl Vm {
             .modules
             .get(cache_key)?
             .async_cycle_root()?;
-        let root_key = javascript_cache_key(&cycle_root.text());
-        match self.realm.promise.modules.get(&root_key)?.outcome {
+        match self.module_record_named(&cycle_root.text())?.outcome {
             ModuleOutcome::Errored(reason) => Some(reason),
             ModuleOutcome::Pending(_)
             | ModuleOutcome::Deferred(_)
@@ -119,30 +118,18 @@ impl Vm {
         if let Some(cycle) = active.cycle_to(dependency) {
             return Some((cycle.first()?.clone(), cycle.to_vec()));
         }
-        let key = javascript_cache_key(&dependency.text());
         let dependency_root = self
-            .realm
-            .promise
-            .modules
-            .get(&key)?
+            .module_record_named(&dependency.text())?
             .async_cycle_root()?
             .clone();
         let start = active.members().iter().position(|member| {
-            let key = javascript_cache_key(&member.text());
-            self.realm
-                .promise
-                .modules
-                .get(&key)
+            self.module_record_named(&member.text())
                 .and_then(ModuleRecord::async_cycle_root)
                 .is_some_and(|root| root == &dependency_root)
         })?;
         let cycle = active.members()[start..].to_vec();
         let extends_component = cycle.iter().any(|member| {
-            let key = javascript_cache_key(&member.text());
-            self.realm
-                .promise
-                .modules
-                .get(&key)
+            self.module_record_named(&member.text())
                 .and_then(ModuleRecord::async_cycle_root)
                 .is_none_or(|root| root != &dependency_root)
         });
@@ -157,11 +144,7 @@ impl Vm {
         let previous_roots = cycle
             .iter()
             .filter_map(|member| {
-                let key = javascript_cache_key(&member.text());
-                self.realm
-                    .promise
-                    .modules
-                    .get(&key)
+                self.module_record_named(&member.text())
                     .and_then(ModuleRecord::async_cycle_root)
                     .cloned()
             })
@@ -462,13 +445,9 @@ impl Vm {
         module: &ModuleSource,
         dependency: &ModuleSource,
     ) -> bool {
-        let dependency_key = javascript_cache_key(&dependency.name);
         let module_identity = crate::module_identity::normalize(std::path::Path::new(&module.name));
         let dependency_state = self
-            .realm
-            .promise
-            .modules
-            .get(&dependency_key)
+            .module_record_named(&dependency.name)
             .map(|record| (record.phase(), record.async_cycle_root().cloned()));
         let Some((phase, cycle_root)) = dependency_state else {
             return false;
@@ -484,12 +463,7 @@ impl Vm {
         let cycle_root_phase = cycle_root
             .as_ref()
             .filter(|root| **root != module_identity)
-            .and_then(|root| {
-                self.realm
-                    .promise
-                    .modules
-                    .get(&javascript_cache_key(&root.text()))
-            })
+            .and_then(|root| self.module_record_named(&root.text()))
             .map(ModuleRecord::phase);
         matches!(
             cycle_root_phase,

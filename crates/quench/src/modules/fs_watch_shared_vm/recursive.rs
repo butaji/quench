@@ -134,25 +134,7 @@ pub(crate) fn initialize(
 /// watcher's constructor does.
 fn saved_options(context: &mut NativeContext<'_>, options: RootId) -> Result<RootId, RootedError> {
     let saved = context.object_rooted()?;
-    for name in [
-        "persistent",
-        "recursive",
-        "signal",
-        "encoding",
-        "ignore",
-        "throwIfNoEntry",
-    ] {
-        let value = get(context, options, name)?;
-        {
-            let member_key = context.string_rooted(name);
-            define_data(
-                context,
-                saved,
-                &[(Key::Rooted(member_key), value)],
-                Attrs::ENUMERABLE,
-            )?;
-        }
-    }
+    copy_watch_options(context, options, saved)?;
     for name in ["recursive", "persistent"] {
         let value = get(context, saved, name)?;
         boolean_option(context, value, &format!("options.{name}"), true)?;
@@ -172,6 +154,31 @@ fn saved_options(context: &mut NativeContext<'_>, options: RootId) -> Result<Roo
     }
     validate_encoding_option(context, saved)?;
     Ok(saved)
+}
+
+fn copy_watch_options(
+    context: &mut NativeContext<'_>,
+    options: RootId,
+    saved: RootId,
+) -> Result<(), RootedError> {
+    for name in [
+        "persistent",
+        "recursive",
+        "signal",
+        "encoding",
+        "ignore",
+        "throwIfNoEntry",
+    ] {
+        let value = get(context, options, name)?;
+        let member_key = context.string_rooted(name);
+        define_data(
+            context,
+            saved,
+            &[(Key::Rooted(member_key), value)],
+            Attrs::ENUMERABLE,
+        )?;
+    }
+    Ok(())
 }
 
 fn validate_encoding_option(

@@ -75,7 +75,27 @@ pub(super) fn deep_equality(
 ) -> Result<(), RootedError> {
     let (actual, expected) = comparison_operands(c, args)?;
     let message = arg(c, args, MESSAGE_ARG);
-    let mode = match call.assertion {
+    let mode = deep_comparison_mode(&call.assertion);
+    let expect_equal = matches!(
+        call.assertion,
+        Assertion::DeepEqual | Assertion::DeepStrictEqual | Assertion::PartialDeepStrictEqual
+    );
+    if comparisons::deep_equal(c, actual, expected, mode)? != expect_equal {
+        return Err(fail_with(
+            c,
+            actual,
+            expected,
+            call.assertion.name(),
+            message,
+            call,
+        )?);
+    }
+    Ok(())
+}
+
+/// The comparison strictness a deep assertion applies to its operands.
+fn deep_comparison_mode(assertion: &Assertion) -> Mode {
+    match assertion {
         Assertion::DeepStrictEqual | Assertion::NotDeepStrictEqual => Mode::Strict,
         Assertion::PartialDeepStrictEqual => Mode::Partial,
         Assertion::Ok
@@ -94,22 +114,7 @@ pub(super) fn deep_equality(
         | Assertion::DoesNotReject
         | Assertion::IfError
         | Assertion::Strict => Mode::Loose,
-    };
-    let expect_equal = matches!(
-        call.assertion,
-        Assertion::DeepEqual | Assertion::DeepStrictEqual | Assertion::PartialDeepStrictEqual
-    );
-    if comparisons::deep_equal(c, actual, expected, mode)? != expect_equal {
-        return Err(fail_with(
-            c,
-            actual,
-            expected,
-            call.assertion.name(),
-            message,
-            call,
-        )?);
     }
-    Ok(())
 }
 
 /// `match`/`doesNotMatch(string, regexp, message)`.

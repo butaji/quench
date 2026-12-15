@@ -143,6 +143,9 @@ struct Definer<'m, 'b, 'f> {
     catches: Vec<(Handler, ir::Block)>,
 }
 
+/// The ordinary successors of an instruction: a jump has one, a branch two.
+const SUCCESSOR_SLOTS: usize = 2;
+
 /// The function `index` as a Cranelift function, defined by its rows.
 pub(super) fn define(
     module: &Unit<'_>,
@@ -158,10 +161,7 @@ pub(super) fn define(
     let source = source_of(module, index)?;
     let (program, local) = module.set.function(source);
     let code: Vec<_> = module.set.instructions(source);
-    let mut blocks = vec![None; code.len() + 1];
-    for pc in reached(module, index, |proofs| proofs.leaders(index))? {
-        blocks[pc] = Some(builder.create_block());
-    }
+    let blocks = leader_blocks(module, index, &mut builder, code.len() + 1)?;
     let vars = signature.reps.iter().map(|&reps| homes::declare(&mut builder, reps)).collect();
     let catches = catch::catch_blocks(&mut builder, &module.set.record(source).handlers);
     let mut definer = Definer {
@@ -185,6 +185,21 @@ pub(super) fn define(
     builder.seal_all_blocks();
     builder.finalize(module.image.frontend);
     Ok(function)
+}
+
+/// The block that each leader of the function starts, `None` at the other pcs; `len` counts the
+/// pcs, the one past the last instruction included.
+fn leader_blocks(
+    module: &Unit<'_>,
+    index: u32,
+    builder: &mut Builder<'_>,
+    len: usize,
+) -> Result<Vec<Option<ir::Block>>, Refused> {
+    let mut blocks = vec![None; len];
+    for pc in reached(module, index, |proofs| proofs.leaders(index))? {
+        blocks[pc] = Some(builder.create_block());
+    }
+    Ok(blocks)
 }
 
 impl Definer<'_, '_, '_> {
@@ -294,8 +309,8 @@ impl<'f> Definer<'_, '_, 'f> {
 
     /// The blocks of `instruction`'s ordinary successors at `pc`, in `instruction_successors` order, for the row to
     /// realize its jump or branch on (`ClosedPlans::successors`); a successor with no block is `None`.
-    fn successors(&self, pc: usize, instruction: WideInstruction) -> [Option<ir::Block>; 2] {
-        let mut successors = [None; 2];
+    fn successors(&self, pc: usize, instruction: WideInstruction) -> [Option<ir::Block>; SUCCESSOR_SLOTS] {
+        let mut successors = [None; SUCCESSOR_SLOTS];
         for (slot, next) in successors.iter_mut().zip(instruction_successors(pc, instruction)) {
             *slot = self.blocks.get(next).copied().flatten();
         }

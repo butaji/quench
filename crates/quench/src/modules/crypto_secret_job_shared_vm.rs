@@ -3,7 +3,7 @@ use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use super::crypto_secret_material::Material;
 use crate::modules::js::weak_position;
-use crate::modules::js::{Context, first_args, get, node_state};
+use crate::modules::js::{Context, first_args, get, memo, node_state};
 use quench_runtime::{HostWeakRoot, RootId, RootedError};
 use std::sync::mpsc::Receiver;
 
@@ -237,13 +237,7 @@ fn uint(c: &mut Context<'_>, arg: RootId) -> Result<u32, RootedError> {
 /// The jobs' shared API, built by the first job or binding that needs it (`crypto.pbkdf2` runs a
 /// job before any code asks for the binding).
 fn api(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    let cached = node_state(c)
-        .borrow()
-        .apis
-        .builtin_cache
-        .get(CACHE)
-        .copied();
-    cached.map_or_else(|| install::install_api(c), Ok)
+    memo(c, CACHE, install::install_api)
 }
 pub(crate) fn executor(
     c: &mut Context<'_>,

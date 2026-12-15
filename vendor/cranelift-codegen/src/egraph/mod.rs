@@ -802,17 +802,6 @@ impl<'a> EgraphPass<'a> {
         let cfg_maybe_changed = self.remove_pure_and_optimize();
 
         trace!("egraph built:\n{}\n", self.func.display());
-        if cfg!(feature = "trace-log") {
-            for (value, def) in self.func.dfg.values_and_defs() {
-                trace!(" -> {} = {:?}", value, def);
-                match def {
-                    ValueDef::Result(i, 0) => {
-                        trace!("  -> {} = {:?}", i, self.func.dfg.insts[i]);
-                    }
-                    _ => {}
-                }
-            }
-        }
 
         // Branch simplification could have mutated the CFG and made some blocks
         // unreachable; recompute the CFG, find which blocks are still

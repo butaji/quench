@@ -391,53 +391,30 @@ pub(crate) fn writer_close(c: &mut Context<'_>, writer: RootId) -> Outcome {
 }
 
 /// The close and abort reactions: they settle the in-flight close and the pending abort.
-pub(super) fn stream_reaction(c: &mut Context<'_>, args: &[RootId], member: Member) -> Outcome {
+pub(super) fn stream_reaction(
+    c: &mut Context<'_>,
+    args: &[RootId],
+    member: StreamReactionMember,
+) -> Outcome {
     match member {
-        Member::CloseFulfilled => {
+        StreamReactionMember::CloseFulfilled => {
             let [stream] = captured(c)?;
             finish_in_flight_close(c, stream)?;
             Ok(c.undefined())
         }
-        Member::CloseRejected => {
+        StreamReactionMember::CloseRejected => {
             let [stream] = captured(c)?;
             let error = arg(c, args, 0);
             finish_in_flight_close_with_error(c, stream, error)?;
             Ok(c.undefined())
         }
-        Member::AbortFulfilled => {
+        StreamReactionMember::AbortFulfilled => {
             let [stream, promise] = captured(c)?;
             settle_undefined(c, promise)?;
             reject_close_and_closed(c, stream)?;
             Ok(c.undefined())
         }
-        Member::Construct
-        | Member::Locked
-        | Member::Abort
-        | Member::Close
-        | Member::GetWriter
-        | Member::Inspect
-        | Member::IsErrored
-        | Member::IsWritable
-        | Member::WriterConstruct
-        | Member::WriterClosed
-        | Member::WriterDesiredSize
-        | Member::WriterReady
-        | Member::WriterAbort
-        | Member::WriterClose
-        | Member::WriterReleaseLock
-        | Member::WriterWrite
-        | Member::WriterInspect
-        | Member::ControllerConstruct
-        | Member::ControllerSignal
-        | Member::ControllerError
-        | Member::ControllerInspect
-        | Member::ErrorFunction
-        | Member::Nop
-        | Member::StartFulfilled
-        | Member::StartRejected
-        | Member::WriteFulfilled
-        | Member::WriteRejected
-        | Member::AbortRejected => {
+        StreamReactionMember::AbortRejected => {
             let [stream, promise] = captured(c)?;
             let error = arg(c, args, 0);
             fail(c, promise, error)?;

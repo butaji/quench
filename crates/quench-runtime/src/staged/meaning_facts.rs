@@ -44,23 +44,6 @@ pub fn is_to_numeric_operation<W, P>(operation: Option<&Operation<W, P>>) -> boo
     operation.is_some_and(|op| matches!(op, Operation::Number(NumberOperation::ToNumeric(_))))
 }
 
-/// Whether the decoded `operation` throws its operand (`Throw`).
-pub fn is_throw_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
-    operation.is_some_and(|op| matches!(op, Operation::Throw { .. }))
-}
-
-/// Whether the decoded `operation` suspends its activation on an `await`.
-pub fn is_await_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
-    operation.is_some_and(|op| {
-        matches!(op, Operation::Suspend { kind: super::Suspension::Await, .. })
-    })
-}
-
-/// Whether the decoded `operation` drops a loop's iterator cleanup entry (`IteratorCleanupPop`).
-pub fn is_iterator_cleanup_pop_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
-    operation.is_some_and(|op| matches!(op, Operation::IteratorCleanupPop))
-}
-
 /// Whether the decoded `operation` checks a register is not `null` or `undefined` (`RequireObjectCoercible`).
 pub fn is_require_object_coercible_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
     operation.is_some_and(|op| matches!(op, Operation::RequireObjectCoercible { .. }))
@@ -196,7 +179,7 @@ pub enum FrameEffect {
     GeneralLoop,
 }
 
-/// The frame effect category of `operation`.
+/// The frame effect category of `operation`: a register row, a frame row, else a general loop row.
 pub fn frame_effect<W, P>(operation: &Operation<W, P>) -> FrameEffect {
     match operation {
         Operation::Move { .. }
@@ -225,37 +208,7 @@ pub fn frame_effect<W, P>(operation: &Operation<W, P>) -> FrameEffect {
             kind: crate::staged::Suspension::Await | crate::staged::Suspension::Yield { .. },
             ..
         } => FrameEffect::FrameRow,
-        Operation::InitializeLocal { .. } | Operation::LoadThis { .. } |
-        Operation::LoadCallee { .. } | Operation::RequireObjectCoercible { .. } |
-        Operation::RequireIteratorResult { .. } | Operation::LogicalNot { .. } |
-        Operation::TypeofIndex { .. } | Operation::TypeofTest { .. } |
-        Operation::TypeofString { .. } | Operation::IndexWrite { .. } |
-        Operation::AddSite { .. } | Operation::InstanceOf { .. } |
-        Operation::DirectArray { .. } | Operation::ArrayLength { .. } |
-        Operation::TypedLength { .. } | Operation::ArrayAppend { .. } |
-        Operation::Allocate { .. } | Operation::SuperConstArrayObject2 { .. } |
-        Operation::DefineElement { .. } | Operation::Safepoint { .. } |
-        Operation::GuardIdentity { .. } | Operation::GuardRealm { .. } |
-        Operation::GuardDeclared { .. } | Operation::GuardPrototype { .. } |
-        Operation::GuardShape { .. } | Operation::GuardStores { .. } |
-        Operation::BackEdge { .. } | Operation::IndexSetHelper { .. } | Operation::Unary { .. } |
-        Operation::PropertyKey { .. } | Operation::Equality { .. } | Operation::Binary { .. } |
-        Operation::LoadEnvLocal { .. } | Operation::StoreEnvLocal { .. } |
-        Operation::ArgumentsLength { .. } | Operation::ArgumentGet { .. } |
-        Operation::CloneEnv { .. } | Operation::SetFunctionName { .. } |
-        Operation::GlobalWrite { .. } | Operation::GlobalLexicalLoad { .. } |
-        Operation::GlobalLexicalStore { .. } | Operation::Protocol { .. } |
-        Operation::ForInNext { .. } | Operation::EnumeratedGet { .. } |
-        Operation::FieldStoreMiss { .. } | Operation::IteratorCleanupPush { .. } |
-        Operation::IteratorCleanupPop | Operation::StringCaseIndex { .. } |
-        Operation::Suspend { .. } | Operation::Nop | Operation::StoreField { .. } |
-        Operation::FieldGetHost { .. } | Operation::FieldAdd { .. } | Operation::Delete { .. } |
-        Operation::IndexGetHost { .. } | Operation::Call { .. } | Operation::SpreadCall { .. } |
-        Operation::SuperCall { .. } | Operation::ElementReadOperand { .. } |
-        Operation::IncDecLocal { .. } | Operation::WasmFloat { .. } | Operation::WasmInt { .. } |
-        Operation::WasmJump { .. } | Operation::BranchTable { .. } | Operation::WasmState { .. } |
-        Operation::WasmAccess { .. } | Operation::WasmVector { .. } | Operation::Prologue { .. } |
-        Operation::BodyEntry { .. } => FrameEffect::GeneralLoop,
+        _ => FrameEffect::GeneralLoop,
     }
 }
 

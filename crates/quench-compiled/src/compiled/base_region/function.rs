@@ -282,6 +282,23 @@ unsafe fn build(
 ) -> Result<Body, Refusal> {
     let started = quench_runtime::clock::host_instant();
     // SAFETY: the caller's contract.
+    let built = unsafe { stitch(region, spec, (ending, views), callees, helpers) };
+    tally_built(&built, region, ending, started);
+    built
+}
+
+/// The sites and assembly of `region`'s stitch, timed and tallied by [`build`].
+///
+/// # Safety
+/// As `build_body`.
+unsafe fn stitch(
+    region: &LoopRegion,
+    spec: &BodySpec,
+    (ending, views): (Ending, Views),
+    callees: &Callees,
+    helpers: LaneHelpers,
+) -> Result<Body, Refusal> {
+    // SAFETY: the caller's contract.
     let targets = unsafe { callees.targets() };
     let function = spec.known.program.function(spec.function as usize);
     // The prototypes and declared languages the entry may seed and the rows may fold on: only those the caller's key guarantees.
@@ -307,9 +324,7 @@ unsafe fn build(
         ending,
         views,
     };
-    let built = assemble(region, spec, sites, helpers).map(|body| with_native_holders(body, callees));
-    tally_built(&built, region, ending, started);
-    built
+    assemble(region, spec, sites, helpers).map(|body| with_native_holders(body, callees))
 }
 
 /// The first register past `function`'s own (`registers`) that the code's rows may write: an inlined

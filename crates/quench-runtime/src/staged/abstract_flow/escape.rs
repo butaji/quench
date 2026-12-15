@@ -4,6 +4,9 @@
 use super::*;
 use quench_facts::thrown::{Caught, Thrown};
 use crate::staged::thrown::raised;
+use crate::bitset::BitSet;
+use crate::bytecode::ControlEdge;
+use crate::compile::aot_facts::Blocks;
 
 impl Flow<'_> {
     /// Joins what the call at `pc` throws out of this block: what its callee throws out of itself, or the host edge's
@@ -68,7 +71,7 @@ impl Flow<'_> {
     /// Joins `thrown`, of the kinds `kinds`, into what this function throws out of itself, unless a handler of `block`
     /// catches it, in which case it joins what the block's handlers bind (`Flow::caught`, `Flow::caught_kinds`).
     fn escape_kinds(&mut self, block: usize, thrown: Slot, kinds: Caught) {
-        if self.handled[block] {
+        if self.handled.contains(block) {
             if self.owner().is_none() {
                 self.stage.get_mut().release([thrown]);
             }
@@ -104,4 +107,21 @@ impl Flow<'_> {
         }
         targets
     }
+}
+
+/// The per-block escape tables of a function: which blocks have a handler edge, and empty slots
+/// for what each block's handlers bind and the kinds of what reaches them.
+pub(super) fn escape_tables(blocks: &Blocks) -> (BitSet, Vec<Slot>, Vec<Caught>) {
+    let count = blocks.ranges.len();
+    let handled = BitSet::from_fn(count, |block| {
+        blocks.targets[block]
+            .iter()
+            .zip(&blocks.kinds[block])
+            .any(|(_, kind)| *kind == ControlEdge::Handler)
+    });
+    (
+        handled,
+        vec![Slot::UNSET; count],
+        vec![Caught::NONE; count],
+    )
 }

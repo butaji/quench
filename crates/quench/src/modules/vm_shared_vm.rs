@@ -42,7 +42,7 @@ mod constant {
 }
 
 fn constants(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    crate::host::shared_vm::commonjs::cached_native_binding(c, "\0builtin:vm-constants", |c| {
+    crate::modules::js::memo(c, "\0builtin:vm-constants", |c| {
         let constants = c.null_object_rooted()?;
         for (name, description) in [
             constant::USE_MAIN_CONTEXT_DEFAULT_LOADER,

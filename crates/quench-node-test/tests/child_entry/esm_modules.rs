@@ -15,27 +15,7 @@ fn builtin_esm_exports_keep_node_snapshots_of_lazy_members() {
     for (name, source, expected) in builtin_esm_cases() {
         let entry = directory.path().join(format!("{name}.mjs"));
         std::fs::write(&entry, source).unwrap();
-        for executable in ["node", env!("CARGO_BIN_EXE_run-parallel")] {
-            let mut command = Command::new(executable);
-            command.arg(&entry);
-            if executable != "node" {
-                command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-            }
-            let result =
-                quench_node_test::case_process::observe_command(command, Duration::from_secs(10))
-                    .unwrap();
-            assert_eq!(
-                result.exit_code,
-                Some(0),
-                "{name} {executable}: {}",
-                String::from_utf8_lossy(&result.stderr)
-            );
-            assert_eq!(
-                String::from_utf8_lossy(&result.stdout),
-                expected,
-                "{name} {executable}"
-            );
-        }
+        assert_entry_prints(&entry, Duration::from_secs(10), expected.as_bytes());
     }
 }
 
@@ -109,27 +89,11 @@ fn imported_strict_terminal_calls_preserve_local_exception_handlers() {
         IMPORTED_STRICT_TERMINAL_CALLS_PRESERVE_LOCAL_EXCEPTION_HANDLERS_SOURCE_2,
     )
     .unwrap();
-    for executable in ["node", env!("CARGO_BIN_EXE_run-parallel")] {
-        let mut command = Command::new(executable);
-        command.arg(&entry);
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-        }
-        let result =
-            quench_node_test::case_process::observe_command(command, Duration::from_secs(15))
-                .unwrap();
-        assert_eq!(
-            result.exit_code,
-            Some(0),
-            "{}",
-            String::from_utf8_lossy(&result.stderr)
-        );
-        assert_eq!(
-            result.stdout,
-            b"[\"marker\",\"marker\",null,42,[\"finally\"]]\n"
-        );
-        assert!(result.stderr.is_empty());
-    }
+    assert_entry_prints(
+        &entry,
+        Duration::from_secs(15),
+        b"[\"marker\",\"marker\",null,42,[\"finally\"]]\n",
+    );
 }
 
 #[test]
@@ -141,24 +105,7 @@ fn cyclic_esm_instantiates_live_bindings_before_running_dependencies() {
         let entry = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
             "../../tests/npm-top300/regressions/{fixture}/entry.mjs"
         ));
-        for executable in ["node", env!("CARGO_BIN_EXE_run-parallel")] {
-            let mut command = Command::new(executable);
-            command.arg(&entry);
-            if executable != "node" {
-                command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-            }
-            let result =
-                quench_node_test::case_process::observe_command(command, Duration::from_secs(15))
-                    .unwrap();
-            assert_eq!(
-                result.exit_code,
-                Some(0),
-                "{}",
-                String::from_utf8_lossy(&result.stderr)
-            );
-            assert_eq!(result.stdout, expected.as_bytes());
-            assert!(result.stderr.is_empty());
-        }
+        assert_entry_prints(&entry, Duration::from_secs(15), expected.as_bytes());
     }
 }
 
@@ -178,27 +125,11 @@ console.log(null,undefined);
 "#,
     )
     .unwrap();
-    for executable in ["node", env!("CARGO_BIN_EXE_run-parallel")] {
-        let mut command = Command::new(executable);
-        command.arg(&entry);
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-        }
-        let result =
-            quench_node_test::case_process::observe_command(command, Duration::from_secs(15))
-                .unwrap();
-        assert_eq!(
-            result.exit_code,
-            Some(0),
-            "{}",
-            String::from_utf8_lossy(&result.stderr)
-        );
-        assert_eq!(
-            result.stdout,
-            b"null undefined 42\nanswer:42:{\"value\":null}\nnull undefined\n"
-        );
-        assert!(result.stderr.is_empty());
-    }
+    assert_entry_prints(
+        &entry,
+        Duration::from_secs(15),
+        b"null undefined 42\nanswer:42:{\"value\":null}\nnull undefined\n",
+    );
 }
 
 #[test]
@@ -331,11 +262,8 @@ fn check_wasm_entry(
     warning: &str,
 ) {
     for executable in ["node", env!("CARGO_BIN_EXE_run-parallel")] {
-        let mut command = Command::new(executable);
+        let mut command = runner_command(executable);
         command.arg(directory.path().join(entry));
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-        }
         let result =
             quench_node_test::case_process::observe_command(command, Duration::from_secs(10))
                 .unwrap();

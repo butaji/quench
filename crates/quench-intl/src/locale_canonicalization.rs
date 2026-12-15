@@ -229,7 +229,8 @@ fn is_script_shape(part: &str) -> bool {
     is_alpha_of_length(part, SCRIPT_LENGTH)
 }
 
-fn is_region_shape(part: &str) -> bool {
+/// Whether `part` has a region's shape: two ASCII letters, or three ASCII digits.
+pub fn is_region_shape(part: &str) -> bool {
     is_alpha_of_length(part, REGION_ALPHA_LENGTH)
         || (part.len() == REGION_DIGIT_LENGTH && part.chars().all(|c| c.is_ascii_digit()))
 }

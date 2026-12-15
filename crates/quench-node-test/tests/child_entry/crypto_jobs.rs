@@ -38,10 +38,9 @@ const o={data:1};Object.defineProperties(o,{get:{get(){throw Error('getter invok
 for(const object of [a,o,new Uint8Array(3),Object.create(null)])for(const flags of [0,1,2,3,4,8,16,17,31])console.log(JSON.stringify([flags,u.getOwnNonIndexProperties(object,flags).map(k=>typeof k==='symbol'?String(k):k)]));
 for(const flags of [0,1,2,3,4,8,16,17,31]){const trace=[];const p=new Proxy({a:1},{ownKeys(){trace.push('keys');return ['a','ghost','0']},getOwnPropertyDescriptor(t,k){trace.push('desc:'+k);return Object.getOwnPropertyDescriptor(t,k)}});console.log(JSON.stringify([flags,u.getOwnNonIndexProperties(p,flags),trace]));}
 "#;
-    let observations = compare_node_command(
-        |command| {
-            command.args(["--no-warnings", "--expose-internals", "-e", SOURCE]);
-        },
+    let observations = compare_node_source_within(
+        SOURCE,
+        &["--no-warnings", "--expose-internals"],
         Duration::from_secs(10),
     );
     for observation in &observations {

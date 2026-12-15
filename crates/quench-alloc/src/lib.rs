@@ -30,20 +30,18 @@
 mod dump;
 mod fixed_space;
 mod fixed_thread;
-pub use dump::{DUMP_BASE, align_dump_phase, begin_dump, end_dump, freed_granules, owns_dump};
-pub use fixed_thread::{STACK_BASE as FIXED_STACK_BASE, run_fixed as run_on_fixed_stack};
+pub use dump::{DUMP_BASE, align_dump_phase, begin_dump, end_dump, owns_dump};
+pub use fixed_thread::run_fixed as run_on_fixed_stack;
 mod large;
 mod release;
 mod scratch;
-pub use fixed_space::{
-    fixed_layout_held, fixed_space_next, fixed_space_range, map_anonymous, resume_fixed_space,
-};
+pub use fixed_space::map_anonymous;
 pub use scratch::{
-    adopt as adopt_scratch_thread, leave as leave_scratch_thread, release as release_scratch,
+    adopt as adopt_scratch_thread, leave as leave_scratch_thread,
     release_phase as release_scratch_phase,
 };
 use std::alloc::{GlobalAlloc, Layout, System};
-use std::cell::{Cell, UnsafeCell};
+use std::cell::UnsafeCell;
 use std::ptr;
 use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
@@ -392,9 +390,8 @@ unsafe impl GlobalAlloc for QuenchAlloc {
             unsafe { free(block) };
             return;
         }
-        // A dump's block is never freed (`dump`), only noted while dumping.
+        // A dump's block is never freed (`dump`).
         if owns_dump(block) {
-            dump::note_free(block, layout.size());
             return;
         }
         // SAFETY: any other block came from the system allocator.

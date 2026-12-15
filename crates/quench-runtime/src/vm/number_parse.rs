@@ -2,7 +2,7 @@
 //! Text with non-ASCII code units is read with each such unit marked as `NON_ASCII_MARK`, a byte
 //! no numeric grammar accepts, after its ECMAScript whitespace is trimmed.
 
-use super::primitives::is_ecma_whitespace_character;
+use crate::staged::is_ecma_whitespace_char;
 use super::wtf16::Units;
 use crate::units::DECIMAL_RADIX;
 use num_bigint::{BigInt, BigUint};
@@ -266,7 +266,7 @@ pub(super) fn with_ascii_units<R>(units: Units<'_>, parse: impl FnOnce(&[u8]) ->
 /// non-ASCII unit replaced by `NON_ASCII_MARK`.
 fn ascii_or_marked(units: &[u16]) -> Vec<u8> {
     let is_space =
-        |unit: u16| char::from_u32(u32::from(unit)).is_some_and(is_ecma_whitespace_character);
+        |unit: u16| char::from_u32(u32::from(unit)).is_some_and(is_ecma_whitespace_char);
     let start = units
         .iter()
         .position(|unit| !is_space(*unit))

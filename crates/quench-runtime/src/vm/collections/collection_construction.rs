@@ -1,26 +1,19 @@
 //! Map and Set builtins: collection construction.
 
 use super::*;
+use crate::vm::native_family::native_family;
 
-/// A keyed collection constructor: the Map, Set, WeakMap or WeakSet it builds.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum KeyedCtor {
-    Map,
-    Set,
-    WeakMap,
-    WeakSet,
+native_family! {
+    /// A keyed collection constructor: the Map, Set, WeakMap or WeakSet it builds.
+    pub(super) KeyedCtor {
+        Map => Map,
+        Set => Set,
+        WeakMap => WeakMap,
+        WeakSet => WeakSet,
+    }
 }
 
 impl KeyedCtor {
-    pub(super) fn native(self) -> Native {
-        match self {
-            Self::Map => Native::Map,
-            Self::Set => Native::Set,
-            Self::WeakMap => Native::WeakMap,
-            Self::WeakSet => Native::WeakSet,
-        }
-    }
-
     /// The entry shape, adder method name and not-callable message of this constructor.
     fn adder(self) -> (CollectionEntries, &'static str, &'static str) {
         match self {
@@ -49,123 +42,6 @@ impl KeyedCtor {
 }
 
 impl Vm {
-    pub(in crate::vm) fn is_collection_native(native: Native) -> bool {
-        Self::is_keyed_collection_native(native)
-            || Self::is_iterator_protocol_native(native)
-            || Self::is_iterator_step_native(native)
-            || Self::is_weak_collection_native(native)
-    }
-
-    /// The Map and Set constructors and their methods, accessors and iterators.
-    fn is_keyed_collection_native(native: Native) -> bool {
-        matches!(
-            native,
-            Native::Map
-                | Native::Set
-                | Native::MapGet
-                | Native::MapSet
-                | Native::MapHas
-                | Native::MapDelete
-                | Native::MapClear
-                | Native::MapKeys
-                | Native::MapValues
-                | Native::MapEntries
-                | Native::MapForEach
-                | Native::MapGetOrInsert
-                | Native::MapGetOrInsertComputed
-                | Native::MapGroupBy
-                | Native::MapSizeGetter
-                | Native::SetAdd
-                | Native::SetHas
-                | Native::SetDelete
-                | Native::SetClear
-                | Native::SetKeys
-                | Native::SetValues
-                | Native::SetEntries
-                | Native::SetForEach
-                | Native::SetSizeGetter
-                | Native::SetDifference
-                | Native::SetIntersection
-                | Native::SetSymmetricDifference
-                | Native::SetUnion
-                | Native::SetIsDisjointFrom
-                | Native::SetIsSubsetOf
-                | Native::SetIsSupersetOf
-                | Native::SetSpeciesGetter
-        )
-    }
-
-    /// The Iterator constructor, its helpers and the Iterator prototype's accessors.
-    fn is_iterator_protocol_native(native: Native) -> bool {
-        matches!(
-            native,
-            Native::Iterator
-                | Native::IteratorFrom
-                | Native::IteratorDispose
-                | Native::IteratorProtocolNext
-                | Native::IteratorProtocolReturn
-                | Native::IteratorHelperNext
-                | Native::IteratorHelperReturn
-                | Native::IteratorConcat
-                | Native::IteratorZip
-                | Native::IteratorZipKeyed
-                | Native::IteratorMap
-                | Native::IteratorFilter
-                | Native::IteratorTake
-                | Native::IteratorDrop
-                | Native::IteratorFlatMap
-                | Native::IteratorReduce
-                | Native::IteratorToArray
-                | Native::IteratorForEach
-                | Native::IteratorEvery
-                | Native::IteratorFind
-                | Native::IteratorSome
-                | Native::IteratorPrototypeConstructorGetter
-                | Native::IteratorPrototypeConstructorSetter
-                | Native::IteratorPrototypeToStringTagGetter
-                | Native::IteratorPrototypeToStringTagSetter
-        )
-    }
-
-    /// The `next`, `return` and `throw` natives of iterators and generators.
-    fn is_iterator_step_native(native: Native) -> bool {
-        matches!(
-            native,
-            Native::IteratorNext
-                | Native::StringIteratorNext
-                | Native::RegExpStringIteratorNext
-                | Native::ArrayIteratorNext
-                | Native::IteratorClose
-                | Native::IteratorSelf
-                | Native::AsyncIteratorSelf
-                | Native::IteratorReturn
-                | Native::IteratorThrow
-                | Native::GeneratorNext
-                | Native::GeneratorReturn
-                | Native::GeneratorThrow
-                | Native::AsyncGeneratorNext
-                | Native::AsyncGeneratorReturn
-                | Native::AsyncGeneratorThrow
-        )
-    }
-
-    /// The WeakMap, WeakSet and WeakRef natives.
-    fn is_weak_collection_native(native: Native) -> bool {
-        matches!(
-            native,
-            Native::WeakMapGet
-                | Native::WeakMapSet
-                | Native::WeakMapHas
-                | Native::WeakMapDelete
-                | Native::WeakMapGetOrInsert
-                | Native::WeakMapGetOrInsertComputed
-                | Native::WeakSetAdd
-                | Native::WeakSetHas
-                | Native::WeakSetDelete
-                | Native::WeakRefDeref
-        )
-    }
-
     /// AddEntriesFromIterable invokes arbitrary getters, iterators and adders.
     /// Every value retained across those callbacks belongs to a bounded root
     /// scope, including an abrupt completion while IteratorClose runs.
@@ -190,7 +66,7 @@ impl Vm {
             if !vm.is_function(adder) {
                 return Err(vm.type_error(p, error.into()));
             }
-            if vm.add_intact_entries(ctor.native(), collection, adder, iterable) {
+            if vm.add_intact_entries(ctor.into(), collection, adder, iterable) {
                 return Ok(collection);
             }
             vm.with_call_roots([adder], |vm| {
@@ -277,9 +153,8 @@ impl Vm {
         args: &[Value],
         new_target: Value,
     ) -> Result<Value, JsError> {
-        let ctor = match native {
-            Native::Map => KeyedCtor::Map,
-            Native::Set => KeyedCtor::Set,
+        let ctor = match KeyedCtor::of(native) {
+            Some(ctor @ (KeyedCtor::Map | KeyedCtor::Set)) => ctor,
             _ => return Err(JsError("invalid collection constructor".into())),
         };
         let prototype = self.prototype_from_new_target(p, new_target, |vm, p, realm| {

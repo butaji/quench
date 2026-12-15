@@ -71,7 +71,9 @@ mod transfer;
 mod vectored;
 #[path = "ops/writing.rs"]
 mod writing;
+mod family;
 
+use family::{DescriptorOp, Family, MetadataOp, PathOp, PermissionOp, TransferOp, TreeOp};
 pub(crate) use descriptors::close_descriptor;
 pub(crate) use directory::{join_shown, list_directory, make_directories};
 pub(crate) use file::{abortable, file_argument, read_opened, read_value, write_whole};
@@ -192,92 +194,6 @@ fn pad_arguments(c: &mut Context<'_>, given: &[RootId]) -> Vec<RootId> {
     padded
 }
 
-/// The permission operations.
-#[derive(Clone, Copy)]
-enum PermissionOp {
-    Access,
-    Exists,
-    Chmod,
-    Fchmod,
-    Lchmod,
-    Chown,
-    Lchown,
-    Fchown,
-}
-
-/// The metadata operations.
-#[derive(Clone, Copy)]
-enum MetadataOp {
-    Utimes,
-    Lutimes,
-    Futimes,
-    Stat,
-    Lstat,
-    Fstat,
-    Statfs,
-}
-
-/// The tree operations.
-#[derive(Clone, Copy)]
-enum TreeOp {
-    Readdir,
-    Mkdir,
-    Rmdir,
-    Rm,
-    Mkdtemp,
-    MkdtempDisposable,
-    Opendir,
-    Glob,
-}
-
-/// The path operations.
-#[derive(Clone, Copy)]
-enum PathOp {
-    CopyFile,
-    Cp,
-    Symlink,
-    Link,
-    Rename,
-    Unlink,
-    Readlink,
-    Realpath,
-    RealpathNative,
-}
-
-/// The descriptor operations.
-#[derive(Clone, Copy)]
-enum DescriptorOp {
-    Truncate,
-    Ftruncate,
-    Open,
-    Close,
-    Fsync,
-    Fdatasync,
-}
-
-/// The transfer operations.
-#[derive(Clone, Copy)]
-enum TransferOp {
-    Read,
-    Write,
-    Readv,
-    Writev,
-    ReadFile,
-    WriteFile,
-    AppendFile,
-}
-
-/// The family that answers an operation, with the operation as its family sees it.
-#[derive(Clone, Copy)]
-enum Family {
-    Permission(PermissionOp),
-    Metadata(MetadataOp),
-    Tree(TreeOp),
-    Path(PathOp),
-    Descriptor(DescriptorOp),
-    Transfer(TransferOp),
-}
-
 impl Op {
     pub(crate) const ALL: [Self; 45] = [
         Self::Access,
@@ -362,57 +278,6 @@ impl Op {
         }
     }
 
-    /// The family that answers each operation, and the operation within it.
-    fn family(self) -> Family {
-        match self {
-            Self::Access => Family::Permission(PermissionOp::Access),
-            Self::Exists => Family::Permission(PermissionOp::Exists),
-            Self::Chmod => Family::Permission(PermissionOp::Chmod),
-            Self::Fchmod => Family::Permission(PermissionOp::Fchmod),
-            Self::Lchmod => Family::Permission(PermissionOp::Lchmod),
-            Self::Chown => Family::Permission(PermissionOp::Chown),
-            Self::Lchown => Family::Permission(PermissionOp::Lchown),
-            Self::Fchown => Family::Permission(PermissionOp::Fchown),
-            Self::Utimes => Family::Metadata(MetadataOp::Utimes),
-            Self::Lutimes => Family::Metadata(MetadataOp::Lutimes),
-            Self::Futimes => Family::Metadata(MetadataOp::Futimes),
-            Self::Stat => Family::Metadata(MetadataOp::Stat),
-            Self::Lstat => Family::Metadata(MetadataOp::Lstat),
-            Self::Fstat => Family::Metadata(MetadataOp::Fstat),
-            Self::Statfs => Family::Metadata(MetadataOp::Statfs),
-            Self::Readdir => Family::Tree(TreeOp::Readdir),
-            Self::Mkdir => Family::Tree(TreeOp::Mkdir),
-            Self::Rmdir => Family::Tree(TreeOp::Rmdir),
-            Self::Rm => Family::Tree(TreeOp::Rm),
-            Self::Mkdtemp => Family::Tree(TreeOp::Mkdtemp),
-            Self::MkdtempDisposable => Family::Tree(TreeOp::MkdtempDisposable),
-            Self::Opendir => Family::Tree(TreeOp::Opendir),
-            Self::Glob => Family::Tree(TreeOp::Glob),
-            Self::CopyFile => Family::Path(PathOp::CopyFile),
-            Self::Cp => Family::Path(PathOp::Cp),
-            Self::Symlink => Family::Path(PathOp::Symlink),
-            Self::Link => Family::Path(PathOp::Link),
-            Self::Rename => Family::Path(PathOp::Rename),
-            Self::Unlink => Family::Path(PathOp::Unlink),
-            Self::Readlink => Family::Path(PathOp::Readlink),
-            Self::Realpath => Family::Path(PathOp::Realpath),
-            Self::RealpathNative => Family::Path(PathOp::RealpathNative),
-            Self::Truncate => Family::Descriptor(DescriptorOp::Truncate),
-            Self::Ftruncate => Family::Descriptor(DescriptorOp::Ftruncate),
-            Self::Open => Family::Descriptor(DescriptorOp::Open),
-            Self::Close => Family::Descriptor(DescriptorOp::Close),
-            Self::Fsync => Family::Descriptor(DescriptorOp::Fsync),
-            Self::Fdatasync => Family::Descriptor(DescriptorOp::Fdatasync),
-            Self::Read => Family::Transfer(TransferOp::Read),
-            Self::Write => Family::Transfer(TransferOp::Write),
-            Self::Readv => Family::Transfer(TransferOp::Readv),
-            Self::Writev => Family::Transfer(TransferOp::Writev),
-            Self::ReadFile => Family::Transfer(TransferOp::ReadFile),
-            Self::WriteFile => Family::Transfer(TransferOp::WriteFile),
-            Self::AppendFile => Family::Transfer(TransferOp::AppendFile),
-        }
-    }
-
     /// Permissions and existence: `access`, `chmod` and `chown` in their path, descriptor and
     /// callback forms.
     fn permission_call(c: &mut Context<'_>, op: PermissionOp, args: &[RootId], flavor: Flavor) -> Call {
@@ -466,8 +331,8 @@ impl Op {
             PathOp::CopyFile => links::copy_file(c, args),
             PathOp::Cp => super::copy::cp(c, args, flavor == Flavor::Sync),
             PathOp::Symlink => links::symlink(c, args),
-            PathOp::Link => links::link(c, args, Op::Link),
-            PathOp::Rename => links::link(c, args, Op::Rename),
+            PathOp::Link => links::link(c, args),
+            PathOp::Rename => links::rename(c, args),
             PathOp::Unlink => links::unlink(c, args),
             PathOp::Readlink => links::readlink(c, args),
             PathOp::Realpath => links::realpath(c, args, false),

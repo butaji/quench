@@ -215,27 +215,21 @@ fn cached_field_reads_follow_in_place_writes() {
       receiver.value = 2;
       print(readValue(receiver));
     "#;
-    for (mode, compile) in [
-        ("specialized", Engine::specialize as fn(&str, &str) -> _),
-        ("unspecialized", Engine::specialize_unspecialized),
-    ] {
-        let output = Rc::new(RefCell::new(Vec::new()));
-        let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-        let program = compile(source, "field-cache-write.js").unwrap();
-        program.compile_released();
-        vm.execute(&program).unwrap();
-        assert_eq!(output.borrow().as_slice(), ["1", "1", "2"], "{mode}");
-
-        if vm.specialized {
+    assert_output_in_both_modes(
+        source,
+        "field-cache-write.js",
+        released,
+        &["1", "1", "2"],
+        |vm, program| {
             let value = vm.intern_atom("value");
             assert!(
-                field_cache_entries(&vm, &program, value)
+                field_cache_entries(vm, program, value)
                     .iter()
                     .any(|entry| entry.receiver != NO_FIELD_RECEIVER),
                 "specialized field read should populate its cache"
             );
-        }
-    }
+        },
+    );
 }
 
 const SITES: usize = 64;

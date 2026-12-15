@@ -21,12 +21,7 @@ for(const mode of ['before','after','ref']) {
 const server=net.createServer();assert.strictEqual(server._handle,null);assert.strictEqual(server._unref,false);assert.strictEqual(server.unref(),server);assert.strictEqual(server._unref,true);
 server.listen(0,()=>{const handle=server._handle;assert.strictEqual(handle.hasRef(),false);assert.strictEqual(server.ref(),server);assert.strictEqual(handle.hasRef(),true);server.close(()=>{assert.strictEqual(server._handle,null);assert.strictEqual(handle.hasRef(),true);setTimeout(()=>{assert.strictEqual(handle.hasRef(),undefined);console.log(JSON.stringify(result))},10)});assert.strictEqual(handle.hasRef(),true);assert.strictEqual(server._handle,null);});
 "#;
-    compare_node_command(
-        |command| {
-            command.args(["-e", SOURCE]);
-        },
-        Duration::from_secs(15),
-    );
+    compare_node_source_within(SOURCE, &[], Duration::from_secs(15));
 }
 
 #[test]
@@ -46,12 +41,7 @@ for(const value of [undefined,null,{},[],function connection(){}]) {
 }
 console.log(JSON.stringify(result));
 "#;
-    compare_node_command(
-        |command| {
-            command.args(["-e", SOURCE]);
-        },
-        Duration::from_secs(10),
-    );
+    compare_node_source_within(SOURCE, &[], Duration::from_secs(10));
 }
 
 #[test]

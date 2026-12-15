@@ -123,18 +123,13 @@ impl Vm {
             .epoch_nanoseconds
             .checked_sub(endpoint_epoch)
             .ok_or_else(|| self.range_error(p, "Invalid ZonedDateTime difference".into()))?;
-        let mut remainder = residual.unsigned_abs() as i128;
-        for (index, scale) in crate::temporal_date_arithmetic::TIME_UNIT_NANOSECOND_SCALES
-            .into_iter()
-            .enumerate()
-        {
-            let value = remainder / scale;
+        let split = crate::temporal_date_arithmetic::split_time_nanos(residual.unsigned_abs() as i128);
+        for (index, value) in split.into_iter().enumerate() {
             fields[index + crate::temporal_date_arithmetic::DURATION_HOURS_FIELD] = if value == 0 {
                 0.0
             } else {
                 (value * residual.signum() * operation_sign) as f64
             };
-            remainder %= scale;
         }
         for field in &mut fields[..=crate::temporal_date_arithmetic::DURATION_DAYS_FIELD] {
             if *field != 0.0 {

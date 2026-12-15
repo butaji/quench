@@ -1,6 +1,14 @@
 //! Node's coded error prototypes and shared private brand.
 
 pub(crate) mod codes;
+mod abort;
+mod plain;
+mod snapshot;
+
+pub(crate) use abort::{ABORTED, AbortLayout, Cause, abort_error};
+pub(crate) use plain::{
+    plain_coded, plain_text_coded, throw_out_of_range, throw_plain_coded, throw_plain_text_coded,
+};
 
 use crate::modules::host_members::define_data;
 use crate::host::shared_vm::marked_operation;
@@ -8,7 +16,7 @@ use crate::modules::event_target_shared_vm::{
     Accessor, AccessorName, Attrs, Key, Member, Method, MethodData, install_members,
 };
 use crate::modules::event_target_shared_vm::Attr;
-use crate::modules::js::{get, node_state};
+use crate::modules::js::{get, is_undefined, node_state};
 use codes::Code;
 use quench_runtime::{NativeContext, RootId, RootedError};
 
@@ -195,7 +203,7 @@ pub(crate) fn decorate_error(
     error: RootId,
     code: Code,
 ) -> Result<(), RootedError> {
-    decorate_coded_error(context, error, code, ErrorClass::Error, &[])
+    decorate_coded_error(context, error, code, ErrorClass::Error)
 }
 
 pub(crate) fn decorate_type_error(
@@ -203,7 +211,19 @@ pub(crate) fn decorate_type_error(
     error: RootId,
     code: Code,
 ) -> Result<(), RootedError> {
-    decorate_coded_error(context, error, code, ErrorClass::TypeError, &[])
+    decorate_coded_error(context, error, code, ErrorClass::TypeError)
+}
+
+/// Defines `value` as the own property `name` of `holder` with `attrs`.
+fn define_named(
+    context: &mut NativeContext<'_>,
+    holder: RootId,
+    name: &str,
+    value: RootId,
+    attrs: Attrs,
+) -> Result<(), RootedError> {
+    let key = context.string_rooted(name);
+    define_data(context, holder, &[(Key::Rooted(key), value)], attrs)
 }
 
 /// The `Code` whose text is `text`, for a code that arrives as a string.
@@ -219,7 +239,7 @@ pub(crate) fn build_coded(
     message: &str,
 ) -> Result<RootId, RootedError> {
     let error = class.create(context, message)?;
-    decorate_coded_error(context, error, code, class, &[])?;
+    decorate_coded_error(context, error, code, class)?;
     Ok(error)
 }
 
@@ -230,10 +250,8 @@ pub(crate) fn throw_coded(
     code: Code,
     message: &str,
 ) -> RootedError {
-    match build_coded(context, class, code, message) {
-        Ok(error) => context.throw(error),
-        Err(failure) => failure,
-    }
+    build_coded(context, class, code, message)
+        .map_or_else(|failure| failure, |error| context.throw(error))
 }
 
 /// A thrown `Error` carrying Node's `code`.
@@ -259,7 +277,7 @@ pub(super) fn decorate_range_error(
     error: RootId,
     code: Code,
 ) -> Result<(), RootedError> {
-    decorate_coded_error(context, error, code, ErrorClass::RangeError, &[])
+    decorate_coded_error(context, error, code, ErrorClass::RangeError)
 }
 
 fn decorate_coded_error(
@@ -267,7 +285,6 @@ fn decorate_coded_error(
     error: RootId,
     code: Code,
     class: ErrorClass,
-    fields: &[(&str, RootId)],
 ) -> Result<(), RootedError> {
     let prototype = coded_error_prototype(context, code, class)?;
     context.set_prototype_rooted(error, prototype)?;
@@ -276,14 +293,13 @@ fn decorate_coded_error(
     let message = context.get_property_rooted(error, message_key)?;
     context.delete_property_rooted(error, message_key)?;
     let code = context.string_rooted(code.as_str());
-    let key = context.string_rooted("code");
-    define_data(context, error, &[(Key::Rooted(key), code)], Attrs::ENUMERABLE)?;
-    for &(name, value) in fields {
-        let install_key = context.string_rooted(name);
-        define_data(context, error, &[(Key::Rooted(install_key), value)], Attrs::ENUMERABLE)?;
-    }
-    define_data(context, error, &[(Key::Rooted(message_key), message)], Attrs::HIDDEN)?;
-    Ok(())
+    define_named(context, error, "code", code, Attrs::ENUMERABLE)?;
+    define_data(
+        context,
+        error,
+        &[(Key::Rooted(message_key), message)],
+        Attrs::HIDDEN,
+    )
 }
 
 pub(crate) fn constructor(
@@ -338,19 +354,13 @@ pub(crate) fn source_positions(
         ("lineNumber", line),
         ("startColumn", column),
     ] {
-        let install_key = context.string_rooted(name);
-        define_data(
-            context,
-            result,
-            &[(Key::Rooted(install_key), value)],
-            Attrs::ENUMERABLE,
-        )?;
+        define_named(context, result, name, value, Attrs::ENUMERABLE)?;
     }
     Ok(result)
 }
 
 pub(crate) fn binding(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
-    crate::host::shared_vm::commonjs::cached_native_binding(
+    crate::modules::js::memo(
         context,
         "\0binding:errors",
         build_binding,
@@ -369,24 +379,12 @@ fn build_binding(context: &mut NativeContext<'_>) -> Result<RootId, RootedError>
         ),
     ] {
         let function = context.host_function_named(operation, name)?;
-        let install_key = context.string_rooted(name);
-        define_data(
-            context,
-            binding,
-            &[(Key::Rooted(install_key), function)],
-            Attrs::ENUMERABLE,
-        )?;
+        define_named(context, binding, name, function, Attrs::ENUMERABLE)?;
     }
     let codes = context.object_rooted()?;
     for &(name, code) in super::node_protocol_constants::EXIT_CODES {
         let value = context.number(f64::from(code));
-        let install_key = context.string_rooted(name);
-        define_data(
-            context,
-            codes,
-            &[(Key::Rooted(install_key), value)],
-            Attrs::of(&[Attr::Enumerable]),
-        )?;
+        define_named(context, codes, name, value, Attrs::of(&[Attr::Enumerable]))?;
     }
     define_data(
         context,
@@ -398,64 +396,15 @@ fn build_binding(context: &mut NativeContext<'_>) -> Result<RootId, RootedError>
 }
 
 /// `ErrorClass` and `ErrorPresentation` tags, in declaration order.
-const ERROR_CLASSES: [ErrorClass; 4] = [
+const ERROR_CLASSES: [ErrorClass; 3] = [
     ErrorClass::Error,
     ErrorClass::TypeError,
     ErrorClass::RangeError,
-    ErrorClass::SyntaxError,
 ];
 const ERROR_PRESENTATIONS: [ErrorPresentation; 2] = [
     ErrorPresentation::Direct,
     ErrorPresentation::HiddenStackFrames,
 ];
-
-impl quench_runtime::snapshot::Snap for NodeErrorApi {
-    fn snap(
-        &self,
-        writer: &mut quench_runtime::snapshot::Writer<'_>,
-    ) -> quench_runtime::snapshot::SnapshotResult<()> {
-        let Self { brand, prototypes } = self;
-        writer.root(*brand)?;
-        writer.len(prototypes.len());
-        for (&(code, class, presentation), prototype) in prototypes {
-            writer.len(
-                Code::ALL
-                    .iter()
-                    .position(|candidate| *candidate == code)
-                    .expect("listed code"),
-            );
-            writer.u8(ERROR_CLASSES
-                .iter()
-                .position(|candidate| *candidate == class)
-                .expect("listed class") as u8);
-            writer.u8(ERROR_PRESENTATIONS
-                .iter()
-                .position(|candidate| *candidate == presentation)
-                .expect("listed presentation") as u8);
-            writer.root(*prototype)?;
-        }
-        Ok(())
-    }
-    fn unsnap(
-        reader: &mut quench_runtime::snapshot::Reader<'_>,
-    ) -> quench_runtime::snapshot::SnapshotResult<Self> {
-        let brand = reader.root()?;
-        let mut prototypes = std::collections::HashMap::new();
-        for _ in 0..reader.len()? {
-            let code = *Code::ALL
-                .get(reader.len()?)
-                .ok_or("invalid snapshot error code")?;
-            let class = *ERROR_CLASSES
-                .get(usize::from(reader.u8()?))
-                .ok_or("invalid snapshot error class")?;
-            let presentation = *ERROR_PRESENTATIONS
-                .get(usize::from(reader.u8()?))
-                .ok_or("invalid snapshot error presentation")?;
-            prototypes.insert((code, class, presentation), reader.root()?);
-        }
-        Ok(Self { brand, prototypes })
-    }
-}
 
 /// Node's source-map cache calls this internal engine hook after validating
 /// the boolean option. Quench has no V8 source-map toggle, so the native hook
@@ -487,63 +436,6 @@ pub(crate) fn brand(
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
     Ok(context.boolean(true))
-}
-
-/// An error of `class` saying `message` whose own enumerable `code` is `code`, the shape
-/// `Object.assign(new class(message), { code })` makes; further fields may follow.
-pub(crate) fn plain_coded(
-    context: &mut NativeContext<'_>,
-    class: ErrorClass,
-    code: Code,
-    message: &str,
-) -> Result<RootId, RootedError> {
-    plain_text_coded(context, class, code.as_str(), message)
-}
-
-/// `plain_coded` for a code that is not a Node `Code`, such as an errno name.
-pub(crate) fn plain_text_coded(
-    context: &mut NativeContext<'_>,
-    class: ErrorClass,
-    code: &str,
-    message: &str,
-) -> Result<RootId, RootedError> {
-    let error = class.create(context, message)?;
-    let code = context.string_rooted(code);
-    define_data(context, error, &[(Key::Name("code"), code)], Attrs::ENUMERABLE)?;
-    Ok(error)
-}
-
-/// `plain_coded`, thrown.
-pub(crate) fn throw_plain_coded(
-    context: &mut NativeContext<'_>,
-    class: ErrorClass,
-    code: Code,
-    message: &str,
-) -> RootedError {
-    throw_plain_text_coded(context, class, code.as_str(), message)
-}
-
-/// A plain `RangeError` carrying `ERR_OUT_OF_RANGE`, thrown.
-pub(crate) fn throw_out_of_range(context: &mut NativeContext<'_>, message: &str) -> RootedError {
-    throw_plain_coded(
-        context,
-        ErrorClass::RangeError,
-        crate::modules::codes::OUT_OF_RANGE,
-        message,
-    )
-}
-
-/// `plain_text_coded`, thrown.
-pub(crate) fn throw_plain_text_coded(
-    context: &mut NativeContext<'_>,
-    class: ErrorClass,
-    code: &str,
-    message: &str,
-) -> RootedError {
-    match plain_text_coded(context, class, code, message) {
-        Ok(error) => context.throw(error),
-        Err(failure) => failure,
-    }
 }
 
 /// Gives `error` its own enumerable `code` and throws it.

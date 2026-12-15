@@ -1,7 +1,6 @@
 //! Moving buffered output: the flush members, the `_flushOutput` that writes the buffer to a
 //! socket, `_flush` once the socket is assigned, and `pipe`'s refusal.
 
-use super::callbacks::callback_member;
 use super::write::{on_pending_data, send};
 use super::*;
 use crate::modules::stream_shared_vm::errors::{self, StreamError};
@@ -11,65 +10,26 @@ pub(super) fn flush_member(
     c: &mut Context<'_>,
     this: RootId,
     args: &[RootId],
-    member: Member,
+    member: Flushing,
 ) -> Outcome {
     match member {
-        Member::Finish => {
+        Flushing::Finish => {
             emit(c, this, "prefinish", &[])?;
             Ok(c.undefined())
         }
-        Member::Flush => {
+        Flushing::Flush => {
             flush(c, this)?;
             Ok(c.undefined())
         }
-        Member::FlushOutput => {
+        Flushing::FlushOutput => {
             let socket = arg(c, args, 0);
             flush_output(c, this, socket)
         }
-        Member::FlushHeaders => {
+        Flushing::FlushHeaders => {
             flush_headers(c, this)?;
             Ok(c.undefined())
         }
-        Member::Pipe => pipe(c, this),
-        Member::Construct
-        | Member::Errored
-        | Member::Closed
-        | Member::WritableFinished
-        | Member::WritableObjectMode
-        | Member::WritableLength
-        | Member::WritableHighWaterMark
-        | Member::WritableCorked
-        | Member::Connection
-        | Member::SetConnection
-        | Member::RenderHeaders
-        | Member::Cork
-        | Member::Uncork
-        | Member::SetTimeout
-        | Member::Destroy
-        | Member::Send
-        | Member::WriteRaw
-        | Member::StoreHeader
-        | Member::SetHeader
-        | Member::SetHeaders
-        | Member::AppendHeader
-        | Member::GetHeader
-        | Member::GetHeaderNames
-        | Member::GetRawHeaderNames
-        | Member::GetHeaders
-        | Member::HasHeader
-        | Member::RemoveHeader
-        | Member::ImplicitHeader
-        | Member::HeadersSent
-        | Member::WritableEnded
-        | Member::WritableNeedDrain
-        | Member::Write
-        | Member::AddTrailers
-        | Member::End
-        | Member::OnFinish
-        | Member::EmitError
-        | Member::UncorkSocket
-        | Member::SocketSetTimeout
-        | Member::SocketDestroy => callback_member(c, args, member),
+        Flushing::Pipe => pipe(c, this),
     }
 }
 

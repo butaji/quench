@@ -70,26 +70,26 @@ impl Vm {
             Native::WebAssemblyInitialize => Some(Err(
                 self.type_error(p, "WebAssembly is unavailable in this build".into())
             )),
-            Native::IntlInitialize => {
-                let (global, object_prototype) = (self.realm.globals, self.proto.object);
-                Some(
-                    crate::vm::layer_hooks::install_intl_for_realm(
-                        self,
-                        p,
-                        global,
-                        object_prototype,
-                    )
-                    .map(|()| Value::UNDEFINED),
-                )
+            Native::IntlInitialize | Native::JsonInitialize => {
+                self.call_realm_global_installer(p, native)
             }
             Native::ReflectInitialize => Some(self.install_reflect(p).map(|()| Value::UNDEFINED)),
-            Native::JsonInitialize => {
-                let global = self.realm.globals;
-                Some(
-                    self.install_json_for_realm(p, global)
-                        .map(|()| Value::UNDEFINED),
-                )
-            }
+            _ => None,
+        }
+    }
+
+    /// The installers that take the realm's global object: `Intl` and `JSON`.
+    fn call_realm_global_installer(&mut self, p: &ResidualProgram, native: Native) -> Routed {
+        let (global, object_prototype) = (self.realm.globals, self.proto.object);
+        match native {
+            Native::IntlInitialize => Some(
+                crate::vm::layer_hooks::install_intl_for_realm(self, p, global, object_prototype)
+                    .map(|()| Value::UNDEFINED),
+            ),
+            Native::JsonInitialize => Some(
+                self.install_json_for_realm(p, global)
+                    .map(|()| Value::UNDEFINED),
+            ),
             _ => None,
         }
     }

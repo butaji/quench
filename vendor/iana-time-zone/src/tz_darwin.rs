@@ -1,6 +1,5 @@
 use crate::ffi_utils::buffer::{tzname_buf, MAX_LEN};
 
-#[cfg(target_os = "macos")]
 #[path = "lazy_foundation.rs"]
 mod lazy_foundation;
 
@@ -10,7 +9,6 @@ pub(crate) fn get_timezone_inner() -> Result<String, crate::GetTimezoneError> {
 
 #[inline]
 fn get_timezone() -> Option<String> {
-    #[cfg(target_os = "macos")]
     lazy_foundation::load()?;
     let mut buf = tzname_buf();
     // Get system time zone, and borrow its name.
@@ -38,14 +36,9 @@ mod system_time_zone {
 
     use core_foundation_sys::base::CFTypeRef;
     use core_foundation_sys::timezone::CFTimeZoneRef;
-    #[cfg(not(target_os = "macos"))]
-    use core_foundation_sys::base::CFRelease;
-    #[cfg(not(target_os = "macos"))]
-    use core_foundation_sys::timezone::{
-        CFTimeZoneCopySystem, CFTimeZoneGetName, CFTimeZoneResetSystem,
+    use super::lazy_foundation::{
+        CFRelease, CFTimeZoneCopySystem, CFTimeZoneGetName, CFTimeZoneResetSystem,
     };
-    #[cfg(target_os = "macos")]
-    use super::lazy_foundation::{CFRelease, CFTimeZoneCopySystem, CFTimeZoneGetName, CFTimeZoneResetSystem};
 
     pub(crate) struct SystemTimeZone(CFTimeZoneRef);
 
@@ -122,9 +115,6 @@ mod string_ref {
 
     use core_foundation_sys::base::{Boolean, CFRange};
     use core_foundation_sys::string::{kCFStringEncodingUTF8, CFStringRef};
-    #[cfg(not(target_os = "macos"))]
-    use core_foundation_sys::string::{CFStringGetBytes, CFStringGetCStringPtr, CFStringGetLength};
-    #[cfg(target_os = "macos")]
     use super::lazy_foundation::{CFStringGetBytes, CFStringGetCStringPtr, CFStringGetLength};
 
     pub(crate) struct StringRef<'a, T> {

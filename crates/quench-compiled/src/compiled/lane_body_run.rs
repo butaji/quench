@@ -243,17 +243,27 @@ fn shadow_frames(run: &BodyRun) -> usize {
 /// # Safety
 /// `run.registers` is the live window the run executes in, and `run.method` a placed body's when it resumes.
 unsafe fn body_descriptor(run: &BodyRun, captures: u64) -> EntryDescriptor {
-    let receiver = run.receiver.to_bits();
-    let registers = run.registers.cast_const().cast();
     let Some(stub) = run.resume else {
         return EntryDescriptor {
             kind: entry_protocol::EntryKind::Body,
-            receiver,
+            receiver: run.receiver.to_bits(),
             captures,
-            registers,
+            registers: run.registers.cast_const().cast(),
             entry: run.method.entry,
         };
     };
+    // SAFETY: as the caller promises.
+    unsafe { resume_descriptor(run, stub, captures) }
+}
+
+/// The descriptor of `run`'s resume stub at `stub`: the body's resume thunk, which reads the captures word the run
+/// writes into the window's header.
+///
+/// # Safety
+/// As [`body_descriptor`].
+unsafe fn resume_descriptor(run: &BodyRun, stub: usize, captures: u64) -> EntryDescriptor {
+    let receiver = run.receiver.to_bits();
+    let registers = run.registers.cast_const().cast();
     let base = run
         .method
         ._code

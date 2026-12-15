@@ -352,6 +352,29 @@ impl Vm {
         self.allocate_array_of(prototype, &elements)
     }
 
+    /// A `formatToParts` array: one `{ type, value }` object per `(kind, value, extra)` part, plus
+    /// the part's optional `(name, text)` property (`source` or `unit`).
+    pub(crate) fn format_parts_array<K: Into<JsString>, V: Into<JsString>>(
+        &mut self,
+        parts: impl IntoIterator<Item = (K, V, Option<(&'static str, String)>)>,
+    ) -> Result<Value, JsError> {
+        let mut values = Vec::new();
+        for (kind, value, extra) in parts {
+            let object = self.object();
+            let kind = self.allocate_string(kind.into());
+            self.set_hidden_value(object, "type", kind)?;
+            let value = self.allocate_string(value.into());
+            self.set_hidden_value(object, "value", value)?;
+            if let Some((name, text)) = extra {
+                let text = self.allocate_string(text.into());
+                self.set_hidden_value(object, name, text)?;
+            }
+            values.push(object);
+        }
+        let prototype = self.array_prototype_for_realm(self.realm.globals);
+        Ok(self.allocate_array_of(prototype, &values))
+    }
+
     pub(super) fn intl_supported_values_of(
         &mut self,
         p: &ResidualProgram,

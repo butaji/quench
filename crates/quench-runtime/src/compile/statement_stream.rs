@@ -8,10 +8,10 @@
 //! `this` or `new.target`. The analyses then run over an empty body, and each run compiles as
 //! the statements would in the whole body.
 use oxc_ast::ast::{
-    ArrowFunctionExpression, AssignmentExpression, AssignmentTarget, Class, Expression, Function,
-    IdentifierReference, ImportExpression, ImportMeta, NewTarget, PrivateFieldExpression,
-    PrivateInExpression, Program, RegExpLiteral, SimpleAssignmentTarget, Statement, Super,
-    TaggedTemplateExpression, ThisExpression, UnaryExpression, UnaryOperator, UpdateExpression,
+    AssignmentExpression, AssignmentTarget, Expression, Function, IdentifierReference,
+    ImportExpression, ImportMeta, NewTarget, PrivateFieldExpression, PrivateInExpression, Program,
+    RegExpLiteral, SimpleAssignmentTarget, Statement, Super, TaggedTemplateExpression,
+    ThisExpression, UnaryExpression, UnaryOperator, UpdateExpression,
 };
 use oxc_ast_visit::{Visit, walk};
 
@@ -149,15 +149,7 @@ struct StraightLine {
 }
 
 impl<'a> Visit<'a> for StraightLine {
-    fn visit_function(&mut self, _: &Function<'a>, _: oxc_syntax::scope::ScopeFlags) {
-        self.fine = false;
-    }
-    fn visit_arrow_function_expression(&mut self, _: &ArrowFunctionExpression<'a>) {
-        self.fine = false;
-    }
-    fn visit_class(&mut self, _: &Class<'a>) {
-        self.fine = false;
-    }
+    stop_at_nested_scopes!(fine = false);
     fn visit_this_expression(&mut self, _: &ThisExpression) {
         self.fine = false;
     }

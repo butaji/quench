@@ -27,28 +27,8 @@ fn shared_osr_bounded_entries_prove_products_and_widen_beyond_their_bound() {
     // bound checked at entry proves them exact. A later call's `xh` beyond that bound must
     // still give the exact (non-`i32`) products, through the widened recompilation.
     let source = SHARED_OSR_BOUNDED_ENTRIES_PROVE_PRODUCTS_AND_WIDEN_BEYOND_THEIR_BOUND_SOURCE;
-    let program = Engine::specialize(source, "osr-bounded-entries.js").unwrap();
-    let interpreted_output = Rc::new(RefCell::new(Vec::new()));
-    Vm::new(TestHost::writing_to(interpreted_output.clone()))
-        .execute(&program)
-        .unwrap();
-    for policy in quench_runtime::MemoryPolicy::ALL {
-        let compiled_output = Rc::new(RefCell::new(Vec::new()));
-        let mut compiled = Vm::new(TestHost::writing_to(compiled_output.clone()));
-        compiled.set_memory_policy(policy);
-        compiled.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-        compiled.execute(&program).unwrap();
-        assert_eq!(
-            compiled_output.borrow().as_slice(),
-            interpreted_output.borrow().as_slice(),
-            "{policy:?}"
-        );
-    }
-    assert!(
-        interpreted_output.borrow()[0].ends_with(" true"),
-        "{:?}",
-        interpreted_output.borrow()
-    );
+    let printed = assert_compiled_matches_interpreted(source, "osr-bounded-entries.js", None);
+    assert!(printed[0].ends_with(" true"), "{printed:?}");
 }
 
 /// The program source of `shared_osr_widens_an_int32_field_that_holds_a_double`.
@@ -191,23 +171,7 @@ var out = "";
 for (var c = 0; c < 300; c++) out = wrap(a, 400);
 print(out);
 "#;
-    let program = Engine::specialize(source, "osr-truncated-sums.js").unwrap();
-    let interpreted_output = Rc::new(RefCell::new(Vec::new()));
-    Vm::new(TestHost::writing_to(interpreted_output.clone()))
-        .execute(&program)
-        .unwrap();
-    for policy in quench_runtime::MemoryPolicy::ALL {
-        let compiled_output = Rc::new(RefCell::new(Vec::new()));
-        let mut compiled = Vm::new(TestHost::writing_to(compiled_output.clone()));
-        compiled.set_memory_policy(policy);
-        compiled.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-        compiled.execute(&program).unwrap();
-        assert_eq!(
-            compiled_output.borrow().as_slice(),
-            interpreted_output.borrow().as_slice(),
-            "{policy:?}"
-        );
-    }
+    assert_compiled_matches_interpreted(source, "osr-truncated-sums.js", None);
 }
 
 #[test]
@@ -232,21 +196,5 @@ var out = [];
 for (var c = 0; c < 300; c++) out.push(gather(a, c % 50 == 49 ? 2147483600 : c % 3, 290));
 print(out.slice(45, 52).join(" "));
 "#;
-    let program = Engine::specialize(source, "osr-index-sum.js").unwrap();
-    let interpreted_output = Rc::new(RefCell::new(Vec::new()));
-    Vm::new(TestHost::writing_to(interpreted_output.clone()))
-        .execute(&program)
-        .unwrap();
-    for policy in quench_runtime::MemoryPolicy::ALL {
-        let compiled_output = Rc::new(RefCell::new(Vec::new()));
-        let mut compiled = Vm::new(TestHost::writing_to(compiled_output.clone()));
-        compiled.set_memory_policy(policy);
-        compiled.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-        compiled.execute(&program).unwrap();
-        assert_eq!(
-            compiled_output.borrow().as_slice(),
-            interpreted_output.borrow().as_slice(),
-            "{policy:?}"
-        );
-    }
+    assert_compiled_matches_interpreted(source, "osr-index-sum.js", None);
 }

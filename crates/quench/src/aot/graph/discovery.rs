@@ -246,18 +246,29 @@ impl Discovery<'_> {
             .chain(std::mem::take(&mut requests.literal_imports))
             .collect();
         self.graph.module_requests.insert(path.clone(), module_requests);
-        for (specifier, kind) in std::mem::take(&mut requests.specifiers) {
+        self.record_specifiers(name, &path, std::mem::take(&mut requests.specifiers))?;
+        self.record_imports(name, imports);
+        Ok(())
+    }
+
+    /// Records each request specifier of the module `name` at `path`, in the order it made them.
+    fn record_specifiers(
+        &mut self,
+        name: &str,
+        path: &Path,
+        specifiers: impl IntoIterator<Item = (String, RequestKind)>,
+    ) -> Result<(), String> {
+        for (specifier, kind) in specifiers {
             record_specifier(
                 &mut self.graph,
                 &mut self.host,
                 &mut self.pending_files,
                 name,
-                &path,
+                path,
                 specifier,
                 kind,
             )?;
         }
-        self.record_imports(name, imports);
         Ok(())
     }
 

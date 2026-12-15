@@ -35,11 +35,7 @@ fn inherited_reads_follow_their_hint_and_the_prototype_values() {
       for (i = 0; i < 300; i++) s += read(i % 3 === 0 ? e : i % 3 === 1 ? d : c);
       print(String(s));
     "#;
-    let output = Rc::new(RefCell::new(Vec::new()));
-    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    let program = Engine::specialize(source, "inherited-read-hints.js").unwrap();
-    vm.execute(&program).unwrap();
-    assert_eq!(output.borrow().as_slice(), ["190500"]);
+    assert_eq!(printed_lines(source, "inherited-read-hints.js"), ["190500"]);
 }
 
 /// The `source` text of `symbol_keyed_reads_follow_shapes_prototypes_and_redefinitions`.
@@ -95,12 +91,8 @@ fn symbol_keyed_reads_follow_shapes_prototypes_and_redefinitions() {
     // Symbol-keyed reads answered from proofs (`symbol_load_proofs`) see deletes, shadows,
     // prototype changes, accessors, proxies, many shapes and collections as the walk does.
     let source = SYMBOL_KEYED_READS_FOLLOW_SHAPES_PROTOTYPES_AND_REDEFINITIONS_SOURCE;
-    let output = Rc::new(RefCell::new(Vec::new()));
-    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.execute(&Engine::specialize(source, "symbol-loads.js").unwrap())
-        .unwrap();
     assert_eq!(
-        output.borrow().as_slice(),
+        printed_lines(source, "symbol-loads.js"),
         [
             r#"[1,null,2,"base","base2","mid","base2","undefined","added","top","undefined","data","getter-this",4,"pa","pb","pa","pb","pa","own-get","ro","field","method","replaced","fn","arr","function","function",true,"proxy",2340,"kept","kept"]"#
         ]
@@ -159,12 +151,8 @@ fn inherited_getters_run_in_loop_and_follow_redefinitions() {
     // with the receiver as `this`; throws, shadowing, redefinition and deep chains keep the
     // results of the ordinary [[Get]].
     let source = INHERITED_GETTERS_RUN_IN_LOOP_AND_FOLLOW_REDEFINITIONS_SOURCE;
-    let output = Rc::new(RefCell::new(Vec::new()));
-    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.execute(&Engine::specialize(source, "inherited-getters.js").unwrap())
-        .unwrap();
     assert_eq!(
-        output.borrow().as_slice(),
+        printed_lines(source, "inherited-getters.js"),
         [
             r#"["base:leaf","kbase:leaf",8,"boom","kboom","mid-data","kbase:leaf","base:leaf","kbase:leaf","new:leaf","knew:leaf","new:leaf","kown","[0,true]",1,"plain:true","deep"]"#
         ]
@@ -192,17 +180,7 @@ fn absent_index_reads_of_ordinary_objects_still_see_every_holder_on_the_chain() 
       delete Object.prototype[11];
       check({}[11], undefined, 'deleted Object.prototype index');
     "#;
-    for program in [
-        Engine::compile(quench_runtime::ExecutionRequest {
-            source,
-            name: "absent-index.js",
-            kind: quench_runtime::SourceKind::Script,
-        })
-        .unwrap(),
-        Engine::specialize(source, "absent-index.js").unwrap(),
-    ] {
-        Vm::new(TestHost::default()).execute(&program).unwrap();
-    }
+    run_both_forms(source, "absent-index.js");
 }
 
 #[test]
@@ -231,12 +209,8 @@ const cs = [new C(), new C()]; const rv = (o) => o.v;
 for (let r = 0; r < 3; r++) { out.push(cs.map(rv).join("")); if (r === 0) Object.defineProperty(A.prototype, "v", { get() { return "A2"; }, configurable: true }); if (r === 1) Object.defineProperty(B.prototype, "v", { get() { return "B"; }, configurable: true }); }
 print(JSON.stringify(out));
 "#;
-    let output = Rc::new(RefCell::new(Vec::new()));
-    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.execute(&Engine::specialize(source, "accessor-reads.js").unwrap())
-        .unwrap();
     assert_eq!(
-        output.borrow().as_slice(),
+        printed_lines(source, "accessor-reads.js"),
         [r#"[6,60,140,114,"abc","zbc","zbc","AA","A2A2","BB"]"#]
     );
 }
@@ -260,12 +234,8 @@ Object.freeze(fn); put(fn, 99); out.push(fn.lastIndex, fn.tag);
 const re2 = /b/g; for (let i = 0; i < 30; i++) { re2.lastIndex = i; out.push(re2.lastIndex === i); }
 print(JSON.stringify(out));
 "#;
-    let output = Rc::new(RefCell::new(Vec::new()));
-    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.execute(&Engine::specialize(source, "cell-stores.js").unwrap())
-        .unwrap();
     assert_eq!(
-        output.borrow().as_slice(),
+        printed_lines(source, "cell-stores.js"),
         [
             r#"[39,39,39,39,39,39,39,39,39,39,39,39,"TypeError",39,39,39,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true]"#
         ]

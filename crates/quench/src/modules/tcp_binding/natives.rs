@@ -2,7 +2,8 @@
 
 use crate::modules::host_members::define_data;
 use super::*;
-use crate::modules::event_target_shared_vm::{install_members, Attr, Attrs, Key, Member};
+use crate::modules::event_target_shared_vm::{Attr, Attrs, Key};
+use crate::modules::js::accessor;
 
 /// The native prototype a method of the binding is defined on.
 #[derive(Clone, Copy)]
@@ -103,9 +104,9 @@ pub(super) fn native_prototypes(
         "HandleWrap",
     )?;
     let hp = get(c, handle, "prototype")?;
-    crate::host::shared_vm::commonjs::cached_native_binding(c, TCP_PROTOTYPE, |_| Ok(tp))?;
-    crate::host::shared_vm::commonjs::cached_native_binding(c, LIBUV_PROTOTYPE, |_| Ok(lp))?;
-    crate::host::shared_vm::commonjs::cached_native_binding(c, HANDLE_PROTOTYPE, |_| Ok(hp))?;
+    crate::modules::js::memo(c, TCP_PROTOTYPE, |_| Ok(tp))?;
+    crate::modules::js::memo(c, LIBUV_PROTOTYPE, |_| Ok(lp))?;
+    crate::modules::js::memo(c, HANDLE_PROTOTYPE, |_| Ok(hp))?;
     c.set_prototype_rooted(tp, lp)?;
     c.set_prototype_rooted(lp, hp)?;
     let ap = crate::modules::native_async_wrap::prototype(c)?;
@@ -137,23 +138,11 @@ fn define_native_methods(
 fn define_native_getter(
     c: &mut Context<'_>,
     target: RootId,
-    key: &str,
+    key: &'static str,
     operation: quench_runtime::HostFunctionId,
 ) -> Result<(), RootedError> {
     let getter = c.host_function(operation)?;
-    let key = c.string_rooted(key);
-    install_members(
-        c,
-        target,
-        &[Member::AccessorValues {
-            key: Key::Rooted(key),
-            get: Some(0),
-            set: None,
-        }],
-        Attrs::of(&[Attr::Enumerable]),
-        &[getter],
-    )?;
-    Ok(())
+    accessor(c, target, Key::Name(key), getter, None, Attrs::of(&[Attr::Enumerable]))
 }
 /// Defines the native methods on their prototypes, then the `fd` and `writeQueueSize` accessors.
 pub(super) fn define_native_surface(

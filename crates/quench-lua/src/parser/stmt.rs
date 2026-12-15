@@ -5,6 +5,23 @@ use crate::error::{LuaError, LuaErrorKind};
 use crate::ast::{Block, Expr, FuncBody, LValue, LocalAttr, Stmt};
 use crate::lexer::{Keyword, Punct, TokenKind};
 
+/// Expressions that are only values: none can be called or assigned to.
+macro_rules! value_expr {
+    () => {
+        Expr::Nil(..)
+            | Expr::Bool(..)
+            | Expr::Int(..)
+            | Expr::Float(..)
+            | Expr::Str(..)
+            | Expr::Vararg(..)
+            | Expr::Paren(..)
+            | Expr::Unary { .. }
+            | Expr::Binary { .. }
+            | Expr::Table { .. }
+            | Expr::Function(..)
+    };
+}
+
 impl Parser {
     pub(super) fn parse_block(&mut self) -> Result<Block, LuaError> {
         let mut stmts = Vec::new();
@@ -257,20 +274,9 @@ impl Parser {
         if !self.at_punct(Punct::Assign) && !self.at_punct(Punct::Comma) {
             return match first {
                 Expr::Call(call) => Ok(Stmt::Call(call)),
-                Expr::Nil(..)
-                | Expr::Bool(..)
-                | Expr::Int(..)
-                | Expr::Float(..)
-                | Expr::Str(..)
-                | Expr::Vararg(..)
-                | Expr::Name(..)
-                | Expr::Paren(..)
-                | Expr::Unary { .. }
-                | Expr::Binary { .. }
-                | Expr::Table { .. }
-                | Expr::Function(..)
-                | Expr::Field { .. }
-                | Expr::Index { .. } => Err(self.error_here(LuaErrorKind::UnexpectedExpression)),
+                value_expr!() | Expr::Name(..) | Expr::Field { .. } | Expr::Index { .. } => {
+                    Err(self.error_here(LuaErrorKind::UnexpectedExpression))
+                }
             };
         }
         let mut targets = vec![self.expr_to_lvalue(first)?];
@@ -300,18 +306,7 @@ impl Parser {
                 key: *key,
                 span,
             }),
-            Expr::Nil(..)
-            | Expr::Bool(..)
-            | Expr::Int(..)
-            | Expr::Float(..)
-            | Expr::Str(..)
-            | Expr::Vararg(..)
-            | Expr::Paren(..)
-            | Expr::Unary { .. }
-            | Expr::Binary { .. }
-            | Expr::Table { .. }
-            | Expr::Function(..)
-            | Expr::Call(..) => Err(self.error_here(LuaErrorKind::InvalidAssignTarget)),
+            value_expr!() | Expr::Call(..) => Err(self.error_here(LuaErrorKind::InvalidAssignTarget)),
         }
     }
 }

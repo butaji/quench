@@ -102,6 +102,15 @@ impl fmt::Display for UnsupportedReason {
             Self::UnknownFunctionExport(name) => write!(f, "unknown function export: {name}"),
             Self::GlobalType => f.write_str("unsupported Wasm global type"),
             Self::SharedGlobal => f.write_str("unsupported shared Wasm global"),
+            _ => self.fmt_rest(f),
+        }
+    }
+}
+
+impl UnsupportedReason {
+    /// The text of the refusals `fmt` does not write itself.
+    fn fmt_rest(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
             Self::ValueType => f.write_str("unsupported Wasm value type"),
             Self::ImportKind => f.write_str("unsupported shared Wasm import kind"),
             Self::TooManyImports => f.write_str("too many Wasm imports"),
@@ -114,6 +123,7 @@ impl fmt::Display for UnsupportedReason {
                 f.write_str("unsupported Wasm reference initializer type")
             }
             Self::UnknownElementTable => f.write_str("unknown element table"),
+            _ => unreachable!("`fmt` writes every other refusal"),
         }
     }
 }

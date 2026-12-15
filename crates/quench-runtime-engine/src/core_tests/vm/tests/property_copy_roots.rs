@@ -293,15 +293,5 @@ fn object_assign_sees_prototype_setters_added_after_a_memoized_copy() {
       check(hits, 11, 'Object.prototype setter');
       delete Object.prototype.a;
     "#;
-    for program in [
-        Engine::compile(quench_runtime::ExecutionRequest {
-            source,
-            name: "assign-memo.js",
-            kind: quench_runtime::SourceKind::Script,
-        })
-        .unwrap(),
-        Engine::specialize(source, "assign-memo.js").unwrap(),
-    ] {
-        Vm::new(TestHost::default()).execute(&program).unwrap();
-    }
+    run_both_forms(source, "assign-memo.js");
 }

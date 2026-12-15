@@ -89,7 +89,8 @@ impl FunctionCompiler<'_, '_> {
         }
         self.define_class_elements(&ctx, class_value, prototype);
         if let Some(binding) = open.class_binding {
-            self.initialize_class_binding(binding, class_value);
+            let slot = self.regs.local_slots[&binding];
+            self.emit_store_local(class_value, None, true, u32::from(slot));
         }
         self.define_static_elements(&ctx, class_value);
         self.leave_class_scopes(&open, has_private_bindings);

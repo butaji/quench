@@ -1,14 +1,12 @@
 use crate::intl_prelude::*;
 
-use crate::temporal_instant_difference::NANOSECONDS_PER_HOUR;
-use crate::temporal_instant_difference::NANOSECONDS_PER_MICROSECOND;
-use crate::temporal_instant_difference::NANOSECONDS_PER_MINUTE;
 use crate::temporal_difference_options::DEFAULT_ROUND_MODE;
-use crate::option_read::{get_option, read_option, read_string_option};
+use crate::option_read::{get_option, read_number_option, read_string_option};
 use quench_temporal::RoundingMode;
-use quench_runtime::units::NANOSECONDS_PER_DAY;
-use quench_runtime::units::NANOSECONDS_PER_MILLISECOND;
-use quench_runtime::units::NANOSECONDS_PER_SECOND;
+use quench_runtime::units::{
+    NANOSECONDS_PER_DAY, NANOSECONDS_PER_HOUR, NANOSECONDS_PER_MICROSECOND,
+    NANOSECONDS_PER_MILLISECOND, NANOSECONDS_PER_MINUTE, NANOSECONDS_PER_SECOND,
+};
 const UNITS: [(&str, i128); 7] = [
     ("day", NANOSECONDS_PER_DAY),
     ("hour", NANOSECONDS_PER_HOUR),
@@ -76,7 +74,7 @@ pub(super) fn read_options(
     if options.is_undefined() || options.is_null() || !vm.is_object_like(options) {
         return Err(vm.type_error(p, "Invalid options".into()));
     }
-    let increment = read_increment(vm, p, options)?;
+    let increment = read_number_option(vm, p, options, "roundingIncrement")?;
     let rounding_mode = get_option(vm, p, options, "roundingMode")?;
     let smallest_unit = read_string_option(vm, p, options, "smallestUnit")?;
     Ok(RoundOptions {
@@ -84,19 +82,6 @@ pub(super) fn read_options(
         rounding_mode,
         smallest_unit,
     })
-}
-
-fn read_increment(
-    vm: &mut Vm,
-    p: &ResidualProgram,
-    options: Value,
-) -> Result<Option<f64>, JsError> {
-    let value = read_option(vm, p, options, "roundingIncrement")?;
-    if value.is_undefined() {
-        Ok(None)
-    } else {
-        vm.to_number(p, value).map(Some)
-    }
 }
 
 pub(super) fn parse_unit(

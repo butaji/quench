@@ -259,7 +259,7 @@ pub(crate) fn consume_slot(
     let Some(state) = super::private_slot::read(c, this, slot)? else {
         let error = super::illegal_invocation(c);
         let error = web::caught(error)?;
-        return web::rejected(c, error);
+        return crate::modules::js::rejected(c, error);
     };
     let body = get(c, state, BODY)?;
     let headers_state = get(c, state, HEADERS_STATE)?;
@@ -389,7 +389,7 @@ pub(crate) fn member(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome
     match member {
         Member::SourcePull => source_pull(c, args),
         Member::SourceClose => source_close(c),
-        Member::Ignore => web::resolved_undefined(c),
+        Member::Ignore => crate::modules::js::resolved_undefined(c),
         Member::ReadChunk => read_chunk(c, args),
         Member::ReadClose => {
             let [state] = captured(c)?;
@@ -400,7 +400,7 @@ pub(crate) fn member(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome
             let [state] = captured(c)?;
             let promise = get(c, state, read::PROMISE)?;
             let error = arg(c, args, 0);
-            web::fail(c, promise, error)?;
+            crate::modules::js::fail(c, promise, error)?;
             Ok(c.undefined())
         }
     }
@@ -420,7 +420,7 @@ fn source_pull(c: &mut Context<'_>, args: &[RootId]) -> Outcome {
         let close = function(c, Member::SourceClose, "", &[controller])?;
         c.queue_microtask_rooted(close, &[])?;
     }
-    web::resolved_undefined(c)
+    crate::modules::js::resolved_undefined(c)
 }
 
 fn source_close(c: &mut Context<'_>) -> Outcome {

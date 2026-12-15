@@ -173,18 +173,33 @@ pub(crate) fn derive_operation_kinds(item: ItemEnum) -> TokenStream {
     }
 }
 
-/// The kind items of an operation enum `name`: its `kinds` numbers, its `kind` method, its `kind_types`
-/// markers and the `for_each_kind_marker` list, over its variants numbered from 1 in `numbered`.
-fn kind_items(name: &Ident, numbered: &[(&Variant, u16)], params: &[Ident]) -> TokenStream {
+/// The `kind` method of the operation enum `name`: the number of each variant, its place counted from 1.
+fn kind_method(name: &Ident, numbered: &[(&Variant, u16)], params: &[Ident]) -> TokenStream {
     let generics = angled(&params.iter().collect::<Vec<_>>());
-    let consts = numbered.iter().map(|(variant, number)| {
-        let (cfg, constant) = (cfgs(variant), screaming(&variant.ident));
-        quote! { #(#cfg)* pub const #constant: u16 = #number; }
-    });
     let arms = numbered.iter().map(|(variant, number)| {
         let (cfg, variant_name) = (cfgs(variant), &variant.ident);
         quote! { #(#cfg)* #name::#variant_name { .. } => #number, }
     });
+    quote! {
+        impl #generics #name #generics {
+            /// The operation's kind (`kinds`): the variant's place in the enum, counted from 1.
+            pub const fn kind(&self) -> u16 {
+                match self {
+                    #(#arms)*
+                }
+            }
+        }
+    }
+}
+
+/// The kind items of an operation enum `name`: its `kinds` numbers, its `kind` method, its `kind_types`
+/// markers and the `for_each_kind_marker` list, over its variants numbered from 1 in `numbered`.
+fn kind_items(name: &Ident, numbered: &[(&Variant, u16)], params: &[Ident]) -> TokenStream {
+    let consts = numbered.iter().map(|(variant, number)| {
+        let (cfg, constant) = (cfgs(variant), screaming(&variant.ident));
+        quote! { #(#cfg)* pub const #constant: u16 = #number; }
+    });
+    let kind_method = kind_method(name, numbered, params);
     let kind_types = numbered
         .iter()
         .map(|(variant, number)| kind_type(name, variant, *number, params));
@@ -198,14 +213,7 @@ fn kind_items(name: &Ident, numbered: &[(&Variant, u16)], params: &[Ident]) -> T
             #(#consts)*
         }
 
-        impl #generics #name #generics {
-            /// The operation's kind (`kinds`): the variant's place in the enum, counted from 1.
-            pub const fn kind(&self) -> u16 {
-                match self {
-                    #(#arms)*
-                }
-            }
-        }
+        #kind_method
 
         /// One marker per variant, its fields, and the `OpKind` and `KindGroup` impls that type and mask them.
         pub mod kind_types {

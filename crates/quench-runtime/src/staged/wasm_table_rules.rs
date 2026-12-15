@@ -9,7 +9,9 @@ use super::machine::{
     CallTarget, EntrySource, Lane, MachineAccess, MachineFlow, MachineStage, MachineTail, MachineVector, SlowPath,
     Staged,
 };
-pub use super::emitted_words::{branch_if, call_leaf, goto, load_word, slot_address, store_word};
+pub use super::emitted_words::{
+    branch_if, call_leaf, entry_target, goto, load_word, slot_address, store_word,
+};
 use super::wasm::Width;
 use super::wasm_memory::Access;
 use super::wasm_simd::{Lanes, Native};
@@ -65,17 +67,6 @@ pub fn call_signature<M: MachineAccess>(
     arguments: &[M::Word],
 ) -> Vec<M::Word> {
     machine.call_signature(Staged::WITNESS, signature, target, arguments)
-}
-
-/// The call target `source` declares, the word `offset` bytes from `base`.
-pub fn entry_target<M: MachineAccess>(
-    machine: &mut M,
-    source: impl EntrySource,
-    flags: M::Flags,
-    base: M::Word,
-    offset: i32,
-) -> CallTarget<M::Word> {
-    machine.entry_target(Staged::WITNESS, source, flags, base, offset)
 }
 
 /// A tail call of the code at `target` under `signature`, which ends the function.

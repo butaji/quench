@@ -104,24 +104,11 @@ fn index_free_chain_proof_retires_when_a_prototype_gains_an_index() {
     // warm native stores; an index setter, and then an element, on `Array.prototype` each
     // retire it, so the stores after each change take the prototype's index into account.
     let source = INDEX_FREE_CHAIN_PROOF_RETIRES_WHEN_A_PROTOTYPE_GAINS_AN_INDEX_SOURCE;
-    let program = Engine::specialize(source, "index-free-chain-proof.js").unwrap();
-    let interpreted_output = Rc::new(RefCell::new(Vec::new()));
-    Vm::new(TestHost::writing_to(interpreted_output.clone()))
-        .execute(&program)
-        .unwrap();
-    assert_eq!(interpreted_output.borrow().as_slice(), ["1 true 40 p 7"]);
-    for policy in quench_runtime::MemoryPolicy::ALL {
-        let compiled_output = Rc::new(RefCell::new(Vec::new()));
-        let mut compiled = Vm::new(TestHost::writing_to(compiled_output.clone()));
-        compiled.set_memory_policy(policy);
-        compiled.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-        compiled.execute(&program).unwrap();
-        assert_eq!(
-            compiled_output.borrow().as_slice(),
-            interpreted_output.borrow().as_slice(),
-            "{policy:?}"
-        );
-    }
+    assert_compiled_matches_interpreted(
+        source,
+        "index-free-chain-proof.js",
+        Some(&["1 true 40 p 7"]),
+    );
 }
 
 const PROTOTYPE_VALIDITY_SOURCE: &str = r#"

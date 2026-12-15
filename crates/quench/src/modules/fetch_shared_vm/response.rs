@@ -19,29 +19,12 @@ mod statics;
 members!(
     Member,
     "fetchResponse",
-    [
-        Construct,
-        Type,
-        Url,
-        Redirected,
-        Status,
-        Ok,
-        StatusText,
-        Headers,
-        Body,
-        BodyUsed,
-        Clone,
-        Blob,
-        ArrayBuffer,
-        Text,
-        Json,
-        FormData,
-        Bytes,
-        Inspect,
-        Error,
-        StaticJson,
-        StaticRedirect,
-    ]
+    Route,
+    {
+        Getter(Getter) [Type, Url, Redirected, Status, Ok, StatusText, Headers, Body, BodyUsed],
+        Read(Read) [Blob, ArrayBuffer, Text, Json, FormData, Bytes],
+        Call(Call) [Construct, Clone, Inspect, Error, StaticJson, StaticRedirect],
+    }
 );
 
 /// A response's fields.
@@ -162,45 +145,34 @@ fn status_of(c: &mut Context<'_>, state: RootId) -> Result<f64, RootedError> {
     web::num(c, state, STATUS)
 }
 
-fn getter(c: &mut Context<'_>, state: RootId, member: Member) -> Outcome {
+/// The value of the getter `member` on a response with `state`.
+fn getter(c: &mut Context<'_>, state: RootId, member: Getter) -> Outcome {
     match member {
-        Member::Type => get(c, state, TYPE),
-        Member::Url => {
+        Getter::Type => get(c, state, TYPE),
+        Getter::Url => {
             let url = url(c, state)?;
             Ok(c.string_rooted(&url))
         }
-        Member::Redirected => {
+        Getter::Redirected => {
             let list = get(c, state, URL_LIST)?;
             let count = c.array_like_values_rooted(list)?.len();
             Ok(c.boolean(count > 1))
         }
-        Member::Status => get(c, state, STATUS),
-        Member::Ok => {
+        Getter::Status => get(c, state, STATUS),
+        Getter::Ok => {
             let status = status_of(c, state)?;
             Ok(c.boolean(OK_RANGE.contains(&status)))
         }
-        Member::StatusText => get(c, state, STATUS_TEXT),
-        Member::Headers => get(c, state, HEADERS),
-        Member::Body => {
+        Getter::StatusText => get(c, state, STATUS_TEXT),
+        Getter::Headers => get(c, state, HEADERS),
+        Getter::Body => {
             let body = get(c, state, BODY)?;
             if is_nullish(c, body) {
                 return Ok(c.null());
             }
             get(c, body, body::field::STREAM)
         }
-        Member::Construct
-        | Member::BodyUsed
-        | Member::Clone
-        | Member::Blob
-        | Member::ArrayBuffer
-        | Member::Text
-        | Member::Json
-        | Member::FormData
-        | Member::Bytes
-        | Member::Inspect
-        | Member::Error
-        | Member::StaticJson
-        | Member::StaticRedirect => {
+        Getter::BodyUsed => {
             let body = get(c, state, BODY)?;
             let used = body::used(c, body)?;
             Ok(c.boolean(used))
@@ -398,15 +370,15 @@ fn inspect(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
     let state = slots(c, this)?;
     let mut fields = Vec::new();
     for (name, member) in [
-        ("status", Member::Status),
-        ("statusText", Member::StatusText),
-        ("headers", Member::Headers),
-        ("body", Member::Body),
-        ("bodyUsed", Member::BodyUsed),
-        ("ok", Member::Ok),
-        ("redirected", Member::Redirected),
-        ("type", Member::Type),
-        ("url", Member::Url),
+        ("status", Getter::Status),
+        ("statusText", Getter::StatusText),
+        ("headers", Getter::Headers),
+        ("body", Getter::Body),
+        ("bodyUsed", Getter::BodyUsed),
+        ("ok", Getter::Ok),
+        ("redirected", Getter::Redirected),
+        ("type", Getter::Type),
+        ("url", Getter::Url),
     ] {
         fields.push((name, getter(c, state, member)?));
     }
@@ -414,63 +386,41 @@ fn inspect(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
     custom_inspect(c, this, "Response", data, args)
 }
 
-/// The members that are not body readers: construction, getters, clone, inspection and the statics.
-fn operation_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: Member) -> Outcome {
+/// The construction, clone, inspection and static members.
+fn call_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: Call) -> Outcome {
     match member {
-        Member::Construct => construct_member(c, this, args),
-        Member::Clone => clone(c, this),
-        Member::Inspect => inspect(c, this, args),
-        Member::Error => {
+        Call::Construct => construct_member(c, this, args),
+        Call::Clone => clone(c, this),
+        Call::Inspect => inspect(c, this, args),
+        Call::Error => {
             let null = c.null();
             let (object, _) = create(c, ERROR, 0.0, "", Guard::Immutable, null, &[])?;
             Ok(object)
         }
-        Member::StaticJson => statics::static_json(c, args),
-        Member::StaticRedirect => statics::static_redirect(c, args),
-        Member::Type
-        | Member::Url
-        | Member::Redirected
-        | Member::Status
-        | Member::Ok
-        | Member::StatusText
-        | Member::Headers
-        | Member::Body
-        | Member::BodyUsed
-        | Member::Blob
-        | Member::ArrayBuffer
-        | Member::Text
-        | Member::Json
-        | Member::FormData
-        | Member::Bytes => {
-            let state = slots(c, this)?;
-            getter(c, state, member)
-        }
+        Call::StaticJson => statics::static_json(c, args),
+        Call::StaticRedirect => statics::static_redirect(c, args),
+    }
+}
+
+/// The body reader a `Read` member reads with.
+fn consume(read: Read) -> Consume {
+    match read {
+        Read::Blob => Consume::Blob,
+        Read::ArrayBuffer => Consume::ArrayBuffer,
+        Read::Text => Consume::Text,
+        Read::Json => Consume::Json,
+        Read::FormData => Consume::FormData,
+        Read::Bytes => Consume::Bytes,
     }
 }
 
 pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
-    let member: Member = current(c)?;
-    match member {
-        Member::Blob => body::consume_slot(c, this, Slot::Response, Consume::Blob),
-        Member::ArrayBuffer => body::consume_slot(c, this, Slot::Response, Consume::ArrayBuffer),
-        Member::Text => body::consume_slot(c, this, Slot::Response, Consume::Text),
-        Member::Json => body::consume_slot(c, this, Slot::Response, Consume::Json),
-        Member::FormData => body::consume_slot(c, this, Slot::Response, Consume::FormData),
-        Member::Bytes => body::consume_slot(c, this, Slot::Response, Consume::Bytes),
-        Member::Construct
-        | Member::Type
-        | Member::Url
-        | Member::Redirected
-        | Member::Status
-        | Member::Ok
-        | Member::StatusText
-        | Member::Headers
-        | Member::Body
-        | Member::BodyUsed
-        | Member::Clone
-        | Member::Inspect
-        | Member::Error
-        | Member::StaticJson
-        | Member::StaticRedirect => operation_member(c, this, args, member),
+    match current::<Member>(c)?.route() {
+        Route::Getter(member) => {
+            let state = slots(c, this)?;
+            getter(c, state, member)
+        }
+        Route::Read(read) => body::consume_slot(c, this, Slot::Response, consume(read)),
+        Route::Call(call) => call_member(c, this, args, call),
     }
 }

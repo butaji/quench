@@ -188,10 +188,7 @@ fn push_chunk(value: &mut Exact, chunk: u32, width: usize) {
 
 /// Returns `buf[index]`, or zero past its end.
 fn byte_at(buf: &[u8], index: usize) -> u8 {
-    match buf.get(index) {
-        Some(&byte) => byte,
-        None => 0,
-    }
+    buf.get(index).copied().unwrap_or(0)
 }
 
 /// Returns the decimal digit at `index` of `value`, or zero past its digits.
@@ -341,7 +338,6 @@ fn first_nonzero(digits: &[u8], len: usize) -> usize {
     start
 }
 
-/// `Number.prototype.toFixed(digits)` of a finite `number` with |number| < 1e21 and `digits` <= 100: writes the text into `out`, returns its length.
 /// Writes the minus sign of a value; -0 is not less than zero, so only a nonzero value with the sign bit gets one.
 fn put_sign(writer: &mut Writer<'_>, bits: u64, magnitude: u64) {
     if (bits & SIGN_MASK) != 0 && magnitude != 0 {

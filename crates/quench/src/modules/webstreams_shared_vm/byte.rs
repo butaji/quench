@@ -42,36 +42,29 @@ pub(crate) use tee_steps::*;
 members!(
     Member,
     "webByteStream",
-    [
-        ControllerConstruct,
-        ByobRequestGetter,
-        DesiredSize,
-        Close,
-        Enqueue,
-        Error,
-        ControllerInspect,
-        RequestConstruct,
-        RequestView,
-        Respond,
-        RespondWithNewView,
-        RequestInspect,
-        ReaderConstruct,
-        ReaderRead,
-        ReaderReleaseLock,
-        ReaderClosed,
-        ReaderCancel,
-        ReaderInspect,
-        StartFulfilled,
-        StartRejected,
-        PullFulfilled,
-        PullRejected,
-        TeePull1,
-        TeePull2,
-        TeeCancel1,
-        TeeCancel2,
-        TeeChunk,
-        TeeReaderError,
-    ]
+    ByteRoute,
+    {
+        Controller(ControllerMember) [
+            ControllerConstruct,
+            ByobRequestGetter,
+            DesiredSize,
+            Close,
+            Enqueue,
+            Error,
+            ControllerInspect,
+        ],
+        Request(RequestMember) [RequestConstruct, RequestView, Respond, RespondWithNewView, RequestInspect],
+        Reader(ReaderMember) [
+            ReaderConstruct,
+            ReaderRead,
+            ReaderReleaseLock,
+            ReaderClosed,
+            ReaderCancel,
+            ReaderInspect,
+        ],
+        Source(SourceMember) [StartFulfilled, StartRejected, PullFulfilled, PullRejected],
+        Tee(TeeMember) [TeePull1, TeePull2, TeeCancel1, TeeCancel2, TeeChunk, TeeReaderError],
+    }
 );
 
 /// A byte controller's fields beyond the default controller's.
@@ -200,45 +193,17 @@ fn controller_of(c: &mut Context<'_>, this: RootId) -> Outcome {
 }
 
 pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
-    let member: Member = current(c)?;
-    match member {
-        Member::ControllerConstruct | Member::RequestConstruct => construct_illegal(c, member),
-        Member::ReaderConstruct => reader_construct(c, this, args),
-        Member::ByobRequestGetter
-        | Member::DesiredSize
-        | Member::Close
-        | Member::Enqueue
-        | Member::Error
-        | Member::ControllerInspect => controller_member(c, this, args, member),
-        Member::RequestView
-        | Member::Respond
-        | Member::RespondWithNewView
-        | Member::RequestInspect => request_member(c, this, args, member),
-        Member::ReaderRead
-        | Member::ReaderReleaseLock
-        | Member::ReaderClosed
-        | Member::ReaderCancel
-        | Member::ReaderInspect => reader_member(c, this, args, member),
-        Member::StartFulfilled
-        | Member::StartRejected
-        | Member::PullFulfilled
-        | Member::PullRejected => source_member(c, args, member),
-        Member::TeePull1
-        | Member::TeePull2
-        | Member::TeeCancel1
-        | Member::TeeCancel2
-        | Member::TeeChunk
-        | Member::TeeReaderError => tee_member(c, args, member),
+    match current::<Member>(c)?.route() {
+        ByteRoute::Controller(member) => controller_member(c, this, args, member),
+        ByteRoute::Request(member) => request_member(c, this, args, member),
+        ByteRoute::Reader(member) => reader_member(c, this, args, member),
+        ByteRoute::Source(member) => source_member(c, args, member),
+        ByteRoute::Tee(member) => tee_member(c, args, member),
     }
 }
 
 /// `new ReadableByteStreamController()` and `new ReadableStreamBYOBRequest()`: illegal.
-fn construct_illegal(c: &mut Context<'_>, member: Member) -> Outcome {
-    let brand = if member == Member::ControllerConstruct {
-        Brand::ByteController
-    } else {
-        Brand::ByobRequest
-    };
+fn construct_illegal(c: &mut Context<'_>, brand: Brand) -> Outcome {
     crate::modules::util_shared_vm::require_new(c, brand.name(), None)?;
     Err(throw(c, WebError::IllegalConstructor))
 }
@@ -255,48 +220,27 @@ fn controller_member(
     c: &mut Context<'_>,
     this: RootId,
     args: &[RootId],
-    member: Member,
+    member: ControllerMember,
 ) -> Outcome {
     match member {
-        Member::ByobRequestGetter => {
+        ControllerMember::ControllerConstruct => construct_illegal(c, Brand::ByteController),
+        ControllerMember::ByobRequestGetter => {
             let controller = controller_of(c, this)?;
             byob_request(c, controller)
         }
-        Member::DesiredSize => {
+        ControllerMember::DesiredSize => {
             let controller = controller_of(c, this)?;
             desired_size_value(c, controller)
         }
-        Member::Close => close_method(c, this),
-        Member::Enqueue => enqueue_method(c, this, args),
-        Member::Error => {
+        ControllerMember::Close => close_method(c, this),
+        ControllerMember::Enqueue => enqueue_method(c, this, args),
+        ControllerMember::Error => {
             let controller = controller_of(c, this)?;
             let failure = arg(c, args, 0);
             error(c, controller, failure)?;
             Ok(c.undefined())
         }
-        Member::ControllerConstruct
-        | Member::ControllerInspect
-        | Member::RequestConstruct
-        | Member::RequestView
-        | Member::Respond
-        | Member::RespondWithNewView
-        | Member::RequestInspect
-        | Member::ReaderConstruct
-        | Member::ReaderRead
-        | Member::ReaderReleaseLock
-        | Member::ReaderClosed
-        | Member::ReaderCancel
-        | Member::ReaderInspect
-        | Member::StartFulfilled
-        | Member::StartRejected
-        | Member::PullFulfilled
-        | Member::PullRejected
-        | Member::TeePull1
-        | Member::TeePull2
-        | Member::TeeCancel1
-        | Member::TeeCancel2
-        | Member::TeeChunk
-        | Member::TeeReaderError => inspect_controller(c, this, args),
+        ControllerMember::ControllerInspect => inspect_controller(c, this, args),
     }
 }
 
@@ -356,39 +300,21 @@ fn inspect_controller(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Out
 }
 
 /// The BYOB request's accessors and methods.
-fn request_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: Member) -> Outcome {
+fn request_member(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+    member: RequestMember,
+) -> Outcome {
     match member {
-        Member::RequestView => {
+        RequestMember::RequestConstruct => construct_illegal(c, Brand::ByobRequest),
+        RequestMember::RequestView => {
             let request = this_state(c, this, Brand::ByobRequest)?;
             get(c, request, VIEW)
         }
-        Member::Respond => respond_method(c, this, args),
-        Member::RespondWithNewView => respond_with_new_view_method(c, this, args),
-        Member::ControllerConstruct
-        | Member::ByobRequestGetter
-        | Member::DesiredSize
-        | Member::Close
-        | Member::Enqueue
-        | Member::Error
-        | Member::ControllerInspect
-        | Member::RequestConstruct
-        | Member::RequestInspect
-        | Member::ReaderConstruct
-        | Member::ReaderRead
-        | Member::ReaderReleaseLock
-        | Member::ReaderClosed
-        | Member::ReaderCancel
-        | Member::ReaderInspect
-        | Member::StartFulfilled
-        | Member::StartRejected
-        | Member::PullFulfilled
-        | Member::PullRejected
-        | Member::TeePull1
-        | Member::TeePull2
-        | Member::TeeCancel1
-        | Member::TeeCancel2
-        | Member::TeeChunk
-        | Member::TeeReaderError => inspect_request(c, this, args),
+        RequestMember::Respond => respond_method(c, this, args),
+        RequestMember::RespondWithNewView => respond_with_new_view_method(c, this, args),
+        RequestMember::RequestInspect => inspect_request(c, this, args),
     }
 }
 
@@ -452,39 +378,24 @@ fn inspect_request(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcom
 }
 
 /// The BYOB reader's methods.
-fn reader_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: Member) -> Outcome {
+fn reader_member(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+    member: ReaderMember,
+) -> Outcome {
     match member {
-        Member::ReaderRead => reader_read(c, this, args),
-        Member::ReaderReleaseLock => readable::reader_release_lock(c, this, Brand::ByobReader),
-        Member::ReaderClosed => readable::reader_closed(c, this, Brand::ByobReader),
-        Member::ReaderCancel => {
+        ReaderMember::ReaderConstruct => reader_construct(c, this, args),
+        ReaderMember::ReaderRead => reader_read(c, this, args),
+        ReaderMember::ReaderReleaseLock => {
+            readable::reader_release_lock(c, this, Brand::ByobReader)
+        }
+        ReaderMember::ReaderClosed => readable::reader_closed(c, this, Brand::ByobReader),
+        ReaderMember::ReaderCancel => {
             let reason = arg(c, args, 0);
             readable::reader_cancel(c, this, Brand::ByobReader, reason)
         }
-        Member::ControllerConstruct
-        | Member::ByobRequestGetter
-        | Member::DesiredSize
-        | Member::Close
-        | Member::Enqueue
-        | Member::Error
-        | Member::ControllerInspect
-        | Member::RequestConstruct
-        | Member::RequestView
-        | Member::Respond
-        | Member::RespondWithNewView
-        | Member::RequestInspect
-        | Member::ReaderConstruct
-        | Member::ReaderInspect
-        | Member::StartFulfilled
-        | Member::StartRejected
-        | Member::PullFulfilled
-        | Member::PullRejected
-        | Member::TeePull1
-        | Member::TeePull2
-        | Member::TeeCancel1
-        | Member::TeeCancel2
-        | Member::TeeChunk
-        | Member::TeeReaderError => readable::reader_inspect(
+        ReaderMember::ReaderInspect => readable::reader_inspect(
             c,
             this,
             Brand::ByobReader,
@@ -495,45 +406,21 @@ fn reader_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: Mem
 }
 
 /// The internal steps of the source's start and pull promises.
-fn source_member(c: &mut Context<'_>, args: &[RootId], member: Member) -> Outcome {
+fn source_member(c: &mut Context<'_>, args: &[RootId], member: SourceMember) -> Outcome {
     match member {
-        Member::StartFulfilled => {
+        SourceMember::StartFulfilled => {
             let [controller] = captured(c)?;
             put_flag(c, controller, STARTED, true)?;
             call_pull_if_needed(c, controller)?;
             Ok(c.undefined())
         }
-        Member::StartRejected | Member::PullRejected => {
+        SourceMember::StartRejected | SourceMember::PullRejected => {
             let [controller] = captured(c)?;
             let failure = arg(c, args, 0);
             error(c, controller, failure)?;
             Ok(c.undefined())
         }
-        Member::ControllerConstruct
-        | Member::ByobRequestGetter
-        | Member::DesiredSize
-        | Member::Close
-        | Member::Enqueue
-        | Member::Error
-        | Member::ControllerInspect
-        | Member::RequestConstruct
-        | Member::RequestView
-        | Member::Respond
-        | Member::RespondWithNewView
-        | Member::RequestInspect
-        | Member::ReaderConstruct
-        | Member::ReaderRead
-        | Member::ReaderReleaseLock
-        | Member::ReaderClosed
-        | Member::ReaderCancel
-        | Member::ReaderInspect
-        | Member::PullFulfilled
-        | Member::TeePull1
-        | Member::TeePull2
-        | Member::TeeCancel1
-        | Member::TeeCancel2
-        | Member::TeeChunk
-        | Member::TeeReaderError => {
+        SourceMember::PullFulfilled => {
             let [controller] = captured(c)?;
             put_flag(c, controller, PULLING, false)?;
             if flag(c, controller, PULL_AGAIN)? {
@@ -546,45 +433,23 @@ fn source_member(c: &mut Context<'_>, args: &[RootId], member: Member) -> Outcom
 }
 
 /// The steps of a byte tee's branches and reader.
-fn tee_member(c: &mut Context<'_>, args: &[RootId], member: Member) -> Outcome {
+fn tee_member(c: &mut Context<'_>, args: &[RootId], member: TeeMember) -> Outcome {
     match member {
-        Member::TeePull1 | Member::TeePull2 => {
+        TeeMember::TeePull1 | TeeMember::TeePull2 => {
             let [tee] = captured(c)?;
-            tee_pull(c, tee, member == Member::TeePull2)
+            tee_pull(c, tee, member == TeeMember::TeePull2)
         }
-        Member::TeeCancel1 | Member::TeeCancel2 => {
+        TeeMember::TeeCancel1 | TeeMember::TeeCancel2 => {
             let [tee] = captured(c)?;
             let reason = arg(c, args, 0);
-            tee_cancel(c, tee, reason, member == Member::TeeCancel2)
+            tee_cancel(c, tee, reason, member == TeeMember::TeeCancel2)
         }
-        Member::TeeChunk => {
+        TeeMember::TeeChunk => {
             let [request, chunk] = captured(c)?;
             tee_chunk_task(c, request, chunk)?;
             Ok(c.undefined())
         }
-        Member::ControllerConstruct
-        | Member::ByobRequestGetter
-        | Member::DesiredSize
-        | Member::Close
-        | Member::Enqueue
-        | Member::Error
-        | Member::ControllerInspect
-        | Member::RequestConstruct
-        | Member::RequestView
-        | Member::Respond
-        | Member::RespondWithNewView
-        | Member::RequestInspect
-        | Member::ReaderConstruct
-        | Member::ReaderRead
-        | Member::ReaderReleaseLock
-        | Member::ReaderClosed
-        | Member::ReaderCancel
-        | Member::ReaderInspect
-        | Member::StartFulfilled
-        | Member::StartRejected
-        | Member::PullFulfilled
-        | Member::PullRejected
-        | Member::TeeReaderError => tee_reader_error(c, args),
+        TeeMember::TeeReaderError => tee_reader_error(c, args),
     }
 }
 

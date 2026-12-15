@@ -89,6 +89,15 @@ pub(crate) fn initialize(context: &mut NativeContext<'_>) -> Result<RootId, Root
         return Ok(api);
     }
     let api = context.null_object_rooted()?;
+    install_host_functions(context, api)?;
+    install_hook_set(context, api)?;
+    install_hook_metadata(context, api)?;
+    let retained = context.retain(api)?;
+    node_state(context).borrow_mut().async_hooks.registry.api = Some(retained);
+    Ok(api)
+}
+
+fn install_host_functions(context: &mut NativeContext<'_>, api: RootId) -> Result<(), RootedError> {
     let fatal_error = context.host_function_named(
         crate::host::shared_vm::operation!("asyncHookFatalError"),
         "asyncHookFatalError",
@@ -102,7 +111,11 @@ pub(crate) fn initialize(context: &mut NativeContext<'_>) -> Result<RootId, Root
         .ok_or_else(|| RootedError::host("async hook assignment API missing"))?;
     let assign = get(context, operations, "assign")?;
     let assign_key = context.string_rooted("assign");
-    define_data(context, api, &[(Key::Rooted(assign_key), assign)], Attrs::HIDDEN)?;
+    define_data(context, api, &[(Key::Rooted(assign_key), assign)], Attrs::HIDDEN)
+}
+
+/// Installs the `hooks` set and its `add`, `delete` and `has` methods on the registry API.
+fn install_hook_set(context: &mut NativeContext<'_>, api: RootId) -> Result<(), RootedError> {
     let global = context.global_root()?;
     let constructor = get(context, global, "Set")?;
     let prototype = get(context, constructor, "prototype")?;
@@ -112,10 +125,7 @@ pub(crate) fn initialize(context: &mut NativeContext<'_>) -> Result<RootId, Root
         let method = get(context, prototype, name)?;
         context.assign_named_property_rooted(api, name, method)?;
     }
-    install_hook_metadata(context, api)?;
-    let retained = context.retain(api)?;
-    node_state(context).borrow_mut().async_hooks.registry.api = Some(retained);
-    Ok(api)
+    Ok(())
 }
 
 fn install_hook_metadata(context: &mut NativeContext<'_>, api: RootId) -> Result<(), RootedError> {

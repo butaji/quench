@@ -53,42 +53,77 @@ impl VectorLoad {
     }
 }
 
+/// The bytes of a v128, of a 64-bit half (an extending load's source), of a 32-bit and of a 16-bit
+/// lane.
+const V128_BYTES: usize = 16;
+const DOUBLE_WORD_BYTES: usize = 8;
+const WORD_BYTES: usize = 4;
+const HALF_WORD_BYTES: usize = 2;
+
 /// The rule of the vector load `tag`, in `MemoryLoad` tag order. Total: a tag that is no vector load
 /// takes the fallback arm below, which the runtime never asks for.
 #[inline(always)]
 pub(crate) const fn vector_load(tag: u32) -> VectorLoad {
-    let (bytes, shape) = if tag == Load::V128Load as u32 {
-        (16, VectorShape::Plain)
-    } else if tag == Load::V128Load8x8S as u32 {
-        (8, VectorShape::Extend(SimdOperator::I16x8ExtendLowI8x16S))
-    } else if tag == Load::V128Load8x8U as u32 {
-        (8, VectorShape::Extend(SimdOperator::I16x8ExtendLowI8x16U))
-    } else if tag == Load::V128Load16x4S as u32 {
-        (8, VectorShape::Extend(SimdOperator::I32x4ExtendLowI16x8S))
-    } else if tag == Load::V128Load16x4U as u32 {
-        (8, VectorShape::Extend(SimdOperator::I32x4ExtendLowI16x8U))
-    } else if tag == Load::V128Load32x2S as u32 {
-        (8, VectorShape::Extend(SimdOperator::I64x2ExtendLowI32x4S))
-    } else if tag == Load::V128Load32x2U as u32 {
-        (8, VectorShape::Extend(SimdOperator::I64x2ExtendLowI32x4U))
-    } else if tag == Load::V128Load8Splat as u32 {
-        (1, VectorShape::Splat(SimdOperator::I8x16Splat))
-    } else if tag == Load::V128Load16Splat as u32 {
-        (2, VectorShape::Splat(SimdOperator::I16x8Splat))
-    } else if tag == Load::V128Load32Splat as u32 {
-        (4, VectorShape::Splat(SimdOperator::I32x4Splat))
-    } else if tag == Load::V128Load64Splat as u32 {
-        (8, VectorShape::Splat(SimdOperator::I64x2Splat))
-    } else if tag == Load::V128Load32Zero as u32 {
-        (4, VectorShape::Zero)
-    } else if tag == Load::V128Load64Zero as u32 {
-        (8, VectorShape::Zero)
+    if tag == Load::V128Load as u32 {
+        VectorLoad { bytes: V128_BYTES, shape: VectorShape::Plain }
+    } else if let Some(load) = extending_load(tag) {
+        load
+    } else if let Some(load) = splat_load(tag) {
+        load
+    } else if let Some(load) = zero_load(tag) {
+        load
     } else {
         // Not a vector load: the b-jit's row family instantiates its rows for every SIMD operator
         // tag, and these instances never run. They read the 64-bit word as it is.
-        (8, VectorShape::Plain)
+        VectorLoad { bytes: DOUBLE_WORD_BYTES, shape: VectorShape::Plain }
+    }
+}
+
+/// The rule of a load that widens a 64-bit half of its source into lanes.
+const fn extending_load(tag: u32) -> Option<VectorLoad> {
+    let (bytes, operator) = if tag == Load::V128Load8x8S as u32 {
+        (DOUBLE_WORD_BYTES, SimdOperator::I16x8ExtendLowI8x16S)
+    } else if tag == Load::V128Load8x8U as u32 {
+        (DOUBLE_WORD_BYTES, SimdOperator::I16x8ExtendLowI8x16U)
+    } else if tag == Load::V128Load16x4S as u32 {
+        (DOUBLE_WORD_BYTES, SimdOperator::I32x4ExtendLowI16x8S)
+    } else if tag == Load::V128Load16x4U as u32 {
+        (DOUBLE_WORD_BYTES, SimdOperator::I32x4ExtendLowI16x8U)
+    } else if tag == Load::V128Load32x2S as u32 {
+        (DOUBLE_WORD_BYTES, SimdOperator::I64x2ExtendLowI32x4S)
+    } else if tag == Load::V128Load32x2U as u32 {
+        (DOUBLE_WORD_BYTES, SimdOperator::I64x2ExtendLowI32x4U)
+    } else {
+        return None;
     };
-    VectorLoad { bytes, shape }
+    Some(VectorLoad { bytes, shape: VectorShape::Extend(operator) })
+}
+
+/// The rule of a load that splats one lane of its source across a v128.
+const fn splat_load(tag: u32) -> Option<VectorLoad> {
+    let (bytes, operator) = if tag == Load::V128Load8Splat as u32 {
+        (1, SimdOperator::I8x16Splat)
+    } else if tag == Load::V128Load16Splat as u32 {
+        (HALF_WORD_BYTES, SimdOperator::I16x8Splat)
+    } else if tag == Load::V128Load32Splat as u32 {
+        (WORD_BYTES, SimdOperator::I32x4Splat)
+    } else if tag == Load::V128Load64Splat as u32 {
+        (DOUBLE_WORD_BYTES, SimdOperator::I64x2Splat)
+    } else {
+        return None;
+    };
+    Some(VectorLoad { bytes, shape: VectorShape::Splat(operator) })
+}
+
+/// The rule of a load that reads one lane into the low bits of a v128, the rest zero.
+const fn zero_load(tag: u32) -> Option<VectorLoad> {
+    if tag == Load::V128Load32Zero as u32 {
+        Some(VectorLoad { bytes: WORD_BYTES, shape: VectorShape::Zero })
+    } else if tag == Load::V128Load64Zero as u32 {
+        Some(VectorLoad { bytes: DOUBLE_WORD_BYTES, shape: VectorShape::Zero })
+    } else {
+        None
+    }
 }
 
 /// The v128 at `index + offset`: the check of `Access::VECTOR`, then the 16 bytes.

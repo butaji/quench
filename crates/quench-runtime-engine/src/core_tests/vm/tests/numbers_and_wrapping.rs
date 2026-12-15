@@ -109,17 +109,7 @@ if(Function('anonymous=17','return anonymous')()!==17)throw Error('parameter sha
 let threw=false;try{Function('"use strict";return anonymous')()}catch(error){threw=error instanceof ReferenceError}
 if(!threw)throw Error('strict synthetic self binding');
 "#;
-    for program in [
-        Engine::compile(quench_runtime::ExecutionRequest {
-            source,
-            name: "dynamic-function-source.js",
-            kind: quench_runtime::SourceKind::Script,
-        })
-        .unwrap(),
-        Engine::specialize(source, "dynamic-function-source.js").unwrap(),
-    ] {
-        Vm::new(TestHost::default()).execute(&program).unwrap();
-    }
+    run_both_forms(source, "dynamic-function-source.js");
 }
 
 fn source_literal_of_json_parse_values_follow_layouts_strings_numbers_and_depth() -> &'static str {

@@ -60,11 +60,7 @@ fn write_rare_slot(writer: &mut Writer, rare: &RareExtras) -> SnapshotResult<()>
         value_keys: _,
         sparse,
     } = rare;
-    if external_address.is_some() {
-        return Err(SnapshotError::unsupported(
-            "an object whose address an embedder observed",
-        ));
-    }
+    reject_observed_address(external_address)?;
     prototype_lookup::write(writer, *lookup);
     writer.bool(arguments_map.is_some());
     if let Some(map) = arguments_map {
@@ -77,6 +73,16 @@ fn write_rare_slot(writer: &mut Writer, rare: &RareExtras) -> SnapshotResult<()>
     structured_serialization::write(writer, *serialization);
     write_sparse(writer, sparse);
     write_module_and_stack(writer, module_bindings, deferred_module, stack_data)
+}
+
+/// An object whose address an embedder observed has no snapshot: its address is not restored.
+fn reject_observed_address<T>(external_address: &Option<T>) -> SnapshotResult<()> {
+    if external_address.is_some() {
+        return Err(SnapshotError::unsupported(
+            "an object whose address an embedder observed",
+        ));
+    }
+    Ok(())
 }
 
 /// A function's realm, written only for a function of another realm than the main one.

@@ -1,5 +1,6 @@
 //! Abort-signal wiring: `addAbortListener`, `addAbortSignal` and the symbols they use.
 
+use crate::modules::node_errors_shared_vm::{ABORTED, AbortLayout, Cause, abort_error};
 use super::*;
 
 pub(crate) fn registered_symbol(c: &mut Context<'_>, key: &str) -> Outcome {
@@ -90,7 +91,7 @@ pub(crate) fn add_abort_signal_unchecked_export(
 
 pub(crate) fn on_signal_abort(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Outcome {
     let [stream, signal, node] = captures(c)?;
-    let error = errors::abort_error_for(c, signal)?;
+    let error = abort_error(c, ABORTED, AbortLayout::CauseFirst, Some(Cause::Reason(signal)), None)?;
     if c.truthy_rooted(node)? {
         call_method(c, stream, "destroy", &[error])?;
     } else {

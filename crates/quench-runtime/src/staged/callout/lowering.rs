@@ -20,8 +20,8 @@ enum HostRow {
     Inert,
     /// A global name's step and the register it defines (`GlobalName`).
     Global(GlobalName, Option<Register>),
-    /// A step over the running activation's locals, with the register it takes and the register it defines.
-    Local(LocalStep, Option<Register>, Option<Register>),
+    /// A step over the running activation's locals, with the register it defines.
+    Local(LocalStep, Option<Register>),
     /// A call whose arguments the VM gathers, with the register it defines.
     Gathered(GatheredCall, Option<Register>),
     /// A protocol step: whether it names the activation, and the register it defines.
@@ -43,20 +43,11 @@ impl<W, P> Operation<W, P> {
         }
     }
 
-    /// The step over the running activation's locals a row leaves to the host where its words leave it
-    /// (`HostStepFrame::local_step`), with the register it takes and the register it defines.
-    pub fn host_local_step(&self) -> Option<(LocalStep, Option<Register>, Option<Register>)> {
-        match self.host_row() {
-            HostRow::Local(step, take, define) => Some((step, take, define)),
-            _ => None,
-        }
-    }
-
     /// The host's step of a row it completes in place, with the register it defines.
     pub fn host_step(&self) -> Option<HostStep> {
         let (destination, names_activation) = match self.host_row() {
             HostRow::Inert => return None,
-            HostRow::Local(step, _, destination) => (destination, step.names_activation()),
+            HostRow::Local(step, destination) => (destination, step.names_activation()),
             HostRow::Gathered(_, destination) => (destination, false),
             HostRow::Global(_, destination) => (destination, true),
             HostRow::Protocol(names_activation, destination) => (destination, names_activation),
@@ -114,13 +105,13 @@ impl<W, P> Operation<W, P> {
     /// The rows over the running activation's locals and its arguments object.
     fn local_row(&self) -> Option<HostRow> {
         Some(match *self {
-            Self::LoadEnvLocal { destination, slot } => HostRow::Local(LocalStep::Load { slot }, None, Some(destination)),
-            Self::StoreEnvLocal { source, slot, result, initialize } => {
-                HostRow::Local(LocalStep::Store { slot, initialize }, Some(source), result)
+            Self::LoadEnvLocal { destination, slot } => HostRow::Local(LocalStep::Load { slot }, Some(destination)),
+            Self::StoreEnvLocal { slot, result, initialize, .. } => {
+                HostRow::Local(LocalStep::Store { slot, initialize }, result)
             }
-            Self::ArgumentsLength { destination, slot } => HostRow::Local(LocalStep::ArgumentsLength { slot }, None, Some(destination)),
-            Self::ArgumentGet { destination, index, slot } => HostRow::Local(LocalStep::Argument { slot }, Some(index), Some(destination)),
-            Self::CloneEnv { plan } => HostRow::Local(LocalStep::Clone { plan }, None, None),
+            Self::ArgumentsLength { destination, slot } => HostRow::Local(LocalStep::ArgumentsLength { slot }, Some(destination)),
+            Self::ArgumentGet { destination, slot, .. } => HostRow::Local(LocalStep::Argument { slot }, Some(destination)),
+            Self::CloneEnv { plan } => HostRow::Local(LocalStep::Clone { plan }, None),
             _ => return None,
         })
     }

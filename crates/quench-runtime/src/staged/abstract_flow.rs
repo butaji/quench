@@ -19,6 +19,7 @@ use crate::bytecode::{
     ControlEdge, Successors, ThrownValueSlot, WideInstruction, branch_table_entries,
 };
 use crate::compile::aot_facts::Blocks;
+use crate::bitset::BitSet;
 use crate::dataflow;
 use crate::staged::program_set::ProgramSet;
 use rows::step;
@@ -28,6 +29,7 @@ mod induction;
 mod propagation;
 use propagation::refined;
 mod escape;
+use escape::escape_tables;
 mod results;
 mod rows;
 type LiveMasks = std::cell::OnceCell<Option<crate::compile::liveness::RegisterMasks>>;
@@ -201,13 +203,22 @@ struct Flow<'a> {
     /// The kinds of each block's raises that reach a handler, none where none does (`escape`).
     caught_kinds: Vec<quench_facts::thrown::Caught>,
     /// Whether each block has a handler edge, derived once from the block structure (`escape_kinds`).
-    handled: Vec<bool>,
+    handled: BitSet,
     count: Count,
     masks: &'a LiveMasks,
     open: Option<&'a mut Open>,
     before: Vec<Option<Snapshot>>,
     /// The program set, this function's index in it, and the calls the solve realizes.
     program: Option<(&'a ProgramSet<'a>, u32, &'a mut Calls)>,
+}
+
+/// The frame a function is entered with: its constants, at the function's first position.
+fn entry_frame(body: &Body<'_>, index: u32, entry: AbstractFrame) -> AbstractFrame {
+    AbstractFrame {
+        constants: body.constants.clone(),
+        at: (index, 0),
+        ..entry
+    }
 }
 
 impl<'a> Flow<'a> {
@@ -226,32 +237,21 @@ impl<'a> Flow<'a> {
             ..
         } = body;
         stage.allocation_prefix(index, blocks);
-        let handled = (0..blocks.ranges.len())
-            .map(|block| {
-                blocks.targets[block]
-                    .iter()
-                    .zip(&blocks.kinds[block])
-                    .any(|(_, kind)| *kind == ControlEdge::Handler)
-            })
-            .collect();
+        let (handled, caught, caught_kinds) = escape_tables(blocks);
         Self {
             code,
             context,
             blocks,
             stage: RefCell::new(stage),
-            entry: AbstractFrame {
-                constants: body.constants.clone(),
-                at: (index, 0),
-                ..entry
-            },
+            entry: entry_frame(body, index, entry),
             edges: Vec::new(),
             sent: Vec::new(),
             induction: induction.clone(),
             returned: Slot::UNSET,
             thrown: Slot::UNSET,
             thrown_kinds: quench_facts::thrown::Caught::NONE,
-            caught: vec![Slot::UNSET; blocks.ranges.len()],
-            caught_kinds: vec![quench_facts::thrown::Caught::NONE; blocks.ranges.len()],
+            caught,
+            caught_kinds,
             handled,
             count: Count::Pending,
             masks,

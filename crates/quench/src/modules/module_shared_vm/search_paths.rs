@@ -3,6 +3,7 @@
 
 use super::builtins::builtin_named;
 use super::*;
+use std::path::Path;
 use crate::modules::js::{Outcome, set};
 
 /// One projection of ancestor search directories, shared with CJS module records.

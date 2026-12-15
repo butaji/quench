@@ -337,15 +337,7 @@ impl Vm {
         // The megamorphic set is the tier after the inline ways, read at the index its site
         // recorded when the set was made, so no scan over the sets.
         let megamorphic = || {
-            caches
-                .megamorphic_index(cache_site)
-                .and_then(|index| sets.get(index))
-                .and_then(|set| {
-                    set.entries[..usize::from(set.len)]
-                        .iter()
-                        .find(|entry| serves(entry))
-                })
-                .map(|entry| (entry, METHOD_CACHE_WAYS))
+            megamorphic_entry(&caches, &sets, cache_site, &serves).map(|entry| (entry, METHOD_CACHE_WAYS))
         };
         let (entry, tier) = inline.or_else(megamorphic)?;
         // The receiver's own kind is tested by its shape: a shape answers the lookup only for
@@ -392,6 +384,24 @@ impl MethodSites {
             |dependent| hold_values(dependent, key.0),
         )
     }
+}
+
+/// The entry of the megamorphic set `cache_site` recorded that `serves` answers. The set is read at
+/// the index its site recorded when the set was made, so no scan over the sets.
+fn megamorphic_entry<'a>(
+    caches: &table::MethodCacheTable,
+    sets: &'a [MethodCacheSet],
+    cache_site: usize,
+    serves: &impl Fn(&MethodCache) -> bool,
+) -> Option<&'a MethodCache> {
+    caches
+        .megamorphic_index(cache_site)
+        .and_then(|index| sets.get(index))
+        .and_then(|set| {
+            set.entries[..usize::from(set.len)]
+                .iter()
+                .find(|entry| serves(entry))
+        })
 }
 
 /// Empties the entries resting on `key` at the `sites` that recorded one (`OwnedFacts::rest`): the ways of each

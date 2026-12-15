@@ -9,6 +9,7 @@ pub mod lexer;
 pub mod parser;
 pub mod stdlib;
 
+use quench_runtime::experiments::{self, Experiments};
 use quench_runtime::{DepthCap, EntryRuntime, ExecutionMode, MemoryPolicy, Runtime, Teardown, jit_mode};
 use std::io::Read;
 use std::process::ExitCode;
@@ -27,7 +28,7 @@ pub fn file_chunk_name(path: &str) -> String {
 
 fn usage() -> String {
     let jit_flags = jit_mode::flags().collect::<Vec<_>>().join("|");
-    format!("usage: quench-lua [{jit_flags}] [-e CODE] [SCRIPT [ARGS...]]")
+    format!("usage: quench-lua [{jit_flags}] [--compile=inline|background] [-e CODE] [SCRIPT [ARGS...]]")
 }
 
 /// Memory-first disables both function and loop compilation in the shared
@@ -38,22 +39,6 @@ fn memory_policy(mode: ExecutionMode) -> MemoryPolicy {
     } else {
         MemoryPolicy::MemoryFirst
     }
-}
-
-/// Compiles and executes a Lua chunk in a bare `quench-runtime` VM realm.
-pub fn execute_bytes(
-    input: &[u8],
-    source_name: &str,
-    script_args: Vec<String>,
-    mode: DepthCap,
-) -> Result<(), String> {
-    execute_chunk(
-        input,
-        source_name,
-        script_args,
-        jit_mode::install(mode),
-        Teardown::Free,
-    )
 }
 
 fn execute_chunk(
@@ -73,11 +58,33 @@ fn execute_chunk(
 
 /// Parses Lua CLI flags/arguments and executes the selected chunks on the calling thread.
 pub fn run_cli(args: &[String]) -> Result<ExitCode, String> {
-    let Some((mode, evals, remaining)) = parse_cli_args(args)? else {
+    let Some(cli) = parse_cli_args(args)? else {
         println!("{}", usage());
         return Ok(ExitCode::SUCCESS);
     };
-    let mode = jit_mode::install(mode);
+    run_selected(cli)
+}
+
+/// Only a script operand selects Lua in the shared CLI. In particular, a trailing
+/// `.lua` argument after JavaScript `-e` belongs to the evaluated program.
+pub fn run_if_script(args: &[String]) -> Option<Result<ExitCode, String>> {
+    let mut cli = CliArgs::new(args);
+    while let Some((flag, rest)) = cli.remaining.split_first() {
+        if !flag.starts_with('-') {
+            let extension = std::path::Path::new(flag).extension();
+            return (extension == Some(SOURCE_EXTENSION.as_ref())).then(|| run_selected(cli));
+        }
+        cli.apply(flag)?.ok()?;
+        cli.remaining = rest;
+    }
+    None
+}
+
+fn run_selected(cli: CliArgs<'_>) -> Result<ExitCode, String> {
+    let CliArgs { mode, experiments, evals, remaining } = cli;
+    experiments::choose(experiments)
+        .map_err(|_| "development experiments were fixed before the command line".to_owned())?;
+    let mode = jit_mode::install(mode.unwrap_or_default());
     let entry = remaining.split_first();
     let script_args = entry.map_or(&[][..], |(_, tail)| tail);
     for (index, code) in evals.iter().enumerate() {
@@ -145,11 +152,29 @@ fn read_source_bytes(file: ChunkFile<'_>) -> Result<Vec<u8>, String> {
 }
 
 /// Borrow source and arguments until a chunk actually needs an owned host.
-type CliArgs<'a> = (DepthCap, Vec<&'a str>, &'a [String]);
+struct CliArgs<'a> {
+    mode: Option<DepthCap>,
+    experiments: Experiments,
+    evals: Vec<&'a str>,
+    remaining: &'a [String],
+}
+
+impl<'a> CliArgs<'a> {
+    fn new(remaining: &'a [String]) -> Self {
+        Self { mode: None, experiments: Experiments::default(), evals: Vec::new(), remaining }
+    }
+
+    fn apply(&mut self, flag: &str) -> Option<Result<(), String>> {
+        if jit_mode::is_flag(flag) {
+            Some(jit_mode::select(&mut self.mode, flag))
+        } else {
+            self.experiments.apply_flag(flag)
+        }
+    }
+}
 
 fn parse_cli_args(mut args: &[String]) -> Result<Option<CliArgs<'_>>, String> {
-    let mut mode = None;
-    let mut evals = Vec::new();
+    let mut cli = CliArgs::new(args);
     while let Some((arg, rest)) = args.split_first() {
         args = match arg.as_str() {
             "-h" | "--help" => return Ok(None),
@@ -158,22 +183,22 @@ fn parse_cli_args(mut args: &[String]) -> Result<Option<CliArgs<'_>>, String> {
                 break;
             }
             "-" => break,
-            flag if jit_mode::is_flag(flag) => {
-                jit_mode::select(&mut mode, flag)?;
-                rest
-            }
             "-e" => {
                 let (code, tail) = rest.split_first().ok_or("'-e' needs argument")?;
-                evals.push(code.as_str());
+                cli.evals.push(code.as_str());
                 tail
             }
             flag if flag.starts_with("-e") => {
-                evals.push(&flag["-e".len()..]);
+                cli.evals.push(&flag["-e".len()..]);
                 rest
             }
-            flag if flag.starts_with('-') => return Err(format!("unrecognized option '{flag}'")),
+            flag if flag.starts_with('-') => {
+                cli.apply(flag).ok_or_else(|| format!("unrecognized option '{flag}'"))??;
+                rest
+            }
             _ => break,
         };
     }
-    Ok(Some((mode.unwrap_or_default(), evals, args)))
+    cli.remaining = args;
+    Ok(Some(cli))
 }

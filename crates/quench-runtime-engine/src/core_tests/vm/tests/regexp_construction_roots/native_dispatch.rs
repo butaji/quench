@@ -88,7 +88,13 @@ fn call_native_case(
 ) -> Result<Value, JsError> {
     match callee {
         Some((function, _)) => {
-            vm.call_native_guarded(program, native, values[0], &values[1..], *function)
+            vm.call_native_activated::<false, true>(
+                program,
+                native,
+                values[0],
+                &values[1..],
+                *function,
+            )
         }
         None => vm.call_native(program, native, values[0], &values[1..]),
     }

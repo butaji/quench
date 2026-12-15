@@ -224,12 +224,8 @@ fn lane_awaited_settled_calls_resume_as_their_promises_would() {
     // throws, nested awaits and a kept promise resume in the order Node's do (expected
     // output from Node 22).
     let source = LANE_AWAITED_SETTLED_CALLS_RESUME_AS_THEIR_PROMISES_WOULD_SOURCE;
-    let output = Rc::new(RefCell::new(Vec::new()));
-    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.execute(&Engine::specialize(source, "lane-awaited-settled.js").unwrap())
-        .unwrap();
     assert_eq!(
-        output.borrow().as_slice(),
+        printed_lines(source, "lane-awaited-settled.js"),
         [
             "41|212:887089116|p0,p1,p2,p3,p4,p5,p6,p7,p8,p9,p10,p11|38:38:T38:boom38:39:in38:380:true,39:39:T39:boom39:40:in39:390:true,t11"
         ]
@@ -272,12 +268,8 @@ fn promise_resolution_reads_then_as_get_would() {
     // getters, proxies, throwing getters, own and inherited `then`s and subclass promises
     // through [[Get]], in the order Node's jobs run (expected output from Node 22).
     let source = PROMISE_RESOLUTION_READS_THEN_AS_GET_WOULD_SOURCE;
-    let output = Rc::new(RefCell::new(Vec::new()));
-    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.execute(&Engine::specialize(source, "then-reads.js").unwrap())
-        .unwrap();
     assert_eq!(
-        output.borrow().as_slice(),
+        printed_lines(source, "then-reads.js"),
         [
             "getter read 1|getter read 2|proxy get then|tick1|own then|plain value 1|then null true|proto then undefined 2|throwing then threw 1|ctor getter G 2|tick2|getter value G reads 2|proxy value P|tick3|own value own|sub value sub|tick4"
         ]

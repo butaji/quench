@@ -133,7 +133,7 @@ struct Intrinsics {
 
 fn intrinsics(c: &mut Context<'_>) -> Result<Intrinsics, RootedError> {
     let holder =
-        crate::host::shared_vm::commonjs::cached_native_binding(c, "\0net:block-list", build)?;
+        crate::modules::js::memo(c, "\0net:block-list", build)?;
     Ok(Intrinsics {
         socket_slot: get(c, holder, "socketSlot")?,
         rules_slot: get(c, holder, "rulesSlot")?,
@@ -201,7 +201,7 @@ fn build(c: &mut Context<'_>) -> Outcome {
 /// `net.BlockList` and `net.SocketAddress`.
 pub(crate) fn classes(c: &mut Context<'_>) -> Result<(RootId, RootId), RootedError> {
     let holder =
-        crate::host::shared_vm::commonjs::cached_native_binding(c, "\0net:block-list", build)?;
+        crate::modules::js::memo(c, "\0net:block-list", build)?;
     Ok((
         get(c, holder, "BlockList")?,
         get(c, holder, "SocketAddress")?,

@@ -4,7 +4,8 @@ use super::code_units::{char_length_at, char_length_left, decode_chunk};
 use super::cursor::{command, move_cursor};
 use super::interface_methods::cursor_position;
 use super::slot::Slot;
-use super::{call_slot, member_units, now, number_option, put_units, text, units_of};
+use super::{call_slot, member_units, now, put_units, text, units_of};
+use crate::modules::js::number_option;
 use crate::modules::js::{
     arg, call_method, get, get_slot, is_undefined, put, put_slot, Context, Outcome,
 };

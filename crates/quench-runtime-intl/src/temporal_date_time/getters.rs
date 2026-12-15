@@ -207,7 +207,7 @@ impl Vm {
         this: Value,
     ) -> Result<Value, JsError> {
         self.temporal_plain_date_time_value_getter(p, this, |date, _, _, fields| {
-            if fields.map_or_else(|| iso_is_leap_year(date.year), |fields| fields.is_leap_year) {
+            if fields.map_or_else(|| quench_temporal::is_leap_year(date.year), |fields| fields.is_leap_year) {
                 Value::TRUE
             } else {
                 Value::FALSE

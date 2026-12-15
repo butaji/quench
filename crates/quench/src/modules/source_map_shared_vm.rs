@@ -7,7 +7,7 @@ use crate::modules::event_target_shared_vm::{
     Attr, AttrUpdate, Attrs, DescriptorSlots, Key, Member, install_members,
 };
 use super::util_shared_vm::{validate_boolean, validate_object};
-use crate::host::shared_vm::{MarkedOperation, commonjs, marked_operation};
+use crate::host::shared_vm::{MarkedOperation, marked_operation};
 use crate::modules::js::{Context, arg, functions, get, is_undefined, methods, node_state};
 use quench_runtime::{RootId, RootedError};
 use std::cell::Cell;
@@ -85,7 +85,7 @@ pub(crate) fn get_support(
     _: RootId,
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let cell = commonjs::cached_native_binding(c, SUPPORT_OBJECT, |c| c.array_rooted(&[]))?;
+    let cell = crate::modules::js::memo(c, SUPPORT_OBJECT, |c| c.array_rooted(&[]))?;
     let memoized = get(c, cell, "0")?;
     if !is_undefined(c, memoized) {
         return Ok(memoized);
@@ -330,7 +330,7 @@ pub(crate) fn maybe_cache(
         None => c.null(),
     };
     define_data(c, entry, &[(Key::Name("data"), data)], Attrs::ENUMERABLE)?;
-    let cache = commonjs::cached_native_binding(c, MODULE_CACHE, |c| c.null_object_rooted())?;
+    let cache = crate::modules::js::memo(c, MODULE_CACHE, |c| c.null_object_rooted())?;
     let install_key = c.string_rooted(module_url.as_str());
     define_data(c, cache, &[(Key::Rooted(install_key), entry)], Attrs::ENUMERABLE)
 }
@@ -353,7 +353,7 @@ pub(crate) fn find_source_map(
     let Some(url) = module_url_text(&path) else {
         return Ok(undefined);
     };
-    let cache = commonjs::cached_native_binding(c, MODULE_CACHE, |c| c.null_object_rooted())?;
+    let cache = crate::modules::js::memo(c, MODULE_CACHE, |c| c.null_object_rooted())?;
     let entry = get(c, cache, &url)?;
     if is_undefined(c, entry) {
         return Ok(undefined);
@@ -420,7 +420,7 @@ pub(crate) fn find_origin(
 
 /// `module.SourceMap`.
 pub(crate) fn source_map_class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    commonjs::cached_native_binding(c, "\0native:SourceMap", |c| {
+    crate::modules::js::memo(c, "\0native:SourceMap", |c| {
         let class = c.host_constructor_named(
             crate::host::shared_vm::operation!("sourceMapConstruct"),
             "SourceMap",

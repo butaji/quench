@@ -2,7 +2,7 @@
 //! `isDeepStrictEqual` and `isPartialStrictEqual`) and its line diff (`util.diff`,
 //! internal/assert/myers_diff.js). Keys, arrays, collections, object kinds and the diff are
 //! child modules.
-use crate::modules::js::{Context, get, node_state};
+use crate::modules::js::{Context, get, memo};
 use quench_runtime::{BuiltinBrand, BuiltinData, RootId, RootedError, ValueType};
 
 #[path = "util_comparisons_shared_vm/arrays.rs"]
@@ -273,15 +273,10 @@ fn equal_boxed(c: &mut Context<'_>, left: RootId, right: RootId) -> Result<bool,
 
 /// The well-known constructors, captured once from the startup realm.
 fn well_known_constructors(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    if let Some(list) = node_state(c)
-        .borrow()
-        .apis
-        .builtin_cache
-        .get(WELL_KNOWN_KEY)
-        .copied()
-    {
-        return Ok(list);
-    }
+    memo(c, WELL_KNOWN_KEY, build_well_known_constructors)
+}
+
+fn build_well_known_constructors(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let mut constructors = c.with_startup_intrinsics(|c| {
         let global = c.global_root()?;
         WELL_KNOWN_CONSTRUCTORS
@@ -291,14 +286,7 @@ fn well_known_constructors(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     })?;
     let buffer = crate::host::shared_vm::commonjs::builtin!(c, "buffer")?;
     constructors.push(get(c, buffer, "Buffer")?);
-    let list = c.array_rooted(&constructors)?;
-    let list = c.retain(list)?;
-    node_state(c)
-        .borrow_mut()
-        .apis
-        .builtin_cache
-        .insert(WELL_KNOWN_KEY.into(), list);
-    Ok(list)
+    c.array_rooted(&constructors)
 }
 
 fn is_well_known_constructor(c: &mut Context<'_>, value: RootId) -> Result<bool, RootedError> {

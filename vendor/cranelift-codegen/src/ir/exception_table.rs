@@ -21,8 +21,6 @@ use crate::ir::instructions::ValueListPool;
 use crate::ir::{BlockCall, Value};
 use alloc::vec::Vec;
 use core::fmt::{self, Display, Formatter};
-#[cfg(feature = "enable-serde")]
-use serde_derive::{Deserialize, Serialize};
 
 /// Contents of an exception table.
 ///
@@ -47,7 +45,6 @@ use serde_derive::{Deserialize, Serialize};
 /// `catches_mut` functions.  All targets may be iterated over using
 /// the `all_targets` and `all_targets_mut` functions.
 #[derive(Debug, Clone, PartialEq, Hash)]
-#[cfg_attr(feature = "enable-serde", derive(Serialize, Deserialize))]
 pub struct ExceptionTableData {
     /// All BlockCalls packed together. This is necessary because the
     /// rest of the compiler expects to be able to grab a slice of
@@ -100,7 +97,6 @@ pub enum ExceptionTableItem {
 /// out-of-lined so that we can provide the slice externally. Each
 /// block-call is referenced via an index.
 #[derive(Clone, Debug, PartialEq, Hash)]
-#[cfg_attr(feature = "enable-serde", derive(Serialize, Deserialize))]
 enum InternalExceptionTableItem {
     Tag(ExceptionTag, u32),
     Default(u32),

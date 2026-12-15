@@ -46,42 +46,21 @@ fn collection_constructor_native(native: Native) -> bool {
 
 /// The error, primitive wrapper, date and pattern natives that are constructors.
 fn value_constructor_native(native: Native) -> bool {
-    matches!(
-        native,
-        Native::Date
-            | Native::BigInt
-            | Native::Error
-            | Native::AggregateError
-            | Native::SuppressedError
-            | Native::EvalError
-            | Native::RangeError
-            | Native::ReferenceError
-            | Native::SyntaxError
-            | Native::TypeError
-            | Native::RealmTypeError
-            | Native::URIError
-            | Native::RegExp
-            | Native::String
-            | Native::Boolean
-            | Native::Number
-    )
+    native.is_error_constructor()
+        || matches!(
+            native,
+            Native::Date
+                | Native::BigInt
+                | Native::RegExp
+                | Native::String
+                | Native::Boolean
+                | Native::Number
+        )
 }
 
-/// The Intl natives that are constructors.
+/// The Intl natives that are constructors: those with an Intl prototype (`Vm::intl_constructor_prototype`).
 fn intl_constructor_native(native: Native) -> bool {
-    matches!(
-        native,
-        Native::IntlNumberFormat
-            | Native::IntlCollator
-            | Native::IntlPluralRules
-            | Native::IntlDateTimeFormat
-            | Native::IntlDisplayNames
-            | Native::IntlDurationFormat
-            | Native::IntlListFormat
-            | Native::IntlLocale
-            | Native::IntlRelativeTimeFormat
-            | Native::IntlSegmenter
-    )
+    Vm::intl_constructor_prototype(native).is_some()
 }
 
 /// The promise, symbol and Temporal natives that are constructors.
@@ -111,9 +90,6 @@ fn wasm_constructor_native(native: Native) -> bool {
             | Native::WasmTable
             | Native::WasmGlobal
             | Native::WasmTag
-            | Native::WasmCompileError
-            | Native::WasmLinkError
-            | Native::WasmRuntimeError
     )
 }
 

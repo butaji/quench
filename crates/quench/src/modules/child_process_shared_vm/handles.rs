@@ -22,13 +22,12 @@ pub(crate) fn dispose_child(
     Ok(undefined)
 }
 
-pub(super) fn install_process_handle(
+/// Defines the handle's `ref` and `unref` methods, each named for its own reference state.
+fn install_reference_methods(
     context: &mut NativeContext<'_>,
-    id: u64,
-    child: RootId,
+    handle: RootId,
+    id_root: RootId,
 ) -> Result<(), RootedError> {
-    let handle = context.object_rooted()?;
-    let id_root = context.number(id as f64);
     for (name, reference) in [("ref", true), ("unref", false)] {
         let reference = context.boolean(reference);
         let data = context.array_rooted(&[id_root, handle, reference])?;
@@ -41,6 +40,17 @@ pub(super) fn install_process_handle(
         define_data(context, method, &[(Key::Rooted(key), name_root)], Attrs::CONFIGURABLE)?;
         set_checked(context, handle, name, method, CHILD_RESULT_OWNER)?;
     }
+    Ok(())
+}
+
+pub(super) fn install_process_handle(
+    context: &mut NativeContext<'_>,
+    id: u64,
+    child: RootId,
+) -> Result<(), RootedError> {
+    let handle = context.object_rooted()?;
+    let id_root = context.number(id as f64);
+    install_reference_methods(context, handle, id_root)?;
     let data = context.array_rooted(&[id_root, handle])?;
     let has_ref = context.host_function_with_data(
         crate::host::shared_vm::operation!("childProcessHandleHasRef"),

@@ -66,16 +66,16 @@ impl Compiler {
                 self.compile_return_stmt(values, &close);
                 Ok(Flow::Ends)
             }
-            Stmt::Break(_) => self.compile_break().map(|()| Flow::Falls),
-            Stmt::Label { name, span } => self.record_label(name, *span).map(|()| Flow::Falls),
-            Stmt::Goto { name, span } => self.record_goto(name, *span).map(|()| Flow::Falls),
             _ => self.compile_control_stmt(stmt),
         }
     }
 
-    /// Compiles a statement that branches or loops: a conditional or one of the loops.
+    /// Compiles a statement that branches, jumps or loops: a conditional, a jump or one of the loops.
     fn compile_control_stmt(&mut self, stmt: &Stmt) -> Result<Flow, LuaError> {
         match stmt {
+            Stmt::Break(_) => self.compile_break().map(|()| Flow::Falls),
+            Stmt::Label { name, span } => self.record_label(name, *span).map(|()| Flow::Falls),
+            Stmt::Goto { name, span } => self.record_goto(name, *span).map(|()| Flow::Falls),
             Stmt::If { branches, else_block } => self.compile_if(branches, else_block.as_ref()),
             Stmt::While { cond, body } => {
                 self.compile_while(cond, body);

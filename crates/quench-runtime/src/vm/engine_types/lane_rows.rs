@@ -164,6 +164,31 @@ fn take_feedback_owners(count: usize) -> u32 {
     })
 }
 
+/// Writes a region's header in front of `first`: the leaf state, the owner word and the kinds'
+/// pointer.
+///
+/// # Safety
+///
+/// `first` is the first of a region's `front` header records, and `kinds` is the start of the
+/// region's boxed kinds; the header's bytes lie in the front records, which nothing else reads.
+unsafe fn write_region_header(first: Ip, owners: u32, kinds: *const std::cell::Cell<RowKind>) {
+    // SAFETY: the header's bytes lie in the front records, which nothing else reads.
+    unsafe {
+        leaf_state(first).write(LeafState::new(None));
+        first
+            .cast::<u8>()
+            .cast_mut()
+            .sub(KIND_POINTER_BYTES + OWNER_BYTES)
+            .cast::<u32>()
+            .write_unaligned(owners);
+        first
+            .cast::<*const std::cell::Cell<RowKind>>()
+            .cast_mut()
+            .sub(1)
+            .write_unaligned(kinds);
+    }
+}
+
 /// `base` must be the first record of a view allocated by `SpecializedRegion::new`.
 #[inline(always)]
 unsafe fn leaf_state(base: Ip) -> *mut LeafState {
@@ -206,22 +231,9 @@ impl SpecializedRegion {
         // never move.
         let first =
             unsafe { std::cell::UnsafeCell::raw_get(cells.as_ptr().add(front)).cast_const() };
-        // SAFETY: the header's bytes lie in the front records, which nothing else reads; the boxed
-        // kinds never move.
-        unsafe {
-            leaf_state(first).write(LeafState::new(None));
-            first
-                .cast::<u8>()
-                .cast_mut()
-                .sub(KIND_POINTER_BYTES + OWNER_BYTES)
-                .cast::<u32>()
-                .write_unaligned(owners);
-            first
-                .cast::<*const std::cell::Cell<RowKind>>()
-                .cast_mut()
-                .sub(1)
-                .write_unaligned(kinds.as_ptr());
-        }
+        // SAFETY: `first` is the first of the `front` header records, and `kinds` is the boxed
+        // kinds' start, which never moves.
+        unsafe { write_region_header(first, owners, kinds.as_ptr()) };
         Self {
             cells,
             front,

@@ -59,33 +59,11 @@ shadow(47);
 
 #[test]
 fn regression_function_arguments_retain_original_values_after_residual_round_trip() {
-    let source = FUNCTION_ARGUMENTS_RESIDUAL_SOURCE;
-    for compile in [
-        Engine::specialize as fn(&str, &str) -> _,
-        Engine::specialize_unspecialized,
-    ] {
-        let program = compile(source, "function-arguments.js").unwrap();
-        let path =
-            std::env::temp_dir().join(format!("quench-function-arguments-{}", std::process::id()));
-        program.write_binary(&path).unwrap();
-        let decoded = ResidualProgram::read_binary(&path).unwrap();
-        std::fs::remove_file(path).unwrap();
-        for program in [program, decoded] {
-            let host = TestHost::default().with_test262();
-            let output = host.clone();
-            let mut runtime = Runtime::new(host);
-            runtime.execute(&program).unwrap();
-            assert_eq!(
-                output.lines().as_slice(),
-                &[
-                    "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
-                    "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
-                    "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
-                    "true", "true", "true", "true", "true", "true", "true", "true"
-                ]
-            );
-        }
-    }
+    assert_output_in_program_forms(
+        FUNCTION_ARGUMENTS_RESIDUAL_SOURCE,
+        "function-arguments.js",
+        &["true"; 38],
+    );
 }
 
 #[test]

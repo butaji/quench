@@ -5,7 +5,7 @@ use crate::modules::event_target_shared_vm::{
     Accessor, AccessorName, Attrs, DataValue, Key, Member, Method, MethodData, install_members,
 };
 use crate::modules::js::{get, Context, Outcome};
-use quench_runtime::{RootId, RootedError};
+use quench_runtime::{HostFunctionId, RootId, RootedError};
 
 /// A family of host functions sharing one operation, which dispatches on the member index
 /// its function data leads with; the data's other entries are the function's captures.
@@ -157,6 +157,26 @@ pub(crate) fn accessors<M: Members>(
         }));
     }
     install_members(c, target, &table, Attrs::CONFIGURABLE, &[])
+}
+
+/// The host function `name` running `operation`, with `data` as its captures when given, defined
+/// on `target` under `key` with `attrs`; returns the function.
+pub(crate) fn method(
+    c: &mut Context<'_>,
+    target: RootId,
+    key: RootId,
+    name: &str,
+    operation: impl Into<HostFunctionId>,
+    data: Option<RootId>,
+    attrs: Attrs,
+) -> Result<RootId, RootedError> {
+    let operation = operation.into();
+    let function = match data {
+        Some(data) => c.host_function_named_with_data(operation, name, data)?,
+        None => c.host_function_named(operation, name)?,
+    };
+    define_data(c, target, &[(Key::Rooted(key), function)], attrs)?;
+    Ok(function)
 }
 
 /// Defines each `(key, value)` entry on `holder` as a data member with `attrs`, in order. This is

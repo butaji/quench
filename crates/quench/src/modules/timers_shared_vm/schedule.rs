@@ -145,12 +145,7 @@ fn queue_timeout(
     // The public callback/argument slots are canonical; the scheduler retains
     // only an invocation view and the original handle.
     let callback = SharedCallback {
-        execution: Some(crate::modules::shared_event_loop::CallbackExecution {
-            lifetime: crate::modules::shared_event_loop::CallbackLifetime::Operation,
-            optional_callback: None,
-            id: async_id,
-            resource: context.retain(handle)?,
-        }),
+        execution: Some(crate::modules::shared_event_loop::CallbackExecution::operation(None, async_id, context.retain(handle)?)),
         callback: context.retain(api.timer_callback)?,
         receiver: context.retain(handle)?,
         args: Vec::new(),

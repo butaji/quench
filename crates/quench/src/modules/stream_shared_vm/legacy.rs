@@ -1,9 +1,7 @@
 //! `internal/streams/legacy`: the `Stream` base class and its old-style `pipe`.
 
 use super::{emit, intrinsic, listener_count, on, put_bool, remove_listener, Class};
-use crate::modules::event_target_shared_vm::{
-    install_members, Attrs, FunctionName, Key as MemberKey, Member, Method, MethodData,
-};
+use crate::modules::event_target_shared_vm::{install_members, plain_method, Attrs, FunctionName};
 use crate::modules::js::{
     arg, call_method, captures, closure, get, put, Context, Outcome, THIRD_ARGUMENT,
 };
@@ -25,21 +23,15 @@ pub(crate) fn build(c: &mut Context<'_>, emitter: RootId) -> Outcome {
     c.set_prototype_rooted(prototype, emitter_prototype)?;
     c.set_prototype_rooted(constructor, emitter)?;
     let members = [
-        Member::Method(
-            Method::keyed(
-                MemberKey::Name("pipe"),
-                crate::host::shared_vm::marked_operation!("streamLegacyPipe"),
-                MethodData::Plain,
-            )
-            .with_function_name(FunctionName::Empty),
+        plain_method(
+            "pipe",
+            crate::host::shared_vm::marked_operation!("streamLegacyPipe"),
+            FunctionName::Empty,
         ),
-        Member::Method(
-            Method::keyed(
-                MemberKey::Name("eventNames"),
-                crate::host::shared_vm::marked_operation!("streamLegacyEventNames"),
-                MethodData::Plain,
-            )
-            .with_function_name(FunctionName::Exact("eventNames")),
+        plain_method(
+            "eventNames",
+            crate::host::shared_vm::marked_operation!("streamLegacyEventNames"),
+            FunctionName::Exact("eventNames"),
         ),
     ];
     install_members(c, prototype, &members, Attrs::ENUMERABLE, &[])?;

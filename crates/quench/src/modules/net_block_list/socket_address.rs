@@ -3,7 +3,7 @@
 use crate::modules::host_members::define_data;
 use super::*;
 use crate::host::shared_vm::marked_operation;
-use crate::modules::dgram_shared_vm::MAX_PORT;
+use crate::modules::dgram_shared_vm::checked_port;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::js::{is_undefined, methods};
 
@@ -92,36 +92,6 @@ pub(super) fn build_class(
     Ok(())
 }
 
-/// Node's `validatePort(port, name)`: a number or numeric string within 0..=65535.
-fn validate_port(c: &mut Context<'_>, value: RootId, name: &str) -> Result<u16, RootedError> {
-    let candidate = if let Some(number) = c.rooted_value(value).and_then(|value| value.as_number())
-    {
-        Some(number)
-    } else if let Some(text) = c.string_text(value)? {
-        (!text.trim().is_empty())
-            .then(|| c.to_number(value))
-            .transpose()?
-    } else {
-        None
-    };
-    match candidate {
-        Some(port) if port.fract() == 0.0 && (0.0..=MAX_PORT).contains(&port) => Ok(port as u16),
-        _ => {
-            let received = crate::modules::util_shared_vm::argument_type_description(c, value)?;
-            let limit = u32::from(u16::MAX) + 1;
-            let error = c.range_error_rooted(&format!(
-                "{name} should be >= 0 and < {limit}. Received {received}."
-            ))?;
-            crate::modules::node_errors_shared_vm::decorate_range_error(
-                c,
-                error,
-                crate::modules::codes::SOCKET_BAD_PORT,
-            )?;
-            Err(c.throw(error))
-        }
-    }
-}
-
 /// The `family` option (`'ipv4'` or `'ipv6'`, case-insensitive), IPv4 when undefined.
 fn family_option(c: &mut Context<'_>, options: RootId) -> Result<Family, RootedError> {
     let family_value = get(c, options, "family")?;
@@ -200,7 +170,7 @@ pub(super) fn socket_address_from_options(
         port
     };
     let flowlabel = flowlabel_option(c, options)?;
-    let port = validate_port(c, port, "options.port")?;
+    let port = checked_port(c, port, "options.port", true)? as u16;
     let Some(address) = family.parse(&address) else {
         return Err(crate::modules::node_errors_shared_vm::throw_coded_error(
             c,

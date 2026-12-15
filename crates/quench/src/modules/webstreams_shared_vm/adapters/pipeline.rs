@@ -44,81 +44,79 @@ pub(crate) fn pump_to_web(
 }
 
 /// The pump's members: each step of the loop, and how it ends.
-pub(super) fn member(c: &mut Context<'_>, member: Member, args: &[RootId]) -> Outcome {
+pub(super) fn member(c: &mut Context<'_>, member: Pump, args: &[RootId]) -> Outcome {
     match member {
-        Member::PumpResult => {
-            let [state] = captured(c)?;
-            let result = arg(c, args, 0);
-            let done = get(c, result, "done")?;
-            if c.truthy_rooted(done)? {
-                pump_done(c, state)?;
-            } else {
-                let value = get(c, result, "value")?;
-                pump_chunk(c, state, value)?;
-            }
-            Ok(c.undefined())
-        }
-        Member::PumpSyncValue => {
-            let [state, done] = captured(c)?;
-            if c.truthy_rooted(done)? {
-                pump_done(c, state)?;
-            } else {
-                let value = arg(c, args, 0);
-                pump_chunk(c, state, value)?;
-            }
-            Ok(c.undefined())
-        }
-        Member::PumpReady => {
+        Pump::PumpResult => pump_result_step(c, args),
+        Pump::PumpSyncValue => pump_sync_value_step(c, args),
+        Pump::PumpReady => {
             let [state, chunk] = captured(c)?;
             pump_ready(c, state, chunk)
         }
-        Member::PumpDrained => {
+        Pump::PumpDrained => {
             let [state] = captured(c)?;
             pump_drained(c, state)
         }
-        Member::ReadableToWeb
-        | Member::ReadableFromWeb
-        | Member::WritableToWeb
-        | Member::WritableFromWeb
-        | Member::DuplexToWeb
-        | Member::DuplexFromWeb
-        | Member::SourceStart
-        | Member::SourcePull
-        | Member::SourceCancel
-        | Member::SourceData
-        | Member::SourceFinished
-        | Member::SinkStart
-        | Member::SinkWrite
-        | Member::SinkAbort
-        | Member::SinkClose
-        | Member::SinkDrain
-        | Member::SinkFinished
-        | Member::SinkBackpressureFulfilled
-        | Member::SinkBackpressureRejected
-        | Member::NodeRead
-        | Member::NodeReadResult
-        | Member::NodeReadFailed
-        | Member::NodeReaderClosed
-        | Member::NodeReaderFailed
-        | Member::NodeWrite
-        | Member::NodeWritev
-        | Member::NodeFinal
-        | Member::NodeWriteReady
-        | Member::NodeWritevReady
-        | Member::NodeWriteDone
-        | Member::NodeWritevDone
-        | Member::NodeWriterClosed
-        | Member::NodeWriterFailed
-        | Member::NodeDestroy
-        | Member::NodeDestroyDone
-        | Member::NodeDestroyLater
-        | Member::NodeThrowLater
-        | Member::Ignore
-        | Member::PumpClosed
-        | Member::PumpFailed
-        | Member::PumpAborted
-        | Member::PumpAbortFailed => pump_settled_member(c, member, args),
+        Pump::PumpClosed => pump_closed_step(c),
+        Pump::PumpFailed => pump_failed_step(c, args),
+        Pump::PumpAborted => pump_aborted_step(c),
+        Pump::PumpAbortFailed => pump_abort_failed_step(c, args),
     }
+}
+
+/// A `for await` step's iterator result: `{ done, value }`, read only when not done.
+fn pump_result_step(c: &mut Context<'_>, args: &[RootId]) -> Outcome {
+    let [state] = captured(c)?;
+    let result = arg(c, args, 0);
+    let done = get(c, result, "done")?;
+    if c.truthy_rooted(done)? {
+        pump_done(c, state)?;
+    } else {
+        let value = get(c, result, "value")?;
+        pump_chunk(c, state, value)?;
+    }
+    Ok(c.undefined())
+}
+
+/// A synchronous iterator step: the caller already holds `done`, and the value is the argument.
+fn pump_sync_value_step(c: &mut Context<'_>, args: &[RootId]) -> Outcome {
+    let [state, done] = captured(c)?;
+    if c.truthy_rooted(done)? {
+        pump_done(c, state)?;
+    } else {
+        let value = arg(c, args, 0);
+        pump_chunk(c, state, value)?;
+    }
+    Ok(c.undefined())
+}
+
+/// The readable ended: finish the pump without an error.
+fn pump_closed_step(c: &mut Context<'_>) -> Outcome {
+    let [state] = captured(c)?;
+    pump_finish(c, state, None)?;
+    Ok(c.undefined())
+}
+
+/// The readable failed with the argument: abort the writer with it.
+fn pump_failed_step(c: &mut Context<'_>, args: &[RootId]) -> Outcome {
+    let [state] = captured(c)?;
+    let error = arg(c, args, 0);
+    pump_abort(c, state, error)?;
+    Ok(c.undefined())
+}
+
+/// The writer aborted with the captured error: finish the pump with it.
+fn pump_aborted_step(c: &mut Context<'_>) -> Outcome {
+    let [state, error] = captured(c)?;
+    pump_finish(c, state, Some(error))?;
+    Ok(c.undefined())
+}
+
+/// The writer's abort itself failed with the argument: finish the pump with that error.
+fn pump_abort_failed_step(c: &mut Context<'_>, args: &[RootId]) -> Outcome {
+    let [state] = captured(c)?;
+    let error = arg(c, args, 0);
+    pump_finish(c, state, Some(error))?;
+    Ok(c.undefined())
 }
 
 /// The writer took a chunk once it was ready: the loop goes on to the next step.
@@ -142,76 +140,6 @@ fn pump_drained(c: &mut Context<'_>, state: RootId) -> Outcome {
         pump_finish(c, state, None)?;
     }
     Ok(c.undefined())
-}
-
-/// How a pump ends: closed, failed, or aborted.
-fn pump_settled_member(c: &mut Context<'_>, member: Member, args: &[RootId]) -> Outcome {
-    match member {
-        Member::PumpClosed => {
-            let [state] = captured(c)?;
-            pump_finish(c, state, None)?;
-            Ok(c.undefined())
-        }
-        Member::PumpFailed => {
-            let [state] = captured(c)?;
-            let error = arg(c, args, 0);
-            pump_abort(c, state, error)?;
-            Ok(c.undefined())
-        }
-        Member::PumpAborted => {
-            let [state, error] = captured(c)?;
-            pump_finish(c, state, Some(error))?;
-            Ok(c.undefined())
-        }
-        Member::ReadableToWeb
-        | Member::ReadableFromWeb
-        | Member::WritableToWeb
-        | Member::WritableFromWeb
-        | Member::DuplexToWeb
-        | Member::DuplexFromWeb
-        | Member::SourceStart
-        | Member::SourcePull
-        | Member::SourceCancel
-        | Member::SourceData
-        | Member::SourceFinished
-        | Member::SinkStart
-        | Member::SinkWrite
-        | Member::SinkAbort
-        | Member::SinkClose
-        | Member::SinkDrain
-        | Member::SinkFinished
-        | Member::SinkBackpressureFulfilled
-        | Member::SinkBackpressureRejected
-        | Member::NodeRead
-        | Member::NodeReadResult
-        | Member::NodeReadFailed
-        | Member::NodeReaderClosed
-        | Member::NodeReaderFailed
-        | Member::NodeWrite
-        | Member::NodeWritev
-        | Member::NodeFinal
-        | Member::NodeWriteReady
-        | Member::NodeWritevReady
-        | Member::NodeWriteDone
-        | Member::NodeWritevDone
-        | Member::NodeWriterClosed
-        | Member::NodeWriterFailed
-        | Member::NodeDestroy
-        | Member::NodeDestroyDone
-        | Member::NodeDestroyLater
-        | Member::NodeThrowLater
-        | Member::Ignore
-        | Member::PumpResult
-        | Member::PumpSyncValue
-        | Member::PumpReady
-        | Member::PumpDrained
-        | Member::PumpAbortFailed => {
-            let [state] = captured(c)?;
-            let error = arg(c, args, 0);
-            pump_finish(c, state, Some(error))?;
-            Ok(c.undefined())
-        }
-    }
 }
 
 /// `for await (const chunk of readable)`'s iterator, then its first step.

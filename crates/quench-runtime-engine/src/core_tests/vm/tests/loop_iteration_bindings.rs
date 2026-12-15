@@ -269,12 +269,8 @@ for (var k = 0; k < 300; k++) { up(100); down(100); nested(20); cont(100); movin
 out.push(up(1000), upLe(10), down(10), downGe(10), ne(17), moving(60), cont(100), floats(5), mixed(5.5), mixed("4"), nested(30), big(10n), overflow(), up(0), down(-1));
 print(out.join(" "));
     "#;
-    let output = Rc::new(RefCell::new(Vec::new()));
-    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    let program = Engine::specialize(source, "rotated-loop-updates.js").unwrap();
-    vm.execute(&program).unwrap();
     assert_eq!(
-        output.borrow().as_slice(),
+        printed_lines(source, "rotated-loop-updates.js"),
         [
             "499500:1000 55:11 55:0 55:-1 17 45:45 650:52 12.5:5.5 15:6 6:4 90335 45:10 10:2147483650 0:0 0:-1"
         ]

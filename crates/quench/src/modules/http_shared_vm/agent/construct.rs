@@ -139,14 +139,12 @@ fn set_max_total(c: &mut Context<'_>, this: RootId, max_total: RootId) -> Result
         .and_then(|value| value.as_number())
     else {
         return Err(
-            match crate::modules::util_shared_vm::argument_type_error(
+            crate::modules::util_shared_vm::argument_type_error(
                 c,
                 max_total,
                 "maxTotalSockets",
                 "number",
-            ) {
-                Ok(error) | Err(error) => error,
-            },
+            ).unwrap_or_else(|error| error),
         );
     };
     if total.is_nan() || total < 1.0 {

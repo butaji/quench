@@ -22,7 +22,7 @@ pub fn round_temporal_nanoseconds(value: i128, quantum: i128, mode: RoundingMode
 
 /// Whether the quotient moves one step away from zero.
 fn adjusts(mode: RoundingMode, sign: i128, quotient: i128, above_tie: bool, tie: bool) -> bool {
-    let half = |tie_break: TieBreak| above_tie || tie && tie_break.adjusts(sign, quotient);
+    let half = |tie_break: TieBreak| above_tie || tie_break.adjusts_tie(tie, sign, quotient);
     match mode {
         RoundingMode::Trunc => false,
         RoundingMode::Floor => sign < 0,
@@ -47,8 +47,9 @@ enum TieBreak {
 }
 
 impl TieBreak {
-    fn adjusts(self, sign: i128, quotient: i128) -> bool {
-        match self {
+    /// Whether this break moves an exact tie away from zero, when the remainder is one.
+    fn adjusts_tie(self, tie: bool, sign: i128, quotient: i128) -> bool {
+        tie && match self {
             Self::Toward0 => false,
             Self::Away => true,
             Self::Floor => sign < 0,

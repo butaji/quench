@@ -2,11 +2,10 @@ use crate::intl_prelude::*;
 use crate::temporal_difference_options::{DEFAULT_ROUNDING_INCREMENT, DEFAULT_ROUNDING_MODE, DifferenceOptionValues, read_difference_option_values, strip_unit_plural};
 use quench_temporal::RoundingMode;
 
-pub(crate) const NANOSECONDS_PER_HOUR: i128 = 3_600_000_000_000;
-pub(crate) const NANOSECONDS_PER_MINUTE: i128 = 60_000_000_000;
-use quench_runtime::units::NANOSECONDS_PER_MILLISECOND;
-use quench_runtime::units::NANOSECONDS_PER_SECOND;
-pub(crate) const NANOSECONDS_PER_MICROSECOND: i128 = 1_000;
+use quench_runtime::units::{
+    NANOSECONDS_PER_HOUR, NANOSECONDS_PER_MICROSECOND, NANOSECONDS_PER_MILLISECOND,
+    NANOSECONDS_PER_MINUTE, NANOSECONDS_PER_SECOND,
+};
 const UNITS: [(&str, i128, usize); 6] = [
     ("hour", NANOSECONDS_PER_HOUR, 4),
     ("minute", NANOSECONDS_PER_MINUTE, 5),

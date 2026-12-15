@@ -4,185 +4,31 @@
 use super::*;
 use crate::modules::host_members::captured;
 
-/// The group of this domain that answers `member`, or `None` when another domain does.
-pub(super) fn route(
-    c: &mut Context<'_>,
-    this: RootId,
-    args: &[RootId],
-    member: Member,
-) -> Option<Outcome> {
-    match member {
-        Member::StreamData
-        | Member::StreamTrailers
-        | Member::StreamEnd
-        | Member::StreamError
-        | Member::StreamAbortedRequest
-        | Member::StreamCloseRequest
-        | Member::StreamTimeout => Some(request_listeners(c, this, args, member)),
-        Member::StreamDrain
-        | Member::StreamCloseResponse
-        | Member::StreamTrailersReady
-        | Member::ResumeStream
-        | Member::PushResponse => Some(response_listeners(c, this, args, member)),
-        Member::RequestConstruct
-        | Member::RequestAborted
-        | Member::RequestComplete
-        | Member::RequestStream
-        | Member::RequestHeaders
-        | Member::RequestRawHeaders
-        | Member::RequestTrailers
-        | Member::RequestRawTrailers
-        | Member::HttpVersionMajor
-        | Member::HttpVersionMinor
-        | Member::HttpVersion
-        | Member::RequestSocket
-        | Member::RequestRead
-        | Member::Method
-        | Member::SetMethod
-        | Member::Authority
-        | Member::Scheme
-        | Member::Url
-        | Member::SetUrl
-        | Member::RequestSetTimeout
-        | Member::ResponseConstruct
-        | Member::Header
-        | Member::WritableEnded
-        | Member::ResponseSocket
-        | Member::ResponseStream
-        | Member::HeadersSent
-        | Member::SendDate
-        | Member::SetSendDate
-        | Member::StatusCode
-        | Member::SetStatusCode
-        | Member::WritableCorked
-        | Member::WritableHighWaterMark
-        | Member::WritableFinished
-        | Member::WritableLength
-        | Member::WritableObjectMode
-        | Member::WritableNeedDrain
-        | Member::StatusMessage
-        | Member::SetStatusMessage
-        | Member::SetTrailer
-        | Member::AddTrailers
-        | Member::GetHeader
-        | Member::GetHeaderNames
-        | Member::GetHeaders
-        | Member::HasHeader
-        | Member::RemoveHeader
-        | Member::SetHeader
-        | Member::AppendHeader
-        | Member::FlushHeaders
-        | Member::WriteHead
-        | Member::Cork
-        | Member::Uncork
-        | Member::Write
-        | Member::End
-        | Member::Destroy
-        | Member::ResponseSetTimeout
-        | Member::CreatePushResponse
-        | Member::WriteContinue
-        | Member::WriteInformation
-        | Member::WriteEarlyHints
-        | Member::RequestPause
-        | Member::RequestResume
-        | Member::SocketHas
-        | Member::SocketGet
-        | Member::SocketSet
-        | Member::SocketPrototype => None,
-    }
-}
-
 /// The stream events the request listens to: data, trailers, end, error, abort, close and
 /// timeout.
 pub(super) fn request_listeners(
     c: &mut Context<'_>,
     this: RootId,
     args: &[RootId],
-    member: Member,
+    member: RequestListeners,
 ) -> Outcome {
     let undefined = c.undefined();
     let at = |index: usize| args.get(index).copied().unwrap_or(undefined);
     match member {
-        Member::StreamData => undefined_on_ok(stream_data(c, this, at(0)), undefined),
-        Member::StreamTrailers => undefined_on_ok(
+        RequestListeners::StreamData => undefined_on_ok(stream_data(c, this, at(0)), undefined),
+        RequestListeners::StreamTrailers => undefined_on_ok(
             stream_trailers(c, this, at(0), at(THIRD_ARGUMENT)),
             undefined,
         ),
-        Member::StreamEnd => undefined_on_ok(stream_end(c, this), undefined),
-        Member::StreamError => Ok(undefined),
-        Member::StreamAbortedRequest => undefined_on_ok(stream_aborted(c, this), undefined),
-        Member::StreamCloseRequest => undefined_on_ok(stream_close_request(c, this), undefined),
-        Member::RequestConstruct
-        | Member::RequestAborted
-        | Member::RequestComplete
-        | Member::RequestStream
-        | Member::RequestHeaders
-        | Member::RequestRawHeaders
-        | Member::RequestTrailers
-        | Member::RequestRawTrailers
-        | Member::HttpVersionMajor
-        | Member::HttpVersionMinor
-        | Member::HttpVersion
-        | Member::RequestSocket
-        | Member::RequestRead
-        | Member::Method
-        | Member::SetMethod
-        | Member::Authority
-        | Member::Scheme
-        | Member::Url
-        | Member::SetUrl
-        | Member::RequestSetTimeout
-        | Member::ResponseConstruct
-        | Member::Header
-        | Member::WritableEnded
-        | Member::ResponseSocket
-        | Member::ResponseStream
-        | Member::HeadersSent
-        | Member::SendDate
-        | Member::SetSendDate
-        | Member::StatusCode
-        | Member::SetStatusCode
-        | Member::WritableCorked
-        | Member::WritableHighWaterMark
-        | Member::WritableFinished
-        | Member::WritableLength
-        | Member::WritableObjectMode
-        | Member::WritableNeedDrain
-        | Member::StatusMessage
-        | Member::SetStatusMessage
-        | Member::SetTrailer
-        | Member::AddTrailers
-        | Member::GetHeader
-        | Member::GetHeaderNames
-        | Member::GetHeaders
-        | Member::HasHeader
-        | Member::RemoveHeader
-        | Member::SetHeader
-        | Member::AppendHeader
-        | Member::FlushHeaders
-        | Member::WriteHead
-        | Member::Cork
-        | Member::Uncork
-        | Member::Write
-        | Member::End
-        | Member::Destroy
-        | Member::ResponseSetTimeout
-        | Member::CreatePushResponse
-        | Member::WriteContinue
-        | Member::WriteInformation
-        | Member::WriteEarlyHints
-        | Member::StreamTimeout
-        | Member::RequestPause
-        | Member::RequestResume
-        | Member::ResumeStream
-        | Member::StreamDrain
-        | Member::StreamCloseResponse
-        | Member::StreamTrailersReady
-        | Member::PushResponse
-        | Member::SocketHas
-        | Member::SocketGet
-        | Member::SocketSet
-        | Member::SocketPrototype => stream_timeout(c, this),
+        RequestListeners::StreamEnd => undefined_on_ok(stream_end(c, this), undefined),
+        RequestListeners::StreamError => Ok(undefined),
+        RequestListeners::StreamAbortedRequest => {
+            undefined_on_ok(stream_aborted(c, this), undefined)
+        }
+        RequestListeners::StreamCloseRequest => {
+            undefined_on_ok(stream_close_request(c, this), undefined)
+        }
+        RequestListeners::StreamTimeout => stream_timeout(c, this),
     }
 }
 
@@ -192,88 +38,20 @@ pub(super) fn response_listeners(
     c: &mut Context<'_>,
     this: RootId,
     args: &[RootId],
-    member: Member,
+    member: ResponseListeners,
 ) -> Outcome {
     let undefined = c.undefined();
     let at = |index: usize| args.get(index).copied().unwrap_or(undefined);
     match member {
-        Member::StreamDrain => undefined_on_ok(stream_drain(c, this), undefined),
-        Member::StreamCloseResponse => undefined_on_ok(stream_close_response(c, this), undefined),
-        Member::StreamTrailersReady => undefined_on_ok(stream_trailers_ready(c, this), undefined),
-        Member::ResumeStream => resume_stream(c, undefined),
-        Member::RequestConstruct
-        | Member::RequestAborted
-        | Member::RequestComplete
-        | Member::RequestStream
-        | Member::RequestHeaders
-        | Member::RequestRawHeaders
-        | Member::RequestTrailers
-        | Member::RequestRawTrailers
-        | Member::HttpVersionMajor
-        | Member::HttpVersionMinor
-        | Member::HttpVersion
-        | Member::RequestSocket
-        | Member::RequestRead
-        | Member::Method
-        | Member::SetMethod
-        | Member::Authority
-        | Member::Scheme
-        | Member::Url
-        | Member::SetUrl
-        | Member::RequestSetTimeout
-        | Member::ResponseConstruct
-        | Member::Header
-        | Member::WritableEnded
-        | Member::ResponseSocket
-        | Member::ResponseStream
-        | Member::HeadersSent
-        | Member::SendDate
-        | Member::SetSendDate
-        | Member::StatusCode
-        | Member::SetStatusCode
-        | Member::WritableCorked
-        | Member::WritableHighWaterMark
-        | Member::WritableFinished
-        | Member::WritableLength
-        | Member::WritableObjectMode
-        | Member::WritableNeedDrain
-        | Member::StatusMessage
-        | Member::SetStatusMessage
-        | Member::SetTrailer
-        | Member::AddTrailers
-        | Member::GetHeader
-        | Member::GetHeaderNames
-        | Member::GetHeaders
-        | Member::HasHeader
-        | Member::RemoveHeader
-        | Member::SetHeader
-        | Member::AppendHeader
-        | Member::FlushHeaders
-        | Member::WriteHead
-        | Member::Cork
-        | Member::Uncork
-        | Member::Write
-        | Member::End
-        | Member::Destroy
-        | Member::ResponseSetTimeout
-        | Member::CreatePushResponse
-        | Member::WriteContinue
-        | Member::WriteInformation
-        | Member::WriteEarlyHints
-        | Member::StreamData
-        | Member::StreamTrailers
-        | Member::StreamEnd
-        | Member::StreamError
-        | Member::StreamAbortedRequest
-        | Member::StreamCloseRequest
-        | Member::StreamTimeout
-        | Member::RequestPause
-        | Member::RequestResume
-        | Member::PushResponse
-        | Member::SocketHas
-        | Member::SocketGet
-        | Member::SocketSet
-        | Member::SocketPrototype => push_response(c, at(0), at(1), undefined),
+        ResponseListeners::StreamDrain => undefined_on_ok(stream_drain(c, this), undefined),
+        ResponseListeners::StreamCloseResponse => {
+            undefined_on_ok(stream_close_response(c, this), undefined)
+        }
+        ResponseListeners::StreamTrailersReady => {
+            undefined_on_ok(stream_trailers_ready(c, this), undefined)
+        }
+        ResponseListeners::ResumeStream => resume_stream(c, undefined),
+        ResponseListeners::PushResponse => push_response(c, at(0), at(1), undefined),
     }
 }
 

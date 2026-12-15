@@ -26,9 +26,11 @@ mod registry;
 mod target;
 
 pub(crate) use class::install;
+pub(crate) use class::{Attrs, Key, WellKnown};
 pub(super) use class::{
-    Accessor, AttrUpdate, AccessorName, Attr, Attrs, DataValue, DescriptorSlots, FunctionName, Key, Member, Method, MethodData,
-    Shallow, WellKnown, custom_inspect, install_members, install_tag_and_inspect,
+    Accessor, AttrUpdate, AccessorName, Attr, DataValue, DescriptorSlots, FunctionName, Member, Method, MethodData,
+    Shallow, custom_inspect, install_members, install_tag_and_inspect, plain_method,
+    plain_method_keyed,
 };
 pub(super) use dispatch::{dispatch, queue_uncaught};
 pub(crate) use dispatch::{

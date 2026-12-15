@@ -82,7 +82,7 @@ pub struct LaneStack {
     /// VM that never meets a setter holds none of it. Only a filter: a clear bit sends the
     /// store to the general path, which calls the setter and sets it.
     pub setter_sites: Vec<u64>,
-    /// The stack bounds the lane's native calls are checked against (`Vm::call_native_from_lane`),
+    /// The stack bounds the lane's native calls are checked against (`Vm::call_native_activated`),
     /// read at each lane entry (`enter_generation`), under the guard that entry holds.
     pub native_stack: crate::stack::StackLimit,
     /// The array iterations of the `Completion::ArrayStep` activations, innermost last; each

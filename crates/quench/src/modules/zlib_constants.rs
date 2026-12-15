@@ -3,7 +3,7 @@
 use crate::modules::event_target_shared_vm::{
     Attr, Attrs, DataValue, Key, Member, install_members,
 };
-use crate::modules::js::node_state;
+use crate::modules::js::memo;
 use quench_runtime::{NativeContext, RootId, RootedError};
 
 /// node_zlib.cc `node_zlib_mode`: the numbers lib/zlib.js passes to the handles.
@@ -273,11 +273,10 @@ fn vernum(version: &str) -> f64 {
 
 /// `internalBinding('constants').zlib`: read-only, non-deletable (NODE_DEFINE_CONSTANT).
 pub(crate) fn constants(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
-    const CACHE_KEY: &str = "\0builtin:zlib/constants";
-    let shared = node_state(context);
-    if let Some(value) = shared.borrow().apis.builtin_cache.get(CACHE_KEY).copied() {
-        return Ok(value);
-    }
+    memo(context, "\0builtin:zlib/constants", build_constants)
+}
+
+fn build_constants(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     let object = context.object_rooted()?;
     let members: Vec<Member> = ZLIB_CONSTANTS
         .iter()
@@ -297,12 +296,6 @@ pub(crate) fn constants(context: &mut NativeContext<'_>) -> Result<RootId, Roote
         Attrs::of(&[Attr::Enumerable]),
         &[],
     )?;
-    let retained = context.retain(object)?;
-    shared
-        .borrow_mut()
-        .apis
-        .builtin_cache
-        .insert(CACHE_KEY.to_owned(), retained);
     Ok(object)
 }
 

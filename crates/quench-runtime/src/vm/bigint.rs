@@ -84,20 +84,21 @@ impl Vm {
         self.set_builtin_value_named(object, name, function)
     }
 
-    pub(super) fn bigint_native(
+    /// The `BigInt` methods of `FAMILY_ROUTES`: the constructor's two and the prototype's three.
+    pub(super) fn bigint_route(
         &mut self,
         p: &ResidualProgram,
         native: Native,
         this: Value,
         args: &[Value],
-    ) -> Result<Value, JsError> {
+    ) -> Option<Result<Value, JsError>> {
         match native {
-            Native::BigIntValueOf => self.bigint_value_of(p, this),
-            Native::BigIntToString => self.bigint_to_string(p, this, args),
-            Native::BigIntToLocaleString => self.bigint_to_locale_string(p, this, args),
-            Native::BigIntAsIntN => self.bigint_as_n(p, args, true),
-            Native::BigIntAsUintN => self.bigint_as_n(p, args, false),
-            _ => Err(JsError("invalid BigInt method".into())),
+            Native::BigIntValueOf => Some(self.bigint_value_of(p, this)),
+            Native::BigIntToString => Some(self.bigint_to_string(p, this, args)),
+            Native::BigIntToLocaleString => Some(self.bigint_to_locale_string(p, this, args)),
+            Native::BigIntAsIntN => Some(self.bigint_as_n(p, args, true)),
+            Native::BigIntAsUintN => Some(self.bigint_as_n(p, args, false)),
+            _ => None,
         }
     }
 

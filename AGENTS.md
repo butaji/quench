@@ -51,7 +51,6 @@ Single homes (add to these; never a second copy):
   Cranelift IR. Tests check that layout decodes outside this file only go down.
 - `vm/tier_policy.rs`: every tier-up and tier-down threshold, plus what each memory policy
   compiles.
-- `vm/switches.rs`: every boolean `QUENCH_*` A/B or diagnostic switch.
 - Opcode meaning: one staged row per opcode (`staged::step` over `Stage`). The interpreter's
   handlers are the row on `Concrete` (site facts as const generics, so rustc specializes), b-jit
   stencils the row on `StencilStage`, u-jit and AOT the row on `Emit`. No other code singles out an

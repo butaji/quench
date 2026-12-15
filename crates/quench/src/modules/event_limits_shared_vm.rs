@@ -81,6 +81,37 @@ pub(crate) fn initialize(context: &mut NativeContext<'_>) -> Result<(), RootedEr
     Ok(())
 }
 
+/// The prototype's `getMaxListeners` and `setMaxListeners`, reading the shared limit.
+const PROTOTYPE_MAX_LISTENER_METHODS: [Member; 2] = [
+    Member::Method(Method::named(
+        "getMaxListeners",
+        marked_operation!("emitterProtoMaxGet"),
+        MethodData::Capture(0),
+    )),
+    Member::Method(Method::named(
+        "setMaxListeners",
+        marked_operation!("emitterProtoMaxSet"),
+        MethodData::Capture(0),
+    )),
+];
+
+/// The emitter constructor's `getMaxListeners` and `setMaxListeners`, reading the shared limit.
+const EMITTER_MAX_LISTENER_METHODS: [Member; 2] = [
+    Member::Method(Method::named(
+        "getMaxListeners",
+        marked_operation!("eventsMaxGet"),
+        MethodData::Capture(0),
+    )),
+    Member::Method(
+        Method::named(
+            "setMaxListeners",
+            marked_operation!("eventsMaxSet"),
+            MethodData::Capture(0),
+        )
+        .with_function_name(FunctionName::Empty),
+    ),
+];
+
 /// Defines `getMaxListeners` and `setMaxListeners` on the EventEmitter prototype and on the
 /// emitter constructor. Node's `EventEmitter.setMaxListeners` is an anonymous function assignment.
 fn define_max_listener_methods(
@@ -89,44 +120,17 @@ fn define_max_listener_methods(
     emitter: RootId,
     prototype: RootId,
 ) -> Result<(), RootedError> {
-    let prototype_methods = [
-        Member::Method(Method::named(
-            "getMaxListeners",
-            marked_operation!("emitterProtoMaxGet"),
-            MethodData::Capture(0),
-        )),
-        Member::Method(Method::named(
-            "setMaxListeners",
-            marked_operation!("emitterProtoMaxSet"),
-            MethodData::Capture(0),
-        )),
-    ];
     install_members(
         context,
         prototype,
-        &prototype_methods,
+        &PROTOTYPE_MAX_LISTENER_METHODS,
         Attrs::ENUMERABLE,
         &[data],
     )?;
-    let emitter_methods = [
-        Member::Method(Method::named(
-            "getMaxListeners",
-            marked_operation!("eventsMaxGet"),
-            MethodData::Capture(0),
-        )),
-        Member::Method(
-            Method::named(
-                "setMaxListeners",
-                marked_operation!("eventsMaxSet"),
-                MethodData::Capture(0),
-            )
-            .with_function_name(FunctionName::Empty),
-        ),
-    ];
     install_members(
         context,
         emitter,
-        &emitter_methods,
+        &EMITTER_MAX_LISTENER_METHODS,
         Attrs::ENUMERABLE,
         &[data],
     )

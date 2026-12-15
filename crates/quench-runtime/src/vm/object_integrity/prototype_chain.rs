@@ -141,25 +141,31 @@ impl Vm {
         if self.is_wasm_gc_object(target) {
             return Err(self.wasm_gc_opaque_error(p));
         }
+        Ok(self.ordinary_set_prototype_of(target, proto))
+    }
+
+    /// `OrdinarySetPrototypeOf` on a non-Proxy object: `true` when the prototype is, or now is,
+    /// `proto`; `false` when the change is refused.
+    fn ordinary_set_prototype_of(&mut self, target: Value, proto: Value) -> bool {
         let data = self
             .object_data(target)
             .expect("SetPrototypeOf target is an object");
         if self.same_value(data.proto(), proto) {
-            return Ok(true);
+            return true;
         }
         if target == self.proto.object || !data.is_extensible(&self.heap.extras_arena) {
-            return Ok(false);
+            return false;
         }
         let keeps_shape = self.prototype_change_keeps_shape(target);
         if self.prototype_chain_reaches(proto, target) {
-            return Ok(false);
+            return false;
         }
         self.heap.mark_prototype(proto);
         self.heap.object_mutation(target)
             .expect("object validated")
             .set_prototype(proto);
         self.invalidate_after_prototype_change(target, keeps_shape);
-        Ok(true)
+        true
     }
 
     /// Clears the caches that a prototype change of `target` may stale. A change that does not keep

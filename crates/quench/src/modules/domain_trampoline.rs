@@ -2,7 +2,6 @@
 //! callbacks with the legacy AsyncWrap async_id zero run through the callback `node:domain`
 //! registers, once it is loaded. None scheduler carriers are never classified as legacy
 //! AsyncWrap callbacks.
-use crate::host::shared_vm::commonjs;
 use crate::modules::event_target_shared_vm::{Attrs, Key, Member, MethodData, install_members};
 use crate::modules::js::Context;
 use quench_runtime::{RootId, RootedError};
@@ -14,7 +13,7 @@ const TRAMPOLINE: &str = "\0native:domain-trampoline";
 const ASYNC_IDS: &str = "\0native:get-or-set-async-id";
 
 fn cell(c: &mut Context<'_>, key: &'static str) -> Result<RootId, RootedError> {
-    commonjs::cached_native_binding(c, key, |c| c.array_rooted(&[]))
+    crate::modules::js::memo(c, key, |c| c.array_rooted(&[]))
 }
 
 /// `useDomainTrampoline(fn)`.
@@ -60,7 +59,7 @@ pub(crate) fn get_or_set_async_id(
 
 /// Separate internal export projection keeps registration out of public hooks.
 pub(crate) fn internal_hooks(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    commonjs::cached_native_binding(c, "\0native:internal-async-hooks", |c| {
+    crate::modules::js::memo(c, "\0native:internal-async-hooks", |c| {
         let public = super::async_hooks_shared_vm::module(c)?;
         let internal = c.object_rooted()?;
         // Each public export keeps its own descriptor, then the two internal hooks follow.

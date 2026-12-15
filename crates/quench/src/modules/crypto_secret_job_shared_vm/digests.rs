@@ -134,37 +134,53 @@ pub(crate) fn digest_inventory(c: &mut Context<'_>, aliases: bool) -> Result<Roo
         .synchronize(super::super::crypto_provider_shared_vm::fips_generation);
     synchronized.map_err(|error| native_error(c, Failure::Digest(error)))?;
     if aliases {
-        let values = shared
-            .borrow()
-            .modules
-            .crypto_secret_jobs
-            .digests
-            .aliases()
-            .map(|(name, id)| (name.to_owned(), id))
-            .collect::<Vec<_>>();
-        let result = c.null_object_rooted()?;
-        for (name, id) in values {
-            let value = c.number(id as f64);
-            let key = c.string_rooted(&name);
-            let member = Member::Data(Key::Rooted(key), DataValue::Capture(0));
-            install_members(c, result, &[member], Attrs::ENUMERABLE, &[value])?;
-        }
-        Ok(result)
+        alias_inventory(c, &shared)
     } else {
-        let names = shared
-            .borrow()
-            .modules
-            .crypto_secret_jobs
-            .digests
-            .names()
-            .map(str::to_owned)
-            .collect::<Vec<_>>();
-        let values = names
-            .into_iter()
-            .map(|name| c.string_rooted(&name))
-            .collect::<Vec<_>>();
-        c.array_rooted(&values)
+        name_inventory(c, &shared)
     }
+}
+
+/// The aliases object: each digest name mapped to its id.
+fn alias_inventory(
+    c: &mut Context<'_>,
+    shared: &std::rc::Rc<std::cell::RefCell<crate::host::SharedNodeState>>,
+) -> Result<RootId, RootedError> {
+    let values = shared
+        .borrow()
+        .modules
+        .crypto_secret_jobs
+        .digests
+        .aliases()
+        .map(|(name, id)| (name.to_owned(), id))
+        .collect::<Vec<_>>();
+    let result = c.null_object_rooted()?;
+    for (name, id) in values {
+        let value = c.number(id as f64);
+        let key = c.string_rooted(&name);
+        let member = Member::Data(Key::Rooted(key), DataValue::Capture(0));
+        install_members(c, result, &[member], Attrs::ENUMERABLE, &[value])?;
+    }
+    Ok(result)
+}
+
+/// The array of digest names.
+fn name_inventory(
+    c: &mut Context<'_>,
+    shared: &std::rc::Rc<std::cell::RefCell<crate::host::SharedNodeState>>,
+) -> Result<RootId, RootedError> {
+    let names = shared
+        .borrow()
+        .modules
+        .crypto_secret_jobs
+        .digests
+        .names()
+        .map(str::to_owned)
+        .collect::<Vec<_>>();
+    let values = names
+        .into_iter()
+        .map(|name| c.string_rooted(&name))
+        .collect::<Vec<_>>();
+    c.array_rooted(&values)
 }
 /// The digest a name resolves to, for jobs whose invalid-digest message quotes the name as given.
 pub(super) fn named_digest_plain(

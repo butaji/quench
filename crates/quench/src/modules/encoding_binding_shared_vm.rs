@@ -16,6 +16,9 @@ const MAX_UTF8_BYTES_PER_UNIT: usize = 3;
 /// The byte order mark a UTF-8 decode strips unless `ignoreBOM` is set (WHATWG Encoding).
 const UTF8_BOM: [u8; 3] = [0xef, 0xbb, 0xbf];
 
+/// The capture slot of the `results` member on the binding's data object.
+const DATA_RESULTS_CAPTURE: usize = 2;
+
 fn build_binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let global = c.global_root()?;
     let u32 = get(c, global, "Uint32Array")?;
@@ -32,7 +35,7 @@ fn build_binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let data_members = [
         Member::Data(Key::Name("set"), DataValue::Capture(0)),
         Member::Data(Key::Name("length"), DataValue::Capture(1)),
-        Member::Data(Key::Name("results"), DataValue::Capture(2)),
+        Member::Data(Key::Name("results"), DataValue::Capture(DATA_RESULTS_CAPTURE)),
     ];
     install_members(c, data, &data_members, Attrs::ENUMERABLE, &[set, length, results])?;
     let binding = c.object_rooted()?;

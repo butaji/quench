@@ -20,7 +20,6 @@ authors = [
 ]
 build = false
 include = [
-    "/examples",
     "/src",
 ]
 publish = true
@@ -54,14 +53,6 @@ name = "oxc_regular_expression"
 path = "src/lib.rs"
 doctest = false
 
-[[example]]
-name = "parse_literal"
-path = "examples/parse_literal.rs"
-
-[[example]]
-name = "regex_visitor"
-path = "examples/regex_visitor.rs"
-
 [dependencies.bitflags]
 version = "2.13.0"
 
@@ -92,9 +83,6 @@ version = "2"
 
 [dependencies.unicode-id-start]
 version = "1"
-
-[dev-dependencies.insta]
-version = "1.48.0"
 
 [lints.clippy]
 allow_attributes = "warn"

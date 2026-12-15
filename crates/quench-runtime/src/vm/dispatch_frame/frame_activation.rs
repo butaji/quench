@@ -125,6 +125,18 @@ impl Vm {
         Ok(self.push_frame(frame))
     }
 
+    /// Places `frame` as the general activation of function `id` under `parent`, with the receiver `this`.
+    fn place_general_frame(&mut self, frame: &mut Frame, id: u32, parent: Value, this: Value) {
+        frame.place(
+            id,
+            self.active.program,
+            parent,
+            this,
+            self.with_stack.len(),
+            self.enter_region(),
+        );
+    }
+
     #[inline(never)]
     pub(super) fn activate_general_frame(
         &mut self,
@@ -139,14 +151,7 @@ impl Vm {
         let mut frame = self.pooled_frame();
         self.bind_activation_arguments(p, &mut frame, function, context, args)?;
         let (this, captured_this) = self.general_receiver(function, parent, this)?;
-        frame.place(
-            id,
-            self.active.program,
-            parent,
-            this,
-            self.with_stack.len(),
-            self.enter_region(),
-        );
+        self.place_general_frame(&mut frame, id, parent, this);
         self.bind_module_environment(id, &mut frame);
         self.push_inherited_with_scopes(parent, function, p.kind);
         if id == super::super::ROOT_FUNCTION_ID {
@@ -264,14 +269,7 @@ impl Vm {
         Self::recycle_frame(&mut frame);
         self.bind_activation_arguments(p, &mut frame, function, context, args)?;
         let (this, captured_this) = self.general_receiver(function, parent, this)?;
-        frame.place(
-            id,
-            self.active.program,
-            parent,
-            this,
-            self.with_stack.len(),
-            self.enter_region(),
-        );
+        self.place_general_frame(&mut frame, id, parent, this);
         self.push_inherited_with_scopes(parent, function, p.kind);
         let observable = Self::bindings_observed(p, id, function);
         self.bind_activation_registers(

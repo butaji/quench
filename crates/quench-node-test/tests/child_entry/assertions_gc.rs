@@ -24,26 +24,7 @@ check(a,e);console.log(JSON.stringify(events));
 
 #[test]
 fn assertion_exception_objects_share_strict_property_comparison() {
-    let observations = compare_node_command(
-        |command| {
-            command.args(["-e", ASSERTION_EXCEPTION_OBJECTS_SOURCE]);
-        },
-        Duration::from_secs(5),
-    );
-    for observation in &observations {
-        assert!(!observation.timed_out);
-        assert_eq!(
-            observation.exit_code,
-            Some(0),
-            "{}",
-            String::from_utf8_lossy(&observation.stderr)
-        );
-        assert!(observation.stderr.is_empty());
-    }
-    assert_eq!(
-        String::from_utf8_lossy(&observations[0].stdout),
-        String::from_utf8_lossy(&observations[1].stdout)
-    );
+    compare_node_source_within(ASSERTION_EXCEPTION_OBJECTS_SOURCE, &[], Duration::from_secs(5));
 }
 
 #[test]
@@ -59,12 +40,7 @@ setTimeout(()=>{gc();console.log('timer',first.deref()===undefined);
  setTimeout(()=>{const value=target.deref();gc();console.log('deref',value===undefined||target.deref()===value)},0);
 },10);
 "#;
-    compare_node_command(
-        |command| {
-            command.args(["--expose-gc", "-e", source]);
-        },
-        Duration::from_secs(5),
-    );
+    compare_node_source_within(source, &["--expose-gc"], Duration::from_secs(5));
 }
 
 #[test]

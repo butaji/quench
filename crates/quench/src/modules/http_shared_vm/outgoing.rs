@@ -33,7 +33,9 @@ use crate::modules::js::{
 use crate::modules::stream_shared_vm::{
     emit, next_tick, number, once, put_bool, put_number, truthy_member,
 };
-use headers::header_member;
+use callbacks::callback_member;
+use flush::flush_member;
+use headers::{header_read_member, header_set_member};
 use quench_runtime::{RootId, RootedError};
 use writable::writable_member;
 use write::write_member;
@@ -46,57 +48,72 @@ pub(crate) const CHUNK_SIZE_RADIX: u32 = 16;
 crate::modules::host_members::members!(
     Member,
     "httpOutgoing",
-    [
-        Construct,
-        Errored,
-        Closed,
-        WritableFinished,
-        WritableObjectMode,
-        WritableLength,
-        WritableHighWaterMark,
-        WritableCorked,
-        Connection,
-        SetConnection,
-        RenderHeaders,
-        Cork,
-        Uncork,
-        SetTimeout,
-        Destroy,
-        Send,
-        WriteRaw,
-        StoreHeader,
-        SetHeader,
-        SetHeaders,
-        AppendHeader,
-        GetHeader,
-        GetHeaderNames,
-        GetRawHeaderNames,
-        GetHeaders,
-        HasHeader,
-        RemoveHeader,
-        ImplicitHeader,
-        HeadersSent,
-        WritableEnded,
-        WritableNeedDrain,
-        Write,
-        AddTrailers,
-        End,
-        Finish,
-        Flush,
-        FlushOutput,
-        FlushHeaders,
-        Pipe,
-        /// `onFinish.bind(undefined, msg)`.
-        OnFinish,
-        /// `emitErrorNt(msg, err, callback)`.
-        EmitError,
-        /// `connectionCorkNT(socket)`.
-        UncorkSocket,
-        /// `socket.setTimeout(msecs)` once a socket is assigned.
-        SocketSetTimeout,
-        /// `socket.destroy(error)` once a socket is assigned.
-        SocketDestroy,
-    ]
+    Route,
+    {
+        Lifecycle(Lifecycle) [
+            Construct,
+            Errored,
+            Closed,
+            Connection,
+            SetConnection,
+            Cork,
+            Uncork,
+            SetTimeout,
+            Destroy,
+        ],
+        WritableState(WritableState) [
+            WritableFinished,
+            WritableObjectMode,
+            WritableLength,
+            WritableHighWaterMark,
+            WritableCorked,
+            HeadersSent,
+            WritableEnded,
+            WritableNeedDrain,
+        ],
+        HeaderSet(HeaderSet) [
+            RenderHeaders,
+            StoreHeader,
+            SetHeader,
+            SetHeaders,
+            AppendHeader,
+            RemoveHeader,
+            AddTrailers,
+            ImplicitHeader,
+        ],
+        HeaderRead(HeaderRead) [
+            GetHeader,
+            GetHeaderNames,
+            GetRawHeaderNames,
+            GetHeaders,
+            HasHeader,
+        ],
+        Writing(Writing) [
+            Write,
+            Send,
+            WriteRaw,
+            End,
+        ],
+        Flushing(Flushing) [
+            Finish,
+            Flush,
+            FlushOutput,
+            FlushHeaders,
+            Pipe,
+        ],
+        Continuation(Continuation) [
+            /// `onFinish.bind(undefined, msg)`.
+            OnFinish,
+            /// `emitErrorNt(msg, err, callback)`.
+            EmitError,
+            /// `connectionCorkNT(socket)`.
+            UncorkSocket,
+            /// `socket.setTimeout(msecs)` once a socket is assigned.
+            SocketSetTimeout,
+            /// `socket.destroy(error)` once a socket is assigned.
+            SocketDestroy,
+        ],
+    }
 );
 
 pub(crate) fn build(c: &mut Context<'_>) -> Outcome {
@@ -192,67 +209,50 @@ fn write_methods(c: &mut Context<'_>, prototype: RootId) -> Result<(), RootedErr
     )
 }
 
-/// The members a message's own state answers, then the groups that own the rest of them.
+/// Routes the running member to the handler of its group; each handler matches its own group.
 pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
-    let member = current::<Member>(c)?;
+    match current::<Member>(c)?.route() {
+        Route::Lifecycle(member) => lifecycle_member(c, this, args, member),
+        Route::WritableState(member) => writable_member(c, this, member),
+        Route::HeaderSet(member) => header_set_member(c, this, args, member),
+        Route::HeaderRead(member) => header_read_member(c, this, args, member),
+        Route::Writing(member) => write_member(c, this, args, member),
+        Route::Flushing(member) => flush_member(c, this, args, member),
+        Route::Continuation(member) => callback_member(c, args, member),
+    }
+}
+
+/// The message's own lifecycle: construction, its error and close state, socket assignment,
+/// corking, timeout and destroy.
+fn lifecycle_member(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+    member: Lifecycle,
+) -> Outcome {
     match member {
-        Member::Construct => {
+        Lifecycle::Construct => {
             let options = arg(c, args, 0);
             initialize(c, this, options)?;
             Ok(c.undefined())
         }
-        Member::Errored => get_slot(c, this, Slot::Errored),
-        Member::Closed => get(c, this, "_closed"),
-        Member::Connection => socket(c, this),
-        Member::SetConnection => {
+        Lifecycle::Errored => get_slot(c, this, Slot::Errored),
+        Lifecycle::Closed => get(c, this, "_closed"),
+        Lifecycle::Connection => socket(c, this),
+        Lifecycle::SetConnection => {
             let value = arg(c, args, 0);
             set_connection(c, this, value)
         }
-        Member::Cork => cork(c, this),
-        Member::Uncork => {
+        Lifecycle::Cork => cork(c, this),
+        Lifecycle::Uncork => {
             uncork(c, this)?;
             Ok(c.undefined())
         }
-        Member::SetTimeout => set_timeout(c, this, args),
-        Member::Destroy => {
+        Lifecycle::SetTimeout => set_timeout(c, this, args),
+        Lifecycle::Destroy => {
             let error = arg(c, args, 0);
             destroy(c, this, error)
         }
-        Member::WritableFinished
-        | Member::WritableObjectMode
-        | Member::WritableLength
-        | Member::WritableHighWaterMark
-        | Member::WritableCorked
-        | Member::RenderHeaders
-        | Member::Send
-        | Member::WriteRaw
-        | Member::StoreHeader
-        | Member::SetHeader
-        | Member::SetHeaders
-        | Member::AppendHeader
-        | Member::GetHeader
-        | Member::GetHeaderNames
-        | Member::GetRawHeaderNames
-        | Member::GetHeaders
-        | Member::HasHeader
-        | Member::RemoveHeader
-        | Member::ImplicitHeader
-        | Member::HeadersSent
-        | Member::WritableEnded
-        | Member::WritableNeedDrain
-        | Member::Write
-        | Member::AddTrailers
-        | Member::End
-        | Member::Finish
-        | Member::Flush
-        | Member::FlushOutput
-        | Member::FlushHeaders
-        | Member::Pipe
-        | Member::OnFinish
-        | Member::EmitError
-        | Member::UncorkSocket
-        | Member::SocketSetTimeout
-        | Member::SocketDestroy => writable_member(c, this, args, member),
     }
 }
 

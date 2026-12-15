@@ -1,7 +1,7 @@
 //! The operands of local slots, arguments, constants and plain moves: the registers and slots a row reads or writes.
 
 use crate::bytecode::{Register, Traits, WideInstruction};
-use crate::staged::meaning::{Meaning, means, operation_variants};
+use crate::staged::meaning::{Meaning, means};
 use crate::staged::Operation;
 
 /// The destination, source and `TYPEOF_NAMES` index and negation of a decoded `typeof` test (`TypeofTest`).
@@ -26,63 +26,11 @@ pub fn loaded_constant_index(instruction: WideInstruction) -> Option<usize> {
     means(instruction, Meaning::LoadConst).then(|| instruction.constant_index())
 }
 
-/// The register an `arguments[i]` read takes its index from (`ArgumentGet`), where `operation` is one.
-#[allow(unreachable_patterns)]
-pub fn argument_index<W, P>(operation: Option<&Operation<W, P>>) -> Option<Register> {
-    match operation {
-        Some(Operation::ArgumentGet { index, .. }) => Some(*index),
-        None | Some(operation_variants!()) => None,
-    }
-}
-
-/// The destination and local slot of a checked local read (`LoadLocalChecked`), where `operation` is one.
-#[allow(unreachable_patterns)]
-pub fn loaded_local_slot<W, P>(operation: Option<&Operation<W, P>>) -> Option<(Register, u16)> {
-    match operation {
-        Some(Operation::LoadLocalChecked {
-            destination, slot, ..
-        }) => Some((*destination, *slot)),
-        None | Some(operation_variants!()) => None,
-    }
-}
-
-/// The register and slot a plain local load reads (`LoadLocalPlain`), where `operation` is one.
-#[allow(unreachable_patterns)]
-pub fn loaded_plain_local<W, P>(operation: Option<&Operation<W, P>>) -> Option<(Register, u16)> {
-    match operation {
-        Some(Operation::LoadLocalPlain { destination, slot }) => Some((*destination, *slot)),
-        None | Some(operation_variants!()) => None,
-    }
-}
-
-/// The source register and slot of a plain local store defining no register (`StoreLocalPlain`), where
-/// `operation` is one.
-#[allow(unreachable_patterns)]
-pub fn stored_plain_local<W, P>(operation: Option<&Operation<W, P>>) -> Option<(Register, u16)> {
-    match operation {
-        Some(Operation::StoreLocalPlain {
-            source,
-            slot,
-            result: None,
-        }) => Some((*source, *slot)),
-        None | Some(operation_variants!()) => None,
-    }
-}
-
 /// The register a decoded `Move` copies, where `operation` is one.
 #[allow(unreachable_patterns)]
 pub fn copied_register<W, P>(operation: Option<&Operation<W, P>>) -> Option<Register> {
     match operation {
         Some(Operation::Move { source, .. }) => Some(*source),
-        None | Some(operation_variants!()) => None,
-    }
-}
-
-/// The register a decoded `RequireObjectCoercible` checks, where `operation` is one.
-#[allow(unreachable_patterns)]
-pub fn coerced_register<W, P>(operation: Option<&Operation<W, P>>) -> Option<Register> {
-    match operation {
-        Some(Operation::RequireObjectCoercible { register }) => Some(*register),
         None | Some(operation_variants!()) => None,
     }
 }

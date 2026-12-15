@@ -68,69 +68,35 @@ pub(super) fn symlink(c: &mut Context<'_>, args: &[RootId]) -> Call {
     ))
 }
 
-// HAND-WRITTEN [dispatches per opcode or row]
-// Why: chooses argument names and the call name by matching the Link opcode, not by reading the call's own row.
-// Delete by: a per-call descriptor in the fs module's function table should carry the names, so the opcode match goes.
-pub(super) fn link(c: &mut Context<'_>, args: &[RootId], op: Op) -> Call {
-    let (from, to, name) = match op {
-        Op::Link => ("existingPath", "newPath", "link"),
-        Op::Access
-        | Op::Exists
-        | Op::Chmod
-        | Op::Fchmod
-        | Op::Lchmod
-        | Op::Chown
-        | Op::Fchown
-        | Op::Lchown
-        | Op::Utimes
-        | Op::Futimes
-        | Op::Lutimes
-        | Op::Stat
-        | Op::Fstat
-        | Op::Lstat
-        | Op::Statfs
-        | Op::Readdir
-        | Op::Mkdir
-        | Op::Rmdir
-        | Op::Rm
-        | Op::Mkdtemp
-        | Op::MkdtempDisposable
-        | Op::CopyFile
-        | Op::Cp
-        | Op::Symlink
-        | Op::Rename
-        | Op::Unlink
-        | Op::Readlink
-        | Op::Realpath
-        | Op::RealpathNative
-        | Op::Truncate
-        | Op::Ftruncate
-        | Op::Open
-        | Op::Close
-        | Op::Read
-        | Op::Write
-        | Op::Readv
-        | Op::Writev
-        | Op::Fsync
-        | Op::Fdatasync
-        | Op::ReadFile
-        | Op::WriteFile
-        | Op::AppendFile
-        | Op::Opendir
-        | Op::Glob => ("oldPath", "newPath", "rename"),
-    };
+/// Two paths, named `from` and `to` in the arguments and `name` in the syscall, with `operate`
+/// doing the work.
+fn between(
+    c: &mut Context<'_>,
+    args: &[RootId],
+    (from, to, name): (&str, &str, &'static str),
+    operate: impl FnOnce(&Path, &Path) -> io::Result<()>,
+) -> Call {
     let source = args::path(c, args[0], from)?;
     let destination = args::path(c, args[1], to)?;
-    let result = if op == Op::Link {
-        std::fs::hard_link(&source.io, &destination.io)
-    } else {
-        std::fs::rename(&source.io, &destination.io)
-    };
+    let result = operate(&source.io, &destination.io);
     Ok(completed(
         c,
         result,
         Syscall::between(name, &source.shown, &destination.shown),
     ))
+}
+
+pub(super) fn link(c: &mut Context<'_>, args: &[RootId]) -> Call {
+    between(
+        c,
+        args,
+        ("existingPath", "newPath", "link"),
+        |from, to| std::fs::hard_link(from, to),
+    )
+}
+
+pub(super) fn rename(c: &mut Context<'_>, args: &[RootId]) -> Call {
+    between(c, args, ("oldPath", "newPath", "rename"), |from, to| std::fs::rename(from, to))
 }
 
 pub(super) fn unlink(c: &mut Context<'_>, args: &[RootId]) -> Call {

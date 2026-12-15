@@ -197,50 +197,14 @@ impl Inspector {
     }
 }
 
-/// The name of a boxed primitive's constructor.
+/// The name of a boxed primitive's constructor. Every other brand reads as a symbol box.
 fn boxed_kind(brand: &BuiltinBrand) -> &'static str {
     match brand {
         BuiltinBrand::NumberObject => "Number",
         BuiltinBrand::StringObject => "String",
         BuiltinBrand::BooleanObject => "Boolean",
         BuiltinBrand::BigIntObject => "BigInt",
-        BuiltinBrand::External
-        | BuiltinBrand::Date
-        | BuiltinBrand::RegExp
-        | BuiltinBrand::NativeError
-        | BuiltinBrand::Promise
-        | BuiltinBrand::Map
-        | BuiltinBrand::Set
-        | BuiltinBrand::WeakMap
-        | BuiltinBrand::WeakSet
-        | BuiltinBrand::Proxy
-        | BuiltinBrand::ArrayBuffer
-        | BuiltinBrand::SharedArrayBuffer
-        | BuiltinBrand::AnyArrayBuffer
-        | BuiltinBrand::DataView
-        | BuiltinBrand::TypedArray
-        | BuiltinBrand::ArrayBufferView
-        | BuiltinBrand::Uint8Array
-        | BuiltinBrand::Uint8ClampedArray
-        | BuiltinBrand::Uint16Array
-        | BuiltinBrand::Uint32Array
-        | BuiltinBrand::Int8Array
-        | BuiltinBrand::Int16Array
-        | BuiltinBrand::Int32Array
-        | BuiltinBrand::BigInt64Array
-        | BuiltinBrand::BigUint64Array
-        | BuiltinBrand::Float16Array
-        | BuiltinBrand::Float32Array
-        | BuiltinBrand::Float64Array
-        | BuiltinBrand::ArgumentsObject
-        | BuiltinBrand::AsyncFunction
-        | BuiltinBrand::GeneratorFunction
-        | BuiltinBrand::GeneratorObject
-        | BuiltinBrand::MapIterator
-        | BuiltinBrand::SetIterator
-        | BuiltinBrand::ModuleNamespaceObject
-        | BuiltinBrand::SymbolObject
-        | BuiltinBrand::BoxedPrimitive => "Symbol",
+        _ => "Symbol",
     }
 }
 

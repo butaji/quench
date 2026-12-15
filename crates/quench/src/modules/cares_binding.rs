@@ -13,6 +13,11 @@ mod backend;
 mod service_backend;
 #[path = "dns_uv_error.rs"]
 mod uv_error;
+/// Capture slots of the lookup members in `module`, in the order their functions are passed.
+const CAPTURE_REQUEST: usize = 0;
+const CAPTURE_GETADDRINFO: usize = 1;
+const CAPTURE_NAME_REQUEST: usize = 2;
+const CAPTURE_GETNAMEINFO: usize = 3;
 const DNS_ORDER_VERBATIM: i32 = 0;
 const DNS_ORDER_IPV4_FIRST: i32 = 1;
 const DNS_ORDER_IPV6_FIRST: i32 = 2;
@@ -74,10 +79,10 @@ pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let name_request = c.host_constructor(crate::host::shared_vm::operation!("dnsRequestConstruct"))?;
     let getnameinfo = c.host_function(crate::host::shared_vm::operation!("dnsGetNameInfo"))?;
     let lookups = [
-        Member::Data(Key::Name("GetAddrInfoReqWrap"), DataValue::Capture(0)),
-        Member::Data(Key::Name("getaddrinfo"), DataValue::Capture(1)),
-        Member::Data(Key::Name("GetNameInfoReqWrap"), DataValue::Capture(2)),
-        Member::Data(Key::Name("getnameinfo"), DataValue::Capture(3)),
+        Member::Data(Key::Name("GetAddrInfoReqWrap"), DataValue::Capture(CAPTURE_REQUEST)),
+        Member::Data(Key::Name("getaddrinfo"), DataValue::Capture(CAPTURE_GETADDRINFO)),
+        Member::Data(Key::Name("GetNameInfoReqWrap"), DataValue::Capture(CAPTURE_NAME_REQUEST)),
+        Member::Data(Key::Name("getnameinfo"), DataValue::Capture(CAPTURE_GETNAMEINFO)),
     ];
     install_members(
         c,
@@ -346,12 +351,7 @@ fn deliver(
             .expect("retained DNS request"),
     );
     let callback = super::shared_event_loop::SharedCallback {
-        execution: Some(super::shared_event_loop::CallbackExecution {
-            lifetime: crate::modules::shared_event_loop::CallbackLifetime::Operation,
-            optional_callback: None,
-            id: pending.async_id,
-            resource,
-        }),
+        execution: Some(super::shared_event_loop::CallbackExecution::operation(None, pending.async_id, resource)),
         callback,
         receiver: pending.request,
         args,
@@ -415,25 +415,4 @@ pub(crate) fn cleanup(runtime: &mut quench_runtime::Runtime<NodeHost>) {
     }
 }
 
-impl State {
-    pub(crate) fn write_snapshot(
-        &self,
-        writer: &mut quench_runtime::snapshot::Writer<'_>,
-    ) -> quench_runtime::snapshot::SnapshotResult<()> {
-        use quench_runtime::snapshot::Snap;
-        use crate::host::startup_snapshot::require_quiescent;
-        let Self {
-            array_factory,
-            pending,
-        } = self;
-        require_quiescent(pending.is_empty(), "a DNS query")?;
-        array_factory.snap(writer)
-    }
-    pub(crate) fn read_snapshot(
-        &mut self,
-        reader: &mut quench_runtime::snapshot::Reader<'_>,
-    ) -> quench_runtime::snapshot::SnapshotResult<()> {
-        self.array_factory = quench_runtime::snapshot::Snap::unsnap(reader)?;
-        Ok(())
-    }
-}
+crate::host::startup_snapshot::snap_fields!(State { array_factory, pending } quiescent(pending.is_empty(), "a DNS query") snapped(array_factory));

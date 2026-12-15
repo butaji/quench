@@ -75,39 +75,13 @@ fn one_function_program(
     code: Vec<Instr>,
     source_positions: crate::bytecode::SourcePositions,
 ) -> ResidualProgram {
-    ResidualProgram {
-        specialized: true,
-        kind: crate::bytecode::ProgramKind::Script,
-        key_rule: crate::bytecode::KeyRule::CoerceToString,
-        module_requests: Vec::new(),
-        module_imports: Vec::new(),
-        module_link_plan: None,
-        declared_types: None,
-        source_name: String::new(),
-        source: None,
-        atoms: AtomTable::default(),
-        constants: vec![].into(),
-        functions: vec![one_function!(code, source_positions, 1, 1, Default::default()).into()]
-            .into(),
-        cache_sites: Default::default(),
-        method_sites: vec![].into(),
-        method_arguments: vec![].into(),
-        field_sites: vec![].into(),
-        object_sites: vec![].into(),
-        regexp_literal_sites: vec![].into(),
-        literal_templates: Vec::new().into(),
-        superinstructions: vec![].into(),
-        rewrite_ranges: Default::default(),
-        replay: None,
-        template_sites: 0,
-        first_call_scopes: Default::default(),
-        encoded_records: None,
-        validated: Default::default(),
-        undefined_constant: Default::default(),
-        load_encoding: Default::default(),
-        closure_reads: None,
-        wasm_lazy: None,
-    }
+    let mut program = crate::bytecode::ProgramBuilder::new(
+        crate::bytecode::KeyRule::CoerceToString,
+        String::new(),
+    )
+    .build();
+    program.functions = vec![one_function!(code, source_positions, 1, 1, Default::default()).into()].into();
+    program
 }
 
 /// `program` written to a residual file and read back.

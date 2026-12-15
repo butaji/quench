@@ -11,9 +11,6 @@ use core::ops::Index;
 use core::str::FromStr;
 use cranelift_entity::{entity_impl, packed_option::PackedOption};
 
-#[cfg(feature = "enable-serde")]
-use serde_derive::{Deserialize, Serialize};
-
 /// Endianness of a memory access.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub enum Endianness {
@@ -28,13 +25,11 @@ pub enum Endianness {
 /// Alias regions identify disjoint categories of memory for alias analysis.
 /// Two memory operations in different alias regions are known not to alias.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-#[cfg_attr(feature = "enable-serde", derive(Serialize, Deserialize))]
 pub struct AliasRegion(u32);
 entity_impl!(AliasRegion, "region");
 
 /// Data describing an alias region.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(feature = "enable-serde", derive(Serialize, Deserialize))]
 pub struct AliasRegionData {
     /// A unique, user-defined identifier for this alias region.
     ///
@@ -61,7 +56,6 @@ pub struct AliasRegionData {
 /// the [`MemFlagsSet`] stored in the
 /// [`DataFlowGraph`](super::dfg::DataFlowGraph).
 #[derive(Copy, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
-#[cfg_attr(feature = "enable-serde", derive(Serialize, Deserialize))]
 pub struct MemFlags(u16);
 
 impl MemFlags {
@@ -152,7 +146,6 @@ impl fmt::Debug for MemFlags {
 /// be overridden for individual accesses by explicitly specifying little- or big-endian
 /// semantics via the flags.
 #[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
-#[cfg_attr(feature = "enable-serde", derive(Serialize, Deserialize))]
 pub struct MemFlagsData {
     /// Backend-facing memory-operation flags.
     flags: MachMemFlags,
@@ -410,7 +403,6 @@ pub struct MemFlagsSetOverflow;
 
 /// A deduplicated set of mem flags.
 #[derive(Clone, Debug)]
-#[cfg_attr(feature = "enable-serde", derive(Serialize, Deserialize))]
 pub struct MemFlagsSet {
     mem_flags: PrimaryMap<MemFlags, MemFlagsData>,
     dedupe_map: HashMap<MemFlagsData, MemFlags>,
@@ -495,7 +487,6 @@ impl Index<MemFlags> for MemFlagsSet {
 /// Deduplication is based on `user_id`; the description string is not
 /// considered.
 #[derive(Clone, PartialEq)]
-#[cfg_attr(feature = "enable-serde", derive(Serialize, Deserialize))]
 pub struct AliasRegionSet {
     alias_regions: PrimaryMap<AliasRegion, AliasRegionData>,
     dedupe_map: HashMap<u32, AliasRegion>,

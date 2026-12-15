@@ -395,7 +395,7 @@ impl Vm {
         let reading = self.zoned_local_reading(p, this)?;
         Ok(
             if reading.calendar_fields.map_or_else(
-                || crate::temporal_date::iso_is_leap_year(reading.iso.year),
+                || quench_temporal::is_leap_year(reading.iso.year),
                 |fields| fields.is_leap_year,
             ) {
                 Value::TRUE

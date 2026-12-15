@@ -16,8 +16,6 @@ use crate::compiled::facts::immediates::{constant_number, constant_type, immedia
 use crate::compiled::facts::run::{Point, Seeds, Text, analyze_text};
 
 use crate::compiled::facts::*;
-#[path = "tests/native_calls.rs"]
-mod native_calls;
 #[path = "tests/overflow_proofs.rs"]
 mod overflow_proofs;
 

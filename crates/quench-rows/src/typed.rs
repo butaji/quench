@@ -7,7 +7,7 @@
 use core::marker::PhantomData;
 
 use crate::combinator::{Combinator, Test, Trip};
-use crate::effects::{CallSig, Control, EffectSet, Effects, MayExit, Union};
+use crate::effects::{CallSig, Control, EffectSet, Effects, Union};
 use crate::epoch::{Epoch, Next, Start};
 use crate::region::FunctionId;
 use crate::row::{RowRef, RowTable};
@@ -104,11 +104,6 @@ impl<E: EffectSet, Pre: Epoch, Post: Epoch> Guarded<E, Pre, Post> {
     /// The body, without its exit: the caller holds the proof of the fact the guard tested.
     pub fn into_body(self) -> Term<E, Pre, Post> {
         self.body
-    }
-
-    /// The guard as a term: its signature adds the exit.
-    pub fn into_term(self) -> Term<Union<MayExit, E>, Pre, Post> {
-        Term::unchecked(Combinator::guard(self.fact, self.body.term))
     }
 }
 

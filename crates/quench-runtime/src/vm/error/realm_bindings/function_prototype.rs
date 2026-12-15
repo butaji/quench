@@ -11,7 +11,7 @@ impl Vm {
     ) -> Result<(), JsError> {
         self.install_function_constructor_properties(constructor)?;
         let prototype = self.alloc_function_prototype(global, object_prototype, constructor)?;
-        self.install_function_prototype_members(global, prototype, constructor)?;
+        self.install_function_prototype_members(global, prototype)?;
         let name = self.intern_atom("Function");
         self.set_property_attributes(
             global,
@@ -61,25 +61,17 @@ impl Vm {
             .intrinsics
             .function_constructors
             .insert((global, Native::Function), constructor);
-        self.set_builtin_value_named(constructor, "prototype", prototype)?;
-        let prototype_atom = self.prototype_atom();
-        self.set_property_attributes(
-            constructor,
-            PropertyKey::string(prototype_atom),
-            PropertyAttributes::FROZEN,
-        );
+        self.link_constructor(constructor, prototype)?;
         Ok(prototype)
     }
 
-    /// The properties of `%Function.prototype%`: its `constructor`, `length`, `name`, methods,
+    /// The properties of `%Function.prototype%`: its `length`, `name`, methods,
     /// `[Symbol.hasInstance]` and the poisoned `caller` and `arguments`.
     fn install_function_prototype_members(
         &mut self,
         global: Value,
         prototype: Value,
-        constructor: Value,
     ) -> Result<(), JsError> {
-        self.set_builtin_value_named(prototype, "constructor", constructor)?;
         self.set_builtin_value_named(prototype, "length", Value::number(0.0))?;
         let length = self.atom.length;
         self.set_property_attributes(

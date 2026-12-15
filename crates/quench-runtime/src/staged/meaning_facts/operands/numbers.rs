@@ -1,13 +1,12 @@
 //! The operands of comparison, Number arithmetic and increment rows, and the binary operator record.
 
-use crate::bytecode::{Operand, Register, WideInstruction};
-use crate::staged::meaning::{Meaning, means, operation_variants, performed};
+use crate::bytecode::{Operand, Register};
 use crate::staged::numeric::{
     ArithmeticMode, ArithmeticOperation, BitwiseOperation, IncDecOperation, IntCaseOperation,
-    RemainderOperation, ToNumericOperation,
+    RemainderOperation,
 };
 use crate::staged::{Comparison, NumberOperation, Operation};
-use crate::vm::operations::{NumberArithmetic, NumberBitwise, NumberRelation};
+use crate::vm::operations::{NumberArithmetic, NumberBitwise};
 
 /// The comparison and operands a decoded comparison jump (`CompareJump`) makes, where `operation` is one.
 #[allow(unreachable_patterns)]
@@ -25,15 +24,6 @@ pub fn compared_operands<W, P>(
     }
 }
 
-/// The Number relation a comparison jump's operator names (`==` included) and its operands, where `instruction` is one.
-pub fn compared_relation_operands(
-    instruction: WideInstruction,
-) -> Option<(NumberRelation, Operand, Operand)> {
-    let (_, left, right) = compared_operands(performed(instruction).as_ref())?;
-    let relation = NumberRelation::from_operator(instruction.binary_operator_field())?;
-    Some((relation, left, right))
-}
-
 /// The case slot a dense switch's `IntCase` writes, where `operation` is one.
 #[allow(unreachable_patterns)]
 pub fn int_case_destination<W, P>(operation: Option<&Operation<W, P>>) -> Option<Register> {
@@ -41,17 +31,6 @@ pub fn int_case_destination<W, P>(operation: Option<&Operation<W, P>>) -> Option
         Some(Operation::Number(NumberOperation::IntCase(IntCaseOperation {
             destination, ..
         }))) => Some(*destination),
-        None | Some(Operation::CountedLoop(_) | operation_variants!()) => None,
-    }
-}
-
-/// The register a Number conversion to a numeric value reads (`ToNumeric`), where `operation` is one.
-#[allow(unreachable_patterns)]
-pub fn to_numeric_source<W, P>(operation: Option<&Operation<W, P>>) -> Option<Register> {
-    match operation {
-        Some(Operation::Number(NumberOperation::ToNumeric(ToNumericOperation {
-            source, ..
-        }))) => Some(*source),
         None | Some(Operation::CountedLoop(_) | operation_variants!()) => None,
     }
 }
@@ -119,43 +98,4 @@ pub fn decremented_in_place<W, P>(operation: Option<&Operation<W, P>>) -> Option
         }))) if destination == source => Some(*destination),
         None | Some(Operation::CountedLoop(_) | operation_variants!()) => None,
     }
-}
-
-/// The register a decoded Number increment steps in place (`register++`, its destination the source), where
-/// `operation` is one.
-#[allow(unreachable_patterns)]
-pub fn incremented_in_place<W, P>(operation: Option<&Operation<W, P>>) -> Option<Register> {
-    match operation {
-        Some(Operation::Number(NumberOperation::IncDec(IncDecOperation {
-            destination,
-            source,
-            decrement: false,
-            ..
-        }))) if destination == source => Some(*destination),
-        None | Some(Operation::CountedLoop(_) | operation_variants!()) => None,
-    }
-}
-
-/// The register a decoded increment or decrement reads (`IncDec`, into a register or a numeric
-/// local), where `operation` is one.
-#[allow(unreachable_patterns)]
-pub fn inc_dec_source<W, P>(operation: Option<&Operation<W, P>>) -> Option<Register> {
-    match operation {
-        Some(
-            Operation::Number(NumberOperation::IncDec(IncDecOperation { source, .. }))
-            | Operation::IncDecLocal { source, .. },
-        ) => Some(*source),
-        None | Some(Operation::CountedLoop(_) | operation_variants!()) => None,
-    }
-}
-
-/// The operator and the two operand registers of a binary operator record (`Binary`), where `instruction` is one.
-pub fn binary_operator_operands(instruction: WideInstruction) -> Option<(u32, Operand, Operand)> {
-    means(instruction, Meaning::Binary).then(|| {
-        (
-            instruction.binary_operator(),
-            instruction.operand_b(),
-            instruction.operand_c(),
-        )
-    })
 }

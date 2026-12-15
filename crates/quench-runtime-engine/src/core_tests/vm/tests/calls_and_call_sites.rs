@@ -113,12 +113,8 @@ fn call_apply_and_reflect_apply_push_callees_of_other_programs() {
     // as in-loop frames in their program; receivers, argument lists, holes, getters on the
     // list, throws, bound targets and forwarded `arguments` keep the natives' results.
     let source = CALL_APPLY_AND_REFLECT_APPLY_PUSH_CALLEES_OF_OTHER_PROGRAMS_SOURCE;
-    let output = Rc::new(RefCell::new(Vec::new()));
-    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.execute(&Engine::specialize(source, "cross-program-applies.js").unwrap())
-        .unwrap();
     assert_eq!(
-        output.borrow().as_slice(),
+        printed_lines(source, "cross-program-applies.js"),
         [
             r#"["object:0:x:2","u:0::1","object:0:y:2","object:::0","object:0:z:3","object:0:1","object:0:1","object::0","t0:0:1","t0:0:2",6,"RangeErrorr0","RangeErrorr0","TypeError","TypeError","object:al:b:2","object::hole:2","g","object:got:2:2","object:B:0:2","object:B:c:2","object:B:d:2","object:A1:A2:2","object:1:x:2","u:1::1","object:1:y:2","object:::0","object:1:z:3","object:1:1","object:1:1","object::0","t1:1:1","t1:1:2",6,"RangeErrorr1","RangeErrorr1","TypeError","TypeError","object:al:b:2","object::hole:2","g","object:got:2:2","object:B:1:2","object:B:c:2","object:B:d:2","object:A1:A2:2","object:2:x:2","u:2::1","object:2:y:2","object:::0","object:2:z:3","object:2:1","object:2:1","object::0","t2:2:1","t2:2:2",6,"RangeErrorr2","RangeErrorr2","TypeError","TypeError","object:al:b:2","object::hole:2","g","object:got:2:2","object:B:2:2","object:B:c:2","object:B:d:2","object:A1:A2:2","0-0,1-1,2-2"]"#
         ]
@@ -145,23 +141,12 @@ fn set_function_name_runs_the_staged_naming_row_from_the_site_it_recorded() {
     // slot); the later ones run `staged::naming`'s row, and a function that no longer holds the
     // empty name (a class with a static `name`) takes the general path and keeps its own.
     let source = SET_FUNCTION_NAME_RUNS_THE_STAGED_NAMING_ROW_FROM_THE_SITE_IT_RECORDED_SOURCE;
-    let program = Engine::specialize(source, "function-name-row.js").unwrap();
-    let mut answers = Vec::new();
-    for mode in [
-        quench_runtime::ExecutionMode::Interpreted,
-        quench_runtime::ExecutionMode::Compiled,
-    ] {
-        let mut vm = Vm::new(TestHost::default());
-        vm.programs.enable_js_lane_methods();
-        vm.set_execution_mode(mode);
-        vm.execute(&program).unwrap();
+    let answers = run_in_both_modes(source, "function-name-row.js", |vm| {
         let global = vm.realm.globals;
         let atom = vm.intern_atom("answer");
-        let answer = vm
-            .own_property(global, atom)
-            .and_then(|value| vm.heap.string(value).map(|text| text.to_string()));
-        answers.push(answer);
-    }
+        vm.own_property(global, atom)
+            .and_then(|value| vm.heap.string(value).map(|text| text.to_string()))
+    });
     assert!(
         answers[0]
             .as_deref()

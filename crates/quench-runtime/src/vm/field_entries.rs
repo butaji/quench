@@ -268,26 +268,31 @@ impl FieldFactTables {
     /// them from `OwnedFacts`): each place is visited once, and the entries there that rest on `key` are emptied.
     pub(in crate::vm) fn forget_resting_on(&mut self, key: FieldKey, places: &[FieldRest]) {
         for &rest in places {
-            match rest {
-                FieldRest::Add(set) => {
-                    if let Some(set) = self.add_sets.get_mut(set) {
-                        set.forget_resting_on(key);
-                    }
+            self.forget_rest_on(rest, key);
+        }
+    }
+
+    /// Empties the entry at `rest` if it rests on `key`.
+    fn forget_rest_on(&mut self, rest: FieldRest, key: FieldKey) {
+        match rest {
+            FieldRest::Add(set) => {
+                if let Some(set) = self.add_sets.get_mut(set) {
+                    set.forget_resting_on(key);
                 }
-                FieldRest::Keyed(index) => {
-                    if self.keyed_adds[index].rests_on(key) {
-                        self.keyed_adds[index] = FieldAddCache::EMPTY;
-                    }
+            }
+            FieldRest::Keyed(index) => {
+                if self.keyed_adds[index].rests_on(key) {
+                    self.keyed_adds[index] = FieldAddCache::EMPTY;
                 }
-                FieldRest::Accessor(index) => {
-                    if let Some(entry) = self.accessors.get_mut(index) && entry.rests_on(key) {
-                        entry.forget();
-                    }
+            }
+            FieldRest::Accessor(index) => {
+                if let Some(entry) = self.accessors.get_mut(index) && entry.rests_on(key) {
+                    entry.forget();
                 }
-                FieldRest::Inherited(index) => {
-                    if let Some(entry) = self.inherited.get_mut(index) && entry.rests_on(key) {
-                        entry.forget();
-                    }
+            }
+            FieldRest::Inherited(index) => {
+                if let Some(entry) = self.inherited.get_mut(index) && entry.rests_on(key) {
+                    entry.forget();
                 }
             }
         }

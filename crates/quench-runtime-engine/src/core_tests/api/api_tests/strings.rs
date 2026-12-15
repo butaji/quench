@@ -77,23 +77,7 @@ print(RegExp.prototype[Symbol.replace].call(custom,'abc','$<z>$<z>')==='a\ud800\
 
 #[test]
 fn regression_replacement_length_errors_preserve_effects_and_utf16() {
-    for compile in [
-        Engine::specialize as fn(&str, &str) -> _,
-        Engine::specialize_unspecialized,
-    ] {
-        let program = compile(REPLACEMENT_LENGTH_SOURCE, "string-growth.js").unwrap();
-        let path =
-            std::env::temp_dir().join(format!("quench-string-growth-{}", std::process::id()));
-        program.write_binary(&path).unwrap();
-        let decoded = ResidualProgram::read_binary(&path).unwrap();
-        std::fs::remove_file(path).unwrap();
-        for program in [program, decoded] {
-            let host = TestHost::default().with_test262();
-            let output = host.clone();
-            Runtime::new(host).execute(&program).unwrap();
-            assert_eq!(output.lines().as_slice(), &["true"; 15]);
-        }
-    }
+    assert_output_in_program_forms(REPLACEMENT_LENGTH_SOURCE, "string-growth.js", &["true"; 15]);
 }
 
 #[test]
@@ -107,24 +91,7 @@ print(eval('"a"+"b"')==='ab');print((0,eval)('"a"+"b"')==='ab');
 var padded='"\\u{'+'0'.repeat(65536)+'1234}"';print(eval(padded)==='\u1234');print((0,eval)(padded)==='\u1234');
 for(var source of ['"\\u{}"','"\\u{110000}"','"\\xG0"']){try{eval(source);print(false);}catch(e){print(e instanceof SyntaxError);}}
 "#;
-    for compile in [
-        Engine::specialize as fn(&str, &str) -> _,
-        Engine::specialize_unspecialized,
-    ] {
-        let program = compile(source, "eval-literals.js").unwrap();
-        let path =
-            std::env::temp_dir().join(format!("quench-eval-literals-{}", std::process::id()));
-        program.write_binary(&path).unwrap();
-        let decoded = ResidualProgram::read_binary(&path).unwrap();
-        std::fs::remove_file(path).unwrap();
-        for program in [program, decoded] {
-            let host = TestHost::default().with_test262();
-            let output = host.clone();
-            let mut runtime = Runtime::new(host);
-            runtime.execute(&program).unwrap();
-            assert_eq!(output.lines().as_slice(), &["true"; 49]);
-        }
-    }
+    assert_output_in_program_forms(source, "eval-literals.js", &["true"; 49]);
 }
 
 const PROXY_SET_SHARES_STRING_AND_SYMBOL_SEMANTICS_SOURCE: &str = r#"

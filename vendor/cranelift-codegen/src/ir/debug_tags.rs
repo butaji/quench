@@ -39,10 +39,6 @@ use core::ops::Range;
 
 /// Debug tags for instructions.
 #[derive(Clone, PartialEq, Hash, Default)]
-#[cfg_attr(
-    feature = "enable-serde",
-    derive(serde_derive::Serialize, serde_derive::Deserialize)
-)]
 pub struct DebugTags {
     /// Pool of tags, referred to by `insts` below.
     tags: Vec<DebugTag>,
@@ -57,10 +53,6 @@ pub struct DebugTags {
 
 /// One debug tag.
 #[derive(Clone, Debug, PartialEq, Hash)]
-#[cfg_attr(
-    feature = "enable-serde",
-    derive(serde_derive::Serialize, serde_derive::Deserialize)
-)]
 pub enum DebugTag {
     /// User-specified `u32` value, opaque to Cranelift.
     User(u32),

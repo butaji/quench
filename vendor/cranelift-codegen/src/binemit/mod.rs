@@ -4,8 +4,6 @@
 //! binary machine code.
 
 use core::fmt;
-#[cfg(feature = "enable-serde")]
-use serde_derive::{Deserialize, Serialize};
 
 /// Offset in bytes from the beginning of the function.
 ///
@@ -18,7 +16,6 @@ pub type Addend = i64;
 
 /// Relocation kinds for every ISA
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
-#[cfg_attr(feature = "enable-serde", derive(Serialize, Deserialize))]
 pub enum Reloc {
     /// absolute 4-byte
     Abs4,

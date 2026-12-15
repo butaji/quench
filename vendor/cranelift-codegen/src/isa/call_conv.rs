@@ -5,12 +5,8 @@ use core::fmt;
 use core::str;
 use target_lexicon::{CallingConvention, Triple};
 
-#[cfg(feature = "enable-serde")]
-use serde_derive::{Deserialize, Serialize};
-
 /// Calling convention identifiers.
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
-#[cfg_attr(feature = "enable-serde", derive(Serialize, Deserialize))]
 pub enum CallConv {
     /// Best performance, not ABI-stable.
     Fast,
@@ -22,8 +18,6 @@ pub enum CallConv {
     /// registers (per platform):
     /// - x86-64: rax, rdx
     /// - aarch64: x0, x1
-    /// - riscv64: a0, a1
-    /// - pulley{32,64}: x0, x1
     //
     // Currently, this is basically sys-v except that callees pop stack
     // arguments, rather than callers. Expected to change even more in the

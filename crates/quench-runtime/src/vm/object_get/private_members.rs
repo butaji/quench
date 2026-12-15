@@ -1,6 +1,7 @@
 //! Vm object get: private members.
 
 use super::*;
+use crate::vm::private_slots::refusals::PrivateRefusal;
 use crate::vm::private_slots::refusals::PrivateAccess;
 
 mod home_chain;
@@ -191,7 +192,8 @@ impl Vm {
         if !addable {
             return Err(self.expected_error(p, Expected::CannotAddPrivateFieldToANonExtensibleObject));
         }
-        Err(self.duplicate_private_field_error(p, atom))
+        let name = self.private_display_name(atom);
+        Err(self.type_error(p, PrivateRefusal::DuplicateField { name }.message()))
     }
 
     /// `MarkPrivateName`: brands `object` with private method name `atom` of the class home
@@ -228,7 +230,8 @@ impl Vm {
             .object_data(object)
             .is_some_and(|data| self.private_element_addable(data));
         if addable {
-            return Err(self.duplicate_private_methods_error(p, home));
+            let class = self.private_class_name(home);
+            return Err(self.type_error(p, PrivateRefusal::DuplicateMethods { class }.message()));
         }
         Err(self.expected_error(p, Expected::CannotAddPrivateMethodToANonExtensibleObject))
     }

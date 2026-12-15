@@ -14,27 +14,20 @@ fn field_cache_fallback_preserves_accessor_reentry() {
       print(readValue(receiver));
       print(count);
     "#;
-    for (mode, compile) in [
-        ("specialized", Engine::specialize as fn(&str, &str) -> _),
-        ("unspecialized", Engine::specialize_unspecialized),
-    ] {
-        let output = Rc::new(RefCell::new(Vec::new()));
-        let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-        let program = compile(source, "field-cache-accessor-reentry.js").unwrap();
-        program.compile_released();
-        vm.execute(&program).unwrap();
-        assert_eq!(output.borrow().as_slice(), ["1", "2", "2"], "{mode}");
-
-        if vm.specialized {
-            let value = vm.intern_atom("value");
-            assert!(
-                field_cache_entries(&vm, &program, value)
-                    .iter()
-                    .all(|entry| entry.receiver == NO_FIELD_RECEIVER),
-                "accessor lookup must use the generic re-entrant path"
+    assert_output_in_both_modes(
+        source,
+        "field-cache-accessor-reentry.js",
+        released,
+        &["1", "2", "2"],
+        |vm, program| {
+            assert_field_reads_generic(
+                vm,
+                program,
+                "value",
+                "accessor lookup must use the generic re-entrant path",
             );
-        }
-    }
+        },
+    );
 }
 
 #[test]
@@ -53,27 +46,20 @@ fn field_cache_fallback_preserves_proxy_get_trap_reentry() {
       print(readValue(proxy));
       print(reads);
     "#;
-    for (mode, compile) in [
-        ("specialized", Engine::specialize as fn(&str, &str) -> _),
-        ("unspecialized", Engine::specialize_unspecialized),
-    ] {
-        let output = Rc::new(RefCell::new(Vec::new()));
-        let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-        let program = compile(source, "field-cache-proxy-get.js").unwrap();
-        program.compile_released();
-        vm.execute(&program).unwrap();
-        assert_eq!(output.borrow().as_slice(), ["1", "2", "2"], "{mode}");
-
-        if vm.specialized {
-            let value = vm.intern_atom("value");
-            assert!(
-                field_cache_entries(&vm, &program, value)
-                    .iter()
-                    .all(|entry| entry.receiver == NO_FIELD_RECEIVER),
-                "Proxy reads must retain the generic trap path"
+    assert_output_in_both_modes(
+        source,
+        "field-cache-proxy-get.js",
+        released,
+        &["1", "2", "2"],
+        |vm, program| {
+            assert_field_reads_generic(
+                vm,
+                program,
+                "value",
+                "Proxy reads must retain the generic trap path",
             );
-        }
-    }
+        },
+    );
 }
 
 #[test]
@@ -92,26 +78,20 @@ fn inherited_field_cache_preserves_proxy_prototype_traps() {
       print(readValue(receiver));
       print(reads);
     "#;
-    for (mode, compile) in [
-        ("specialized", Engine::specialize as fn(&str, &str) -> _),
-        ("unspecialized", Engine::specialize_unspecialized),
-    ] {
-        let output = Rc::new(RefCell::new(Vec::new()));
-        let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-        let program = compile(source, "inherited-proxy-field-cache.js").unwrap();
-        program.compile_released();
-        vm.execute(&program).unwrap();
-        assert_eq!(output.borrow().as_slice(), ["1", "2", "2"], "{mode}");
-        if vm.specialized {
-            let value = vm.intern_atom("value");
-            assert!(
-                field_cache_entries(&vm, &program, value)
-                    .iter()
-                    .all(|entry| entry.receiver == NO_FIELD_RECEIVER),
-                "Proxy prototype reads must retain the generic trap path"
+    assert_output_in_both_modes(
+        source,
+        "inherited-proxy-field-cache.js",
+        released,
+        &["1", "2", "2"],
+        |vm, program| {
+            assert_field_reads_generic(
+                vm,
+                program,
+                "value",
+                "Proxy prototype reads must retain the generic trap path",
             );
-        }
-    }
+        },
+    );
 }
 
 const PROXY_METHOD_READ_SOURCE: &str = r#"
@@ -151,30 +131,13 @@ fn assert_proxy_method_reads_stay_generic(vm: &mut Vm) {
 
 #[test]
 fn method_cache_fallback_preserves_proxy_get_trap_and_receiver() {
-    let source = PROXY_METHOD_READ_SOURCE;
-    for (mode, compile) in [
-        ("specialized", Engine::specialize as fn(&str, &str) -> _),
-        ("unspecialized", Engine::specialize_unspecialized),
-    ] {
-        let output = Rc::new(RefCell::new(Vec::new()));
-        let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-        let program = method_cache_program(compile(source, "method-cache-proxy-get.js").unwrap());
-        program.compile_released();
-        assert!(
-            !program.method_sites.is_empty(),
-            "test must exercise CallMethod"
-        );
-        vm.execute(&program).unwrap();
-        assert_eq!(
-            output.borrow().as_slice(),
-            ["true", "1", "true", "2"],
-            "{mode}"
-        );
-
-        if vm.specialized {
-            assert_proxy_method_reads_stay_generic(&mut vm);
-        }
-    }
+    assert_output_in_both_modes(
+        PROXY_METHOD_READ_SOURCE,
+        "method-cache-proxy-get.js",
+        method_call_program,
+        &["true", "1", "true", "2"],
+        |vm, _| assert_proxy_method_reads_stay_generic(vm),
+    );
 }
 
 const ACCESSOR_METHOD_LOOKUP_SOURCE: &str = r#"
@@ -194,38 +157,23 @@ const ACCESSOR_METHOD_LOOKUP_SOURCE: &str = r#"
 
 #[test]
 fn optional_method_lookup_reenters_accessor_once_and_preserves_receiver() {
-    let source = ACCESSOR_METHOD_LOOKUP_SOURCE;
-    for (mode, compile) in [
-        ("specialized", Engine::specialize as fn(&str, &str) -> _),
-        ("unspecialized", Engine::specialize_unspecialized),
-    ] {
-        let output = Rc::new(RefCell::new(Vec::new()));
-        let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-        let program = method_cache_program(compile(source, "optional-method-accessor.js").unwrap());
-        program.compile_released();
-        assert!(
-            !program.method_sites.is_empty(),
-            "test must exercise CallMethod"
-        );
-        vm.execute(&program).unwrap();
-        assert_eq!(
-            output.borrow().as_slice(),
-            ["true", "1", "true", "2"],
-            "{mode}"
-        );
-
-        if vm.specialized {
+    assert_output_in_both_modes(
+        ACCESSOR_METHOD_LOOKUP_SOURCE,
+        "optional-method-accessor.js",
+        method_call_program,
+        &["true", "1", "true", "2"],
+        |vm, program| {
+            assert_field_reads_generic(
+                vm,
+                program,
+                "method",
+                "optional accessor lookup must retain the generic getter path",
+            );
             let method = vm.intern_atom("method");
             assert!(
-                field_cache_entries(&vm, &program, method)
-                    .iter()
-                    .all(|entry| entry.receiver == NO_FIELD_RECEIVER),
-                "optional accessor lookup must retain the generic getter path"
-            );
-            assert!(
-                method_cache_entries(&vm).into_iter().all(|entry| entry.atom != method),
+                method_cache_entries(vm).into_iter().all(|entry| entry.atom != method),
                 "optional accessor lookup must not enter the method cache"
             );
-        }
-    }
+        },
+    );
 }

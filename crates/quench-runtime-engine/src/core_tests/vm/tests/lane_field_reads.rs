@@ -24,12 +24,8 @@ fn lane_polymorphic_field_hints_keep_lookup_semantics() {
       out.push(os.map(get).join(","), os.map(read).join(","), held.map(read).join(","));
       print(out.join(" "));
     "#;
-    let output = Rc::new(RefCell::new(Vec::new()));
-    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    let program = Engine::specialize(source, "lane-polymorphic-hints.js").unwrap();
-    vm.execute(&program).unwrap();
     assert_eq!(
-        output.borrow().as_slice(),
+        printed_lines(source, "lane-polymorphic-hints.js"),
         ["2400 17300 s,7,3 s1,8,4 2,6,2"]
     );
 }
@@ -58,12 +54,8 @@ fn lane_field_reads_of_strings_and_hashed_sites_keep_lookup_semantics() {
       Proto.prototype.type = "changed"; out.push(readType(shapes[13]));
       print(out.join(" "));
     "#;
-    let output = Rc::new(RefCell::new(Vec::new()));
-    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    let program = Engine::specialize(source, "lane-field-reads.js").unwrap();
-    vm.execute(&program).unwrap();
     assert_eq!(
-        output.borrow().as_slice(),
+        printed_lines(source, "lane-field-reads.js"),
         ["6000 2 own 2 t0,t1,t2,t3,t4,t5,t6,t7,t8,t9,t10,t11,proto,proto,proto changed"]
     );
 }
@@ -95,11 +87,7 @@ fn nested_reads_follow_their_first_steps_hint_across_shapes() {
       for (i = 0; i < 300; i++) s += late.label() + early.label();
       print(String(s));
     "#;
-    let output = Rc::new(RefCell::new(Vec::new()));
-    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    let program = Engine::specialize(source, "nested-read-hints.js").unwrap();
-    vm.execute(&program).unwrap();
-    assert_eq!(output.borrow().as_slice(), ["18100"]);
+    assert_eq!(printed_lines(source, "nested-read-hints.js"), ["18100"]);
 }
 
 /// The `prototype` text of `monomorphic_field_sites_follow_prototypes_integrity_and_globals`.
@@ -332,21 +320,12 @@ fn lane_field_reads_speculate_on_slot_representations_like_the_interpreter() {
       for (var k = 0; k < 600; k++) mixed = (mixed + sum(p, 3) + (p.x + p.y).length) | 0;
       globalThis.answer = total * 7 + mixed;
     })();"#;
-    let program = Engine::specialize(source, "lane-field-representations.js").unwrap();
-    let mut answers = Vec::new();
-    for mode in [
-        quench_runtime::ExecutionMode::Interpreted,
-        quench_runtime::ExecutionMode::Compiled,
-    ] {
-        let mut vm = Vm::new(TestHost::default());
-        vm.programs.enable_js_lane_methods();
-        vm.set_execution_mode(mode);
-        vm.execute(&program).unwrap();
+    let answers = run_in_both_modes(source, "lane-field-representations.js", |vm| {
         assert_eq!(vm.heap.unrepresented_slots(), 0);
         let global = vm.realm.globals;
         let atom = vm.intern_atom("answer");
-        answers.push(vm.own_property(global, atom).and_then(Value::as_number));
-    }
+        vm.own_property(global, atom).and_then(Value::as_number)
+    });
     // Node's answer for the same program.
     assert_eq!(answers, [Some(10119300.0); 2]);
 }

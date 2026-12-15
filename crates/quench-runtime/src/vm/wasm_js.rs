@@ -253,33 +253,11 @@ pub(super) const WASM_ERRORS: &[(&str, Native)] = &[
 /// The largest page count or element count a WebIDL `unsigned long` descriptor member holds.
 const DESCRIPTOR_LIMIT: f64 = u32::MAX as f64;
 
+/// The WebAssembly JS API natives `FAMILY_ROUTES` routes: those `wasm_js_native_length` gives a
+/// length, except the error classes, and the exported function.
 pub(super) fn is_wasm_js_native(native: Native) -> bool {
-    matches!(
-        native,
-        Native::WebAssemblyValidate
-            | Native::WebAssemblyCompile
-            | Native::WebAssemblyInstantiate
-            | Native::WasmModule
-            | Native::WasmModuleExports
-            | Native::WasmModuleImports
-            | Native::WasmModuleCustomSections
-            | Native::WasmInstance
-            | Native::WasmInstanceExportsGetter
-            | Native::WasmMemory
-            | Native::WasmMemoryGrow
-            | Native::WasmMemoryBufferGetter
-            | Native::WasmTable
-            | Native::WasmTableLengthGetter
-            | Native::WasmTableGrow
-            | Native::WasmTableGet
-            | Native::WasmTableSet
-            | Native::WasmGlobal
-            | Native::WasmGlobalValueGetter
-            | Native::WasmGlobalValueSetter
-            | Native::WasmGlobalValueOf
-            | Native::WasmTag
-            | Native::WasmExportedFunction
-    )
+    native == Native::WasmExportedFunction
+        || (wasm_js_native_length(native).is_some() && !native.is_error_constructor())
 }
 
 /// The `length` of `WebAssembly.Module.customSections`: the module and the section name.

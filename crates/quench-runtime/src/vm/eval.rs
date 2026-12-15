@@ -28,7 +28,7 @@ fn only_trivia(source: &str) -> bool {
             _ => source[index..]
                 .chars()
                 .next()
-                .filter(|&character| super::primitives::is_ecma_whitespace_character(character))
+                .filter(|&character| crate::staged::is_ecma_whitespace_char(character))
                 .map(|character| index + character.len_utf8()),
         };
         let Some(next) = next else {

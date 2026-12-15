@@ -6,9 +6,6 @@ use alloc::{string::String, vec::Vec};
 use core::{fmt::Debug, hash::Hash};
 use regalloc2::{Operand, OperandConstraint, OperandKind, OperandPos, PReg, PRegSet, VReg};
 
-#[cfg(feature = "enable-serde")]
-use serde_derive::{Deserialize, Serialize};
-
 /// The first 192 vregs (64 int, 64 float, 64 vec) are "pinned" to
 /// physical registers. These must not be passed into the regalloc,
 /// but they are used to represent physical registers in the same
@@ -45,7 +42,6 @@ pub fn first_user_vreg_index() -> usize {
 /// can be added later in `MachInst::get_operands()` when the `Reg`s
 /// are converted to `Operand`s.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-#[cfg_attr(feature = "enable-serde", derive(Serialize, Deserialize))]
 pub struct Reg(u32);
 
 const REG_SPILLSLOT_BIT: u32 = 0x8000_0000;
@@ -158,7 +154,6 @@ impl AsMut<Reg> for Reg {
 /// A real (physical) register. This corresponds to one of the target
 /// ISA's named registers and can be used as an instruction operand.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-#[cfg_attr(feature = "enable-serde", derive(Serialize, Deserialize))]
 pub struct RealReg(PReg);
 
 impl RealReg {
@@ -190,7 +185,6 @@ impl core::fmt::Debug for RealReg {
 /// before register allocation occurs, in order to allow us to name as
 /// many register-carried values as necessary.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-#[cfg_attr(feature = "enable-serde", derive(Serialize, Deserialize))]
 pub struct VirtualReg(VReg);
 
 impl VirtualReg {
@@ -220,7 +214,6 @@ impl core::fmt::Debug for VirtualReg {
 /// usual, frictionless way to get one of these is to allocate a new
 /// temporary.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-#[cfg_attr(feature = "enable-serde", derive(Serialize, Deserialize))]
 pub struct Writable<T> {
     reg: T,
 }

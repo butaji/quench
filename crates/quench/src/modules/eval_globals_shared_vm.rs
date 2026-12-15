@@ -40,19 +40,9 @@ fn install_lazy_builtin(
     dummy: RootId,
     delete: RootId,
 ) -> Result<(), RootedError> {
+    let binding = builtin_binding(c, global, key, delete)?;
     // Setter data does not retain the dummy module after the initial getter
     // is replaced. Saved initial getters retain their original loader.
-    let binding = c.null_object_rooted()?;
-    define_data(
-        c,
-        binding,
-        &[
-            (Key::Name("target"), global),
-            (Key::Name("key"), key),
-            (Key::Name("delete"), delete),
-        ],
-        Attrs::ENUMERABLE,
-    )?;
     let data = c.null_object_rooted()?;
     define_data(
         c,
@@ -78,13 +68,37 @@ fn install_lazy_builtin(
         Attrs::CONFIGURABLE,
         &[data, binding],
     )?;
-    // The setter is kept on the binding for `load`, which reinstalls it.
+    record_setter(c, global, key, binding)
+}
+
+/// The binding a lazy builtin's accessors read: the global `target`, its `key` and `delete`.
+fn builtin_binding(
+    c: &mut Context<'_>,
+    global: RootId,
+    key: RootId,
+    delete: RootId,
+) -> Result<RootId, RootedError> {
+    let binding = c.null_object_rooted()?;
+    define_data(
+        c,
+        binding,
+        &[
+            (Key::Name("target"), global),
+            (Key::Name("key"), key),
+            (Key::Name("delete"), delete),
+        ],
+        Attrs::ENUMERABLE,
+    )?;
+    Ok(binding)
+}
+
+/// Keeps the global's setter for the key on the binding, for `load` to reinstall.
+fn record_setter(c: &mut Context<'_>, global: RootId, key: RootId, binding: RootId) -> Result<(), RootedError> {
     let setter = c
         .own_property_fields_rooted(global, key)?
         .and_then(|fields| fields.set)
         .ok_or_else(|| RootedError::host("a lazy builtin has no setter"))?;
-    define_data(c, binding, &[(Key::Name("setter"), setter)], Attrs::ENUMERABLE)?;
-    Ok(())
+    define_data(c, binding, &[(Key::Name("setter"), setter)], Attrs::ENUMERABLE)
 }
 
 pub(crate) fn load(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {

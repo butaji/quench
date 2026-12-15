@@ -11,6 +11,8 @@ use crate::staged::wasm_table_ops::{IndexKind, TableOp, copy_length_type};
 
 /// The size a grow answers where the table cannot grow, as the word `wasm_table_op` returns.
 const REFUSED_WORD: u64 = GROW_REFUSED as u64;
+/// The word operands of a table operation, as `TableOp::index_kinds` lists them.
+const TABLE_OP_OPERANDS: usize = 3;
 
 impl Vm {
     /// The operation `op` over decoded operands: the one semantics the interpreter and the u-jit's
@@ -99,9 +101,9 @@ impl Vm {
         op: TableOp,
         first: Value,
         source: Value,
-        words: [Option<Value>; 3],
-    ) -> Result<[u64; 3], JsError> {
-        let mut decoded = [0; 3];
+        words: [Option<Value>; TABLE_OP_OPERANDS],
+    ) -> Result<[u64; TABLE_OP_OPERANDS], JsError> {
+        let mut decoded = [0; TABLE_OP_OPERANDS];
         for ((slot, kind), word) in decoded.iter_mut().zip(op.index_kinds()).zip(words) {
             if let Some(kind) = kind {
                 let ty = self.index_type_of(op, kind, first, source)?;

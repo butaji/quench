@@ -102,6 +102,13 @@ impl Vm {
             HostIntrinsic::StringSliceOneBased => self.intrinsic_string_slice_one_based(args),
             HostIntrinsic::RestCount => self.intrinsic_rest_count(args),
             HostIntrinsic::RestFrom => self.intrinsic_rest_from(args),
+            _ => self.try_scalar_intrinsic(intrinsic, args),
+        }
+    }
+
+    /// The string and meta intrinsics that `try_container_or_slice_intrinsic` leaves.
+    fn try_scalar_intrinsic(&mut self, intrinsic: HostIntrinsic, args: &[Value]) -> Option<Value> {
+        match intrinsic {
             HostIntrinsic::StringLen => self.intrinsic_string_len(args),
             HostIntrinsic::StringByte => self.intrinsic_string_byte(args),
             HostIntrinsic::StringChar => self.intrinsic_string_char(args),

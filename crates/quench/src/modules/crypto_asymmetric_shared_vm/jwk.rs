@@ -251,28 +251,33 @@ pub(crate) fn export_owned_jwk(
         let value = c.string_rooted(alg);
         define_data(c, target, &[(Key::Name("alg"), value)], Attrs::ENUMERABLE)?;
     }
+    define_key_type_members(c, target, &jwk)?;
+    if !jwk.oth.is_empty() {
+        define_other_primes(c, target, &jwk.oth)?;
+    }
+    Ok(target)
+}
+
+/// Defines the members the key type's row names, in its order: `crv` as text, the rest as
+/// base64url.
+fn define_key_type_members(c: &mut Context<'_>, target: RootId, jwk: &Jwk) -> Result<(), RootedError> {
     for name in key_type(&jwk.kty).map_or(&[][..], |row| row.export_members) {
         if *name == "crv" {
             if let Some(crv) = &jwk.crv {
                 let value = c.string_rooted(crv);
-                {
-                    let member_key = c.string_rooted(name);
-                    define_data(
-                        c,
-                        target,
-                        &[(Key::Rooted(member_key), value)],
-                        Attrs::ENUMERABLE,
-                    )?;
-                }
+                let member_key = c.string_rooted(name);
+                define_data(
+                    c,
+                    target,
+                    &[(Key::Rooted(member_key), value)],
+                    Attrs::ENUMERABLE,
+                )?;
             }
         } else if let Some(bytes) = jwk.fields.get(*name) {
             define_base64_member(c, target, name, bytes)?;
         }
     }
-    if !jwk.oth.is_empty() {
-        define_other_primes(c, target, &jwk.oth)?;
-    }
-    Ok(target)
+    Ok(())
 }
 
 /// Defines `bytes` as base64url text on `target` under `name`.

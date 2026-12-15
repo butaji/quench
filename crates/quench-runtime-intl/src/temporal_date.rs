@@ -20,7 +20,6 @@ const ISO_LONG_WEEKS_PER_YEAR: i64 = 53;
 const ISO_THURSDAY: i64 = 4;
 const ISO_WEDNESDAY: i64 = 3;
 const ISO_JANUARY: u32 = 1;
-const ISO_FEBRUARY: i32 = 2;
 const ISO_JANUARY_FIRST: u32 = 1;
 pub(super) const MIN_ISO_YEAR: i32 = -271_821;
 pub(super) const MAX_ISO_YEAR: i32 = 275_760;
@@ -30,7 +29,6 @@ const EXTENDED_ISO_YEAR_DIGITS: usize = 6;
 const ISO_MONTH_DAY_DIGITS: usize = 2;
 pub(super) const ISO_MONTH_CODE_DIGITS: usize = 2;
 const MONTHS_BEFORE_ISO_YEAR: i32 = 1;
-const ISO_FEBRUARY_LEAP_DAYS: i32 = 29;
 pub(crate) const LONGEST_ISO_MONTH_DAYS: i32 = 31;
 const MIN_ISO_DATE_MONTH: u32 = 4;
 const MIN_ISO_DATE_DAY: u32 = 19;
@@ -297,10 +295,6 @@ pub(super) fn iso_days_in_year(year: i32) -> u32 {
         .sum::<i32>() as u32
 }
 
-pub(super) fn iso_is_leap_year(year: i32) -> bool {
-    iso_days_in_month(year, ISO_FEBRUARY) == Some(ISO_FEBRUARY_LEAP_DAYS)
-}
-
 fn iso_weeks_in_year(year: i32) -> i64 {
     let january_first = IsoDate {
         year,
@@ -308,7 +302,7 @@ fn iso_weeks_in_year(year: i32) -> i64 {
         day: ISO_JANUARY_FIRST,
     };
     let weekday = i64::from(iso_day_of_week(january_first));
-    if weekday == ISO_THURSDAY || (weekday == ISO_WEDNESDAY && iso_is_leap_year(year)) {
+    if weekday == ISO_THURSDAY || (weekday == ISO_WEDNESDAY && quench_temporal::is_leap_year(year)) {
         ISO_LONG_WEEKS_PER_YEAR
     } else {
         ISO_COMMON_WEEKS_PER_YEAR

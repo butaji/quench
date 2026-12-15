@@ -9,7 +9,7 @@ use crate::compiled::base_region::arg_facts::{self, Forget, ReturnFact};
 /// `before` of the fixpoint: a row the fixpoint never reaches holds nothing.
 pub(super) fn fact(
     rows: &[Decoded],
-    reached: &Bits,
+    reached: &BitSet,
     before: &[Option<Proved>],
     exact: &[(Register, ExactShape)],
 ) -> ReturnFact {

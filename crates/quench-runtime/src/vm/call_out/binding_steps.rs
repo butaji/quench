@@ -219,12 +219,7 @@ impl Vm {
         );
         let function = p.function(running as usize);
         let atom = function.local_atoms.get(slot).copied();
-        if let Some(atom) = atom
-            && match function.strict {
-                true => self.store_with_binding::<Strict>(p, owner, atom, value)?,
-                false => self.store_with_binding::<Sloppy>(p, owner, atom, value)?,
-            }
-        {
+        if self.store_with_local(p, owner, function.strict, atom, value)? {
             return Ok(true);
         }
         self.check_local_assignment_initialized(p, owner, slot, initialize)?;
@@ -235,10 +230,7 @@ impl Vm {
             return self.store_self_binding(p, function);
         }
         if let Some(atom) = self.root_global_var_atom(p, program, running, slot) {
-            match function.strict {
-                true => self.store_global_var::<Strict>(p, atom, value)?,
-                false => self.store_global_var::<Sloppy>(p, atom, value)?,
-            }
+            self.store_global_var_local(p, function.strict, atom, value)?;
             return Ok(true);
         }
         *self
@@ -246,6 +238,37 @@ impl Vm {
             .ok_or_else(|| JsError("invalid local environment".into()))? = value;
         self.mapped_argument_store(p, owner, slot, value);
         Ok(true)
+    }
+
+    /// The store of `value` to the `with` scope binding of `atom` under `owner`, when a `with`
+    /// object holds it; whether it stored.
+    fn store_with_local(
+        &mut self,
+        p: &ResidualProgram,
+        owner: VarOwner,
+        strict: bool,
+        atom: Option<Atom>,
+        value: Value,
+    ) -> Result<bool, JsError> {
+        match atom {
+            Some(atom) if strict => self.store_with_binding::<Strict>(p, owner, atom, value),
+            Some(atom) => self.store_with_binding::<Sloppy>(p, owner, atom, value),
+            None => Ok(false),
+        }
+    }
+
+    /// The store of `value` to the root program's global `var` `atom`, by the strictness of the store.
+    fn store_global_var_local(
+        &mut self,
+        p: &ResidualProgram,
+        strict: bool,
+        atom: Atom,
+        value: Value,
+    ) -> Result<(), JsError> {
+        match strict {
+            true => self.store_global_var::<Strict>(p, atom, value),
+            false => self.store_global_var::<Sloppy>(p, atom, value),
+        }
     }
 
     /// The store to a function's own name binding: an error in strict code, else no store.

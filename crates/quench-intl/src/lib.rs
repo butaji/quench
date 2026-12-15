@@ -26,6 +26,7 @@ pub use collator::{
 pub use digits::localize_digits;
 pub use locale_canonicalization::{
     InvalidLanguageTag, REGION_DIGIT_LENGTH, SHORT_LANGUAGE_LENGTHS, canonical_region,
+    is_region_shape,
     canonicalize_locale_identifier, language_alias, titlecase_script,
 };
 pub use locale_case::locale_case;

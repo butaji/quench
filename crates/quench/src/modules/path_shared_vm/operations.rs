@@ -45,7 +45,7 @@ pub(super) fn parse_object(
         ("ext", parts.ext),
         ("name", parts.name),
     ] {
-        set_text(context, object, key, &value)?;
+        set_checked_string(context, object, key, &value, "install Path property ")?;
     }
     Ok(object)
 }

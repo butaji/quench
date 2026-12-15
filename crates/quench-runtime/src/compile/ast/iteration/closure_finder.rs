@@ -2,7 +2,6 @@
 
 use super::*;
 use oxc_ast_visit::{Visit, walk};
-use oxc_syntax::scope::ScopeFlags;
 
 /// Finds whether a loop may make a closure that outlives the iteration it captured, so the
 /// loop's bindings need a copy of the environment per iteration (`CloneEnv`). A closure that is
@@ -61,17 +60,7 @@ impl<'s> IterationClosureFinder<'s> {
 }
 
 impl<'a> Visit<'a> for IterationClosureFinder<'_> {
-    fn visit_function(&mut self, _: &oxc_ast::ast::Function<'a>, _: ScopeFlags) {
-        self.found = true;
-    }
-
-    fn visit_arrow_function_expression(&mut self, _: &oxc_ast::ast::ArrowFunctionExpression<'a>) {
-        self.found = true;
-    }
-
-    fn visit_class(&mut self, _: &oxc_ast::ast::Class<'a>) {
-        self.found = true;
-    }
+    stop_at_nested_scopes!(found = true);
 
     fn visit_variable_declaration(&mut self, it: &oxc_ast::ast::VariableDeclaration<'a>) {
         let lexical = matches!(

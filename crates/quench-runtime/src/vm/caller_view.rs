@@ -6,33 +6,61 @@
 use super::activation::FrameRecord;
 use super::*;
 
+/// The facts of an activation that its lookups read, gathered from the activation's own state.
+pub struct CallerFields<'a> {
+    pub program: ProgramId,
+    pub function: u32,
+    pub this: Value,
+    pub environment: Value,
+    pub owns_environment: bool,
+    pub binding_site: Option<u32>,
+    pub held_bindings: &'a [(Atom, Value)],
+}
+
 /// What a lookup reads of the activation it runs for. Whatever else is derived of these (the
 /// function's strictness, its home atom, its private names) is read of the function's metadata
 /// by `function`, and of the dynamic bindings by `Vm::dynamic_binding`.
 pub trait CallerView {
+    /// The facts the activation holds, which each method below reads.
+    fn fields(&self) -> CallerFields<'_>;
+
     /// The program the activation runs.
-    fn program(&self) -> ProgramId;
+    fn program(&self) -> ProgramId {
+        self.fields().program
+    }
 
     /// The function of `program` it runs.
-    fn function(&self) -> u32;
+    fn function(&self) -> u32 {
+        self.fields().function
+    }
 
     /// Its receiver as the activation holds it: `DELETED` where a lexical binding decides it.
-    fn this(&self) -> Value;
+    fn this(&self) -> Value {
+        self.fields().this
+    }
 
     /// Its environment word: the activation's own environment where `owns_environment`, else
     /// the closure's, which the activation captured nothing over.
-    fn environment(&self) -> Value;
+    fn environment(&self) -> Value {
+        self.fields().environment
+    }
 
     /// Whether `environment` is the activation's own, made by its first closure, which holds
     /// its dynamic bindings from then on.
-    fn owns_environment(&self) -> bool;
+    fn owns_environment(&self) -> bool {
+        self.fields().owns_environment
+    }
 
     /// The resume pc of the binding site its current operation is at, if it is at one.
-    fn binding_site(&self) -> Option<u32>;
+    fn binding_site(&self) -> Option<u32> {
+        self.fields().binding_site
+    }
 
     /// The dynamic bindings the activation holds itself: a direct eval's `var`s, the lexical
     /// `this`, `new.target`. Empty once its environment holds them (`owns_environment`).
-    fn held_bindings(&self) -> &[(Atom, Value)];
+    fn held_bindings(&self) -> &[(Atom, Value)] {
+        self.fields().held_bindings
+    }
 
     /// The `with` objects of its scope chain, outermost first, among `entered`, the scope
     /// stack of the VM's frames, which a frame's chain is a suffix of.
@@ -40,32 +68,16 @@ pub trait CallerView {
 }
 
 impl CallerView for Frame {
-    fn program(&self) -> ProgramId {
-        self.program
-    }
-
-    fn function(&self) -> u32 {
-        self.function
-    }
-
-    fn this(&self) -> Value {
-        self.this
-    }
-
-    fn environment(&self) -> Value {
-        self.env
-    }
-
-    fn owns_environment(&self) -> bool {
-        self.captured
-    }
-
-    fn binding_site(&self) -> Option<u32> {
-        self.binding_site_pc
-    }
-
-    fn held_bindings(&self) -> &[(Atom, Value)] {
-        &self.dynamic_bindings
+    fn fields(&self) -> CallerFields<'_> {
+        CallerFields {
+            program: self.program,
+            function: self.function,
+            this: self.this,
+            environment: self.env,
+            owns_environment: self.captured,
+            binding_site: self.binding_site_pc,
+            held_bindings: &self.dynamic_bindings,
+        }
     }
 
     fn scope_chain<'a>(&'a self, entered: &'a [Value]) -> &'a [Value] {
@@ -76,32 +88,16 @@ impl CallerView for Frame {
 /// The record of a lane activation, which a direct eval it runs promotes its environment into
 /// (`lane_eval`): the scope chain is the `with` objects the eval entered it with.
 impl CallerView for FrameRecord {
-    fn program(&self) -> ProgramId {
-        self.program
-    }
-
-    fn function(&self) -> u32 {
-        self.function
-    }
-
-    fn this(&self) -> Value {
-        self.this()
-    }
-
-    fn environment(&self) -> Value {
-        self.env
-    }
-
-    fn owns_environment(&self) -> bool {
-        self.captured
-    }
-
-    fn binding_site(&self) -> Option<u32> {
-        self.binding_site_pc()
-    }
-
-    fn held_bindings(&self) -> &[(Atom, Value)] {
-        self.dynamic_bindings()
+    fn fields(&self) -> CallerFields<'_> {
+        CallerFields {
+            program: self.program,
+            function: self.function,
+            this: self.this(),
+            environment: self.env,
+            owns_environment: self.captured,
+            binding_site: self.binding_site_pc(),
+            held_bindings: self.dynamic_bindings(),
+        }
     }
 
     fn scope_chain<'a>(&'a self, _entered: &'a [Value]) -> &'a [Value] {

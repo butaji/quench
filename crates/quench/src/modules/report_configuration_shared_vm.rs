@@ -6,10 +6,11 @@
 //! A report is one document of plain objects (`document`): `getReport` returns it, and the
 //! binding's `getReport` and `writeReport` serialize it.
 use crate::modules::host_members::define_data;
-use crate::modules::event_target_shared_vm::{Attr, Attrs, Key, Member, install_members};
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::host::shared_vm::marked_operation;
 use crate::modules::js::{
-    Context, FOURTH_ARGUMENT, THIRD_ARGUMENT, arg, functions, memo, node_state,
+    ENUMERABLE_CONFIGURABLE, Context, FOURTH_ARGUMENT, THIRD_ARGUMENT, accessor, arg, functions,
+    memo, node_state,
 };
 use quench_runtime::{RootId, RootedError, Value};
 
@@ -51,7 +52,25 @@ enum Flag {
     ReportOnSignal,
     ReportOnUncaughtException,
 }
-const FLAG_COUNT: usize = 6;
+
+/// The boolean settings, one bit each: bit `Flag as u32` holds that flag.
+#[derive(Clone, Copy, Default)]
+struct FlagSet(u64);
+
+impl FlagSet {
+    fn get(self, slot: Flag) -> bool {
+        self.0 & (1_u64 << (slot as u32)) != 0
+    }
+
+    fn set(&mut self, slot: Flag, value: bool) {
+        let bit = 1_u64 << (slot as u32);
+        if value {
+            self.0 |= bit;
+        } else {
+            self.0 &= !bit;
+        }
+    }
+}
 
 /// A text setting's slot in the report state.
 #[derive(Clone, Copy)]
@@ -153,7 +172,7 @@ enum Update {
     Text(Text, String),
 }
 pub(crate) struct State {
-    flags: [bool; FLAG_COUNT],
+    flags: FlagSet,
     texts: [String; TEXT_COUNT],
     /// Reports written with a generated name, which counts them.
     sequence: u32,
@@ -166,14 +185,14 @@ impl Default for State {
 impl State {
     pub(crate) fn from_options(options: &super::cli_options::CliOptions) -> Self {
         let mut state = Self {
-            flags: [false; FLAG_COUNT],
+            flags: FlagSet::default(),
             texts: Default::default(),
             sequence: 0,
         };
         for setting in SETTINGS {
             match setting.kind {
                 Kind::Boolean(slot) | Kind::Truthiness(slot) => {
-                    state.flags[slot as usize] = options.enabled(setting.option);
+                    state.flags.set(slot, options.enabled(setting.option));
                 }
                 Kind::String(slot) | Kind::Signal(slot) => {
                     state.texts[slot as usize] = options
@@ -188,7 +207,7 @@ impl State {
 }
 
 fn flag(context: &mut Context<'_>, slot: Flag) -> bool {
-    node_state(context).borrow().config.report.flags[slot as usize]
+    node_state(context).borrow().config.report.flags.get(slot)
 }
 fn text(context: &mut Context<'_>, slot: Text) -> String {
     node_state(context).borrow().config.report.texts[slot as usize].clone()
@@ -197,7 +216,7 @@ fn store(context: &mut Context<'_>, update: Update) {
     let state = node_state(context);
     let mut state = state.borrow_mut();
     match update {
-        Update::Flag(slot, value) => state.config.report.flags[slot as usize] = value,
+        Update::Flag(slot, value) => state.config.report.flags.set(slot, value),
         Update::Text(slot, value) => state.config.report.texts[slot as usize] = value,
     }
 }
@@ -207,32 +226,7 @@ fn store(context: &mut Context<'_>, update: Update) {
 pub(crate) fn install(context: &mut Context<'_>, process: RootId) -> Result<(), RootedError> {
     let getter =
         context.host_function_named(crate::host::shared_vm::operation!("processReport"), "get")?;
-    accessor(context, process, "report", getter, None)
-}
-
-fn accessor(
-    context: &mut Context<'_>,
-    object: RootId,
-    name: &str,
-    get: RootId,
-    set: Option<RootId>,
-) -> Result<(), RootedError> {
-    let set = match set {
-        Some(set) => set,
-        None => context.undefined(),
-    };
-    let key = context.string_rooted(name);
-    install_members(
-        context,
-        object,
-        &[Member::AccessorValues {
-            key: Key::Rooted(key),
-            get: Some(0),
-            set: Some(1),
-        }],
-        Attrs::of(&[Attr::Enumerable, Attr::Configurable]),
-        &[get, set],
-    )
+    accessor(context, process, Key::Name("report"), getter, None, ENUMERABLE_CONFIGURABLE)
 }
 
 /// The `builtin_cache` key of the report object.
@@ -269,13 +263,20 @@ fn build_report(context: &mut Context<'_>) -> Result<RootId, RootedError> {
             &format!("set {}", setting.property),
             data,
         )?;
-        accessor(context, report, setting.property, get, Some(set))?;
+        accessor(
+            context,
+            report,
+            Key::Name(setting.property),
+            get,
+            Some(set),
+            ENUMERABLE_CONFIGURABLE,
+        )?;
     }
     Ok(report)
 }
 
 pub(crate) fn binding(context: &mut Context<'_>) -> Result<RootId, RootedError> {
-    crate::host::shared_vm::commonjs::cached_native_binding(
+    crate::modules::js::memo(
         context,
         "\0binding:report",
         create_binding,

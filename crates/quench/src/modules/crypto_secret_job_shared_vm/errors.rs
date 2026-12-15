@@ -20,22 +20,6 @@ const SIGNATURE_FAILURES: [&str; 6] = [
 pub(super) fn native_error(c: &mut Context<'_>, failure: Failure) -> RootedError {
     match failure {
         #[cfg(quench_openssl_provider)]
-        Failure::Pbkdf2(stack) => fixed_failure(c, stack, "PBKDF2 derivation failed"),
-        #[cfg(quench_openssl_provider)]
-        Failure::Argon2(stack) => fixed_failure(c, stack, "Argon2 derivation failed"),
-        #[cfg(quench_openssl_provider)]
-        Failure::DhBits(stack) => fixed_failure(c, stack, "Diffie-Hellman derivation failed"),
-        #[cfg(quench_openssl_provider)]
-        Failure::Cipher(stack) => fixed_failure(c, stack, "AES cipher operation failed"),
-        #[cfg(quench_openssl_provider)]
-        Failure::Hkdf(stack) => fixed_failure(c, stack, "HKDF derivation failed"),
-        #[cfg(quench_openssl_provider)]
-        Failure::Derive(stack) => {
-            fixed_failure(c, stack, crate::modules::crypto_node::kdf::DERIVE_FAILED)
-        }
-        #[cfg(quench_openssl_provider)]
-        Failure::Kmac(stack) => fixed_failure(c, stack, "KMAC derivation failed"),
-        #[cfg(quench_openssl_provider)]
         Failure::Sign(error) => sign_error(c, error),
         #[cfg(quench_openssl_provider)]
         Failure::RsaCipher(error) => rsa_cipher_error(c, error),
@@ -49,7 +33,25 @@ pub(super) fn native_error(c: &mut Context<'_>, failure: Failure) -> RootedError
         #[cfg(quench_openssl_provider)]
         Failure::Kem { decapsulation } => kem_error(c, decapsulation),
         Failure::WorkerDisconnected => thrown_error(c, "Secret key worker disconnected"),
+        #[cfg(quench_openssl_provider)]
+        fixed => fixed_stack_error(c, fixed),
     }
+}
+
+/// A failed OpenSSL derivation or cipher stack, reported under the fixed message its job names.
+#[cfg(quench_openssl_provider)]
+fn fixed_stack_error(c: &mut Context<'_>, failure: Failure) -> RootedError {
+    let (stack, text) = match failure {
+        Failure::Pbkdf2(stack) => (stack, "PBKDF2 derivation failed"),
+        Failure::Argon2(stack) => (stack, "Argon2 derivation failed"),
+        Failure::DhBits(stack) => (stack, "Diffie-Hellman derivation failed"),
+        Failure::Cipher(stack) => (stack, "AES cipher operation failed"),
+        Failure::Hkdf(stack) => (stack, "HKDF derivation failed"),
+        Failure::Derive(stack) => (stack, crate::modules::crypto_node::kdf::DERIVE_FAILED),
+        Failure::Kmac(stack) => (stack, "KMAC derivation failed"),
+        _ => unreachable!("dispatched by native_error"),
+    };
+    fixed_failure(c, stack, text)
 }
 
 /// An OpenSSL stack reported under one fixed message.

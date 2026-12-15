@@ -1,4 +1,5 @@
 use super::*;
+use std::cell::Cell;
 
 /// Serves threads whose own heap is already abandoned.
 pub(crate) static ORPHAN: LockedHeap = LockedHeap {

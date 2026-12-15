@@ -103,6 +103,15 @@ impl fmt::Display for Missing {
             Self::AmbiguousCallee => f.write_str("a callee the facts name no one function of"),
             Self::UnresolvedCallee => f.write_str("a call without a resolved target"),
             Self::NoThis => f.write_str("a `this` the caller takes none of"),
+            _ => self.fmt_more(f),
+        }
+    }
+}
+
+impl Missing {
+    /// The text of the refusals `fmt` does not write: a second group of the match.
+    fn fmt_more(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
             Self::ErrorClassName => f.write_str("a store of `name` into an Error record, whose printer reads its class word"),
             Self::UnpassedParameter => f.write_str("a parameter its call does not pass"),
             Self::NoLayout => f.write_str("a construction without a unique layout"),
@@ -112,6 +121,13 @@ impl fmt::Display for Missing {
             Self::MixedCatch => f.write_str("a catch whose thrown values mix a Number with another kind"),
             Self::Finally => f.write_str("a finally a generator resumes at a suspension, or a handler that unwinds with scopes"),
             Self::CatchBinding => f.write_str("a catch binding the solve does not prove a word at its handler"),
+            _ => self.fmt_most(f),
+        }
+    }
+
+    /// The text of the refusals `fmt_more` does not write: a third group of the match.
+    fn fmt_most(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
             Self::CatchTarget => f.write_str("a catch whose target no block starts"),
             Self::BranchTable => f.write_str("a branch table"),
             Self::NoWordOperand => f.write_str("an operand no word holds"),
@@ -123,6 +139,13 @@ impl fmt::Display for Missing {
             Self::GrowingArray => f.write_str("a growing array"),
             Self::NotRecord { name } => write!(f, "a field access of a value that may be no record (`{name}`)"),
             Self::NoWordField { name } => write!(f, "a field that keeps no word used as one (`{name}`)"),
+            _ => self.fmt_last(f),
+        }
+    }
+
+    /// The text of the last group of refusals, which `fmt_most` leaves.
+    fn fmt_last(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
             Self::Place { name, why } => write!(f, "{why} (`{name}`)"),
             Self::NoRegisterField { name } => write!(f, "a field no variable of its record holds (`{name}`)"),
             Self::StoreHome { name } => write!(f, "a store its object's home may not hold (`{name}`)"),
@@ -131,6 +154,7 @@ impl fmt::Display for Missing {
             Self::Return(why) => write!(f, "its return: {why}"),
             Self::Instruction { op, why } => write!(f, "{op:?}: {why}"),
             Self::Representation(text) | Self::Parameters(text) | Self::Storage(text) => f.write_str(text),
+            _ => unreachable!("`fmt` writes every refusal"),
         }
     }
 }

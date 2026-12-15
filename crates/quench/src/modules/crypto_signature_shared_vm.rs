@@ -243,18 +243,7 @@ pub(crate) fn install(c: &mut Context<'_>, binding: RootId) -> Result<(), Rooted
                 (final_name, final_operation),
             ],
         )?;
-        define_data(
-            c,
-            prototype,
-            &[(Key::Name("constructor"), constructor)],
-            Attrs::HIDDEN,
-        )?;
-        define_data(
-            c,
-            constructor,
-            &[(Key::Name("prototype"), prototype)],
-            Attrs::of(&[Attr::Writable]),
-        )?;
+        link_prototype(c, constructor, prototype)?;
         define_data(
             c,
             binding,
@@ -263,6 +252,23 @@ pub(crate) fn install(c: &mut Context<'_>, binding: RootId) -> Result<(), Rooted
         )?;
     }
     Ok(())
+}
+
+/// Ties a signature class to its prototype: the prototype's `constructor` and the class's
+/// `prototype`, which is writable.
+fn link_prototype(c: &mut Context<'_>, constructor: RootId, prototype: RootId) -> Result<(), RootedError> {
+    define_data(
+        c,
+        prototype,
+        &[(Key::Name("constructor"), constructor)],
+        Attrs::HIDDEN,
+    )?;
+    define_data(
+        c,
+        constructor,
+        &[(Key::Name("prototype"), prototype)],
+        Attrs::of(&[Attr::Writable]),
+    )
 }
 impl crate::host::Teardown for State {
     fn teardown(runtime: &mut Runtime<NodeHost>) {

@@ -30,12 +30,6 @@ pub fn mapping_at(address: usize) -> Option<Mapping> {
         .find(|mapping| (mapping.start..mapping.end).contains(&address))
 }
 
-/// The file offset that `address` maps.
-pub fn file_offset(address: usize) -> Option<u64> {
-    let mapping = mapping_at(address)?;
-    Some(mapping.offset + (address - mapping.start) as u64)
-}
-
 /// The file that the `len` bytes at `address` lie in, opened, with the file offset of `address`.
 /// `None` where the bytes are not wholly inside one file mapping, or the file is no longer the
 /// one mapped.

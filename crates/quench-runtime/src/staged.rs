@@ -172,6 +172,7 @@ pub use protocol_values::strict_reference_step;
 mod admission;
 mod callout;
 mod delete;
+#[macro_use]
 mod operation;
 pub mod protocol_owned;
 pub(crate) mod protocol_wasm;

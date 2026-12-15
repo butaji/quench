@@ -52,7 +52,7 @@ pub(super) fn read_header(
     let module_link_plan = read_module_link_plan(input)?;
     let declared_types = read_declared_types(input)?;
     let atoms = read_atom_table(input, read_atoms)?;
-    let constants = read_constants(input)?;
+    let constants = input.list(read_constant)?;
     Ok(Header {
         specialized,
         kind,
@@ -216,10 +216,6 @@ fn read_compact_names(
         start += len;
     }
     Ok(ids)
-}
-
-fn read_constants(input: &mut BinaryReader<'_>) -> Result<Vec<Constant>, String> {
-    input.list(read_constant)
 }
 
 /// One constant, by its tag: its wasm payloads, its values with a payload, or a keyword value.

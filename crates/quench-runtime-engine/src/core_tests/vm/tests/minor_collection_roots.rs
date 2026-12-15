@@ -145,18 +145,7 @@ fn object_method_home_survives_collection_with_precise_register_roots() {
       while (i < 5000) { var temporary = {}; i = i + 1; }
       print(receiver.answer());
     "#;
-    for (mode, compile) in [
-        ("specialized", Engine::specialize as fn(&str, &str) -> _),
-        ("unspecialized", Engine::specialize_unspecialized),
-    ] {
-        let output = Rc::new(RefCell::new(Vec::new()));
-        let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-        let program = compile(source, "object-home-gc.js").unwrap();
-        if let Err(error) = vm.execute(&program) {
-            panic!("{mode}: {}", vm.format_error(&program, &error));
-        }
-        assert_eq!(output.borrow().as_slice(), ["42"], "{mode}");
-    }
+    assert_printed_in_both_forms(source, "object-home-gc.js", &["42"]);
 }
 
 #[cfg(not(quench_profiled))]

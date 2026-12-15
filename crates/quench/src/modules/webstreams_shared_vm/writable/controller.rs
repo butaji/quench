@@ -306,59 +306,34 @@ pub(super) fn update_writable_backpressure(c: &mut Context<'_>, controller: Root
     Ok(())
 }
 
-/// The `WritableStreamDefaultController` members and the bound error function; `Nop` is the
-/// group's last arm.
+/// The `WritableStreamDefaultController` members and the bound error function; `Nop` does
+/// nothing.
 pub(super) fn controller_member(
     c: &mut Context<'_>,
     this: RootId,
     args: &[RootId],
-    member: Member,
+    member: ControllerMember,
 ) -> Outcome {
     match member {
-        Member::ControllerConstruct => {
+        ControllerMember::ControllerConstruct => {
             crate::modules::util_shared_vm::require_new(c, Brand::WritableController.name(), None)?;
             Err(throw(c, WebError::IllegalConstructor))
         }
-        Member::ControllerSignal => controller_signal(c, this),
-        Member::ControllerError => {
+        ControllerMember::ControllerSignal => controller_signal(c, this),
+        ControllerMember::ControllerError => {
             let controller = this_state(c, this, Brand::WritableController)?;
             let error = arg(c, args, 0);
             error_if_needed(c, controller, error)?;
             Ok(c.undefined())
         }
-        Member::ControllerInspect => controller_inspect(c, this, args),
-        Member::ErrorFunction => {
+        ControllerMember::ControllerInspect => controller_inspect(c, this, args),
+        ControllerMember::ErrorFunction => {
             let [controller] = captured(c)?;
             let error = arg(c, args, 0);
             error_if_needed(c, controller, error)?;
             Ok(c.undefined())
         }
-        Member::Construct
-        | Member::Locked
-        | Member::Abort
-        | Member::Close
-        | Member::GetWriter
-        | Member::Inspect
-        | Member::IsErrored
-        | Member::IsWritable
-        | Member::WriterConstruct
-        | Member::WriterClosed
-        | Member::WriterDesiredSize
-        | Member::WriterReady
-        | Member::WriterAbort
-        | Member::WriterClose
-        | Member::WriterReleaseLock
-        | Member::WriterWrite
-        | Member::WriterInspect
-        | Member::Nop
-        | Member::StartFulfilled
-        | Member::StartRejected
-        | Member::WriteFulfilled
-        | Member::WriteRejected
-        | Member::CloseFulfilled
-        | Member::CloseRejected
-        | Member::AbortFulfilled
-        | Member::AbortRejected => Ok(c.undefined()),
+        ControllerMember::Nop => Ok(c.undefined()),
     }
 }
 
@@ -377,66 +352,55 @@ pub(super) fn controller_inspect(c: &mut Context<'_>, this: RootId, args: &[Root
 }
 
 /// The start and write reactions: they settle the start algorithm and the in-flight write.
-pub(super) fn controller_reaction(c: &mut Context<'_>, args: &[RootId], member: Member) -> Outcome {
+pub(super) fn controller_reaction(
+    c: &mut Context<'_>,
+    args: &[RootId],
+    member: ControllerReactionMember,
+) -> Outcome {
     match member {
-        Member::StartFulfilled => {
-            let [controller] = captured(c)?;
-            put_flag(c, controller, STARTED, true)?;
-            advance_queue_if_needed(c, controller)?;
-            Ok(c.undefined())
-        }
-        Member::StartRejected => {
-            let [controller, stream] = captured(c)?;
-            put_flag(c, controller, STARTED, true)?;
-            let error = arg(c, args, 0);
-            deal_with_rejection(c, stream, error)?;
-            Ok(c.undefined())
-        }
-        Member::WriteFulfilled => {
-            let [controller] = captured(c)?;
-            let stream = get(c, controller, STREAM)?;
-            finish_in_flight_write(c, stream)?;
-            dequeue(c, controller)?;
-            update_writable_backpressure(c, controller)?;
-            advance_queue_if_needed(c, controller)?;
-            Ok(c.undefined())
-        }
-        Member::Construct
-        | Member::Locked
-        | Member::Abort
-        | Member::Close
-        | Member::GetWriter
-        | Member::Inspect
-        | Member::IsErrored
-        | Member::IsWritable
-        | Member::WriterConstruct
-        | Member::WriterClosed
-        | Member::WriterDesiredSize
-        | Member::WriterReady
-        | Member::WriterAbort
-        | Member::WriterClose
-        | Member::WriterReleaseLock
-        | Member::WriterWrite
-        | Member::WriterInspect
-        | Member::ControllerConstruct
-        | Member::ControllerSignal
-        | Member::ControllerError
-        | Member::ControllerInspect
-        | Member::ErrorFunction
-        | Member::Nop
-        | Member::WriteRejected
-        | Member::CloseFulfilled
-        | Member::CloseRejected
-        | Member::AbortFulfilled
-        | Member::AbortRejected => {
-            let [controller] = captured(c)?;
-            let stream = get(c, controller, STREAM)?;
-            if state(c, stream)? == State::Writable {
-                clear_algorithms(c, controller)?;
-            }
-            let error = arg(c, args, 0);
-            finish_in_flight_write_with_error(c, stream, error)?;
-            Ok(c.undefined())
-        }
+        ControllerReactionMember::StartFulfilled => start_fulfilled(c),
+        ControllerReactionMember::StartRejected => start_rejected(c, args),
+        ControllerReactionMember::WriteFulfilled => write_fulfilled(c),
+        ControllerReactionMember::WriteRejected => write_rejected(c, args),
     }
+}
+
+/// The start algorithm resolved: the queue of writes may now advance.
+fn start_fulfilled(c: &mut Context<'_>) -> Outcome {
+    let [controller] = captured(c)?;
+    put_flag(c, controller, STARTED, true)?;
+    advance_queue_if_needed(c, controller)?;
+    Ok(c.undefined())
+}
+
+/// The start algorithm rejected with the argument: the stream errors.
+fn start_rejected(c: &mut Context<'_>, args: &[RootId]) -> Outcome {
+    let [controller, stream] = captured(c)?;
+    put_flag(c, controller, STARTED, true)?;
+    let error = arg(c, args, 0);
+    deal_with_rejection(c, stream, error)?;
+    Ok(c.undefined())
+}
+
+/// The in-flight write completed: its chunk leaves the queue and the queue advances.
+fn write_fulfilled(c: &mut Context<'_>) -> Outcome {
+    let [controller] = captured(c)?;
+    let stream = get(c, controller, STREAM)?;
+    finish_in_flight_write(c, stream)?;
+    dequeue(c, controller)?;
+    update_writable_backpressure(c, controller)?;
+    advance_queue_if_needed(c, controller)?;
+    Ok(c.undefined())
+}
+
+/// The in-flight write rejected with the argument: the stream errors with it.
+fn write_rejected(c: &mut Context<'_>, args: &[RootId]) -> Outcome {
+    let [controller] = captured(c)?;
+    let stream = get(c, controller, STREAM)?;
+    if state(c, stream)? == State::Writable {
+        clear_algorithms(c, controller)?;
+    }
+    let error = arg(c, args, 0);
+    finish_in_flight_write_with_error(c, stream, error)?;
+    Ok(c.undefined())
 }

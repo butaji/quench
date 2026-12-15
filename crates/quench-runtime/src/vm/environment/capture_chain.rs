@@ -3,6 +3,24 @@
 use crate::heap::EnvironmentRead;
 use super::*;
 
+/// The parent and dense slots of a function environment other than a root, the storage a capture
+/// walk reads as it is; `None` for any other environment.
+fn function_storage(
+    cell: Option<&crate::heap::EnvironmentRecord>,
+) -> Option<(Value, crate::heap::EnvironmentRun)> {
+    match cell {
+        Some(crate::heap::EnvironmentRecord {
+            parent,
+            function,
+            slots,
+            ..
+        }) if *function != u32::MAX && *function != super::super::ROOT_FUNCTION_ID => {
+            Some((*parent, *slots))
+        }
+        _ => None,
+    }
+}
+
 impl Vm {
     /// The environment `depth` function layers out from an activation's captures
     /// (`owner_capture_env`), from its environment `env`, which is its own when `captured`.
@@ -194,17 +212,6 @@ impl Vm {
     pub fn link_capture_chain(&self, env: Value, depth: u16) {
         let epoch = self.heap.collection_epoch();
         let runs = &self.heap.environment_runs;
-        let function_storage = |cell: Option<&crate::heap::EnvironmentRecord>| match cell {
-            Some(crate::heap::EnvironmentRecord {
-                parent,
-                function,
-                slots,
-                ..
-            }) if *function != u32::MAX && *function != super::super::ROOT_FUNCTION_ID => {
-                Some((*parent, *slots))
-            }
-            _ => None,
-        };
         let Some((mut parent, mut storage)) = function_storage(self.heap.environment(env)) else {
             return;
         };

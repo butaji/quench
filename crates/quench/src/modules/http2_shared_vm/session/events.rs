@@ -32,45 +32,24 @@ pub(super) fn dispatch(
         }),
         Event::WriteDone { stream } => with_stream(c, session, stream, stream::write_done),
         Event::WantTrailers { stream } => with_stream(c, session, stream, stream::on_trailers),
-        Event::RemoteSettings => session_event(c, session, SessionEvent::RemoteSettings),
-        Event::SettingsAck { duration } => {
-            session_event(c, session, SessionEvent::SettingsAck { duration })
-        }
-        Event::Ping { payload } => session_event(c, session, SessionEvent::Ping { payload }),
-        Event::PingAck { payload, duration } => {
-            session_event(c, session, SessionEvent::PingAck { payload, duration })
-        }
-        Event::Goaway {
-            code,
-            last_stream,
-            data,
-        } => session_event(
-            c,
-            session,
-            SessionEvent::Goaway {
-                code,
-                last_stream,
-                data,
-            },
-        ),
-        Event::AltSvc {
-            stream,
-            origin,
-            value,
-        } => session_event(
-            c,
-            session,
-            SessionEvent::AltSvc {
-                stream,
-                origin,
-                value,
-            },
-        ),
-        Event::Origin { origins } => session_event(c, session, SessionEvent::Origin { origins }),
-        Event::ConnectionError { code } => {
-            session_event(c, session, SessionEvent::ConnectionError { code })
-        }
+        _ => dispatch_session_event(c, session, event),
     }
+}
+
+/// Delivers the connection events the session itself handles.
+fn dispatch_session_event(c: &mut Context<'_>, session: RootId, event: Event) -> Result<(), RootedError> {
+    let event = match event {
+        Event::RemoteSettings => SessionEvent::RemoteSettings,
+        Event::SettingsAck { duration } => SessionEvent::SettingsAck { duration },
+        Event::Ping { payload } => SessionEvent::Ping { payload },
+        Event::PingAck { payload, duration } => SessionEvent::PingAck { payload, duration },
+        Event::Goaway { code, last_stream, data } => SessionEvent::Goaway { code, last_stream, data },
+        Event::AltSvc { stream, origin, value } => SessionEvent::AltSvc { stream, origin, value },
+        Event::Origin { origins } => SessionEvent::Origin { origins },
+        Event::ConnectionError { code } => SessionEvent::ConnectionError { code },
+        _ => unreachable!("dispatch delivers the stream events itself"),
+    };
+    session_event(c, session, event)
 }
 
 /// The connection events the session itself handles, with their payloads.

@@ -37,7 +37,7 @@ pub fn pairs(
 ) -> Vec<Fold> {
     let code = region.instructions();
     // The region's instructions some jump lands on: a row entered there would skip the read.
-    let mut lands = Bits::default();
+    let mut lands = BitSet::default();
     for instruction in code
         .iter()
         .filter(|instruction| instruction.op().control_flow_layout().jumps())
@@ -45,7 +45,7 @@ pub fn pairs(
         if let Some(local) =
             (instruction.jump_target() as usize).checked_sub(region.header as usize)
         {
-            lands.insert(local);
+            lands.insert_growing(local);
         }
     }
     (0..code.len())
@@ -58,7 +58,7 @@ fn fold_at(
     region: &LoopRegion,
     known: Known<'_>,
     plans: &impl Fn(WideInstruction) -> bool,
-    lands: &Bits,
+    lands: &BitSet,
     k: usize,
 ) -> Option<Fold> {
     use quench_runtime::vm::global_facts::GlobalRead;
@@ -218,7 +218,7 @@ fn leaving_row(
 
 fn between(
     region: &LoopRegion,
-    lands: &Bits,
+    lands: &BitSet,
     k: usize,
     plans: &impl Fn(WideInstruction) -> bool,
 ) -> Option<Between> {

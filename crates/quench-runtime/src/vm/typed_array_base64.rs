@@ -6,10 +6,12 @@ const BASE64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz
 const BASE64_URL: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 /// The value a byte outside an alphabet decodes to.
 const NOT_IN_ALPHABET: u8 = u8::MAX;
+/// The number of byte values, each with its own decoded value.
+const BYTE_VALUES: usize = u8::MAX as usize + 1;
 
 /// Each character's value by its byte, derived from the alphabet's characters at compile time.
 const fn decode_values(characters: &[u8; 64]) -> [u8; 256] {
-    let mut values = [NOT_IN_ALPHABET; 256];
+    let mut values = [NOT_IN_ALPHABET; BYTE_VALUES];
     let mut value = 0;
     while value < characters.len() {
         values[characters[value] as usize] = value as u8;

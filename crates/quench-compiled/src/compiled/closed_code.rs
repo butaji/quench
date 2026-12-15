@@ -4,10 +4,8 @@
 //! the dispatch over a sealed class set. The driver names entities (`ir`, `frontend`) but no instruction
 //! builder: every instruction it wants is one of these or a row, so a hand-written handler does not compile.
 
-pub mod float_live;
 pub mod frontend;
 pub mod ir;
-pub use float_live::keep_floats;
 pub mod trivial_params;
 pub use trivial_params::remove_trivial_params;
 

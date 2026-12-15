@@ -2,10 +2,7 @@
 //! runs through its table row, and the prototype builders that install them.
 
 use super::*;
-use crate::modules::event_target_shared_vm::{
-    install_members, Accessor as AccessorMember, AccessorName, Attrs, FunctionName,
-    Key as MemberKey, Member, Method, MethodData,
-};
+use crate::modules::event_target_shared_vm::{install_members, Accessor as AccessorMember, AccessorName, Attrs, FunctionName, Key as MemberKey, Member, MethodData, plain_method, plain_method_keyed};
 
 fn field_index(c: &mut Context<'_>) -> Result<usize, RootedError> {
     let data = c.host_function_data()?;
@@ -209,13 +206,10 @@ pub(crate) fn build_readable_state(c: &mut Context<'_>) -> Outcome {
     )?;
     let prototype = get(c, constructor, "prototype")?;
     define_fields(c, prototype, READABLE_FIELDS, 0)?;
-    let members = [Member::Method(
-        Method::keyed(
-            MemberKey::Rooted(intrinsic(c, |i| i.slot(Slot::OnConstructed))?),
-            crate::host::shared_vm::marked_operation!("streamReadableOnConstructed"),
-            MethodData::Plain,
-        )
-        .with_function_name(FunctionName::Exact("onConstructed")),
+    let members = [plain_method_keyed(
+        MemberKey::Rooted(intrinsic(c, |i| i.slot(Slot::OnConstructed))?),
+        crate::host::shared_vm::marked_operation!("streamReadableOnConstructed"),
+        FunctionName::Exact("onConstructed"),
     )];
     install_members(c, prototype, &members, Attrs::ENUMERABLE, &[])?;
     Ok(constructor)
@@ -228,13 +222,10 @@ pub(crate) fn build_writable_state(c: &mut Context<'_>) -> Outcome {
     )?;
     let prototype = get(c, constructor, "prototype")?;
     define_fields(c, prototype, WRITABLE_FIELDS, READABLE_FIELDS.len())?;
-    let members = [Member::Method(
-        Method::keyed(
-            MemberKey::Name("getBuffer"),
-            crate::host::shared_vm::marked_operation!("streamWritableGetBuffer"),
-            MethodData::Plain,
-        )
-        .with_function_name(FunctionName::Exact("getBuffer")),
+    let members = [plain_method(
+        "getBuffer",
+        crate::host::shared_vm::marked_operation!("streamWritableGetBuffer"),
+        FunctionName::Exact("getBuffer"),
     )];
     install_members(c, prototype, &members, Attrs::ENUMERABLE, &[])?;
     define_field(
@@ -244,13 +235,10 @@ pub(crate) fn build_writable_state(c: &mut Context<'_>) -> Outcome {
         READABLE_FIELDS.len() + WRITABLE_FIELDS.len(),
         true,
     )?;
-    let members = [Member::Method(
-        Method::keyed(
-            MemberKey::Rooted(intrinsic(c, |i| i.slot(Slot::OnConstructed))?),
-            crate::host::shared_vm::marked_operation!("streamWritableOnConstructed"),
-            MethodData::Plain,
-        )
-        .with_function_name(FunctionName::Exact("onConstructed")),
+    let members = [plain_method_keyed(
+        MemberKey::Rooted(intrinsic(c, |i| i.slot(Slot::OnConstructed))?),
+        crate::host::shared_vm::marked_operation!("streamWritableOnConstructed"),
+        FunctionName::Exact("onConstructed"),
     )];
     install_members(c, prototype, &members, Attrs::ENUMERABLE, &[])?;
     Ok(constructor)

@@ -33,7 +33,6 @@ const DEFAULT_TIME_ZONE_SHORT_NAME: &str = "GMT-5";
 const DEFAULT_TIME_ZONE_LONG_NAME: &str = "Peru Standard Time";
 const DEFAULT_TIME_ZONE_LONG_OFFSET: &str = "GMT-05:00";
 const DEFAULT_TIME_ZONE: &str = "America/Lima";
-const NANOSECONDS_PER_MILLISECOND: f64 = 1_000_000.0;
 const MILLISECONDS_PER_SECOND: i64 = 1_000;
 const SECONDS_PER_HOUR: i64 = 3_600;
 const MILLISECONDS_PER_HOUR: i64 = SECONDS_PER_HOUR * MILLISECONDS_PER_SECOND;
@@ -170,7 +169,7 @@ impl Vm {
                     .unwrap_or(locale);
                 let formatter = vm.allocate_object(Self::empty_object(prototype));
                 let locale_value = vm.allocate_string(locale.into());
-                vm.set_date_time_slot(formatter, DATE_TIME_FORMAT_OPTIONS_SLOT, locale_value)?;
+                vm.set_hidden_value(formatter, DATE_TIME_FORMAT_OPTIONS_SLOT, locale_value)?;
                 vm.store_formatter_flags(formatter, options)?;
                 Ok(formatter)
             })
@@ -226,25 +225,6 @@ impl Vm {
     fn date_time_option(&self, options: Value, name: &str) -> Option<Value> {
         self.lookup_atom(name)
             .and_then(|atom| self.own_property(options, atom))
-    }
-
-    fn set_date_time_property(
-        &mut self,
-        object: Value,
-        name: &str,
-        value: Value,
-    ) -> Result<(), JsError> {
-        let atom = self.intern_atom(name);
-        self.set_property(object, atom, value)
-    }
-
-    fn set_date_time_slot(
-        &mut self,
-        object: Value,
-        name: &str,
-        value: Value,
-    ) -> Result<(), JsError> {
-        self.set_date_time_property(object, name, value)
     }
 
     fn date_time_slot(&self, object: Value, name: &str) -> Option<Value> {

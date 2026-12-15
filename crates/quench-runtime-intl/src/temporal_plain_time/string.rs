@@ -1,5 +1,5 @@
 use super::*;
-use crate::temporal_date_arithmetic::TIME_UNIT_NANOSECOND_SCALES;
+use crate::temporal_date_arithmetic::{TIME_UNIT_NANOSECOND_SCALES, join_time_nanos};
 use crate::option_read::{get_option, read_fractional_second_digits};
 use quench_temporal::{OptionEnum, RoundingMode, StringUnit};
 
@@ -27,7 +27,7 @@ impl Vm {
         let (quantum, precision, omit_seconds) =
             to_string_precision(fractional_digits, smallest_unit);
         let rounded = (quench_temporal::round_temporal_nanoseconds(
-            time_of_day_nanos(time),
+            join_time_nanos(time),
             quantum,
             rounding_mode,
         ) * quantum)

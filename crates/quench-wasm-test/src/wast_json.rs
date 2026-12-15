@@ -157,6 +157,13 @@ fn ret_core_json(ret: &WastRetCore<'_>) -> Value {
         WastRetCore::Either(options) => json!({
             "type": "either", "values": options.iter().map(ret_core_json).collect::<Vec<_>>()
         }),
+        _ => ref_ret_json(ret),
+    }
+}
+
+/// The JSON of a reference return, which `ret_core_json` hands on.
+fn ref_ret_json(ret: &WastRetCore<'_>) -> Value {
+    match ret {
         WastRetCore::RefNull(_) => json!({"type": "null"}),
         WastRetCore::RefExtern(id) => json!({"type": "externref", "id": id}),
         WastRetCore::RefHost(id) => json!({"type": "hostref", "id": id}),
@@ -166,6 +173,7 @@ fn ret_core_json(ret: &WastRetCore<'_>) -> Value {
         WastRetCore::RefArray => json!({"type": "ref", "heap": "array"}),
         WastRetCore::RefStruct => json!({"type": "ref", "heap": "struct"}),
         WastRetCore::RefI31 | WastRetCore::RefI31Shared => json!({"type": "ref", "heap": "i31"}),
+        _ => unreachable!("`ret_core_json` writes every numeric and sequence return"),
     }
 }
 

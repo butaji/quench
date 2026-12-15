@@ -159,6 +159,30 @@ pub(super) fn rebuild_shape(
     ) {
         return shape;
     }
+    append_compacted_slots(
+        old_shapes,
+        old_accessors,
+        old_shape,
+        shapes,
+        ids,
+        accessors,
+        transitions,
+        parent,
+    )
+}
+
+/// Appends `old_shape`'s slots after `parent`, in order, then its dictionary trigger when it has
+/// one: the shape they end at.
+fn append_compacted_slots(
+    old_shapes: &[Shape],
+    old_accessors: &[ShapeAccessors],
+    old_shape: ShapeId,
+    shapes: &mut Vec<Shape>,
+    ids: &mut ShapeMint,
+    accessors: &mut Vec<ShapeAccessors>,
+    transitions: &mut super::super::shape_transitions::ShapeTransitionIndex,
+    mut parent: ShapeId,
+) -> ShapeId {
     let old_slots = active_shape_attributes(old_shapes, old_shape);
     for slot in old_slots.into_iter().enumerate() {
         parent = append_compacted_slot(

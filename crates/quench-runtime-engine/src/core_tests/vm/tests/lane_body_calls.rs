@@ -83,11 +83,10 @@ fn lane_calls_passing_extra_values_keep_them_only_for_legacy_reflection() {
       }
       print(run());
     "#;
-    let output = Rc::new(RefCell::new(Vec::new()));
-    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    let program = Engine::specialize(source, "lane-extra-values.js").unwrap();
-    vm.execute(&program).unwrap();
-    assert_eq!(output.borrow().as_slice(), ["3:1999,2,3|1999,5,6|8000000"]);
+    assert_eq!(
+        printed_lines(source, "lane-extra-values.js"),
+        ["3:1999,2,3|1999,5,6|8000000"]
+    );
 }
 
 #[test]

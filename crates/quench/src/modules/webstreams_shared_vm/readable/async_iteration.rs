@@ -33,74 +33,49 @@ pub(super) fn values(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
     Ok(iterator)
 }
 
+/// The two steps an iterator queues: a `next()` read and a `return(value)`.
+#[derive(Clone, Copy)]
+pub(super) enum ChainStep {
+    Next,
+    Return,
+}
+
+impl ChainStep {
+    fn member(self) -> Member {
+        match self {
+            Self::Next => Member::IteratorNextSteps,
+            Self::Return => Member::IteratorReturnSteps,
+        }
+    }
+}
+
 /// The iterator's queued steps: `current = current ? then(current, steps, steps) : steps()`.
 pub(super) fn chain_step(
     c: &mut Context<'_>,
     state: RootId,
-    step: Member,
+    step: ChainStep,
     value: RootId,
 ) -> Outcome {
     let current = get(c, state, iteration::CURRENT)?;
     let next = if is_undefined(c, current) {
         run_iteration_step(c, state, step, value)?
     } else {
-        upon(c, current, Some(step), Some(step), &[state, value])?
+        let member = step.member();
+        upon(c, current, Some(member), Some(member), &[state, value])?
     };
     put(c, state, iteration::CURRENT, next)?;
     Ok(next)
 }
-fn run_iteration_step(c: &mut Context<'_>, state: RootId, step: Member, value: RootId) -> Outcome {
+
+fn run_iteration_step(
+    c: &mut Context<'_>,
+    state: RootId,
+    step: ChainStep,
+    value: RootId,
+) -> Outcome {
     match step {
-        Member::IteratorNextSteps => next_steps(c, state),
-        Member::Construct
-        | Member::Locked
-        | Member::Cancel
-        | Member::GetReader
-        | Member::PipeThrough
-        | Member::PipeTo
-        | Member::Tee
-        | Member::Values
-        | Member::From
-        | Member::Inspect
-        | Member::IsDisturbed
-        | Member::IsErrored
-        | Member::IsReadable
-        | Member::ReaderConstruct
-        | Member::ReaderRead
-        | Member::ReaderReleaseLock
-        | Member::ReaderClosed
-        | Member::ReaderCancel
-        | Member::ReaderInspect
-        | Member::ControllerConstruct
-        | Member::ControllerDesiredSize
-        | Member::ControllerClose
-        | Member::ControllerEnqueue
-        | Member::ControllerError
-        | Member::ControllerInspect
-        | Member::ErrorFunction
-        | Member::Nop
-        | Member::StartFulfilled
-        | Member::StartRejected
-        | Member::PullFulfilled
-        | Member::PullRejected
-        | Member::Ignore
-        | Member::IteratorNext
-        | Member::IteratorReturn
-        | Member::IteratorSelf
-        | Member::IteratorReturnSteps
-        | Member::IteratorReturnFulfilled
-        | Member::IteratorReturnRejected
-        | Member::TeePull
-        | Member::TeeCancel1
-        | Member::TeeCancel2
-        | Member::TeeChunk
-        | Member::TeeClose
-        | Member::TeeReaderError
-        | Member::FromPull
-        | Member::FromPulled
-        | Member::FromCancel
-        | Member::FromCanceled
-        | Member::FromSyncNext => return_steps(c, state, value),
+        ChainStep::Next => next_steps(c, state),
+        ChainStep::Return => return_steps(c, state, value),
     }
 }
 

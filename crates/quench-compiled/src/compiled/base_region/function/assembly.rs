@@ -17,7 +17,7 @@ struct Rows {
     decoded: Vec<Decoded>,
     kinds: Vec<Option<OperandKinds>>,
     reprs: Reprs,
-    reached: Bits,
+    reached: BitSet,
     scratch: usize,
     /// What the body's completing rows prove of its return value (`proofs::prove`).
     returns: ReturnFact,
@@ -146,7 +146,7 @@ fn stitch_sites(
     sites: &mut Sites,
     helpers: LaneHelpers,
 ) -> Stitched {
-    stitch(
+    super::super::stitch::stitch(
         region,
         parts(region, sites, helpers),
         spec.registers,
@@ -161,7 +161,7 @@ fn proofs_of<'a>(
     sites: &Sites<'a>,
     stitched: &'a Stitched,
     span: &'a Span<'a>,
-    reached: &'a Bits,
+    reached: &'a BitSet,
 ) -> Proofs<'a> {
     Proofs {
         region,
@@ -264,6 +264,21 @@ fn row_labels(decoded: &[Decoded]) -> Vec<String> {
     }
 }
 
+/// The Stable facts a body holds: those its rows fold, the globals its region holds, and its callees' held facts.
+fn stable_of(
+    facts: Vec<GlobalFact>,
+    spec: &BodySpec,
+    region: &LoopRegion,
+    callees: &Callees,
+) -> Box<[GlobalFact]> {
+    distinct(
+        facts
+            .into_iter()
+            .chain(held_stores(spec.known, region))
+            .chain(callees.held_facts()),
+    )
+}
+
 /// The body the placed rows make: its code and tables, and what its rows fold and hold (`Body`).
 fn body_of(layout: &Layout, placed: Placed, rows: Rows, sites: &Sites, spec: &BodySpec) -> Body {
     let region = layout.span.region;
@@ -275,12 +290,7 @@ fn body_of(layout: &Layout, placed: Placed, rows: Rows, sites: &Sites, spec: &Bo
         loops: placed.loops,
         records: placed.records,
         frames: rows.frames,
-        stable: distinct(
-            rows.facts
-                .into_iter()
-                .chain(held_stores(spec.known, region))
-                .chain(sites.callees.held_facts()),
-        ),
+        stable: stable_of(rows.facts, spec, region, sites.callees),
         holders: body_holders(layout, &rows.decoded),
         chains: held_chains(&rows.decoded),
         instanceofs: held_instanceofs(&rows.decoded),
@@ -311,7 +321,7 @@ fn body_of(layout: &Layout, placed: Placed, rows: Rows, sites: &Sites, spec: &Bo
 fn leave_facts(
     layout: &Layout,
     decoded: &[Decoded],
-    reached: &Bits,
+    reached: &BitSet,
 ) -> Box<[(u32, quench_runtime::vm::engine_types::FrameFacts)]> {
     decoded
         .iter()
@@ -325,7 +335,7 @@ fn leave_facts(
 pub(super) fn plan_singles(
     layout: &Layout,
     (decoded, reprs, kinds): (&[Decoded], &Reprs, &[Option<OperandKinds>]),
-    reached: &Bits,
+    reached: &BitSet,
     helpers: LaneHelpers,
 ) -> Result<Vec<Planned>, Refusal> {
     decoded
@@ -349,7 +359,7 @@ pub(super) fn plan_singles(
 pub(super) fn row_counts(
     layout: &Layout,
     decoded: &[Decoded],
-    reached: &Bits,
+    reached: &BitSet,
 ) -> (usize, bool, usize) {
     let exits = decoded
         .iter()
@@ -360,7 +370,7 @@ pub(super) fn row_counts(
         .iter()
         .enumerate()
         .any(|(k, row)| row.target.is_some_and(|target| target <= k as u32));
-    (exits, loops, reached.count() - exits)
+    (exits, loops, reached.iter().count() - exits)
 }
 
 /// Whether the body is bare: it binds no window header (`stencil_run::run_bare`), so a body that reads the captures word

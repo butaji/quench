@@ -39,41 +39,45 @@ fn command_exit(args: &[String], check: bool) -> Result<Option<ExitCode>, String
     if args.iter().any(|argument| argument == "--test") {
         return run_shared_test_cli(args).map(Some);
     }
-    if args
-        .first()
-        .is_some_and(|argument| argument == "--completion-bash")
-    {
-        print_bash_completion();
-        return Ok(Some(ExitCode::SUCCESS));
+    if let Some(status) = print_exit(args) {
+        return Ok(Some(status));
     }
-    if args
-        .first()
-        .is_some_and(|argument| argument == "--print-modes")
-    {
-        quench_runtime::jit_mode::print_modes();
-        return Ok(Some(ExitCode::SUCCESS));
-    }
-    let has_eval = args.iter().any(|argument| {
-        matches!(argument.as_str(), "-e" | "--eval") || argument.starts_with("--eval=")
-    });
-    if check && has_eval {
+    if check && has_eval(args) {
         return Ok(Some(cli_usage_error(
             "either --check or --eval can be used, not both",
         )));
     }
     if matches!(args.first().map(String::as_str), Some("--help" | "-h")) {
         print_cli_help();
-        // Quench's own options follow Node's.
-        let jit_flags = quench_runtime::jit_mode::flags()
-            .collect::<Vec<_>>()
-            .join("|");
-        println!(
-            "quench [{jit_flags}] [{}] [-e CODE|SCRIPT]",
-            crate::host::hmr::FLAG
-        );
         return Ok(Some(ExitCode::SUCCESS));
     }
     Ok(None)
+}
+
+/// The command line's print-and-exit requests: bash completion and the JIT modes.
+fn print_exit(args: &[String]) -> Option<ExitCode> {
+    if args
+        .first()
+        .is_some_and(|argument| argument == "--completion-bash")
+    {
+        print_bash_completion();
+        return Some(ExitCode::SUCCESS);
+    }
+    if args
+        .first()
+        .is_some_and(|argument| argument == "--print-modes")
+    {
+        quench_runtime::jit_mode::print_modes();
+        return Some(ExitCode::SUCCESS);
+    }
+    None
+}
+
+/// Whether any argument asks for inline source, by `-e`, `--eval` or `--eval=CODE`.
+fn has_eval(args: &[String]) -> bool {
+    args.iter().any(|argument| {
+        matches!(argument.as_str(), "-e" | "--eval") || argument.starts_with("--eval=")
+    })
 }
 
 /// The status of input that the flags it was given refuse: `--print` with ESM input, or a

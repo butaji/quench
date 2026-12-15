@@ -33,7 +33,6 @@ mod tiers;
 use std::process::ExitCode;
 
 use config::Config;
-use ratchet::COMMENT;
 use step::{Lane, Outcome, Step, Verdict};
 
 /// The exit status of a run that was asked for something it cannot do.

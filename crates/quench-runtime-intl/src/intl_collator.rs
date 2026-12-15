@@ -6,7 +6,6 @@ mod request;
 use locale::normalize_collator_locale;
 use crate::option_read::parse_option_value;
 use quench_intl::{CollatorCaseFirst, CollatorOptions, CollatorSensitivity, CollatorUsage, LocaleMatcher};
-use quench_temporal::OptionEnum;
 use request::{CollatorOverrides, CollatorRequest, ResolvedCollatorOptions, boolean_value};
 
 const DEFAULT_COLLATOR_LOCALE: &str = "en";
@@ -94,17 +93,17 @@ impl Vm {
         collator: Value,
         resolved: &ResolvedCollatorOptions,
     ) -> Result<(), JsError> {
-        self.set_collator_string(collator, COLLATOR_LOCALE_SLOT, &resolved.locale)?;
-        self.set_collator_string(collator, COLLATOR_USAGE_SLOT, resolved.usage.name())?;
-        self.set_collator_string(collator, COLLATOR_SENSITIVITY_SLOT, resolved.sensitivity.name())?;
-        self.set_collator_string(collator, COLLATOR_CASE_FIRST_SLOT, resolved.case_first.name())?;
-        self.set_collator_string(collator, COLLATOR_COLLATION_SLOT, &resolved.collation)?;
-        self.set_collator_value(
+        self.set_hidden_string(collator, COLLATOR_LOCALE_SLOT, &resolved.locale)?;
+        self.set_hidden_string(collator, COLLATOR_USAGE_SLOT, resolved.usage.name())?;
+        self.set_hidden_string(collator, COLLATOR_SENSITIVITY_SLOT, resolved.sensitivity.name())?;
+        self.set_hidden_string(collator, COLLATOR_CASE_FIRST_SLOT, resolved.case_first.name())?;
+        self.set_hidden_string(collator, COLLATOR_COLLATION_SLOT, &resolved.collation)?;
+        self.set_hidden_value(
             collator,
             COLLATOR_IGNORE_PUNCTUATION_SLOT,
             boolean_value(resolved.ignore_punctuation),
         )?;
-        self.set_collator_value(
+        self.set_hidden_value(
             collator,
             COLLATOR_NUMERIC_SLOT,
             boolean_value(resolved.numeric),
@@ -215,7 +214,7 @@ impl Vm {
                 return Ok(bound);
             }
             let bound = self_.bind_collator_compare(p, this)?;
-            self_.set_collator_value(this, COLLATOR_BOUND_COMPARE_SLOT, bound)?;
+            self_.set_hidden_value(this, COLLATOR_BOUND_COMPARE_SLOT, bound)?;
             Ok(bound)
         })
     }
@@ -270,18 +269,10 @@ impl Vm {
         let locale = self.collator_locale_slot(collator)?;
         let options = CollatorOptions {
             ignore_punctuation: self.collator_bool_slot(collator, COLLATOR_IGNORE_PUNCTUATION_SLOT),
-            sensitivity: self.collator_enum_slot(
-                collator,
-                COLLATOR_SENSITIVITY_SLOT,
-                CollatorSensitivity::Variant,
-            ),
-            usage: self.collator_enum_slot(collator, COLLATOR_USAGE_SLOT, CollatorUsage::Sort),
+            sensitivity: crate::intl_number::hidden_option(self, collator, COLLATOR_SENSITIVITY_SLOT).unwrap_or(CollatorSensitivity::Variant),
+            usage: crate::intl_number::hidden_option(self, collator, COLLATOR_USAGE_SLOT).unwrap_or(CollatorUsage::Sort),
             numeric: self.collator_bool_slot(collator, COLLATOR_NUMERIC_SLOT),
-            case_first: self.collator_enum_slot(
-                collator,
-                COLLATOR_CASE_FIRST_SLOT,
-                CollatorCaseFirst::False,
-            ),
+            case_first: crate::intl_number::hidden_option(self, collator, COLLATOR_CASE_FIRST_SLOT).unwrap_or(CollatorCaseFirst::False),
         };
         Some(Collation(quench_intl::resolve_collator(&locale, &options)))
     }
@@ -370,26 +361,6 @@ impl Vm {
         self.allocate_string(collation.into())
     }
 
-    fn set_collator_string(
-        &mut self,
-        object: Value,
-        key: &str,
-        value: &str,
-    ) -> Result<(), JsError> {
-        let value = self.allocate_string(value.into());
-        self.set_collator_value(object, key, value)
-    }
-
-    fn set_collator_value(
-        &mut self,
-        object: Value,
-        key: &str,
-        value: Value,
-    ) -> Result<(), JsError> {
-        let atom = self.intern_atom(key);
-        self.set_property(object, atom, value)
-    }
-
     fn collator_value_slot(&self, object: Value, key: &str) -> Option<Value> {
         self.lookup_atom(key)
             .and_then(|atom| self.own_property(object, atom))
@@ -398,13 +369,6 @@ impl Vm {
     fn collator_string_slot(&self, object: Value, key: &str) -> Option<String> {
         self.collator_value_slot(object, key)
             .and_then(|value| self.heap_reads().string(value).map(|string| string.to_string()))
-    }
-
-    /// The variant a closed option slot holds, `default` when the slot is missing.
-    fn collator_enum_slot<T: OptionEnum>(&self, object: Value, key: &str, default: T) -> T {
-        self.collator_string_slot(object, key)
-            .and_then(|text| T::from_spelling(&text))
-            .unwrap_or(default)
     }
 
     fn collator_bool_slot(&self, object: Value, key: &str) -> bool {

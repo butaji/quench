@@ -115,7 +115,7 @@ impl Vm {
                 self.encode_wasm_value(if call.f32_params & (1 << position) != 0 {
                     WasmValue::F32((number as f32).to_bits())
                 } else {
-                    WasmValue::I32(Self::uint32_from_value(number) as i32)
+                    WasmValue::I32(crate::value::number_to_u32(number) as i32)
                 }),
             );
         }

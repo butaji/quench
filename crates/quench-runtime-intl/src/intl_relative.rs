@@ -1,7 +1,7 @@
 use crate::intl_prelude::*;
 use crate::option_read::get_option;
 use quench_intl::LocaleMatcher;
-use quench_temporal::{OptionEnum, option_enum};
+use quench_temporal::option_enum;
 
 option_enum! {
     /// How much of a unit name a relative time format writes.
@@ -106,7 +106,9 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         let (parts, unit) = self.relative_time_format_parts(p, this, args)?;
-        self.relative_parts_array(p, parts, unit)
+        self.format_parts_array(parts.into_iter().map(|part| {
+            (part.kind, part.value, part.unit.then(|| ("unit", unit.to_string())))
+        }))
     }
 
     fn relative_time_format_parts(
@@ -143,8 +145,8 @@ impl Vm {
         let locale = self
             .hidden_string(this, RELATIVE_LOCALE_SLOT)
             .ok_or_else(|| self.type_error(p, "incompatible RelativeTimeFormat receiver".into()))?;
-        let style = self.relative_slot(this, RELATIVE_STYLE_SLOT, RelativeStyle::Long);
-        let numeric = self.relative_slot(this, RELATIVE_NUMERIC_SLOT, RelativeNumeric::Always);
+        let style = crate::intl_number::hidden_option(self, this, RELATIVE_STYLE_SLOT).unwrap_or(RelativeStyle::Long);
+        let numeric = crate::intl_number::hidden_option(self, this, RELATIVE_NUMERIC_SLOT).unwrap_or(RelativeNumeric::Always);
         let numbering_system = self
             .hidden_string(this, RELATIVE_NUMBERING_SYSTEM_SLOT)
             .unwrap_or_else(|| "latn".into());
@@ -154,37 +156,6 @@ impl Vm {
             numeric,
             numbering_system,
         })
-    }
-
-    /// The variant a relative time format slot stores, `default` when the slot is missing.
-    fn relative_slot<T: OptionEnum>(&self, this: Value, slot: &str, default: T) -> T {
-        self.hidden_string(this, slot)
-            .and_then(|text| T::from_spelling(&text))
-            .unwrap_or(default)
-    }
-
-    fn relative_parts_array(
-        &mut self,
-        p: &ResidualProgram,
-        parts: Vec<RelativeTimePart>,
-        unit: &str,
-    ) -> Result<Value, JsError> {
-        let values = parts
-            .into_iter()
-            .map(|part| {
-                let object = self.object();
-                let part_type = self.allocate_string(part.kind.into());
-                self.set_named(p, object, "type", part_type)?;
-                let part_value = self.allocate_string(part.value.into());
-                self.set_named(p, object, "value", part_value)?;
-                if part.unit {
-                    let part_unit = self.allocate_string(unit.into());
-                    self.set_named(p, object, "unit", part_unit)?;
-                }
-                Ok(object)
-            })
-            .collect::<Result<Vec<_>, JsError>>()?;
-        Ok(self.allocate_array_of(self.proto.array, &values))
     }
 
     pub(super) fn intl_relative_time_format_construct(

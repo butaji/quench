@@ -1,5 +1,6 @@
 //! `eosWeb`: `finished` over a web stream, settled by its closed promise.
 
+use crate::modules::node_errors_shared_vm::{ABORTED, AbortLayout, Cause, abort_error};
 use super::*;
 use crate::modules::js::captures;
 
@@ -58,7 +59,7 @@ pub(crate) fn web_deliver(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Outco
 pub(crate) fn web_abort(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Outcome {
     let [record, signal] = captures(c)?;
     put_bool(c, record, "aborted", true)?;
-    let error = errors::abort_error_for(c, signal)?;
+    let error = abort_error(c, ABORTED, AbortLayout::CauseFirst, Some(Cause::Reason(signal)), None)?;
     invoke(c, record, &[error], false)?;
     Ok(c.undefined())
 }

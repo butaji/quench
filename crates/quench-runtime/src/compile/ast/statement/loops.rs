@@ -3,10 +3,6 @@
 use super::*;
 
 impl FunctionCompiler<'_, '_> {
-    pub(super) fn while_statement(&mut self, item: &WhileStatement<'_>) {
-        self.while_statement_labeled(item, None);
-    }
-
     pub(super) fn while_statement_labeled(
         &mut self,
         item: &WhileStatement<'_>,
@@ -32,10 +28,6 @@ impl FunctionCompiler<'_, '_> {
         }
         self.patch_edges(&control.breaks, end);
         self.resolve_control_destinations(&control, end, Some(head));
-    }
-
-    pub(super) fn do_while_statement(&mut self, item: &DoWhileStatement<'_>) {
-        self.do_while_statement_labeled(item, None);
     }
 
     pub(super) fn do_while_statement_labeled(
@@ -64,10 +56,6 @@ impl FunctionCompiler<'_, '_> {
         }
         self.patch_edges(&control.breaks, end);
         self.resolve_control_destinations(&control, end, Some(condition));
-    }
-
-    pub(super) fn for_statement(&mut self, item: &ForStatement<'_>) {
-        self.for_statement_labeled(item, None);
     }
 
     pub(super) fn for_statement_labeled(&mut self, item: &ForStatement<'_>, label: Option<Atom>) {

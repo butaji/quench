@@ -367,31 +367,70 @@ enum BinaryForm {
     Apply(Eager),
 }
 
-// Comparison fusion belongs to the code buffer when the jump consumes a temporary.
-fn binary_form(op: BinOp) -> BinaryForm {
-    BinaryForm::Apply(Eager(match op {
-        BinOp::And => return BinaryForm::And,
-        BinOp::Or => return BinaryForm::Or,
-        BinOp::Add => BINARY_OP_EXACT_ADD,
-        BinOp::Sub => BINARY_OP_EXACT_SUB,
-        BinOp::Mul => BINARY_OP_EXACT_MUL,
-        BinOp::Div => BINARY_OP_FLOAT_DIV,
-        BinOp::IDiv => BINARY_OP_FLOOR_DIVIDE,
-        BinOp::Mod => BINARY_OP_FLOOR_REMAINDER,
-        BinOp::Pow => BINARY_OP_FLOAT_POW,
-        BinOp::Concat => BINARY_OP_CONCAT,
-        BinOp::Band => BINARY_OP_INT64_AND,
-        BinOp::Bor => BINARY_OP_INT64_OR,
-        BinOp::Bxor => BINARY_OP_INT64_XOR,
-        BinOp::Shl => BINARY_OP_INT64_SHL,
-        BinOp::Shr => BINARY_OP_INT64_SHR,
-        BinOp::Eq => BINARY_OP_VALUE_EQUAL,
-        BinOp::Ne => BINARY_OP_VALUE_NOT_EQUAL,
-        BinOp::Lt => binary_operator::LessThan,
-        BinOp::Le => binary_operator::LessEqualThan,
-        BinOp::Gt => binary_operator::GreaterThan,
-        BinOp::Ge => binary_operator::GreaterEqualThan,
-    }))
+// One operator list projects both the eager form and the comparison-only form.
+macro_rules! binary_forms {
+    (
+        first { $($op:ident => $code:expr,)* }
+        second { $($op2:ident => $code2:expr,)* }
+        comparisons { $($cmp:ident => $test:expr,)* }
+    ) => {
+        fn binary_form(op: BinOp) -> BinaryForm {
+            match op {
+                BinOp::And => BinaryForm::And,
+                BinOp::Or => BinaryForm::Or,
+                _ => BinaryForm::Apply(eager_form(op)),
+            }
+        }
+
+        fn eager_form(op: BinOp) -> Eager {
+            match op {
+                $(BinOp::$op => Eager($code),)*
+                _ => eager_form_second(op),
+            }
+        }
+
+        fn eager_form_second(op: BinOp) -> Eager {
+            match op {
+                $(BinOp::$op2 => Eager($code2),)*
+                _ => comparison_form(op),
+            }
+        }
+
+        fn comparison_form(op: BinOp) -> Eager {
+            match op {
+                $(BinOp::$cmp => Eager($test),)*
+                _ => unreachable!("only an eager operator or a comparison has an eager form"),
+            }
+        }
+    };
+}
+
+binary_forms! {
+    first {
+        Add => BINARY_OP_EXACT_ADD,
+        Sub => BINARY_OP_EXACT_SUB,
+        Mul => BINARY_OP_EXACT_MUL,
+        Div => BINARY_OP_FLOAT_DIV,
+        IDiv => BINARY_OP_FLOOR_DIVIDE,
+        Mod => BINARY_OP_FLOOR_REMAINDER,
+        Pow => BINARY_OP_FLOAT_POW,
+    }
+    second {
+        Concat => BINARY_OP_CONCAT,
+        Band => BINARY_OP_INT64_AND,
+        Bor => BINARY_OP_INT64_OR,
+        Bxor => BINARY_OP_INT64_XOR,
+        Shl => BINARY_OP_INT64_SHL,
+        Shr => BINARY_OP_INT64_SHR,
+    }
+    comparisons {
+        Eq => BINARY_OP_VALUE_EQUAL,
+        Ne => BINARY_OP_VALUE_NOT_EQUAL,
+        Lt => binary_operator::LessThan,
+        Le => binary_operator::LessEqualThan,
+        Gt => binary_operator::GreaterThan,
+        Ge => binary_operator::GreaterEqualThan,
+    }
 }
 
 /// Canonical and exact arithmetic agree on int32 inputs with an int32

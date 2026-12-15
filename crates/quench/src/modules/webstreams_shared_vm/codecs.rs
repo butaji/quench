@@ -2,15 +2,17 @@
 //! `CompressionStream`, `DecompressionStream` over the zlib streams
 //! (`lib/internal/webstreams/compression.js`).
 
-use std::ops::RangeInclusive;
+mod text;
 
-use super::transform::{controller_enqueue, create_transform, side};
+use super::transform::{create_transform, side};
 use super::{
-    Brand, ClassMember, Context, Done, Outcome, WebError, arg, attach, class_with, custom_inspect,
-    get, install, is_undefined, literal, put, record, slots, this_state, throw,
+    Brand, ClassMember, Context, Done, Outcome, arg, attach, class_with, custom_inspect,
+    get, install, is_undefined, literal, put, record, slots, this_state,
 };
 use crate::modules::host_members::{captured, current, function, members};
 use quench_runtime::{RootId, RootedError};
+
+use self::text::{decode, decode_flush, encode, encode_flush};
 
 members!(
     Member,
@@ -49,10 +51,6 @@ use field::*;
 
 /// The encoding `TextEncoderStream` produces.
 const UTF8: &str = "utf-8";
-/// U+FFFD REPLACEMENT CHARACTER, as a code unit and as UTF-8.
-const REPLACEMENT: u16 = 0xFFFD;
-const REPLACEMENT_UTF8: [u8; 3] = [0xEF, 0xBF, 0xBD];
-
 /// The formats `CompressionFormat` names, with the zlib factories compressing and
 /// decompressing each, and whether decompression rejects trailing garbage.
 const FORMATS: [(&str, &str, &str, bool); 4] = [
@@ -66,99 +64,6 @@ const FORMATS: [(&str, &str, &str, bool); 4] = [
         false,
     ),
 ];
-
-/// The UTF-16 lead (high) surrogate code units.
-const HIGH_SURROGATES: RangeInclusive<u16> = 0xD800..=0xDBFF;
-/// The UTF-16 trail (low) surrogate code units.
-const LOW_SURROGATES: RangeInclusive<u16> = 0xDC00..=0xDFFF;
-
-fn is_high_surrogate(unit: u16) -> bool {
-    HIGH_SURROGATES.contains(&unit)
-}
-
-fn is_low_surrogate(unit: u16) -> bool {
-    LOW_SURROGATES.contains(&unit)
-}
-
-/// The encoder transform's chunk steps: well-formed UTF-16 across chunk boundaries.
-fn encode(c: &mut Context<'_>, state: RootId, chunk: RootId, controller: RootId) -> Outcome {
-    let text = c.to_string_code_units(chunk)?;
-    let pending = get(c, state, PENDING)?;
-    let mut pending = c
-        .rooted_value(pending)
-        .and_then(|value| value.as_number())
-        .map(|unit| unit as u16);
-    let mut units = Vec::with_capacity(text.len() + 1);
-    for unit in text {
-        if let Some(high) = pending.take() {
-            if is_low_surrogate(unit) {
-                units.push(high);
-                units.push(unit);
-                continue;
-            }
-            units.push(REPLACEMENT);
-        }
-        if is_high_surrogate(unit) {
-            pending = Some(unit);
-        } else if is_low_surrogate(unit) {
-            units.push(REPLACEMENT);
-        } else {
-            units.push(unit);
-        }
-    }
-    let pending = match pending {
-        Some(unit) => c.number(f64::from(unit)),
-        None => c.undefined(),
-    };
-    put(c, state, PENDING, pending)?;
-    if !units.is_empty() {
-        let bytes = String::from_utf16_lossy(&units).into_bytes();
-        let value = c.uint8_array_from_rooted(bytes)?;
-        let controller = slots(c, controller)?;
-        controller_enqueue(c, controller, value)?;
-    }
-    Ok(c.undefined())
-}
-
-fn encode_flush(c: &mut Context<'_>, state: RootId, controller: RootId) -> Outcome {
-    let pending = get(c, state, PENDING)?;
-    if !is_undefined(c, pending) {
-        let value = c.uint8_array_rooted(&REPLACEMENT_UTF8)?;
-        let controller = slots(c, controller)?;
-        controller_enqueue(c, controller, value)?;
-    }
-    Ok(c.undefined())
-}
-
-fn decode(c: &mut Context<'_>, state: RootId, chunk: RootId, controller: RootId) -> Outcome {
-    if is_undefined(c, chunk) {
-        return Err(throw(c, WebError::ArgType("chunk", "string", chunk)));
-    }
-    let handle = get(c, state, HANDLE)?;
-    let decode = get(c, handle, "decode")?;
-    let options = literal(c, &[], &[])?;
-    let yes = c.boolean(true);
-    put(c, options, "stream", yes)?;
-    let value = c.call_rooted(decode, handle, &[chunk, options])?;
-    if c.truthy_rooted(value)? {
-        let controller = slots(c, controller)?;
-        controller_enqueue(c, controller, value)?;
-    }
-    Ok(c.undefined())
-}
-
-fn decode_flush(c: &mut Context<'_>, state: RootId, controller: RootId) -> Outcome {
-    let handle = get(c, state, HANDLE)?;
-    let decode = get(c, handle, "decode")?;
-    let value = c.call_rooted(decode, handle, &[])?;
-    let controller_state = slots(c, controller)?;
-    if c.truthy_rooted(value)? {
-        controller_enqueue(c, controller_state, value)?;
-    }
-    let terminate = get(c, controller, "terminate")?;
-    c.call_rooted(terminate, controller, &[])?;
-    Ok(c.undefined())
-}
 
 /// A transform stream whose transform and flush are the class's codec steps.
 fn codec_transform(c: &mut Context<'_>, state: RootId, transform: Member, flush: Member) -> Done {
@@ -444,17 +349,7 @@ fn inspect_data(c: &mut Context<'_>, brand: Brand, state: RootId) -> Outcome {
                 &[encoding, readable, writable],
             )
         }
-        Brand::TextDecoderStream => {
-            let handle = get(c, state, HANDLE)?;
-            let encoding = get(c, handle, "encoding")?;
-            let fatal = get(c, handle, "fatal")?;
-            let ignore_bom = get(c, handle, "ignoreBOM")?;
-            literal(
-                c,
-                &["encoding", "fatal", "ignoreBOM", READABLE, WRITABLE],
-                &[encoding, fatal, ignore_bom, readable, writable],
-            )
-        }
+        Brand::TextDecoderStream => text_decoder_fields(c, state, readable, writable),
         Brand::ReadableStream
         | Brand::DefaultReader
         | Brand::ByobReader
@@ -471,6 +366,24 @@ fn inspect_data(c: &mut Context<'_>, brand: Brand, state: RootId) -> Outcome {
         | Brand::CompressionStream
         | Brand::DecompressionStream => literal(c, &[READABLE, WRITABLE], &[readable, writable]),
     }
+}
+
+/// A `TextDecoderStream` also shows the options of its decoder handle.
+fn text_decoder_fields(
+    c: &mut Context<'_>,
+    state: RootId,
+    readable: RootId,
+    writable: RootId,
+) -> Outcome {
+    let handle = get(c, state, HANDLE)?;
+    let encoding = get(c, handle, "encoding")?;
+    let fatal = get(c, handle, "fatal")?;
+    let ignore_bom = get(c, handle, "ignoreBOM")?;
+    literal(
+        c,
+        &["encoding", "fatal", "ignoreBOM", READABLE, WRITABLE],
+        &[encoding, fatal, ignore_bom, readable, writable],
+    )
 }
 
 fn transform_step(c: &mut Context<'_>, args: &[RootId], member: Member) -> Outcome {

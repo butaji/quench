@@ -3,21 +3,21 @@
 //! `finished` callbacks of the Node stream.
 use super::*;
 
-pub(super) fn member(c: &mut Context<'_>, member: Member, args: &[RootId]) -> Outcome {
+pub(super) fn member(c: &mut Context<'_>, member: Source, args: &[RootId]) -> Outcome {
     match member {
-        Member::SourceStart | Member::SinkStart => {
+        Source::SourceStart | Source::SinkStart => {
             let [state] = captured(c)?;
             let controller = arg(c, args, 0);
             put(c, state, CONTROLLER, controller)?;
             Ok(c.undefined())
         }
-        Member::SourcePull => {
+        Source::SourcePull => {
             let [state] = captured(c)?;
             let node = get(c, state, NODE)?;
             call(c, node, "resume", &[])?;
             Ok(c.undefined())
         }
-        Member::SourceCancel => {
+        Source::SourceCancel => {
             let [state] = captured(c)?;
             put_flag(c, state, CANCELED, true)?;
             let node = get(c, state, NODE)?;
@@ -25,52 +25,12 @@ pub(super) fn member(c: &mut Context<'_>, member: Member, args: &[RootId]) -> Ou
             destroyer(c, node, reason)?;
             Ok(c.undefined())
         }
-        Member::SourceData => {
+        Source::SourceData => {
             let [state] = captured(c)?;
             let chunk = arg(c, args, 0);
             source_data(c, state, chunk)
         }
-        Member::ReadableToWeb
-        | Member::ReadableFromWeb
-        | Member::WritableToWeb
-        | Member::WritableFromWeb
-        | Member::DuplexToWeb
-        | Member::DuplexFromWeb
-        | Member::SourceFinished
-        | Member::SinkWrite
-        | Member::SinkAbort
-        | Member::SinkClose
-        | Member::SinkDrain
-        | Member::SinkFinished
-        | Member::SinkBackpressureFulfilled
-        | Member::SinkBackpressureRejected
-        | Member::NodeRead
-        | Member::NodeReadResult
-        | Member::NodeReadFailed
-        | Member::NodeReaderClosed
-        | Member::NodeReaderFailed
-        | Member::NodeWrite
-        | Member::NodeWritev
-        | Member::NodeFinal
-        | Member::NodeWriteReady
-        | Member::NodeWritevReady
-        | Member::NodeWriteDone
-        | Member::NodeWritevDone
-        | Member::NodeWriterClosed
-        | Member::NodeWriterFailed
-        | Member::NodeDestroy
-        | Member::NodeDestroyDone
-        | Member::NodeDestroyLater
-        | Member::NodeThrowLater
-        | Member::Ignore
-        | Member::PumpResult
-        | Member::PumpSyncValue
-        | Member::PumpReady
-        | Member::PumpDrained
-        | Member::PumpClosed
-        | Member::PumpFailed
-        | Member::PumpAborted
-        | Member::PumpAbortFailed => {
+        Source::SourceFinished => {
             let [state] = captured(c)?;
             let error = arg(c, args, 0);
             source_finished(c, state, error)

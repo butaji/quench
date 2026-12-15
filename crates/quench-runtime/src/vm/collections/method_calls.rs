@@ -4,6 +4,7 @@ use super::*;
 use crate::vm::native_family::native_family;
 
 mod iterator_natives;
+mod map_natives;
 mod set_natives;
 mod weak_natives;
 
@@ -126,6 +127,81 @@ native_family! {
     }
 }
 
+/// The lazy Iterator.prototype helpers: `map`, `filter`, `take`, `drop` and `flatMap`.
+macro_rules! iterator_lazy_natives {
+    () => {
+        IteratorNative::IteratorMap | IteratorNative::IteratorFilter | IteratorNative::IteratorTake |
+        IteratorNative::IteratorDrop | IteratorNative::IteratorFlatMap
+    };
+}
+
+/// The eager Iterator.prototype consumers: `reduce`, `toArray`, `forEach`, `every`, `find` and `some`.
+macro_rules! iterator_terminal_natives {
+    () => {
+        IteratorNative::IteratorReduce | IteratorNative::IteratorToArray |
+        IteratorNative::IteratorForEach | IteratorNative::IteratorEvery |
+        IteratorNative::IteratorFind | IteratorNative::IteratorSome
+    };
+}
+
+/// The Iterator statics: `concat`, `zip` and `zipKeyed`.
+macro_rules! iterator_static_natives {
+    () => {
+        IteratorNative::IteratorConcat | IteratorNative::IteratorZip |
+        IteratorNative::IteratorZipKeyed
+    };
+}
+
+/// The iterator and iterator-helper natives the protocol and helper methods of an iterator run.
+macro_rules! iterator_protocol_natives {
+    () => {
+        IteratorNative::IteratorNext | IteratorNative::StringIteratorNext |
+        IteratorNative::RegExpStringIteratorNext | IteratorNative::IteratorProtocolNext |
+        IteratorNative::IteratorProtocolReturn | IteratorNative::IteratorFrom |
+        IteratorNative::IteratorDispose | IteratorNative::IteratorHelperNext |
+        IteratorNative::IteratorHelperReturn
+    };
+}
+
+/// The Iterator.prototype accessors, and `ArrayIterator`'s next.
+macro_rules! iterator_accessor_natives {
+    () => {
+        IteratorNative::IteratorPrototypeConstructorGetter |
+        IteratorNative::IteratorPrototypeToStringTagGetter |
+        IteratorNative::IteratorPrototypeConstructorSetter |
+        IteratorNative::IteratorPrototypeToStringTagSetter | IteratorNative::ArrayIteratorNext
+    };
+}
+
+/// The generator and async generator natives, and the iterator completions that return or throw
+/// through them.
+macro_rules! iterator_generator_natives {
+    () => {
+        IteratorNative::IteratorClose | IteratorNative::IteratorSelf |
+        IteratorNative::AsyncIteratorSelf | IteratorNative::IteratorReturn |
+        IteratorNative::IteratorThrow | IteratorNative::GeneratorNext |
+        IteratorNative::GeneratorReturn | IteratorNative::GeneratorThrow |
+        IteratorNative::AsyncGeneratorNext | IteratorNative::AsyncGeneratorReturn |
+        IteratorNative::AsyncGeneratorThrow
+    };
+}
+
+/// Every other iterator, iterator-helper, generator and async generator native: none of the
+/// lazy, terminal or static handlers takes it.
+macro_rules! iterator_plain_natives {
+    () => {
+        $crate::vm::collections::method_calls::iterator_protocol_natives!()
+            | $crate::vm::collections::method_calls::iterator_accessor_natives!()
+            | $crate::vm::collections::method_calls::iterator_generator_natives!()
+    };
+}
+
+pub(crate) use {
+    iterator_accessor_natives, iterator_generator_natives, iterator_lazy_natives,
+    iterator_plain_natives, iterator_protocol_natives, iterator_static_natives,
+    iterator_terminal_natives,
+};
+
 /// A collection native, sorted once at the dispatch edge into the family that runs it.
 #[derive(Clone, Copy)]
 enum CollectionCall {
@@ -162,6 +238,11 @@ impl LookupNative {
 }
 
 impl Vm {
+    /// Whether `native` is a collection native: a member of one of the families above.
+    pub(in crate::vm) fn is_collection_native(native: Native) -> bool {
+        CollectionCall::of(native).is_some()
+    }
+
     #[quench_macros::test_visible]
     pub(in crate::vm) fn call_collection_native(
         &mut self,
@@ -261,152 +342,6 @@ impl Vm {
             MapNative::GetOrInsert => self.map_get_or_insert(p, this, args),
             MapNative::GetOrInsertComputed => self.map_get_or_insert_computed(p, this, args),
         }
-    }
-
-    fn map_delete(
-        &mut self,
-        p: &ResidualProgram,
-        this: Value,
-        args: &[Value],
-    ) -> Result<Value, JsError> {
-        self.require_brand(p, this, Brand::Map, "Map method")?;
-        let key = args.first().copied().unwrap_or(Value::UNDEFINED);
-        let Some(index) = self.map_entry_index(this, key) else {
-            return Ok(Value::FALSE);
-        };
-        let removed = self
-            .heap
-            .with_map_entries_mut(this, |entries| entries.remove(index));
-        let Some(removed) = removed else {
-            return Err(self.incompatible_receiver(p, "Map method"));
-        };
-        if let Some(compaction) = removed {
-            self.heap
-                .move_collection_iterators(this, |slot| compaction.new_slot(slot));
-        }
-        Ok(Value::TRUE)
-    }
-
-    fn map_clear(&mut self, p: &ResidualProgram, this: Value) -> Result<Value, JsError> {
-        self.require_brand(p, this, Brand::Map, "Map method")?;
-        self.heap
-            .with_map_entries_mut(this, |entries| entries.clear())
-            .ok_or_else(|| self.incompatible_receiver(p, "Map method"))?;
-        self.heap.move_collection_iterators(this, |_| 0);
-        Ok(Value::UNDEFINED)
-    }
-
-    /// The iterator of a Map's keys, values or entries, after the brand check.
-    fn map_iterator(
-        &mut self,
-        p: &ResidualProgram,
-        this: Value,
-        kind: IteratorKind,
-    ) -> Result<Value, JsError> {
-        self.require_brand(p, this, Brand::Map, "Map method")?;
-        self.collection_iterator(this, kind)
-    }
-
-    fn map_for_each(
-        &mut self,
-        p: &ResidualProgram,
-        this: Value,
-        args: &[Value],
-    ) -> Result<Value, JsError> {
-        self.require_brand(p, this, Brand::Map, "Map method")?;
-        let callback = args.first().copied().unwrap_or(Value::UNDEFINED);
-        if !self.is_function(callback) {
-            return Err(self.type_error(p, "Map.prototype.forEach callback is not callable".into()));
-        }
-        let this_arg = args.get(1).copied().unwrap_or(Value::UNDEFINED);
-        self.with_prepared_callback(callback, this_arg, |vm, prepared| {
-            vm.walk_collection(this, |vm, key, value| {
-                let value = value.unwrap_or(Value::UNDEFINED);
-                vm.call_prepared(p, prepared, &[value, key, this])?;
-                Ok(true)
-            })
-        })?;
-        Ok(Value::UNDEFINED)
-    }
-
-    /// `Map.prototype.getOrInsert`: the value of `key`, inserting `args[1]` when it is absent.
-    fn map_get_or_insert(
-        &mut self,
-        p: &ResidualProgram,
-        this: Value,
-        args: &[Value],
-    ) -> Result<Value, JsError> {
-        self.require_brand(p, this, Brand::Map, "Map method")?;
-        let key = args.first().copied().unwrap_or(Value::UNDEFINED);
-        let key_hash = self.same_value_zero_hash(key);
-        if let Some(found) = self.map_value_of(this, key, key_hash) {
-            return Ok(found);
-        }
-        // Nothing ran since the miss above, so the key is still absent and this inserts
-        // without probing again.
-        let value = args.get(1).copied().unwrap_or(Value::UNDEFINED);
-        self.push_map_entry(this, key, key_hash, value);
-        Ok(value)
-    }
-
-    /// `Map.prototype.getOrInsertComputed`: the value of `key`, or the result of `args[1]` on
-    /// `key` inserted when it is absent.
-    fn map_get_or_insert_computed(
-        &mut self,
-        p: &ResidualProgram,
-        this: Value,
-        args: &[Value],
-    ) -> Result<Value, JsError> {
-        self.require_brand(p, this, Brand::Map, "Map method")?;
-        let key = args.first().copied().unwrap_or(Value::UNDEFINED);
-        let callback = args.get(1).copied().unwrap_or(Value::UNDEFINED);
-        if !self.is_function(callback) {
-            return Err(self.type_error(
-                p,
-                "Map.prototype.getOrInsertComputed callback is not callable".into(),
-            ));
-        }
-        let key_hash = self.same_value_zero_hash(key);
-        if let Some(found) = self.map_value_of(this, key, key_hash) {
-            return Ok(found);
-        }
-        let canonical_key = canonicalize_keyed_collection_key(key);
-        let computed = self.call_value(p, callback, Value::UNDEFINED, &[canonical_key])?;
-        // The callback may have inserted the key: only then is the miss stale.
-        if !self.overwrite_present_map_value(this, key, key_hash, computed) {
-            self.push_map_entry(this, key, key_hash, computed);
-        }
-        Ok(computed)
-    }
-
-    /// The value of the entry `key` of the Map `this`, whose hash of `key` is `key_hash`.
-    fn map_value_of(&self, this: Value, key: Value, key_hash: u64) -> Option<Value> {
-        let index = self.map_entry_index_hashed(this, key, key_hash)?;
-        self.heap
-            .map_entries(this)
-            .map(|entries| entries.value_at(index))
-    }
-
-    /// Overwrites the value of `key` when the key is present now, returning whether it was.
-    fn overwrite_present_map_value(
-        &mut self,
-        this: Value,
-        key: Value,
-        key_hash: u64,
-        value: Value,
-    ) -> bool {
-        let Some(index) = self.map_entry_index_hashed(this, key, key_hash) else {
-            return false;
-        };
-        self.heap
-            .with_map_entries_mut(this, |entries| entries.set_value(index, value));
-        true
-    }
-
-    /// Appends the entry `key` → `value` to the Map `this`, whose hash of `key` is `key_hash`.
-    fn push_map_entry(&mut self, this: Value, key: Value, key_hash: u64, value: Value) {
-        self.heap
-            .with_map_entries_mut(this, |entries| entries.push((key, value), key_hash));
     }
 
     /// Visits a Map's or Set's live entries in order, as `forEach` does: entries added during

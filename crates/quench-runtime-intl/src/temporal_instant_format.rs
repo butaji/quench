@@ -3,12 +3,10 @@ use crate::intl_prelude::*;
 use crate::option_read::{
     get_option, read_fractional_second_digits, read_option, read_string_option,
 };
-use crate::temporal_instant_difference::NANOSECONDS_PER_HOUR;
-use crate::temporal_instant_difference::NANOSECONDS_PER_MICROSECOND;
-use crate::temporal_instant_difference::NANOSECONDS_PER_MINUTE;
-use quench_runtime::units::NANOSECONDS_PER_DAY;
-use quench_runtime::units::NANOSECONDS_PER_MILLISECOND;
-use quench_runtime::units::NANOSECONDS_PER_SECOND;
+use quench_runtime::units::{
+    NANOSECONDS_PER_DAY, NANOSECONDS_PER_HOUR, NANOSECONDS_PER_MICROSECOND,
+    NANOSECONDS_PER_MILLISECOND, NANOSECONDS_PER_MINUTE, NANOSECONDS_PER_SECOND,
+};
 use quench_temporal::{RoundingMode, StringUnit};
 const SUBSECOND_COMPONENTS_PER_UNIT: u32 = 1_000;
 pub(crate) const MAX_FRACTIONAL_SECOND_DIGITS: usize = 9;

@@ -171,13 +171,6 @@ impl Vm {
         self.heap.iterator_mut(value)
     }
 
-    /// The cell of `value`, for a library layer (Intl, Temporal) that updates a cell kind it defines
-    /// (`Heap::get_mut`). The tiers write through the named mutations above instead.
-    #[inline(always)]
-    pub fn library_cell_mut(&mut self, value: Value) -> Option<&mut Cell> {
-        self.heap.get_mut(value)
-    }
-
     /// A new string of `units` (`Heap::alloc_unit_run`).
     #[inline(always)]
     pub fn allocate_unit_run(&mut self, units: crate::vm::wtf16::Units<'_>) -> Value {
@@ -289,27 +282,6 @@ impl Vm {
         &mut crate::heap::ElementArena,
     ) {
         self.heap.arenas_mut()
-    }
-
-    /// The constants of the array literal `start..start + count` of program `id`, as a new handle
-    /// on the element arena (`Vm::const_array_elements`).
-    pub fn program_const_array(
-        &mut self,
-        id: crate::vm::program_store::ProgramId,
-        start: usize,
-        count: usize,
-    ) -> Option<crate::heap::ArrayElements> {
-        self.const_array_elements(id, start, count)
-    }
-
-    /// A new array of record `prototype` holding `elements` (`Heap::alloc_fresh_array`).
-    #[inline(always)]
-    pub fn allocate_fresh_array(
-        &mut self,
-        prototype: Value,
-        elements: crate::heap::ArrayElements,
-    ) -> Value {
-        self.heap.alloc_fresh_array(prototype, elements)
     }
 
     /// Slot `slot` of `environment`, for a store (`Heap::environment_slot_mut`).
