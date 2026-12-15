@@ -1,6 +1,6 @@
 //! Actual X509 data supplies TLS peer-certificate projections.
-use crate::modules::host_members::{define_data, define_value};
 use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::host_members::{define_data, define_value};
 use openssl::x509::{X509NameEntryRef, X509NameRef, X509Ref};
 use quench_runtime::{NativeContext, RootId, RootedError};
 /// The key of one name entry: its short name, or its OID text when unnamed.
@@ -325,7 +325,12 @@ pub(crate) fn legacy(
         openssl_sys::X509_get_extension_flags(cert.as_ptr()) & openssl_sys::EXFLAG_CA != 0
     };
     let value = context.boolean(ca);
-    define_data(context, object, &[(Key::Name("ca"), value)], Attrs::ENUMERABLE)?;
+    define_data(
+        context,
+        object,
+        &[(Key::Name("ca"), value)],
+        Attrs::ENUMERABLE,
+    )?;
     public_key_properties(context, object, cert)?;
     validity_properties(context, object, cert)?;
     fingerprint_properties(context, object, cert)?;
@@ -342,7 +347,12 @@ fn name_properties(
     let subject = name_object(context, cert.subject_name())?;
     define_value(context, object, "subject", subject, Attrs::ENUMERABLE)?;
     let issuer = name_object(context, cert.issuer_name())?;
-    define_data(context, object, &[(Key::Name("issuer"), issuer)], Attrs::ENUMERABLE)
+    define_data(
+        context,
+        object,
+        &[(Key::Name("issuer"), issuer)],
+        Attrs::ENUMERABLE,
+    )
 }
 
 /// `modulus`, `bits`, `exponent` and `pubkey` of an RSA public key.
@@ -360,10 +370,10 @@ fn public_key_properties(
     Ok(())
 }
 
-fn rsa_properties(
+/// `modulus` (hex) and `bits`: the RSA modulus and its bit length.
+fn modulus_properties(
     context: &mut NativeContext<'_>,
     object: RootId,
-    key: &openssl::pkey::PKeyRef<openssl::pkey::Public>,
     rsa: &openssl::rsa::Rsa<openssl::pkey::Public>,
 ) -> Result<(), RootedError> {
     let modulus = rsa
@@ -371,20 +381,49 @@ fn rsa_properties(
         .to_hex_str()
         .map_err(|error| crate::modules::crypto_error_shared_vm::decorated(context, error))?;
     let value = context.string_rooted(&modulus);
-    define_data(context, object, &[(Key::Name("modulus"), value)], Attrs::ENUMERABLE)?;
+    define_data(
+        context,
+        object,
+        &[(Key::Name("modulus"), value)],
+        Attrs::ENUMERABLE,
+    )?;
     let value = context.number(f64::from(rsa.n().num_bits()));
-    define_data(context, object, &[(Key::Name("bits"), value)], Attrs::ENUMERABLE)?;
+    define_data(
+        context,
+        object,
+        &[(Key::Name("bits"), value)],
+        Attrs::ENUMERABLE,
+    )
+}
+
+fn rsa_properties(
+    context: &mut NativeContext<'_>,
+    object: RootId,
+    key: &openssl::pkey::PKeyRef<openssl::pkey::Public>,
+    rsa: &openssl::rsa::Rsa<openssl::pkey::Public>,
+) -> Result<(), RootedError> {
+    modulus_properties(context, object, rsa)?;
     let exponent = rsa
         .e()
         .to_hex_str()
         .map_err(|error| crate::modules::crypto_error_shared_vm::decorated(context, error))?;
     let value = context.string_rooted(&format!("0x{}", exponent.trim_start_matches('0')));
-    define_data(context, object, &[(Key::Name("exponent"), value)], Attrs::ENUMERABLE)?;
+    define_data(
+        context,
+        object,
+        &[(Key::Name("exponent"), value)],
+        Attrs::ENUMERABLE,
+    )?;
     let bytes = key
         .public_key_to_der()
         .map_err(|error| crate::modules::crypto_error_shared_vm::decorated(context, error))?;
     let value = crate::modules::buffer_shared_vm::from_bytes(context, &bytes)?;
-    define_data(context, object, &[(Key::Name("pubkey"), value)], Attrs::ENUMERABLE)
+    define_data(
+        context,
+        object,
+        &[(Key::Name("pubkey"), value)],
+        Attrs::ENUMERABLE,
+    )
 }
 
 /// `valid_from` and `valid_to`.
@@ -440,10 +479,20 @@ fn serial_and_der_properties(
         .and_then(|value| value.to_hex_str())
         .map_err(|error| crate::modules::crypto_error_shared_vm::decorated(context, error))?;
     let value = context.string_rooted(&serial);
-    define_data(context, object, &[(Key::Name("serialNumber"), value)], Attrs::ENUMERABLE)?;
+    define_data(
+        context,
+        object,
+        &[(Key::Name("serialNumber"), value)],
+        Attrs::ENUMERABLE,
+    )?;
     let bytes = cert
         .to_der()
         .map_err(|error| crate::modules::crypto_error_shared_vm::decorated(context, error))?;
     let value = crate::modules::buffer_shared_vm::from_bytes(context, &bytes)?;
-    define_data(context, object, &[(Key::Name("raw"), value)], Attrs::ENUMERABLE)
+    define_data(
+        context,
+        object,
+        &[(Key::Name("raw"), value)],
+        Attrs::ENUMERABLE,
+    )
 }

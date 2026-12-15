@@ -299,30 +299,41 @@ fn module_member(
         return stream_accessor(c, module, name, index);
     }
     match name {
-        "constants" => {
-            let constants = fs_constants(c)?;
-            let key = c.string_rooted(name);
-            define_data(
-                c,
-                module,
-                &[(Key::Rooted(key), constants)],
-                Attrs::of(&[Attr::Enumerable]),
-            )
-        }
-        "promises" => {
-            let getter = c.host_function_named_with_data(
-                operation!("fsPromisesGet"),
-                "get promises",
-                promises,
-            )?;
-            classes::accessor(c, module, name, getter, None)
-        }
+        "constants" => define_constants_member(c, module, name),
+        "promises" => define_promises_member(c, module, name, promises),
         _ => {
             let value = builtin_member(c, name)?;
             let key = c.string_rooted(name);
             define_data(c, module, &[(Key::Rooted(key), value)], Attrs::ENUMERABLE)
         }
     }
+}
+
+/// Defines `fs.constants`: the object of the file system's constants, enumerable.
+fn define_constants_member(c: &mut Context<'_>, module: RootId, name: &str) -> Result<(), RootedError> {
+    let constants = fs_constants(c)?;
+    let key = c.string_rooted(name);
+    define_data(
+        c,
+        module,
+        &[(Key::Rooted(key), constants)],
+        Attrs::of(&[Attr::Enumerable]),
+    )
+}
+
+/// Defines `fs.promises` as an accessor whose getter is the promises object `promises` names.
+fn define_promises_member(
+    c: &mut Context<'_>,
+    module: RootId,
+    name: &str,
+    promises: RootId,
+) -> Result<(), RootedError> {
+    let getter = c.host_function_named_with_data(
+        operation!("fsPromisesGet"),
+        "get promises",
+        promises,
+    )?;
+    classes::accessor(c, module, name, getter, None)
 }
 
 /// Defines the enumerable data member `name` on `module`.

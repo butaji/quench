@@ -105,20 +105,7 @@ fn direct_array_records_trace_values_and_release_shared_backing() {
     let second = heap.alloc_new_array(plain_object(), second_handle);
     shared.release(&mut heap.element_arena);
 
-    assert!(first.direct_array_index().is_some());
-    assert_eq!(object.direct_object_index(), Some(0));
-    assert_eq!(first.direct_array_index(), Some(0));
-    assert_ne!(object, first);
-    assert!(heap.array(object).is_none());
-    assert!(heap.object(object).is_some());
-    assert!(heap.object(first).is_some());
-    assert!(heap.get(first).is_none());
-    assert_eq!(
-        heap.array_elements(first)
-            .unwrap()
-            .owner_count(&heap.element_arena),
-        2
-    );
+    assert_shared_backing_held(&heap, object, first);
     let first_root = heap.root(first);
     set_element(&mut heap, first, 1, second_child);
     assert_eq!(heap.collect([]), Vec::new());
@@ -134,6 +121,24 @@ fn direct_array_records_trace_values_and_release_shared_backing() {
     assert!(!heap.is_live(first));
     assert!(!heap.is_live(first_child));
     assert!(!heap.is_live(second_child));
+}
+
+/// Both arrays are direct records over one shared backing, which the two of them keep alive.
+fn assert_shared_backing_held(heap: &Heap, object: Value, first: Value) {
+    assert!(first.direct_array_index().is_some());
+    assert_eq!(object.direct_object_index(), Some(0));
+    assert_eq!(first.direct_array_index(), Some(0));
+    assert_ne!(object, first);
+    assert!(heap.array(object).is_none());
+    assert!(heap.object(object).is_some());
+    assert!(heap.object(first).is_some());
+    assert!(heap.get(first).is_none());
+    assert_eq!(
+        heap.array_elements(first)
+            .unwrap()
+            .owner_count(&heap.element_arena),
+        2
+    );
 }
 
 #[test]

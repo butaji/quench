@@ -94,9 +94,7 @@ impl StoppedRecordSweep<'_> {
         let mut dead = Vec::new();
         let dispose = |_record_id: RecordId, object: &Object| {
             object.release_values(self.properties, self.extras);
-            if let Some(id) = object.extras_id() {
-                dead.push(id);
-            }
+            dead.extend(object.extras_id());
             false
         };
         let counts = self.object_records.sweep_disposing(

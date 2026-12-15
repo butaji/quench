@@ -93,29 +93,33 @@ pub(crate) fn ascii_plan(
     if matches().next().is_none() {
         return Some(ReplacePlan::Unchanged);
     }
-    // With fixed output size, the fill counts the matches without a scan. An empty needle has
-    // one match per boundary, including the end of the input.
-    if !replace_all || needle.len() == with.len() || needle.is_empty() {
-        let count = if replace_all && needle.is_empty() {
-            text.len() + 1
-        } else {
-            1
-        };
-        let length = replaced_length(text.len(), repeat_n(0..needle.len(), count), with.len())?;
-        return Some(ReplacePlan::Derived(replaced_ascii(
-            text,
-            with,
-            matches(),
-            length,
-        )));
-    }
-    let length = replaced_length(text.len(), matches(), with.len())?;
+    let length = if !replace_all || needle.len() == with.len() || needle.is_empty() {
+        fixed_size_length(text.len(), needle.len(), with.len(), replace_all)?
+    } else {
+        replaced_length(text.len(), matches(), with.len())?
+    };
     Some(ReplacePlan::Derived(replaced_ascii(
         text,
         with,
         matches(),
         length,
     )))
+}
+
+/// The length of a replace whose output size is fixed, so its matches are counted, not scanned. An empty
+/// needle with `replace_all` has one match per boundary, including the end of the input.
+fn fixed_size_length(
+    input_len: usize,
+    needle_len: usize,
+    with_len: usize,
+    replace_all: bool,
+) -> Option<usize> {
+    let count = if replace_all && needle_len == 0 {
+        input_len + 1
+    } else {
+        1
+    };
+    replaced_length(input_len, repeat_n(0..needle_len, count), with_len)
 }
 
 /// The length of the string a replace makes of an input of `input` units, where each of `ranges`

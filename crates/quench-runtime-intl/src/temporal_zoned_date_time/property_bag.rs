@@ -43,27 +43,7 @@ impl Vm {
         fields: &BagFields,
         options: &ZonedDateTimeOptions,
     ) -> Result<ZonedDateTimeRecord, JsError> {
-        let day = fields
-            .int(BagField::Day)
-            .ok_or_else(|| self.type_error(p, "Missing ZonedDateTime field".into()))?;
-        let year = self.resolve_calendar_year(
-            p,
-            calendar,
-            fields.int(BagField::Year),
-            fields.text(BagField::Era),
-            fields.int(BagField::EraYear),
-        )?;
-        let date = self.resolve_bag_date(
-            p,
-            BagDate {
-                calendar,
-                year,
-                month: fields.int(BagField::Month),
-                month_code: fields.code(BagField::MonthCode),
-                day,
-                overflow: options.overflow,
-            },
-        )?;
+        let date = self.zoned_bag_date(p, calendar, fields, options)?;
         let time = fields.time().map(|field| field.unwrap_or(0) as u32);
         let offset = fields.text(BagField::Offset).map(str::to_owned);
         let Some(timezone) = fields.text(BagField::TimeZone).map(str::to_owned) else {
@@ -76,6 +56,37 @@ impl Vm {
             time_zone: timezone,
             calendar,
         })
+    }
+
+    /// The calendar date a property bag's day, year and month fields resolve to.
+    fn zoned_bag_date(
+        &mut self,
+        p: &ResidualProgram,
+        calendar: CalendarId,
+        fields: &BagFields,
+        options: &ZonedDateTimeOptions,
+    ) -> Result<crate::temporal_date::IsoDate, JsError> {
+        let day = fields
+            .int(BagField::Day)
+            .ok_or_else(|| self.type_error(p, "Missing ZonedDateTime field".into()))?;
+        let year = self.resolve_calendar_year(
+            p,
+            calendar,
+            fields.int(BagField::Year),
+            fields.text(BagField::Era),
+            fields.int(BagField::EraYear),
+        )?;
+        self.resolve_bag_date(
+            p,
+            BagDate {
+                calendar,
+                year,
+                month: fields.int(BagField::Month),
+                month_code: fields.code(BagField::MonthCode),
+                day,
+                overflow: options.overflow,
+            },
+        )
     }
 
     /// The ISO date of a property bag's calendar fields, checked against the calendar's month

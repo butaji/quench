@@ -11,15 +11,7 @@ crate::modules::js::memo_binding!(Context, "\0binding:messaging", build);
 
 fn build(context: &mut Context<'_>) -> Result<RootId, RootedError> {
     let binding = context.object_rooted()?;
-    // Node's per-context messaging binding re-exports the DOM exception
-    // constructors used by internal consumers such as Web Crypto's
-    // getRandomValues() quota check.
-    let global = context.global_root()?;
-    for name in ["DOMException", "QuotaExceededError"] {
-        let key = context.string_rooted(name);
-        let constructor = context.get_property_rooted(global, key)?;
-        define_data(context, binding, &[(Key::Rooted(key), constructor)], Attrs::ENUMERABLE)?;
-    }
+    export_dom_constructors(context, binding)?;
     functions(
         context,
         binding,
@@ -51,6 +43,19 @@ fn build(context: &mut Context<'_>) -> Result<RootId, RootedError> {
         Attrs::ENUMERABLE,
     )?;
     Ok(binding)
+}
+
+/// Node's per-context messaging binding re-exports the DOM exception
+/// constructors used by internal consumers such as Web Crypto's
+/// getRandomValues() quota check.
+fn export_dom_constructors(context: &mut Context<'_>, binding: RootId) -> Result<(), RootedError> {
+    let global = context.global_root()?;
+    for name in ["DOMException", "QuotaExceededError"] {
+        let key = context.string_rooted(name);
+        let constructor = context.get_property_rooted(global, key)?;
+        define_data(context, binding, &[(Key::Rooted(key), constructor)], Attrs::ENUMERABLE)?;
+    }
+    Ok(())
 }
 
 pub(crate) fn set_deserializer(

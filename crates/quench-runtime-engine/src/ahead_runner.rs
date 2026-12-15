@@ -4,6 +4,8 @@
 
 #[cfg(not(feature = "lane"))]
 use crate::dispatch_fast::lane_roots::{LaneRoot, LaneStart};
+#[cfg(not(feature = "lane"))]
+use crate::dispatch_fast::LaneFloor;
 use crate::engine_prelude::*;
 #[cfg(not(feature = "lane"))]
 use crate::ext_traits::*;
@@ -179,13 +181,31 @@ impl Vm {
         let start = frame_start(
             self, code, program, *frame, view, pending, executing, inline_calls, entered.cell,
         );
+        // SAFETY: the view outlives the run, as the caller's contract requires.
+        let (pc, next) = unsafe { self.drive_first_body(start, entered, view, function) };
+        *frame = next;
+        pc
+    }
+
+    /// Drives the entry frame's first body from `start`: the record it leaves at, and the frame it ends in.
+    ///
+    /// # Safety
+    /// The view outlives the run.
+    unsafe fn drive_first_body(
+        &mut self,
+        start: LaneStart<'_>,
+        entered: LaneFloor,
+        view: &LaneView,
+        function: u32,
+    ) -> (usize, usize) {
         let conditions = start.conditions;
         let mut context = self.context_for_start(start);
         let ip = self.drive_lane(&mut context, entered, conditions, |cx| {
             enter_first_body(cx, view, function)
         });
-        *frame = context.frame();
-        unsafe { ip.offset_from(context.base) as usize }
+        // SAFETY: `ip` is a record of the context's own body, and the context's base precedes it.
+        let pc = unsafe { ip.offset_from(context.base) as usize };
+        (pc, context.frame())
     }
 }
 

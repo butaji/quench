@@ -91,6 +91,19 @@ impl Vm {
         if let Some(attributes) = self.property_accessor(object, atom) {
             return self.write_accessor::<S>(p, object, atom, value, site, attributes);
         }
+        self.refuse_data_write::<S>(p, object, atom, own)
+    }
+
+    /// The data-property refusals of `set_accessor_or_refusal`: a read-only own property, an
+    /// inherited property the chain blocks, and a new property of a non-extensible object. `false`
+    /// where none applies and the ordinary store settles the write.
+    fn refuse_data_write<S: Strictness>(
+        &mut self,
+        p: &ResidualProgram,
+        object: Value,
+        atom: Atom,
+        own: bool,
+    ) -> Result<bool, JsError> {
         if own
             && self
                 .property_attributes(object, PropertyKey::string(atom))

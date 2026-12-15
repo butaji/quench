@@ -14,6 +14,8 @@ pub enum LoadCell {
     F64,
 }
 
+use super::super::machine::Lane;
+
 /// Width of a staged memory store.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StoreCell {
@@ -43,15 +45,26 @@ impl LoadCell {
 }
 
 impl StoreCell {
+    /// The trace name and the machine lane this store writes: one row per width, so the name and the lane
+    /// are read from the same case.
+    const fn row(self) -> (&'static str, Lane) {
+        match self {
+            StoreCell::U8 => ("store_u8", Lane::I8),
+            StoreCell::U16 => ("store_u16", Lane::I16),
+            StoreCell::U32 => ("store_u32", Lane::I32),
+            StoreCell::U64 => ("store_u64", Lane::I64),
+            StoreCell::F32 => ("store_f32", Lane::F32),
+            StoreCell::F64 => ("store_f64", Lane::F64),
+        }
+    }
+
     /// The trace name of this store.
     pub const fn name(self) -> &'static str {
-        match self {
-            StoreCell::U8 => "store_u8",
-            StoreCell::U16 => "store_u16",
-            StoreCell::U32 => "store_u32",
-            StoreCell::U64 => "store_u64",
-            StoreCell::F32 => "store_f32",
-            StoreCell::F64 => "store_f64",
-        }
+        self.row().0
+    }
+
+    /// The machine lane this store writes.
+    pub const fn lane(self) -> Lane {
+        self.row().1
     }
 }

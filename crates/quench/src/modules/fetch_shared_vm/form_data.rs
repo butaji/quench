@@ -390,16 +390,42 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
     let member: Member = current(c)?;
     match member {
         Member::Construct => construct(c, this, args),
+        Member::Append
+        | Member::Set
+        | Member::Delete
+        | Member::Get
+        | Member::GetAll
+        | Member::Has => entry_member(c, this, args, member),
+        Member::Keys
+        | Member::Values
+        | Member::Entries
+        | Member::ForEach
+        | Member::Inspect
+        | Member::IteratorNext => iteration_member(c, this, args, member),
+    }
+}
+
+/// The members that read or write one entry, or test for it.
+fn entry_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: Member) -> Outcome {
+    match member {
         Member::Append | Member::Set => append_or_set(c, this, args, member),
         Member::Delete => delete(c, this, args),
         Member::Get => first_value(c, this, args),
         Member::GetAll => all_values(c, this, args),
         Member::Has => has_entry(c, this, args),
+        _ => unreachable!("a member of another family"),
+    }
+}
+
+/// The members that walk the entries: the iterators, `forEach`, `inspect` and the iterator's own `next`.
+fn iteration_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: Member) -> Outcome {
+    match member {
         Member::Keys => iterator(c, this, KEYS),
         Member::Values => iterator(c, this, VALUES),
         Member::Entries => iterator(c, this, ENTRY_PAIRS),
         Member::ForEach => for_each(c, this, args),
         Member::Inspect => inspect(c, this, args),
         Member::IteratorNext => iterator_next(c, this),
+        _ => unreachable!("a member of another family"),
     }
 }

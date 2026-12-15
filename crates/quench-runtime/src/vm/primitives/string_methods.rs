@@ -104,6 +104,20 @@ impl Vm {
                 self.string_match_or_search_native(p, native, this, args)
             }
             Native::StringMatchAll => self.string_match_all_native(p, this, args),
+            _ => self.call_string_build_native(p, native, this, args),
+        }
+    }
+
+    /// Routes the natives that repeat, pad or read and case-map the receiver's text; every other
+    /// native goes on to `call_codec_or_number_native`.
+    fn call_string_build_native(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
+        match native {
             Native::StringRepeat => self.string_repeat(p, this, args),
             Native::StringPadStart | Native::StringPadEnd => self.string_pad(p, native, this, args),
             Native::StringAt

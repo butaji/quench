@@ -22,9 +22,6 @@ impl Vm {
             ValueStep::ResolveName { .. } | ValueStep::DeleteName { .. } => {
                 self.name_binding_step(p, site, step).map(Some)
             }
-            ValueStep::IteratorCleanupPush { .. } | ValueStep::IteratorCleanupPop => {
-                self.iterator_cleanup_step(step).map(|()| None)
-            }
             ValueStep::LoadResolvedName { atom, strict } => {
                 self.load_resolved_name(p, operand, atom, strict).map(Some)
             }
@@ -32,6 +29,19 @@ impl Vm {
                 self.store_resolved_step(p, operand, atom, first, strict).map(|()| None)
             }
             ValueStep::CloneEnv { plan } => self.clone_env_step(p, plan).map(|()| None),
+            ValueStep::CloseScope { window } => {
+                self.close_scope_step(p, window, first).map(|()| None)
+            }
+            _ => self.iteration_value_step(p, step, operand),
+        }
+    }
+
+    /// The iteration, string and iterator-call `step` of its operand values: the value it defines, if any.
+    fn iteration_value_step(&mut self, p: &ResidualProgram, step: ValueStep, operand: Value) -> Result<Option<Value>, JsError> {
+        match step {
+            ValueStep::IteratorCleanupPush { .. } | ValueStep::IteratorCleanupPop => {
+                self.iterator_cleanup_step(step).map(|()| None)
+            }
             ValueStep::GetAsyncIterator => self.get_async_iterator(p, operand).map(Some),
             ValueStep::RequireIteratorResult => self.require_iterator_result(p, operand).map(|()| None),
             ValueStep::StringConcat { .. } | ValueStep::StringCaseIndex { .. } => {
@@ -40,9 +50,7 @@ impl Vm {
             ValueStep::IteratorCall { base, count } => {
                 self.iterator_call_step(p, base, count).map(|()| None)
             }
-            ValueStep::CloseScope { window } => {
-                self.close_scope_step(p, window, first).map(|()| None)
-            }
+            _ => unreachable!("`value_step` lists the other value steps"),
         }
     }
 

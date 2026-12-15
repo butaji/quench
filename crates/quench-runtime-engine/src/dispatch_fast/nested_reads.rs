@@ -161,14 +161,30 @@ pub(super) unsafe fn requicken_nested(
     let Some((second_layout, slot)) = nested_hinted_hop(cx, i, cache, first) else {
         return;
     };
-    let Some((handler, proof)) = (unsafe { crate::dispatch_fast::proof::sites::prove_nested_formed(cx, r, ip, site.base, second_layout.raw()) })
+    // SAFETY: as `requicken_nested`.
+    unsafe { requicken_formed(cx, r, ip, site.base, second_layout, slot) };
+}
+
+/// Requickens the nested read at `ip` to its formed row, where its proof holds (`prove_nested_formed`).
+/// The formed row reads its second hop and base from the record (`nested_mode`), not from the site
+/// and the cache: the hops' guards are the check, so a stale word only misses.
+///
+/// # Safety
+/// As `requicken_nested`.
+unsafe fn requicken_formed(
+    cx: *mut LaneContext,
+    r: Registers,
+    ip: Ip,
+    base: quench_runtime::bytecode::FieldBase,
+    second_layout: quench_edge::LayoutId,
+    slot: u16,
+) {
+    let Some((handler, proof)) = (unsafe { crate::dispatch_fast::proof::sites::prove_nested_formed(cx, r, ip, base, second_layout.raw()) })
     else {
         return;
     };
-    // The formed row reads its second hop and base from the record (`nested_mode`), not from the site
-    // and the cache: the hops' guards are the check, so a stale word only misses.
     // SAFETY: as `requicken`; an unfused field record's `mode` is zero and no fusion names it.
-    unsafe { (*ip.cast_mut()).mode = nested_mode(second_layout, slot, site.base) };
+    unsafe { (*ip.cast_mut()).mode = nested_mode(second_layout, slot, base) };
     requicken(cx, ip, handler, crate::dispatch_fast::rewrite::Why::quicken(proof));
 }
 

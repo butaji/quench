@@ -164,9 +164,11 @@ fn updates(
 ) -> Option<Group> {
     let facts = definitions(entry, code, context, registers)?;
     let integer = |operand: crate::bytecode::Operand| {
-        constants.integer(operand).or_else(|| match facts.get(operand.register_index()?.index())? {
-            Definition::Invariant(value) => Some(*value),
-            Definition::Unknown | Definition::Single | Definition::Multiple => None,
+        constants.integer(operand).or_else(|| {
+            match facts.get(operand.register_index()?.index())? {
+                Definition::Invariant(value) => Some(*value),
+                Definition::Unknown | Definition::Single | Definition::Multiple => None,
+            }
         })
     };
     let reads = crate::bytecode::unfold::read_registers(test).ok()?;
@@ -181,7 +183,10 @@ fn updates(
 fn classify(
     code: &[WideInstruction],
     context: DecodeContext<'_>,
-    (facts, integer): (&[Definition], &impl Fn(crate::bytecode::Operand) -> Option<i32>),
+    (facts, integer): (
+        &[Definition],
+        &impl Fn(crate::bytecode::Operand) -> Option<i32>,
+    ),
     reads: &[Register],
 ) -> (Option<Update>, Vec<Update>) {
     let mut cursors = Vec::new();
@@ -227,16 +232,7 @@ fn update(
         }
         _ => return None,
     };
-    if result != register
-        && !decoded(
-            (*code.get(WRITE_BACK)?, &code[WRITE_BACK + 1..]),
-            context,
-            false,
-            None,
-        )
-            .and_then(|op| op.as_move())
-            .is_some_and(|fields| fields.source == result && fields.destination == register)
-    {
+    if result != register && !adjacent_move_writes(code, context, register, result)? {
         return None;
     }
     Some(Update {
@@ -244,6 +240,26 @@ fn update(
         step,
         start: None,
     })
+}
+
+/// Whether the move after the arithmetic row copies its `result` back into `register`.
+fn adjacent_move_writes(
+    code: &[WideInstruction],
+    context: DecodeContext<'_>,
+    register: Register,
+    result: Register,
+) -> Option<bool> {
+    let move_row = decoded(
+        (*code.get(WRITE_BACK)?, &code[WRITE_BACK + 1..]),
+        context,
+        false,
+        None,
+    );
+    Some(
+        move_row
+            .and_then(|op| op.as_move())
+            .is_some_and(|fields| fields.source == result && fields.destination == register),
+    )
 }
 
 impl Update {

@@ -20,7 +20,7 @@ pub(super) const TIME_UNIT_NANOSECOND_SCALES: [i128; 6] = [
 
 /// The six time fields of nanoseconds since midnight, largest unit first.
 pub(super) fn split_time_nanos(nanoseconds: i128) -> [i128; 6] {
-    let mut time = [0_i128; 6];
+    let mut time = [0_i128; TIME_UNIT_NANOSECOND_SCALES.len()];
     let mut remainder = nanoseconds;
     for (slot, scale) in time.iter_mut().zip(TIME_UNIT_NANOSECOND_SCALES) {
         *slot = remainder / scale;

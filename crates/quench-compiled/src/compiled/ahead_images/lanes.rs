@@ -127,18 +127,9 @@ impl Vm {
         unit: lane_unit::Unit,
         roots: FoldedRoots,
     ) -> lane_compile::LaneMethodFacts {
-        // The heap values the code names are its roots, which its publication keeps alive; the
-        // slots its guessed field reads depend on retire it where they widen (`fields`).
-        let slots = guard_dependencies(&images.image, self, &lane.code);
-        let holders = holder_dependencies(&images.image, self, &lane.code);
         lane_compile::LaneMethodFacts {
             addresses_locals: program.function(function as usize).call_plan(program).addresses_locals,
-            stable: region_facts::StableFacts {
-                roots,
-                slots,
-                holders,
-                ..Default::default()
-            },
+            stable: self.lane_stable_facts(images, lane, roots),
             fields: Vec::new(),
             direct: Box::new([]),
             closed: lane_is_closed(program, &unit, function, &images.image),
@@ -152,6 +143,24 @@ impl Vm {
             clif: super::native_dump_directory().map(|_| String::new()),
             proven_calls: has_proven_calls(&images.image, function),
             unit,
+        }
+    }
+
+    /// The stable facts of a lane body: the heap values its code names as roots, which its publication keeps alive,
+    /// and the slots and holders it depends on; the slots its guessed field reads depend on retire it where they widen (`fields`).
+    fn lane_stable_facts(
+        &mut self,
+        images: &AheadImages,
+        lane: &aot_image::LaneImage,
+        roots: FoldedRoots,
+    ) -> region_facts::StableFacts {
+        let slots = guard_dependencies(&images.image, self, &lane.code);
+        let holders = holder_dependencies(&images.image, self, &lane.code);
+        region_facts::StableFacts {
+            roots,
+            slots,
+            holders,
+            ..Default::default()
         }
     }
 

@@ -1,7 +1,7 @@
 use crate::intl_list_format::{ListStyle, ListType};
+use crate::intl_namespace::OptionValue;
 use crate::intl_number::{UnitDisplay, hidden_option, intl_slot_string};
 use crate::intl_prelude::*;
-use crate::intl_namespace::OptionValue;
 use crate::temporal::DURATION_FIELDS;
 use quench_runtime::units::DECIMAL_RADIX;
 use quench_temporal::{OptionEnum, option_enum};
@@ -117,11 +117,9 @@ impl Vm {
             IntlIntrinsic::DurationFormatConstructor,
             constructor,
         );
-        self.realm.intrinsics.set_intl(
-            global,
-            IntlIntrinsic::DurationFormatPrototype,
-            prototype,
-        );
+        self.realm
+            .intrinsics
+            .set_intl(global, IntlIntrinsic::DurationFormatPrototype, prototype);
         self.set_builtin_function_name(constructor, "DurationFormat")?;
         self.link_frozen_constructor(constructor, prototype)?;
         self.install_builtin_to_string_tag(prototype, "Intl.DurationFormat")?;
@@ -159,15 +157,21 @@ impl Vm {
         args: &[Value],
         new_target: Value,
     ) -> Result<Value, JsError> {
-        self.construct_intl_instance(p, args, new_target, Native::IntlDurationFormat, |vm, prototype| {
-            let locales = vm.canonical_locale_list(p, args.first().copied())?;
-            let requested_locale = locales.first().cloned().unwrap_or_else(|| "en-US".into());
-            let options =
-                vm.duration_format_options(p, args.get(1).copied(), &requested_locale)?;
-            let instance = vm.allocate_object(Self::empty_object(prototype));
-            vm.write_duration_format_slots(instance, &options)?;
-            Ok(instance)
-        })
+        self.construct_intl_instance(
+            p,
+            args,
+            new_target,
+            Native::IntlDurationFormat,
+            |vm, prototype| {
+                let locales = vm.canonical_locale_list(p, args.first().copied())?;
+                let requested_locale = locales.first().cloned().unwrap_or_else(|| "en-US".into());
+                let options =
+                    vm.duration_format_options(p, args.get(1).copied(), &requested_locale)?;
+                let instance = vm.allocate_object(Self::empty_object(prototype));
+                vm.write_duration_format_slots(instance, &options)?;
+                Ok(instance)
+            },
+        )
     }
 
     fn write_duration_format_slots(
@@ -217,9 +221,12 @@ impl Vm {
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        self.with_slots_checked(p, this, (DURATION_FORMAT_LOCALE_SLOT, "DurationFormat"), |vm, _| {
-            vm.duration_format_format(p, this, args)
-        })
+        self.with_slots_checked(
+            p,
+            this,
+            (DURATION_FORMAT_LOCALE_SLOT, "DurationFormat"),
+            |vm, _| vm.duration_format_format(p, this, args),
+        )
     }
 
     pub(super) fn intl_duration_format_format_to_parts(
@@ -228,9 +235,12 @@ impl Vm {
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        self.with_slots_checked(p, this, (DURATION_FORMAT_LOCALE_SLOT, "DurationFormat"), |vm, _| {
-            vm.duration_format_to_parts(p, this, args)
-        })
+        self.with_slots_checked(
+            p,
+            this,
+            (DURATION_FORMAT_LOCALE_SLOT, "DurationFormat"),
+            |vm, _| vm.duration_format_to_parts(p, this, args),
+        )
     }
 
     pub(super) fn intl_duration_format_resolved_options(
@@ -238,31 +248,17 @@ impl Vm {
         p: &ResidualProgram,
         this: Value,
     ) -> Result<Value, JsError> {
-        self.with_slots_checked(p, this, (DURATION_FORMAT_LOCALE_SLOT, "DurationFormat"), |vm, _| {
-            let options = vm.duration_format_read_options(p, this)?;
-            let display_keys = DURATION_FIELDS.map(|unit| format!("{unit}Display"));
-            let mut rows = vec![
-                ("locale", OptionValue::Str(options.locale)),
-                ("numberingSystem", OptionValue::Str(options.numbering_system)),
-                ("style", OptionValue::Str(options.style.name().into())),
-            ];
-            for (((unit, style), display), display_key) in DURATION_FIELDS
-                .iter()
-                .zip(options.units.iter())
-                .zip(options.displays.iter())
-                .zip(display_keys.iter())
-            {
-                rows.push((*unit, OptionValue::Str(style.name().into())));
-                rows.push((display_key.as_str(), OptionValue::Str(display.name().into())));
-            }
-            rows.push((
-                "fractionalDigits",
-                options
-                    .fractional_digits
-                    .map_or(OptionValue::Absent, |digits| OptionValue::Num(digits as f64)),
-            ));
-            vm.plain_object_from_rows(&rows)
-        })
+        self.with_slots_checked(
+            p,
+            this,
+            (DURATION_FORMAT_LOCALE_SLOT, "DurationFormat"),
+            |vm, _| {
+                let options = vm.duration_format_read_options(p, this)?;
+                let display_keys = DURATION_FIELDS.map(|unit| format!("{unit}Display"));
+                let rows = resolved_option_rows(options, &display_keys);
+                vm.plain_object_from_rows(&rows)
+            },
+        )
     }
 
     fn duration_format_getter(
@@ -308,7 +304,11 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let parts = self.duration_format_parts(p, this, args.first().copied())?;
         self.format_parts_array(parts.into_iter().map(|part| {
-            (part.kind, part.value, part.unit.map(|unit| ("unit", unit.to_string())))
+            (
+                part.kind,
+                part.value,
+                part.unit.map(|unit| ("unit", unit.to_string())),
+            )
         }))
     }
 
@@ -325,18 +325,11 @@ impl Vm {
         Ok(format_duration_parts(&options, values))
     }
 
-    fn duration_format_read_options(
+    /// The style and display of each duration unit, in `DURATION_FIELDS` order.
+    fn duration_unit_options(
         &mut self,
-        p: &ResidualProgram,
         formatter: Value,
-    ) -> Result<DurationFormatOptions, JsError> {
-        let locale =
-            intl_slot_string(self, p, formatter, DURATION_FORMAT_LOCALE_SLOT, "DurationFormat")?;
-        let numbering_system = self
-            .hidden_string(formatter, DURATION_FORMAT_NUMBERING_SLOT)
-            .unwrap_or_else(|| "latn".into());
-        let style = hidden_option(self, formatter, DURATION_FORMAT_STYLE_SLOT)
-            .unwrap_or(DurationStyle::Short);
+    ) -> (Vec<DurationUnitStyle>, Vec<DurationDisplay>) {
         let units = DURATION_FIELDS
             .iter()
             .map(|unit| {
@@ -349,6 +342,27 @@ impl Vm {
                 hidden_option(self, formatter, &display_slot(unit)).unwrap_or(DurationDisplay::Auto)
             })
             .collect();
+        (units, displays)
+    }
+
+    fn duration_format_read_options(
+        &mut self,
+        p: &ResidualProgram,
+        formatter: Value,
+    ) -> Result<DurationFormatOptions, JsError> {
+        let locale = intl_slot_string(
+            self,
+            p,
+            formatter,
+            DURATION_FORMAT_LOCALE_SLOT,
+            "DurationFormat",
+        )?;
+        let numbering_system = self
+            .hidden_string(formatter, DURATION_FORMAT_NUMBERING_SLOT)
+            .unwrap_or_else(|| "latn".into());
+        let style = hidden_option(self, formatter, DURATION_FORMAT_STYLE_SLOT)
+            .unwrap_or(DurationStyle::Short);
+        let (units, displays) = self.duration_unit_options(formatter);
         let fractional_digits = self
             .hidden_value(formatter, DURATION_FORMAT_FRACTIONAL_DIGITS_SLOT)
             .and_then(Value::as_number)
@@ -362,7 +376,42 @@ impl Vm {
             fractional_digits,
         })
     }
+}
 
+/// The resolved options of a DurationFormat as the rows its `resolvedOptions` object holds, in order.
+fn resolved_option_rows(
+    options: DurationFormatOptions,
+    display_keys: &[String],
+) -> Vec<(&str, OptionValue)> {
+    let mut rows = vec![
+        ("locale", OptionValue::Str(options.locale)),
+        (
+            "numberingSystem",
+            OptionValue::Str(options.numbering_system),
+        ),
+        ("style", OptionValue::Str(options.style.name().into())),
+    ];
+    for (((unit, style), display), display_key) in DURATION_FIELDS
+        .iter()
+        .zip(options.units.iter())
+        .zip(options.displays.iter())
+        .zip(display_keys.iter())
+    {
+        rows.push((*unit, OptionValue::Str(style.name().into())));
+        rows.push((
+            display_key.as_str(),
+            OptionValue::Str(display.name().into()),
+        ));
+    }
+    rows.push((
+        "fractionalDigits",
+        options
+            .fractional_digits
+            .map_or(OptionValue::Absent, |digits| {
+                OptionValue::Num(digits as f64)
+            }),
+    ));
+    rows
 }
 
 fn unit_slot(unit: &str) -> String {

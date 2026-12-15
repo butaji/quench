@@ -129,6 +129,15 @@ fn slot_widening_and_census_reset_retire_owner_readers() {
     );
     arena.note_slot_value(2, 0, Value::number(0.5), Referent::Unseen);
     assert!(!code.is_published(), "child writes retire the shared owner");
+    widening_retires_stale_reader(&mut arena, dependency);
+    census_reset_retires_old_readers(arena, dependency);
+}
+
+/// A reader of a slot is retired by the slot's type widening and by a raw writer's admission.
+fn widening_retires_stale_reader(
+    arena: &mut crate::value_vec::ValueArena,
+    dependency: SlotDependency,
+) {
     let newer: Rc<dyn DependentCode> = Rc::new(Validity::latch(true));
     assert!(
         !arena.subscribe_slot(dependency, &newer),
@@ -146,7 +155,6 @@ fn slot_widening_and_census_reset_retire_owner_readers() {
         !newer.is_published(),
         "raw-writer admission retires before exposing storage"
     );
-    census_reset_retires_old_readers(arena, dependency);
 }
 
 /// A fresh census cannot retain the readers that the previous census observed.

@@ -329,6 +329,27 @@ unsafe fn hinted_own_store(
     if form == OBJECT.inline_form {
         return packed_own_store(heap, record, record_id, super::ic::layout_shape(layout), slot, value);
     }
+    // SAFETY: as above; the record is still the layout's.
+    unsafe { hinted_form_store(heap, record, record_id, layout, form, slot, value) }
+}
+
+#[cfg(not(stencil_build))]
+/// `hinted_own_store`'s fallback for a layout whose values are not packed inline: the extras' run,
+/// or the arena run of a record with no narrow run.
+///
+/// # Safety
+/// As `hinted_own_store`'s: `record` is the live record of `record_id`, whose layout is `layout`.
+#[cold]
+#[inline(never)]
+unsafe fn hinted_form_store(
+    heap: &mut crate::heap::Heap,
+    record: *mut crate::heap::Object,
+    record_id: u32,
+    layout: LayoutId,
+    form: u32,
+    slot: u16,
+    value: crate::Value,
+) -> bool {
     if form & OBJECT.extras_form != 0 {
         // Values behind extras: the staged hinted store addresses the run the extras hold.
         let fact = recorded_fact(heap, super::ic::layout_shape(layout), slot, &class_of(value.to_bits()));

@@ -42,15 +42,21 @@ impl ZlibMode {
     ];
 }
 
+/// The numbers node_zlib.cc gives the Brotli and Zstandard modes, after the zlib modes.
+const BROTLI_DECOMPRESS_MODE: i32 = 8;
+const BROTLI_COMPRESS_MODE: i32 = 9;
+const ZSTD_COMPRESS_MODE: i32 = 10;
+const ZSTD_DECOMPRESS_MODE: i32 = 11;
+
 impl Mode {
     /// The number lib/zlib.js passes for the mode.
     pub(crate) fn number(self) -> i32 {
         match self {
             Self::Zlib(mode) => mode as i32,
-            Self::BrotliDecompress => 8,
-            Self::BrotliCompress => 9,
-            Self::ZstdCompress => 10,
-            Self::ZstdDecompress => 11,
+            Self::BrotliDecompress => BROTLI_DECOMPRESS_MODE,
+            Self::BrotliCompress => BROTLI_COMPRESS_MODE,
+            Self::ZstdCompress => ZSTD_COMPRESS_MODE,
+            Self::ZstdDecompress => ZSTD_DECOMPRESS_MODE,
         }
     }
 

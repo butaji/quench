@@ -48,7 +48,7 @@ pub(super) use step::{PropertyKinds_, property_step_of};
 
 /// The value `plan` reads from `owner`'s `object`, or a leave at `miss`; `readable` where the
 /// plan admits a function's record as the receiver. Inlined, so a tier whose plan is static data
-/// (a stencil row's) folds the match to its one arm.
+/// (a stencil row's) folds the match to its one arm; every other plan is read out of line.
 #[inline(always)]
 pub(in crate::staged) fn read_with<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
@@ -72,6 +72,23 @@ pub(in crate::staged) fn read_with<S: ArenaStage, F: PropertyFrame<S>>(
                 None => arms_at(stage, list, at, !readable, miss),
             }
         }
+        other => read_other_plan(stage, frame, (owner, readable), object, other, miss),
+    }
+}
+
+/// The reads of every plan other than the inline arms: the out-of-line fallback of `read_with`.
+#[cold]
+#[cfg_attr(not(stencil_build), inline(never))]
+fn read_other_plan<S: ArenaStage, F: PropertyFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    (owner, readable): (Owner, bool),
+    object: S::Word,
+    plan: FieldPlan<'_>,
+    miss: S::Miss,
+) -> Option<S::Word> {
+    match plan {
+        FieldPlan::Arms(_) => unreachable!("the arms plan is read inline by `read_with`"),
         FieldPlan::Ops(_)
         | FieldPlan::Inherited { .. }
         | FieldPlan::Hinted { .. } => {

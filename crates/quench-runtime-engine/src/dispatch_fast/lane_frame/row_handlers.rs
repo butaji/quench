@@ -27,7 +27,10 @@ pub(crate) const fn row_miss<const FLAG: u8>(op: Op) -> LaneRow {
     }
     // A `Binary` the row leaves tries the lane's pure operation before the general step.
     if quench_runtime::staged::computes_binary(op)
-        && matches!(quench_runtime::staged::miss(op), quench_runtime::staged::Miss::General)
+        && matches!(
+            quench_runtime::staged::miss(op),
+            quench_runtime::staged::Miss::General
+        )
     {
         return lane_row!(super::super::binary_miss_in_lane);
     }
@@ -101,7 +104,9 @@ pub(super) const fn name_miss_kind<const FLAG: u8, const KIND: u8>() -> LaneRow 
 
 /// The generated row of opcode `OP` at `ACC` and `FLAG` for a program whose key rule is `typed`
 /// (`KeyRule::TypedValue`): an install edge reads the program's key rule once and names the instance here.
-pub(crate) const fn row_for_keys<const OP: u16, const ACC: u8, const FLAG: u8>(typed: bool) -> LaneRow {
+pub(crate) const fn row_for_keys<const OP: u16, const ACC: u8, const FLAG: u8>(
+    typed: bool,
+) -> LaneRow {
     if typed {
         lane_row!(generated_row; OP, ACC, FLAG, true)
     } else {
@@ -138,7 +143,9 @@ pub(crate) fn row_near<const OP: u16>(kind: RowKind) -> Option<LaneRow> {
 
 /// Opcode `OP`'s row at `ACC`, `TO` for the key rule (`TYPED`) its `FROM` row (`kind`) names: both key rules are
 /// linked (`lane_handlers`), so the kind decides which instance continues it.
-fn keyed_by_kind<const OP: u16, const ACC: u8, const FROM: u8, const TO: u8>(kind: RowKind) -> Option<LaneRow> {
+fn keyed_by_kind<const OP: u16, const ACC: u8, const FROM: u8, const TO: u8>(
+    kind: RowKind,
+) -> Option<LaneRow> {
     if kind == lane_row!(generated_row; OP, ACC, FROM, false).kind() {
         Some(lane_row!(generated_row; OP, ACC, TO, false))
     } else if kind == lane_row!(generated_row; OP, ACC, FROM, true).kind() {
@@ -210,7 +217,9 @@ pub(crate) fn row_at_flag<const OP: u16, const FLAG: u8>(kind: RowKind) -> Optio
 }
 
 /// `row_at_flag` for one key rule (`TYPED`).
-fn row_at_flag_keyed<const OP: u16, const FLAG: u8, const TYPED: bool>(kind: RowKind) -> Option<LaneRow> {
+fn row_at_flag_keyed<const OP: u16, const FLAG: u8, const TYPED: bool>(
+    kind: RowKind,
+) -> Option<LaneRow> {
     let unread: [LaneRow; ACC_POSITIONS] = [
         lane_row!(generated_row; OP, ACC_NONE, FLAG_UNREAD, TYPED),
         lane_row!(generated_row; OP, ACC_A, FLAG_UNREAD, TYPED),
@@ -240,10 +249,16 @@ fn jumps_by_row_at(op: u16) -> bool {
 pub(crate) fn plain_row(kind: RowKind, op: u16) -> bool {
     use quench_runtime::vm::engine_types::LeafRow;
     match kind.leaf() {
-        Some(LeafRow::Jump { op: row, flag: FLAG_UNREAD, .. }) => row == op && jumps_by_row_at(op),
-        Some(LeafRow::Generated { op: row, acc: ACC_NONE, flag: FLAG_UNREAD | FLAG_CLEAR | FLAG_SET }) => {
-            row == op && !jumps_by_row_at(op)
-        }
+        Some(LeafRow::Jump {
+            op: row,
+            flag: FLAG_UNREAD,
+            ..
+        }) => row == op && jumps_by_row_at(op),
+        Some(LeafRow::Generated {
+            op: row,
+            acc: ACC_NONE,
+            flag: FLAG_UNREAD | FLAG_CLEAR | FLAG_SET,
+        }) => row == op && !jumps_by_row_at(op),
         _ => false,
     }
 }
@@ -251,7 +266,14 @@ pub(crate) fn plain_row(kind: RowKind, op: u16) -> bool {
 /// Whether `kind` is a plain backward jump row (`plain_row` of its opcode, taken backward).
 pub(super) fn jump_row_backward(kind: RowKind) -> bool {
     use quench_runtime::vm::engine_types::LeafRow;
-    matches!(kind.leaf(), Some(LeafRow::Jump { backward: true, flag: FLAG_UNREAD, .. }))
+    matches!(
+        kind.leaf(),
+        Some(LeafRow::Jump {
+            backward: true,
+            flag: FLAG_UNREAD,
+            ..
+        })
+    )
 }
 
 /// Opcode `OP`'s steady row for a register pair no accumulator stands for (`specialize_register_operands`):
@@ -265,15 +287,14 @@ pub(crate) fn int_pair_row<const OP: u16>(kind: RowKind) -> Option<LaneRow> {
 }
 
 /// The register pair's Number step, or `None` where the generated row takes the record.
-fn int_pair_steady_step<const OP: u16>(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction, view: Carried) -> Option<Resumed> {
-    // SAFETY: the record's operands are registers (`register_operands`), and a record whose result
-    // carries flags holds the general step from its edge on (`derive_lane_view`).
-    unsafe {
-        std::hint::assert_unchecked(register_operands(i));
-        std::hint::assert_unchecked(i.a <= quench_runtime::bytecode::REGISTER_MASK);
-    }
-    let edge = quench_facts::fact_edge::FactEdge::at(quench_facts::fact_edge::EdgeEvent::Miss);
-    if r.int(Register::from_raw(i.b), &edge).is_none() || r.int(Register::from_raw(i.c), &edge).is_none() {
+fn int_pair_steady_step<const OP: u16>(
+    cx: *mut LaneContext,
+    r: Registers,
+    ip: Ip,
+    i: &LaneInstruction,
+    view: Carried,
+) -> Option<Resumed> {
+    if !int_pair_operands(r, i) {
         return None;
     }
     let fields = LaneFields::<OP, FLAG_REGISTERS>(i);
@@ -290,14 +311,51 @@ fn int_pair_steady_step<const OP: u16>(cx: *mut LaneContext, r: Registers, ip: I
         step_row::<OP, _>(&mut read_stage(cx), &mut frame, operation)
     };
     match step {
-        Step::Value(value) => {
-            if const { !quench_runtime::staged::row_writes_result(LaneFields::<OP, FLAG_REGISTERS>::OPCODE) } {
-                r.set(Register::from_raw(i.a), Value::from_bits(value));
-            }
-            Some(Resumed::At(r, following(ip), Carried { acc: Slot::of(Value::from_bits(value)), ..view }))
-        }
+        Step::Value(value) => Some(int_pair_result::<OP>(
+            r,
+            ip,
+            i,
+            view,
+            Value::from_bits(value),
+        )),
         Step::Control(_) | Step::Unresolved => None,
     }
+}
+
+/// Whether both operand registers of the record hold an int32, as the miss test reads them.
+fn int_pair_operands(r: Registers, i: &LaneInstruction) -> bool {
+    // SAFETY: the record's operands are registers (`register_operands`), and a record whose result
+    // carries flags holds the general step from its edge on (`derive_lane_view`).
+    unsafe {
+        std::hint::assert_unchecked(register_operands(i));
+        std::hint::assert_unchecked(i.a <= quench_runtime::bytecode::REGISTER_MASK);
+    }
+    let edge = quench_facts::fact_edge::FactEdge::at(quench_facts::fact_edge::EdgeEvent::Miss);
+    r.int(Register::from_raw(i.b), &edge).is_some()
+        && r.int(Register::from_raw(i.c), &edge).is_some()
+}
+
+/// The register pair's Number result, written to its record's result register where the row writes one,
+/// and the row's successor carrying it.
+fn int_pair_result<const OP: u16>(
+    r: Registers,
+    ip: Ip,
+    i: &LaneInstruction,
+    view: Carried,
+    result: Value,
+) -> Resumed {
+    if const { !quench_runtime::staged::row_writes_result(LaneFields::<OP, FLAG_REGISTERS>::OPCODE) }
+    {
+        r.set(Register::from_raw(i.a), result);
+    }
+    Resumed::At(
+        r,
+        following(ip),
+        Carried {
+            acc: Slot::of(result),
+            ..view
+        },
+    )
 }
 
 miss_projection! { @raw

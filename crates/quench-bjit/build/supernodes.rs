@@ -24,6 +24,8 @@ pub(crate) const FUSED_ROWS_SOURCE: &str = "../quench-runtime/src/staged/fused_r
 /// The macro whose invocation lists the pairs, and the name of the callback it passes them to.
 const FUSED_LIST_MACRO: &str = "with_fused_rows";
 const FUSED_CALLBACK: &str = "callback";
+/// The tokens of a `$callback!(...)` call: the `$`, the name, the `!` and the argument group.
+const CALLBACK_CALL_TOKENS: usize = 4;
 /// The prefix of a family line, and the separator of an entry's fields.
 const FAMILY_PREFIX: &str = "opcode ";
 const FIELD_SEPARATOR: char = '|';
@@ -151,7 +153,7 @@ fn fused_records(manifest: &Path) -> Vec<(String, String)> {
 /// The argument tokens of the `$callback!(...)` call in a macro body, found through its groups.
 fn callback_arguments(tokens: TokenStream) -> Option<TokenStream> {
     let trees: Vec<TokenTree> = tokens.into_iter().collect();
-    let call = trees.windows(4).find_map(|window| match window {
+    let call = trees.windows(CALLBACK_CALL_TOKENS).find_map(|window| match window {
         [
             TokenTree::Punct(dollar),
             TokenTree::Ident(name),

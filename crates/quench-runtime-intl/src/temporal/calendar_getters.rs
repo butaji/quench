@@ -5,7 +5,7 @@
 
 use crate::intl_prelude::*;
 use crate::temporal_date::{
-    IsoDate, ISO_DAYS_PER_WEEK, ISO_MONTHS_PER_YEAR, ISO_MONTH_CODE_DIGITS, LONGEST_ISO_MONTH_DAYS,
+    ISO_DAYS_PER_WEEK, ISO_MONTH_CODE_DIGITS, ISO_MONTHS_PER_YEAR, IsoDate, LONGEST_ISO_MONTH_DAYS,
     iso_day_of_week, iso_day_of_year, iso_days_in_month, iso_days_in_year, temporal_iso_week,
 };
 
@@ -28,15 +28,21 @@ impl CalendarView {
     }
 
     fn year(&self) -> i32 {
-        self.fields.as_ref().map_or(self.iso.year, |fields| fields.year)
+        self.fields
+            .as_ref()
+            .map_or(self.iso.year, |fields| fields.year)
     }
 
     fn month(&self) -> u32 {
-        self.fields.as_ref().map_or(self.iso.month, |fields| fields.month)
+        self.fields
+            .as_ref()
+            .map_or(self.iso.month, |fields| fields.month)
     }
 
     fn day(&self) -> u32 {
-        self.fields.as_ref().map_or(self.iso.day, |fields| fields.day)
+        self.fields
+            .as_ref()
+            .map_or(self.iso.day, |fields| fields.day)
     }
 
     fn month_code(&self) -> String {
@@ -75,9 +81,10 @@ impl CalendarView {
     }
 
     fn days_in_year(&self) -> u32 {
-        self.fields
-            .as_ref()
-            .map_or_else(|| iso_days_in_year(self.iso.year), |fields| fields.days_in_year)
+        self.fields.as_ref().map_or_else(
+            || iso_days_in_year(self.iso.year),
+            |fields| fields.days_in_year,
+        )
     }
 
     fn months_in_year(&self) -> u32 {
@@ -134,15 +141,7 @@ impl Vm {
             CalendarGetter::Month => number(view.month()),
             CalendarGetter::Day => number(view.day()),
             CalendarGetter::EraYear => optional_number(view.era_year()),
-            CalendarGetter::DayOfWeek => number(iso_day_of_week(view.iso)),
-            CalendarGetter::DayOfYear => number(view.day_of_year()),
-            CalendarGetter::WeekOfYear => optional_number(view.iso_week().map(|(week, _)| week)),
-            CalendarGetter::YearOfWeek => optional_number(view.iso_week().map(|(_, year)| year)),
-            CalendarGetter::DaysInWeek => Value::number(ISO_DAYS_PER_WEEK as f64),
-            CalendarGetter::DaysInMonth => number(view.days_in_month()),
-            CalendarGetter::DaysInYear => number(view.days_in_year()),
-            CalendarGetter::MonthsInYear => number(view.months_in_year()),
-            CalendarGetter::InLeapYear => boolean(view.in_leap_year()),
+            _ => period_answer(&view, getter),
         })
     }
 
@@ -152,6 +151,22 @@ impl Vm {
             Some(text) => self.allocate_string(text.into()),
             None => Value::UNDEFINED,
         }
+    }
+}
+
+/// The week, day-count and leap answers of a view: the getters past `EraYear`.
+fn period_answer(view: &CalendarView, getter: CalendarGetter) -> Value {
+    match getter {
+        CalendarGetter::DayOfWeek => number(iso_day_of_week(view.iso)),
+        CalendarGetter::DayOfYear => number(view.day_of_year()),
+        CalendarGetter::WeekOfYear => optional_number(view.iso_week().map(|(week, _)| week)),
+        CalendarGetter::YearOfWeek => optional_number(view.iso_week().map(|(_, year)| year)),
+        CalendarGetter::DaysInWeek => Value::number(ISO_DAYS_PER_WEEK as f64),
+        CalendarGetter::DaysInMonth => number(view.days_in_month()),
+        CalendarGetter::DaysInYear => number(view.days_in_year()),
+        CalendarGetter::MonthsInYear => number(view.months_in_year()),
+        CalendarGetter::InLeapYear => boolean(view.in_leap_year()),
+        _ => unreachable!("calendar_getter answers its date getters before the period getters"),
     }
 }
 

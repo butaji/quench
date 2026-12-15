@@ -80,7 +80,9 @@ pub fn strict_reference_step(instruction: WideInstruction) -> bool {
 }
 
 #[cfg(not(stencil_build))]
-/// The iterator cleanup stack, the environment clone and the iterator protocol's async and result steps.
+/// The iterator cleanup stack and the environment clone; the iterator protocol's async and result
+/// steps are read by `iteration_protocol_step`.
+#[cfg(not(stencil_build))]
 #[inline]
 fn environment_and_iteration_step(instruction: WideInstruction) -> Option<Row> {
     let (step, destination, operands) = match instruction.op().protocol_value_route() {
@@ -100,6 +102,16 @@ fn environment_and_iteration_step(instruction: WideInstruction) -> Option<Row> {
             None,
             [None, None],
         ),
+        _ => return iteration_protocol_step(instruction),
+    };
+    Some((step, destination, operands))
+}
+
+/// The iterator protocol's async iterator and result check.
+#[cfg(not(stencil_build))]
+#[inline]
+fn iteration_protocol_step(instruction: WideInstruction) -> Option<Row> {
+    let (step, destination, operands) = match instruction.op().protocol_value_route() {
         ProtocolValueRoute::GetAsyncIterator => (
             ValueStep::GetAsyncIterator,
             Some(instruction.result_register()),
@@ -110,10 +122,13 @@ fn environment_and_iteration_step(instruction: WideInstruction) -> Option<Row> {
             None,
             [None, Some(instruction.register_b())],
         ),
-                ProtocolValueRoute::StringConcat | ProtocolValueRoute::StringCaseIndex |
-            ProtocolValueRoute::ResolveName | ProtocolValueRoute::DeleteName |
-            ProtocolValueRoute::LoadResolvedName | ProtocolValueRoute::StoreResolvedName |
-            ProtocolValueRoute::None => return None,
+        ProtocolValueRoute::IteratorCleanupPush
+        | ProtocolValueRoute::IteratorCleanupPop
+        | ProtocolValueRoute::CloneEnv
+        | ProtocolValueRoute::StringConcat | ProtocolValueRoute::StringCaseIndex |
+        ProtocolValueRoute::ResolveName | ProtocolValueRoute::DeleteName |
+        ProtocolValueRoute::LoadResolvedName | ProtocolValueRoute::StoreResolvedName |
+        ProtocolValueRoute::None => return None,
     };
     Some((step, destination, operands))
 }
