@@ -18,7 +18,7 @@ impl Lattice for Rep {
 
     /// The wider of the two in the `numeric_rank` order, keeping `self` on a tie.
     fn join(self, other: Self) -> Result<Self, Infallible> {
-        Ok(if other.numeric_rank() > self.numeric_rank() { other } else { self })
+        Ok(Rep::join(self, other))
     }
 }
 

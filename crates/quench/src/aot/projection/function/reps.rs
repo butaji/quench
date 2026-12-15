@@ -31,7 +31,7 @@ impl<'m> Closed<'m> {
         let function = module.set.record(source);
         let mut entries = vec![None; usize::from(function.registers)];
         for (register, rep) in catch::bind_reps(module, index, &function.handlers)? {
-            raise(&mut entries[usize::from(register)], Some(Reps::of(rep)))?;
+            raise(&mut entries[register.index()], Some(Reps::of(rep)))?;
         }
         let code = module.set.instructions(source);
         Ok(Self { module, index, source, code, entries, wrapping: Vec::new() })
@@ -45,7 +45,7 @@ impl<'m> Closed<'m> {
         }
         let function = module.set.record(self.source);
         for (_, home) in quench_runtime::bytecode::unfold::parameter_homes(function) {
-            let at = usize::from(home);
+            let at = home.index();
             let rep = homes::proven_rep(proven(module, |proofs| proofs.rep_at(self.index, 0, home)))
                 .map_err(|why| Missing::Parameter { at, why: Box::new(why) })?;
             raise(&mut self.entries[at], rep.map(Reps::of))?;
@@ -98,7 +98,7 @@ impl<'m> Closed<'m> {
         let produced = self.produced(pc, instruction).map_err(|why| Refused::at_instruction(pc, op, why))?;
         let mut moved = false;
         for rep in produced {
-            let slot = &mut reprs[usize::from(register)];
+            let slot = &mut reprs[register.index()];
             moved |= raise(slot, rep.map(Reps::of)).map_err(|why| Refused::at_instruction(pc, op, why))?;
         }
         Ok(moved)
@@ -111,7 +111,7 @@ impl<'m> Closed<'m> {
             return Ok(false);
         };
         let int32 = Reps::of(Rep::Int32);
-        raise(&mut reprs[usize::from(register)], Some(int32))
+        raise(&mut reprs[register.index()], Some(int32))
             .map_err(|why| Refused::at_instruction(pc, instruction.op(), why))
     }
 }
@@ -171,7 +171,7 @@ fn wrapped(module: &Unit<'_>, index: u32, code: &[WideInstruction], reps: &[Reps
     let int32 = |pc: usize, operand: Operand| match operand.register_index() {
         Some(register) => {
             proven(module, |proofs| proofs.holds_int32(index, pc, register))
-                && reps[usize::from(register)].at(HeldClass::Int32) == Some(Rep::Int32)
+                && reps[register.index()].at(HeldClass::Int32) == Some(Rep::Int32)
         }
         None => homes::constant_is_int32(program, operand),
     };

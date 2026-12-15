@@ -20,16 +20,9 @@ impl CallSource for SolvedTarget {
     }
 }
 
-/// The declared-type test the solve proves of a call (`EdgeCheck`), with the representation each register holds before
-/// the call (`None` where no single representation holds it, so the test is refused).
-pub struct EdgeGuard {
-    pub check: EdgeCheck,
-    pub reps: Vec<Option<Rep>>,
-}
-
 /// A closed call's plan, which its row reads (`ClosedPlans::call_plan`): the edge test the solve proves of it, if any.
 pub struct CallPlan {
-    pub edge: Option<EdgeGuard>,
+    pub edge: Option<EdgeCheck>,
 }
 
 /// What a call row left for the caller: the call to realize (`Invoke`), or nothing more where the row's edge test always
@@ -53,7 +46,7 @@ impl<H: Homes> ClosedFrame<'_, '_, H> {
         let Some(plan) = plans.call_plan.as_ref() else {
             return Some(Called::Invoke(*site));
         };
-        let argc = u16::try_from(self.homes.call_registers(site.arguments)?.len()).ok()?;
+        let argc = site.arguments.count();
         if choose_direct(argc, Some(&SolvedTarget)) != Choice::Direct {
             return None;
         }
@@ -68,11 +61,9 @@ impl<H: Homes> ClosedFrame<'_, '_, H> {
 
     /// The solve's test of the call's tested argument, at its register's representation: passes where the word is one of
     /// the test's constants; raises at once where no value of that representation holds the declared languages.
-    fn edge_test(&mut self, stage: &mut Emit<'_, '_>, site: &staged::Invocation, guard: &EdgeGuard) -> Option<Tested> {
-        let registers = self.homes.call_registers(site.arguments)?;
-        let register = *registers.get(usize::from(guard.check.argument()))?;
-        let rep = (*guard.reps.get(usize::from(register))?)?;
-        match guard.check.test(rep) {
+    fn edge_test(&mut self, stage: &mut Emit<'_, '_>, site: &staged::Invocation, guard: &EdgeCheck) -> Option<Tested> {
+        let (register, rep) = self.homes.checked_argument(site.arguments, guard.argument())?;
+        match guard.test(rep) {
             EdgeTest::Holds => Some(Tested::Passed),
             EdgeTest::Never => self.raise_type_error(stage).map(|()| Tested::Raised),
             EdgeTest::Untested => None,

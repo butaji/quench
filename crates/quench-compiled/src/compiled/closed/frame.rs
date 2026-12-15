@@ -2,7 +2,8 @@
 //! the row answers come from, and the global and call answers (`GlobalFrame`, `CallFrame`).
 use super::*;
 use super::calls::Called;
-use quench_runtime::staged::optic::{CellLens, ElementLens, Lens};
+use quench_runtime::staged::optic::{CellLens, Lens};
+use quench_runtime::bytecode::Atom;
 
 /// The word a write of representation `from` leaves in an environment cell of place `held`, decided by the two proofs:
 /// the operand's (`from`) and the cell's (`write.rep`). An int32 into a cell the solve proves an int32 widens to the
@@ -52,7 +53,7 @@ impl<H: Homes> ClosedFrame<'_, '_, H> {
             return None;
         };
         let address = staged::sealed::element(stage, array, index);
-        Some(ElementLens(place).get(stage, address))
+        Some(place.element_lens().get(stage, address))
     }
 
     /// `operand`'s word and representation: a register's from its home, a constant's by its value.
@@ -129,7 +130,7 @@ impl<H: Homes> ClosedFrame<'_, '_, H> {
         let (cell, record, write) = self.slot_cell(at)?;
         let write = write?;
         let value = enter(stage, value, from, cell.place.held, write);
-        let proof = self.plans.proofs.stored.mint(write.store);
+        let proof = self.plans.proofs.mint(write.store);
         cell.put(stage, record, quench_facts::held::StoredValue::with(value, proof));
         Some(())
     }
@@ -159,7 +160,7 @@ impl<H: Homes> ClosedFrame<'_, '_, H> {
     ) -> Option<ir::Value> {
         let address = self.stepped_address(stage, step)?;
         let word = value.word();
-        ElementLens(place).put(stage, address, value);
+        place.element_lens().put(stage, address, value);
         Some(word)
     }
 
@@ -193,7 +194,7 @@ impl<H: Homes> staged::GlobalFrame<Emit<'_, '_>> for ClosedFrame<'_, '_, H> {
         &mut self,
         stage: &mut Emit<'_, '_>,
         destination: Register,
-        _atom: u32,
+        _atom: Atom,
     ) -> Option<()> {
         let error = self.plans.unbound?;
         self.homes
