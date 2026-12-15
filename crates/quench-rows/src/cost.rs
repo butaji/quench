@@ -106,12 +106,11 @@ pub fn executed_ir(table: &CostTable, depth: Depth, ops: u64, trips: Runs) -> Ir
 /// `None` where it saves nothing. Saturate positive savings after subtracting the entry
 /// cost so increasing work (including an unbounded trip prior) can never revoke repayment.
 pub fn entry_saving(table: &CostTable, unit: Unit, from: Depth, to: Depth) -> Option<Ir> {
-    let per_op = i128::from(exec_per_op(table, from).0) - i128::from(exec_per_op(table, to).0);
-    let net = per_op
-        .saturating_mul(i128::from(unit.ops))
-        .saturating_mul(i128::from(unit.trips.0))
-        .saturating_sub(i128::from(table.ir(unit.entry).0));
-    (net > 0).then(|| Ir(u64::try_from(net).unwrap_or(u64::MAX)))
+    let saved = exec_per_op(table, from) - exec_per_op(table, to);
+    if saved == Ir::ZERO {
+        return None;
+    }
+    saved.net_over(unit.ops, unit.trips, table.ir(unit.entry))
 }
 
 /// Whether one entry of `unit` repays its entry going from `from` to `to`: the Ir it saves exceed its entry's cost.
@@ -170,48 +169,54 @@ impl Gate {
         }
     }
 
-    /// The entries from `from` to `to`; `Runs::MAX` for a step the gate does not price.
-    fn step(&self, from: Depth, to: Depth) -> Runs {
-        match from {
-            Depth::Zero => match to {
-                Depth::Stencil => self.zero_to_stencil,
-                Depth::Full => self.zero_to_full,
-                Depth::Zero | Depth::Closed => Runs::MAX,
-            },
-            Depth::Stencil => match to {
-                Depth::Full => self.stencil_to_full,
-                Depth::Zero | Depth::Stencil | Depth::Closed => Runs::MAX,
-            },
-            Depth::Full | Depth::Closed => Runs::MAX,
+    /// Only a zero-depth unit can take the stencil step. If full is also
+    /// allowed, a reachable stencil is strictly cheaper (see `SKIP_FACTOR`).
+    fn stencil_first(&self, at: Depth, cap: DepthCap) -> bool {
+        at == Depth::Zero
+            && cap.allows(Depth::Stencil)
+            && (!cap.allows(Depth::Full) || self.zero_to_stencil.scaled(SKIP_FACTOR) < self.zero_to_full)
+    }
+
+    /// An absent step differs from one priced at `Runs::MAX`: the latter
+    /// admits a forced request but the former cannot be selected.
+    fn full(&self, at: Depth, cap: DepthCap) -> Option<Runs> {
+        if !cap.allows(Depth::Full) {
+            return None;
+        }
+        match at {
+            Depth::Zero => Some(self.zero_to_full),
+            Depth::Stencil => Some(self.stencil_to_full),
+            Depth::Full | Depth::Closed => None,
         }
     }
 
-    /// Whether the promotion of `from` to `Stencil` is skipped under `cap`: see `SKIP_FACTOR`.
-    fn skips_stencil(&self, from: Depth, cap: DepthCap) -> bool {
-        from == Depth::Zero
-            && cap.allows(Depth::Full)
-            && self.step(from, Depth::Stencil).scaled(SKIP_FACTOR) >= self.step(from, Depth::Full)
+    /// A borrowed memo only needs to know whether it can stay in place.
+    /// The owning decision consumes the target of the same promotion.
+    #[inline]
+    pub fn promotion(&self, at: Depth, runs: Runs, cap: DepthCap) -> Option<Depth> {
+        if self.full(at, cap).is_some_and(|due| runs >= due) {
+            Some(Depth::Full)
+        } else if runs >= self.zero_to_stencil && self.stencil_first(at, cap) {
+            Some(Depth::Stencil)
+        } else {
+            None
+        }
     }
 
-    /// The deeper targets (`Stencil`, then `Full`) a unit at `at` may move to under `cap`, skipping `Stencil` where
-    /// `skips_stencil`.
-    fn reachable(&self, at: Depth, cap: DepthCap) -> impl Iterator<Item = Depth> + '_ {
-        [Depth::Stencil, Depth::Full]
-            .into_iter()
-            .filter(move |&to| to > at && cap.allows(to))
-            .filter(move |&to| !(to == Depth::Stencil && self.skips_stencil(at, cap)))
-    }
-
-    /// The depth a unit at `at` moves to with `runs` entries, at most `cap`: the deepest reachable target whose
-    /// threshold the runs reach. `at` where none is reached.
+    /// The deepest reachable step paid for by `runs`, or the current depth.
+    #[inline]
     pub fn next(&self, at: Depth, runs: Runs, cap: DepthCap) -> Depth {
-        self.reachable(at, cap).filter(|&to| runs >= self.step(at, to)).last().unwrap_or(at)
+        self.promotion(at, runs, cap).unwrap_or(at)
     }
 
-    /// The fewest entries after which `next` moves a unit at `at` under `cap`: the least threshold of its reachable
-    /// targets. `Runs::MAX` where none is reachable.
+    /// The first run count at which this unit can move, or `Runs::MAX`.
+    #[inline]
     pub fn first_move(&self, at: Depth, cap: DepthCap) -> Runs {
-        self.reachable(at, cap).map(|to| self.step(at, to)).min().unwrap_or(Runs::MAX)
+        if self.stencil_first(at, cap) {
+            self.zero_to_stencil
+        } else {
+            self.full(at, cap).unwrap_or(Runs::MAX)
+        }
     }
 }
 

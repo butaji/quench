@@ -206,7 +206,11 @@ impl LoopTier {
             self.retire_code(codes, site.code_id());
         }
         let memo = std::mem::replace(&mut self.memo, LoopMemo::start());
-        match loop_model::decide(site.tiers, memo, site.span(), self.entries(), self.mean_trip()) {
+        let history = match self.mean_trip() {
+            Some(trip) => loop_model::LoopHistory::Native { entries: self.entries(), trip },
+            None => loop_model::LoopHistory::Backedges(site.taken.get()),
+        };
+        match loop_model::decide(site.tiers, memo, site.span(), history) {
             Decided::Settled(memo) => {
                 self.memo = memo;
                 None

@@ -145,7 +145,7 @@ fn run() -> std::process::ExitCode {
 
 /// Runs the command the arguments name: a `.lua` script, the AOT compile command, or the CLI.
 fn dispatch(arguments: Vec<String>) -> Result<std::process::ExitCode, String> {
-    if let Some(result) = route_lua(&arguments) {
+    if let Some(result) = quench_lua::run_if_script(&arguments) {
         return result;
     }
     if arguments
@@ -157,15 +157,6 @@ fn dispatch(arguments: Vec<String>) -> Result<std::process::ExitCode, String> {
     quench::shared_run::run_shared_cli(arguments)
 }
 
-/// Routes `.lua` invocations (with optional leading JIT mode flags) to `quench-lua`.
-fn route_lua(arguments: &[String]) -> Option<Result<std::process::ExitCode, String>> {
-    let first = arguments
-        .iter()
-        .find(|arg| !quench_runtime::jit_mode::is_flag(arg))?;
-    let extension = std::path::Path::new(first).extension();
-    let lua = extension == Some(quench_lua::SOURCE_EXTENSION.as_ref());
-    lua.then(|| quench_lua::run_cli(arguments))
-}
 /// Records a run's outcome in the private result file a harness names, when it names one.
 fn record_test_case_result(status: std::process::ExitCode) -> std::process::ExitCode {
     // A parallel fixture may replace itself with process.execve(process.execPath).

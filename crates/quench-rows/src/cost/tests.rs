@@ -117,3 +117,37 @@ fn more_work_never_revokes_entry_repayment() {
     assert_eq!(entry_saving(&table, unit, Depth::Zero, Depth::Full), Some(Ir(u64::MAX)));
     assert_eq!(entry_saving(&table, unit, Depth::Full, Depth::Zero), None);
 }
+
+#[test]
+fn first_move_and_next_agree_even_at_saturation() {
+    let depths = [Depth::Zero, Depth::Stencil, Depth::Full, Depth::Closed];
+    let caps = [DepthCap::NO_JIT, DepthCap::B_JIT, DepthCap::U_JIT, DepthCap::COMPILE];
+    let counts = [Runs::ZERO, Runs::ONE, runs(2), runs(3), runs(u64::MAX / 2 + 1), Runs::MAX];
+    for zero_to_stencil in counts {
+        for zero_to_full in counts {
+            let gate = Gate { zero_to_stencil, zero_to_full, stencil_to_full: runs(2) };
+            for at in depths {
+                for cap in caps {
+                    for n in counts {
+                        let target = gate.next(at, n, cap);
+                        assert_eq!(gate.promotion(at, n, cap), (target > at).then_some(target));
+                    }
+                    let first = counts.into_iter().find(|&n| gate.next(at, n, cap) != at);
+                    assert_eq!(gate.first_move(at, cap), first.unwrap_or(Runs::MAX));
+                    let forced = gate.next(at, Runs::MAX, cap);
+                    assert_eq!(forced, at.max(cap.0.min(Depth::Full)));
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn entry_cost_is_subtracted_before_narrowing() {
+    let once = Runs::ONE;
+    assert_eq!(Ir::MAX.net_over(1, once, Ir::MAX), None);
+    assert_eq!(Ir::MAX.net_over(2, once, Ir::MAX), Some(Ir::MAX));
+    assert_eq!(Ir::MAX.net_over(1, runs(2), Ir::MAX), Some(Ir::MAX));
+    assert_eq!(Ir::MAX.net_over(u64::MAX, Runs::MAX, Ir::MAX), Some(Ir::MAX));
+    assert_eq!(Ir::MAX.net_over(u64::MAX, Runs::ZERO, Ir::ZERO), None);
+}
