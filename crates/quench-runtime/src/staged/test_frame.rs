@@ -258,12 +258,6 @@ impl<'p, F: Copy> TestFrame<'p, F> {
         self
     }
 
-    /// The frame with the plans its property rows read.
-    pub fn with_plans(mut self, plans: Option<&'p SitePlans>) -> Self {
-        self.plans = plans;
-        self
-    }
-
     /// The word of `register`.
     pub fn word(&self, register: Register) -> u64 {
         self.registers[usize::from(register)]

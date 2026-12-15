@@ -44,23 +44,6 @@ pub fn is_to_numeric_operation<W, P>(operation: Option<&Operation<W, P>>) -> boo
     operation.is_some_and(|op| matches!(op, Operation::Number(NumberOperation::ToNumeric(_))))
 }
 
-/// Whether the decoded `operation` throws its operand (`Throw`).
-pub fn is_throw_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
-    operation.is_some_and(|op| matches!(op, Operation::Throw { .. }))
-}
-
-/// Whether the decoded `operation` suspends its activation on an `await`.
-pub fn is_await_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
-    operation.is_some_and(|op| {
-        matches!(op, Operation::Suspend { kind: super::Suspension::Await, .. })
-    })
-}
-
-/// Whether the decoded `operation` drops a loop's iterator cleanup entry (`IteratorCleanupPop`).
-pub fn is_iterator_cleanup_pop_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
-    operation.is_some_and(|op| matches!(op, Operation::IteratorCleanupPop))
-}
-
 /// Whether the decoded `operation` checks a register is not `null` or `undefined` (`RequireObjectCoercible`).
 pub fn is_require_object_coercible_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
     operation.is_some_and(|op| matches!(op, Operation::RequireObjectCoercible { .. }))
