@@ -48,8 +48,8 @@ impl EntryRow {
 
 /// The bit of a guard of `register` in a guard mask (`INT32_BIT`).
 fn guard_bit(register: Register, int32: bool) -> u64 {
-    let at = (if int32 { INT32_BIT } else { 0 }) + u32::from(register);
-    if usize::from(register) < INT32_BIT as usize {
+    let at = (if int32 { INT32_BIT } else { 0 }) + u32::from(register.raw());
+    if register.index() < INT32_BIT as usize {
         1 << at
     } else {
         u64::MAX
@@ -213,9 +213,9 @@ fn pin_rows(layout: &Layout, entered: &[usize], key: &ArgFacts) -> Result<Vec<En
         .homes
         .pins
         .iter()
-        .filter(|(_, web)| entered.contains(&usize::from(*web)))
+        .filter(|(_, web)| entered.contains(&web.index()))
     {
-        let register = layout.homes.orig[usize::from(*web)];
+        let register = layout.homes.orig[web.index()];
         let dst = Place::Pin(*pin as u8);
         if held_by_key(layout, key, register, true) {
             rows.push(proven_pin_row(dst, home_slot(layout, *web))?);
@@ -227,9 +227,9 @@ fn pin_rows(layout: &Layout, entered: &[usize], key: &ArgFacts) -> Result<Vec<En
         .homes
         .floats
         .iter()
-        .filter(|(_, web)| entered.contains(&usize::from(*web)))
+        .filter(|(_, web)| entered.contains(&web.index()))
     {
-        let register = layout.homes.orig[usize::from(*web)];
+        let register = layout.homes.orig[web.index()];
         let dst = Place::PinF(*pin as u8);
         if held_by_key(layout, key, register, false) {
             rows.push(proven_pin_row(dst, home_slot(layout, *web))?);
@@ -244,8 +244,8 @@ fn pin_rows(layout: &Layout, entered: &[usize], key: &ArgFacts) -> Result<Vec<En
 fn slot_rows(layout: &Layout, entered: &[usize], key: &ArgFacts) -> Result<Vec<EntryRow>, Refusal> {
     let mut rows = Vec::new();
     for web in &layout.homes.slots {
-        let live = entered.contains(&usize::from(*web));
-        let register = layout.homes.orig[usize::from(*web)];
+        let live = entered.contains(&web.index());
+        let register = layout.homes.orig[web.index()];
         // A proven int32 slot writes nothing, and its check is what the key already settles.
         if live && held_by_key(layout, key, register, true) {
             continue;
@@ -268,19 +268,19 @@ fn memory_rows(
     key: &ArgFacts,
 ) -> Result<Vec<EntryRow>, Refusal> {
     let mut rows = Vec::new();
-    for web in entered.iter().map(|web| *web as Register) {
-        let register = layout.homes.orig[usize::from(web)];
+    for web in entered.iter().map(|web| Register::from_raw(*web as u16)) {
+        let register = layout.homes.orig[web.index()];
         if layout.homes.place(web) == Place::Mem
             && layout
                 .entry_reads
-                .guards(at, usize::from(layout.homes.orig[usize::from(web)]))
+                .guards(at, usize::from(layout.homes.orig[web.index()]))
             && !held_by_key(layout, key, register, false)
         {
             rows.push(number_guard(
                 Kind::Guard,
                 Place::Mem,
                 home_slot(layout, web),
-                layout.homes.orig[usize::from(web)],
+                layout.homes.orig[web.index()],
             )?);
         }
     }
@@ -289,7 +289,7 @@ fn memory_rows(
 
 /// The slot of the home of the register `web`, in the entry's numbering.
 fn home_slot(layout: &Layout, web: Register) -> u64 {
-    u64::from(layout.homes.orig[usize::from(web)]) * SLOT
+    u64::from(layout.homes.orig[web.index()]) * SLOT
 }
 
 /// The entry rows of the body's objects: the declared guards, the prototypes and shapes it checks, its stores word, and the
@@ -315,7 +315,7 @@ fn guard_object_rows(layout: &Layout, key: &ArgFacts) -> Result<Vec<EntryRow>, R
         }
         rows.push(object_row(
             Heap::Declared,
-            [u64::from(*register) * SLOT, u64::from(*languages), 0],
+            [u64::from(register.raw()) * SLOT, u64::from(*languages), 0],
         )?);
     }
     // The entry is where the body's shapes are first checked: no guard before it assumes one, so its tokens are minted here.

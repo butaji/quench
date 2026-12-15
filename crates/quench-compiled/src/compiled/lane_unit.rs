@@ -67,9 +67,9 @@ impl InlinedCall {
         (0..self.arguments.min(callee.params)).filter_map(move |argument| {
             callee
                 .parameter_registers
-                .map(|base| base + argument)
+                .map(|base| Register::from_raw(base + argument))
                 .or_else(|| callee.promoted_register(argument))
-                .map(|register| (self.base + register, self.window + argument))
+                .map(|register| (self.base.offset(register.raw()), self.window.offset(argument)))
         })
     }
 
@@ -230,7 +230,7 @@ struct InlinedPlan {
     target: CallTarget,
     recovery: CallRecovery,
     /// The callee's register 0 in the unit.
-    base: u32,
+    base: Register,
     registers: u16,
     plan: Plan,
 }
@@ -379,10 +379,10 @@ impl Planner<'_, '_> {
             .into_iter()
             .find_map(CallTarget::through)?;
         let call = super::meaning_compiled::call_record(
-            instruction.a(),
-            instruction.register_c(),
-            base,
-            ImmediateLayout::call_immediate(base + 1, count - 1, false, false),
+            Register::from_raw(instruction.a()),
+            instruction.register_c().raw(),
+            base.raw(),
+            ImmediateLayout::call_immediate(base.offset(1), count - 1, false, false),
         );
         Some((call, (instruction.register_b(), through)))
     }

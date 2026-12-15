@@ -20,6 +20,7 @@ use quench_runtime::staged::wasm_memory_vector::{load_vector, store_vector};
 use quench_runtime::staged::wasm_simd::{Lanes, Native, Simd, WasmSimd, native_of, simd, simd_scalar};
 use quench_runtime::wasm::V128_BYTES;
 use quench_runtime::wasm::simd::SimdKernel;
+use quench_runtime::bytecode::Register;
 
 impl WasmSimd for Emitter<'_, '_> {
     type Value = ir::Value;
@@ -91,8 +92,8 @@ impl Emitter<'_, '_> {
     }
 
     /// The SIMD variable of `register`.
-    fn vector(&mut self, register: u16) -> Variable {
-        let index = usize::from(register);
+    fn vector(&mut self, register: Register) -> Variable {
+        let index = register.index();
         if self.vectors.len() <= index {
             self.vectors.resize(index + 1, None);
         }
@@ -104,13 +105,13 @@ impl Emitter<'_, '_> {
         variable
     }
 
-    pub fn read_vector(&mut self, register: u16) -> ir::Value {
+    pub fn read_vector(&mut self, register: Register) -> ir::Value {
         let variable = self.vector(register);
         self.body.core.builder.use_var(variable)
     }
 
     /// Define `register` as the vector `value`, of any lane shape.
-    pub fn write_vector(&mut self, register: u16, value: ir::Value) {
+    pub fn write_vector(&mut self, register: Register, value: ir::Value) {
         let value = wasm_table_rules::vector_view(self.machine(), Lanes::Bits, value);
         let variable = self.vector(register);
         self.known.retain(|(known, _)| *known != register);
@@ -137,7 +138,7 @@ impl Emitter<'_, '_> {
     }
 
     /// An operand of type `ty` in `register`: a vector, or a scalar in its integer view.
-    fn simd_operand(&mut self, register: u16, ty: WasmType) -> ir::Value {
+    fn simd_operand(&mut self, register: Register, ty: WasmType) -> ir::Value {
         match ty {
             WasmType::V128 => self.read_vector(register),
             ty => self.read(register, Kind::of(ty).expect("planned")),
@@ -156,7 +157,7 @@ impl Emitter<'_, '_> {
 
     /// Lowers a vector step.
     pub fn simd(&mut self, pc: usize, instruction: WideInstruction, step: Simd) {
-        let (a, b, c) = (instruction.a(), instruction.b(), instruction.c());
+        let (a, b, c) = (instruction.register_a(), instruction.register_b(), instruction.register_c());
         match step {
             Simd::Operator { selector } => self.vector_operator(instruction, selector),
             Simd::Shuffle => {
@@ -194,35 +195,35 @@ impl Emitter<'_, '_> {
 
     fn vector_operator(&mut self, instruction: WideInstruction, selector: u32) {
         let (kernel, lane) = SimdKernel::of(selector).expect("planned");
-        let left = self.simd_operand(instruction.b(), kernel.left);
+        let left = self.simd_operand(instruction.register_b(), kernel.left);
         let right = kernel
             .right
-            .map(|ty| self.simd_operand(instruction.c(), ty));
+            .map(|ty| self.simd_operand(instruction.register_c(), ty));
         match kernel.result_type(lane) {
             WasmType::V128 => {
                 let value = simd(self, selector, native_of(selector), left, right);
-                self.write_vector(instruction.a(), value);
+                self.write_vector(instruction.register_a(), value);
             }
             ty => {
                 let value = simd_scalar(self, selector, left, right);
-                self.write(instruction.a(), Kind::of(ty).expect("planned"), value);
+                self.write(instruction.register_a(), Kind::of(ty).expect("planned"), value);
             }
         }
     }
 }
 
 /// Checks `register` holds a scalar of `kind`.
-fn holds_kind(state: &AnalysisState, registers: u16, register: u16, kind: Kind) -> Option<()> {
+fn holds_kind(state: &AnalysisState, registers: u16, register: Register, kind: Kind) -> Option<()> {
     (value_kind(state.get(register, registers)?)? == kind).then_some(())
 }
 
 /// Checks `register` holds a vector.
-fn holds_vector(state: &AnalysisState, registers: u16, register: u16) -> Option<()> {
+fn holds_vector(state: &AnalysisState, registers: u16, register: Register) -> Option<()> {
     (state.get(register, registers)? == Slot::Vector).then_some(())
 }
 
 /// Checks `register` holds an operand of type `ty`.
-fn holds_operand(state: &AnalysisState, registers: u16, register: u16, ty: WasmType) -> Option<()> {
+fn holds_operand(state: &AnalysisState, registers: u16, register: Register, ty: WasmType) -> Option<()> {
     match ty {
         WasmType::V128 => holds_vector(state, registers, register),
         ty => holds_kind(state, registers, register, Kind::of(ty)?),
@@ -238,7 +239,7 @@ impl Analysis<'_> {
         instruction: WideInstruction,
         state: &mut AnalysisState,
         step: Simd,
-        memory: (Option<u16>, &mut Option<u32>),
+        memory: (Option<Register>, &mut Option<u32>),
     ) -> Option<()> {
         let (memory_register, memory_slot) = memory;
         if let Some(named) = step.memory(instruction) {
@@ -264,7 +265,7 @@ impl Analysis<'_> {
         step: Simd,
     ) -> Option<()> {
         let registers = function.registers;
-        let (a, b, c) = (instruction.a(), instruction.b(), instruction.c());
+        let (a, b, c) = (instruction.register_a(), instruction.register_b(), instruction.register_c());
         match step {
             Simd::Address => {
                 self.memory_offset(instruction.constant_index())?;
@@ -291,7 +292,7 @@ impl Analysis<'_> {
         step: Simd,
     ) -> Option<()> {
         let registers = function.registers;
-        let (a, b, c) = (instruction.a(), instruction.b(), instruction.c());
+        let (a, b, c) = (instruction.register_a(), instruction.register_b(), instruction.register_c());
         let Simd::Operator { selector } = step else {
             self.shuffle_lanes(instruction.constant_index())?;
             holds_vector(state, registers, b)?;

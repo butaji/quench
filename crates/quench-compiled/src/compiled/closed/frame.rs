@@ -167,7 +167,7 @@ impl<H: Homes> staged::GlobalFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
         &mut self,
         stage: &mut Emit<'_, '_>,
         destination: Register,
-        _atom: u32,
+        _atom: Atom,
     ) -> Option<()> {
         let error = self.plans.unbound?;
         self.homes

@@ -25,22 +25,22 @@ mod overflow_proofs;
 fn a_register_below_another_is_a_relation_that_dies_with_either_write_and_survives_a_call() {
     use crate::compiled::facts::lengths::Relations;
     use quench_runtime::vm::operations::NumberRelation;
-    let (index, bound, copy) = (0, 1, 2);
+    let (index, bound, copy) = (Register::from_raw(0), Register::from_raw(1), Register::from_raw(2));
     let mut relations = Relations::new(3);
     relations.bound(
         NumberRelation::LessThan,
         [Operand::register(index), Operand::register(bound)],
     );
-    assert_eq!(relations.under[usize::from(index)], Some(bound));
+    assert_eq!(relations.under[index.index()], Some(bound));
     relations.copy(copy, index);
     assert_eq!(
-        relations.under[usize::from(copy)],
+        relations.under[copy.index()],
         Some(bound),
         "a copy of an index is below the same bound"
     );
     relations.clear();
     assert_eq!(
-        relations.under[usize::from(index)],
+        relations.under[index.index()],
         Some(bound),
         "a bound on a value outlives what changes a length"
     );
@@ -54,10 +54,10 @@ fn a_register_below_another_is_a_relation_that_dies_with_either_write_and_surviv
         [Operand::register(bound), Operand::register(index)],
     );
     assert_eq!(
-        relations.under[usize::from(index)],
+        relations.under[index.index()],
         Some(bound),
         "`bound > index` bounds the same register"
     );
     relations.kill(index);
-    assert!(relations.under[usize::from(index)].is_none());
+    assert!(relations.under[index.index()].is_none());
 }

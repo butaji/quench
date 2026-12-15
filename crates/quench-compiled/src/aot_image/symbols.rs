@@ -20,6 +20,7 @@ use std::hash::Hash;
 #[path = "symbols/guards.rs"]
 mod guards;
 use guards::{GUARD_ACCESS_SHIFT, GUARD_SLOT_BITS, NO_LAYOUT};
+use quench_runtime::bytecode::Atom;
 pub use guards::{
     GuardAccess, guard_read_type, guard_recipe, guarded_layout, guarded_shape,
 };

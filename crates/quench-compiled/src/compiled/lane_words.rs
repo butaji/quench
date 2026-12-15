@@ -179,7 +179,7 @@ pub fn holding_construct_plan_index(vm: &Vm, callee: Value) -> Option<usize> {
 }
 
 /// The one register `registers` names, when they name exactly one.
-fn single_register(mut registers: impl Iterator<Item = u16>) -> Option<u16> {
+fn single_register(mut registers: impl Iterator<Item = Register>) -> Option<Register> {
     let first = registers.next()?;
     registers.all(|register| register == first).then_some(first)
 }
@@ -188,21 +188,22 @@ fn single_register(mut registers: impl Iterator<Item = u16>) -> Option<u16> {
 /// through, when there is exactly one: the direct accesses', or in a body with none, its
 /// vector accesses' (`WasmMemoryAddress`) when the prologue binds it, as lowering binds a
 /// memory32 memory once per call.
-pub fn memory_register(function: &Function) -> Option<u16> {
+pub fn memory_register(function: &Function) -> Option<Register> {
     let instructions = || function.code.iter().map(|packed| function.widened(*packed));
-    let direct =
-        instructions().filter_map(quench_runtime::staged::wasm_memory::bound_memory_register);
+    let direct = instructions().filter_map(|instruction| {
+        quench_runtime::staged::wasm_memory::bound_memory_register(instruction).map(Register::from_raw)
+    });
     single_register(direct).or_else(|| {
         let vector = single_register(
             instructions()
                 .filter(|instruction| quench_runtime::staged::wasm_memory_address(instruction.op()))
-                .map(|instruction| instruction.c()),
+                .map(|instruction| Register::from_raw(instruction.c())),
         )?;
         instructions()
             .take_while(|instruction| quench_runtime::staged::wasm_setup_family(instruction.op()))
             .any(|instruction| {
                 quench_runtime::staged::wasm_instance_binding(instruction.op())
-                    && instruction.a() == vector
+                    && instruction.register_a() == vector
             })
             .then_some(vector)
     })
@@ -228,7 +229,7 @@ pub fn fields_fit_in_lane(instruction: WideInstruction, function: &Function) -> 
         || u32::from(instruction.b()) + u32::from(instruction.c()) <= u32::from(registers);
     let pair_fits = op.immediate_layout() != ImmediateLayout::RegisterPair || {
         let (first, second) = ImmediateLayout::register_pair(instruction.imm());
-        first < registers && second < registers
+        first.raw() < registers && second.raw() < registers
     };
     registers_fit && window_fits && pair_fits
 }
@@ -270,13 +271,13 @@ fn field_base_fits(value: u16, registers: u16) -> bool {
     value == quench_runtime::bytecode::FieldBase::NESTED
         || quench_runtime::bytecode::FieldBase(value)
             .register_index()
-            .is_none_or(|register| register < registers)
+            .is_none_or(|register| register.raw() < registers)
 }
 
 fn operand_fits(value: u16, registers: u16) -> bool {
     quench_runtime::bytecode::Operand(value)
         .register_index()
-        .is_none_or(|register| register < registers)
+        .is_none_or(|register| register.raw() < registers)
 }
 
 /// Whether the result register of `instruction` (`op`) is one the frame reads back: a lane call's

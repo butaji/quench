@@ -25,7 +25,7 @@ pub struct Add {
 }
 
 /// An object register's frame offset travels in `ADD_OBJECT_BITS` bits of hole 2.
-const _: () = assert!((Register::MAX as u64) * SLOT < 1 << numeric::site_bits::ADD_OBJECT_BITS);
+const _: () = assert!((u16::MAX as u64) * SLOT < 1 << numeric::site_bits::ADD_OBJECT_BITS);
 
 impl Add {
     /// The heap row that runs it.

@@ -19,7 +19,7 @@ impl Emitter<'_> {
         self.aliases
             .iter()
             .find(|(home, _)| *home == register)
-            .map_or(self.base + register, |(_, argument)| *argument)
+            .map_or(self.base.offset(register.raw()), |(_, argument)| *argument)
     }
 
     /// The callee's live registers before `pc`, renamed, and `value` where a row reads one the
@@ -178,7 +178,7 @@ impl Emitter<'_> {
             return Ok(site_store_row(
                 object,
                 instruction.cache_site_index(),
-                instruction.atom_index(),
+                Atom::from_raw(instruction.atom_index()),
                 instruction.register_a(),
             ));
         }

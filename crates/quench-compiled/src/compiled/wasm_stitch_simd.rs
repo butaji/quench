@@ -24,6 +24,7 @@ use quench_runtime::staged::wasm_step::Step;
 use quench_runtime::wasm::V128_BYTES;
 use quench_runtime::wasm::integer::I64BinaryOperator as Binary;
 use quench_runtime::wasm::simd::SimdOperator;
+use quench_runtime::bytecode::Register;
 /// The bytes of a vector register's slot in a frame.
 const VECTOR_SLOT_BYTES: u64 = 16;
 /// The bytes of one half of a vector register, as two 64-bit words.
@@ -31,8 +32,8 @@ const VECTOR_HALF_BYTES: usize = 8;
 
 /// The frame byte of vector register `register` in a function of `registers` registers: its low
 /// word (the high word is 8 more).
-pub const fn vector_slot(registers: u16, register: u16) -> u64 {
-    slot(registers) + VECTOR_SLOT_BYTES * register as u64
+pub const fn vector_slot(registers: u16, register: Register) -> u64 {
+    slot(registers) + VECTOR_SLOT_BYTES * register.raw() as u64
 }
 
 /// The frame's bytes of a function of `registers` registers: the scalar frame (`frame_bytes`), and
@@ -41,7 +42,7 @@ pub fn frame_bytes(registers: u16, vectors: bool) -> u64 {
     if !vectors {
         return super::frame_bytes(registers);
     }
-    super::padded_frame(vector_slot(registers, registers))
+    super::padded_frame(vector_slot(registers, Register::from_raw(registers)))
 }
 
 /// A vector's bytes as its two words, low first (the little-endian bits of the u128).
@@ -72,8 +73,8 @@ pub fn simd(
     step: Simd,
     world: &World<'_>,
 ) -> Option<Vec<Planned>> {
-    let (a, b, c) = (instruction.a(), instruction.b(), instruction.c());
-    let vector = |register: u16| vector_slot(world.registers, register);
+    let (a, b, c) = (instruction.register_a(), instruction.register_b(), instruction.register_c());
+    let vector = |register: Register| vector_slot(world.registers, register);
     let planned = match step {
         Simd::Operator { selector } => simd_operator_row(instruction, selector, world)?,
         Simd::Shuffle => {
@@ -112,8 +113,8 @@ fn simd_operator_row(
     selector: u32,
     world: &World<'_>,
 ) -> Option<Planned> {
-    let (a, b, c) = (instruction.a(), instruction.b(), instruction.c());
-    let vector = |register: u16| vector_slot(world.registers, register);
+    let (a, b, c) = (instruction.register_a(), instruction.register_b(), instruction.register_c());
+    let vector = |register: Register| vector_slot(world.registers, register);
     let (operator, lane) = SimdOperator::from_selector(selector)?;
     let tag = operator as u32;
     if codes::SIMD_UNARY_OPS.contains(&tag) {
@@ -148,7 +149,7 @@ pub fn instance(
     step: Instance,
     world: &World<'_>,
 ) -> Option<Vec<Planned>> {
-    let (a, b) = (instruction.a(), instruction.b());
+    let (a, b) = (instruction.register_a(), instruction.register_b());
     if step == Instance::Move && (world.vector_move)(pc) {
         let (to, from) = (
             vector_slot(world.registers, a),
@@ -163,7 +164,7 @@ pub fn instance(
             .map(|register| {
                 vector_row(
                     (codes::SIMD_CONST, 0),
-                    [vector_slot(world.registers, register), low, high],
+                    [vector_slot(world.registers, Register::from_raw(register)), low, high],
                 )
             })
             .collect(),

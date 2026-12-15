@@ -18,18 +18,18 @@ use quench_runtime::typed_ir::Type;
 /// rows, which every entry runs): `(int32s, doubles)`.
 pub fn entry_pins(homes: &Homes, webs: &Webs, span: &Span) -> (Vec<Register>, Vec<Register>) {
     let entered = webs.entry_live(span);
-    let held = |web: &Register| entered.contains(&usize::from(*web));
+    let held = |web: &Register| entered.contains(&web.index());
     let ints = homes
         .pins
         .iter()
         .filter(|(_, web)| held(web))
-        .map(|(_, web)| homes.orig[usize::from(*web)])
+        .map(|(_, web)| homes.orig[web.index()])
         .collect();
     let doubles = homes
         .floats
         .iter()
         .filter(|(_, web)| held(web))
-        .map(|(_, web)| homes.orig[usize::from(*web)])
+        .map(|(_, web)| homes.orig[web.index()])
         .collect();
     (ints, doubles)
 }
@@ -96,10 +96,10 @@ pub(super) fn is_modelled(function: &Function) -> bool {
 fn initial_types(function: &Function, numbers: &[Register], ints: &[Register]) -> Vec<Type> {
     let mut initial = vec![Type::ANY; usize::from(function.registers)];
     for &register in numbers {
-        initial[usize::from(register)] = Type::NUMBER;
+        initial[register.index()] = Type::NUMBER;
     }
     for &register in ints {
-        initial[usize::from(register)] = Type::INT32;
+        initial[register.index()] = Type::INT32;
     }
     initial
 }
@@ -107,7 +107,7 @@ fn initial_types(function: &Function, numbers: &[Register], ints: &[Register]) -
 /// The mask of the call `shape`'s arguments that hold Numbers and int32s at the point `point`.
 fn argument_mask(shape: &CallShape, point: &Point) -> u64 {
     (0..u32::from(shape.argc).min(INT32_BIT)).fold(0u64, |mask, k| {
-        let register = shape.window + k as Register;
+        let register = shape.window.offset(k as u16);
         mask | argument_bits(point, register, k)
     })
 }

@@ -82,7 +82,7 @@ impl Emitter<'_, '_> {
         self.block(target)
     }
 
-    fn thread(&mut self, target: usize, selector: u16, value: i32) -> Option<ir::Block> {
+    fn thread(&mut self, target: usize, selector: Register, value: i32) -> Option<ir::Block> {
         let key = (target, selector, value);
         if let Some((_, block)) = self.threads.iter().find(|(known, _)| *known == key) {
             return *block;

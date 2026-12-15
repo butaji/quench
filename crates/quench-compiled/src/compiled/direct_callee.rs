@@ -88,7 +88,7 @@ pub fn frames_window(
     caller_registers: u16,
 ) -> usize {
     frames
-        .map(|(base, registers)| usize::from(base - caller_registers) + usize::from(registers))
+        .map(|(base, registers)| usize::from(base.raw() - caller_registers) + usize::from(registers))
         .max()
         .unwrap_or(0)
 }

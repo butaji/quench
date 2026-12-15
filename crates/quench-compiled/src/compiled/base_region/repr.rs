@@ -13,7 +13,7 @@ pub fn operand_repr(
 ) -> Option<Representation> {
     match source {
         Some(Source::Register(register)) => reprs
-            .get(usize::from(register))
+            .get(register.index())
             .copied()
             .unwrap_or(Some(Representation::Tagged)),
         Some(Source::Constant(word)) if word >> HALF == INT_HIGH => Some(Representation::Int32),
@@ -278,7 +278,7 @@ fn entry_repr(entered: bool, register: Register, seen: &[Type]) -> Option<Repres
         return None;
     }
     let observed = seen
-        .get(usize::from(register))
+        .get(register.index())
         .copied()
         .unwrap_or(Type::ANY);
     Some(if Representation::Int32.accepts(observed) {
@@ -433,7 +433,7 @@ pub fn ranked(
     }
     let mut ranked: Vec<(Register, usize)> = (0..reprs.len())
         .filter(|web| uses[*web] > 0 && reprs[*web] == repr)
-        .map(|web| (web as Register, uses[web]))
+        .map(|web| (Register::from_raw(web as u16), uses[web]))
         .collect();
     ranked.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
     ranked.into_iter().map(|(web, _)| web).collect()

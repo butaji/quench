@@ -56,7 +56,7 @@ fn leaves_on_other(kind: Kind) -> bool {
 
 /// Whether the entry at `row` checks the web `web` as a Number: the rule `entry_rows` applies to a live web.
 fn checked_web(homes: &Homes, reads: &EntryReads, row: usize, web: usize) -> bool {
-    match homes.place(web as Register) {
+    match homes.place(Register::from_raw(web as u16)) {
         Place::Pin(_) | Place::PinF(_) | Place::MemInt => true,
         Place::Mem => reads.guards(row, usize::from(homes.orig[web])),
         _ => false,
@@ -285,7 +285,7 @@ pub fn facts_fresh(
 fn int_entry_state(span: &Span, homes: &Homes, webs: &Webs, row: usize) -> Held {
     let mut held = Held::new(homes.orig.len().max(1));
     for web in webs.live_at(span, row as u32) {
-        if homes.place(web as Register).holds_int32() {
+        if homes.place(Register::from_raw(web as u16)).holds_int32() {
             held.insert_growing(usize::from(homes.orig[web]));
         }
     }

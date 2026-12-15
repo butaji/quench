@@ -64,7 +64,7 @@ fn live_nowhere(
 ) -> bool {
     successors
         .into_iter()
-        .all(|pc| !live_at(pc).contains(&usize::from(web)))
+        .all(|pc| !live_at(pc).contains(&web.index()))
 }
 
 /// Whether the web row `k` wrote is dead after it: live at neither its fall-through nor its branch target.

@@ -32,18 +32,18 @@ use quench_runtime::vm::tier_policy::TierRows;
 
 const SHAPE: CallShape = CallShape {
     call_pc: 9,
-    callee: 1,
-    this: 2,
-    window: 3,
+    callee: Register::from_raw(1),
+    this: Register::from_raw(2),
+    window: Register::from_raw(3),
     argc: 2,
-    result: 6,
+    result: Register::from_raw(6),
     returning: false,
     form: crate::compiled::base_region::call_plan::CallForm::Plain,
     method: None,
     op: quench_runtime::bytecode::Op::Call,
 };
 /// The caller's registers: the callee's window starts here.
-const BASE: Register = 8;
+const BASE: Register = Register::from_raw(8);
 const IDENTITY: u64 = 7;
 const CALLER: u32 = 100;
 const CALLEE: u32 = 101;

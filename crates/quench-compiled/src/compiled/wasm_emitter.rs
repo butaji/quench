@@ -31,11 +31,11 @@ pub struct Emitter<'a, 'b> {
     pub(super) call_conv: cranelift_codegen::isa::CallConv,
     pub(super) instructions: &'a [WideInstruction],
     /// Registers some branch table dispatches on.
-    pub(super) selectors: Vec<u16>,
+    pub(super) selectors: Vec<Register>,
     /// Selectors known to hold an i32 constant since the current block began.
-    pub(super) known: Vec<(u16, i32)>,
+    pub(super) known: Vec<(Register, i32)>,
     /// Threaded copies by (target, selector, value); `None` where none fits.
-    pub(super) threads: Vec<((usize, u16, i32), Option<ir::Block>)>,
+    pub(super) threads: Vec<((usize, Register, i32), Option<ir::Block>)>,
     /// Copies to emit once the function body is done.
     pub(super) pending: Vec<(ir::Block, Thread)>,
     /// While a copy emits a branch, the block standing in for one target.
@@ -63,7 +63,7 @@ pub struct Emitter<'a, 'b> {
     pub(super) checked_row: Option<wasm_table_stage::CheckedRow>,
     /// The reference registers the instruction being emitted holds (`Plan::references`): the
     /// roots a call it makes holds (`wasm_roots`).
-    pub(super) roots: &'a [u16],
+    pub(super) roots: &'a [Register],
     /// The instruction being emitted: a raised status of its calls takes its catch (`Plan::catches`).
     pub(super) pc: usize,
 }
@@ -76,16 +76,16 @@ impl Emitter<'_, '_> {
             .with_alias_region(Some(self.regions[region as usize]))
     }
 
-    pub(super) fn read(&mut self, register: u16, kind: Kind) -> ir::Value {
+    pub(super) fn read(&mut self, register: Register, kind: Kind) -> ir::Value {
         self.read_typed(register, kind.integer())
     }
 
-    pub(super) fn write(&mut self, register: u16, kind: Kind, value: ir::Value) {
+    pub(super) fn write(&mut self, register: Register, kind: Kind, value: ir::Value) {
         self.write_typed(register, kind.integer(), value);
     }
 
     /// The register's value viewed as `ty`.
-    pub(super) fn read_typed(&mut self, register: u16, ty: quench_runtime::WasmType) -> ir::Value {
+    pub(super) fn read_typed(&mut self, register: Register, ty: quench_runtime::WasmType) -> ir::Value {
         self.body.read(register, ty)
     }
 
@@ -97,7 +97,7 @@ impl Emitter<'_, '_> {
     /// table selector was known to hold.
     pub(super) fn write_typed(
         &mut self,
-        register: u16,
+        register: Register,
         ty: quench_runtime::WasmType,
         value: ir::Value,
     ) {
@@ -106,7 +106,7 @@ impl Emitter<'_, '_> {
     }
 
     /// Define the register as the constant `bits` of width `kind`.
-    pub(super) fn write_constant(&mut self, register: u16, kind: Kind, bits: i64) {
+    pub(super) fn write_constant(&mut self, register: Register, kind: Kind, bits: i64) {
         use quench_runtime::staged::machine::Lane;
         self.known.retain(|(known, _)| *known != register);
         if kind == Kind::I32 && self.selectors.contains(&register) {
@@ -302,7 +302,7 @@ impl Emitter<'_, '_> {
         let window = instruction.call_window();
         for (offset, ty) in signature.params.iter().enumerate() {
             let kind = Kind::of(*ty).expect("planned");
-            let value = self.read(window.base + offset as u16, kind);
+            let value = self.read(window.base.offset(offset as u16), kind);
             emitted_words::spill_argument(
                 self.machine(),
                 slot,

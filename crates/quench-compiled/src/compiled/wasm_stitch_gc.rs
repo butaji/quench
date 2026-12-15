@@ -28,6 +28,7 @@ use quench_bjit::wasm as codes;
 use quench_runtime::bytecode::WideInstruction;
 use quench_runtime::staged::wasm_gc::{GcOp, GcStep};
 use quench_runtime::wasm::gc::{GcField, GcFieldAccess, GcFieldValue};
+use quench_runtime::bytecode::Register;
 /// The largest operand count a gc allocation's descriptor takes: its count is a byte.
 const MAX_GC_OPERANDS: u64 = 0xff;
 /// The bit at which a descriptor entry stores its kind.
@@ -41,12 +42,12 @@ fn pair(low: u32, high: u32) -> u64 {
 }
 
 /// The frame offset of `register`, which a 32-bit hole holds.
-fn offset(register: u16) -> Option<u32> {
+fn offset(register: Register) -> Option<u32> {
     u32::try_from(slot(register)).ok()
 }
 
 /// The frame offset of an operand, or the absent offset for none (the row passes the zero word).
-fn operand(register: Option<u16>) -> Option<u32> {
+fn operand(register: Option<Register>) -> Option<u32> {
     match register {
         None => Some(codes::CALLOUT_ABSENT),
         Some(register) => offset(register),
@@ -59,8 +60,8 @@ fn operand(register: Option<u16>) -> Option<u32> {
 fn callout(
     call: GcCall,
     flags: u32,
-    destination: u16,
-    operands: [Option<u16>; 3],
+    destination: Register,
+    operands: [Option<Register>; 3],
     imm: u32,
     world: &World<'_>,
 ) -> Option<Vec<Planned>> {
@@ -146,7 +147,7 @@ fn allocating(pc: usize, instruction: WideInstruction, world: &World<'_>) -> Opt
         .filter(|count| *count <= MAX_GC_OPERANDS)?;
     let descriptor: Vec<u64> = kinds
         .iter()
-        .map(|(register, kind)| u64::from(*register) | *kind << DESCRIPTOR_KIND_SHIFT)
+        .map(|(register, kind)| u64::from(register.raw()) | *kind << DESCRIPTOR_KIND_SHIFT)
         .collect();
     let descriptor: &'static [u64] = Box::leak(descriptor.into_boxed_slice());
     let result = u64::from(allocating_result(instruction).is_some());
@@ -206,7 +207,7 @@ fn null_callout(
     step: Option<GcStep>,
     world: &World<'_>,
 ) -> Option<Vec<Planned>> {
-    let (a, b) = (instruction.a(), instruction.b());
+    let (a, b) = (instruction.register_a(), instruction.register_b());
     let imm = instruction.imm();
     // A reference result is written whole (no wrap); an i32 result is wrapped by the row.
     let wrapped = codes::CALLOUT_RESULT | codes::CALLOUT_WRAP;
@@ -245,7 +246,7 @@ fn test_callout(
     step: Option<GcStep>,
     world: &World<'_>,
 ) -> Option<Vec<Planned>> {
-    let (a, b) = (instruction.a(), instruction.b());
+    let (a, b) = (instruction.register_a(), instruction.register_b());
     let imm = instruction.imm();
     let wrapped = codes::CALLOUT_RESULT | codes::CALLOUT_WRAP;
     match step {
@@ -283,7 +284,7 @@ fn reference_callout(
     step: Option<GcStep>,
     world: &World<'_>,
 ) -> Option<Vec<Planned>> {
-    let (a, b, c) = (instruction.a(), instruction.b(), instruction.c());
+    let (a, b, c) = (instruction.register_a(), instruction.register_b(), instruction.register_c());
     let imm = instruction.imm();
     let wrapped = codes::CALLOUT_RESULT | codes::CALLOUT_WRAP;
     match (op, step) {

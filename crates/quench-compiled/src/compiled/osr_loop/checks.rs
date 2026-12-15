@@ -247,7 +247,7 @@ pub fn check_role_limits(
     if admission
         .roles
         .keys()
-        .any(|register| usize::from(*register) >= registers)
+        .any(|register| register.index() >= registers)
         || admission.roles.len() > MAX_REGION_REGISTERS
     {
         return Err(RegionAnalysisFailure {

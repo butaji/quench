@@ -15,6 +15,7 @@ use quench_runtime::staged::wasm::Width;
 use quench_runtime::staged::wasm_table_ops::TableOp;
 use quench_runtime::staged::wasm_table_rules;
 use quench_runtime::wasm::conversion::ScalarConversionOperator as Conversion;
+use quench_runtime::bytecode::Register;
 /// The mask of a table request's operand, once shifted down.
 const REQUEST_OPERAND_MASK: u64 = 0xffff;
 /// The mask of a table request's tag, its low byte.
@@ -147,11 +148,11 @@ impl Emitter<'_, '_> {
     /// callout's out word.
     pub fn table_op(&mut self, pc: usize, instruction: WideInstruction, op: TableOp) {
         let request = self.table_request(pc, instruction, op);
-        let [w0, w1, w2] = op.words(instruction);
+        let [w0, w1, w2] = op.words(instruction).map(|word| word.map(Register::from_raw));
         let a = self.table_word(w0);
         let b = self.table_word(w1);
         let c = self.table_word(w2);
-        let value = match op.value(instruction) {
+        let value = match op.value(instruction).map(Register::from_raw) {
             Some(register) => self.read(register, Kind::Reference),
             None => self.constant(Width::I64, 0),
         };
@@ -204,10 +205,10 @@ impl Emitter<'_, '_> {
         result: ir::Value,
     ) {
         match op {
-            TableOp::Get => self.write(instruction.a(), Kind::Reference, result),
+            TableOp::Get => self.write(instruction.register_a(), Kind::Reference, result),
             TableOp::Size | TableOp::Grow => {
                 let wrapped = self.convert(Conversion::WrapI64, result);
-                self.write(instruction.a(), Kind::I32, wrapped);
+                self.write(instruction.register_a(), Kind::I32, wrapped);
             }
             _ => {}
         }

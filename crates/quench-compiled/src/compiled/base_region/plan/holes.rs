@@ -56,7 +56,7 @@ pub(super) fn ic_site_holes(
         } => [
             base,
             a_hole,
-            u64::from(decoded.atom.unwrap_or_default()),
+            u64::from(decoded.atom.unwrap_or_default().raw()),
             ic & u64::from(u32::MAX),
             ic >> u32::BITS,
         ],
@@ -83,7 +83,7 @@ pub(super) fn flat_ic_site_holes(
         } => [
             base,
             a_hole,
-            u64::from(decoded.atom.unwrap_or_default()),
+            u64::from(decoded.atom.unwrap_or_default().raw()),
             ic >> u32::BITS,
             0,
         ],

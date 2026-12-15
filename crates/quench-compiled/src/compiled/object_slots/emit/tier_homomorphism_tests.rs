@@ -207,10 +207,10 @@ impl staged::Frame<Emit<'_, '_>> for EmitNumberFrame {
     type Control = Edge;
 
     fn fact(&self, register: Register) -> Domain {
-        self.values[usize::from(register)].map_or(Domain::Int32, |(_, fact)| fact)
+        self.values[register.index()].map_or(Domain::Int32, |(_, fact)| fact)
     }
     fn read(&mut self, _stage: &mut Emit<'_, '_>, register: Register) -> ir::Value {
-        self.values[usize::from(register)]
+        self.values[register.index()]
             .expect("a defined register")
             .0
     }
@@ -221,7 +221,7 @@ impl staged::Frame<Emit<'_, '_>> for EmitNumberFrame {
         word: ir::Value,
         fact: Domain,
     ) {
-        self.values[usize::from(register)] = Some((word, fact));
+        self.values[register.index()] = Some((word, fact));
     }
     fn this(&mut self, _stage: &mut Emit<'_, '_>) -> ir::Value {
         unreachable!("Number operations read no this")

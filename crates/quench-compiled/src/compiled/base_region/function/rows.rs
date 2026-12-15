@@ -13,7 +13,7 @@ fn method_call(
     instruction: WideInstruction,
     returning: bool,
 ) -> Option<CallShape> {
-    let scratch = Register::try_from(sites.scratch).ok()?;
+    let scratch = Register::from_raw(u16::try_from(sites.scratch).ok()?);
     super::super::call_plan::method_shape(sites.known.program, instruction, pc, scratch, returning)
 }
 

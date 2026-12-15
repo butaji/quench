@@ -194,7 +194,7 @@ const HEADER: &str = "# Static u-jit instruction prediction per staged Number ro
 # `row - reason`. Generated from the code: QUENCH_IR_PREDICT_WRITE=1 cargo test -p quench-runtime-engine --lib\n\
 # ir_predict. Read by quench-gate (step ir-predict; ir-budget section c-bound). Never edit by hand.\n";
 /// The register a row defines; its operands are registers 0 and 1.
-const DESTINATION: Register = 2;
+const DESTINATION: Register = Register::from_raw(2);
 
 /// One row as predicted: its operation on its common facts, and the facts' operand representations.
 struct Case {
@@ -207,7 +207,7 @@ struct Case {
 
 /// The two-operand rows on their common facts (the facts of the row's C twin, `c_twin_rows.txt`).
 fn binary_cases() -> Vec<Case> {
-    let (left, right, destination) = (Operand::register(0), Operand::register(1), DESTINATION);
+    let (left, right, destination) = (Operand::register(Register::from_raw(0)), Operand::register(Register::from_raw(1)), DESTINATION);
     let mut cases = binary_arithmetic_cases(left, right, destination);
     cases.extend(binary_value_cases(left, right, destination));
     cases.extend(binary_numeric_cases(left, right, destination));
@@ -327,7 +327,7 @@ fn binary_numeric_cases(left: Operand, right: Operand, destination: Register) ->
 
 /// The one-operand rows on their common facts.
 fn unary_cases() -> Vec<Case> {
-    let (source, destination) = (Operand::register(0), DESTINATION);
+    let (source, destination) = (Operand::register(Register::from_raw(0)), DESTINATION);
     let mut cases = unary_integer_cases(source, destination);
     cases.extend(unary_numeric_cases(source, destination));
     cases

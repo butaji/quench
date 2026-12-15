@@ -246,7 +246,7 @@ impl Vm {
                 Ok(quench_runtime::vm::StepResult::Return(value))
             }
             quench_runtime::vm::FrameOutcome::Complete(value) => {
-                self.frames[caller].registers[usize::from(destination)] = value;
+                self.frames[caller].registers[destination.index()] = value;
                 Ok(quench_runtime::vm::StepResult::Continue)
             }
             _ => Err(JsError::validation(

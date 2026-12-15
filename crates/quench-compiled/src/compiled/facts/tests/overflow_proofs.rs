@@ -5,7 +5,7 @@ use super::*;
 #[test]
 fn a_midpoint_of_a_bounded_sum_is_below_the_bound_and_at_most_the_length_the_bound_is() {
     use crate::compiled::facts::lengths::Relations;
-    let (_, hi, _, _, array) = (0, 1 as Register, 2, 3, 4);
+    let (_, hi, _, _, array) = (0, Register::from_raw(1), 2, 3, 4);
     let mut at_length = vec![None; 5];
     at_length[usize::from(hi)] = Some(array);
     let fresh = || {

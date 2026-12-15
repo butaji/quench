@@ -121,7 +121,7 @@ pub(super) fn stored_after_reads(
 fn earlier_read_site(
     earlier: &[quench_runtime::bytecode::WideInstruction],
     receiver: quench_runtime::bytecode::Register,
-    atom: u32,
+    atom: quench_runtime::bytecode::Atom,
 ) -> Option<u16> {
     earlier
         .iter()

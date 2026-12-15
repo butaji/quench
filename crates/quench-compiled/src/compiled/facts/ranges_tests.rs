@@ -107,7 +107,7 @@ fn bitwise_operands_outside_int32_or_unranged_are_any_int32() {
             max: i64::from(u32::MAX),
         })
     };
-    let operands = [Operand::register(0), Operand::register(1)];
+    let operands = [Operand::register(Register::from_raw(0)), Operand::register(Register::from_raw(1))];
     assert_eq!(
         bitwise(&outside, NumberBitwise::Or, operands),
         IntRange::FULL

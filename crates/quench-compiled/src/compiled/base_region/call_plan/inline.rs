@@ -107,7 +107,7 @@ impl Context {
 
     /// Keeps the windows planned from now on above `register`, which the site holds across its callee's rows.
     pub fn above(&mut self, register: Register) {
-        self.top = self.top.max(u32::from(register) + 1);
+        self.top = self.top.max(u32::from(register.raw()) + 1);
     }
 
     fn reserve(&mut self, bytecodes: usize) {
@@ -366,8 +366,9 @@ impl InlineSite {
         context: &mut Context,
     ) -> Result<Self, Refused> {
         admit(shape, facts, callee, context)?;
-        let base = Register::try_from(context.top)
-            .map_err(|_| Refused::Unfold(unfold::Refused::Registers))?;
+        let base = Register::from_raw(
+            u16::try_from(context.top).map_err(|_| Refused::Unfold(unfold::Refused::Registers))?,
+        );
         let unfolded = unfold_at(callee, shape, base)?;
         let mut emitter = Emitter {
             callee,

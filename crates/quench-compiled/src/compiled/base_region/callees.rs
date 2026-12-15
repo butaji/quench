@@ -59,7 +59,7 @@ impl InlineBody {
         let home = |argument: u16| {
             function
                 .parameter_registers
-                .map(|base| base + argument)
+                .map(|base| Register::from_raw(base + argument))
                 .or_else(|| function.promoted_register(argument))
         };
         let homes = (0..function.params)
