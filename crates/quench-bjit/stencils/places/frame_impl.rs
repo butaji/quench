@@ -29,7 +29,6 @@ impl Frame<Concrete> for Places {
         match place {
             CONST | IMM => None,
             _ => match rep_of(place) {
-                Rep::Optional | Rep::MaybeNumber | Rep::Word | Rep::Byte | Rep::Static => unreachable!("a b-jit place holds no closed-only representation"),
                 Rep::Int32 | Rep::Int64 => Some(Type::INT32),
                 Rep::Float64 => Some(Type::NUMBER),
                 Rep::Tagged => None,

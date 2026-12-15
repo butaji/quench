@@ -1,5 +1,5 @@
 //! The storage the solve proves a closed program keeps, decided on the solver's side: which environment cell, which field
-//! of a record and which element of an array holds a word, and in which representation (`Rep`). The closed layer
+//! of a record and which element of an array holds a word, and in which representation (`ClosedRep`). The closed layer
 //! lays those words out in memory (`closed::Storage`) and reads only these answers. A site's fields are the named
 //! properties its stores and reads name; its elements are the one word each element of its arrays keeps, where the
 //! solve proves the array's length.
@@ -9,7 +9,7 @@ use super::abstract_stage::{Abstract, Site};
 use super::closed_numbers::NumberHeld;
 use super::error_class::ErrorClass;
 use super::program_set::ProgramSet;
-use super::proofs::{Rep, join_reps, rep_of_slot};
+use super::proofs::{ClosedRep, join_reps, rep_of_slot};
 use super::sealed::Held;
 use super::solved_fold::{RowAt, fold_forward};
 use quench_rows::RowRef;
@@ -19,7 +19,7 @@ use quench_rows::interpret::{M, Semantics};
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct StorageFacts {
     /// The representation each environment slot keeps, by slot (`None`: a slot with no word).
-    cells: Vec<Option<Rep>>,
+    cells: Vec<Option<ClosedRep>>,
     /// Each site's fields and elements, by site.
     sites: Vec<SiteFacts>,
 }
@@ -28,7 +28,7 @@ pub struct StorageFacts {
 /// (`None`: a field with no word), the word its elements keep, and, for an Error record, its class.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SiteFacts {
-    fields: Vec<(u32, Option<Rep>)>,
+    fields: Vec<(u32, Option<ClosedRep>)>,
     elements: Option<Elements>,
     error: Option<ErrorSite>,
 }
@@ -63,13 +63,13 @@ impl ErrorSite {
 /// The one word every element of a site's arrays keeps, and how many elements each record holds (`Abstract::dense_at`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Elements {
-    rep: Rep,
+    rep: ClosedRep,
     length: usize,
 }
 
 impl Elements {
     /// The representation each element keeps.
-    pub fn rep(&self) -> Rep {
+    pub fn rep(&self) -> ClosedRep {
         self.rep
     }
 
@@ -81,7 +81,7 @@ impl Elements {
 
 impl SiteFacts {
     /// The named fields of the site's records, in atom order, each with the representation it keeps.
-    pub fn fields(&self) -> &[(u32, Option<Rep>)] {
+    pub fn fields(&self) -> &[(u32, Option<ClosedRep>)] {
         &self.fields
     }
 
@@ -96,7 +96,7 @@ impl SiteFacts {
     }
 
     /// The representation field `atom` keeps; `None` outside the fields, and `Some(None)` for a field with no word.
-    fn field(&self, atom: u32) -> Option<Option<Rep>> {
+    fn field(&self, atom: u32) -> Option<Option<ClosedRep>> {
         let at = self.fields.binary_search_by_key(&atom, |field| field.0).ok()?;
         Some(self.fields[at].1)
     }
@@ -114,7 +114,7 @@ impl StorageFacts {
     }
 
     /// The representation each environment slot keeps, by slot.
-    pub fn cells(&self) -> &[Option<Rep>] {
+    pub fn cells(&self) -> &[Option<ClosedRep>] {
         &self.cells
     }
 
@@ -140,7 +140,7 @@ impl StorageFacts {
     }
 
     /// Joins the representations each site's field takes over its stores and reads, in atom order per site.
-    fn join_fields(&mut self, mut fields: Vec<((Site, u32), Option<Rep>)>) -> Result<(), String> {
+    fn join_fields(&mut self, mut fields: Vec<((Site, u32), Option<ClosedRep>)>) -> Result<(), String> {
         fields.sort_unstable_by_key(|field| field.0);
         for group in fields.chunk_by(|a, b| a.0 == b.0) {
             let (site, atom) = group[0].0;
@@ -157,11 +157,11 @@ impl StorageFacts {
         for (site, record) in stage.error_sites() {
             let facts = self.site_mut(site);
             match facts.fields.binary_search_by_key(&message, |field| field.0) {
-                Ok(at) if facts.fields[at].1 != Some(Rep::Word) => {
+                Ok(at) if facts.fields[at].1 != Some(ClosedRep::Word) => {
                     return Err("an Error record's message kept at a non-word representation".into());
                 }
                 Ok(_) => {}
-                Err(at) => facts.fields.insert(at, (message, Some(Rep::Word))),
+                Err(at) => facts.fields.insert(at, (message, Some(ClosedRep::Word))),
             }
             facts.error = Some(ErrorSite {
                 class: record.class,
@@ -174,7 +174,7 @@ impl StorageFacts {
 
     /// Each site's elements keep one word: the join of every store to its arrays, with the length `dense_at` proves. A site
     /// whose stores do not join, or whose arrays the solve may hole, keeps none.
-    fn join_elements(&mut self, stage: &Abstract, mut elements: Vec<(Site, Option<Rep>)>, unplaced: &[Site]) {
+    fn join_elements(&mut self, stage: &Abstract, mut elements: Vec<(Site, Option<ClosedRep>)>, unplaced: &[Site]) {
         elements.sort_unstable_by_key(|store| store.0);
         for group in elements.chunk_by(|a, b| a.0 == b.0) {
             let site = group[0].0;
@@ -191,11 +191,11 @@ impl StorageFacts {
 #[derive(Default)]
 struct Collect {
     /// Each environment access, by slot, with the representation its value takes.
-    captures: Vec<(usize, Option<Rep>)>,
+    captures: Vec<(usize, Option<ClosedRep>)>,
     /// Each field store or number read, by the site and atom it names.
-    fields: Vec<((Site, u32), Option<Rep>)>,
+    fields: Vec<((Site, u32), Option<ClosedRep>)>,
     /// Each element write's site, with the representation it stores.
-    elements: Vec<(Site, Option<Rep>)>,
+    elements: Vec<(Site, Option<ClosedRep>)>,
     /// The sites an element write names no representation for: their elements keep no place.
     unplaced: Vec<Site>,
     /// The first refusal the rows name, with the row it is at (`None` while every row is admitted).
@@ -249,7 +249,7 @@ impl Collect {
         (base, atom, access): (Slot, u32, Access),
     ) -> Result<(), (&'static str, String)> {
         let (kind, rep) = match access {
-            Access::Read(_, Some(NumberHeld::Optional)) => ("read", Some(Rep::Optional)),
+            Access::Read(_, Some(NumberHeld::Optional)) => ("read", Some(ClosedRep::Optional)),
             Access::Read(..) => return Ok(()),
             Access::Store(value) => {
                 let slot = row.slots[usize::from(value)];
@@ -286,8 +286,8 @@ impl Collect {
 }
 
 /// The representation each environment slot keeps: the join of every access to it, by slot.
-fn joined_cells(captures: &[(usize, Option<Rep>)]) -> Result<Vec<Option<Rep>>, String> {
-    let mut cells: Vec<Option<Rep>> = Vec::new();
+fn joined_cells(captures: &[(usize, Option<ClosedRep>)]) -> Result<Vec<Option<ClosedRep>>, String> {
+    let mut cells: Vec<Option<ClosedRep>> = Vec::new();
     for &(index, rep) in captures {
         if index >= cells.len() {
             cells.resize(index + 1, None);
@@ -298,17 +298,17 @@ fn joined_cells(captures: &[(usize, Option<Rep>)]) -> Result<Vec<Option<Rep>>, S
 }
 
 /// The representation the solver proves `slot` takes, or why no one word holds it.
-fn representation(stage: &Abstract, slot: Slot) -> Result<Option<Rep>, String> {
+fn representation(stage: &Abstract, slot: Slot) -> Result<Option<ClosedRep>, String> {
     rep_of_slot(stage, slot).map_err(|why| why.to_string())
 }
 
 /// The word a field, cell or element of representation `rep` keeps (`None` where it keeps none: a static reference).
-pub fn held_of(rep: Rep) -> Option<Held> {
+pub fn held_of(rep: ClosedRep) -> Option<Held> {
     match rep {
-        Rep::Int32 => Some(Held::Int32),
-        Rep::Float64 | Rep::MaybeNumber => Some(Held::Float64),
-        Rep::Word | Rep::Optional | Rep::Tagged => Some(Held::Word),
-        Rep::Byte => Some(Held::Byte),
-        Rep::Static | Rep::Int64 => None,
+        ClosedRep::Int32 => Some(Held::Int32),
+        ClosedRep::Float64 | ClosedRep::MaybeNumber => Some(Held::Float64),
+        ClosedRep::Word | ClosedRep::Optional => Some(Held::Word),
+        ClosedRep::Byte => Some(Held::Byte),
+        ClosedRep::Static => None,
     }
 }

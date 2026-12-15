@@ -18,7 +18,6 @@ pub(crate) fn int_place<const P: u8, const H: u8>(
     let edge = FactEdge::at(EdgeEvent::Miss);
     let word = read_place::<P, H>(s);
     match rep_of(P) {
-        Rep::Optional | Rep::MaybeNumber | Rep::Word | Rep::Byte | Rep::Static => unreachable!("a b-jit place holds no closed-only representation"),
         Rep::Int32 | Rep::Int64 => {
             Some(Int32::by_fact(word, IntFact::int32_home()))
         }
@@ -44,7 +43,6 @@ pub(crate) fn number_place<const P: u8, const H: u8>(s: &S) -> Option<Float64<u6
     match rep_of(P) {
         _ if P == CONST => Some(Float64::by_fact(word, NumberFact::float64_home())),
         Rep::Float64 => Some(Float64::by_fact(word, NumberFact::float64_home())),
-        Rep::Optional | Rep::MaybeNumber | Rep::Word | Rep::Byte | Rep::Static => unreachable!("a b-jit place holds no closed-only representation"),
         Rep::Int32 | Rep::Int64 => Some(Float64::of_int(
             &mut stage(),
             Int32::by_fact(word, IntFact::int32_home()),
@@ -62,7 +60,6 @@ pub(crate) fn bitwise_place<const P: u8, const H: u8>(s: &S, numbers: bool) -> O
     let edge = FactEdge::at(EdgeEvent::Miss);
     let word = read_place::<P, H>(s);
     match rep_of(P) {
-        Rep::Optional | Rep::MaybeNumber | Rep::Word | Rep::Byte | Rep::Static => unreachable!("a b-jit place holds no closed-only representation"),
         Rep::Int32 | Rep::Int64 => {
             Some(Int32::by_fact(word, IntFact::int32_home()))
         }

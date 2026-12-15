@@ -17,7 +17,7 @@ pub use reals::Reals;
 mod representation;
 pub use lattice::{ANY_LANGUAGES, Languages, Type, TypeKind, language_bit};
 pub use quench_edge::Lattice;
-pub use representation::{Rep, RepRefusal, at_least, widest};
+pub use representation::{Rep, at_least, widest};
 mod layout_set;
 mod slot_type;
 pub use exact_ranges::ExactRanges;

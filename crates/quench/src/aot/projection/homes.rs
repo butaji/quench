@@ -38,10 +38,10 @@ fn class(rep: Rep) -> Option<usize> {
     match rep {
         Rep::Int32 => Some(INT32),
         Rep::Float64 => Some(FLOAT64),
-        Rep::Word | Rep::Tagged => Some(WORD),
+        Rep::Word => Some(WORD),
         Rep::Optional | Rep::MaybeNumber => Some(OPTIONAL),
         Rep::Byte => Some(BYTE),
-        Rep::Static | Rep::Int64 => None,
+        Rep::Static => None,
     }
 }
 
@@ -125,7 +125,7 @@ pub(super) fn declare(builder: &mut Builder<'_>, reps: Reps) -> Vars {
 fn numeric_homes(rep: Rep) -> &'static [usize] {
     match rep {
         Rep::Int32 | Rep::Float64 | Rep::Optional | Rep::MaybeNumber => &[INT32, FLOAT64, OPTIONAL],
-        Rep::Word | Rep::Byte | Rep::Static | Rep::Int64 | Rep::Tagged => &[],
+        Rep::Word | Rep::Byte | Rep::Static => &[],
     }
 }
 
@@ -166,7 +166,7 @@ pub(super) fn machine(rep: Rep) -> Option<ir::Type> {
         Rep::Int32 => Some(types::I32),
         Rep::Float64 | Rep::MaybeNumber => Some(types::F64),
         Rep::Byte => Some(types::I8),
-        Rep::Word | Rep::Optional | Rep::Int64 | Rep::Tagged => Some(types::I64),
+        Rep::Word | Rep::Optional => Some(types::I64),
         Rep::Static => None,
     }
 }

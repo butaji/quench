@@ -64,7 +64,6 @@ fn either_read<S: Stage>(
                 Rep::Float64 => {
                     stage.load_f64(Region::ObjectSlots.mutable(), address, 0)
                 }
-                Rep::Optional | Rep::MaybeNumber | Rep::Word | Rep::Byte | Rep::Static => unreachable!("the interpreter holds no closed-only representation"),
                 Rep::Int32 | Rep::Int64 | Rep::Tagged => {
                     stage.load_u64(Region::ObjectSlots.mutable(), address, 0)
                 }
@@ -157,7 +156,6 @@ fn flat_read_at<S: Stage>(
     let address = stage.add(base, offset);
     match rep {
         Rep::Float64 => stage.load_f64(Region::ObjectSlots.mutable(), address, 0),
-        Rep::Optional | Rep::MaybeNumber | Rep::Word | Rep::Byte | Rep::Static => unreachable!("the interpreter holds no closed-only representation"),
         Rep::Int32 | Rep::Int64 | Rep::Tagged => {
             stage.load_u64(Region::ObjectSlots.mutable(), address, 0)
         }
@@ -225,7 +223,6 @@ fn flat_read<S: Stage>(stage: &mut S, base: S::Word, slot: u16, rep: Rep) -> S::
             let address = stage.add_imm(base, offset);
             stage.load_f64(Region::ObjectSlots.mutable(), address, 0)
         }
-        Rep::Optional | Rep::MaybeNumber | Rep::Word | Rep::Byte | Rep::Static => unreachable!("the interpreter holds no closed-only representation"),
         Rep::Int32 | Rep::Int64 | Rep::Tagged => {
             stage.load_site(Region::ObjectSlots.mutable(), base, offset)
         }

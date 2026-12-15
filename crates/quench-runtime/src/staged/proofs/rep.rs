@@ -1,16 +1,87 @@
 //! The representation a solved slot takes, decided on the solver's side. The lowering names each class by a total
-//! match (`closed::Rep`), and asks the solve for it only through `Proofs`, so the decision sits with the facts it reads.
+//! match (`closed::Rep`, which is `ClosedRep`), and asks the solve for it only through `Proofs`, so the decision sits
+//! with the facts it reads. `ClosedRep` is the closed world's extension of the open depths' `Rep`: the words only an
+//! AOT build holds. `ClosedRep::open` projects it onto `Rep` where the open depths hold the same word.
 use quench_edge::Lattice;
+
 use crate::staged::abstract_frame::{Slot, text_word};
 use crate::staged::abstract_program::closure;
 use crate::staged::abstract_stage::Abstract;
 use crate::staged::closed_numbers::NumberHeld;
-pub use crate::typed_ir::{Rep, RepRefusal};
-use crate::typed_ir::Type;
+use crate::typed_ir::{Rep, Type};
 use crate::ValueType;
 
+/// How a value is held in a closed build: the open `Rep` plus the words only a closed world has (an int32 or absent,
+/// a binary64 or absent, a word of an object or string, a byte, and a value the build holds whole). It has no `Int64`
+/// and no `Tagged`: the closed lowering never produces them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ClosedRep {
+    /// An int32 word, as `Rep::Int32`.
+    Int32,
+    /// A binary64 word, as `Rep::Float64`.
+    Float64,
+    /// An int32 or `undefined` or `null`, as the int32-or-absent word of `ValueLayout`.
+    Optional,
+    /// A Number or `undefined` or `null`, as the binary64 word, with `ValueLayout`'s absent constants.
+    MaybeNumber,
+    /// `null` or `undefined` among objects and strings, as their words; a reference's address is the closed world's.
+    Word,
+    /// A boolean, as 0 or 1.
+    Byte,
+    /// A value the build holds whole: it has no word of its own and is never written.
+    Static,
+}
+
+impl ClosedRep {
+    /// The open representation this one is, where the open depths hold the same word: `Int32` and `Float64`. The
+    /// closed-only words have none.
+    pub fn open(self) -> Option<Rep> {
+        match self {
+            Self::Int32 => Some(Rep::Int32),
+            Self::Float64 => Some(Rep::Float64),
+            Self::Optional | Self::MaybeNumber | Self::Word | Self::Byte | Self::Static => None,
+        }
+    }
+
+    /// The one join of two closed representations: the representation that holds the values of both, or a refusal
+    /// where no one representation does. `Static` is the identity; an int32 and a binary64 give `Float64`; an int32
+    /// and an `Optional` give `Optional`; a Number and an absent value give `MaybeNumber`. No conversion is invented.
+    pub fn join(a: Self, b: Self) -> Result<Self, RepRefusal> {
+        use ClosedRep::{Float64, Int32, MaybeNumber, Optional, Static};
+        Ok(match (a, b) {
+            (a, b) if a == b => a,
+            (Static, other) | (other, Static) => other,
+            (Int32, Float64) | (Float64, Int32) => Float64,
+            (Int32, Optional) | (Optional, Int32) => Optional,
+            (Int32 | Float64 | Optional | MaybeNumber, Int32 | Float64 | Optional | MaybeNumber) => MaybeNumber,
+            _ => return Err(RepRefusal::Join(a, b)),
+        })
+    }
+}
+
+/// Why a reachable slot names no single representation.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum RepRefusal {
+    /// A static reference joined with another value, which no one word holds.
+    StaticJoin,
+    /// A type no one word holds.
+    NoWord(Type),
+    /// Two representations that no one representation holds together.
+    Join(ClosedRep, ClosedRep),
+}
+
+impl std::fmt::Display for RepRefusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::StaticJoin => f.write_str("a static reference joined with another value"),
+            Self::NoWord(ty) => write!(f, "a value of type {ty:?} no one word holds"),
+            Self::Join(a, b) => write!(f, "a register holds both {a:?} and {b:?}"),
+        }
+    }
+}
+
 /// The representation a slot takes: `Ok(None)` for a slot no path reaches.
-pub type RepResult = Result<Option<Rep>, RepRefusal>;
+pub type RepResult = Result<Option<ClosedRep>, RepRefusal>;
 
 /// The class of the value a register holds, by the solve's proof of its slot: an int32 first among the Number homes,
 /// then a binary64, a byte, a Number-or-undefined, or a word.
@@ -23,8 +94,7 @@ pub enum HeldClass {
     Word,
 }
 
-
-impl From<NumberHeld> for Rep {
+impl From<NumberHeld> for ClosedRep {
     fn from(held: NumberHeld) -> Self {
         match held {
             NumberHeld::Int32 => Self::Int32,
@@ -42,7 +112,7 @@ pub fn rep_of_slot(stage: &Abstract, slot: Slot) -> RepResult {
         return Ok(None);
     }
     if held(stage, slot) || stage.prototype_held(slot, static_field) {
-        return Ok(Some(Rep::Static));
+        return Ok(Some(ClosedRep::Static));
     }
     if let Some(rep) = scalar(slot) {
         return Ok(Some(rep));
@@ -52,10 +122,10 @@ pub fn rep_of_slot(stage: &Abstract, slot: Slot) -> RepResult {
         if stage.may_lack_address(slot) && !stage.prototype_object(slot) {
             return Err(RepRefusal::StaticJoin);
         }
-        return Ok(Some(Rep::Word));
+        return Ok(Some(ClosedRep::Word));
     }
     if text_word(slot.ty) {
-        return Ok(Some(Rep::Word));
+        return Ok(Some(ClosedRep::Word));
     }
     Err(RepRefusal::NoWord(slot.ty))
 }
@@ -85,28 +155,28 @@ fn held(stage: &Abstract, slot: Slot) -> bool {
 
 /// Leaves of the prototype proof. The runtime visits prototype edges itself.
 fn static_field(stage: &Abstract, slot: Slot) -> bool {
-    slot == Slot::UNSET || held(stage, slot) || scalar(slot) == Some(Rep::Static)
+    slot == Slot::UNSET || held(stage, slot) || scalar(slot) == Some(ClosedRep::Static)
 }
 
-/// The representation two definitions of one home share: the join of their proofs (`Rep::join`). `Err` names two that
-/// no one representation holds. A value the build holds whole is never written (`Homes::write` skips it), so a
+/// The representation two definitions of one home share: the join of their proofs (`ClosedRep::join`). `Err` names two
+/// that no one representation holds. A value the build holds whole is never written (`Homes::write` skips it), so a
 /// register that also holds words elsewhere keeps their home.
-pub fn join_reps(a: Option<Rep>, b: Option<Rep>) -> Result<Option<Rep>, String> {
+pub fn join_reps(a: Option<ClosedRep>, b: Option<ClosedRep>) -> Result<Option<ClosedRep>, String> {
     match (a, b) {
         (None, other) | (other, None) => Ok(other),
-        (Some(a), Some(b)) => Rep::join(a, b).map(Some).map_err(|refusal| refusal.to_string()),
+        (Some(a), Some(b)) => ClosedRep::join(a, b).map(Some).map_err(|refusal| refusal.to_string()),
     }
 }
 
-fn scalar(slot: Slot) -> Option<Rep> {
+fn scalar(slot: Slot) -> Option<ClosedRep> {
     if let Some(held) = slot.number_held() {
         return Some(held.into());
     }
     if slot.ty.is_subtype(Type::language(ValueType::Boolean)) {
-        return Some(Rep::Byte);
+        return Some(ClosedRep::Byte);
     }
     if slot.value.word.as_constant().is_some() || slot.ty.body_index().is_some() {
-        return Some(Rep::Static);
+        return Some(ClosedRep::Static);
     }
     None
 }

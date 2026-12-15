@@ -471,7 +471,6 @@ pub(crate) fn store_word<S: Stage>(
         Rep::Float64 => {
             stage.store_f64(Region::ObjectSlots.mutable(), address, 0, value)
         }
-        Rep::Optional | Rep::MaybeNumber | Rep::Word | Rep::Byte | Rep::Static => unreachable!("the interpreter holds no closed-only representation"),
         Rep::Int32 | Rep::Int64 | Rep::Tagged => {
             stage.store_u64(Region::ObjectSlots.mutable(), address, 0, value)
         }
