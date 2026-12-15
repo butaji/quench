@@ -4,6 +4,7 @@
 use super::builtins::BUILTIN_MODULES;
 use super::compile_cache::COMPILE_CACHE_STATUS;
 use super::*;
+use crate::modules::js::set;
 use crate::host::shared_vm::operation;
 
 /// `Module.prototype`'s `constructor` and `parent` accessors.

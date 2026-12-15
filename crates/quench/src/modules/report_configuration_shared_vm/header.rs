@@ -258,6 +258,7 @@ fn network_interfaces(context: &mut Context<'_>) -> Result<RootId, RootedError> 
         .0
     {
         let record = context.object_rooted()?;
+        let [name, address, netmask, family, mac, internal, scope] = interface;
         for (key, value) in [
             ("name", *name),
             ("internal", *internal),

@@ -16,8 +16,6 @@ use crate::modules::js::{
 };
 use crate::handle_table::HandleTable;
 use quench_runtime::{CompiledScript, DescriptorFields, HostWeakRoot, RootId, RootedError};
-use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
 use crate::host::shared_vm::operation;
 
 /// A live `ContextifyScript`: its object, compiled code and source hash.

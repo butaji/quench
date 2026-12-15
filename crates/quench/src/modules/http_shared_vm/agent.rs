@@ -11,7 +11,7 @@ mod sockets;
 
 use crate::modules::host_members::define_value;
 use crate::modules::event_target_shared_vm::Attrs;
-use super::{arguments, current, function, Class};
+use super::{current, function, Class};
 use crate::modules::https_shared_vm::GLOBAL_TIMEOUT;
 use crate::modules::js::{arg, first_args, get, put, Context, Outcome};
 use crate::modules::stream_shared_vm::{put_bool, put_number};

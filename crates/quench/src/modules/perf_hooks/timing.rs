@@ -1,6 +1,7 @@
 //! `performance.nodeTiming` and the event loop utilization: the node timing entry, its
 //! milestones and `toJSON()`/inspection, and `eventLoopUtilization`.
 use super::*;
+use crate::modules::event_target_shared_vm::{DataValue, Member, install_members};
 use crate::host::shared_vm::{marked_operation, operation};
 
 /// `process.hrtime()` in milliseconds, as `eventLoopUtilization` reads it.

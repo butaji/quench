@@ -16,7 +16,6 @@ mod methods;
 mod construct;
 mod context_members;
 pub(crate) use construct::constructor;
-pub(crate) use context_members::context;
 use methods::{Method, PROTOTYPE_KEYS, run};
 
 /// The cache key of the private symbol naming a console's slot.

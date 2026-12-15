@@ -3,6 +3,7 @@ use super::native_async_wrap::{Provider, Resource, View};
 use super::net_shared_vm as net;
 use crate::host::NodeHost;
 use crate::modules::js::{Context, THIRD_ARGUMENT, get, node_state, set};
+use quench_runtime::dense_map::FlatMap;
 use quench_runtime::{HostWeakRoot, RootId, RootedError};
 use std::{
     cell::Cell,

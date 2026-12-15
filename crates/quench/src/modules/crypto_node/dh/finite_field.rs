@@ -8,7 +8,7 @@ use crate::modules::crypto_node::{
     Members, Native, attach, binary_like, buffer_bytes, define_methods, string_argument,
     string_bytes, with_variant,
 };
-use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::event_target_shared_vm::Attrs;
 use crate::modules::js::is_string;
 use crate::host::shared_vm::operation;
 

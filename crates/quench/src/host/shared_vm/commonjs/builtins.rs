@@ -1,7 +1,6 @@
 //! Builtin modules: which module a specifier names, how each is cached, and the host loads that build them.
 
 use super::*;
-use crate::host::shared_vm::operation;
 
 /// How a builtin is kept: under a shared cache key, built fresh under its own key, built fresh
 /// under the key its specifier names it by, or neither cached nor keyed.
@@ -283,7 +282,7 @@ macro_rules! builtin {
         $crate::host::shared_vm::commonjs::keyed_builtin(
             $context,
             $key,
-            $operation!(concat!("builtin:", $key)),
+            $crate::host::shared_vm::operation!(concat!("builtin:", $key)),
         )
     };
 }

@@ -13,6 +13,7 @@ use super::{
 use crate::modules::host_members::{captured, current, function, members};
 use quench_runtime::{RootId, RootedError};
 
+mod text;
 use self::text::{decode, decode_flush, encode, encode_flush};
 
 members!(

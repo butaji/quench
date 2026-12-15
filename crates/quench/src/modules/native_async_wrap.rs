@@ -4,6 +4,7 @@ use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::host::{NodeHost, SharedNodeState};
 use crate::modules::js::{functions, get, node_state, Context};
+use quench_runtime::dense_map::FlatMap;
 use quench_runtime::{RootId, RootedError, Runtime};
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
 use crate::host::shared_vm::operation;

@@ -2,6 +2,7 @@
 //! buffer-full handler, and `performance.toJSON()`.
 use super::timing::node_timing;
 use super::*;
+use crate::modules::event_target_shared_vm::{DataValue, Member, install_members};
 use crate::host::shared_vm::{marked_operation, operation};
 
 /// `Performance.prototype`'s web members in Node's order: the entry methods around
