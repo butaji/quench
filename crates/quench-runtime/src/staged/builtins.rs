@@ -349,6 +349,7 @@ pub(crate) fn concrete_same_number(left: Value, right: Value) -> Option<bool> {
 
 /// The interpreter's `push` of `array` (`step_array_native_of`), a direct array among the records at
 /// `record_base` of `heap` whose backing has room for `room` values: the new length.
+#[cfg(not(stencil_build))]
 #[inline(always)]
 pub(crate) fn concrete_array_push(
     heap: &crate::heap::Heap,
@@ -373,6 +374,7 @@ pub(crate) fn concrete_array_push(
 
 /// The interpreter's `pop` of `array` (`step_array_native_of`), a direct array among the records at
 /// `record_base` of `heap`.
+#[cfg(not(stencil_build))]
 #[inline(always)]
 pub(crate) fn concrete_array_pop(
     heap: &crate::heap::Heap,

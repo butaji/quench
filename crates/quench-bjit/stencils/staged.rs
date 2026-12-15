@@ -13,7 +13,8 @@ pub(crate) mod word_ops;
 pub(crate) use stage::{
     ArenaStage, Passed, Resolve, Stage, StagedRecordSpace, Table, run_words_loop, word_bytes, word_offset,
 };
-pub(crate) type Concrete = crate::stage::StencilStage;
+pub(crate) type Arenas = ();
+pub(crate) type Concrete<A = Arenas> = crate::stage::StencilStage<A>;
 #[path = "../../quench-runtime/src/staged/region.rs"]
 pub(crate) mod region;
 #[path = "../../quench-runtime/src/staged/register_frame.rs"]

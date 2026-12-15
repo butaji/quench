@@ -3,6 +3,7 @@
 //! float operator is a stage primitive (`operate_float`, `operate_float_unary`).
 
 use super::wasm::{WasmStage, Width};
+#[cfg(not(stencil_build))]
 use crate::staged::Arenas;
 use crate::wasm::conversion::ScalarConversionOperator;
 use crate::wasm::float::{F64BinaryOperator as FloatBinary, F64UnaryOperator as FloatUnary};

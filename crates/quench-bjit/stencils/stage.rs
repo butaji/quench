@@ -49,12 +49,47 @@ pub(crate) fn bound_stage(s: &S, first: u8) -> StencilStage {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct StencilStage {
+pub(crate) struct StencilStage<A = ()> {
     sites: u8,
     payload: Option<u64>,
+    arenas: std::marker::PhantomData<A>,
 }
 
 impl StencilStage {
+    /// A stage whose first `site` is hole `first`.
+    #[inline(always)]
+    pub(crate) fn from_hole(first: u8) -> Self {
+        Self {
+            sites: first,
+            payload: None,
+            arenas: std::marker::PhantomData,
+        }
+    }
+
+    /// As `from_hole`, for a row whose operations address a process table through `payload`.
+    #[inline(always)]
+    pub(crate) fn with_payload(first: u8, payload: u64) -> Self {
+        Self {
+            sites: first,
+            payload: Some(payload),
+            arenas: std::marker::PhantomData,
+        }
+    }
+}
+
+impl StencilStage {
+    /// The stage with no dispatch bound, as the shared rows construct the interpreter's `Concrete`.
+    #[inline(always)]
+    pub(crate) fn new() -> Self {
+        Self {
+            sites: 0,
+            payload: None,
+            arenas: std::marker::PhantomData,
+        }
+    }
+}
+
+impl<A> StencilStage<A> {
     /// Bind the dispatch that supplied the record table, including the arenas it indexes.
     #[inline(always)]
     pub(crate) fn bind_dispatch(&mut self, payload: usize) {
@@ -67,23 +102,7 @@ impl StencilStage {
         self.payload.unwrap_or_else(|| unsupported!(UNSUPPORTED_dispatch))
     }
 
-    /// A stage whose first `site` is hole `first`.
-    #[inline(always)]
-    pub(crate) fn from_hole(first: u8) -> Self {
-        Self {
-            sites: first,
-            payload: None,
-        }
-    }
 
-    /// As `from_hole`, for a row whose operations address a process table through `payload`.
-    #[inline(always)]
-    pub(crate) fn with_payload(first: u8, payload: u64) -> Self {
-        Self {
-            sites: first,
-            payload: Some(payload),
-        }
-    }
 
 
     /// The `T` at `base + offset`, which need not be aligned (a typed array's bytes).
@@ -100,18 +119,9 @@ impl StencilStage {
         unsafe { (base.wrapping_add(offset as i64 as u64) as *mut T).write_unaligned(value) }
     }
 
-    /// The runtime's `Concrete::new`, which the shared rows' interpreter wrappers call; those
-    /// wrappers are never used here.
-    #[inline(always)]
-    pub(crate) fn new(_property_values: *const crate::Value) -> Self {
-        Self {
-            sites: 0,
-            payload: None,
-        }
-    }
 }
 
-impl StencilStage {
+impl<A> StencilStage<A> {
     /// The dispatch word that says the run stores specialized (`JS_STEP_STORES_SPECIALIZED`), read from `payload`;
     /// `slot_store::store_admitted` tests it.
     #[inline(always)]
@@ -131,11 +141,11 @@ pub(crate) fn stage_site(stage: &mut StencilStage) -> u64 {
     stage.site(0)
 }
 
-crate::projection!(StencilStage => StencilStage);
+crate::projection!([A] StencilStage<A> => StencilStage);
 
 /// The stencil stage never rewrites a record: a requicken leaves through its miss edge (`Miss = ()`), and the
 /// interpreter switches the record when it runs the row after the exit.
-impl crate::staged::requicken_trait::Requicken for StencilStage {
+impl<A> crate::staged::requicken_trait::Requicken for StencilStage<A> {
     type Record = ();
     type Row = ();
     type Rule = ();
@@ -146,13 +156,13 @@ impl crate::staged::requicken_trait::Requicken for StencilStage {
     }
 }
 
-impl Machine for StencilStage {
+impl<A> Machine for StencilStage<A> {
     type Word = u64;
 
     crate::staged::wasm_concrete::machine_operators! {}
 }
 
-impl Stage for StencilStage {
+impl<A> Stage for StencilStage<A> {
     type Proof = ();
     type Cond = bool;
     type Miss = ();
@@ -332,16 +342,6 @@ impl Stage for StencilStage {
     fn known(&self, _cond: bool) -> Option<bool> {
         None
     }
-    #[inline(always)]
-    fn walk_prototypes(
-        &mut self,
-        records: u64,
-        object: u64,
-        target: u64,
-        max_depth: u32,
-    ) -> (bool, bool) {
-        crate::staged::object::walk_prototypes_loop(self, records, object, target, max_depth)
-    }
     /// `fill_by_rows` with volatile stores: the window's prefix, the arguments it holds room for,
     /// then `undefined`. The stores are volatile so LLVM cannot make the loop a `memcpy` or `memset`
     /// call, which a stencil may not make. The window's `registers` words lie at the lane stack's
@@ -367,7 +367,17 @@ impl Stage for StencilStage {
     }
 }
 
-impl ArenaStage for StencilStage {
+impl<A> ArenaStage for StencilStage<A> {
+    #[inline(always)]
+    fn walk_prototypes(
+        &mut self,
+        records: u64,
+        object: u64,
+        target: u64,
+        max_depth: u32,
+    ) -> (bool, bool) {
+        crate::staged::object::walk_prototypes_loop(self, records, object, target, max_depth)
+    }
     #[inline(always)]
     fn table(&mut self, table: Table, _: Resolve) -> u64 {
         match table {
@@ -416,8 +426,8 @@ fn store_window_word(top: u64, index: usize, value: u64) {
 
 /// The arguments the window holds room for, stored from word `next` on; returns the next free word.
 #[inline(always)]
-fn store_passed(
-    stage: &mut StencilStage,
+fn store_passed<A>(
+    stage: &mut StencilStage<A>,
     top: u64,
     passed: Passed<'_, u64>,
     registers: u16,

@@ -13,7 +13,7 @@ use crate::words::{HOLE_A, HOLE_B, HOLE_FOURTH, S, hole, hole64, payload, word_a
 #[inline(always)]
 pub(crate) fn interrupted(s: &S) -> bool {
     crate::staged::poll::gated_poll(
-        &mut Concrete::from_hole(0),
+        &mut Concrete::<crate::staged::Arenas>::from_hole(0),
         hole64::<HOLE_FOURTH>(),
         (s.ctx + hole::<0>()) as u64,
         (),

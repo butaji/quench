@@ -54,7 +54,7 @@ fn index_read<const TYPED: bool>(
     if quench_runtime::staged::value::is_kind(
         &mut read_stage(cx),
         base.to_bits(),
-        quench_runtime::staged::value::Kind::DirectArray,
+        quench_runtime::value::Kind::DirectArray,
     ) {
         direct_array_element(vm, ip, base, key)
     } else {
