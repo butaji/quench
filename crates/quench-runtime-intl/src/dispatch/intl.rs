@@ -1,185 +1,300 @@
-//! The Intl natives, grouped by the object family each one serves. Each route hands the natives it does not own to the next.
+//! The Intl natives, grouped by the object family each one serves. Each family's handler matches
+//! every member of its family.
 
-use super::temporal::TemporalNativeVm;
 use crate::intl_prelude::*;
+use quench_runtime::native_family;
+
+/// Intl.NumberFormat and the supported-locales lookups.
+native_family! {
+    pub(crate) NumberFormatNative {
+        IntlNumberFormat => IntlNumberFormat,
+        IntlNumberFormatSupportedLocalesOf => IntlNumberFormatSupportedLocalesOf,
+        IntlDisplayNamesSupportedLocalesOf => IntlDisplayNamesSupportedLocalesOf,
+        IntlNumberFormatFormatGetter => IntlNumberFormatFormatGetter,
+        IntlNumberFormatFormat => IntlNumberFormatFormat,
+        IntlNumberFormatFormatToParts => IntlNumberFormatFormatToParts,
+        IntlNumberFormatFormatRange => IntlNumberFormatFormatRange,
+        IntlNumberFormatFormatRangeToParts => IntlNumberFormatFormatRangeToParts,
+        IntlNumberFormatResolvedOptions => IntlNumberFormatResolvedOptions,
+    }
+}
+
+/// Intl.RelativeTimeFormat, Intl.Segmenter and Intl.Collator.
+native_family! {
+    pub(crate) IntlTextNative {
+        IntlRelativeTimeFormat => IntlRelativeTimeFormat,
+        IntlRelativeTimeFormatFormat => IntlRelativeTimeFormatFormat,
+        IntlRelativeTimeFormatFormatToParts => IntlRelativeTimeFormatFormatToParts,
+        IntlRelativeTimeFormatResolvedOptions => IntlRelativeTimeFormatResolvedOptions,
+        IntlRelativeTimeFormatSupportedLocalesOf => IntlRelativeTimeFormatSupportedLocalesOf,
+        IntlSegmenterSupportedLocalesOf => IntlSegmenterSupportedLocalesOf,
+        IntlSegmenterSegment => IntlSegmenterSegment,
+        IntlSegmenterResolvedOptions => IntlSegmenterResolvedOptions,
+        IntlSegmenterSegmentsIterator => IntlSegmenterSegmentsIterator,
+        IntlSegmenterSegmentsContaining => IntlSegmenterSegmentsContaining,
+        IntlSegmenterIteratorNext => IntlSegmenterIteratorNext,
+        IntlCollator => IntlCollator,
+        IntlCollatorSupportedLocalesOf => IntlCollatorSupportedLocalesOf,
+        IntlCollatorCompareGetter => IntlCollatorCompareGetter,
+        IntlCollatorCompare => IntlCollatorCompare,
+        IntlCollatorResolvedOptions => IntlCollatorResolvedOptions,
+    }
+}
+
+/// Intl.DisplayNames, Intl.DurationFormat and Intl.ListFormat.
+native_family! {
+    pub(crate) IntlTextMoreNative {
+        IntlDisplayNamesOf => IntlDisplayNamesOf,
+        IntlDisplayNamesResolvedOptions => IntlDisplayNamesResolvedOptions,
+        IntlDurationFormatSupportedLocalesOf => IntlDurationFormatSupportedLocalesOf,
+        IntlDurationFormatFormatGetter => IntlDurationFormatFormatGetter,
+        IntlDurationFormatFormat => IntlDurationFormatFormat,
+        IntlDurationFormatFormatToParts => IntlDurationFormatFormatToParts,
+        IntlDurationFormatResolvedOptions => IntlDurationFormatResolvedOptions,
+        IntlListFormatFormatGetter => IntlListFormatFormatGetter,
+        IntlListFormatFormat => IntlListFormatFormat,
+        IntlListFormatFormatToParts => IntlListFormatFormatToParts,
+        IntlListFormatResolvedOptions => IntlListFormatResolvedOptions,
+        IntlListFormatSupportedLocalesOf => IntlListFormatSupportedLocalesOf,
+    }
+}
+
+/// Intl.PluralRules.
+native_family! {
+    pub(crate) PluralRulesNative {
+        IntlPluralRulesSupportedLocalesOf => IntlPluralRulesSupportedLocalesOf,
+        IntlPluralRulesSelect => IntlPluralRulesSelect,
+        IntlPluralRulesSelectRange => IntlPluralRulesSelectRange,
+        IntlPluralRulesResolvedOptions => IntlPluralRulesResolvedOptions,
+    }
+}
+
+/// The Intl namespace functions, Intl.Locale and Intl.DateTimeFormat.
+native_family! {
+    pub(crate) LocaleNamespaceNative {
+        IntlGetCanonicalLocales => IntlGetCanonicalLocales,
+        IntlSupportedValuesOf => IntlSupportedValuesOf,
+        IntlLocale => IntlLocale,
+        IntlLocaleToString => IntlLocaleToString,
+        IntlLocaleMaximize => IntlLocaleMaximize,
+        IntlLocaleMinimize => IntlLocaleMinimize,
+        IntlLocaleGetCalendars => IntlLocaleGetCalendars,
+        IntlLocaleGetCollations => IntlLocaleGetCollations,
+        IntlLocaleGetHourCycles => IntlLocaleGetHourCycles,
+        IntlLocaleGetNumberingSystems => IntlLocaleGetNumberingSystems,
+        IntlLocaleGetTimeZones => IntlLocaleGetTimeZones,
+        IntlLocaleGetTextInfo => IntlLocaleGetTextInfo,
+        IntlLocaleGetWeekInfo => IntlLocaleGetWeekInfo,
+        IntlLocaleBaseNameGetter => IntlLocaleBaseNameGetter,
+        IntlLocaleLanguageGetter => IntlLocaleLanguageGetter,
+        IntlLocaleScriptGetter => IntlLocaleScriptGetter,
+        IntlLocaleRegionGetter => IntlLocaleRegionGetter,
+        IntlLocaleVariantsGetter => IntlLocaleVariantsGetter,
+        IntlLocaleCalendarGetter => IntlLocaleCalendarGetter,
+        IntlLocaleCollationGetter => IntlLocaleCollationGetter,
+        IntlLocaleHourCycleGetter => IntlLocaleHourCycleGetter,
+        IntlLocaleCaseFirstGetter => IntlLocaleCaseFirstGetter,
+        IntlLocaleFirstDayOfWeekGetter => IntlLocaleFirstDayOfWeekGetter,
+        IntlLocaleNumberingSystemGetter => IntlLocaleNumberingSystemGetter,
+        IntlLocaleNumericGetter => IntlLocaleNumericGetter,
+        IntlDateTimeFormat => IntlDateTimeFormat,
+    }
+}
+
+/// Intl.DateTimeFormat instances.
+native_family! {
+    pub(crate) DateTimeFormatNative {
+        IntlDateTimeFormatFormatGetter => IntlDateTimeFormatFormatGetter,
+        IntlDateTimeFormatFormat => IntlDateTimeFormatFormat,
+        IntlDateTimeFormatFormatToParts => IntlDateTimeFormatFormatToParts,
+        IntlDateTimeFormatFormatRange => IntlDateTimeFormatFormatRange,
+        IntlDateTimeFormatFormatRangeToParts => IntlDateTimeFormatFormatRangeToParts,
+        IntlDateTimeFormatSupportedLocalesOf => IntlDateTimeFormatSupportedLocalesOf,
+        IntlDateTimeFormatResolvedOptions => IntlDateTimeFormatResolvedOptions,
+    }
+}
 
 #[quench_macros::ext(IntlNativeVm)]
 impl Vm {
     fn intl_number_route(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
+        call: NumberFormatNative,
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        match native {
-            Native::IntlNumberFormat => self.intl_number_format_call(p, this, args),
-            Native::IntlNumberFormatSupportedLocalesOf
-            | Native::IntlDisplayNamesSupportedLocalesOf => {
+        match call {
+            NumberFormatNative::IntlNumberFormat => self.intl_number_format_call(p, this, args),
+            NumberFormatNative::IntlNumberFormatSupportedLocalesOf
+            | NumberFormatNative::IntlDisplayNamesSupportedLocalesOf => {
                 self.intl_supported_locales_of(p, args, crate::intl_number::is_supported_locale)
             }
-            Native::IntlNumberFormatFormatGetter => self.intl_number_format_format_getter(p, this),
-            Native::IntlNumberFormatFormat => self.intl_number_format_format(p, this, args),
-            Native::IntlNumberFormatFormatToParts => {
+            NumberFormatNative::IntlNumberFormatFormatGetter => {
+                self.intl_number_format_format_getter(p, this)
+            }
+            NumberFormatNative::IntlNumberFormatFormat => {
+                self.intl_number_format_format(p, this, args)
+            }
+            NumberFormatNative::IntlNumberFormatFormatToParts => {
                 self.intl_number_format_format_to_parts(p, this, args)
             }
-            Native::IntlNumberFormatFormatRange => {
+            NumberFormatNative::IntlNumberFormatFormatRange => {
                 self.intl_number_format_format_range(p, this, args)
             }
-            Native::IntlNumberFormatFormatRangeToParts => {
+            NumberFormatNative::IntlNumberFormatFormatRangeToParts => {
                 self.intl_number_format_format_range_to_parts(p, this, args)
             }
-            Native::IntlNumberFormatResolvedOptions => {
+            NumberFormatNative::IntlNumberFormatResolvedOptions => {
                 self.intl_number_format_resolved_options(p, this)
             }
-            _ => self.intl_text_route(p, native, this, args),
         }
     }
 
     fn intl_text_route(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
+        call: IntlTextNative,
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        match native {
-            Native::IntlRelativeTimeFormat => {
-                self.intl_relative_time_format_native(p, native, this, args)
+        match call {
+            IntlTextNative::IntlRelativeTimeFormat
+            | IntlTextNative::IntlRelativeTimeFormatFormat
+            | IntlTextNative::IntlRelativeTimeFormatFormatToParts => {
+                self.intl_relative_time_format_native(p, call.native(), this, args)
             }
-            Native::IntlRelativeTimeFormatResolvedOptions => {
+            IntlTextNative::IntlRelativeTimeFormatResolvedOptions => {
                 self.intl_relative_time_format_resolved_options(p, this)
             }
-            Native::IntlRelativeTimeFormatSupportedLocalesOf => {
+            IntlTextNative::IntlRelativeTimeFormatSupportedLocalesOf => {
                 self.intl_supported_locales_of(p, args, crate::intl_number::is_supported_locale)
             }
-            Native::IntlRelativeTimeFormatFormat | Native::IntlRelativeTimeFormatFormatToParts => {
-                self.intl_relative_time_format_native(p, native, this, args)
+            IntlTextNative::IntlSegmenterSupportedLocalesOf
+            | IntlTextNative::IntlSegmenterSegment
+            | IntlTextNative::IntlSegmenterResolvedOptions
+            | IntlTextNative::IntlSegmenterSegmentsIterator
+            | IntlTextNative::IntlSegmenterSegmentsContaining
+            | IntlTextNative::IntlSegmenterIteratorNext => {
+                self.intl_segmenter_native(p, call.native(), this, args)
             }
-            Native::IntlSegmenterSupportedLocalesOf
-            | Native::IntlSegmenterSegment
-            | Native::IntlSegmenterResolvedOptions
-            | Native::IntlSegmenterSegmentsIterator
-            | Native::IntlSegmenterSegmentsContaining
-            | Native::IntlSegmenterIteratorNext => {
-                self.intl_segmenter_native(p, native, this, args)
+            IntlTextNative::IntlCollator
+            | IntlTextNative::IntlCollatorSupportedLocalesOf
+            | IntlTextNative::IntlCollatorCompareGetter
+            | IntlTextNative::IntlCollatorCompare
+            | IntlTextNative::IntlCollatorResolvedOptions => {
+                self.intl_collator_native(p, call.native(), this, args)
             }
-            Native::IntlCollator
-            | Native::IntlCollatorSupportedLocalesOf
-            | Native::IntlCollatorCompareGetter
-            | Native::IntlCollatorCompare
-            | Native::IntlCollatorResolvedOptions => {
-                self.intl_collator_native(p, native, this, args)
-            }
-            _ => self.intl_text_more_route(p, native, this, args),
         }
     }
 
     fn intl_text_more_route(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
+        call: IntlTextMoreNative,
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        match native {
-            Native::IntlDisplayNamesOf | Native::IntlDisplayNamesResolvedOptions => {
-                self.intl_display_names_native(p, native, this, args)
+        match call {
+            IntlTextMoreNative::IntlDisplayNamesOf
+            | IntlTextMoreNative::IntlDisplayNamesResolvedOptions => {
+                self.intl_display_names_native(p, call.native(), this, args)
             }
-            Native::IntlDurationFormatSupportedLocalesOf => {
+            IntlTextMoreNative::IntlDurationFormatSupportedLocalesOf => {
                 self.intl_supported_locales_of(p, args, crate::intl_number::is_supported_locale)
             }
-            Native::IntlDurationFormatFormatGetter
-            | Native::IntlDurationFormatFormat
-            | Native::IntlDurationFormatFormatToParts
-            | Native::IntlDurationFormatResolvedOptions => {
-                self.intl_duration_format_native(p, native, this, args)
+            IntlTextMoreNative::IntlDurationFormatFormatGetter
+            | IntlTextMoreNative::IntlDurationFormatFormat
+            | IntlTextMoreNative::IntlDurationFormatFormatToParts
+            | IntlTextMoreNative::IntlDurationFormatResolvedOptions => {
+                self.intl_duration_format_native(p, call.native(), this, args)
             }
-            Native::IntlListFormatFormatGetter
-            | Native::IntlListFormatFormat
-            | Native::IntlListFormatFormatToParts
-            | Native::IntlListFormatResolvedOptions
-            | Native::IntlListFormatSupportedLocalesOf => {
-                self.intl_list_format_native(p, native, this, args)
+            IntlTextMoreNative::IntlListFormatFormatGetter
+            | IntlTextMoreNative::IntlListFormatFormat
+            | IntlTextMoreNative::IntlListFormatFormatToParts
+            | IntlTextMoreNative::IntlListFormatResolvedOptions
+            | IntlTextMoreNative::IntlListFormatSupportedLocalesOf => {
+                self.intl_list_format_native(p, call.native(), this, args)
             }
-            _ => self.intl_locale_date_route(p, native, this, args),
         }
     }
 
-    fn intl_locale_date_route(
+    fn intl_plural_rules_route(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
+        call: PluralRulesNative,
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        match native {
-            Native::IntlPluralRulesSupportedLocalesOf
-            | Native::IntlPluralRulesSelect
-            | Native::IntlPluralRulesSelectRange
-            | Native::IntlPluralRulesResolvedOptions => {
-                self.intl_plural_rules_native(p, native, this, args)
+        match call {
+            PluralRulesNative::IntlPluralRulesSupportedLocalesOf
+            | PluralRulesNative::IntlPluralRulesSelect
+            | PluralRulesNative::IntlPluralRulesSelectRange
+            | PluralRulesNative::IntlPluralRulesResolvedOptions => {
+                self.intl_plural_rules_native(p, call.native(), this, args)
             }
-            _ => self.intl_locale_date_more_route(p, native, this, args),
         }
     }
 
-    fn intl_locale_date_more_route(
+    fn intl_locale_namespace_route(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
+        call: LocaleNamespaceNative,
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        match native {
-            Native::IntlGetCanonicalLocales
-            | Native::IntlSupportedValuesOf
-            | Native::IntlLocale => self.intl_namespace_native(p, native, args),
-            Native::IntlLocaleToString
-            | Native::IntlLocaleMaximize
-            | Native::IntlLocaleMinimize
-            | Native::IntlLocaleGetCalendars
-            | Native::IntlLocaleGetCollations
-            | Native::IntlLocaleGetHourCycles
-            | Native::IntlLocaleGetNumberingSystems
-            | Native::IntlLocaleGetTimeZones
-            | Native::IntlLocaleGetTextInfo
-            | Native::IntlLocaleGetWeekInfo
-            | Native::IntlLocaleBaseNameGetter
-            | Native::IntlLocaleLanguageGetter
-            | Native::IntlLocaleScriptGetter
-            | Native::IntlLocaleRegionGetter
-            | Native::IntlLocaleVariantsGetter
-            | Native::IntlLocaleCalendarGetter
-            | Native::IntlLocaleCollationGetter
-            | Native::IntlLocaleHourCycleGetter
-            | Native::IntlLocaleCaseFirstGetter
-            | Native::IntlLocaleFirstDayOfWeekGetter
-            | Native::IntlLocaleNumberingSystemGetter
-            | Native::IntlLocaleNumericGetter => self.intl_locale_native(p, native, this),
-            Native::IntlDateTimeFormat => self.intl_date_time_format_call(p, this, args),
-            _ => self.intl_locale_date_more2_route(p, native, this, args),
+        match call {
+            LocaleNamespaceNative::IntlGetCanonicalLocales
+            | LocaleNamespaceNative::IntlSupportedValuesOf
+            | LocaleNamespaceNative::IntlLocale => {
+                self.intl_namespace_native(p, call.native(), args)
+            }
+            LocaleNamespaceNative::IntlLocaleToString
+            | LocaleNamespaceNative::IntlLocaleMaximize
+            | LocaleNamespaceNative::IntlLocaleMinimize
+            | LocaleNamespaceNative::IntlLocaleGetCalendars
+            | LocaleNamespaceNative::IntlLocaleGetCollations
+            | LocaleNamespaceNative::IntlLocaleGetHourCycles
+            | LocaleNamespaceNative::IntlLocaleGetNumberingSystems
+            | LocaleNamespaceNative::IntlLocaleGetTimeZones
+            | LocaleNamespaceNative::IntlLocaleGetTextInfo
+            | LocaleNamespaceNative::IntlLocaleGetWeekInfo
+            | LocaleNamespaceNative::IntlLocaleBaseNameGetter
+            | LocaleNamespaceNative::IntlLocaleLanguageGetter
+            | LocaleNamespaceNative::IntlLocaleScriptGetter
+            | LocaleNamespaceNative::IntlLocaleRegionGetter
+            | LocaleNamespaceNative::IntlLocaleVariantsGetter
+            | LocaleNamespaceNative::IntlLocaleCalendarGetter
+            | LocaleNamespaceNative::IntlLocaleCollationGetter
+            | LocaleNamespaceNative::IntlLocaleHourCycleGetter
+            | LocaleNamespaceNative::IntlLocaleCaseFirstGetter
+            | LocaleNamespaceNative::IntlLocaleFirstDayOfWeekGetter
+            | LocaleNamespaceNative::IntlLocaleNumberingSystemGetter
+            | LocaleNamespaceNative::IntlLocaleNumericGetter => {
+                self.intl_locale_native(p, call.native(), this)
+            }
+            LocaleNamespaceNative::IntlDateTimeFormat => {
+                self.intl_date_time_format_call(p, this, args)
+            }
         }
     }
 
-    fn intl_locale_date_more2_route(
+    fn intl_date_time_format_route(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
+        call: DateTimeFormatNative,
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        match native {
-            Native::IntlDateTimeFormatFormatGetter
-            | Native::IntlDateTimeFormatFormat
-            | Native::IntlDateTimeFormatFormatToParts
-            | Native::IntlDateTimeFormatFormatRange
-            | Native::IntlDateTimeFormatFormatRangeToParts
-            | Native::IntlDateTimeFormatSupportedLocalesOf
-            | Native::IntlDateTimeFormatResolvedOptions => {
-                self.intl_date_time_format_native(p, native, this, args)
+        match call {
+            DateTimeFormatNative::IntlDateTimeFormatFormatGetter
+            | DateTimeFormatNative::IntlDateTimeFormatFormat
+            | DateTimeFormatNative::IntlDateTimeFormatFormatToParts
+            | DateTimeFormatNative::IntlDateTimeFormatFormatRange
+            | DateTimeFormatNative::IntlDateTimeFormatFormatRangeToParts
+            | DateTimeFormatNative::IntlDateTimeFormatSupportedLocalesOf
+            | DateTimeFormatNative::IntlDateTimeFormatResolvedOptions => {
+                self.intl_date_time_format_native(p, call.native(), this, args)
             }
-            _ => self.temporal_duration_route(p, native, this, args),
         }
     }
 }

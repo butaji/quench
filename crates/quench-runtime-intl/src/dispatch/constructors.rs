@@ -1,49 +1,86 @@
-//! The constructors the layer's constructor dispatch hands over after its own Intl arms.
+//! The Intl and Temporal constructors, each run with the `new.target` it was called with.
 use crate::intl_prelude::*;
+use quench_runtime::native_family;
 
-#[quench_macros::ext(IntlConstructorTailVm)]
+native_family! {
+    /// The natives that construct an Intl or Temporal object.
+    pub(crate) ConstructorNative {
+        IntlNumberFormat => IntlNumberFormat,
+        IntlCollator => IntlCollator,
+        IntlPluralRules => IntlPluralRules,
+        IntlDateTimeFormat => IntlDateTimeFormat,
+        IntlDisplayNames => IntlDisplayNames,
+        IntlDurationFormat => IntlDurationFormat,
+        IntlListFormat => IntlListFormat,
+        IntlLocale => IntlLocale,
+        IntlRelativeTimeFormat => IntlRelativeTimeFormat,
+        IntlSegmenter => IntlSegmenter,
+        TemporalDuration => TemporalDuration,
+        TemporalPlainTime => TemporalPlainTime,
+        TemporalPlainDate => TemporalPlainDate,
+        TemporalPlainDateTime => TemporalPlainDateTime,
+        TemporalPlainMonthDay => TemporalPlainMonthDay,
+        TemporalPlainYearMonth => TemporalPlainYearMonth,
+        TemporalZonedDateTime => TemporalZonedDateTime,
+        TemporalInstant => TemporalInstant,
+    }
+}
+
+#[quench_macros::ext(IntlConstructorVm)]
 impl Vm {
-    /// Intl.Locale, Intl.RelativeTimeFormat and Intl.Segmenter; the Temporal constructors follow.
-    fn intl_constructor_tail(
+    /// The Intl and Temporal constructor a native names.
+    fn intl_constructor(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
+        call: ConstructorNative,
         args: &[Value],
         new_target: Value,
     ) -> Result<Value, JsError> {
-        match native {
-            Native::IntlLocale => self.intl_namespace_construct(p, native, args, new_target),
-            Native::IntlRelativeTimeFormat => {
+        match call {
+            ConstructorNative::IntlNumberFormat => {
+                self.intl_number_format_construct(p, args, new_target)
+            }
+            ConstructorNative::IntlCollator => self.intl_collator_construct(p, args, new_target),
+            ConstructorNative::IntlPluralRules => {
+                self.intl_plural_rules_construct(p, args, new_target)
+            }
+            ConstructorNative::IntlDateTimeFormat => {
+                self.intl_date_time_format_construct(p, args, new_target)
+            }
+            ConstructorNative::IntlDisplayNames => {
+                self.intl_display_names_construct(p, args, new_target)
+            }
+            ConstructorNative::IntlDurationFormat => {
+                self.intl_duration_format_construct(p, args, new_target)
+            }
+            ConstructorNative::IntlListFormat => {
+                self.intl_list_format_construct(p, args, new_target)
+            }
+            ConstructorNative::IntlLocale => {
+                self.intl_namespace_construct(p, call.native(), args, new_target)
+            }
+            ConstructorNative::IntlRelativeTimeFormat => {
                 self.intl_relative_time_format_construct(p, args, new_target)
             }
-            Native::IntlSegmenter => self.intl_segmenter_construct(p, args, new_target),
-            _ => self.temporal_constructor(p, native, args, new_target),
-        }
-    }
-
-    /// The Temporal constructors.
-    fn temporal_constructor(
-        &mut self,
-        p: &ResidualProgram,
-        native: Native,
-        args: &[Value],
-        new_target: Value,
-    ) -> Result<Value, JsError> {
-        match native {
-            Native::TemporalDuration => self.temporal_duration_construct(p, args),
-            Native::TemporalPlainTime => self.temporal_plain_time_construct(p, args),
-            Native::TemporalPlainDate => self.temporal_plain_date_construct(p, args, new_target),
-            Native::TemporalPlainDateTime => {
+            ConstructorNative::IntlSegmenter => self.intl_segmenter_construct(p, args, new_target),
+            ConstructorNative::TemporalDuration => self.temporal_duration_construct(p, args),
+            ConstructorNative::TemporalPlainTime => self.temporal_plain_time_construct(p, args),
+            ConstructorNative::TemporalPlainDate => {
+                self.temporal_plain_date_construct(p, args, new_target)
+            }
+            ConstructorNative::TemporalPlainDateTime => {
                 self.temporal_plain_date_time_construct(p, args, new_target)
             }
-            Native::TemporalPlainMonthDay | Native::TemporalPlainYearMonth => {
-                self.temporal_calendar_projection_construct(p, native, args, new_target)
+            ConstructorNative::TemporalPlainMonthDay
+            | ConstructorNative::TemporalPlainYearMonth => {
+                self.temporal_calendar_projection_construct(p, call.native(), args, new_target)
             }
-            Native::TemporalZonedDateTime => {
+            ConstructorNative::TemporalZonedDateTime => {
                 self.temporal_zoned_date_time_construct(p, args, new_target)
             }
-            Native::TemporalInstant => self.temporal_instant_construct(p, args, new_target),
-            _ => unreachable!("not an Intl or Temporal constructor: {native:?}"),
+            ConstructorNative::TemporalInstant => {
+                self.temporal_instant_construct(p, args, new_target)
+            }
         }
     }
 }
