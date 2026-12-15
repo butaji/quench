@@ -17,10 +17,17 @@ pub trait Exits: sealed::Sealed {
 }
 
 /// The exit census of one residual, derived from its type (`Exits::census`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Certificate {
     /// The run-time exit edges the residual keeps.
     pub exits: usize,
+}
+
+impl Certificate {
+    /// The certificate of a residual that keeps no exit: a quickened row, a field stub, a specialization. Its census adds nothing.
+    pub const fn exact() -> Self {
+        Self { exits: 0 }
+    }
 }
 
 /// The class of a residual exit, as the census counts them: a guard that leaves the code, a helper's status (an outcome
@@ -99,7 +106,7 @@ impl sealed::Sealed for Exiting {}
 
 impl Exits for Exact {
     fn census(&self) -> Certificate {
-        Certificate::default()
+        Certificate::exact()
     }
 }
 
@@ -152,6 +159,16 @@ pub enum Either<L, R> {
     Right(R),
 }
 
+impl<X: Exits, Y: Exits, C> Either<Residual<X, C>, Residual<Y, C>> {
+    /// The certificate of the classified residual, whichever side it classified to.
+    pub fn certificate(&self) -> Certificate {
+        match self {
+            Self::Left(residual) => residual.certificate(),
+            Self::Right(residual) => residual.certificate(),
+        }
+    }
+}
+
 /// The Jones census of the installed residuals: the exit edges the installed `Exiting` residuals keep. Memo publication
 /// adds each entry's certificate when it is made live and removes it when the entry is evicted (`Memo`), so the sum
 /// is over live entries only. An `Exact` residual's certificate has no exits and adds nothing.
@@ -162,12 +179,12 @@ pub struct Installed {
 
 impl Installed {
     /// Counts a made-live entry's certificate (`Exact` entries carry no exits and add nothing).
-    pub(crate) fn add(&mut self, certificate: Certificate) {
+    pub fn add(&mut self, certificate: Certificate) {
         self.jones += certificate.exits;
     }
 
     /// Uncounts an evicted entry's certificate, the inverse of `add`.
-    pub(crate) fn release(&mut self, certificate: Certificate) {
+    pub fn release(&mut self, certificate: Certificate) {
         self.jones -= certificate.exits;
     }
 

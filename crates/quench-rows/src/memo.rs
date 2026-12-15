@@ -241,11 +241,11 @@ mod tests {
         let mut memo = Memo::<Key, Full, Program>::new();
         let build = || specialize(&program(leaf(1)), &snapshot, &mut Relabel);
         let first = memo
-            .get_or_specialize(&mut registry, &profitable(), &mut CodeBudget(1 << 16), key.clone(), Certificate::default(), build)
+            .get_or_specialize(&mut registry, &profitable(), &mut CodeBudget(1 << 16), key.clone(), Certificate::exact(), build)
             .expect("installs")
             .frame();
         let hit = memo
-            .get_or_specialize(&mut registry, &profitable(), &mut CodeBudget(1 << 16), key, Certificate::default(), no_build)
+            .get_or_specialize(&mut registry, &profitable(), &mut CodeBudget(1 << 16), key, Certificate::exact(), no_build)
             .expect("a hit");
         assert_eq!(hit.frame(), first);
     }
@@ -257,9 +257,9 @@ mod tests {
         lifecycle::invalidate(Change { dependency: A }, &mut registry);
         let mut memo = Memo::<Key, Full, Program>::new();
         let build = || specialize(&program(leaf(1)), &snapshot, &mut Relabel);
-        let refused = memo.get_or_specialize(&mut registry, &profitable(), &mut CodeBudget(1 << 16), key.clone(), Certificate::default(), build);
+        let refused = memo.get_or_specialize(&mut registry, &profitable(), &mut CodeBudget(1 << 16), key.clone(), Certificate::exact(), build);
         assert!(matches!(refused, Err(MemoError::Stale(_))));
-        let declined = memo.get_or_specialize(&mut registry, &profitable(), &mut CodeBudget(1 << 16), key, Certificate::default(), || Err(Decline::<()>::NothingToSpecialize));
+        let declined = memo.get_or_specialize(&mut registry, &profitable(), &mut CodeBudget(1 << 16), key, Certificate::exact(), || Err(Decline::<()>::NothingToSpecialize));
         assert_eq!(declined.err(), Some(MemoError::Declined(Decline::NothingToSpecialize)));
     }
 
@@ -276,7 +276,7 @@ mod tests {
             }],
         );
         let build = || specialize(&program(leaf(1)), &snapshot, &mut Relabel);
-        let refused = memo.get_or_specialize(&mut registry, &profitable(), &mut CodeBudget(1 << 16), wrong, Certificate::default(), build);
+        let refused = memo.get_or_specialize(&mut registry, &profitable(), &mut CodeBudget(1 << 16), wrong, Certificate::exact(), build);
         assert_eq!(refused.err(), Some(MemoError::EvidenceMismatch));
     }
 
@@ -289,13 +289,13 @@ mod tests {
         let admission = profitable();
         let mut budget = CodeBudget(1 << 16);
         let abstract_facts = || Ok::<_, Decline<()>>(abstraction_plan(&Proofs, snapshot));
-        facts.get_or_specialize(registry, &admission, &mut budget, key.clone(), Certificate::default(), abstract_facts).expect("facts");
+        facts.get_or_specialize(registry, &admission, &mut budget, key.clone(), Certificate::exact(), abstract_facts).expect("facts");
         let project = || specialize(&program(key.combinator().clone()), snapshot, &mut Relabel);
-        ir.get_or_specialize(registry, &admission, &mut budget, key.clone(), Certificate::default(), project).expect("ir");
+        ir.get_or_specialize(registry, &admission, &mut budget, key.clone(), Certificate::exact(), project).expect("ir");
     }
 
     fn assert_hit<R>(memo: &mut Memo<Key, Full, R>, registry: &mut Dependencies, key: Key) {
-        let hit = memo.get_or_specialize(registry, &profitable(), &mut CodeBudget(0), key, Certificate::default(), no_build);
+        let hit = memo.get_or_specialize(registry, &profitable(), &mut CodeBudget(0), key, Certificate::exact(), no_build);
         assert!(hit.is_ok(), "a surviving entry runs no build and needs no budget");
     }
 
@@ -316,7 +316,7 @@ mod tests {
         assert_hit(&mut facts, &mut registry, b.0.clone());
         assert_hit(&mut ir, &mut registry, b.0);
         let rebuild = || specialize(&program(leaf(1)), &a.1, &mut Relabel);
-        let stale = ir.get_or_specialize(&mut registry, &profitable(), &mut CodeBudget(1 << 16), a.0, Certificate::default(), rebuild);
+        let stale = ir.get_or_specialize(&mut registry, &profitable(), &mut CodeBudget(1 << 16), a.0, Certificate::exact(), rebuild);
         assert!(matches!(stale, Err(MemoError::Stale(_))));
     }
 
@@ -326,14 +326,14 @@ mod tests {
         let mut facts = Memo::<Key, Full, FactSet>::new();
         let (key, snapshot) = key_on(1, A, Generation::INITIAL);
         facts
-            .get_or_specialize(&mut registry, &profitable(), &mut CodeBudget(1 << 16), key, Certificate::default(), || {
+            .get_or_specialize(&mut registry, &profitable(), &mut CodeBudget(1 << 16), key, Certificate::exact(), || {
                 Ok::<_, Decline<()>>(abstraction_plan(&Proofs, &snapshot))
             })
             .expect("installs");
         facts.retire(&mut registry, &Change { dependency: A });
         let renewed = observed(A, Generation(2));
         let fresh = Key::new(leaf(1), renewed.stamps());
-        let entry = facts.get_or_specialize::<()>(&mut registry, &profitable(), &mut CodeBudget(1 << 16), fresh, Certificate::default(), || {
+        let entry = facts.get_or_specialize::<()>(&mut registry, &profitable(), &mut CodeBudget(1 << 16), fresh, Certificate::exact(), || {
             Ok(abstraction_plan(&Proofs, &renewed))
         });
         assert!(
@@ -350,11 +350,11 @@ mod tests {
         let mut memo = Memo::<u16, Full, u32>::new();
         let on_a = Stamp { dependency: A, generation: Generation::INITIAL };
         let on_b = Stamp { dependency: B, generation: Generation::INITIAL };
-        memo.insert(1, publish(10, Certificate::default(), &[on_a], &mut registry).expect("on A"));
-        let kept = publish(20, Certificate::default(), &[on_b], &mut registry).expect("on B");
+        memo.insert(1, publish(10, Certificate::exact(), &[on_a], &mut registry).expect("on A"));
+        let kept = publish(20, Certificate::exact(), &[on_b], &mut registry).expect("on B");
         let kept_frame = kept.frame();
         memo.insert(2, kept);
-        memo.insert(3, publish(30, Certificate::default(), &[on_a, on_b], &mut registry).expect("on A and B"));
+        memo.insert(3, publish(30, Certificate::exact(), &[on_a, on_b], &mut registry).expect("on A and B"));
         assert_eq!(memo.residual_of(kept_frame), Some(&20));
 
         let (affected, mut evicted) = memo.retire(&mut registry, &Change { dependency: A });

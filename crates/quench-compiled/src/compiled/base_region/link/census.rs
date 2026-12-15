@@ -1,20 +1,21 @@
 //! The body's exit census for the b-jit checks certificate.
 
 use super::*;
-use quench_rows::residual::{ExitClass, ResidualExit};
+use quench_rows::residual::{Certificate, ExitClass, ResidualExit};
 
-/// The body's exit targets and routines (`exit_targets`), certified for the b-jit exits census (`checks_certificate::b_jit_exits`).
+/// The body's exit targets and routines (`exit_targets`), certified for the b-jit exits census (`checks_certificate::b_jit_exits`),
+/// with the certificate of its classified residual (`certify_exits`).
 pub(super) fn certified_exits(
     layout: &Layout,
     (planned, labels): (&[Planned], &[String]),
     body: &[&Planned],
     (g, n): (usize, usize),
     leaves: &mut Leaves,
-) -> Result<(Vec<Vec<Target>>, Vec<Vec<u8>>), Refusal> {
+) -> Result<(Vec<Vec<Target>>, Vec<Vec<u8>>, Certificate), Refusal> {
     let (body_exits, routines) = exit_targets(layout, body, (g, g + n), leaves)?;
-    certify_exits(layout, body, &body_exits, n);
+    let certificate = certify_exits(layout, body, &body_exits, n);
     certify_exit_kinds(layout, planned, labels, body);
-    Ok((body_exits, routines))
+    Ok((body_exits, routines, certificate))
 }
 
 /// The body's exits summed by the kind of the row each part belongs to (`labels`) and by what the
@@ -67,8 +68,9 @@ pub(super) fn row_kind(label: &str) -> &str {
 }
 
 /// Certifies the body's exit count over its `rows` compiled rows for the b-jit exits census
-/// (`checks_certificate::b_jit_exits`), keyed by its function, kind and first PC.
-pub(super) fn certify_exits<T>(layout: &Layout, body: &[&Planned], body_exits: &[Vec<T>], rows: usize) {
+/// (`checks_certificate::b_jit_exits`), keyed by its function, kind and first PC, and returns the certificate of
+/// the residual it classified.
+pub(super) fn certify_exits<T>(layout: &Layout, body: &[&Planned], body_exits: &[Vec<T>], rows: usize) -> Certificate {
     let planned = body
         .iter()
         .flat_map(|row| row.exits.iter().map(|exit| ResidualExit::new(exit_class(exit))))
@@ -82,5 +84,6 @@ pub(super) fn certify_exits<T>(layout: &Layout, body: &[&Planned], body_exits: &
         planned,
         body_exits.iter().map(Vec::len).sum(),
         rows,
-    );
+    )
+    .certificate()
 }

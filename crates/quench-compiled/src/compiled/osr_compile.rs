@@ -66,6 +66,8 @@ pub struct LoopLowered {
     clif: Option<String>,
     /// The row table of the code (`link::row_map`), empty unless dumping.
     rows: String,
+    /// The exit census of the code's classified residual (`checks_certificate::b_jit_exits`).
+    certificate: quench_rows::residual::Certificate,
     code: Result<Vec<u8>, NativeCompileRejection>,
 }
 

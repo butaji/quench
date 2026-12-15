@@ -109,6 +109,8 @@ pub struct Body {
     pub entry: quench_runtime::vm::engine_types::FrameFacts,
     /// The code offset of a loop region's proven entry, past its shape checks (`link::region_proven_offset`).
     pub proven_entry: Option<usize>,
+    /// The exit census of the body's classified residual (`link::certify_exits`): the exits the installed code keeps.
+    pub certificate: quench_rows::residual::Certificate,
 }
 
 #[path = "function/body_facts.rs"]

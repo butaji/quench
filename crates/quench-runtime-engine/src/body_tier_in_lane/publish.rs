@@ -40,12 +40,14 @@ impl LaneView {
             declined: false,
             ..self.tier().history.get()
         });
+        let certificate = method.lease().expect("a body just published is live").certificate;
         let residual = LaneResidual {
             unit: Unit::body(ops, method.lease().map_or(DependencyClass::Feedback, |body| body.dependency_class())),
             method: method.clone(),
             tier_prologue,
             leaves_at: std::cell::Cell::new(LaneLeaves::NONE),
             completed: std::cell::Cell::new(false),
+            certificate,
         };
         // SAFETY: as `lane_body`; installing runs no lane body.
         let memo = unsafe { &mut *self.tier().memo.get() };

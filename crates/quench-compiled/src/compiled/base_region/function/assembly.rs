@@ -292,6 +292,7 @@ fn body_of(layout: &Layout, placed: Placed, rows: Rows, sites: &Sites, spec: &Bo
         names_shapes: rows.decoded.iter().any(|row| row.ic.is_some()),
         number_guards: placed.linked.number_guards,
         proven_entry: placed.linked.proven_entry,
+        certificate: placed.linked.certificate,
         uses_this: quench_runtime::bytecode::activation_reads_this(
             spec.known.program,
             sites.function,

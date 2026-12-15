@@ -15,6 +15,8 @@ pub struct Linked {
     pub proven_entry: Option<usize>,
     /// The body's row table for `jit-dump` (`row_map`): empty unless dumping.
     pub rows: String,
+    /// The exit census of the body's classified residual (`census::certify_exits`), which its installed code keeps.
+    pub certificate: quench_rows::residual::Certificate,
 }
 
 /// Lays the entry rows, rows, leave stubs and, for a loop region, resume stubs out as one code buffer
@@ -74,7 +76,7 @@ pub fn link(
     let proven = Proven::new(layout, &entry);
     let (mut leaves, failed) = Leaves::open(layout)?;
     let targets = branch_targets(layout, &mut leaves, &starts, &parts, n, g)?;
-    let (body_exits, routines) = certified_exits(layout, (planned, labels), &body, (g, n), &mut leaves)?;
+    let (body_exits, routines, certificate) = certified_exits(layout, (planned, labels), &body, (g, n), &mut leaves)?;
     let stubs = link_stubs(layout, planned, g, &starts)?;
     let (holes, proven_at) = hole_words(&entry, &body, leaves.0.len(), &stubs, &proven);
     let failed_row = g + n + failed;
@@ -92,7 +94,7 @@ pub fn link(
         (planned, &starts, labels),
         &entry,
         &body,
-        (body_exits, routines),
+        (body_exits, routines, certificate),
         leaves.0.len(),
         &stubs,
         &proven,

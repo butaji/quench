@@ -226,6 +226,7 @@ mod fuses;
 pub(crate) use fuses::{FuseKey, Fuses, IntactFuse};
 pub(crate) mod readers;
 pub(crate) use readers::{memory_bytes, readers, reset, retire, retire_codes, subscribe};
+pub use readers::{count_installed, jones_count, release_installed};
 
 /// The owner spaces of the thread's readers, named once in quench-rows (`Space`): this module keeps the runtime's
 /// names for them. Shape departures use quench-rows' `Space::SHAPE`, the space its stamps of a shape use, so a shape

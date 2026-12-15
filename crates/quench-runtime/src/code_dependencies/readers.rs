@@ -10,7 +10,7 @@ use quench_rows::lifecycle::{self, AffectedFrames, Change};
 use quench_rows::depth_state::Full;
 use quench_rows::memo::Memo;
 use quench_rows::registry::{FrameId, Registry};
-use quench_rows::residual::Certificate;
+use quench_rows::residual::{Certificate, Installed};
 use quench_rows::cost::DependencyClass;
 use quench_rows::{Dep, Dependencies, Space, Stamp};
 use crate::trace::Channel;
@@ -38,6 +38,9 @@ pub struct CodeReaders {
     /// The readers' code, by reader; an entry is live while its frame rests on its owner.
     readers: Memo<Reader, Full, Code>,
     registry: Dependencies,
+    /// The Jones census of the thread's installed residuals (`count_installed`, `release_installed`): the one sum over
+    /// every memo entry that keeps one, the bodies and loop regions alike.
+    installed: Installed,
 }
 
 impl CodeReaders {
@@ -57,7 +60,7 @@ impl CodeReaders {
             self.release_dead(dependency);
         }
         let stamp = Stamp { dependency, generation: self.registry.generation(dependency) };
-        match lifecycle::publish(Rc::downgrade(code), Certificate::default(), &[stamp], &mut self.registry) {
+        match lifecycle::publish(Rc::downgrade(code), Certificate::exact(), &[stamp], &mut self.registry) {
             Ok(entry) => {
                 self.readers.insert(reader, entry);
                 true
@@ -152,6 +155,22 @@ pub(crate) fn retire_codes(codes: Vec<Rc<dyn DependentCode>>) -> bool {
     let retired = !codes.is_empty();
     codes.into_iter().for_each(|code| code.retire());
     retired
+}
+
+/// Counts an installed residual's exit certificate in this thread's Jones census (`Installed::add`).
+pub fn count_installed(certificate: Certificate) {
+    readers(|table| table.installed.add(certificate));
+}
+
+/// Releases a retired residual's exit certificate from this thread's Jones census (`Installed::release`).
+pub fn release_installed(certificate: Certificate) {
+    readers(|table| table.installed.release(certificate));
+}
+
+/// The Jones census of this thread's installed residuals: the exit edges they keep. Zero once the thread's table is
+/// gone (thread exit), which has retired every residual already.
+pub fn jones_count() -> usize {
+    READERS.try_with(|table| table.borrow().installed.jones_count()).unwrap_or(0)
 }
 
 /// Subscribes `code` to `owner` of `space` on this thread (`CodeReaders::subscribe`).

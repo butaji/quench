@@ -47,7 +47,7 @@ impl<D: DepthLevel, R> Plan<D, R> {
 }
 
 /// An installed residual at depth `D`: its frame in the registry, the generations it rests on, and its exit census
-/// (`Certificate::default()` for an `Exact` residual). Only `install`, `publish` and `publish_classified` make one.
+/// (`Certificate::exact()` for an `Exact` residual). Only `install`, `publish` and `publish_classified` make one.
 ///
 /// ```compile_fail,E0451
 /// use quench_rows::depth_state::Full;
@@ -252,7 +252,7 @@ mod tests {
         let plan = specialize::<Full, _, _>(&program(leaf(1)), &snapshot, &mut Relabel).expect("specializes");
         let affected = invalidate(Change { dependency: DEP }, &mut registry);
         assert_eq!(affected.generation, Generation(2));
-        let stale = install(plan, Certificate::default(), crate::testing::admitted(), &mut registry).expect_err("the plan is stale");
+        let stale = install(plan, Certificate::exact(), crate::testing::admitted(), &mut registry).expect_err("the plan is stale");
         assert_eq!(
             stale.changed,
             vec![Changed { dependency: DEP, recorded: Generation(1), current: Generation(2) }]
@@ -264,7 +264,7 @@ mod tests {
         let snapshot = observed(DEP, Generation::INITIAL);
         let mut registry = Dependencies::new();
         let plan = specialize::<Full, _, _>(&program(leaf(1)), &snapshot, &mut Relabel).expect("specializes");
-        let entry = install(plan, Certificate::default(), crate::testing::admitted(), &mut registry).expect("generation one still holds");
+        let entry = install(plan, Certificate::exact(), crate::testing::admitted(), &mut registry).expect("generation one still holds");
         assert_eq!(entry.stamps(), &[Stamp { dependency: DEP, generation: Generation::INITIAL }]);
         let affected = invalidate(Change { dependency: DEP }, &mut registry);
         assert_eq!(affected.frames, vec![entry.frame()]);
@@ -275,10 +275,10 @@ mod tests {
         let mut registry = Dependencies::new();
         let first = Stamp { dependency: DEP, generation: Generation::INITIAL };
         let second = Stamp { dependency: Dep::shape(ShapeId::from_raw(1)), generation: Generation::INITIAL };
-        let one = publish::<Full, _>((), Certificate::default(), &[first], &mut registry).expect("one stamp");
+        let one = publish::<Full, _>((), Certificate::exact(), &[first], &mut registry).expect("one stamp");
         assert!(matches!(one.evidence, Evidence::One(stamp) if stamp == first));
         for stamps in [&[][..], &[first, second, first]] {
-            let entry = publish::<Full, _>((), Certificate::default(), stamps, &mut registry).expect("current stamps");
+            let entry = publish::<Full, _>((), Certificate::exact(), stamps, &mut registry).expect("current stamps");
             assert_eq!(entry.stamps(), stamps);
         }
     }
@@ -287,11 +287,11 @@ mod tests {
     fn publish_enrolls_one_frame_for_its_stamps_and_refuses_stale_ones() {
         let mut registry = Dependencies::new();
         let current = Stamp { dependency: DEP, generation: Generation::INITIAL };
-        let entry = publish::<Full, _>(7u32, Certificate::default(), &[current], &mut registry).expect("the generation holds");
+        let entry = publish::<Full, _>(7u32, Certificate::exact(), &[current], &mut registry).expect("the generation holds");
         assert_eq!(*entry.residual(), 7);
         assert_eq!(registry.mentions(DEP), 1, "one frame, however many stamps");
         assert_eq!(invalidate(Change { dependency: DEP }, &mut registry).frames, vec![entry.frame()]);
-        let stale = publish::<Full, _>(8u32, Certificate::default(), &[current], &mut registry).expect_err("the dependency moved on");
+        let stale = publish::<Full, _>(8u32, Certificate::exact(), &[current], &mut registry).expect_err("the dependency moved on");
         assert_eq!(stale.changed[0].current, Generation(2));
         assert_eq!(registry.capacity(), 1, "a refused publication enrolls nothing");
     }

@@ -71,6 +71,7 @@ impl PendingOsrRegion {
             roots,
             clif,
             rows,
+            certificate,
             code,
         } = lowered;
         let (mut facts, programs) = vm.fact_watch();
@@ -83,7 +84,7 @@ impl PendingOsrRegion {
         let Some(calls) = plan_calls(&mut self, plan, (stable, roots), &mut facts, programs) else {
             return Ok(OsrCompile::Stale);
         };
-        Ok(publish(*self, &code, clif.as_deref(), &rows, calls))
+        Ok(publish(*self, (code.as_slice(), certificate), clif.as_deref(), &rows, calls))
     }
 }
 
@@ -128,7 +129,7 @@ fn plan_calls(
 /// row table where native dumps are on.
 fn publish(
     pending: PendingOsrRegion,
-    code: &[u8],
+    (code, certificate): (&[u8], quench_rows::residual::Certificate),
     clif: Option<&str>,
     rows: &str,
     calls: CallCode,
@@ -151,6 +152,7 @@ fn publish(
         code: memory,
         entry,
         facts,
+        certificate,
         crossing,
         resumes,
         entry_facts,

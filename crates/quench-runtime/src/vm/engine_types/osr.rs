@@ -87,6 +87,9 @@ pub struct CompiledOsrRegion {
     pub code: CodeMemory,
     pub entry: BodyEntry,
     pub facts: OsrFacts,
+    /// The exit census of the region's classified residual (`Residual::classify`), which the loop's memo keeps while the
+    /// region is installed (`MemoEntry::install_stencil`).
+    pub certificate: quench_rows::residual::Certificate,
     pub crossing: Crossing,
     /// Where a run may re-enter the code mid-region (stencil regions only).
     pub resumes: ResumeTable,

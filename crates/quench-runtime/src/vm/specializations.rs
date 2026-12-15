@@ -104,7 +104,7 @@ impl Specializations {
         let mut budget = NO_CODE;
         registry(|registry| {
             self.installed
-                .get_or_specialize(registry, &QUICKENED, &mut budget, key, Certificate::default(), || {
+                .get_or_specialize(registry, &QUICKENED, &mut budget, key, Certificate::exact(), || {
                     let snapshot = Snapshot::new(vec![], vec![], vec![], vec![specialization.proof().share()]);
                     build(&request, &snapshot)
                 })

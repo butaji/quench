@@ -7,6 +7,7 @@ use crate::compiled::loop_model;
 use crate::compiled::{ElementViews, LoopEntry, LoopRegion};
 use quench_runtime::vm::engine_types::{LoopMemo, LoopPending, LoopResidual};
 use quench_runtime::vm::memo_entry::{Decided, Promotion, Residual};
+use quench_runtime::code_dependencies::release_installed;
 
 #[path = "loop_tier/arrays.rs"]
 mod arrays;
@@ -229,11 +230,12 @@ impl LoopTier {
     fn retire_code(&mut self) {
         let memo = std::mem::replace(&mut self.memo, LoopMemo::start());
         self.memo = match memo.retire() {
-            Ok((Residual::Stencil(code), memo)) => {
+            Ok((Residual::Stencil(code), certificate, memo)) => {
+                release_installed(certificate);
                 code.retire();
                 memo
             }
-            Ok((Residual::Full(never), _)) => match never {},
+            Ok((Residual::Full(never), _, _)) => match never {},
             Err(memo) => memo,
         };
     }
@@ -248,13 +250,14 @@ impl LoopTier {
     }
 
     /// Publishes `region` while the facts its code names hold (`ProgramStore::publish_region`), as the stencil the
-    /// compile `promotion` decided (`loop_model::install`).
+    /// compile `promotion` decided (`loop_model::install`), with the region's exit certificate.
     fn publish(&mut self, vm: &mut Vm, promotion: Promotion<LoopResidual>, region: crate::compiled::CompiledOsrRegion) {
+        let certificate = region.certificate;
         let code: LoopResidual = {
             let (mut facts, programs) = vm.fact_watch();
             programs.publish_region(region, &mut facts)
         };
-        self.memo = loop_model::install(promotion, code);
+        self.memo = loop_model::install(promotion, code, certificate);
     }
 }
 

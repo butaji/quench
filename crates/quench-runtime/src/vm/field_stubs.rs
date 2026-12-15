@@ -88,7 +88,7 @@ impl FieldStubs {
         let dependency = Dep::shape(shape);
         let stamp = Stamp { dependency, generation: registry.generation(dependency) };
         let residue = Resident { slot, shape };
-        let Ok(resident) = lifecycle::publish(residue, Certificate::default(), &[stamp], registry) else {
+        let Ok(resident) = lifecycle::publish(residue, Certificate::exact(), &[stamp], registry) else {
             return;
         };
         if let Some(stub) = self.entries.get_mut(slot as usize) {

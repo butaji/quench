@@ -82,6 +82,7 @@ fn base_lane_method(
         entry_facts,
         dependencies: super::lane_compile::LaneDependencies::of(std::iter::empty(), &direct),
         stable: body.take_stable(),
+        certificate: body.certificate,
         invalidation,
         returns: body.returns,
         _code: Some(memory),
