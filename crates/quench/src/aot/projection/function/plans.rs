@@ -6,6 +6,8 @@ use super::allocated::Emitted;
 use super::{Definer, source_of};
 use quench_layers::engine::closed::{CallPlan, ClosedPlans, ClosedProofs, EdgeGuard, Rep};
 use quench_runtime::bytecode::WideInstruction;
+use quench_runtime::staged::Operation;
+use quench_runtime::staged::lifetime::{Passable, Ticket};
 use quench_runtime::staged::proofs::{Making, RowFacts, Target};
 
 impl Definer<'_, '_, '_> {
@@ -18,6 +20,7 @@ impl Definer<'_, '_, '_> {
         let host = self.host_value(pc, before)?;
         let mut tickets = ClosedProofs::default();
         let target = self.proven(|proofs| proofs.target_at(self.index, pc));
+        let call_plan = self.call_plan(pc, instruction, &target, &mut tickets)?;
         let static_result = self.static_result(pc, instruction)?;
         let (field, store) = self.field_plans(pc, static_result, &mut tickets)?;
         let (element_read, element_store, element_write) = self.element_plans(pc, &mut tickets).map_err(Missing::Storage)?;
@@ -39,7 +42,7 @@ impl Definer<'_, '_, '_> {
             truncated_sum,
             host,
             error_message,
-            call_plan: self.call_plan(pc, &target),
+            call_plan,
             field,
             store,
             element_read,
@@ -83,11 +86,21 @@ impl Definer<'_, '_, '_> {
     }
 
     /// The plan of the call at `pc` where its target is a direct or super call: the solve's edge test of it, with the
-    /// representation each register holds before the call (`EdgeGuard`). The frame emits the test in the row.
-    fn call_plan(&self, pc: usize, target: &Target) -> Option<CallPlan> {
-        if !matches!(target, Target::Direct(_) | Target::Super(_)) {
-            return None;
-        }
+    /// representation each register holds before the call (`EdgeGuard`), and a super call's argument tickets. The frame
+    /// emits the test in the row.
+    fn call_plan(
+        &self,
+        pc: usize,
+        instruction: WideInstruction,
+        target: &Target,
+        tickets: &mut ClosedProofs,
+    ) -> Result<Option<CallPlan>, Missing> {
+        let passables = match target {
+            Target::Direct(_) => Vec::new(),
+            Target::Super(_) => self.super_passables(pc, instruction, tickets)?,
+            Target::Allocated(_) | Target::SuperError(_) | Target::Among(_) | Target::Ambiguous | Target::Line
+            | Target::Clock | Target::Unresolved => return Ok(None),
+        };
         let edge = self.proven(|proofs| proofs.edge_check_at(self.index, pc)).map(|check| {
             let registers = self.module.set.record(self.source).registers;
             let reps: Vec<Option<Rep>> = self.proven(|proofs| {
@@ -95,7 +108,29 @@ impl Definer<'_, '_, '_> {
             });
             EdgeGuard { check, reps }
         });
-        Some(CallPlan { edge })
+        Ok(Some(CallPlan { edge, passables }))
+    }
+
+    /// The `Passable` tickets of the arguments of the `super(...)` at `pc`, in argument order: its operation is decoded
+    /// from its row (`Operation::super_invocation`), and each argument's proof is the solve's for its parameter.
+    fn super_passables(
+        &self,
+        pc: usize,
+        instruction: WideInstruction,
+        tickets: &mut ClosedProofs,
+    ) -> Result<Vec<Ticket<Passable>>, Missing> {
+        let context = self.module.set.context(self.source);
+        let unobserved = self.proven(|proofs| proofs.unobserved_return_count(self.source));
+        let site = Operation::<(), ()>::decode_projected(instruction, context, (|| (), ()), unobserved)
+            .and_then(|operation| operation.super_invocation())
+            .ok_or(Missing::UnresolvedCallee)?;
+        let (program, _) = self.module.set.function(self.source);
+        let mut passed = Vec::new();
+        for (position, register) in site.arguments.registers(&program.method_arguments).enumerate() {
+            let passable = self.passable_at(position + 1, register)?;
+            passed.push(tickets.passable.push(passable));
+        }
+        Ok(passed)
     }
 
     /// The record the row at `pc` makes, where the solve proves one: an empty record's or an array's (`Making`).

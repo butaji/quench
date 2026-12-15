@@ -6,6 +6,7 @@ use super::frame::ClosedFrame;
 use super::*;
 use crate::compiled::base_region::call_plan::{CallSource, Choice, Declined, choose_direct};
 use super::edges::EdgeEmitter;
+use quench_runtime::staged::lifetime::{Passable, Ticket};
 use quench_facts::host_edges::HostEdge;
 use quench_runtime::staged::edge_checks::{EdgeCheck, EdgeTest};
 use quench_runtime::staged::error_class::CLASS_WORD;
@@ -28,9 +29,11 @@ pub struct EdgeGuard {
     pub reps: Vec<Option<Rep>>,
 }
 
-/// A closed call's plan, which its row reads (`ClosedPlans::call_plan`): the edge test the solve proves of it, if any.
+/// A closed call's plan, which its row reads (`ClosedPlans::call_plan`): the edge test the solve proves of it, if any, and
+/// the `Passable` ticket of each argument the call passes, in argument order (a `super(...)` plans its arguments' tickets).
 pub struct CallPlan {
     pub edge: Option<EdgeGuard>,
+    pub passables: Vec<Ticket<Passable>>,
 }
 
 /// A closed function a call of it is realized by: its module number, its ABI parameter and result types, the representation
