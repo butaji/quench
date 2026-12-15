@@ -41,19 +41,19 @@ pub(crate) fn register_child(
         stdout: context.retain(stdout)?,
         stderr: context.retain(stderr)?,
     };
-    let Some(mut process) = node_state(context).borrow_mut().child_processes.remove(&id) else {
-        return Err(RootedError::host(
-            "child process registration id is unknown",
-        ));
-    };
-    process.stdin_stream = Some(registration.stdin);
-    process.child = Some(registration.child);
-    process.stdout = Some(registration.stdout);
-    process.stderr = Some(registration.stderr);
-    node_state(context)
-        .borrow_mut()
-        .child_processes
-        .insert(id, process);
+    {
+        let state = node_state(context);
+        let mut state = state.borrow_mut();
+        let Some(process) = state.child_processes.get_mut(id) else {
+            return Err(RootedError::host(
+                "child process registration id is unknown",
+            ));
+        };
+        process.stdin_stream = Some(registration.stdin);
+        process.child = Some(registration.child);
+        process.stdout = Some(registration.stdout);
+        process.stderr = Some(registration.stderr);
+    }
     install_process_handle(context, id, registration.child)?;
     crate::modules::child_process_ipc_shared_vm::install(context, id, registration.child)?;
     watch_stream_close(context, id, registration.stdout, true)?;

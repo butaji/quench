@@ -3,12 +3,6 @@
 //! the b-jit stencils (`quench-bjit/build.rs` compiles this file too) run these same rows;
 //! `operations.rs` adds what needs the parser's operator names and the bytecode.
 
-/// An int32 shift count is its low five bits (ECMAScript ToUint32 of the count, modulo 32): the edge's
-/// `types::WORD32_SHIFT_MASK`, which the integer ranges that fold shifts also read.
-/// The edge's mask (`quench_edge::types::WORD32_SHIFT_MASK`), named here because the build script compiles this file
-/// without the edge.
-pub const WORD32_SHIFT_MASK: u32 = u32::BITS - 1;
-
 /// A stage supplies the machine operation for each semantic Number relation.
 /// The relation family (`number_rows/operator_families.rs`) is shared by interpreter values and native emitters.
 pub trait NumberRelationStage<T>: crate::projection::Sealed {
@@ -147,15 +141,15 @@ impl NumberBitwiseStage<i32> for I32BitwiseStage {
     }
     #[inline(always)]
     fn shift_left(&mut self, left: i32, right: i32) -> Self::Output {
-        ((left as u32).wrapping_shl((right as u32) & WORD32_SHIFT_MASK)) as i32
+        left.wrapping_shl(right as u32)
     }
     #[inline(always)]
     fn shift_right(&mut self, left: i32, right: i32) -> Self::Output {
-        left >> ((right as u32) & WORD32_SHIFT_MASK)
+        left.wrapping_shr(right as u32)
     }
     #[inline(always)]
     fn shift_right_unsigned(&mut self, left: i32, right: i32) -> Self::Output {
-        ((left as u32) >> ((right as u32) & WORD32_SHIFT_MASK)) as i32
+        (left as u32).wrapping_shr(right as u32) as i32
     }
 }
 

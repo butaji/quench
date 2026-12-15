@@ -154,7 +154,7 @@ pub(crate) struct SharedNodeState {
     pub(crate) tcp: crate::modules::net_shared_vm::Transport,
     pub(crate) net: Net,
     pub(crate) child_process_shell_args_warning_emitted: bool,
-    pub(crate) child_processes: std::collections::HashMap<u64, SharedChildProcess>,
+    pub(crate) child_processes: crate::handle_table::HandleTable<SharedChildProcess>,
     /// The I/O sources the event loop polls (`process_shared_vm::poll_io`), each set by its
     /// module when it first gets work, so a program that never opens one links none of its
     /// code. Run-time state: a startup snapshot holds no source with work.
@@ -296,7 +296,7 @@ impl SharedNodeState {
             tcp: crate::modules::net_shared_vm::Transport::new(),
             net: Default::default(),
             child_process_shell_args_warning_emitted: false,
-            child_processes: std::collections::HashMap::new(),
+            child_processes: crate::handle_table::HandleTable::new(),
             poll_sources: [None; POLL_SLOTS],
         }
     }

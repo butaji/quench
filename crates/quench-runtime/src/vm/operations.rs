@@ -10,6 +10,7 @@ pub use number_operators::static_number_binary;
 use number_operators::*;
 mod number_rows;
 pub use number_rows::*;
+pub use quench_edge::types::WORD32_SHIFT_MASK;
 
 mod bigint_operations;
 mod binary_operators;

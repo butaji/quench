@@ -2,7 +2,7 @@
 //! spelling table; parsing and naming both read it.
 
 /// Fractional-second digits a time string shows at millisecond, microsecond and nanosecond precision.
-const MILLISECOND_DIGITS: usize = 3;
+use crate::units::MILLISECOND_DIGITS;
 const MICROSECOND_DIGITS: usize = 6;
 const NANOSECOND_DIGITS: usize = 9;
 
