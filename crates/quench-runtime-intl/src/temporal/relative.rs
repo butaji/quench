@@ -227,7 +227,7 @@ impl Vm {
             (target_year, target_month as u32, target_day as u32),
             zoned.calendar,
             quench_intl::CalendarDifferenceUnit::Months,
-            quench_intl::CalendarDifferenceDirection::Until,
+            quench_intl::DifferenceDirection::Until,
         )
         .ok_or_else(|| self.range_error(p, "Invalid relativeTo range".into()))?;
         Ok(i128::from(months))

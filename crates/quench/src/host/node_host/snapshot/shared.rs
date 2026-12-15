@@ -25,6 +25,7 @@ impl SharedNodeState {
             "the native task pool",
         )?;
         require_quiescent(self.scheduler.snapshot_quiescent(), "scheduled callbacks")?;
+        require_quiescent(self.timer_handles.is_empty(), "timer handles")?;
         require_quiescent(self.fs.snapshot_quiescent(), "open file descriptors")?;
         require_quiescent(
             self.process.signals.snapshot_quiescent(),

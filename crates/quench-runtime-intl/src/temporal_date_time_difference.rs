@@ -20,7 +20,7 @@ use crate::temporal_date_arithmetic::{
     DURATION_RECORD_FIELDS, DURATION_WEEKS_FIELD, DURATION_YEARS_FIELD, NANOS_PER_DAY,
     TIME_UNIT_NANOSECOND_SCALES,
 };
-use crate::temporal_date_difference::{MONTHS_PER_YEAR, calendar_difference_direction};
+use crate::temporal_date_difference::MONTHS_PER_YEAR;
 
 mod calendar;
 
@@ -141,7 +141,7 @@ impl Vm {
             (right.0.year, right.0.month, right.0.day),
             calendar,
             largest_unit,
-            calendar_difference_direction(direction),
+            direction,
         )
         .ok_or_else(|| self.range_error(p, "Invalid PlainDateTime difference".into()))?;
         let mut fields = [0.0; DURATION_RECORD_FIELDS];

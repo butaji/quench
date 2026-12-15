@@ -197,6 +197,7 @@ fn run_shared_immediate(
         program,
         shared_state,
         immediate.owner,
+        immediate.id,
         immediate.callback.receiver,
     ) {
         release_callback(runtime, immediate.callback);
@@ -257,52 +258,31 @@ fn settle_immediate_reference(
     program: &quench_runtime::ResidualProgram,
     shared_state: &Rc<RefCell<crate::host::SharedNodeState>>,
     owner: crate::modules::shared_event_loop::SharedImmediateOwner,
+    id: u64,
     handle: RootId,
 ) -> Result<(), String> {
     match owner {
         crate::modules::shared_event_loop::SharedImmediateOwner::Host
         | crate::modules::shared_event_loop::SharedImmediateOwner::Worker => Ok(()),
         crate::modules::shared_event_loop::SharedImmediateOwner::Guest => {
-            settle_guest_immediate(runtime, program, shared_state, handle)
+            settle_guest_immediate(runtime, program, shared_state, id, handle)
         }
     }
 }
 
-/// Destroys a guest-owned Immediate handle and settles its `refed` property to null, releasing
-/// the shared ref it held.
+/// Destroys a guest-owned Immediate handle and settles its reference state, releasing the
+/// shared ref it held.
 fn settle_guest_immediate(
     runtime: &mut quench_runtime::Runtime<NodeHost>,
     program: &quench_runtime::ResidualProgram,
     shared_state: &Rc<RefCell<crate::host::SharedNodeState>>,
+    id: u64,
     handle: RootId,
 ) -> Result<(), String> {
     mark_timer_destroyed(runtime, handle)
         .map_err(|error| runtime.format_error(program, &error.error))?;
-    let refed_key = shared_state
-        .borrow()
-        .apis
-        .timer_handle_api
-        .map(|api| api.refed_key)
-        .ok_or_else(|| "shared Immediate handle state is unavailable".to_owned())?;
-    let refed = runtime
-        .get_property_rooted(handle, refed_key)
-        .map_err(|error| runtime.format_error(program, &error.error))?;
-    let was_refed = runtime.truthy_rooted(refed);
-    runtime.release_root(refed);
-    if was_refed.map_err(|error| runtime.format_error(program, &error))? {
-        shared_state
-            .borrow_mut()
-            .scheduler
-            .transition_shared_immediate_ref(false);
-    }
-    let settled = runtime.root(Value::NULL);
-    let result = runtime.set_property_rooted(handle, refed_key, settled, handle);
-    runtime.release_root(settled);
-    match result {
-        Ok(true) => Ok(()),
-        Ok(false) => Err("cannot settle Immediate reference state".to_owned()),
-        Err(error) => Err(runtime.format_error(program, &error.error)),
-    }
+    crate::modules::timers_shared_vm::settle_guest_immediate(shared_state, id);
+    Ok(())
 }
 
 fn release_pending_shared_immediates(

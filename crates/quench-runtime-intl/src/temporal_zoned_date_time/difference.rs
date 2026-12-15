@@ -243,7 +243,7 @@ impl Vm {
                 } else {
                     quench_intl::CalendarDifferenceUnit::Months
                 },
-                quench_intl::CalendarDifferenceDirection::Until,
+                quench_intl::DifferenceDirection::Until,
             )
             .ok_or_else(|| self.range_error(p, "Invalid ZonedDateTime difference".into()))?,
             "week" => (

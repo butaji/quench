@@ -44,11 +44,7 @@ pub enum CalendarDifferenceUnit {
     Months,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CalendarDifferenceDirection {
-    Until,
-    Since,
-}
+pub use quench_temporal::DifferenceDirection;
 
 pub const MAX_CALENDAR_MONTHS_PER_YEAR: u32 = 13;
 

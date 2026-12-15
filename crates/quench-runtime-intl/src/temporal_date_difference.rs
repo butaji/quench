@@ -57,15 +57,6 @@ fn plain_date_difference_uses_calendar(
         && settings.rounding_mode == RoundingMode::Trunc
 }
 
-pub(crate) fn calendar_difference_direction(
-    direction: DifferenceDirection,
-) -> quench_intl::CalendarDifferenceDirection {
-    match direction {
-        DifferenceDirection::Until => quench_intl::CalendarDifferenceDirection::Until,
-        DifferenceDirection::Since => quench_intl::CalendarDifferenceDirection::Since,
-    }
-}
-
 #[quench_macros::ext(TemporalDateDifferenceVm)]
 impl Vm {
     pub(super) fn temporal_plain_year_month_difference(
@@ -121,7 +112,7 @@ impl Vm {
             end,
             calendar,
             calendar_difference_unit(largest),
-            calendar_difference_direction(direction),
+            direction,
         )
         .ok_or_else(|| self.range_error(p, "Invalid PlainYearMonth difference".into()))?;
         let mut fields = [0.0; DURATION_RECORD_FIELDS];
@@ -245,7 +236,7 @@ impl Vm {
             (end.year, end.month, end.day),
             calendar,
             calendar_difference_unit(largest),
-            calendar_difference_direction(direction),
+            direction,
         )
         .ok_or_else(|| self.range_error(p, "Invalid PlainDate difference".into()))?;
         let mut fields = [0.0; DURATION_RECORD_FIELDS];

@@ -70,7 +70,7 @@ pub fn calendar_date_difference(
     end: (i32, u32, u32),
     calendar: CalendarId,
     largest_unit: CalendarDifferenceUnit,
-    direction: CalendarDifferenceDirection,
+    direction: DifferenceDirection,
 ) -> Option<(i64, i64, i64, i64)> {
     let kind = if calendar == CalendarId::Iso8601 {
         AnyCalendarKind::Iso
@@ -105,14 +105,14 @@ fn difference_duration(
 
 fn signed_components(
     duration: DateDuration,
-    direction: CalendarDifferenceDirection,
+    direction: DifferenceDirection,
 ) -> (i64, i64, i64, i64) {
     let nonzero =
         duration.years != 0 || duration.months != 0 || duration.weeks != 0 || duration.days != 0;
     let negative = nonzero
         && match direction {
-            CalendarDifferenceDirection::Until => duration.is_negative,
-            CalendarDifferenceDirection::Since => !duration.is_negative,
+            DifferenceDirection::Until => duration.is_negative,
+            DifferenceDirection::Since => !duration.is_negative,
         };
     let sign = if negative { -1 } else { 1 };
     (

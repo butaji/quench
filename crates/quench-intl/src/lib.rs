@@ -11,7 +11,7 @@ mod supported_values;
 
 pub use bigint::{BigIntFormatOptions, NumberStyle, format_bigint};
 pub use calendar::{
-    CalendarDate, CalendarDifferenceDirection, CalendarDifferenceUnit,
+    CalendarDate, DifferenceDirection, CalendarDifferenceUnit,
     MAX_CALENDAR_MONTHS_PER_YEAR, calendar_date_add, calendar_date_difference,
     calendar_date_to_iso, calendar_date_to_iso_with_overflow, calendar_days_in_month_for_code,
     calendar_fields_from_iso, calendar_month_code_for_ordinal, calendar_month_from_code,
