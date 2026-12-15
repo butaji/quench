@@ -75,6 +75,7 @@ impl Stored {
 }
 
 mod activations;
+pub(super) use activations::DirectEdge;
 mod host_steps;
 mod imports;
 mod scopes;

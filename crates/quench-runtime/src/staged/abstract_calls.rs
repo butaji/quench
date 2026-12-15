@@ -28,7 +28,7 @@ pub(super) use super_call::realize_super;
 struct Call {
     caller: u32,
     at: (u32, u32),
-    entry_edge: Option<(u32, u32)>,
+    entry_edge: Option<super::abstract_bindings::DirectEdge>,
     callee: Slot,
     known: Option<u32>,
     this: Option<Slot>,
