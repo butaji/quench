@@ -372,7 +372,7 @@ fn lane_return_leaf(cx: *mut LaneContext, value: Value, form: LeafForm) -> Optio
 #[inline(always)]
 pub(crate) fn materialize_running_leaf_in_lane(cx: *mut LaneContext) {
     if !unsafe { (*cx).leaf.call }.is_null() {
-        materialize_leaf_in_lane(cx);
+        super::script_call_rows::materialize_leaf_in_lane(cx);
     }
 }
 

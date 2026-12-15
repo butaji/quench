@@ -39,7 +39,7 @@ const _: [fn(*mut (), *mut Value); 2] = [refuse_direct_calls_in_leaf, crate::com
 /// they are, so a handler may make it anywhere in its record.
 #[cold]
 #[inline(never)]
-pub(super) fn materialize_leaf_in_lane(cx: *mut LaneContext) {
+pub(in crate::dispatch_fast) fn materialize_leaf_in_lane(cx: *mut LaneContext) {
     // SAFETY: the running lane's context.
     let leaf = unsafe { std::mem::replace(&mut (*cx).leaf, NO_LEAF_CALL) };
     let vm = unsafe { vm(cx) };
