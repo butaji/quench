@@ -1,4 +1,5 @@
 use super::{DependencyGraph, NativeImageInputs, NativeSupport, SourceManifest, jones, variant};
+use quench_runtime::snapshot::{Reader, Snap, Writer};
 use quench_runtime::{NativeImageSupport, NativeTarget};
 use serde_json::{Value, json};
 use std::{
@@ -230,21 +231,39 @@ fn build_bootstrap(program: &Path, output: &Path, builtins: Vec<String>) -> Resu
     let bytes = runtime
         .build_snapshot(&program, |host, writer| host.write_snapshot(writer, false))
         .map_err(|error| error.0)?;
-    // The host operations the startup heap holds, from which the image's table starts.
-    let held = runtime.held_host_operations();
+    // The host operations the startup heap holds, from which the image's table starts, and the
+    // code its programs carry, beside the snapshot.
+    let sidecar: BootstrapSidecar = (runtime.held_host_operations(), runtime.held_code_size());
     fs::write(
-        output.with_extension("operations"),
-        serde_json::to_vec(&held).map_err(|error| error.to_string())?,
-    )
-    .map_err(|error| error.to_string())?;
-    let (programs, functions, instructions) = runtime.held_code_size();
-    fs::write(
-        output.with_extension("code"),
-        json!({"programs": programs, "functions": functions, "instructions": instructions})
-            .to_string(),
+        output.with_extension("held"),
+        write_bootstrap_sidecar(&sidecar)?,
     )
     .map_err(|error| error.to_string())?;
     fs::write(output, bytes).map_err(|error| error.to_string())
+}
+
+/// What a prepared bootstrap's sidecar holds: the host operations its heap holds, apart per set of
+/// globals no loaded code names, and the programs, functions and instructions the heap carries.
+pub(super) type BootstrapSidecar = (
+    (Vec<u32>, Vec<(Vec<String>, Vec<u32>)>),
+    (usize, usize, usize),
+);
+
+/// The sidecar's bytes in the snapshot encoding, which `read_bootstrap_sidecar` reads back.
+fn write_bootstrap_sidecar(sidecar: &BootstrapSidecar) -> Result<Vec<u8>, String> {
+    let mut writer = Writer::new();
+    sidecar
+        .snap(&mut writer)
+        .map_err(|error| error.to_string())?;
+    Ok(writer.finish())
+}
+
+/// The sidecar `write_bootstrap_sidecar` wrote, which must be read whole.
+pub(super) fn read_bootstrap_sidecar(bytes: &[u8]) -> Result<BootstrapSidecar, String> {
+    let mut reader = Reader::new(bytes, None).map_err(|error| error.to_string())?;
+    let sidecar: BootstrapSidecar = Snap::unsnap(&mut reader).map_err(|error| error.to_string())?;
+    reader.finish().map_err(|error| error.to_string())?;
+    Ok(sidecar)
 }
 
 /// Compiles the entry to `options.output`, as `quench` runs it. The Typed-Jones gate (`aot::jones`)

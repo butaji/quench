@@ -1,3 +1,4 @@
+use super::super::cli::read_bootstrap_sidecar;
 use super::*;
 use std::path::PathBuf;
 
@@ -55,13 +56,11 @@ fn record_bootstrap(
         .map_err(|error| error.to_string())?;
     writeln!(catalog, "const _: () = assert!(quench::aot::BOOTSTRAP_ABI == {:#x}, \"native bootstrap host ABI mismatch\");", super::super::BOOTSTRAP_ABI)
         .map_err(|error| error.to_string())?;
+    let sidecar = fs::read(bootstrap.with_extension("held")).map_err(|error| error.to_string())?;
+    let (held, (programs, functions, instructions)) = read_bootstrap_sidecar(&sidecar)?;
     report["bootstrap"] = json!({"status": "prepared", "builtins": graph.snapshot_builtins(), "bytes": fs::metadata(&bootstrap).map_err(|error| error.to_string())?.len(),
         "configuration": "neutral", "namespace": "native entry atom IDs preserved", "host_abi": format!("{:#x}", super::super::BOOTSTRAP_ABI),
         // The code the startup heap's programs carry, which runs on the interpreter.
-        "heap_code": fs::read(bootstrap.with_extension("code")).ok().and_then(|code| serde_json::from_slice::<Value>(&code).ok())});
-    let held = serde_json::from_slice(
-        &fs::read(bootstrap.with_extension("operations")).map_err(|error| error.to_string())?,
-    )
-    .map_err(|error| error.to_string())?;
+        "heap_code": {"programs": programs, "functions": functions, "instructions": instructions}});
     Ok((inputs.with_bootstrap(bootstrap), Some(held)))
 }
