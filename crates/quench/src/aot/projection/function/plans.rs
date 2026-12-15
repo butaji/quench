@@ -5,7 +5,7 @@ use super::Definer;
 use super::allocated::Emitted;
 use quench_layers::engine::closed::{ClosedPlans, ClosedProofs};
 use quench_runtime::bytecode::WideInstruction;
-use quench_runtime::staged::proofs::{Making, RowFacts, Target};
+use quench_runtime::staged::proofs::{Making, Property, RowFacts, Target};
 
 impl Definer<'_, '_, '_> {
     pub(super) fn plans(
@@ -17,8 +17,19 @@ impl Definer<'_, '_, '_> {
         let host = self.host_value(pc, before)?;
         let mut tickets = ClosedProofs::default();
         let target = self.proven(|proofs| proofs.target_at(self.index, pc));
-        let (field, store) = self.field_plans(pc, instruction, &mut tickets)?;
-        let (element_read, element_store, element_write) = self.element_plans(pc, &mut tickets).map_err(Missing::Storage)?;
+        let index = self.index;
+        let (named, field, store, (element_read, element_store, element_write)) =
+            self.module.world.proven(|proofs| match proofs.property_at(index, pc) {
+                Some(Property::Field(access)) => {
+                    let (field, store) = self.field_plans(pc, instruction, &access, &mut tickets)?;
+                    Ok((Some(access.atom()), field, store, (None, None, None)))
+                }
+                Some(Property::Element(access)) => {
+                    let plans = self.element_plans(pc, &access, &mut tickets).map_err(Missing::Storage)?;
+                    Ok((None, None, None, plans))
+                }
+                None => Ok::<_, Missing>((None, None, None, (None, None, None))),
+            })?;
         let made = self.making(pc)?;
         let environment = self.environment_plan(self.proven(|proofs| proofs.environment_at(self.index, pc)), &mut tickets)?;
         let truncated_sum = self.signature.wraps.proof_at(pc);
@@ -26,7 +37,7 @@ impl Definer<'_, '_, '_> {
         Ok(ClosedPlans {
             allocated: made.as_ref().map(Emitted::record),
             text: self.text_host(pc),
-            named: self.proven(|proofs| proofs.field_at(self.index, pc).map(|access| access.atom())),
+            named,
             clock: matches!(target, Target::Clock),
             line: matches!(target, Target::Line),
             slot: environment,

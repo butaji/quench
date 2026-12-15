@@ -209,6 +209,9 @@ impl Placed {
     }
 }
 
+/// The storage query used to prove that a site and its field have one representation.
+pub type FieldPlacement<'a> = &'a dyn Fn(Site, crate::bytecode::Atom) -> bool;
+
 /// The placement proof of every site the solve names (indexed by site, as a slice), and the confinement facts the solve
 /// proves of the closed program (`confined`, empty for an open solve). The table keeps its proofs; a query hands out a
 /// fresh one (`placed`), so the tokens themselves are never copied.
@@ -246,7 +249,7 @@ pub fn plans(
     set: Option<&ProgramSet<'_>>,
     stage: &Abstract,
     solved: &[Option<Solved>],
-    placed: &dyn Fn(Site, Atom) -> bool,
+    placed: FieldPlacement<'_>,
 ) -> Plans {
     let confined = set.map_or_else(Confined::none, |set| Confined::compute(set, stage, solved));
     let candidates = (0..stage.sites.len()).map(|index| candidate(stage, index as Site)).collect();
@@ -263,7 +266,7 @@ pub fn plans(
 fn prove(
     stage: &Abstract,
     solved: &[Option<Solved>],
-    (set, placed): (Option<&ProgramSet<'_>>, &dyn Fn(Site, Atom) -> bool),
+    (set, placed): (Option<&ProgramSet<'_>>, FieldPlacement<'_>),
     region: &[bool],
     site: Site,
 ) -> Placed {

@@ -31,7 +31,7 @@ use quench_layers::engine::closed_code::frontend::{
 use quench_layers::engine::closed_code::{self as code, ir, ir::types};
 use quench_layers::engine::NATIVE_FUNCTION_NAMESPACE;
 use quench_runtime::bytecode::{
-    Handler, Operand, Register, WideInstruction, falls_into_next, instruction_successors,
+    Atom, Handler, Operand, Register, WideInstruction, falls_into_next, instruction_successors,
 };
 use quench_runtime::staged::proofs::{EnvironmentCell, HeldClass, Proofs, RowFacts, Site};
 use quench_runtime::staged::demand::Wraps;
@@ -230,7 +230,7 @@ struct Definer<'m, 'b, 'f> {
     /// The function's `this`, where it takes one (`Signature::this`).
     this: Option<ir::Value>,
     /// The variable and representation of each field of each record kept in variables (`Placed::Register`).
-    fields: HashMap<(Site, u32), (Variable, Rep)>,
+    fields: HashMap<(Site, Atom), (Variable, Rep)>,
     /// The catch block a call or throw in the row being defined resumes at, where the row lies in a try (`catch_at`).
     catching: Option<ir::Block>,
     /// Each handler of the function with its catch block (`catch::catch_blocks`).

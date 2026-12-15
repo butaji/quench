@@ -1,6 +1,7 @@
 //! CommonJS module records: the module parent API, the module cache, the child links and the module object each record holds.
 
 use super::*;
+use crate::modules::node_errors_shared_vm::codes::Code;
 
 /// Captured once by bootstrap's first module, before preloads or guest code.
 /// The weak keys preserve Node's private first-parent relation independently of

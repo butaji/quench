@@ -6,7 +6,7 @@ use super::scope::{Helper, VarLookup, resolve_var};
 use crate::ast::{BinOp, Expr, LValue};
 use crate::error::{LuaError, LuaErrorKind};
 use quench_runtime::bytecode::Emit as _;
-use quench_runtime::bytecode::{Atom, ImmediateLayout, Operand, Register};
+use quench_runtime::bytecode::{Atom, ImmediateLayout, Register};
 
 enum EvalLValue {
     Name(String),
@@ -235,11 +235,7 @@ impl Compiler {
                     for (offset, &r) in regs[1..].iter().enumerate() {
                         let ci = self.prog.const_exact_int(offset as i64);
                         self.fn_mut().code.emit_load_const(idx_r, ci);
-                        self.fn_mut().code.emit_get_index(
-                            r,
-                            Operand::register(extra).0,
-                            Operand::register(idx_r).0,
-                        );
+                        self.fn_mut().code.emit_get_index(r, extra.raw(), idx_r.raw());
                     }
                 }
                 self.fn_mut().next_reg = saved;

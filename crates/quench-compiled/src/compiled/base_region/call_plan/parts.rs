@@ -4,7 +4,7 @@
 use super::*;
 
 #[quench_macros::test_visible]
-pub(super) fn slot(register: Register) -> u64 {
+pub(in crate::compiled::base_region) fn slot(register: Register) -> u64 {
     u64::from(register.raw()) * SLOT
 }
 

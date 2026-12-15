@@ -15,10 +15,8 @@ use quench_runtime::staged::edge_checks::EdgeTest;
 use quench_runtime::staged::closed_numbers::Absent;
 use quench_runtime::staged::error_class::CLASS_WORD;
 use quench_runtime::staged::sealed::{Held, Place};
-use quench_runtime::staged::lifetime::{Passable, Placed, Proven, passable};
-use quench_facts::held::{StoredValue};
-use quench_runtime::staged::proofs::RowFacts;
-use quench_runtime::staged::proofs::{BodyExit, RepResult, Site, Target};
+use quench_runtime::staged::lifetime::{Passable, Proven, passable};
+use quench_runtime::staged::proofs::{BodyExit, RepResult, RowFacts, Target};
 use quench_facts::thrown::Thrown;
 use quench_runtime::staged::{Invocation, Receiver};
 

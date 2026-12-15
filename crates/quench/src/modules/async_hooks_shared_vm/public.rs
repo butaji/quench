@@ -200,7 +200,7 @@ pub(crate) fn set_private(
     )?;
     Ok(())
 }
-pub(crate) use crate::modules::util_shared_vm::require_new as new_only;
+
 pub(crate) fn validate_function(
     c: &mut Context<'_>,
     value: RootId,
