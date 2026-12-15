@@ -161,6 +161,7 @@ fn answers_in_both_modes(source: &str, file: &str) -> [Option<f64>; 2] {
     })
 }
 
+#[cfg(not(quench_profiled))]
 /// Runs `source` interpreted, then compiled under every memory policy: each compiled run must
 /// print what the interpreted run printed.
 fn assert_compiled_matches_interpreted(source: &str, file: &str) {
