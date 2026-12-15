@@ -22,7 +22,7 @@ pub(crate) fn physical_owner(
         .net
         .sockets
         .iter()
-        .map(|(id, socket)| (*id, socket.root))
+        .map(|(id, socket)| (id, socket.root))
         .collect::<Vec<_>>();
     for (id, candidate) in sockets {
         if context.strict_equal_rooted(candidate, socket)? {

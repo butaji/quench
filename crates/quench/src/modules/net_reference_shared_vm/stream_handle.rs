@@ -71,7 +71,7 @@ pub(crate) fn close_complete(
         Ok(context.undefined())
     })();
     crate::modules::stream_binding::release_reader(context, id);
-    let socket = node_state(context).borrow_mut().net.sockets.remove(&id);
+    let socket = node_state(context).borrow_mut().net.sockets.remove(id);
     if let Some(socket) = socket {
         context.release_root(socket.root);
     }

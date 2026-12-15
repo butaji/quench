@@ -79,7 +79,7 @@ pub(super) fn is_raw_wrapped_socket(
         .borrow()
         .net
         .sockets
-        .get(&id)
+        .get(id)
         .map(|socket| socket.root);
     match current {
         Some(current) => Ok(!context.same_value_rooted(socket, current)?),

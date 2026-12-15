@@ -263,7 +263,7 @@ pub(crate) fn retain_reader(
     handle: RootId,
 ) -> Result<(), RootedError> {
     let shared = node_state(c);
-    let raw = !shared.borrow().net.sockets.contains_key(&id);
+    let raw = !shared.borrow().net.sockets.contains_key(id);
     if raw && !shared.borrow().native.stream.readers.contains_key(&id) {
         binding(c)?;
         let root = c.retain(handle)?;

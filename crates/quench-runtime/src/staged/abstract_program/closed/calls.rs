@@ -191,12 +191,7 @@ impl Execution<'_> {
         let Memory::Objects(store) = &run.memory else {
             return None;
         };
-        if !store.record(receiver)
-            || !matches!(
-                run.stage.allocation(receiver),
-                Allocation::ObjectPair { .. } | Allocation::ObjectLiteral { .. }
-            )
-        {
+        if !store.record(receiver) || !run.stage.allocation(receiver).is_object_literal() {
             return None;
         }
         let set = super::super::ProgramSet::single(self.program, self.context);
