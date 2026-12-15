@@ -342,7 +342,7 @@ impl<H: Homes> staged::AllocationFrame<Emit<'_, '_>> for ClosedFrame<'_, '_, H> 
         } else {
             value
         };
-        let proof = self.plans.proofs.stored.mint(write.store);
+        let proof = self.plans.proofs.mint(write.store);
         let stored = quench_facts::held::StoredValue::with(value, proof);
         let word = stored.word();
         write.place.element_lens().put(stage, array, stored);

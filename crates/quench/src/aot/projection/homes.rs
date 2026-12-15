@@ -190,13 +190,13 @@ pub(super) struct Registers<'a> {
     /// The function's `this`, a record's address, where it takes one.
     pub(super) this: Option<ir::Value>,
     /// The function's low-bit proof at this step, absent on edges.
-    pub(super) wrapped: Option<(&'a quench_runtime::staged::demand::Wraps, quench_runtime::staged::demand::WrapProof)>,
+    pub(super) wrapped: Option<quench_runtime::staged::demand::LowReads<'a>>,
 }
 
 impl Registers<'_> {
     /// Whether this step reads `register` as a wrapping sum's int32.
     fn wraps(&self, register: Register) -> bool {
-        self.wrapped.as_ref().is_some_and(|(wraps, proof)| wraps.reads_low(proof, register))
+        self.wrapped.as_ref().is_some_and(|reads| reads.reads_low(register))
     }
 
     /// The home holding `register`'s value before the step: the one its slot's class names.

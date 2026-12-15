@@ -143,7 +143,7 @@ impl<H: Homes> ClosedFrame<'_, '_, H> {
             _ if store.widen => widened(stage, word, store.place.held),
             _ => word,
         };
-        let proof = self.plans.proofs.stored.mint(store.store);
+        let proof = self.plans.proofs.mint(store.store);
         let stored = quench_facts::held::StoredValue::with(word, proof);
         if let Some(step) = store.step {
             return self.stepped_store(stage, step, store.place, stored);

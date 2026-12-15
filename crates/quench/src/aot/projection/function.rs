@@ -92,7 +92,7 @@ fn reps(module: &Unit<'_>, index: u32) -> Result<(Vec<Reps>, Wraps), Refused> {
     }
     catch::bind_reps(module, index, &function.handlers, &mut reps)?;
     let wraps = match function.handlers.is_empty() {
-        true => wrapped(module, index, &code, &reps),
+        true => wrapped(module, index, source, &code, &reps),
         false => Wraps::default(),
     };
     let wrapped = wraps.wrapping_proofs().map(|proof| code[proof.pc()]);
@@ -111,7 +111,7 @@ fn parameter_reps(module: &Unit<'_>, index: u32, reps: &mut [Reps]) -> Result<()
     if proven(module, |proofs| proofs.reached(index, 0)) {
         for (_, home) in quench_runtime::bytecode::unfold::parameter_homes(function) {
             let at = home.index();
-            let rep = homes::rep_of(&module.stage(), entry.slots[at])
+            let rep = homes::proven_rep(proven(module, |proofs| proofs.rep_at(index, 0, home)))
                 .map_err(|why| Missing::Parameter { at, why: Box::new(why) })?;
             reps[at] = reps[at].with(rep)?;
         }
@@ -134,12 +134,12 @@ fn definition_reps(
         return reps.with(homes::proven_rep(proven(module, |proofs| proofs.rep_returned(index)))?);
     }
     for next in instruction_successors(pc, instruction) {
-        let Some(Some(after)) = solved.before.get(next) else {
+        if !proven(module, |proofs| proofs.reached(index, next)) {
             continue;
-        };
-        let slot = after.slots[register.index()];
-        let rep = homes::rep_of(&stage, slot).or_else(|why| {
-            let masks = module.program.register_root_masks(solved.source);
+        }
+        let rep = homes::proven_rep(proven(module, |proofs| proofs.rep_at(index, next, register))).or_else(|why| {
+            let (program, local) = module.set.function(source);
+            let masks = program.register_root_masks(local);
             if masks.is_some_and(|live| !live.is_live(next, register)) {
                 Ok(Some(Rep::Static))
             } else {
@@ -153,20 +153,12 @@ fn definition_reps(
 
 /// The wrapping sums of the function's `code` (`staged::demand`): its operands are int32 where the solve proves them
 /// so and their homes keep them so. A function with handlers wraps none: a handler may read any register.
-fn wrapped(module: &Module<'_>, (code, solved): (&[WideInstruction], &Solved), reps: &[Reps]) -> Wraps {
-    let int32 = |pc: usize, operand: Operand| match (operand.register_index(), solved.before.get(pc)) {
-        (Some(register), Some(Some(before))) => {
-            let slot = before.slots[register.index()];
-            homes::int32_slot(slot) && reps[register.index()].at(slot) == Some(Rep::Int32)
-        }
-        (Some(_), _) => false,
-        (None, _) => homes::constant_is_int32(module.program, operand),
-    };
+fn wrapped(module: &Unit<'_>, index: u32, source: u32, code: &[WideInstruction], reps: &[Reps]) -> Wraps {
     let (program, _) = module.set.function(source);
     let int32 = |pc: usize, operand: Operand| match operand.register_index() {
         Some(register) => {
             proven(module, |proofs| proofs.holds_int32(index, pc, register))
-                && reps[usize::from(register)].at(HeldClass::Int32) == Some(Rep::Int32)
+                && reps[register.index()].at(HeldClass::Int32) == Some(Rep::Int32)
         }
         None => homes::constant_is_int32(program, operand),
     };
@@ -211,8 +203,8 @@ impl Signature {
         }
         for (position, home) in homes {
             let at = home.index();
-            let slot = entry.map_or(quench_runtime::staged::abstract_frame::Slot::UNSET, |row| row.slots[at]);
-            let Some(rep) = self.reps[at].at(slot) else { continue };
+            let class = proven(module, |proofs| proofs.held_class(index, 0, home)).unwrap_or(HeldClass::Word);
+            let Some(rep) = self.reps[at].at(class) else { continue };
             let Some(ty) = homes::machine(rep) else { continue };
             self.homes.push((position, home));
             self.passed.push(rep);
@@ -417,7 +409,7 @@ impl<'f> Definer<'_, '_, 'f> {
         tickets: &mut ClosedProofs,
     ) -> Result<Option<closed::SlotAt>, Missing> {
         let module = self.module;
-        module.storage.cell(cell, &mut tickets.stored, || {
+        module.storage.cell(cell, tickets, || {
             module.cells.map(|cells| super::module::data_address(self.builder, cells.index()))
         }).map_err(Missing::Storage)
     }
@@ -451,7 +443,7 @@ impl<'f> Definer<'_, '_, 'f> {
         let edges: &dyn closed::EdgeEmitter = &host::RowEdges { image: module.image, catching: self.catching };
         let wraps = &self.signature.wraps;
         let (builder, mut homes) = self.registers(before);
-        homes.wrapped = wraps.proof_at(pc).map(|proof| (wraps, proof));
+        homes.wrapped = wraps.reads_at(pc);
         let stepped = closed::step(builder, &mut homes, (plans, facts), instruction, context, Some(edges))
             .map_err(|_| Missing::OpenGuard)?;
         if let Some(why) = homes.refused {

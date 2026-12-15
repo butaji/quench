@@ -128,7 +128,7 @@ impl<H: Homes> ClosedFrame<'_, '_, H> {
         let (cell, record, write) = self.slot_cell(at)?;
         let write = write?;
         let value = enter(stage, value, from, cell.place.held, write);
-        let proof = self.plans.proofs.stored.mint(write.store);
+        let proof = self.plans.proofs.mint(write.store);
         cell.put(stage, record, quench_facts::held::StoredValue::with(value, proof));
         Some(())
     }

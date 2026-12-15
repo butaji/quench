@@ -104,9 +104,9 @@ pub fn detached<R: RuleSite>(record: &mut LaneInstruction, handler: *const (), _
 
 /// Gives every record of every lane view of `programs` the row `map` names for its kind, as the site `R`
 /// justifies.
-pub fn every_view<R: RuleSite, M: Fn(RowKind) -> Option<LaneRow>>(
+pub fn every_view<R: RuleSite>(
     programs: &ProgramStore,
-    map: &M,
+    map: &impl Fn(RowKind) -> Option<LaneRow>,
     assumed: Assumes<R::Needs>,
 ) {
     programs.rewrite_lane_rows::<R>(map, assumed);

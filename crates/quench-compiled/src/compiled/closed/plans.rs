@@ -7,7 +7,7 @@ use quench_runtime::staged::lifetime::{ProofTable, Ticket};
 use quench_runtime::staged::proofs::MessageSource;
 use quench_facts::held::{StoredProof, StoredValue};
 
-/// A store proof a plan names by ticket (`ClosedProofs::stored`), minted fresh by each query.
+/// A store proof a plan names by ticket (`ClosedProofs`), minted fresh by each query.
 pub type StoredTicket = Ticket<StoredProof>;
 
 /// Where a field read of the running instruction is, by the closed program's layout facts: a sealed
@@ -245,8 +245,8 @@ pub struct ClosedPlans {
     pub text: Option<quench_runtime::staged::proofs::Host>,
     pub unobserved_return_count: bool,
     pub generic: bool,
-    /// The proof at this row's pc (`Wraps::proof_at`), by ticket: a sum whose proof `wraps` is an `Overflow::Wrap`.
-    pub truncated_sum: Option<Ticket<WrapProof>>,
+    /// One linear proof per wrapping sum, held directly by this instruction.
+    pub truncated_sum: Option<WrapProof>,
     /// The operands' facts type the Number row binary64 (an int32 update whose range leaves int32): its
     /// int32 operand reads decline, so the row takes its binary64 arm.
     pub float: bool,
@@ -313,13 +313,8 @@ pub struct ClosedPlans {
     pub proofs: ClosedProofs,
 }
 
-/// The proofs a `ClosedPlans` names by ticket: its store proofs and its wrap proof. A plan holds only the ticket, so the
-/// plan is `Copy` and each query mints its proof from here (`ProofTable::mint`).
-#[derive(Default)]
-pub struct ClosedProofs {
-    pub stored: ProofTable<StoredProof>,
-    pub wraps: ProofTable<WrapProof>,
-}
+/// Copyable store plans name their linear proofs by ticket.
+pub type ClosedProofs = ProofTable<StoredProof>;
 
 /// How an operator reads a Number operand that may be absent: a Number-or-absent binary64 holds `undefined` as NaN and
 /// `null` as `ValueLayout::NULL_NUMBER`, an int32-or-absent word as `ValueLayout::ABSENT_INT32` and `ValueLayout::NULL_INT32`,
@@ -356,7 +351,7 @@ impl staged::property::PlanSource for ClosedPlans {
     }
     fn stored_proof(&self, _site: u16) -> Option<quench_facts::held::StoredProof> {
         match self.store? {
-            StoreAt::Sealed(_, ticket) | StoreAt::Variable { proof: ticket, .. } => Some(self.proofs.stored.mint(ticket)),
+            StoreAt::Sealed(_, ticket) | StoreAt::Variable { proof: ticket, .. } => Some(self.proofs.mint(ticket)),
             StoreAt::Folded => None,
         }
     }
@@ -366,7 +361,7 @@ impl ClosedPlans {
     /// The message write the running construction makes (`error_message`), its proof minted fresh, or none.
     pub fn message_write(&self) -> Option<MessageWrite> {
         let plan = self.error_message?;
-        Some(MessageWrite { place: plan.place, source: plan.source, proof: self.proofs.stored.mint(plan.store) })
+        Some(MessageWrite { place: plan.place, source: plan.source, proof: self.proofs.mint(plan.store) })
     }
 
     /// The value and representation a field read defines, where this plan reads one (a step's word

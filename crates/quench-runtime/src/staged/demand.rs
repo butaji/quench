@@ -26,8 +26,7 @@ use quench_rows::interpret::{M, Semantics};
 use smallvec::SmallVec;
 use std::marker::PhantomData;
 
-/// The wrapping sums of one function's code and the reads that take their low 32 bits. Its fields are private: a backend
-/// reaches them only through a `WrapProof` (`proof_at`).
+/// The wrapping sums of one function's code and the reads that take their low 32 bits.
 #[derive(Clone, Debug, Default)]
 pub struct Wraps {
     /// Each pc's: whether its instruction is a wrapping int32 sum.
@@ -37,50 +36,52 @@ pub struct Wraps {
     columns: Columns,
 }
 
-/// The proof about one pc of a function's code: whether its instruction is a wrapping int32 sum (`wraps`). Only
-/// `Wraps::proof_at` makes one, so a backend wraps a sum only where the solve proved it. Linear: a plan names it by
-/// ticket (`ProofTable`), and each query mints it fresh (`Minted`).
+/// Only a proved wrapping sum can supply this linear permission to arithmetic lowering.
 #[must_use]
 #[derive(Debug, PartialEq, Eq)]
 pub struct WrapProof {
     pc: usize,
-    wrapping: bool,
 }
 
 impl Minted for WrapProof {
     fn fresh(&self) -> Self {
-        Self { pc: self.pc, wrapping: self.wrapping }
+        Self { pc: self.pc }
     }
 }
 
 impl WrapProof {
-    /// The pc the proof is about.
     pub fn pc(&self) -> usize {
         self.pc
     }
+}
 
-    /// Whether the instruction at the pc is a wrapping int32 sum, which is an `Overflow::Wrap`.
-    pub fn wraps(&self) -> bool {
-        self.wrapping
+/// A reader can consume low bits even when its own result must stay exact.
+/// Keep the pc with its solve so it cannot index another function's demand.
+pub struct LowReads<'a> {
+    wraps: &'a Wraps,
+    pc: usize,
+}
+
+impl LowReads<'_> {
+    pub fn reads_low(&self, register: Register) -> bool {
+        self.wraps.columns.index(register)
+            .is_some_and(|index| words_contain(self.wraps.low.row(self.pc), index))
     }
 }
 
 impl Wraps {
-    /// The proof at `pc`, where `pc` is in the code.
+    /// Mint a permission only for a proved sum. Other rows need no ticket.
     pub fn proof_at(&self, pc: usize) -> Option<WrapProof> {
-        (pc < self.wrapping.len()).then(|| WrapProof { pc, wrapping: self.wrapping.contains(pc) })
+        self.wrapping.contains(pc).then_some(WrapProof { pc })
     }
 
     /// The proofs of the wrapping sums, by pc ascending.
     pub fn wrapping_proofs(&self) -> impl Iterator<Item = WrapProof> + '_ {
-        self.wrapping.iter().map(|pc| WrapProof { pc, wrapping: true })
+        self.wrapping.iter().map(|pc| WrapProof { pc })
     }
 
-    /// Whether the read of `register` at the proof's pc takes a wrapping sum's int32.
-    pub fn reads_low(&self, proof: &WrapProof, register: Register) -> bool {
-        self.columns
-            .index(register)
-            .is_some_and(|index| words_contain(self.low.row(proof.pc), index))
+    pub fn reads_at(&self, pc: usize) -> Option<LowReads<'_>> {
+        (pc < self.wrapping.len()).then_some(LowReads { wraps: self, pc })
     }
 }
 
@@ -322,7 +323,7 @@ pub struct Demands {
 impl Demands {
     /// What the readers of `register` observe of the value it holds after `pc`. A position past the code observes it whole.
     pub fn after(&self, pc: usize, register: Register) -> Demand {
-        let index = usize::from(register);
+        let index = register.index();
         if index >= self.registers {
             return Demand::Whole;
         }
@@ -418,7 +419,7 @@ impl<'a> Semantics for Settle<'a> {
 fn settle(settled: &mut Settled, at: &RowAt<'_>) {
     let registers = settled.demands.registers;
     let base = at.pc * registers;
-    let returned = at.decoded.returned.map(usize::from);
+    let returned = at.decoded.returned.map(Register::index);
     for register in 0..registers {
         let demand = match returned == Some(register) {
             true => Demand::Whole,
@@ -447,7 +448,7 @@ fn put(changed: &mut bool, slot: &mut Demand, demand: Demand) {
 /// observe of it, joined with what passes through unless the row defines it.
 fn before(at: &RowAt<'_>, after: &[Demand], register: usize) -> Demand {
     let read = read_demand(at, after, reads_of(at, register));
-    let passed = match at.decoded.defined.map(usize::from) == Some(register) {
+    let passed = match at.decoded.defined.map(Register::index) == Some(register) {
         true => Demand::Unread,
         false => after[register],
     };
@@ -458,7 +459,7 @@ fn before(at: &RowAt<'_>, after: &[Demand], register: usize) -> Demand {
 /// operands are read as their low 32 bits, and any other read is whole. Unread where the row reads no such register.
 fn reads_of(at: &RowAt<'_>, register: usize) -> Demand {
     match (at.decoded.tested, &at.decoded.reads) {
-        (Some(tested), _) => match usize::from(tested) == register {
+        (Some(tested), _) => match tested.index() == register {
             true => Demand::Truthiness,
             false => Demand::Unread,
         },
@@ -468,7 +469,7 @@ fn reads_of(at: &RowAt<'_>, register: usize) -> Demand {
                 true => Demand::Low32,
                 false => Demand::Whole,
             };
-            match reads.iter().any(|&read| usize::from(read) == register) {
+            match reads.iter().any(|&read| read.index() == register) {
                 true => demand,
                 false => Demand::Unread,
             }
@@ -486,7 +487,7 @@ fn read_demand(at: &RowAt<'_>, after: &[Demand], demand: Demand) -> Demand {
     let result = at
         .decoded
         .defined
-        .map(usize::from)
+        .map(Register::index)
         .and_then(|defined| after.get(defined))
         .copied()
         .unwrap_or(Demand::Whole);
@@ -509,7 +510,7 @@ fn exact_operand(at: &RowAt<'_>, operand: Operand) -> bool {
         (Some(register), _) => at
             .before
             .slots
-            .get(usize::from(register))
+            .get(register.index())
             .is_some_and(|slot| sums_exactly(slot.ty)),
         (None, Some(index)) => at
             .context

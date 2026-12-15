@@ -157,7 +157,7 @@ impl<H: Homes> staged::ArithFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
         self.miss
     }
     fn number_by_facts(&self, decoded: NumberOperation) -> NumberOperation {
-        let proof = self.plans.truncated_sum.map(|ticket| self.plans.proofs.wraps.mint(ticket));
+        let proof = self.plans.truncated_sum.as_ref().map(quench_facts::held::Minted::fresh);
         decoded.by_facts(|operand| self.homes.int32_home(operand), proof)
     }
     /// The general operator is the edge's value the plan holds (`ClosedPlans::host`).

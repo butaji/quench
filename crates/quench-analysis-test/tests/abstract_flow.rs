@@ -248,8 +248,8 @@ fn a_truncating_reader_requires_proven_int32_inputs() {
     let solve = |known| demand::wraps(&code, usize::from(function.registers), operation, |_, _| known, &demands);
     let wrapped = solve(true);
     let sum = wrapped.wrapping_proofs().next().expect("a wrapping sum");
-    let after = wrapped.proof_at(sum.pc() + 1).expect("the sum's successor");
-    assert!(wrapped.reads_low(&after, code[sum.pc()].defined_register().unwrap()));
+    let after = wrapped.reads_at(sum.pc() + 1).expect("the sum's successor");
+    assert!(after.reads_low(code[sum.pc()].defined_register().unwrap()));
     assert!(!solve(false).wrapping_proofs().any(|proof| proof.pc() == sum.pc()));
 }
 

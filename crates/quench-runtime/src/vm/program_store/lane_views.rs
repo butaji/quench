@@ -112,12 +112,9 @@ impl ProgramStore {
     }
 
     /// `LaneView::rewrite_rows` on every lane view of every program.
-    pub(in crate::vm) fn rewrite_lane_rows<
-        R: crate::vm::rewrite::RuleSite,
-        M: Fn(crate::vm::engine_types::RowKind) -> Option<crate::vm::engine_types::LaneRow>,
-    >(
+    pub(in crate::vm) fn rewrite_lane_rows<R: crate::vm::rewrite::RuleSite>(
         &self,
-        map: &M,
+        map: &impl Fn(crate::vm::engine_types::RowKind) -> Option<crate::vm::engine_types::LaneRow>,
         assumed: quench_rows::guard::Assumes<R::Needs>,
     ) {
         for entry in self.programs.iter().flatten() {

@@ -4,7 +4,7 @@ mod common;
 
 use common::named;
 use quench_runtime::Engine;
-use quench_runtime::bytecode::{ImmediateRole, WideInstruction};
+use quench_runtime::bytecode::{ImmediateRole, Register, WideInstruction};
 use quench_runtime::staged::demand::Demand;
 use quench_runtime::staged::{self, DecodeContext, NumberOperation, Operation};
 
@@ -60,8 +60,12 @@ fn a_sum_with_int32_operands_read_through_to_int32_wraps_its_low_bits() {
         &demands,
     );
     let sum = wraps.wrapping_proofs().next().expect("the sum wraps");
-    let after = wraps.proof_at(sum.pc() + 1).expect("the sum's successor");
-    assert!(wraps.reads_low(&after, code[sum.pc()].defined_register().unwrap()));
+    assert_eq!(wraps.proof_at(sum.pc()).unwrap().pc(), sum.pc());
+    assert!(wraps.proof_at(sum.pc() + 1).is_none());
+    assert!(wraps.proof_at(code.len()).is_none());
+    assert!(wraps.reads_at(code.len()).is_none());
+    let after = wraps.reads_at(sum.pc() + 1).expect("the sum's successor");
+    assert!(after.reads_low(code[sum.pc()].defined_register().unwrap()));
 }
 
 #[test]
@@ -102,8 +106,8 @@ fn unreachable_reads_do_not_acquire_low_bits() {
     let reached = quench_runtime::bytecode::reachable_from(&code, [0]);
     assert!((0..code.len()).any(|pc| !reached.contains(pc)));
     for pc in (0..code.len()).filter(|&pc| !reached.contains(pc)) {
-        let proof = wraps.proof_at(pc).expect("a pc of the code");
-        assert!((0..f.registers).all(|reg| !wraps.reads_low(&proof, reg)));
+        let proof = wraps.reads_at(pc).expect("a pc of the code");
+        assert!((0..f.registers).map(Register::from_raw).all(|reg| !proof.reads_low(reg)));
     }
 }
 
@@ -141,12 +145,12 @@ fn sparse_destinations_keep_their_identity_across_register_words() {
     let sums: Vec<_> = wraps.wrapping_proofs().map(|proof| proof.pc()).collect();
     assert_eq!(sums.len(), 1);
     let destination = code[sums[0]].defined_register().unwrap();
-    let reads = |pc: usize| wraps.proof_at(pc).is_some_and(|proof| wraps.reads_low(&proof, destination));
+    let reads = |pc: usize| wraps.reads_at(pc).is_some_and(|proof| proof.reads_low(destination));
     let uses: Vec<_> = (0..code.len()).filter(|&pc| reads(pc)).collect();
     assert_eq!(uses.len(), 1);
-    let proof = wraps.proof_at(uses[0]).expect("a pc of the code");
-    for register in 0..function.registers {
-        assert_eq!(wraps.reads_low(&proof, register), register == destination);
+    let proof = wraps.reads_at(uses[0]).expect("a pc of the code");
+    for register in (0..function.registers).map(Register::from_raw) {
+        assert_eq!(proof.reads_low(register), register == destination);
     }
 }
 

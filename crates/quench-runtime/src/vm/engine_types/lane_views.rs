@@ -322,9 +322,9 @@ impl LaneView {
 
     /// Gives every record whose row `map` names another that one, the loop headers' held
     /// rows too: a retired speculation's rows take their checked forms.
-    pub(in crate::vm) fn rewrite_rows<R: crate::vm::rewrite::RuleSite, M: Fn(RowKind) -> Option<LaneRow>>(
+    pub(in crate::vm) fn rewrite_rows<R: crate::vm::rewrite::RuleSite>(
         &self,
-        map: &M,
+        map: &impl Fn(RowKind) -> Option<LaneRow>,
         assumed: quench_rows::guard::Assumes<R::Needs>,
     ) {
         for pc in 0..self.records.len() {
@@ -425,7 +425,7 @@ impl LaneView {
             // SAFETY: each listed record's operand is `field`, and it is no loop's header
             // (`holds_field_hint`); its handler reads the hint whole, between runs that write it.
             unsafe {
-                (*record).operand.field.shape = crate::vm::NO_FIELD_RECEIVER;
+                (*record).operand.field.shape = quench_edge::ShapeId::from_raw(crate::vm::NO_FIELD_RECEIVER);
                 (*record).call_link.set(NO_CALL_LINK);
             }
         }
