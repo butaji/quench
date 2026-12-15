@@ -16,6 +16,14 @@ use crate::staged::ArenaStage;
 use crate::typed_ir::Rep;
 use quench_edge::ShapeId;
 
+#[path = "read/chains.rs"]
+mod chains;
+use chains::chain;
+
+#[cfg(all(test, not(stencil_build)))]
+#[path = "read/tests.rs"]
+mod tests;
+
 /// The record of the direct object `object`; anything else leaves at `miss`.
 #[inline(always)]
 pub fn receiver<S: ArenaStage>(
@@ -103,9 +111,27 @@ pub(super) fn arms_at<S: ArenaStage>(
 }
 
 /// The plans that read the receiver's own record: its ops, its slot, its hinted ops, or a
-/// prototype's constants held under its shape.
+/// prototype's constants held under its shape. Only the ops plan is inline; the others leave
+/// through `record_read_other`.
 #[inline(always)]
 pub(super) fn record_read<S: ArenaStage, F: PropertyFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    (owner, readable): (Owner, bool),
+    object: S::Word,
+    plan: FieldPlan<'_>,
+    miss: S::Miss,
+) -> Option<S::Word> {
+    match plan {
+        FieldPlan::Ops(ops) => ops_read(stage, frame, (owner, readable), object, ops, miss),
+        plan => record_read_other(stage, frame, (owner, readable), object, plan, miss),
+    }
+}
+
+/// The record-held plans that are not a plain ops read: a prototype's constants, a hinted read,
+/// or a plan that reads elsewhere. Out of line, so `record_read` keeps only its hit test and load.
+#[cfg_attr(not(stencil_build), cold, inline(never))]
+fn record_read_other<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     (owner, readable): (Owner, bool),
@@ -332,26 +358,6 @@ fn linked_constant<S: ArenaStage>(
     .map(|linked| entry::held_constant(stage, linked, value))
 }
 
-/// A nested lookup: each link reads from the previous link's value, the first from `owner`'s
-/// object and the rest from objects no register names.
-#[inline(always)]
-fn chain<S: ArenaStage, F: PropertyFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    first: (Owner, bool),
-    base: S::Word,
-    links: &[FieldPlan<'_>],
-    miss: S::Miss,
-) -> Option<S::Word> {
-    let mut object = base;
-    let mut from = first;
-    for link in links {
-        object = read_nested(stage, frame, from, object, *link, miss)?;
-        from = (Owner::Temporary, true);
-    }
-    Some(object)
-}
-
 /// One own hop of a nested read: `object`'s record, under `guard`, its `slot` in `form`.
 #[inline(always)]
 fn nested_hop<S: ArenaStage, F: PropertyFrame<S>>(
@@ -486,39 +492,4 @@ fn compound_plan_read<S: ArenaStage, F: PropertyFrame<S>>(
     miss: S::Miss,
 ) -> Option<S::Word> {
     read_with(stage, frame, (owner, false), object, plan, miss)
-}
-
-#[cfg(all(test, not(stencil_build)))]
-#[test]
-fn direct_arms_share_the_shape_load_with_the_slot_form() {
-    use crate::staged::{Stage, trace::Trace};
-    let ops = [IcOp::LoadSlot {
-        slot: 0,
-        form: Form::Either,
-        storage_len: 1,
-        rep: Rep::Tagged,
-    }];
-    let plans = [Arm {
-        shapes: &[quench_edge::ShapeId::from_raw(1), quench_edge::ShapeId::from_raw(2)],
-        ops: &ops,
-        holds: None,
-    }];
-    let trace = |direct| {
-        let mut stage = Trace::default();
-        let record = stage.constant(0);
-        arms_at(&mut stage, &plans, Reached::bare(record), direct, ()).unwrap();
-        stage
-    };
-    let direct = trace(true);
-    let readable = trace(false);
-    assert_eq!(direct.holes, readable.holes);
-    let loads = |trace: &Trace| {
-        trace
-            .ops
-            .iter()
-            .filter(|op| op.contains("load_u32"))
-            .count()
-    };
-    // The layout id and its metadata word no longer need a second lookup.
-    assert_eq!(loads(&direct) + 2, loads(&readable));
 }

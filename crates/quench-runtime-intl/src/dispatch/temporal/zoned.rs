@@ -120,15 +120,25 @@ impl Vm {
             ZonedDateTimeFieldNative::TemporalZonedDateTimeTimeZoneIdGetter => {
                 self.temporal_zoned_date_time_time_zone_id_getter(p, this)
             }
-            ZonedDateTimeFieldNative::TemporalZonedDateTimeCalendarIdGetter => {
-                self.calendar_getter(p, this, CalendarGetter::CalendarId, Self::temporal_zoned_date_time_view)
-            }
-            ZonedDateTimeFieldNative::TemporalZonedDateTimeYearGetter => {
-                self.calendar_getter(p, this, CalendarGetter::Year, Self::temporal_zoned_date_time_view)
-            }
-            ZonedDateTimeFieldNative::TemporalZonedDateTimeMonthGetter => {
-                self.calendar_getter(p, this, CalendarGetter::Month, Self::temporal_zoned_date_time_view)
-            }
+            ZonedDateTimeFieldNative::TemporalZonedDateTimeCalendarIdGetter => self
+                .calendar_getter(
+                    p,
+                    this,
+                    CalendarGetter::CalendarId,
+                    Self::temporal_zoned_date_time_view,
+                ),
+            ZonedDateTimeFieldNative::TemporalZonedDateTimeYearGetter => self.calendar_getter(
+                p,
+                this,
+                CalendarGetter::Year,
+                Self::temporal_zoned_date_time_view,
+            ),
+            ZonedDateTimeFieldNative::TemporalZonedDateTimeMonthGetter => self.calendar_getter(
+                p,
+                this,
+                CalendarGetter::Month,
+                Self::temporal_zoned_date_time_view,
+            ),
         }
     }
 
@@ -139,24 +149,6 @@ impl Vm {
         this: Value,
     ) -> Result<Value, JsError> {
         match call {
-            ZonedDateTimeMoreNative::TemporalZonedDateTimeHourGetter => {
-                self.zoned_clock_field(p, this, 0)
-            }
-            ZonedDateTimeMoreNative::TemporalZonedDateTimeMinuteGetter => {
-                self.zoned_clock_field(p, this, 1)
-            }
-            ZonedDateTimeMoreNative::TemporalZonedDateTimeSecondGetter => {
-                self.zoned_clock_field(p, this, 2)
-            }
-            ZonedDateTimeMoreNative::TemporalZonedDateTimeMillisecondGetter => {
-                self.zoned_clock_field(p, this, 3)
-            }
-            ZonedDateTimeMoreNative::TemporalZonedDateTimeMicrosecondGetter => {
-                self.zoned_clock_field(p, this, 4)
-            }
-            ZonedDateTimeMoreNative::TemporalZonedDateTimeNanosecondGetter => {
-                self.zoned_clock_field(p, this, 5)
-            }
             ZonedDateTimeMoreNative::TemporalZonedDateTimeEpochMillisecondsGetter => {
                 self.temporal_zoned_date_time_epoch_milliseconds_getter(p, this)
             }
@@ -169,7 +161,10 @@ impl Vm {
             ZonedDateTimeMoreNative::TemporalZonedDateTimeOffsetNanosecondsGetter => {
                 self.temporal_zoned_date_time_offset_nanoseconds_getter(p, this)
             }
-            _ => self.temporal_zoned_date_time_calendar_route(p, call, this),
+            _ => match zoned_clock_index(call) {
+                Some(index) => self.zoned_clock_field(p, this, index),
+                None => self.temporal_zoned_date_time_calendar_route(p, call, this),
+            },
         }
     }
 
@@ -179,22 +174,73 @@ impl Vm {
         call: ZonedDateTimeMoreNative,
         this: Value,
     ) -> Result<Value, JsError> {
-        let getter = match call {
-            ZonedDateTimeMoreNative::TemporalZonedDateTimeMonthCodeGetter => CalendarGetter::MonthCode,
-            ZonedDateTimeMoreNative::TemporalZonedDateTimeDayGetter => CalendarGetter::Day,
-            ZonedDateTimeMoreNative::TemporalZonedDateTimeEraGetter => CalendarGetter::Era,
-            ZonedDateTimeMoreNative::TemporalZonedDateTimeEraYearGetter => CalendarGetter::EraYear,
-            ZonedDateTimeMoreNative::TemporalZonedDateTimeDayOfWeekGetter => CalendarGetter::DayOfWeek,
-            ZonedDateTimeMoreNative::TemporalZonedDateTimeDayOfYearGetter => CalendarGetter::DayOfYear,
-            ZonedDateTimeMoreNative::TemporalZonedDateTimeWeekOfYearGetter => CalendarGetter::WeekOfYear,
-            ZonedDateTimeMoreNative::TemporalZonedDateTimeYearOfWeekGetter => CalendarGetter::YearOfWeek,
-            ZonedDateTimeMoreNative::TemporalZonedDateTimeDaysInWeekGetter => CalendarGetter::DaysInWeek,
-            ZonedDateTimeMoreNative::TemporalZonedDateTimeDaysInMonthGetter => CalendarGetter::DaysInMonth,
-            ZonedDateTimeMoreNative::TemporalZonedDateTimeDaysInYearGetter => CalendarGetter::DaysInYear,
-            ZonedDateTimeMoreNative::TemporalZonedDateTimeMonthsInYearGetter => CalendarGetter::MonthsInYear,
-            ZonedDateTimeMoreNative::TemporalZonedDateTimeInLeapYearGetter => CalendarGetter::InLeapYear,
-            _ => unreachable!("the route families before this one route their natives"),
-        };
+        let getter = calendar_date_getter(call)
+            .or_else(|| calendar_period_getter(call))
+            .unwrap_or_else(|| {
+                unreachable!("the route families before this one route their natives")
+            });
         self.calendar_getter(p, this, getter, Self::temporal_zoned_date_time_view)
     }
+}
+
+/// The clock field positions of `clock_fields`, in its order.
+const CLOCK_HOUR: usize = 0;
+const CLOCK_MINUTE: usize = 1;
+const CLOCK_SECOND: usize = 2;
+const CLOCK_MILLISECOND: usize = 3;
+const CLOCK_MICROSECOND: usize = 4;
+const CLOCK_NANOSECOND: usize = 5;
+
+/// The clock field position a `ZonedDateTime` clock getter reads, if it is one.
+fn zoned_clock_index(call: ZonedDateTimeMoreNative) -> Option<usize> {
+    Some(match call {
+        ZonedDateTimeMoreNative::TemporalZonedDateTimeHourGetter => CLOCK_HOUR,
+        ZonedDateTimeMoreNative::TemporalZonedDateTimeMinuteGetter => CLOCK_MINUTE,
+        ZonedDateTimeMoreNative::TemporalZonedDateTimeSecondGetter => CLOCK_SECOND,
+        ZonedDateTimeMoreNative::TemporalZonedDateTimeMillisecondGetter => CLOCK_MILLISECOND,
+        ZonedDateTimeMoreNative::TemporalZonedDateTimeMicrosecondGetter => CLOCK_MICROSECOND,
+        ZonedDateTimeMoreNative::TemporalZonedDateTimeNanosecondGetter => CLOCK_NANOSECOND,
+        _ => return None,
+    })
+}
+
+/// The calendar getter of a date-part `ZonedDateTime` getter.
+fn calendar_date_getter(call: ZonedDateTimeMoreNative) -> Option<CalendarGetter> {
+    Some(match call {
+        ZonedDateTimeMoreNative::TemporalZonedDateTimeMonthCodeGetter => CalendarGetter::MonthCode,
+        ZonedDateTimeMoreNative::TemporalZonedDateTimeDayGetter => CalendarGetter::Day,
+        ZonedDateTimeMoreNative::TemporalZonedDateTimeEraGetter => CalendarGetter::Era,
+        ZonedDateTimeMoreNative::TemporalZonedDateTimeEraYearGetter => CalendarGetter::EraYear,
+        _ => return None,
+    })
+}
+
+/// The calendar getter of a period-part `ZonedDateTime` getter.
+fn calendar_period_getter(call: ZonedDateTimeMoreNative) -> Option<CalendarGetter> {
+    Some(match call {
+        ZonedDateTimeMoreNative::TemporalZonedDateTimeDayOfWeekGetter => CalendarGetter::DayOfWeek,
+        ZonedDateTimeMoreNative::TemporalZonedDateTimeDayOfYearGetter => CalendarGetter::DayOfYear,
+        ZonedDateTimeMoreNative::TemporalZonedDateTimeWeekOfYearGetter => {
+            CalendarGetter::WeekOfYear
+        }
+        ZonedDateTimeMoreNative::TemporalZonedDateTimeYearOfWeekGetter => {
+            CalendarGetter::YearOfWeek
+        }
+        ZonedDateTimeMoreNative::TemporalZonedDateTimeDaysInWeekGetter => {
+            CalendarGetter::DaysInWeek
+        }
+        ZonedDateTimeMoreNative::TemporalZonedDateTimeDaysInMonthGetter => {
+            CalendarGetter::DaysInMonth
+        }
+        ZonedDateTimeMoreNative::TemporalZonedDateTimeDaysInYearGetter => {
+            CalendarGetter::DaysInYear
+        }
+        ZonedDateTimeMoreNative::TemporalZonedDateTimeMonthsInYearGetter => {
+            CalendarGetter::MonthsInYear
+        }
+        ZonedDateTimeMoreNative::TemporalZonedDateTimeInLeapYearGetter => {
+            CalendarGetter::InLeapYear
+        }
+        _ => return None,
+    })
 }

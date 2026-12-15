@@ -94,24 +94,38 @@ pub enum UnsupportedReason {
 
 impl fmt::Display for UnsupportedReason {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let text = match self {
-            Self::Lowering(failure) => return fmt::Display::fmt(failure, f),
-            Self::UnknownFunctionExport(name) => {
-                return write!(f, "unknown function export: {name}");
-            }
+        match self {
+            Self::Lowering(failure) => fmt::Display::fmt(failure, f),
+            Self::UnknownFunctionExport(name) => write!(f, "unknown function export: {name}"),
+            _ => f.write_str(self.message()),
+        }
+    }
+}
+
+impl UnsupportedReason {
+    /// The message of a reason that has no payload to print.
+    fn message(&self) -> &'static str {
+        match self {
             Self::TypedBoundary => "function requires the typed Wasm boundary",
             Self::GlobalType => "unsupported Wasm global type",
             Self::SharedGlobal => "unsupported shared Wasm global",
             Self::ValueType => "unsupported Wasm value type",
+            Self::ReferenceInitializerType => "unsupported Wasm reference initializer type",
+            Self::TooManyLocals => "too many locals",
+            _ => self.module_message(),
+        }
+    }
+
+    /// The message of a reason about the module's imports, sections and tables and memories.
+    fn module_message(&self) -> &'static str {
+        match self {
             Self::ImportKind => "unsupported shared Wasm import kind",
             Self::TooManyImports => "too many Wasm imports",
-            Self::TooManyLocals => "too many locals",
             Self::StatefulSection => "module requires state, imports, or an unsupported section",
             Self::UnknownDataMemory => "unknown data memory",
-            Self::ReferenceInitializerType => "unsupported Wasm reference initializer type",
             Self::UnknownElementTable => "unknown element table",
-        };
-        f.write_str(text)
+            _ => unreachable!("message answers the value reasons before the module reasons"),
+        }
     }
 }
 

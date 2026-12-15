@@ -4,6 +4,9 @@
 use super::super::abstract_bindings::{Binding, Stored};
 use super::*;
 
+/// The fewest allocation sites of one callee whose captures a closure entry merges: one site has nothing to merge.
+const MIN_SHARED_CLOSURE_SITES: usize = 2;
+
 impl Abstract {
     /// Only slots of the run-once environments have a stable identity.
     /// An additional creation path can weaken an already released entry.
@@ -100,8 +103,7 @@ impl Abstract {
         let captures = stored.iter().filter_map(|fact| match *fact {
             Stored::Local(slot) => Some(Binding::Slot { owner, slot }),
             Stored::Captured(binding) => Some(binding),
-            Stored::Binding { .. } |
-            Stored::Field { .. } => None,
+            Stored::Binding { .. } | Stored::Field { .. } => None,
         });
         match self.objects.captures.get_mut(&site) {
             Some(previous) => {
@@ -129,17 +131,20 @@ impl Abstract {
         frame: &mut AbstractFrame,
     ) {
         let sites = self.sites(callee.value).len();
-        if sites < 2 {
+        if sites < MIN_SHARED_CLOSURE_SITES {
             return;
         }
         let mut common: Option<Vec<Binding>> = None;
         for index in 0..sites {
             let site = self.sites(callee.value)[index];
-            if !matches!(self.allocation(site), Allocation::Closure { function } if function == source) {
+            if !matches!(self.allocation(site), Allocation::Closure { function } if function == source)
+            {
                 continue;
             }
             self.watch(Location::Object(site));
-            let Some(captured) = self.objects.captures.get(&site) else { return };
+            let Some(captured) = self.objects.captures.get(&site) else {
+                return;
+            };
             match &mut common {
                 None => common = Some(captured.clone()),
                 Some(known) => known.retain(|binding| captured.contains(binding)),
@@ -171,7 +176,10 @@ impl Abstract {
             }
             if self.made_in_activation(site, caller) {
                 facts.extend(stored.iter().filter_map(|fact| match *fact {
-                    Stored::Local(slot) => Some(Stored::Captured(Binding::Slot { owner: caller, slot })),
+                    Stored::Local(slot) => Some(Stored::Captured(Binding::Slot {
+                        owner: caller,
+                        slot,
+                    })),
                     _ => None,
                 }));
             }

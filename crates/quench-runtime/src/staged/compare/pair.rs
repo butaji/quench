@@ -93,7 +93,8 @@ pub(super) fn statically_equal_flags<S: NumericStage, F: ArithFrame<S>>(
     }
 }
 
-/// The equality of `[left, right]` as their facts decide it (`PairFact`), not for `NEGATED`.
+/// The equality of `[left, right]` as their facts decide it (`PairFact`), not for `NEGATED`. A pair of numbers is
+/// decided here; the other facts go out of line (`statically_equal_otherwise`).
 #[cfg(not(stencil_build))]
 #[inline(always)]
 pub(super) fn statically_equal<S: NumericStage, F: ArithFrame<S>, const STRICT: bool, const NEGATED: bool>(
@@ -102,15 +103,31 @@ pub(super) fn statically_equal<S: NumericStage, F: ArithFrame<S>, const STRICT: 
     [left, right]: [Operand; 2],
     fact: PairFact,
 ) -> Option<S::Cond> {
-    let equal = match fact {
+    match fact {
         PairFact::Number(domain) => {
             let relation = if NEGATED {
                 NumberRelation::NotEqual
             } else {
                 NumberRelation::Equal
             };
-            return crate::staged::numeric::relation_holds(stage, frame, left, right, relation, domain);
+            crate::staged::numeric::relation_holds(stage, frame, left, right, relation, domain)
         }
+        _ => statically_equal_otherwise::<S, F, STRICT, NEGATED>(stage, frame, [left, right], fact),
+    }
+}
+
+/// The equality of a pair whose facts are not a number pair: booleans, identities, pointers and absent values.
+#[cfg(not(stencil_build))]
+#[cold]
+#[inline(never)]
+fn statically_equal_otherwise<S: NumericStage, F: ArithFrame<S>, const STRICT: bool, const NEGATED: bool>(
+    stage: &mut S,
+    frame: &mut F,
+    [left, right]: [Operand; 2],
+    fact: PairFact,
+) -> Option<S::Cond> {
+    let equal = match fact {
+        PairFact::Number(_) => unreachable!("a number pair is decided inline"),
         PairFact::Boolean => {
             let a = super::equality::boolean_word(stage, frame, left)?;
             let b = super::equality::boolean_word(stage, frame, right)?;

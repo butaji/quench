@@ -26,6 +26,30 @@ fn is_low_surrogate(unit: u16) -> bool {
     LOW_SURROGATES.contains(&unit)
 }
 
+/// The well-formed units of `text` after the `pending` lead surrogate: a lead that ends the chunk
+/// stays in `pending` for the next one, and every unpaired unit becomes U+FFFD.
+fn well_formed_units(text: Vec<u16>, pending: &mut Option<u16>) -> Vec<u16> {
+    let mut units = Vec::with_capacity(text.len() + 1);
+    for unit in text {
+        if let Some(high) = pending.take() {
+            if is_low_surrogate(unit) {
+                units.push(high);
+                units.push(unit);
+                continue;
+            }
+            units.push(REPLACEMENT);
+        }
+        if is_high_surrogate(unit) {
+            *pending = Some(unit);
+        } else if is_low_surrogate(unit) {
+            units.push(REPLACEMENT);
+        } else {
+            units.push(unit);
+        }
+    }
+    units
+}
+
 /// The encoder transform's chunk steps: well-formed UTF-16 across chunk boundaries.
 pub(super) fn encode(
     c: &mut Context<'_>,
@@ -39,24 +63,7 @@ pub(super) fn encode(
         .rooted_value(pending)
         .and_then(|value| value.as_number())
         .map(|unit| unit as u16);
-    let mut units = Vec::with_capacity(text.len() + 1);
-    for unit in text {
-        if let Some(high) = pending.take() {
-            if is_low_surrogate(unit) {
-                units.push(high);
-                units.push(unit);
-                continue;
-            }
-            units.push(REPLACEMENT);
-        }
-        if is_high_surrogate(unit) {
-            pending = Some(unit);
-        } else if is_low_surrogate(unit) {
-            units.push(REPLACEMENT);
-        } else {
-            units.push(unit);
-        }
-    }
+    let units = well_formed_units(text, &mut pending);
     let pending = match pending {
         Some(unit) => c.number(f64::from(unit)),
         None => c.undefined(),

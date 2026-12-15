@@ -224,6 +224,26 @@ pub(crate) fn module(context: &mut NativeContext<'_>) -> Result<RootId, RootedEr
 /// One flavor's namespace: its methods, `_makeLong`, `sep` and `delimiter`.
 fn flavor_namespace(context: &mut NativeContext<'_>, flavor: Flavor) -> Result<RootId, RootedError> {
     let namespace = context.object_rooted()?;
+    install_methods(context, namespace, flavor)?;
+    set_checked_string(
+        context,
+        namespace,
+        "sep",
+        flavor.separator(),
+        "install Path property ",
+    )?;
+    set_checked_string(
+        context,
+        namespace,
+        "delimiter",
+        flavor.delimiter(),
+        "install Path property ",
+    )?;
+    Ok(namespace)
+}
+
+/// Installs each of `flavor`'s methods on `namespace`, and `_makeLong` as the namespaced-path method.
+fn install_methods(context: &mut NativeContext<'_>, namespace: RootId, flavor: Flavor) -> Result<(), RootedError> {
     for method in Method::ALL {
         let data = context.string_rooted(flavor.name());
         let operation = method.operation_name().id();
@@ -245,21 +265,7 @@ fn flavor_namespace(context: &mut NativeContext<'_>, flavor: Flavor) -> Result<R
             )?;
         }
     }
-    set_checked_string(
-        context,
-        namespace,
-        "sep",
-        flavor.separator(),
-        "install Path property ",
-    )?;
-    set_checked_string(
-        context,
-        namespace,
-        "delimiter",
-        flavor.delimiter(),
-        "install Path property ",
-    )?;
-    Ok(namespace)
+    Ok(())
 }
 
 fn namespace(context: &mut NativeContext<'_>, flavor: Flavor) -> Result<RootId, RootedError> {

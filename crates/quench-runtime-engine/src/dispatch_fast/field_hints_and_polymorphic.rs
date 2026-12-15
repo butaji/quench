@@ -268,11 +268,7 @@ fn bake_arm(cx: *mut LaneContext, vm: &mut Vm, ip: Ip, object: Value, value: Val
     let Some((layout, shape)) = vm.arm_holder(object) else { return };
     let site = crate::dispatch_fast::quickening::field_site_at(cx, ip);
     let Some(view) = site.view() else { return };
-    let mut arms: Vec<(u32, u64)> = held_arms(view, ip).into_iter().filter(|arm| arm.0 != layout.raw()).collect();
-    arms.push((layout.raw(), value.to_bits()));
-    if arms.len() > BAKED_ARMS {
-        return;
-    }
+    let Some(arms) = arms_with(view, ip, layout.raw(), value.to_bits()) else { return };
     let Some(rests) = vm.holder_rests(object) else { return };
     let dependency = quench_rows::Dep::prototype(shape.raw());
     if !(site.publish_target(view.baked_arms.borrow().len() as u32, dependency)
@@ -281,6 +277,20 @@ fn bake_arm(cx: *mut LaneContext, vm: &mut Vm, ip: Ip, object: Value, value: Val
     {
         return;
     }
+    write_arms(ip, view, arms);
+}
+
+/// The arms `ip` holds once the arm of `layout` is `value`: the held arms but `layout`'s own, then
+/// that arm. `None` past `BAKED_ARMS`, which keeps none.
+fn arms_with(view: &quench_runtime::vm::engine_types::LaneView, ip: Ip, layout: u32, value: u64) -> Option<Vec<(u32, u64)>> {
+    let mut arms: Vec<(u32, u64)> = held_arms(view, ip).into_iter().filter(|arm| arm.0 != layout).collect();
+    arms.push((layout, value));
+    (arms.len() <= BAKED_ARMS).then_some(arms)
+}
+
+/// Appends `arms` to `view`'s baked table and names their span in the `GetField` record at `ip`,
+/// the record's word written only after the span it names is in place.
+fn write_arms(ip: Ip, view: &quench_runtime::vm::engine_types::LaneView, arms: Vec<(u32, u64)>) {
     let mut table = view.baked_arms.borrow_mut();
     let Ok(start) = u32::try_from(table.len()) else { return };
     let count = arms.len() as u64;

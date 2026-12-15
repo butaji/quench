@@ -44,6 +44,22 @@ fn assert_shared_array_census(heap: &Heap, payload_bytes: usize, header_bytes: u
     assert_eq!(shared.dense_array_headers_bytes, header_bytes);
 }
 
+/// Grows a direct array that shares `source`'s backing with a double, which the backing keeps wide,
+/// and returns the payload bytes of the grown backing; `source` keeps its own elements.
+fn grow_shared_array(heap: &mut Heap, direct: Value, source: &ArrayElements) -> usize {
+    {
+        heap.array_mutation(direct).unwrap().push_element(Value::number(0.5));
+    }
+    let grown = heap.array_elements(direct).unwrap();
+    let grown_capacity = grown.capacity(&heap.element_arena);
+    assert!(grown_capacity > source.capacity(&heap.element_arena));
+    assert_eq!(
+        source.to_vec(&heap.element_arena),
+        vec![Value::integer(1), Value::integer(2), Value::integer(3)]
+    );
+    grown_capacity * size_of::<Value>()
+}
+
 #[test]
 fn memory_census_counts_array_allocations_once_across_storage_and_collection() {
     let mut heap = Heap::new();
@@ -62,17 +78,7 @@ fn memory_census_counts_array_allocations_once_across_storage_and_collection() {
     assert_shared_array_census(&heap, source_payload_bytes, header_bytes);
 
     // A double has no narrow form, so the collection below keeps the grown backing wide.
-    {
-        heap.array_mutation(direct).unwrap().push_element(Value::number(0.5));
-    }
-    let grown = heap.array_elements(direct).unwrap();
-    let grown_capacity = grown.capacity(&heap.element_arena);
-    assert!(grown_capacity > source.capacity(&heap.element_arena));
-    let grown_payload_bytes = grown_capacity * size_of::<Value>();
-    assert_eq!(
-        source.to_vec(&heap.element_arena),
-        vec![Value::integer(1), Value::integer(2), Value::integer(3)]
-    );
+    let grown_payload_bytes = grow_shared_array(&mut heap, direct, &source);
     heap.collect([empty_direct, direct]);
     let detached = heap.memory_composition();
     assert_eq!(detached.dense_array_backing_count, 1);

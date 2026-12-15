@@ -10,8 +10,23 @@ fn signature_settings(
     normalized: &Normalized,
     algorithm: &KeyAlgorithm,
 ) -> Result<(Option<Hash>, SignatureOptions), RootedError> {
-    let mut options = SignatureOptions { padding: None, salt_length: None, ieee_p1363: false };
-    let hash = match normalized.algorithm {
+    let mut options = SignatureOptions {
+        padding: None,
+        salt_length: None,
+        ieee_p1363: false,
+    };
+    let hash = signature_hash(c, normalized, algorithm, &mut options)?;
+    Ok((hash, options))
+}
+
+/// The digest of a signing algorithm over a key, which also sets the options its scheme takes.
+fn signature_hash(
+    c: &mut Context<'_>,
+    normalized: &Normalized,
+    algorithm: &KeyAlgorithm,
+    options: &mut SignatureOptions,
+) -> Result<Option<Hash>, RootedError> {
+    Ok(match normalized.algorithm {
         Algorithm::Ecdsa => {
             options.ieee_p1363 = true;
             Some(hash_member(c, normalized, "EcdsaParams")?)
@@ -39,8 +54,7 @@ fn signature_settings(
         | Algorithm::X448
         | Algorithm::Pbkdf2
         | Algorithm::Hkdf => None,
-    };
-    Ok((hash, options))
+    })
 }
 
 fn hmac(

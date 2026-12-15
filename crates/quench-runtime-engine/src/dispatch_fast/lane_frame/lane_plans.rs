@@ -1,8 +1,8 @@
 //! The plans a lane frame reads back: `RecordPlan`'s nested and host reads and `LanePlans`'s `PlanSource`.
 
-use quench_rows::ShapeId;
-use quench_edge::LayoutId;
 use super::*;
+use quench_edge::LayoutId;
+use quench_rows::ShapeId;
 
 impl RecordPlan {
     /// The nested read `a.b.c` of two own hops: `first` the record's hint (the layout and slot
@@ -16,40 +16,39 @@ impl RecordPlan {
         base: quench_runtime::bytecode::FieldBase,
     ) -> Self {
         use quench_runtime::staged::ic::IcOp;
-        let none = IcOp::GuardLayout(LayoutId::from_raw(first.0));
         let hops = [
-            (IcOp::GuardShape(ShapeId::from_raw(first.0)), first.1, first.2),
-            (IcOp::GuardShape(ShapeId::from_raw(second.0)), second.1, second.2),
+            (
+                IcOp::GuardShape(ShapeId::from_raw(first.0)),
+                first.1,
+                first.2,
+            ),
+            (
+                IcOp::GuardShape(ShapeId::from_raw(second.0)),
+                second.1,
+                second.2,
+            ),
         ];
-        Self {
-            ops: [none, none],
-            len: 0,
-            other: None,
-            word: false,
-            store: None,
-            functions: false,
-            nested: Some((hops, base)),
-            host: None,
-            entry: None,
-        }
+        Self::nested_hops(first.0, hops, base)
     }
 
     /// `nested` whose second hop is the intermediate object's layout id `layout` in the fixed `form`
     /// (`IcOp::GuardFormed`): one compare of the record's own word proves its shape and form, so the hop
     /// reads its slot untested (`requicken_nested` stamped the id).
-    #[inline(always)]
     pub(crate) fn nested_formed(
         first: (u32, u16, Form),
         (layout, slot, form): (u32, u16, Form),
         base: quench_runtime::bytecode::FieldBase,
     ) -> Self {
         use quench_runtime::{staged::ic::IcOp, value_vec::INLINE_FORM};
-        let none = IcOp::GuardLayout(LayoutId::from_raw(first.0));
         let bits = matches!(form, Form::Packed)
             .then_some(INLINE_FORM)
             .unwrap_or_default();
         let hops = [
-            (IcOp::GuardShape(ShapeId::from_raw(first.0)), first.1, first.2),
+            (
+                IcOp::GuardShape(ShapeId::from_raw(first.0)),
+                first.1,
+                first.2,
+            ),
             (
                 IcOp::GuardFormed {
                     id: LayoutId::from_raw(layout),
@@ -59,6 +58,17 @@ impl RecordPlan {
                 form,
             ),
         ];
+        Self::nested_hops(first.0, hops, base)
+    }
+
+    /// A nested chain of two hops whose record is guarded by the layout `first_layout`.
+    #[inline]
+    fn nested_hops(
+        first_layout: u32,
+        hops: [(quench_runtime::staged::ic::IcOp<'static>, u16, Form); 2],
+        base: quench_runtime::bytecode::FieldBase,
+    ) -> Self {
+        let none = quench_runtime::staged::ic::IcOp::GuardLayout(LayoutId::from_raw(first_layout));
         Self {
             ops: [none, none],
             len: 0,

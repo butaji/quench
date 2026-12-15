@@ -10,6 +10,13 @@ use crate::modules::stream_shared_vm::next_tick;
 use crate::modules::util_shared_vm::validate_function;
 use quench_runtime::{RootId, RootedError};
 
+/// Arguments of `cursorTo(stream, x, y, callback)`.
+const CURSOR_TO_ARGS: usize = 4;
+/// Arguments of `moveCursor(stream, dx, dy, callback)`.
+const MOVE_CURSOR_ARGS: usize = 4;
+/// Arguments of `clearLine(stream, dir, callback)`.
+const CLEAR_LINE_ARGS: usize = 3;
+
 /// Reports a no-op command: `process.nextTick(callback, null)` and `true`.
 fn no_command(c: &mut Context<'_>, callback: RootId) -> Outcome {
     if is_function(c, callback) {
@@ -81,7 +88,7 @@ fn position_text(
 
 /// `cursorTo(stream, x[, y][, callback])`.
 pub(crate) fn cursor_to(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
-    let [stream, x, mut y, mut callback] = first_args::<4>(c, args);
+    let [stream, x, mut y, mut callback] = first_args::<CURSOR_TO_ARGS>(c, args);
     optional_callback(c, callback)?;
     if is_function(c, y) {
         callback = y;
@@ -104,7 +111,7 @@ pub(crate) fn cursor_to(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outc
 
 /// `moveCursor(stream, dx, dy[, callback])`.
 pub(crate) fn move_cursor(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
-    let [stream, dx, dy, callback] = first_args::<4>(c, args);
+    let [stream, dx, dy, callback] = first_args::<MOVE_CURSOR_ARGS>(c, args);
     optional_callback(c, callback)?;
     if is_nullish(c, stream) || !(c.truthy_rooted(dx)? || c.truthy_rooted(dy)?) {
         return no_command(c, callback);
@@ -117,7 +124,7 @@ pub(crate) fn move_cursor(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Ou
 
 /// `clearLine(stream, dir[, callback])`.
 pub(crate) fn clear_line(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
-    let [stream, direction, callback] = first_args::<3>(c, args);
+    let [stream, direction, callback] = first_args::<CLEAR_LINE_ARGS>(c, args);
     optional_callback(c, callback)?;
     if is_nullish(c, stream) {
         return no_command(c, callback);

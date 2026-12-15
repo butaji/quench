@@ -12,17 +12,11 @@ pub(super) fn promoted_local_layout_is_valid(
     }
     let has_dynamic_local_resolution = resolves_promoted_by_name(function, promoted);
     let makes_closures = super::super::makes_closure_in(function.scanned_instructions());
-    function.parent.is_some()
-        // A suspension saves the frame's registers, so async and generator bodies promote too.
-        && !function.kind.derived()
-        // An arrow inside an initializer owns its locals (`compile/arrow.rs`).
-        && !function.kind.class_initializer()
+    promoted_frame_admits(function)
         // A rest parameter is promoted where the list binds its names directly
         // (`FunctionCompiler::binds_parameters_directly`), each its own slot; a list binding
         // its names apart promotes its hidden argument slots.
         && arguments_permit_promotion(function, atoms)
-        && !function.inherited_with_scope
-        && function.binding_sites.is_empty()
         && !has_dynamic_local_resolution
         // A function that makes closures promotes only parameters, under a selective capture
         // layout that captures none of them (checked per entry below): its closures reach
@@ -30,6 +24,18 @@ pub(super) fn promoted_local_layout_is_valid(
         && closures_leave_parameters(function, promoted, makes_closures)
         && !calls_direct_eval(function)
         && promoted_entries_valid(function, atoms, promoted)
+}
+
+/// Whether the frame a function runs in can hold promoted locals at all: a nested function with
+/// no binding sites of its own, outside a class initializer and any `with` scope.
+fn promoted_frame_admits(function: &super::super::Function) -> bool {
+    function.parent.is_some()
+        // A suspension saves the frame's registers, so async and generator bodies promote too.
+        && !function.kind.derived()
+        // An arrow inside an initializer owns its locals (`compile/arrow.rs`).
+        && !function.kind.class_initializer()
+        && !function.inherited_with_scope
+        && function.binding_sites.is_empty()
 }
 
 /// Whether a by-name access of `function` resolves one of its promoted locals, by its atom.

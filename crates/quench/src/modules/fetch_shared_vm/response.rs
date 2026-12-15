@@ -1,7 +1,7 @@
 //! `Response` (undici's `lib/web/fetch/response.js`).
 
 use crate::modules::event_target_shared_vm::Attrs;
-use super::body::{self, Consume};
+use super::body;
 use super::headers::{self, Guard};
 use super::request::init_member;
 use super::{private_slot, type_error, usv_or_byte_string, Slot};
@@ -397,25 +397,13 @@ fn call_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: Call)
     }
 }
 
-/// The body reader a `Read` member reads with.
-fn consume(read: Read) -> Consume {
-    match read {
-        Read::Blob => Consume::Blob,
-        Read::ArrayBuffer => Consume::ArrayBuffer,
-        Read::Text => Consume::Text,
-        Read::Json => Consume::Json,
-        Read::FormData => Consume::FormData,
-        Read::Bytes => Consume::Bytes,
-    }
-}
-
 pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
     match current::<Member>(c)?.route() {
         Route::Getter(member) => {
             let state = slots(c, this)?;
             getter(c, state, member)
         }
-        Route::Read(read) => body::consume_slot(c, this, Slot::Response, consume(read)),
+        Route::Read(read) => body::consume_slot(c, this, Slot::Response, super::request::READ_KINDS[read as usize]),
         Route::Call(call) => call_member(c, this, args, call),
     }
 }

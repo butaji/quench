@@ -64,6 +64,15 @@ impl Vm {
         Ok(next)
     }
 
+    /// The dense body of Array.prototype.slice (`plain_array_slice`), unless the call's fast path was declined.
+    fn dense_array_slice(&mut self, this: Value, args: &[Value]) -> Option<Value> {
+        if self.call.declined_fast.take() == Some(Native::ArraySlice) {
+            return None;
+        }
+        let proof = self.prove_dense(this)?;
+        self.plain_array_slice(proof, args)
+    }
+
     /// Array.prototype.slice: the dense body (`plain_array_slice`) first, which answers an array
     /// of this realm's ArrayCreate whose range is present own data elements, with immediate
     /// bounds; otherwise the general steps (ArraySpeciesCreate, [[Get]] per index).
@@ -73,11 +82,7 @@ impl Vm {
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        if self.call.declined_fast.take() != Some(Native::ArraySlice)
-            && let Some(sliced) = self
-                .prove_dense(this)
-                .and_then(|proof| self.plain_array_slice(proof, args))
-        {
+        if let Some(sliced) = self.dense_array_slice(this, args) {
             return Ok(sliced);
         }
         let object = self.box_object_or_type_error(p, this)?;

@@ -59,14 +59,17 @@ pub(super) fn decode(
     instruction: WideInstruction,
 ) -> Option<(Protocol, Option<Register>, [Option<Register>; 2])> {
     let (step, destination, operands) = allocation_step(instruction)
+        .or_else(|| closure_step(instruction))
         .or_else(|| object_literal_step(instruction))
         .or_else(|| template_step(instruction))
-        .or_else(|| property_step(instruction))?;
+        .or_else(|| template_object_step(instruction))
+        .or_else(|| element_step(instruction))
+        .or_else(|| property_record_step(instruction))?;
     Some((Protocol::Literal(step), destination, operands))
 }
 
 #[cfg(not(stencil_build))]
-/// The fresh empty object, the fresh arrays (of holes or of constants) and the closure.
+/// The fresh empty object and the fresh arrays (of holes or of constants).
 #[inline]
 fn allocation_step(instruction: WideInstruction) -> Option<Row> {
     let result = || Some(instruction.result_register());
@@ -90,18 +93,25 @@ fn allocation_step(instruction: WideInstruction) -> Option<Row> {
             result(),
             [None, None],
         ),
-        Route::MakeClosure => (
+        _ => return None,
+    };
+    Some((step, destination, operands))
+}
+
+#[cfg(not(stencil_build))]
+/// The closure over the binding environment the running activation captures.
+#[inline]
+fn closure_step(instruction: WideInstruction) -> Option<Row> {
+    match instruction.op().protocol_literal_route() {
+        Route::MakeClosure => Some((
             LiteralStep::Closure {
                 function: instruction.closure_function_index(),
             },
-            result(),
+            Some(instruction.result_register()),
             [None, None],
-        ),
-            Route::MakeObject2 | Route::MakeObjectLiteral | Route::MakeLiteralTemplate | Route::CreateRegExpLiteral |
-            Route::CacheTemplateObject | Route::LoadCachedTemplateObject | Route::DefineArrayElement |
-            Route::CopyDataProperties | Route::DefinePropertyRecord | Route::None => return None,
-    };
-    Some((step, destination, operands))
+        )),
+        _ => None,
+    }
 }
 
 #[cfg(not(stencil_build))]
@@ -109,8 +119,8 @@ fn allocation_step(instruction: WideInstruction) -> Option<Row> {
 #[inline]
 fn object_literal_step(instruction: WideInstruction) -> Option<Row> {
     let result = || Some(instruction.result_register());
-    let (step, destination, operands) = match instruction.op().protocol_literal_route() {
-        Route::MakeObject2 if !instruction.returns_from_frame() => (
+    match instruction.op().protocol_literal_route() {
+        Route::MakeObject2 if !instruction.returns_from_frame() => Some((
             LiteralStep::ObjectPair {
                 site: instruction.object_site_index(),
             },
@@ -119,10 +129,10 @@ fn object_literal_step(instruction: WideInstruction) -> Option<Row> {
                 Some(instruction.register_b()),
                 Some(instruction.register_c()),
             ],
-        ),
+        )),
         Route::MakeObjectLiteral if !instruction.returns_from_frame() => {
             let window = instruction.register_window();
-            (
+            Some((
                 LiteralStep::ObjectLiteral {
                     site: instruction.object_site_index(),
                     base: window.base,
@@ -130,18 +140,14 @@ fn object_literal_step(instruction: WideInstruction) -> Option<Row> {
                 },
                 result(),
                 [None, None],
-            )
+            ))
         }
-            Route::MakeObject | Route::MakeArray | Route::MakeConstArray | Route::MakeClosure | Route::MakeObject2 |
-            Route::MakeObjectLiteral | Route::MakeLiteralTemplate | Route::CreateRegExpLiteral |
-            Route::CacheTemplateObject | Route::LoadCachedTemplateObject | Route::DefineArrayElement |
-            Route::CopyDataProperties | Route::DefinePropertyRecord | Route::None => return None,
-    };
-    Some((step, destination, operands))
+        _ => None,
+    }
 }
 
 #[cfg(not(stencil_build))]
-/// The template and RegExp literals: each makes its value from its site.
+/// The template literal of constants and the RegExp literal: each makes its value from its site.
 #[inline]
 fn template_step(instruction: WideInstruction) -> Option<Row> {
     let result = || Some(instruction.result_register());
@@ -160,6 +166,16 @@ fn template_step(instruction: WideInstruction) -> Option<Row> {
             result(),
             [None, None],
         ),
+        _ => return None,
+    };
+    Some((step, destination, operands))
+}
+
+#[cfg(not(stencil_build))]
+/// The cached template object: made on its first use, or loaded once it is cached.
+#[inline]
+fn template_object_step(instruction: WideInstruction) -> Option<Row> {
+    let (step, destination, operands) = match instruction.op().protocol_literal_route() {
         Route::CacheTemplateObject => (
             LiteralStep::CacheTemplate {
                 site: instruction.template_site_index(),
@@ -171,22 +187,20 @@ fn template_step(instruction: WideInstruction) -> Option<Row> {
             LiteralStep::LoadTemplate {
                 site: instruction.template_site_index(),
             },
-            result(),
+            Some(instruction.result_register()),
             [None, None],
         ),
-            Route::MakeObject | Route::MakeArray | Route::MakeConstArray | Route::MakeClosure | Route::MakeObject2 |
-            Route::MakeObjectLiteral | Route::DefineArrayElement | Route::CopyDataProperties |
-            Route::DefinePropertyRecord | Route::None => return None,
+        _ => return None,
     };
     Some((step, destination, operands))
 }
 
 #[cfg(not(stencil_build))]
-/// The element, spread and property definitions of an array or object under construction.
+/// The element and spread definitions of an array or object under construction.
 #[inline]
-fn property_step(instruction: WideInstruction) -> Option<Row> {
-    let (step, destination, operands) = match instruction.op().protocol_literal_route() {
-        Route::DefineArrayElement => (
+fn element_step(instruction: WideInstruction) -> Option<Row> {
+    match instruction.op().protocol_literal_route() {
+        Route::DefineArrayElement => Some((
             LiteralStep::DefineArrayElement {
                 index: instruction.array_index(),
             },
@@ -195,8 +209,8 @@ fn property_step(instruction: WideInstruction) -> Option<Row> {
                 Some(instruction.register_b()),
                 Some(instruction.register_a()),
             ],
-        ),
-        Route::CopyDataProperties => (
+        )),
+        Route::CopyDataProperties => Some((
             LiteralStep::CopyDataProperties {
                 exclusions: instruction.register_c(),
             },
@@ -205,8 +219,17 @@ fn property_step(instruction: WideInstruction) -> Option<Row> {
                 Some(instruction.register_a()),
                 Some(instruction.register_b()),
             ],
-        ),
-        Route::DefinePropertyRecord => (
+        )),
+        _ => None,
+    }
+}
+
+#[cfg(not(stencil_build))]
+/// The property definition of an object under construction, from the descriptor its mode makes.
+#[inline]
+fn property_record_step(instruction: WideInstruction) -> Option<Row> {
+    match instruction.op().protocol_literal_route() {
+        Route::DefinePropertyRecord => Some((
             LiteralStep::DefinePropertyRecord {
                 mode: instruction.property_definition_mode()?,
                 value: instruction.register_a(),
@@ -216,10 +239,7 @@ fn property_step(instruction: WideInstruction) -> Option<Row> {
                 Some(instruction.register_b()),
                 Some(instruction.register_c()),
             ],
-        ),
-            Route::MakeObject | Route::MakeArray | Route::MakeConstArray | Route::MakeClosure | Route::MakeObject2 |
-            Route::MakeObjectLiteral | Route::MakeLiteralTemplate | Route::CreateRegExpLiteral |
-            Route::CacheTemplateObject | Route::LoadCachedTemplateObject | Route::None => return None,
-    };
-    Some((step, destination, operands))
+        )),
+        _ => None,
+    }
 }

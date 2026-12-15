@@ -34,10 +34,9 @@ enum JwkName {
 
 fn jwk_name(algorithm: Algorithm) -> JwkName {
     match algorithm {
-        Algorithm::AesCtr => JwkName::Aes("CTR"),
-        Algorithm::AesCbc => JwkName::Aes("CBC"),
-        Algorithm::AesGcm => JwkName::Aes("GCM"),
-        Algorithm::AesKw => JwkName::Aes("KW"),
+        Algorithm::AesCtr | Algorithm::AesCbc | Algorithm::AesGcm | Algorithm::AesKw => {
+            JwkName::Aes(aes_mode(algorithm))
+        }
         Algorithm::Hmac => JwkName::Hmac,
         Algorithm::RsassaPkcs1 => JwkName::RsassaPkcs1,
         Algorithm::RsaPss => JwkName::RsaPss,
@@ -49,6 +48,17 @@ fn jwk_name(algorithm: Algorithm) -> JwkName {
         | Algorithm::X448
         | Algorithm::Pbkdf2
         | Algorithm::Hkdf => JwkName::Unnamed,
+    }
+}
+
+/// The mode an AES algorithm's JWK name carries: `CTR`, `CBC`, `GCM` or `KW`.
+fn aes_mode(algorithm: Algorithm) -> &'static str {
+    match algorithm {
+        Algorithm::AesCtr => "CTR",
+        Algorithm::AesCbc => "CBC",
+        Algorithm::AesGcm => "GCM",
+        Algorithm::AesKw => "KW",
+        _ => unreachable!("aes_mode takes only the AES algorithms"),
     }
 }
 

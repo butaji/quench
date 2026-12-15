@@ -3,7 +3,8 @@
 #[path = "request/init.rs"]
 mod init;
 
-use super::body::{self, Consume};
+use super::body;
+
 use super::headers::{self, Guard};
 use super::{Slot, private_slot, required, type_error};
 use crate::modules::host_members::{captured, current, function, members};
@@ -60,6 +61,17 @@ pub(crate) mod field {
     pub(crate) const DUPLEX: &str = "duplex";
 }
 use field::*;
+
+/// The body reader of each `Read` member, in the members' order (`Blob`, `ArrayBuffer`, `Text`, `Json`,
+/// `FormData`, `Bytes`), which the request and response members both read with.
+pub(crate) const READ_KINDS: [body::Consume; 6] = [
+    body::Consume::Blob,
+    body::Consume::ArrayBuffer,
+    body::Consume::Text,
+    body::Consume::Json,
+    body::Consume::FormData,
+    body::Consume::Bytes,
+];
 
 /// The getters' order on the prototype, which is also inspection's.
 /// The getters inspection prints: the first entries of `MEMBERS`, which precede its methods.
@@ -312,25 +324,13 @@ fn follow_abort(c: &mut Context<'_>) -> Outcome {
     Ok(c.undefined())
 }
 
-/// The body reader a `Read` member reads with.
-fn consume(read: Read) -> Consume {
-    match read {
-        Read::Blob => Consume::Blob,
-        Read::ArrayBuffer => Consume::ArrayBuffer,
-        Read::Text => Consume::Text,
-        Read::Json => Consume::Json,
-        Read::FormData => Consume::FormData,
-        Read::Bytes => Consume::Bytes,
-    }
-}
-
 pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
     match current::<Member>(c)?.route() {
         Route::Getter(getter_member) => {
             let state = slots(c, this)?;
             getter(c, state, getter_member)
         }
-        Route::Read(read) => body::consume_slot(c, this, Slot::Request, consume(read)),
+        Route::Read(read) => body::consume_slot(c, this, Slot::Request, READ_KINDS[read as usize]),
         Route::Call(call) => match call {
             Call::Construct => construct_member(c, this, args),
             Call::Clone => clone(c, this),

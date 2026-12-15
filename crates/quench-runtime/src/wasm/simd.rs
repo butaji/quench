@@ -173,36 +173,47 @@ impl super::Lowering<'_> {
         composition: TernaryComposition,
         operands: [Register; 4],
     ) -> Result<(), crate::Diagnostic> {
-        let [left, right, third, first] = operands;
         match composition {
-            TernaryComposition::Bitselect => self.emit_bitselect(operands)?,
+            TernaryComposition::Bitselect => self.emit_bitselect(operands),
             TernaryComposition::MultiplyAdd {
                 negate,
                 multiply,
                 add,
-            } => {
-                let input = if let Some(negate) = negate {
-                    self.emit_simd(negate, 0, first, left, None)?;
-                    first
-                } else {
-                    left
-                };
-                self.emit_simd(multiply, 0, first, input, Some(right))?;
-                self.emit_simd(add, 0, left, first, Some(third))?;
-            }
-            TernaryComposition::DotAdd => {
-                self.emit_simd(
-                    SimdOperator::I16x8RelaxedDotI8x16I7x16S,
-                    0,
-                    first,
-                    left,
-                    Some(right),
-                )?;
-                self.emit_simd(SimdOperator::I32x4ExtAddPairwiseI16x8S, 0, first, first, None)?;
-                self.emit_simd(SimdOperator::I32x4Add, 0, left, first, Some(third))?;
-            }
+            } => self.emit_multiply_add(operands, negate, multiply, add),
+            TernaryComposition::DotAdd => self.emit_dot_add(operands),
         }
-        Ok(())
+    }
+
+    /// A multiply-add: the optional negation of the first operand, its product with the second, then
+    /// the sum with the third.
+    fn emit_multiply_add(
+        &mut self,
+        [left, right, third, first]: [Register; 4],
+        negate: Option<SimdOperator>,
+        multiply: SimdOperator,
+        add: SimdOperator,
+    ) -> Result<(), crate::Diagnostic> {
+        let input = if let Some(negate) = negate {
+            self.emit_simd(negate, 0, first, left, None)?;
+            first
+        } else {
+            left
+        };
+        self.emit_simd(multiply, 0, first, input, Some(right))?;
+        self.emit_simd(add, 0, left, first, Some(third))
+    }
+
+    /// A dot product added to the third operand: the pairwise sums of the products of the first two.
+    fn emit_dot_add(&mut self, [left, right, third, first]: [Register; 4]) -> Result<(), crate::Diagnostic> {
+        self.emit_simd(
+            SimdOperator::I16x8RelaxedDotI8x16I7x16S,
+            0,
+            first,
+            left,
+            Some(right),
+        )?;
+        self.emit_simd(SimdOperator::I32x4ExtAddPairwiseI16x8S, 0, first, first, None)?;
+        self.emit_simd(SimdOperator::I32x4Add, 0, left, first, Some(third))
     }
 
     fn emit_bitselect(

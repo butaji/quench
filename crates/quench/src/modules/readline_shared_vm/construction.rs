@@ -65,7 +65,7 @@ fn argument_settings(
 
 /// `InterfaceConstructor(input, output, completer, terminal)`.
 fn initialize(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<(), RootedError> {
-    let [input, output, completer, terminal] = first_args::<4>(c, args);
+    let [input, output, completer, terminal] = first_args::<INTERFACE_ARGUMENTS>(c, args);
     put_defaults(c, this)?;
     let mut settings = argument_settings(c, input, output, completer, terminal);
     if !is_nullish(c, input) && truthy_member(c, input, "input")? {

@@ -2,8 +2,8 @@
 //! `LookSucceed` decides it (`end_look`), and a backtrack down to the mark fails it (`missed_look`).
 //! The decisions are the matcher's, shared with the stencil; this file is the stack's moves.
 //! The interpreter runs a lookahead as a nested run instead (`Concrete::nested_look`).
-use crate::staged::machine::Staged;
 use super::{Emit, FIRST_OPERAND, FRAME_BYTES, RESTORE, RegexpMachine, Resume, SECOND_OPERAND};
+use crate::staged::machine::Staged;
 use crate::staged::machine::{Binary, Lane, Relation};
 use quench_regexp::backtrack::Inst;
 use quench_regexp::backtrack::matcher::{LookStage, NativeLook, end_look, missed_look};
@@ -51,13 +51,26 @@ impl<M: RegexpMachine> Emit<'_, M> {
     /// Copies the frame at `from` onto the frame at `to`, and advances `to` past it.
     fn copy_restore(&mut self, from: M::Variable, to: M::Variable) {
         let flags = self.flags;
-        let (source, target) = (self.b.read_variable(Staged::WITNESS, from), self.b.read_variable(Staged::WITNESS, to));
+        let (source, target) = (
+            self.b.read_variable(Staged::WITNESS, from),
+            self.b.read_variable(Staged::WITNESS, to),
+        );
         for offset in [0, FIRST_OPERAND, SECOND_OPERAND] {
-            let word = self.b.raw_load(Staged::WITNESS, Lane::I64, flags, source, offset);
-            self.b
-                .raw_store(Staged::WITNESS, Lane::I64, flags, (word, false), target, offset);
+            let word = self
+                .b
+                .raw_load(Staged::WITNESS, Lane::I64, flags, source, offset);
+            self.b.raw_store(
+                Staged::WITNESS,
+                Lane::I64,
+                flags,
+                (word, false),
+                target,
+                offset,
+            );
         }
-        let target = self.b.raw_binary_imm(Staged::WITNESS, Binary::Add, target, FRAME_BYTES);
+        let target = self
+            .b
+            .raw_binary_imm(Staged::WITNESS, Binary::Add, target, FRAME_BYTES);
         self.b.define_variable(Staged::WITNESS, to, target);
     }
 }
@@ -71,8 +84,14 @@ impl<M: RegexpMachine> LookStage for Emit<'_, M> {
 
     /// Pops and undoes every entry above `mark`, down to the mark, which leaves the top there.
     fn undo_to(&mut self, mark: M::Word) {
-        let (pop, restore, done) = (self.b.new_block(Staged::WITNESS), self.b.new_block(Staged::WITNESS), self.b.new_block(Staged::WITNESS));
-        let above = self.b.raw_binary_imm(Staged::WITNESS, Binary::Add, mark, FRAME_BYTES);
+        let (pop, restore, done) = (
+            self.b.new_block(Staged::WITNESS),
+            self.b.new_block(Staged::WITNESS),
+            self.b.new_block(Staged::WITNESS),
+        );
+        let above = self
+            .b
+            .raw_binary_imm(Staged::WITNESS, Binary::Add, mark, FRAME_BYTES);
         self.b.goto(Staged::WITNESS, pop, &[]);
         self.b.enter_open(Staged::WITNESS, pop);
         let top = self.top();
@@ -80,7 +99,9 @@ impl<M: RegexpMachine> LookStage for Emit<'_, M> {
         let next = self.b.new_block(Staged::WITNESS);
         self.branch(empty, done, next);
         self.b.enter_open(Staged::WITNESS, next);
-        let frame = self.b.raw_binary_imm(Staged::WITNESS, Binary::Add, top, -FRAME_BYTES);
+        let frame = self
+            .b
+            .raw_binary_imm(Staged::WITNESS, Binary::Add, top, -FRAME_BYTES);
         self.b.define_variable(Staged::WITNESS, self.top, frame);
         let flags = self.flags;
         let id = self.b.raw_load(Staged::WITNESS, Lane::I64, flags, frame, 0);
@@ -92,6 +113,15 @@ impl<M: RegexpMachine> LookStage for Emit<'_, M> {
         self.b.goto(Staged::WITNESS, pop, &[]);
         self.b.enter_open(Staged::WITNESS, done);
         self.b.define_variable(Staged::WITNESS, self.top, mark);
+    }
+
+    /// Moves the scan cursor `from` past the entry it reads.
+    fn advance_past_entry(&mut self, from: M::Variable) {
+        let source = self.b.read_variable(Staged::WITNESS, from);
+        let source = self
+            .b
+            .raw_binary_imm(Staged::WITNESS, Binary::Add, source, FRAME_BYTES);
+        self.b.define_variable(Staged::WITNESS, from, source);
     }
 
     /// Moves the restore entries above `mark` down over it, in order, and drops the rest.
@@ -106,7 +136,9 @@ impl<M: RegexpMachine> LookStage for Emit<'_, M> {
             self.b.declare_variable(Staged::WITNESS, Lane::I64),
             self.b.declare_variable(Staged::WITNESS, Lane::I64),
         );
-        let first = self.b.raw_binary_imm(Staged::WITNESS, Binary::Add, mark, FRAME_BYTES);
+        let first = self
+            .b
+            .raw_binary_imm(Staged::WITNESS, Binary::Add, mark, FRAME_BYTES);
         self.b.define_variable(Staged::WITNESS, from, first);
         self.b.define_variable(Staged::WITNESS, to, mark);
         self.b.goto(Staged::WITNESS, scan, &[]);
@@ -117,16 +149,16 @@ impl<M: RegexpMachine> LookStage for Emit<'_, M> {
         self.branch(finished, done, next);
         self.b.enter_open(Staged::WITNESS, next);
         let flags = self.flags;
-        let id = self.b.raw_load(Staged::WITNESS, Lane::I64, flags, source, 0);
+        let id = self
+            .b
+            .raw_load(Staged::WITNESS, Lane::I64, flags, source, 0);
         let restores = self.compare_constant(Relation::Equal, id, RESTORE);
         self.branch(restores, copy, step);
         self.b.enter_open(Staged::WITNESS, copy);
         self.copy_restore(from, to);
         self.b.goto(Staged::WITNESS, step, &[]);
         self.b.enter_open(Staged::WITNESS, step);
-        let source = self.b.read_variable(Staged::WITNESS, from);
-        let source = self.b.raw_binary_imm(Staged::WITNESS, Binary::Add, source, FRAME_BYTES);
-        self.b.define_variable(Staged::WITNESS, from, source);
+        self.advance_past_entry(from);
         self.b.goto(Staged::WITNESS, scan, &[]);
         self.b.enter_open(Staged::WITNESS, done);
         let kept = self.b.read_variable(Staged::WITNESS, to);
@@ -152,6 +184,7 @@ impl<M: RegexpMachine> NativeLook for Emit<'_, M> {
 
     fn look_position(&mut self, mark: M::Word) -> M::Word {
         let flags = self.flags;
-        self.b.raw_load(Staged::WITNESS, Lane::I64, flags, mark, FIRST_OPERAND)
+        self.b
+            .raw_load(Staged::WITNESS, Lane::I64, flags, mark, FIRST_OPERAND)
     }
 }

@@ -113,13 +113,32 @@ fn float_row(operator: FloatBinary) -> FloatRow {
         FloatBinary::Greater => FloatRow::Compare(Relation::FloatGreater),
         FloatBinary::LessEqual => FloatRow::Compare(Relation::FloatLessEqual),
         FloatBinary::GreaterEqual => FloatRow::Compare(Relation::FloatGreaterEqual),
-        FloatBinary::Add => FloatRow::Arith(Binary::FloatAdd),
-        FloatBinary::Subtract => FloatRow::Arith(Binary::FloatSub),
-        FloatBinary::Multiply => FloatRow::Arith(Binary::FloatMul),
-        FloatBinary::Divide => FloatRow::Arith(Binary::FloatDiv),
-        FloatBinary::Minimum => FloatRow::Arith(Binary::FloatMin),
-        FloatBinary::Maximum => FloatRow::Arith(Binary::FloatMax),
-        FloatBinary::CopySign => FloatRow::Arith(Binary::FloatCopySign),
+        FloatBinary::Add
+        | FloatBinary::Subtract
+        | FloatBinary::Multiply
+        | FloatBinary::Divide
+        | FloatBinary::Minimum
+        | FloatBinary::Maximum
+        | FloatBinary::CopySign => FloatRow::Arith(float_arithmetic(operator)),
+    }
+}
+
+/// The arithmetic row of a Wasm float binary operator that is not a comparison.
+fn float_arithmetic(operator: FloatBinary) -> Binary {
+    match operator {
+        FloatBinary::Add => Binary::FloatAdd,
+        FloatBinary::Subtract => Binary::FloatSub,
+        FloatBinary::Multiply => Binary::FloatMul,
+        FloatBinary::Divide => Binary::FloatDiv,
+        FloatBinary::Minimum => Binary::FloatMin,
+        FloatBinary::Maximum => Binary::FloatMax,
+        FloatBinary::CopySign => Binary::FloatCopySign,
+        FloatBinary::Equal
+        | FloatBinary::NotEqual
+        | FloatBinary::Less
+        | FloatBinary::Greater
+        | FloatBinary::LessEqual
+        | FloatBinary::GreaterEqual => unreachable!("a comparison takes the compare row"),
     }
 }
 

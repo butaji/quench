@@ -12,6 +12,15 @@ use quench_runtime::vm::accessor_cache::GetterEntryRead;
 #[path = "getters/forward.rs"]
 mod forward;
 use forward::memoize_getter;
+#[path = "getters/leaf.rs"]
+mod leaf;
+use leaf::leaf_getter;
+#[path = "getters/refresh.rs"]
+mod refresh;
+pub(crate) use refresh::row_get_field_getter_refresh;
+#[path = "getters/hint.rs"]
+mod hint;
+pub(crate) use hint::set_getter_hint;
 
 /// The lane's primitives of a getter's answer without its call (`call_getter::step_getter_answer_of`),
 /// memoized at the field cache site `memo` names.
@@ -366,130 +375,4 @@ fn plain_getter_activation(
         false,
     );
     Resumed::At(registers, base, Carried::script(cx))
-}
-
-/// A receiver-binding leaf getter `target` (`THIS_LEAF`, `CONTEXT_LEAF`) run as a leaf call with no
-/// values, the read record at `ip` its call: its return writes the record's `a` and resumes at
-/// `following(ip)`, as the plain return does (the other forms rebind `this` from the record's `c`, a
-/// `GetField`'s site). `None` where the cache does not hold the target's entry in place (the leaf names
-/// its cache entry, which must stay put while it runs).
-///
-/// # Safety
-/// `cx` is the running lane's context, with no leaf running; `target` passed the frame's plain
-/// admission (running program, no `with` scope, room by `plain_room`); `this` is its binding.
-#[inline(always)]
-unsafe fn leaf_getter(
-    cx: *mut LaneContext,
-    r: Registers,
-    ip: Ip,
-    target: &ScriptCallTarget,
-    this: Value,
-) -> Option<(Registers, Ip)> {
-    let vm = unsafe { vm(cx) };
-    debug_assert!(
-        unsafe { (*cx).leaf.call }.is_null(),
-        "a getter's read materializes a running leaf first"
-    );
-    let form = target.entry.leaf_form();
-    // SAFETY: as `Vm::script_call_entry`; read in place before anything touches the cache, and
-    // nothing in the leaf resolves a target or collects.
-    let entry = unsafe { &*vm.script_call_entry(target.callee)? };
-    if entry.entry != target.entry
-        || entry.function != target.function
-        || !std::ptr::eq(entry.view, target.view)
-    {
-        return None;
-    }
-    Some(unsafe { enter_getter_leaf(cx, vm, r, ip, entry, form, this) })
-}
-
-/// `leaf_getter`'s leaf call of the cached `entry` in the window at the top of the lane's stack, the
-/// read record at `ip` its call.
-///
-/// # Safety
-/// As `leaf_getter`'s: `plain_room` proved the admitted room, which the stack's length covers only once
-/// the leaf is materialized; no collection runs before.
-#[inline]
-unsafe fn enter_getter_leaf(
-    cx: *mut LaneContext,
-    vm: &mut Vm,
-    r: Registers,
-    ip: Ip,
-    entry: &ScriptCallTarget,
-    form: LeafForm,
-    this: Value,
-) -> (Registers, Ip) {
-    unsafe {
-        let window = Registers(vm.lane_stack.values.top());
-        lane_enter_leaf(
-            cx,
-            AdmittedWindow::of(entry, std::ptr::null(), 0),
-            window,
-            LeafEntryArgs {
-                call: ip,
-                caller: r,
-                target: entry,
-                form,
-                argc: 0,
-                this,
-                caller_program: None,
-                checked: false,
-            },
-        )
-    }
-}
-
-/// The getter read of `row_get_field_getter_refresh` at `ip`: its answer written to `i.a`, the record after it
-/// continuing. `None` after the record requickens to the getter-miss form, which `get_field_getter_miss` takes.
-fn getter_refresh_resumed(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction) -> Option<Resumed> {
-    let base = unsafe { field_base_in_lane(cx, r, quench_runtime::bytecode::FieldBase(i.b)) };
-    let accessor = AccessorCall::of(cx);
-    let held = base.and_then(|base| {
-        let (site, getter) = unsafe { accessor.site_getter(i, base) }?;
-        let mut answer = LaneGetterAnswer { cx, memo: GetterMemo::Off };
-        let value = step_getter_answer_of(&mut read_stage(cx), &mut answer, getter, base)?;
-        accessor.hold_field_hint(ip, i, site, getter, base);
-        Some(value)
-    });
-    let Some(value) = held else {
-        requicken(cx, ip, protocol_handler::<{ quench_runtime::bytecode::FIELD_READ as u16 }, ACC_NONE, { protocol_family::ELEMENT | protocol_misses::element::GET_FIELD_GETTER as u16 }>(), crate::dispatch_fast::rewrite::Why::WIDEN);
-        return None;
-    };
-    r.set(Register::from_raw(i.a), value);
-    Some(Resumed::At(r, following(ip), Carried::script(cx)))
-}
-
-miss_projection! { @script
-    /// The generated getter read (`GETTER_THIS`, `GETTER_REGISTER`) past its hint: the read the
-    /// getter's answer makes (`step_getter_answer_of`), whose getter's own field becomes the
-    /// hint (`AccessorCall::hold_field_hint`). A getter the answer declines takes `get_field_getter_miss`.
-    #[inline(never)]
-    pub(crate) fn row_get_field_getter_refresh<>(cx, r, ip, i, view) chain [
-        let Some(resumed) = getter_refresh_resumed(cx, r, ip, i), else sibling!(get_field_getter_miss);
-        resume resumed
-    ]
-}
-
-/// Makes the own field `slot` of `base`, which the record's getter returns, the hint of the
-/// `GetField` record at `ip`, in place of the one it holds; whether the record holds it.
-pub(crate) fn set_getter_hint(cx: *mut LaneContext, vm: &mut Vm, ip: Ip, site: usize, atom: Atom, base: Value, slot: u16) -> bool {
-    if holds_loop_site(ip) {
-        return false;
-    }
-    // SAFETY: `ip` is a `GetField` record of a live view.
-    let i = unsafe { &*ip };
-    let owned = (unsafe { i.operand.field.shape } == quench_edge::ShapeId::from_raw(GETTER_HINT)).then(|| i.call_link.get());
-    let Some(rests) = vm.accessor_rests(base, atom, site) else {
-        return false;
-    };
-    let Some(index) = vm.hold_getter_hint(owned, base, NO_CALL_LINK) else {
-        return false;
-    };
-    let Some(dependency) = vm.getter_hint_dependency(index) else {
-        return false;
-    };
-    set_target_hint(cx, ip, quench_edge::ShapeId::from_raw(GETTER_HINT), index, dependency);
-    let refresh = lane_row!(row_get_field_getter_refresh);
-    bake_hint_answer(cx, ip, quench_edge::ShapeId::from_raw(GETTER_HINT), index, vm.receiver_layout_hint(base), rests, u64::from(slot), refresh);
-    true
 }

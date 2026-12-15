@@ -41,6 +41,23 @@ fn collection_row_value(
     receiver: Value,
     args: &[Value],
 ) -> Option<Value> {
+    match native {
+        Native::ArrayAt => vm
+            .prove_dense(receiver)
+            .and_then(|proof| vm.plain_array_at(proof, args)),
+        _ => collection_row_fallback(vm, native, receiver, args),
+    }
+}
+
+/// The collection rows that are not the dense array hit: each its own copy or search, or declined.
+#[cold]
+#[inline(never)]
+fn collection_row_fallback(
+    vm: &mut Vm,
+    native: Native,
+    receiver: Value,
+    args: &[Value],
+) -> Option<Value> {
     let first = args.first().copied().unwrap_or(Value::UNDEFINED);
     match native {
         Native::ArraySlice => {
@@ -60,9 +77,6 @@ fn collection_row_value(
         Native::ArrayJoin => vm
             .prove_dense(receiver)
             .and_then(|proof| vm.plain_array_join(proof, args)),
-        Native::ArrayAt => vm
-            .prove_dense(receiver)
-            .and_then(|proof| vm.plain_array_at(proof, args)),
         Native::ArrayFill => vm.plain_array_fill(receiver, args),
         Native::ObjectKeys => {
             let listed = vm.plain_enumerable_own_properties(
