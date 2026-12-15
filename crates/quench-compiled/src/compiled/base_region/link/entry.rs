@@ -232,12 +232,12 @@ fn pin_rows(layout: &Layout, entered: &[usize], key: &ArgFacts) -> Result<Vec<En
         .iter()
         .filter(|(_, web)| entered.contains(&web.index()))
     {
-        let register = layout.homes.orig[web.index()];
+        let register = layout.homes.original(*web);
         let dst = Place::Pin(*pin as u8);
         if held_by_key(layout, key, register, true) {
-            rows.push(proven_pin_row(dst, home_slot(layout, *web))?);
+            rows.push(proven_pin_row(dst, layout.homes.offset(*web))?);
         } else {
-            rows.push(number_guard(Kind::Guard, dst, home_slot(layout, *web), register)?);
+            rows.push(number_guard(Kind::Guard, dst, layout.homes.offset(*web), register)?);
         }
     }
     for (pin, web) in layout
@@ -246,12 +246,12 @@ fn pin_rows(layout: &Layout, entered: &[usize], key: &ArgFacts) -> Result<Vec<En
         .iter()
         .filter(|(_, web)| entered.contains(&web.index()))
     {
-        let register = layout.homes.orig[web.index()];
+        let register = layout.homes.original(*web);
         let dst = Place::PinF(*pin as u8);
         if held_by_key(layout, key, register, false) {
-            rows.push(proven_pin_row(dst, home_slot(layout, *web))?);
+            rows.push(proven_pin_row(dst, layout.homes.offset(*web))?);
         } else {
-            rows.push(number_guard(Kind::Guard, dst, home_slot(layout, *web), register)?);
+            rows.push(number_guard(Kind::Guard, dst, layout.homes.offset(*web), register)?);
         }
     }
     Ok(rows)
@@ -262,7 +262,7 @@ fn slot_rows(layout: &Layout, entered: &[usize], key: &ArgFacts) -> Result<Vec<E
     let mut rows = Vec::new();
     for web in &layout.homes.slots {
         let live = entered.contains(&web.index());
-        let register = layout.homes.orig[web.index()];
+        let register = layout.homes.original(*web);
         // A proven int32 slot writes nothing, and its check is what the key already settles.
         if live && held_by_key(layout, key, register, true) {
             continue;
@@ -270,7 +270,7 @@ fn slot_rows(layout: &Layout, entered: &[usize], key: &ArgFacts) -> Result<Vec<E
         rows.push(number_guard(
             if live { Kind::Guard } else { Kind::TagInit },
             Place::MemInt,
-            home_slot(layout, *web),
+            layout.homes.offset(*web),
             register,
         )?);
     }
@@ -286,27 +286,22 @@ fn memory_rows(
 ) -> Result<Vec<EntryRow>, Refusal> {
     let mut rows = Vec::new();
     for web in entered.iter().map(|web| Register::from_raw(*web as u16)) {
-        let register = layout.homes.orig[web.index()];
+        let register = layout.homes.original(web);
         if layout.homes.place(web) == Place::Mem
             && layout
                 .entry_reads
-                .guards(at, usize::from(layout.homes.orig[web.index()]))
+                .guards(at, register.index())
             && !held_by_key(layout, key, register, false)
         {
             rows.push(number_guard(
                 Kind::Guard,
                 Place::Mem,
-                home_slot(layout, web),
-                layout.homes.orig[web.index()],
+                layout.homes.offset(web),
+                register,
             )?);
         }
     }
     Ok(rows)
-}
-
-/// The slot of the home of the register `web`, in the entry's numbering.
-fn home_slot(layout: &Layout, web: Register) -> u64 {
-    u64::from(layout.homes.orig[web.index()]) * SLOT
 }
 
 /// The facts the body's entry assumes of its registers: each shape-checked receiver's exact shape and layout, whether the

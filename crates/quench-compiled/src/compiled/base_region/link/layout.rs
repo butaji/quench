@@ -139,8 +139,8 @@ impl Layout<'_> {
     fn live_homes(&self, homes: &[Pin], live: &[usize]) -> Vec<Pin> {
         homes
             .iter()
-            .filter(|(_, web)| live.contains(&usize::from(*web)))
-            .map(|(pin, web)| (*pin, self.homes.orig[usize::from(*web)]))
+            .filter(|(_, web)| live.contains(&web.index()))
+            .map(|(pin, web)| (*pin, self.homes.original(*web)))
             .collect()
     }
 

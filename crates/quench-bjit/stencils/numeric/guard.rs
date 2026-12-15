@@ -21,7 +21,7 @@ pub(super) fn guard_row<const D: u8>(mut frame: Places) -> Out {
             .map(|bits| (bits.word(), Rep::Float64)),
         _ => frame
             .prove_number(&mut stage, LEFT, ())
-            .map(|()| (0, Rep::Tagged)),
+            .map(|_| (0, Rep::Tagged)),
     };
     let Some((value, rep)) = proved else {
         return Out::Taken(frame.s);
@@ -37,7 +37,7 @@ pub(super) fn guard_row<const D: u8>(mut frame: Places) -> Out {
 /// what makes the test redundant.
 #[inline(always)]
 pub(super) fn unbox_row(mut frame: Places) -> Out {
-    let word = read_place::<MEM, { LEFT as u8 }>(&frame.s);
+    let word = read_place::<MEM, { crate::words::HOLE_A }>(&frame.s);
     let value = if is_int_bits(word) { widen(word) } else { word };
     frame.write(
         &mut bound_stage(&frame.s, 0),
@@ -52,7 +52,7 @@ pub(super) fn unbox_row(mut frame: Places) -> Out {
 /// caller's argument proof holds the slot an int32 (`CallRecord::proven_args`'s int32 bits).
 #[inline(always)]
 pub(super) fn unbox_int_row(mut frame: Places) -> Out {
-    let word = read_place::<MEM, { LEFT as u8 }>(&frame.s);
+    let word = read_place::<MEM, { crate::words::HOLE_A }>(&frame.s);
     frame.write(
         &mut bound_stage(&frame.s, 0),
         DEST,

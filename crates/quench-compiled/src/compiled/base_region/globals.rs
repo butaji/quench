@@ -240,7 +240,7 @@ pub fn receiver_row(homes: &Homes, register: Register, pc: u32) -> Result<Planne
         b: Place::Mem,
         entry: false,
     };
-    let slot = u64::from(homes.orig[register.index()]) * SLOT;
+    let slot = homes.offset(register);
     Ok(Planned::single(
         base_rows::stencil(row).map_err(|_| Refusal::Unlowered(None))?,
         quench_bjit::padded_holes([slot, Value::UNDEFINED.to_bits()]),

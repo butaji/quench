@@ -27,13 +27,11 @@ impl Linked {
         self.rlibs.iter().map(|(_, rlib)| rlib.as_path())
     }
 
-    /// `flags` with the `--extern` of each rlib and of the `quench_macros` procedural macro, and the directory they are
-    /// found in.
+    /// `flags` with the `--extern` of each rlib and the directory they are found in.
     pub(super) fn append_to(&self, mut flags: Vec<String>) -> Vec<String> {
         for (name, rlib) in &self.rlibs {
             flags.extend(["--extern".to_string(), format!("{name}={}", rlib.display())]);
         }
-        flags.extend(["--extern".to_string(), proc_macro_extern(&self.dir)]);
         flags.extend([
             "-L".to_string(),
             format!("dependency={}", self.dir.display()),
@@ -91,27 +89,6 @@ fn compile(
     watch(&sources);
     println!("cargo::rerun-if-changed={}", crate_dir.join("Cargo.toml").display());
     rlib
-}
-
-/// `quench_macros=<path>` for the procedural macro the build script's build dependency `quench-macros` compiled.
-/// Cargo builds it into its profile's `deps` directory: `dir` is `<profile>/build/<package>-<hash>/out/stencil_deps`,
-/// so the profile is its fifth ancestor. The newest shared library of that name is the one this build depends on.
-fn proc_macro_extern(dir: &Path) -> String {
-    let profile = dir.ancestors().nth(4).expect("a cargo profile directory above OUT_DIR");
-    let deps = profile.join("deps");
-    let prefix = "libquench_macros-";
-    let library = fs::read_dir(&deps)
-        .unwrap_or_else(|e| panic!("read {}: {e}", deps.display()))
-        .filter_map(Result::ok)
-        .map(|entry| entry.path())
-        .filter(|path| {
-            path.file_name().and_then(|name| name.to_str()).is_some_and(|name| {
-                name.starts_with(prefix) && name.ends_with(".so")
-            })
-        })
-        .max_by_key(|path| fs::metadata(path).and_then(|m| m.modified()).ok())
-        .unwrap_or_else(|| panic!("no {prefix}*.so in {}", deps.display()));
-    format!("quench_macros={}", library.display())
 }
 
 /// The edition a crate's `Cargo.toml` names.

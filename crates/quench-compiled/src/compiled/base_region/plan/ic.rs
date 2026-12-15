@@ -48,7 +48,7 @@ pub(super) fn receiver_word(decoded: &Decoded, homes: &Homes, heap: Heap, a_hole
         a_hole
     } else {
         decoded.base.map_or(0, |register| {
-            u64::from(homes.orig[usize::from(register)]) * SLOT
+            homes.offset(register)
         })
     }
 }

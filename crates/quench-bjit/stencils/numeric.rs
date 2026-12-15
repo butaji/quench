@@ -10,7 +10,6 @@
 //! through exit 0 with the registers as they were at the row's start (every proof comes before
 //! any write to a pinned register).
 
-use crate::staged::TruthRule;
 use crate::bytecode::Operand;
 use crate::codes::*;
 use crate::places::{DEST, LEFT, Places, RIGHT, finish, number_step, read_place, widen};

@@ -186,7 +186,6 @@ impl Abstract {
         match self.sites.get(site as usize)?.0 {
             Position::Host(object) => Some(object),
             Position::Allocation { .. } |
-            Position::View(..) | Position::Backing(_) |
             Position::Construction { .. } |
             Position::Chunk { .. } |
             Position::Prototype { .. } |

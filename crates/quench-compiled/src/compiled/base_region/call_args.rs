@@ -23,13 +23,13 @@ pub fn entry_pins(homes: &Homes, webs: &Webs, span: &Span) -> (Vec<Register>, Ve
         .pins
         .iter()
         .filter(|(_, web)| held(web))
-        .map(|(_, web)| homes.orig[web.index()])
+        .map(|(_, web)| homes.original(*web))
         .collect();
     let doubles = homes
         .floats
         .iter()
         .filter(|(_, web)| held(web))
-        .map(|(_, web)| homes.orig[web.index()])
+        .map(|(_, web)| homes.original(*web))
         .collect();
     (ints, doubles)
 }

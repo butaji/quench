@@ -104,7 +104,7 @@ pub fn heap_holes(
         decoded.hole
     } else {
         decoded.base.map_or(0, |register| {
-            u64::from(homes.orig[usize::from(register)]) * SLOT
+            homes.offset(register)
         })
     };
     site_holes(decoded, heap, base, holes)
