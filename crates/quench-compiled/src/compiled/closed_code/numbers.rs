@@ -26,6 +26,11 @@ pub fn narrow(builder: &mut Builder<'_>, number: ir::Value) -> ir::Value {
 }
 
 /// The word of an absent value (`staged::closed_numbers::absent_word`).
+/// Whether the word `word` is the constant `bits`, as a condition's byte (an edge test's compare of a word home).
+pub fn word_is(builder: &mut Builder<'_>, word: ir::Value, bits: i64) -> ir::Value {
+    staged::word_is(builder, word, bits)
+}
+
 pub fn absent(builder: &mut Builder<'_>, absent: staged::Absent) -> ir::Value {
     staged::absent_word(builder, absent)
 }

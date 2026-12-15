@@ -203,6 +203,38 @@ pub(crate) unsafe extern "C" fn quench_throw(_error: usize) -> ! {
     core::arch::naked_asm!("mov x1, x30", "mov x2, x29", "b {from}", from = sym throw_from)
 }
 
+/// The type-error edge (`lower::Edge::TypeError`): a call edge whose argument fails its declared type's test calls it.
+/// It throws the TypeError `TYPE_MISMATCH` as `quench_throw` does, from the call's return address and frame pointer.
+#[cfg(target_arch = "x86_64")]
+#[unsafe(naked)]
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn quench_type_error() -> ! {
+    core::arch::naked_asm!(
+        "lea rdi, [rip + {record}]",
+        "mov rsi, [rsp]",
+        "mov rdx, rbp",
+        "jmp {from}",
+        record = sym TYPE_MISMATCH,
+        from = sym throw_from,
+    )
+}
+
+/// The type-error edge on AArch64: the return address is the link register.
+#[cfg(target_arch = "aarch64")]
+#[unsafe(naked)]
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn quench_type_error() -> ! {
+    core::arch::naked_asm!(
+        "adrp x0, {record}",
+        "add x0, x0, :lo12:{record}",
+        "mov x1, x30",
+        "mov x2, x29",
+        "b {from}",
+        record = sym TYPE_MISMATCH,
+        from = sym throw_from,
+    )
+}
+
 /// Resumes the throw of `error` from the call whose return address is `pc` in the frame `fp`: at its handler, or the
 /// run ends with the uncaught error (`super::uncaught`).
 extern "C" fn throw_from(error: usize, pc: usize, fp: usize) -> ! {
@@ -357,4 +389,14 @@ pub(crate) static NULL_READ: Record = Record {
     class: TYPE_ERROR,
     bytes: NULL_READ_MESSAGE.as_ptr(),
     length: NULL_READ_MESSAGE.len(),
+};
+
+/// The message of the TypeError a call edge's failed argument test raises.
+const TYPE_MISMATCH_MESSAGE: &[u8] = b"Argument does not match its declared type";
+
+/// The TypeError a call edge raises where its argument fails the test of its declared type (`quench_type_error`).
+static TYPE_MISMATCH: Record = Record {
+    class: TYPE_ERROR,
+    bytes: TYPE_MISMATCH_MESSAGE.as_ptr(),
+    length: TYPE_MISMATCH_MESSAGE.len(),
 };

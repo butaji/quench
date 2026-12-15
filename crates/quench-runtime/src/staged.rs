@@ -36,6 +36,8 @@ pub mod abstract_bindings;
 #[cfg(not(stencil_build))]
 pub mod abstract_flow;
 #[cfg(not(stencil_build))]
+pub mod declared_checks;
+#[cfg(not(stencil_build))]
 pub mod edge_checks;
 #[cfg(not(stencil_build))]
 pub mod abstract_modules;

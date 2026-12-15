@@ -65,6 +65,8 @@ support_edges! {
     Allocate => ("quench_arena_allocate", &[WORD], &[WORD]),
     TimeValue => ("quench_time_value", &[], &[types::F64]),
     Sites => ("quench_sites", &[WORD, WORD], &[]),
+    // Raises the TypeError of a call edge's failed test (`EdgeTest::WordIn`, `EdgeTest::Never`): it never returns.
+    TypeError => ("quench_type_error", &[], &[]),
 }
 
 /// The address of the image's data symbol.

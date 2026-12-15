@@ -5,8 +5,21 @@
 
 use super::abstract_frame::Slot;
 use super::abstract_program::Calls;
+use super::declared_checks::{ARRAY, BOOLEAN, FUNCTION, NULL, NUMBER, OBJECT, OBJECT_PLAIN, STRING, UNDEFINED};
 use super::program_set::ProgramSet;
+use super::proofs::RepProof;
+use super::value_encoding::ValueLayout;
 use crate::typed_ir::{ANY_LANGUAGES, Type};
+
+/// The word `null` holds in a word home (`ValueLayout`'s `null` is 0 in a word, `undefined` is `UNDEFINED_WORD`).
+const NULL_WORD: i64 = 0;
+/// The word `undefined` holds in a word home.
+const UNDEFINED_WORD: i64 = ValueLayout::UNDEFINED_WORD;
+/// The languages a record pointer holds in a word home. Their class words are not the closed encoding's yet, so a
+/// set that holds one of them is `EdgeTest::Untested` in a word home.
+const RECORDS: u16 = OBJECT | FUNCTION | STRING | ARRAY | OBJECT_PLAIN;
+/// The languages a Number-or-absent home holds: a Number, or the `null` or `undefined` its absent word names.
+const ABSENTABLE: u16 = NUMBER | NULL | UNDEFINED;
 
 /// A test the lowering must make of argument `argument` of the call at `pc` in function `caller`: the argument must
 /// hold one of the language types of `declared`, the parameter's TypeScript type. Sealed: the fields are private and
@@ -19,7 +32,28 @@ pub struct EdgeCheck {
     declared: Type,
 }
 
+/// The test a call edge's argument word takes against its declared languages, decided from the argument's
+/// representation (`EdgeCheck::test`). The driver emits it: `Holds` emits nothing, `Never` raises unconditionally,
+/// `WordIn` passes where the word is one of its constants, and `Untested` names a test the closed encoding does not
+/// make yet, which refuses the call.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum EdgeTest {
+    /// The representation proves the declared languages: nothing is tested.
+    Holds,
+    /// No value of the representation holds a declared language: the call raises unconditionally.
+    Never,
+    /// The word is one of these constants: `null` (0) and `undefined` (`UNDEFINED_WORD`) in a word home.
+    WordIn(Vec<i64>),
+    /// A test the closed word encoding does not make yet: a record's class, or a static value.
+    Untested,
+}
+
 impl EdgeCheck {
+    /// The test an argument held at `rep` takes against this check's declared languages.
+    pub fn test(&self, rep: RepProof) -> EdgeTest {
+        test_of(self.declared.language_bits().unwrap_or(0), rep)
+    }
+
     /// The global function whose call this tests.
     pub fn caller(&self) -> u32 {
         self.caller
@@ -50,6 +84,44 @@ enum Relation {
     Disjoint,
     /// Some values hold a declared type and some do not: the callee enters with `met`, and the call is tested.
     Overlap { met: Type },
+}
+
+/// The languages a value held at `rep` may hold, a superset of what the solve proved it holds: a word home holds
+/// `null`, `undefined` or a record (a solve refuses any other word), so no word is `Any`. `None` for a static value,
+/// which the build holds whole and no word test decides.
+fn possible_languages(rep: RepProof) -> Option<u16> {
+    Some(match rep {
+        RepProof::Int32 | RepProof::Float64 => NUMBER,
+        RepProof::Optional | RepProof::MaybeNumber => ABSENTABLE,
+        RepProof::Byte => BOOLEAN,
+        RepProof::Word => NULL | UNDEFINED | RECORDS,
+        RepProof::Static => return None,
+    })
+}
+
+/// The test of a value held at `rep` against the declared languages `bits`: `Holds` where every language it may hold is
+/// declared, `Never` where none is, and else the word test of its home.
+fn test_of(bits: u16, rep: RepProof) -> EdgeTest {
+    match possible_languages(rep) {
+        None => EdgeTest::Untested,
+        Some(possible) if possible & !bits == 0 => EdgeTest::Holds,
+        Some(possible) if possible & bits == 0 => EdgeTest::Never,
+        Some(_) => word_test(bits, rep),
+    }
+}
+
+/// The test of a value that is partly declared, in its home: only a word home has one (its `null` and `undefined`
+/// words), and only where no record language is declared, since a record's class is not tested yet.
+fn word_test(bits: u16, rep: RepProof) -> EdgeTest {
+    if rep != RepProof::Word || bits & RECORDS != 0 {
+        return EdgeTest::Untested;
+    }
+    let words: Vec<i64> = [(NULL, NULL_WORD), (UNDEFINED, UNDEFINED_WORD)]
+        .into_iter()
+        .filter(|&(language, _)| bits & language != 0)
+        .map(|(_, word)| word)
+        .collect();
+    if words.is_empty() { EdgeTest::Never } else { EdgeTest::WordIn(words) }
 }
 
 /// The relation of `argument` to the declared language set `bits`. `retain_languages` is the meet of a type with a

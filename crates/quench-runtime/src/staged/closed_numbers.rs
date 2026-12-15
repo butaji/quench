@@ -362,6 +362,11 @@ pub fn is_null<M: MachineScalar>(m: &mut M, word: M::Word) -> M::Word {
 
 // ---- Control: the transfers, selections and dispatch of a closed function's blocks ----
 
+/// Whether the word `word` is the constant `bits`, as a condition's byte: the compare an edge test makes of a word home.
+pub fn word_is<M: MachineScalar>(m: &mut M, word: M::Word, bits: i64) -> M::Word {
+    m.raw_compare_imm(Staged::WITNESS, Relation::Equal, word, bits)
+}
+
 /// Goes to `absent` where the pointer `word` is `null` (0) or `undefined` (`ValueLayout::UNDEFINED_WORD`), else to `present`.
 #[cfg(not(stencil_build))]
 pub fn branch_on_nullish<M: MachineFlow>(m: &mut M, word: M::Word, present: M::Block, absent: M::Block) {
