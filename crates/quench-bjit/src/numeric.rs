@@ -145,11 +145,6 @@ row_kinds! {
 }
 
 impl Kind {
-    /// Whether the kind is a bitwise operation, which computes on int32s only.
-    pub fn is_bitwise(self) -> bool {
-        (Kind::And..=Kind::UShr).contains(&self)
-    }
-
     /// Whether the int32 operation gives the same result with its operands swapped, so the planner
     /// may put an immediate second, where a row encodes it into the instruction.
     pub fn commutes(self) -> bool {
@@ -190,11 +185,6 @@ impl Kind {
     /// int32 immediate operand is read as the double constant it converts to.
     pub fn is_float_only(self) -> bool {
         matches!(self, Kind::Div | Kind::Min | Kind::Max)
-    }
-
-    /// Whether a row of this kind with a double operand computes in f64.
-    pub fn has_float_form(self) -> bool {
-        (self <= Kind::Ne && !self.is_bitwise()) || self == Kind::Rem
     }
 }
 

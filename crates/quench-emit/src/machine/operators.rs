@@ -57,12 +57,9 @@ impl MachineStage for Builder<'_> {
         left: ir::Value,
         right: ir::Value,
     ) -> ir::Value {
-        match row(&FLOAT_RELATIONS, operator) {
-            Some(relation) => rules::comparison(self, relation, left, right),
-            None => {
-                let operation = row(&FLOAT_ROWS, operator).expect("a float arithmetic operator");
-                words::binary(self, operation, left, right)
-            }
+        match float_row(operator) {
+            FloatRow::Compare(relation) => rules::comparison(self, relation, left, right),
+            FloatRow::Arith(operation) => words::binary(self, operation, left, right),
         }
     }
 
@@ -72,8 +69,7 @@ impl MachineStage for Builder<'_> {
         _: Float,
         value: ir::Value,
     ) -> ir::Value {
-        let operation = row(&FLOAT_UNARIES, operator).expect("a float unary operator");
-        words::unary(self, operation, value)
+        words::unary(self, float_unary_row(operator), value)
     }
 
     fn float_unordered(&mut self, _: Float, left: ir::Value, right: ir::Value) -> ir::Value {
@@ -102,46 +98,43 @@ impl MachineStage for Builder<'_> {
     }
 }
 
-/// The relation of each Wasm float comparison operator.
-const FLOAT_RELATIONS: [(FloatBinary, Relation); 6] = [
-    (FloatBinary::Equal, Relation::FloatEqual),
-    (FloatBinary::NotEqual, Relation::FloatNotEqual),
-    (FloatBinary::Less, Relation::FloatLess),
-    (FloatBinary::Greater, Relation::FloatGreater),
-    (FloatBinary::LessEqual, Relation::FloatLessEqual),
-    (FloatBinary::GreaterEqual, Relation::FloatGreaterEqual),
-];
-
-/// The row of each Wasm float arithmetic operator.
-const FLOAT_ROWS: [(FloatBinary, Binary); 7] = [
-    (FloatBinary::Add, Binary::FloatAdd),
-    (FloatBinary::Subtract, Binary::FloatSub),
-    (FloatBinary::Multiply, Binary::FloatMul),
-    (FloatBinary::Divide, Binary::FloatDiv),
-    (FloatBinary::Minimum, Binary::FloatMin),
-    (FloatBinary::Maximum, Binary::FloatMax),
-    (FloatBinary::CopySign, Binary::FloatCopySign),
-];
-
-/// The row of each Wasm float unary operator.
-const FLOAT_UNARIES: [(FloatUnary, Unary); 7] = [
-    (FloatUnary::Absolute, Unary::FloatAbsolute),
-    (FloatUnary::Negate, Unary::FloatNegate),
-    (FloatUnary::Ceiling, Unary::Ceiling),
-    (FloatUnary::Floor, Unary::Floor),
-    (FloatUnary::Truncate, Unary::Truncate),
-    (FloatUnary::Nearest, Unary::Nearest),
-    (FloatUnary::SquareRoot, Unary::SquareRoot),
-];
-
-/// What `key` maps to in `table`.
-fn row<K: PartialEq, R: Copy>(table: &[(K, R)], key: K) -> Option<R> {
-    table
-        .iter()
-        .find(|(candidate, _)| *candidate == key)
-        .map(|&(_, row)| row)
+/// What a Wasm float binary operator is on the machine: a comparison's relation, or an arithmetic row.
+enum FloatRow {
+    Compare(Relation),
+    Arith(Binary),
 }
 
+/// The row of each Wasm float binary operator.
+fn float_row(operator: FloatBinary) -> FloatRow {
+    match operator {
+        FloatBinary::Equal => FloatRow::Compare(Relation::FloatEqual),
+        FloatBinary::NotEqual => FloatRow::Compare(Relation::FloatNotEqual),
+        FloatBinary::Less => FloatRow::Compare(Relation::FloatLess),
+        FloatBinary::Greater => FloatRow::Compare(Relation::FloatGreater),
+        FloatBinary::LessEqual => FloatRow::Compare(Relation::FloatLessEqual),
+        FloatBinary::GreaterEqual => FloatRow::Compare(Relation::FloatGreaterEqual),
+        FloatBinary::Add => FloatRow::Arith(Binary::FloatAdd),
+        FloatBinary::Subtract => FloatRow::Arith(Binary::FloatSub),
+        FloatBinary::Multiply => FloatRow::Arith(Binary::FloatMul),
+        FloatBinary::Divide => FloatRow::Arith(Binary::FloatDiv),
+        FloatBinary::Minimum => FloatRow::Arith(Binary::FloatMin),
+        FloatBinary::Maximum => FloatRow::Arith(Binary::FloatMax),
+        FloatBinary::CopySign => FloatRow::Arith(Binary::FloatCopySign),
+    }
+}
+
+/// The row of each Wasm float unary operator.
+fn float_unary_row(operator: FloatUnary) -> Unary {
+    match operator {
+        FloatUnary::Absolute => Unary::FloatAbsolute,
+        FloatUnary::Negate => Unary::FloatNegate,
+        FloatUnary::Ceiling => Unary::Ceiling,
+        FloatUnary::Floor => Unary::Floor,
+        FloatUnary::Truncate => Unary::Truncate,
+        FloatUnary::Nearest => Unary::Nearest,
+        FloatUnary::SquareRoot => Unary::SquareRoot,
+    }
+}
 
 /// The row of a conversion between a Wasm integer and float, to the lane `result`; a trapping
 /// truncation's input is in range, so it converts as the saturating one does.
