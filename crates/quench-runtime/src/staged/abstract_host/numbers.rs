@@ -1,6 +1,6 @@
 //! Apply a pure conversion to known inputs. A dynamic input can retain
 //! only the grammar when the consumer observes conversion success.
-use quench_edge::Lattice;
+use crate::typed_ir::Lattice;
 use super::{Abstract, Effect, Slot, Type, ValueType};
 use crate::staged::abstract_frame::{AbstractFrame, LiteralChoice, constant_word};
 use quench_facts::ids::TextId;
@@ -114,7 +114,7 @@ fn dynamic(
     source: crate::bytecode::Register,
     parser: &crate::staged::host_rows::NumberParser,
 ) -> (Effect, Slot) {
-    let ty = Type::NUMBER.join(Type::language(ValueType::Undefined));
+    let ty = Type::NUMBER.join(Type::UNDEFINED);
     let effect = match parser.grammar {
         Some(grammar) => Effect::Recognize { source, grammar, callee },
         None => Effect::Callee(callee),

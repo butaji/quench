@@ -9,17 +9,16 @@
 //! what makes a row's own shape test decide where every record of a site has one shape.
 
 use crate::staged::ArenaStage;
-use crate::staged::stage::LoadCell;
+use crate::staged::LoadCell;
 use crate::staged::Resolve;
-use crate::staged::stage::StoreCell;
+use crate::staged::StoreCell;
 #[path = "abstract_stage/operate.rs"]
 mod operate;
 
-use super::effects::Effects;
+use quench_edge::ShapeId;
 use super::abstract_word::{AbstractCond, AbstractWord};
 use super::region::Access;
 use super::{AllocKind, CallKind, Stage, Table};
-use quench_edge::ShapeId;
 use crate::typed_ir::{IntRange, Reals};
 use std::collections::HashMap;
 
@@ -185,7 +184,8 @@ impl Abstract {
 
     /// Records what a step the stage did not run may have written, as its effect row says: guest
     /// code it may run, or environment storage, reaches every cell; other heap writes reach records alone.
-    pub(super) fn escape_by(&mut self, effects: Effects) {
+    pub(super) fn escape_by(&mut self, effects: super::effects::Effects) {
+        use quench_rows::Effects;
         let all = effects.contains(Effects::CALLS_JS)
             || effects.contains(Effects::writes_region(super::region::Region::Cells as u32));
         if all {

@@ -71,7 +71,7 @@ pub fn step_call_completed_of<S: Stage, C: CallCompleted<S>>(
     result: Register,
     value: S::Word,
 ) -> C::Out {
-    if result.raw() & RETURN_REGISTER != 0 {
+    if concrete_returns_callee_completion(result) {
         return call.returned(stage, value);
     }
     let registers = call.registers(stage);

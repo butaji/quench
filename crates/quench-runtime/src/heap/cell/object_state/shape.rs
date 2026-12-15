@@ -20,7 +20,6 @@ impl Object {
     pub fn exact_shape(&self) -> ShapeId {
         ShapeId::from_raw(ValueVec::from_parts(0, self.aux()).exact_auxiliary())
     }
-
     /// An in-place layout change (prototype, integrity, storage, mark or extras).
     #[inline(always)]
     pub(in crate::heap) fn note_shape_layout_change(&self) {

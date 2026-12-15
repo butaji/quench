@@ -45,16 +45,9 @@ impl Register {
     }
 }
 
-/// A register as a frame slot index.
-impl From<Register> for usize {
+/// Register indices widen losslessly for the signed displacement of a frame access.
+impl From<Register> for i32 {
     fn from(register: Register) -> Self {
-        register.index()
-    }
-}
-
-/// A register as an operand word (a compiled tier's immediate).
-impl From<Register> for u64 {
-    fn from(register: Register) -> Self {
-        u64::from(register.0)
+        Self::from(register.raw())
     }
 }

@@ -152,7 +152,7 @@ impl Vm {
             && self
                 .heap
                 .iterator_generator(job.object)
-                .and_then(|generator| generator.continuation())
+                .and_then(|record| record.continuation())
                 .is_some_and(|continuation| matches!(continuation.completion, Resumption::Yield(_)))
     }
 

@@ -1,5 +1,6 @@
 //! Statement compilation: switch lowering.
 
+use crate::bytecode::Emit as _;
 use super::*;
 
 /// The factor by which a dense int switch's span may exceed its distinct label count: at
@@ -91,7 +92,7 @@ impl FunctionCompiler<'_, '_> {
         let count = (i64::from(high) - i64::from(low) + 1) as u16;
         let discriminant = self.load_atom(discriminant_binding);
         let selector = self.reg();
-        self.emit(Op::IntCaseIndex, selector, Register::from_raw(count), discriminant, low as u32);
+        self.emit_int_case_index(selector, count, discriminant, low as u32);
         self.emit(
             Op::WasmBranchTable,
             selector,
@@ -239,13 +240,7 @@ impl FunctionCompiler<'_, '_> {
         let start = self.owner.constant_run(strings);
         let discriminant = self.load_atom(discriminant_binding);
         let selector = self.reg();
-        self.emit(
-            Op::StringCaseIndex,
-            selector,
-            Register::from_raw(count as u16),
-            discriminant,
-            start,
-        );
+        self.emit_string_case_index(selector, count as u16, discriminant, start);
         self.emit(
             Op::WasmBranchTable,
             selector,
@@ -317,13 +312,12 @@ impl FunctionCompiler<'_, '_> {
                 let discriminant =
                     discriminant.expect("a case with a test loaded the discriminant");
                 // `!(d !== t)` is exactly `d === t`: one fused test selects the clause.
-                Some(self.emit(
-                    Op::JumpBinaryFalse,
-                    Register::from_raw(BinaryOperator::StrictInequality as u16),
-                    Register::from_raw(Operand::register(discriminant).0),
-                    Register::from_raw(test.0),
+                Some(self.emit_jump_binary_false(
+                    BinaryOperator::StrictInequality as u16,
+                    Operand::register(discriminant),
+                    test,
                     0,
-                ))
+                ).into())
             }));
         }
         let no_match = self.emit(

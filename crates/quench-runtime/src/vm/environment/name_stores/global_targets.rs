@@ -47,7 +47,7 @@ impl Vm {
         }
         if let Some(success) = self.set_through_typed_array_prototype(p, object, atom, value)? {
             if !success && S::STRICT {
-                return Err(self.type_error(p, "cannot write typed array index".into()));
+                return Err(self.expected_error(p, Expected::CannotWriteTypedArrayIndex));
             }
             return Ok(());
         }
@@ -177,7 +177,7 @@ impl Vm {
             )?
         {
             return if S::STRICT {
-                Err(self.type_error(p, "cannot assign to read-only global binding".into()))
+                Err(self.expected_error(p, Expected::CannotAssignToReadOnlyGlobalBinding))
             } else {
                 Ok(true)
             };

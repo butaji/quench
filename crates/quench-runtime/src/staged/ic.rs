@@ -3,7 +3,6 @@
 //! native tiers through `Emit`. A tier records a site's state as its op list instead of
 //! writing the read again.
 
-use quench_edge::LayoutId;
 use quench_edge::ShapeId;
 
 use super::ArenaStage;
@@ -37,14 +36,14 @@ pub use concrete::{
 pub enum IcOp<'a> {
     /// The record's exact shape (`Object::exact_shape`) is this one, else the read misses.
     GuardShape(ShapeId),
-    /// The record's layout id is this one (`Object::hint_shape`, a lane record's own-field
+    /// The record's layout id is this one (`Object::hint_layout`, a lane record's own-field
     /// hint), else the read misses: one compare of the record's own word proves the exact
     /// shape, the storage form, the prototype link and the flags, and the `LoadSlot` after it
     /// reads the form's layout, which the id's table entry names, with no test.
-    GuardLayout(LayoutId),
+    GuardLayout(u32),
     /// `GuardLayout` of a layout whose storage form the site fixed (a generated row's site
     /// fact): the form is a constant of the row, so the load after it reads no table entry.
-    GuardFormed { id: LayoutId, form: u32 },
+    GuardFormed { id: u32, form: u32 },
     /// The record's whole auxiliary word, its exact shape and its storage-form bits, is this shape's with no
     /// form bit set, else the read misses: one compare proves the shape and that the values are a plain arena
     /// run (no extras, not inline, not narrow), so the `LoadSlot` after it reads the run with no form test. A
@@ -55,10 +54,9 @@ pub enum IcOp<'a> {
     /// `key` (`ImageWord::Layout`): a construction's exact shape, a plain arena run and its
     /// prototype link, proved by one compare, so the `LoadSlot` after it reads the run untested.
     GuardImageLayout(u32),
-    /// The read of the one object whose record is at `record` as `value` (`own_constant_read`): an
-    /// own constant, as an enum member or a namespace export. A plan that starts from the
-    /// receiver's word compares the word with the object's own instead. Its site rests on the
-    /// object's shape, so a write to its values retires the read.
+    /// The read of the one object whose record is at `record` as `value`, while its hint holds
+    /// (`own_constant_read`): an own constant, as an enum member or a namespace export. A plan
+    /// that starts from the receiver's word compares the word with the object's own instead.
     OwnConstant { record: u64, value: u64 },
     /// A direct array's `length` from the receiver's word, its record among the array records
     /// (`elements::array_length`); any other receiver or form misses.
@@ -90,21 +88,21 @@ pub enum IcOp<'a> {
     HolderConstant(u32),
     /// The value a prototype hint recorded (`holder::holder_read`): the record's layout is
     /// `guard` (its exact shape, storage form and prototype link at once), else the read misses.
-    /// The site rests on the prototype's shape, which a write to its values retires. It ends the read.
+    /// The hint's retirement retires the code that holds it. It ends the read.
     Held { guard: u64, value: u64 },
     /// The value `String.prototype` answered for a string receiver's read (`string_read`): the
     /// reached word is a direct string, whose one prototype stands for the shape and link
-    /// guards. The site rests on `String.prototype`'s shape. The read starts from the receiver's
-    /// word, not an object record. It ends the read.
+    /// guards, else the read misses. The read starts from the receiver's word, not an object
+    /// record. It ends the read.
     HeldString { value: u64 },
     /// The value `Number.prototype` answered for a number primitive's read (`number_read`): the
     /// reached word is a Number (an int32 or a double), whose one prototype stands for the shape
-    /// and link guards. The site rests on `Number.prototype`'s shape. The read starts from the
-    /// receiver's word, not an object record. It ends the read.
+    /// and link guards, else the read misses. The read starts from the receiver's word, not an
+    /// object record. It ends the read.
     HeldNumber { value: u64 },
     /// The own field at `slot` of the record, which a getter's hint returned for a receiver of
     /// layout `guard` (`getter_own_read`): the record's layout is `guard`, else the read misses.
-    /// The site rests on the getter's prototype's shape. It ends the read.
+    /// It ends the read.
     GetterOwn { guard: u64, slot: u16 },
 }
 

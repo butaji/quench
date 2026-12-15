@@ -21,8 +21,6 @@
 #![feature(rustc_attrs)]
 #![allow(incomplete_features, non_upper_case_globals, unused_imports)]
 extern crate core as std;
-pub(crate) use facade::encoding;
-
 /// The row's staged work's word, or the row leaves through exit 0 with nothing written.
 macro_rules! need {
     ($s:expr, $e:expr) => {
@@ -59,6 +57,7 @@ macro_rules! row_entry {
 /// Only a computed regexp backtrack address needs a pointer conversion.
 macro_rules! transfers {
     ([$($p:ident),+] [$($f:ident),+]) => {
+        #[cfg(stencil_family = "regexp")]
         type Row = unsafe extern "rust-preserve-none" fn(
             frame: usize, ctx: usize, $($p: usize,)+ $($f: f64,)+
         ) -> usize;

@@ -14,6 +14,7 @@ mod decoders;
 mod globals;
 #[path = "names/locals.rs"]
 mod locals;
+#[path = "names/routes.rs"]
 mod routes;
 
 #[cfg(not(stencil_build))]

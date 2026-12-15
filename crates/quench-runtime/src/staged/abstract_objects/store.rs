@@ -2,8 +2,8 @@
 //! follow the same cells. A growing cell wakes its readers.
 use crate::bytecode::Atom;
 use super::*;
-use crate::staged::program_set::{ProgramSet};
-use quench_facts::ids::{TextId};
+use crate::staged::program_set::ProgramSet;
+use quench_facts::ids::TextId;
 
 impl Objects {
     /// Unknown-key reads and escape follow just this record's outgoing edges.

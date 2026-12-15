@@ -2,15 +2,14 @@
 //! a value at a slot, whichever of the two plain storage forms it keeps its values in. The
 //! interpreter runs it on `Concrete`; a specializer emits it from the same rows.
 
-use quench_edge::ShapeId;
+use quench_edge::id::{LayoutId, ShapeId};
+use super::slot_store::StoreGuard;
 
 use super::{ArenaStage, Stage};
 use super::narrow::{narrow_form, packed_form, storable_form};
 use super::object::{HALF_BYTES, inline_storage};
 use super::region::Region;
 use super::slot_store::{admitted_payload, admitted_word, gate_open, store_flat};
-pub(crate) use super::slot_store::StoreTarget;
-use quench_edge::LayoutId;
 use super::value::{upper_is_int, upper_word};
 use crate::heap::NATIVE_OBJECT_LAYOUT as OBJECT;
 use crate::typed_ir::{Rep, Type};
@@ -18,7 +17,24 @@ use crate::{Value, ValueType};
 #[cfg(not(stencil_build))]
 use crate::typed_ir::SlotType;
 #[cfg(not(stencil_build))]
-use quench_edge::{Proven, SlotClass, class_of, slot_class};
+use quench_edge::{Proven, SlotClass, class_of};
+
+/// Use the recorded encoding only while it includes the class proved for this value.
+#[cfg(not(stencil_build))]
+#[inline(always)]
+pub(super) fn recorded_fact(
+    heap: &crate::heap::Heap,
+    shape: ShapeId,
+    slot: u16,
+    class: &Proven<SlotClass>,
+) -> Type {
+    let recorded = heap.slot_type(shape, usize::from(slot));
+    if SlotType::from_type(recorded).contains(*class.fact()) {
+        recorded
+    } else {
+        Type::ANY
+    }
+}
 
 /// Narrow halves a word of the values run holds: two u32 halves.
 const STORE_NARROW_HALVES: usize = 2;
@@ -33,24 +49,24 @@ pub(crate) fn own_store<S: ArenaStage>(
     stage: &mut S,
     record: S::Word,
     record_id: S::Word,
-    target: StoreTarget,
+    guard: StoreGuard,
     slot: u16,
     (value, fact): (S::Word, Type),
     miss: S::Miss,
 ) -> Option<()> {
-    let payload = admitted_payload(stage, record, record_id, target, value, miss)?;
-    let StoreTarget::Hint(layout) = target else {
-        return own_store_with(stage, (record, payload, slot), (value, fact), miss);
-    };
-    // The hint is a layout id the record's matched: its form, packed, a flat run or values
-    // behind extras, is a fact of the id (`ic::layout_form`), so the store takes its arm
-    // with no flag test.
-    let form = super::ic::layout_form(layout);
-    if form & OBJECT.extras_form != 0 {
-        return own_store_behind_extras(stage, record, form, slot, value);
+    let payload = admitted_payload(stage, record, record_id, guard, value, miss)?;
+    if let StoreGuard::Layout(layout) = guard {
+        // The hint is a layout id the record's matched: its form, packed, a flat run or values
+        // behind extras, is a fact of the id (`ic::layout_form`), so the store takes its arm
+        // with no flag test.
+        let form = super::ic::layout_form(layout.raw());
+        if form & OBJECT.extras_form != 0 {
+            return own_store_behind_extras(stage, record, form, slot, value);
+        }
+        let packed = form & OBJECT.inline_form != 0;
+        return own_store_formed(stage, (record, payload, slot), (value, fact), packed, miss);
     }
-    let packed = form & OBJECT.inline_form != 0;
-    own_store_formed(stage, (record, payload, slot), (value, fact), packed, miss)
+    own_store_with(stage, (record, payload, slot), (value, fact), miss)
 }
 
 /// Stores `value` at `slot` of the object part at `record` of a receiver outside the object
@@ -65,9 +81,9 @@ pub(crate) fn cell_own_store<S: ArenaStage>(
     miss: S::Miss,
     gate: impl FnOnce(&mut S, S::Miss) -> Option<()>,
 ) -> Option<()> {
-    admitted_word(stage, record, StoreTarget::Hint(layout), miss)?;
+    admitted_word(stage, record, StoreGuard::Layout(layout), miss)?;
     gate(stage, miss)?;
-    let form = super::ic::layout_form(layout);
+    let form = super::ic::layout_form(layout.raw());
     if form & OBJECT.extras_form != 0 {
         return own_store_behind_extras(stage, record, form, slot, value);
     }
@@ -236,16 +252,18 @@ pub(crate) fn slot_holds<S: Stage>(stage: &mut S, bits: S::Word, holds: Type) ->
 pub(crate) unsafe fn concrete_own_store(
     heap: &mut crate::heap::Heap,
     record_id: u32,
-    target: StoreTarget,
+    guard: StoreGuard,
     slot: u16,
     value: crate::Value,
 ) -> bool {
     // SAFETY: the caller's contract; the gate reads the heap before any write.
     let record = unsafe { heap.unlogged_object_record(record_id) };
-    let shape = match target {
+    let shape = match guard {
+        StoreGuard::Shape(shape) => shape,
         // SAFETY: a live record, read before any write.
-        StoreTarget::Hint(layout) => return unsafe { hinted_own_store(heap, record, record_id, layout, slot, value) },
-        StoreTarget::Shape(shape) => shape,
+        StoreGuard::Layout(layout) => {
+            return unsafe { hinted_own_store(heap, record, record_id, layout, slot, value) };
+        }
     };
     // The common form first, as `own_store` takes it: a plain object's arena run, whose start
     // is the payload itself, after the same store gate. An exact shape equals the record's
@@ -253,7 +271,7 @@ pub(crate) unsafe fn concrete_own_store(
     // (`Object::formed_plain_start`). Packed inline values and every miss take the staged
     // store, which changes nothing on a miss.
     // SAFETY: a live record, read before any write.
-    if let Some(start) = unsafe { (*record).formed_plain_start(shape) } {
+    if let Some(start) = unsafe { (*record).formed_plain_start(shape.raw()) } {
         // SAFETY: the shape matched, so its run holds `slot`.
         return unsafe { arena_own_store(heap, record_id, start, slot, value) };
     }
@@ -279,35 +297,12 @@ fn staged_own_store(
         &mut stage,
         record,
         u64::from(record_id),
-        StoreTarget::Shape(shape),
+        StoreGuard::Shape(shape),
         slot,
         (value.to_bits(), fact),
         (),
     )
     .is_some()
-}
-
-#[cfg(not(stencil_build))]
-/// The type a store of a value of exact class `class` at `slot` of `shape` writes it under: the
-/// slot's recorded type where the value's class is within the recorded class (one class
-/// compare, the store's proof), else `Type::ANY`. An int32 value's class is its exact type, so
-/// it is `Type::INT32` whatever wider type the slot records: the narrow encoder then takes its
-/// integer arm alone (`narrow::narrow_form`).
-#[inline(always)]
-pub(crate) fn recorded_fact(
-    heap: &crate::heap::Heap,
-    shape: ShapeId,
-    slot: u16,
-    class: &Proven<SlotClass>,
-) -> Type {
-    let recorded = heap.slot_type(shape, usize::from(slot));
-    if !SlotType::from_type(recorded).edge_class().contains(*class.fact()) {
-        Type::ANY
-    } else if *class.fact() == SlotClass(slot_class::INT32) {
-        Type::INT32
-    } else {
-        recorded
-    }
 }
 
 #[cfg(not(stencil_build))]
@@ -330,16 +325,15 @@ unsafe fn hinted_own_store(
     if unsafe { (*record).layout_id() } != layout {
         return false;
     }
-    let form = super::ic::layout_form(layout);
+    let form = super::ic::layout_form(layout.raw());
     if form == OBJECT.inline_form {
-        return packed_own_store(heap, record, record_id, super::ic::layout_shape(layout), slot, value);
+        return packed_own_store(heap, record, record_id, super::ic::layout_shape(layout.raw()), slot, value);
     }
     if form & OBJECT.extras_form != 0 {
         // Values behind extras: the staged hinted store addresses the run the extras hold.
-        let shape = super::ic::layout_shape(layout);
-        let fact = recorded_fact(heap, shape, slot, &class_of(value.to_bits()));
+        let fact = recorded_fact(heap, super::ic::layout_shape(layout.raw()), slot, &class_of(value.to_bits()));
         let mut stage = super::Concrete::storing(heap);
-        return own_store(&mut stage, record as u64, u64::from(record_id), StoreTarget::Hint(layout), slot, (value.to_bits(), fact), ())
+        return own_store(&mut stage, record as u64, u64::from(record_id), StoreGuard::Layout(layout), slot, (value.to_bits(), fact), ())
             .is_some();
     }
     if form != 0 {

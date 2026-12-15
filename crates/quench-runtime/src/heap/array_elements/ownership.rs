@@ -41,15 +41,6 @@ impl ArrayElements {
         unsafe { &mut *(self as *mut Self).cast::<UniqueElements>() }
     }
 
-    /// `make_mut` of a run already this array's own and wide, which copies nothing; `None`,
-    /// which changes nothing, where `make_mut` would copy it.
-    #[inline(always)]
-    pub(crate) fn unique_mut(&mut self, arena: &impl ElementRead) -> Option<&mut UniqueElements> {
-        // SAFETY: `UniqueElements` is a transparent wrapper; the run is this array's own.
-        self.is_unique(arena)
-            .then(|| unsafe { &mut *(self as *mut Self).cast::<UniqueElements>() })
-    }
-
     #[cold]
     #[inline(never)]
     pub(super) fn detach(&mut self, arena: &mut ElementArena) {

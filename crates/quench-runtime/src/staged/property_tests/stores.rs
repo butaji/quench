@@ -35,10 +35,10 @@ fn a_store_plan_chooses_the_adding_or_the_vm_store_and_stores_the_value_it_was_g
 
 #[test]
 fn an_arm_is_the_slots_type_or_the_test_of_the_type_that_keeps_its_representation() {
-    let arm = |slot_ty, fact| StoreArm::of((5, 2), slot_ty, fact);
+    let arm = |slot_ty, fact| StoreArm::of((ShapeId::from_raw(5), 2), slot_ty, fact);
     let plain = |holds| {
         Some(StoreArm {
-            shape: 5,
+            shape: ShapeId::from_raw(5),
             slot: 2,
             holds,
             layout: false,

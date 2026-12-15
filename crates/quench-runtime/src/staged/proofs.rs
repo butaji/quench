@@ -112,8 +112,8 @@ pub struct Field {
 
 impl Field {
     /// The property atom the access names.
-    pub fn atom(&self) -> u32 {
-        self.atom.raw()
+    pub fn atom(&self) -> Atom {
+        self.atom
     }
 
     /// The read's destination or the store's value, as the solve names it.

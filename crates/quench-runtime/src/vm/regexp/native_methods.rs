@@ -77,7 +77,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         self.with_call_roots([receiver], |vm| {
             if !vm.is_object_like(receiver) {
-                return Err(vm.type_error(p, "RegExp.prototype.flags called on non-object".into()));
+                return Err(vm.expected_error(p, Expected::RegExpPrototypeFlagsCalledOnNonObject));
             }
             let mut flags = RegExpFlags::default();
             for (property, _, flag) in REGEXP_FLAG_ACCESSORS {

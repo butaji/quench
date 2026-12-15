@@ -78,7 +78,7 @@ impl Heap {
                 let value = unsafe { self.property_get_flat(object, slot) };
                 if !value.is_deleted()
                     && !SlotObservation::new(
-                        SlotType::of(value),
+                        SlotType::from(value),
                         self.stored_referent_at(shape, slot, value),
                     )
                     .ty()

@@ -1,14 +1,13 @@
 //! Abstract calls resolve the target once, including native forwarding and constructors.
 
-use crate::staged::CallKind;
-use quench_edge::Lattice;
+use crate::staged::{CallKind, Stage};
 use super::abstract_frame::{AbstractFrame, Effect, Slot};
 use super::abstract_host::callbacks;
 use super::abstract_objects::{ELEMENTS, Position, TIME_VALUE};
 use super::abstract_program::{Calls, closures};
 use super::abstract_stage::Abstract;
 use super::edge_checks::parameter_entry;
-use super::{Allocation, Frame, Invocation, Stage};
+use super::{Allocation, Frame, Invocation};
 
 mod elements;
 mod heritage;
@@ -21,7 +20,7 @@ pub(super) use super_call::realize_super;
 use crate::bytecode::Register;
 use crate::heap::Native;
 use crate::staged::program_set::ProgramSet;
-use crate::typed_ir::Type;
+use crate::typed_ir::{Lattice, Type};
 use crate::vm::native_rows::Made;
 
 /// A call as the solve resolves it: the caller and its position, the callee's value or the
@@ -47,7 +46,6 @@ pub(super) fn realize(
     (site, array): (Invocation, Option<Register>),
 ) -> Effect {
     let source = calls.source(caller);
-    let (program, _) = set.function(source);
     let mut call = Call::at(stage, (caller, frame), &site);
     let passed = match array {
         Some(register) => stage.listed(frame.slot(register)),
@@ -61,6 +59,7 @@ pub(super) fn realize(
     let direct = array.is_none() && !site.forwards && call.this.is_some();
     let parsed = direct.then(|| {
         stage.call(CallKind::Host);
+        let (program, _) = set.function(source);
         frame.host_call(stage, set, source, call.callee, &site, &passed.listed)
             .or_else(|| stage.math_result(frame, call.callee, &site, &passed.listed, program))
             .or_else(|| stage.input_slice(frame.at, call.callee, call.this?, &passed.listed))

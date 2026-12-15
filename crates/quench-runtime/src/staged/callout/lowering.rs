@@ -14,7 +14,7 @@ pub struct HostStep {
 }
 
 /// The host-step family of a row, with the payload each query reads. Every variant of `Operation` is
-/// classified by `Operation::lowering`; the rows it leaves inert are named once, in `inert_rows!`.
+/// classified by `Operation::host_row`.
 enum HostRow {
     /// A row no host step names.
     Inert,
@@ -30,35 +30,6 @@ enum HostRow {
     Binary(GeneralBinary, Option<Register>),
     /// A row that defines one register from its keys (a property key, a for-in step, an enumerated read, a `delete`).
     Keyed(Register),
-}
-
-/// Every `Operation` variant that no host step names: the rows `Operation::lowering` classifies as `Inert`.
-macro_rules! inert_rows {
-    () => {
-        Operation::Move { .. } | Operation::LoadConst { .. } | Operation::LoadLocalPlain { .. } |
-        Operation::StoreLocalPlain { .. } | Operation::LoadLocalChecked { .. } | Operation::StoreLocalChecked { .. } |
-        Operation::InitializeLocal { .. } | Operation::Jump { .. } | Operation::CountedLoop { .. } | Operation::JumpIf { .. } | Operation::LoadThis { .. } |
-        Operation::LoadCallee { .. } | Operation::Number { .. } | Operation::RequireObjectCoercible { .. } |
-        Operation::RequireIteratorResult { .. } | Operation::LogicalNot { .. } | Operation::TypeofIndex { .. } |
-        Operation::TypeofTest { .. } | Operation::TypeofString { .. } | Operation::IndexWrite { .. } |
-        Operation::AddSite { .. } | Operation::NamingSite { .. } | Operation::InstanceOf { .. } |
-        Operation::DirectArray { .. } | Operation::ArrayLength { .. } | Operation::TypedLength { .. } |
-        Operation::ArrayAppend { .. } | Operation::Allocate { .. } | Operation::SuperConstArrayObject2 { .. } |
-        Operation::DefineElement { .. } | Operation::Safepoint { .. } | Operation::GuardIdentity { .. } |
-        Operation::GuardRealm { .. } | Operation::GuardDeclared { .. } | Operation::GuardPrototype { .. } |
-        Operation::GuardShape { .. } | Operation::GuardStores { .. } | Operation::BackEdge { .. } |
-        Operation::IndexSetHelper { .. } | Operation::LoadName { .. } | Operation::Void { .. } | Operation::Unary { .. } |
-        Operation::SetFunctionName { .. } | Operation::FieldStoreMiss { .. } | Operation::IteratorCleanupPush { .. } |
-        Operation::IteratorCleanupPop { .. } | Operation::StringCaseIndex { .. } | Operation::Suspend { .. } |
-        Operation::Nop { .. } | Operation::GetField { .. } | Operation::SetField { .. } | Operation::StoreField { .. } |
-        Operation::FieldGetHost { .. } | Operation::FieldAdd { .. } | Operation::IndexGetHost { .. } |
-        Operation::Call { .. } | Operation::Return { .. } | Operation::Throw { .. } | Operation::ElementRead { .. } |
-        Operation::ElementReadOperand { .. } | Operation::IncDecLocal { .. } | Operation::ElementWrite { .. } |
-        Operation::LoadCapture { .. } | Operation::StoreCapture { .. } | Operation::WasmFloat { .. } |
-        Operation::WasmInt { .. } | Operation::WasmJump { .. } | Operation::BranchTable { .. } | Operation::WasmState { .. } |
-        Operation::WasmAccess { .. } | Operation::WasmVector { .. } | Operation::Prologue { .. } |
-        Operation::BodyEntry { .. }
-    };
 }
 
 impl<W, P> Operation<W, P> {
@@ -147,12 +118,11 @@ impl<W, P> Operation<W, P> {
             Self::CompareJump { comparison, left, right, .. } if left.register_index().is_some() && right.register_index().is_some() => {
                 comparison.operator().map_or(HostRow::Inert, |operator| HostRow::Binary(GeneralBinary { operator, left, right }, None))
             }
-            Self::CompareJump { .. } => HostRow::Inert,
             Self::PropertyKey { destination, .. }
             | Self::ForInNext { destination, .. }
             | Self::EnumeratedGet { destination, .. }
             | Self::Delete { destination, .. } => HostRow::Keyed(destination),
-            inert_rows!() => HostRow::Inert,
+            _ => HostRow::Inert,
         }
     }
 }

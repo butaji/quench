@@ -52,13 +52,7 @@ impl FunctionCompiler<'_, '_> {
         let flags = self.owner.constant(Constant::String(flags.into()));
         let site = self.owner.regexp_literal_site(pattern, flags, receiver);
         let destination = self.reg();
-        self.emit(
-            Op::CreateRegExpLiteral,
-            destination,
-            crate::bytecode::encode_optional_register(callee),
-            Register::from_raw(0),
-            site,
-        );
+        self.emit_create_reg_exp_literal(destination, callee, site);
         destination
     }
 }

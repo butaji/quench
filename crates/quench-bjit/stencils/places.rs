@@ -8,8 +8,8 @@
 //! result's (an int32 into a pinned double, a Number into a tagged word or a pinned int32).
 //! Only representation is decided here; what an operation computes never is.
 
+use crate::bytecode::{Operand, Register};
 use crate::stage::bound_stage;
-use crate::bytecode::{Atom, Operand, Register};
 use crate::codes::*;
 use crate::layout::{CONTEXT_THIS, JS_STEP_LOCAL_COUNT, JS_STEP_NATIVE_LOCALS};
 pub(crate) use crate::places_proof::index_of;
@@ -421,7 +421,7 @@ impl<V: View> crate::staged::PropertyFrame<Concrete> for Places<V> {
         &mut self,
         stage: &mut Concrete,
         object: u64,
-        _atom: Atom,
+        _atom: crate::bytecode::Atom,
         _site: u16,
         miss: (),
     ) -> Option<u64> {
@@ -433,7 +433,7 @@ impl<V: View> crate::staged::PropertyFrame<Concrete> for Places<V> {
         &mut self,
         stage: &mut Concrete,
         object: u64,
-        _atom: Atom,
+        _atom: crate::bytecode::Atom,
         _site: u16,
         value: u64,
         miss: (),

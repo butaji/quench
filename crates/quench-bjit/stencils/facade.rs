@@ -31,11 +31,9 @@ impl Value {
 }
 
 
-// The edge's value-type vocabulary is the linked `quench_edge` rlib (`build/deps.rs`), the same crate the runtime's
-// `quench_edge` names: no copy of its files is mounted here. `binding.rs` stays the runtime's, mounted beside it.
+// Use the same linked edge as quench-facts. Each shard sees the same ids and proofs.
 #[path = "../../quench-runtime/src/typed_ir/binding.rs"]
 mod binding;
-pub(crate) use crate::layout::value_encoding as encoding;
 pub(crate) use quench_edge::types::ValueType;
 // The binary64 fields the runtime's Number conversions read (`float_layout.rs`), included unchanged.
 pub(crate) use quench_layout::float_layout;
@@ -44,10 +42,8 @@ pub(crate) use quench_layout::float_layout;
 /// `Rep` the interpreter and the u-jit use, so a row folds the same facts.
 pub(crate) mod typed_ir {
     pub(crate) use super::binding::{BindingTime, Division};
-    pub(crate) use quench_edge::types::{
-        ANY_LANGUAGES, IntRange, Languages, Rep, Type, TypeKind, ValueType, language_bit,
-    };
-    pub(crate) use quench_edge::{Lattice, ShapeId};
+    pub(crate) use quench_edge::{ShapeId, Lattice};
+    pub(crate) use quench_edge::types::{IntRange, Rep, Type, TypeKind, language_bit};
 }
 
 /// The runtime's Number conversions (ToInt32 and its kin), which a row folds into a constant operand.
@@ -56,8 +52,7 @@ pub(crate) mod typed_ir {
 mod number_conversion;
 
 pub(crate) mod value {
-    pub(crate) use super::Value;
-    pub(crate) use crate::layout::value_encoding::Kind;
+    pub(crate) use quench_edge::Kind;
     pub(crate) use super::number_conversion::{
         EXACT_I64_TRUNCATION_LIMIT, exact_uint32, number_to_u32,
     };
@@ -116,17 +111,17 @@ pub(crate) mod heap {
         #[inline(always)]
         pub(crate) fn word(id: quench_edge::LayoutId) -> u64 {
             // SAFETY: an interned id's entry, written before the id existed.
-            unsafe { *(crate::layout::LAYOUT_TABLE_BASE as *const u64).add(id.index()) }
+            unsafe { *(crate::layout::LAYOUT_TABLE_BASE as *const u64).add(id.raw() as usize) }
         }
         /// `heap::layouts::auxiliary`: the low half of layout `id`'s header word, 0 past the table.
         #[inline(always)]
         pub(crate) fn auxiliary(id: quench_edge::LayoutId) -> u32 {
-            if id.index() >= LAYOUT_CAPACITY {
+            if id.raw() as usize >= LAYOUT_CAPACITY {
                 return 0;
             }
             // SAFETY: the runtime maps the table before any stencil runs; an entry below the
             // capacity is readable (zero until interned).
-            unsafe { *(crate::layout::LAYOUT_TABLE_BASE as *const u64).add(id.index()) as u32 }
+            unsafe { *(crate::layout::LAYOUT_TABLE_BASE as *const u64).add(id.raw() as usize) as u32 }
         }
     }
 }

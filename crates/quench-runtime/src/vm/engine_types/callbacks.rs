@@ -295,10 +295,6 @@ impl JsEntryFacts {
     }
 }
 
-/// The bits an `OperandKinds` byte holds: every class of a `SiteFact::Operands` fact that fits it. Form 8 (a constant
-/// on the left) names bit 8, which no byte holds (`of_specialization`).
-const KIND_BITS: u16 = u8::MAX as u16;
-
 impl OperandKinds {
     /// A site that never declined its int32 handler.
     pub const NONE: Self = Self(0);
@@ -311,10 +307,15 @@ impl OperandKinds {
     /// `None` where the fact names a class past the byte (a constant on the left, bit 8): the byte cannot hold it, so the caller takes
     /// its generic variant rather than a narrowed set.
     pub fn of_specialization(specialization: &Specialization) -> Option<Self> {
-        match specialization.fact() {
-            SiteFact::Operands(bits) if bits & !KIND_BITS == 0 => Some(Self(bits as u8)),
-            SiteFact::Operands(_) => None,
-            _ => Some(Self::NONE),
+        Self::from_fact(specialization.fact())
+    }
+
+    fn from_fact(fact: SiteFact) -> Option<Self> {
+        match fact {
+            SiteFact::Operands(bits) => u8::try_from(bits).ok().map(Self),
+            SiteFact::Shape(_) | SiteFact::Target(_) | SiteFact::Range { .. } | SiteFact::Form(_) | SiteFact::IntKinds(_) | SiteFact::Args(_) | SiteFact::Decoded => {
+                Some(Self::NONE)
+            }
         }
     }
 }
@@ -463,5 +464,19 @@ pub unsafe extern "C" fn scalar_entry_stub(_: *mut CallContext) -> BodyReturn {
     BodyReturn {
         status: LANE_BODY_NOT_ENTERED,
         value: 0,
+    }
+}
+
+#[cfg(test)]
+mod operand_tests {
+    use super::*;
+
+    #[test]
+    fn feedback_never_drops_a_class_bit() {
+        for bits in 0..=u16::MAX {
+            let decoded = OperandKinds::from_fact(SiteFact::Operands(bits));
+            assert_eq!(decoded.map(|kinds| u16::from(kinds.0)), (bits <= u16::from(u8::MAX)).then_some(bits));
+        }
+        assert_eq!(OperandKinds::from_fact(SiteFact::Decoded), Some(OperandKinds::NONE));
     }
 }

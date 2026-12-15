@@ -265,7 +265,12 @@ mod tests {
 
     /// Register 0 lives in scratch home 2 and register 2 in home 0: a leave moves the frame's homes into its registers.
     fn leave_map() -> FrameMap {
-        FrameMap { live: Box::new([(0, Home::Scratch(2)), (2, Home::Scratch(0))]) }
+        FrameMap {
+            live: Box::new([
+                (Register::from_raw(0), Home::Scratch(2)),
+                (Register::from_raw(2), Home::Scratch(0)),
+            ]),
+        }
     }
 
     #[test]

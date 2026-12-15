@@ -4,14 +4,16 @@
 //! whose operation the family `stencil_rows/environment.rs` builds. The lexical rows run the same
 //! names over `Planned` with the binding's address (`lexical_frame`).
 
+use crate::stage::bound_stage;
 use crate::codes::{
     CALLEE_CAPTURE_ROW, CAPTURE_ROW, CAPTURE_SET_ROW, ENV_ROW, ENV_SET_ROW, GLOBAL_READ_ROW,
     GLOBAL_STORE_ROW, LEXICAL_READ_ROW, LEXICAL_WRITE_ROW,
 };
 use crate::layout::{JS_STEP_PROPERTY_BUFFER, PROPERTY_BUFFER_BASE};
-use crate::places::{DEST, LEFT, Places, deliver, settle, tagged_place};
+use crate::places::deliver;
+use crate::places::{DEST, LEFT, Places, settle, tagged_place};
 use crate::places_property::lexical_frame;
-use crate::stage::{StencilStage, bound_stage};
+use crate::stage::StencilStage;
 use crate::staged::stencil_rows::{
     global_write_row, name_read_row, step_capture_read_of, step_capture_store_of, step_env_read_of,
     step_env_store_of,

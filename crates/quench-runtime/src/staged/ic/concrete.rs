@@ -1,10 +1,8 @@
 //! The inline-cache reads through `Concrete` (the interpreter's `GetField` and call-site hits, and the
 //! heap's stores): the entry points the VM and the heap call, each the proved read a stencil runs too.
 
-use quench_edge::LayoutId;
 use quench_edge::ShapeId;
 
-use super::super::ic_read::SlotReceiver;
 use super::super::object::proved_own_layout;
 use super::super::{Concrete, Shaped, entry};
 use super::*;
@@ -89,7 +87,7 @@ fn hinted_slot_word<S: ArenaStage>(
     stage: &mut S,
     record: S::Word,
     word: S::Word,
-    hint: LayoutId,
+    hint: u32,
     slot: u16,
     form: u32,
     miss: S::Miss,
@@ -108,14 +106,9 @@ fn hinted_slot_word<S: ArenaStage>(
     } else {
         form
     };
-    let receiver = SlotReceiver {
-        shaped,
-        inline: at.inline,
-        formed: Some(bits),
-    };
     let layout = slot_layout(
         stage,
-        receiver,
+        at.formed_receiver(shaped, bits),
         form_of_bits(bits),
         usize::from(slot) + 1,
         miss,
@@ -138,7 +131,7 @@ fn hinted_slot_word<S: ArenaStage>(
 pub unsafe fn concrete_hinted_own_field_hit<const FORM: u32>(
     object: &crate::heap::Object,
     heap: &crate::heap::Heap,
-    hint: LayoutId,
+    hint: u32,
     slot: u16,
 ) -> Option<crate::Value> {
     let mut stage = Concrete::reading(heap);

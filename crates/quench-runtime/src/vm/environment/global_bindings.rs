@@ -317,7 +317,7 @@ impl Vm {
             self.realm.globals,
         )? {
             return if S::STRICT {
-                Err(self.type_error(p, "cannot assign to read-only global binding".into()))
+                Err(self.expected_error(p, Expected::CannotAssignToReadOnlyGlobalBinding))
             } else {
                 Ok(true)
             };

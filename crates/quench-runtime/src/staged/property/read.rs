@@ -2,9 +2,6 @@
 //! the prototype and arm reads, the nested links, the frame's callouts; and `get_field`, which
 //! reads a `GetField` site through its base and its plan.
 
-use quench_edge::LayoutId;
-use quench_edge::ShapeId;
-
 use super::super::ic::{self, IcOp, Reached};
 use super::super::object::{Form, object_record_at};
 use super::super::{CallKind, Shaped, entry, value};
@@ -17,6 +14,7 @@ use super::{
 use crate::bytecode::{FieldBase, FieldLookup};
 use crate::staged::ArenaStage;
 use crate::typed_ir::Rep;
+use quench_edge::ShapeId;
 
 /// The record of the direct object `object`; anything else leaves at `miss`.
 #[inline(always)]
@@ -250,6 +248,7 @@ pub(crate) fn ops_read<S: ArenaStage, F: PropertyFrame<S>>(
 ) -> Option<S::Word> {
     stage.heap_read();
     let at = frame.receiver_record(stage, owner, object, readable, miss)?;
+    stage.heap_read();
     run_owned(stage, frame, (owner, !readable), ops, at, miss)
 }
 
@@ -260,7 +259,7 @@ fn own_read<S: ArenaStage, F: PropertyFrame<S>>(
     frame: &mut F,
     (owner, readable): (Owner, bool),
     object: S::Word,
-    (layout, slot, form): (LayoutId, u16, Option<u32>),
+    (layout, slot, form): (u32, u16, Option<u32>),
     miss: S::Miss,
 ) -> Option<S::Word> {
     stage.heap_read();
@@ -510,7 +509,7 @@ fn direct_arms_share_the_shape_load_with_the_slot_form() {
         rep: Rep::Tagged,
     }];
     let plans = [Arm {
-        shapes: &[quench_rows::ShapeId::from_raw(1), quench_rows::ShapeId::from_raw(2)],
+        shapes: &[quench_edge::ShapeId::from_raw(1), quench_edge::ShapeId::from_raw(2)],
         ops: &ops,
         holds: None,
     }];

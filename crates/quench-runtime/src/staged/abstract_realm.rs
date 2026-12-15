@@ -5,7 +5,6 @@
 //! own.
 
 use crate::bytecode::Atom;
-use quench_edge::Lattice;
 use super::abstract_frame::{Slot, constant_word};
 use super::abstract_objects::{Position, undefined};
 use super::abstract_stage::{Abstract, Site};
@@ -14,7 +13,7 @@ use super::abstract_errors::error_native;
 use super::error_class::ErrorClass;
 use super::{Allocation, Constant};
 use crate::heap::{Native, TYPED_ARRAYS, TypedArrayKind};
-use crate::typed_ir::Type;
+use crate::typed_ir::{Lattice, Type};
 use crate::vm::native_rows::{
     GLOBAL_HOLDERS, Global, Holder, MATH_CONSTANTS, Made, holder_native, object_prototype_has,
 };
@@ -31,32 +30,35 @@ pub(super) enum Parent {
 }
 
 pub(super) fn parent_of(allocation: Allocation, position: Position) -> Parent {
-    match (allocation, position) {
-        (_, Position::View(..) | Position::Backing(_)) => Parent::Opaque,
-        (_, Position::Intrinsic(Holder::ObjectPrototype)) => Parent::End,
-        (_, Position::Intrinsic(Holder::Uint8ArrayConstructor | Holder::Uint8ArrayPrototype)) => {
-            Parent::Opaque
-        }
-        (_, Position::Intrinsic(holder)) if function_holder(holder) => {
-            Parent::Realm(Holder::FunctionPrototype)
-        }
-        (_, Position::Intrinsic(_) | Position::Construction(..) | Position::Prototype(_)) => {
+    match position {
+        Position::Intrinsic(Holder::ObjectPrototype) => Parent::End,
+        // The view and backing prototypes are outside the ordinary object chain.
+        Position::View(..) | Position::Backing(_) => Parent::Opaque,
+        Position::Intrinsic(Holder::Uint8ArrayConstructor | Holder::Uint8ArrayPrototype) => Parent::Opaque,
+        Position::Intrinsic(holder) if function_holder(holder) => Parent::Realm(Holder::FunctionPrototype),
+        Position::Intrinsic(_) | Position::Construction(..) | Position::Prototype(_) => {
             Parent::Realm(Holder::ObjectPrototype)
         }
         // The intervening %TypedArray% constructor owns inherited methods.
-        (_, Position::Native(native)) if native.is_typed_array_kind_constructor() => Parent::Opaque,
-        (_, Position::Native(_)) | (Allocation::Closure { .. }, _) => {
-            Parent::Realm(Holder::FunctionPrototype)
-        }
-        (
-            Allocation::Empty | Allocation::ObjectPair { .. } | Allocation::ObjectLiteral { .. },
-            _,
-        ) => Parent::Realm(Holder::ObjectPrototype),
-        (
-            Allocation::Array { .. } | Allocation::ArrayOf { .. } | Allocation::ConstArray { .. },
-            _,
-        ) => Parent::Realm(Holder::ArrayPrototype),
-        _ => Parent::Opaque,
+        Position::Native(native) if native.is_typed_array_kind_constructor() => Parent::Opaque,
+        Position::Native(_) => Parent::Realm(Holder::FunctionPrototype),
+        Position::Allocation { .. }
+        | Position::Chunk { .. }
+        | Position::Arguments { .. }
+        | Position::Installed { .. }
+        | Position::Rest { .. }
+        | Position::Host { .. } => match allocation {
+            Allocation::Closure { .. } => Parent::Realm(Holder::FunctionPrototype),
+            Allocation::Empty | Allocation::ObjectPair { .. } | Allocation::ObjectLiteral { .. } => {
+                Parent::Realm(Holder::ObjectPrototype)
+            }
+            Allocation::Array { .. } | Allocation::ArrayOf { .. } | Allocation::ConstArray { .. } => {
+                Parent::Realm(Holder::ArrayPrototype)
+            }
+            Allocation::RegExp { .. }
+            | Allocation::Template { .. }
+            | Allocation::Concat { .. } => Parent::Opaque,
+        },
     }
 }
 
@@ -65,9 +67,8 @@ fn function_site(allocation: Allocation, position: Position) -> bool {
     match position {
         Position::Native(_) => true,
         Position::Intrinsic(holder) => function_holder(holder),
-        Position::View { .. } |
-        Position::Backing(_) |
         Position::Allocation { .. } |
+        Position::View(..) | Position::Backing(_) |
         Position::Construction { .. } |
         Position::Chunk { .. } |
         Position::Prototype { .. } |
@@ -175,9 +176,8 @@ impl Abstract {
             }
             Position::Native(native) => TypedArrayKind::of_constructor(native)?,
             Position::Intrinsic(holder) => return self.holder_own(holder, (prototype, name)),
-            Position::View { .. } |
-            Position::Backing(_) |
             Position::Allocation { .. } |
+            Position::View(..) | Position::Backing(_) |
             Position::Construction { .. } |
             Position::Chunk { .. } |
             Position::Prototype { .. } |
@@ -192,9 +192,8 @@ impl Abstract {
         }
         match position {
             Position::Intrinsic(holder) => self.holder_own(holder, (prototype, name)),
-            Position::View { .. } |
-            Position::Backing(_) |
             Position::Allocation { .. } |
+            Position::View(..) | Position::Backing(_) |
             Position::Construction { .. } |
             Position::Chunk { .. } |
             Position::Prototype { .. } |
@@ -396,9 +395,8 @@ impl Abstract {
             .iter()
             .filter_map(|&site| match self.sites[site as usize].0 {
                 Position::Native(native) => Some(native),
-                Position::View { .. } |
-                Position::Backing(_) |
                 Position::Allocation { .. } |
+                Position::View(..) | Position::Backing(_) |
                 Position::Construction { .. } |
                 Position::Chunk { .. } |
                 Position::Prototype { .. } |
@@ -425,9 +423,8 @@ impl Abstract {
                         None |
                         Some(Global::Namespace { .. }) => None,
                     },
-                    Position::View { .. } |
-                    Position::Backing(_) |
                     Position::Allocation { .. } |
+                    Position::View(..) | Position::Backing(_) |
                     Position::Construction { .. } |
                     Position::Chunk { .. } |
                     Position::Prototype { .. } |

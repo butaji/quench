@@ -19,7 +19,7 @@ use super::property::Owner;
 use super::typed_elements::{
     TypedView, typed_read, typed_read_value, typed_write, typed_write_int,
 };
-use super::op_kind::{split_admitted, kind_types::{ElementRead_, ElementReadOperand_, ElementWrite_, ElementReadFields, ElementReadOperandFields, ElementWriteFields}};
+use super::op_kind::{admitted, route, kind_types::{ElementRead_, ElementReadOperand_, ElementWrite_, ElementReadFields, ElementReadOperandFields, ElementWriteFields}};
 use super::{Concrete, ElementFrame, NumericStage, Operation, ArenaStage, Stage, Step};
 #[cfg(not(stencil_build))]
 use crate::bytecode::{Op, WideInstruction};
@@ -33,12 +33,6 @@ use host_steps::read_host;
 #[path = "element_rows/write_steps.rs"]
 mod write_steps;
 use write_steps::write;
-#[cfg(not(stencil_build))]
-mod rows;
-#[cfg(not(stencil_build))]
-use rows::non_element_ops;
-#[cfg(not(stencil_build))]
-pub use write_steps::write_typed;
 
 /// An array's elements as an access reads them, once proved: a dense array's backing or a
 /// typed array's elements, whose kind the proof carries.
@@ -78,7 +72,7 @@ impl<W, P> Operation<W, P> {
                 key: instruction.register_c(),
                 strict: instruction.boolean_flag()?,
             },
-            non_element_ops!() => return None,
+            _ => return None,
         })
     }
 }
@@ -207,7 +201,7 @@ fn read<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
     if let Some(atom) = frame.named_key(key) {
         let miss = frame.miss();
         let base = crate::bytecode::FieldBase::register(base);
-        return super::property::get_field(stage, frame, base, named_lookup(base, atom), miss);
+        return super::property::get_field(stage, frame, base, named_lookup(base, Atom::from_raw(atom)), miss);
     }
     #[cfg(not(stencil_build))]
     if let Some(word) = frame.planned_element(stage, base, key) {
@@ -236,7 +230,7 @@ fn read<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
 /// `ElementRead`: the present element, else the VM's indexed read where the frame takes it
 /// (`ElementFrame::element_load`).
 #[inline(always)]
-fn read_step<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
+pub(super) fn read_step<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     fields: ElementReadFields,
@@ -264,7 +258,7 @@ fn load_operand_step<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
 /// it (`ElementFrame::element_store`).
 #[cfg_attr(not(stencil_build), inline)]
 #[cfg_attr(stencil_build, inline(always))]
-fn write_step<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
+pub(super) fn write_step<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     fields: ElementWriteFields,
@@ -353,15 +347,9 @@ pub(super) fn step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: ElementF
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
-    let operation = match split_admitted::<KIND, ElementRead_, _, _>(operation) {
-        Ok(fields) => return read_step(stage, frame, fields),
-        Err(operation) => operation,
-    };
-    let operation = match split_admitted::<KIND, ElementReadOperand_, _, _>(operation) {
-        Ok(fields) => return load_operand_step(stage, frame, fields),
-        Err(operation) => operation,
-    };
-    if let Ok(fields) = split_admitted::<KIND, ElementWrite_, _, _>(operation) {
+    route!(KIND, operation, ElementRead_, fields => read_step(stage, frame, fields));
+    route!(KIND, operation, ElementReadOperand_, fields => load_operand_step(stage, frame, fields));
+    if let Some(fields) = admitted::<KIND, ElementWrite_, _, _>(operation) {
         return write_step(stage, frame, fields);
     }
     Step::Unresolved

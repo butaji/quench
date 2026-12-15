@@ -132,7 +132,6 @@ pub(crate) const REGISTER_MOVE: Op = the_op(Traits::REGISTER_COPY);
 pub(crate) const JUMP_IF_FALSE: Op = the_op(Traits::JUMPS_ON_FALSE);
 pub(crate) const CALL_INVOKE: Op = the_op(Traits::CALL_INVOKE);
 pub(crate) const SLOPPY_ELEMENT_STORE: Op = the_op(Traits::ELEMENT_STORE);
-pub(crate) const OBJECT_FIELD_STORE: Op = the_op(Traits::OBJECT_FIELD_STORE);
 pub(crate) const RETURN_OP: Op = the_op(Traits::RETURN_VALUE);
 
 pub(crate) use op_table;

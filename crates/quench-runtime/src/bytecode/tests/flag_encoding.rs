@@ -53,3 +53,28 @@ fn array_flags_are_independent_of_each_other_and_length() {
         }
     }
 }
+
+#[test]
+fn optional_fields_preserve_zero_absence_and_the_full_register_domain() {
+    let mut code = Capture::default();
+    let dst = Register::from_raw(7);
+    for encoded in 0..=crate::bytecode::REGISTER_MASK + 1 {
+        let source = encoded.checked_sub(1).map(Register::from_raw);
+        code.emit_store_local(dst, source, true, 71);
+        assert_eq!(code.0, Some((Op::StoreLocal, [7, encoded, 1], 71)));
+        code.emit_append_array(dst, source, false, 2);
+        assert_eq!(code.0, Some((Op::AppendArray, [7, encoded, 0], 2)));
+        code.emit_create_reg_exp_literal(dst, source, 42);
+        assert_eq!(code.0, Some((Op::CreateRegExpLiteral, [7, encoded, 0], 42)));
+    }
+}
+
+#[test]
+fn iterator_calls_and_close_scopes_encode_distinct_windows() {
+    let mut code = Capture::default();
+    let [error, base] = [5, 11].map(Register::from_raw);
+    code.emit_iterator_call(base, 9);
+    assert_eq!(code.0, Some((Op::IteratorCall, [11, 9, 0], 0)));
+    code.emit_close_scope(error, base, 9);
+    assert_eq!(code.0, Some((Op::CloseScope, [5, 11, 9], 0)));
+}

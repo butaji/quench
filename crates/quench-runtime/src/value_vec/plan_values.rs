@@ -1,6 +1,5 @@
 use quench_edge::{Proven, SlotClass, class_of};
 use super::*;
-use quench_rows::Lattice;
 use super::shape_tracking::referent_at;
 use quench_edge::ShapeId;
 
@@ -27,7 +26,7 @@ impl ValueArena {
             let referent = referent_at(referents, slot);
             let class = class_of(value.to_bits());
             if !self.owner_admits(owner, &class, referent) {
-                self.widen_owner_type(owner, SlotType::from_class(*class.fact()), referent);
+                self.widen_owner_type(owner, *class.fact(), referent);
             }
         }
     }
@@ -93,7 +92,7 @@ impl ValueArena {
                 *self.owner_referents.get_unchecked(owner.index()),
             )
         };
-        held.edge_class().contains(*class.fact()) && held_referent.join(referent) == held_referent
+        SlotObservation::new(held, held_referent).admits(|| *class.fact(), || referent)
     }
 
     #[inline(never)]
@@ -123,7 +122,7 @@ impl ValueArena {
                 .chain_owners
                 .get_unchecked(*self.shape_chains.get_unchecked(shape.index()) as usize + slot)
         };
-        self.join_owner_type(owner, || SlotType::of(value), referent)
+        self.join_owner_type(owner, || SlotType::from(value), referent)
     }
 
     /// Whether a store of `value` at `slot` of the live exact `shape` (`note_exact_slot_word`)
@@ -150,18 +149,5 @@ impl ValueArena {
                 .get_unchecked(*self.shape_chains.get_unchecked(shape.index()) as usize + slot)
         };
         self.owner_admits(owner, &class_of(value.to_bits()), referent)
-    }
-
-    /// Joins `value`'s class and `referent` into the representation `owner` names (`slot_owner`,
-    /// valid while the shapes are); whether it widened.
-    #[inline(always)]
-    pub(crate) fn join_slot_owner(
-        &mut self,
-        owner: ShapeId,
-        class: &Proven<SlotClass>,
-        referent: Referent,
-    ) -> bool {
-        self.tracking
-            && self.join_owner_type(owner, || SlotType::from_class(*class.fact()), referent)
     }
 }

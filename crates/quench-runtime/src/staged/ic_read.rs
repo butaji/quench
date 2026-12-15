@@ -2,7 +2,6 @@
 //! prototype answers take, the layout guards and their slot reads, and the decoding of a layout id. Each is generic over
 //! `Stage`, so the interpreter (`Concrete`) and the native tiers (`Emit`, the stencils) run the one definition.
 
-use quench_edge::LayoutId;
 use quench_edge::ShapeId;
 
 use super::Shaped;
@@ -16,6 +15,35 @@ use super::{ArenaStage, Stage};
 use crate::heap::NATIVE_OBJECT_LAYOUT as OBJECT;
 use crate::typed_ir::Rep;
 
+/// Slot addressing requires a proved receiver. A prototype step drops this
+/// evidence, and the next guard must establish it for the new record.
+#[derive(Clone, Copy)]
+pub(super) struct SlotReceiver<W, C> {
+    pub(super) shaped: Shaped<W>,
+    inline: Option<C>,
+    formed: Option<u32>,
+}
+
+impl<W: Copy, C: Copy> Reached<W, C> {
+    #[inline(always)]
+    pub(super) fn slot_receiver(&self) -> Option<SlotReceiver<W, C>> {
+        Some(SlotReceiver {
+            shaped: self.shaped?,
+            inline: self.inline,
+            formed: self.formed,
+        })
+    }
+
+    #[inline(always)]
+    pub(super) fn formed_receiver(&self, shaped: Shaped<W>, bits: u32) -> SlotReceiver<W, C> {
+        SlotReceiver {
+            shaped,
+            inline: self.inline,
+            formed: Some(bits),
+        }
+    }
+}
+
 /// The value the hint `(guard, value)` records for the object part at `record`: `None` (leaving
 /// at `miss`) where the record's layout (`Object::guard_word`: the interned pair of its whole
 /// auxiliary word, the exact shape with its storage form, and its prototype link and flags)
@@ -28,17 +56,8 @@ pub(crate) fn holder_read<S: Stage>(
     value: u64,
     miss: S::Miss,
 ) -> Option<S::Word> {
-    let words = stage.load_u32(
-        Region::ShapeWord.mutable(),
-        at.record,
-        crate::heap::NATIVE_OBJECT_LAYOUT.layout_offset as i32,
-    );
-    let guard = stage.site(guard);
-    let same = stage.eq_imm(words, guard);
-    stage.guard(same, miss)?;
-    let zero = stage.constant(0);
-    let value = stage.site(value);
-    Some(stage.add_imm(zero, value))
+    guard_layout_word(stage, at, guard, miss)?;
+    Some(site_word(stage, value))
 }
 
 /// The own field the getter hint `(guard, slot)` records for the object part at `record`: `None`
@@ -52,20 +71,12 @@ pub(crate) fn getter_own_read<S: ArenaStage>(
     slot: u16,
     miss: S::Miss,
 ) -> Option<S::Word> {
-    let record = at.record;
-    let words = stage.load_u32(
-        Region::ShapeWord.mutable(),
-        record,
-        crate::heap::NATIVE_OBJECT_LAYOUT.layout_offset as i32,
-    );
-    let guard = stage.site(guard);
-    let same = stage.eq_imm(words, guard);
-    stage.guard(same, miss)?;
+    let shaped = guard_layout_word(stage, at, guard, miss)?;
     load_slot(
         stage,
         SlotReceiver {
-            shaped: Shaped::of_guard(record),
-            inline: None,
+            shaped,
+            inline: at.inline,
             formed: None,
         },
         (slot, Rep::Tagged),
@@ -75,11 +86,11 @@ pub(crate) fn getter_own_read<S: ArenaStage>(
     )
 }
 
-/// The value the own-constant hint `(record, value)` records for the object part at `at`: `None`
-/// (leaving at `miss`) for any record but the hinted one. A receiver that is always one object,
-/// whose slot the code reads and nothing rewrites (an enum, a namespace, a module's exports, a
-/// configuration object), reads as its value: one compare of the record's address. Two objects of
-/// one layout (two enums with the same members) share a layout but never a record.
+/// The value the own-constant hint `(record, value)` records for the object part at `at`:
+/// `None` (leaving at `miss`) for any record but the hinted one. A receiver that is always one
+/// object, whose slot the code reads and nothing rewrites (an enum, a namespace, a module's
+/// exports, a configuration object), reads as its value: one compare of the record's address.
+/// Two objects of one layout (two enums with the same members) share a layout but never a record.
 #[inline(always)]
 pub(crate) fn own_constant_read<S: Stage>(
     stage: &mut S,
@@ -102,9 +113,8 @@ fn site_word<S: Stage>(stage: &mut S, bits: u64) -> S::Word {
     stage.add_imm(zero, bits)
 }
 
-/// The value the string hint `(value)` records for the receiver word `word`: `None` (leaving at
-/// `miss`) for any receiver but a direct string. The dependency of the hint's site (`Dep::prototype`
-/// of `String.prototype`) stands for it, not a test here.
+/// The value the string hint `value` records for the receiver word `word`: `None` (leaving at
+/// `miss`) for any receiver but a direct string.
 #[inline(always)]
 pub(crate) fn string_read<S: Stage>(
     stage: &mut S,
@@ -117,9 +127,8 @@ pub(crate) fn string_read<S: Stage>(
     Some(site_word(stage, value))
 }
 
-/// The value the number hint `(value)` records for the receiver word `word`: `None` (leaving at
-/// `miss`) for any receiver but a Number, an int32 or a binary64. The dependency of the hint's site
-/// (`Dep::prototype` of `Number.prototype`) stands for it, not a test here.
+/// The value the number hint `value` records for the receiver word `word`: `None` (leaving at
+/// `miss`) for any receiver but a Number, an int32 or a binary64.
 #[inline(always)]
 pub(crate) fn number_read<S: Stage>(
     stage: &mut S,
@@ -178,10 +187,10 @@ pub(super) fn guard_shape_formed<S: ArenaStage>(
 pub(super) fn guard_layout<S: Stage>(
     stage: &mut S,
     at: &Reached<S::Word, S::Cond>,
-    id: LayoutId,
+    id: u32,
     miss: S::Miss,
 ) -> Option<Shaped<S::Word>> {
-    guard_layout_word(stage, at, u64::from(id.raw()), miss)
+    guard_layout_word(stage, at, u64::from(id), miss)
 }
 
 /// Holder and getter guards carry the site operand at full word width.
@@ -240,14 +249,14 @@ pub(crate) fn layout_id<S: Stage>(stage: &mut S, record: S::Word) -> S::Word {
 /// specializer folds it at compile time. `id` is one a record's layout matched (an interned
 /// id, its entry readable with no bound test).
 #[inline(always)]
-pub fn layout_form(id: LayoutId) -> u32 {
-    crate::heap::layouts::word(id) as u32 & FORM_BITS
+pub fn layout_form(id: u32) -> u32 {
+    crate::heap::layouts::word(quench_edge::LayoutId::from_raw(id)) as u32 & FORM_BITS
 }
 
 /// The exact shape of layout `id` (`Object::exact_shape`), any word (`layouts::auxiliary`).
 #[inline(always)]
-pub fn layout_shape(id: LayoutId) -> ShapeId {
-    ShapeId::from_raw(crate::heap::layouts::auxiliary(id) & !UNSHAPED_BITS)
+pub fn layout_shape(id: u32) -> ShapeId {
+    ShapeId::from_raw(crate::heap::layouts::auxiliary(quench_edge::LayoutId::from_raw(id)) & !UNSHAPED_BITS)
 }
 
 /// The auxiliary bits an exact shape leaves out: the storage form, a fact of the layout that no
@@ -264,8 +273,8 @@ pub(crate) const FORM_BITS: u32 = OBJECT.inline_form | OBJECT.extras_form | OBJE
 /// the fallback reads them as `Either`. An id past the table names no layout and reads as `Arena`,
 /// which no guard of a cleared hint admits. Reads the auxiliary word, which bounds its id.
 #[inline(always)]
-pub fn form_of_layout(id: LayoutId) -> Form {
-    form_of_bits(crate::heap::layouts::auxiliary(id) & FORM_BITS)
+pub fn form_of_layout(id: u32) -> Form {
+    form_of_bits(crate::heap::layouts::auxiliary(quench_edge::LayoutId::from_raw(id)) & FORM_BITS)
 }
 
 #[inline(always)]
@@ -275,25 +284,6 @@ pub(super) fn form_of_bits(bits: u32) -> Form {
         bits if bits == OBJECT.inline_form => Form::Packed,
         _ => Form::Either,
     }
-}
-
-/// The reached record as a slot read sees it: its proven shape, and the inline storage and layout form the
-/// reach holds. A slot read exists only past a guard that proved the shape.
-#[derive(Clone, Copy)]
-pub(crate) struct SlotReceiver<W, C> {
-    pub(crate) shaped: super::Shaped<W>,
-    pub(crate) inline: Option<C>,
-    pub(crate) formed: Option<u32>,
-}
-
-/// The slot-read view of `at`, or `None` where no guard proved its shape.
-#[inline(always)]
-pub(crate) fn slot_receiver<W: Copy, C: Copy>(at: &Reached<W, C>) -> Option<SlotReceiver<W, C>> {
-    Some(SlotReceiver {
-        shaped: at.shaped?,
-        inline: at.inline,
-        formed: at.formed,
-    })
 }
 
 /// `IcOp::LoadSlot`: the value at `slot` of the reached record.

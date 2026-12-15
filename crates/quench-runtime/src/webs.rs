@@ -236,15 +236,13 @@ pub fn solve(
         return empty_reaching(count, bits, successors);
     }
     let leaf_pcs = leaf_pcs_of(count, successors);
-    let nodes = count + leaf_pcs.len();
-    let (states, reached) = {
-        let graph = Graph {
-            count,
-            leaf_pcs: &leaf_pcs,
-            successors,
-        };
-        define(&graph, transfer, seed, reseed)
+    let graph = Graph {
+        count,
+        leaf_pcs: &leaf_pcs,
+        successors,
     };
+    let (states, reached) = define(&graph, transfer, seed, reseed);
+    let nodes = graph.count();
     let mut flow = Reaching {
         rows: BitRows::new(count, bits),
         leaves: BitRows::new(leaf_pcs.len(), bits),

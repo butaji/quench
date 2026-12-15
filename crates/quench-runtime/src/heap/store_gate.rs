@@ -2,7 +2,6 @@
 use super::heap_state::HeapFlags;
 use super::{Heap, Object};
 use crate::Value;
-use quench_rows::Lattice;
 use crate::staged::StagedRecordSpace;
 use quench_edge::ShapeId;
 use quench_edge::{Proven, SlotClass};
@@ -90,14 +89,10 @@ impl Heap {
         self.properties.tracks()
             && !value.is_deleted()
             && slot < self.properties.shape_length(shape)
-            && {
-                let held = self.properties.slot_observation(shape, slot);
-                let class = held.class();
-                let referent = held.referent();
-                (class == crate::typed_ir::SlotType::Tagged
-                    || class.join(crate::typed_ir::SlotType::of(value)) == class)
-                    && referent.join(self.stored_referent_at(shape, slot, value)) == referent
-            }
+            && self.properties.slot_observation(shape, slot).admits(
+                || SlotClass::from(value),
+                || super::property_writes::direct_referent(&self.object_records, value),
+            )
     }
 
     /// Notes an object's move from shape `previous` to `next` (`ValueArena::note_shape_transition`),

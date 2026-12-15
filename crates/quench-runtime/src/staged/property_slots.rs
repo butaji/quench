@@ -2,7 +2,6 @@
 //! the one a read proves and keeps, one compare of the record's auxiliary word where the form is
 //! a plain arena run.
 
-use quench_edge::LayoutId;
 use quench_edge::ShapeId;
 
 use super::super::ic::{self, Reached};
@@ -72,15 +71,9 @@ pub(super) fn kept_slot<S: ArenaStage, F: PropertyFrame<S>>(
     {
         Some(layout) => layout,
         None => {
-            let layout = ic::slot_layout(stage, ic::slot_receiver(at)?, form, storage_len, miss)?;
-            frame.keep_layout(
-                owner,
-                (
-                    shape,
-                    at.shaped.expect("a slot read follows the guard of its shape"),
-                ),
-                layout,
-            );
+            let receiver = at.slot_receiver()?;
+            let layout = ic::slot_layout(stage, receiver, form, storage_len, miss)?;
+            frame.keep_layout(owner, (shape, receiver.shaped), layout);
             layout
         }
     };
@@ -98,11 +91,11 @@ pub(super) fn word_formed_slot<S: ArenaStage, F: PropertyFrame<S>>(
     frame: &mut F,
     (owner, direct): (Owner, bool),
     at: &Reached<S::Word, S::Cond>,
-    (id, form): (LayoutId, Option<u32>),
+    (word, form): (u32, Option<u32>),
     (slot, rep, storage_len): (u16, Rep, usize),
     miss: S::Miss,
 ) -> Option<S::Word> {
-    let shape = ic::layout_shape(id);
+    let shape = ic::layout_shape(word);
     if frame.proven_shape(stage, owner) == Some(shape)
         && let Some(layout) = frame
             .kept_layout(owner, shape)
@@ -110,22 +103,12 @@ pub(super) fn word_formed_slot<S: ArenaStage, F: PropertyFrame<S>>(
     {
         return Some(read_slot_value(stage, layout, slot, rep));
     }
-    let shaped = ic::guard_layout(stage, at, id, miss)?;
+    let shaped = ic::guard_layout(stage, at, word, miss)?;
     // A form the site fixed is the layout's own: a constant, not a read of the layout table.
-    let bits = form.unwrap_or_else(|| ic::layout_form(id));
+    let bits = form.unwrap_or_else(|| ic::layout_form(word));
     frame.prove_shape(stage, owner, (shape, shaped), direct);
-    let formed = Reached {
-        formed: Some(bits),
-        shaped: Some(shaped),
-        ..*at
-    };
-    let layout = ic::slot_layout(
-        stage,
-        ic::slot_receiver(&formed)?,
-        ic::form_of_layout(id),
-        storage_len,
-        miss,
-    )?;
+    let formed = at.formed_receiver(shaped, bits);
+    let layout = ic::slot_layout(stage, formed, ic::form_of_bits(bits), storage_len, miss)?;
     frame.keep_layout(owner, (shape, shaped), layout);
     Some(read_slot_value(stage, layout, slot, rep))
 }

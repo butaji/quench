@@ -246,9 +246,6 @@ impl ArrayObject {
 
 }
 
-impl ArrayObject {
-}
-
 impl std::ops::Deref for ArrayObject {
     type Target = Object;
     #[inline]

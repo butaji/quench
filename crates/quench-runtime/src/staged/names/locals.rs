@@ -2,8 +2,7 @@
 //! the iterator cleanup stack. Each is one definition every tier runs, answered by the frame or
 //! left to the VM's callout.
 use crate::staged::CallKind;
-use crate::staged::{AllocKind, ArenaStage};
-use super::super::callout::defining;
+use crate::staged::ArenaStage;
 use super::super::environment::environment_slot;
 use super::super::iteration::for_in_keyed_get;
 use super::*;
@@ -258,7 +257,7 @@ pub(super) fn enumerated_get<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     [state, base, key]: [Register; 3],
 ) -> Step<S::Word, F::Control> {
     stage.heap_read();
-    if let Some(epoch) = frame.for_in_valid_flags(stage) {
+    if let Some(flags) = frame.for_in_valid_flags(stage) {
         let (state_word, base_word, key_word) = (
             frame.tagged(stage, state),
             frame.tagged(stage, base),
@@ -270,7 +269,7 @@ pub(super) fn enumerated_get<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
             state_word,
             base_word,
             key_word,
-            epoch,
+            flags,
             miss,
         ) {
             return Step::Value(value);

@@ -1,3 +1,4 @@
+use crate::bytecode::{Emit as _, Operations as _};
 use super::*;
 mod closure_finder;
 pub(super) use closure_finder::for_loop_may_capture_bindings;
@@ -229,13 +230,7 @@ impl FunctionCompiler<'_, '_> {
         let next_atom = self.owner.atom("next");
         let next_cache = self.owner.cache_site();
         let next_method = self.reg();
-        self.emit(
-            Op::GetField,
-            next_method,
-            Register::from_raw(FieldBase::register(iterator).0),
-            Register::from_raw(next_cache),
-            next_atom.raw(),
-        );
+        self.get_field(next_method, iterator, next_cache, next_atom);
         let next_method_atom = self.frame_temporary("for-of-next-method");
         self.store_atom(next_method_atom, next_method);
         (iterator_atom, next_method_atom)
@@ -259,14 +254,8 @@ impl FunctionCompiler<'_, '_> {
             self.emit(Op::Await, awaited, result, Register::from_raw(0), 0);
             result = awaited;
         }
-        let pattern_only = u16::from(!await_values && Self::value_only_to_array_pattern(left));
-        self.emit(
-            Op::RequireIteratorResult,
-            Register::from_raw(pattern_only),
-            result,
-            Register::from_raw(0),
-            0,
-        );
+        let pattern_only = !await_values && Self::value_only_to_array_pattern(left);
+        self.emit_require_iterator_result(pattern_only, result);
         let done = self.load_result_field(result, "done");
         let body_edge = self.emit(
             Op::JumpFalse,
@@ -299,13 +288,7 @@ impl FunctionCompiler<'_, '_> {
         let dst = self.reg();
         let atom = self.owner.atom(name);
         let cache = self.owner.cache_site();
-        self.emit(
-            Op::GetField,
-            dst,
-            Register::from_raw(FieldBase::register(result).0),
-            Register::from_raw(cache),
-            atom.raw(),
-        );
+        self.get_field(dst, result, cache, atom);
         dst
     }
 

@@ -11,15 +11,9 @@ pub(crate) mod requicken_trait;
 #[path = "../../quench-runtime/src/staged/word_ops.rs"]
 pub(crate) mod word_ops;
 pub(crate) use stage::{
-    AllocKind, ArenaStage, CallKind, Family, LoadCell, Passed, Resolve, Stage, StagedRecordSpace,
-    StoreCell, Table, run_words_loop, word_bytes, word_offset,
+    AllocKind, ArenaStage, CallKind, Family, LoadCell, Passed, Resolve, Stage, StagedRecordSpace, StoreCell, Table,
+    run_words_loop, word_bytes, word_offset,
 };
-#[path = "../../quench-runtime/src/staged/strictness.rs"]
-pub(crate) mod strictness;
-pub(crate) use strictness::{Sloppy, Strict, Strictness};
-#[path = "../../quench-runtime/src/staged/wasm_jump.rs"]
-pub(crate) mod wasm_jump;
-pub(crate) use wasm_jump::BranchTable;
 pub(crate) type Arenas = ();
 pub(crate) type Concrete<A = Arenas> = crate::stage::StencilStage<A>;
 #[path = "../../quench-runtime/src/staged/region.rs"]
@@ -46,7 +40,6 @@ pub(crate) mod proof;
 pub(crate) use proof::{
     Float64, Int32, IntOf, Linked, NumberOf, Pinned, Shaped, Tested, Viewed,
 };
-pub(crate) use quench_edge::{FunctionId, Held};
 #[path = "../../quench-runtime/src/staged/builtins.rs"]
 pub(crate) mod builtins;
 #[path = "../../quench-runtime/src/staged/call_native.rs"]
@@ -124,15 +117,8 @@ pub(crate) use steps::{
     step, step_arith_of, step_flow_of, step_generic_of, step_keyed_of, step_local_of,
     step_names_of, step_of, step_property_of, step_value_of,
 };
-// `names.rs` names its children `routes` and `decoders` by its own directory (`names/`), which only a file
-// reached through a module directory resolves: this wrapper mounts the runtime's `staged/` directory and
-// glob-imports this root, so `names.rs` sees the staged items it names as `super::*`.
-#[path = "../../quench-runtime/src/staged"]
-mod staged_dir {
-    use super::*;
-    pub(crate) mod names;
-}
-pub(crate) use staged_dir::names;
+#[path = "../../quench-runtime/src/staged/names.rs"]
+mod names;
 pub(crate) use names::{GlobalName, LocalStep, Protocol};
 #[path = "../../quench-runtime/src/staged/callout.rs"]
 mod callout;
@@ -179,7 +165,9 @@ pub(crate) mod holder;
 #[allow(dead_code)]
 #[path = "../../quench-runtime/src/staged/sealed.rs"]
 pub(crate) mod sealed;
-pub(crate) use forms::{Arguments, CallFacts, Callee, Invocation, Receiver, RegisterList};
+pub(crate) use forms::{
+    Arguments, CallFacts, Callee, FunctionId, Invocation, Receiver, RegisterList,
+};
 // The runtime's root names its stencil layout numbers `layout_offsets`; the stencils' are `crate::layout`.
 pub(crate) use crate::layout as layout_offsets;
 #[path = "../../quench-runtime/src/staged/native_frame.rs"]
@@ -212,3 +200,10 @@ pub(crate) mod poll;
 mod edge;
 pub(crate) use edge::Edge;
 pub(crate) use quench_facts::fact_edge::{EdgeEvent, FactEdge};
+
+pub(crate) use quench_edge::Held;
+#[path = "../../quench-runtime/src/staged/strictness.rs"]
+mod strictness;
+pub(crate) use strictness::{Sloppy, Strict, Strictness};
+#[path = "../../quench-runtime/src/staged/optic.rs"]
+pub(crate) mod optic;

@@ -5,12 +5,11 @@
 //! the reads then read it, so every entry stays exact. A spread of the whole rest parameter
 //! (`f(...rest)`, a `Move` of it into the window of the `CallSpread` right after) becomes
 //! `CallRest`, which spreads the kept values where the register holds `undefined`.
+use crate::bytecode::{Atom, Register};
 use super::liveness::{self, MethodArguments, RegisterSet, register_bit};
 use crate::bitset::BitSet;
 use crate::bytecode::{
-    Atom,
-    FieldLookup, FieldSite, Function, Instr, Op, Register, Superinstruction, Traits, WideInstruction,
-    the_op,
+    FieldLookup, FieldSite, Function, Instr, Op, Superinstruction, Traits, WideInstruction, the_op,
 };
 
 const REST_INDEX_READ_OP: Op = the_op(Traits::REST_INDEX_READ);

@@ -1,4 +1,4 @@
-use super::activation::{Continuation, Resumption};
+use super::activation::{Resumption, Continuation};
 use super::promise::PromiseState;
 use super::*;
 use crate::heap::{AwaitKind, AwaitRole, AwaitState};
@@ -23,7 +23,7 @@ impl Vm {
         &self,
         frame: Box<super::Frame>,
         completion: Resumption,
-        resume_register: Option<Register>,
+        resume_register: Option<crate::bytecode::Register>,
         promise: Value,
     ) -> Continuation {
         let live = self.suspension_registers(frame.program, frame.function, frame.pc);

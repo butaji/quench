@@ -2453,8 +2453,10 @@ version = "0.1.0"
 dependencies = [
  "iced-x86",
  "object",
+ "proc-macro2",
  "quench-bjit",
- "quench-macros",
+ "quote",
+ "syn 2.0.119",
 ]
 
 [[package]]

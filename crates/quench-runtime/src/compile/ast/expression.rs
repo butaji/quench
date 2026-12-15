@@ -1,3 +1,4 @@
+use crate::bytecode::Emit as _;
 use super::destructure::AssignmentReference;
 use super::static_constants::StaticKey;
 use super::*;
@@ -260,7 +261,7 @@ impl FunctionCompiler<'_, '_> {
                 let atom = self.owner.private_name_atom(value.left.span);
                 let object = self.expression(&value.right);
                 let result = self.reg();
-                self.emit(Op::PrivateIn, result, object, Register::from_raw(0), atom.raw());
+                self.emit_private_in(result, object, atom);
                 result
             }
             Expression::UnaryExpression(value) => self.unary(value),
@@ -348,13 +349,7 @@ impl FunctionCompiler<'_, '_> {
         if value.id.is_none()
             && let Some(name) = debug_name
         {
-            self.emit(
-                Op::SetFunctionDebugName,
-                function,
-                Register::from_raw(0),
-                Register::from_raw(0),
-                name.raw(),
-            );
+            self.emit_set_function_debug_name(function, name);
         }
         function
     }
@@ -367,13 +362,7 @@ impl FunctionCompiler<'_, '_> {
     ) -> Register {
         let function = self.arrow_function_expression(value);
         if let Some(name) = debug_name {
-            self.emit(
-                Op::SetFunctionDebugName,
-                function,
-                Register::from_raw(0),
-                Register::from_raw(0),
-                name.raw(),
-            );
+            self.emit_set_function_debug_name(function, name);
         }
         function
     }

@@ -1,6 +1,6 @@
 //! The operands of named field and element rows: the lookups, objects and keys a row reads, stores or defines.
 
-use crate::bytecode::{Atom, FieldLookup, Operand, Register, WideInstruction};
+use crate::bytecode::{FieldLookup, Operand, Register, WideInstruction};
 use crate::staged::meaning::operation_variants;
 use crate::staged::protocol_classes::ClassStep;
 use crate::staged::{Operation, Protocol};
@@ -10,7 +10,7 @@ use crate::staged::{Operation, Protocol};
 pub fn read_field_lookup<W, P>(operation: Option<&Operation<W, P>>) -> Option<FieldLookup> {
     match operation {
         Some(Operation::GetField { lookup, .. }) => Some(*lookup),
-        None | Some(Operation::CountedLoop { .. } | operation_variants!()) => None,
+        None | Some(operation_variants!()) => None,
     }
 }
 
@@ -25,7 +25,7 @@ pub fn read_field_parts<W, P>(
             destination,
             ..
         }) => Some((*lookup, *destination)),
-        None | Some(Operation::CountedLoop { .. } | operation_variants!()) => None,
+        None | Some(operation_variants!()) => None,
     }
 }
 
@@ -37,7 +37,7 @@ pub fn element_read_operands<W, P>(
     match operation {
         Some(Operation::ElementRead { base, key, .. }) => Some((Operand::register(*base), *key)),
         Some(Operation::ElementReadOperand { base, key, .. }) => Some((*base, *key)),
-        None | Some(Operation::CountedLoop { .. } | operation_variants!()) => None,
+        None | Some(operation_variants!()) => None,
     }
 }
 
@@ -53,7 +53,7 @@ pub fn enumerated_read_registers<W, P>(
             key,
             ..
         }) => Some((*destination, *base, *key)),
-        None | Some(Operation::CountedLoop { .. } | operation_variants!()) => None,
+        None | Some(operation_variants!()) => None,
     }
 }
 
@@ -61,14 +61,14 @@ pub fn enumerated_read_registers<W, P>(
 #[allow(unreachable_patterns)]
 pub fn defined_field<W, P>(
     operation: Option<&Operation<W, P>>,
-) -> Option<(Register, Register, Atom)> {
+) -> Option<(Register, Register, crate::bytecode::Atom)> {
     match operation {
         Some(Operation::Protocol {
             step: Protocol::Class(ClassStep::DefineField { atom, .. }),
             operands: [Some(value), Some(object)],
             ..
         }) => Some((*object, *value, *atom)),
-        None | Some(Operation::CountedLoop { .. } | operation_variants!()) => None,
+        None | Some(operation_variants!()) => None,
     }
 }
 

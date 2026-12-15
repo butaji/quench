@@ -1,7 +1,7 @@
 use super::*;
 use quench_runtime::bytecode::OperandRef;
 use crate::compiled::Refusal;
-use quench_runtime::staged::property::StoreArm;
+use quench_edge::types::StoreAdmission;
 use quench_runtime::staged::{BinaryClass, Constant, DecodeContext, Operation};
 use quench_runtime::vm::global_facts::LexicalSlot;
 pub mod fields;

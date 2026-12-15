@@ -1,6 +1,7 @@
+use crate::bytecode::Emit;
 use super::*;
 use crate::bytecode::{
-    CALL_INVOKE, JUMP_IF_FALSE, OBJECT_FIELD_STORE, REGISTER_MOVE, SLOPPY_ELEMENT_STORE, Traits,
+    CALL_INVOKE, JUMP_IF_FALSE, REGISTER_MOVE, SLOPPY_ELEMENT_STORE, Traits,
     the_op,
 };
 
@@ -207,8 +208,8 @@ impl FunctionCompiler<'_, '_> {
         for _ in &parts {
             self.reg();
         }
-        for (offset, (operand, text)) in (0..).zip(parts.iter()) {
-            let slot = base.offset(offset);
+        for (offset, (operand, text)) in parts.iter().enumerate() {
+            let slot = base.offset(offset as u16);
             match (text, operand) {
                 (Some(constant), _) => {
                     let constant = self.owner.constant(constant.clone());
@@ -246,7 +247,7 @@ impl FunctionCompiler<'_, '_> {
     fn set_template_descriptor_field(&mut self, descriptor: Register, name: &str, value: Register) {
         let atom = self.owner.atom(name);
         let cache = self.owner.cache_site();
-        self.emit(OBJECT_FIELD_STORE, value, descriptor, Register::from_raw(cache), atom.raw());
+        Emit::emit_set_field(self, value, descriptor, cache, atom);
     }
 
     fn call_template_intrinsic(&mut self, name: &str, arguments: &[Register]) -> Register {

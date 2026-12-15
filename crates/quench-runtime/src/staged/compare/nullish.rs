@@ -204,7 +204,6 @@ fn nullish_test<S: NumericStage, F: ArithFrame<S>, const STRICT: bool>(
 /// alone: the nullish types are, and objects, Numbers and Booleans are not.
 #[inline(always)]
 fn known_equal<const STRICT: bool>(ty: Type, expected: ValueType) -> Option<bool> {
-    // Language-set tests only (`is_subtype` of a language set), so a stencil's constant type folds them.
     if ty.is_subtype(Type::language(ValueType::Null)) {
         Some(!STRICT || matches!(expected, ValueType::Null))
     } else if ty.is_subtype(Type::language(ValueType::Undefined)) {

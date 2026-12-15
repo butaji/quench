@@ -9,7 +9,7 @@ const WORD_BYTES: u32 = std::mem::size_of::<u64>() as u32;
 /// The byte offset of word `index` from a base.
 #[inline(always)]
 pub fn word_offset(index: Register) -> i32 {
-    (u32::from(index.raw()) * WORD_BYTES) as i32
+    i32::from(index) * WORD_BYTES as i32
 }
 
 /// The byte count of `index` words.

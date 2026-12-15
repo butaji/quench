@@ -3,6 +3,7 @@
 //! lays those words out in memory (`closed::Storage`) and reads only these answers. A site's fields are the named
 //! properties its stores and reads name; its elements are the one word each element of its arrays keeps, where the
 //! solve proves the array's length.
+use crate::bytecode::Atom;
 use super::abstract_flow::Solved;
 use super::abstract_frame::{Access, Effect, Slot, Snapshot};
 use super::abstract_stage::{Abstract, Site};

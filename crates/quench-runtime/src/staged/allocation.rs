@@ -5,9 +5,9 @@
 //! allocates in place, a specializer calls out to an allocator that leaves for a due
 //! collection first.
 
+use quench_facts::ids::ConstantId;
 #[cfg(not(stencil_build))]
 use crate::bytecode::{AllocationRoute, WideInstruction};
-use quench_facts::ids::ConstantId;
 use crate::bytecode::{Register, RegisterList, RegisterWindow};
 
 /// What an allocation row makes. Every operand is static: the registers it reads are named by

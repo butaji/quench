@@ -386,11 +386,11 @@ fn promoted_local_registers(
             owner.reject(Span::default(), "promoted local is outside the local table");
             continue;
         };
-        let Ok(raw) = u16::try_from(register) else {
+        let Ok(register) = u16::try_from(register) else {
             owner.reject(Span::default(), "too many promoted local registers");
             continue;
         };
-        *location = Some(Register::from_raw(raw));
+        *location = Some(Register::from_raw(register));
     }
     local_registers
 }

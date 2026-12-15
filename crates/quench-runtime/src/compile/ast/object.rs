@@ -1,3 +1,4 @@
+use crate::bytecode::Emit as _;
 use super::*;
 use rustc_hash::FxHashSet;
 use smallvec::SmallVec;
@@ -133,7 +134,7 @@ impl FunctionCompiler<'_, '_> {
                 self.expression_into(&property.value, *destination);
             }
             self.regs.next_reg = temporaries;
-            self.emit(Op::MakeObjectLiteral, dst, value_registers[0], Register::from_raw(count), site);
+            self.emit_make_object_literal(dst, value_registers[0], count, site);
             return true;
         }
         false
@@ -263,7 +264,7 @@ impl FunctionCompiler<'_, '_> {
             self.emit_function_name(item, atom);
         }
         let cache = self.owner.cache_site();
-        self.emit(Op::DefineField, item, dst, Register::from_raw(cache), atom.raw());
+        self.emit_define_field(item, dst, cache, atom);
     }
 
     /// A property keyed by an expression that is not a computed key (`property.key` is not an identifier or

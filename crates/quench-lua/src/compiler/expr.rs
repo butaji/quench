@@ -126,7 +126,7 @@ impl Compiler {
             VarStorage::Slot(slot) => {
                 self.fn_mut()
                     .code
-                    .emit_store_local(src, Register::from_raw(0), false, u32::from(slot));
+                    .emit_store_local(src, None, false, u32::from(slot));
             }
         }
     }

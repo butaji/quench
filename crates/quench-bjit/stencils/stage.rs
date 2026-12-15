@@ -14,10 +14,8 @@ use crate::layout::{
 use crate::staged::barrier::{MarkList, held_unlogged, store_unlogged};
 use crate::staged::region::{Access, Region};
 use crate::staged::machine::Machine;
-use crate::staged::{
-    AllocKind, ArenaStage, CallKind, LoadCell, Passed, Resolve, Stage, StagedRecordSpace, StoreCell, Table,
-};
-use crate::typed_ir::{ShapeId, Type};
+use crate::staged::{AllocKind, ArenaStage, CallKind, LoadCell, Resolve, StoreCell, Passed, Stage, StagedRecordSpace, Table};
+use crate::typed_ir::Type;
 use crate::words::{HOLE_FOURTH, HOLE_THIRD, LAST_HOLE, S, WORD_BYTES, WORD_BYTES_I32, hole, payload};
 
 // Statics, not functions: an operation with no stencil form reads one, so its relocation fails the
@@ -196,7 +194,7 @@ impl<A> Stage for StencilStage<A> {
         unsafe { ((base.wrapping_add(offset)) as *const u64).read() }
     }
     #[inline(always)]
-    fn shape_in_site(&mut self, shape: u64, _shapes: &[ShapeId]) -> bool {
+    fn shape_in_site(&mut self, shape: u64, _shapes: &[quench_edge::ShapeId]) -> bool {
         let _ = shape;
         unsupported!(UNSUPPORTED_shape_in) != 0
     }
@@ -315,7 +313,7 @@ impl<A> Stage for StencilStage<A> {
         watch & crate::layout::STORE_WATCH_COUNTS == 0
     }
     #[inline(always)]
-    fn shape_in(&mut self, shape: u64, _shapes: &[ShapeId]) -> bool {
+    fn shape_in(&mut self, shape: u64, _shapes: &[quench_edge::ShapeId]) -> bool {
         let _ = shape;
         unsupported!(UNSUPPORTED_shape_in) != 0
     }

@@ -2,89 +2,96 @@
 //! holds (lookup, atom and site zero), run as the row's property step.
 
 use crate::bytecode::Atom;
-use crate::staged::op_kind::KindGroup;
-use super::super::property::property_step_of;
-use super::super::{NumericFrame, NumericStage, Operation, Step};
+use crate::staged::op_kind::kind_types::{FieldGetHostFields, GetFieldFields, SetFieldFields, StoreFieldFields};
+use super::super::property;
+use super::super::{NumericFrame, NumericStage, Step};
 use crate::bytecode::{FieldBase, FieldLookup, Register};
 use crate::typed_ir::Type;
 
 /// `GetField` of `base` read into `destination` through the site's entry (lookup zero), run as its property step.
 #[inline(always)]
-pub(crate) fn step_field_read_of<KIND: KindGroup, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
+pub(crate) fn step_field_read_of<S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     base: FieldBase,
     destination: Register,
 ) -> Step<S::Word, F::Control> {
-    property_step_of::<KIND, _, _>(
+    property::get_step(
         stage,
         frame,
-        Operation::GetField {
+        GetFieldFields {
             base,
             lookup: FieldLookup::Site(0),
             destination,
         },
+        frame.miss(),
     )
 }
 
 /// `SetField` of `value` into `base` (`this` for `None`) through the site's store plan, run as its property step.
 #[inline(always)]
-pub(crate) fn step_field_set_of<KIND: KindGroup, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
+pub(crate) fn step_field_set_of<S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     value: Register,
     base: Option<Register>,
 ) -> Step<S::Word, F::Control> {
-    property_step_of::<KIND, _, _>(
+    property::set_step(
         stage,
         frame,
-        Operation::SetField {
+        SetFieldFields {
             value,
             base,
             atom: Atom::from_raw(0),
             site: 0,
             strict: false,
         },
+        frame.miss(),
     )
+    .map_or(Step::Unresolved, Step::Value)
 }
 
 /// `FieldGetHost` of `object` read through the frame's site probe, run as its property step.
 #[inline(always)]
-pub(crate) fn step_host_read_of<KIND: KindGroup, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
+pub(crate) fn step_host_read_of<S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     object: S::Word,
 ) -> Step<S::Word, F::Control> {
-    property_step_of::<KIND, _, _>(
+    property::host_get_step(
         stage,
         frame,
-        Operation::FieldGetHost {
+        FieldGetHostFields {
             object,
             atom: Atom::from_raw(0),
             site: 0,
         },
+        frame.miss(),
     )
+    .map_or(Step::Unresolved, Step::Value)
 }
 
 /// `StoreField` of the word `value` into `base` (`this` for `None`) through the site's store plan, run as its property step.
 #[inline(always)]
-pub(crate) fn step_host_store_of<KIND: KindGroup, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
+pub(crate) fn step_host_store_of<S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     base: Option<Register>,
     value: S::Word,
 ) -> Step<S::Word, F::Control> {
-    property_step_of::<KIND, _, _>(
+    property::store_step(
         stage,
         frame,
-        Operation::StoreField {
+        StoreFieldFields {
             base,
             value,
             fact: Type::ANY,
             atom: Atom::from_raw(0),
             site: 0,
         },
+        frame.miss(),
     )
+    .map_or(Step::Unresolved, Step::Value)
 }
 
 /// The record of the direct object `bits` names, which the entry proved a direct object: its id masked and
@@ -114,7 +121,7 @@ pub(crate) fn step_known_get_of<S: super::super::Stage + crate::staged::ArenaSta
     miss: S::Miss,
 ) -> Option<S::Word> {
     let record = known_record(stage, bits);
-    super::super::ic::own_field(stage, record, 0, 0, miss)
+    super::super::ic::own_field(stage, record, quench_edge::ShapeId::from_raw(0), 0, miss)
 }
 
 /// The known flat get: the arena slot of the receiver `bits` the entry proved of the exact shape in flat
@@ -156,7 +163,7 @@ pub(crate) fn step_known_store_of<const INT: bool, const FLAT: bool, S: super::s
     if FLAT {
         super::super::slot_store::proved_flat_store(stage, record, 0, (word, rep));
     } else {
-        super::super::slot_store::proved_known_store(stage, record, 0, 0, (word, rep), miss)?;
+        super::super::slot_store::proved_known_store(stage, record, quench_edge::ShapeId::from_raw(0), 0, (word, rep), miss)?;
     }
     Some(())
 }

@@ -1,5 +1,7 @@
 //! Changing the attributes of an existing own property: redescribing slots, accessor slot storage, and removal.
 
+use crate::heap::field_lens::FieldLens;
+use quench_rows::optics::Lens;
 use quench_rows::SlotIndex;
 
 use super::*;
@@ -161,6 +163,6 @@ impl Vm {
         } else {
             return;
         };
-        self.heap.property_set(object, slot.index(), value);
+        FieldLens { object, slot }.put(&mut self.heap, value);
     }
 }

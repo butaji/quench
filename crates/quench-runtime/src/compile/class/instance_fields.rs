@@ -1,8 +1,8 @@
 //! The instance elements of a class constructor: the private brands, each field's define, and the
 //! leading run of constant fields that a fresh receiver may already hold (`vm::preshaped_receiver`).
 
+use crate::bytecode::Emit;
 use super::*;
-use crate::bytecode::OBJECT_FIELD_STORE;
 
 impl FunctionCompiler<'_, '_> {
     /// The instance elements' initialization: private methods' brands, then each field's define
@@ -29,7 +29,7 @@ impl FunctionCompiler<'_, '_> {
         );
         let home = self.instance_home_register(fields, private_methods);
         for atom in private_methods {
-            self.emit(PRIVATE_NAME_MARK, Register::from_raw(0), this, home, atom.raw());
+            self.emit_mark_private_name(this, home, *atom);
         }
         self.emit_field_run(fields, this, home, fresh_receiver);
     }
@@ -217,19 +217,13 @@ impl FunctionCompiler<'_, '_> {
         );
         if private {
             let field_atom = name.unwrap();
-            self.emit(PRIVATE_FIELD_DEFINE, value, this, home, field_atom.raw());
+            self.emit_define_private_field(value, this, home, field_atom);
         } else if let Some(key) = computed_key {
             self.emit(COMPUTED_FIELD_DEFINE, value, this, key, 0);
         } else if matches!(field, ClassField::AutoAccessor { .. }) {
             let field_atom = name.unwrap();
             let cache = self.owner.cache_site();
-            self.emit(
-                OBJECT_FIELD_STORE,
-                value,
-                this,
-                Register::from_raw(cache),
-                field_atom.raw(),
-            );
+            Emit::emit_set_field(self, value, this, cache, field_atom);
         } else {
             return self.define_plain_field(name.unwrap(), value, this, constant, skip);
         }
@@ -255,13 +249,7 @@ impl FunctionCompiler<'_, '_> {
             }
             _ => self.owner.cache_site(),
         };
-        self.emit(
-            Op::DefineField,
-            value,
-            this,
-            Register::from_raw(cache),
-            field_atom.raw(),
-        );
+        self.emit_define_field(value, this, cache, field_atom);
         let Some(constant) = constant else {
             return false;
         };
@@ -295,7 +283,7 @@ impl FunctionCompiler<'_, '_> {
             return None;
         }
         let held = self.reg();
-        self.emit(Op::ConstantFieldsHeld, held, this, Register::from_raw(site), 0);
+        self.emit_constant_fields_held(held, this, site);
         let jump = self.emit(
             Op::JumpTrue,
             held,

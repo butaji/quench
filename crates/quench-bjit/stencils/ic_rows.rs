@@ -34,7 +34,6 @@
 //! per-row record of field offsets for this, which the stitcher keeps beside the code.
 
 use quench_edge::ShapeId;
-use crate::bytecode::FieldBase;
 use crate::codes::{
     IC_GET_HOLDER_ROW, IC_GET_ROW, IC_KNOWN_GET_FLAT_ROW, IC_KNOWN_GET_ROW,
     IC_KNOWN_SET_ADMITTED_ROW, IC_KNOWN_SET_FLAT_ADMITTED_ROW, IC_KNOWN_SET_FLAT_ROW,
@@ -42,19 +41,19 @@ use crate::codes::{
     IC_KNOWN_SET_INT_ROW, IC_KNOWN_SET_ROW, IC_PROOF_ROW, IC_SET_INT_ROW, MEM,
 };
 use crate::places::{DEST, LEFT, Places, deliver, deliver_number, finish_chained, number_word, operand_object, site_object};
-use crate::places_property::{Callout, planned_frame};
+use crate::places_property::{Callout, planned_frame, planned_read};
 use crate::stage::StencilStage;
 use crate::staged::ic::{self, IcOp};
 use crate::staged::ic_flat::own_field_flat;
 use crate::staged::object::{Form, direct_object_record, object_record_at};
 use crate::staged::stencil_rows::{
-    step_field_read_of, step_field_set_of, step_known_get_flat_of, step_known_get_of,
+    step_field_set_of, step_known_get_flat_of, step_known_get_of,
     step_known_store_of, step_receiver_proof_of,
 };
 
 use crate::staged::slot_store::{proved_flat_store, proved_known_store, store_admitted};
 use crate::staged::value::direct_object_id;
-use crate::staged::{Stage, Step, op_kind};
+use crate::staged::{Stage, Step};
 use crate::typed_ir::Rep;
 use crate::words::{HOLE_A, Out, S, hole, hole64, is_int_bits, payload, word_at};
 
@@ -70,15 +69,7 @@ fn holder_read(stage: &mut StencilStage, places: Places, receiver: u64) -> (Step
         IcOp::GuardShape(ShapeId::from_raw(0)),
         IcOp::LoadPrototypeSlot(0),
     ];
-    let mut frame = planned_frame(places, ops, Callout::Plan);
-    frame.view.receiver = Some(receiver);
-    let step = step_field_read_of::<op_kind::kind_types::GetField_, _, _>(
-        stage,
-        &mut frame,
-        FieldBase::register(LEFT),
-        DEST,
-    );
-    (step, frame.s)
+    planned_read(stage, places, receiver, ops)
 }
 
 /// The own slot's read of the receiver, as the planned frame's ops name it (`IC_GET_ROW`).
@@ -93,15 +84,7 @@ fn own_read(stage: &mut StencilStage, places: Places, receiver: u64) -> (Step<u6
             rep: Rep::Tagged,
         },
     ];
-    let mut frame = planned_frame(places, ops, Callout::Plan);
-    frame.view.receiver = Some(receiver);
-    let step = step_field_read_of::<op_kind::kind_types::GetField_, _, _>(
-        stage,
-        &mut frame,
-        FieldBase::register(LEFT),
-        DEST,
-    );
-    (step, frame.s)
+    planned_read(stage, places, receiver, ops)
 }
 
 /// A get: `GetField` of the receiver (above the destination in hole 0) through the entry's ops, the own slot (`GuardShape`,
@@ -128,7 +111,7 @@ fn get_row<const HOLDER: bool, const CHAINED: bool, const D: u8>(s: S, payload: 
 fn set_row<const INT: bool, const CHAINED: bool, const A: u8>(s: S, payload: usize) -> Out {
     let mut stage = StencilStage::with_payload(ENTRY_HOLES, payload as u64);
     let mut frame = planned_frame(Places::new::<MEM, A, MEM>(s), [], Callout::FlatStore { int: INT });
-    let step = step_field_set_of::<op_kind::kind_types::SetField_, _, _>(
+    let step = step_field_set_of(
         &mut stage,
         &mut frame,
         LEFT,

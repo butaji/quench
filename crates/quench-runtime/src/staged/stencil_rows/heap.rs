@@ -1,5 +1,5 @@
 //! The heap rows of a stencil: `this`, the plain and checked locals, a constant and the entry guards (identity,
-//! declared, prototype, shape, stores, live, realm) over the stencil's places, each run as the row's own step.
+//! declared, prototype, shape, stores, realm) over the stencil's places, each run as the row's own step.
 
 use crate::staged::op_kind::KindGroup;
 use super::super::object::Form;

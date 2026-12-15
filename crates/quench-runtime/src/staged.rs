@@ -200,7 +200,7 @@ pub use callout::{GeneralBinary, HostStep, KeyedStore, NamedStore, NumericUpdate
 pub use compare::{Comparison, nullish_of};
 pub use concrete::{Arenas, Concrete, NoArenas};
 pub use decode::{DecodeContext, Fields};
-pub use generic::{decide as equality_decided, equality_row_of, number_strict_equal};
+pub use generic::{decide as equality_decided, number_strict_equal};
 #[allow(unused_imports)]
 pub use global::{GlobalBinding, GlobalFrame, lexical_read};
 #[cfg(not(stencil_build))]
@@ -396,7 +396,6 @@ pub mod wasm_table_ops;
 pub use wasm_concrete::ConcreteWasm;
 #[cfg(test)]
 pub(crate) mod trace;
-#[allow(unused_imports)] // the Stage v2 vocabulary: stencil and UltraJIT stages use the rest
 pub use effects::{Effects, Region};
 #[allow(unused_imports)]
 pub use ic::{
@@ -411,8 +410,7 @@ pub use region::Access;
 
 mod stage;
 pub use stage::{
-    AllocKind, ArenaStage, CallKind, Family, ImageWord, LoadCell, Passed, Resolve, Stage, StoreCell, StagedRecordSpace, Table, family_base,
-    fill_by_rows, word_bytes, word_offset,
+    AllocKind, ArenaStage, CallKind, Family, ImageWord, LoadCell, Passed, Resolve, StoreCell, family_base, Stage, StagedRecordSpace, Table, fill_by_rows, word_bytes, word_offset,
 };
 pub use object::ObjectRecords;
 
@@ -445,9 +443,6 @@ pub use fused_index::*;
 #[path = "staged/fused_settings.rs"]
 mod fused_settings;
 pub use fused_settings::*;
-
-#[path = "staged/row_consts.rs"]
-mod row_consts;
 
 #[path = "staged/row_predicates.rs"]
 mod row_predicates;

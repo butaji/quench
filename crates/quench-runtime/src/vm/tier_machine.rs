@@ -132,7 +132,7 @@ impl<K: Hash + Eq + Clone, R> Residuals<K, R> {
     /// The current stamp of `owner`'s dependency: the one its residuals rest on.
     fn stamp(&self, owner: FunctionId) -> Stamp {
         let dependency = owner_dependency(owner);
-        Stamp { dependency, generation: self.registry.generation(dependency) }
+        Stamp::at(dependency, &self.registry)
     }
 }
 

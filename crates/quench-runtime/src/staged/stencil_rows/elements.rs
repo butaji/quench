@@ -1,6 +1,8 @@
 //! The element rows of a stencil: a dense or typed element access, an array proof and the lengths,
 //! over the stencil's places, run as the row's step.
 
+use crate::staged::op_kind::kind_types::{ElementReadFields, ElementWriteFields};
+use super::super::element_rows::{read_step, write_step};
 use crate::staged::op_kind::KindGroup;
 use super::super::steps::step_of;
 use super::super::{NumericFrame, NumericStage, Operation, Step};
@@ -8,19 +10,19 @@ use crate::bytecode::{Operand, Register};
 
 /// The dense element read `base[key]` into `destination` (`ElementRead`), run as its step: its word, `None` where it leaves.
 #[inline(always)]
-pub(crate) fn step_element_read_of<KIND: KindGroup, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
+pub(crate) fn step_element_read_of<S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     base: Register,
     key: Register,
     destination: Register,
 ) -> Option<S::Word> {
-    let operation = Operation::ElementRead {
+    let fields = ElementReadFields {
         base,
         key: Operand::register(key),
         destination,
     };
-    match step_of::<KIND, _, _>(stage, frame, operation) {
+    match read_step(stage, frame, fields) {
         Step::Value(word) => Some(word),
         _ => None,
     }
@@ -28,20 +30,20 @@ pub(crate) fn step_element_read_of<KIND: KindGroup, S: NumericStage + crate::sta
 
 /// The dense element write `base[key] = value` (`ElementWrite`, not strict), run as its step: `None` where it leaves.
 #[inline(always)]
-pub(crate) fn step_element_write_of<KIND: KindGroup, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
+pub(crate) fn step_element_write_of<S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     value: Register,
     base: Register,
     key: Register,
 ) -> Option<()> {
-    let operation = Operation::ElementWrite {
+    let fields = ElementWriteFields {
         value,
         base,
         key,
         strict: false,
     };
-    match step_of::<KIND, _, _>(stage, frame, operation) {
+    match write_step(stage, frame, fields) {
         Step::Value(_) => Some(()),
         _ => None,
     }

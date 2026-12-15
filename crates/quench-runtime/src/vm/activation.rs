@@ -1,7 +1,7 @@
+use crate::bytecode::Register;
 use super::program_store::ProgramId;
 use crate::Value;
 use quench_edge::LayoutId;
-use crate::bytecode::Register;
 
 mod frame_cold;
 pub mod frame_record;
@@ -282,7 +282,7 @@ impl CallOrigin {
 pub struct Continuation {
     pub frame: Box<FrameRecord>,
     pub completion: Resumption,
-    pub resume_register: Option<Register>,
+    pub resume_register: Option<crate::bytecode::Register>,
     pub promise: Value,
 }
 
@@ -319,7 +319,7 @@ impl Continuation {
     pub(super) fn suspend(
         frame: Box<super::Frame>,
         completion: Resumption,
-        resume_register: Option<Register>,
+        resume_register: Option<crate::bytecode::Register>,
         promise: Value,
     ) -> Self {
         Self {

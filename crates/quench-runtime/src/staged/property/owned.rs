@@ -2,7 +2,6 @@
 //! own slot reads through the layout the frame kept or proves and keeps it, and a direct
 //! receiver's arena slot forms through its own word.
 
-use quench_edge::LayoutId;
 use quench_edge::ShapeId;
 
 use super::super::Shaped;
@@ -39,7 +38,7 @@ pub(super) fn own_slot<S: ArenaStage, F: PropertyFrame<S>>(
     frame: &mut F,
     owned: (Owner, bool),
     at: &Reached<S::Word, S::Cond>,
-    (layout, slot, form): (LayoutId, u16, Option<u32>),
+    (layout, slot, form): (u32, u16, Option<u32>),
     miss: S::Miss,
 ) -> Option<S::Word> {
     // `run_owned`'s arm of the same two ops.

@@ -71,23 +71,17 @@ impl FunctionCompiler<'_, '_> {
         {
             let dst = self.reg();
             let cache = self.owner.cache_site();
-            self.emit(
-                Op::LoadGlobalLexical,
-                dst,
-                Register::from_raw(0),
-                Register::from_raw(cache),
-                declaration,
-            );
+            self.emit_load_global_lexical(dst, cache, declaration);
             return dst;
         }
         let dst = self.reg();
         let cache = self.owner.cache_site();
         match receiver {
             Some(receiver) => {
-                self.emit(Op::LoadNameCall, dst, receiver, Register::from_raw(cache), atom.raw());
+                self.emit_load_name_call(dst, receiver, cache, atom);
             }
             None => {
-                self.emit(Op::LoadName, dst, Register::from_raw(0), Register::from_raw(cache), atom.raw());
+                self.emit_load_name(dst, cache, atom);
             }
         }
         dst

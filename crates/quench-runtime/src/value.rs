@@ -20,7 +20,7 @@ pub use crate::vm::operations::WORD32_SHIFT_MASK;
 #[cfg_attr(feature = "test-support", quench_macros::test_visible)]
 pub(crate) use number_conversion::EXACT_I64_TRUNCATION_LIMIT;
 use number_conversion::truncate_to_i32;
-use quench_edge::{Proven, SlotClass, slot_class};
+use quench_edge::{Proven, SlotClass};
 pub(crate) use number_conversion::{exact_int32, exact_uint32};
 pub use number_conversion::{number_to_i32, number_to_u32, number_to_uint8_clamp};
 
@@ -60,7 +60,7 @@ impl Value {
     #[inline(always)]
     pub(crate) fn narrow_of(class: &Proven<SlotClass>) -> Option<u32> {
         let value = Self::from_bits(*class.subject());
-        if class.fact().0 == slot_class::INT32 {
+        if *class.fact() == SlotClass::Int32 {
             return Self::narrow_integer(value.0 as u32 as i32);
         }
         value.to_narrow()

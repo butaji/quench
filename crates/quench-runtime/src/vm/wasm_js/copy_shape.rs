@@ -7,7 +7,7 @@ use crate::heap::EnvironmentRead;
 use super::emscripten_memcpy::EMSCRIPTEN_MEMCPY_ARITY;
 use crate::bytecode::OperandRef;
 use super::*;
-use crate::bytecode::{Atom, FieldBase, Operand, RETURN_REGISTER, Register};
+use crate::bytecode::{Atom, FieldBase, Operand, Register, RowCompletion};
 use crate::staged::meaning_facts::{ValueStep, value_step};
 use crate::staged::{Arguments, Callee, DecodeContext, Invocation, Operation, Receiver};
 
@@ -31,9 +31,6 @@ enum BodyValue {
 /// The parameter the body's `copyWithin` reads its source from, and the one its byte count comes from.
 const SOURCE_PARAMETER: usize = 1;
 const COUNT_PARAMETER: usize = 2;
-const NO_FLAGS: Register = Register::from_raw(0);
-/// The completion flag of a call whose result the body returns, as the flags register the call carries.
-const RETURN_FLAGS: Register = Register::from_raw(RETURN_REGISTER);
 
 /// The call's arguments, in order: `dest`, `src` and `src + num`.
 const COPY_WITHIN_ARGUMENTS: [BodyValue; 3] = [
@@ -95,15 +92,15 @@ impl CopyWithinBody {
     }
 
     /// Walks one operation; `false` where the body holds any other operation.
-    fn step(&mut self, operation: Operation<(), ()>, flags: Register) -> bool {
+    fn step(&mut self, operation: Operation<(), ()>, flags: RowCompletion) -> bool {
         let step = value_step(operation);
         if self.returned {
             return matches!(step, ValueStep::Nop);
         }
         match step {
             ValueStep::Call(call) => self.invoke(call, flags),
-            ValueStep::Return(source) if flags == NO_FLAGS => self.ret(source),
-            _ => flags == NO_FLAGS && self.data(step),
+            ValueStep::Return(source) if flags == RowCompletion::Continue => self.ret(source),
+            _ => flags == RowCompletion::Continue && self.data(step),
         }
     }
 
@@ -183,7 +180,7 @@ impl CopyWithinBody {
 
     /// The body's one call: `view.copyWithin` on the view, with the arguments in order. Its flags are the
     /// completion flags only: a call that returns makes the body return.
-    fn invoke(&mut self, call: Invocation, flags: Register) -> bool {
+    fn invoke(&mut self, call: Invocation, flags: RowCompletion) -> bool {
         let (
             Callee::Register(callee),
             Receiver::Register(receiver),
@@ -209,12 +206,12 @@ impl CopyWithinBody {
             || usize::from(count) != COPY_WITHIN_ARGUMENTS.len()
             || !on_method
             || !arguments
-            || !(flags == NO_FLAGS || flags == RETURN_FLAGS)
+            || !matches!(flags, RowCompletion::Continue | RowCompletion::Return)
         {
             return false;
         }
         self.call = Some(call.result);
-        self.returned = flags != NO_FLAGS;
+        self.returned = flags != RowCompletion::Continue;
         self.define(call.result, BodyValue::CallResult);
         true
     }

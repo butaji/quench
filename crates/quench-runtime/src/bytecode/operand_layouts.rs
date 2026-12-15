@@ -195,7 +195,31 @@ impl OperandLayout {
     }
 }
 
+/// What to do after a row produces its result. The numeric local destination
+/// shares an encoding bit with a receiver write, but is a separate store.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RowCompletion {
+    Continue,
+    Return,
+    SetThis,
+    SetThisAndReturn,
+}
+
 impl ResultLayout {
+    #[inline(always)]
+    pub(crate) const fn completion(self, flags: u16) -> Option<RowCompletion> {
+        if flags & !self.allowed_flags() != 0 {
+            return None;
+        }
+        let receiver = self.allows_this_write() && flags & SET_THIS_REGISTER != 0;
+        Some(match (receiver, flags & RETURN_REGISTER != 0) {
+            (false, false) => RowCompletion::Continue,
+            (false, true) => RowCompletion::Return,
+            (true, false) => RowCompletion::SetThis,
+            (true, true) => RowCompletion::SetThisAndReturn,
+        })
+    }
+
     #[inline(always)]
     pub const fn allowed_flags(self) -> u16 {
         match self {
@@ -371,5 +395,27 @@ impl ImmediateLayout {
     #[inline]
     pub const fn construct_array_arguments(imm: u32) -> bool {
         imm & Self::CONSTRUCT_ARRAY_FLAG != 0
+    }
+}
+
+#[cfg(test)]
+mod completion_tests {
+    use super::*;
+
+    #[test]
+    fn only_receiver_layouts_turn_the_shared_bit_into_a_store() {
+        use RowCompletion::*;
+        let plain = [Some(Continue), None, None, None];
+        for (layout, expected) in [
+            (ResultLayout::Register, plain),
+            (ResultLayout::RegisterReadWrite, plain),
+            (ResultLayout::Returnable, [Some(Continue), Some(Return), None, None]),
+            (ResultLayout::NumericReturnable, [Some(Continue), Some(Return), Some(Continue), Some(Return)]),
+            (ResultLayout::ReturnableAndThis, [Some(Continue), Some(Return), Some(SetThis), Some(SetThisAndReturn)]),
+        ] {
+            let masks = [0, RETURN_REGISTER, SET_THIS_REGISTER, RETURN_REGISTER | SET_THIS_REGISTER];
+            assert_eq!(masks.map(|mask| layout.completion(mask)), expected);
+            assert_eq!(layout.completion(1), None);
+        }
     }
 }

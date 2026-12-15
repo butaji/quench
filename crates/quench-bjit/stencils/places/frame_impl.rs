@@ -52,7 +52,6 @@ impl<V: View> Frame<Concrete> for Places<V> {
         }
     }
 
-
     #[inline(always)]
     fn write(
         &mut self,

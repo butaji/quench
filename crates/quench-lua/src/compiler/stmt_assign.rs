@@ -141,7 +141,7 @@ impl Compiler {
             VarLookup::Local { slot, .. } => {
                 self.fn_mut()
                     .code
-                    .emit_store_local(val_reg, Register::from_raw(0), false, u32::from(slot));
+                    .emit_store_local(val_reg, None, false, u32::from(slot));
             }
             VarLookup::Capture { depth, slot, .. } => {
                 let imm = ImmediateLayout::capture_immediate(usize::from(depth), slot);

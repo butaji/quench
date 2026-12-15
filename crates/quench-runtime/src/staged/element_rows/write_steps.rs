@@ -123,7 +123,7 @@ fn planned_write<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
         stage,
         frame,
         (value, Some(base)),
-        (atom, site),
+        (Atom::from_raw(atom), site),
         miss,
     );
     Some(stored)

@@ -78,7 +78,7 @@ fn proven_shape_matches<S: ArenaStage>(
 /// site's live primary entry, which the interpreter rewrites to the latest shape it resolved
 /// (`Vm::record_field_cache`), so an ungated store also guards that the record is of the `proven`
 /// shape: a slot of another shape may not admit the value, and an ungated write there would leave
-/// its slot type unjoined (`ValueArena::join_slot_owner`) under code that trusts it. A gated store
+/// its slot type unjoined (`ValueArena::note_slot_class`) under code that trusts it. A gated store
 /// passes `None`: the gate is the barrier's alone (`Stage::store_gate`).
 #[inline(always)]
 pub(crate) fn site_store<S: ArenaStage>(

@@ -223,7 +223,9 @@ impl Heap {
             Cell::WasmHostFunction { target, signature } => size_of::<crate::WasmSignature>() + (signature.params.capacity() + signature.results.capacity()) * size_of::<crate::WasmType>() + if matches!(target, crate::heap::WasmHostTarget::JsEmscriptenMemcpy(_)) { size_of::<crate::heap::WasmHostMemcpyTarget>() } else { 0 },
             Cell::WasmElements(elements) => elements.capacity() * size_of::<Value>(),
             Cell::WasmTable { elements, .. } => elements.external_bytes(),
-            Cell::TemporalPlainDate { .. } | Cell::TemporalPlainDateTime { .. } | Cell::TemporalPlainMonthDay { .. } | Cell::TemporalPlainYearMonth { .. } => 0,
+            // CalendarId is inline. Only the zone name owns external storage.
+            Cell::TemporalPlainDate { .. } | Cell::TemporalPlainDateTime { .. }
+            | Cell::TemporalPlainMonthDay { .. } | Cell::TemporalPlainYearMonth { .. } => 0,
             Cell::TemporalZonedDateTime { instant, .. } => instant.time_zone.capacity(),
             Cell::RegExp { meta, .. } => meta.source.capacity(),
             Cell::ArrayBuffer { bytes, .. } => bytes.capacity(),

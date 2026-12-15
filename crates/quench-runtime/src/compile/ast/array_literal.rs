@@ -1,3 +1,4 @@
+use crate::bytecode::Emit as _;
 use super::*;
 use crate::bytecode::ARRAY_LITERAL_WINDOW;
 use smallvec::SmallVec;
@@ -57,13 +58,7 @@ impl FunctionCompiler<'_, '_> {
             return false;
         }
         let start = self.owner.constant_run(constants);
-        self.emit(
-            Op::MakeConstArray,
-            dst,
-            Register::from_raw(value.elements.len() as u16),
-            Register::from_raw(0),
-            start,
-        );
+        self.emit_make_const_array(dst, value.elements.len() as u16, start);
         true
     }
 
@@ -195,13 +190,7 @@ impl FunctionCompiler<'_, '_> {
 
     /// Appends `value` (or `holes` holes when it is `None`) to the array in `dst`.
     fn append_array(&mut self, dst: Register, value: Option<Register>, spread: bool, holes: u32) {
-        self.emit(
-            Op::AppendArray,
-            dst,
-            crate::bytecode::encode_optional_register(value),
-            Register::from_raw(u16::from(spread)),
-            holes,
-        );
+        self.emit_append_array(dst, value, spread, holes);
     }
 }
 

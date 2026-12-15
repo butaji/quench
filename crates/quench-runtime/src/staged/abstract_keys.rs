@@ -4,7 +4,6 @@
 //! (`ANY_KEY`), and a read of one joins every cell along the chain, with any value for what the
 //! realm holds there.
 
-use crate::staged::ArenaStage;
 use crate::staged::abstract_half::AbstractHalf;
 use super::abstract_bindings::Stored;
 use super::abstract_frame::{AbstractFrame, Access, Effect, Slot};
@@ -37,7 +36,7 @@ pub(super) fn string_keys(
     use std::collections::HashMap;
     let mut atoms: HashMap<_, _> = names.iter().cloned().zip(0u32..).collect();
     let mut keys = vec![None; texts.len()];
-    for (id, text) in texts.iter().enumerate() {
+    for (key, text) in keys.iter_mut().zip(texts) {
         let Some(text) = text else {
             continue;
         };
@@ -48,7 +47,7 @@ pub(super) fn string_keys(
             names.push(text.clone());
             (names.len() - 1) as u32
         });
-        keys[id] = Some(Atom::from_raw(*atom));
+        *key = Some(Atom::from_raw(*atom));
     }
     keys
 }
@@ -218,7 +217,7 @@ fn single_atom(atoms: &[Atom]) -> Option<Atom> {
     }
 }
 
-impl<T: AbstractHalf + ArenaStage> super::ElementFrame<T> for AbstractFrame {
+impl<T: AbstractHalf> super::ElementFrame<T> for AbstractFrame {
     fn general_stores(&self) -> bool {
         true
     }
@@ -400,6 +399,36 @@ impl AbstractFrame {
             self.mark_copies(stage, register, atom);
         } else {
             stage.mark_field(&mut self.this.value, atom);
+        }
+    }
+}
+
+#[cfg(test)]
+mod key_tests {
+    use super::*;
+    use crate::bytecode::KeyRule;
+
+    #[test]
+    fn global_text_positions_survive_holes_aliases_and_numeric_spellings() {
+        let texts = [
+            None, Some("shared".into()), Some("7".into()), None, Some("new".into()),
+            Some("shared".into()), Some("new".into()), None,
+        ];
+        for rule in [KeyRule::TypedValue, KeyRule::CoerceToString] {
+            let mut names = vec!["shared".into()];
+            let keys = string_keys(&texts, rule, &mut names);
+            assert_eq!(keys.len(), texts.len());
+            assert_eq!(keys[1], Some(Atom::from_raw(0)));
+            assert_eq!(keys[1], keys[5]);
+            assert_eq!(keys[4], keys[6]);
+            assert_eq!(keys[2].is_some(), rule == KeyRule::TypedValue);
+            for (key, text) in keys.iter().zip(&texts) {
+                if let Some(atom) = key {
+                    assert_eq!(Some(&names[atom.index()]), text.as_ref());
+                } else {
+                    assert!(text.is_none() || text.as_deref() == Some("7"));
+                }
+            }
         }
     }
 }
