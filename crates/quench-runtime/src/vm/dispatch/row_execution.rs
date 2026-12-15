@@ -1,6 +1,7 @@
 //! Vm dispatch: row execution.
 
 use super::*;
+use crate::bytecode::RowCompletion;
 
 #[path = "row_execution/runners.rs"]
 mod runners;
@@ -142,9 +143,9 @@ impl Vm {
     pub(super) fn decode_row_completed(
         i: WideInstruction,
         context: crate::staged::DecodeContext<'_>,
-    ) -> Option<(crate::staged::Operation<u64, ()>, crate::bytecode::Register)> {
+    ) -> Option<(crate::staged::Operation<u64, ()>, RowCompletion)> {
         if i.result_flags() == 0 || i.op().result_layout().allowed_flags() == 0 {
-            return Self::decode_row(i, context).map(|operation| (operation, 0));
+            return Self::decode_row(i, context).map(|operation| (operation, RowCompletion::Continue));
         }
         // Every decoder the row takes (`decode_row`: the general one, a name load, the lane's), over the record without its flags.
         let (plain, flags) = crate::staged::Operation::<u64, ()>::completion_split(i)?;
@@ -162,12 +163,12 @@ impl Vm {
         pc: &mut usize,
         allow_inline_calls: bool,
         operation: crate::staged::Operation<u64, ()>,
-        completes: crate::bytecode::Register,
+        completes: RowCompletion,
     ) -> RowRun {
         // A numeric local target names a local slot, not a register: the plain row writes its result to the
         // register of that index, which holds another value (a hoisted closure in TypeScript's checker), so the
         // register is put back once the local has the result.
-        let kept = i.numeric_local_target().map(|local| self.read(f, local));
+        let kept = i.writes_numeric_local().then(|| self.read(f, i.result_register()));
         // A read that writes `this` pushes no getter: its value is stored to `this` once it is read.
         let run = self.run_row(
             p,
@@ -177,7 +178,7 @@ impl Vm {
             allow_inline_calls && !i.writes_current_this(),
             operation,
         );
-        if matches!(run, RowRun::Done(_)) && (completes != 0 || kept.is_some()) {
+        if matches!(run, RowRun::Done(_)) && (completes != RowCompletion::Continue || kept.is_some()) {
             return self.complete_row_run(p, f, i, completes, kept, run);
         }
         run
@@ -192,23 +193,23 @@ impl Vm {
         p: &ResidualProgram,
         f: usize,
         i: WideInstruction,
-        completes: crate::bytecode::Register,
+        completes: RowCompletion,
         kept: Option<Value>,
         run: RowRun,
     ) -> RowRun {
-        if completes & crate::bytecode::SET_THIS_REGISTER != 0
+        if matches!(completes, RowCompletion::SetThis | RowCompletion::SetThisAndReturn)
             && let Err(error) = self.store_field_sink(p, f, i)
         {
             return RowRun::Stop(Err(error));
         }
-        if completes & crate::bytecode::RETURN_REGISTER != 0 {
+        if matches!(completes, RowCompletion::Return | RowCompletion::SetThisAndReturn) {
             return RowRun::Stop(Ok(StepResult::Return(self.read(f, i.result_register()))));
         }
         if let Some(local) = i.numeric_local_target() {
             let value = self.read(f, i.result_register());
             self.frames[f].locals[local as usize] = value;
             if let Some(kept) = kept {
-                self.write(f, local, kept);
+                self.write(f, i.result_register(), kept);
             }
         }
         run
@@ -372,7 +373,11 @@ impl Vm {
             right: i.operand_c(),
             operator: i.binary_operator(),
         };
-        let completes = i.result_flags() & crate::bytecode::RETURN_REGISTER;
+        let completes = if i.returns_from_frame() {
+            RowCompletion::Return
+        } else {
+            RowCompletion::Continue
+        };
         self.run_row_completed(p, f, i, pc, allow_inline_calls, operation, completes)
             .completed()
             .unwrap_or_else(|| unreachable!("the interpreter frame answers the general binary row"))

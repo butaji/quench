@@ -190,7 +190,7 @@ impl Vm {
         let mut frame = self.pooled_frame();
         bind_wasm_locals(&mut frame, function, arguments);
         frame.prepare_wasm_registers(function, arguments);
-        frame.place(id, program, env, Value::UNDEFINED, with_base);
+        frame.place(id, program, env, Value::UNDEFINED, with_base, self.enter_region());
         frame.context = CallOrigin::Internal;
         frame.fixed_this = false;
         Ok((self.push_frame(frame), call_guard))
@@ -221,7 +221,7 @@ impl Vm {
         frame.registers.extend_from_slice(registers);
         frame.locals.extend_from_slice(locals);
         frame.initialized_registers = frame.initialized_registers.max(registers.len());
-        frame.place(id, program, env, Value::UNDEFINED, with_base);
+        frame.place(id, program, env, Value::UNDEFINED, with_base, self.enter_region());
         frame.context = CallOrigin::Internal;
         frame.fixed_this = false;
         (self.push_frame(frame), call_guard)

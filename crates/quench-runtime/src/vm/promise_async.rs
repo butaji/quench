@@ -23,7 +23,7 @@ impl Vm {
         &self,
         frame: Box<super::Frame>,
         completion: Resumption,
-        resume_register: Option<u16>,
+        resume_register: Option<crate::bytecode::Register>,
         promise: Value,
     ) -> Continuation {
         let live = self.suspension_registers(frame.program, frame.function, frame.pc);

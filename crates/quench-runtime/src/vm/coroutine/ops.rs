@@ -353,7 +353,7 @@ impl Vm {
             Some(first)
         } else {
             if let Some(dest) = yield_dest {
-                self.frames[top_frame].registers[usize::from(dest)] = first;
+                self.frames[top_frame].registers[dest.index()] = first;
             }
             None
         };

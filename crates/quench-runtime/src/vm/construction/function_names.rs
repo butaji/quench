@@ -85,7 +85,7 @@ impl Vm {
         // record instead of copying its text into a new one for every closure made with it.
         if prefix == crate::bytecode::FUNCTION_NAME_PREFIX_NONE && self.heap.is_string(key) {
             if let Some(slot) = self.inferred_function_name_slot(function) {
-                self.heap.property_set(function, slot, key);
+                self.heap.property_set(function, slot.index(), key);
                 self.capture_function_name(function, key);
             }
             return;
@@ -110,7 +110,7 @@ impl Vm {
             return;
         };
         let value = self.heap.alloc_string(text.into());
-        self.heap.property_set(function, slot, value);
+        self.heap.property_set(function, slot.index(), value);
         self.capture_function_name(function, value);
     }
 

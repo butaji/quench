@@ -282,7 +282,7 @@ impl CallOrigin {
 pub struct Continuation {
     pub frame: Box<FrameRecord>,
     pub completion: Resumption,
-    pub resume_register: Option<u16>,
+    pub resume_register: Option<crate::bytecode::Register>,
     pub promise: Value,
 }
 
@@ -319,7 +319,7 @@ impl Continuation {
     pub(super) fn suspend(
         frame: Box<super::Frame>,
         completion: Resumption,
-        resume_register: Option<u16>,
+        resume_register: Option<crate::bytecode::Register>,
         promise: Value,
     ) -> Self {
         Self {

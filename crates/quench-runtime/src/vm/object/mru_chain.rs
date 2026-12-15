@@ -75,7 +75,7 @@ impl MruEntry for AccessorFieldCache {
     // An entry stands for a receiver layout, which holds its shape: two layouts of one shape
     // (a frozen instance beside a plain one) keep an entry each.
     fn key(&self) -> u64 {
-        u64::from(self.layout)
+        u64::from(self.layout.raw())
     }
     fn next(&self) -> u32 {
         self.next

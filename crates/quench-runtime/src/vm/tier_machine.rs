@@ -131,7 +131,7 @@ impl<K: Hash + Eq + Clone, R> Residuals<K, R> {
     /// The current stamp of `owner`'s dependency: the one its residuals rest on.
     fn stamp(&self, owner: FunctionId) -> Stamp {
         let dependency = owner_dependency(owner);
-        Stamp { dependency, generation: self.registry.generation(dependency) }
+        Stamp::at(dependency, &self.registry)
     }
 }
 
@@ -323,16 +323,6 @@ pub fn abandon(slot: &mut LaneMemo) {
 /// Whether the memo holds a decided compile that has not run (`Compiling`).
 pub fn compiling(memo: &LaneMemo) -> bool {
     matches!(memo.state(), DepthState::Compiling(_))
-}
-
-/// The residual the body runs at its installed depth: its stencil, or its full residual over it. `None` at depth
-/// zero and while a compile is in flight.
-pub fn live(memo: &LaneMemo) -> Option<&LaneResidual> {
-    match memo.state() {
-        DepthState::Stencil(stencil) => Some(stencil.residual()),
-        DepthState::Full(full) => Some(full.residual()),
-        DepthState::Zero(_) | DepthState::Compiling(_) => None,
-    }
 }
 
 /// Whether the memo decided the optimizing compile of an installed stencil: a full residual over the stencil it keeps.

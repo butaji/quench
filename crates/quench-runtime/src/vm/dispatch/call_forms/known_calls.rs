@@ -98,33 +98,6 @@ impl Vm {
         Ok(StepResult::TailCall)
     }
 
-    /// The value of a known call the function's JIT entry runs over the caller's window, or `None` when the
-    /// interpreter makes the call.
-    fn known_jit_call(
-        &mut self,
-        p: &ResidualProgram,
-        f: usize,
-        i: WideInstruction,
-    ) -> Option<Value> {
-        if !self.call.coroutines.active.is_empty() {
-            return None;
-        }
-        let window = i.call_window();
-        let argument_start = window.base.index();
-        let argument_end = argument_start + usize::from(window.count);
-        let call_arguments: *const [Value] =
-            &self.frames[f].registers[argument_start..argument_end];
-        // SAFETY: the window lies in the caller frame, which the tier's direct call
-        // only reads.
-        let value = self.js_jit_compiled_call(
-            p,
-            (self.active.program, u32::from(i.known_function_index())),
-            i.returns_from_frame(),
-            unsafe { &*call_arguments },
-        )?;
-        Some(value)
-    }
-
     /// Whether the known call at `pc` made by frame `f` is a proper tail call: its program permits the tail,
     /// and the callee is neither async nor a generator.
     fn known_call_is_proper_tail(

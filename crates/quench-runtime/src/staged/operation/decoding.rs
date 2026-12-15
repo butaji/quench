@@ -220,7 +220,7 @@ impl<W, P> Operation<W, P> {
     pub fn decode_completed(
         instruction: WideInstruction,
         context: DecodeContext<'_>,
-    ) -> Option<(Self, crate::bytecode::Register)> {
+    ) -> Option<(Self, crate::bytecode::RowCompletion)> {
         let (plain, flags) = Self::completion_split(instruction)?;
         Some((Self::decode(plain, context)?, flags))
     }
@@ -233,7 +233,7 @@ impl<W, P> Operation<W, P> {
         instruction: WideInstruction,
         parts: Option<[WideInstruction; 4]>,
         proofs: F,
-    ) -> Option<(Self, crate::bytecode::Register)> {
+    ) -> Option<(Self, crate::bytecode::RowCompletion)> {
         let (plain, flags) = Self::completion_split(instruction)?;
         Some((Self::decode_literal_with(plain, parts, proofs)?, flags))
     }
@@ -242,22 +242,8 @@ impl<W, P> Operation<W, P> {
     #[inline(always)]
     pub(crate) fn completion_split(
         instruction: WideInstruction,
-    ) -> Option<(WideInstruction, crate::bytecode::Register)> {
-        use crate::bytecode::{RETURN_REGISTER, SET_THIS_REGISTER};
-        // The returned flags are the completions only: a return, or a `this` write. A numeric local target
-        // is where the result goes, not how it completes, so it is left to the record (`writes_numeric_local`);
-        // it shares its bit with the `this` write, and only the layout tells them apart.
-        let layout = instruction.op().result_layout();
-        let completing = (layout.allowed_flags() & RETURN_REGISTER)
-            | if matches!(layout, crate::bytecode::ResultLayout::ReturnableAndThis) {
-                SET_THIS_REGISTER
-            } else {
-                0
-            };
-        let flags = instruction.result_flags() & completing;
-        if instruction.result_flags() & !layout.allowed_flags() != 0 {
-            return None;
-        }
+    ) -> Option<(WideInstruction, crate::bytecode::RowCompletion)> {
+        let completion = instruction.op().result_layout().completion(instruction.result_flags())?;
         // Every allowed flag is a completion or the numeric local target, which the row's caller writes
         // (`writes_numeric_local`), so the plain record carries none of them.
         let plain = if instruction.result_flags() != 0 {
@@ -265,7 +251,7 @@ impl<W, P> Operation<W, P> {
         } else {
             instruction
         };
-        Some((plain, flags))
+        Some((plain, completion))
     }
 
     /// The environment, global and iteration operations of `decode` (`Decoder::Names`), from a

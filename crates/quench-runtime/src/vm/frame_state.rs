@@ -411,7 +411,7 @@ pub(in crate::vm) fn wasm_parameter_window<'a>(
 ) -> (usize, &'a [Value]) {
     match function.parameter_registers {
         Some(base) => (
-            usize::from(base),
+            base.index(),
             &arguments[..arguments.len().min(usize::from(function.params))],
         ),
         None => (0, &[][..]),

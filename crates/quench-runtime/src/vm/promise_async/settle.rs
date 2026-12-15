@@ -291,7 +291,7 @@ impl Vm {
         let awaited = matches!(suspended, super::Suspended::Await { .. });
         match owner {
             StopOwner::Generator(_) if awaited => {
-                self.stop_awaited(p, owner, Some(frame), (Value::UNDEFINED, 0))
+                self.stop_awaited(p, owner, Some(frame), (Value::UNDEFINED, Register::from_raw(0)))
             }
             StopOwner::Generator(_) => {
                 self.pool_frame(retained);
