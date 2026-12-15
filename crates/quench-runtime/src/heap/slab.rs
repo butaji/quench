@@ -98,13 +98,16 @@ pub(crate) fn write_slab<T>(
 }
 
 /// Reads the slab `write_slab` wrote, its values read by `read_value`.
+/// Slots a snapshot reader reserves up front, so a hostile count cannot demand a huge buffer.
+const PREALLOCATED_SLOTS: usize = 1 << 16;
+
 pub(crate) fn read_slab<T>(
     reader: &mut Reader<'_>,
     mut read_value: impl FnMut(&mut Reader<'_>) -> SnapshotResult<T>,
     what: &'static str,
 ) -> SnapshotResult<Slab<T>> {
     let count = reader.len()?;
-    let mut slots = Vec::with_capacity(count.min(1 << 16));
+    let mut slots = Vec::with_capacity(count.min(PREALLOCATED_SLOTS));
     for _ in 0..count {
         slots.push(if reader.bool()? {
             Some(read_value(reader)?)

@@ -36,11 +36,7 @@ pub(super) fn read_body(
     let parameter_registers = Some(input.u16()?)
         .filter(|base| *base != NO_PARAMETER_REGISTERS)
         .map(Register::from_raw);
-    let initial_register = match input.u8()? {
-        0 => InitialRegister::Undefined,
-        1 => InitialRegister::I32Zero,
-        _ => return Err("invalid residual initial register".into()),
-    };
+    let initial_register = read_initial_register(input)?;
     let (code, wide) = read_code(input, locals)?;
     let handlers = input.list(read_handler)?;
     let source_positions = input.source_positions()?;
@@ -56,6 +52,15 @@ pub(super) fn read_body(
         handlers,
         source_positions,
     })
+}
+
+/// The register the body's frame starts with, as the encoder wrote it.
+fn read_initial_register(input: &mut BinaryReader<'_>) -> Result<InitialRegister, String> {
+    match input.u8()? {
+        0 => Ok(InitialRegister::Undefined),
+        1 => Ok(InitialRegister::I32Zero),
+        _ => Err("invalid residual initial register".into()),
+    }
 }
 
 /// The code and wide code of a record. A narrow instruction naming an atom whose id no longer

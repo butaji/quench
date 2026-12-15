@@ -11,7 +11,12 @@ use object::elf::{
     R_AARCH64_MOVW_UABS_G3, R_AARCH64_TSTBR14, R_X86_64_32, R_X86_64_32S, R_X86_64_64,
     R_X86_64_PC32, R_X86_64_PLT32, RelocationType, STB_GLOBAL, STT_FUNC,
 };
-use object::read::elf::{ElfFile64, SectionHeader, Sym};
+use object::elf::{FileHeader64, Sym64};
+use object::read::SectionIndex;
+use object::read::elf::{
+    ElfFile64, RelocationSections, SectionHeader, SectionTable, Sym, SymbolTable,
+};
+use std::borrow::Cow;
 
 /// (relocation type, class) per machine.
 const X86_64_CLASSES: [(RelocationType, u8); 5] = [
@@ -61,8 +66,6 @@ pub fn rows(data: &[u8]) -> Vec<ObjectRow<'_>> {
     let symbols = file.elf_symbol_table();
     assert!(!symbols.is_empty(), "a symbol table");
     let links = file.elf_relocation_sections();
-    let name_of =
-        |symbol| String::from_utf8_lossy(symbols.symbol_name(LE, symbol).expect("ELF symbol name"));
     let mut rows = Vec::new();
     for (index, symbol) in symbols.enumerate() {
         if symbol.st_type() != STT_FUNC || symbol.st_bind() != STB_GLOBAL {
@@ -74,29 +77,13 @@ pub fn rows(data: &[u8]) -> Vec<ObjectRow<'_>> {
         else {
             continue;
         };
-        let name = name_of(symbol);
+        let name = elf_name(symbols, symbol);
         if !is_row_name(&name) {
             continue;
         }
         assert_eq!(symbol.st_value(LE), 0, "{name}: one function per section");
         let code = sections.section(section).unwrap().data(LE, data).unwrap();
-        let mut relocs = Vec::new();
-        let mut at = section;
-        while let Some(next) = links.get(at) {
-            at = next;
-            let (entries, _) = sections
-                .section(at)
-                .unwrap()
-                .rela(LE, data)
-                .unwrap()
-                .expect("stencil relocations have explicit addends");
-            relocs.extend(entries.iter().map(|entry| ObjectReloc {
-                offset: entry.r_offset.get(LE) as usize,
-                symbol: name_of(&symbols.symbols()[entry.r_sym(LE, false) as usize]),
-                class: class_of(machine, &name, entry.r_type(LE, false)),
-                addend: entry.r_addend.get(LE),
-            }));
-        }
+        let relocs = relocations(data, machine, &name, symbols, sections, links, section);
         rows.push(ObjectRow {
             name: name.into_owned(),
             code,
@@ -104,4 +91,39 @@ pub fn rows(data: &[u8]) -> Vec<ObjectRow<'_>> {
         });
     }
     rows
+}
+
+/// The name of an ELF symbol, lossily decoded.
+fn elf_name<'data>(symbols: &SymbolTable<'data, FileHeader64<LE>>, symbol: &Sym64<LE>) -> Cow<'data, str> {
+    String::from_utf8_lossy(symbols.symbol_name(LE, symbol).expect("ELF symbol name"))
+}
+
+/// The relocations of a row's section and of every RELA section chained after it.
+fn relocations<'data>(
+    data: &'data [u8],
+    machine: Machine,
+    name: &str,
+    symbols: &SymbolTable<'data, FileHeader64<LE>>,
+    sections: &SectionTable<'data, FileHeader64<LE>>,
+    links: &RelocationSections,
+    section: SectionIndex,
+) -> Vec<ObjectReloc<'data>> {
+    let mut relocs = Vec::new();
+    let mut at = section;
+    while let Some(next) = links.get(at) {
+        at = next;
+        let (entries, _) = sections
+            .section(at)
+            .unwrap()
+            .rela(LE, data)
+            .unwrap()
+            .expect("stencil relocations have explicit addends");
+        relocs.extend(entries.iter().map(|entry| ObjectReloc {
+            offset: entry.r_offset.get(LE) as usize,
+            symbol: elf_name(symbols, &symbols.symbols()[entry.r_sym(LE, false) as usize]),
+            class: class_of(machine, name, entry.r_type(LE, false)),
+            addend: entry.r_addend.get(LE),
+        }));
+    }
+    relocs
 }

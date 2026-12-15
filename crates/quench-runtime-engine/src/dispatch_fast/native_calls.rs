@@ -446,6 +446,9 @@ fn array_callback_handler() -> LaneRow {
     >()
 }
 
+/// The window register a reflected get's receiver sits in, after its target and key.
+const REFLECT_GET_RECEIVER: usize = 2;
+
 /// The continuation of `Reflect.get`'s call at `ip` (`reflect_get_miss`), read once along an ordinary chain
 /// (`Vm::reflect_chain_read`): a data value or an absent key completes the call in place, an accessor
 /// with a getter is that getter's activation with the receiver argument as `this` (`step_getter_call_of`
@@ -459,7 +462,9 @@ fn reflect_get_resumed(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstr
         return Resumed::Exit(exit(cx, LaneExit::At((ip) as usize)));
     }
     let read = match window {
-        [target, key, ..] => vm.reflect_chain_read(*target, *key).map(|read| (read, window.get(2).copied().unwrap_or(*target))),
+        [target, key, ..] => vm
+            .reflect_chain_read(*target, *key)
+            .map(|read| (read, window.get(REFLECT_GET_RECEIVER).copied().unwrap_or(*target))),
         _ => None,
     };
     match read {

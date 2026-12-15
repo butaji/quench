@@ -222,6 +222,25 @@ pub fn is_method_call(instruction: WideInstruction) -> bool {
     RowFacts::of(instruction).method_call && CallForm::of(instruction) == Some(CallForm::Stepped)
 }
 
+/// The callees every call site of `code` reaches, flat, and each site's range of them (by PC).
+fn owned_callees(
+    code: &[WideInstruction],
+    candidates: &[DirectCandidates],
+) -> (Vec<DirectCallee>, Vec<Option<std::ops::Range<usize>>>) {
+    let mut owned = Vec::new();
+    let at = code
+        .iter()
+        .zip(candidates)
+        .map(|(instruction, site)| {
+            let callees = reached(*instruction, site);
+            let start = owned.len();
+            owned.extend(callees.iter().cloned());
+            (!callees.is_empty()).then_some(start..owned.len())
+        })
+        .collect();
+    (owned, at)
+}
+
 /// Every callee the call site `instruction` reached, latest first, if its body's call chain makes it.
 fn reached(instruction: WideInstruction, site: &DirectCandidates) -> &[DirectCallee] {
     if chains(instruction) { site } else { &[] }
@@ -245,17 +264,7 @@ impl Callees {
             )>,
         >,
     ) -> Self {
-        let mut owned = Vec::new();
-        let at = code
-            .iter()
-            .zip(candidates)
-            .map(|(instruction, site)| {
-                let callees = reached(*instruction, site);
-                let start = owned.len();
-                owned.extend(callees.iter().cloned());
-                (!callees.is_empty()).then_some(start..owned.len())
-            })
-            .collect();
+        let (owned, at) = owned_callees(code, candidates);
         let bodies = owned.iter().map(body_of).collect();
         let effects = owned.iter().map(effects_of).collect();
         let returns = owned.iter().map(returns_of).collect();

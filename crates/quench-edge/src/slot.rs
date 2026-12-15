@@ -89,17 +89,25 @@ impl SlotClass {
             Self::Null => Type::language(ValueType::Null),
             Self::Undefined => Type::language(ValueType::Undefined),
             Self::Nullish => Type::NULLISH,
-            Self::DirectObject => Type::DIRECT_OBJECT_FAMILY,
-            Self::DirectObjectOrNull => {
-                Type::DIRECT_OBJECT_FAMILY.join(Type::language(ValueType::Null))
-            }
+            Self::String => Type::language(ValueType::String),
+            Self::Boolean => Type::language(ValueType::Boolean),
+            Self::Tagged => Type::ANY,
+            Self::DirectObject
+            | Self::DirectObjectOrNull
+            | Self::DirectObjectOrUndefined
+            | Self::DirectObjectOrNullish => self.direct_object_ty(),
+        }
+    }
+
+    /// The type of the direct-object family, widened by the nullish members this class admits.
+    fn direct_object_ty(self) -> Type {
+        match self {
+            Self::DirectObjectOrNull => Type::DIRECT_OBJECT_FAMILY.join(Type::language(ValueType::Null)),
             Self::DirectObjectOrUndefined => {
                 Type::DIRECT_OBJECT_FAMILY.join(Type::language(ValueType::Undefined))
             }
             Self::DirectObjectOrNullish => Type::DIRECT_OBJECT_FAMILY.join(Type::NULLISH),
-            Self::String => Type::language(ValueType::String),
-            Self::Boolean => Type::language(ValueType::Boolean),
-            Self::Tagged => Type::ANY,
+            _ => Type::DIRECT_OBJECT_FAMILY,
         }
     }
 

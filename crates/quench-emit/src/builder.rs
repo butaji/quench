@@ -212,14 +212,24 @@ impl<'b> Builder<'b> {
         let normal_return = self.block_call(normal, &normal_args);
         let payloads = EXCEPTION_PAYLOADS.map(ir::BlockArg::TryCallExn);
         let exception = self.block_call(handler, &payloads);
-        let table = self.builder.func.dfg.exception_tables.push(ir::ExceptionTableData::new(
-            signature,
-            normal_return,
-            [ir::ExceptionTableItem::Default(exception)],
-        ));
+        let table = self.exception_table(signature, normal_return, exception);
         self.builder.ins().try_call(callee, arguments, table);
         self.switch_to_block(normal);
         results
+    }
+
+    /// The exception table of a `try_call` with `signature`: its normal return and one default edge to `exception`.
+    fn exception_table(
+        &mut self,
+        signature: ir::SigRef,
+        normal_return: ir::BlockCall,
+        exception: ir::BlockCall,
+    ) -> ir::ExceptionTable {
+        self.builder.func.dfg.exception_tables.push(ir::ExceptionTableData::new(
+            signature,
+            normal_return,
+            [ir::ExceptionTableItem::Default(exception)],
+        ))
     }
 
     /// The block a check of `trap` jumps to: created cold on first use, and shared by every later check of it.

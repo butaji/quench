@@ -13,6 +13,28 @@ impl Emit for FunctionCompiler<'_, '_> {
 }
 
 impl<'a, 'b> FunctionCompiler<'a, 'b> {
+    /// A jump to the already-known pc `target`.
+    pub(in crate::compile::ast) fn emit_jump_to(&mut self, target: u32) {
+        self.emit(
+            Op::Jump,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            Register::from_raw(0),
+            target,
+        );
+    }
+
+    /// A jump whose target is patched later.
+    pub(in crate::compile::ast) fn forward_jump(&mut self) -> usize {
+        self.emit(
+            Op::Jump,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        )
+    }
+
     pub(in crate::compile) fn clear_statement_completion(&mut self) {
         let target = match self.statement_completion {
             StatementCompletion::Track(target) => target,
@@ -250,24 +272,30 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
         if default_export {
             self.initialize_default_export(function, dst);
         } else if let Some(identifier) = &function.id {
-            let atom = self.owner.atom(identifier.name.as_str());
-            if self.function_id == 0
-                && self.owner.eval_context.is_some()
-                && self.active_lexical_binding(atom).is_none()
-                && let Some(slot) = self.regs.local_slots.get(&atom).copied()
-            {
-                self.emit(
-                    Op::StoreVarBinding,
-                    dst,
-                    Register::from_raw(0),
-                    Register::from_raw(0),
-                    u32::from(slot),
-                );
-            } else {
-                self.initialize_atom(atom, dst);
-            }
+            self.initialize_hoisted_name(identifier.name.as_str(), dst);
         }
         self.release_temporaries();
+    }
+
+    /// Initializes the binding `name` of a hoisted function declaration to the closure in `dst`. In
+    /// an eval's top-level function, a var-scoped name stores through its variable binding.
+    fn initialize_hoisted_name(&mut self, name: &str, dst: Register) {
+        let atom = self.owner.atom(name);
+        if self.function_id == 0
+            && self.owner.eval_context.is_some()
+            && self.active_lexical_binding(atom).is_none()
+            && let Some(slot) = self.regs.local_slots.get(&atom).copied()
+        {
+            self.emit(
+                Op::StoreVarBinding,
+                dst,
+                Register::from_raw(0),
+                Register::from_raw(0),
+                u32::from(slot),
+            );
+        } else {
+            self.initialize_atom(atom, dst);
+        }
     }
 }
 

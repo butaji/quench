@@ -48,18 +48,33 @@ impl<'heap> ParallelMarkView<'heap> {
                 None => self.strings.is_marked(id),
             },
             Some(HeapReference::LegacySlot(index)) => Heap::marked(self.marks, index as usize),
-            Some(HeapReference::ObjectRecord(id)) => self.objects.is_marked(id),
-            Some(HeapReference::ArrayRecord(id)) => self.arrays.is_marked(id),
-            Some(HeapReference::FunctionRecord(id)) => self.functions.is_marked(id),
-            Some(HeapReference::PromiseRecord(id)) => self.promises.is_marked(id),
-            Some(HeapReference::AwaitRecord(id)) => self.awaits.is_marked(id),
-            Some(HeapReference::IteratorRecord(id)) => self.iterators.is_marked(id),
-            Some(HeapReference::CollectionRecord(id)) => self.collections.is_marked(id),
-            Some(HeapReference::V128Record(id)) => self.v128s.is_marked(id),
-            Some(HeapReference::EnvironmentRecord(id)) => self.environments.is_marked(id),
-            Some(HeapReference::SymbolRecord(id)) => self.symbols.is_marked(id),
-            Some(HeapReference::WasmGcRecord(id)) => self.wasm_gcs.is_marked(id),
+            Some(reference) => self.record_is_marked(reference),
             None => false,
+        }
+    }
+
+    /// Whether the record `reference` names is marked, for every record family but strings and
+    /// legacy slots (`is_marked` answers those).
+    fn record_is_marked(&self, reference: HeapReference) -> bool {
+        match reference {
+            HeapReference::ObjectRecord(id) => self.objects.is_marked(id),
+            HeapReference::ArrayRecord(id) => self.arrays.is_marked(id),
+            HeapReference::FunctionRecord(id) => self.functions.is_marked(id),
+            HeapReference::PromiseRecord(id) => self.promises.is_marked(id),
+            HeapReference::AwaitRecord(id) => self.awaits.is_marked(id),
+            HeapReference::IteratorRecord(id) => self.iterators.is_marked(id),
+            HeapReference::CollectionRecord(id) => self.collections.is_marked(id),
+            HeapReference::V128Record(id) => self.v128s.is_marked(id),
+            HeapReference::EnvironmentRecord(id) => self.environments.is_marked(id),
+            _ => self.symbol_or_wasm_gc_is_marked(reference),
+        }
+    }
+
+    fn symbol_or_wasm_gc_is_marked(&self, reference: HeapReference) -> bool {
+        match reference {
+            HeapReference::SymbolRecord(id) => self.symbols.is_marked(id),
+            HeapReference::WasmGcRecord(id) => self.wasm_gcs.is_marked(id),
+            _ => false,
         }
     }
 }

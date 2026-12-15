@@ -33,22 +33,29 @@ pub(crate) fn enter_published_body(
     // A body whose rows write past the frame's registers runs where the frame's storage reaches them.
     let reaches = frame_reaches_in_lane(cx, method.caller_registers(), method.frame_reach());
     if !reaches || !body_admits_in_lane(cx, method, NO_PENDING_ACTIVATIONS) {
-        if reaches && body_prepare_recovery_in_lane(cx, method) {
-            // The lane grew in place: its registers moved, so the entry runs again from them. A second
-            // entry finds the room grown, and does not grow again.
-            // SAFETY: the context is the running lane's, and its registers are the grown window.
-            return Resumed::At(
-                unsafe { (*cx).registers },
-                base,
-                Carried::script_in(cx, view),
-            );
-        }
-        drop(leased);
-        vm.programs.tier_events().record(Event::Refused);
-        return Resumed::At(r, base, Carried::script_in(cx, view));
+        return unadmitted_entry(cx, vm, method, reaches, (r, base, view));
     }
     let left = run_entry_body(cx, vm, method, (program, code), r, binds_this, None);
     body_concluded_in_lane(cx, r, ip, own, method, left, function)
+}
+
+/// A published entry whose body the lane does not admit: the lane grows in place where the body's
+/// recovery room asks and the entry runs again from its registers; otherwise the body is refused.
+fn unadmitted_entry(
+    cx: *mut LaneContext,
+    vm: &mut Vm,
+    method: &crate::compiled::LaneMethod,
+    reaches: bool,
+    (r, base, view): (Registers, Ip, Carried),
+) -> Resumed {
+    if reaches && body_prepare_recovery_in_lane(cx, method) {
+        // The lane grew in place: its registers moved, so the entry runs again from them. A second
+        // entry finds the room grown, and does not grow again.
+        // SAFETY: the context is the running lane's, and its registers are the grown window.
+        return Resumed::At(unsafe { (*cx).registers }, base, Carried::script_in(cx, view));
+    }
+    vm.programs.tier_events().record(Event::Refused);
+    Resumed::At(r, base, Carried::script_in(cx, view))
 }
 
 /// The body `own` is entered with, or `None` where its view holds none: the cell's body, borrowed (its publication

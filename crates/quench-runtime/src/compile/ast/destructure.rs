@@ -94,46 +94,50 @@ impl FunctionCompiler<'_, '_> {
                 Register::from_raw(0),
                 0,
             ),
-            LOGICAL_NULLISH_ASSIGN => {
-                let null = self.literal(Constant::Null);
-                let is_null = self.emit_binary(
-                    BinaryOperator::StrictEquality as u32,
-                    Operand::register(old),
-                    Operand::register(null),
-                );
-                let not_null = self.emit(
-                    Op::JumpFalse,
-                    is_null,
-                    Register::from_raw(0),
-                    Register::from_raw(0),
-                    0,
-                );
-                let evaluate_null = self.emit(
-                    Op::Jump,
-                    Register::from_raw(0),
-                    Register::from_raw(0),
-                    Register::from_raw(0),
-                    0,
-                );
-                self.patch(not_null);
-                let undefined = self.literal(Constant::Undefined);
-                let is_undefined = self.emit_binary(
-                    BinaryOperator::StrictEquality as u32,
-                    Operand::register(old),
-                    Operand::register(undefined),
-                );
-                let skip = self.emit(
-                    Op::JumpFalse,
-                    is_undefined,
-                    Register::from_raw(0),
-                    Register::from_raw(0),
-                    0,
-                );
-                self.patch(evaluate_null);
-                skip
-            }
+            LOGICAL_NULLISH_ASSIGN => self.nullish_assignment_skip(old),
             _ => unreachable!(),
         }
+    }
+
+    /// The jump that skips the right side of `??=` when `old` settles it; the caller patches it to
+    /// the store's end.
+    fn nullish_assignment_skip(&mut self, old: Register) -> usize {
+        let null = self.literal(Constant::Null);
+        let is_null = self.emit_binary(
+            BinaryOperator::StrictEquality as u32,
+            Operand::register(old),
+            Operand::register(null),
+        );
+        let not_null = self.emit(
+            Op::JumpFalse,
+            is_null,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
+        let evaluate_null = self.emit(
+            Op::Jump,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
+        self.patch(not_null);
+        let undefined = self.literal(Constant::Undefined);
+        let is_undefined = self.emit_binary(
+            BinaryOperator::StrictEquality as u32,
+            Operand::register(old),
+            Operand::register(undefined),
+        );
+        let skip = self.emit(
+            Op::JumpFalse,
+            is_undefined,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
+        self.patch(evaluate_null);
+        skip
     }
 
     pub(super) fn assignment(&mut self, value: &AssignmentExpression<'_>) -> Register {

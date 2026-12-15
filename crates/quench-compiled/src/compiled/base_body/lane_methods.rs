@@ -69,7 +69,7 @@ impl LaneMethod {
 /// The lane method of a base body placed as `placed`: its folded Stable facts, its entry and its calls.
 fn base_lane_method(
     mut body: Body,
-    placed: (CodeMemory, BodyEntry, Option<RowEntries>),
+    (memory, entry, rows): (CodeMemory, BodyEntry, Option<RowEntries>),
     registers: u16,
     direct: Box<[DirectCallee]>,
     amortizes: bool,
@@ -78,7 +78,6 @@ fn base_lane_method(
     entry_facts: EntryFacts,
     exits: ExitTable,
 ) -> LaneMethod {
-    let (memory, entry, rows) = placed;
     LaneMethod {
         entry_facts,
         dependencies: super::lane_compile::LaneDependencies::of(std::iter::empty(), &direct),
@@ -101,13 +100,10 @@ fn base_lane_method(
         calls: quench_runtime::vm::engine_types::BodyCalls::of(direct, false),
         closed,
         _records: body.records,
-        constructors: body.constructors,
-        inlined: body.frames,
-        scalar: None,
-        rows,
+        constructors: body.constructors, inlined: body.frames,
+        scalar: None, rows,
         realm_bound,
-        proven: None,
-        summary: None,
+        proven: None, summary: None,
         withdrawn: Default::default(),
     }
 }
@@ -295,6 +291,16 @@ impl Vm {
         }
     }
 
+    /// Whether every direct callee of a body is in its realm: a body proves its realm at entry
+    /// (`base_region::function::assemble`); its inlined callees are that realm's (`inlinable_callee`), and so
+    /// must its direct ones be for a realm switch to leave it standing.
+    fn owned_callees_share_realm(&self, callees: &Callees) -> bool {
+        callees
+            .owned
+            .iter()
+            .all(|callee| self.same_realm_user_target(callee.callee).is_some())
+    }
+
     /// Publishes the built body of `function`, compiled for the argument facts `key`, once its entry pays, binding the
     /// callees it names to `caller` (the view of `function`). Its keyed callees and demands are adopted once it publishes.
     fn publish_base_body(
@@ -309,12 +315,7 @@ impl Vm {
         let closed = callees.closed(code, |pc| {
             crate::compiled::lane_interface::site_targets_in_lane(self, caller, pc as u32).is_empty()
         });
-        // A body proves its realm at entry (`base_region::function::assemble`); its inlined callees are that
-        // realm's (`inlinable_callee`), and so must its direct ones be for a realm switch to leave it standing.
-        let realm_bound = callees
-            .owned
-            .iter()
-            .all(|callee| self.same_realm_user_target(callee.callee).is_some());
+        let realm_bound = self.owned_callees_share_realm(&callees);
         let keyed = std::mem::take(&mut callees.keyed);
         let exits = ExitTable::of_code(code, &built.leaves);
         let Some(method) = LaneMethod::of_base_body(

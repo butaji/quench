@@ -45,7 +45,7 @@ fn native_array_layout_is_derived_from_the_current_storage_types() {
 }
 
 #[test]
-fn native_object_layout_is_derived_from_the_current_storage_types() {
+fn native_object_offsets_are_derived_from_the_current_storage_types() {
     assert_eq!(NATIVE_OBJECT_RECORD_SIZE, std::mem::size_of::<Object>());
     assert_eq!(NATIVE_OBJECT_RECORD_ALIGN, std::mem::align_of::<Object>());
     assert_eq!(
@@ -66,6 +66,10 @@ fn native_object_layout_is_derived_from_the_current_storage_types() {
         RECORD_INLINE_PROPERTIES_OFFSET
     );
 
+}
+
+#[test]
+fn native_object_layout_fields_are_derived_from_the_current_storage_types() {
     let layout = super::super::NATIVE_OBJECT_LAYOUT;
     assert_eq!(layout.extras_record_size, RECORD_SIZE);
     assert_eq!(

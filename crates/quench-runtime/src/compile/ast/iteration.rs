@@ -264,13 +264,7 @@ impl FunctionCompiler<'_, '_> {
             Register::from_raw(0),
             0,
         );
-        let end_edge = self.emit(
-            Op::Jump,
-            Register::from_raw(0),
-            Register::from_raw(0),
-            Register::from_raw(0),
-            0,
-        );
+        let end_edge = self.forward_jump();
         self.patch(body_edge);
         let value = self.load_result_field(result, "value");
         ForOfStep {
@@ -303,13 +297,7 @@ impl FunctionCompiler<'_, '_> {
         label: Option<Atom>,
     ) -> ControlTarget {
         let iteration_body_start = self.code.len() as u32;
-        self.emit(
-            Op::IteratorCleanupPush,
-            step.iterator,
-            step.done,
-            Register::from_raw(0),
-            0,
-        );
+        self.emit_iterator_cleanup_push(step);
         self.iterations.closures.push(IteratorClosure {
             iterator: step.iterator_atom,
             asynchronous: step.await_values,
@@ -335,6 +323,17 @@ impl FunctionCompiler<'_, '_> {
         );
         self.iterations.closures.pop();
         self.controls.pop().unwrap()
+    }
+
+    /// Pushes the cleanup record that closes the loop's iterator on an abrupt exit (`IteratorCleanupPush`).
+    fn emit_iterator_cleanup_push(&mut self, step: &ForOfStep) {
+        self.emit(
+            Op::IteratorCleanupPush,
+            step.iterator,
+            step.done,
+            Register::from_raw(0),
+            0,
+        );
     }
 
     /// Opens the disposal scope and context of a `using` loop head, returning the hidden local
@@ -366,48 +365,35 @@ impl FunctionCompiler<'_, '_> {
     fn finish_for_of(&mut self, control: ControlTarget, step: &ForOfStep, head: u32) {
         let iteration_cleanup = self.code.len() as u32;
         self.patch_edges(&control.continues, iteration_cleanup);
-        self.emit(
-            Op::IteratorCleanupPop,
-            Register::from_raw(0),
-            Register::from_raw(0),
-            Register::from_raw(0),
-            0,
-        );
-        let skip_break_cleanup = self.emit(
-            Op::Jump,
-            Register::from_raw(0),
-            Register::from_raw(0),
-            Register::from_raw(0),
-            0,
-        );
+        self.emit_iterator_cleanup_pop();
+        let skip_break_cleanup = self.forward_jump();
         let break_cleanup = self.code.len() as u32;
         self.patch_edges(&control.breaks, break_cleanup);
-        self.emit(
-            Op::IteratorCleanupPop,
-            Register::from_raw(0),
-            Register::from_raw(0),
-            Register::from_raw(0),
-            0,
-        );
-        let break_close = self.emit(
-            Op::Jump,
-            Register::from_raw(0),
-            Register::from_raw(0),
-            Register::from_raw(0),
-            0,
-        );
+        self.emit_iterator_cleanup_pop();
+        let break_close = self.forward_jump();
         let update = self.code.len() as u32;
         self.resolve_control_destinations(&control, break_cleanup, Some(iteration_cleanup));
         self.patch_instruction(skip_break_cleanup, update);
-        self.emit(
-            Op::Jump,
-            Register::from_raw(0),
-            Register::from_raw(0),
-            Register::from_raw(0),
-            head,
-        );
+        self.emit_jump_to(head);
         let close = self.code.len() as u32;
         self.patch_instruction(break_close, close);
+        self.emit_break_close(step);
+    }
+
+    /// Pops the iterator's cleanup record (`IteratorCleanupPop`).
+    fn emit_iterator_cleanup_pop(&mut self) {
+        self.emit(
+            Op::IteratorCleanupPop,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
+    }
+
+    /// The break's close of the loop's iterator: calls its `return` through the iterator close
+    /// binding, awaits the result of an async loop, and ends the loop at its end edge.
+    fn emit_break_close(&mut self, step: &ForOfStep) {
         let iterator = self.load_atom(step.iterator_atom);
         let close_fn = self.load_name(crate::bytecode::ITERATOR_CLOSE_BINDING);
         let ignored = self.reg();

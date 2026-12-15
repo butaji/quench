@@ -1,5 +1,8 @@
 use super::*;
 
+mod queues;
+mod sharing;
+
 #[test]
 fn array_counter_unknown_is_sticky() {
     for (added, removed) in [
@@ -110,54 +113,6 @@ fn assert_int32_kind_of_fresh_arrays() {
     assert!(!with_null.holds_only_int32(&arena));
 }
 
-#[test]
-fn every_write_keeps_the_others_count_exact() {
-    let mut arena = ElementArena::default();
-    let ints = |arena: &mut ElementArena| {
-        ArrayElements::from_slice(arena, &[Value::integer(1), Value::integer(2)])
-    };
-    assert_int32_kind_of_fresh_arrays();
-    let demotions = demotions();
-    for (write, demote) in demotions {
-        let mut elements = ints(&mut arena);
-        demote(elements.make_mut(&mut arena), &mut arena);
-        assert!(!elements.holds_only_int32(&arena), "{write}");
-    }
-    let mut grown = ints(&mut arena);
-    for value in 3..64 {
-        grown
-            .make_mut(&mut arena)
-            .push(&mut arena, Value::integer(value));
-    }
-    grown
-        .make_mut(&mut arena)
-        .set(&mut arena, 5, Value::integer(-5));
-    assert!(
-        grown.holds_only_int32(&arena),
-        "int32 writes and growth keep the kind"
-    );
-    let mut shared = ArrayElements::from_slice(&mut arena, &[Value::integer(1), Value::NULL]);
-    let mut copy = shared.retain(&mut arena);
-    copy.make_mut(&mut arena)
-        .set(&mut arena, 1, Value::integer(2));
-    assert_eq!(
-        (
-            shared.holds_only_int32(&arena),
-            copy.holds_only_int32(&arena)
-        ),
-        (false, true),
-        "a detached copy counts its own writes"
-    );
-    shared.make_mut(&mut arena).truncate(&mut arena, 1);
-    assert!(
-        shared.holds_only_int32(&arena),
-        "removing the last other value restores Int32"
-    );
-    let holey = ints(&mut arena);
-    assert_holey_demotions(&mut arena, holey);
-    assert!(ArrayElements::new().holds_only_int32(&arena));
-}
-
 /// The write each demotion case uses, and the demotion it makes.
 fn demotions() -> [(&'static str, fn(&mut UniqueElements, &mut ElementArena)); 6] {
     [
@@ -190,50 +145,6 @@ fn assert_holey_demotions(arena: &mut ElementArena, mut holey: ArrayElements) {
     assert!(!holey.holds_only_int32(arena));
     holey.make_mut(arena).remove(arena, 0);
     assert!(holey.holds_only_int32(arena));
-}
-
-#[test]
-fn front_removals_move_the_header_and_growth_reclaims_the_dropped_room() {
-    let mut arena = ElementArena::default();
-    let mut queue = ArrayElements::from_fn(&mut arena, 64, |index| Value::integer(index as i32));
-    let bytes = queue.allocated_bytes(&arena);
-    for expected in 0..40 {
-        assert_eq!(
-            queue.make_mut(&mut arena).remove(&mut arena, 0),
-            Value::integer(expected)
-        );
-    }
-    assert_eq!(
-        (
-            queue.len(&arena),
-            queue.capacity(&arena),
-            queue.allocated_bytes(&arena)
-        ),
-        (24, 24, bytes)
-    );
-    queue.make_mut(&mut arena).push(&mut arena, Value::NULL);
-    assert_eq!(
-        (
-            queue.len(&arena),
-            queue.capacity(&arena),
-            queue.allocated_bytes(&arena)
-        ),
-        (25, 64, bytes),
-        "a mostly dropped backing compacts in place"
-    );
-    assert_eq!(
-        (
-            queue.get(&arena, 0),
-            queue.get(&arena, 23),
-            queue.get(&arena, 24)
-        ),
-        (
-            Some(Value::integer(40)),
-            Some(Value::integer(63)),
-            Some(Value::NULL)
-        )
-    );
-    assert!(!queue.holds_only_int32(&arena));
 }
 
 #[test]
@@ -312,48 +223,6 @@ fn released_young_storage_is_reused_without_changing_a_retained_copy() {
     assert_eq!(copy.to_vec(&arena), values);
 }
 
-#[test]
-fn shared_backings_copy_on_write_and_empty_arrays_allocate_nothing() {
-    let mut arena = ElementArena::default();
-    let empty = ArrayElements::new();
-    assert_eq!(empty.capacity(&arena), 0);
-    let mut first =
-        ArrayElements::from_slice(&mut arena, &[Value::integer(1), Value::integer(2)]);
-    let mut second = first.retain(&mut arena);
-    assert_eq!(first.run(), second.run());
-    assert_eq!(first.owner_count(&arena), 2);
-    second.make_mut(&mut arena).push(&mut arena, Value::integer(3));
-    assert_ne!(first.run(), second.run());
-    assert_eq!(first.to_vec(&arena), vec![Value::integer(1), Value::integer(2)]);
-    assert_eq!(
-        second.to_vec(&arena),
-        vec![Value::integer(1), Value::integer(2), Value::integer(3)]
-    );
-    first.make_mut(&mut arena).set(&mut arena, 0, Value::integer(9));
-    assert_eq!(first.get(&arena, 0), Some(Value::integer(9)));
-
-    let mut grown = ArrayElements::new();
-    let values: Vec<Value> = (0..10).map(Value::integer).collect();
-    let unique = grown.make_mut(&mut arena);
-    unique.extend_from_slice(&mut arena, &values);
-    assert_eq!(unique.remove(&mut arena, 0), Value::integer(0));
-    unique.splice(&mut arena, 1..3, &[Value::TRUE]);
-    unique.truncate(&mut arena, 4);
-    assert_eq!(
-        grown.to_vec(&arena),
-        vec![
-            Value::integer(1),
-            Value::TRUE,
-            Value::integer(4),
-            Value::integer(5)
-        ]
-    );
-    let unique = grown.make_mut(&mut arena);
-    assert_eq!(unique.pop(&mut arena), Some(Value::integer(5)));
-    unique.resize(&mut arena, 6, Value::NULL);
-    assert_eq!(grown.to_vec(&arena)[3..], [Value::NULL; 3]);
-}
-
 fn with_doubles(test: impl FnOnce()) {
     TEST_DOUBLES.set(true);
     test();
@@ -390,45 +259,6 @@ fn a_number_pushed_to_an_empty_backing_makes_it_double() {
         assert!(!elements.is_double(&arena) && elements.len(&arena) == 13);
         assert_eq!(elements.get(&arena, 1), Some(Value::integer(3)));
         assert!(!elements.push_double(&mut arena, Value::number(1.5), &mut grown));
-    });
-}
-
-#[test]
-fn an_int32_backing_turns_double_on_its_first_other_number() {
-    with_doubles(|| {
-        let mut arena = ElementArena::default();
-        let mut elements = ArrayElements::from_slice(
-            &mut arena,
-            &[Value::integer(1), Value::integer(-2), Value::integer(3)],
-        );
-        assert!(elements.replace_in_place(&mut arena, 1, Value::number(2.5)));
-        assert!(elements.is_double(&arena));
-        assert_eq!(
-            elements.to_vec(&arena),
-            vec![Value::integer(1), Value::number(2.5), Value::integer(3)]
-        );
-        // Numbers keep it double: NaN reads canonical, -0 keeps its sign.
-        assert!(elements.replace_in_place(&mut arena, 0, Value::number(f64::NAN)));
-        assert!(elements.replace_in_place(&mut arena, 2, Value::number(-0.0)));
-        assert!(elements
-            .get(&arena, 0)
-            .unwrap()
-            .as_number()
-            .unwrap()
-            .is_nan());
-        assert!(
-            elements
-                .get(&arena, 2)
-                .unwrap()
-                .as_number()
-                .unwrap()
-                .is_sign_negative()
-        );
-        // Another value leaves the write to `make_mut`, which makes it generic.
-        assert!(!elements.replace_in_place(&mut arena, 1, Value::NULL));
-        elements.make_mut(&mut arena).set(&mut arena, 1, Value::NULL);
-        assert!(!elements.is_double(&arena));
-        assert_eq!(elements.get(&arena, 1), Some(Value::NULL));
     });
 }
 
@@ -486,5 +316,121 @@ fn double_room_keeps_the_kind_and_the_hole_count() {
             (1, 0)
         );
         assert_eq!(elements.get(&arena, 0), Some(Value::number(0.5)));
+    });
+}
+
+/// Two integers, the smallest array with a count of other values to keep.
+fn two_ints(arena: &mut ElementArena) -> ArrayElements {
+    ArrayElements::from_slice(arena, &[Value::integer(1), Value::integer(2)])
+}
+
+#[test]
+fn every_write_keeps_the_others_count_exact() {
+    let mut arena = ElementArena::default();
+    assert_int32_kind_of_fresh_arrays();
+    let demotions = demotions();
+    for (write, demote) in demotions {
+        let mut elements = two_ints(&mut arena);
+        demote(elements.make_mut(&mut arena), &mut arena);
+        assert!(!elements.holds_only_int32(&arena), "{write}");
+    }
+    let holey = two_ints(&mut arena);
+    assert_holey_demotions(&mut arena, holey);
+    assert!(ArrayElements::new().holds_only_int32(&arena));
+}
+
+#[test]
+fn growth_and_detached_copies_keep_the_others_count_exact() {
+    let mut arena = ElementArena::default();
+    let mut grown = two_ints(&mut arena);
+    for value in 3..64 {
+        grown
+            .make_mut(&mut arena)
+            .push(&mut arena, Value::integer(value));
+    }
+    grown
+        .make_mut(&mut arena)
+        .set(&mut arena, 5, Value::integer(-5));
+    assert!(
+        grown.holds_only_int32(&arena),
+        "int32 writes and growth keep the kind"
+    );
+    let mut shared = ArrayElements::from_slice(&mut arena, &[Value::integer(1), Value::NULL]);
+    let mut copy = shared.retain(&mut arena);
+    copy.make_mut(&mut arena)
+        .set(&mut arena, 1, Value::integer(2));
+    assert_eq!(
+        (
+            shared.holds_only_int32(&arena),
+            copy.holds_only_int32(&arena)
+        ),
+        (false, true),
+        "a detached copy counts its own writes"
+    );
+    shared.make_mut(&mut arena).truncate(&mut arena, 1);
+    assert!(
+        shared.holds_only_int32(&arena),
+        "removing the last other value restores Int32"
+    );
+}
+
+/// An Int32 run of three values whose index 1 has taken a double, so it is a double run.
+fn double_run(arena: &mut ElementArena) -> ArrayElements {
+    let mut elements = ArrayElements::from_slice(
+        arena,
+        &[Value::integer(1), Value::integer(-2), Value::integer(3)],
+    );
+    assert!(elements.replace_in_place(arena, 1, Value::number(2.5)));
+    assert!(elements.is_double(arena));
+    elements
+}
+
+#[test]
+fn an_int32_backing_turns_double_on_its_first_other_number() {
+    with_doubles(|| {
+        let mut arena = ElementArena::default();
+        let elements = double_run(&mut arena);
+        assert_eq!(
+            elements.to_vec(&arena),
+            vec![Value::integer(1), Value::number(2.5), Value::integer(3)]
+        );
+    });
+}
+
+#[test]
+fn double_numbers_keep_the_backing_double() {
+    with_doubles(|| {
+        let mut arena = ElementArena::default();
+        let mut elements = double_run(&mut arena);
+        // Numbers keep it double: NaN reads canonical, -0 keeps its sign.
+        assert!(elements.replace_in_place(&mut arena, 0, Value::number(f64::NAN)));
+        assert!(elements.replace_in_place(&mut arena, 2, Value::number(-0.0)));
+        assert!(elements
+            .get(&arena, 0)
+            .unwrap()
+            .as_number()
+            .unwrap()
+            .is_nan());
+        assert!(
+            elements
+                .get(&arena, 2)
+                .unwrap()
+                .as_number()
+                .unwrap()
+                .is_sign_negative()
+        );
+        assert!(elements.is_double(&arena));
+    });
+}
+
+#[test]
+fn another_value_leaves_the_write_to_make_mut_which_makes_it_generic() {
+    with_doubles(|| {
+        let mut arena = ElementArena::default();
+        let mut elements = double_run(&mut arena);
+        assert!(!elements.replace_in_place(&mut arena, 1, Value::NULL));
+        elements.make_mut(&mut arena).set(&mut arena, 1, Value::NULL);
+        assert!(!elements.is_double(&arena));
+        assert_eq!(elements.get(&arena, 1), Some(Value::NULL));
     });
 }

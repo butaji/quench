@@ -71,7 +71,8 @@ fn import_cell(set: &ProgramSet<'_>, file: usize, local: u32, slot: usize) -> Op
 }
 
 /// Per function, the slots it holds where it is parentless: each slot's root slot rule and import cell, from the
-/// function's own file.
+/// function's own file. Only `Scopes::of` builds these, once.
+#[cold]
 fn root_slots(set: &ProgramSet<'_>, parents: &[Option<u32>]) -> Vec<Vec<RootSlot>> {
     (0..parents.len() as u32)
         .map(|global| {
@@ -108,6 +109,31 @@ pub struct Scopes {
     initial: Vec<Initial>,
 }
 
+/// Each function's parent, by global index.
+#[cold]
+fn parents_of(set: &ProgramSet<'_>, count: usize) -> Vec<Option<u32>> {
+    (0..count as u32)
+        .map(|global| set.header(global).parent.map(|parent| set.sibling(global, parent)))
+        .collect()
+}
+
+/// How each name the programs declare starts, and the lexical globals of every file.
+#[cold]
+fn declared(set: &ProgramSet<'_>) -> (Vec<Initial>, Vec<Atom>) {
+    let mut initial = vec![Initial::Host; set.names().len()];
+    let mut lexical = Vec::new();
+    for (file, _) in set.programs() {
+        let root = set.record(set.global(file, 0));
+        declare(set, file, root, &mut initial);
+        lexical.extend(
+            root.global_lexical_atoms()
+                .iter()
+                .map(|&atom| set.atom(file, atom.raw())),
+        );
+    }
+    (initial, lexical)
+}
+
 impl Scopes {
     /// The scopes of `set`: each function's parent, the root slots' projections, and how each
     /// name the programs declare starts. Every file's function 0 is a root: a module body has its own
@@ -118,20 +144,8 @@ impl Scopes {
         if count == 0 {
             return Self::default();
         }
-        let parents: Vec<Option<u32>> = (0..count as u32)
-            .map(|global| set.header(global).parent.map(|parent| set.sibling(global, parent)))
-            .collect();
-        let mut initial = vec![Initial::Host; set.names().len()];
-        let mut lexical = Vec::new();
-        for (file, _) in set.programs() {
-            let root = set.record(set.global(file, 0));
-            declare(set, file, root, &mut initial);
-            lexical.extend(
-                root.global_lexical_atoms()
-                    .iter()
-                    .map(|&atom| set.atom(file, atom.raw())),
-            );
-        }
+        let parents = parents_of(set, count);
+        let (initial, lexical) = declared(set);
         let root_slots = root_slots(set, &parents);
         let imported: FxHashSet<(u32, u16)> = root_slots.iter().flatten().filter_map(|slot| slot.cell()).collect();
         Self {

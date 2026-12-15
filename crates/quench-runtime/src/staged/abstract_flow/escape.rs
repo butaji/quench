@@ -68,11 +68,7 @@ impl Flow<'_> {
     /// Joins `thrown`, of the kinds `kinds`, into what this function throws out of itself, unless a handler of `block`
     /// catches it, in which case it joins what the block's handlers bind (`Flow::caught`, `Flow::caught_kinds`).
     fn escape_kinds(&mut self, block: usize, thrown: Slot, kinds: Caught) {
-        let caught = self.blocks.targets[block]
-            .iter()
-            .zip(&self.blocks.kinds[block])
-            .any(|(_, kind)| *kind == ControlEdge::Handler);
-        if caught {
+        if self.handled[block] {
             if self.owner().is_none() {
                 self.stage.get_mut().release([thrown]);
             }
@@ -85,7 +81,8 @@ impl Flow<'_> {
     }
 
     /// The kind each handler binds: the join of the kinds of the raises of every block whose handler edges enter it,
-    /// keyed by the handler's target pc (`Solved::caught`).
+    /// keyed by the handler's target pc (`Solved::caught`). Solve-time only: read once when a solve ends.
+    #[cold]
     pub(super) fn caught_targets(&self) -> Vec<(u32, Caught)> {
         let mut targets: Vec<(u32, Caught)> = Vec::new();
         for (block, &kind) in self.caught_kinds.iter().enumerate() {

@@ -9,6 +9,12 @@ struct ZonedReading {
     calendar_fields: Option<quench_intl::CalendarDate>,
 }
 
+/// The position of each clock field in `clock_fields`, from the second on (the hour and minute are 0 and 1).
+const CLOCK_SECOND_INDEX: usize = 2;
+const CLOCK_MILLISECOND_INDEX: usize = 3;
+const CLOCK_MICROSECOND_INDEX: usize = 4;
+const CLOCK_NANOSECOND_INDEX: usize = 5;
+
 #[quench_macros::ext(TemporalZonedDateTimeGettersVm)]
 impl Vm {
     /// The local fields of an epoch in a zone.
@@ -232,7 +238,7 @@ impl Vm {
         p: &ResidualProgram,
         this: Value,
     ) -> Result<Value, JsError> {
-        self.zoned_number_getter(p, this, |reading| clock_fields(reading.fields)[2])
+        self.zoned_number_getter(p, this, |reading| clock_fields(reading.fields)[CLOCK_SECOND_INDEX])
     }
 
     pub(super) fn temporal_zoned_date_time_millisecond_getter(
@@ -240,7 +246,7 @@ impl Vm {
         p: &ResidualProgram,
         this: Value,
     ) -> Result<Value, JsError> {
-        self.zoned_number_getter(p, this, |reading| clock_fields(reading.fields)[3])
+        self.zoned_number_getter(p, this, |reading| clock_fields(reading.fields)[CLOCK_MILLISECOND_INDEX])
     }
 
     pub(super) fn temporal_zoned_date_time_microsecond_getter(
@@ -248,7 +254,7 @@ impl Vm {
         p: &ResidualProgram,
         this: Value,
     ) -> Result<Value, JsError> {
-        self.zoned_number_getter(p, this, |reading| clock_fields(reading.fields)[4])
+        self.zoned_number_getter(p, this, |reading| clock_fields(reading.fields)[CLOCK_MICROSECOND_INDEX])
     }
 
     pub(super) fn temporal_zoned_date_time_nanosecond_getter(
@@ -256,7 +262,7 @@ impl Vm {
         p: &ResidualProgram,
         this: Value,
     ) -> Result<Value, JsError> {
-        self.zoned_number_getter(p, this, |reading| clock_fields(reading.fields)[5])
+        self.zoned_number_getter(p, this, |reading| clock_fields(reading.fields)[CLOCK_NANOSECOND_INDEX])
     }
 
     pub(super) fn temporal_zoned_date_time_era_getter(

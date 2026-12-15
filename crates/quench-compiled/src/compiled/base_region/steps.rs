@@ -454,18 +454,30 @@ fn plan_call(
         chain,
         builtin: layout.builtin(shape.call_pc),
     };
+    let chain = call_plan::plan_call(&plan)?;
+    finish_call(layout, shape, helpers, chain, spills.len())
+}
+
+/// The planned chain of a call, with its image records named and its choice noted, as the row's `Planned`.
+fn finish_call(
+    layout: &Layout,
+    shape: CallShape,
+    helpers: LaneHelpers,
+    chain: CallChain,
+    spill_count: usize,
+) -> Result<Planned, Refusal> {
     let CallChain {
         mut parts,
         records: record,
         choice,
-    } = call_plan::plan_call(&plan)?;
+    } = chain;
     name_image_records(layout, shape, helpers, &mut parts, &record);
     note_call(choice);
     #[cfg(feature = "test-support")]
     if choice == Choice::Direct {
         super::note_fast(shape.op);
     }
-    chained(parts, spills.len(), record)
+    chained(parts, spill_count, record)
 }
 
 /// Notes a planned call: its direct or helper row in the totals.

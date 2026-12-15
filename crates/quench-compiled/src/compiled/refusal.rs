@@ -77,6 +77,14 @@ impl Refusal {
 
     fn unit_name(self) -> &'static str {
         match self {
+            Self::Region(reason) => region_name(reason),
+            _ => self.stage_unit_name(),
+        }
+    }
+
+    /// The unit name of a refusal that is not a region's, by the stage that refused it.
+    fn stage_unit_name(self) -> &'static str {
+        match self {
             Self::Control => "control",
             Self::NoHelper => "no-helper",
             Self::Link => "link",
@@ -86,7 +94,6 @@ impl Refusal {
             Self::NoTier => "no-tier",
             Self::NotAmortized => "not-amortized",
             Self::CalleeNotEligible => "callee-not-eligible",
-            Self::Region(reason) => region_name(reason),
             _ => unreachable!(),
         }
     }

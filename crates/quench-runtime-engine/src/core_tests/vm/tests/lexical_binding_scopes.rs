@@ -40,6 +40,17 @@ fn in_loop_callee_bindings_retire_at_collection_and_heap_reset() {
     assert_heap_reset_retires_targets(&mut vm, &program);
 }
 
+/// Copies the callable identity and environment of `source` into a fresh object. Its arena
+/// storage must not be shared with the original function.
+fn fresh_function_copy(vm: &mut Vm, source: Value) -> Value {
+    let function = vm.heap.function(source).unwrap();
+    vm.heap.alloc_function(quench_runtime::heap::FunctionRecord {
+        object: Vm::empty_object(function.object.proto()),
+        kind: function.kind,
+        env: function.env,
+    })
+}
+
 #[test]
 fn retired_callee_bindings_do_not_survive_function_record_reuse() {
     let program = Engine::specialize(
@@ -53,21 +64,11 @@ fn retired_callee_bindings_do_not_survive_function_record_reuse() {
     let second = vm.lookup_atom("second").unwrap();
     let first = vm.own_property(vm.realm.globals, first).unwrap();
     let second = vm.own_property(vm.realm.globals, second).unwrap();
-    // Copy the callable identity and environment into a fresh object. Its arena
-    // storage must not be shared with the original function.
-    let fresh = |vm: &mut Vm, source| {
-        let function = vm.heap.function(source).unwrap();
-        vm.heap.alloc_function(quench_runtime::heap::FunctionRecord {
-            object: Vm::empty_object(function.object.proto()),
-            kind: function.kind,
-            env: function.env,
-        })
-    };
-    let orphan = fresh(&mut vm, first);
+    let orphan = fresh_function_copy(&mut vm, first);
     let old = vm.in_loop_call_target(&program, orphan).unwrap();
     vm.collect_now(&program);
     assert!(!vm.heap.is_live(orphan), "the binding must remain weak");
-    let replacement = fresh(&mut vm, second);
+    let replacement = fresh_function_copy(&mut vm, second);
     assert_eq!(replacement, orphan, "the swept function locator is reused");
     let new = vm.in_loop_call_target(&program, replacement).unwrap();
     assert_ne!(

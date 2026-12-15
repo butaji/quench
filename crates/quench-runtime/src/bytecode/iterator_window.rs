@@ -9,6 +9,9 @@ pub struct IteratorWindow {
     count: u16,
 }
 
+/// The registers a generic iterator call takes before its results: the iterator, state, and control.
+const INPUT_COUNT: usize = 3;
+
 impl IteratorWindow {
     const PREFIX: u16 = 4;
 
@@ -28,8 +31,8 @@ impl IteratorWindow {
         Self::PREFIX + self.count
     }
 
-    pub fn inputs(self) -> [Register; 3] {
-        [self.base, self.base.offset(1), self.base.offset(2)]
+    pub fn inputs(self) -> [Register; INPUT_COUNT] {
+        std::array::from_fn(|index| self.base.offset(index as u16))
     }
 
     pub fn results(self) -> RegisterWindow {

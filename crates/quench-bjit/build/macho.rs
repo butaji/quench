@@ -9,7 +9,9 @@ use crate::class::{ABS64, BRANCH26};
 use object::macho::{
     ARM64_RELOC_BRANCH26, ARM64_RELOC_UNSIGNED, CPU_TYPE_ARM64, N_SECT, Nlist64, RelocationInfo,
 };
-use object::read::macho::MachOFile64;
+use object::macho::MachHeader64;
+use object::read::macho::{MachOFile64, MachOSection, SymbolTable};
+use std::borrow::Cow;
 use object::{LittleEndian as LE, Object, ObjectSection};
 
 /// The log2 byte width of a literal word in Mach-O.
@@ -35,10 +37,6 @@ pub fn rows(data: &[u8]) -> Vec<ObjectRow<'_>> {
     let text = file.section_by_name("__text").expect("a __text section");
     let code = text.data().expect("Mach-O text bytes");
     let symbols = file.macho_symbol_table();
-    let name_of = |symbol| {
-        let bytes = symbols.symbol_name(LE, symbol).expect("Mach-O symbol name");
-        String::from_utf8_lossy(bytes.strip_prefix(b"_").unwrap_or(bytes))
-    };
     let in_text = |s: &&Nlist64<LE>| {
         usize::from(s.n_sect) == text.index().0 && !s.n_type.is_stab() && s.n_type.typ() == N_SECT
     };
@@ -47,34 +45,17 @@ pub fn rows(data: &[u8]) -> Vec<ObjectRow<'_>> {
     let mut starts: Vec<_> = functions.clone().map(start_of).collect();
     starts.sort_unstable();
     starts.dedup();
-    let mut fields = vec![Vec::new(); starts.len()];
-    for r in text.macho_relocations().expect("Mach-O text relocations") {
-        let info = r.info(LE);
-        let address = info.r_address as usize;
-        if address < code.len()
-            && let Some(index) = starts.partition_point(|&s| s <= address).checked_sub(1)
-        {
-            fields[index].push(info);
-        }
-    }
+    let fields = relocs_by_row(&text, code.len(), &starts);
     let mut rows = Vec::new();
     for row in functions.filter(|s| s.n_type.is_ext()) {
-        let name = name_of(row);
+        let name = macho_name(symbols, row);
         if !is_row_name(&name) {
             continue;
         }
         let start = start_of(row);
         let index = starts.binary_search(&start).expect("indexed text symbol");
         let end = starts.get(index + 1).copied().unwrap_or(code.len());
-        let relocs = fields[index]
-            .iter()
-            .map(|r| ObjectReloc {
-                offset: r.r_address as usize - start,
-                class: class_of(&name, r),
-                symbol: name_of(&symbols.symbols()[r.r_symbolnum as usize]),
-                addend: 0,
-            })
-            .collect();
+        let relocs = row_relocs(&name, &fields[index], start, symbols);
         rows.push(ObjectRow {
             name: name.into_owned(),
             code: &code[start..end],
@@ -82,4 +63,43 @@ pub fn rows(data: &[u8]) -> Vec<ObjectRow<'_>> {
         });
     }
     rows
+}
+
+/// The name of a Mach-O symbol, without its leading underscore.
+fn macho_name<'data>(symbols: &SymbolTable<'data, MachHeader64<LE>>, symbol: &Nlist64<LE>) -> Cow<'data, str> {
+    let bytes = symbols.symbol_name(LE, symbol).expect("Mach-O symbol name");
+    String::from_utf8_lossy(bytes.strip_prefix(b"_").unwrap_or(bytes))
+}
+
+/// The relocations inside `__text`, each filed under the row (the entry of `starts`) it falls in.
+fn relocs_by_row(text: &MachOSection<'_, '_, MachHeader64<LE>>, code_len: usize, starts: &[usize]) -> Vec<Vec<RelocationInfo>> {
+    let mut fields = vec![Vec::new(); starts.len()];
+    for r in text.macho_relocations().expect("Mach-O text relocations") {
+        let info = r.info(LE);
+        let address = info.r_address as usize;
+        if address < code_len
+            && let Some(index) = starts.partition_point(|&s| s <= address).checked_sub(1)
+        {
+            fields[index].push(info);
+        }
+    }
+    fields
+}
+
+/// The hole relocations of one row, offsets relative to its start.
+fn row_relocs<'data>(
+    name: &str,
+    infos: &[RelocationInfo],
+    start: usize,
+    symbols: &SymbolTable<'data, MachHeader64<LE>>,
+) -> Vec<ObjectReloc<'data>> {
+    infos
+        .iter()
+        .map(|r| ObjectReloc {
+            offset: r.r_address as usize - start,
+            class: class_of(name, r),
+            symbol: macho_name(symbols, &symbols.symbols()[r.r_symbolnum as usize]),
+            addend: 0,
+        })
+        .collect()
 }

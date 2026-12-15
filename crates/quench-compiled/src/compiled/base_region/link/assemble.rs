@@ -83,11 +83,7 @@ pub fn link(
     let mut rows = placed_rows(&entry, &body, &leaves, &holes, &targets, failed_row);
     let jump = leave_row(jump_row());
     let (jumps, proven_row) = place_stubs_and_proven(
-        layout,
-        &mut rows,
-        (&stubs[..], &jump, &holes[..]),
-        &proven,
-        (proven_at, failed_row),
+        layout, &mut rows, (&stubs[..], &jump, &holes[..]), &proven, (proven_at, failed_row),
     )?;
     place_linked(
         layout,

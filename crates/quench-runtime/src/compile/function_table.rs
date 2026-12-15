@@ -1,6 +1,5 @@
 //! The functions a compilation makes, by id: owned at load, or one replayed record.
 use crate::bytecode::Atom;
-use std::collections::HashMap;
 
 /// A function of a compilation at load that has a record to keep: compiled, or finished and
 /// released when a replay can make its record again. A reserved id has no entry until its
@@ -40,8 +39,9 @@ pub(super) enum FunctionTable<'a> {
         program: &'a [crate::bytecode::FunctionSlot],
         /// The id the next reserved function takes.
         next: u32,
-        /// Ready entries by id; an id in `program.len()..next` without one is reserved.
-        entries: HashMap<u32, FunctionEntry>,
+        /// Ready entries by id, from `program.len()` on: the id `program.len() + i` is at `entries[i]`.
+        /// An id in `program.len()..next` without one is reserved.
+        entries: Vec<Option<FunctionEntry>>,
     },
     Replay {
         program: &'a [crate::bytecode::FunctionSlot],
@@ -63,21 +63,42 @@ impl<'a> FunctionTable<'a> {
         Self::Entries {
             next: program.len() as u32,
             program,
-            entries: HashMap::new(),
+            entries: Vec::new(),
         }
     }
 
     fn entry(&self, id: u32) -> Option<&FunctionEntry> {
         match self {
-            Self::Entries { entries, .. } => entries.get(&id),
+            Self::Entries { program, entries, .. } => {
+                entries.get(id.checked_sub(program.len() as u32)? as usize)?.as_ref()
+            }
             Self::Replay { .. } => None,
         }
     }
 
     fn entry_mut(&mut self, id: u32) -> Option<&mut FunctionEntry> {
+        self.entry_slot_mut(id)?.as_mut()
+    }
+
+    /// The slot of `id` in the entries, which holds no entry while the id is reserved.
+    fn entry_slot_mut(&mut self, id: u32) -> Option<&mut Option<FunctionEntry>> {
         match self {
-            Self::Entries { entries, .. } => entries.get_mut(&id),
+            Self::Entries { program, entries, .. } => {
+                entries.get_mut(id.checked_sub(program.len() as u32)? as usize)
+            }
             Self::Replay { .. } => None,
+        }
+    }
+
+    /// Gives the reserved `id` its entry, growing the entries to reach it.
+    fn put_entry(&mut self, id: u32, entry: FunctionEntry) {
+        if let Self::Entries { program, entries, .. } = self
+            && let Some(at) = (id as usize).checked_sub(program.len())
+        {
+            if entries.len() <= at {
+                entries.resize_with(at + 1, || None);
+            }
+            entries[at] = Some(entry);
         }
     }
 
@@ -121,9 +142,7 @@ impl<'a> FunctionTable<'a> {
 
     pub(super) fn set(&mut self, id: u32, function: crate::bytecode::Function) {
         if self.reserved(id) {
-            if let Self::Entries { entries, .. } = self {
-                entries.insert(id, FunctionEntry::Compiled(Box::new(function)));
-            }
+            self.put_entry(id, FunctionEntry::Compiled(Box::new(function)));
         } else if let Self::Replay { target, record, .. } = self {
             assert_eq!(id, *target, "a replay makes only its target's record");
             *record = Some(Box::new(function));
@@ -194,13 +213,11 @@ impl<'a> FunctionTable<'a> {
     /// The entry is removed while the function finishes: the id is reserved again until
     /// `release` or `set` gives it a record.
     pub(super) fn take(&mut self, id: u32) -> Option<crate::bytecode::Function> {
-        let Self::Entries { entries, .. } = self else {
-            return None;
-        };
-        match entries.remove(&id)? {
+        let slot = self.entry_slot_mut(id)?;
+        match slot.take()? {
             FunctionEntry::Compiled(function) => Some(*function),
             released => {
-                entries.insert(id, released);
+                *slot = Some(released);
                 None
             }
         }
@@ -208,10 +225,8 @@ impl<'a> FunctionTable<'a> {
 
     /// Releases a finished function, keeping its header.
     pub(super) fn release(&mut self, id: u32, function: crate::bytecode::Function) {
-        if self.reserved(id)
-            && let Self::Entries { entries, .. } = self
-        {
-            entries.insert(id, FunctionEntry::Released(ReleasedFunction::of(function)));
+        if self.reserved(id) {
+            self.put_entry(id, FunctionEntry::Released(ReleasedFunction::of(function)));
         }
     }
 
@@ -221,7 +236,7 @@ impl<'a> FunctionTable<'a> {
                 program: [],
                 entries,
                 ..
-            } => match entries.get_mut(&0)? {
+            } => match entries.get_mut(0)?.as_mut()? {
                 FunctionEntry::Compiled(function) => Some(function),
                 _ => None,
             },
@@ -238,7 +253,10 @@ impl<'a> FunctionTable<'a> {
                 next,
                 mut entries,
             } => (program.len() as u32..next)
-                .map(|id| entries.remove(&id).ok_or(id))
+                .map(|id| {
+                    let at = id as usize - program.len();
+                    entries.get_mut(at).and_then(Option::take).ok_or(id)
+                })
                 .collect(),
             Self::Replay { record, .. } => {
                 Ok(record.into_iter().map(FunctionEntry::Compiled).collect())

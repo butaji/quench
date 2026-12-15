@@ -118,10 +118,15 @@ fn function_rows(
     }
     .specialize(analysis.code)
     .ok()?;
+    image_rows(residual, symbols.into_inner())
+}
+
+/// The image rows of a specialized `residual` whose symbols are `symbols`: only a named residual is an image.
+fn image_rows(residual: WasmResidual, symbols: Vec<Symbol>) -> Option<WasmImageRows> {
     match residual {
         WasmResidual::Named(code, named) => Some(WasmImageRows {
             code,
-            symbols: named_symbols(named, symbols.into_inner())?,
+            symbols: named_symbols(named, symbols)?,
         }),
         WasmResidual::Compiled(..) | WasmResidual::Rows(_) => None,
     }

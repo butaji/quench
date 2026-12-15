@@ -158,6 +158,8 @@ struct Pool<T> {
 }
 
 impl<T> Default for Pool<T> {
+    /// Built once per stage, when the stage is created.
+    #[cold]
     fn default() -> Self {
         Self {
             sets: Vec::new(),

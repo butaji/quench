@@ -60,11 +60,13 @@ pub fn branch_if<M: MachineFlow>(
 /// Leaves with `status`, and with a zero of `result` where the function has a result.
 pub fn exit_with_status<M: MachineFlow>(m: &mut M, status: i64, result: Option<Lane>) {
     let status = m.raw_const(Staged::WITNESS, Lane::I64, status);
-    let mut values = vec![status];
-    if let Some(lane) = result {
-        values.push(m.raw_const(Staged::WITNESS, lane, 0));
+    match result {
+        Some(lane) => {
+            let zero = m.raw_const(Staged::WITNESS, lane, 0);
+            m.leave(Staged::WITNESS, &[status, zero]);
+        }
+        None => m.leave(Staged::WITNESS, &[status]),
     }
-    m.leave(Staged::WITNESS, &values);
 }
 
 /// Leaves with the status `word` narrowed to i32, the body's entry result.

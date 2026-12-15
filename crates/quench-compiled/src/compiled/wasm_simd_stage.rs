@@ -157,40 +157,55 @@ impl Emitter<'_, '_> {
 
     /// Lowers a vector step.
     pub fn simd(&mut self, pc: usize, instruction: WideInstruction, step: Simd) {
-        let (a, b, c) = (instruction.register_a(), instruction.register_b(), instruction.register_c());
         match step {
             Simd::Operator { selector } => self.vector_operator(instruction, selector),
-            Simd::Shuffle => {
-                let lanes = self
-                    .analysis
-                    .shuffle_lanes(instruction.constant_index())
-                    .expect("planned");
-                let (left, right) = (self.read_vector(b), self.read_vector(c));
-                let value = self.vector_shuffle(lanes, left, right);
-                self.write_vector(a, value);
-            }
-            Simd::Address => {
-                let offset = self
-                    .analysis
-                    .memory_offset(instruction.constant_index())
-                    .expect("planned");
-                let address = self.read(b, Kind::I32);
-                let value = effective_address(self, address, offset);
-                self.write(a, Kind::I64, value);
-            }
-            Simd::Load => {
-                let index = self.read(c, Kind::I64);
-                let proof = self.vector_proof(pc);
-                let value = infallible(load_vector(self, index, 0, proof));
-                self.write_vector(a, value);
-            }
-            Simd::Store => {
-                let index = self.read(c, Kind::I64);
-                let proof = self.vector_proof(pc);
-                let value = self.read_vector(a);
-                infallible(store_vector(self, index, 0, value, proof));
-            }
+            Simd::Shuffle => self.simd_shuffle(instruction),
+            Simd::Address => self.simd_address(instruction),
+            Simd::Load => self.simd_load(pc, instruction),
+            Simd::Store => self.simd_store(pc, instruction),
         }
+    }
+
+    /// A vector shuffle: its two vector operands shuffled by the lanes of its constant.
+    fn simd_shuffle(&mut self, instruction: WideInstruction) {
+        let (a, b, c) = (instruction.register_a(), instruction.register_b(), instruction.register_c());
+        let lanes = self
+            .analysis
+            .shuffle_lanes(instruction.constant_index())
+            .expect("planned");
+        let (left, right) = (self.read_vector(b), self.read_vector(c));
+        let value = self.vector_shuffle(lanes, left, right);
+        self.write_vector(a, value);
+    }
+
+    /// The effective address of a memory access: its base plus the offset of its constant.
+    fn simd_address(&mut self, instruction: WideInstruction) {
+        let (a, b) = (instruction.register_a(), instruction.register_b());
+        let offset = self
+            .analysis
+            .memory_offset(instruction.constant_index())
+            .expect("planned");
+        let address = self.read(b, Kind::I32);
+        let value = effective_address(self, address, offset);
+        self.write(a, Kind::I64, value);
+    }
+
+    /// A vector load at the index in `c`, under the proof of the access at `pc`.
+    fn simd_load(&mut self, pc: usize, instruction: WideInstruction) {
+        let (a, c) = (instruction.register_a(), instruction.register_c());
+        let index = self.read(c, Kind::I64);
+        let proof = self.vector_proof(pc);
+        let value = infallible(load_vector(self, index, 0, proof));
+        self.write_vector(a, value);
+    }
+
+    /// A vector store of `a` at the index in `c`, under the proof of the access at `pc`.
+    fn simd_store(&mut self, pc: usize, instruction: WideInstruction) {
+        let (a, c) = (instruction.register_a(), instruction.register_c());
+        let index = self.read(c, Kind::I64);
+        let proof = self.vector_proof(pc);
+        let value = self.read_vector(a);
+        infallible(store_vector(self, index, 0, value, proof));
     }
 
     fn vector_operator(&mut self, instruction: WideInstruction, selector: u32) {

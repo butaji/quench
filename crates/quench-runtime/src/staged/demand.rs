@@ -13,17 +13,14 @@ use super::abstract_flow::Solved;
 use super::abstract_frame::Snapshot;
 use super::int32_facts::sums_exactly;
 use super::program_set::ProgramSet;
-use super::solved_fold::{RowAt, Reads, fold_backward, reads};
+use super::solved_fold::{RowAt, fold_backward};
 use super::NumberOperation;
-use crate::bitset::{BitRows, BitSet, INLINE_WORDS, slot_bit, words_contain, words_for};
-use crate::bytecode::{
-    ControlEdge, Operand, Register, Successors, WideInstruction, instruction_successors, reachable_from,
-};
+use crate::bitset::{BitRows, BitSet, words_contain};
+use crate::bytecode::{ControlEdge, Operand, Register, Successors, WideInstruction};
 use crate::compile::aot_facts::Blocks;
 use quench_facts::held::Minted;
 use quench_rows::RowRef;
 use quench_rows::interpret::{M, Semantics};
-use smallvec::SmallVec;
 use std::marker::PhantomData;
 
 /// The wrapping sums of one function's code and the reads that take their low 32 bits.
@@ -128,13 +125,16 @@ fn low32_only(demands: &Demands, pc: usize, instruction: WideInstruction) -> boo
         .is_some_and(|register| matches!(demands.after(pc, register), Demand::Unread | Demand::Low32))
 }
 
+/// The operands of a binary sum.
+const SUM_OPERANDS: usize = 2;
+
 /// The operands of `operation` where it is a Number `+` or `-` (an increment or decrement too).
 fn sum(operation: Option<NumberOperation>) -> Option<[Operand; 2]> {
     match operation? {
         NumberOperation::Arithmetic(arithmetic) if arithmetic.operation.is_additive() => {
             Some([arithmetic.left, arithmetic.right])
         }
-        NumberOperation::IncDec(step) => Some([Operand::register(step.source); 2]),
+        NumberOperation::IncDec(step) => Some([Operand::register(step.source); SUM_OPERANDS]),
         NumberOperation::Arithmetic { .. } |
         NumberOperation::Relation { .. } |
         NumberOperation::RelationValue { .. } |
@@ -151,141 +151,9 @@ fn sum(operation: Option<NumberOperation>) -> Option<[Operand; 2]> {
 }
 
 mod columns;
+mod flow;
 use columns::Columns;
-
-/// Each point records only counterexamples. A register in `blocked` has a
-/// reaching non-wrapping definition. The set grows, so a sum can lose
-/// permission only once.
-struct Flow {
-    blocked: BitRows,
-    reachable: BitSet,
-    wrapping: BitSet,
-    scratch: SmallVec<[u64; INLINE_WORDS]>,
-    columns: Columns,
-}
-
-type Neighbors = SmallVec<[usize; 2]>;
-
-struct Point {
-    definition: Option<Register>,
-    truncates: bool,
-    /// Operands whose integer representation must come from a wrapping definition.
-    required: Reads,
-    next: Neighbors,
-    previous: Neighbors,
-}
-
-impl Point {
-    fn graph(code: &[WideInstruction]) -> Vec<Self> {
-        let mut points: Vec<_> = code
-            .iter()
-            .enumerate()
-            .map(|(pc, &instruction)| Self::new(pc, instruction, code.len()))
-            .collect();
-        for pc in 0..points.len() {
-            for edge in 0..points[pc].next.len() {
-                let target = points[pc].next[edge];
-                points[target].previous.push(pc);
-            }
-        }
-        points
-    }
-
-    fn new(pc: usize, instruction: WideInstruction, len: usize) -> Self {
-        let truncates = reads(instruction).1;
-        let mut next = instruction_successors(pc, instruction);
-        next.retain(|target| *target < len);
-        Self {
-            definition: instruction.defined_register(),
-            truncates,
-            required: Reads::new(),
-            next,
-            previous: Neighbors::new(),
-        }
-    }
-
-    fn candidate(&mut self, operands: [Operand; 2], known: impl Fn(Operand) -> bool) -> bool {
-        for operand in operands {
-            if !known(operand) {
-                let Some(register) = operand.register_index() else {
-                    return false;
-                };
-                self.required.push(register);
-            }
-        }
-        self.definition.is_some()
-    }
-}
-
-impl Flow {
-    fn new(code: &[WideInstruction], registers: usize, points: &[Point], wrapping: BitSet) -> Self {
-        let columns = Columns::new(registers, points, &wrapping);
-        let width = columns.width;
-        Self {
-            blocked: BitRows::new(code.len(), width),
-            reachable: reachable_from(code, [0]),
-            wrapping,
-            scratch: smallvec::smallvec![0; words_for(width)],
-            columns,
-        }
-    }
-
-    fn rejects(&self, pc: usize, point: &Point) -> bool {
-        point.required.iter().any(|&r| {
-            !self.reachable.contains(pc)
-                || self
-                    .columns
-                    .index(r)
-                    .is_none_or(|column| words_contain(self.blocked.row(pc), column))
-        })
-    }
-
-    fn forward(&mut self, pc: usize, point: &Point, work: &mut BitSet) {
-        if !self.reachable.contains(pc) {
-            return;
-        }
-        self.scratch.copy_from_slice(self.blocked.row(pc));
-        if let Some(column) = point.definition.and_then(|r| self.columns.index(r)) {
-            let (word, bit) = slot_bit(column);
-            if self.wrapping.contains(pc) {
-                self.scratch[word] &= !bit;
-            } else {
-                self.scratch[word] |= bit;
-            }
-        }
-        for &target in &point.next {
-            if self.blocked.join(target, &self.scratch) {
-                work.insert(target);
-            }
-        }
-    }
-
-    fn solve(mut self, points: &[Point]) -> Wraps {
-        // At entry no register was produced by a wrapping sum.
-        self.blocked.row_mut(0).fill(u64::MAX);
-        // Losing permission changes only the forward transfer from that sum, which runs again in the same visit.
-        crate::dataflow::propagate(BitSet::from_fn(points.len(), |_| true), |pc, work| {
-            let point = &points[pc];
-            if self.wrapping.contains(pc) && self.rejects(pc, point) {
-                self.wrapping.remove(pc);
-            }
-            self.forward(pc, point, work);
-        });
-        for (pc, point) in points.iter().enumerate() {
-            let row = self.blocked.row_mut(pc);
-            if self.reachable.contains(pc) && (point.truncates || self.wrapping.contains(pc)) {
-                row.iter_mut().for_each(|word| *word = !*word);
-            } else {
-                row.fill(0);
-            }
-        }
-        Wraps {
-            wrapping: self.wrapping,
-            low: self.blocked,
-            columns: self.columns,
-        }
-    }
-}
+use flow::{Flow, Point};
 
 /// What the readers of one value observe of it, from nothing to all of it: `Unread` (the value is dead), `Truthiness` (only
 /// its truthiness is read, by a coercive ToBoolean or branch), `Low32` (only its low 32 bits are read, by a bitwise operator's
@@ -417,22 +285,23 @@ impl<'a> Semantics for Settle<'a> {
 
 /// Recomputes the row `at`'s demands in `settled`: after it from its successors' entries, then before it from its reads.
 fn settle(settled: &mut Settled, at: &RowAt<'_>) {
-    let registers = settled.demands.registers;
+    let Settled { demands, changed } = settled;
+    let registers = demands.registers;
     let base = at.pc * registers;
     let returned = at.decoded.returned.map(Register::index);
     for register in 0..registers {
         let demand = match returned == Some(register) {
             true => Demand::Whole,
             false => at.decoded.next.iter().fold(Demand::Unread, |joined, &next| {
-                joined.join(settled.demands.entries[next * registers + register])
+                joined.join(demands.entries[next * registers + register])
             }),
         };
-        put(&mut settled.changed, &mut settled.demands.levels[base + register], demand);
+        put(changed, &mut demands.levels[base + register], demand);
     }
-    let after = settled.demands.levels[base..base + registers].to_vec();
+    let after = &demands.levels[base..base + registers];
     for register in 0..registers {
-        let demand = before(at, &after, register);
-        put(&mut settled.changed, &mut settled.demands.entries[base + register], demand);
+        let demand = before(at, after, register);
+        put(changed, &mut demands.entries[base + register], demand);
     }
 }
 
@@ -500,7 +369,10 @@ fn read_demand(at: &RowAt<'_>, after: &[Demand], demand: Demand) -> Demand {
 /// Whether the row is a Number `+`, `-`, `++` or `--` whose operands are all exact integers: its result is then exact,
 /// so ToInt32 of it is the low 32 bits of its operands' sum, which its operands' low 32 bits determine.
 fn exact_sum(at: &RowAt<'_>) -> bool {
-    sum(at.decoded.number).is_some_and(|operands| operands.into_iter().all(|operand| exact_operand(at, operand)))
+    let Some([left, right]) = sum(at.decoded.number) else {
+        return false;
+    };
+    exact_operand(at, left) && exact_operand(at, right)
 }
 
 /// Whether `operand` is an exact integer before the row: a register the solve proved one (its frame's type sums exactly),

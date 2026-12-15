@@ -65,16 +65,33 @@ const CALLBACKS: &[(Native, usize, Passes, Answers)] = &[
     (Native::ArraySort, 0, Passes::Pair, Answers::Receiver),
 ];
 
+/// Each native's callback row, indexed by the native, derived once from `CALLBACKS`.
+const CALLBACK_OF: [Option<Callback>; Native::COUNT as usize] = callback_table();
+
+const fn callback_table() -> [Option<Callback>; Native::COUNT as usize] {
+    let mut table = [None; Native::COUNT as usize];
+    let mut row = 0;
+    while row < CALLBACKS.len() {
+        let (native, argument, passes, answers) = CALLBACKS[row];
+        table[native as usize] = Some(Callback {
+            argument,
+            passes,
+            answers,
+        });
+        row += 1;
+    }
+    table
+}
+
 /// The callback row of the one native `natives` names, where that native calls a callback.
 pub(in crate::staged) fn of(natives: &[Native]) -> Option<Callback> {
     let [native] = natives else { return None };
-    CALLBACKS
-        .iter()
-        .find(|(row, ..)| row == native)
-        .map(|&(_, argument, passes, answers)| Callback { argument, passes, answers })
+    CALLBACK_OF[*native as usize]
 }
 
 /// The callee, the `this` and the arguments of one call of `callback` by the native on `receiver`.
+/// Solve-time only: the arguments are a `Passed`, which owns its list.
+#[cold]
 pub(in crate::staged) fn arguments(
     stage: &mut Abstract,
     callback: Callback,

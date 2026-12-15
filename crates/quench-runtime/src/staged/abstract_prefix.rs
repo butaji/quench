@@ -163,6 +163,8 @@ impl Prefix {
         Self::Building(after)
     }
 
+    /// The prefix both paths store. Solve-time only: the join of `receiver_prefix`'s dataflow.
+    #[cold]
     fn intersect(&self, other: &Self) -> Self {
         match (self, other) {
             (Self::Building(a), Self::Building(b)) => {
@@ -189,6 +191,8 @@ impl Dataflow for MustStore<'_> {
         self.edges.of_pc(pc)
     }
 
+    /// The empty prefix at the entry. Solve-time only: the start of `receiver_prefix`'s dataflow.
+    #[cold]
     fn entry_state(&self, pc: usize) -> Option<Prefix> {
         (pc == 0).then(|| Prefix::Building(Vec::new()))
     }

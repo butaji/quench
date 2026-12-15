@@ -269,46 +269,18 @@ pub(super) fn scalar_calls(solved: &[Option<Solved>]) -> bool {
         .all(scalar_effect)
 }
 
+/// Whether an effect is scalar: every variant is listed, so a new effect must be classified here.
 fn scalar_effect(effect: Effect) -> bool {
     match effect {
-        Effect::Abrupt
-        | Effect::FreshView(_)
-        | Effect::TimeRecord(_)
-        | Effect::Callee(_)
-        | Effect::Call(..)
-        | Effect::SuperCall(_)
-        | Effect::TakeFirst(_)
-        | Effect::Pack(None) => false,
-        Effect::LocalBytes { .. }
-        | Effect::LocalElement(_)
-        | Effect::ReturnWindow { .. }
-        | Effect::TimeValue
-        | Effect::Clock
-        | Effect::Pack(Some(_))
-        | Effect::Virtual => true,
-        Effect::Direct(_)
-        | Effect::Super(_)
-        | Effect::SuperError(_)
-        | Effect::Line
-        | Effect::Alias(_)
-        | Effect::Constant(_)
-        | Effect::Choice(_)
-        | Effect::ParseNumber { .. }
-        | Effect::Trips(_)
-        | Effect::NumberOr { .. }
-        | Effect::Recognize { .. }
-        | Effect::Predicate(_)
-        | Effect::Branch(_)
-        | Effect::Literal(_)
-        | Effect::Input(_)
-        | Effect::TextNumber(_)
-        | Effect::Math { .. }
-        | Effect::Concatenate(_)
-        | Effect::EmptyRecord(_)
-        | Effect::Open(_)
-        | Effect::Environment { .. }
-        | Effect::Field { .. }
-        | Effect::Allocated(_)
-        | Effect::Element { .. } => true,
+        Effect::Abrupt | Effect::FreshView(_) | Effect::TimeRecord(_) | Effect::Callee(_) | Effect::Call(..)
+        | Effect::SuperCall(_) | Effect::TakeFirst(_) | Effect::Pack(None) => false,
+        Effect::LocalBytes { .. } | Effect::LocalElement(_) | Effect::ReturnWindow { .. } | Effect::TimeValue
+        | Effect::Clock | Effect::Pack(Some(_)) | Effect::Virtual => true,
+        Effect::Direct(_) | Effect::Super(_) | Effect::SuperError(_) | Effect::Line | Effect::Alias(_)
+        | Effect::Constant(_) | Effect::Choice(_) | Effect::ParseNumber { .. } | Effect::Trips(_)
+        | Effect::NumberOr { .. } | Effect::Recognize { .. } | Effect::Predicate(_) | Effect::Branch(_)
+        | Effect::Literal(_) | Effect::Input(_) | Effect::TextNumber(_) | Effect::Math { .. }
+        | Effect::Concatenate(_) | Effect::EmptyRecord(_) | Effect::Open(_) | Effect::Environment { .. }
+        | Effect::Field { .. } | Effect::Allocated(_) | Effect::Element { .. } => true,
     }
 }

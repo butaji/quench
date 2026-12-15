@@ -75,10 +75,7 @@ pub(super) fn return_from_in_lane<
     cx: *mut LaneContext,
     mut value: Value,
 ) -> Option<(Registers, Ip)> {
-    debug_assert!(
-        unsafe { (*cx).leaf.call }.is_null(),
-        "a leaf's own returns complete it"
-    );
+    debug_assert!(unsafe { (*cx).leaf.call }.is_null(), "a leaf's own returns complete it");
     let vm = unsafe { vm(cx) };
     let then = resolution_then::<SETTLES>(vm, value)?;
     // The innermost read where it is: a header with its side record or a record (no spill: one-frame-one-call.md F4).

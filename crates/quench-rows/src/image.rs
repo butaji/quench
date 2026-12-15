@@ -28,6 +28,8 @@ const LEAF_FORM_SHIFT: u32 = LEAF_OP_SHIFT + OP_BITS;
 const PAIR_SETTINGS_SHIFT: u32 = BODY_SHIFT + 2 * OP_BITS;
 /// The links a chain image holds.
 pub const CHAIN_LINKS: usize = 4;
+/// The links of a pair image.
+const PAIR_LINKS: usize = 2;
 const CHAIN_SETTINGS_SHIFT: u32 = BODY_SHIFT + CHAIN_LINKS as u32 * OP_BITS;
 const FORM_MASK: u64 = u16::MAX as u64;
 const GUARD_FACT_SHIFT: u32 = BODY_SHIFT + OP_BITS;
@@ -114,8 +116,8 @@ impl RowImage {
     /// more a `Chain` (padded with `NO_OP` to `CHAIN_LINKS`). `digest` is the record's settings, fitted to the
     /// shape's settings bits (the high bits of `digest`).
     pub const fn seq(links: &[u16], digest: u64) -> RowImage {
-        let (shape, count, settings_shift, settings_bits) = if links.len() == 2 {
-            (Shape::Pair, 2, PAIR_SETTINGS_SHIFT, PAIR_SETTINGS_BITS)
+        let (shape, count, settings_shift, settings_bits) = if links.len() == PAIR_LINKS {
+            (Shape::Pair, PAIR_LINKS, PAIR_SETTINGS_SHIFT, PAIR_SETTINGS_BITS)
         } else {
             (Shape::Chain, CHAIN_LINKS, CHAIN_SETTINGS_SHIFT, CHAIN_SETTINGS_BITS)
         };

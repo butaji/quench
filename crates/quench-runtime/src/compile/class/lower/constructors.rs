@@ -33,40 +33,57 @@ impl FunctionCompiler<'_, '_> {
                 continue;
             };
             let static_field = class_field_static(*field);
+            let options = self.field_initializer_options(static_field, ctx);
             let id = self.owner.compile_function(
                 None,
                 &[],
                 FunctionBody::Expression(expression),
                 ctx.scopes,
                 Some(self.function_id),
-                FunctionOptions {
-                    kind: FunctionKind::ClassInitializer,
-                    prototype_unobservable: false,
-                    super_home: true,
-                    super_home_atom: Some(if static_field {
-                        ctx.homes.class
-                    } else {
-                        ctx.homes.constructor
-                    }),
-                    super_static: static_field,
-                    strictness: Strictness::Strict,
-                    with_depth: self.with_depth,
-                    ..FunctionOptions::default()
-                },
+                options,
             );
-            let initializer = self.reg();
-            self.emit(
-                CLOSURE_MAKER,
-                initializer,
-                Register::from_raw(0),
-                Register::from_raw(0),
-                id,
-            );
-            let atom = self.owner.atom(&class_field_initializer_name(
-                class_field_span(*field).start,
-            ));
-            self.store_atom(atom, initializer);
+            self.store_field_initializer(*field, id);
         }
+    }
+
+    /// The options of a field's initializer function: a class initializer whose `super` is the
+    /// class (static) or its constructor's home, and which is strict.
+    fn field_initializer_options(
+        &self,
+        static_field: bool,
+        ctx: &ClassCtx<'_, '_, '_>,
+    ) -> FunctionOptions<'static> {
+        FunctionOptions {
+            kind: FunctionKind::ClassInitializer,
+            prototype_unobservable: false,
+            super_home: true,
+            super_home_atom: Some(if static_field {
+                ctx.homes.class
+            } else {
+                ctx.homes.constructor
+            }),
+            super_static: static_field,
+            strictness: Strictness::Strict,
+            with_depth: self.with_depth,
+            ..FunctionOptions::default()
+        }
+    }
+
+    /// Makes the closure of the field's initializer function `id` and stores it under the field's
+    /// hidden name.
+    fn store_field_initializer(&mut self, field: ClassField<'_>, id: u32) {
+        let initializer = self.reg();
+        self.emit(
+            CLOSURE_MAKER,
+            initializer,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            id,
+        );
+        let atom = self.owner.atom(&class_field_initializer_name(
+            class_field_span(field).start,
+        ));
+        self.store_atom(atom, initializer);
     }
 
     /// Compiles the class's constructor: its own method, or an implicit one.

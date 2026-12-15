@@ -132,25 +132,47 @@ impl Type {
     /// other language types (a `!= null` that went the other way) leaves of it.
     pub fn retain_languages(self, bits: u16) -> Self {
         let object = bits & language_bit(ValueType::Object) != 0;
-        let kept = |nullish: u16| nullish & bits;
-        let number = bits & language_bit(ValueType::Number) != 0;
-        let function = bits & language_bit(ValueType::Function) != 0;
         match self.0 {
             TypeKind::Language(kinds) => Self(TypeKind::Language(kinds & bits)),
-            TypeKind::Int(_) => if number { self } else { Self::NEVER },
-            TypeKind::DirectObjectFamily => if object { self } else { Self::NEVER },
-            TypeKind::NullableDirectObjectFamily(nullish) | TypeKind::DirectObjectShape { nullish, .. }
-                if !object => Self::languages(kept(nullish)),
-            TypeKind::NullableDirectObjectFamily(nullish) => match kept(nullish) {
+            TypeKind::Int(_) => self.keep_if(bits & language_bit(ValueType::Number) != 0),
+            TypeKind::FunctionIdentity(_) | TypeKind::FunctionBody(_) => {
+                self.keep_if(bits & language_bit(ValueType::Function) != 0)
+            }
+            TypeKind::DirectObjectFamily => self.keep_if(object),
+            TypeKind::NullableDirectObjectFamily(_) | TypeKind::DirectObjectShape { .. } => {
+                self.retain_object_part(bits, object)
+            }
+        }
+    }
+
+    /// `self` where `keep` holds, and nothing where it does not.
+    fn keep_if(self, keep: bool) -> Self {
+        if keep { self } else { Self::NEVER }
+    }
+
+    /// The nullable direct-object alternatives of `self` that `bits` keeps. Without an object
+    /// among `bits` only their nullish members remain; with one, the object part stays whole.
+    fn retain_object_part(self, bits: u16, object: bool) -> Self {
+        let kept = |nullish: u16| nullish & bits;
+        match (self.0, object) {
+            (TypeKind::NullableDirectObjectFamily(nullish) | TypeKind::DirectObjectShape { nullish, .. }, false) => {
+                Self::languages(kept(nullish))
+            }
+            (TypeKind::NullableDirectObjectFamily(nullish), true) => match kept(nullish) {
                 0 => Self::DIRECT_OBJECT_FAMILY,
                 nullish => Self(TypeKind::NullableDirectObjectFamily(nullish)),
             },
-            TypeKind::DirectObjectShape { shape, nullish } => {
+            (TypeKind::DirectObjectShape { shape, nullish }, true) => {
                 Self(TypeKind::DirectObjectShape { shape, nullish: kept(nullish) })
             }
-            TypeKind::FunctionIdentity(_) | TypeKind::FunctionBody(_) => {
-                if function { self } else { Self::NEVER }
-            }
+            (
+                TypeKind::Language(_)
+                | TypeKind::Int(_)
+                | TypeKind::DirectObjectFamily
+                | TypeKind::FunctionIdentity(_)
+                | TypeKind::FunctionBody(_),
+                _,
+            ) => self,
         }
     }
 
@@ -460,35 +482,4 @@ impl Lattice for Type {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn filtering_optional_objects_distributes_over_absence() {
-        let null = Type::language(ValueType::Null);
-        let boolean = Type::language(ValueType::Boolean);
-        let object = Type::language(ValueType::Object);
-        for record in [Type::DIRECT_OBJECT_FAMILY, Type::direct_object(ShapeId::from_raw(7))] {
-            for absent in [Type::NEVER, null, Type::UNDEFINED, Type::NULLISH] {
-                let optional = record.join(absent);
-                for filter in [null, Type::UNDEFINED, Type::NULLISH, boolean, object, boolean.join(Type::NULLISH), object.join(null)] {
-                    let expected = record.meet(filter).join(absent.meet(filter));
-                    assert_eq!(optional.retain_languages(filter.kinds()), expected, "{optional:?} under {filter:?}");
-                    assert_eq!(optional.meet(filter), expected);
-                    assert_eq!(filter.meet(optional), expected);
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn optional_shapes_intersect_identity_and_absence_independently() {
-        let a = Type::direct_object(ShapeId::from_raw(7));
-        let b = Type::direct_object(ShapeId::from_raw(8));
-        let null = Type::language(ValueType::Null);
-        assert_eq!(a.join(null).meet(b.join(null)), null);
-        assert_eq!(a.join(null).meet(a.join(Type::UNDEFINED)), a);
-        assert_eq!(a.join(null).meet(Type::DIRECT_OBJECT_FAMILY), a);
-        assert_eq!(a.join(null).meet(b.join(Type::UNDEFINED)), Type::NEVER);
-    }
-}
+mod tests;

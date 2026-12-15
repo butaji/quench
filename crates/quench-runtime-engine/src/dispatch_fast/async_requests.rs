@@ -67,11 +67,7 @@ pub(crate) fn async_generator_throw_in_lane(
         return None;
     }
     let (function, pc) = vm.throws_in_place(generator)?;
-    // SAFETY: the call's window is registers of the running function.
-    let thrown = unsafe { call_window_in_lane(r, i) }
-        .first()
-        .copied()
-        .unwrap_or(Value::UNDEFINED);
+    let thrown = first_window_value_in_lane(r, i);
     resume_request_in_lane(
         cx,
         r,
@@ -91,6 +87,15 @@ pub(crate) fn async_generator_throw_in_lane(
     Some(Resumed::Exit(raised_exit_in_lane(cx, unsafe {
         (*cx).base.add(suspended)
     })))
+}
+
+/// The value a call window passes first (`undefined` where it passes none).
+pub(super) fn first_window_value_in_lane(r: Registers, i: &LaneInstruction) -> Value {
+    // SAFETY: the call's window is registers of the running function.
+    unsafe { call_window_in_lane(r, i) }
+        .first()
+        .copied()
+        .unwrap_or(Value::UNDEFINED)
 }
 
 /// The request of `generator`, whose `next` or `throw` the call at `ip` with registers `r`

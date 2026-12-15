@@ -137,9 +137,13 @@ pub fn threshold(table: &CostTable, prices: &Prices, unit: Unit, from: Depth, to
         + u128::from(PER_MILLE) * u128::from(prices.lambda.0) * u128::from(table.bytes(bytes).0);
     // mu's per-mille scale completes PER_MILLE^3, the scale of the saving's denominator.
     let outlay = per_op * u128::from(unit.ops) * u128::from(prices.mu_milli);
-    let scale = u128::from(PER_MILLE).pow(3) * u128::from(saving.0);
+    let scale = u128::from(PER_MILLE).pow(SCALE_FACTORS) * u128::from(saving.0);
     u64::try_from(outlay.div_ceil(scale)).map(Runs).unwrap_or(Runs::MAX)
 }
+
+/// The per-mille factors the saving's denominator carries: the (1+p) price, the wall share and lambda's scale in
+/// `threshold`, then mu's, so the denominator is `PER_MILLE^SCALE_FACTORS`.
+const SCALE_FACTORS: u32 = 3;
 
 /// Depth `from` may skip: a promotion to `Stencil` from `Zero` is skipped when `R*_{0->1} >= R*_{0->2} / 2`
 /// (`2 R*_{0->1} >= R*_{0->2}`) and `Full` is allowed, so the function goes straight to full facts.

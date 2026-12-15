@@ -90,6 +90,21 @@ impl Vm {
             "compactDisplay" => {
                 store_option_value(self, p, value, key, &mut options.compact_display)
             }
+            _ => self.read_number_option_rest(p, key, value, draft),
+        }
+    }
+
+    /// Reads the number options past the display and notation ones: the unit and sign displays, the
+    /// rounding, the codes and the grouping. Any other key is a digit option.
+    fn read_number_option_rest(
+        &mut self,
+        p: &ResidualProgram,
+        key: &str,
+        value: Value,
+        draft: &mut NumberOptionsDraft,
+    ) -> Result<(), JsError> {
+        let options = &mut draft.options;
+        match key {
             "unitDisplay" => store_option_value(self, p, value, key, &mut options.unit_display),
             "signDisplay" => store_option_value(self, p, value, key, &mut options.sign_display),
             "roundingPriority" => {

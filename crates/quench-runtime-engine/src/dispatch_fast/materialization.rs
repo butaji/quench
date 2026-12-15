@@ -229,12 +229,9 @@ impl Vm {
         self.note_boundary_frame(run, depth);
         // SAFETY: the pending calls, executing program and caller's program outlive the lane run.
         let pending = unsafe { &mut *below.map_or((*cx).pending, |boundary| boundary.pending) };
-        let executing_program =
-            below.map_or(unsafe { (*cx).executing }, |boundary| boundary.executing);
+        let executing_program = below.map_or(unsafe { (*cx).executing }, |b| b.executing);
         let code = self.activation_code(state.program);
-        let caller_program = unsafe {
-            self.activation_caller_program(executing_program, &activation, state.program)
-        };
+        let caller_program = self.caller_program_of(executing_program, &activation, state.program);
         let mut ret = self.resume_materialized_caller(run, depth, &activation);
         let (count, window) = activation_registers(code, &activation);
         let locals = activation_locals(code, &activation, count);

@@ -48,6 +48,19 @@ impl UniqueElements {
         let len = self.0.len(arena);
         assert!(range.start <= range.end && range.end <= len, "array fill out of bounds");
         let added = other(value) * range.len() as u32;
+        let removed = self.overwrite(arena, range, len, value);
+        self.recount(arena, added, removed);
+    }
+
+    /// Stores `value` over `range` of this run, `len` values long, and returns how many other
+    /// values it overwrote: a known count, or one pass that counts them as it stores.
+    fn overwrite(
+        &mut self,
+        arena: &mut ElementArena,
+        range: std::ops::Range<usize>,
+        len: usize,
+        value: Value,
+    ) -> u32 {
         let counted = self.0.others_count(arena);
         let known = if counted == 0 {
             Some(0)
@@ -60,7 +73,7 @@ impl UniqueElements {
         let slots = unsafe {
             std::slice::from_raw_parts_mut(self.0.wide_ptr_mut(arena).add(range.start), range.len())
         };
-        let removed = match known {
+        match known {
             Some(removed) => {
                 slots.fill(value);
                 removed
@@ -73,8 +86,7 @@ impl UniqueElements {
                 }
                 removed
             }
-        };
-        self.recount(arena, added, removed);
+        }
     }
 
     /// Reverses the values and returns `true`, unless one is a hole (`Value::DELETED`): then nothing
