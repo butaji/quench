@@ -14,7 +14,6 @@ pub enum LoadCell {
     F64,
 }
 
-use super::super::machine::Lane;
 
 /// Width of a staged memory store.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
