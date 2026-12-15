@@ -139,7 +139,6 @@ fn capture(captures: &[RootId], slot: usize) -> Result<RootId, RootedError> {
 /// A well-known symbol a member is keyed by.
 #[derive(Clone, Copy)]
 pub(in crate::modules) enum WellKnown {
-    Dispose,
     Iterator,
     ToStringTag,
     HasInstance,
@@ -151,7 +150,6 @@ impl WellKnown {
     /// The `Symbol` property this symbol is read from, or `None` for the registry symbol.
     const fn property(self) -> Option<&'static str> {
         match self {
-            Self::Dispose => Some("dispose"),
             Self::Iterator => Some("iterator"),
             Self::ToStringTag => Some("toStringTag"),
             Self::HasInstance => Some("hasInstance"),
@@ -162,7 +160,6 @@ impl WellKnown {
     /// The name a method keyed by this symbol gets.
     fn function_name(self) -> &'static str {
         match self {
-            Self::Dispose => "[Symbol.dispose]",
             Self::Iterator => "[Symbol.iterator]",
             Self::ToStringTag => "[Symbol.toStringTag]",
             Self::HasInstance => "[Symbol.hasInstance]",

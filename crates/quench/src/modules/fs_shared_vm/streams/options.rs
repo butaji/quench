@@ -55,7 +55,6 @@ fn validate_encoding(c: &mut Context<'_>, copy: RootId) -> Result<(), RootedErro
             c,
             encoding,
             "encoding",
-            crate::modules::util_shared_vm::Accepts::TextOrBuffer,
         )?;
     }
     Ok(())

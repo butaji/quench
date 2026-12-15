@@ -396,23 +396,15 @@ impl Encoding {
     }
 }
 
-/// Whether `buffer` is an accepted encoding name beside the canonical text encodings.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Accepts {
-    Text,
-    TextOrBuffer,
-}
-
-/// Node's encoding option: a canonical encoding name (and `buffer` when `accepts` allows it).
+/// Node's encoding option: a canonical text encoding name or `buffer`.
 /// Any other value is `ERR_INVALID_ARG_VALUE` for `name`, thrown.
 pub(crate) fn validate_encoding<N: ArgName>(
     context: &mut NativeContext<'_>,
     value: RootId,
     name: N,
-    accepts: Accepts,
 ) -> Result<Encoding, RootedError> {
     if let Some(text) = context.string_text(value)? {
-        if accepts == Accepts::TextOrBuffer && text == "buffer" {
+        if text == "buffer" {
             return Ok(Encoding::Buffer);
         }
         if let Some(canonical) = crate::modules::buffer_codec::canonical_encoding(&text) {
