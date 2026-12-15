@@ -209,7 +209,7 @@ impl Vm {
             let key = self.atom_string(atom);
             return Some(self.invoke_meta_index(p, object, key));
         }
-        Some(Err(self.type_error(p, "attempt to index a non-object value".into())))
+        Some(Err(self.expected_error(p, Expected::AttemptToIndexANonObjectValue)))
     }
 
     /// The walk of `get_property_with_receiver` up the chain from `object`: each link answers the

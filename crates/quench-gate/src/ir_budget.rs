@@ -53,12 +53,18 @@ use std::{
 use quench_tier_corpus::paths::{DEFAULT_INVERSIONS, TIER_INVERSIONS};
 
 use crate::{
-    build::NODE, c_bound, config::Config, ir_floor, op_budget, process, step::Verdict,
+    build::NODE,
+    c_bound,
+    config::Config,
+    ir_floor,
+    ledger::{Ledger, LedgerMode, LedgerRow, header},
+    op_budget, process,
+    step::Verdict,
     tiers::INTERPRETER,
 };
 
 use callgrind::{Split, dumps, split};
-use debt::{debt_write, hold_debt};
+use debt::{debt_mode, hold_debt};
 use judge::judge_full;
 use measure::*;
 use modes::*;
@@ -118,10 +124,6 @@ const JIT_PAIRS: usize = 2;
 /// k): op(n) is the window after the first mark, op(2n) the window after the third.
 const SHORT_WINDOW: usize = 1;
 const LONG_WINDOW: usize = 3;
-/// Columns of a budget row after the op's name: the C twin's count and the ceiling. The budget
-/// is derived from the C count (`cost_law::parity`), never stored.
-const C_COLUMN: usize = 1;
-const CEILING_COLUMN: usize = 2;
 /// Fields of a recorded split line: op, share, handler.
 const SPLIT_FIELDS: usize = 3;
 /// The scale a ratcheted ceiling rounds up to: one decimal place.
@@ -148,44 +150,34 @@ impl Row {
     }
 }
 
-fn parse(text: &str) -> BTreeMap<String, Row> {
-    let rows = text
-        .lines()
-        .filter(|line| !line.starts_with('#'))
-        .map(|line| line.split_whitespace().collect::<Vec<_>>());
-    rows.filter_map(|fields| {
-        let number = |index: usize| {
-            fields
-                .get(index)
-                .and_then(|field| field.parse::<f64>().ok())
+/// A budget row's fields after the op's name: the C twin's count, then the ceiling when one is
+/// recorded. The budget is derived from the C count (`cost_law::parity`), never stored.
+impl LedgerRow for Row {
+    fn parse_fields(fields: &[&str]) -> Result<Self, String> {
+        let number = |field: &str| {
+            field
+                .parse::<f64>()
+                .map_err(|_| format!("`{field}` is not a number"))
         };
-        Some((
-            (*fields.first()?).to_owned(),
-            Row {
-                c: number(C_COLUMN)?,
-                ceiling: number(CEILING_COLUMN),
-            },
-        ))
-    })
-    .collect()
-}
+        match fields {
+            [c] => Ok(Self {
+                c: number(c)?,
+                ceiling: None,
+            }),
+            [c, ceiling] => Ok(Self {
+                c: number(c)?,
+                ceiling: Some(number(ceiling)?),
+            }),
+            _ => Err("expected a C count and an optional ceiling".to_owned()),
+        }
+    }
 
-fn header(text: &str) -> String {
-    text.lines()
-        .take_while(|line| line.starts_with('#'))
-        .map(|line| format!("{line}\n"))
-        .collect()
-}
-
-fn render(header: &str, rows: &BTreeMap<String, Row>) -> String {
-    let body: String = rows
-        .iter()
-        .map(|(name, row)| match row.ceiling {
-            Some(ceiling) => format!("{name} {} {ceiling}\n", row.c),
-            None => format!("{name} {}\n", row.c),
-        })
-        .collect();
-    format!("{header}{body}")
+    fn render_fields(&self) -> String {
+        match self.ceiling {
+            Some(ceiling) => format!("{} {ceiling}", self.c),
+            None => self.c.to_string(),
+        }
+    }
 }
 
 /// One op as measured: its count per iteration, that count split by function, and the records
@@ -219,7 +211,7 @@ fn ratchet(
                 row.ceiling = Some(floor.max(row.budget().min(ceiling)))
             }
             Some(_) => {}
-            None if config.record => row.ceiling = Some(floor.max(row.budget())),
+            None if config.ledger == LedgerMode::Record => row.ceiling = Some(floor.max(row.budget())),
             None => grown.push(format!(
                 "{name}: {count:.1} Ir/iter, no ceiling recorded (--record)"
             )),
@@ -239,7 +231,7 @@ fn c_counts(rows: &BTreeMap<String, Row>) -> BTreeMap<String, f64> {
 pub fn checked_in_c_counts(config: &Config) -> Result<BTreeMap<String, f64>, String> {
     let text = fs::read_to_string(config.root.join(BUDGETS))
         .map_err(|error| format!("{BUDGETS}: {error}"))?;
-    Ok(c_counts(&parse(&text)))
+    Ok(c_counts(&Ledger::<Row>::parse(&text)?.rows))
 }
 
 /// Whether a run of every op ratchets the JIT ceilings too (on unless `QUENCH_IR_BUDGET_TIERS=off`).
@@ -325,13 +317,13 @@ pub fn run(config: &Config) -> Verdict {
     let path = config.root.join(BUDGETS);
     let before =
         fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))?;
-    let mut rows = parse(&before);
+    let mut ledger = Ledger::<Row>::parse(&before)?;
     let handlers_path = config.root.join(HANDLERS);
     let handlers_before = fs::read_to_string(&handlers_path).unwrap_or_default();
     let mut recorded = parse_splits(&handlers_before);
     let ops = ops_from_env();
     let mode = env::var(MODE_VARIABLE).unwrap_or_else(|_| TIERS.to_owned());
-    if let Some(verdict) = other_mode(config, &mode, &ops, &rows) {
+    if let Some(verdict) = other_mode(config, &mode, &ops, &ledger.rows) {
         return verdict;
     }
     let Judged {
@@ -341,13 +333,13 @@ pub fn run(config: &Config) -> Verdict {
         over,
         floors_before,
         floors,
-    } = judge_full(config, &ops, mode == TIERS, &mut rows, &recorded)?;
+    } = judge_full(config, &ops, mode == TIERS, &mut ledger.rows, &recorded)?;
     // A failing run records nothing: a ceiling it lowered would hide the trade it made.
     if !grown.is_empty() {
         return Err(format!("{}\n\n{report}", grown.join("\n")));
     }
     ir_floor::write(config, &floors_before, &floors)?;
-    write_budget_file(&path, &before, &rows)?;
+    write_budget_file(&path, &before, &ledger)?;
     if !ops.is_empty() {
         return Ok(subset_summary(measured.len(), over, &report));
     }

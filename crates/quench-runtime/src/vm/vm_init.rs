@@ -72,11 +72,13 @@ impl Vm {
     }
 
     fn with_statics<T: Host>(host: T, interrupt: ExecutionInterrupt, statics: HostStatics) -> Self {
+        let profile = host.profile();
         Self {
             native: NativeState::new(),
             job: JobState::new(),
             call: CallState::new(),
-            execution: ExecutionState::new(interrupt, statics, &host),
+            execution: ExecutionState::new(interrupt, statics),
+            profile,
             host: Box::new(host),
             builtins: &BuiltinTable::ALL,
             specialized: true,

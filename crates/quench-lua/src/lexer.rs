@@ -5,6 +5,7 @@ mod numbers;
 mod strings;
 
 use crate::ast::Span;
+use crate::error::{LuaError, LuaErrorKind};
 use numbers::{NumLit, scan_number_token};
 use strings::{Cursor, count_open_equals, scan_long_bracket, scan_short_string};
 
@@ -12,67 +13,94 @@ pub(crate) use grammar::NUMERAL;
 pub(crate) use numbers::parse_lua_number_str;
 pub(crate) use strings::push_extended_utf8;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Keyword {
-    And,
-    Break,
-    Do,
-    Else,
-    Elseif,
-    End,
-    False,
-    For,
-    Function,
-    Goto,
-    If,
-    In,
-    Local,
-    Nil,
-    Not,
-    Or,
-    Repeat,
-    Return,
-    Then,
-    True,
-    Until,
-    While,
+/// Declares a fieldless token enum with each variant's source text, and derives `ALL` and `text`.
+macro_rules! token_enum {
+    ($(#[$meta:meta])* $vis:vis enum $name:ident { $($variant:ident = $text:literal,)* }) => {
+        $(#[$meta])*
+        $vis enum $name {
+            $($variant,)*
+        }
+
+        impl $name {
+            /// Every variant, in declaration order.
+            pub const ALL: &'static [Self] = &[$(Self::$variant,)*];
+
+            /// The source text of this token.
+            pub const fn text(self) -> &'static str {
+                match self {
+                    $(Self::$variant => $text,)*
+                }
+            }
+        }
+    };
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Punct {
-    Plus,
-    Minus,
-    Star,
-    Slash,
-    Idiv,
-    Percent,
-    Caret,
-    Hash,
-    Amp,
-    Tilde,
-    Pipe,
-    Shl,
-    Shr,
-    Dot,
-    Concat,
-    Dots,
-    Colon,
-    DoubleColon,
-    Assign,
-    Eq,
-    Ne,
-    Lt,
-    Le,
-    Gt,
-    Ge,
-    LParen,
-    RParen,
-    LBrace,
-    RBrace,
-    LBracket,
-    RBracket,
-    Semi,
-    Comma,
+token_enum! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum Keyword {
+        And = "and",
+        Break = "break",
+        Do = "do",
+        Else = "else",
+        Elseif = "elseif",
+        End = "end",
+        False = "false",
+        For = "for",
+        Function = "function",
+        Goto = "goto",
+        If = "if",
+        In = "in",
+        Local = "local",
+        Nil = "nil",
+        Not = "not",
+        Or = "or",
+        Repeat = "repeat",
+        Return = "return",
+        Then = "then",
+        True = "true",
+        Until = "until",
+        While = "while",
+    }
+}
+
+// Punctuators are listed longest first, so the first one a source position starts with is the token.
+token_enum! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum Punct {
+        Dots = "...",
+        Concat = "..",
+        Idiv = "//",
+        Shl = "<<",
+        Shr = ">>",
+        Le = "<=",
+        Ge = ">=",
+        Eq = "==",
+        Ne = "~=",
+        DoubleColon = "::",
+        Plus = "+",
+        Minus = "-",
+        Star = "*",
+        Slash = "/",
+        Percent = "%",
+        Caret = "^",
+        Hash = "#",
+        Amp = "&",
+        Tilde = "~",
+        Pipe = "|",
+        Dot = ".",
+        Colon = ":",
+        Assign = "=",
+        Lt = "<",
+        Gt = ">",
+        LParen = "(",
+        RParen = ")",
+        LBrace = "{",
+        RBrace = "}",
+        LBracket = "[",
+        RBracket = "]",
+        Semi = ";",
+        Comma = ",",
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -92,7 +120,7 @@ pub struct Token {
     pub span: Span,
 }
 
-pub fn tokenize(input: &[u8]) -> Result<Vec<Token>, String> {
+pub fn tokenize(input: &[u8]) -> Result<Vec<Token>, LuaError> {
     let mut cur = Cursor::new(input);
     skip_leading_bom_and_shebang(&mut cur);
     let mut tokens = Vec::new();
@@ -125,7 +153,7 @@ fn skip_leading_bom_and_shebang(cur: &mut Cursor<'_>) {
     }
 }
 
-fn skip_ws_and_comments(cur: &mut Cursor<'_>) -> Result<(), String> {
+fn skip_ws_and_comments(cur: &mut Cursor<'_>) -> Result<(), LuaError> {
     loop {
         if cur.consume_newline() {
             continue;
@@ -142,7 +170,7 @@ fn skip_ws_and_comments(cur: &mut Cursor<'_>) -> Result<(), String> {
     }
 }
 
-fn skip_comment(cur: &mut Cursor<'_>) -> Result<(), String> {
+fn skip_comment(cur: &mut Cursor<'_>) -> Result<(), LuaError> {
     cur.bump();
     cur.bump();
     if let Some(eq) = count_open_equals(cur) {
@@ -155,7 +183,7 @@ fn skip_comment(cur: &mut Cursor<'_>) -> Result<(), String> {
     Ok(())
 }
 
-fn scan_next_token(cur: &mut Cursor<'_>, b: u8, span: Span) -> Result<Token, String> {
+fn scan_next_token(cur: &mut Cursor<'_>, b: u8, span: Span) -> Result<Token, LuaError> {
     if b == b'\'' || b == b'"' {
         let bytes = scan_short_string(cur, b)?;
         return Ok(Token {
@@ -209,108 +237,22 @@ fn scan_ident_or_keyword(cur: &mut Cursor<'_>, span: Span) -> Token {
     Token { kind, span }
 }
 
-const KEYWORDS: &[(&str, Keyword)] = &[
-    ("and", Keyword::And),
-    ("break", Keyword::Break),
-    ("do", Keyword::Do),
-    ("else", Keyword::Else),
-    ("elseif", Keyword::Elseif),
-    ("end", Keyword::End),
-    ("false", Keyword::False),
-    ("for", Keyword::For),
-    ("function", Keyword::Function),
-    ("goto", Keyword::Goto),
-    ("if", Keyword::If),
-    ("in", Keyword::In),
-    ("local", Keyword::Local),
-    ("nil", Keyword::Nil),
-    ("not", Keyword::Not),
-    ("or", Keyword::Or),
-    ("repeat", Keyword::Repeat),
-    ("return", Keyword::Return),
-    ("then", Keyword::Then),
-    ("true", Keyword::True),
-    ("until", Keyword::Until),
-    ("while", Keyword::While),
-];
-
-const MULTI_CHAR_PUNCT: &[(&[u8], Punct)] = &[
-    (b"...", Punct::Dots),
-    (b"..", Punct::Concat),
-    (b"//", Punct::Idiv),
-    (b"<<", Punct::Shl),
-    (b">>", Punct::Shr),
-    (b"<=", Punct::Le),
-    (b">=", Punct::Ge),
-    (b"==", Punct::Eq),
-    (b"~=", Punct::Ne),
-    (b"::", Punct::DoubleColon),
-];
-
-const SINGLE_CHAR_PUNCT: &[(u8, Punct)] = &[
-    (b'+', Punct::Plus),
-    (b'-', Punct::Minus),
-    (b'*', Punct::Star),
-    (b'/', Punct::Slash),
-    (b'%', Punct::Percent),
-    (b'^', Punct::Caret),
-    (b'#', Punct::Hash),
-    (b'&', Punct::Amp),
-    (b'~', Punct::Tilde),
-    (b'|', Punct::Pipe),
-    (b'.', Punct::Dot),
-    (b':', Punct::Colon),
-    (b'=', Punct::Assign),
-    (b'<', Punct::Lt),
-    (b'>', Punct::Gt),
-    (b'(', Punct::LParen),
-    (b')', Punct::RParen),
-    (b'{', Punct::LBrace),
-    (b'}', Punct::RBrace),
-    (b'[', Punct::LBracket),
-    (b']', Punct::RBracket),
-    (b';', Punct::Semi),
-    (b',', Punct::Comma),
-];
-
 fn keyword_from_str(s: &str) -> Option<Keyword> {
-    KEYWORDS.iter().find(|&&(kw, _)| kw == s).map(|&(_, kw)| kw)
+    Keyword::ALL.iter().copied().find(|kw| kw.text() == s)
 }
 
-fn scan_punct_token(cur: &mut Cursor<'_>, b: u8, span: Span) -> Result<Token, String> {
-    if let Some((punct, len)) = two_or_three_char_punct(cur) {
-        for _ in 0..len {
-            cur.bump();
-        }
-        return Ok(Token {
-            kind: TokenKind::Punct(punct),
-            span,
-        });
+fn scan_punct_token(cur: &mut Cursor<'_>, b: u8, span: Span) -> Result<Token, LuaError> {
+    let rest = &cur.bytes[cur.pos..];
+    let punct = Punct::ALL
+        .iter()
+        .copied()
+        .find(|p| rest.starts_with(p.text().as_bytes()))
+        .ok_or_else(|| LuaError::at(span, LuaErrorKind::UnexpectedSymbol(b)))?;
+    for _ in 0..punct.text().len() {
+        cur.bump();
     }
-    let single = single_char_punct(b).ok_or_else(|| {
-        format!(
-            "{}:{}: unexpected symbol '{}'",
-            span.line, span.col, b as char
-        )
-    })?;
-    cur.bump();
     Ok(Token {
-        kind: TokenKind::Punct(single),
+        kind: TokenKind::Punct(punct),
         span,
     })
-}
-
-fn two_or_three_char_punct(cur: &Cursor<'_>) -> Option<(Punct, usize)> {
-    let rest = &cur.bytes[cur.pos..];
-    MULTI_CHAR_PUNCT
-        .iter()
-        .find(|&&(pat, _)| rest.starts_with(pat))
-        .map(|&(pat, punct)| (punct, pat.len()))
-}
-
-fn single_char_punct(b: u8) -> Option<Punct> {
-    SINGLE_CHAR_PUNCT
-        .iter()
-        .find(|&&(ch, _)| ch == b)
-        .map(|&(_, punct)| punct)
 }

@@ -11,7 +11,11 @@ use crate::modules::js::node_state;
 use crate::modules::js::{
     THIRD_ARGUMENT, Context, Outcome, arg, call_method, get, is_nullish, is_undefined, put,
 };
-use quench_runtime::{DescriptorFields, RootId, RootedError};
+use crate::modules::event_target_shared_vm::{
+    Accessor, AccessorName, Attr, Attrs, DataValue, Key, Member, Method, MethodData,
+    install_members,
+};
+use quench_runtime::{RootId, RootedError};
 
 #[path = "perf_hooks/helpers.rs"]
 mod helpers;
@@ -25,10 +29,9 @@ mod timing;
 pub(super) use crate::modules::js::define_to_string_tag as define_tag;
 pub(crate) use helpers::now;
 pub(super) use helpers::{
-    api_member, attach_slot, class, define_getter, define_inspect, define_methods, elapsed_ms,
-    illegal_constructor, inspect_as, intrinsic, invalid_this, milestone_ms, number_of,
-    out_of_range, plain_object, receiver_slot, shared_api, slot, to_text, type_error_arg,
-    validate_object,
+    api_member, attach_slot, class, define_inspect, elapsed_ms, getter, illegal_constructor,
+    inspect_as, intrinsic, invalid_this, method, milestone_ms, number_of, plain_object,
+    receiver_slot, shared_api, slot, to_text, type_error_arg,
 };
 use performance::{brand, create_performance, performance_class, required};
 pub(crate) use performance::{
@@ -44,11 +47,6 @@ pub(crate) use timing::{
 };
 
 pub(super) use crate::modules::util_shared_vm::{validate_function, validate_number};
-
-/// A class member: (name, operation, length).
-pub(super) type Method = (&'static str, crate::host::shared_vm::MarkedOperation, f64);
-/// A getter: (name, operation).
-pub(super) type Getter = (&'static str, crate::host::shared_vm::MarkedOperation);
 
 /// The members of the group's shared data.
 pub(super) mod api {
@@ -85,88 +83,6 @@ const PRIVATE_SLOTS: [&str; 5] = [
     api::LIST_SLOT,
     api::PERFORMANCE_SLOT,
 ];
-
-/// `Performance.prototype`'s web members, each enumerable, in Node's order.
-const PERFORMANCE_METHODS: [Method; 11] = [
-    (
-        "clearMarks",
-        crate::host::shared_vm::marked_operation!("perfClearMarks"),
-        0.0,
-    ),
-    (
-        "clearMeasures",
-        crate::host::shared_vm::marked_operation!("perfClearMeasures"),
-        0.0,
-    ),
-    (
-        "clearResourceTimings",
-        crate::host::shared_vm::marked_operation!("perfClearResourceTimings"),
-        0.0,
-    ),
-    (
-        "getEntries",
-        crate::host::shared_vm::marked_operation!("perfGetEntries"),
-        0.0,
-    ),
-    (
-        "getEntriesByName",
-        crate::host::shared_vm::marked_operation!("perfGetEntriesByName"),
-        1.0,
-    ),
-    (
-        "getEntriesByType",
-        crate::host::shared_vm::marked_operation!("perfGetEntriesByType"),
-        1.0,
-    ),
-    (
-        "mark",
-        crate::host::shared_vm::marked_operation!("perfMark"),
-        1.0,
-    ),
-    (
-        "measure",
-        crate::host::shared_vm::marked_operation!("perfMeasure"),
-        1.0,
-    ),
-    (
-        "now",
-        crate::host::shared_vm::marked_operation!("perfNow"),
-        0.0,
-    ),
-    (
-        "setResourceTimingBufferSize",
-        crate::host::shared_vm::marked_operation!("perfSetResourceTimingBufferSize"),
-        1.0,
-    ),
-    (
-        "toJSON",
-        crate::host::shared_vm::marked_operation!("perfToJson"),
-        0.0,
-    ),
-];
-/// The members before `timeOrigin` in `Performance.prototype`'s key order.
-const MEMBERS_BEFORE_TIME_ORIGIN: usize = 10;
-/// Node's extensions on `Performance.prototype`, not enumerable.
-const PERFORMANCE_EXTENSIONS: [Method; 3] = [
-    (
-        "eventLoopUtilization",
-        crate::host::shared_vm::marked_operation!("perfEventLoopUtilization"),
-        2.0,
-    ),
-    (
-        "markResourceTiming",
-        crate::host::shared_vm::marked_operation!("perfMarkResourceTiming"),
-        7.0,
-    ),
-    (
-        "timerify",
-        crate::host::shared_vm::marked_operation!("perfTimerify"),
-        1.0,
-    ),
-];
-
-/// The extensions before `nodeTiming` in `Performance.prototype`'s key order.
-const EXTENSIONS_BEFORE_NODE_TIMING: usize = 1;
 
 /// `performance.nodeTiming`'s milestone getters, each named after its milestone; marks may
 /// not take these names, and measures read them as the milestones.
@@ -279,6 +195,12 @@ pub(crate) fn module(c: &mut Context<'_>) -> Outcome {
     put(c, module, "monitorEventLoopDelay", monitor)?;
     put(c, module, "createHistogram", create_histogram)?;
     put(c, module, "performance", performance)?;
-    c.define_named_data_property_rooted(module, "constants", constants, false, true, false)?;
+    install_members(
+        c,
+        module,
+        &[Member::Data(Key::Name("constants"), DataValue::Capture(0))],
+        Attrs::of(&[Attr::Enumerable]),
+        &[constants],
+    )?;
     Ok(module)
 }

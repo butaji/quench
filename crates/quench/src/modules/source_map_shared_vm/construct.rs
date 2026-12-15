@@ -10,7 +10,7 @@ pub(crate) fn construct(
     this: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    crate::modules::js::require_new(c, "SourceMap")?;
+    crate::modules::util_shared_vm::require_new(c, "SourceMap", None)?;
     let payload = arg(c, args, 0);
     let options = arg(c, args, 1);
     let line_lengths = if is_undefined(c, options) {

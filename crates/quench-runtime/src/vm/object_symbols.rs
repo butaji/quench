@@ -163,7 +163,7 @@ impl Vm {
             return self.object_own_key_values(p, self.heap.root_value(target).unwrap());
         }
         if !self.is_function(trap) {
-            return Err(self.type_error(p, "proxy ownKeys trap is not callable".into()));
+            return Err(self.expected_error(p, Expected::ProxyOwnKeysTrapIsNotCallable));
         }
         *keys = self.call_proxy_own_keys_trap(p, trap, handler, target)?;
         self.check_proxy_own_keys_duplicates(p, keys)?;
@@ -174,10 +174,7 @@ impl Vm {
         let required = self.proxy_required_own_keys(p, target, extensible, target_keys)?;
         self.check_proxy_required_keys(p, keys, &required)?;
         if !extensible && keys.len() != target_keys.len() {
-            return Err(self.type_error(
-                p,
-                "proxy ownKeys trap changed the keys of a sealed target".into(),
-            ));
+            return Err(self.expected_error(p, Expected::ProxyOwnKeysTrapChangedTheKeysOfASealedTarget));
         }
         Ok(keys
             .iter()
@@ -222,7 +219,7 @@ impl Vm {
                 )
             }) {
                 return Err(
-                    self.type_error(p, "proxy ownKeys result contains duplicate keys".into())
+                    self.expected_error(p, Expected::ProxyOwnKeysResultContainsDuplicateKeys)
                 );
             }
         }

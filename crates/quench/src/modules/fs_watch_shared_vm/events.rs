@@ -82,7 +82,7 @@ pub(crate) fn has_work(state: &State) -> bool {
     state
         .handles
         .values()
-        .any(|entry| entry.referenced && matches!(entry.phase, Phase::Watching(_)))
+        .any(|entry| entry.referenced.has_ref() && matches!(entry.phase, Phase::Watching(_)))
 }
 /// Fans one kernel event out to every owner of its subscription group.
 #[cfg(any(target_os = "linux", target_os = "macos"))]

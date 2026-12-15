@@ -153,9 +153,9 @@ impl Vm {
     }
 
     /// Whether `object` may gain a private element: always, unless the host applies
-    /// non-extensibility to private elements (`Host::nonextensible_applies_to_private`).
+    /// non-extensibility to private elements (`HostProfile::nonextensible_applies_to_private`).
     pub fn private_element_addable(&self, object: &Object) -> bool {
-        object.is_extensible(&self.heap.extras_arena) || !self.host.nonextensible_applies_to_private()
+        object.is_extensible(&self.heap.extras_arena) || !self.profile.nonextensible_applies_to_private
     }
 
     /// `initialize_private_field` where it defines the field: an object that may gain a private element
@@ -187,13 +187,10 @@ impl Vm {
             .object_data(target)
             .map(|object| self.private_element_addable(object))
         else {
-            return Err(self.type_error(p, "Cannot add private field to a non-object".into()));
+            return Err(self.expected_error(p, Expected::CannotAddPrivateFieldToANonObject));
         };
         if !addable {
-            return Err(self.type_error(
-                p,
-                "Cannot add private field to a non-extensible object".into(),
-            ));
+            return Err(self.expected_error(p, Expected::CannotAddPrivateFieldToANonExtensibleObject));
         }
         Err(self.duplicate_private_field_error(p, atom))
     }
@@ -234,10 +231,7 @@ impl Vm {
         if addable {
             return Err(self.duplicate_private_methods_error(p, home));
         }
-        Err(self.type_error(
-            p,
-            "Cannot add private method to a non-extensible object".into(),
-        ))
+        Err(self.expected_error(p, Expected::CannotAddPrivateMethodToANonExtensibleObject))
     }
 
     /// The brand check of `atom` on `target`, whose refusal is the TypeError of `access`.

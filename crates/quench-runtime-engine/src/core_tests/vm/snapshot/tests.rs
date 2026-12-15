@@ -211,9 +211,12 @@ impl SnapshotHost {
 }
 
 impl Host for SnapshotHost {
-    // Its tests exercise no lane behaviour (`Host::runs_lane`).
-    fn runs_lane(&self) -> bool {
-        false
+    // Its tests exercise no lane behaviour (`HostProfile::runs_lane`).
+    fn profile(&self) -> quench_runtime::HostProfile {
+        quench_runtime::HostProfile {
+            runs_lane: false,
+            ..quench_runtime::HostProfile::standard()
+        }
     }
     fn write_line(&mut self, line: &str) {
         self.output.borrow_mut().push(line.into());

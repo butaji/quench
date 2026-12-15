@@ -88,7 +88,7 @@ pub(super) fn tiers(
         .map(|(name, &[.., optimized])| (name.clone(), optimized))
         .collect();
     let (bound_failures, bound_report) =
-        c_bound::hold(config, &c_counts(rows), &default, debt_write(ops))?;
+        c_bound::hold(config, &c_counts(rows), &default, debt_mode(ops))?;
     failures.extend(bound_failures);
     let broken = faults.iter().filter(|(_, fault)| fault.inverted()).count();
     let over_budget = faults
@@ -136,32 +136,32 @@ fn tier_debt(
     measured: &BTreeSet<String>,
     faults: &[(&String, TierFault)],
 ) -> Result<Vec<String>, String> {
-    let write = debt_write(ops);
+    let mode = debt_mode(ops);
     let inversions = fault_set(faults, |fault| fault.b_jit_over_no_jit, b_jit_key);
     let default_inversions = fault_set(faults, |fault| fault.default_over_b_jit, default_key);
     let over_budget = fault_set(faults, |fault| fault.default_over_budget, same_key);
     let over_node = fault_set(faults, |fault| fault.default_over_node_jit, same_key);
-    let mut failures = hold_debt(config, TIER_INVERSIONS, &inversions, measured, write)?;
+    let mut failures = hold_debt(config, TIER_INVERSIONS, &inversions, measured, mode)?;
     failures.extend(hold_debt(
         config,
         DEFAULT_INVERSIONS,
         &default_inversions,
         measured,
-        write,
+        mode,
     )?);
     failures.extend(hold_debt(
         config,
         DEFAULT_OVER,
         &over_budget,
         measured,
-        write,
+        mode,
     )?);
     failures.extend(hold_debt(
         config,
         DEFAULT_OVER_NODE,
         &over_node,
         measured,
-        write,
+        mode,
     )?);
     Ok(failures)
 }

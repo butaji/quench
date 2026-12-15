@@ -1,4 +1,5 @@
 //! Socket write, end, close and reference operations of the shared TCP projection.
+use crate::modules::handle_state::RefState;
 use super::*;
 
 pub(crate) fn write(transport: &mut Transport, socket: u64, bytes: &[u8]) -> Result<(), String> {
@@ -123,12 +124,12 @@ pub(crate) fn close_socket(transport: &mut Transport, id: u64) {
     let referenced = transport
         .connecting
         .remove(&id)
-        .map(|socket| socket.referenced)
+        .map(|socket| socket.referenced.has_ref())
         .or_else(|| {
             transport
                 .sockets
                 .remove(&id)
-                .map(|socket| socket.referenced)
+                .map(|socket| socket.referenced.has_ref())
         });
     if let Some(referenced) = referenced {
         request_socket_close(transport, id, referenced);
@@ -177,41 +178,41 @@ pub(crate) fn set_timeout(
 
 pub(crate) fn listener_reference(transport: &mut Transport, id: u64, referenced: bool) {
     if let Some(listener) = transport.listeners.get_mut(&id) {
-        listener.referenced = referenced;
+        listener.referenced = RefState::from(referenced);
     }
 }
 pub(crate) fn listener_has_ref(transport: &Transport, id: u64) -> Option<bool> {
     transport
         .listeners
         .get(&id)
-        .map(|listener| listener.referenced)
+        .map(|listener| listener.referenced.has_ref())
 }
 
 pub(crate) fn socket_reference(transport: &mut Transport, id: u64, referenced: bool) {
     if let Some(socket) = transport.connecting.get_mut(&id) {
-        socket.referenced = referenced;
+        socket.referenced = RefState::from(referenced);
     } else if let Some(socket) = transport.sockets.get_mut(&id) {
-        socket.referenced = referenced;
+        socket.referenced = RefState::from(referenced);
     } else if let Some(socket) = transport
         .closing_sockets
         .iter_mut()
         .find_map(|(existing, socket)| (*existing == CloseTarget::Stream(id)).then_some(socket))
     {
-        socket.referenced = referenced;
+        socket.referenced = RefState::from(referenced);
     }
 }
 pub(crate) fn socket_has_ref(transport: &Transport, id: u64) -> Option<bool> {
     transport
         .connecting
         .get(&id)
-        .map(|socket| socket.referenced)
-        .or_else(|| transport.sockets.get(&id).map(|socket| socket.referenced))
+        .map(|socket| socket.referenced.has_ref())
+        .or_else(|| transport.sockets.get(&id).map(|socket| socket.referenced.has_ref()))
         .or_else(|| {
             transport
                 .closing_sockets
                 .iter()
                 .find_map(|(existing, socket)| {
-                    (*existing == CloseTarget::Stream(id)).then_some(socket.referenced)
+                    (*existing == CloseTarget::Stream(id)).then_some(socket.referenced.has_ref())
                 })
         })
 }

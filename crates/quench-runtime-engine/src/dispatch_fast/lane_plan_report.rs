@@ -11,7 +11,7 @@ impl Vm {
     /// the handler the stored view holds after the run (`-` where no run derived one).
     #[cfg(feature = "lane")]
     pub(crate) fn report_lane_plan(&mut self) {
-        if quench_runtime::trace::Channel::Bytecode.value()
+        if quench_runtime::trace::Trace::Bytecode.value()
             != Some(quench_runtime::vm::inspection::LANE_PLAN)
         {
             return;
@@ -103,7 +103,7 @@ impl Vm {
         quench_runtime::vm::engine_types::LaneView,
         Option<&quench_runtime::vm::engine_types::LaneView>,
     )> {
-        let proper_tail_calls = self.execution.proper_tail_calls;
+        let proper_tail_calls = self.profile.proper_tail_calls;
         self.programs
             .plan_lane_view(id, function, |code, constants, kind, typed, live, sites| {
                 derive_lane_view(

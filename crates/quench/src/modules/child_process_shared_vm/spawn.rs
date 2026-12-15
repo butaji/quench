@@ -7,12 +7,15 @@ use super::{
     set_command_arg0, spawn_error_code, string_array, unreaped_exit_status, Cancellation,
     CHILD_RESULT_OWNER, NEXT_CHILD_PROCESS_ID,
 };
-use crate::host::node_host::{ChildHandlePhase, ChildProcessEvent, PollSlot, SharedChildProcess};
+use crate::host::node_host::{
+    ChildHandlePhase, ChildProcessEvent, CloseEvent, PollSlot, SharedChildProcess,
+};
 use crate::modules::child_process_class_shared_vm::{STDERR, STDOUT};
 use crate::modules::child_process_input_shared_vm::Input;
 use crate::modules::child_process_ipc_shared_vm::Serialization;
 use crate::modules::child_process_options_shared_vm::Identity;
 use crate::modules::child_process_output_shared_vm::Output;
+use crate::modules::handle_state::RefState;
 use crate::modules::child_process_stdio_shared_vm::{
     self as stdio_shared, Configured, Specification,
 };
@@ -245,8 +248,8 @@ impl Streams {
     ) -> SharedChildProcess {
         SharedChildProcess {
             cancel,
-            referenced: true,
-            close_dispatched: false,
+            referenced: RefState::Referenced,
+            close: CloseEvent::Pending,
             handle_phase: ChildHandlePhase::Open,
             child: None,
             stdout: None,

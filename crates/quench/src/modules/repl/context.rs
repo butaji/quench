@@ -3,7 +3,8 @@
 //! and the `_` and `_error` accessors.
 use super::*;
 use crate::host::shared_vm::marked_operation;
-use crate::modules::js::{call_method, define_method, get, set, Context};
+use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
+use crate::modules::js::{call_method, get, set, Context};
 use quench_runtime::{RootId, RootedError};
 
 const UNDERSCORE_DISABLED: &str = "Expression assignment to _ now disabled.\n";
@@ -45,14 +46,32 @@ fn new_vm_context(
     let vm = crate::host::shared_vm::commonjs::vm_module(c)?;
     let context = call_method(c, vm, "createContext", &[])?;
     copy_globals(c, context, global)?;
-    define_method(c, context, "global", context)?;
+    install_members(
+        c,
+        context,
+        &[Member::Data(Key::Name("global"), DataValue::Capture(0))],
+        Attrs::HIDDEN,
+        &[context],
+    )?;
     let console = crate::host::shared_vm::commonjs::console_module(c)?;
     let console_class = get(c, console, "Console")?;
     let output = get(c, this, "output")?;
     let console = c.construct_rooted(console_class, console_class, &[output])?;
-    define_method(c, context, "console", console)?;
+    install_members(
+        c,
+        context,
+        &[Member::Data(Key::Name("console"), DataValue::Capture(0))],
+        Attrs::HIDDEN,
+        &[console],
+    )?;
     let require = repl_require(c)?;
-    define_method(c, context, "require", require)?;
+    install_members(
+        c,
+        context,
+        &[Member::Data(Key::Name("require"), DataValue::Capture(0))],
+        Attrs::HIDDEN,
+        &[require],
+    )?;
     Ok(context)
 }
 
@@ -99,15 +118,20 @@ fn underscore_accessors(
             marked_operation!("replUnderscoreErrorSet"),
         ),
     ] {
-        let descriptor = c.object_rooted()?;
         let get_function = function(c, getter.id(), &format!("get {name}"), this)?;
         let set_function = function(c, setter.id(), &format!("set {name}"), this)?;
-        set(c, descriptor, "get", get_function)?;
-        set(c, descriptor, "set", set_function)?;
-        let yes = c.boolean(true);
-        set(c, descriptor, "configurable", yes)?;
         let key = c.string_rooted(name);
-        c.define_property_descriptor_rooted(context, key, descriptor)?;
+        install_members(
+            c,
+            context,
+            &[Member::AccessorValues {
+                key: Key::Rooted(key),
+                get: Some(0),
+                set: Some(1),
+            }],
+            Attrs::CONFIGURABLE,
+            &[get_function, set_function],
+        )?;
     }
     Ok(())
 }
@@ -124,7 +148,6 @@ fn builtin_accessors(c: &mut Context<'_>, context: RootId) -> Result<(), RootedE
             continue;
         }
         let data = c.array_rooted(&[context, key])?;
-        let descriptor = c.object_rooted()?;
         let getter = function(
             c,
             crate::host::shared_vm::operation!("replBuiltinGet"),
@@ -137,11 +160,17 @@ fn builtin_accessors(c: &mut Context<'_>, context: RootId) -> Result<(), RootedE
             "set",
             data,
         )?;
-        set(c, descriptor, "get", getter)?;
-        set(c, descriptor, "set", setter)?;
-        let yes = c.boolean(true);
-        set(c, descriptor, "configurable", yes)?;
-        c.define_property_descriptor_rooted(context, key, descriptor)?;
+        install_members(
+            c,
+            context,
+            &[Member::AccessorValues {
+                key: Key::Rooted(key),
+                get: Some(0),
+                set: Some(1),
+            }],
+            Attrs::CONFIGURABLE,
+            &[getter, setter],
+        )?;
     }
     Ok(())
 }
@@ -150,7 +179,13 @@ fn replace_with_value(c: &mut Context<'_>, value: RootId) -> Result<RootId, Root
     let data = c.host_function_data()?;
     let context = get(c, data, "0")?;
     let key = get(c, data, "1")?;
-    c.define_data_property_rooted(context, key, value, true, false, true)?;
+    install_members(
+        c,
+        context,
+        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+        Attrs::HIDDEN,
+        &[value],
+    )?;
     Ok(value)
 }
 

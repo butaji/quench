@@ -114,8 +114,11 @@ impl Host for Test262RuntimeHost {
         module.name == TEST262_MODULE_SOURCE_SPECIFIER
     }
 
-    fn can_block(&self) -> bool {
-        self.can_block
+    fn profile(&self) -> quench_runtime::HostProfile {
+        quench_runtime::HostProfile {
+            can_block: self.can_block,
+            ..quench_runtime::HostProfile::standard()
+        }
     }
 
     fn functions(&self) -> &[HostFunction] {

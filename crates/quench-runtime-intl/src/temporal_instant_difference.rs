@@ -1,8 +1,6 @@
 use crate::intl_prelude::*;
-use crate::temporal_difference_options::{
-    DEFAULT_ROUNDING_INCREMENT, DEFAULT_ROUNDING_MODE, DifferenceOptionValues, ROUNDING_MODES,
-    read_difference_option_values, strip_unit_plural,
-};
+use crate::temporal_difference_options::{DEFAULT_ROUNDING_INCREMENT, DEFAULT_ROUNDING_MODE, DifferenceOptionValues, read_difference_option_values, strip_unit_plural};
+use quench_temporal::RoundingMode;
 
 pub(crate) const NANOSECONDS_PER_HOUR: i128 = 3_600_000_000_000;
 pub(crate) const NANOSECONDS_PER_MINUTE: i128 = 60_000_000_000;
@@ -24,37 +22,37 @@ const MAX_HOUR_INCREMENT: i128 = 24;
 const MAX_MINUTE_OR_SECOND_INCREMENT: i128 = 60;
 const MAX_SUBSECOND_INCREMENT: i128 = 1_000;
 
-pub(super) fn difference(
+pub(super) fn since(vm: &mut Vm, p: &ResidualProgram, this: Value, args: &[Value]) -> Result<Value, JsError> {
+    difference(vm, p, this, args, |left, right| left - right)
+}
+
+pub(super) fn until(vm: &mut Vm, p: &ResidualProgram, this: Value, args: &[Value]) -> Result<Value, JsError> {
+    difference(vm, p, this, args, |left, right| right - left)
+}
+
+fn difference(
     vm: &mut Vm,
     p: &ResidualProgram,
-    native: Native,
     this: Value,
     args: &[Value],
+    delta_of: fn(i128, i128) -> i128,
 ) -> Result<Value, JsError> {
     let left = vm.temporal_instant_epoch(p, this)?;
     let right = vm.temporal_instant_input(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
-    let delta = difference_delta(left, right, native);
+    let delta = delta_of(left, right);
     let options =
         read_difference_option_values(vm, p, args.get(1).copied().unwrap_or(Value::UNDEFINED))?;
     let (smallest, largest, increment, mode) = normalize_options(options);
     let smallest = unit(vm, p, &smallest)?;
     let largest = unit(vm, p, &largest)?;
-    validate_units(vm, p, smallest, largest, increment, &mode)?;
+    validate_units(vm, p, smallest, largest, increment)?;
     let quantum = smallest.1 * increment as i128;
-    let rounded = quench_temporal::round_temporal_nanoseconds(delta, quantum, &mode) * quantum;
+    let rounded = quench_temporal::round_temporal_nanoseconds(delta, quantum, mode) * quantum;
     let fields = decompose(rounded, smallest, largest);
     vm.make_temporal_duration(p, fields)
 }
 
-fn difference_delta(left: i128, right: i128, native: Native) -> i128 {
-    match native {
-        Native::TemporalInstantUntil => right - left,
-        Native::TemporalInstantSince => left - right,
-        _ => unreachable!("not an Instant difference native"),
-    }
-}
-
-fn normalize_options(mut options: DifferenceOptionValues) -> (String, String, f64, String) {
+fn normalize_options(mut options: DifferenceOptionValues) -> (String, String, f64, RoundingMode) {
     let smallest = options
         .smallest_unit
         .take()
@@ -72,10 +70,7 @@ fn normalize_options(mut options: DifferenceOptionValues) -> (String, String, f6
         options
             .increment
             .map_or(DEFAULT_ROUNDING_INCREMENT, f64::trunc),
-        options
-            .rounding_mode
-            .take()
-            .unwrap_or_else(|| DEFAULT_ROUNDING_MODE.into()),
+        options.rounding_mode.unwrap_or(DEFAULT_ROUNDING_MODE),
     )
 }
 
@@ -97,7 +92,6 @@ fn validate_units(
     smallest: (&str, i128, usize),
     largest: (&str, i128, usize),
     increment: f64,
-    mode: &str,
 ) -> Result<(), JsError> {
     let maximum = increment_limit(smallest.0);
     if !increment.is_finite() || increment < 1.0 || increment as i128 >= maximum {
@@ -108,9 +102,6 @@ fn validate_units(
     }
     if largest.1 < smallest.1 {
         return Err(vm.range_error(p, "Invalid unit relationship".into()));
-    }
-    if !ROUNDING_MODES.contains(&mode) {
-        return Err(vm.range_error(p, "Invalid roundingMode".into()));
     }
     Ok(())
 }

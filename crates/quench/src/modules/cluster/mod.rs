@@ -9,6 +9,9 @@ pub(crate) mod child;
 pub(crate) mod primary;
 
 use crate::host::shared_vm::{MarkedOperation, marked_operation};
+use crate::modules::event_target_shared_vm::{
+    Attrs, Member, Method, MethodData, install_members,
+};
 use crate::modules::js::{Context, call_method, get, node_state, set};
 use quench_runtime::{RootId, RootedError};
 use std::collections::{BTreeMap, HashMap, VecDeque};
@@ -37,6 +40,15 @@ pub(crate) enum Pending {
     },
 }
 
+/// Whether a shared server's listening handle is bound. A round-robin server binds on the
+/// primary when its first worker asks for it.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum ListenState {
+    #[default]
+    Pending,
+    Listening,
+}
+
 /// A listening server the primary shares, by Node's handle key.
 pub(crate) struct SharedServer {
     /// The primary's server (round-robin) or bare listening handle (shared).
@@ -45,7 +57,7 @@ pub(crate) struct SharedServer {
     workers: Vec<u32>,
     /// Workers whose add waits for the server to listen: (worker, queryServer message).
     waiting: Vec<(u32, RootId)>,
-    listening: bool,
+    listen: ListenState,
     /// Round-robin connections not yet handed off, and workers ready for one.
     connections: VecDeque<RootId>,
     free: VecDeque<u32>,
@@ -168,11 +180,12 @@ fn worker_class(c: &mut Context<'_>, events: RootId) -> Result<RootId, RootedErr
     } else {
         &primary::WORKER_METHODS
     };
-    for (name, operation) in SHARED_METHODS.iter().chain(side) {
-        let method = function(c, operation.id(), name, undefined)?;
-        let key = c.string_rooted(name);
-        c.define_data_property_rooted(prototype, key, method, true, false, true)?;
-    }
+    let members: Vec<Member> = SHARED_METHODS
+        .iter()
+        .chain(side)
+        .map(|&(name, operation)| Member::Method(Method::named(name, operation, MethodData::Capture(0))))
+        .collect();
+    install_members(c, prototype, &members, Attrs::HIDDEN, &[undefined])?;
     let prototype = c.retain(prototype)?;
     with_state(c, |state| state.worker_prototype = Some(prototype));
     Ok(constructor)

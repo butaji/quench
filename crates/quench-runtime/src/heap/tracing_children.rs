@@ -1,5 +1,5 @@
-use super::*;
 use super::box_slab::BoxSlab;
+use super::*;
 use crate::vm::activation::GeneratorRecord;
 
 /// The edges one cell contributes to a trace walk: its object's edges go through
@@ -418,13 +418,11 @@ impl Heap {
     /// The bytes of a cell's owned text, buffer, entry or digit storage.
     fn buffer_payload_bytes(cell: &Cell) -> usize {
         match cell {
-            Cell::TemporalPlainDate { calendar, .. }
-            | Cell::TemporalPlainDateTime { calendar, .. }
-            | Cell::TemporalPlainMonthDay { calendar, .. }
-            | Cell::TemporalPlainYearMonth { calendar, .. } => calendar.capacity(),
-            Cell::TemporalZonedDateTime {
-                instant, calendar, ..
-            } => instant.time_zone.capacity() + calendar.capacity(),
+            Cell::TemporalPlainDate { .. }
+            | Cell::TemporalPlainDateTime { .. }
+            | Cell::TemporalPlainMonthDay { .. }
+            | Cell::TemporalPlainYearMonth { .. } => 0,
+            Cell::TemporalZonedDateTime { instant, .. } => instant.time_zone.capacity(),
             Cell::RegExp { meta, .. } => meta.source.capacity(),
             Cell::ArrayBuffer { bytes, .. } => bytes.capacity(),
             Cell::WasmMemory { bytes, .. } => bytes.capacity(),

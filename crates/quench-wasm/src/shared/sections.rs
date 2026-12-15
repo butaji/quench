@@ -1,4 +1,5 @@
 use super::*;
+use crate::index::{MemoryIndex, TableIndex};
 
 /// Pushes one import of the given kind, each into the list its kind fills.
 /// Pushes a function import, exact or not, of the declared type `index`.
@@ -21,12 +22,12 @@ fn push_global_import(
     name: quench_runtime::WasmImportName,
     globals: &mut Vec<WasmGlobal>,
     types: &WasmTypes,
-) -> Result<(), Error> {
+) -> Result<(), WasmError> {
     globals.push(WasmGlobal {
         initial: WasmGlobalInitializer::Import {
             ty: types
                 .callable_value_type(ty.content_type)
-                .ok_or_else(|| Error::Unsupported("unsupported Wasm global type".into()))?,
+                .ok_or_else(|| WasmError::Unsupported(UnsupportedReason::GlobalType))?,
             name,
         },
         mutable: ty.mutable,
@@ -43,7 +44,7 @@ fn push_import(
     memories: &mut Vec<WasmMemory>,
     globals: &mut Vec<WasmGlobal>,
     types: &WasmTypes,
-) -> Result<(), Error> {
+) -> Result<(), WasmError> {
     match ty {
         wasmparser::TypeRef::Func(index) | wasmparser::TypeRef::FuncExact(index) => {
             push_function_import(ty, index, name, function_imports)
@@ -64,9 +65,7 @@ fn push_import(
             push_global_import(ty, name, globals, types)?
         }
         _ => {
-            return Err(Error::Unsupported(
-                "unsupported shared Wasm import kind".into(),
-            ));
+            return Err(WasmError::Unsupported(UnsupportedReason::ImportKind));
         }
     }
     Ok(())
@@ -80,12 +79,12 @@ pub(super) fn decode_import_section(
     memories: &mut Vec<WasmMemory>,
     globals: &mut Vec<WasmGlobal>,
     types: &WasmTypes,
-) -> Result<(), Error> {
+) -> Result<(), WasmError> {
     for (index, import) in reader.into_imports().enumerate() {
         let import = import.map_err(parse_error)?;
         let name = quench_runtime::WasmImportName {
             index: u32::try_from(index)
-                .map_err(|_| Error::Unsupported("too many Wasm imports".into()))?,
+                .map_err(|_| WasmError::Unsupported(UnsupportedReason::TooManyImports))?,
             module: import.module.to_owned(),
             name: import.name.to_owned(),
         };
@@ -109,28 +108,31 @@ fn data_mode(
     kind: wasmparser::DataKind<'_>,
     memories: &[WasmMemory],
     globals: &[WasmGlobal],
-) -> Result<WasmDataMode, Error> {
+) -> Result<WasmDataMode, WasmError> {
     let mode = match kind {
         wasmparser::DataKind::Passive => WasmDataMode::Passive,
         wasmparser::DataKind::Active {
             memory_index,
             offset_expr,
         } => {
+            let memory = MemoryIndex::new(memory_index);
             let offset = Engine::lower_wasm_constant_expression(
                 "wasm-data-offset",
                 value_type(
                     memories
-                        .get(memory_index as usize)
-                        .ok_or_else(|| Error::Unsupported("unknown data memory".into()))?
+                        .get(memory.get() as usize)
+                        .ok_or_else(|| {
+                            WasmError::Unsupported(UnsupportedReason::UnknownDataMemory)
+                        })?
                         .ty
                         .index_type(),
                 )?,
                 globals,
                 offset_expr.get_operators_reader(),
             )
-            .map_err(|error| Error::Unsupported(error.to_string()))?;
+            .map_err(WasmError::lowering)?;
             WasmDataMode::Active {
-                memory: memory_index,
+                memory: memory.get(),
                 offset,
             }
         }
@@ -143,7 +145,7 @@ pub(super) fn decode_data_section(
     data: &mut Vec<WasmData>,
     globals: &[WasmGlobal],
     memories: &[WasmMemory],
-) -> Result<(), Error> {
+) -> Result<(), WasmError> {
     for segment in reader {
         let segment = segment.map_err(parse_error)?;
         let mode = data_mode(segment.kind, memories, globals)?;
@@ -161,7 +163,7 @@ pub(super) fn decode_table_section(
     tables: &mut Vec<quench_runtime::WasmTable>,
     globals: &[WasmGlobal],
     types: &WasmTypes,
-) -> Result<(), Error> {
+) -> Result<(), WasmError> {
     for table in reader {
         let table = table.map_err(parse_error)?;
         let initializer = match table.init {
@@ -183,21 +185,17 @@ pub(super) fn reference_initializer(
     expression: wasmparser::ConstExpr<'_>,
     globals: &[WasmGlobal],
     types: &WasmTypes,
-) -> Result<quench_runtime::WasmReferenceInitializer, Error> {
+) -> Result<quench_runtime::WasmReferenceInitializer, WasmError> {
     let operators = expression
         .get_operators_reader()
         .into_iter()
         .collect::<Result<Vec<_>, _>>()
         .map_err(parse_error)?;
     match operators.as_slice() {
-        [
-            wasmparser::Operator::RefNull { .. },
-            wasmparser::Operator::End,
-        ] => return Ok(quench_runtime::WasmReferenceInitializer::Null),
-        [
-            wasmparser::Operator::RefFunc { function_index },
-            wasmparser::Operator::End,
-        ] => {
+        [wasmparser::Operator::RefNull { .. }, wasmparser::Operator::End] => {
+            return Ok(quench_runtime::WasmReferenceInitializer::Null)
+        }
+        [wasmparser::Operator::RefFunc { function_index }, wasmparser::Operator::End] => {
             return Ok(quench_runtime::WasmReferenceInitializer::Function(
                 *function_index,
             ));
@@ -206,7 +204,7 @@ pub(super) fn reference_initializer(
     }
     let expected = types
         .callable_value_type(ValType::Ref(ty))
-        .ok_or_else(|| Error::Unsupported("unsupported Wasm reference initializer type".into()))?;
+        .ok_or_else(|| WasmError::Unsupported(UnsupportedReason::ReferenceInitializerType))?;
     Engine::lower_wasm_constant_expression(
         "wasm-reference-initializer",
         expected,
@@ -214,7 +212,7 @@ pub(super) fn reference_initializer(
         operators.into_iter().map(Ok),
     )
     .map(quench_runtime::WasmReferenceInitializer::Expression)
-    .map_err(|error| Error::Unsupported(error.to_string()))
+    .map_err(WasmError::lowering)
 }
 
 /// The mode of an element segment: declared, passive, or active in a table at a constant offset.
@@ -228,7 +226,7 @@ fn element_items(
         wasmparser::RefType,
         Vec<quench_runtime::WasmReferenceInitializer>,
     ),
-    Error,
+    WasmError,
 > {
     use quench_runtime::WasmReferenceInitializer;
     let (element_type, items) = match items {
@@ -260,7 +258,7 @@ fn element_mode(
     kind: wasmparser::ElementKind<'_>,
     globals: &[WasmGlobal],
     tables: &[quench_runtime::WasmTable],
-) -> Result<quench_runtime::WasmElementMode, Error> {
+) -> Result<quench_runtime::WasmElementMode, WasmError> {
     use quench_runtime::WasmElementMode;
     let mode = match kind {
         wasmparser::ElementKind::Declared => WasmElementMode::Declared,
@@ -269,21 +267,24 @@ fn element_mode(
             table_index,
             offset_expr,
         } => {
+            let table = TableIndex::new(table_index.unwrap_or(0));
             let offset = Engine::lower_wasm_constant_expression(
                 "wasm-element-offset",
                 value_type(
                     tables
-                        .get(table_index.unwrap_or(0) as usize)
-                        .ok_or_else(|| Error::Unsupported("unknown element table".into()))?
+                        .get(table.get() as usize)
+                        .ok_or_else(|| {
+                            WasmError::Unsupported(UnsupportedReason::UnknownElementTable)
+                        })?
                         .ty
                         .index_type(),
                 )?,
                 globals,
                 offset_expr.get_operators_reader(),
             )
-            .map_err(|error| Error::Unsupported(error.to_string()))?;
+            .map_err(WasmError::lowering)?;
             WasmElementMode::Active {
-                table: table_index.unwrap_or(0),
+                table: table.get(),
                 offset,
             }
         }
@@ -296,7 +297,7 @@ pub(super) fn decode_elements(
     globals: &[WasmGlobal],
     tables: &[quench_runtime::WasmTable],
     types: &WasmTypes,
-) -> Result<Vec<quench_runtime::WasmElement>, Error> {
+) -> Result<Vec<quench_runtime::WasmElement>, WasmError> {
     use quench_runtime::WasmElement;
     let mut elements = Vec::new();
     for element in reader {

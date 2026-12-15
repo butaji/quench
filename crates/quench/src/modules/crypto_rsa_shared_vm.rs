@@ -8,6 +8,8 @@ use super::{
 use crate::modules::js::{
     Context, EIGHTH_ARGUMENT, NINTH_ARGUMENT, SEVENTH_ARGUMENT, SIXTH_ARGUMENT, TENTH_ARGUMENT,
 };
+use crate::host::shared_vm::marked_operation;
+use crate::modules::event_target_shared_vm::{Attrs, Member, MethodData, install_members};
 use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
 use quench_runtime::{RootId, RootedError};
 
@@ -95,7 +97,16 @@ fn rsa_failure(c: &mut Context<'_>, error: super::crypto_asymmetric::KeyError) -
         super::crypto_asymmetric::KeyError::OpenSsl(stack) => {
             super::crypto_error_shared_vm::decorated(c, stack)
         }
-        _ => throw_plain_coded(
+        super::crypto_asymmetric::KeyError::Unsupported(..)
+        | super::crypto_asymmetric::KeyError::InvalidRawKey
+        | super::crypto_asymmetric::KeyError::UnsupportedPrivatePkcs1
+        | super::crypto_asymmetric::KeyError::InvalidCurve(..)
+        | super::crypto_asymmetric::KeyError::UnsupportedJwkCurve(..)
+        | super::crypto_asymmetric::KeyError::UnsupportedJwkAlgorithm
+        | super::crypto_asymmetric::KeyError::UnsupportedJwkKeyType
+        | super::crypto_asymmetric::KeyError::MissingKeySeed
+        | super::crypto_asymmetric::KeyError::InvalidJwk
+        | super::crypto_asymmetric::KeyError::MissingPassphrase => throw_plain_coded(
             c,
             Plain::Error,
             crate::modules::codes::CRYPTO_OPERATION_FAILED,
@@ -104,19 +115,21 @@ fn rsa_failure(c: &mut Context<'_>, error: super::crypto_asymmetric::KeyError) -
     }
 }
 pub(crate) fn install(c: &mut Context<'_>, binding: RootId) -> Result<(), RootedError> {
-    for name in [
+    let names = [
         "publicEncrypt",
         "publicDecrypt",
         "privateEncrypt",
         "privateDecrypt",
-    ] {
-        let data = c.string_rooted(name);
-        let function =
-            c.host_function_with_data(crate::host::shared_vm::operation!("cryptoRsaNative"), data)?;
-        let property = c.string_rooted("name");
-        c.define_data_property_rooted(function, property, data, false, false, true)?;
-        let property = c.string_rooted(name);
-        c.define_data_property_rooted(binding, property, function, true, true, true)?;
+    ];
+    let mut members = Vec::with_capacity(names.len());
+    let mut captures = Vec::with_capacity(names.len());
+    for (slot, name) in names.into_iter().enumerate() {
+        captures.push(c.string_rooted(name));
+        members.push(Member::method(
+            name,
+            marked_operation!("cryptoRsaNative"),
+            MethodData::Capture(slot),
+        ));
     }
-    Ok(())
+    install_members(c, binding, &members, Attrs::ENUMERABLE, &captures)
 }

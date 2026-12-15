@@ -5,7 +5,11 @@
 //! so slices share bytes and the collector owns their lifetime. Every part of a
 //! Quench Blob is memory-resident, so a reader answers each pull synchronously.
 use crate::host::shared_vm::{MarkedOperation, marked_operation};
-use crate::modules::js::{Context, arg, define, get, node_state};
+use crate::modules::event_target_shared_vm::{
+    Attrs, Key, Member, MethodData, install_members,
+};
+use crate::modules::host_members::define_data;
+use crate::modules::js::{Context, arg, get, node_state};
 use quench_runtime::{BuiltinBrand, RootId, RootedError};
 
 /// `bob::Status` values a reader reports to its pull callback.
@@ -38,7 +42,7 @@ mod state {
     pub(super) const END: &str = "2";
 }
 
-const NATIVES: &[(&str, MarkedOperation)] = &[
+const NATIVES: &[(&'static str, MarkedOperation)] = &[
     ("createBlob", marked_operation!("blobBindingCreate")),
     (
         "storeDataObject",
@@ -65,15 +69,15 @@ const DATA: &str = "\0binding:blob:data";
 /// A handle or reader prototype with `methods`.
 fn native_prototype(
     c: &mut Context<'_>,
-    methods: &[(&str, MarkedOperation)],
+    methods: &[(&'static str, MarkedOperation)],
     data: RootId,
 ) -> Result<RootId, RootedError> {
     let prototype = c.object_rooted()?;
-    for &(method, operation) in methods {
-        let function = c.host_function_named_with_data(operation.id(), method, data)?;
-        let key = c.string_rooted(method);
-        c.define_data_property_rooted(prototype, key, function, true, false, true)?;
-    }
+    let members: Vec<Member> = methods
+        .iter()
+        .map(|&(method, operation)| Member::method(method, operation, MethodData::Capture(0)))
+        .collect();
+    install_members(c, prototype, &members, Attrs::HIDDEN, &[data])?;
     Ok(prototype)
 }
 
@@ -89,10 +93,11 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
                 .builtin_cache
                 .insert(DATA.to_owned(), retained);
             let binding = c.object_rooted()?;
-            for &(name, operation) in NATIVES {
-                let function = c.host_function_named_with_data(operation.id(), name, data)?;
-                define(c, binding, name, function)?;
-            }
+            let members: Vec<Member> = NATIVES
+                .iter()
+                .map(|&(name, operation)| Member::method(name, operation, MethodData::Capture(0)))
+                .collect();
+            install_members(c, binding, &members, Attrs::ENUMERABLE, &[data])?;
             Ok(binding)
         })
     })
@@ -103,7 +108,7 @@ fn define_binding_data(c: &mut Context<'_>, data: RootId) -> Result<(), RootedEr
     define_handle_prototypes(c, data)?;
     define_object_url_store(c, data)?;
     let bytes = c.private_symbol_rooted(Some("node:blob:bytes"));
-    define(c, data, data::BYTES, bytes)
+    define_data(c, data, &[(Key::Name(data::BYTES), bytes)], Attrs::ENUMERABLE)
 }
 
 /// The handle and reader prototypes, whose methods are the blob natives.
@@ -116,7 +121,7 @@ fn define_handle_prototypes(c: &mut Context<'_>, data: RootId) -> Result<(), Roo
         ],
         data,
     )?;
-    define(c, data, data::HANDLE_PROTOTYPE, handle)?;
+    define_data(c, data, &[(Key::Name(data::HANDLE_PROTOTYPE), handle)], Attrs::ENUMERABLE)?;
     let reader = native_prototype(
         c,
         &[
@@ -125,7 +130,7 @@ fn define_handle_prototypes(c: &mut Context<'_>, data: RootId) -> Result<(), Roo
         ],
         data,
     )?;
-    define(c, data, data::READER_PROTOTYPE, reader)
+    define_data(c, data, &[(Key::Name(data::READER_PROTOTYPE), reader)], Attrs::ENUMERABLE)
 }
 
 /// The `Map` of object URLs to their handles, with the map's own methods kept for the binding.
@@ -133,17 +138,17 @@ fn define_object_url_store(c: &mut Context<'_>, data: RootId) -> Result<(), Root
     let global = c.global_root()?;
     let map = get(c, global, "Map")?;
     let store = c.construct_rooted(map, map, &[])?;
-    define(c, data, data::STORE, store)?;
     let map_prototype = get(c, map, "prototype")?;
+    let mut entries = vec![(Key::Name(data::STORE), store)];
     for (slot, method) in [
         (data::MAP_GET, "get"),
         (data::MAP_SET, "set"),
         (data::MAP_DELETE, "delete"),
     ] {
         let function = get(c, map_prototype, method)?;
-        define(c, data, slot, function)?;
+        entries.push((Key::Name(slot), function));
     }
-    Ok(())
+    define_data(c, data, &entries, Attrs::ENUMERABLE)
 }
 
 /// The binding's private data, building the binding on first use.
@@ -182,7 +187,7 @@ fn with_state(
     c.set_prototype_rooted(object, prototype)?;
     let state = c.array_rooted(values)?;
     let key = get(c, data, data::BYTES)?;
-    c.define_data_property_rooted(object, key, state, false, false, false)?;
+    define_data(c, object, &[(Key::Rooted(key), state)], Attrs::of(&[]))?;
     Ok(object)
 }
 
@@ -360,7 +365,7 @@ pub(crate) fn pull(
         return Ok(status);
     };
     let following = c.number((next + 1) as f64);
-    define(c, state, state::NEXT, following)?;
+    define_data(c, state, &[(Key::Name(state::NEXT), following)], Attrs::ENUMERABLE)?;
     let bytes = part_bytes(c, part);
     let view = c.uint8_array_rooted(&bytes)?;
     let buffer = get(c, view, "buffer")?;

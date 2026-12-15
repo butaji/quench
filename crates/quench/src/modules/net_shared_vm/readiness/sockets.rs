@@ -1,5 +1,6 @@
 //! One readiness pass over each delivered socket: TLS handshake, queued writes, write end, reads.
 use super::*;
+use crate::modules::handle_state::Ends;
 
 /// Why a socket's pass stopped early: nothing is ready yet, or the socket failed and its error
 /// event is already queued.
@@ -163,7 +164,7 @@ fn finish_write_end(
 fn complete_write_end(socket: &mut SharedSocket, events: &mut Vec<TransportEvent>) {
     socket.end_after_write = false;
     socket.raw_end_after_write = false;
-    socket.write_ended = true;
+    socket.ends.end_write();
     if let Some(request) = socket.shutdown_request.take() {
         events.push(TransportEvent::NativeShutdownComplete { request });
     }
@@ -172,21 +173,21 @@ fn complete_write_end(socket: &mut SharedSocket, events: &mut Vec<TransportEvent
 /// The outcome of reading one socket until it blocks, ends or yields a chunk.
 struct ReadOutcome {
     received: Vec<u8>,
-    ended: bool,
+    ends: Ends,
     failure: Option<std::io::Error>,
 }
 
 fn read_available(socket: &mut SharedSocket, buffer: &mut [u8]) -> ReadOutcome {
     let mut outcome = ReadOutcome {
         received: Vec::new(),
-        ended: false,
+        ends: Ends::Open,
         failure: None,
     };
-    while !socket.read_ended {
+    while !socket.ends.read_ended() {
         match socket.stream.read(buffer) {
             Ok(0) => {
-                outcome.ended = true;
-                socket.read_ended = true;
+                outcome.ends.end_read();
+                socket.ends.end_read();
                 break;
             }
             Ok(count) => {
@@ -223,7 +224,7 @@ fn read_socket(
     if let Some(error) = outcome.failure {
         return Err(fail(events, id, error, "read"));
     }
-    if outcome.ended {
+    if outcome.ends.read_ended() {
         events.push(TransportEvent::End { socket: id });
     }
     // Guest Duplex EOF/finish owns destruction after queued bytes drain.

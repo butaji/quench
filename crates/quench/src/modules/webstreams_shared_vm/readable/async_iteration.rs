@@ -1,6 +1,9 @@
 //! Async iteration over a ReadableStream: `values()`, the iterator `next` and `return` steps.
 
 use super::*;
+use crate::modules::event_target_shared_vm::{
+    install_members, Attrs, DataValue, Key, Member as TableMember,
+};
 
 pub(super) fn values(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
     let stream = stream_of(c, this)?;
@@ -21,11 +24,23 @@ pub(super) fn values(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
         let method = function(c, member, name, &[state])?;
         set_length(c, method, length)?;
         let key = c.string_rooted(name);
-        c.define_data_property_rooted(iterator, key, method, true, true, true)?;
+        install_members(
+            c,
+            iterator,
+            &[TableMember::Data(Key::Rooted(key), DataValue::Capture(0))],
+            Attrs::ENUMERABLE,
+            &[method],
+        )?;
     }
     let key = intrinsic(c, key::ASYNC_ITERATOR_KEY)?;
     let method = function(c, Member::IteratorSelf, "[Symbol.asyncIterator]", &[])?;
-    c.define_data_property_rooted(iterator, key, method, true, true, true)?;
+    install_members(
+        c,
+        iterator,
+        &[TableMember::Data(Key::Rooted(key), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[method],
+    )?;
     let base = intrinsic(c, key::ASYNC_ITERATOR)?;
     c.set_prototype_rooted(iterator, base)?;
     Ok(iterator)
@@ -50,7 +65,55 @@ pub(super) fn chain_step(
 fn run_iteration_step(c: &mut Context<'_>, state: RootId, step: Member, value: RootId) -> Outcome {
     match step {
         Member::IteratorNextSteps => next_steps(c, state),
-        _ => return_steps(c, state, value),
+        Member::Construct
+        | Member::Locked
+        | Member::Cancel
+        | Member::GetReader
+        | Member::PipeThrough
+        | Member::PipeTo
+        | Member::Tee
+        | Member::Values
+        | Member::From
+        | Member::Inspect
+        | Member::IsDisturbed
+        | Member::IsErrored
+        | Member::IsReadable
+        | Member::ReaderConstruct
+        | Member::ReaderRead
+        | Member::ReaderReleaseLock
+        | Member::ReaderClosed
+        | Member::ReaderCancel
+        | Member::ReaderInspect
+        | Member::ControllerConstruct
+        | Member::ControllerDesiredSize
+        | Member::ControllerClose
+        | Member::ControllerEnqueue
+        | Member::ControllerError
+        | Member::ControllerInspect
+        | Member::ErrorFunction
+        | Member::Nop
+        | Member::StartFulfilled
+        | Member::StartRejected
+        | Member::PullFulfilled
+        | Member::PullRejected
+        | Member::Ignore
+        | Member::IteratorNext
+        | Member::IteratorReturn
+        | Member::IteratorSelf
+        | Member::IteratorReturnSteps
+        | Member::IteratorReturnFulfilled
+        | Member::IteratorReturnRejected
+        | Member::TeePull
+        | Member::TeeCancel1
+        | Member::TeeCancel2
+        | Member::TeeChunk
+        | Member::TeeClose
+        | Member::TeeReaderError
+        | Member::FromPull
+        | Member::FromPulled
+        | Member::FromCancel
+        | Member::FromCanceled
+        | Member::FromSyncNext => return_steps(c, state, value),
     }
 }
 

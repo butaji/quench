@@ -1,26 +1,30 @@
+use quench_temporal::Arithmetic;
 use super::*;
 use crate::temporal_date_arithmetic::DURATION_RECORD_FIELDS;
+use crate::temporal_difference_options::DEFAULT_ROUND_MODE;
+use quench_temporal::Overflow;
 
 #[quench_macros::ext(TemporalDateTimeArithmeticVm)]
 impl Vm {
     pub(super) fn temporal_plain_date_time_arithmetic(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
+        operation: Arithmetic,
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
         let mut duration =
             self.duration_record(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
-        if native == Native::TemporalPlainDateTimeSubtract {
-            duration.iter_mut().for_each(|field| *field = -*field);
+        match operation {
+            Arithmetic::Add => {}
+            Arithmetic::Subtract => duration.iter_mut().for_each(|field| *field = -*field),
         }
         self.validate_duration_fields(p, &duration)?;
-        let constrain =
+        let overflow =
             self.plain_date_overflow(p, args.get(1).copied().unwrap_or(Value::UNDEFINED))?;
         let (date, time, calendar) = self.temporal_plain_date_time_slots(p, this)?;
         let (days, remainder) = self.date_time_duration_carry(p, time, &duration)?;
-        let date = self.add_date_time_duration(p, date, &duration, days, &calendar, constrain)?;
+        let date = self.add_date_time_duration(p, date, &duration, days, calendar, overflow)?;
         let time = self.date_time_time_from_nanoseconds(p, remainder)?;
         let constructor = self.temporal_plain_date_time_constructor(p)?;
         self.make_plain_date_time(
@@ -83,8 +87,7 @@ impl Vm {
             scale,
             crate::temporal_instant_round::RoundingDomain::PlainDateTime,
         )?;
-        let mode =
-            crate::temporal_instant_round::validate_mode(self, p, parsed.rounding_mode.as_deref())?;
+        let mode = parsed.rounding_mode.unwrap_or(DEFAULT_ROUND_MODE);
         let quantum = scale * increment;
         Ok(
             quench_temporal::round_temporal_nanoseconds(date_time_nanoseconds(time), quantum, mode)
@@ -121,8 +124,8 @@ impl Vm {
         date: IsoDate,
         duration: &[f64; DURATION_RECORD_FIELDS],
         days: i64,
-        calendar: &str,
-        constrain: bool,
+        calendar: CalendarId,
+        overflow: Overflow,
     ) -> Result<IsoDate, JsError> {
         quench_intl::calendar_date_add(
             (date.year, date.month, date.day),
@@ -133,7 +136,7 @@ impl Vm {
                 days,
             ),
             calendar,
-            constrain,
+            overflow,
         )
         .map(|(year, month, day)| IsoDate { year, month, day })
         .ok_or_else(|| self.range_error(p, "Invalid PlainDateTime".into()))

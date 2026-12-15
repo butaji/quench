@@ -1,7 +1,10 @@
 //! Process credentials: user and group ids, by id or by name, and the OS errors their calls raise.
 
 use super::*;
-use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded, throw_with_code};
+use crate::modules::node_errors_shared_vm::codes::Code;
+use crate::modules::node_errors_shared_vm::{
+    throw_plain_coded, throw_plain_text_coded, throw_with_code, Plain,
+};
 
 /// `process.getuid()`, `geteuid()`, `getgid()` and `getegid()`: the libc call of the same
 /// name, `0` off Unix.
@@ -206,12 +209,12 @@ fn apply_credential(
             .to_string_lossy()
             .into_owned()
     };
-    Err(throw_process_error(
+    Err(throw_plain_text_coded(
         context,
-        &format!("{code}, {message}"),
+        Plain::Error,
         code,
-        false,
-    )?)
+        &format!("{code}, {message}"),
+    ))
 }
 
 fn credential_syscall(id: u32, kind: CredentialKind) -> i32 {
@@ -281,7 +284,7 @@ pub(super) fn credential_type_error(
 pub(super) fn throw_process_error(
     context: &mut NativeContext<'_>,
     message: &str,
-    code: &str,
+    code: Code,
     type_error: bool,
 ) -> Result<RootedError, RootedError> {
     Ok(throw_plain_coded(

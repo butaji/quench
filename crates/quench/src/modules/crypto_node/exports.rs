@@ -1,8 +1,12 @@
 //! The `crypto` module object: its functions, classes and properties, built on first use.
 use super::{Class, Intrinsics, cipher, dh, keys, sign, state, web, x509};
 use crate::host::shared_vm::{MarkedOperation, marked_operation};
+use crate::modules::event_target_shared_vm::{
+    Accessor, AccessorName, Attr, Attrs, Key, Member, MethodData, install_members,
+};
+use crate::modules::host_members::define_data;
 use crate::modules::js::{Context, Outcome, call_method, get, put};
-use quench_runtime::{DescriptorFields, RootId, RootedError};
+use quench_runtime::{RootId, RootedError};
 
 /// The `stream` module's class `name` (`Transform`, `Writable`).
 fn stream_class(c: &mut Context<'_>, name: &str) -> Outcome {
@@ -336,44 +340,47 @@ fn install_properties(c: &mut Context<'_>, module: RootId) -> Result<(), RootedE
     put(c, module, "secureHeapUsed", secure_heap_used)?;
     let get_fips = get(c, module, "getFips")?;
     let set_fips = get(c, module, "setFips")?;
-    let key = c.string_rooted("fips");
-    let fields = DescriptorFields {
-        get: Some(get_fips),
-        set: Some(set_fips),
-        enumerable: Some(false),
-        configurable: Some(false),
-        ..DescriptorFields::default()
-    };
-    c.define_property_fields_rooted(module, key, fields)?;
+    install_members(
+        c,
+        module,
+        &[Member::AccessorValues {
+            key: Key::Name("fips"),
+            get: Some(0),
+            set: Some(1),
+        }],
+        Attrs::of(&[]),
+        &[get_fips, set_fips],
+    )?;
     let constants = crate::modules::crypto_constants::binding(c)?;
     let key = c.string_rooted("constants");
-    c.define_data_property_rooted(module, key, constants, false, true, false)?;
+    define_data(c, module, &[(Key::Rooted(key), constants)], Attrs::of(&[Attr::Enumerable]))?;
     install_getters(c, module)?;
     install_random_bytes_aliases(c, module)
 }
 
 /// The enumerable, non-configurable getters `webcrypto`, `subtle` and `getRandomValues`.
 fn install_getters(c: &mut Context<'_>, module: RootId) -> Result<(), RootedError> {
-    for (name, operation) in [
+    let getters: Vec<Member> = [
         ("webcrypto", marked_operation!("cryptoWebcryptoGetter")),
         ("subtle", marked_operation!("cryptoSubtleGetter")),
         (
             "getRandomValues",
             marked_operation!("cryptoGetRandomValuesGetter"),
         ),
-    ] {
-        let getter = c.host_function_named(operation.id(), "get")?;
-        let key = c.string_rooted(name);
-        let fields = DescriptorFields {
-            get: Some(getter),
-            set: Some(c.undefined()),
-            enumerable: Some(true),
-            configurable: Some(false),
-            ..DescriptorFields::default()
-        };
-        c.define_property_fields_rooted(module, key, fields)?;
-    }
-    Ok(())
+    ]
+    .into_iter()
+    .map(|(name, getter)| {
+        Member::Accessor(Accessor {
+            key: Key::Name(name),
+            getter,
+            setter: None,
+            getter_data: MethodData::Plain,
+            setter_data: MethodData::Plain,
+            naming: AccessorName::Bare,
+        })
+    })
+    .collect();
+    install_members(c, module, &getters, Attrs::of(&[Attr::Enumerable]), &[])
 }
 
 /// Accessors reading `randomBytes` that a write replaces with a data property.
@@ -381,24 +388,15 @@ fn install_random_bytes_aliases(c: &mut Context<'_>, module: RootId) -> Result<(
     let random_bytes = get(c, module, "randomBytes")?;
     for alias in RANDOM_BYTES_ALIASES {
         let name = c.string_rooted(alias);
-        let getter = c.host_function_named_with_data(
-            crate::host::shared_vm::operation!("cryptoAliasGet"),
-            "get",
-            random_bytes,
-        )?;
-        let setter = c.host_function_named_with_data(
-            crate::host::shared_vm::operation!("cryptoAliasSet"),
-            "set",
-            name,
-        )?;
-        let fields = DescriptorFields {
-            get: Some(getter),
-            set: Some(setter),
-            enumerable: Some(false),
-            configurable: Some(true),
-            ..DescriptorFields::default()
-        };
-        c.define_property_fields_rooted(module, name, fields)?;
+        let accessor = Member::Accessor(Accessor {
+            key: Key::Rooted(name),
+            getter: marked_operation!("cryptoAliasGet"),
+            setter: Some(marked_operation!("cryptoAliasSet")),
+            getter_data: MethodData::Capture(0),
+            setter_data: MethodData::Capture(1),
+            naming: AccessorName::Bare,
+        });
+        install_members(c, module, &[accessor], Attrs::CONFIGURABLE, &[random_bytes, name])?;
     }
     Ok(())
 }

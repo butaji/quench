@@ -110,7 +110,7 @@ impl Vm {
             return self.delete_property_key(p, target, key);
         }
         if !self.is_function(trap) {
-            return Err(self.type_error(p, "proxy deleteProperty trap is not callable".into()));
+            return Err(self.expected_error(p, Expected::ProxyDeletePropertyTrapIsNotCallable));
         }
         let result = self.call_value(p, trap, handler, &[target, key])?;
         if !self.truthy(result) {
@@ -221,7 +221,7 @@ impl Vm {
         key: Value,
     ) -> Result<Value, JsError> {
         if base.is_null() || base.is_undefined() {
-            return Err(self.type_error(p, "Cannot convert undefined or null to object".into()));
+            return Err(self.expected_error(p, Expected::CannotConvertUndefinedOrNullToObject));
         }
         let target = self.box_object(base)?;
         self.object_delete_property(p, &[target, key])

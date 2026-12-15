@@ -3,9 +3,12 @@
 per iteration into the runtime's generic fallbacks, from callgrind call counts at N and at 0.
 A fallback is a step the fast rows did not answer: a lane miss to the general step, the
 interpreter's general step, or a generic operator. The total is the shrink-only number."""
-import argparse, os, re, subprocess, sys, tempfile
+import argparse, os, re, sys, tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.join(ROOT, "tools", "lib"))
+import callgrind
 PRIMITIVES = os.path.join(ROOT, "quench-bench", "lua", "primitives")
 # Generic fallbacks: function-name suffixes as callgrind shows them.
 FALLBACKS = {
@@ -18,11 +21,8 @@ FALLBACKS = {
 
 def calls(argv):
     with tempfile.NamedTemporaryFile(suffix=".cg") as out:
-        subprocess.run(["valgrind", "--tool=callgrind", f"--callgrind-out-file={out.name}", *argv],
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
         names, counts, target = {}, {k: 0 for k in FALLBACKS}, None
-        counts["Ir"] = next(int(line.split()[1]) for line in open(out.name, errors="replace")
-                            if line.startswith("summary:"))
+        counts["Ir"] = callgrind.profile(argv, cg_out=out.name, check=True).ir
         for line in open(out.name, errors="replace"):
             m = re.match(r"cfn=\((\d+)\)(?: (.*))?", line)
             if m:
@@ -56,13 +56,13 @@ def main():
             program = os.path.join(PRIMITIVES, f"{name}.{ext}")
             base = calls([a.quench, a.mode, program, "0"])
             full = calls([a.quench, a.mode, program, str(a.n)])
-            per = {k: (full[k] - base[k]) / a.n for k in FALLBACKS}
+            per = {k: callgrind.per_iter(full[k], base[k], a.n) for k in FALLBACKS}
             row = sum(per.values())
-            ir = (full["Ir"] - base["Ir"]) / a.n
+            ir = callgrind.per_iter(full["Ir"], base["Ir"], a.n)
             rival = ""
             if ext == "lua":
                 lua0, lua1 = calls(["lua5.4", program, "0"]), calls(["lua5.4", program, str(a.n)])
-                rival = f"{(lua1['Ir'] - lua0['Ir']) / a.n:.0f}"
+                rival = f"{callgrind.per_iter(lua1['Ir'], lua0['Ir'], a.n):.0f}"
             total += row
             print(f"| {name} | {ext} | " + " | ".join(f"{per[k]:.2f}" for k in FALLBACKS) + f" | {row:.2f} | {ir:.0f} | {rival} |")
     print(f"\nslow-path total {total:.2f}")

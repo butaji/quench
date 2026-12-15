@@ -1,6 +1,9 @@
 //! `node:string_decoder` in Rust (lib/string_decoder.js) over the native decoder state.
 use super::string_decoder_codec::{DecoderState, ENCODINGS, Layout, StringTooLong};
-use crate::modules::js::{Context, define, node_state};
+use crate::modules::event_target_shared_vm::{
+    Accessor, AccessorName, Attrs, DataValue, Key, Member, Method, MethodData, install_members,
+};
+use crate::modules::js::{Context, node_state};
 use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
 use quench_runtime::{RootId, RootedError};
 pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
@@ -16,8 +19,14 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         .map(|name| c.string_rooted(name))
         .collect::<Vec<_>>();
     let encodings = c.array_rooted(&encodings)?;
-    define(c, binding, "encodings", encodings)?;
-    define_decoder_functions(c, binding)?;
+    install_members(
+        c,
+        binding,
+        &[Member::Data(Key::Name("encodings"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[encodings],
+    )?;
+    install_members(c, binding, &DECODER_FUNCTIONS, Attrs::ENUMERABLE, &[])?;
     let retained = c.retain(binding)?;
     shared
         .borrow_mut()
@@ -39,31 +48,31 @@ fn define_layout(c: &mut Context<'_>, binding: RootId) -> Result<(), RootedError
         ("kSize", Layout::SIZE),
     ] {
         let value = c.number(number as f64);
-        define(c, binding, name, value)?;
+        let install_key = c.string_rooted(name);
+        install_members(
+            c,
+            binding,
+            &[Member::Data(Key::Rooted(install_key), DataValue::Capture(0))],
+            Attrs::ENUMERABLE,
+            &[value],
+        )?;
     }
     Ok(())
 }
 
 /// The `decode` and `flush` functions a binding exports, each named after its key.
-fn define_decoder_functions(c: &mut Context<'_>, binding: RootId) -> Result<(), RootedError> {
-    for (name, operation) in [
-        (
-            "decode",
-            crate::host::shared_vm::operation!("stringDecoderDecode"),
-        ),
-        (
-            "flush",
-            crate::host::shared_vm::operation!("stringDecoderFlush"),
-        ),
-    ] {
-        let function = c.host_function(operation)?;
-        let key = c.string_rooted("name");
-        let value = c.string_rooted(name);
-        c.define_data_property_rooted(function, key, value, false, false, true)?;
-        define(c, binding, name, function)?;
-    }
-    Ok(())
-}
+const DECODER_FUNCTIONS: [Member; 2] = [
+    Member::method(
+        "decode",
+        crate::host::shared_vm::marked_operation!("stringDecoderDecode"),
+        MethodData::Plain,
+    ),
+    Member::method(
+        "flush",
+        crate::host::shared_vm::marked_operation!("stringDecoderFlush"),
+        MethodData::Plain,
+    ),
+];
 
 fn invalid_state(c: &mut Context<'_>) -> Result<RootedError, RootedError> {
     let error = c.type_error_rooted("Invalid StringDecoder native state")?;
@@ -169,59 +178,58 @@ fn state_symbol(c: &mut Context<'_>) -> Result<RootId, RootedError> {
 }
 
 /// The `length` of `decoder.text(buf, offset)`: its two parameters.
-const TEXT_PARAMETER_COUNT: f64 = 2.0;
+const TEXT_PARAMETER_COUNT: u8 = 2;
 
 /// `decoder.write`, `decoder.end` and `decoder.text`, each with its `length`.
-fn define_decoder_methods(c: &mut Context<'_>, prototype: RootId) -> Result<(), RootedError> {
-    for (name, operation_name, length) in [
-        (
+const DECODER_METHODS: [Member; 3] = [
+    Member::Method(
+        Method::named(
             "write",
-            crate::host::shared_vm::operation!("stringDecoderWrite"),
-            1.0,
-        ),
-        (
+            crate::host::shared_vm::marked_operation!("stringDecoderWrite"),
+            MethodData::Plain,
+        )
+        .with_length(1),
+    ),
+    Member::Method(
+        Method::named(
             "end",
-            crate::host::shared_vm::operation!("stringDecoderEnd"),
-            1.0,
-        ),
-        (
+            crate::host::shared_vm::marked_operation!("stringDecoderEnd"),
+            MethodData::Plain,
+        )
+        .with_length(1),
+    ),
+    Member::Method(
+        Method::named(
             "text",
-            crate::host::shared_vm::operation!("stringDecoderText"),
-            TEXT_PARAMETER_COUNT,
-        ),
-    ] {
-        let method = c.host_function_named(operation_name, name)?;
-        let key = c.string_rooted("length");
-        let length = c.number(length);
-        c.define_data_property_rooted(method, key, length, false, false, true)?;
-        let key = c.string_rooted(name);
-        c.define_data_property_rooted(prototype, key, method, true, true, true)?;
-    }
-    Ok(())
+            crate::host::shared_vm::marked_operation!("stringDecoderText"),
+            MethodData::Plain,
+        )
+        .with_length(TEXT_PARAMETER_COUNT),
+    ),
+];
+
+/// `lastChar`, `lastNeed` and `lastTotal`: read-only accessors on the decoder's prototype. Each
+/// getter is named `get`, and its data is its index in this table.
+const FIELD_GETTERS: [Member; 3] = [
+    field_getter("lastChar", 0.0),
+    field_getter("lastNeed", 1.0),
+    field_getter("lastTotal", 2.0),
+];
+
+/// A getter of a decoder field, with no setter.
+const fn field_getter(name: &'static str, index: f64) -> Member {
+    Member::Accessor(Accessor {
+        key: Key::Name(name),
+        getter: crate::host::shared_vm::marked_operation!("stringDecoderField"),
+        setter: None,
+        getter_data: MethodData::Index(index),
+        setter_data: MethodData::Plain,
+        naming: AccessorName::Bare,
+    })
 }
 
-/// `lastChar`, `lastNeed` and `lastTotal`: read-only accessors on the decoder's prototype.
-fn define_field_getters(c: &mut Context<'_>, prototype: RootId) -> Result<(), RootedError> {
-    for (index, name) in ["lastChar", "lastNeed", "lastTotal"]
-        .into_iter()
-        .enumerate()
-    {
-        let data = c.number(index as f64);
-        let getter = c.host_function_named_with_data(
-            crate::host::shared_vm::operation!("stringDecoderField"),
-            "get",
-            data,
-        )?;
-        let descriptor = c.null_object_rooted()?;
-        c.assign_named_property_rooted(descriptor, "get", getter)?;
-        let yes = c.boolean(true);
-        c.assign_named_property_rooted(descriptor, "enumerable", yes)?;
-        c.assign_named_property_rooted(descriptor, "configurable", yes)?;
-        let key = c.string_rooted(name);
-        c.define_property_descriptor_rooted(prototype, key, descriptor)?;
-    }
-    Ok(())
-}
+/// `StringDecoder.length`: one.
+const LENGTH_ONE: [Member; 1] = [Member::Data(Key::Name("length"), DataValue::Number(1.0))];
 
 /// `node:string_decoder` (lib/string_decoder.js): `{ StringDecoder }`.
 pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
@@ -229,14 +237,18 @@ pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         crate::host::shared_vm::operation!("stringDecoderConstruct"),
         "StringDecoder",
     )?;
-    let length = c.number(1.0);
-    let key = c.string_rooted("length");
-    c.define_data_property_rooted(class, key, length, false, false, true)?;
+    install_members(c, class, &LENGTH_ONE, Attrs::CONFIGURABLE, &[])?;
     let prototype = c.get_named_property_rooted(class, "prototype")?;
-    define_decoder_methods(c, prototype)?;
-    define_field_getters(c, prototype)?;
+    install_members(c, prototype, &DECODER_METHODS, Attrs::ENUMERABLE, &[])?;
+    install_members(c, prototype, &FIELD_GETTERS, Attrs::ENUMERABLE, &[])?;
     let module = c.object_rooted()?;
-    define(c, module, "StringDecoder", class)?;
+    install_members(
+        c,
+        module,
+        &[Member::Data(Key::Name("StringDecoder"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[class],
+    )?;
     Ok(module)
 }
 
@@ -315,7 +327,13 @@ pub(crate) fn construct(
         return Err(unknown_encoding_error(c, encoding)?);
     };
     let name_root = c.string_rooted(name);
-    define(c, this, "encoding", name_root)?;
+    install_members(
+        c,
+        this,
+        &[Member::Data(Key::Name("encoding"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[name_root],
+    )?;
     let mut bytes = [0; Layout::SIZE];
     bytes[Layout::ENCODING] = ENCODINGS
         .iter()
@@ -323,7 +341,8 @@ pub(crate) fn construct(
         .unwrap_or_default() as u8;
     let state = super::buffer_shared_vm::from_bytes(c, &bytes)?;
     let key = state_symbol(c)?;
-    c.define_data_property_rooted(this, key, state, true, true, true)?;
+    let state_member = Member::Data(Key::Rooted(key), DataValue::Capture(0));
+    install_members(c, this, &[state_member], Attrs::ENUMERABLE, &[state])?;
     Ok(if called { c.undefined() } else { this })
 }
 

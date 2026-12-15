@@ -123,7 +123,9 @@ fn segment_is_released(
     let relro = header.p_type == libc::PT_GNU_RELRO;
     match kind {
         ReleasedSegment::Registered => read_only || relro,
-        _ => read_only && role_admits(kind, executable, library, code),
+        ReleasedSegment::Clean
+        | ReleasedSegment::LibraryData
+        | ReleasedSegment::ExecutableData => read_only && role_admits(kind, executable, library, code),
     }
 }
 

@@ -119,7 +119,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let mut exports = self
             .cached_static_exports(namespace)
-            .ok_or_else(|| self.type_error(p, "module namespace required".into()))?;
+            .ok_or_else(|| self.expected_error(p, Expected::ModuleNamespaceRequired))?;
         exports.push((name.to_owned(), StaticModuleValue::Cached(value)));
         self.module_namespace_from_static(exports)
     }
@@ -131,7 +131,7 @@ impl Vm {
         p: &ResidualProgram,
     ) -> Result<(), JsError> {
         let Some(copy) = self.heap.object_copy(source) else {
-            return Err(self.type_error(p, "evaluated module namespace is invalid".into()));
+            return Err(self.expected_error(p, Expected::EvaluatedModuleNamespaceIsInvalid));
         };
         let arena = &self.heap.extras_arena;
         let (proto, namespace) = (copy.proto(), copy.is_module_namespace(arena));

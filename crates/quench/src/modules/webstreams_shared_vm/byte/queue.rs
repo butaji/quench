@@ -123,7 +123,7 @@ fn enqueue_to_readers(
                 shift_pending(c, controller)?;
             }
             let view = uint8_view(c, transferred, parts.offset, parts.length)?;
-            fulfill_request(c, stream, view, false)?;
+            fulfill_request(c, stream, view, Fulfillment::Chunk)?;
         }
     } else if has_byob_reader(c, stream)? {
         enqueue_chunk(c, controller, transferred, parts.offset, parts.length)?;

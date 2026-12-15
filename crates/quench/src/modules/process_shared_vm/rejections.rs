@@ -213,7 +213,7 @@ fn unhandled_exception_root(
             program,
             exception,
             "code",
-            crate::modules::codes::UNHANDLED_REJECTION,
+            crate::modules::codes::UNHANDLED_REJECTION.as_str(),
         )?;
         set_rooted_text_property(
             runtime,

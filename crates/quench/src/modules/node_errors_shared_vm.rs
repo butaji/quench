@@ -1,15 +1,19 @@
 //! Node's coded error prototypes and shared private brand.
 
 pub(crate) mod codes;
-mod range;
-pub(super) use range::out_of_range_error;
 
+use crate::host::shared_vm::marked_operation;
+use crate::modules::event_target_shared_vm::{
+    install_members, Accessor, AccessorName, Attrs, Key, Member, Method, MethodData,
+};
+use crate::modules::event_target_shared_vm::{Attr, DataValue};
 use crate::modules::js::{get, node_state};
-use quench_runtime::{DescriptorFields, NativeContext, RootId, RootedError};
+use codes::Code;
+use quench_runtime::{NativeContext, RootId, RootedError};
 
 pub(crate) struct NodeErrorApi {
     brand: RootId,
-    prototypes: std::collections::HashMap<(&'static str, ErrorClass, ErrorPresentation), RootId>,
+    prototypes: std::collections::HashMap<PrototypeKey, RootId>,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum ErrorClass {
@@ -31,7 +35,7 @@ enum ErrorPresentation {
     Direct,
     HiddenStackFrames,
 }
-type PrototypeKey = (&'static str, ErrorClass, ErrorPresentation);
+type PrototypeKey = (Code, ErrorClass, ErrorPresentation);
 
 /// The prototype already made for `key`, if any.
 fn known_prototype(context: &mut NativeContext<'_>, key: PrototypeKey) -> Option<RootId> {
@@ -79,44 +83,32 @@ fn node_error_brand(context: &mut NativeContext<'_>) -> Result<RootId, RootedErr
     Ok(brand)
 }
 
-/// Defines a non-enumerable, configurable accessor reading `getter`.
-fn define_getter(
-    context: &mut NativeContext<'_>,
-    object: RootId,
-    key: RootId,
-    getter: RootId,
-) -> Result<(), RootedError> {
-    context.define_property_fields_rooted(
-        object,
-        key,
-        DescriptorFields {
-            get: Some(getter),
-            enumerable: Some(false),
-            configurable: Some(true),
-            ..Default::default()
-        },
-    )?;
-    Ok(())
-}
-
 /// The `constructor` getter that reports `constructor`.
 fn constructor_getter(
     context: &mut NativeContext<'_>,
     prototype: RootId,
     constructor: RootId,
 ) -> Result<(), RootedError> {
-    let getter = context.host_function_named_with_data(
-        crate::host::shared_vm::operation!("nodeErrorConstructor"),
-        "get constructor",
-        constructor,
-    )?;
-    let key = context.string_rooted("constructor");
-    define_getter(context, prototype, key, getter)
+    let members = [Member::Accessor(Accessor {
+        key: Key::Name("constructor"),
+        getter: marked_operation!("nodeErrorConstructor"),
+        setter: None,
+        getter_data: MethodData::Capture(0),
+        setter_data: MethodData::Plain,
+        naming: AccessorName::Keyed,
+    })];
+    install_members(
+        context,
+        prototype,
+        &members,
+        Attrs::CONFIGURABLE,
+        &[constructor],
+    )
 }
 
 fn coded_error_prototype(
     context: &mut NativeContext<'_>,
-    code: &'static str,
+    code: Code,
     class: ErrorClass,
 ) -> Result<RootId, RootedError> {
     let key = (code, class, ErrorPresentation::Direct);
@@ -130,18 +122,22 @@ fn coded_error_prototype(
     let prototype = context.object_rooted()?;
     context.set_prototype_rooted(prototype, base_prototype)?;
     constructor_getter(context, prototype, base)?;
-    let brand = context.host_function_named(
-        crate::host::shared_vm::operation!("nodeErrorBrand"),
-        "get [kIsNodeError]",
-    )?;
-    define_getter(context, prototype, brand_key, brand)?;
-    let code_root = context.string_rooted(code);
-    let string = context.host_function_named_with_data(
-        crate::host::shared_vm::operation!("nodeErrorToString"),
+    let brand = [Member::Accessor(Accessor {
+        key: Key::Rooted(brand_key),
+        getter: marked_operation!("nodeErrorBrand"),
+        setter: None,
+        getter_data: MethodData::Plain,
+        setter_data: MethodData::Plain,
+        naming: AccessorName::Exact("get [kIsNodeError]"),
+    })];
+    install_members(context, prototype, &brand, Attrs::CONFIGURABLE, &[])?;
+    let code_root = context.string_rooted(code.as_str());
+    let to_string = [Member::Method(Method::named(
         "toString",
-        code_root,
-    )?;
-    context.define_named_data_property_rooted(prototype, "toString", string, true, false, true)?;
+        marked_operation!("nodeErrorToString"),
+        MethodData::Capture(0),
+    ))];
+    install_members(context, prototype, &to_string, Attrs::HIDDEN, &[code_root])?;
     record_prototype(context, key, prototype)
 }
 
@@ -149,7 +145,7 @@ fn coded_error_prototype(
 pub(super) fn hide_type_error(
     context: &mut NativeContext<'_>,
     error: RootId,
-    code: &'static str,
+    code: Code,
 ) -> Result<(), RootedError> {
     hide_error(context, error, code, ErrorClass::TypeError)
 }
@@ -157,7 +153,7 @@ pub(super) fn hide_type_error(
 pub(super) fn hide_range_error(
     context: &mut NativeContext<'_>,
     error: RootId,
-    code: &'static str,
+    code: Code,
 ) -> Result<(), RootedError> {
     hide_error(context, error, code, ErrorClass::RangeError)
 }
@@ -165,7 +161,7 @@ pub(super) fn hide_range_error(
 fn hide_error(
     context: &mut NativeContext<'_>,
     error: RootId,
-    code: &'static str,
+    code: Code,
     class: ErrorClass,
 ) -> Result<(), RootedError> {
     let base = coded_error_prototype(context, code, class)?;
@@ -194,7 +190,7 @@ pub(super) fn decorate_argument_type(
 pub(crate) fn decorate_error(
     context: &mut NativeContext<'_>,
     error: RootId,
-    code: &'static str,
+    code: Code,
 ) -> Result<(), RootedError> {
     decorate_coded_error(context, error, code, ErrorClass::Error, &[])
 }
@@ -202,7 +198,7 @@ pub(crate) fn decorate_error(
 pub(crate) fn decorate_type_error(
     context: &mut NativeContext<'_>,
     error: RootId,
-    code: &'static str,
+    code: Code,
 ) -> Result<(), RootedError> {
     decorate_coded_error(context, error, code, ErrorClass::TypeError, &[])
 }
@@ -211,7 +207,7 @@ pub(crate) fn decorate_type_error(
 pub(crate) fn throw_coded(
     context: &mut NativeContext<'_>,
     class: ErrorClass,
-    code: &'static str,
+    code: Code,
     message: &str,
 ) -> RootedError {
     match class.create(context, message).and_then(|error| {
@@ -226,7 +222,7 @@ pub(crate) fn throw_coded(
 /// A thrown `Error` carrying Node's `code`.
 pub(crate) fn throw_coded_error(
     context: &mut NativeContext<'_>,
-    code: &'static str,
+    code: Code,
     message: &str,
 ) -> RootedError {
     throw_coded(context, ErrorClass::Error, code, message)
@@ -235,7 +231,7 @@ pub(crate) fn throw_coded_error(
 /// A thrown `TypeError` carrying Node's `code`.
 pub(crate) fn throw_coded_type_error(
     context: &mut NativeContext<'_>,
-    code: &'static str,
+    code: Code,
     message: &str,
 ) -> RootedError {
     throw_coded(context, ErrorClass::TypeError, code, message)
@@ -244,7 +240,7 @@ pub(crate) fn throw_coded_type_error(
 pub(super) fn decorate_range_error(
     context: &mut NativeContext<'_>,
     error: RootId,
-    code: &'static str,
+    code: Code,
 ) -> Result<(), RootedError> {
     decorate_coded_error(context, error, code, ErrorClass::RangeError, &[])
 }
@@ -252,7 +248,7 @@ pub(super) fn decorate_range_error(
 fn decorate_coded_error(
     context: &mut NativeContext<'_>,
     error: RootId,
-    code: &'static str,
+    code: Code,
     class: ErrorClass,
     fields: &[(&str, RootId)],
 ) -> Result<(), RootedError> {
@@ -262,13 +258,38 @@ fn decorate_coded_error(
     let message_key = context.string_rooted("message");
     let message = context.get_property_rooted(error, message_key)?;
     context.delete_property_rooted(error, message_key)?;
-    let code = context.string_rooted(code);
+    let code = context.string_rooted(code.as_str());
     let key = context.string_rooted("code");
-    context.define_data_property_rooted(error, key, code, true, true, true)?;
+    install_members(
+        context,
+        error,
+        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[code],
+    )?;
     for &(name, value) in fields {
-        context.define_named_data_property_rooted(error, name, value, true, true, true)?;
+        let install_key = context.string_rooted(name);
+        install_members(
+            context,
+            error,
+            &[Member::Data(
+                Key::Rooted(install_key),
+                DataValue::Capture(0),
+            )],
+            Attrs::ENUMERABLE,
+            &[value],
+        )?;
     }
-    context.define_data_property_rooted(error, message_key, message, true, false, true)?;
+    install_members(
+        context,
+        error,
+        &[Member::Data(
+            Key::Rooted(message_key),
+            DataValue::Capture(0),
+        )],
+        Attrs::HIDDEN,
+        &[message],
+    )?;
     Ok(())
 }
 
@@ -324,7 +345,17 @@ pub(crate) fn source_positions(
         ("lineNumber", line),
         ("startColumn", column),
     ] {
-        context.define_named_data_property_rooted(result, name, value, true, true, true)?;
+        let install_key = context.string_rooted(name);
+        install_members(
+            context,
+            result,
+            &[Member::Data(
+                Key::Rooted(install_key),
+                DataValue::Capture(0),
+            )],
+            Attrs::ENUMERABLE,
+            &[value],
+        )?;
     }
     Ok(result)
 }
@@ -349,14 +380,40 @@ fn build_binding(context: &mut NativeContext<'_>) -> Result<RootId, RootedError>
         ),
     ] {
         let function = context.host_function_named(operation, name)?;
-        context.define_named_data_property_rooted(binding, name, function, true, true, true)?;
+        let install_key = context.string_rooted(name);
+        install_members(
+            context,
+            binding,
+            &[Member::Data(
+                Key::Rooted(install_key),
+                DataValue::Capture(0),
+            )],
+            Attrs::ENUMERABLE,
+            &[function],
+        )?;
     }
     let codes = context.object_rooted()?;
     for &(name, code) in super::node_protocol_constants::EXIT_CODES {
         let value = context.number(f64::from(code));
-        context.define_named_data_property_rooted(codes, name, value, false, true, false)?;
+        let install_key = context.string_rooted(name);
+        install_members(
+            context,
+            codes,
+            &[Member::Data(
+                Key::Rooted(install_key),
+                DataValue::Capture(0),
+            )],
+            Attrs::of(&[Attr::Enumerable]),
+            &[value],
+        )?;
     }
-    context.define_named_data_property_rooted(binding, "exitCodes", codes, false, true, true)?;
+    install_members(
+        context,
+        binding,
+        &[Member::Data(Key::Name("exitCodes"), DataValue::Capture(0))],
+        Attrs::of(&[Attr::Enumerable, Attr::Configurable]),
+        &[codes],
+    )?;
     Ok(binding)
 }
 
@@ -371,13 +428,21 @@ const ERROR_PRESENTATIONS: [ErrorPresentation; 2] = [
     ErrorPresentation::HiddenStackFrames,
 ];
 
-impl crate::host::startup_snapshot::HostSnap for NodeErrorApi {
-    fn write(&self, writer: &mut quench_runtime::SnapshotWriter<'_>) -> Result<(), String> {
+impl quench_runtime::snapshot::Snap for NodeErrorApi {
+    fn snap(
+        &self,
+        writer: &mut quench_runtime::snapshot::Writer<'_>,
+    ) -> quench_runtime::snapshot::SnapshotResult<()> {
         let Self { brand, prototypes } = self;
         writer.root(*brand)?;
         writer.len(prototypes.len());
         for (&(code, class, presentation), prototype) in prototypes {
-            writer.str(code);
+            writer.len(
+                Code::ALL
+                    .iter()
+                    .position(|candidate| *candidate == code)
+                    .expect("listed code"),
+            );
             writer.u8(ERROR_CLASSES
                 .iter()
                 .position(|candidate| *candidate == class)
@@ -390,13 +455,15 @@ impl crate::host::startup_snapshot::HostSnap for NodeErrorApi {
         }
         Ok(())
     }
-    fn read(reader: &mut quench_runtime::SnapshotReader<'_, '_>) -> Result<Self, String> {
+    fn unsnap(
+        reader: &mut quench_runtime::snapshot::Reader<'_>,
+    ) -> quench_runtime::snapshot::SnapshotResult<Self> {
         let brand = reader.root()?;
         let mut prototypes = std::collections::HashMap::new();
         for _ in 0..reader.len()? {
-            // Error codes are the program's own literals; a restored process names each one
-            // the snapshot cached once, for the life of the process, as its literal would.
-            let code: &'static str = Box::leak(reader.string()?.into_boxed_str());
+            let code = *Code::ALL
+                .get(reader.len()?)
+                .ok_or("invalid snapshot error code")?;
             let class = *ERROR_CLASSES
                 .get(usize::from(reader.u8()?))
                 .ok_or("invalid snapshot error class")?;
@@ -455,6 +522,16 @@ pub(crate) enum Plain {
 pub(crate) fn plain_coded(
     context: &mut NativeContext<'_>,
     class: Plain,
+    code: Code,
+    message: &str,
+) -> Result<RootId, RootedError> {
+    plain_text_coded(context, class, code.as_str(), message)
+}
+
+/// `plain_coded` for a code that is not a Node `Code`, such as an errno name.
+pub(crate) fn plain_text_coded(
+    context: &mut NativeContext<'_>,
+    class: Plain,
     code: &str,
     message: &str,
 ) -> Result<RootId, RootedError> {
@@ -465,7 +542,13 @@ pub(crate) fn plain_coded(
         Plain::SyntaxError => context.syntax_error_rooted(message),
     }?;
     let code = context.string_rooted(code);
-    crate::modules::js::define(context, error, "code", code)?;
+    install_members(
+        context,
+        error,
+        &[Member::Data(Key::Name("code"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[code],
+    )?;
     Ok(error)
 }
 
@@ -473,10 +556,20 @@ pub(crate) fn plain_coded(
 pub(crate) fn throw_plain_coded(
     context: &mut NativeContext<'_>,
     class: Plain,
+    code: Code,
+    message: &str,
+) -> RootedError {
+    throw_plain_text_coded(context, class, code.as_str(), message)
+}
+
+/// `plain_text_coded`, thrown.
+pub(crate) fn throw_plain_text_coded(
+    context: &mut NativeContext<'_>,
+    class: Plain,
     code: &str,
     message: &str,
 ) -> RootedError {
-    match plain_coded(context, class, code, message) {
+    match plain_text_coded(context, class, code, message) {
         Ok(error) => context.throw(error),
         Err(failure) => failure,
     }
@@ -489,7 +582,13 @@ pub(crate) fn throw_with_code(
     code: &str,
 ) -> RootedError {
     let code = context.string_rooted(code);
-    match crate::modules::js::define(context, error, "code", code) {
+    match install_members(
+        context,
+        error,
+        &[Member::Data(Key::Name("code"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[code],
+    ) {
         Ok(()) => context.throw(error),
         Err(failure) => failure,
     }

@@ -87,7 +87,7 @@ impl WasmModuleCompile {
         work: 4096,
         after: std::time::Duration::from_millis(20),
     };
-    /// Never compile whole: hot roots only (`QUENCH_DEV=wasm-selective`, for A/B runs).
+    /// Never compile whole: hot roots only (`--wasm-selective`, for A/B runs).
     const NEVER: Self = Self {
         work: u32::MAX,
         after: std::time::Duration::MAX,
@@ -350,7 +350,7 @@ fn next_context_epoch_base() -> u64 {
 /// candidates past the payback model so guarded exits can be tested independently of profitability
 /// (diagnostic only).
 fn initial_wasm_module_compile() -> WasmModuleCompile {
-    if crate::trace::Dev::WasmSelective.on() {
+    if crate::experiments::get().wasm.selective {
         WasmModuleCompile::NEVER
     } else {
         WasmModuleCompile::ADAPTIVE
@@ -379,7 +379,7 @@ impl Default for ProgramStore {
             js_jit_tracking_exhaustions: 0,
             jit_code_cache: JitCodeCacheBudget::default(),
             wasm_module_compile: initial_wasm_module_compile(),
-            js_jit_diagnostics: crate::trace::Channel::JsJit.on().then(FxHashMap::default),
+            js_jit_diagnostics: crate::trace::Trace::JsJit.on().then(FxHashMap::default),
             js_jit_lane_methods_enabled: tiers.stress,
             #[cfg(any(test, feature = "test-support"))]
             js_entry_specializations_enabled: true,

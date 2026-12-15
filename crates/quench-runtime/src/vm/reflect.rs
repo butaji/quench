@@ -41,7 +41,7 @@ impl Vm {
         target: Value,
     ) -> Result<(), JsError> {
         if native == Native::SuperSet && (target.is_null() || target.is_undefined()) {
-            return Err(self.type_error(p, "cannot convert nullish super base to object".into()));
+            return Err(self.expected_error(p, Expected::CannotConvertNullishSuperBaseToObject));
         }
         if matches!(
             native,
@@ -58,7 +58,7 @@ impl Vm {
                 | Native::ReflectSetPrototypeOf
         ) && !self.is_object_like(target)
         {
-            return Err(self.type_error(p, "Reflect target is not an object".into()));
+            return Err(self.expected_error(p, Expected::ReflectTargetIsNotAnObject));
         }
         Ok(())
     }
@@ -137,7 +137,7 @@ impl Vm {
         strict_super: bool,
     ) -> Result<Value, JsError> {
         if !succeeded && strict_super {
-            return Err(self.type_error(p, "cannot assign super property".into()));
+            return Err(self.expected_error(p, Expected::CannotAssignSuperProperty));
         }
         Ok(if succeeded { Value::TRUE } else { Value::FALSE })
     }
@@ -153,7 +153,7 @@ impl Vm {
         match native {
             Native::ReflectApply => {
                 if !self.is_function(target) {
-                    return Err(self.type_error(p, "Reflect.apply target is not callable".into()));
+                    return Err(self.expected_error(p, Expected::ReflectApplyTargetIsNotCallable));
                 }
                 let this = args.get(1).copied().unwrap_or(Value::UNDEFINED);
                 let list = args
@@ -166,7 +166,7 @@ impl Vm {
             _ => {
                 let new_target = args.get(NEW_TARGET_ARGUMENT).copied().unwrap_or(target);
                 if !self.is_constructable(target) || !self.is_constructable(new_target) {
-                    return Err(self.type_error(p, "target is not a constructor".into()));
+                    return Err(self.expected_error(p, Expected::TargetIsNotAConstructor));
                 }
                 let argument_array = args.get(1).copied().unwrap_or(Value::UNDEFINED);
                 let arguments = self.call_argument_list(p, argument_array, false)?;
@@ -262,7 +262,7 @@ impl Vm {
         prototype: Value,
     ) -> Result<Value, JsError> {
         if !prototype.is_null() && !self.is_object_like(prototype) {
-            return Err(self.type_error(p, "Reflect prototype is not an object".into()));
+            return Err(self.expected_error(p, Expected::ReflectPrototypeIsNotAnObject));
         }
         let accepted = self.set_prototype_of(p, target, prototype)?;
         Ok(Self::integrity_bool(accepted))

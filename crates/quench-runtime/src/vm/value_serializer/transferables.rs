@@ -133,22 +133,13 @@ impl Vm {
         if options.is_null() || options.is_undefined() {
             return Ok(Vec::new());
         }
-        if !self.is_object_like(options) {
-            return Err(
-                self.type_error(program, "structuredClone options must be an object".into())
-            );
-        }
+        self.require_object(program, options, Expected::StructuredCloneOptionsMustBeAnObject)?;
         let transfer_atom = self.intern_atom("transfer");
         let transfer = self.get_property(program, options, transfer_atom)?;
         if transfer.is_null() || transfer.is_undefined() {
             return Ok(Vec::new());
         }
-        if !self.is_object_like(transfer) {
-            return Err(self.type_error(
-                program,
-                "structuredClone transfer must be an iterable object".into(),
-            ));
-        }
+        self.require_object(program, transfer, Expected::StructuredCloneTransferMustBeAnIterableObject)?;
         let transfer_root = self.heap.root(transfer);
         roots.push(transfer_root);
         let transfer = self.heap.root_value(transfer_root).unwrap();

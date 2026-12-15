@@ -91,10 +91,7 @@ impl Vm {
         key: crate::heap::RootId,
     ) -> Result<Value, JsError> {
         if !self.is_function(trap) {
-            return Err(self.type_error(
-                p,
-                "proxy getOwnPropertyDescriptor trap is not callable".into(),
-            ));
+            return Err(self.expected_error(p, Expected::ProxyGetOwnPropertyDescriptorTrapIsNotCallable));
         }
         let result = self.call_value(
             p,
@@ -106,10 +103,7 @@ impl Vm {
             ],
         )?;
         if !result.is_undefined() && !self.is_object_like(result) {
-            return Err(self.type_error(
-                p,
-                "proxy getOwnPropertyDescriptor trap must return an object or undefined".into(),
-            ));
+            return Err(self.expected_error(p, Expected::ProxyGetOwnPropertyDescriptorTrapMustReturnAnObjectOrUndefined));
         }
         Ok(result)
     }
@@ -145,17 +139,11 @@ impl Vm {
             return Ok(Value::UNDEFINED);
         }
         if !self.descriptor_flag(current, self.atom.runtime.configurable) {
-            return Err(self.type_error(
-                p,
-                "proxy getOwnPropertyDescriptor trap cannot hide a target property".into(),
-            ));
+            return Err(self.expected_error(p, Expected::ProxyGetOwnPropertyDescriptorTrapCannotHideATargetProperty));
         }
         let extensible = self.object_is_extensible(p, &[self.heap.root_value(target).unwrap()])?;
         if !self.truthy(extensible) {
-            return Err(self.type_error(
-                p,
-                "proxy getOwnPropertyDescriptor trap cannot hide a target property".into(),
-            ));
+            return Err(self.expected_error(p, Expected::ProxyGetOwnPropertyDescriptorTrapCannotHideATargetProperty));
         }
         Ok(Value::UNDEFINED)
     }
@@ -184,10 +172,7 @@ impl Vm {
                     || (record.writable == Some(false) && current.writable == Some(true))
             }))
         {
-            return Err(self.type_error(
-                p,
-                "proxy getOwnPropertyDescriptor trap returned an incompatible descriptor".into(),
-            ));
+            return Err(self.expected_error(p, Expected::ProxyGetOwnPropertyDescriptorTrapReturnedAnIncompatibleDescriptor));
         }
         Ok(normalized)
     }

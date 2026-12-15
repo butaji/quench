@@ -13,16 +13,14 @@ impl Vm {
         if is_nullish(value) {
             return Ok(value);
         }
-        if !self.is_object_like(value) {
-            return Err(self.type_error(p, "using value is not an object".into()));
-        }
+        self.require_object(p, value, Expected::UsingValueIsNotAnObject)?;
         let symbol = self
             .well_known_symbols
             .get(WellKnownSymbol::Dispose)
             .ok_or_else(|| JsError("Symbol.dispose is unavailable".into()))?;
         let callback = self.get_index(p, value, symbol)?;
         if !self.is_function(callback) {
-            return Err(self.type_error(p, "dispose method is not callable".into()));
+            return Err(self.expected_error(p, Expected::DisposeMethodIsNotCallable));
         }
         self.push_stack_entry(stack, callback, value, DISPOSAL_USE_MODE, false)?;
         Ok(value)
@@ -45,12 +43,10 @@ impl Vm {
             )?;
             return Ok(value);
         }
-        if !self.is_object_like(value) {
-            return Err(self.type_error(p, "await using value is not an object".into()));
-        }
+        self.require_object(p, value, Expected::AwaitUsingValueIsNotAnObject)?;
         let (callback, mode) = self.async_dispose_method(p, value)?;
         if !self.is_function(callback) {
-            return Err(self.type_error(p, "async dispose method is not callable".into()));
+            return Err(self.expected_error(p, Expected::AsyncDisposeMethodIsNotCallable));
         }
         self.push_stack_entry(stack, callback, value, mode, true)?;
         Ok(value)
@@ -89,7 +85,7 @@ impl Vm {
         let value = argument_or_undefined(args, 0);
         let callback = argument_or_undefined(args, 1);
         if !self.is_function(callback) {
-            return Err(self.type_error(p, "DisposableStack.adopt callback is not callable".into()));
+            return Err(self.expected_error(p, Expected::DisposableStackAdoptCallbackIsNotCallable));
         }
         self.push_stack_entry(stack, callback, value, DISPOSAL_ADOPT_MODE, await_result)?;
         Ok(value)
@@ -104,7 +100,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let callback = argument_or_undefined(args, 0);
         if !self.is_function(callback) {
-            return Err(self.type_error(p, "DisposableStack.defer callback is not callable".into()));
+            return Err(self.expected_error(p, Expected::DisposableStackDeferCallbackIsNotCallable));
         }
         self.push_stack_entry(
             stack,

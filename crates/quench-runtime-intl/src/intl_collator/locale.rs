@@ -1,4 +1,6 @@
 use super::*;
+use quench_intl::CollatorCaseFirst;
+use quench_temporal::OptionEnum;
 
 const UNICODE_KEY_LENGTH: usize = 2;
 const UNICODE_DEFAULT_COLLATION: &str = "default";
@@ -7,7 +9,7 @@ const THAI_LANGUAGE: &str = "th";
 pub(super) fn normalize_collator_locale(
     locale: &str,
     request: CollatorRequest,
-) -> ResolvedCollator {
+) -> ResolvedCollatorOptions {
     let parts = locale.split('-').collect::<Vec<_>>();
     let private_use = parts
         .iter()
@@ -28,7 +30,7 @@ pub(super) fn normalize_collator_locale(
     let keywords = UnicodeKeywords::parse(&parts[unicode + 1..extension_end]);
     let settings = ExtensionSettings::resolve(locale, &request, &keywords);
     let keep = retained_keywords(keywords, locale, &request, &settings);
-    ResolvedCollator {
+    ResolvedCollatorOptions {
         locale: join_unicode_locale(&parts, unicode, extension_end, keep),
         collation: settings.collation,
         numeric: settings.numeric,
@@ -39,8 +41,8 @@ pub(super) fn normalize_collator_locale(
     }
 }
 
-fn resolve_without_extension(locale: &str, request: CollatorRequest) -> ResolvedCollator {
-    ResolvedCollator {
+fn resolve_without_extension(locale: &str, request: CollatorRequest) -> ResolvedCollatorOptions {
+    ResolvedCollatorOptions {
         locale: locale.to_owned(),
         collation: resolve_collation(locale, request.collation.as_deref(), None),
         ignore_punctuation: locale_ignore_punctuation(
@@ -110,7 +112,7 @@ impl UnicodeKeywords {
 
 struct ExtensionSettings {
     numeric: bool,
-    case_first: String,
+    case_first: CollatorCaseFirst,
     ignore_punctuation: bool,
     collation: String,
     extension_collation: Option<String>,
@@ -120,7 +122,7 @@ struct ExtensionSettings {
 impl ExtensionSettings {
     fn resolve(locale: &str, request: &CollatorRequest, keywords: &UnicodeKeywords) -> Self {
         let mut numeric = request.numeric;
-        let mut case_first = request.case_first.clone();
+        let mut case_first = request.case_first;
         if !request.overrides.numeric
             && let Some(value) = keywords.get("kn")
         {
@@ -129,8 +131,9 @@ impl ExtensionSettings {
         if !request.overrides.case_first
             && let Some(value) = keywords.get("kf")
             && let Some(value) = value.first()
+            && let Some(parsed) = CollatorCaseFirst::from_spelling(value)
         {
-            case_first.clone_from(value);
+            case_first = parsed;
         }
         let extension_collation = keywords.get("co").and_then(|value| value.first()).cloned();
         let extension_numeric = keywords
@@ -159,7 +162,7 @@ impl ExtensionSettings {
 struct KeywordContext<'a> {
     overrides: &'a CollatorOverrides,
     numeric: bool,
-    case_first: &'a str,
+    case_first: CollatorCaseFirst,
     collation: &'a str,
     requested: Option<&'a str>,
     requested_supported: bool,
@@ -177,7 +180,7 @@ fn retained_keywords(
     let context = KeywordContext {
         overrides: &request.overrides,
         numeric: settings.numeric,
-        case_first: &settings.case_first,
+        case_first: settings.case_first,
         collation: &settings.collation,
         requested,
         requested_supported: requested
@@ -247,7 +250,7 @@ fn keep_case_first_keyword(
     let superseded = context.overrides.case_first
         && values
             .first()
-            .is_some_and(|value| value != context.case_first);
+            .is_some_and(|value| CollatorCaseFirst::from_spelling(value) != Some(context.case_first));
     (!superseded).then_some((key, values))
 }
 

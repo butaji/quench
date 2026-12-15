@@ -1,6 +1,9 @@
 //! Genuine Unix process facts: the `process_methods` binding, and the public methods
 //! Node's `wrapProcessMethods` (lib/internal/process/per_thread.js) makes over it.
-use crate::modules::js::{define, functions, get, Context};
+use crate::modules::event_target_shared_vm::{
+    install_members, Attrs, DataValue, Key, Member, Method, MethodData,
+};
+use crate::modules::js::{get, Context};
 use quench_runtime::{RootId, RootedError};
 
 #[path = "process_metrics_shared_vm/cpu_usage.rs"]
@@ -23,10 +26,11 @@ fn create_binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         let constructor = get(c, global, "Uint32Array")?;
         let buffer = hrtime_buffer(c, constructor)?;
         let module = c.object_rooted()?;
-        define(c, module, "hrtimeBuffer", buffer)?;
-        define_hrtime_functions(c, module, buffer)?;
-        define_metric_functions(c, module)?;
-        define_process_object_functions(c, module)?;
+        install_members(c, module, &HRTIME_MEMBERS, Attrs::ENUMERABLE, &[buffer])?;
+        install_members(c, module, &METRIC_FUNCTIONS, Attrs::ENUMERABLE, &[])?;
+        #[cfg(unix)]
+        install_members(c, module, &EXECVE_FUNCTION, Attrs::ENUMERABLE, &[])?;
+        install_members(c, module, &PROCESS_OBJECT_FUNCTIONS, Attrs::ENUMERABLE, &[])?;
         Ok(module)
     })
 }
@@ -40,87 +44,77 @@ fn hrtime_buffer(c: &mut Context<'_>, constructor: RootId) -> Result<RootId, Roo
     c.construct_rooted(constructor, constructor, &[length])
 }
 
-/// `hrtime` and `hrtimeBigInt`, which write into `buffer`.
-fn define_hrtime_functions(
-    c: &mut Context<'_>,
-    module: RootId,
-    buffer: RootId,
-) -> Result<(), RootedError> {
-    for (name, operation) in [
-        (
-            "hrtime",
-            crate::host::shared_vm::operation!("processMetricsHrtime"),
-        ),
-        (
-            "hrtimeBigInt",
-            crate::host::shared_vm::operation!("processMetricsHrtimeBigInt"),
-        ),
-    ] {
-        let function = c.host_function_named_with_data(operation, name, buffer)?;
-        define(c, module, name, function)?;
-    }
-    Ok(())
-}
+/// `hrtimeBuffer`, `hrtime` and `hrtimeBigInt`, which write into the buffer they are given.
+const HRTIME_MEMBERS: [Member; 3] = [
+    Member::Data(Key::Name("hrtimeBuffer"), DataValue::Capture(0)),
+    Member::Method(Method::named(
+        "hrtime",
+        crate::host::shared_vm::marked_operation!("processMetricsHrtime"),
+        MethodData::Capture(0),
+    )),
+    Member::Method(Method::named(
+        "hrtimeBigInt",
+        crate::host::shared_vm::marked_operation!("processMetricsHrtimeBigInt"),
+        MethodData::Capture(0),
+    )),
+];
 
 /// The CPU, resource and memory readings.
-fn define_metric_functions(c: &mut Context<'_>, module: RootId) -> Result<(), RootedError> {
-    functions(
-        c,
-        module,
-        &[
-            (
-                "cpuUsage",
-                crate::host::shared_vm::operation!("processMetricsCpu"),
-            ),
-            (
-                "threadCpuUsage",
-                crate::host::shared_vm::operation!("processMetricsThreadCpu"),
-            ),
-            (
-                "resourceUsage",
-                crate::host::shared_vm::operation!("processMetricsResources"),
-            ),
-            (
-                "rss",
-                crate::host::shared_vm::operation!("processMetricsRss"),
-            ),
-            (
-                "memoryUsage",
-                crate::host::shared_vm::operation!("processMetricsMemoryUsage"),
-            ),
-        ],
-    )?;
-    Ok(())
-}
+const METRIC_FUNCTIONS: [Member; 5] = [
+    Member::Method(Method::named(
+        "cpuUsage",
+        crate::host::shared_vm::marked_operation!("processMetricsCpu"),
+        MethodData::Plain,
+    )),
+    Member::Method(Method::named(
+        "threadCpuUsage",
+        crate::host::shared_vm::marked_operation!("processMetricsThreadCpu"),
+        MethodData::Plain,
+    )),
+    Member::Method(Method::named(
+        "resourceUsage",
+        crate::host::shared_vm::marked_operation!("processMetricsResources"),
+        MethodData::Plain,
+    )),
+    Member::Method(Method::named(
+        "rss",
+        crate::host::shared_vm::marked_operation!("processMetricsRss"),
+        MethodData::Plain,
+    )),
+    Member::Method(Method::named(
+        "memoryUsage",
+        crate::host::shared_vm::marked_operation!("processMetricsMemoryUsage"),
+        MethodData::Plain,
+    )),
+];
 
-/// `execve`, `patchProcessObject`, the working directory and the file mode mask.
-fn define_process_object_functions(c: &mut Context<'_>, module: RootId) -> Result<(), RootedError> {
-    #[cfg(unix)]
-    {
-        let function = c.host_function_named(
-            crate::host::shared_vm::operation!("processExecve"),
-            "execve",
-        )?;
-        define(c, module, "execve", function)?;
-    }
-    let patch_process_object = c.host_function_named(
-        crate::host::shared_vm::operation!("processMetricsPatchProcessObject"),
+/// `execve` on Unix.
+#[cfg(unix)]
+const EXECVE_FUNCTION: [Member; 1] = [Member::Method(Method::named(
+    "execve",
+    crate::host::shared_vm::marked_operation!("processExecve"),
+    MethodData::Plain,
+))];
+
+/// `patchProcessObject`, the working directory and the file mode mask.
+const PROCESS_OBJECT_FUNCTIONS: [Member; 3] = [
+    Member::Method(Method::named(
         "patchProcessObject",
-    )?;
-    define(c, module, "patchProcessObject", patch_process_object)?;
-    functions(
-        c,
-        module,
-        &[
-            ("cwd", crate::host::shared_vm::operation!("processCwd")),
-            (
-                "umask",
-                crate::host::shared_vm::operation!("processRawUmask"),
-            ),
-        ],
-    )?;
-    Ok(())
-}
+        crate::host::shared_vm::marked_operation!("processMetricsPatchProcessObject"),
+        MethodData::Plain,
+    )),
+    Member::Method(Method::named(
+        "cwd",
+        crate::host::shared_vm::marked_operation!("processCwd"),
+        MethodData::Plain,
+    )),
+    Member::Method(Method::named(
+        "umask",
+        crate::host::shared_vm::marked_operation!("processRawUmask"),
+        MethodData::Plain,
+    )),
+];
+
 pub(crate) fn patch_process_object(
     context: &mut Context<'_>,
     _: RootId,
@@ -377,12 +371,23 @@ fn memory_values(c: &mut Context<'_>) -> Result<[f64; MEMORY_FIELDS.len()], Root
 }
 
 /// `{ field: value, ... }` in field order.
-fn record(c: &mut Context<'_>, fields: &[&str], values: &[f64]) -> Result<RootId, RootedError> {
+fn record(
+    c: &mut Context<'_>,
+    fields: &[&'static str],
+    values: &[f64],
+) -> Result<RootId, RootedError> {
     let result = c.object_rooted()?;
-    for (name, value) in fields.iter().zip(values) {
-        let value = c.number(*value);
-        define(c, result, name, value)?;
-    }
+    let members = fields
+        .iter()
+        .zip(values)
+        .enumerate()
+        .map(|(slot, (name, _))| Member::Data(Key::Name(*name), DataValue::Capture(slot)))
+        .collect::<Vec<_>>();
+    let values = values
+        .iter()
+        .map(|value| c.number(*value))
+        .collect::<Vec<_>>();
+    install_members(c, result, &members, Attrs::ENUMERABLE, &values)?;
     Ok(result)
 }
 
@@ -405,37 +410,45 @@ pub(crate) fn public_resource_usage(
     record(c, &RESOURCE_FIELDS, &resource_values()?)
 }
 
-/// Defines Node's wrapped process methods on `process`.
+/// Defines Node's wrapped process methods on `process`, then `rss` on `memoryUsage`.
 pub(crate) fn define_methods(c: &mut Context<'_>, process: RootId) -> Result<(), RootedError> {
-    functions(c, process, &WRAPPED_METHODS)?;
+    install_members(c, process, &WRAPPED_METHODS, Attrs::ENUMERABLE, &[])?;
     let memory_usage = get(c, process, "memoryUsage")?;
-    let rss = c.host_function_named(
-        crate::host::shared_vm::operation!("processMetricsRss"),
-        "rss",
-    )?;
-    define(c, memory_usage, "rss", rss)
+    install_members(c, memory_usage, &RSS, Attrs::ENUMERABLE, &[])
 }
 
+/// The `rss` function on `memoryUsage`.
+const RSS: [Member; 1] = [Member::Method(Method::named(
+    "rss",
+    crate::host::shared_vm::marked_operation!("processMetricsRss"),
+    MethodData::Plain,
+))];
+
 /// The process methods Node's `wrapProcessMethods` makes over the native binding.
-const WRAPPED_METHODS: [(&str, crate::host::shared_vm::MarkedOperation); 5] = [
-    (
+const WRAPPED_METHODS: [Member; 5] = [
+    Member::Method(Method::named(
         "cpuUsage",
         crate::host::shared_vm::marked_operation!("processCpuUsage"),
-    ),
-    (
+        MethodData::Plain,
+    )),
+    Member::Method(Method::named(
         "threadCpuUsage",
         crate::host::shared_vm::marked_operation!("processThreadCpuUsage"),
-    ),
-    (
+        MethodData::Plain,
+    )),
+    Member::Method(Method::named(
         "memoryUsage",
         crate::host::shared_vm::marked_operation!("processMemoryUsage"),
-    ),
-    (
+        MethodData::Plain,
+    )),
+    Member::Method(Method::named(
         "resourceUsage",
         crate::host::shared_vm::marked_operation!("processResourceUsage"),
-    ),
-    (
+        MethodData::Plain,
+    )),
+    Member::Method(Method::named(
         "execve",
         crate::host::shared_vm::marked_operation!("processExecvePublic"),
-    ),
+        MethodData::Plain,
+    )),
 ];

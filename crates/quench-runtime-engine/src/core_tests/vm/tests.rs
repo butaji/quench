@@ -106,10 +106,6 @@ mod string_values;
 mod typed_array_roots;
 mod weak_and_host_roots;
 
-#[path = "forced_deopt_corpus_tests.rs"]
-mod forced_deopt_corpus_tests;
-#[path = "forced_deopt_tests.rs"]
-mod forced_deopt_tests;
 #[cfg(target_os = "linux")]
 #[path = "no_rwx_tests.rs"]
 mod no_rwx_tests;

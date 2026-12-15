@@ -251,7 +251,7 @@ fn shared_osr_exact_effect_exit_preserves_prefix_across_gc_and_throw() {
         1,
         "one loop must have one OSR site: {osr:?}"
     );
-    if quench_runtime::trace::Channel::JsJit.on() {
+    if quench_runtime::trace::Trace::JsJit.on() {
         assert!(
             osr.runs > 0,
             "the forced effect boundary must run native code: {osr:?}"

@@ -1,5 +1,7 @@
 //! Named channels: the registry of subscribers, the activity state of a channel, subscribe and publish.
 
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Attr, Key};
 use super::*;
 
 fn channels_get(c: &mut Context<'_>, name: RootId) -> Outcome {
@@ -14,7 +16,7 @@ pub(crate) fn channel_constructor(
     receiver: RootId,
     args: &[RootId],
 ) -> Outcome {
-    require_new(c, "Channel")?;
+    crate::modules::util_shared_vm::require_new(c, "Channel", None)?;
     let name = arg(c, args, 0);
     let undefined = c.undefined();
     put(c, receiver, SUBSCRIBERS, undefined)?;
@@ -33,7 +35,7 @@ pub(crate) fn channel_constructor(
         c.number(ordinal as f64)
     };
     let slot = api_member(c, api::SLOT)?;
-    c.define_data_property_rooted(receiver, slot, key, false, false, false)?;
+    define_data(c, receiver, &[(Key::Rooted(slot), key)], Attrs::of(&[]))?;
     let channels = api_member(c, api::CHANNELS)?;
     let map_set = api_member(c, api::MAP_SET)?;
     c.call_rooted(map_set, channels, &[name, receiver])?;

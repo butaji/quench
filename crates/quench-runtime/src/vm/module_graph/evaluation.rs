@@ -119,7 +119,7 @@ impl Vm {
             let dependency = self
                 .resolve_module_request(p, &module.name, &request)?
                 .ok_or_else(|| {
-                    self.type_error(p, "static module request was not resolved".into())
+                    self.expected_error(p, Expected::StaticModuleRequestWasNotResolved)
                 })?;
             if request.module_type.as_deref().unwrap_or("javascript") != "javascript" {
                 continue;
@@ -159,10 +159,7 @@ impl Vm {
             return result;
         }
         if module.name.ends_with(".json") {
-            return Err(self.type_error(
-                p,
-                "JSON module import requires a json type attribute".into(),
-            ));
+            return Err(self.expected_error(p, Expected::JSONModuleImportRequiresAJsonTypeAttribute));
         }
         self.linked_module_namespace(p, module)
     }
@@ -235,7 +232,7 @@ impl Vm {
                 self.syntax_error_result(p, "module export could not be resolved unambiguously")
             }
             StaticModuleGraph::Unsupported => {
-                Err(self.type_error(p, "dynamic import module evaluation is unsupported".into()))
+                Err(self.expected_error(p, Expected::DynamicImportModuleEvaluationIsUnsupported))
             }
         }
     }
@@ -314,7 +311,7 @@ impl Vm {
             .map(|request| {
                 self.resolve_module_request(p, referrer, request)?
                     .ok_or_else(|| {
-                        self.type_error(p, "static module request was not resolved".into())
+                        self.expected_error(p, Expected::StaticModuleRequestWasNotResolved)
                     })
             })
             .collect::<Result<Vec<_>, _>>()?;

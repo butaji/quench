@@ -107,7 +107,7 @@ pub(super) fn write(
     file: Option<String>,
     error: Option<RootId>,
 ) -> Result<String, RootedError> {
-    let configured = text(context, FILENAME);
+    let configured = text(context, Text::Filename);
     let name = match file {
         Some(file) => file,
         None if !configured.is_empty() => configured,
@@ -123,7 +123,7 @@ pub(super) fn write(
 fn report_json(context: &mut Context<'_>, document: RootId) -> Result<String, RootedError> {
     let json = context.stringify_json_rooted(document)?;
     let json = context.to_string(json)?;
-    if flag(context, COMPACT) {
+    if flag(context, Flag::Compact) {
         return Ok(json);
     }
     let parsed: serde_json::Value =
@@ -142,7 +142,7 @@ fn emit(context: &mut Context<'_>, name: &str, json: &str) {
 
 /// Writes the report to `name` in the report directory; a failure is reported on stderr.
 fn write_file(context: &mut Context<'_>, name: &str, json: &str) {
-    let directory = std::path::PathBuf::from(text(context, DIRECTORY));
+    let directory = std::path::PathBuf::from(text(context, Text::Directory));
     let path = node_state(context)
         .borrow()
         .cwd

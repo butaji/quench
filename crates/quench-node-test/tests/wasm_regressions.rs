@@ -2,7 +2,7 @@
 
 mod support;
 
-use quench_node_test::case_process::RunResult;
+use quench_stack::verdict::Verdict;
 use support::{observe_node_source, observe_source};
 
 #[test]
@@ -35,7 +35,7 @@ WebAssembly.instantiate(m, { env: { log() {} } })
     let node = observe_node_source(source);
     assert!(node.status.success(), "Node oracle failed: {node:?}");
     let quench = observe_source(source);
-    assert_eq!(quench.outcome(), RunResult::Pass, "{:?}", quench.worker);
+    assert_eq!(quench.outcome(), Verdict::Pass, "{:?}", quench.worker);
     assert_eq!(quench.stdout, node.stdout);
 }
 
@@ -54,7 +54,7 @@ for (const tag of [exported, new WebAssembly.Tag({ parameters: ['i32'] }), WebAs
     let node = observe_node_source(source);
     assert!(node.status.success(), "Node oracle failed: {node:?}");
     let quench = observe_source(source);
-    assert_eq!(quench.outcome(), RunResult::Pass, "{:?}", quench.worker);
+    assert_eq!(quench.outcome(), Verdict::Pass, "{:?}", quench.worker);
     assert_eq!(quench.stdout, node.stdout);
 }
 
@@ -74,7 +74,7 @@ console.log(e.host(object) === object, e.host('s'), e.host(1.5), e.host(42), e.h
     let node = observe_node_source(source);
     assert!(node.status.success(), "Node oracle failed: {node:?}");
     let quench = observe_source(source);
-    assert_eq!(quench.outcome(), RunResult::Pass, "{:?}", quench.worker);
+    assert_eq!(quench.outcome(), Verdict::Pass, "{:?}", quench.worker);
     assert_eq!(quench.stdout, node.stdout);
 }
 
@@ -100,7 +100,7 @@ console.log(out.join(' '));
     let node = observe_node_source(source);
     assert!(node.status.success(), "Node oracle failed: {node:?}");
     let quench = observe_source(source);
-    assert_eq!(quench.outcome(), RunResult::Pass, "{:?}", quench.worker);
+    assert_eq!(quench.outcome(), Verdict::Pass, "{:?}", quench.worker);
     assert_eq!(quench.stdout, node.stdout);
 }
 
@@ -135,7 +135,7 @@ console.log(out.join(' '));
     let node = observe_node_source(source);
     assert!(node.status.success(), "Node oracle failed: {node:?}");
     let quench = observe_source(source);
-    assert_eq!(quench.outcome(), RunResult::Pass, "{:?}", quench.worker);
+    assert_eq!(quench.outcome(), Verdict::Pass, "{:?}", quench.worker);
     assert_eq!(quench.stdout, node.stdout);
 }
 
@@ -174,7 +174,7 @@ try { calls(0); } catch (e) { console.log(e.constructor.name, e.message, callers
     let node = observe_node_source(source);
     assert!(node.status.success(), "Node oracle failed: {node:?}");
     let quench = observe_source(source);
-    assert_eq!(quench.outcome(), RunResult::Pass, "{:?}", quench.worker);
+    assert_eq!(quench.outcome(), Verdict::Pass, "{:?}", quench.worker);
     assert_eq!(quench.stdout, node.stdout);
 }
 
@@ -208,6 +208,6 @@ console.log(total);
     let node = observe_node_source(source);
     assert!(node.status.success(), "Node oracle failed: {node:?}");
     let quench = observe_source(source);
-    assert_eq!(quench.outcome(), RunResult::Pass, "{:?}", quench.worker);
+    assert_eq!(quench.outcome(), Verdict::Pass, "{:?}", quench.worker);
     assert_eq!(quench.stdout, node.stdout);
 }

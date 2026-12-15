@@ -8,6 +8,8 @@ mod members;
 mod options;
 pub(super) use options::{initialize_options, tls_options, validate_session_options};
 
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::{Class, Slot, class, closure, get_slot, put_slot};
 use crate::modules::host_members::{captured, constructor, current, members};
 use crate::modules::js::{
@@ -29,35 +31,39 @@ const STATUS_INTERNAL_SERVER_ERROR: f64 = 500.0;
 members!(
     Member,
     "http2Server",
-    [
-        Construct,
-        SecureConstruct,
-        SetTimeout,
-        UpdateSettings,
-        SecureClose,
-        Close,
-        CloseIdleConnections,
-        AsyncDispose,
-        /// The `close` callback settling `[Symbol.asyncDispose]()`'s promise.
-        Disposed,
-        CaptureRejection,
-        /// `connectionListener(socket)`.
-        Connection,
-        /// `setupCompat(ev)`, then `onServerStream` bound to the compatibility classes.
-        SetupCompat,
-        ServerStream,
-        /// The session listeners forwarding to the server.
-        SessionStream,
-        SessionError,
-        SessionTimeout,
-        /// `onErrorSecureServerSession(err, socket)`.
-        TlsClientError,
-        /// The unknown-protocol socket timeout and its clearing on `close`.
-        UnknownProtocolTimeout,
-        ClearUnknownProtocolTimeout,
-        /// The default `shouldUpgradeCallback` of an `allowHTTP1` server.
-        ShouldUpgrade,
-    ]
+    ServerRoute,
+    {
+        Construct(ConstructMember) [Construct, SecureConstruct],
+        Control(ControlMember) [SetTimeout, UpdateSettings, SecureClose],
+        Close(CloseMember) [Close, CloseIdleConnections, AsyncDispose],
+        Dispose(DisposeMember) [
+            /// The `close` callback settling `[Symbol.asyncDispose]()`'s promise.
+            Disposed,
+            CaptureRejection,
+            /// `connectionListener(socket)`.
+            Connection,
+            /// `setupCompat(ev)`, then `onServerStream` bound to the compatibility classes.
+            SetupCompat,
+        ],
+        Event(EventMember) [
+            ServerStream,
+            /// The default `shouldUpgradeCallback` of an `allowHTTP1` server.
+            ShouldUpgrade,
+        ],
+        SessionEvent(SessionEventMember) [
+            /// The session listeners forwarding to the server.
+            SessionStream,
+            SessionError,
+        ],
+        Socket(SocketMember) [
+            SessionTimeout,
+            /// `onErrorSecureServerSession(err, socket)`.
+            TlsClientError,
+            /// The unknown-protocol socket timeout and its clearing on `close`.
+            UnknownProtocolTimeout,
+            ClearUnknownProtocolTimeout,
+        ],
+    }
 );
 
 pub(super) fn build(c: &mut Context<'_>) -> Result<(), RootedError> {
@@ -93,11 +99,11 @@ fn define_server_symbols(c: &mut Context<'_>, prototype: RootId) -> Result<(), R
         async_dispose
     };
     let disposer = closure(c, Member::AsyncDispose, &[])?;
-    c.define_data_property_rooted(prototype, dispose, disposer, true, false, true)?;
+    define_data(c, prototype, &[(Key::Rooted(dispose), disposer)], Attrs::HIDDEN)?;
     let capture =
         crate::modules::stream_shared_vm::utils::registered_symbol(c, "nodejs.rejection")?;
     let rejection = closure(c, Member::CaptureRejection, &[])?;
-    c.define_data_property_rooted(prototype, capture, rejection, true, false, true)?;
+    define_data(c, prototype, &[(Key::Rooted(capture), rejection)], Attrs::HIDDEN)?;
     Ok(())
 }
 

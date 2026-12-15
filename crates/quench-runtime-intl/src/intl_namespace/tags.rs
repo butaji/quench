@@ -146,7 +146,7 @@ pub(super) fn set_unicode_keyword(locale: &str, key: &str, value: Option<&str>) 
     extension.render(base)
 }
 
-pub(super) fn locale_base_name(locale: &str) -> String {
+pub(crate) fn locale_base_name(locale: &str) -> String {
     locale
         .split('-')
         .take_while(|part| part.len() != 1)
@@ -154,7 +154,7 @@ pub(super) fn locale_base_name(locale: &str) -> String {
         .join("-")
 }
 
-pub(super) fn unicode_locale_keyword(locale: &str, key: &str) -> Option<String> {
+pub(crate) fn unicode_locale_keyword(locale: &str, key: &str) -> Option<String> {
     let extension = locale.split_once("-u-")?.1;
     let parts = extension.split('-').collect::<Vec<_>>();
     let index = parts.iter().position(|part| *part == key)?;

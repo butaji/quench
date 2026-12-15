@@ -1,7 +1,8 @@
 //! The one validation of a Wasm binary: wasmparser's `Validator`, plus the two rules it does not
 //! state (custom-descriptor subtyping and branch-hint targets), with spec-suite per-path features.
 
-use std::ops::Range;
+use std::borrow::Cow;
+use std::ops::{Deref, Range};
 use std::path::Path;
 
 use wasmparser::{
@@ -10,15 +11,75 @@ use wasmparser::{
     WasmFeatures,
 };
 
-/// Outcome of inspecting a Wasm binary without executing it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ModuleStatus {
-    /// The bytes are not a well-formed module (decode/parse failed).
-    ParseError(String),
-    /// The bytes decoded, then failed type validation.
-    ValidateError(String),
-    /// Decode and validation both succeeded.
-    Valid,
+use crate::error::{ValidationRule, WasmError};
+use crate::index::{FuncIndex, TypeIndex};
+use crate::{Engine, Module};
+
+/// A module the validator accepted. Only this module's validation constructs one, so holding a
+/// `Validated` means the bytes were checked under some feature set.
+#[derive(Debug)]
+pub struct Validated<T>(T);
+
+impl<T> Validated<T> {
+    fn new(value: T) -> Self {
+        Self(value)
+    }
+}
+
+impl<T> Deref for Validated<T> {
+    type Target = T;
+
+    fn deref(&self) -> &T {
+        &self.0
+    }
+}
+
+impl Validated<Module<'_>> {
+    /// The module over its own copy of the bytes, for a caller that drops them first.
+    pub fn into_owned(self) -> Validated<Module<'static>> {
+        Validated::new(Module {
+            bytes: Cow::Owned(self.0.bytes().to_vec()),
+        })
+    }
+}
+
+impl Engine {
+    /// Parse and validate binary Wasm with the JavaScript API's features. Does not instantiate.
+    /// The module borrows `bytes`: lowering reads them in place, so a compile holds no second
+    /// copy of the wire bytes beside its caller's (dotnet-aot-wasm: 7.8 MB).
+    pub fn compile<'b>(&self, bytes: &'b [u8]) -> Result<Validated<Module<'b>>, WasmError> {
+        self.compile_with_features(bytes, js_api_features())
+    }
+
+    /// Parse and validate binary Wasm under `features`. Does not instantiate.
+    pub fn compile_with_features<'b>(
+        &self,
+        bytes: &'b [u8],
+        features: WasmFeatures,
+    ) -> Result<Validated<Module<'b>>, WasmError> {
+        inspect_binary_with(bytes, features)?;
+        Ok(Validated::new(Module {
+            bytes: Cow::Borrowed(bytes),
+        }))
+    }
+
+    pub fn compile_wat(&self, source: &str) -> Result<Validated<Module<'static>>, WasmError> {
+        self.compile_wat_with_features(source, core_features())
+    }
+
+    pub fn compile_wat_with_features(
+        &self,
+        source: &str,
+        features: WasmFeatures,
+    ) -> Result<Validated<Module<'static>>, WasmError> {
+        let buf = wast::parser::ParseBuffer::new(source).map_err(WasmError::Text)?;
+        let mut wat: wast::Wat<'_> = wast::parser::parse(&buf).map_err(WasmError::Text)?;
+        let bytes = wat.encode().map_err(WasmError::Text)?;
+        inspect_binary_with(&bytes, features)?;
+        Ok(Validated::new(Module {
+            bytes: Cow::Owned(bytes),
+        }))
+    }
 }
 
 /// Wasm 3.0 core minus extra proposals the amalgamated suite tests *without*.
@@ -74,42 +135,35 @@ fn proposal_from_path(path: &str) -> Option<&str> {
     None
 }
 
-/// Decode `bytes` then validate with `features`. A module that does not parse is a `ParseError`;
-/// one that parses but fails validation is a `ValidateError`. The parse-only pass runs only where
-/// validation failed, to tell the two apart.
-pub fn inspect_binary_with(bytes: &[u8], features: WasmFeatures) -> ModuleStatus {
-    match validate_with(bytes, features) {
-        Ok(_) => ModuleStatus::Valid,
-        Err(error) => match first_parse_error(bytes, features) {
-            Some(parse_error) => ModuleStatus::ParseError(parse_error),
-            None => ModuleStatus::ValidateError(error),
-        },
-    }
+/// Decode `bytes` then validate with `features`. A module that does not decode fails with
+/// its parse error even where validation failed first.
+pub fn inspect_binary_with(bytes: &[u8], features: WasmFeatures) -> Result<(), WasmError> {
+    validate_with(bytes, features)
+        .map_err(|error| first_parse_error(bytes, features).unwrap_or(error))
 }
 
 /// The first error of parsing `bytes` alone, if any.
-fn first_parse_error(bytes: &[u8], features: WasmFeatures) -> Option<String> {
+fn first_parse_error(bytes: &[u8], features: WasmFeatures) -> Option<WasmError> {
     let mut parser = Parser::new(0);
     parser.set_features(features);
     parser
         .parse_all(bytes)
-        .find_map(|payload| payload.err().map(|error| error.to_string()))
+        .find_map(|payload| payload.err().map(WasmError::Parse))
 }
 
 /// The single validation: one parse that feeds wasmparser's `Validator` and gathers the facts
 /// the rules it leaves out need, then those rules. Function bodies validate after the parse, as
 /// `Validator::validate_all` orders them, so a parse error wins over a body's error.
-fn validate_with(bytes: &[u8], features: WasmFeatures) -> Result<(), String> {
+fn validate_with(bytes: &[u8], features: WasmFeatures) -> Result<(), WasmError> {
     let mut parser = Parser::new(0);
     parser.set_features(features);
     let mut validator = Validator::new_with_features(features);
     let mut facts = ExtensionFacts::default();
     let mut functions = Vec::new();
     for payload in parser.parse_all(bytes) {
-        let payload = payload.map_err(|error| error.to_string())?;
-        if let ValidPayload::Func(function, body) = validator
-            .payload(&payload)
-            .map_err(|error| error.to_string())?
+        let payload = payload.map_err(WasmError::Parse)?;
+        if let ValidPayload::Func(function, body) =
+            validator.payload(&payload).map_err(WasmError::Validate)?
         {
             functions.push((function, body));
         }
@@ -120,28 +174,24 @@ fn validate_with(bytes: &[u8], features: WasmFeatures) -> Result<(), String> {
         let mut body_validator = function.into_validator(allocations);
         body_validator
             .validate(&body)
-            .map_err(|error| error.to_string())?;
+            .map_err(WasmError::Validate)?;
         allocations = body_validator.into_allocations();
     }
     match facts.error(bytes) {
-        Some(message) => Err(message),
+        Some(rule) => Err(WasmError::Rule(rule)),
         None => Ok(()),
     }
 }
-
-const DESCRIPTOR_SUBTYPE: &str =
-    "sub type with descriptor does not match super type without descriptor";
-const BRANCH_HINT_TARGET: &str = "@metadata.code.branch_hint annotation: invalid target";
 
 /// What the rules wasmparser 0.247 does not check need from a module, gathered as its payloads
 /// are validated.
 #[derive(Default)]
 struct ExtensionFacts {
     /// Per type: its declared supertype (module index) and whether it has a descriptor.
-    types: Vec<(Option<u32>, bool)>,
+    types: Vec<(Option<TypeIndex>, bool)>,
     imported_functions: u32,
     bodies: Vec<Range<usize>>,
-    hints: Vec<(u32, u32)>,
+    hints: Vec<(FuncIndex, u32)>,
     /// Set when a payload's contents do not read back: the rules then state no error.
     unreadable: bool,
 }
@@ -169,7 +219,10 @@ impl ExtensionFacts {
             let rec = rec.ok()?;
             for ty in rec.types() {
                 let has_descriptor = ty.composite_type.descriptor_idx.is_some();
-                let supertype = ty.supertype_idx.and_then(|index| index.as_module_index());
+                let supertype = ty
+                    .supertype_idx
+                    .and_then(|index| index.as_module_index())
+                    .map(TypeIndex::new);
                 self.types.push((supertype, has_descriptor));
             }
         }
@@ -194,7 +247,7 @@ impl ExtensionFacts {
         if let KnownCustom::BranchHints(functions) = section.as_known() {
             for function in functions {
                 let function = function.ok()?;
-                let func = function.func;
+                let func = FuncIndex::new(function.func);
                 for hint in function.hints {
                     let hint = hint.ok()?;
                     self.hints.push((func, hint.func_offset));
@@ -205,7 +258,7 @@ impl ExtensionFacts {
     }
 
     /// The first rule the module breaks, if any.
-    fn error(self, bytes: &[u8]) -> Option<String> {
+    fn error(self, bytes: &[u8]) -> Option<ValidationRule> {
         if self.unreadable {
             return None;
         }
@@ -213,16 +266,17 @@ impl ExtensionFacts {
         for (supertype, has_descriptor) in types {
             if let (Some(parent), true) = (*supertype, *has_descriptor) {
                 if types
-                    .get(parent as usize)
+                    .get(parent.get() as usize)
                     .is_some_and(|(_, parent_has)| !parent_has)
                 {
-                    return Some(DESCRIPTOR_SUBTYPE.to_string());
+                    return Some(ValidationRule::DescriptorSubtype);
                 }
             }
         }
 
         for (func, func_offset) in self.hints {
             let body = func
+                .get()
                 .checked_sub(self.imported_functions)
                 .and_then(|defined| self.bodies.get(defined as usize))
                 .cloned();
@@ -234,7 +288,7 @@ impl ExtensionFacts {
                 _ => false,
             };
             if !conditional {
-                return Some(BRANCH_HINT_TARGET.to_string());
+                return Some(ValidationRule::BranchHintTarget);
             }
         }
         None
@@ -269,7 +323,7 @@ pub fn validate_binary(bytes: &[u8]) -> bool {
     validate_with(bytes, js_api_features()).is_ok()
 }
 
-/// Decode and validate with Wasm 3.0 core features.
-pub fn inspect_binary(bytes: &[u8]) -> ModuleStatus {
+/// Decode and validate with the JavaScript API's features.
+pub fn inspect_binary(bytes: &[u8]) -> Result<(), WasmError> {
     inspect_binary_with(bytes, js_api_features())
 }

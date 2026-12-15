@@ -55,17 +55,19 @@ fn listeners_have_work(transport: &Transport) -> bool {
         .listeners
         .values()
         .any(|listener| match listener.state {
-            ListenerState::Open(_) => listener.referenced,
+            ListenerState::Open(_) => listener.referenced.has_ref(),
             ListenerState::CloseRequested | ListenerState::Closing => true,
         })
 }
 
 fn sockets_have_work(transport: &Transport) -> bool {
     transport.sockets.values().any(|socket| {
-        (socket.referenced && !socket.read_ended && socket.read_demand == ReadDemand::Active)
+        (socket.referenced.has_ref()
+            && !socket.ends.read_ended()
+            && socket.read_demand == ReadDemand::Active)
             || socket.write_offset < socket.pending_write.len()
             || !socket.completions.is_empty()
-            || (socket.end_after_write && !socket.write_ended)
+            || (socket.end_after_write && !socket.ends.write_ended())
     })
 }
 
@@ -142,7 +144,7 @@ pub(crate) fn has_unwatched_work(transport: &Transport) -> bool {
 fn progresses_unpolled(socket: &SharedSocket) -> bool {
     matches!(socket.stream, SocketStream::Encrypted(_))
         || !socket.completions.is_empty()
-        || (socket.end_after_write && !socket.write_ended)
+        || (socket.end_after_write && !socket.ends.write_ended())
 }
 
 fn watch(fd: RawFd, events: libc::c_short) -> libc::pollfd {
@@ -171,7 +173,7 @@ fn stream_fd(stream: &SocketStream) -> RawFd {
 
 /// The readiness a socket's pending reads and writes wait for.
 fn socket_events(socket: &SharedSocket) -> libc::c_short {
-    let reads = socket.read_demand == ReadDemand::Active && !socket.read_ended;
+    let reads = socket.read_demand == ReadDemand::Active && !socket.ends.read_ended();
     let writes = socket.write_offset < socket.pending_write.len();
     (if reads { libc::POLLIN } else { 0 }) | (if writes { libc::POLLOUT } else { 0 })
 }

@@ -163,7 +163,7 @@ impl Vm {
                 ..
             })
         ) {
-            return Err(self.type_error(p, "typed array backing buffer is immutable".into()));
+            return Err(self.expected_error(p, Expected::TypedArrayBackingBufferIsImmutable));
         }
         Ok(())
     }
@@ -176,10 +176,10 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         let Some(Cell::TypedArray { buffer, .. }) = self.heap.get(this) else {
-            return Err(self.type_error(p, "typed array receiver is invalid".into()));
+            return Err(self.expected_error(p, Expected::TypedArrayReceiverIsInvalid));
         };
         if self.typed_array_out_of_bounds(this) || self.array_buffer_detached(*buffer) {
-            return Err(self.type_error(p, "typed array receiver is invalid".into()));
+            return Err(self.expected_error(p, Expected::TypedArrayReceiverIsInvalid));
         }
         let length = self.typed_array_length(this).unwrap_or_default();
         self.array_to_locale_string_with_length(p, this, length, args)
@@ -279,7 +279,7 @@ impl Vm {
         let current_length = self.typed_array_length(this).unwrap_or_default();
         if count > 0 && (self.typed_array_out_of_bounds(this) || self.array_buffer_detached(buffer))
         {
-            return Err(self.type_error(p, "typed array receiver is invalid".into()));
+            return Err(self.expected_error(p, Expected::TypedArrayReceiverIsInvalid));
         }
         let copy_count = count.min(current_length.saturating_sub(start));
         self.typed_array_copy_slice(p, this, target, target_buffer, buffer, start, copy_count)?;
@@ -294,11 +294,11 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         let Some(Cell::TypedArray { buffer, object, .. }) = self.heap.get(this) else {
-            return Err(self.type_error(p, "typed array receiver is invalid".into()));
+            return Err(self.expected_error(p, Expected::TypedArrayReceiverIsInvalid));
         };
         let (buffer, kind) = (*buffer, object.native.kind());
         if self.typed_array_out_of_bounds(this) || self.array_buffer_detached(buffer) {
-            return Err(self.type_error(p, "typed array receiver is invalid".into()));
+            return Err(self.expected_error(p, Expected::TypedArrayReceiverIsInvalid));
         }
         let length = self.typed_array_length(this).unwrap_or_default();
         if native == Native::TypedArrayAt {
@@ -393,7 +393,7 @@ impl Vm {
             && let Some(value) = comparator
             && !self.is_function(value)
         {
-            return Err(self.type_error(p, "sort comparator is not callable".into()));
+            return Err(self.expected_error(p, Expected::SortComparatorIsNotCallable));
         }
         let source = self.heap.root(this);
         let comparator = if native == Native::TypedArrayToSorted {

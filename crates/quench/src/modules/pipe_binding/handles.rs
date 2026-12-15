@@ -1,8 +1,10 @@
 //! Pipe endpoints: the `Pipe` constructor, adopting and opening descriptors, binding a socket
 //! path, the read state and reference, and the descriptor and queue queries.
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
+use crate::modules::handle_state::{Liveness, RefState};
 use super::{err, id, Entry};
 use crate::modules::ipc_pipe::Pipe;
-use crate::modules::js::{define, node_state, Context};
+use crate::modules::js::{node_state, Context};
 use crate::modules::native_async_wrap::{Provider, Resource};
 use quench_runtime::{RootId, RootedError, Value};
 use std::{
@@ -21,9 +23,21 @@ pub(crate) fn construct(
     check_pipe_kind(c, args)?;
     let id = register_endpoint(c, receiver)?;
     let no = c.boolean(false);
-    define(c, receiver, "reading", no)?;
+    install_members(
+        c,
+        receiver,
+        &[Member::Data(Key::Name("reading"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[no],
+    )?;
     let null = c.null();
-    define(c, receiver, "pendingHandle", null)?;
+    install_members(
+        c,
+        receiver,
+        &[Member::Data(Key::Name("pendingHandle"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[null],
+    )?;
     crate::modules::async_hooks_shared_vm::emit_init(c, receiver, "PIPEWRAP", id)?;
     Ok(receiver)
 }
@@ -59,8 +73,8 @@ fn register_endpoint(c: &mut Context<'_>, receiver: RootId) -> Result<u64, Roote
             pipe: None,
             bound_listener: None,
             bound_path: None,
-            referenced: true,
-            closing: false,
+            referenced: RefState::Referenced,
+            liveness: Liveness::Open,
         },
     );
     Ok(id)
@@ -84,7 +98,7 @@ pub(crate) fn adopt(
     if entry.pipe.is_some() {
         return Err(RootedError::host("Pipe already owns transport"));
     }
-    pipe.reference(entry.referenced);
+    pipe.reference(entry.referenced.has_ref());
     entry.pipe = Some(pipe);
     Ok(())
 }
@@ -178,7 +192,13 @@ fn change_read(c: &mut Context<'_>, receiver: RootId, start: bool) -> Result<Roo
     };
     if result.is_ok() {
         let v = c.boolean(start);
-        define(c, receiver, "reading", v)?;
+        install_members(
+            c,
+            receiver,
+            &[Member::Data(Key::Name("reading"), DataValue::Capture(0))],
+            Attrs::ENUMERABLE,
+            &[v],
+        )?;
     }
     Ok(c.number(
         result
@@ -205,7 +225,7 @@ pub(crate) fn read_stop(
 fn reference(c: &mut Context<'_>, r: RootId, value: bool) -> Result<RootId, RootedError> {
     let id = id(c, r)?;
     if let Some(e) = node_state(c).borrow_mut().native.pipe.entries.get_mut(&id) {
-        e.referenced = value;
+        e.referenced = RefState::from(value);
         if let Some(p) = &mut e.pipe {
             p.reference(value);
         }
@@ -236,7 +256,7 @@ pub(crate) fn has_ref(c: &mut Context<'_>, r: RootId, _: &[RootId]) -> Result<Ro
         .pipe
         .entries
         .get(&id)
-        .is_some_and(|e| e.referenced);
+        .is_some_and(|e| e.referenced.has_ref());
     Ok(c.boolean(yes))
 }
 

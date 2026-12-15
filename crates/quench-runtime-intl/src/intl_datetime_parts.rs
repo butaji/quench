@@ -1,4 +1,5 @@
 use chrono::{Datelike, Timelike};
+use quench_intl::CalendarId;
 
 mod names;
 mod reorder;
@@ -53,7 +54,7 @@ pub(super) struct DateTimeFields {
     pub has_time: bool,
     pub is_temporal: bool,
     pub temporal_kind: Option<TemporalKind>,
-    pub calendar: Option<String>,
+    pub calendar: Option<CalendarId>,
     pub related_year: Option<i32>,
     pub cyclic_year: Option<u8>,
     pub era: Option<String>,
@@ -263,7 +264,7 @@ fn append_month_part(
         .month_code
         .as_deref()
         .is_some_and(|code| code.ends_with(LEAP_MONTH_CODE_SUFFIX))
-        && fields.calendar.as_deref() != Some("hebrew")
+        && fields.calendar != Some(CalendarId::Hebrew)
         && matches!(style, "numeric" | "2-digit")
     {
         format!("{value}{LEAP_MONTH_SUFFIX}")

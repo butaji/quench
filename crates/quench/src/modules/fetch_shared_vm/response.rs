@@ -1,5 +1,7 @@
 //! `Response` (undici's `lib/web/fetch/response.js`).
 
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::body::{self, Consume};
 use super::headers::{self, Guard};
 use super::request::init_member;
@@ -99,7 +101,7 @@ pub(super) fn build(c: &mut Context<'_>) -> Outcome {
     ] {
         let function = web::method_function(c, member, name, length)?;
         let key = c.string_rooted(name);
-        c.define_data_property_rooted(class, key, function, true, true, true)?;
+        define_data(c, class, &[(Key::Rooted(key), function)], Attrs::ENUMERABLE)?;
     }
     Ok(class)
 }
@@ -197,7 +199,19 @@ fn getter(c: &mut Context<'_>, state: RootId, member: Member) -> Outcome {
             }
             get(c, body, body::field::STREAM)
         }
-        _ => {
+        Member::Construct
+        | Member::BodyUsed
+        | Member::Clone
+        | Member::Blob
+        | Member::ArrayBuffer
+        | Member::Text
+        | Member::Json
+        | Member::FormData
+        | Member::Bytes
+        | Member::Inspect
+        | Member::Error
+        | Member::StaticJson
+        | Member::StaticRedirect => {
             let body = get(c, state, BODY)?;
             let used = body::used(c, body)?;
             Ok(c.boolean(used))
@@ -369,7 +383,7 @@ fn apply_body(
 
 /// `new Response(body, init)` on `this`.
 fn construct_member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
-    web::require_new(c, "Response")?;
+    crate::modules::util_shared_vm::require_new(c, "Response", None)?;
     let (body_init, init) = (arg(c, args, 0), arg(c, args, 1));
     let null = c.null();
     let state = initialize(
@@ -424,7 +438,21 @@ fn operation_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: 
         }
         Member::StaticJson => statics::static_json(c, args),
         Member::StaticRedirect => statics::static_redirect(c, args),
-        _ => {
+        Member::Type
+        | Member::Url
+        | Member::Redirected
+        | Member::Status
+        | Member::Ok
+        | Member::StatusText
+        | Member::Headers
+        | Member::Body
+        | Member::BodyUsed
+        | Member::Blob
+        | Member::ArrayBuffer
+        | Member::Text
+        | Member::Json
+        | Member::FormData
+        | Member::Bytes => {
             let state = slots(c, this)?;
             getter(c, state, member)
         }
@@ -440,6 +468,20 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
         Member::Json => consume(c, this, Consume::Json),
         Member::FormData => consume(c, this, Consume::FormData),
         Member::Bytes => consume(c, this, Consume::Bytes),
-        _ => operation_member(c, this, args, member),
+        Member::Construct
+        | Member::Type
+        | Member::Url
+        | Member::Redirected
+        | Member::Status
+        | Member::Ok
+        | Member::StatusText
+        | Member::Headers
+        | Member::Body
+        | Member::BodyUsed
+        | Member::Clone
+        | Member::Inspect
+        | Member::Error
+        | Member::StaticJson
+        | Member::StaticRedirect => operation_member(c, this, args, member),
     }
 }

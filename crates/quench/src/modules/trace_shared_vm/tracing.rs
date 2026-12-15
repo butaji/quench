@@ -2,6 +2,7 @@
 //! handle, its categories, and the per-category buffers.
 
 use super::*;
+use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
 
 pub(crate) fn create(
     context: &mut NativeContext<'_>,
@@ -62,7 +63,13 @@ pub(crate) fn initialize(
     put(context, state, "original", original)?;
     put(context, state, "snapshot", snapshot)?;
     let slot = get(context, api, "slot")?;
-    context.define_data_property_rooted(object, slot, state, false, false, false)?;
+    install_members(
+        context,
+        object,
+        &[Member::Data(Key::Rooted(slot), DataValue::Capture(0))],
+        Attrs::of(&[]),
+        &[state],
+    )?;
     Ok(absent)
 }
 

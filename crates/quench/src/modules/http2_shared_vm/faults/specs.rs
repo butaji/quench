@@ -2,8 +2,9 @@
 //! of `Fault`: `Fault::spec` indexes this table by discriminant.
 
 use crate::modules::http_shared_vm::ErrorClass::{self, Error, RangeError, TypeError};
+use crate::modules::node_errors_shared_vm::codes::Code;
 
-pub(super) const FAULT_SPECS: [(&str, ErrorClass, &str); 47] = [
+pub(super) const FAULT_SPECS: [(Code, ErrorClass, &str); 47] = [
     (
         crate::modules::codes::HTTP2_ALTSVC_INVALID_ORIGIN,
         TypeError,

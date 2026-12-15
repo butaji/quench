@@ -42,10 +42,9 @@ pub(crate) fn close(
 fn begin_close(shared: &Rc<RefCell<SharedNodeState>>, id: u64) -> Option<Closing> {
     let mut state = shared.borrow_mut();
     let entry = state.native.pipe.entries.get_mut(&id)?;
-    if entry.closing {
+    if !entry.liveness.begin_closing() {
         return None;
     }
-    entry.closing = true;
     Some((
         entry.owner,
         entry.pipe.take(),
@@ -120,7 +119,7 @@ pub(crate) fn detach(runtime: &mut Runtime<NodeHost>, id: u64) {
             .pipe
             .entries
             .get(&id)
-            .is_some_and(|e| e.closing)
+            .is_some_and(|e| e.liveness.is_closing())
         {
             state.native.pipe.entries.remove(&id)
         } else {

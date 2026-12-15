@@ -3,54 +3,68 @@
 
 use super::timers::{clear_timeout_timer, socket_reset_timeout};
 use super::*;
-use crate::host::shared_vm::{marked_operation, MarkedOperation};
-use crate::modules::js::{define_method, is_nullish};
+use crate::host::shared_vm::marked_operation;
+use crate::modules::event_target_shared_vm::{
+    install_members, Attrs as TableAttrs, DataValue as TableDataValue, Key as TableKey,
+    Member as TableMember,
+};
+use crate::modules::js::is_nullish;
 
-const SOCKET_METHODS: &[(&str, MarkedOperation)] = &[
-    ("_write", marked_operation!("netSocketWriteChunk")),
-    ("_writev", marked_operation!("netSocketWriteChunks")),
-    ("_final", marked_operation!("netSocketFinal")),
-    ("_destroy", marked_operation!("netSocketDestroyHandle")),
-    ("emit", marked_operation!("netSocketEmit")),
-    (
+const SOCKET_METHODS: &[Member] = &[
+    table_method("_write", marked_operation!("netSocketWriteChunk")),
+    table_method("_writev", marked_operation!("netSocketWriteChunks")),
+    table_method("_final", marked_operation!("netSocketFinal")),
+    table_method("_destroy", marked_operation!("netSocketDestroyHandle")),
+    table_method("emit", marked_operation!("netSocketEmit")),
+    table_method(
         "setEncoding",
         marked_operation!("netSocketSetEncodingMethod"),
     ),
-    ("_unrefTimer", marked_operation!("netSocketUnrefTimer")),
-    ("address", marked_operation!("netSocketAddress")),
-    ("setTimeout", marked_operation!("netSocketSetTimeout")),
-    (
+    table_method("_unrefTimer", marked_operation!("netSocketUnrefTimer")),
+    table_method("address", marked_operation!("netSocketAddress")),
+    table_method("setTimeout", marked_operation!("netSocketSetTimeout")),
+    table_method(
         "_quenchResetTimeout",
         marked_operation!("netSocketResetTimeout"),
     ),
-    ("write", marked_operation!("netSocketWriteMethod")),
-    ("end", marked_operation!("netSocketEndMethod")),
-    ("connect", marked_operation!("netSocketConnectMethod")),
-    ("ref", marked_operation!("netSocketRef")),
-    ("unref", marked_operation!("netSocketUnref")),
-    (
+    table_method("write", marked_operation!("netSocketWriteMethod")),
+    table_method("end", marked_operation!("netSocketEndMethod")),
+    table_method("connect", marked_operation!("netSocketConnectMethod")),
+    table_method("ref", marked_operation!("netSocketRef")),
+    table_method("unref", marked_operation!("netSocketUnref")),
+    table_method(
         "setTypeOfService",
         marked_operation!("netSocketSetTypeOfService"),
     ),
-    (
+    table_method(
         "getTypeOfService",
         marked_operation!("netSocketGetTypeOfService"),
     ),
-    (
+    table_method(
         "resetAndDestroy",
         marked_operation!("netSocketResetAndDestroy"),
     ),
-    ("_reset", marked_operation!("netSocketReset")),
+    table_method("_reset", marked_operation!("netSocketReset")),
 ];
 
-const SOCKET_GETTERS: &[(&str, MarkedOperation)] = &[
-    ("readyState", marked_operation!("netSocketReadyState")),
-    ("bufferSize", marked_operation!("netSocketBufferSize")),
-    (
+/// The `Socket` class as the net table's member.
+const EXPORTED_SOCKET: [Member; 1] = [Member::Data(Key::Name("Socket"), DataValue::Capture(0))];
+
+/// The socket's own function members, each the transport operation it is named after.
+const SOCKET_FUNCTIONS: &[Member] = &[
+    Member::Data(Key::Name("_read"), DataValue::Capture(0)),
+    Member::Data(Key::Name("setNoDelay"), DataValue::Capture(1)),
+    Member::Data(Key::Name("setKeepAlive"), DataValue::Capture(2)),
+];
+
+const SOCKET_GETTERS: &[Member] = &[
+    table_getter("readyState", marked_operation!("netSocketReadyState")),
+    table_getter("bufferSize", marked_operation!("netSocketBufferSize")),
+    table_getter(
         "writableLength",
         marked_operation!("netSocketWritableLength"),
     ),
-    ("pending", marked_operation!("netSocketPending")),
+    table_getter("pending", marked_operation!("netSocketPending")),
 ];
 
 /// The Socket class on `table`: its constructor, prototype members and accessors.
@@ -68,20 +82,20 @@ pub(super) fn build_class(
     let duplex_prototype = get(c, operations.duplex, "prototype")?;
     c.set_prototype_rooted(prototype, duplex_prototype)?;
     c.set_prototype_rooted(socket, operations.duplex)?;
-    let key = c.string_rooted("Socket");
-    c.define_data_property_rooted(table, key, socket, false, false, false)?;
-    define_methods(c, prototype, table, SOCKET_METHODS)?;
-    for (name, function) in [
-        ("_read", operations.read),
-        ("setNoDelay", operations.set_no_delay),
-        ("setKeepAlive", operations.set_keep_alive),
-    ] {
-        let key = c.string_rooted(name);
-        c.define_data_property_rooted(prototype, key, function, true, false, true)?;
-    }
-    for &(name, operation) in SOCKET_GETTERS {
-        define_getter(c, prototype, table, name, operation)?;
-    }
+    install_members(c, table, &EXPORTED_SOCKET, Attrs::of(&[]), &[socket])?;
+    install_members(c, prototype, SOCKET_METHODS, Attrs::HIDDEN, &[table])?;
+    install_members(
+        c,
+        prototype,
+        SOCKET_FUNCTIONS,
+        Attrs::HIDDEN,
+        &[
+            operations.read,
+            operations.set_no_delay,
+            operations.set_keep_alive,
+        ],
+    )?;
+    install_members(c, prototype, SOCKET_GETTERS, Attrs::HIDDEN, &[table])?;
     Ok(socket)
 }
 
@@ -155,14 +169,59 @@ fn attach_handle(c: &mut Context<'_>, this: RootId, options: RootId) -> Result<(
 /// The counters and private slots every new socket starts with.
 fn reset_socket_state(c: &mut Context<'_>, this: RootId) -> Result<(), RootedError> {
     let zero = c.number(0.0);
-    define_method(c, this, "bytesRead", zero)?;
-    define_method(c, this, "bytesWritten", zero)?;
-    define_method(c, this, TIMEOUT, zero)?;
+    install_members(
+        c,
+        this,
+        &[TableMember::Data(
+            TableKey::Name("bytesRead"),
+            TableDataValue::Capture(0),
+        )],
+        TableAttrs::HIDDEN,
+        &[zero],
+    )?;
+    install_members(
+        c,
+        this,
+        &[TableMember::Data(
+            TableKey::Name("bytesWritten"),
+            TableDataValue::Capture(0),
+        )],
+        TableAttrs::HIDDEN,
+        &[zero],
+    )?;
+    install_members(
+        c,
+        this,
+        &[TableMember::Data(
+            TableKey::Name(TIMEOUT),
+            TableDataValue::Capture(0),
+        )],
+        TableAttrs::HIDDEN,
+        &[zero],
+    )?;
     let null = c.null();
     set(c, this, "server", null)?;
-    define_method(c, this, "_server", null)?;
+    install_members(
+        c,
+        this,
+        &[TableMember::Data(
+            TableKey::Name("_server"),
+            TableDataValue::Capture(0),
+        )],
+        TableAttrs::HIDDEN,
+        &[null],
+    )?;
     let null = c.null();
-    define_method(c, this, TIMEOUT_TIMER, null)
+    install_members(
+        c,
+        this,
+        &[TableMember::Data(
+            TableKey::Name(TIMEOUT_TIMER),
+            TableDataValue::Capture(0),
+        )],
+        TableAttrs::HIDDEN,
+        &[null],
+    )
 }
 
 /// `pending`: no connection has been established, or it has closed.

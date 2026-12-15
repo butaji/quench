@@ -3,6 +3,8 @@
 
 use super::*;
 use crate::host::SharedNodeState;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::host_members::define_data;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -39,17 +41,17 @@ impl State {
     /// the handle table must be empty, and a restored process starts its own.
     pub(crate) fn write_snapshot(
         &self,
-        writer: &mut quench_runtime::SnapshotWriter<'_>,
-    ) -> Result<(), String> {
+        writer: &mut quench_runtime::snapshot::Writer<'_>,
+    ) -> quench_runtime::snapshot::SnapshotResult<()> {
         crate::host::startup_snapshot::require_quiescent(self.live() == 0, "crypto state")?;
-        crate::host::startup_snapshot::HostSnap::write(&self.intrinsics, writer)
+        quench_runtime::snapshot::Snap::snap(&self.intrinsics, writer)
     }
 
     pub(crate) fn read_snapshot(
         &mut self,
-        reader: &mut quench_runtime::SnapshotReader<'_, '_>,
-    ) -> Result<(), String> {
-        self.intrinsics = crate::host::startup_snapshot::HostSnap::read(reader)?;
+        reader: &mut quench_runtime::snapshot::Reader<'_>,
+    ) -> quench_runtime::snapshot::SnapshotResult<()> {
+        self.intrinsics = quench_runtime::snapshot::Snap::unsnap(reader)?;
         Ok(())
     }
 }
@@ -112,7 +114,7 @@ pub(crate) fn attach(
         Handle { owner, native },
     );
     let index = c.number(index as f64);
-    c.define_data_property_rooted(object, symbol, index, false, false, false)?;
+    define_data(c, object, &[(Key::Rooted(symbol), index)], Attrs::of(&[]))?;
     Ok(())
 }
 

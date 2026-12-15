@@ -1,6 +1,9 @@
 //! The `internalBinding('zlib')` object: the handle constructors with their stream methods,
 //! and the functions lib/zlib.js calls directly.
 use super::*;
+use crate::modules::event_target_shared_vm::{
+    Attrs, DataValue, Key, Member, Method, MethodData, install_members,
+};
 
 /// Builds the binding object over a fresh `WeakMap` that holds the live handles.
 pub(super) fn build(c: &mut Context<'_>) -> Result<RootId, RootedError> {
@@ -10,17 +13,41 @@ pub(super) fn build(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let set = get(c, proto, "set")?;
     let map = c.construct_rooted(weak, weak, &[])?;
     let api = c.null_object_rooted()?;
-    define(c, api, "handles", map)?;
-    define(c, api, "set", set)?;
+    install_members(
+        c,
+        api,
+        &[Member::Data(Key::Name("handles"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[map],
+    )?;
+    install_members(
+        c,
+        api,
+        &[Member::Data(Key::Name("set"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[set],
+    )?;
     let result = c.object_rooted()?;
     define_constructors(c, api, result)?;
     let crc32 = c.host_function_named(
         crate::host::shared_vm::operation!("zlibNativeCrc32"),
         "crc32",
     )?;
-    define(c, result, "crc32", crc32)?;
+    install_members(
+        c,
+        result,
+        &[Member::Data(Key::Name("crc32"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[crc32],
+    )?;
     let version = c.string_rooted(&super::super::zlib_native_codec::version());
-    define(c, result, "ZLIB_VERSION", version)?;
+    install_members(
+        c,
+        result,
+        &[Member::Data(Key::Name("ZLIB_VERSION"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[version],
+    )?;
     Ok(result)
 }
 
@@ -53,38 +80,40 @@ fn define_constructors(
         let ctor = c.host_constructor_with_data(operation.id(), api)?;
         let proto = get(c, ctor, "prototype")?;
         define_methods(c, proto, api)?;
-        define(c, result, name, ctor)?;
+        let member = Member::Data(Key::Name(name), DataValue::Capture(0));
+        install_members(c, result, &[member], Attrs::ENUMERABLE, &[ctor])?;
     }
     Ok(())
 }
 
 /// Binds the six stream methods of a handle prototype to `api`.
 fn define_methods(c: &mut Context<'_>, proto: RootId, api: RootId) -> Result<(), RootedError> {
-    for (name, op) in [
+    let members = [
         (
             "write",
-            crate::host::shared_vm::operation!("zlibNativeWrite"),
+            crate::host::shared_vm::marked_operation!("zlibNativeWrite"),
         ),
         (
             "writeSync",
-            crate::host::shared_vm::operation!("zlibNativeWriteSync"),
+            crate::host::shared_vm::marked_operation!("zlibNativeWriteSync"),
         ),
         (
             "close",
-            crate::host::shared_vm::operation!("zlibNativeClose"),
+            crate::host::shared_vm::marked_operation!("zlibNativeClose"),
         ),
-        ("init", crate::host::shared_vm::operation!("zlibNativeInit")),
+        (
+            "init",
+            crate::host::shared_vm::marked_operation!("zlibNativeInit"),
+        ),
         (
             "params",
-            crate::host::shared_vm::operation!("zlibNativeParams"),
+            crate::host::shared_vm::marked_operation!("zlibNativeParams"),
         ),
         (
             "reset",
-            crate::host::shared_vm::operation!("zlibNativeReset"),
+            crate::host::shared_vm::marked_operation!("zlibNativeReset"),
         ),
-    ] {
-        let f = c.host_function_named_with_data(op, name, api)?;
-        define(c, proto, name, f)?;
-    }
-    Ok(())
+    ]
+    .map(|(name, op)| Member::Method(Method::named(name, op, MethodData::Capture(0))));
+    install_members(c, proto, &members, Attrs::ENUMERABLE, &[api])
 }

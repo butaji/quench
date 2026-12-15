@@ -336,7 +336,7 @@ pub fn publishing<R>(tier: &'static str, function: usize, publish: impl FnOnce()
 /// `perf` reads: start, size, name) as `tier-fFUNCTION@file:line`, the line being the publishing
 /// call. The one place every tier's code enters the zone, so every body is named.
 fn record_publication(pointer: *mut u8, length: usize, site: &std::panic::Location<'_>) {
-    if !quench_runtime::trace::Channel::PerfMap.on() {
+    if !quench_runtime::trace::Trace::PerfMap.on() {
         return;
     }
     use std::io::Write;

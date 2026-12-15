@@ -146,7 +146,7 @@ impl Vm {
         function: u32,
     ) -> Option<*const LaneView> {
         let code = self.programs.residual(program)?;
-        if !self.execution.runs_lane || !self.may_run_in_lane(program, code) {
+        if !self.profile.runs_lane || !self.may_run_in_lane(program, code) {
             return None;
         }
         let image = self.holds_ahead_image(program, code);

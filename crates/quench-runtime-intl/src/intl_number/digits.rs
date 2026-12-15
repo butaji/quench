@@ -9,6 +9,7 @@ const MIN2_GROUPING_DIGITS: usize = 5;
 /// The exponent step of engineering notation.
 const ENGINEERING_EXPONENT_STEP: i32 = 3;
 use quench_runtime::units::HALF_DIGIT;
+use quench_temporal::RoundingMode;
 /// The divisor that tells an even digit from an odd one.
 const PARITY_DIVISOR: u8 = 2;
 /// The fraction a rounding decision treats as a tie.
@@ -90,29 +91,37 @@ struct Discard {
 }
 
 /// The rounding modes that decide by the discarded digits alone, or `None` for a half mode.
-fn directed_round_up(mode: &str, negative: bool, any_nonzero: bool) -> Option<bool> {
+fn directed_round_up(mode: RoundingMode, negative: bool, any_nonzero: bool) -> Option<bool> {
     match mode {
-        "ceil" => Some(!negative && any_nonzero),
-        "floor" => Some(negative && any_nonzero),
-        "expand" => Some(any_nonzero),
-        "trunc" => Some(false),
-        _ => None,
+        RoundingMode::Ceil => Some(!negative && any_nonzero),
+        RoundingMode::Floor => Some(negative && any_nonzero),
+        RoundingMode::Expand => Some(any_nonzero),
+        RoundingMode::Trunc => Some(false),
+        RoundingMode::HalfCeil
+        | RoundingMode::HalfFloor
+        | RoundingMode::HalfExpand
+        | RoundingMode::HalfTrunc
+        | RoundingMode::HalfEven => None,
     }
 }
 
 /// The half modes round up past a half digit, and a tie is decided by the mode.
-fn half_round_up(mode: &str, negative: bool, discard: &Discard) -> bool {
+fn half_round_up(mode: RoundingMode, negative: bool, discard: &Discard) -> bool {
     let tie_break = match mode {
-        "halfTrunc" => false,
-        "halfFloor" => negative,
-        "halfCeil" => !negative,
-        "halfEven" => discard.retained_odd,
-        _ => return discard.first >= HALF_DIGIT,
+        RoundingMode::HalfTrunc => false,
+        RoundingMode::HalfFloor => negative,
+        RoundingMode::HalfCeil => !negative,
+        RoundingMode::HalfEven => discard.retained_odd,
+        RoundingMode::HalfExpand
+        | RoundingMode::Ceil
+        | RoundingMode::Floor
+        | RoundingMode::Expand
+        | RoundingMode::Trunc => return discard.first >= HALF_DIGIT,
     };
     discard.first > HALF_DIGIT || discard.first == HALF_DIGIT && (discard.tail_nonzero || tie_break)
 }
 
-fn digit_round_up(mode: &str, negative: bool, discard: &Discard) -> bool {
+fn digit_round_up(mode: RoundingMode, negative: bool, discard: &Discard) -> bool {
     match directed_round_up(mode, negative, discard.any_nonzero) {
         Some(round_up) => round_up,
         None => half_round_up(mode, negative, discard),
@@ -120,7 +129,7 @@ fn digit_round_up(mode: &str, negative: bool, discard: &Discard) -> bool {
 }
 
 /// Whether the digits past the `maximum` kept ones round the kept run up.
-fn significant_round_up(mode: &str, digits: &[char], maximum: usize, negative: bool) -> bool {
+fn significant_round_up(mode: RoundingMode, digits: &[char], maximum: usize, negative: bool) -> bool {
     let discarded = &digits[maximum..];
     let discard = Discard {
         first: discarded.first().copied().unwrap_or('0') as u8 - b'0',
@@ -148,7 +157,7 @@ fn increment_digit_run_chars(digits: &mut Vec<char>) {
 pub(crate) fn format_significant_integer(
     value: f64,
     maximum: usize,
-    mode: &str,
+    mode: RoundingMode,
     negative: bool,
 ) -> String {
     let (mut digits, decimal_position) = significant_digits(value);
@@ -227,7 +236,7 @@ fn split_decimal_digits(unsigned: &str) -> Option<(&str, &str)> {
 
 /// Whether a decimal string's discarded digits round the kept fraction up under `mode`.
 fn decimal_round_up(
-    mode: &str,
+    mode: RoundingMode,
     discarded: &[u8],
     first: u8,
     tail_nonzero: bool,
@@ -249,7 +258,7 @@ fn round_decimal_fraction(
     integer: String,
     fraction: String,
     maximum: usize,
-    rounding_mode: &str,
+    rounding_mode: RoundingMode,
     negative: bool,
 ) -> Option<(String, String)> {
     let discarded = &fraction.as_bytes()[maximum..];
@@ -298,7 +307,7 @@ pub(crate) fn format_decimal_string(
     minimum_integer_digits: usize,
     minimum_fraction_digits: usize,
     maximum_fraction_digits: usize,
-    rounding_mode: &str,
+    rounding_mode: RoundingMode,
 ) -> Option<String> {
     let (negative, unsigned) = split_decimal_sign(value);
     let (integer, fraction) = split_decimal_digits(unsigned)?;
@@ -375,7 +384,7 @@ pub(crate) fn round_number(
     value: f64,
     fraction_digits: usize,
     increment: usize,
-    mode: &str,
+    mode: RoundingMode,
     negative: bool,
 ) -> f64 {
     let scale = DECIMAL_BASE.powi(fraction_digits.min(FRACTION_DIGIT_LIMIT) as i32);
@@ -389,39 +398,49 @@ pub(crate) fn round_number(
 }
 
 /// The rounding modes that do not look at the fraction's position against a half.
-fn round_directed(scaled: f64, mode: &str, negative: bool) -> Option<f64> {
+fn round_directed(scaled: f64, mode: RoundingMode, negative: bool) -> Option<f64> {
     match mode {
-        "ceil" if negative => Some(scaled.floor()),
-        "ceil" => Some(scaled.ceil()),
-        "floor" if negative => Some(scaled.ceil()),
-        "floor" => Some(scaled.floor()),
-        "expand" => Some(scaled.ceil()),
-        "trunc" => Some(scaled.floor()),
-        _ => None,
+        RoundingMode::Ceil if negative => Some(scaled.floor()),
+        RoundingMode::Ceil => Some(scaled.ceil()),
+        RoundingMode::Floor if negative => Some(scaled.ceil()),
+        RoundingMode::Floor => Some(scaled.floor()),
+        RoundingMode::Expand => Some(scaled.ceil()),
+        RoundingMode::Trunc => Some(scaled.floor()),
+        RoundingMode::HalfCeil
+        | RoundingMode::HalfFloor
+        | RoundingMode::HalfExpand
+        | RoundingMode::HalfTrunc
+        | RoundingMode::HalfEven => None,
     }
 }
 
 /// The rounding modes that round a value to its nearer neighbour, with ties decided by the mode.
-fn round_half(scaled: f64, mode: &str, negative: bool) -> f64 {
+fn round_half(scaled: f64, mode: RoundingMode, negative: bool) -> f64 {
     let lower = scaled.floor();
     let fraction = scaled - lower;
     let tie = (fraction - HALF).abs() <= TIE_TOLERANCE;
-    match mode {
-        _ if !tie && fraction < HALF => lower,
-        _ if !tie => lower + 1.0,
-        "halfTrunc" => lower,
-        "halfFloor" if !negative => lower,
-        "halfCeil" if negative => lower,
-        "halfEven" if (lower as i64) % (PARITY_DIVISOR as i64) == 0 => lower,
-        _ => lower + 1.0,
+    if !tie {
+        return if fraction < HALF { lower } else { lower + 1.0 };
     }
+    let keeps_lower = match mode {
+        RoundingMode::HalfTrunc => true,
+        RoundingMode::HalfFloor => !negative,
+        RoundingMode::HalfCeil => negative,
+        RoundingMode::HalfEven => (lower as i64) % (PARITY_DIVISOR as i64) == 0,
+        RoundingMode::HalfExpand
+        | RoundingMode::Ceil
+        | RoundingMode::Floor
+        | RoundingMode::Expand
+        | RoundingMode::Trunc => false,
+    };
+    if keeps_lower { lower } else { lower + 1.0 }
 }
 
 pub(crate) fn round_number_at_precision(
     value: f64,
     fraction_digits: i32,
     increment: usize,
-    mode: &str,
+    mode: RoundingMode,
     negative: bool,
 ) -> f64 {
     if fraction_digits >= 0 {

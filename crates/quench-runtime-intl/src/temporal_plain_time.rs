@@ -1,4 +1,6 @@
+use quench_temporal::Arithmetic;
 use crate::intl_prelude::*;
+use crate::temporal_difference_options::DEFAULT_ROUND_MODE;
 use crate::temporal_date_arithmetic::{
     DURATION_DAYS_FIELD, DURATION_HOURS_FIELD, NANOS_PER_DAY, TIME_UNIT_NANOSECOND_SCALES,
 };
@@ -8,10 +10,10 @@ mod install;
 mod string;
 mod with;
 
-use self::difference::TemporalPlainTimeDifferenceVm;
+pub(crate) use self::difference::TemporalPlainTimeDifferenceVm;
 use self::install::TemporalPlainTimeInstallVm;
-use self::string::TemporalPlainTimeStringVm;
-use self::with::TemporalPlainTimeWithVm;
+pub(crate) use self::string::TemporalPlainTimeStringVm;
+pub(crate) use self::with::TemporalPlainTimeWithVm;
 
 const PLAIN_TIME_FIELDS: [&str; 6] = [
     "hour",
@@ -38,27 +40,12 @@ const PLAIN_TIME_WITH_FIELDS: [(&str, i32); 6] = [
     ("nanosecond", PLAIN_TIME_SUBSECOND_LIMIT),
     ("second", PLAIN_TIME_MINUTE_SECOND_LIMIT),
 ];
-const PLAIN_TIME_SMALLEST_UNITS: [&str; 5] = [
-    "minute",
-    "second",
-    "millisecond",
-    "microsecond",
-    "nanosecond",
-];
 const DECIMAL_BASE: i128 = 10;
 pub(crate) const MINUTES_PER_HOUR: i128 = 60;
 pub(crate) const SECONDS_PER_MINUTE: i128 = 60;
 const HOUR_UNIT: usize = 0;
 const MINUTE_UNIT: usize = 1;
 const SECOND_UNIT: usize = 2;
-const NANOSECOND_UNIT: usize = 5;
-/// The scale index and fractional-second digits of each smallest unit `toString` can round to.
-const SMALLEST_UNIT_PRECISION: [(&str, usize, usize); 4] = [
-    ("minute", MINUTE_UNIT, 0),
-    ("second", SECOND_UNIT, 0),
-    ("millisecond", 3, 3),
-    ("microsecond", 4, 6),
-];
 
 #[quench_macros::ext(TemporalPlainTimeVm)]
 impl Vm {
@@ -105,100 +92,31 @@ impl Vm {
         self.temporal_plain_time_object(time)
     }
 
-    pub(super) fn temporal_plain_time_native(
+    /// The receiver's PlainTime brand, or the error for a receiver without it.
+    pub(super) fn temporal_plain_time_brand(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
         this: Value,
-        args: &[Value],
-    ) -> Result<Value, JsError> {
-        if native == Native::TemporalPlainTimeValueOf {
-            return Err(self.type_error(p, "Cannot convert PlainTime to a number".into()));
-        }
-        if requires_plain_time_brand(native) && !self.temporal_plain_time_has_brand(this) {
+    ) -> Result<(), JsError> {
+        if !self.temporal_plain_time_has_brand(this) {
             return Err(self.type_error(p, "Not a PlainTime".into()));
         }
-        if native == Native::TemporalPlainTimeCompare {
-            return self.temporal_plain_time_compare(p, args);
-        }
-        if native == Native::TemporalPlainTime {
-            return Err(self.type_error(p, "Temporal.PlainTime requires new".into()));
-        }
-        self.temporal_plain_time_method(p, native, this, args)
+        Ok(())
     }
 
-    /// The PlainTime getters and methods that follow the brand and constructor checks.
-    fn temporal_plain_time_method(
-        &mut self,
-        p: &ResidualProgram,
-        native: Native,
-        this: Value,
-        args: &[Value],
-    ) -> Result<Value, JsError> {
-        if let Some(name) = plain_time_getter_field(native) {
-            return self.temporal_plain_time_getter(p, this, name);
-        }
-        if matches!(
-            native,
-            Native::TemporalPlainTimeAdd | Native::TemporalPlainTimeSubtract
-        ) {
-            return self.temporal_plain_time_add(p, native, this, args);
-        }
-        if native == Native::TemporalPlainTimeEquals {
-            return self.temporal_plain_time_equals(p, this, args);
-        }
-        if matches!(
-            native,
-            Native::TemporalPlainTimeUntil | Native::TemporalPlainTimeSince
-        ) {
-            return self.temporal_plain_time_difference(p, native, this, args);
-        }
-        self.temporal_plain_time_value_method(p, native, this, args)
-    }
-
-    /// The PlainTime methods that format this time or derive a new one from it.
-    fn temporal_plain_time_value_method(
-        &mut self,
-        p: &ResidualProgram,
-        native: Native,
-        this: Value,
-        args: &[Value],
-    ) -> Result<Value, JsError> {
-        if matches!(
-            native,
-            Native::TemporalPlainTimeToString | Native::TemporalPlainTimeToJSON
-        ) {
-            let options = if native == Native::TemporalPlainTimeToJSON {
-                Value::UNDEFINED
-            } else {
-                argument_at(args, 0)
-            };
-            return self.temporal_plain_time_to_string(p, this, options);
-        }
-        if native == Native::TemporalPlainTimeWith {
-            return self.temporal_plain_time_with(p, this, args);
-        }
-        if native == Native::TemporalPlainTimeRound {
-            return self.temporal_plain_time_round(p, this, args);
-        }
-        self.temporal_plain_time_from(p, native, args)
-    }
-
-    fn temporal_plain_time_getter(
+    /// The PlainTime field at `index` in `PLAIN_TIME_FIELDS`.
+    pub(super) fn temporal_plain_time_getter(
         &mut self,
         p: &ResidualProgram,
         this: Value,
-        name: &str,
+        index: usize,
     ) -> Result<Value, JsError> {
+        self.temporal_plain_time_brand(p, this)?;
         let time = crate::temporal_plain_date_time_conversion::to_time(self, p, this)?;
-        let index = PLAIN_TIME_FIELDS
-            .iter()
-            .position(|field| *field == name)
-            .expect("PlainTime getter is a time field");
         Ok(Value::number(f64::from(time[index])))
     }
 
-    fn temporal_plain_time_compare(
+    pub(super) fn temporal_plain_time_compare(
         &mut self,
         p: &ResidualProgram,
         args: &[Value],
@@ -213,20 +131,17 @@ impl Vm {
         Ok(Value::number(f64::from(ordering as i8)))
     }
 
-    fn temporal_plain_time_add(
+    /// PlainTime.prototype.add (or subtract): moves the time of day by a duration, wrapping at midnight.
+    pub(super) fn temporal_plain_time_add(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
+        operation: Arithmetic,
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
         let duration = self.duration_record(p, argument_at(args, 0))?;
         self.validate_duration_fields(p, &duration)?;
-        let direction = if native == Native::TemporalPlainTimeSubtract {
-            -1_i128
-        } else {
-            1_i128
-        };
+        let direction = operation.sign();
         let duration_nanoseconds = duration[DURATION_DAYS_FIELD] as i128 * NANOS_PER_DAY
             + duration[DURATION_HOURS_FIELD..]
                 .iter()
@@ -239,7 +154,7 @@ impl Vm {
         self.temporal_plain_time_object(plain_time_fields_from_nanoseconds(total))
     }
 
-    fn temporal_plain_time_equals(
+    pub(super) fn temporal_plain_time_equals(
         &mut self,
         p: &ResidualProgram,
         this: Value,
@@ -258,7 +173,7 @@ impl Vm {
         })
     }
 
-    fn temporal_plain_time_round(
+    pub(super) fn temporal_plain_time_round(
         &mut self,
         p: &ResidualProgram,
         this: Value,
@@ -278,8 +193,7 @@ impl Vm {
             scale,
             crate::temporal_instant_round::RoundingDomain::PlainTime,
         )?;
-        let mode =
-            crate::temporal_instant_round::validate_mode(self, p, parsed.rounding_mode.as_deref())?;
+        let mode = parsed.rounding_mode.unwrap_or(DEFAULT_ROUND_MODE);
         let time = crate::temporal_plain_date_time_conversion::to_time(self, p, this)?;
         let quantum = scale * increment;
         let rounded =
@@ -289,30 +203,22 @@ impl Vm {
         self.temporal_plain_time_object(plain_time_fields_from_nanoseconds(rounded))
     }
 
-    /// `PlainTime.from`, or the string parse the other PlainTime entry points share.
-    fn temporal_plain_time_from(
+    /// PlainTime.from: a PlainTime from a time string, a PlainTime, or a property bag.
+    pub(super) fn temporal_plain_time_from(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
         args: &[Value],
     ) -> Result<Value, JsError> {
         let value = argument_at(args, 0);
-        if native == Native::TemporalPlainTimeFrom {
-            if value.is_undefined() {
-                return Err(self.type_error(p, "Invalid time".into()));
-            }
-            let time = crate::temporal_plain_date_time_conversion::to_time_with_options(
-                self,
-                p,
-                value,
-                argument_at(args, 1),
-            )?;
-            return self.temporal_plain_time_object(time);
+        if value.is_undefined() {
+            return Err(self.type_error(p, "Invalid time".into()));
         }
-        if !self.is_string(value) {
-            return Err(self.type_error(p, "Invalid PlainTime".into()));
-        }
-        let time = crate::temporal_plain_date_time_conversion::parse_time_string(self, p, value)?;
+        let time = crate::temporal_plain_date_time_conversion::to_time_with_options(
+            self,
+            p,
+            value,
+            argument_at(args, 1),
+        )?;
         self.temporal_plain_time_object(time)
     }
 
@@ -343,40 +249,6 @@ impl Vm {
             prototype = object.proto();
         }
         false
-    }
-}
-
-/// Whether a native is a PlainTime method or getter, which needs a PlainTime receiver.
-fn requires_plain_time_brand(native: Native) -> bool {
-    matches!(
-        native,
-        Native::TemporalPlainTimeAdd
-            | Native::TemporalPlainTimeSubtract
-            | Native::TemporalPlainTimeEquals
-            | Native::TemporalPlainTimeRound
-            | Native::TemporalPlainTimeUntil
-            | Native::TemporalPlainTimeSince
-            | Native::TemporalPlainTimeToString
-            | Native::TemporalPlainTimeToJSON
-            | Native::TemporalPlainTimeWith
-            | Native::TemporalPlainTimeHourGetter
-            | Native::TemporalPlainTimeMinuteGetter
-            | Native::TemporalPlainTimeSecondGetter
-            | Native::TemporalPlainTimeMillisecondGetter
-            | Native::TemporalPlainTimeMicrosecondGetter
-            | Native::TemporalPlainTimeNanosecondGetter
-    )
-}
-
-fn plain_time_getter_field(native: Native) -> Option<&'static str> {
-    match native {
-        Native::TemporalPlainTimeHourGetter => Some("hour"),
-        Native::TemporalPlainTimeMinuteGetter => Some("minute"),
-        Native::TemporalPlainTimeSecondGetter => Some("second"),
-        Native::TemporalPlainTimeMillisecondGetter => Some("millisecond"),
-        Native::TemporalPlainTimeMicrosecondGetter => Some("microsecond"),
-        Native::TemporalPlainTimeNanosecondGetter => Some("nanosecond"),
-        _ => None,
     }
 }
 

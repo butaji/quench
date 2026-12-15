@@ -1,4 +1,5 @@
 use super::*;
+use quench_stack::verdict::Verdict;
 use std::process::ExitCode;
 
 /// Both runner binaries consume this private mode before parsing public options.
@@ -57,9 +58,9 @@ fn run_shared_replacement(arguments: &[String]) -> ExitCode {
 
 fn write_replacement_result(result_path: &std::ffi::OsStr, code: ExitCode) -> Result<(), String> {
     let outcome = if code == ExitCode::SUCCESS {
-        NodeOutcome::Pass
+        Verdict::Pass
     } else {
-        NodeOutcome::Fail {
+        Verdict::Fail {
             reason: format!("process replacement exited with {code:?}"),
         }
     };
@@ -82,10 +83,10 @@ fn fixture_worker(arguments: &[String]) -> Option<ExitCode> {
     #[cfg(target_os = "linux")]
     cleanup_adopted_children();
     let code = match &outcome {
-        NodeOutcome::Pass | NodeOutcome::Skip { .. } | NodeOutcome::GuestExit { .. } => {
-            ExitCode::SUCCESS
+        Verdict::Pass | Verdict::Skip { .. } | Verdict::GuestExit { .. } => ExitCode::SUCCESS,
+        Verdict::Fail { .. } | Verdict::Timeout | Verdict::Crash | Verdict::Unclassified => {
+            ExitCode::from(1)
         }
-        NodeOutcome::Fail { .. } => ExitCode::from(1),
     };
     let write = serde_json::to_vec(&outcome)
         .map_err(|error| error.to_string())

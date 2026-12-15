@@ -31,9 +31,27 @@ pub(super) fn retain_promise_options(
         check_timer_options(context, options)?;
     }
     let signal = optional_property(context, options, "signal")?;
-    install(context, operation, PROMISE_SIGNAL, signal)?;
+    install_members(
+        context,
+        operation,
+        &[Member::Data(
+            Key::Name(PROMISE_SIGNAL),
+            DataValue::Capture(0),
+        )],
+        Attrs::ENUMERABLE,
+        &[signal],
+    )?;
     let referenced = refed_option(context, options)?;
-    install(context, operation, PROMISE_REFED, referenced)?;
+    install_members(
+        context,
+        operation,
+        &[Member::Data(
+            Key::Name(PROMISE_REFED),
+            DataValue::Capture(0),
+        )],
+        Attrs::ENUMERABLE,
+        &[referenced],
+    )?;
     Ok(signal)
 }
 

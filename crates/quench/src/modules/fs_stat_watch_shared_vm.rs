@@ -38,7 +38,7 @@ pub(crate) struct State {
     watchers: Vec<Watcher>,
 }
 
-use crate::modules::js::{define, get, node_state};
+use crate::modules::js::{get, node_state};
 
 #[path = "fs_stat_watch_shared_vm/change.rs"]
 mod change;
@@ -125,8 +125,7 @@ fn interval(context: &mut NativeContext<'_>, value: RootId) -> Result<u32, Roote
         let message = format!(
             "The value of \"interval\" is out of range. It must be {requirement}. Received {detail}"
         );
-        let error = super::node_errors_shared_vm::out_of_range_error(context, &message)?;
-        return Err(context.throw(error));
+        return Err(crate::modules::util_shared_vm::out_of_range_message(context, &message, crate::modules::util_shared_vm::Decoration::Hidden));
     }
     Ok((number as u32).max(MIN_POLL_INTERVAL_MS))
 }
@@ -255,9 +254,10 @@ pub(crate) fn prune(runtime: &mut Runtime<NodeHost>) {
 impl State {
     pub(crate) fn write_snapshot(
         &self,
-        writer: &mut quench_runtime::SnapshotWriter<'_>,
-    ) -> Result<(), String> {
-        use crate::host::startup_snapshot::{HostSnap, require_quiescent};
+        writer: &mut quench_runtime::snapshot::Writer<'_>,
+    ) -> quench_runtime::snapshot::SnapshotResult<()> {
+        use quench_runtime::snapshot::Snap;
+        use crate::host::startup_snapshot::require_quiescent;
         let Self {
             api,
             dispatch,
@@ -265,18 +265,17 @@ impl State {
             watchers,
         } = self;
         require_quiescent(watchers.is_empty(), "a stat watcher")?;
-        api.write(writer)?;
-        dispatch.write(writer)?;
-        cache.write(writer)
+        api.snap(writer)?;
+        dispatch.snap(writer)?;
+        cache.snap(writer)
     }
     pub(crate) fn read_snapshot(
         &mut self,
-        reader: &mut quench_runtime::SnapshotReader<'_, '_>,
-    ) -> Result<(), String> {
-        use crate::host::startup_snapshot::HostSnap;
-        self.api = HostSnap::read(reader)?;
-        self.dispatch = HostSnap::read(reader)?;
-        self.cache = HostSnap::read(reader)?;
+        reader: &mut quench_runtime::snapshot::Reader<'_>,
+    ) -> quench_runtime::snapshot::SnapshotResult<()> {
+        self.api = quench_runtime::snapshot::Snap::unsnap(reader)?;
+        self.dispatch = quench_runtime::snapshot::Snap::unsnap(reader)?;
+        self.cache = quench_runtime::snapshot::Snap::unsnap(reader)?;
         Ok(())
     }
 }

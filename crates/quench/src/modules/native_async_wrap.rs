@@ -1,7 +1,8 @@
 //! Shared native AsyncWrap base. Views come from actual wrapper/IO owners;
 //! uninitialized request shells and detached wrappers own no async resource.
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use crate::host::{NodeHost, SharedNodeState};
-use crate::modules::js::{define, functions, get, node_state, Context};
+use crate::modules::js::{functions, get, node_state, Context};
 use quench_runtime::{RootId, RootedError, Runtime};
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
 const UNINITIALIZED_ASYNC_ID: i64 = -1; // AsyncWrap::kInvalidAsyncId.
@@ -141,8 +142,20 @@ pub(crate) fn prototype(c: &mut Context<'_>) -> Result<RootId, RootedError> {
                     ),
                 ],
             )?;
-            define(c, owner, "constructor", constructor)?;
-            define(c, owner, "prototype", prototype)?;
+            install_members(
+                c,
+                owner,
+                &[Member::Data(Key::Name("constructor"), DataValue::Capture(0))],
+                Attrs::ENUMERABLE,
+                &[constructor],
+            )?;
+            install_members(
+                c,
+                owner,
+                &[Member::Data(Key::Name("prototype"), DataValue::Capture(0))],
+                Attrs::ENUMERABLE,
+                &[prototype],
+            )?;
             Ok(owner)
         })?;
     get(c, owner, "prototype")
@@ -194,7 +207,8 @@ pub(crate) fn get_id(
 ) -> Result<RootId, RootedError> {
     let id = match view(c, receiver)? {
         View::Active(resource) => resource.id as f64,
-        _ => UNINITIALIZED_ASYNC_ID as f64,
+        View::NotNative
+        | View::Detached => UNINITIALIZED_ASYNC_ID as f64,
     };
     Ok(c.number(id))
 }
@@ -205,7 +219,8 @@ pub(crate) fn get_provider(
 ) -> Result<RootId, RootedError> {
     let provider = match view(c, receiver)? {
         View::Active(resource) => resource.provider.code(),
-        _ => PROVIDER_TYPES
+        View::NotNative
+        | View::Detached => PROVIDER_TYPES
             .iter()
             .position(|name| *name == "NONE")
             .expect("NONE provider ABI"),
@@ -319,4 +334,4 @@ pub(crate) fn cleanup(runtime: &mut Runtime<NodeHost>) {
     }
 }
 
-crate::host::startup_snapshot::host_snap_empty!(State { tcp } "a TCP handle");
+crate::host::startup_snapshot::snap_empty!(State { tcp } "a TCP handle");

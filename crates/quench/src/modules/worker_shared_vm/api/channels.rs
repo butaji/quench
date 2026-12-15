@@ -1,6 +1,8 @@
 //! `MessagePort` and `MessageChannel` operations: the port id slot, transfer lists, posting,
 //! receipt, and reference and listener state.
 
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
+use crate::modules::handle_state::RefState;
 use super::broadcast_channel::*;
 use super::*;
 
@@ -39,7 +41,13 @@ pub(crate) fn create_port(c: &mut Context<'_>, id: u64) -> Result<RootId, Rooted
     let hook = member(c, member::PORT_HOOK)?;
     let data = events_api(c)?;
     let key = get(c, data, events::LISTENER_HOOK_SLOT)?;
-    c.define_data_property_rooted(object, key, hook, true, false, true)?;
+    install_members(
+        c,
+        object,
+        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+        Attrs::HIDDEN,
+        &[hook],
+    )?;
     emit_init(c, object, PORT_RESOURCE)?;
     Ok(object)
 }
@@ -140,7 +148,7 @@ pub(crate) fn port_start(
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
     let id = receiver_port(c, receiver)?;
-    super::super::with_port(c, id, |port| port.started = true);
+    super::super::with_port(c, id, |port| port.started.start());
     Ok(c.undefined())
 }
 
@@ -151,8 +159,7 @@ pub(crate) fn port_close(
 ) -> Result<RootId, RootedError> {
     let id = receiver_port(c, receiver)?;
     super::super::with_port(c, id, |port| {
-        if !port.closing {
-            port.closing = true;
+        if port.liveness.begin_closing() {
             port.endpoint.close();
         }
     });
@@ -165,7 +172,7 @@ pub(super) fn set_referenced(
     referenced: bool,
 ) -> Result<RootId, RootedError> {
     let id = receiver_port(c, receiver)?;
-    super::super::with_port(c, id, |port| port.referenced = referenced);
+    super::super::with_port(c, id, |port| port.referenced = RefState::from(referenced));
     Ok(c.undefined())
 }
 
@@ -197,7 +204,7 @@ pub(crate) fn port_has_ref(
         .messaging
         .ports
         .get(&id)
-        .is_some_and(|port| port.referenced && !port.closing);
+        .is_some_and(|port| port.referenced.has_ref() && port.liveness.is_open());
     Ok(c.boolean(referenced))
 }
 
@@ -218,8 +225,10 @@ pub(crate) fn port_listener_hook(
         return Ok(c.undefined());
     };
     super::super::with_port(c, id, |port| {
-        port.referenced = size > 0.0;
-        port.started |= size > 0.0;
+        port.referenced = RefState::from(size > 0.0);
+        if size > 0.0 {
+            port.started.start();
+        }
     });
     Ok(c.undefined())
 }
@@ -230,11 +239,17 @@ pub(crate) fn channel_constructor(
     receiver: RootId,
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
-    events::require_new(c, member::MESSAGE_CHANNEL)?;
+    crate::modules::util_shared_vm::require_new(c, member::MESSAGE_CHANNEL, None)?;
     let (first, second) = super::super::channel(c)?;
     for (name, port) in [("port1", first), ("port2", second)] {
         let key = c.string_rooted(name);
-        c.define_data_property_rooted(receiver, key, port, true, true, true)?;
+        install_members(
+            c,
+            receiver,
+            &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+            Attrs::ENUMERABLE,
+            &[port],
+        )?;
     }
     Ok(receiver)
 }

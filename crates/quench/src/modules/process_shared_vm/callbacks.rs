@@ -238,6 +238,7 @@ fn prune_collected_resources(
     }
     super::super::zlib_native_shared_vm::prune(runtime);
     super::super::fs_watch_shared_vm::prune(runtime);
+    super::super::timers_shared_vm::prune(runtime);
     #[cfg(quench_icu)]
     super::super::icu_binding_shared_vm::prune(runtime);
     super::super::net_reference_shared_vm::prune(runtime);

@@ -138,7 +138,16 @@ impl Compiler {
             Expr::Call(call) => self.compile_call_expr(call, dst, false),
             Expr::Field { table, key, .. } => self.compile_get_field(table, key, dst),
             Expr::Index { table, key, .. } => self.compile_get_index(table, key, dst),
-            _ => unreachable!("handled by compile_expr_single"),
+            Expr::Nil(..)
+            | Expr::Bool(..)
+            | Expr::Int(..)
+            | Expr::Float(..)
+            | Expr::Str(..)
+            | Expr::Vararg(..)
+            | Expr::Name(..)
+            | Expr::Paren(..)
+            | Expr::Unary { .. }
+            | Expr::Binary { .. } => unreachable!("handled by compile_expr_single"),
         }
     }
 
@@ -157,7 +166,16 @@ impl Compiler {
             Expr::Int(i, _) => self.prog.const_exact_int(*i),
             Expr::Float(f, _) => self.prog.const_float(*f),
             Expr::Str(bytes, _) => self.const_lua_bytes(bytes),
-            _ => return None,
+            Expr::Vararg(..)
+            | Expr::Name(..)
+            | Expr::Paren(..)
+            | Expr::Unary { .. }
+            | Expr::Binary { .. }
+            | Expr::Table { .. }
+            | Expr::Function(..)
+            | Expr::Call(..)
+            | Expr::Field { .. }
+            | Expr::Index { .. } => return None,
         })
     }
 
@@ -283,7 +301,19 @@ impl Compiler {
         let c = match expr {
             Expr::Int(v, _) => self.prog.const_exact_int(v.wrapping_neg()),
             Expr::Float(f, _) => self.prog.const_float(-*f),
-            _ => return false,
+            Expr::Nil(..)
+            | Expr::Bool(..)
+            | Expr::Str(..)
+            | Expr::Vararg(..)
+            | Expr::Name(..)
+            | Expr::Paren(..)
+            | Expr::Unary { .. }
+            | Expr::Binary { .. }
+            | Expr::Table { .. }
+            | Expr::Function(..)
+            | Expr::Call(..)
+            | Expr::Field { .. }
+            | Expr::Index { .. } => return false,
         };
         self.fn_mut().code.emit_load_const(dst, c);
         true
@@ -381,7 +411,20 @@ impl ConditionCompiler<Expr> for Compiler {
                 right,
                 ..
             } => Test::Or(left, right),
-            _ => Test::Leaf,
+            Expr::Nil(..)
+            | Expr::Bool(..)
+            | Expr::Int(..)
+            | Expr::Float(..)
+            | Expr::Str(..)
+            | Expr::Vararg(..)
+            | Expr::Name(..)
+            | Expr::Unary { .. }
+            | Expr::Binary { .. }
+            | Expr::Table { .. }
+            | Expr::Function(..)
+            | Expr::Call(..)
+            | Expr::Field { .. }
+            | Expr::Index { .. } => Test::Leaf,
         }
     }
 

@@ -108,7 +108,11 @@ pub(crate) fn source_done(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Ou
     let finish = get(c, record, "finish")?;
     let state = get(c, source, "_readableState")?;
     let wait_for_end = c.truthy_rooted(error)?
-        && errors::has_code(c, error, crate::modules::codes::STREAM_PREMATURE_CLOSE)?
+        && errors::has_code(
+            c,
+            error,
+            crate::modules::codes::STREAM_PREMATURE_CLOSE.as_str(),
+        )?
         && c.truthy_rooted(state)?
         && {
             let ended = get(c, state, "ended")?;

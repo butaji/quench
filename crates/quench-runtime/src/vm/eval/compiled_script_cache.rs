@@ -356,7 +356,7 @@ impl Vm {
     ) -> Result<crate::CompiledScript, JsError> {
         let context = self.embedding_program()?;
         let Some(source) = self.store_prepared_script(&prepared)? else {
-            return Err(self.type_error(&context, "dynamic program store is full".into()));
+            return Err(self.expected_error(&context, Expected::DynamicProgramStoreIsFull));
         };
         let state = Rc::new(crate::api::CompiledScriptState {
             program: prepared.program,

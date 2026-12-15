@@ -59,7 +59,7 @@ fn shared_boundary_rejects_wrong_typed_entry_and_missing_export() {
         .unwrap();
     assert!(matches!(
         module.lower_shared_i32("f"),
-        Err(Error::Unsupported(_))
+        Err(WasmError::Unsupported(_))
     ));
     let module = crate::Engine::new().compile_wat("(module)").unwrap();
     assert!(module.lower_shared_i32("missing").is_err());

@@ -19,7 +19,7 @@ fn unsupported(error: impl std::fmt::Display) -> LinkError {
     LinkError::Unsupported(error.to_string())
 }
 
-fn scan_module(module: &Module<'static>) -> Result<ModuleScan, LinkError> {
+fn scan_module(module: &Validated<Module<'static>>) -> Result<ModuleScan, LinkError> {
     let mut scan = ModuleScan::default();
     for payload in Parser::new(0).parse_all(module.bytes()) {
         scan.admit(payload.map_err(unsupported)?)?;
@@ -106,7 +106,10 @@ impl ModuleScan {
 }
 
 impl Store {
-    pub(super) fn prepare(&mut self, module: Rc<Module<'static>>) -> Result<Instance, LinkError> {
+    pub(super) fn prepare(
+        &mut self,
+        module: Rc<Validated<Module<'static>>>,
+    ) -> Result<Instance, LinkError> {
         let scan = scan_module(&module)?;
         // State and start functions are instantiated now, not on first invoke.
         // Keep the preexisting lazy path for modules without memory, table or segment state until their
@@ -222,16 +225,12 @@ impl Store {
         bytes: &[u8],
         features: WasmFeatures,
     ) -> Result<(), LinkError> {
-        match quench_wasm::inspect_binary_with(bytes, features) {
-            quench_wasm::ModuleStatus::Valid => {}
-            quench_wasm::ModuleStatus::ParseError(error)
-            | quench_wasm::ModuleStatus::ValidateError(error) => {
-                return Err(LinkError::Unsupported(format!(
-                    "invalid instantiation input: {error}"
-                )));
-            }
-        }
-        let instance = self.prepare(Rc::new(Module::from_validated(bytes.to_vec())))?;
+        let module = Engine::new()
+            .compile_with_features(bytes, features)
+            .map_err(|error| {
+                LinkError::Unsupported(format!("invalid instantiation input: {error}"))
+            })?;
+        let instance = self.prepare(Rc::new(module.into_owned()))?;
         if let Instance::Ready {
             lowered, module, ..
         } = instance

@@ -1,9 +1,11 @@
 use crate::intl_prelude::*;
+use crate::option_read::{get_option, read_number_option, read_string_option};
 use crate::temporal_date::{self, IsoDate};
 use crate::temporal_difference_options::{
     DEFAULT_ROUNDING_INCREMENT, DEFAULT_ROUNDING_MODE, DIFFERENCE_UNITS, DifferenceOptions,
-    ROUNDING_MODES, read_option, strip_unit_plural,
+    strip_unit_plural,
 };
+use quench_temporal::{DifferenceDirection, RoundingMode};
 
 pub(super) const MAX_CALENDAR_DIFFERENCE_ROUNDING_INCREMENT: i128 = 100_000_000;
 const MAX_PLAIN_DATE_TIME_ROUNDING_INCREMENT: f64 = 1_000_000_000.0;
@@ -38,48 +40,43 @@ impl Vm {
     pub(super) fn temporal_plain_date_time_difference(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
+        direction: DifferenceDirection,
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
         let (left, right, calendar) = self.plain_date_time_pair(p, this, args)?;
         let options =
             self.difference_options(p, args.get(1).copied().unwrap_or(Value::UNDEFINED))?;
-        if !matches!(calendar.as_str(), "iso8601" | "gregory")
+        if !matches!(calendar, CalendarId::Iso8601 | CalendarId::Gregory)
             && matches!(options.largest, "year" | "month")
             && left.1 == right.1
             && options.smallest == "nanosecond"
             && options.increment == 1
-            && options.rounding_mode == "trunc"
+            && options.rounding_mode == RoundingMode::Trunc
         {
             return self.calendar_date_time_difference(
                 p,
-                native,
+                direction,
                 (left, right),
-                &calendar,
+                calendar,
                 options.largest,
             );
         }
-        self.balance_date_time_difference(p, native, left, right, &options)
+        self.balance_date_time_difference(p, direction, left, right, &options)
     }
 
     /// The difference of two date-times, balanced into time or calendar units.
     fn balance_date_time_difference(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
+        direction: DifferenceDirection,
         left: DateTime,
         right: DateTime,
         options: &DifferenceOptions,
     ) -> Result<Value, JsError> {
-        let direction = if native == Native::TemporalPlainDateTimeSince {
-            -1_i128
-        } else {
-            1_i128
-        };
         let left_total = datetime_nanos(left.0, left.1);
         let right_total = datetime_nanos(right.0, right.1);
-        let signed_total = (right_total - left_total) * direction;
+        let signed_total = (right_total - left_total) * direction.sign();
         let sign = signed_total.signum();
         let receiver_is_end = left_total >= right_total;
         let mut fields = [0.0; DURATION_RECORD_FIELDS];
@@ -105,7 +102,7 @@ impl Vm {
         p: &ResidualProgram,
         this: Value,
         args: &[Value],
-    ) -> Result<(DateTime, DateTime, String), JsError> {
+    ) -> Result<(DateTime, DateTime, CalendarId), JsError> {
         let constructor = self.temporal_plain_date_time_constructor(p)?;
         let other = self.temporal_plain_date_time_from(
             p,
@@ -129,9 +126,9 @@ impl Vm {
     fn calendar_date_time_difference(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
+        direction: DifferenceDirection,
         (left, right): (DateTime, DateTime),
-        calendar: &str,
+        calendar: CalendarId,
         largest: &str,
     ) -> Result<Value, JsError> {
         let largest_unit = if largest == "year" {
@@ -144,11 +141,7 @@ impl Vm {
             (right.0.year, right.0.month, right.0.day),
             calendar,
             largest_unit,
-            if native == Native::TemporalPlainDateTimeSince {
-                quench_intl::CalendarDifferenceDirection::Since
-            } else {
-                quench_intl::CalendarDifferenceDirection::Until
-            },
+            direction,
         )
         .ok_or_else(|| self.range_error(p, "Invalid PlainDateTime difference".into()))?;
         let mut fields = [0.0; DURATION_RECORD_FIELDS];
@@ -173,9 +166,6 @@ impl Vm {
         let largest = self.difference_unit_option(p, value, "largestUnit", true)?;
         let increment = self.difference_increment_option(p, value)?;
         let rounding_mode = self.difference_rounding_mode_option(p, value)?;
-        if !ROUNDING_MODES.contains(&rounding_mode.as_str()) {
-            return Err(self.range_error(p, "Invalid roundingMode".into()));
-        }
         let smallest = self.difference_unit_option(p, value, "smallestUnit", false)?;
         let smallest = smallest.unwrap_or("nanosecond");
         let largest = match largest {
@@ -202,23 +192,16 @@ impl Vm {
         p: &ResidualProgram,
         value: Value,
     ) -> Result<f64, JsError> {
-        let increment_value = read_option(self, p, value, "roundingIncrement")?;
-        if increment_value.is_undefined() {
-            return Ok(DEFAULT_ROUNDING_INCREMENT);
-        }
-        Ok(self.to_number(p, increment_value)?.trunc())
+        Ok(read_number_option(self, p, value, "roundingIncrement")?
+            .map_or(DEFAULT_ROUNDING_INCREMENT, f64::trunc))
     }
 
     fn difference_rounding_mode_option(
         &mut self,
         p: &ResidualProgram,
         value: Value,
-    ) -> Result<String, JsError> {
-        let mode_value = read_option(self, p, value, "roundingMode")?;
-        if mode_value.is_undefined() {
-            return Ok(DEFAULT_ROUNDING_MODE.to_owned());
-        }
-        self.to_string(p, mode_value)
+    ) -> Result<RoundingMode, JsError> {
+        Ok(get_option(self, p, value, "roundingMode")?.unwrap_or(DEFAULT_ROUNDING_MODE))
     }
 
     fn difference_unit_option(
@@ -228,11 +211,9 @@ impl Vm {
         name: &str,
         allow_auto: bool,
     ) -> Result<Option<&'static str>, JsError> {
-        let value = read_option(self, p, options, name)?;
-        if value.is_undefined() {
+        let Some(value) = read_string_option(self, p, options, name)? else {
             return Ok(None);
-        }
-        let value = self.to_string(p, value)?;
+        };
         let value = strip_unit_plural(&value);
         if allow_auto && value == "auto" {
             return Ok(Some("auto"));
@@ -253,7 +234,7 @@ impl Vm {
     ) -> Result<(), JsError> {
         let quantum = unit_nanos(options.smallest) * options.increment;
         let rounded =
-            quench_temporal::round_temporal_nanoseconds(total, quantum, &options.rounding_mode)
+            quench_temporal::round_temporal_nanoseconds(total, quantum, options.rounding_mode)
                 * quantum;
         let sign = rounded.signum();
         let mut remainder = rounded.unsigned_abs() as i128;
@@ -318,7 +299,7 @@ impl Default for DifferenceOptions {
             largest: "day",
             smallest: "nanosecond",
             increment: 1,
-            rounding_mode: "trunc".into(),
+            rounding_mode: RoundingMode::Trunc,
         }
     }
 }

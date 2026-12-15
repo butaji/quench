@@ -1,5 +1,6 @@
 //! `Buffer.prototype`'s numeric readers and writers (`readUInt16LE`, `writeDoubleBE`, the
 //! BigInt forms and the variable-width `UIntLE`-style pair): their table and their operations.
+use crate::modules::util_shared_vm::{out_of_range, Decoration};
 use super::*;
 
 /// The width of an `Int32` accessor, the bound `checkInt` reports as a range.
@@ -101,13 +102,13 @@ fn bounds_error(
     let number = validate_number(c, value, name.unwrap_or("offset"))?;
     let label = name.unwrap_or("offset");
     if number.floor() != number {
-        return out_of_range(c, label, "an integer", value);
+        return Ok(out_of_range(c, label, "an integer", value, Decoration::Shown));
     }
     if last < 0 {
         return out_of_bounds(c, None);
     }
     let minimum = if name.is_some() { 1 } else { 0 };
-    out_of_range(c, label, &format!(">= {minimum} and <= {last}"), value)
+    Ok(out_of_range(c, label, &format!(">= {minimum} and <= {last}"), value, Decoration::Shown))
 }
 
 /// The accessor's offset, checked as Node checks it: a number naming `width` bytes inside the
@@ -301,7 +302,7 @@ fn integer_bits(
     let (minimum, maximum) = integer_limits(width, signed);
     if number > maximum as f64 || number < minimum as f64 {
         let range = integer_range(width, signed, false);
-        return Err(out_of_range(c, "value", &range, value)?);
+        return Err(out_of_range(c, "value", &range, value, Decoration::Shown));
     }
     let integer = if number.is_finite() {
         number.trunc() as i128
@@ -328,7 +329,7 @@ fn bigint_bits(
     let (minimum, maximum) = integer_limits(width, signed);
     if integer > maximum || integer < minimum {
         let range = integer_range(width, signed, true);
-        return Err(out_of_range(c, "value", &range, value)?);
+        return Err(out_of_range(c, "value", &range, value, Decoration::Shown));
     }
     Ok(integer as u128)
 }

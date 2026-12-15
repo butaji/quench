@@ -12,6 +12,7 @@ pub mod intl_number;
 pub mod intl_plural_rules;
 pub mod intl_relative;
 pub mod intl_segmenter;
+pub mod option_read;
 pub mod temporal;
 pub mod temporal_date;
 pub mod temporal_date_arithmetic;
@@ -112,6 +113,15 @@ pub(crate) mod intl_prelude {
     pub use crate::temporal_zoned_date_time::string::TemporalZonedDateTimeStringVm;
     pub use crate::temporal_zoned_date_time::with::TemporalZonedDateTimeWithVm;
     pub use crate::temporal_zoned_date_time::with_fields::TemporalZonedDateTimeWithFieldsVm;
+    pub(crate) use crate::intl_datetime::{IntlDatetimeFormatVm, IntlDatetimeRangeVm, IntlDatetimeResolvedVm};
+    pub(crate) use crate::intl_plural_rules::IntlPluralRulesResolvedVm;
+    pub(crate) use crate::temporal_date_projection::{TemporalPlainMonthDayVm, TemporalPlainYearMonthVm};
+    pub(crate) use crate::temporal_date_time::getters::TemporalDateTimeGettersVm;
+    pub(crate) use crate::temporal_date_time::with::TemporalDateTimeWithVm;
+    pub(crate) use crate::temporal_plain_time::{
+        TemporalPlainTimeDifferenceVm, TemporalPlainTimeStringVm, TemporalPlainTimeWithVm,
+    };
+    pub use quench_intl::CalendarId;
     pub use quench_runtime::Value;
     pub use quench_runtime::bytecode::MAX_ARRAY_LENGTH;
     pub use quench_runtime::bytecode::{
@@ -121,10 +131,9 @@ pub(crate) mod intl_prelude {
     pub use quench_runtime::host::{CapabilityId, Host, HostContext};
     pub use quench_runtime::library_surface::CellKind;
     pub use quench_runtime::library_surface::{
-        CallSiteLocation, CallSiteName, CallSiteRecord, Cell, FunctionKind,
-        FunctionRecord, GcTraceKind, Heap, IteratorConsumer, IteratorHelper, IteratorKind,
-        IteratorRecord, Native, Object, ProtoLink, ProxyKind, RootId, StackData, TypedArrayKind,
-        WeakHandle,
+        CallSiteLocation, CallSiteName, CallSiteRecord, Cell, FunctionKind, FunctionRecord,
+        GcTraceKind, Heap, IteratorConsumer, IteratorHelper, IteratorKind, IteratorRecord, Native,
+        Object, ProtoLink, ProxyKind, RootId, StackData, TypedArrayKind, WeakHandle,
     };
     pub use quench_runtime::staged::add_plan::{
         AddSite, Transition, concrete_add_property, concrete_set_function_name,
@@ -159,6 +168,7 @@ pub(crate) mod intl_prelude {
     pub use quench_runtime::vm::wasm_exception::{js_tag_cell, js_tag_type};
     pub use quench_runtime::vm::well_known_symbols::{WellKnownSymbol, WellKnownSymbols};
     pub use quench_runtime::vm::wtf16::JsString;
+    pub use quench_temporal::OptionEnum;
     pub use rustc_hash::{FxHashMap, FxHashSet};
     pub use std::cell::OnceCell;
     pub use std::hash::{Hash, Hasher};

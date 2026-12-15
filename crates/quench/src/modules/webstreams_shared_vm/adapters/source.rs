@@ -30,7 +30,47 @@ pub(super) fn member(c: &mut Context<'_>, member: Member, args: &[RootId]) -> Ou
             let chunk = arg(c, args, 0);
             source_data(c, state, chunk)
         }
-        _ => {
+        Member::ReadableToWeb
+        | Member::ReadableFromWeb
+        | Member::WritableToWeb
+        | Member::WritableFromWeb
+        | Member::DuplexToWeb
+        | Member::DuplexFromWeb
+        | Member::SourceFinished
+        | Member::SinkWrite
+        | Member::SinkAbort
+        | Member::SinkClose
+        | Member::SinkDrain
+        | Member::SinkFinished
+        | Member::SinkBackpressureFulfilled
+        | Member::SinkBackpressureRejected
+        | Member::NodeRead
+        | Member::NodeReadResult
+        | Member::NodeReadFailed
+        | Member::NodeReaderClosed
+        | Member::NodeReaderFailed
+        | Member::NodeWrite
+        | Member::NodeWritev
+        | Member::NodeFinal
+        | Member::NodeWriteReady
+        | Member::NodeWritevReady
+        | Member::NodeWriteDone
+        | Member::NodeWritevDone
+        | Member::NodeWriterClosed
+        | Member::NodeWriterFailed
+        | Member::NodeDestroy
+        | Member::NodeDestroyDone
+        | Member::NodeDestroyLater
+        | Member::NodeThrowLater
+        | Member::Ignore
+        | Member::PumpResult
+        | Member::PumpSyncValue
+        | Member::PumpReady
+        | Member::PumpDrained
+        | Member::PumpClosed
+        | Member::PumpFailed
+        | Member::PumpAborted
+        | Member::PumpAbortFailed => {
             let [state] = captured(c)?;
             let error = arg(c, args, 0);
             source_finished(c, state, error)

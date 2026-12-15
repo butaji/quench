@@ -1,8 +1,11 @@
 //! The errors fs operations report: libuv's `uvException` for a failed system call, and
 //! Node's coded errors for the conditions its library detects.
 
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::js::{put, Context};
-use crate::modules::node_errors_shared_vm::{plain_coded, Plain};
+use crate::modules::node_errors_shared_vm::codes::Code;
+use crate::modules::node_errors_shared_vm::{plain_text_coded, Plain};
 use quench_runtime::{RootId, RootedError};
 
 /// The system call an error names, with the paths it involved.
@@ -116,14 +119,14 @@ pub(crate) enum Coded {
 }
 
 impl Coded {
-    fn describe(self) -> (&'static str, &'static str, &'static str, i32) {
+    fn describe(self) -> (Code, &'static str, &'static str, i32) {
         let (code, prefix) = self.node_code_and_prefix();
         let (uv_code, errno) = self.uv_code_and_errno();
         (code, prefix, uv_code, errno)
     }
 
     /// The Node error code and the message prefix of the kind.
-    fn node_code_and_prefix(self) -> (&'static str, &'static str) {
+    fn node_code_and_prefix(self) -> (Code, &'static str) {
         match self {
             Self::IsDirectory => (crate::modules::codes::FS_EISDIR, "Path is a directory"),
             Self::CopyInvalid => (crate::modules::codes::FS_CP_EINVAL, "Invalid src or dest"),
@@ -191,12 +194,7 @@ pub(crate) fn coded(
 }
 
 /// An `Error` (or a `RangeError`) carrying a Node error code.
-pub(crate) fn plain(
-    c: &mut Context<'_>,
-    code: &'static str,
-    message: &str,
-    range: bool,
-) -> RootedError {
+pub(crate) fn plain(c: &mut Context<'_>, code: Code, message: &str, range: bool) -> RootedError {
     let built = (|| -> Result<RootedError, RootedError> {
         let error = if range {
             c.range_error_rooted(message)?
@@ -215,39 +213,16 @@ pub(crate) fn plain(
     }
 }
 
-/// `ERR_OUT_OF_RANGE`: `The value of "name" is out of range. It must be requirement.`
-pub(crate) fn out_of_range(
-    c: &mut Context<'_>,
-    name: &str,
-    requirement: &str,
-    value: RootId,
-) -> RootedError {
-    let built = (|| -> Result<RootedError, RootedError> {
-        let received = crate::modules::util_shared_vm::range_error_received(c, value)?;
-        let message = format!(
-            "The value of \"{name}\" is out of range. It must be {requirement}. Received {received}"
-        );
-        Ok(plain(
-            c,
-            crate::modules::codes::OUT_OF_RANGE,
-            &message,
-            true,
-        ))
-    })();
-    match built {
-        Ok(error) | Err(error) => error,
-    }
-}
 
 /// `new AbortError(undefined, { cause: signal.reason })`.
 pub(crate) fn aborted(c: &mut Context<'_>, signal: RootId) -> RootedError {
     let built = (|| -> Result<RootedError, RootedError> {
-        let error = plain_coded(c, Plain::Error, "ABORT_ERR", "The operation was aborted")?;
+        let error = plain_text_coded(c, Plain::Error, "ABORT_ERR", "The operation was aborted")?;
         let name = c.string_rooted("AbortError");
         put(c, error, "name", name)?;
         let cause = c.get_named_property_rooted(signal, "reason")?;
         let key = c.string_rooted("cause");
-        c.define_data_property_rooted(error, key, cause, true, false, true)?;
+        define_data(c, error, &[(Key::Rooted(key), cause)], Attrs::HIDDEN)?;
         Ok(c.throw(error))
     })();
     match built {

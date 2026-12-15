@@ -31,7 +31,19 @@ impl std::fmt::Display for SnapshotError {
     }
 }
 
-pub(crate) type SnapshotResult<T> = Result<T, SnapshotError>;
+impl From<&str> for SnapshotError {
+    fn from(text: &str) -> Self {
+        Self(text.to_owned())
+    }
+}
+
+impl From<String> for SnapshotError {
+    fn from(text: String) -> Self {
+        Self(text)
+    }
+}
+
+pub type SnapshotResult<T> = Result<T, SnapshotError>;
 
 /// In this format the transition slots hold branches only. Earlier snapshots
 /// counted unshared children and cannot use the inline child as the sole index.
@@ -42,102 +54,114 @@ const MAX_PREALLOCATED_ITEMS: usize = 1 << 20;
 /// The bytes a snapshot writer reserves before its first write: one mebibyte.
 const WRITER_RESERVED_BYTES: usize = 1 << 20;
 
-/// A snapshot's bytes as they are written.
-#[derive(Default)]
-pub(crate) struct Writer {
+/// A snapshot's bytes as they are written. A writer that holds a heap also writes the roots
+/// that heap holds (`root`).
+pub struct Writer<'h> {
     bytes: Vec<u8>,
+    heap: Option<&'h crate::heap::Heap>,
 }
 
-impl Writer {
-    pub(crate) fn new() -> Self {
+impl<'h> Writer<'h> {
+    /// A writer for a snapshot with no roots.
+    pub fn new() -> Self {
+        Self::start(None)
+    }
+
+    /// A writer for a snapshot whose roots `heap` holds.
+    pub fn with_heap(heap: &'h crate::heap::Heap) -> Self {
+        Self::start(Some(heap))
+    }
+
+    fn start(heap: Option<&'h crate::heap::Heap>) -> Self {
         let mut writer = Self {
             bytes: Vec::with_capacity(WRITER_RESERVED_BYTES),
+            heap,
         };
         writer.bytes.extend_from_slice(MAGIC);
         writer.u64(crate::ResidualProgram::RUNTIME_ABI_FINGERPRINT);
         writer
     }
 
-    pub(crate) fn finish(self) -> Vec<u8> {
+    pub fn finish(self) -> Vec<u8> {
         self.bytes
     }
 
-    pub(crate) fn u8(&mut self, value: u8) {
+    pub fn u8(&mut self, value: u8) {
         self.bytes.push(value);
     }
 
-    pub(crate) fn bool(&mut self, value: bool) {
+    pub fn bool(&mut self, value: bool) {
         self.u8(u8::from(value));
     }
 
-    pub(crate) fn u16(&mut self, value: u16) {
+    pub fn u16(&mut self, value: u16) {
         self.bytes.extend_from_slice(&value.to_le_bytes());
     }
 
-    pub(crate) fn u32(&mut self, value: u32) {
+    pub fn u32(&mut self, value: u32) {
         self.bytes.extend_from_slice(&value.to_le_bytes());
     }
 
-    pub(crate) fn u64(&mut self, value: u64) {
+    pub fn u64(&mut self, value: u64) {
         self.bytes.extend_from_slice(&value.to_le_bytes());
     }
 
-    pub(crate) fn i32(&mut self, value: i32) {
+    pub fn i32(&mut self, value: i32) {
         self.bytes.extend_from_slice(&value.to_le_bytes());
     }
 
-    pub(crate) fn f64(&mut self, value: f64) {
+    pub fn f64(&mut self, value: f64) {
         self.u64(value.to_bits());
     }
 
     /// A length or index, which a snapshot keeps below `u32::MAX`.
-    pub(crate) fn len(&mut self, value: usize) {
+    pub fn len(&mut self, value: usize) {
         self.u32(u32::try_from(value).expect("snapshot lengths fit u32"));
     }
 
     /// A `Value`, as its bits: every heap index it names is restored at the same index.
-    pub(crate) fn value(&mut self, value: crate::value::Value) {
+    pub fn value(&mut self, value: crate::value::Value) {
         self.u64(value.to_bits());
     }
 
-    pub(crate) fn values(&mut self, values: &[crate::value::Value]) {
+    pub fn values(&mut self, values: &[crate::value::Value]) {
         self.len(values.len());
         for value in values {
             self.value(*value);
         }
     }
 
-    pub(crate) fn option_value(&mut self, value: Option<crate::value::Value>) {
+    pub fn option_value(&mut self, value: Option<crate::value::Value>) {
         self.bool(value.is_some());
         if let Some(value) = value {
             self.value(value);
         }
     }
 
-    pub(crate) fn bytes(&mut self, bytes: &[u8]) {
+    pub fn bytes(&mut self, bytes: &[u8]) {
         self.len(bytes.len());
         self.bytes.extend_from_slice(bytes);
     }
 
-    pub(crate) fn str(&mut self, text: &str) {
+    pub fn str(&mut self, text: &str) {
         self.bytes(text.as_bytes());
     }
 
-    pub(crate) fn u16s(&mut self, units: &[u16]) {
+    pub fn u16s(&mut self, units: &[u16]) {
         self.len(units.len());
         for unit in units {
             self.u16(*unit);
         }
     }
 
-    pub(crate) fn u32s(&mut self, values: &[u32]) {
+    pub fn u32s(&mut self, values: &[u32]) {
         self.len(values.len());
         for value in values {
             self.u32(*value);
         }
     }
 
-    pub(crate) fn u64s(&mut self, values: &[u64]) {
+    pub fn u64s(&mut self, values: &[u64]) {
         self.len(values.len());
         for value in values {
             self.u64(*value);
@@ -145,7 +169,7 @@ impl Writer {
     }
 
     /// Fixed-width records, which `Reader::records` reads back as one span.
-    pub(crate) fn records<const WIDTH: usize>(
+    pub fn records<const WIDTH: usize>(
         &mut self,
         records: impl ExactSizeIterator<Item = [u8; WIDTH]>,
     ) {
@@ -156,14 +180,17 @@ impl Writer {
     }
 }
 
-/// A snapshot's bytes as they are read back.
-pub(crate) struct Reader<'a> {
+/// A snapshot's bytes as they are read back. A reader that holds a heap resolves the roots
+/// the snapshot names in it (`root`).
+pub struct Reader<'a> {
     bytes: &'a [u8],
     cursor: usize,
     /// Given each stretch of read bytes once (`Host::kept_bytes_read`).
     release: Option<fn(&[u8])>,
     /// Where the bytes not yet given to `release` start.
     released: usize,
+    /// The restored heap, once the reader has one (`with_heap`).
+    heap: Option<&'a crate::heap::Heap>,
 }
 
 /// The read bytes a reader gathers before it gives them to its `release`: enough pages that
@@ -173,12 +200,13 @@ const RELEASE_STRIDE: usize = 1 << 16;
 impl<'a> Reader<'a> {
     /// A reader past the header, when the header is this build's, giving the bytes it has
     /// read to `release` as it goes.
-    pub(crate) fn new(bytes: &'a [u8], release: Option<fn(&[u8])>) -> SnapshotResult<Self> {
+    pub fn new(bytes: &'a [u8], release: Option<fn(&[u8])>) -> SnapshotResult<Self> {
         let mut reader = Self {
             bytes,
             cursor: 0,
             release,
             released: 0,
+            heap: None,
         };
         if reader.take(MAGIC.len())? != MAGIC {
             return Err(SnapshotError("not a Quench snapshot".into()));
@@ -189,7 +217,21 @@ impl<'a> Reader<'a> {
         Ok(reader)
     }
 
-    pub(crate) fn finish(mut self) -> SnapshotResult<()> {
+    /// The same reader, resolving roots in `heap` from here on.
+    pub fn with_heap<'h>(self, heap: &'h crate::heap::Heap) -> Reader<'h>
+    where
+        'a: 'h,
+    {
+        Reader {
+            bytes: self.bytes,
+            cursor: self.cursor,
+            release: self.release,
+            released: self.released,
+            heap: Some(heap),
+        }
+    }
+
+    pub fn finish(mut self) -> SnapshotResult<()> {
         self.release_through(self.cursor);
         (self.cursor == self.bytes.len())
             .then_some(())
@@ -317,13 +359,14 @@ pub(crate) use snapshot_enum;
 /// A type a snapshot writes and reads whole. Containers and primitives implement it here; a
 /// struct implements it with `snap_struct!`, which destructures every field, so a field added
 /// later does not compile until it is given a place in the snapshot.
-pub(crate) trait Snap: Sized {
+pub trait Snap: Sized {
     fn snap(&self, writer: &mut Writer) -> SnapshotResult<()>;
     fn unsnap(reader: &mut Reader<'_>) -> SnapshotResult<Self>;
 }
 
 /// `Snap` for a struct, field by field; every field must be listed.
 /// A contiguous boolean prefix can be read as one validated batch.
+#[macro_export]
 macro_rules! snap_struct {
     ($ty:ty { $([$($flag:ident),+];)? $($field:ident),* $(,)? }) => {
         impl $crate::snapshot::Snap for $ty {
@@ -369,7 +412,6 @@ pub(crate) use arena_sections::ArenaSection;
 
 #[path = "snapshot/host.rs"]
 mod host;
-pub use host::{SnapshotReader, SnapshotWriter};
 
 #[cfg(test)]
 mod tests;

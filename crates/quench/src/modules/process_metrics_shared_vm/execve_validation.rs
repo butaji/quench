@@ -3,7 +3,7 @@
 use super::*;
 use crate::modules::js::node_state;
 use crate::modules::{
-    node_errors_shared_vm, perf_hooks, process_execve_shared_vm, process_warning_shared_vm,
+    node_errors_shared_vm, process_execve_shared_vm, process_warning_shared_vm,
     util_shared_vm,
 };
 
@@ -92,7 +92,7 @@ fn environment_pairs(c: &mut Context<'_>, environment: RootId) -> Result<Vec<Roo
     {
         return Ok(Vec::new());
     }
-    perf_hooks::validate_object(c, environment, "env")?;
+    crate::modules::util_shared_vm::validate_object(c, environment, "env")?;
     let mut pairs = Vec::new();
     for key in c.enumerable_own_keys_rooted(environment, false, true)? {
         let value = c.get_property_rooted(environment, key)?;

@@ -1,11 +1,14 @@
 //! Building the `URL` and `URLSearchParams` classes and their prototypes once, at startup.
 use super::*;
-use crate::host::shared_vm::{marked_operation, MarkedOperation};
-use quench_runtime::HostFunctionId;
+use crate::host::shared_vm::{MarkedOperation, marked_operation};
+use crate::modules::event_target_shared_vm::{
+    Accessor, AccessorName, Attrs, DataValue, FunctionName, Key, Member, Method, MethodData,
+    WellKnown, install_members,
+};
 
 /// The `URLSearchParams.prototype` methods, in Node's order, with the arguments each
 /// requires (`ERR_MISSING_ARGS`) and its length.
-const PARAMS_METHODS: &[(&str, MarkedOperation, usize)] = &[
+const PARAMS_METHODS: &[(&str, MarkedOperation, u8)] = &[
     ("append", marked_operation!("urlParamsAppend"), 2),
     ("delete", marked_operation!("urlParamsDelete"), 1),
     ("get", marked_operation!("urlParamsGet"), 1),
@@ -20,7 +23,51 @@ const PARAMS_METHODS: &[(&str, MarkedOperation, usize)] = &[
     ("toString", marked_operation!("urlParamsToString"), 0),
 ];
 
-use crate::modules::js::define_to_string_tag as tag;
+/// `URL.parse` and `URL.canParse`.
+const URL_STATICS: [Member; 2] = [
+    Member::Method(
+        Method::named(
+            "parse",
+            marked_operation!("urlParseStatic"),
+            MethodData::Plain,
+        )
+        .with_length(1),
+    ),
+    Member::Method(
+        Method::named(
+            "canParse",
+            marked_operation!("urlCanParse"),
+            MethodData::Plain,
+        )
+        .with_length(1),
+    ),
+];
+
+/// `URLSearchParams.prototype.size`, a getter alone named `get size`.
+const PARAMS_SIZE: [Member; 1] = [Member::Accessor(Accessor {
+    key: Key::Name("size"),
+    getter: marked_operation!("urlParamsSize"),
+    setter: None,
+    getter_data: MethodData::Plain,
+    setter_data: MethodData::Plain,
+    naming: AccessorName::Exact("get size"),
+})];
+
+/// A constructor's `length`, configurable only.
+fn constructor_length(
+    c: &mut Context<'_>,
+    constructor: RootId,
+    length: f64,
+) -> Result<(), RootedError> {
+    let member = Member::Data(Key::Name("length"), DataValue::Number(length));
+    install_members(c, constructor, &[member], Attrs::CONFIGURABLE, &[])
+}
+
+/// The `Symbol.toStringTag` of a class prototype.
+fn tag(c: &mut Context<'_>, prototype: RootId, text: &'static str) -> Result<(), RootedError> {
+    let member = Member::Data(Key::Symbol(WellKnown::ToStringTag), DataValue::Text(text));
+    install_members(c, prototype, &[member], Attrs::CONFIGURABLE, &[])
+}
 
 /// The classes, made once: `(URL, URLSearchParams)`.
 pub(crate) fn classes(c: &mut Context<'_>) -> Result<(RootId, RootId), RootedError> {
@@ -30,64 +77,19 @@ pub(crate) fn classes(c: &mut Context<'_>) -> Result<(RootId, RootId), RootedErr
     c.with_startup_intrinsics(build_classes)
 }
 
-fn accessor(
-    c: &mut Context<'_>,
-    target: RootId,
-    name: &str,
-    getter: RootId,
-    setter: Option<RootId>,
-) -> Result<(), RootedError> {
-    let descriptor = c.null_object_rooted()?;
-    c.assign_named_property_rooted(descriptor, "get", getter)?;
-    if let Some(setter) = setter {
-        c.assign_named_property_rooted(descriptor, "set", setter)?;
-    }
-    let yes = c.boolean(true);
-    c.assign_named_property_rooted(descriptor, "enumerable", yes)?;
-    c.assign_named_property_rooted(descriptor, "configurable", yes)?;
-    let key = c.string_rooted(name);
-    c.define_property_descriptor_rooted(target, key, descriptor)?;
-    Ok(())
-}
-
-fn method(
-    c: &mut Context<'_>,
-    target: RootId,
-    key: RootId,
-    name: &str,
-    operation_name: HostFunctionId,
-    length: usize,
-    enumerable: bool,
-) -> Result<RootId, RootedError> {
-    let function = c.host_function_named(operation_name, name)?;
-    let length_key = c.string_rooted("length");
-    let length = c.number(length as f64);
-    c.define_data_property_rooted(function, length_key, length, false, false, true)?;
-    c.define_data_property_rooted(target, key, function, true, enumerable, true)?;
-    Ok(function)
-}
-
-fn named_method(
-    c: &mut Context<'_>,
-    target: RootId,
-    name: &str,
-    operation_name: HostFunctionId,
-    length: usize,
-) -> Result<RootId, RootedError> {
-    let key = c.string_rooted(name);
-    method(c, target, key, name, operation_name, length, true)
-}
-
+/// `[util.inspect.custom]`, named `[nodejs.util.inspect.custom]`, on a prototype.
 fn custom_inspect(
     c: &mut Context<'_>,
     target: RootId,
-    operation_name: HostFunctionId,
+    operation: MarkedOperation,
 ) -> Result<(), RootedError> {
     let primordials = crate::modules::util_shared_vm::primordials(c)?;
     let key = get(c, primordials, "custom")?;
-    let function = c.host_function_named(operation_name, "[nodejs.util.inspect.custom]")?;
-    c.define_data_property_rooted(target, key, function, true, false, true)?;
-    Ok(())
+    let member = Member::Method(
+        Method::keyed(Key::Rooted(key), operation, MethodData::Plain)
+            .with_function_name(FunctionName::Exact("[nodejs.util.inspect.custom]")),
+    );
+    install_members(c, target, &[member], Attrs::HIDDEN, &[])
 }
 
 fn build_classes(c: &mut Context<'_>) -> Result<(RootId, RootId), RootedError> {
@@ -101,9 +103,7 @@ fn build_classes(c: &mut Context<'_>) -> Result<(RootId, RootId), RootedError> {
 fn build_url_class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let url =
         c.host_constructor_named(crate::host::shared_vm::operation!("urlConstruct"), "URL")?;
-    let key = c.string_rooted("length");
-    let one = c.number(1.0);
-    c.define_data_property_rooted(url, key, one, false, false, true)?;
+    constructor_length(c, url, 1.0)?;
     let prototype = get(c, url, "prototype")?;
     install_url_prototype(c, prototype)?;
     install_url_functions(c, url)?;
@@ -111,64 +111,46 @@ fn build_url_class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
 }
 
 fn install_url_prototype(c: &mut Context<'_>, prototype: RootId) -> Result<(), RootedError> {
-    named_method(
-        c,
-        prototype,
-        "toString",
-        crate::host::shared_vm::operation!("urlToString"),
-        0,
-    )?;
+    let to_string = Member::Method(
+        Method::named(
+            "toString",
+            marked_operation!("urlToString"),
+            MethodData::Plain,
+        )
+        .with_length(0),
+    );
+    install_members(c, prototype, &[to_string], Attrs::ENUMERABLE, &[])?;
     install_component_accessors(c, prototype)?;
-    named_method(
-        c,
-        prototype,
-        "toJSON",
-        crate::host::shared_vm::operation!("urlToString"),
-        0,
-    )?;
+    let to_json = Member::Method(
+        Method::named(
+            "toJSON",
+            marked_operation!("urlToString"),
+            MethodData::Plain,
+        )
+        .with_length(0),
+    );
+    install_members(c, prototype, &[to_json], Attrs::ENUMERABLE, &[])?;
     tag(c, prototype, "URL")?;
-    custom_inspect(
-        c,
-        prototype,
-        crate::host::shared_vm::operation!("urlInspect"),
-    )
+    custom_inspect(c, prototype, marked_operation!("urlInspect"))
 }
 
+/// The URL component accessors, in `COMPONENTS` order: each getter reads its component by
+/// index, and a setter is installed only for the settable ones.
 fn install_component_accessors(c: &mut Context<'_>, prototype: RootId) -> Result<(), RootedError> {
-    for (index, &(name, _, settable)) in COMPONENTS.iter().enumerate() {
-        let data = c.number(index as f64);
-        let getter = c.host_function_named_with_data(
-            crate::host::shared_vm::operation!("urlGet"),
-            &format!("get {name}"),
-            data,
-        )?;
-        let setter = if settable {
-            Some(c.host_function_named_with_data(
-                crate::host::shared_vm::operation!("urlSet"),
-                &format!("set {name}"),
-                data,
-            )?)
-        } else {
-            None
-        };
-        accessor(c, prototype, name, getter, setter)?;
-    }
-    Ok(())
+    let members: Vec<Member> = COMPONENTS
+        .iter()
+        .enumerate()
+        .map(|(index, &(name, _, settable))| {
+            let setter = settable.then_some(marked_operation!("urlSet"));
+            Member::accessor(name, marked_operation!("urlGet"), setter, index as f64)
+        })
+        .collect();
+    install_members(c, prototype, &members, Attrs::ENUMERABLE, &[])
 }
 
 /// `URL.parse`, `URL.canParse`, then the object-URL statics `Blob` adds to `URL`.
 fn install_url_functions(c: &mut Context<'_>, url: RootId) -> Result<(), RootedError> {
-    for (name, operation_name) in [
-        ("parse", marked_operation!("urlParseStatic")),
-        ("canParse", marked_operation!("urlCanParse")),
-    ] {
-        let function = c.host_function_named(operation_name.id(), name)?;
-        let key = c.string_rooted("length");
-        let one = c.number(1.0);
-        c.define_data_property_rooted(function, key, one, false, false, true)?;
-        let key = c.string_rooted(name);
-        c.define_data_property_rooted(url, key, function, true, true, true)?;
-    }
+    install_members(c, url, &URL_STATICS, Attrs::ENUMERABLE, &[])?;
     crate::modules::blob_shared_vm::install_url_statics(c, url)
 }
 
@@ -177,42 +159,35 @@ fn build_params_class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         crate::host::shared_vm::operation!("urlParamsConstruct"),
         "URLSearchParams",
     )?;
-    let key = c.string_rooted("length");
-    let zero = c.number(0.0);
-    c.define_data_property_rooted(params, key, zero, false, false, true)?;
+    constructor_length(c, params, 0.0)?;
     let params_prototype = get(c, params, "prototype")?;
-    let size = c.host_function_named(
-        crate::host::shared_vm::operation!("urlParamsSize"),
-        "get size",
-    )?;
-    accessor(c, params_prototype, "size", size, None)?;
+    install_members(c, params_prototype, &PARAMS_SIZE, Attrs::ENUMERABLE, &[])?;
     install_params_methods(c, params_prototype)?;
     tag(c, params_prototype, "URLSearchParams")?;
-    custom_inspect(
-        c,
-        params_prototype,
-        crate::host::shared_vm::operation!("urlParamsInspect"),
-    )?;
+    custom_inspect(c, params_prototype, marked_operation!("urlParamsInspect"))?;
     build_iterator_prototype(c)?;
     Ok(params)
 }
 
 /// The `URLSearchParams.prototype` methods, and `[Symbol.iterator]` as its `entries`.
 fn install_params_methods(c: &mut Context<'_>, prototype: RootId) -> Result<(), RootedError> {
-    let mut entries = None;
-    for &(name, operation_name, length) in PARAMS_METHODS {
-        let function = named_method(c, prototype, name, operation_name.id(), length)?;
-        if name == "entries" {
-            entries = Some(function);
-        }
-    }
-    let global = c.global_root()?;
-    let symbol = get(c, global, "Symbol")?;
-    let iterator = get(c, symbol, "iterator")?;
+    let mut members: Vec<Member> = PARAMS_METHODS
+        .iter()
+        .map(|&(name, operation, length)| {
+            Member::Method(Method::named(name, operation, MethodData::Plain).with_length(length))
+        })
+        .collect();
+    let entries = PARAMS_METHODS
+        .iter()
+        .position(|&(name, _, _)| name == "entries");
     if let Some(entries) = entries {
-        c.define_data_property_rooted(prototype, iterator, entries, true, false, true)?;
+        members.push(Member::Alias(
+            Key::Symbol(WellKnown::Iterator),
+            entries,
+            Attrs::HIDDEN,
+        ));
     }
-    Ok(())
+    install_members(c, prototype, &members, Attrs::ENUMERABLE, &[])
 }
 
 /// `%URLSearchParamsIteratorPrototype%`: inherits from the array iterator prototype.
@@ -224,18 +199,20 @@ fn build_iterator_prototype(c: &mut Context<'_>) -> Result<(), RootedError> {
     let array_iterator_prototype = c.prototype_rooted(array_iterator)?;
     let base = c.prototype_rooted(array_iterator_prototype)?;
     c.set_prototype_rooted(iterator_prototype, base)?;
-    named_method(
-        c,
-        iterator_prototype,
-        "next",
-        crate::host::shared_vm::operation!("urlParamsIteratorNext"),
-        0,
-    )?;
+    let next = Member::Method(
+        Method::named(
+            "next",
+            marked_operation!("urlParamsIteratorNext"),
+            MethodData::Plain,
+        )
+        .with_length(0),
+    );
+    install_members(c, iterator_prototype, &[next], Attrs::ENUMERABLE, &[])?;
     tag(c, iterator_prototype, "URLSearchParams Iterator")?;
     custom_inspect(
         c,
         iterator_prototype,
-        crate::host::shared_vm::operation!("urlParamsIteratorInspect"),
+        marked_operation!("urlParamsIteratorInspect"),
     )?;
     cache(c, ITERATOR_PROTOTYPE, iterator_prototype)?;
     Ok(())

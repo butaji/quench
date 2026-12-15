@@ -35,7 +35,7 @@ impl Vm {
     ) -> Result<(), JsError> {
         let Some(Cell::TypedArray { buffer, .. }) = self.heap.get(target) else {
             return Err(
-                self.type_error(p, "typed array constructor returned invalid result".into())
+                self.expected_error(p, Expected::TypedArrayConstructorReturnedInvalidResult)
             );
         };
         let immutable = matches!(
@@ -52,7 +52,7 @@ impl Vm {
                 .typed_array_length(target)
                 .is_none_or(|length| length < minimum_length)
         {
-            return Err(self.type_error(p, "typed array constructor result is not writable".into()));
+            return Err(self.expected_error(p, Expected::TypedArrayConstructorResultIsNotWritable));
         }
         Ok(())
     }
@@ -354,7 +354,7 @@ impl Vm {
         let object = self.heap.root_value(source).unwrap();
         if let Some(Cell::TypedArray { buffer, .. }) = self.heap.get(object) {
             if self.typed_array_out_of_bounds(object) || self.array_buffer_detached(*buffer) {
-                return Err(self.type_error(p, "typed array source is not valid".into()));
+                return Err(self.expected_error(p, Expected::TypedArraySourceIsNotValid));
             }
             let length = self.typed_array_length(object).unwrap_or_default();
             return Ok(TypedArrayInitialization::TypedArray(length));
@@ -410,7 +410,7 @@ impl Vm {
             return Ok(None);
         }
         if !self.is_function(method) {
-            return Err(self.type_error(p, "iterator method is not callable".into()));
+            return Err(self.expected_error(p, Expected::IteratorMethodIsNotCallable));
         }
         let object = self.heap.root_value(source).unwrap();
         let values = self.rooted_iterator_list(p, object, method)?;

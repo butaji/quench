@@ -48,7 +48,7 @@ impl Vm {
         }
         if let Some(success) = self.set_through_typed_array_prototype(p, object, atom, value)? {
             if !success && strict {
-                return Err(self.type_error(p, "cannot write typed array index".into()));
+                return Err(self.expected_error(p, Expected::CannotWriteTypedArrayIndex));
             }
             return Ok(());
         }
@@ -169,7 +169,7 @@ impl Vm {
         if p.function(function as usize)
             .declares_global_immutable(atom)
         {
-            return Err(self.type_error(p, "Assignment to constant variable.".into()));
+            return Err(self.expected_error(p, Expected::AssignmentToConstantVariable));
         }
         if mirrors_global_var
             && !self.set_property_with_receiver(
@@ -181,7 +181,7 @@ impl Vm {
             )?
         {
             return if strict {
-                Err(self.type_error(p, "cannot assign to read-only global binding".into()))
+                Err(self.expected_error(p, Expected::CannotAssignToReadOnlyGlobalBinding))
             } else {
                 Ok(true)
             };

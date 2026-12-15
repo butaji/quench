@@ -19,6 +19,7 @@ mod import_resolution;
 mod installation;
 mod module_compile;
 mod native_calls;
+pub(super) use native_calls::ConstructorNative;
 mod value_conversion;
 
 /// The WebAssembly JS API's entries the VM's native dispatch reaches, installed by the binary
@@ -27,7 +28,7 @@ mod value_conversion;
 struct WasmJsRoutes {
     install: fn(&mut Vm, &ResidualProgram) -> Result<(), JsError>,
     call: fn(&mut Vm, &ResidualProgram, Native, Value, &[Value]) -> Result<Value, JsError>,
-    construct: fn(&mut Vm, &ResidualProgram, Native, &[Value]) -> Result<Value, JsError>,
+    construct: fn(&mut Vm, &ResidualProgram, ConstructorNative, &[Value]) -> Result<Value, JsError>,
 }
 
 static WASM_JS_ROUTES: std::sync::OnceLock<WasmJsRoutes> = std::sync::OnceLock::new();
@@ -37,7 +38,7 @@ pub fn enable_wasm_js() {
     WASM_JS_ROUTES.get_or_init(|| WasmJsRoutes {
         install: |vm, p| vm.install_webassembly(p),
         call: |vm, p, native, this, args| vm.call_wasm_js_native(p, native, this, args),
-        construct: |vm, p, native, args| vm.construct_wasm_js_native(p, native, args),
+        construct: |vm, p, constructor, args| vm.construct_wasm_js_native(p, constructor, args),
     });
 }
 
@@ -71,10 +72,10 @@ impl Vm {
     pub(super) fn construct_wasm_js_routed(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
+        constructor: ConstructorNative,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        (self.wasm_js_routes(p)?.construct)(self, p, native, args)
+        (self.wasm_js_routes(p)?.construct)(self, p, constructor, args)
     }
 }
 
@@ -279,18 +280,6 @@ pub(super) fn is_wasm_js_native(native: Native) -> bool {
             | Native::WasmGlobalValueOf
             | Native::WasmTag
             | Native::WasmExportedFunction
-    )
-}
-
-pub(super) fn is_wasm_js_constructor(native: Native) -> bool {
-    matches!(
-        native,
-        Native::WasmModule
-            | Native::WasmInstance
-            | Native::WasmMemory
-            | Native::WasmTable
-            | Native::WasmGlobal
-            | Native::WasmTag
     )
 }
 

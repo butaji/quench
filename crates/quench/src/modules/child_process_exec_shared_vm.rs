@@ -1,4 +1,8 @@
 //! execFile output collection and its single terminal callback transition.
+use crate::host::shared_vm::marked_operation;
+use crate::modules::event_target_shared_vm::{
+    Attrs, FunctionName, Key, Member, Method, MethodData, install_members,
+};
 use crate::modules::js::{THIRD_ARGUMENT, call_method};
 
 use crate::modules::node_errors_shared_vm::{Plain, plain_coded, throw_plain_coded};
@@ -36,12 +40,16 @@ pub(crate) fn install_promisified(
         let data = context.array_rooted(&[original, promise, with_resolvers])?;
         let name = get(context, original, "name")?;
         let name = context.to_string(name)?;
-        let function = context.host_function_named_with_data(
-            crate::host::shared_vm::operation!("childProcessPromiseExec"),
-            &name,
-            data,
-        )?;
-        context.define_data_property_rooted(original, custom, function, false, false, false)?;
+        let name = context.string_rooted(&name);
+        let promisified = Member::Method(
+            Method::keyed(
+                Key::Rooted(custom),
+                marked_operation!("childProcessPromiseExec"),
+                MethodData::Capture(0),
+            )
+            .with_function_name(FunctionName::Runtime(1)),
+        );
+        install_members(context, original, &[promisified], Attrs::of(&[]), &[data, name])?;
     }
     Ok(())
 }

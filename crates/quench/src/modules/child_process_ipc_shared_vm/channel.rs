@@ -1,6 +1,7 @@
 //! One IPC channel: its transport and phase, the writes queued on it, the input it has
 //! received, and its reference state.
 use super::*;
+use crate::modules::handle_state::RefState;
 
 const SEND_QUEUE_HIGH_WATER_MARK: usize = 128 * 1024;
 
@@ -40,7 +41,7 @@ pub(super) struct PendingWrite {
 /// Parent channels start referenced. Child channels instead derive their
 /// implicit references from process message/disconnect listeners.
 pub(super) enum CountedReferences {
-    Parent { count: f64, referenced: bool },
+    Parent { count: f64, referenced: RefState },
     Process { count: f64 },
 }
 
@@ -51,9 +52,9 @@ impl CountedReferences {
             Self::Parent { count, referenced } => {
                 *count += delta;
                 if add && *count == 1.0 {
-                    *referenced = true;
+                    *referenced = RefState::Referenced;
                 } else if !add && *count == 0.0 {
-                    *referenced = false;
+                    *referenced = RefState::Unreferenced;
                 }
             }
             Self::Process { count } => *count += delta,
@@ -62,7 +63,7 @@ impl CountedReferences {
 
     pub(super) fn referenced(&self) -> bool {
         match self {
-            Self::Parent { referenced, .. } => *referenced,
+            Self::Parent { referenced, .. } => referenced.has_ref(),
             Self::Process { count } => *count > 0.0,
         }
     }
@@ -119,7 +120,7 @@ impl IpcChannel {
             reference: None,
             counted_references: CountedReferences::Parent {
                 count: 0.0,
-                referenced: true,
+                referenced: RefState::Referenced,
             },
         }
     }

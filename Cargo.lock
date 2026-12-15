@@ -2442,6 +2442,9 @@ dependencies = [
 [[package]]
 name = "quench-stack"
 version = "0.1.0"
+dependencies = [
+ "serde",
+]
 
 [[package]]
 name = "quench-stencils"
@@ -2468,6 +2471,7 @@ dependencies = [
  "oxc_syntax",
  "quench-layers",
  "quench-runtime",
+ "quench-stack",
  "serde_json",
  "tempfile",
  "wait-timeout",

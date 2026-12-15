@@ -1,8 +1,9 @@
 //! Native TCP binding over Transport's actual socket ownership.
 #[cfg(unix)]
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use super::child_process_ipc_shared_vm::destroy_transferred_public_socket;
 use super::net_shared_vm as net;
-use crate::modules::js::{Context, THIRD_ARGUMENT, define, get, node_state};
+use crate::modules::js::{Context, THIRD_ARGUMENT, get, node_state};
 use quench_runtime::{RootId, RootedError};
 
 #[path = "tcp_binding/natives.rs"]
@@ -49,7 +50,13 @@ fn build_binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     })?;
     let (tp, lp, hp) = native_prototypes(c, tcp)?;
     define_native_surface(c, tp, lp, hp)?;
-    define(c, b, "TCP", tcp)?;
+    install_members(
+        c,
+        b,
+        &[Member::Data(Key::Name("TCP"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[tcp],
+    )?;
     let connect = c.host_constructor_named(
         crate::host::shared_vm::operation!("nativeStreamConnectWrap"),
         "TCPConnectWrap",
@@ -57,7 +64,13 @@ fn build_binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let connect_prototype = get(c, connect, "prototype")?;
     let async_prototype = super::native_async_wrap::prototype(c)?;
     c.set_prototype_rooted(connect_prototype, async_prototype)?;
-    define(c, b, "TCPConnectWrap", connect)?;
+    install_members(
+        c,
+        b,
+        &[Member::Data(Key::Name("TCPConnectWrap"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[connect],
+    )?;
     let constants = c.object_rooted()?;
     for (n, v) in [
         ("SOCKET", SOCKET),
@@ -66,9 +79,22 @@ fn build_binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         ("UV_TCP_REUSEPORT", UV_TCP_REUSEPORT),
     ] {
         let v = c.number(v as f64);
-        define(c, constants, n, v)?;
+        let install_key = c.string_rooted(n);
+        install_members(
+            c,
+            constants,
+            &[Member::Data(Key::Rooted(install_key), DataValue::Capture(0))],
+            Attrs::ENUMERABLE,
+            &[v],
+        )?;
     }
-    define(c, b, "constants", constants)?;
+    install_members(
+        c,
+        b,
+        &[Member::Data(Key::Name("constants"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[constants],
+    )?;
     Ok(b)
 }
 
@@ -108,9 +134,21 @@ pub(crate) fn construct(
         .map_err(|e| RootedError::host(e.to_string()))?;
     super::net_reference_shared_vm::register_identity(c, receiver, endpoint)?;
     let reading = c.boolean(false);
-    define(c, receiver, "reading", reading)?;
+    install_members(
+        c,
+        receiver,
+        &[Member::Data(Key::Name("reading"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[reading],
+    )?;
     let null = c.null();
-    define(c, receiver, "onconnection", null)?;
+    install_members(
+        c,
+        receiver,
+        &[Member::Data(Key::Name("onconnection"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[null],
+    )?;
     let owner = super::net_reference_shared_vm::owner_symbol(c)?;
     c.set_property_rooted(receiver, owner, null, receiver)?;
     super::native_async_wrap::initialize_tcp(
@@ -188,11 +226,29 @@ pub(crate) fn name(
         Ok(a) => {
             let out = args.first().copied().unwrap_or_else(|| c.undefined());
             let v = c.string_rooted(&a.ip().to_string());
-            define(c, out, "address", v)?;
+            install_members(
+                c,
+                out,
+                &[Member::Data(Key::Name("address"), DataValue::Capture(0))],
+                Attrs::ENUMERABLE,
+                &[v],
+            )?;
             let v = c.string_rooted(if a.is_ipv4() { "IPv4" } else { "IPv6" });
-            define(c, out, "family", v)?;
+            install_members(
+                c,
+                out,
+                &[Member::Data(Key::Name("family"), DataValue::Capture(0))],
+                Attrs::ENUMERABLE,
+                &[v],
+            )?;
             let v = c.number(a.port() as f64);
-            define(c, out, "port", v)?;
+            install_members(
+                c,
+                out,
+                &[Member::Data(Key::Name("port"), DataValue::Capture(0))],
+                Attrs::ENUMERABLE,
+                &[v],
+            )?;
             Ok(c.number(0.0))
         }
         Err(e) => Ok(status(c, Err(e))),

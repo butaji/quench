@@ -1,6 +1,7 @@
 //! `URLSearchParams` state and methods: the name/value list, its parsing and serialization,
 //! and the list-editing methods (`append`, `set`, `sort`, ...).
 use super::*;
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use quench_runtime::RootedIterator;
 
 /// `application/x-www-form-urlencoded` parsing.
@@ -76,7 +77,8 @@ fn push_values(c: &mut Context<'_>, list: RootId, values: &[RootId]) -> Result<(
     let start = c.to_number(length)? as usize;
     for (offset, value) in values.iter().enumerate() {
         let key = c.number((start + offset) as f64);
-        c.define_data_property_rooted(list, key, *value, true, true, true)?;
+        let element = Member::Data(Key::Rooted(key), DataValue::Capture(0));
+        install_members(c, list, &[element], Attrs::ENUMERABLE, &[*value])?;
     }
     Ok(())
 }
@@ -139,7 +141,7 @@ pub(crate) fn construct_params(
     this: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    crate::modules::js::require_new(c, "URLSearchParams")?;
+    crate::modules::util_shared_vm::require_new(c, "URLSearchParams", None)?;
     let init = arg(c, args, 0);
     let pairs = match type_of(c, init) {
         ValueType::Undefined | ValueType::Null => Pairs::new(),

@@ -1,7 +1,11 @@
 //! WHATWG TextEncoder over the runtime's UTF-16 strings and byte views.
 
+use crate::modules::event_target_shared_vm::{
+    Accessor, AccessorName, Attrs, DataValue, Key, Member, Method, MethodData, WellKnown,
+    install_members,
+};
 use crate::modules::js::Context;
-use quench_runtime::{BuiltinBrand, DescriptorFields, RootId, RootedError, ValueType};
+use quench_runtime::{BuiltinBrand, RootId, RootedError, ValueType};
 
 /// The constructor and its methods carry the same unforgeable instance key.
 pub(crate) fn constructor(c: &mut Context<'_>) -> Result<RootId, RootedError> {
@@ -14,81 +18,54 @@ pub(crate) fn constructor(c: &mut Context<'_>) -> Result<RootId, RootedError> {
                 brand,
             )?;
             let prototype = c.get_named_property_rooted(constructor, "prototype")?;
-            c.define_named_data_property_rooted(
+            install_members(
+                c,
                 constructor,
-                "prototype",
-                prototype,
-                false,
-                false,
-                false,
+                &[Member::Data(Key::Name("prototype"), DataValue::Capture(0))],
+                Attrs::of(&[]),
+                &[prototype],
             )?;
-            install_members(c, prototype, brand)?;
-            install_symbols(c, prototype, brand)?;
+            install_members(c, prototype, &ENCODING_MEMBERS, Attrs::ENUMERABLE, &[brand])?;
+            install_members(c, prototype, &INSPECT_MEMBERS, Attrs::HIDDEN, &[brand])?;
+            install_members(c, prototype, &TAG_MEMBERS, Attrs::CONFIGURABLE, &[])?;
             Ok(constructor)
         })
     })
 }
 
-/// The `encoding` getter and the encode methods.
-fn install_members(
-    c: &mut Context<'_>,
-    prototype: RootId,
-    brand: RootId,
-) -> Result<(), RootedError> {
-    let getter = c.host_function_named_with_data(
-        crate::host::shared_vm::operation!("textEncoderEncoding"),
-        "get encoding",
-        brand,
-    )?;
-    let key = c.string_rooted("encoding");
-    c.define_property_fields_rooted(
-        prototype,
-        key,
-        DescriptorFields {
-            get: Some(getter),
-            enumerable: Some(true),
-            configurable: Some(true),
-            ..Default::default()
-        },
-    )?;
-    for (name, callback) in [
-        (
-            "encode",
-            crate::host::shared_vm::operation!("textEncoderEncode"),
-        ),
-        (
-            "encodeInto",
-            crate::host::shared_vm::operation!("textEncoderEncodeInto"),
-        ),
-    ] {
-        let function = c.host_function_named_with_data(callback, name, brand)?;
-        c.define_named_data_property_rooted(prototype, name, function, true, true, true)?;
-    }
-    Ok(())
-}
+/// The `encoding` getter and the encode methods, which carry the instance brand.
+const ENCODING_MEMBERS: [Member; 3] = [
+    Member::Accessor(Accessor {
+        key: Key::Name("encoding"),
+        getter: crate::host::shared_vm::marked_operation!("textEncoderEncoding"),
+        setter: None,
+        data: MethodData::Capture(0),
+        naming: AccessorName::Keyed,
+    }),
+    Member::Method(Method::named(
+        "encode",
+        crate::host::shared_vm::marked_operation!("textEncoderEncode"),
+        MethodData::Capture(0),
+    )),
+    Member::Method(Method::named(
+        "encodeInto",
+        crate::host::shared_vm::marked_operation!("textEncoderEncodeInto"),
+        MethodData::Capture(0),
+    )),
+];
 
-/// The custom inspection and `Symbol.toStringTag`.
-fn install_symbols(
-    c: &mut Context<'_>,
-    prototype: RootId,
-    brand: RootId,
-) -> Result<(), RootedError> {
-    let global = c.global_root()?;
-    let symbol = c.get_named_property_rooted(global, "Symbol")?;
-    let tag = c.get_named_property_rooted(symbol, "toStringTag")?;
-    let tag_name = c.string_rooted("TextEncoder");
-    let symbol_for = c.get_named_property_rooted(symbol, "for")?;
-    let name = c.string_rooted(super::keys::INSPECT_CUSTOM);
-    let inspect_key = c.call_rooted(symbol_for, symbol, &[name])?;
-    let inspect = c.host_function_named_with_data(
-        crate::host::shared_vm::operation!("textEncoderInspect"),
-        "[nodejs.util.inspect.custom]",
-        brand,
-    )?;
-    c.define_data_property_rooted(prototype, inspect_key, inspect, true, false, true)?;
-    c.define_data_property_rooted(prototype, tag, tag_name, false, false, true)?;
-    Ok(())
-}
+/// The custom inspection, under Node's registry symbol.
+const INSPECT_MEMBERS: [Member; 1] = [Member::Method(Method::keyed(
+    Key::Symbol(WellKnown::InspectCustom),
+    crate::host::shared_vm::marked_operation!("textEncoderInspect"),
+    MethodData::Capture(0),
+))];
+
+/// `Symbol.toStringTag`, configurable only.
+const TAG_MEMBERS: [Member; 1] = [Member::Data(
+    Key::Symbol(WellKnown::ToStringTag),
+    DataValue::Text("TextEncoder"),
+)];
 
 pub(crate) fn initialize(
     c: &mut Context<'_>,
@@ -97,7 +74,13 @@ pub(crate) fn initialize(
 ) -> Result<RootId, RootedError> {
     let constructor = constructor(c)?;
     let global = c.global_root()?;
-    c.define_named_data_property_rooted(global, "TextEncoder", constructor, true, false, true)?;
+    install_members(
+        c,
+        global,
+        &[Member::Data(Key::Name("TextEncoder"), DataValue::Capture(0))],
+        Attrs::HIDDEN,
+        &[constructor],
+    )?;
     Ok(c.undefined())
 }
 
@@ -106,10 +89,16 @@ pub(crate) fn construct(
     this: RootId,
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
-    crate::modules::js::require_new(c, "TextEncoder")?;
+    crate::modules::util_shared_vm::require_new(c, "TextEncoder", None)?;
     let brand = c.host_function_data()?;
     let yes = c.boolean(true);
-    c.define_data_property_rooted(this, brand, yes, false, false, false)?;
+    install_members(
+        c,
+        this,
+        &[Member::Data(Key::Rooted(brand), DataValue::Capture(0))],
+        Attrs::of(&[]),
+        &[yes],
+    )?;
     Ok(this)
 }
 

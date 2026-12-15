@@ -59,9 +59,9 @@ pub(super) fn other_mode(
 pub(super) fn write_budget_file(
     path: &std::path::Path,
     before: &str,
-    rows: &BTreeMap<String, Row>,
+    ledger: &Ledger<Row>,
 ) -> Result<(), String> {
-    let after = render(&header(before), rows);
+    let after = ledger.render();
     if after != before {
         fs::write(path, &after).map_err(|error| format!("{}: {error}", path.display()))?;
     }

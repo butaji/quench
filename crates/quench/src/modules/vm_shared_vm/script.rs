@@ -2,12 +2,13 @@
 //! the `runInThisContext`, `runInContext` and `runInNewContext` methods.
 use super::args::{
     is_undefined, kind, option, option_or, options_object, validate_buffer_source,
-    validate_import_callback, validate_int32,
+    validate_import_callback,
 };
 use super::context::new_context;
 use crate::modules::contextify_shared_vm as contextify;
+use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
 use crate::modules::js::{arg, get, methods, Context};
-use crate::modules::util_shared_vm::{validate_boolean, validate_string};
+use crate::modules::util_shared_vm::{validate_boolean, validate_int32, validate_string};
 use quench_runtime::{RootId, RootedError, ValueType};
 
 const DEFAULT_FILENAME: &str = "evalmachine.<anonymous>";
@@ -25,7 +26,13 @@ pub(super) fn script_class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         c.set_prototype_rooted(prototype, base_prototype)?;
         // A class's prototype binding is fixed.
         let key = c.string_rooted("prototype");
-        c.define_data_property_rooted(class, key, prototype, false, false, false)?;
+        install_members(
+            c,
+            class,
+            &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+            Attrs::of(&[]),
+            &[prototype],
+        )?;
         methods(
             c,
             prototype,
@@ -102,7 +109,7 @@ pub(crate) fn script(
     receiver: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    crate::modules::js::require_new(c, "Script")?;
+    crate::modules::util_shared_vm::require_new(c, "Script", None)?;
     let code = arg(c, args, 0);
     let code = script_code(c, code)?;
     let options = arg(c, args, 1);

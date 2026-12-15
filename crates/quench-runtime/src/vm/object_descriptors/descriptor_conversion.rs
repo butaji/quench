@@ -23,9 +23,7 @@ impl Vm {
         p: &ResidualProgram,
         descriptor: Value,
     ) -> Result<DescriptorFields<Value>, JsError> {
-        if !self.is_object_like(descriptor) {
-            return Err(self.type_error(p, "property descriptor is not an object".into()));
-        }
+        self.require_object(p, descriptor, Expected::PropertyDescriptorIsNotAnObject)?;
         if let Some(fields) = self.laid_out_descriptor_fields(descriptor) {
             return self.descriptor_record(p, fields);
         }
@@ -173,7 +171,7 @@ impl Vm {
     ) -> Result<(), JsError> {
         match field {
             Some(accessor) if !accessor.is_undefined() && !self.is_function(accessor) => {
-                Err(self.type_error(p, "Accessor descriptor must be callable".into()))
+                Err(self.expected_error(p, Expected::AccessorDescriptorMustBeCallable))
             }
             _ => Ok(()),
         }

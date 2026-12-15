@@ -26,7 +26,10 @@ mod registry;
 mod target;
 
 pub(crate) use class::install;
-pub(super) use class::{Member, Shallow, custom_inspect, install_members, install_tag_and_inspect};
+pub(super) use class::{
+    Accessor, AccessorName, Attr, Attrs, DataValue, FunctionName, Key, Member, Method, MethodData,
+    Shallow, WellKnown, custom_inspect, install_members, install_tag_and_inspect,
+};
 pub(super) use dispatch::{dispatch, queue_uncaught};
 pub(crate) use dispatch::{
     dispatch_event, hybrid_dispatch, queue_listener_error, rethrow_listener_error,
@@ -154,7 +157,15 @@ pub(super) fn attach_slot(
 ) -> Result<(), RootedError> {
     let data = api(c)?;
     let key = get(c, data, slot)?;
-    c.define_data_property_rooted(object, key, value, true, false, true)?;
+    install_members(
+        c,
+        object,
+        &[
+            Member::Data(Key::Rooted(key), DataValue::Capture(0)),
+        ],
+        Attrs::HIDDEN,
+        &[value],
+    )?;
     Ok(())
 }
 
@@ -213,7 +224,7 @@ pub(super) fn missing_args(c: &mut Context<'_>, names: &[&str]) -> RootedError {
     }
 }
 
-pub(super) use crate::modules::js::require_new;
+pub(super) use crate::modules::util_shared_vm::require_new;
 
 /// `${value}`: ToString, a Symbol throwing.
 pub(super) fn to_dom_string(c: &mut Context<'_>, value: RootId) -> Result<RootId, RootedError> {

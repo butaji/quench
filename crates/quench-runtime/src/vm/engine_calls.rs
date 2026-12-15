@@ -27,14 +27,14 @@ define_engine_contract! {
             bytes: crate::KeptBytes,
             native: &NativeJsProgram,
             read_host: Box<
-                dyn FnOnce(&mut dyn Host, &mut crate::SnapshotReader<'_, '_>) -> Result<(), String>
+                dyn FnOnce(&mut dyn Host, &mut crate::snapshot::Reader<'_>) -> crate::snapshot::SnapshotResult<()>
                     + '_,
             >,
         ) -> Result<(), JsError> => for<'a> fn(
             &mut Vm,
             crate::KeptBytes,
             &NativeJsProgram,
-            Box<dyn FnOnce(&mut dyn Host, &mut crate::SnapshotReader<'_, '_>) -> Result<(), String> + 'a>,
+            Box<dyn FnOnce(&mut dyn Host, &mut crate::snapshot::Reader<'_>) -> crate::snapshot::SnapshotResult<()> + 'a>,
         ) -> Result<(), JsError>;
         #[cfg(feature = "native-execution")]
         unsafe fn quench_engine_fn_js_semantic_callout_single(
@@ -55,7 +55,7 @@ define_engine_contract! {
                     &mut self,
                     bytes: crate::KeptBytes,
                     native: &NativeJsProgram,
-                    read_host: impl FnOnce(&mut dyn Host, &mut crate::SnapshotReader<'_, '_>) -> Result<(), String>,
+                    read_host: impl FnOnce(&mut dyn Host, &mut crate::snapshot::Reader<'_>) -> crate::snapshot::SnapshotResult<()>,
                 ) -> Result<(), JsError>;
                 fn set_native_program_resolver(
                     &mut self,
@@ -75,7 +75,7 @@ define_engine_contract! {
                     &mut self,
                     bytes: crate::KeptBytes,
                     native: &NativeJsProgram,
-                    read_host: impl FnOnce(&mut dyn Host, &mut crate::SnapshotReader<'_, '_>) -> Result<(), String>,
+                    read_host: impl FnOnce(&mut dyn Host, &mut crate::snapshot::Reader<'_>) -> crate::snapshot::SnapshotResult<()>,
                 ) -> Result<(), JsError> {
                     quench_engine_vm_restore_native_snapshot(self, bytes, native, Box::new(read_host))
                 }

@@ -1,5 +1,6 @@
 //! `node:domain` emitters: `EventEmitter.init` adopts an emitter into the active domain, and
 //! `emit` runs an emitter's events inside its domain.
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use super::members::run_in;
 use super::*;
 
@@ -12,7 +13,15 @@ pub(crate) fn emitter_init(
 ) -> Result<RootId, RootedError> {
     let state = state(c)?;
     let null = c.null();
-    define_method(c, this, DOMAIN, null)?;
+    install_members(
+        c,
+        this,
+        &[
+            Member::Data(Key::Name(DOMAIN), DataValue::Capture(0)),
+        ],
+        Attrs::HIDDEN,
+        &[null],
+    )?;
     let exports = get(c, state, STATE_EXPORTS)?;
     let active = get(c, exports, ACTIVE)?;
     if c.truthy_rooted(active)? && !is_domain(c, state, this)? {
@@ -109,9 +118,25 @@ fn restore_stack(
     active: RootId,
 ) -> Result<(), RootedError> {
     let restored = c.array_rooted(original)?;
-    define(c, state, STATE_STACK, restored)?;
+    install_members(
+        c,
+        state,
+        &[
+            Member::Data(Key::Name(STATE_STACK), DataValue::Capture(0)),
+        ],
+        Attrs::ENUMERABLE,
+        &[restored],
+    )?;
     let exports = get(c, state, STATE_EXPORTS)?;
-    define(c, exports, "_stack", restored)?;
+    install_members(
+        c,
+        exports,
+        &[
+            Member::Data(Key::Name("_stack"), DataValue::Capture(0)),
+        ],
+        Attrs::ENUMERABLE,
+        &[restored],
+    )?;
     set_active(c, state, active)?;
     update_capture(c, state)
 }

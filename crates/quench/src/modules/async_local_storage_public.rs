@@ -10,7 +10,7 @@ pub(crate) fn storage(
     this: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    new_only(c, "AsyncLocalStorage")?;
+    crate::modules::util_shared_vm::require_new(c, "AsyncLocalStorage", None)?;
     let options = arg(c, args, 0);
     let mut default = c.undefined();
     let mut name = c.undefined();
@@ -138,7 +138,7 @@ pub(crate) fn scope(
     this: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    new_only(c, "RunScope")?;
+    crate::modules::util_shared_vm::require_new(c, "RunScope", None)?;
     let storage = arg(c, args, 0);
     let store = arg(c, args, 1);
     let previous = call_method(c, storage, "getStore", &[])?;

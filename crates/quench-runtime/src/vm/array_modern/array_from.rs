@@ -40,7 +40,7 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         if !self.is_constructable(constructor) {
-            return Err(self.type_error(p, "typed array of receiver is not a constructor".into()));
+            return Err(self.expected_error(p, Expected::TypedArrayOfReceiverIsNotAConstructor));
         }
         let target = self.array_from_target(
             p,
@@ -73,7 +73,7 @@ impl Vm {
             let result = self.construct_value(p, constructor, &args)?;
             if target == ArrayFromTarget::TypedArray && self.typed_array_kind(result).is_none() {
                 return Err(
-                    self.type_error(p, "typed array constructor returned invalid result".into())
+                    self.expected_error(p, Expected::TypedArrayConstructorReturnedInvalidResult)
                 );
             }
             if target == ArrayFromTarget::TypedArray {
@@ -81,7 +81,7 @@ impl Vm {
             }
             Ok(result)
         } else if target == ArrayFromTarget::TypedArray {
-            Err(self.type_error(p, "typed array from receiver is not a constructor".into()))
+            Err(self.expected_error(p, Expected::TypedArrayFromReceiverIsNotAConstructor))
         } else {
             self.array_create(p, length.unwrap_or(0))
         }
@@ -95,12 +95,12 @@ impl Vm {
         target_kind: ArrayFromTarget,
     ) -> Result<Value, JsError> {
         if target_kind == ArrayFromTarget::TypedArray && !self.is_constructable(constructor) {
-            return Err(self.type_error(p, "typed array from receiver is not a constructor".into()));
+            return Err(self.expected_error(p, Expected::TypedArrayFromReceiverIsNotAConstructor));
         }
         let source = args.first().copied().unwrap_or(Value::UNDEFINED);
         let mapfn = args.get(1).copied().filter(|value| !value.is_undefined());
         if mapfn.is_some_and(|mapfn| !self.is_function(mapfn)) {
-            return Err(self.type_error(p, "Array.from map function is not callable".into()));
+            return Err(self.expected_error(p, Expected::ArrayFromMapFunctionIsNotCallable));
         }
         let map_this = args
             .get(MAP_THIS_ARGUMENT)
@@ -161,7 +161,7 @@ impl Vm {
         target_kind: ArrayFromTarget,
     ) -> Result<Value, JsError> {
         if !self.is_function(iterator_method) {
-            return Err(self.type_error(p, "iterator method is not callable".into()));
+            return Err(self.expected_error(p, Expected::IteratorMethodIsNotCallable));
         }
         if target_kind == ArrayFromTarget::TypedArray {
             return self.typed_array_from_iterable(
@@ -220,9 +220,7 @@ impl Vm {
         map_this: Value,
     ) -> Result<Value, JsError> {
         let iterator = self.call_value(p, iterator_method, source, &[])?;
-        if !self.is_object_like(iterator) {
-            return Err(self.type_error(p, "iterator method did not return an object".into()));
-        }
+        self.require_object(p, iterator, Expected::IteratorMethodDidNotReturnAnObject)?;
         let iterator_root = self.heap.root(iterator);
         let mut next_root = None;
         let outcome = self.array_from_iterator_steps(

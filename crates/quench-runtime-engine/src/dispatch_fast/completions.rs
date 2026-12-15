@@ -232,7 +232,7 @@ const PROPER_TAIL_LANE_ACTIVATIONS: usize = 64;
 #[inline(always)]
 pub(crate) fn returning_call_admitted(cx: *mut LaneContext) -> bool {
     let vm = unsafe { vm(cx) };
-    let proper = vm.execution.proper_tail_calls;
+    let proper = vm.profile.proper_tail_calls;
     // The running function's strictness is read only where proper tail calls are on.
     let strict = proper && running_body_in_lane(cx).strict;
     concrete_admits_returning_call(proper, strict)

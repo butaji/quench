@@ -79,7 +79,7 @@ impl Vm {
             return self.delegate_without_method(p, generator, receiver, argument, throwing);
         }
         if !self.is_function(method) {
-            return Err(self.type_error(p, "delegated iterator method is not callable".into()));
+            return Err(self.expected_error(p, Expected::DelegatedIteratorMethodIsNotCallable));
         }
         let result = self.call_value(p, method, receiver, &[argument])?;
         let promise = self.delegation_promise(p, iterator, result, throwing, adapter)?;
@@ -128,14 +128,14 @@ impl Vm {
             let return_method = self.get_property(p, receiver, return_atom)?;
             if !return_method.is_undefined() && !return_method.is_null() {
                 if !self.is_function(return_method) {
-                    return Err(self.type_error(p, "iterator return method is not callable".into()));
+                    return Err(self.expected_error(p, Expected::IteratorReturnMethodIsNotCallable));
                 }
                 let _ = self.call_value(p, return_method, receiver, &[])?;
             }
             if let Some(record) = self.generator_record_mut(generator) {
                 record.complete();
             }
-            return Err(self.type_error(p, "delegated iterator has no throw method".into()));
+            return Err(self.expected_error(p, Expected::DelegatedIteratorHasNoThrowMethod));
         }
         let promise = self.promise_object()?;
         self.await_async_generator_return(p, generator, argument, promise)?;
@@ -268,7 +268,7 @@ impl Vm {
         let (generator, destination, throwing, adapter) =
             (*generator, *destination, *throwing, *adapter);
         if !self.is_object_like(result) {
-            let error = self.type_error(p, "iterator result is not an object".into());
+            let error = self.expected_error(p, Expected::IteratorResultIsNotAnObject);
             return self.resume_async_generator_with_throw(p, generator, error);
         }
         let done_atom = self.atom.runtime.done;

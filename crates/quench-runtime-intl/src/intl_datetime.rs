@@ -1,5 +1,6 @@
 use crate::intl_prelude::*;
 use quench_runtime::vm::collections::Brand;
+use crate::dispatch::DateLocaleNative;
 
 mod fields;
 mod format;
@@ -47,37 +48,28 @@ const TIME_ZONE_COMPACT_DIGITS: usize = TIME_ZONE_HOUR_DIGITS + TIME_ZONE_MINUTE
 const TIME_ZONE_COLON_DIGITS: usize = TIME_ZONE_COMPACT_DIGITS + 1;
 const MAX_TIME_ZONE_HOUR: i32 = 23;
 const MAX_TIME_ZONE_MINUTE: i32 = 59;
-const DATE_TIME_OPTIONS: &[(&str, &[&str])] = &[
-    ("localeMatcher", &["lookup", "best fit"]),
-    ("calendar", &[]),
-    ("numberingSystem", &[]),
-    ("hour12", &[]),
-    ("hourCycle", &["h11", "h12", "h23", "h24"]),
-    ("timeZone", &[]),
-    ("weekday", &["narrow", "short", "long"]),
-    ("era", &["narrow", "short", "long"]),
-    ("year", &["numeric", "2-digit"]),
-    ("month", &["numeric", "2-digit", "narrow", "short", "long"]),
-    ("day", &["numeric", "2-digit"]),
-    ("dayPeriod", &["narrow", "short", "long"]),
-    ("hour", &["numeric", "2-digit"]),
-    ("minute", &["numeric", "2-digit"]),
-    ("second", &["numeric", "2-digit"]),
-    ("fractionalSecondDigits", &[]),
-    (
-        "timeZoneName",
-        &[
-            "short",
-            "long",
-            "shortOffset",
-            "longOffset",
-            "shortGeneric",
-            "longGeneric",
-        ],
-    ),
-    ("formatMatcher", &["basic", "best fit"]),
-    ("dateStyle", &["full", "long", "medium", "short"]),
-    ("timeStyle", &["full", "long", "medium", "short"]),
+/// The options a DateTimeFormat reads, in the order it reads them.
+const DATE_TIME_OPTION_KEYS: &[&str] = &[
+    "localeMatcher",
+    "calendar",
+    "numberingSystem",
+    "hour12",
+    "hourCycle",
+    "timeZone",
+    "weekday",
+    "era",
+    "year",
+    "month",
+    "day",
+    "dayPeriod",
+    "hour",
+    "minute",
+    "second",
+    "fractionalSecondDigits",
+    "timeZoneName",
+    "formatMatcher",
+    "dateStyle",
+    "timeStyle",
 ];
 
 #[derive(Clone, Copy)]
@@ -192,7 +184,7 @@ impl Vm {
     pub(super) fn date_to_locale_string(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
+        call: DateLocaleNative,
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
@@ -202,10 +194,10 @@ impl Vm {
             return Ok(self.allocate_string("Invalid Date".into()));
         }
         let constructor = self.date_time_constructor(p)?;
-        let defaults = match native {
-            Native::DateToLocaleDateString => DateTimeDefaults::Date,
-            Native::DateToLocaleTimeString => DateTimeDefaults::Time,
-            _ => DateTimeDefaults::DateAndTime,
+        let defaults = match call {
+            DateLocaleNative::DateToLocaleDateString => DateTimeDefaults::Date,
+            DateLocaleNative::DateToLocaleTimeString => DateTimeDefaults::Time,
+            DateLocaleNative::DateToLocaleString => DateTimeDefaults::DateAndTime,
         };
         let locale_value = args.first().copied().unwrap_or(Value::UNDEFINED);
         let locale = self.collator_locale(p, Some(locale_value))?;
@@ -228,38 +220,6 @@ impl Vm {
         match zoned {
             Some(zoned) => self.format_zoned_instant(p, formatter, zoned),
             None => self.date_time_format(p, formatter, &[this]),
-        }
-    }
-
-    pub(super) fn intl_date_time_format_native(
-        &mut self,
-        p: &ResidualProgram,
-        native: Native,
-        this: Value,
-        args: &[Value],
-    ) -> Result<Value, JsError> {
-        if native == Native::IntlDateTimeFormatSupportedLocalesOf {
-            return self.intl_supported_locales_of(
-                p,
-                args,
-                crate::intl_number::is_supported_locale,
-            );
-        }
-        let receiver = self.unwrap_date_time_format_receiver(p, this)?;
-        match native {
-            Native::IntlDateTimeFormatFormatGetter => self.date_time_format_getter(p, receiver),
-            Native::IntlDateTimeFormatFormat => self.date_time_format(p, receiver, args),
-            Native::IntlDateTimeFormatFormatToParts => {
-                self.date_time_format_to_parts(p, receiver, args)
-            }
-            Native::IntlDateTimeFormatFormatRange
-            | Native::IntlDateTimeFormatFormatRangeToParts => {
-                self.date_time_format_range(p, native, receiver, args)
-            }
-            Native::IntlDateTimeFormatResolvedOptions => {
-                self.date_time_resolved_options(p, receiver)
-            }
-            _ => Err(JsError("invalid Intl.DateTimeFormat method".into())),
         }
     }
 
@@ -298,10 +258,16 @@ impl Vm {
 
     fn date_time_locale(&self, object: Value) -> Option<String> {
         self.date_time_slot(object, DATE_TIME_FORMAT_OPTIONS_SLOT)
-            .and_then(|value| self.heap_reads().string(value).map(|string| string.to_string()))
+            .and_then(|value| {
+                self.heap_reads()
+                    .string(value)
+                    .map(|string| string.to_string())
+            })
     }
 
     fn string_value(&self, value: Value) -> Option<String> {
-        self.heap_reads().string(value).map(|string| string.to_string())
+        self.heap_reads()
+            .string(value)
+            .map(|string| string.to_string())
     }
 }

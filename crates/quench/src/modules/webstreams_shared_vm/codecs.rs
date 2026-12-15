@@ -341,7 +341,7 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
 }
 
 fn construct_encoder(c: &mut Context<'_>, this: RootId) -> Outcome {
-    super::require_new(c, Brand::TextEncoderStream.name())?;
+    crate::modules::util_shared_vm::require_new(c, Brand::TextEncoderStream.name(), None)?;
     let undefined = c.undefined();
     let state = record(c, &[PENDING], &[undefined])?;
     attach(c, this, Brand::TextEncoderStream, state)?;
@@ -350,7 +350,7 @@ fn construct_encoder(c: &mut Context<'_>, this: RootId) -> Outcome {
 }
 
 fn construct_decoder(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
-    super::require_new(c, Brand::TextDecoderStream.name())?;
+    crate::modules::util_shared_vm::require_new(c, Brand::TextDecoderStream.name(), None)?;
     // The startup `TextDecoder`, a lazy global read by name: its initializer is linked
     // with this read, which only a constructed `TextDecoderStream` makes.
     let decoder = c.with_startup_intrinsics(|c| {
@@ -383,7 +383,7 @@ fn construct_compression(
     } else {
         Brand::DecompressionStream
     };
-    super::require_new(c, brand.name())?;
+    crate::modules::util_shared_vm::require_new(c, brand.name(), None)?;
     compression(c, this, args, brand)
 }
 
@@ -455,7 +455,21 @@ fn inspect_data(c: &mut Context<'_>, brand: Brand, state: RootId) -> Outcome {
                 &[encoding, fatal, ignore_bom, readable, writable],
             )
         }
-        _ => literal(c, &[READABLE, WRITABLE], &[readable, writable]),
+        Brand::ReadableStream
+        | Brand::DefaultReader
+        | Brand::ByobReader
+        | Brand::ByobRequest
+        | Brand::DefaultController
+        | Brand::ByteController
+        | Brand::WritableStream
+        | Brand::Writer
+        | Brand::WritableController
+        | Brand::TransformStream
+        | Brand::TransformController
+        | Brand::ByteLengthStrategy
+        | Brand::CountStrategy
+        | Brand::CompressionStream
+        | Brand::DecompressionStream => literal(c, &[READABLE, WRITABLE], &[readable, writable]),
     }
 }
 

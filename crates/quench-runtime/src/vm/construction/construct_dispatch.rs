@@ -126,7 +126,7 @@ impl Vm {
             ));
         }
         if !self.is_constructable(new_target) {
-            return Err(self.type_error(p, "newTarget is not a constructor".into()));
+            return Err(self.expected_error(p, Expected::NewTargetIsNotAConstructor));
         }
         Ok(())
     }
@@ -162,10 +162,10 @@ impl Vm {
         id: u32,
     ) -> Result<(), JsError> {
         let Some(program) = self.programs.get(program_id) else {
-            return Err(self.type_error(p, "function belongs to an unavailable program".into()));
+            return Err(self.expected_error(p, Expected::FunctionBelongsToAnUnavailableProgram));
         };
         let Some(function) = program.function_get(id as usize) else {
-            return Err(self.type_error(p, "function index is outside its program".into()));
+            return Err(self.expected_error(p, Expected::FunctionIndexIsOutsideItsProgram));
         };
         if !function.constructible {
             return Err(self.type_error(
@@ -199,13 +199,13 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let env = match self.heap.function(callee) {
             Some(record) => record.env,
-            _ => return Err(self.type_error(p, "invalid bound function".into())),
+            _ => return Err(self.expected_error(p, Expected::InvalidBoundFunction)),
         };
         let target_atom = self.atom.runtime.bound_target;
         let args_atom = self.atom.runtime.bound_args;
         let target = self
             .own_property(env, target_atom)
-            .ok_or_else(|| self.type_error(p, "invalid bound function".into()))?;
+            .ok_or_else(|| self.expected_error(p, Expected::InvalidBoundFunction))?;
         let bound_args = self
             .own_property(env, args_atom)
             .and_then(|value| {
@@ -342,10 +342,7 @@ impl Vm {
             return Ok(value);
         }
         if !value.is_undefined() {
-            return Err(self.type_error(
-                p,
-                "derived constructor may only return an object or undefined".into(),
-            ));
+            return Err(self.expected_error(p, Expected::DerivedConstructorMayOnlyReturnAnObjectOrUndefined));
         }
         if this.is_deleted() {
             return Err(self.reference_error(
@@ -384,7 +381,7 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         if !self.is_constructable(superclass) {
-            return Err(self.type_error(p, "superclass is not a constructor".into()));
+            return Err(self.expected_error(p, Expected::SuperclassIsNotAConstructor));
         }
         let new_target_atom = self.atom.runtime.new_target;
         let new_target = self

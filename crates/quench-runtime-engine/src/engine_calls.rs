@@ -372,7 +372,7 @@ fn quench_engine_vm_restore_native_snapshot(
     bytes: quench_runtime::KeptBytes,
     native: &NativeJsProgram,
     read_host: Box<
-        dyn FnOnce(&mut dyn Host, &mut quench_runtime::SnapshotReader<'_, '_>) -> Result<(), String>
+        dyn FnOnce(&mut dyn Host, &mut quench_runtime::snapshot::Reader<'_>) -> quench_runtime::snapshot::SnapshotResult<()>
             + '_,
     >,
 ) -> Result<(), JsError> {

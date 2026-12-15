@@ -96,7 +96,7 @@ fn budget_verdicts(
         INTERPRETER_OVER,
         over_budget,
         &measured_names,
-        debt_write(ops),
+        debt_mode(ops),
     )?;
     let (op_failures, op_report) = op_budgets(config, ops, [interpreter, baseline, optimized])?;
     failures.extend(op_failures);

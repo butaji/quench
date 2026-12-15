@@ -56,7 +56,7 @@ impl Vm {
         let atom = self.atom.runtime.next;
         let method = self.get_property(p, receiver, atom)?;
         if !self.is_function(method) {
-            return Err(self.type_error(p, "iterator next method is not callable".into()));
+            return Err(self.expected_error(p, Expected::IteratorNextMethodIsNotCallable));
         }
         Ok(method)
     }

@@ -15,7 +15,7 @@
 
 use super::engine_types::{EntryCell, LaneMemo, LaneResidual};
 use super::memo_entry::{DepthState, Residual};
-use crate::trace::Channel;
+use crate::trace::Trace;
 use quench_rows::cost::{CostTable, Ir, Prices, Runs, Unit, entry_saving, threshold};
 use quench_rows::depth::Depth;
 use quench_rows::depth_state::CapFor;
@@ -44,7 +44,7 @@ pub fn decide(slot: &mut LaneMemo, table: &CostTable, prices: &Prices, unit: Uni
 #[cold]
 #[inline(never)]
 fn report_install(table: &CostTable, prices: &Prices, unit: Unit, runs: Runs) {
-    if !Channel::Laws.on() {
+    if !Trace::Laws.on() {
         return;
     }
     let saving = entry_saving(table, unit, Depth::Stencil, Depth::Full).unwrap_or(Ir::ZERO);

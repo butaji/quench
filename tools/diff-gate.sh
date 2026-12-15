@@ -14,7 +14,7 @@ tools=$(cat "$ROOT/tools/ir-gate.sh" "$ROOT/tools/tier-ir.sh" "$ROOT/tools/diff-
 # Input manifest (R-ae): the fixtures and V8 v7 sources the gauges read are part of the key, so a run over a different
 # input set (a missing submodule, an edited fixture) misses the cache instead of comparing unlike measurements.
 V8=$ROOT/quench-bench/js-engine-benchmark/v8-v7; P=$ROOT/quench-bench/primitives
-inputs=$(for b in base richards deltablue crypto raytrace earley-boyer regexp splay navier-stokes; do cat "$V8/$b.js"; done |
+inputs=$(for b in base $(python3 "$ROOT/tools/lib/benches.py" v8-v7); do cat "$V8/$b.js"; done |
   cat - "$ROOT/quench-bench/richards-ir.js" "$P"/p[1-5]_*.js | sha256sum | cut -c1-12)
 key() { echo "$CACHE/$(git -C "$ROOT" rev-parse "$1")-$tools-$inputs-$MODE.ir"; }
 # Freshness (R-af): a binary older than any source cargo built it from (its dep-info, QUENCH.d) measures other code.

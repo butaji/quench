@@ -1,7 +1,7 @@
 //! The WebIDL `DOMException` class (`lib/internal/per_context/domexception.js`).
 use super::event_target_shared_vm::{
-    api, attach_slot, install_members, install_tag_and_inspect, invalid_this, require_new, slot,
-    to_dom_string, Member,
+    Attr, Attrs, DataValue, Key, Member, api, attach_slot, install_members, install_tag_and_inspect,
+    invalid_this, require_new, slot, to_dom_string,
 };
 use crate::modules::js::{arg, get, put, Context};
 use quench_runtime::{RootId, RootedError};
@@ -65,19 +65,19 @@ impl View {
 }
 
 const MEMBERS: [Member; 3] = [
-    Member::Accessor(
+    Member::accessor(
         NAME,
         crate::host::shared_vm::marked_operation!("domExceptionGet"),
         None,
         View::Name as u8 as f64,
     ),
-    Member::Accessor(
+    Member::accessor(
         MESSAGE,
         crate::host::shared_vm::marked_operation!("domExceptionGet"),
         None,
         View::Message as u8 as f64,
     ),
-    Member::Accessor(
+    Member::accessor(
         "code",
         crate::host::shared_vm::marked_operation!("domExceptionGet"),
         None,
@@ -101,12 +101,16 @@ pub(crate) fn class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let error = get(c, global, "Error")?;
     let error_prototype = get(c, error, "prototype")?;
     c.set_prototype_rooted(prototype, error_prototype)?;
-    install_members(c, prototype, &MEMBERS, true)?;
+    install_members(c, prototype, &MEMBERS, Attrs::ENUMERABLE, &[])?;
+    let codes: Vec<Member> = LEGACY_CODES
+        .iter()
+        .enumerate()
+        .map(|(index, &(_, constant))| {
+            Member::Data(Key::Name(constant), DataValue::Number((index + 1) as f64))
+        })
+        .collect();
     for holder in [constructor, prototype] {
-        for (index, (_, constant)) in LEGACY_CODES.iter().enumerate() {
-            let value = c.number((index + 1) as f64);
-            c.define_named_data_property_rooted(holder, constant, value, false, true, false)?;
-        }
+        install_members(c, holder, &codes, Attrs::of(&[Attr::Enumerable]), &[])?;
     }
     install_tag_and_inspect(c, prototype, "DOMException", None)?;
     put(c, data, "domExceptionCtor", constructor)?;
@@ -130,7 +134,7 @@ pub(crate) fn constructor(
     receiver: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    require_new(c, "DOMException")?;
+    crate::modules::util_shared_vm::require_new(c, "DOMException", None)?;
     let message = arg(c, args, 0);
     let message = if c
         .rooted_value(message)
@@ -171,7 +175,8 @@ fn name_from_options(
     let cause_key = c.string_rooted("cause");
     if c.has_property_rooted(options, cause_key)? {
         let cause = c.get_property_rooted(options, cause_key)?;
-        c.define_data_property_rooted(receiver, cause_key, cause, true, false, true)?;
+        let cause_member = Member::Data(Key::Rooted(cause_key), DataValue::Capture(0));
+        install_members(c, receiver, &[cause_member], Attrs::HIDDEN, &[cause])?;
     }
     let name = get(c, options, NAME)?;
     to_dom_string(c, name)
@@ -206,7 +211,7 @@ pub(crate) fn initialize(
 ) -> Result<RootId, RootedError> {
     let constructor = class(c)?;
     let global = c.global_root()?;
-    let key = c.string_rooted("DOMException");
-    c.define_data_property_rooted(global, key, constructor, true, false, true)?;
+    let global_member = Member::Data(Key::Name("DOMException"), DataValue::Capture(0));
+    install_members(c, global, &[global_member], Attrs::HIDDEN, &[constructor])?;
     Ok(c.undefined())
 }

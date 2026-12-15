@@ -227,8 +227,9 @@ fn build_bootstrap(program: &Path, output: &Path, builtins: Vec<String>) -> Resu
     host.building_snapshot = true;
     host.snapshot_builtins = builtins;
     let mut runtime = quench_runtime::Runtime::new(host);
-    let bytes =
-        runtime.build_snapshot(&program, |host, writer| host.write_snapshot(writer, false))?;
+    let bytes = runtime
+        .build_snapshot(&program, |host, writer| host.write_snapshot(writer, false))
+        .map_err(|error| error.0)?;
     // The host operations the startup heap holds, from which the image's table starts.
     let held = runtime.held_host_operations();
     fs::write(

@@ -16,8 +16,13 @@ mod suites;
 
 use std::{fs, io, path::Path};
 
-use crate::{build::NODE, config::Config, step::Verdict};
-use ratios::{PRECISION, Settled, Table};
+use crate::{
+    build::NODE,
+    config::Config,
+    ledger::{Ledger, LedgerMode},
+    step::Verdict,
+};
+use ratios::{PRECISION, Ratio, Settled};
 
 const RATIOS: &str = "crates/quench-tier-corpus/aot-ratios.txt";
 /// A row whose AOT binary takes more than this many times C's wall-clock time is over target.
@@ -48,12 +53,12 @@ struct Report {
 
 impl Report {
     /// Settles one row's ratio against its ceiling and notes whether it is over target.
-    fn settle(&mut self, table: &mut Table, row: &str, ratio: f64, record: bool) {
+    fn settle(&mut self, table: &mut Ledger<Ratio>, row: &str, ratio: f64, mode: LedgerMode) {
         self.lines.push(format!("{row} {ratio:.PRECISION$}x"));
         if ratio > TARGET {
             self.over.push(row.to_owned());
         }
-        match table.settle(row, ratio, record) {
+        match table.settle(row, ratio, mode) {
             Settled::Held => {}
             Settled::Grew { limit } => self.failures.push(format!(
                 "{row}: ratio {ratio:.PRECISION$} exceeds its ceiling {limit:.PRECISION$}"
@@ -114,7 +119,7 @@ pub fn run(config: &Config) -> Verdict {
     let path = config.root.join(RATIOS);
     let before =
         fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))?;
-    let mut table = Table::parse(&before)?;
+    let mut table = Ledger::<Ratio>::parse(&before)?;
     let mut report = Report {
         functions: config.functions,
         ..Report::default()
@@ -122,7 +127,7 @@ pub fn run(config: &Config) -> Verdict {
     for analogue in &analogues {
         match row::measure(config, analogue, &host, &compiler) {
             Ok(measured) => {
-                report.settle(&mut table, &analogue.row, measured.ratio, config.record);
+                report.settle(&mut table, &analogue.row, measured.ratio, config.ledger);
                 if report.functions {
                     let lines = functions::table(config, &measured);
                     report.function_table(&analogue.row, lines);

@@ -21,24 +21,18 @@ use session_cache::{cache_session, evict_session};
 members!(
     Https,
     "httpsMembers",
-    [
-        Server,
-        CreateServer,
-        TlsClientError,
-        Close,
-        Agent,
-        CreateConnection,
-        GetName,
-        GetSession,
-        KeepSocketAlive,
-        CacheSession,
-        EvictSession,
-        Request,
-        Get,
-        /// The session cache's listeners on an agent's socket.
-        SessionArrived,
-        SessionClosed,
-    ]
+    HttpsRoute,
+    {
+        Server(ServerMember) [Server, CreateServer, TlsClientError, Close, Agent, CreateConnection, GetName],
+        Session(SessionMember) [GetSession, KeepSocketAlive, CacheSession, EvictSession],
+        Request(RequestMember) [
+            Request,
+            Get,
+            /// The session cache's listeners on an agent's socket.
+            SessionArrived,
+            SessionClosed,
+        ],
+    }
 );
 
 /// The port and scheme an HTTPS agent defaults to.

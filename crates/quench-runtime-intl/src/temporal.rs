@@ -4,7 +4,9 @@ use crate::temporal_date_arithmetic::{
     DURATION_YEARS_FIELD,
 };
 use crate::temporal_instant_difference::TEMPORAL_DURATION_FIELDS;
+use crate::temporal_difference_options::DEFAULT_ROUND_MODE;
 use crate::temporal_instant_format::{DECIMAL_RADIX, MAX_FRACTIONAL_SECOND_DIGITS};
+use quench_temporal::{OptionEnum, RoundingMode, TemporalUnit};
 use quench_runtime::units::NANOSECONDS_PER_SECOND;
 
 mod format;
@@ -59,17 +61,6 @@ const DURATION_TOTAL_TIME_LIMIT_NANOS: i128 =
 const DURATION_TOTAL_DECIMAL_DIGITS: usize = 32;
 const DURATION_ROUNDING_INCREMENT_LIMIT: f64 = 1_000_000_000.0;
 const DURATION_DAYS_PER_WEEK: i128 = 7;
-const DURATION_ROUNDING_MODE_NAMES: [&str; 9] = [
-    "ceil",
-    "floor",
-    "expand",
-    "trunc",
-    "halfCeil",
-    "halfFloor",
-    "halfExpand",
-    "halfTrunc",
-    "halfEven",
-];
 const DURATION_ROUNDING_INCREMENT_LIMITS: [f64; 6] = [24.0, 60.0, 60.0, 1_000.0, 1_000.0, 1_000.0];
 const DURATION_TIME_NANOSECOND_SCALES: [i128; 7] = [
     86_400_000_000_000,

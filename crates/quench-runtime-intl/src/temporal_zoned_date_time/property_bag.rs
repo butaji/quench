@@ -1,4 +1,5 @@
 use super::*;
+use quench_temporal::Overflow;
 
 #[quench_macros::ext(TemporalZonedDateTimePropertyBagVm)]
 impl Vm {
@@ -9,7 +10,7 @@ impl Vm {
         options: Value,
     ) -> Result<ZonedDateTimeRecord, JsError> {
         let calendar = self.read_zoned_bag_calendar(p, value)?;
-        let (day, era, era_year) = self.read_bag_day_and_era(p, value, &calendar)?;
+        let (day, era, era_year) = self.read_bag_day_and_era(p, value, calendar)?;
         let hour = self.temporal_date_bag_field(p, value, "hour")?;
         let microsecond = self.temporal_date_bag_field(p, value, "microsecond")?;
         let millisecond = self.temporal_date_bag_field(p, value, "millisecond")?;
@@ -21,16 +22,16 @@ impl Vm {
         let (timezone, year) = self.read_bag_zone_and_year(p, value)?;
         let options = self.temporal_zoned_date_time_options(p, options)?;
         let day = day.ok_or_else(|| self.type_error(p, "Missing ZonedDateTime field".into()))?;
-        let year = self.resolve_calendar_year(p, &calendar, year, era.as_deref(), era_year)?;
+        let year = self.resolve_calendar_year(p, calendar, year, era.as_deref(), era_year)?;
         let date = self.resolve_bag_date(
             p,
             BagDate {
-                calendar: &calendar,
+                calendar,
                 year,
                 month,
                 month_code,
                 day,
-                constrain: options.overflow == "constrain",
+                overflow: options.overflow,
             },
         )?;
         let time = bag_time_fields(hour, minute, second, millisecond, microsecond, nanosecond);
@@ -49,23 +50,22 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         value: Value,
-    ) -> Result<String, JsError> {
+    ) -> Result<CalendarId, JsError> {
         let calendar_atom = self.intern_atom("calendar");
         let calendar_value = self.get_property(p, value, calendar_atom)?;
-        let calendar = match self.heap_reads().get(calendar_value) {
-            None if calendar_value.is_undefined() => "iso8601".to_owned(),
+        match self.heap_reads().get(calendar_value) {
+            None if calendar_value.is_undefined() => Ok(CalendarId::Iso8601),
             _ if let Some(value) = self.heap_reads().string(calendar_value) => {
                 crate::temporal_date_parse::calendar_identifier_from_string(value.host_string())
-                    .ok_or_else(|| self.range_error(p, "Invalid calendar".into()))?
+                    .ok_or_else(|| self.range_error(p, "Invalid calendar".into()))
             }
             Some(Cell::TemporalPlainDate { calendar, .. })
             | Some(Cell::TemporalPlainDateTime { calendar, .. })
             | Some(Cell::TemporalPlainMonthDay { calendar, .. })
             | Some(Cell::TemporalPlainYearMonth { calendar, .. })
-            | Some(Cell::TemporalZonedDateTime { calendar, .. }) => calendar.to_string(),
-            _ => return Err(self.type_error(p, "Invalid calendar".into())),
-        };
-        Ok(calendar)
+            | Some(Cell::TemporalZonedDateTime { calendar, .. }) => Ok(*calendar),
+            _ => Err(self.type_error(p, "Invalid calendar".into())),
+        }
     }
 
     /// The `day` field of a property bag, then its era fields for the calendar.
@@ -73,7 +73,7 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         value: Value,
-        calendar: &str,
+        calendar: CalendarId,
     ) -> Result<(Option<i32>, Option<String>, Option<i32>), JsError> {
         let day = self.temporal_date_bag_field(p, value, "day")?;
         let (era, era_year) = self.read_calendar_era_fields(p, value, calendar)?;
@@ -130,7 +130,7 @@ impl Vm {
     fn resolve_bag_date(
         &mut self,
         p: &ResidualProgram,
-        bag: BagDate<'_>,
+        bag: BagDate,
     ) -> Result<crate::temporal_date::IsoDate, JsError> {
         let BagDate {
             calendar,
@@ -138,10 +138,10 @@ impl Vm {
             month,
             month_code,
             day,
-            constrain,
+            overflow,
         } = bag;
         let month_code = month_code
-            .map(|code| self.calendarized_month_code(p, code, calendar, year, constrain))
+            .map(|code| self.calendarized_month_code(p, code, calendar, year, overflow))
             .transpose()?;
         let Some(month) = month.or(month_code) else {
             return Err(self.type_error(p, "Missing ZonedDateTime field".into()));
@@ -157,7 +157,7 @@ impl Vm {
             month as u32,
             day as u32,
             calendar,
-            constrain,
+            overflow,
         )
         .ok_or_else(|| self.range_error(p, "Invalid ZonedDateTime".into()))?;
         crate::temporal_date::checked_iso_date(iso.0, iso.1 as i32, iso.2 as i32)
@@ -212,13 +212,13 @@ impl Vm {
 }
 
 /// The calendar fields that resolve to an ISO date in a property bag.
-struct BagDate<'a> {
-    calendar: &'a str,
+struct BagDate {
+    calendar: CalendarId,
     year: i32,
     month: Option<i32>,
     month_code: Option<i32>,
     day: i32,
-    constrain: bool,
+    overflow: Overflow,
 }
 
 /// The time of a property bag's fields, each defaulting to zero.

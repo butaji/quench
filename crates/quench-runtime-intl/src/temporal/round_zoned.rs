@@ -1,3 +1,4 @@
+use quench_temporal::Arithmetic;
 use super::*;
 
 #[quench_macros::ext(TemporalDurationRoundZonedVm)]
@@ -9,7 +10,7 @@ impl Vm {
         largest: usize,
         smallest: usize,
         increment: i128,
-        mode: &str,
+        mode: RoundingMode,
         relative: &TemporalRelativeDate,
     ) -> Result<Option<Value>, JsError> {
         if relative.zoned.is_none() {
@@ -46,7 +47,7 @@ impl Vm {
         largest: usize,
         smallest: usize,
         increment: i128,
-        mode: &str,
+        mode: RoundingMode,
         relative: &TemporalRelativeDate,
     ) -> Result<Option<Value>, JsError> {
         let time_only = fields[..=DURATION_DAYS_FIELD]
@@ -68,7 +69,7 @@ impl Vm {
         p: &ResidualProgram,
         fields: &[f64; TEMPORAL_DURATION_FIELDS],
         increment: i128,
-        mode: &str,
+        mode: RoundingMode,
         relative: &TemporalRelativeDate,
     ) -> Result<Value, JsError> {
         let (days, _, _) = self.zoned_relative_day_balance(p, relative, fields)?;
@@ -86,7 +87,8 @@ impl Vm {
             .checked_mul(quantum)
             .and_then(|base| base.checked_add(actual - toward_ns))
             .ok_or_else(|| self.range_error(p, "Duration is out of range".into()))?;
-        let rounded_days = round_duration_integer(scaled, quantum, mode) * increment;
+        let rounded_days =
+            quench_temporal::round_temporal_nanoseconds(scaled, quantum, mode) * increment;
         self.make_temporal_duration(p, day_field_duration(rounded_days))
     }
 
@@ -97,7 +99,7 @@ impl Vm {
         fields: &[f64; TEMPORAL_DURATION_FIELDS],
         largest: usize,
         increment: i128,
-        mode: &str,
+        mode: RoundingMode,
         relative: &TemporalRelativeDate,
     ) -> Result<Value, JsError> {
         let total = self.zoned_relative_month_total(p, relative, fields)?;
@@ -123,7 +125,7 @@ impl Vm {
         largest: usize,
         smallest: usize,
         increment: i128,
-        mode: &str,
+        mode: RoundingMode,
         relative: &TemporalRelativeDate,
     ) -> Result<Option<Value>, JsError> {
         let Some(zoned) = relative.zoned.as_ref() else {
@@ -164,7 +166,7 @@ impl Vm {
         residual: i128,
         smallest: usize,
         increment: i128,
-        mode: &str,
+        mode: RoundingMode,
     ) -> Result<i128, JsError> {
         let quantum = self.checked_quantum(p, rounding_unit_quantum(smallest), increment)?;
         quench_temporal::round_temporal_nanoseconds(residual, quantum, mode)
@@ -183,7 +185,7 @@ impl Vm {
                 epoch_nanoseconds: zoned.epoch_nanoseconds,
                 time_zone: zoned.time_zone.clone(),
             }),
-            calendar: Box::new(zoned.calendar.clone()),
+            calendar: zoned.calendar,
         })
     }
 
@@ -205,7 +207,7 @@ impl Vm {
         let start = self.allocate_zoned_record(zoned);
         let endpoint = self.temporal_zoned_date_time_arithmetic(
             p,
-            Native::TemporalZonedDateTimeAdd,
+            Arithmetic::Add,
             start,
             &[date_duration],
         )?;
@@ -218,7 +220,7 @@ impl Vm {
         Ok(crate::temporal_zoned_date_time::ZonedDateTimeRecord {
             epoch_nanoseconds: instant.epoch_nanoseconds,
             time_zone: instant.time_zone.clone(),
-            calendar: calendar.to_string(),
+            calendar: *calendar,
         })
     }
 
@@ -234,7 +236,7 @@ impl Vm {
         let start = self.allocate_zoned_record(&endpoint);
         let next_day = self.temporal_zoned_date_time_arithmetic(
             p,
-            Native::TemporalZonedDateTimeAdd,
+            Arithmetic::Add,
             start,
             &[next_day_duration],
         )?;
@@ -254,7 +256,7 @@ impl Vm {
         fields: &[f64; TEMPORAL_DURATION_FIELDS],
         smallest: usize,
         increment: i128,
-        mode: &str,
+        mode: RoundingMode,
         relative: &TemporalRelativeDate,
     ) -> Result<Value, JsError> {
         let (mut days, mut remainder, mut day_length) =
@@ -285,7 +287,7 @@ impl Vm {
         largest: usize,
         smallest: usize,
         increment: i128,
-        mode: &str,
+        mode: RoundingMode,
         relative_date: &TemporalRelativeDate,
     ) -> Result<Value, JsError> {
         let (mut days, mut remainder, day_length) =

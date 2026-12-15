@@ -375,7 +375,19 @@ fn read_attribute(c: &mut Context<'_>, this: RootId, member: Member) -> Outcome 
         Member::Extensions => EXTENSIONS,
         Member::Protocol => PROTOCOL,
         Member::GetBinaryType => BINARY_TYPE,
-        _ => return Ok(c.number(0.0)),
+        Member::Construct
+        | Member::Close
+        | Member::Send
+        | Member::BufferedAmount
+        | Member::GetHandler
+        | Member::SetHandler
+        | Member::SetBinaryType
+        | Member::OnUpgrade
+        | Member::OnResponse
+        | Member::OnRequestError
+        | Member::OnData
+        | Member::OnSocketClose
+        | Member::OnSocketError => return Ok(c.number(0.0)),
     };
     get(c, state, name)
 }
@@ -440,7 +452,19 @@ fn socket_event(c: &mut Context<'_>, member: Member, args: &[RootId]) -> Outcome
             let data = arg(c, args, 0);
             on_data(c, state, data)?
         }
-        _ => on_socket_close(c, state)?,
+        Member::Construct
+        | Member::Close
+        | Member::Send
+        | Member::ReadyState
+        | Member::BufferedAmount
+        | Member::Url
+        | Member::Extensions
+        | Member::Protocol
+        | Member::GetHandler
+        | Member::SetHandler
+        | Member::GetBinaryType
+        | Member::SetBinaryType
+        | Member::OnSocketClose => on_socket_close(c, state)?,
     }
     Ok(c.undefined())
 }

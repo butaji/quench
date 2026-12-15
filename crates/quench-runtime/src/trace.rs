@@ -1,10 +1,9 @@
 //! The process's two diagnostic settings, each read once.
 //!
-//! `QUENCH_TRACE` names reports (`Channel`); `QUENCH_DEV` names temporary development
-//! experiments (`Dev`). Each is a comma list of names, and a name that takes an argument,
-//! such as a path, is written `name=value`: `QUENCH_TRACE=gc,js-jit,jit-dump=/tmp/jit`.
-//! Reports never change what a program computes; experiments are off in every measured
-//! configuration, and each one is deleted once it is either adopted or rejected.
+//! `QUENCH_TRACE` names reports (`Trace`). It is a comma list of names, and a name that takes an
+//! argument, such as a path, is written `name=value`: `QUENCH_TRACE=gc,js-jit,jit-dump=/tmp/jit`.
+//! Reports never change what a program computes. Development experiments are typed values
+//! (`experiments`), not environment switches.
 
 use std::sync::OnceLock;
 
@@ -76,7 +75,7 @@ macro_rules! setting {
 
 setting! {
     /// One diagnostic report, named in `QUENCH_TRACE`.
-    "QUENCH_TRACE", Channel {
+    "QUENCH_TRACE", Trace {
         /// Every loaded program's finished bytecode, printed at exit; `bytecode=lanes` prints
         /// each function's lane view instead (`Vm::report_lane_plan`): which handler each record runs.
         Bytecode = "bytecode",
@@ -96,36 +95,7 @@ setting! {
     }
 }
 
-setting! {
-    /// One temporary development experiment, named in `QUENCH_DEV`; none is on by default.
-    "QUENCH_DEV", Dev {
-        /// The memory-first heap policy in place of the default.
-        MemoryFirst = "memory-first",
-        /// A requested compile runs on the requesting thread and installs at once, as in tests:
-        /// instruction counts then see the code a run installs.
-        SyncCompile = "sync-compile",
-        /// Selective Wasm hot-root tiering (`wasm-selective`).
-        WasmSelective = "wasm-selective",
-        /// A bounded root compilation of the residual Wasm function `wasm-root=N`.
-        WasmRoot = "wasm-root",
-        /// Only the selected root compiles; hot callees stay interpreted.
-        WasmRootOnly = "wasm-root-only",
-        /// Tiering starts at the selected root and promotes hot fallback callees.
-        WasmRootFirst = "wasm-root-first",
-        /// JavaScript-visible clocks and `Math.random` are deterministic (`crate::clock`):
-        /// instruction counts stop depending on host speed. Printed scores are then meaningless.
-        VirtualClock = "virtual-clock",
-        /// `process.__irMark()` exists and calls `quench_ir_mark`, where callgrind splits its
-        /// counts (`--dump-before=quench_ir_mark`): the per-primitive instruction budget
-        /// (`quench-gate`'s `ir-budget` step) measures each primitive between two marks.
-        IrMark = "ir-mark",
-        /// `force-guard=N`: in a `tier-stress` build, the Nth guard each thread's compiles emit
-        /// always leaves (`compiled::forced_miss`): the differential's forced-deopt legs.
-        ForceGuard = "force-guard",
-    }
-}
-
-/// Profiling boundary around each compile (`QUENCH_DEV=ir-mark`): it does nothing, and callgrind
+/// Profiling boundary around each compile (`--ir-mark`): it does nothing, and callgrind
 /// started with `--dump-before=quench_compile_mark` (with `--separate-threads=yes` for the code
 /// generator's thread) writes the counts since the previous mark. A compile's begin and end both
 /// call it, so the dump between a pair is that compile's cost; each call prints its tag first
@@ -136,7 +106,7 @@ pub extern "C" fn quench_compile_mark() {
     std::hint::black_box(());
 }
 
-/// One compile bracketed by `quench_compile_mark` (`QUENCH_DEV=ir-mark`): begins where it is made,
+/// One compile bracketed by `quench_compile_mark` (`--ir-mark`): begins where it is made,
 /// ends where it drops. Without the setting it holds nothing and marks nothing.
 #[must_use = "the mark ends where it drops"]
 pub struct CompileMark(Option<(&'static str, &'static str, u32, u32, usize)>);
@@ -152,7 +122,7 @@ impl CompileMark {
         pc: u32,
         bytecodes: impl FnOnce() -> usize,
     ) -> Self {
-        if !Dev::IrMark.on() {
+        if !crate::experiments::get().ir_mark {
             return Self(None);
         }
         let tag = (tier, kind, function, pc, bytecodes());

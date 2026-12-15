@@ -1,5 +1,6 @@
 //! The tokenizer: `parseArgs`'s walk over the arguments, one token per option or positional.
 use super::*;
+use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
 
 /// The walk over the arguments: the operations, the token list being built, the arguments not
 /// yet read and the options the parse knows.
@@ -91,11 +92,29 @@ fn advance(index: &mut f64, grouped: &mut usize) -> f64 {
 fn push_terminator(c: &mut Context<'_>, walk: Walk, position: RootId) -> Result<(), RootedError> {
     let token = c.object_rooted()?;
     let kind = c.string_rooted("option-terminator");
-    define(c, token, "kind", kind)?;
-    define(c, token, "index", position)?;
+    install_members(
+        c,
+        token,
+        &[Member::Data(Key::Name("kind"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[kind],
+    )?;
+    install_members(
+        c,
+        token,
+        &[Member::Data(Key::Name("index"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[position],
+    )?;
     walk.op.push(c, walk.tokens, token)?;
     let state = c.null_object_rooted()?;
-    define(c, state, "index", position)?;
+    install_members(
+        c,
+        state,
+        &[Member::Data(Key::Name("index"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[position],
+    )?;
     let callback = c.host_function_with_data(
         crate::host::shared_vm::operation!("utilParseArgsPositional"),
         state,

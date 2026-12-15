@@ -1,18 +1,23 @@
 //! Native provider facts consumed by the configured SDK normalization policy.
 #[path = "crypto_provider_facts.rs"]
 pub(crate) mod native;
-use crate::modules::js::{Context, THIRD_ARGUMENT, define, get};
+use crate::host::shared_vm::marked_operation;
+use crate::modules::event_target_shared_vm::{Attrs, Key, Member, MethodData, install_members};
+use crate::modules::host_members::define_data;
+use crate::modules::js::{Context, THIRD_ARGUMENT, get};
 use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
 use quench_runtime::{BuiltinBrand, RootId, RootedError};
 pub(crate) fn install(c: &mut Context<'_>, binding: RootId) -> Result<(), RootedError> {
     openssl::init();
     // The same constructor/constant values must be available at both SDK ABIs.
     let keys = super::crypto_key_shared_vm::binding(c)?;
+    let mut entries = Vec::new();
     for key in c.own_keys_rooted(keys)? {
         let value = c.get_property_rooted(keys, key)?;
-        c.define_data_property_rooted(binding, key, value, true, true, true)?;
+        entries.push((Key::Rooted(key), value));
     }
-    for name in [
+    define_data(c, binding, &entries, Attrs::ENUMERABLE)?;
+    let names = [
         "secureBuffer",
         "secureHeapUsed",
         "randomFillSync",
@@ -27,16 +32,18 @@ pub(crate) fn install(c: &mut Context<'_>, binding: RootId) -> Result<(), Rooted
         "timingSafeEqual",
         "isKeyAlgorithmAvailable",
         "getOpenSSLSecLevelCrypto",
-    ] {
-        let data = c.string_rooted(name);
-        let function = c.host_function_named_with_data(
-            crate::host::shared_vm::operation!("cryptoProviderFacts"),
+    ];
+    let mut members = Vec::with_capacity(names.len());
+    let mut captures = Vec::with_capacity(names.len());
+    for (slot, name) in names.into_iter().enumerate() {
+        captures.push(c.string_rooted(name));
+        members.push(Member::method(
             name,
-            data,
-        )?;
-        define(c, binding, name, function)?;
+            marked_operation!("cryptoProviderFacts"),
+            MethodData::Capture(slot),
+        ));
     }
-    Ok(())
+    install_members(c, binding, &members, Attrs::ENUMERABLE, &captures)
 }
 pub(crate) fn operation(
     c: &mut Context<'_>,
@@ -304,21 +311,27 @@ fn view_window(
     } else {
         typed_proto
     };
-    let mut values = Vec::new();
-    for name in ["buffer", "byteOffset", "byteLength"] {
-        let key = c.string_rooted(name);
-        let desc = c.own_property_descriptor_rooted(proto, key)?;
-        let getter = get(c, desc, "get")?;
-        values.push(c.call_rooted(getter, input, &[])?);
-    }
-    let &[buffer, offset, length] = values.as_slice() else {
-        unreachable!("three view getters are read");
-    };
+    let buffer = view_getter(c, proto, input, "buffer")?;
+    let offset = view_getter(c, proto, input, "byteOffset")?;
+    let length = view_getter(c, proto, input, "byteLength")?;
     Ok((
         buffer,
         c.to_number(offset)? as usize,
         c.to_number(length)? as usize,
     ))
+}
+
+/// Reads one of a view's getters from `proto`, called on `input`.
+fn view_getter(
+    c: &mut Context<'_>,
+    proto: RootId,
+    input: RootId,
+    name: &str,
+) -> Result<RootId, RootedError> {
+    let key = c.string_rooted(name);
+    let desc = c.own_property_descriptor_rooted(proto, key)?;
+    let getter = get(c, desc, "get")?;
+    c.call_rooted(getter, input, &[])
 }
 
 pub(crate) fn random_write(

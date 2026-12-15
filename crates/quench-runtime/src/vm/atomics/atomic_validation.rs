@@ -9,7 +9,7 @@ impl Vm {
         view: Value,
     ) -> Result<TypedArrayKind, JsError> {
         let Some(kind) = self.typed_array_kind(view) else {
-            return Err(self.type_error(p, "Atomics requires an integer typed array".into()));
+            return Err(self.expected_error(p, Expected::AtomicsRequiresAnIntegerTypedArray));
         };
         if !matches!(
             kind,
@@ -24,7 +24,7 @@ impl Vm {
         ) || self.typed_array_out_of_bounds(view)
         {
             return Err(
-                self.type_error(p, "Atomics requires an attached integer typed array".into())
+                self.expected_error(p, Expected::AtomicsRequiresAnAttachedIntegerTypedArray)
             );
         }
         Ok(kind)
@@ -66,7 +66,7 @@ impl Vm {
                 })
             )
         {
-            return Err(self.type_error(p, "Atomics operation requires a writable buffer".into()));
+            return Err(self.expected_error(p, Expected::AtomicsOperationRequiresAWritableBuffer));
         }
         Ok(())
     }

@@ -18,7 +18,7 @@ pub(crate) struct Session {
 pub(crate) struct Pending {
     pub(crate) ssl: Ssl,
     pub(crate) role: super::super::net_shared_vm::encrypted::Role,
-    pub(crate) start_requested: bool,
+    pub(crate) start: super::super::net_shared_vm::encrypted::Start,
 }
 #[derive(Default)]
 pub(crate) struct State {
@@ -46,7 +46,7 @@ pub(crate) fn register(
             pending: Some(Pending {
                 ssl,
                 role,
-                start_requested: false,
+                start: Default::default(),
             }),
             purpose: Purpose::Direct,
         });

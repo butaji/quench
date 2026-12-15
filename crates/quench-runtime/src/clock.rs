@@ -1,7 +1,7 @@
 //! The clocks the engine and its host read, and the seed of `Math.random`, in one place (M6, P6 work clock).
 //!
-//! By default every reader gets the operating system's clocks. Under `QUENCH_DEV=virtual-clock`
-//! the JavaScript-visible clocks (`Date.now`, `performance.now`, `process.hrtime`, timers) read
+//! By default every reader gets the operating system's clocks. Under `Clock::Virtual` (chosen
+//! through `experiments`, `--virtual-clock` on the CLI) the JavaScript-visible clocks (`Date.now`, `performance.now`, `process.hrtime`, timers) read
 //! one virtual clock instead: it starts at a fixed instant, moves forward a fixed step on each
 //! read, and jumps to the next timer when the event loop would otherwise wait. `Math.random`
 //! then starts from a fixed seed. A run's instruction count no longer depends on how fast the
@@ -29,10 +29,19 @@ use crate::units::NANOSECONDS_PER_SECOND_F64;
 /// Where the monotonic clock's virtual origin sits: a day of nanoseconds past zero.
 const VIRTUAL_MONOTONIC_ORIGIN_NS: f64 = 86_400.0 * NANOSECONDS_PER_SECOND_F64;
 
-/// Whether the JavaScript-visible clocks are virtual (`QUENCH_DEV=virtual-clock`), read once.
+/// The clock the JavaScript-visible readings come from.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Clock {
+    /// The operating system's clocks.
+    #[default]
+    Real,
+    /// A deterministic clock: it moves a fixed step per read and jumps to the next timer.
+    Virtual,
+}
+
+/// Whether the JavaScript-visible clocks are virtual.
 pub fn is_virtual() -> bool {
-    static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| crate::trace::Dev::VirtualClock.on())
+    crate::experiments::get().clock == Clock::Virtual
 }
 
 /// The instant the virtual clock counts from, taken on first use.

@@ -45,7 +45,7 @@ impl Vm {
         self.set_date_time_slot(formatter, DATE_TIME_FORMAT_RESOLVED_SLOT, options.2)
     }
 
-    fn date_time_format_to_parts(
+    pub(super) fn date_time_format_to_parts(
         &mut self,
         p: &ResidualProgram,
         this: Value,
@@ -62,7 +62,7 @@ impl Vm {
         self.date_time_parts_array(parts)
     }
 
-    fn unwrap_date_time_format_receiver(
+    pub(super) fn unwrap_date_time_format_receiver(
         &mut self,
         p: &ResidualProgram,
         receiver: Value,
@@ -105,7 +105,7 @@ impl Vm {
         Ok(None)
     }
 
-    fn date_time_format_getter(
+    pub(super) fn date_time_format_getter(
         &mut self,
         p: &ResidualProgram,
         this: Value,
@@ -127,7 +127,7 @@ impl Vm {
         Ok(bound)
     }
 
-    fn date_time_format(
+    pub(super) fn date_time_format(
         &mut self,
         p: &ResidualProgram,
         this: Value,

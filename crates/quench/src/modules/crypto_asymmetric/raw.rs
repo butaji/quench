@@ -28,7 +28,8 @@ fn check_pqc_raw(
         RawFormat::Seed if descriptor.family == KeyFamily::SlhDsa => Err(KeyError::Unsupported(
             "raw seed is not supported for this key family",
         )),
-        _ => Ok(()),
+        RawFormat::Private
+        | RawFormat::Seed => Ok(()),
     }
 }
 

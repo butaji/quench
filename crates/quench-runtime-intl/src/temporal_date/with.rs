@@ -1,4 +1,6 @@
 use super::*;
+use crate::option_read::get_option;
+use quench_temporal::Overflow;
 
 /// The date a `with` call starts from, in the receiver's calendar.
 struct WithBase {
@@ -47,26 +49,25 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let (iso_year, iso_month, iso_day, calendar) = self.temporal_plain_date_slots(p, this)?;
         let calendar_fields =
-            quench_intl::calendar_fields_from_iso(iso_year, iso_month, iso_day, &calendar);
+            quench_intl::calendar_fields_from_iso(iso_year, iso_month, iso_day, calendar);
         let base = with_base(iso_year, iso_month, iso_day, &calendar_fields);
         let changes = args.first().copied().unwrap_or(Value::UNDEFINED);
         self.validate_with_changes(p, changes)?;
-        let changes = self.read_with_changes(p, changes, &calendar)?;
-        let year = self.with_year(p, &changes, &calendar, base.year)?;
+        let changes = self.read_with_changes(p, changes, calendar)?;
+        let year = self.with_year(p, &changes, calendar, base.year)?;
         let mut month_code = changes.month_code;
         if changes.month.is_none() && month_code.is_none() && year != base.year {
             month_code = calendar_fields.map(|fields| fields.month_code);
         }
         let options = args.get(1).copied().unwrap_or(Value::UNDEFINED);
         let primitive_options = !options.is_undefined() && !self.is_object_like(options);
-        let constrain = self.read_with_overflow(p, options, primitive_options)?;
-        let month_code = self.with_month_code(p, month_code, &calendar, year, constrain)?;
+        let overflow = self.read_with_overflow(p, options, primitive_options)?;
+        let month_code = self.with_month_code(p, month_code, calendar, year, overflow)?;
         let month = self
             .agreed_month(p, changes.month, month_code)?
             .unwrap_or(base.month);
         let day = changes.day.unwrap_or(base.day);
-        let date =
-            self.plain_date_from_calendar_fields(p, year, month, day, &calendar, constrain)?;
+        let date = self.plain_date_from_calendar_fields(p, year, month, day, calendar, overflow)?;
         if primitive_options {
             return Err(self.type_error(p, "Invalid options".into()));
         }
@@ -78,15 +79,15 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         month_code: Option<String>,
-        calendar: &str,
+        calendar: CalendarId,
         year: i32,
-        constrain: bool,
+        overflow: Overflow,
     ) -> Result<Option<i32>, JsError> {
         match month_code {
             Some(text) => {
                 let value = self.allocate_string(text.into());
                 Ok(Some(self.plain_date_month_code(
-                    p, value, calendar, year, constrain,
+                    p, value, calendar, year, overflow,
                 )?))
             }
             None => Ok(None),
@@ -113,7 +114,7 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         changes: Value,
-        calendar: &str,
+        calendar: CalendarId,
     ) -> Result<WithChanges, JsError> {
         let day = self.plain_date_property(p, changes, "day")?;
         let day = self.plain_date_optional_integer(p, day)?;
@@ -152,7 +153,7 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         changes: &WithChanges,
-        calendar: &str,
+        calendar: CalendarId,
         base_year: i32,
     ) -> Result<i32, JsError> {
         match changes.year {
@@ -168,26 +169,16 @@ impl Vm {
         }
     }
 
-    /// Reads the overflow option and returns whether the date is constrained.
+    /// Reads the overflow option of a `with` call; a primitive options argument reads nothing.
     fn read_with_overflow(
         &mut self,
         p: &ResidualProgram,
         options: Value,
         primitive_options: bool,
-    ) -> Result<bool, JsError> {
-        let overflow_value = if options.is_undefined() || primitive_options {
-            Value::UNDEFINED
-        } else {
-            self.plain_date_property(p, options, "overflow")?
-        };
-        let overflow = if overflow_value.is_undefined() {
-            "constrain".to_owned()
-        } else {
-            self.to_string(p, overflow_value)?
-        };
-        if !matches!(overflow.as_str(), "constrain" | "reject") {
-            return Err(self.range_error(p, "Invalid overflow".into()));
+    ) -> Result<Overflow, JsError> {
+        if options.is_undefined() || primitive_options {
+            return Ok(Overflow::Constrain);
         }
-        Ok(overflow == "constrain")
+        Ok(get_option(self, p, options, "overflow")?.unwrap_or(Overflow::Constrain))
     }
 }

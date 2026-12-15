@@ -62,14 +62,11 @@ impl<'b> RegionCore<'b> {
         let termination = *self
             .termination_block
             .get_or_insert_with(|| self.builder.create_block());
-        // The poll is no speculation: the forced-deopt switch leaves it alone (`unforced`).
-        unforced(|| {
-            quench_runtime::staged::poll::back_edge_poll(
-                &mut object_slots::emit(&mut self.builder),
-                flag,
-                termination,
-            )
-        })
+        quench_runtime::staged::poll::back_edge_poll(
+            &mut object_slots::emit(&mut self.builder),
+            flag,
+            termination,
+        )
         .expect("a guard always emits");
     }
 }

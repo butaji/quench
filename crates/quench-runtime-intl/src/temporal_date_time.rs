@@ -1,8 +1,7 @@
 use crate::intl_prelude::*;
 use crate::temporal_date::{
-    IsoDate, LONGEST_ISO_MONTH_DAYS, checked_iso_date,
-    iso_day_of_week, iso_day_of_year, iso_days_in_month, iso_days_in_year, iso_is_leap_year,
-    temporal_iso_week,
+    IsoDate, LONGEST_ISO_MONTH_DAYS, checked_iso_date, iso_day_of_week, iso_day_of_year,
+    iso_days_in_month, iso_days_in_year, iso_is_leap_year, temporal_iso_week,
 };
 use crate::temporal_date_projection::TemporalDateProjectionVm;
 use crate::temporal_plain_date_time_conversion::TIME_FIELDS;
@@ -10,13 +9,11 @@ use crate::temporal_plain_date_time_conversion::TIME_FIELDS;
 pub(crate) mod arithmetic;
 pub(crate) mod fields;
 pub(crate) mod from;
-mod getters;
+pub(crate) mod getters;
 pub(crate) mod install;
 pub(crate) mod native;
-mod with;
+pub(crate) mod with;
 
-use self::getters::TemporalDateTimeGettersVm;
-use self::with::TemporalDateTimeWithVm;
 
 const MONTH_CODE_DIGITS: usize = 2;
 const SECOND_FIELD: usize = 2;
@@ -41,7 +38,7 @@ const DATE_TIME_CALENDAR_ARGUMENT_INDEX: usize =
 const DATE_TIME_ARGUMENT_COUNT: usize = DATE_TIME_CALENDAR_ARGUMENT_INDEX + 1;
 
 pub(super) struct PlainDateTimeFromFields {
-    calendar: String,
+    calendar: CalendarId,
     day: Option<i32>,
     month: Option<i32>,
     month_code: Option<i32>,
@@ -108,7 +105,7 @@ impl Vm {
         prototype: Value,
         date: IsoDate,
         time: [i32; TIME_COMPONENT_COUNT],
-        calendar: String,
+        calendar: CalendarId,
     ) -> Value {
         self.allocate_cell(Cell::TemporalPlainDateTime {
             object: Box::new(Self::empty_object(prototype)),
@@ -116,7 +113,7 @@ impl Vm {
                 date: (date.year, date.month, date.day),
                 time: time.map(|value| value as u32),
             }),
-            calendar: Box::new(calendar),
+            calendar,
         })
     }
 
@@ -125,9 +122,9 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         calendar: Value,
-    ) -> Result<String, JsError> {
+    ) -> Result<CalendarId, JsError> {
         if calendar.is_undefined() {
-            Ok("iso8601".to_owned())
+            Ok(CalendarId::Iso8601)
         } else if self.heap_reads().is_string(calendar) {
             let value = self.to_string(p, calendar)?;
             crate::temporal_date_parse::parse_calendar_identifier_name(&value)
@@ -160,7 +157,7 @@ impl Vm {
         month: u32,
         day: u32,
         time: [i32; TIME_COMPONENT_COUNT],
-        calendar: String,
+        calendar: CalendarId,
     ) -> [Value; DATE_TIME_ARGUMENT_COUNT] {
         let [hour, minute, second, millisecond, microsecond, nanosecond] = time;
         [
@@ -173,7 +170,7 @@ impl Vm {
             Value::number(f64::from(millisecond)),
             Value::number(f64::from(microsecond)),
             Value::number(f64::from(nanosecond)),
-            self.allocate_string(calendar.into()),
+            self.allocate_string(calendar.name().into()),
         ]
     }
 
@@ -184,7 +181,7 @@ impl Vm {
         year: i32,
         month: u32,
         day: u32,
-        calendar: String,
+        calendar: CalendarId,
         time: [i32; TIME_COMPONENT_COUNT],
     ) -> Result<Value, JsError> {
         let args = self.plain_date_time_arguments(year, month, day, time, calendar);
@@ -250,7 +247,7 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         value: Value,
-    ) -> Result<(IsoDate, [u32; 6], String), JsError> {
+    ) -> Result<(IsoDate, [u32; 6], CalendarId), JsError> {
         match self.heap_reads().get(value) {
             Some(Cell::TemporalPlainDateTime {
                 date_time,
@@ -263,7 +260,7 @@ impl Vm {
                     day: date_time.date.2,
                 },
                 date_time.time,
-                calendar.to_string(),
+                *calendar,
             )),
             _ => Err(self.type_error(
                 p,
@@ -313,7 +310,7 @@ impl Vm {
         p: &ResidualProgram,
         date: crate::temporal_date::IsoDate,
         time: [u32; 6],
-        calendar: String,
+        calendar: CalendarId,
         timezone: String,
         disambiguation: &str,
     ) -> Result<Value, JsError> {

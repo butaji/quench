@@ -1,39 +1,8 @@
 use super::*;
+use quench_temporal::RoundingMode;
 
 pub(crate) const HALF: f64 = 0.5;
 const PARITY_MODULUS: i64 = 2;
-
-#[derive(Clone, Copy)]
-pub(super) enum DateRoundingMode {
-    Ceil,
-    Floor,
-    Expand,
-    HalfCeil,
-    HalfFloor,
-    HalfEven,
-    HalfExpand,
-    HalfTrunc,
-    Trunc,
-}
-
-pub(super) fn parse_date_rounding_mode(value: &str) -> Option<DateRoundingMode> {
-    match value {
-        "ceil" => Some(DateRoundingMode::Ceil),
-        "floor" => Some(DateRoundingMode::Floor),
-        "expand" => Some(DateRoundingMode::Expand),
-        "halfCeil" => Some(DateRoundingMode::HalfCeil),
-        "halfFloor" => Some(DateRoundingMode::HalfFloor),
-        "halfEven" => Some(DateRoundingMode::HalfEven),
-        "halfExpand" => Some(DateRoundingMode::HalfExpand),
-        "halfTrunc" => Some(DateRoundingMode::HalfTrunc),
-        "trunc" => Some(DateRoundingMode::Trunc),
-        _ => None,
-    }
-}
-
-pub(super) fn is_trunc(mode: DateRoundingMode) -> bool {
-    matches!(mode, DateRoundingMode::Trunc)
-}
 
 /// Maps negative zero to zero, leaving every other value as it is.
 pub(super) fn without_negative_zero(value: f64) -> f64 {
@@ -158,18 +127,18 @@ fn rounded_month_scalar(
     (months + remainder / month_length) * duration_sign
 }
 
-pub(super) fn round_date_scalar(value: f64, increment: f64, mode: DateRoundingMode) -> f64 {
+pub(super) fn round_date_scalar(value: f64, increment: f64, mode: RoundingMode) -> f64 {
     let scaled = value / increment;
     let rounded = match mode {
-        DateRoundingMode::Ceil => scaled.ceil(),
-        DateRoundingMode::Floor => scaled.floor(),
-        DateRoundingMode::Expand => round_away_from_zero(scaled),
-        DateRoundingMode::HalfCeil => (scaled + HALF).floor(),
-        DateRoundingMode::HalfFloor => (scaled - HALF).ceil(),
-        DateRoundingMode::HalfEven => round_half_even(scaled),
-        DateRoundingMode::HalfExpand => round_half_expand(scaled),
-        DateRoundingMode::HalfTrunc => round_half_trunc(scaled),
-        DateRoundingMode::Trunc => scaled.trunc(),
+        RoundingMode::Ceil => scaled.ceil(),
+        RoundingMode::Floor => scaled.floor(),
+        RoundingMode::Expand => round_away_from_zero(scaled),
+        RoundingMode::HalfCeil => (scaled + HALF).floor(),
+        RoundingMode::HalfFloor => (scaled - HALF).ceil(),
+        RoundingMode::HalfEven => round_half_even(scaled),
+        RoundingMode::HalfExpand => round_half_expand(scaled),
+        RoundingMode::HalfTrunc => round_half_trunc(scaled),
+        RoundingMode::Trunc => scaled.trunc(),
     };
     rounded * increment
 }

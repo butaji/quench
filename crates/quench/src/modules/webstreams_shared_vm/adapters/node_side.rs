@@ -29,7 +29,33 @@ pub(super) fn member(c: &mut Context<'_>, member: Member, args: &[RootId]) -> Ou
         | Member::NodeDestroyDone
         | Member::NodeDestroyLater
         | Member::NodeThrowLater => destroy_member(c, member, args),
-        _ => super::pipeline::member(c, member, args),
+        Member::ReadableToWeb
+        | Member::ReadableFromWeb
+        | Member::WritableToWeb
+        | Member::WritableFromWeb
+        | Member::DuplexToWeb
+        | Member::DuplexFromWeb
+        | Member::SourceStart
+        | Member::SourcePull
+        | Member::SourceCancel
+        | Member::SourceData
+        | Member::SourceFinished
+        | Member::SinkStart
+        | Member::SinkWrite
+        | Member::SinkAbort
+        | Member::SinkClose
+        | Member::SinkDrain
+        | Member::SinkFinished
+        | Member::SinkBackpressureFulfilled
+        | Member::SinkBackpressureRejected
+        | Member::PumpResult
+        | Member::PumpSyncValue
+        | Member::PumpReady
+        | Member::PumpDrained
+        | Member::PumpClosed
+        | Member::PumpFailed
+        | Member::PumpAborted
+        | Member::PumpAbortFailed => super::pipeline::member(c, member, args),
     }
 }
 
@@ -61,7 +87,50 @@ fn read_member(c: &mut Context<'_>, member: Member, args: &[RootId]) -> Outcome 
             call(c, node, "push", &[value])?;
             Ok(c.undefined())
         }
-        _ => {
+        Member::ReadableToWeb
+        | Member::ReadableFromWeb
+        | Member::WritableToWeb
+        | Member::WritableFromWeb
+        | Member::DuplexToWeb
+        | Member::DuplexFromWeb
+        | Member::SourceStart
+        | Member::SourcePull
+        | Member::SourceCancel
+        | Member::SourceData
+        | Member::SourceFinished
+        | Member::SinkStart
+        | Member::SinkWrite
+        | Member::SinkAbort
+        | Member::SinkClose
+        | Member::SinkDrain
+        | Member::SinkFinished
+        | Member::SinkBackpressureFulfilled
+        | Member::SinkBackpressureRejected
+        | Member::NodeReadFailed
+        | Member::NodeReaderClosed
+        | Member::NodeReaderFailed
+        | Member::NodeWrite
+        | Member::NodeWritev
+        | Member::NodeFinal
+        | Member::NodeWriteReady
+        | Member::NodeWritevReady
+        | Member::NodeWriteDone
+        | Member::NodeWritevDone
+        | Member::NodeWriterClosed
+        | Member::NodeWriterFailed
+        | Member::NodeDestroy
+        | Member::NodeDestroyDone
+        | Member::NodeDestroyLater
+        | Member::NodeThrowLater
+        | Member::Ignore
+        | Member::PumpResult
+        | Member::PumpSyncValue
+        | Member::PumpReady
+        | Member::PumpDrained
+        | Member::PumpClosed
+        | Member::PumpFailed
+        | Member::PumpAborted
+        | Member::PumpAbortFailed => {
             let [state] = captured(c)?;
             let error = arg(c, args, 0);
             let node = get(c, state, NODE)?;
@@ -89,7 +158,48 @@ fn settle_member(c: &mut Context<'_>, member: Member, args: &[RootId]) -> Outcom
             Ok(c.undefined())
         }
         Member::Ignore => Ok(c.undefined()),
-        _ => {
+        Member::ReadableToWeb
+        | Member::ReadableFromWeb
+        | Member::WritableToWeb
+        | Member::WritableFromWeb
+        | Member::DuplexToWeb
+        | Member::DuplexFromWeb
+        | Member::SourceStart
+        | Member::SourcePull
+        | Member::SourceCancel
+        | Member::SourceData
+        | Member::SourceFinished
+        | Member::SinkStart
+        | Member::SinkWrite
+        | Member::SinkAbort
+        | Member::SinkClose
+        | Member::SinkDrain
+        | Member::SinkFinished
+        | Member::SinkBackpressureFulfilled
+        | Member::SinkBackpressureRejected
+        | Member::NodeRead
+        | Member::NodeReadResult
+        | Member::NodeReadFailed
+        | Member::NodeWrite
+        | Member::NodeWritev
+        | Member::NodeFinal
+        | Member::NodeWriteReady
+        | Member::NodeWritevReady
+        | Member::NodeWriteDone
+        | Member::NodeWritevDone
+        | Member::NodeWriterClosed
+        | Member::NodeDestroy
+        | Member::NodeDestroyDone
+        | Member::NodeDestroyLater
+        | Member::NodeThrowLater
+        | Member::PumpResult
+        | Member::PumpSyncValue
+        | Member::PumpReady
+        | Member::PumpDrained
+        | Member::PumpClosed
+        | Member::PumpFailed
+        | Member::PumpAborted
+        | Member::PumpAbortFailed => {
             let [state] = captured(c)?;
             put_flag(c, state, WRITABLE_CLOSED, true)?;
             let node = get(c, state, NODE)?;
@@ -124,7 +234,50 @@ fn write_member(c: &mut Context<'_>, member: Member, args: &[RootId]) -> Outcome
                 &[state, captures],
             )
         }
-        _ => {
+        Member::ReadableToWeb
+        | Member::ReadableFromWeb
+        | Member::WritableToWeb
+        | Member::WritableFromWeb
+        | Member::DuplexToWeb
+        | Member::DuplexFromWeb
+        | Member::SourceStart
+        | Member::SourcePull
+        | Member::SourceCancel
+        | Member::SourceData
+        | Member::SourceFinished
+        | Member::SinkStart
+        | Member::SinkWrite
+        | Member::SinkAbort
+        | Member::SinkClose
+        | Member::SinkDrain
+        | Member::SinkFinished
+        | Member::SinkBackpressureFulfilled
+        | Member::SinkBackpressureRejected
+        | Member::NodeRead
+        | Member::NodeReadResult
+        | Member::NodeReadFailed
+        | Member::NodeReaderClosed
+        | Member::NodeReaderFailed
+        | Member::NodeWritev
+        | Member::NodeFinal
+        | Member::NodeWritevReady
+        | Member::NodeWriteDone
+        | Member::NodeWritevDone
+        | Member::NodeWriterClosed
+        | Member::NodeWriterFailed
+        | Member::NodeDestroy
+        | Member::NodeDestroyDone
+        | Member::NodeDestroyLater
+        | Member::NodeThrowLater
+        | Member::Ignore
+        | Member::PumpResult
+        | Member::PumpSyncValue
+        | Member::PumpReady
+        | Member::PumpDrained
+        | Member::PumpClosed
+        | Member::PumpFailed
+        | Member::PumpAborted
+        | Member::PumpAbortFailed => {
             let [state, captures] = captured(c)?;
             let callback = get(c, captures, CALLBACK)?;
             let error = arg(c, args, 0);
@@ -184,7 +337,49 @@ fn writev_member(c: &mut Context<'_>, member: Member, args: &[RootId]) -> Outcom
             invoke_callback(c, state, callback, error, false)?;
             Ok(c.undefined())
         }
-        _ => {
+        Member::ReadableToWeb
+        | Member::ReadableFromWeb
+        | Member::WritableToWeb
+        | Member::WritableFromWeb
+        | Member::DuplexToWeb
+        | Member::DuplexFromWeb
+        | Member::SourceStart
+        | Member::SourcePull
+        | Member::SourceCancel
+        | Member::SourceData
+        | Member::SourceFinished
+        | Member::SinkStart
+        | Member::SinkWrite
+        | Member::SinkAbort
+        | Member::SinkClose
+        | Member::SinkDrain
+        | Member::SinkFinished
+        | Member::SinkBackpressureFulfilled
+        | Member::SinkBackpressureRejected
+        | Member::NodeRead
+        | Member::NodeReadResult
+        | Member::NodeReadFailed
+        | Member::NodeReaderClosed
+        | Member::NodeReaderFailed
+        | Member::NodeWrite
+        | Member::NodeFinal
+        | Member::NodeWriteReady
+        | Member::NodeWriteDone
+        | Member::NodeWriterClosed
+        | Member::NodeWriterFailed
+        | Member::NodeDestroy
+        | Member::NodeDestroyDone
+        | Member::NodeDestroyLater
+        | Member::NodeThrowLater
+        | Member::Ignore
+        | Member::PumpResult
+        | Member::PumpSyncValue
+        | Member::PumpReady
+        | Member::PumpDrained
+        | Member::PumpClosed
+        | Member::PumpFailed
+        | Member::PumpAborted
+        | Member::PumpAbortFailed => {
             let [state] = captured(c)?;
             let callback = arg(c, args, 0);
             node_final(c, state, callback)
@@ -262,7 +457,49 @@ fn destroy_member(c: &mut Context<'_>, member: Member, args: &[RootId]) -> Outco
             destroyer(c, node, error)?;
             Ok(c.undefined())
         }
-        _ => {
+        Member::ReadableToWeb
+        | Member::ReadableFromWeb
+        | Member::WritableToWeb
+        | Member::WritableFromWeb
+        | Member::DuplexToWeb
+        | Member::DuplexFromWeb
+        | Member::SourceStart
+        | Member::SourcePull
+        | Member::SourceCancel
+        | Member::SourceData
+        | Member::SourceFinished
+        | Member::SinkStart
+        | Member::SinkWrite
+        | Member::SinkAbort
+        | Member::SinkClose
+        | Member::SinkDrain
+        | Member::SinkFinished
+        | Member::SinkBackpressureFulfilled
+        | Member::SinkBackpressureRejected
+        | Member::NodeRead
+        | Member::NodeReadResult
+        | Member::NodeReadFailed
+        | Member::NodeReaderClosed
+        | Member::NodeReaderFailed
+        | Member::NodeWrite
+        | Member::NodeWritev
+        | Member::NodeFinal
+        | Member::NodeWriteReady
+        | Member::NodeWritevReady
+        | Member::NodeWriteDone
+        | Member::NodeWritevDone
+        | Member::NodeWriterClosed
+        | Member::NodeWriterFailed
+        | Member::NodeThrowLater
+        | Member::Ignore
+        | Member::PumpResult
+        | Member::PumpSyncValue
+        | Member::PumpReady
+        | Member::PumpDrained
+        | Member::PumpClosed
+        | Member::PumpFailed
+        | Member::PumpAborted
+        | Member::PumpAbortFailed => {
             let [_, error] = captured(c)?;
             Err(c.throw(error))
         }

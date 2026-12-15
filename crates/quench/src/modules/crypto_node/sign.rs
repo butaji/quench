@@ -71,7 +71,12 @@ fn signer<R>(
 ) -> Result<R, RootedError> {
     with_variant(c, this, |native| match native {
         Native::Signer(signer) => Some(f(signer)),
-        _ => None,
+        Native::Cipher(..)
+        | Native::Key(..)
+        | Native::Ecdh(..)
+        | Native::DiffieHellman(..)
+        | Native::Certificate(..)
+        | Native::CryptoKey(..) => None,
     })
 }
 

@@ -2,6 +2,7 @@
 //! its statics, its prototype and the module's exports. Byte work goes through the buffer
 //! binding (`buffer_binding_shared_vm`) and codecs (`buffer_codec`).
 
+use crate::modules::util_shared_vm::{out_of_range, Decoration};
 use crate::modules::buffer_binding_shared_vm as binding;
 use crate::modules::buffer_codec as codec;
 use crate::modules::js::{Context, FOURTH_ARGUMENT, THIRD_ARGUMENT, arg, get, is_undefined};
@@ -75,23 +76,6 @@ fn length_of(c: &Context<'_>, view: RootId) -> usize {
         .unwrap_or_default()
 }
 
-/// `ERR_OUT_OF_RANGE`: `The value of "<name>" is out of range. It must be <range>. Received ...`.
-fn out_of_range(
-    c: &mut Context<'_>,
-    name: &str,
-    range: &str,
-    value: RootId,
-) -> Result<RootedError, RootedError> {
-    let received = super::util_shared_vm::range_error_received(c, value)?;
-    let error = c.range_error_rooted(&format!(
-        "The value of \"{name}\" is out of range. It must be {range}. Received {received}"
-    ))?;
-    Ok(throw_with_code(
-        c,
-        error,
-        crate::modules::codes::OUT_OF_RANGE,
-    ))
-}
 
 /// `ERR_BUFFER_OUT_OF_BOUNDS`.
 fn out_of_bounds(c: &mut Context<'_>, name: Option<&str>) -> Result<RootedError, RootedError> {
@@ -216,8 +200,7 @@ fn validate_size(c: &mut Context<'_>, size: RootId) -> Result<usize, RootedError
             c,
             "size",
             &format!(">= 0 && <= {MAX_LENGTH}"),
-            size,
-        )?);
+            size, Decoration::Shown));
     }
     Ok(number as usize)
 }

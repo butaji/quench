@@ -26,7 +26,16 @@ pub(super) fn hooks(state: &State, id: NodeId, step: Step) -> (Vec<RootId>, Node
             id,
         ),
         Step::After(_) => (node.hooks.after.clone(), id),
-        _ => (Vec::new(), id),
+        Step::Pending
+        | Step::Build
+        | Step::AwaitBefore
+        | Step::OwnBefore(..)
+        | Step::BeforeEach(..)
+        | Step::Body
+        | Step::Children
+        | Step::AfterEach(..)
+        | Step::Finishing
+        | Step::Finished { .. } => (Vec::new(), id),
     }
 }
 
@@ -55,7 +64,13 @@ pub(super) fn index(step: Step) -> Option<usize> {
         | Step::BeforeEach(index)
         | Step::AfterEach(index)
         | Step::After(index) => Some(index),
-        _ => None,
+        Step::Pending
+        | Step::Build
+        | Step::AwaitBefore
+        | Step::Body
+        | Step::Children
+        | Step::Finishing
+        | Step::Finished { .. } => None,
     }
 }
 

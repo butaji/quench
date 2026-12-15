@@ -66,7 +66,7 @@ pub(crate) fn create_random(
             ("randomSetter", setter),
         ],
         "RANDOMBYTESREQUEST",
-        Some(NativeRequest::Random(size)),
+        Some(PlainRequest::Random(size).into()),
     )
 }
 #[cfg(quench_openssl_provider)]
@@ -147,6 +147,6 @@ fn create_pair(
         job,
         &fields,
         "KEYPAIRGENREQUEST",
-        Some(NativeRequest::KeyPair(request)),
+        Some(PlainRequest::KeyPair(request).into()),
     )
 }

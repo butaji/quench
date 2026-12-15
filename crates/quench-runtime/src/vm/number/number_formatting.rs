@@ -14,7 +14,7 @@ impl Vm {
         self.boxed_primitive_value(receiver)
             .and_then(Value::as_number)
             .ok_or_else(|| {
-                self.type_error(p, "Number method called on incompatible receiver".into())
+                self.expected_error(p, Expected::NumberMethodCalledOnIncompatibleReceiver)
             })
     }
 

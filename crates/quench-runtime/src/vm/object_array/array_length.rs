@@ -28,7 +28,7 @@ impl Vm {
         descriptor: &DescriptorFields<RootId>,
     ) -> Result<bool, JsError> {
         if !self.heap.array(target).is_some() {
-            return Err(self.type_error(p, "array receiver is not array".into()));
+            return Err(self.expected_error(p, Expected::ArrayReceiverIsNotArray));
         }
         let requested_len = self.requested_array_length(p, descriptor)?;
         let descriptor = descriptor.resolve(&self.heap);

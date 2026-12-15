@@ -57,7 +57,7 @@ impl Vm {
             return self.array_create(p, length);
         }
         if !self.is_constructable(constructor) {
-            return Err(self.type_error(p, "array species is not a constructor".into()));
+            return Err(self.expected_error(p, Expected::ArraySpeciesIsNotAConstructor));
         }
         self.construct_value(p, constructor, &[Value::number(length as f64)])
     }

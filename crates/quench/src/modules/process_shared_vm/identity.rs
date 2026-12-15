@@ -1,6 +1,9 @@
 //! Process identity and configuration: `process` itself, its identity fields, clocks, config, facts and versions.
 
 use super::*;
+use crate::modules::event_target_shared_vm::{
+    install_members, Attr, Attrs, DataValue, Key, Member,
+};
 use crate::modules::js::node_state;
 
 /// The installed `process`.
@@ -111,7 +114,7 @@ pub(crate) fn refresh_identity(context: &mut NativeContext<'_>) -> Result<(), Ro
     Ok(())
 }
 
-/// `process.hrtime` with its `bigint`, and `process.__irMark` under `QUENCH_DEV=ir-mark`.
+/// `process.hrtime` with its `bigint`, and `process.__irMark` under `--ir-mark`.
 pub(super) fn install_clocks(
     context: &mut NativeContext<'_>,
     process: RootId,
@@ -126,7 +129,7 @@ pub(super) fn install_clocks(
     )?;
     install(context, hrtime, "bigint", bigint)?;
     install(context, process, "hrtime", hrtime)?;
-    if quench_runtime::trace::Dev::IrMark.on() {
+    if quench_runtime::experiments::get().ir_mark {
         let mark = context.host_function(crate::host::shared_vm::operation!("processIrMark"))?;
         install(context, process, "__irMark", mark)?;
     }
@@ -232,13 +235,18 @@ fn install_frozen(
     value: RootId,
 ) -> Result<(), RootedError> {
     let key = context.string_rooted(name);
-    if context.define_data_property_rooted(object, key, value, false, true, false)? {
-        Ok(())
-    } else {
-        Err(RootedError::host(format!(
+    install_members(
+        context,
+        object,
+        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+        Attrs::of(&[Attr::Enumerable]),
+        &[value],
+    )
+    .map_err(|_| {
+        RootedError::host(format!(
             "cannot install frozen process.config member {name}"
-        )))
-    }
+        ))
+    })
 }
 
 pub(super) fn install_facts(
@@ -284,10 +292,22 @@ pub(super) fn install_versions(
         };
         let value = context.string_rooted(&version);
         let key = context.string_rooted(name);
-        context.define_data_property_rooted(versions, key, value, false, true, true)?;
+        install_members(
+            context,
+            versions,
+            &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+            Attrs::of(&[Attr::Enumerable, Attr::Configurable]),
+            &[value],
+        )?;
     }
     let key = context.string_rooted("versions");
-    context.define_data_property_rooted(process, key, versions, false, true, true)?;
+    install_members(
+        context,
+        process,
+        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+        Attrs::of(&[Attr::Enumerable, Attr::Configurable]),
+        &[versions],
+    )?;
     Ok(())
 }
 
@@ -325,7 +345,7 @@ pub extern "C" fn quench_ir_mark() {
     std::hint::black_box(());
 }
 
-/// `process.__irMark()` (`QUENCH_DEV=ir-mark`): one profiling boundary, `quench_ir_mark`.
+/// `process.__irMark()` (`--ir-mark`): one profiling boundary, `quench_ir_mark`.
 pub(crate) fn ir_mark(
     context: &mut NativeContext<'_>,
     _: RootId,

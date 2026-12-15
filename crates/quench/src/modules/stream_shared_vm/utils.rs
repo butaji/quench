@@ -3,9 +3,11 @@
 
 use super::errors;
 use super::state::{self, bits, change, writable as w};
-use super::{Slot, define_accessor, eos, intrinsic, put_bool, put_number, truthy_member};
+use super::{eos, intrinsic, put_bool, put_number, truthy_member, Slot};
+use crate::host::shared_vm::marked_operation;
+use crate::modules::event_target_shared_vm::{install_members, Attrs, Member, Method, MethodData};
 use crate::modules::js::{
-    Context, Outcome, arg, call_method, captures, closure, get, is_nullish, is_undefined, put,
+    arg, call_method, captures, closure, get, is_nullish, is_undefined, put, Context, Outcome,
 };
 use quench_runtime::{RootId, RootedError};
 
@@ -173,23 +175,23 @@ pub(crate) const PUBLIC_PREDICATES: &[&str] = &[
 pub(crate) fn define_predicates(
     c: &mut Context<'_>,
     target: RootId,
-    names: &[&str],
+    names: &[&'static str],
 ) -> Result<(), RootedError> {
-    for name in names {
-        let index = PREDICATES
-            .iter()
-            .position(|(candidate, _)| candidate == name)
-            .expect("listed predicate");
-        let data = c.number(index as f64);
-        let function = c.host_function_named_with_data(
-            crate::host::shared_vm::operation!("streamPredicate"),
-            name,
-            data,
-        )?;
-        let key = c.string_rooted(name);
-        c.define_data_property_rooted(target, key, function, true, true, true)?;
-    }
-    Ok(())
+    let members = names
+        .iter()
+        .map(|name| {
+            let index = PREDICATES
+                .iter()
+                .position(|(candidate, _)| candidate == name)
+                .expect("listed predicate");
+            Member::Method(Method::named(
+                name,
+                marked_operation!("streamPredicate"),
+                MethodData::Index(index as f64),
+            ))
+        })
+        .collect::<Vec<_>>();
+    install_members(c, target, &members, Attrs::ENUMERABLE, &[])
 }
 
 /// A `Tri` as the value Node returns.

@@ -1,23 +1,57 @@
 //! Web-to-Node conversions: `Readable.fromWeb`, `Writable.fromWeb` and `Duplex.fromWeb`,
 //! with the option and argument checks they share.
 use super::*;
+use crate::modules::util_shared_vm::validate_boolean;
 
 pub(super) fn member(c: &mut Context<'_>, member: Member, args: &[RootId]) -> Outcome {
     match member {
         Member::ReadableFromWeb => node_readable_from_web(c, args),
         Member::WritableFromWeb => node_writable_from_web(c, args),
-        _ => duplex_from_pair(c, args),
+        Member::ReadableToWeb
+        | Member::WritableToWeb
+        | Member::DuplexToWeb
+        | Member::DuplexFromWeb
+        | Member::SourceStart
+        | Member::SourcePull
+        | Member::SourceCancel
+        | Member::SourceData
+        | Member::SourceFinished
+        | Member::SinkStart
+        | Member::SinkWrite
+        | Member::SinkAbort
+        | Member::SinkClose
+        | Member::SinkDrain
+        | Member::SinkFinished
+        | Member::SinkBackpressureFulfilled
+        | Member::SinkBackpressureRejected
+        | Member::NodeRead
+        | Member::NodeReadResult
+        | Member::NodeReadFailed
+        | Member::NodeReaderClosed
+        | Member::NodeReaderFailed
+        | Member::NodeWrite
+        | Member::NodeWritev
+        | Member::NodeFinal
+        | Member::NodeWriteReady
+        | Member::NodeWritevReady
+        | Member::NodeWriteDone
+        | Member::NodeWritevDone
+        | Member::NodeWriterClosed
+        | Member::NodeWriterFailed
+        | Member::NodeDestroy
+        | Member::NodeDestroyDone
+        | Member::NodeDestroyLater
+        | Member::NodeThrowLater
+        | Member::Ignore
+        | Member::PumpResult
+        | Member::PumpSyncValue
+        | Member::PumpReady
+        | Member::PumpDrained
+        | Member::PumpClosed
+        | Member::PumpFailed
+        | Member::PumpAborted
+        | Member::PumpAbortFailed => duplex_from_pair(c, args),
     }
-}
-
-fn validate_boolean(c: &mut Context<'_>, value: RootId, name: &str) -> Done {
-    if c.rooted_value(value)
-        .and_then(|value| value.as_bool())
-        .is_none()
-    {
-        return Err(throw(c, WebError::ArgType(name, "boolean", value)));
-    }
-    Ok(())
 }
 
 /// An option of `options`, or `default` when it is `undefined`.

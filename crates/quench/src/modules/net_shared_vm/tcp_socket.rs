@@ -91,7 +91,7 @@ pub(crate) fn start_read(transport: &mut Transport, id: u64) -> std::io::Result<
         .sockets
         .get_mut(&id)
         .ok_or_else(|| std::io::Error::from_raw_os_error(libc::EINVAL))?;
-    if socket.read_ended {
+    if socket.ends.read_ended() {
         return Err(std::io::Error::from_raw_os_error(libc::EINVAL));
     }
     if socket.read_demand == ReadDemand::Active {

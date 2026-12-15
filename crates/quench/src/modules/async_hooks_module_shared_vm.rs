@@ -1,7 +1,7 @@
 //! The `async_hooks` module's classes over the shared async context state
 //! (`async_hooks_shared_vm`, `async_hook_registry_shared_vm`): `AsyncLocalStorage`,
 //! `AsyncResource`, `createHook`'s `AsyncHook`, and the execution context queries.
-use super::event_target_shared_vm::require_new;
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members, require_new};
 use crate::modules::js::{arg, get, is_nullish, is_undefined, Context, THIRD_ARGUMENT};
 use quench_runtime::{RootId, RootedError};
 
@@ -24,7 +24,7 @@ pub(crate) fn storage_constructor(
     receiver: RootId,
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
-    require_new(c, "AsyncLocalStorage")?;
+    crate::modules::util_shared_vm::require_new(c, "AsyncLocalStorage", None)?;
     super::async_local_storage_shared_vm::initialize_storage(c, receiver, &[])?;
     Ok(c.undefined())
 }
@@ -86,7 +86,7 @@ pub(crate) fn resource_constructor(
     receiver: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    require_new(c, "AsyncResource")?;
+    crate::modules::util_shared_vm::require_new(c, "AsyncResource", None)?;
     super::async_hooks_shared_vm::initialize_resource(c, receiver, args)?;
     let manual = get(c, receiver, super::async_hooks_shared_vm::MANUAL_DESTROY)?;
     if !c.truthy_rooted(manual)? {
@@ -173,8 +173,24 @@ pub(crate) fn resource_bind(
         binding,
     )?;
     let length = get(c, function, "length")?;
-    c.define_named_data_property_rooted(bound, "length", length, false, false, true)?;
-    c.define_named_data_property_rooted(bound, "asyncResource", receiver, true, true, true)?;
+    install_members(
+        c,
+        bound,
+        &[
+            Member::Data(Key::Name("length"), DataValue::Capture(0)),
+        ],
+        Attrs::CONFIGURABLE,
+        &[length],
+    )?;
+    install_members(
+        c,
+        bound,
+        &[
+            Member::Data(Key::Name("asyncResource"), DataValue::Capture(0)),
+        ],
+        Attrs::ENUMERABLE,
+        &[receiver],
+    )?;
     Ok(bound)
 }
 
@@ -254,7 +270,7 @@ pub(crate) fn hook_constructor(
     receiver: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    require_new(c, "AsyncHook")?;
+    crate::modules::util_shared_vm::require_new(c, "AsyncHook", None)?;
     let callbacks = arg(c, args, 0);
     if is_nullish(c, callbacks) {
         let shown = c.to_string(callbacks)?;

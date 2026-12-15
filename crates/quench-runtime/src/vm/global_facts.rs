@@ -1,7 +1,7 @@
 //! The global scope's values as Stable facts (`heap::global_value_fact`): the cell a by-name
 //! read of the global scope resolves to now, which a lane body folds under a dependency, and
 //! the global lexical assignments and declarations that retire the code holding one.
-use super::{Atom, Value, Vm};
+use super::{Atom, Expected, Value, Vm};
 use crate::code_dependencies::SlotDependency;
 use crate::heap::{GlobalCell, GlobalFact, GlobalLayoutFact};
 use crate::typed_ir::Type;
@@ -402,7 +402,7 @@ impl Vm {
         let residual = self
             .programs
             .get(id)
-            .ok_or_else(|| self.type_error(context, "dynamic program is unavailable".into()))?;
+            .ok_or_else(|| self.expected_error(context, Expected::DynamicProgramIsUnavailable))?;
         let eval_script_context = std::mem::replace(&mut self.eval.script_context, true);
         let result = self.instantiate_global_declarations(&residual);
         self.eval.script_context = eval_script_context;

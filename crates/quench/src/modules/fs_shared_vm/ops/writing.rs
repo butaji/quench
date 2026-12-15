@@ -1,5 +1,6 @@
 //! The `write` operation: the bytes of a view or of a string, and the position they land at.
 
+use crate::modules::util_shared_vm::{out_of_range, Decoration};
 use super::transfer::{encode_string, number_or, write_bytes};
 use super::*;
 
@@ -12,24 +13,22 @@ fn offset_length_write(
 ) -> Result<(), RootedError> {
     if offset > capacity as f64 {
         let value = c.number(offset);
-        return Err(failure::out_of_range(
+        return Err(out_of_range(
             c,
             "offset",
             &format!("<= {capacity}"),
-            value,
-        ));
+            value, Decoration::Shown));
     }
     let value = c.number(length);
     if length > capacity as f64 - offset {
-        return Err(failure::out_of_range(
+        return Err(out_of_range(
             c,
             "length",
             &format!("<= {}", capacity as f64 - offset),
-            value,
-        ));
+            value, Decoration::Shown));
     }
     if length < 0.0 {
-        return Err(failure::out_of_range(c, "length", ">= 0", value));
+        return Err(out_of_range(c, "length", ">= 0", value, Decoration::Shown));
     }
     Ok(())
 }

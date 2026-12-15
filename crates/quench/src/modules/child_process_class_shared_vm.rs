@@ -3,11 +3,9 @@
 //! operations own the OS process and its pipes; a ChildProcess projects their events
 //! (`__quenchDispatch`) onto its streams and its own `exit`/`close` events.
 
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use crate::modules::js::node_state;
-use crate::modules::js::{
-    Context, Done, FOURTH_ARGUMENT, Outcome, THIRD_ARGUMENT, arg, call_method, define_method, get,
-    is_nullish, is_undefined, methods, put,
-};
+use crate::modules::js::{Context, Done, FOURTH_ARGUMENT, Outcome, THIRD_ARGUMENT, arg, call_method, get, is_nullish, is_undefined, methods, put};
 use quench_runtime::{RootId, RootedError};
 
 #[path = "child_process_class_shared_vm/launch.rs"]
@@ -151,7 +149,15 @@ fn child_process_class(c: &mut Context<'_>, emitter: RootId, dispose_key: RootId
         crate::host::shared_vm::operation!("childProcessDisposeMethod"),
         "[Symbol.dispose]",
     )?;
-    c.define_data_property_rooted(prototype, dispose_key, dispose, true, false, true)?;
+    install_members(
+        c,
+        prototype,
+        &[
+            Member::Data(Key::Rooted(dispose_key), DataValue::Capture(0)),
+        ],
+        Attrs::HIDDEN,
+        &[dispose],
+    )?;
     Ok(child_process)
 }
 
@@ -165,7 +171,15 @@ fn define_spawn_method(c: &mut Context<'_>, prototype: RootId) -> Done {
         initialize,
     )?;
     let key = c.string_rooted("spawn");
-    c.define_data_property_rooted(prototype, key, spawn_method, true, false, true)?;
+    install_members(
+        c,
+        prototype,
+        &[
+            Member::Data(Key::Rooted(key), DataValue::Capture(0)),
+        ],
+        Attrs::HIDDEN,
+        &[spawn_method],
+    )?;
     Ok(())
 }
 
@@ -265,7 +279,15 @@ pub(crate) fn initialize(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> 
         (arg(c, args, 1), arg(c, args, THIRD_ARGUMENT), arg(c, args, FOURTH_ARGUMENT));
     attach_pid(c, this, started)?;
     let id = get(c, started, "id")?;
-    define_method(c, this, CHILD_ID, id)?;
+    install_members(
+        c,
+        this,
+        &[
+            Member::Data(Key::Name(CHILD_ID), DataValue::Capture(0)),
+        ],
+        Attrs::HIDDEN,
+        &[id],
+    )?;
     let [stdin, stdout, stderr] = attach_streams(c, this, id, started)?;
     let error_code = get(c, started, "errorCode")?;
     let failed = c.truthy_rooted(error_code)?;

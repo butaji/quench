@@ -316,7 +316,7 @@ impl Vm {
         let final_length = length
             .checked_add(args.len())
             .filter(|length| *length as f64 <= MAX_SAFE_INTEGER)
-            .ok_or_else(|| self.type_error(p, "array-like length exceeds safe integer".into()))?;
+            .ok_or_else(|| self.expected_error(p, Expected::ArrayLikeLengthExceedsSafeInteger))?;
         for (offset, value) in args.iter().copied().enumerate() {
             self.set_index_mode(
                 p,

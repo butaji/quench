@@ -1,6 +1,7 @@
 //! Socket construction: the UDP handle of a socket type, the constructor options and `createSocket`.
 
 use super::*;
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 
 pub(crate) fn create_socket(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
     let socket = intrinsics(c)?.socket;
@@ -97,7 +98,8 @@ pub(crate) fn socket_construct(c: &mut Context<'_>, this: RootId, args: &[RootId
     put(c, state, "receiving", no)?;
     set_phase(c, state, BindState::Unbound)?;
     set_phase(c, state, ConnectState::Disconnected)?;
-    c.define_data_property_rooted(this, intrinsics.state_slot, state, false, false, false)?;
+    let state_member = Member::Data(Key::Rooted(intrinsics.state_slot), DataValue::Capture(0));
+    install_members(c, this, &[state_member], Attrs::of(&[]), &[state])?;
     if c.is_object_rooted(options)? {
         close_on_signal(c, this, options)?;
     }

@@ -107,7 +107,7 @@ fn store_inlined_view(
         .register_masks(code, function)
         .map(|masks| std::rc::Rc::new(masks.into_owned()));
     let synthetic = body.with_unit_code(&unit.instructions, unit.registers)?;
-    let proper_tail_calls = vm.execution.proper_tail_calls;
+    let proper_tail_calls = vm.profile.proper_tail_calls;
     let (heap, tiers, specializations) = (vm.heap_reads(), vm.programs.tiers(), vm.specializations());
     let view =
         vm.programs

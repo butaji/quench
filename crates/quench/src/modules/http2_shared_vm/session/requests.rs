@@ -1,6 +1,7 @@
 //! Client requests: a request opens a stream that waits for its session to connect, then the
 //! stream's head is submitted; the requests a session holds before it connects run in turn.
 
+use crate::modules::util_shared_vm::{out_of_range, Decoration};
 use super::delivery::drive_object;
 use super::*;
 
@@ -202,7 +203,7 @@ fn validate_priority(c: &mut Context<'_>, options: RootId) -> Result<(), RootedE
     } else {
         let number = validate_number(c, parent, "options.parent")?;
         if number < 0.0 {
-            return Err(out_of_range(c, "options.parent", ">= 0", parent)?);
+            return Err(out_of_range(c, "options.parent", ">= 0", parent, Decoration::Shown));
         }
     }
     for name in ["exclusive", "silent"] {

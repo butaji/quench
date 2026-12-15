@@ -6,19 +6,56 @@ impl Vm {
     pub(in crate::vm) fn iterator_static_method(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
+        native: IteratorNative,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        if native == Native::IteratorZip || native == Native::IteratorZipKeyed {
-            return self.iterator_zip(p, native == Native::IteratorZipKeyed, args);
-        }
-        if native != Native::IteratorConcat {
-            return Err(self.type_error(p, "unsupported Iterator static method".into()));
+        match native {
+            IteratorNative::IteratorZip => return self.iterator_zip(p, false, args),
+            IteratorNative::IteratorZipKeyed => return self.iterator_zip(p, true, args),
+            IteratorNative::IteratorConcat => {}
+            IteratorNative::IteratorNext |
+            IteratorNative::StringIteratorNext |
+            IteratorNative::RegExpStringIteratorNext |
+            IteratorNative::IteratorProtocolNext |
+            IteratorNative::IteratorProtocolReturn |
+            IteratorNative::IteratorFrom |
+            IteratorNative::IteratorDispose |
+            IteratorNative::IteratorHelperNext |
+            IteratorNative::IteratorHelperReturn |
+            IteratorNative::IteratorMap |
+            IteratorNative::IteratorFilter |
+            IteratorNative::IteratorTake |
+            IteratorNative::IteratorDrop |
+            IteratorNative::IteratorFlatMap |
+            IteratorNative::IteratorReduce |
+            IteratorNative::IteratorToArray |
+            IteratorNative::IteratorForEach |
+            IteratorNative::IteratorEvery |
+            IteratorNative::IteratorFind |
+            IteratorNative::IteratorSome |
+            IteratorNative::IteratorPrototypeConstructorGetter |
+            IteratorNative::IteratorPrototypeToStringTagGetter |
+            IteratorNative::IteratorPrototypeConstructorSetter |
+            IteratorNative::IteratorPrototypeToStringTagSetter |
+            IteratorNative::ArrayIteratorNext |
+            IteratorNative::IteratorClose |
+            IteratorNative::IteratorSelf |
+            IteratorNative::AsyncIteratorSelf |
+            IteratorNative::IteratorReturn |
+            IteratorNative::IteratorThrow |
+            IteratorNative::GeneratorNext |
+            IteratorNative::GeneratorReturn |
+            IteratorNative::GeneratorThrow |
+            IteratorNative::AsyncGeneratorNext |
+            IteratorNative::AsyncGeneratorReturn |
+            IteratorNative::AsyncGeneratorThrow => {
+                return Err(self.expected_error(p, Expected::UnsupportedIteratorStaticMethod));
+            }
         }
         let iterator_symbol = self
             .well_known_symbols
             .get(WellKnownSymbol::Iterator)
-            .ok_or_else(|| self.type_error(p, "Symbol.iterator is unavailable".into()))?;
+            .ok_or_else(|| self.expected_error(p, Expected::SymbolIteratorIsUnavailable))?;
         let (items, methods) = self.concat_items(p, args, iterator_symbol)?;
         let opened = vec![None; items.len()];
         self.iterator_helper(
@@ -46,13 +83,11 @@ impl Vm {
         let mut items = Vec::with_capacity(args.len());
         let mut methods = Vec::with_capacity(args.len());
         for iterable in args {
-            if !self.is_object_like(*iterable) {
-                return Err(self.type_error(p, "Iterator.concat requires an object".into()));
-            }
+            self.require_object(p, *iterable, Expected::IteratorConcatRequiresAnObject)?;
             let method = self.get_index(p, *iterable, iterator_symbol)?;
             if !self.is_function(method) {
                 return Err(
-                    self.type_error(p, "Iterator.concat iterator method is not callable".into())
+                    self.expected_error(p, Expected::IteratorConcatIteratorMethodIsNotCallable)
                 );
             }
             items.push(*iterable);
@@ -64,18 +99,50 @@ impl Vm {
     pub(super) fn iterator_terminal_method(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
+        native: IteratorNative,
         receiver: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
         let consumer = match native {
-            Native::IteratorReduce => IteratorConsumer::Reduce,
-            Native::IteratorToArray => IteratorConsumer::ToArray,
-            Native::IteratorForEach => IteratorConsumer::ForEach,
-            Native::IteratorEvery => IteratorConsumer::Every,
-            Native::IteratorFind => IteratorConsumer::Find,
-            Native::IteratorSome => IteratorConsumer::Some,
-            _ => unreachable!(),
+            IteratorNative::IteratorReduce => IteratorConsumer::Reduce,
+            IteratorNative::IteratorToArray => IteratorConsumer::ToArray,
+            IteratorNative::IteratorForEach => IteratorConsumer::ForEach,
+            IteratorNative::IteratorEvery => IteratorConsumer::Every,
+            IteratorNative::IteratorFind => IteratorConsumer::Find,
+            IteratorNative::IteratorSome => IteratorConsumer::Some,
+            IteratorNative::IteratorNext |
+            IteratorNative::StringIteratorNext |
+            IteratorNative::RegExpStringIteratorNext |
+            IteratorNative::IteratorProtocolNext |
+            IteratorNative::IteratorProtocolReturn |
+            IteratorNative::IteratorFrom |
+            IteratorNative::IteratorDispose |
+            IteratorNative::IteratorHelperNext |
+            IteratorNative::IteratorHelperReturn |
+            IteratorNative::IteratorMap |
+            IteratorNative::IteratorFilter |
+            IteratorNative::IteratorTake |
+            IteratorNative::IteratorDrop |
+            IteratorNative::IteratorFlatMap |
+            IteratorNative::IteratorConcat |
+            IteratorNative::IteratorZip |
+            IteratorNative::IteratorZipKeyed |
+            IteratorNative::IteratorPrototypeConstructorGetter |
+            IteratorNative::IteratorPrototypeToStringTagGetter |
+            IteratorNative::IteratorPrototypeConstructorSetter |
+            IteratorNative::IteratorPrototypeToStringTagSetter |
+            IteratorNative::ArrayIteratorNext |
+            IteratorNative::IteratorClose |
+            IteratorNative::IteratorSelf |
+            IteratorNative::AsyncIteratorSelf |
+            IteratorNative::IteratorReturn |
+            IteratorNative::IteratorThrow |
+            IteratorNative::GeneratorNext |
+            IteratorNative::GeneratorReturn |
+            IteratorNative::GeneratorThrow |
+            IteratorNative::AsyncGeneratorNext |
+            IteratorNative::AsyncGeneratorReturn |
+            IteratorNative::AsyncGeneratorThrow => unreachable!("not a terminal iterator consumer"),
         };
         let callback = args.first().copied().unwrap_or(Value::UNDEFINED);
         if !matches!(consumer, IteratorConsumer::ToArray) && !self.is_function(callback) {
@@ -244,7 +311,7 @@ impl Vm {
             IteratorConsumer::Reduce => accumulator
                 .and_then(|root| self.heap.root_value(root))
                 .ok_or_else(|| {
-                    self.type_error(p, "reduce of empty iterator with no initial value".into())
+                    self.expected_error(p, Expected::ReduceOfEmptyIteratorWithNoInitialValue)
                 }),
             IteratorConsumer::ToArray => {
                 let array = self.array_create(p, values.len())?;
@@ -289,7 +356,7 @@ impl Vm {
         receiver: Value,
     ) -> Result<Value, JsError> {
         if receiver.is_null() || receiver.is_undefined() {
-            return Err(self.type_error(p, "Iterator.prototype[Symbol.dispose]".into()));
+            return Err(self.expected_error(p, Expected::IteratorPrototypeSymbolDispose));
         }
         let return_atom = self.atom.runtime.iterator_return;
         let method = self.get_property(p, receiver, return_atom)?;
@@ -297,7 +364,7 @@ impl Vm {
             return Ok(Value::UNDEFINED);
         }
         if !self.is_function(method) {
-            return Err(self.type_error(p, "iterator return method is not callable".into()));
+            return Err(self.expected_error(p, Expected::IteratorReturnMethodIsNotCallable));
         }
         self.call_value(p, method, receiver, &[])?;
         Ok(Value::UNDEFINED)

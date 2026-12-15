@@ -59,7 +59,7 @@ impl Vm {
         buffer: Value,
     ) -> Result<(), JsError> {
         if self.array_buffer_detached(buffer) {
-            return Err(self.type_error(p, "Cannot use a detached ArrayBuffer".into()));
+            return Err(self.expected_error(p, Expected::CannotUseADetachedArrayBuffer));
         }
         Ok(())
     }
@@ -108,7 +108,7 @@ impl Vm {
             return self.data_view_buffer_getter(p, this);
         }
         let view = self.data_view_view(this).ok_or_else(|| {
-            self.type_error(p, "DataView method called on incompatible receiver".into())
+            self.expected_error(p, Expected::DataViewMethodCalledOnIncompatibleReceiver)
         })?;
         if native == Native::DataViewByteLengthGetter || native == Native::DataViewByteOffsetGetter
         {
@@ -131,10 +131,7 @@ impl Vm {
         self.data_view_view(this)
             .map(|(buffer, _, _)| buffer)
             .ok_or_else(|| {
-                self.type_error(
-                    p,
-                    "DataView accessor called on incompatible receiver".into(),
-                )
+                self.expected_error(p, Expected::DataViewAccessorCalledOnIncompatibleReceiver)
             })
     }
 
@@ -147,7 +144,7 @@ impl Vm {
         (buffer, offset, length): (Value, usize, usize),
     ) -> Result<Value, JsError> {
         if self.array_buffer_out_of_bounds(buffer, offset, length) {
-            return Err(self.type_error(p, "Detached DataView".into()));
+            return Err(self.expected_error(p, Expected::DetachedDataView));
         }
         Ok(Value::number(
             if native == Native::DataViewByteLengthGetter {

@@ -1,5 +1,6 @@
 //! Shared-VM utilities and native builtin-brand predicates.
 
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use crate::modules::js::{get, node_state};
 use quench_runtime::{NativeContext, RootId, RootedError, ValueType};
 
@@ -78,7 +79,13 @@ pub(crate) fn parse_env(
     for (name, value) in crate::modules::util_env::parse_env_file(&text) {
         let key = context.string_rooted(&name);
         let value = context.string_rooted(&value);
-        context.define_data_property_rooted(result, key, value, true, true, true)?;
+        install_members(
+            context,
+            result,
+            &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+            Attrs::ENUMERABLE,
+            &[value],
+        )?;
     }
     Ok(result)
 }
@@ -100,19 +107,26 @@ pub(crate) fn inspect_quote(
 
 #[path = "util_shared_vm/arguments.rs"]
 mod arguments;
+#[path = "util_shared_vm/ranges.rs"]
+mod ranges;
 #[path = "util_shared_vm/bindings.rs"]
 mod bindings;
 
 pub(crate) use arguments::{
-    argument_type_description, argument_type_error, argument_type_error_units,
-    argument_type_error_with_expected, argument_type_error_with_expected_units,
-    argument_value_error, argument_value_error_inspected_units, argument_value_error_units,
-    invalid_type, invalid_value, out_of_range_error, range_error_received, require_string,
-    validate_abort_signal, validate_boolean, validate_function, validate_integer,
-    validate_integer_in, validate_number, validate_string,
+    Accepts, ArgName, Encoding, argument_type_description, argument_type_error,
+    argument_type_error_with_expected, argument_value_error, argument_value_error_inspected,
+    invalid_type, invalid_value,
+    require_new, require_string,
+    validate_abort_signal, validate_boolean, validate_function,
+    validate_number, validate_object, validate_optional_boolean,
+    validate_encoding, validate_string, validator_type_error,
 };
 
 pub(crate) use bindings::{key_binding, symbols_binding, types_binding};
+pub(crate) use ranges::{
+    Decoration, out_of_range, out_of_range_message, range_error_received, validate_integer,
+    validate_integer_in,
+};
 
 /// `kRejected` of `internalBinding('util')`: the `promiseDetails` state of a rejected promise.
 const K_REJECTED: u32 = 2;
@@ -393,7 +407,13 @@ pub(crate) fn call_sites(
             ("column", column),
         ] {
             let key = context.string_rooted(name);
-            context.define_data_property_rooted(site, key, value, true, true, true)?;
+            install_members(
+                context,
+                site,
+                &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+                Attrs::ENUMERABLE,
+                &[value],
+            )?;
         }
         sites.push(site);
     }
@@ -476,7 +496,7 @@ pub(crate) fn guess_handle_type(
     Ok(context.number(super::fd_handle_type::guess(fd) as u8 as f64))
 }
 
-crate::host::startup_snapshot::host_snap_struct!(UtilIntrinsics {
+quench_runtime::snap_struct!(UtilIntrinsics {
     module,
     inspect,
     formatters,

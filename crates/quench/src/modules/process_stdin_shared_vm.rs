@@ -2,6 +2,7 @@
 #[cfg(unix)]
 mod platform {
     use crate::host::NodeHost;
+    use crate::modules::handle_state::RefState;
     use crate::modules::js::node_state;
     use quench_runtime::{NativeContext, RootId, RootedError, Runtime, Value};
 
@@ -22,7 +23,7 @@ mod platform {
         stream: Option<RootId>,
         pump: Option<RootId>,
         phase: Stdin,
-        referenced: bool,
+        referenced: RefState,
     }
 
     impl State {
@@ -30,9 +31,9 @@ mod platform {
         /// startup snapshot is taken before anything reads stdin.
         pub(crate) fn write_snapshot(
             &self,
-            writer: &mut quench_runtime::SnapshotWriter<'_>,
-        ) -> Result<(), String> {
-            use crate::host::startup_snapshot::HostSnap;
+            writer: &mut quench_runtime::snapshot::Writer<'_>,
+        ) -> quench_runtime::snapshot::SnapshotResult<()> {
+            use quench_runtime::snapshot::Snap;
             let Self {
                 stream,
                 pump,
@@ -43,25 +44,25 @@ mod platform {
                 matches!(phase, Stdin::Idle | Stdin::Wanted),
                 "stdin input",
             )?;
-            stream.write(writer)?;
-            pump.write(writer)?;
-            matches!(phase, Stdin::Wanted).write(writer)?;
-            referenced.write(writer)
+            stream.snap(writer)?;
+            pump.snap(writer)?;
+            matches!(phase, Stdin::Wanted).snap(writer)?;
+            referenced.has_ref().snap(writer)
         }
         pub(crate) fn read_snapshot(
             &mut self,
-            reader: &mut quench_runtime::SnapshotReader<'_, '_>,
-        ) -> Result<(), String> {
-            use crate::host::startup_snapshot::HostSnap;
-            self.stream = HostSnap::read(reader)?;
-            self.pump = HostSnap::read(reader)?;
-            let requested: bool = HostSnap::read(reader)?;
+            reader: &mut quench_runtime::snapshot::Reader<'_>,
+        ) -> quench_runtime::snapshot::SnapshotResult<()> {
+            self.stream = quench_runtime::snapshot::Snap::unsnap(reader)?;
+            self.pump = quench_runtime::snapshot::Snap::unsnap(reader)?;
+            let requested: bool = quench_runtime::snapshot::Snap::unsnap(reader)?;
             self.phase = if requested {
                 Stdin::Wanted
             } else {
                 Stdin::Idle
             };
-            self.referenced = HostSnap::read(reader)?;
+            let referenced: bool = quench_runtime::snapshot::Snap::unsnap(reader)?;
+            self.referenced = RefState::from(referenced);
             Ok(())
         }
     }
@@ -126,7 +127,7 @@ mod platform {
         state.borrow_mut().modules.stdin = State {
             stream: Some(stream),
             pump: Some(pump),
-            referenced: true,
+            referenced: RefState::Referenced,
             ..State::default()
         };
         Ok(stream)
@@ -202,7 +203,7 @@ mod platform {
     ) -> Result<RootId, RootedError> {
         let data = context.host_function_data()?;
         let referenced = context.truthy_rooted(data)?;
-        node_state(context).borrow_mut().modules.stdin.referenced = referenced;
+        node_state(context).borrow_mut().modules.stdin.referenced = RefState::from(referenced);
         Ok(receiver)
     }
 
@@ -225,7 +226,7 @@ mod platform {
     }
 
     pub(crate) fn has_work(state: &State) -> bool {
-        matches!(state.phase, Stdin::Wanted) && state.referenced
+        matches!(state.phase, Stdin::Wanted) && state.referenced.has_ref()
     }
 
     /// Whether stdin is readable now, without blocking; an interrupted poll is not readable.
@@ -423,14 +424,14 @@ mod platform {
     impl State {
         pub(crate) fn write_snapshot(
             &self,
-            _: &mut quench_runtime::SnapshotWriter<'_>,
-        ) -> Result<(), String> {
+            _: &mut quench_runtime::snapshot::Writer<'_>,
+        ) -> quench_runtime::snapshot::SnapshotResult<()> {
             Ok(())
         }
         pub(crate) fn read_snapshot(
             &mut self,
-            _: &mut quench_runtime::SnapshotReader<'_, '_>,
-        ) -> Result<(), String> {
+            _: &mut quench_runtime::snapshot::Reader<'_>,
+        ) -> quench_runtime::snapshot::SnapshotResult<()> {
             Ok(())
         }
     }

@@ -1,6 +1,7 @@
 //! Node's internal bindings over the shared VM: `util`, `symbols` and `types`.
 
 use super::*;
+use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
 use crate::modules::js::functions;
 use quench_runtime::BuiltinBrand;
 
@@ -194,10 +195,22 @@ fn define_private_symbols(
     for &(name, description) in PRIVATE_SYMBOL_PROPERTIES {
         let key = context.string_rooted(name);
         let symbol = context.private_symbol_rooted(Some(description));
-        context.define_data_property_rooted(symbols, key, symbol, true, true, true)?;
+        install_members(
+            context,
+            symbols,
+            &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+            Attrs::ENUMERABLE,
+            &[symbol],
+        )?;
     }
     let key = context.string_rooted("privateSymbols");
-    context.define_data_property_rooted(binding, key, symbols, true, true, true)?;
+    install_members(
+        context,
+        binding,
+        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[symbols],
+    )?;
     Ok(())
 }
 
@@ -210,10 +223,22 @@ fn define_key_constants(
     for &(name, number) in KEY_CONSTANTS {
         let key = context.string_rooted(name);
         let value = context.number(f64::from(number));
-        context.define_data_property_rooted(constants, key, value, true, true, true)?;
+        install_members(
+            context,
+            constants,
+            &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+            Attrs::ENUMERABLE,
+            &[value],
+        )?;
     }
     let key = context.string_rooted("constants");
-    context.define_data_property_rooted(binding, key, constants, true, true, true)?;
+    install_members(
+        context,
+        binding,
+        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[constants],
+    )?;
     Ok(())
 }
 
@@ -230,10 +255,22 @@ fn build_symbols_binding(context: &mut NativeContext<'_>) -> Result<RootId, Root
     let binding = context.object_rooted()?;
     let owner = crate::modules::net_reference_shared_vm::owner_symbol(context)?;
     let key = context.string_rooted("owner_symbol");
-    context.define_data_property_rooted(binding, key, owner, true, true, true)?;
+    install_members(
+        context,
+        binding,
+        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[owner],
+    )?;
     let key = context.string_rooted("async_id_symbol");
     let async_id = context.symbol_rooted(Some("async_id_symbol"));
-    context.define_data_property_rooted(binding, key, async_id, true, true, true)?;
+    install_members(
+        context,
+        binding,
+        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[async_id],
+    )?;
     for name in [
         "messaging_deserialize_symbol",
         "messaging_transfer_symbol",
@@ -242,7 +279,13 @@ fn build_symbols_binding(context: &mut NativeContext<'_>) -> Result<RootId, Root
     ] {
         let key = context.string_rooted(name);
         let symbol = context.symbol_rooted(Some(name));
-        context.define_data_property_rooted(binding, key, symbol, true, true, true)?;
+        install_members(
+            context,
+            binding,
+            &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+            Attrs::ENUMERABLE,
+            &[symbol],
+        )?;
     }
     Ok(binding)
 }
@@ -311,6 +354,12 @@ fn define_native_predicate(
         data,
     )?;
     let key = context.string_rooted(name);
-    context.define_data_property_rooted(types, key, predicate, true, true, true)?;
+    install_members(
+        context,
+        types,
+        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[predicate],
+    )?;
     Ok(())
 }

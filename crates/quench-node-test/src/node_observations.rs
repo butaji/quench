@@ -5,8 +5,9 @@ use crate::{
         CaseObservation, DEFAULT_CASE_TIMEOUT_SECS, observe_command, observe_inventory_case,
     },
     fixture_metadata::fixture_flags,
-    outcome::NodeOutcome,
 };
+use quench_stack::verdict::Verdict;
+
 use std::{
     env,
     ffi::OsStr,
@@ -58,7 +59,7 @@ struct ObservationRecord {
     path: PathBuf,
     node: ProcessRecord,
     shared_vm: ProcessRecord,
-    shared_worker: Option<NodeOutcome>,
+    shared_worker: Option<Verdict>,
 }
 
 impl ObservationRecord {
@@ -66,7 +67,7 @@ impl ObservationRecord {
         self.node.completed_successfully()
             && self.shared_vm.completed_successfully()
             && self.node == self.shared_vm
-            && matches!(self.shared_worker.as_ref(), Some(NodeOutcome::Pass))
+            && matches!(self.shared_worker.as_ref(), Some(Verdict::Pass))
     }
 }
 
@@ -167,12 +168,15 @@ fn local_node_command(
     node_command
 }
 
-fn shared_worker_description(worker: Option<&NodeOutcome>) -> String {
+fn shared_worker_description(worker: Option<&Verdict>) -> String {
     match worker {
-        Some(NodeOutcome::Pass) => "shared worker: pass".to_owned(),
-        Some(NodeOutcome::Fail { reason }) => format!("shared worker: fail: {reason}"),
-        Some(NodeOutcome::Skip { reason }) => format!("shared worker: skip: {reason}"),
-        Some(NodeOutcome::GuestExit { code }) => format!("shared worker: guest exit {code}"),
+        Some(Verdict::Pass) => "shared worker: pass".to_owned(),
+        Some(Verdict::Fail { reason }) => format!("shared worker: fail: {reason}"),
+        Some(Verdict::Skip { reason }) => format!("shared worker: skip: {reason}"),
+        Some(Verdict::GuestExit { code }) => format!("shared worker: guest exit {code}"),
+        Some(other @ (Verdict::Timeout | Verdict::Crash | Verdict::Unclassified)) => {
+            format!("shared worker: {}", other.label())
+        }
         None => "shared worker: no result".to_owned(),
     }
 }

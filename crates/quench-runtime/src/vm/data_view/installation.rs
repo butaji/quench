@@ -109,7 +109,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let buffer = args.first().copied().unwrap_or(Value::UNDEFINED);
         if !matches!(self.heap.get(buffer), Some(Cell::ArrayBuffer { .. })) {
-            return Err(self.type_error(p, "DataView buffer is invalid".into()));
+            return Err(self.expected_error(p, Expected::DataViewBufferIsInvalid));
         }
         let offset = self.data_view_index(p, args.get(1).copied())?;
         self.require_attached_buffer(p, buffer)?;

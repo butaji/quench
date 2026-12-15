@@ -53,8 +53,11 @@ fn verify_guards(c: &mut Context<'_>) {
 struct TestHost;
 
 impl Host for TestHost {
-    fn runs_lane(&self) -> bool {
-        false
+    fn profile(&self) -> quench_runtime::HostProfile {
+        quench_runtime::HostProfile {
+            runs_lane: false,
+            ..quench_runtime::HostProfile::standard()
+        }
     }
     fn write_line(&mut self, _: &str) {}
     fn clock_millis(&mut self) -> f64 {

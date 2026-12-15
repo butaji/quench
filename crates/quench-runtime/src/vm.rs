@@ -64,6 +64,8 @@ pub mod wasm_global;
 pub mod wasm_host;
 pub mod wasm_js;
 pub(crate) use wasm_exception::{js_tag_cell, js_tag_type};
+mod require;
+pub(in crate::vm) use require::*;
 mod vm_constants;
 mod vm_reports;
 mod vm_setup;
@@ -81,7 +83,7 @@ use crate::heap::{
     IteratorRecord, Native, Object, ProtoLink, ProxyKind, RootId, StackData, TypedArrayKind,
     WeakHandle,
 };
-use crate::host::{CapabilityId, Host, HostContext};
+use crate::host::{CapabilityId, Host, HostContext, HostProfile};
 use crate::staged::add_plan::{
     AddSite, Transition, concrete_add_property, concrete_add_property_held,
     concrete_set_function_name,
@@ -139,6 +141,7 @@ pub mod call_arguments;
 pub mod call_printer;
 pub mod inplace;
 pub mod native_rows;
+mod native_family;
 pub(crate) use call_printer::freeze_call_sites;
 pub mod call_out;
 pub mod call_out_calls;
@@ -397,6 +400,8 @@ pub struct Vm {
     /// Call and construction targets and the receiver layouts constructions learn.
     pub call: CallState,
     pub host: Box<dyn Host>,
+    /// The host's constant facts (`Host::profile`), read once when this VM was made.
+    pub profile: HostProfile,
     /// How this VM executes: its execution mode, its interrupt and the host's statics.
     pub execution: ExecutionState,
     /// The intrinsic families this realm installs (`builtin_table`): `ALL` unless an image

@@ -12,7 +12,50 @@ pub(super) fn member(c: &mut Context<'_>, member: Member, args: &[RootId]) -> Ou
             let node = arg(c, args, 0);
             writable_from_node(c, node)
         }
-        _ => {
+        Member::ReadableFromWeb
+        | Member::WritableFromWeb
+        | Member::DuplexToWeb
+        | Member::DuplexFromWeb
+        | Member::SourceStart
+        | Member::SourcePull
+        | Member::SourceCancel
+        | Member::SourceData
+        | Member::SourceFinished
+        | Member::SinkStart
+        | Member::SinkWrite
+        | Member::SinkAbort
+        | Member::SinkClose
+        | Member::SinkDrain
+        | Member::SinkFinished
+        | Member::SinkBackpressureFulfilled
+        | Member::SinkBackpressureRejected
+        | Member::NodeRead
+        | Member::NodeReadResult
+        | Member::NodeReadFailed
+        | Member::NodeReaderClosed
+        | Member::NodeReaderFailed
+        | Member::NodeWrite
+        | Member::NodeWritev
+        | Member::NodeFinal
+        | Member::NodeWriteReady
+        | Member::NodeWritevReady
+        | Member::NodeWriteDone
+        | Member::NodeWritevDone
+        | Member::NodeWriterClosed
+        | Member::NodeWriterFailed
+        | Member::NodeDestroy
+        | Member::NodeDestroyDone
+        | Member::NodeDestroyLater
+        | Member::NodeThrowLater
+        | Member::Ignore
+        | Member::PumpResult
+        | Member::PumpSyncValue
+        | Member::PumpReady
+        | Member::PumpDrained
+        | Member::PumpClosed
+        | Member::PumpFailed
+        | Member::PumpAborted
+        | Member::PumpAbortFailed => {
             let duplex = arg(c, args, 0);
             let (readable, writable) = pair_from_duplex(c, duplex)?;
             literal(c, &["writable", "readable"], &[writable, readable])

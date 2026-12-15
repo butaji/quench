@@ -61,7 +61,7 @@ impl Vm {
         diagnostics_enabled: bool,
         unit: admission::CompiledUnit,
     ) -> Option<CompiledProgram> {
-        let root = jit_root_override().ok()?;
+        let root = jit_root_override();
         self.compile_program_with_diagnostics_and_root(
             program,
             env,
@@ -120,9 +120,8 @@ impl Vm {
         program: ProgramId,
         env: Value,
     ) -> bool {
-        let Some(compiled) = jit_root_override()
-            .ok()
-            .and_then(|root| self.wasm_module_unit(program, root, false))
+        let Some(compiled) = self
+            .wasm_module_unit(program, jit_root_override(), false)
             .and_then(|unit| self.compile_program_with_diagnostics(program, env, true, unit))
             .map(Rc::new)
         else {
@@ -194,9 +193,8 @@ impl Vm {
             self.private.site_homes.clear();
         }
         let started = jit_diagnostics_enabled().then(quench_runtime::clock::host_instant);
-        let compiled = jit_root_override()
-            .ok()
-            .and_then(|root| self.wasm_module_unit(program, root, false))
+        let compiled = self
+            .wasm_module_unit(program, jit_root_override(), false)
             .and_then(|unit| self.compile_program(program, env, unit))
             .map(Rc::new);
         if let Some(started) = started {

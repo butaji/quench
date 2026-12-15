@@ -3,7 +3,7 @@
 //! children), suspending on a returned thenable and resuming in its reaction.
 use super::failure::{self, Cause, FailureType, Inspection};
 use super::{HookKind, Kind, NodeId, Output, ROOT, State, context, function, with_state};
-use crate::modules::js::{Context, define, get};
+use crate::modules::js::{Context, get};
 use quench_runtime::units::MILLISECONDS_PER_SECOND;
 use quench_runtime::{RootId, RootedError};
 use std::time::Instant;
@@ -82,7 +82,9 @@ fn next(kind: Kind, step: Step) -> Step {
         Step::AfterEach(_) => only_for(kind == Kind::Test, Step::After(0)),
         Step::OwnBefore(_) => Step::Children,
         Step::Children => Step::After(0),
-        _ => Step::Finishing,
+        Step::After(..)
+        | Step::Finishing
+        | Step::Finished { .. } => Step::Finishing,
     }
 }
 
@@ -424,7 +426,8 @@ pub(super) fn pump(c: &mut Context<'_>, id: NodeId) -> Result<(), RootedError> {
         }
         Kind::Root if step == Step::Pending => drive(c, id),
         _ if step == Step::Children => drive(c, id),
-        _ => Ok(()),
+        Kind::Root
+        | Kind::Suite => Ok(()),
     }
 }
 

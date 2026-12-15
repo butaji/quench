@@ -26,14 +26,17 @@ impl KeyUse {
     fn expected(self) -> &'static str {
         match self {
             Self::CreatePrivate => accepts::BINARY_LIKE,
-            _ => accepts::KEY_LIKE,
+            Self::CreatePublic
+            | Self::ConsumePublic
+            | Self::ConsumePrivate => accepts::KEY_LIKE,
         }
     }
 
     fn public(self) -> Option<bool> {
         match self {
             Self::CreatePrivate | Self::ConsumePrivate => Some(false),
-            _ => None,
+            Self::CreatePublic
+            | Self::ConsumePublic => None,
         }
     }
 
@@ -132,7 +135,8 @@ fn import(
 ) -> Result<Arc<Key>, RootedError> {
     let format = match encoding.format {
         KeyFormat::Der => Format::Der,
-        _ => Format::Pem,
+        KeyFormat::Pem
+        | KeyFormat::Jwk => Format::Pem,
     };
     let kind = key_use.kind();
     let imported = OwnedKey::import(

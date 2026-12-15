@@ -2,7 +2,8 @@
 //! `url` crate. A URL keeps its serialization in a private slot; a search-params object
 //! keeps its name/value list (alternating strings) and the URL it belongs to.
 use super::private_slots as slots;
-use crate::modules::js::{Context, arg, get, node_state};
+use crate::modules::js::{arg, get, node_state, Context};
+use crate::modules::node_errors_shared_vm::codes::Code;
 use quench_runtime::{RootId, RootedError, ValueType};
 use url::Url;
 
@@ -98,7 +99,7 @@ pub(crate) fn usv_string(c: &mut Context<'_>, value: RootId) -> Result<String, R
 pub(crate) fn coded_type_error(
     c: &mut Context<'_>,
     message: &str,
-    code: &'static str,
+    code: Code,
 ) -> Result<RootedError, RootedError> {
     let error = c.type_error_rooted(message)?;
     super::node_errors_shared_vm::decorate_type_error(c, error, code)?;
@@ -172,7 +173,7 @@ pub(crate) fn construct(
     this: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    crate::modules::js::require_new(c, "URL")?;
+    crate::modules::util_shared_vm::require_new(c, "URL", None)?;
     if args.is_empty() {
         return Err(missing_args(c, &["url"])?);
     }
@@ -293,7 +294,15 @@ fn component_text(url: &Url, component: Component) -> String {
         Component::Href => url.as_str().to_owned(),
         Component::Origin => url.origin().ascii_serialization(),
         Component::SearchParams => String::new(),
-        _ => quirks_text(url, component).to_owned(),
+        Component::Protocol
+        | Component::Username
+        | Component::Password
+        | Component::Host
+        | Component::Hostname
+        | Component::Port
+        | Component::Pathname
+        | Component::Search
+        | Component::Hash => quirks_text(url, component).to_owned(),
     }
 }
 
@@ -310,7 +319,10 @@ fn quirks_text(url: &Url, component: Component) -> &str {
         Component::Port => quirks::port(url),
         Component::Pathname => quirks::pathname(url),
         Component::Search => quirks::search(url),
-        _ => quirks::hash(url),
+        Component::Href
+        | Component::Origin
+        | Component::SearchParams
+        | Component::Hash => quirks::hash(url),
     }
 }
 
@@ -374,7 +386,12 @@ fn apply_setter(
             Ok(true)
         }
         Component::Origin | Component::SearchParams => Ok(false),
-        _ => Ok(set_checked(url, component, value)),
+        Component::Protocol
+        | Component::Username
+        | Component::Password
+        | Component::Host
+        | Component::Hostname
+        | Component::Port => Ok(set_checked(url, component, value)),
     }
 }
 
@@ -395,7 +412,16 @@ fn set_unchecked(url: &mut Url, component: Component, value: &str) {
     match component {
         Component::Pathname => quirks::set_pathname(url, value),
         Component::Search => quirks::set_search(url, value),
-        _ => quirks::set_hash(url, value),
+        Component::Href
+        | Component::Origin
+        | Component::Protocol
+        | Component::Username
+        | Component::Password
+        | Component::Host
+        | Component::Hostname
+        | Component::Port
+        | Component::SearchParams
+        | Component::Hash => quirks::set_hash(url, value),
     }
 }
 
@@ -408,7 +434,13 @@ fn set_checked(url: &mut Url, component: Component, value: &str) -> bool {
         Component::Password => quirks::set_password(url, value),
         Component::Host => quirks::set_host(url, value),
         Component::Hostname => quirks::set_hostname(url, value),
-        _ => quirks::set_port(url, value),
+        Component::Href
+        | Component::Origin
+        | Component::Port
+        | Component::Pathname
+        | Component::Search
+        | Component::SearchParams
+        | Component::Hash => quirks::set_port(url, value),
     };
     applied.is_ok()
 }

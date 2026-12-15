@@ -92,10 +92,10 @@ impl Vm {
             crate::bytecode::LexicalBindingKind::Mutable => Ok(true),
             crate::bytecode::LexicalBindingKind::Immutable
             | crate::bytecode::LexicalBindingKind::PrivateName => {
-                Err(self.type_error(p, "assignment to immutable binding".into()))
+                Err(self.expected_error(p, Expected::AssignmentToImmutableBinding))
             }
             crate::bytecode::LexicalBindingKind::FunctionName if strict => {
-                Err(self.type_error(p, "assignment to function name binding".into()))
+                Err(self.expected_error(p, Expected::AssignmentToFunctionNameBinding))
             }
             crate::bytecode::LexicalBindingKind::FunctionName => Ok(false),
         }

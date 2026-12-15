@@ -1,5 +1,6 @@
 //! The `assert` module's surface: its assertion functions, `AssertionError`, `Assert` with its
 //! options symbol, and `assert.strict`.
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use super::error_object::error_class;
 use super::{Assertion, DEFAULT_DIFF, cache, cached};
 use crate::modules::js::{Context, arg, get, is_undefined, put};
@@ -58,9 +59,14 @@ fn assertion_function(c: &mut Context<'_>, assertion: Assertion) -> Result<RootI
         assertion.name(),
         data,
     )?;
-    let length = c.number(assertion.length());
-    c.define_named_data_property_rooted(function, "length", length, false, false, true)?;
+    set_length(c, function, assertion.length())?;
     Ok(function)
+}
+
+/// Defines a function's own `length`: configurable only, as functions report it.
+fn set_length(c: &mut Context<'_>, function: RootId, length: f64) -> Result<(), RootedError> {
+    let member = Member::Data(Key::Name("length"), DataValue::Number(length));
+    install_members(c, function, &[member], Attrs::CONFIGURABLE, &[])
 }
 
 /// The `assert` module, built once.
@@ -121,9 +127,10 @@ fn assert_class(
         crate::host::shared_vm::operation!("assertAssert"),
         ASSERT_CLASS,
     )?;
-    let length = c.number(1.0);
-    c.define_named_data_property_rooted(class, "length", length, false, false, true)?;
+    set_length(c, class, 1.0)?;
     let prototype = get(c, class, "prototype")?;
+    let mut members = Vec::with_capacity(PROTOTYPE_MEMBERS.len());
+    let mut values = Vec::with_capacity(PROTOTYPE_MEMBERS.len());
     for assertion in PROTOTYPE_MEMBERS {
         let function = match functions
             .iter()
@@ -132,15 +139,13 @@ fn assert_class(
             Some(&(_, function)) => function,
             None => assertion_function(c, assertion)?,
         };
-        c.define_named_data_property_rooted(
-            prototype,
-            assertion.name(),
-            function,
-            true,
-            false,
-            true,
-        )?;
+        values.push(function);
+        members.push(Member::Data(
+            Key::Name(assertion.name()),
+            DataValue::Capture(values.len() - 1),
+        ));
     }
+    install_members(c, prototype, &members, Attrs::HIDDEN, &values)?;
     Ok(class)
 }
 
@@ -214,7 +219,8 @@ pub(crate) fn assert_constructor(
     let error_class = error_class(c)?;
     put(c, instance, "AssertionError", error_class)?;
     let symbol = options_symbol(c)?;
-    c.define_data_property_rooted(instance, symbol, options, false, false, false)?;
+    let options_member = Member::Data(Key::Rooted(symbol), DataValue::Capture(0));
+    install_members(c, instance, &[options_member], Attrs::of(&[]), &[options])?;
     let strict = get(c, options, "strict")?;
     if c.truthy_rooted(strict)? {
         for (loose, strict) in STRICT_ALIASES {

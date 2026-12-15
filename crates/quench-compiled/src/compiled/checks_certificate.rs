@@ -17,7 +17,7 @@ pub struct CompiledCode {
 /// code (`base_region::link`). `tools/ir-gate.sh` keeps the last report of each code's key, sums them as
 /// "bjit-exits total" and divides by the rows as "bjit-exits per-kilo-row"; both only shrink.
 pub fn b_jit_exits(code: CompiledCode, exits: usize, rows: usize) {
-    if !quench_runtime::trace::Channel::Jones.on() {
+    if !quench_runtime::trace::Trace::Jones.on() {
         return;
     }
     let kind = if code.region { "region" } else { "body" };
@@ -31,7 +31,7 @@ pub fn b_jit_exits(code: CompiledCode, exits: usize, rows: usize) {
 /// the exit edges `b_jit_exits` counts, as guards that leave, helper statuses and fast-arm misses, so
 /// each kind's facts can be proved at its edge.
 pub fn b_jit_exit_kinds(function: u32, kinds: &std::collections::BTreeMap<&str, [usize; 3]>) {
-    if !quench_runtime::trace::Channel::Jones.on() {
+    if !quench_runtime::trace::Trace::Jones.on() {
         return;
     }
     for (kind, [guards, statuses, misses]) in kinds.iter().filter(|(_, counts)| counts.iter().any(|n| *n > 0)) {

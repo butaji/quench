@@ -2,6 +2,8 @@
 //! entries, each value a string or a File; and its `multipart/form-data` and
 //! `application/x-www-form-urlencoded` forms.
 
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::{iterator_class, private_slot, required, type_error, usv_string, Slot};
 use crate::modules::blob_shared_vm;
 use crate::modules::host_members::{current, members};
@@ -83,7 +85,7 @@ pub(super) fn build(c: &mut Context<'_>, table: RootId) -> Outcome {
     let global = c.global_root()?;
     let symbol = get(c, global, "Symbol")?;
     let iterator = get(c, symbol, "iterator")?;
-    c.define_data_property_rooted(prototype, iterator, entries, true, false, true)?;
+    define_data(c, prototype, &[(Key::Rooted(iterator), entries)], Attrs::HIDDEN)?;
     let iterator_prototype = iterator_class(c, Member::IteratorNext, "FormData Iterator")?;
     put(
         c,
