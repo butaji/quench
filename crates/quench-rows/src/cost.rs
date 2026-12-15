@@ -170,48 +170,47 @@ impl Gate {
         }
     }
 
-    /// The entries from `from` to `to`; `Runs::MAX` for a step the gate does not price.
-    fn step(&self, from: Depth, to: Depth) -> Runs {
-        match from {
-            Depth::Zero => match to {
-                Depth::Stencil => self.zero_to_stencil,
-                Depth::Full => self.zero_to_full,
-                Depth::Zero | Depth::Closed => Runs::MAX,
-            },
-            Depth::Stencil => match to {
-                Depth::Full => self.stencil_to_full,
-                Depth::Zero | Depth::Stencil | Depth::Closed => Runs::MAX,
-            },
-            Depth::Full | Depth::Closed => Runs::MAX,
+    /// Only a zero-depth unit can take the stencil step. If full is also
+    /// allowed, a reachable stencil is strictly cheaper (see `SKIP_FACTOR`).
+    fn stencil_first(&self, at: Depth, cap: DepthCap) -> bool {
+        at == Depth::Zero
+            && cap.allows(Depth::Stencil)
+            && (!cap.allows(Depth::Full) || self.zero_to_stencil.scaled(SKIP_FACTOR) < self.zero_to_full)
+    }
+
+    /// An absent step differs from one priced at `Runs::MAX`: the latter
+    /// admits a forced request but the former cannot be selected.
+    fn full(&self, at: Depth, cap: DepthCap) -> Option<Runs> {
+        if !cap.allows(Depth::Full) {
+            return None;
+        }
+        match at {
+            Depth::Zero => Some(self.zero_to_full),
+            Depth::Stencil => Some(self.stencil_to_full),
+            Depth::Full | Depth::Closed => None,
         }
     }
 
-    /// Whether the promotion of `from` to `Stencil` is skipped under `cap`: see `SKIP_FACTOR`.
-    fn skips_stencil(&self, from: Depth, cap: DepthCap) -> bool {
-        from == Depth::Zero
-            && cap.allows(Depth::Full)
-            && self.step(from, Depth::Stencil).scaled(SKIP_FACTOR) >= self.step(from, Depth::Full)
-    }
-
-    /// The deeper targets (`Stencil`, then `Full`) a unit at `at` may move to under `cap`, skipping `Stencil` where
-    /// `skips_stencil`.
-    fn reachable(&self, at: Depth, cap: DepthCap) -> impl Iterator<Item = Depth> + '_ {
-        [Depth::Stencil, Depth::Full]
-            .into_iter()
-            .filter(move |&to| to > at && cap.allows(to))
-            .filter(move |&to| !(to == Depth::Stencil && self.skips_stencil(at, cap)))
-    }
-
-    /// The depth a unit at `at` moves to with `runs` entries, at most `cap`: the deepest reachable target whose
-    /// threshold the runs reach. `at` where none is reached.
+    /// The deepest reachable step paid for by `runs`.
+    #[inline]
     pub fn next(&self, at: Depth, runs: Runs, cap: DepthCap) -> Depth {
-        self.reachable(at, cap).filter(|&to| runs >= self.step(at, to)).last().unwrap_or(at)
+        if self.full(at, cap).is_some_and(|due| runs >= due) {
+            Depth::Full
+        } else if runs >= self.zero_to_stencil && self.stencil_first(at, cap) {
+            Depth::Stencil
+        } else {
+            at
+        }
     }
 
-    /// The fewest entries after which `next` moves a unit at `at` under `cap`: the least threshold of its reachable
-    /// targets. `Runs::MAX` where none is reachable.
+    /// The first run count at which this unit can move, or `Runs::MAX`.
+    #[inline]
     pub fn first_move(&self, at: Depth, cap: DepthCap) -> Runs {
-        self.reachable(at, cap).map(|to| self.step(at, to)).min().unwrap_or(Runs::MAX)
+        if self.stencil_first(at, cap) {
+            self.zero_to_stencil
+        } else {
+            self.full(at, cap).unwrap_or(Runs::MAX)
+        }
     }
 }
 

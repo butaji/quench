@@ -117,3 +117,23 @@ fn more_work_never_revokes_entry_repayment() {
     assert_eq!(entry_saving(&table, unit, Depth::Zero, Depth::Full), Some(Ir(u64::MAX)));
     assert_eq!(entry_saving(&table, unit, Depth::Full, Depth::Zero), None);
 }
+
+#[test]
+fn first_move_and_next_agree_even_at_saturation() {
+    let depths = [Depth::Zero, Depth::Stencil, Depth::Full, Depth::Closed];
+    let caps = [DepthCap::NO_JIT, DepthCap::B_JIT, DepthCap::U_JIT, DepthCap::COMPILE];
+    let counts = [Runs::ZERO, Runs::ONE, runs(2), runs(3), runs(u64::MAX / 2 + 1), Runs::MAX];
+    for zero_to_stencil in counts {
+        for zero_to_full in counts {
+            let gate = Gate { zero_to_stencil, zero_to_full, stencil_to_full: runs(2) };
+            for at in depths {
+                for cap in caps {
+                    let first = counts.into_iter().find(|&n| gate.next(at, n, cap) != at);
+                    assert_eq!(gate.first_move(at, cap), first.unwrap_or(Runs::MAX));
+                    let forced = gate.next(at, Runs::MAX, cap);
+                    assert_eq!(forced, at.max(cap.0.min(Depth::Full)));
+                }
+            }
+        }
+    }
+}
