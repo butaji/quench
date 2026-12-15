@@ -176,7 +176,7 @@ fn the_proof_refuses_another_kind_shared_bytes_to_a_store_a_stale_or_withdrawn_v
     refused_after_publication(&mut heap, array);
     let plain = heap.alloc_new_array(
         Object::new(Value::NULL),
-        Vec::<Value>::new(),
+        crate::heap::ArrayElements::new(),
     );
     for other in [
         Value::integer(1),

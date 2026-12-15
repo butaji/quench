@@ -53,13 +53,13 @@ fn allocation_extent_includes_header_padding_and_ignores_mark() {
 #[test]
 fn prefixed_slices_zero_their_prefix_and_keep_the_header_layout() {
     let slice: ThinBoxSlice<u64, 2> = ThinBoxSlice::from_slice(&[5, 6, 7]);
-    let prefix = ThinBoxSlice::<u64, 2>::prefix(slice.storage());
+    let prefix = slice.header.as_ptr().wrapping_sub(2);
     // SAFETY: the prefix words precede the live slice's header.
     unsafe { assert_eq!((*prefix, *prefix.add(1)), (0, 0)) };
     assert_eq!(&*slice, &[5, 6, 7]);
     assert_eq!(slice.allocated_bytes(), 6 * size_of::<u64>());
     let empty: ThinBoxSlice<u64, 2> = ThinBoxSlice::default();
-    let prefix = ThinBoxSlice::<u64, 2>::prefix(empty.storage());
+    let prefix = empty.header.as_ptr().wrapping_sub(2);
     // SAFETY: an empty slice's prefix is the shared empty header's zeros.
     unsafe { assert_eq!((*prefix, *prefix.add(1)), (0, 0)) };
     let copy = slice.clone();

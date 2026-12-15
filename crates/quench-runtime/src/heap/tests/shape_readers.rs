@@ -64,8 +64,8 @@ fn check_shape_departure(change: Change, inline: bool) {
     // No departure: a repeated shape and storage descriptor preserve the
     // shape assumption (physical storage needs its own proof).
     heap.set_object_shape(object, 1);
-    let (data, arena, extras) = heap.object_and_arena_mut(object).unwrap();
-    data.set_properties(data.properties(extras), arena, extras);
+    let (data, arena, extras, elements) = heap.object_arenas_mut(object).unwrap();
+    data.set_properties(data.properties(extras), arena, extras, elements);
     assert!(reader.is_published());
     apply_departure(&mut heap, object, change);
     assert!(!reader.is_published(), "{change:?}, inline={inline}");
@@ -123,9 +123,9 @@ fn publish_family(
             IteratorExt::default(),
         ))
     } else if let PublicationFamily::Function = family {
-        heap.alloc_function(
-            FunctionRecord::new(object, FunctionKind::User(crate::vm::ProgramId::MAIN, 0), Value::NULL)
-                .with_realm(Value::NULL),
+        heap.alloc_function_with_realm(
+            FunctionRecord::new(object, FunctionKind::User(crate::vm::ProgramId::MAIN, 0), Value::NULL),
+            Value::NULL,
         )
     } else {
         publish_cell(heap, family, generic, object)
@@ -184,7 +184,7 @@ fn named_property_publication_retires_readers_for_every_record_family() {
             // must admit its contents, regardless of the allocator's fast path.
             let value = Value::number(0.5);
             let (properties, inline) = heap.initial_object_storage(1, &[value], false);
-            let object = Object::with_property_storage(Value::NULL, properties, inline);
+            let object = heap.object_with_storage(Value::NULL, properties, inline);
             // Arrays, iterators and functions have no cell: their records are allocated directly, both ways.
             let published = publish_family(&mut heap, family, generic, object);
             assert!(!reader.is_published(), "{family:?}, generic={generic}");
