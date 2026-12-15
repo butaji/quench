@@ -136,7 +136,7 @@ fn library_table(
 ) -> Result<RootId, RootedError> {
     let key = cx.string_rooted(name);
     let cached = cx.raw_get(cache, key);
-    if !super::package::is_nil(cx, cached) {
+    if !super::helpers::is_nil(cx, cached) {
         return Ok(cached);
     }
     let Some((members, initialize)) = library_entry(name) else {
