@@ -70,20 +70,18 @@ pub(super) fn lower_numeric(
 }
 
 /// The promotions of a specialized function's objects and loop constants. The lowered tables are
-/// read-only, so the context views them as replays that never write.
+/// read-only. Only field sites need a replay cursor.
 pub(super) fn promote_specialized(
     function: &mut BcFunction,
     tables: &LoweringTables<'_>,
     scratch: &mut CompileScratch,
 ) {
     let mut field_sites = SiteTable::replay(tables.field_sites, tables.field_sites.len());
-    let mut superinstructions =
-        SiteTable::replay(tables.superinstructions, tables.superinstructions.len());
     let mut cx = rewrite::RewriteCx {
         function,
         methods: tables.methods,
         field_sites: &mut field_sites,
-        superinstructions: &mut superinstructions,
+        superinstructions: tables.superinstructions,
         current: None,
         scratch,
     };
@@ -94,7 +92,7 @@ pub(super) fn promote_specialized(
         cx.function,
         cx.methods,
         cx.field_sites.as_slice(),
-        cx.superinstructions.as_slice(),
+        cx.superinstructions,
         tables.object_sites,
         cx.scratch,
     );

@@ -150,9 +150,7 @@ mod rest_reads;
 mod settled;
 pub mod source_routes;
 mod source_text;
-pub(crate) use deferred_rewrite::{
-    FIELD_SITE_WINDOW, SUPERINSTRUCTION_WINDOW, settle_deferred_rewrite,
-};
+pub(crate) use deferred_rewrite::{FIELD_SITE_WINDOW, settle_deferred_rewrite};
 mod rest_alias;
 #[quench_macros::test_visible]
 mod rewrite;
