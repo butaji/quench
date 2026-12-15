@@ -32,26 +32,13 @@ use messages::{deliver, send_data};
 members!(
     Member,
     "webSocket",
-    [
-        Construct,
-        Close,
-        Send,
-        ReadyState,
-        BufferedAmount,
-        Url,
-        Extensions,
-        Protocol,
-        GetHandler,
-        SetHandler,
-        GetBinaryType,
-        SetBinaryType,
-        OnUpgrade,
-        OnResponse,
-        OnRequestError,
-        OnData,
-        OnSocketClose,
-        OnSocketError,
-    ]
+    Route,
+    {
+        Direct(Direct) [Construct, Close, Send, SetBinaryType],
+        Attribute(Attribute) [ReadyState, BufferedAmount, Url, Extensions, Protocol, GetBinaryType],
+        Handler(Handler) [GetHandler, SetHandler],
+        Socket(Socket) [OnUpgrade, OnResponse, OnRequestError, OnSocketError, OnData, OnSocketClose],
+    }
 );
 
 const INTERFACE: &str = "WebSocket";
@@ -340,54 +327,33 @@ fn close(c: &mut Context<'_>, state: RootId, args: &[RootId]) -> Result<(), Root
 }
 
 pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
-    let member: Member = current(c)?;
-    match member {
-        Member::Construct => construct(c, args),
-        Member::Close => {
-            let state = slots(c, this)?;
-            close(c, state, args)?;
-            Ok(c.undefined())
-        }
-        Member::Send => send_data(c, this, args),
-        Member::ReadyState
-        | Member::BufferedAmount
-        | Member::Url
-        | Member::Extensions
-        | Member::Protocol
-        | Member::GetBinaryType => read_attribute(c, this, member),
-        Member::SetBinaryType => set_binary_type(c, this, args),
-        Member::GetHandler | Member::SetHandler => handler_attribute(c, this, args, member),
-        Member::OnUpgrade
-        | Member::OnResponse
-        | Member::OnRequestError
-        | Member::OnSocketError
-        | Member::OnData
-        | Member::OnSocketClose => socket_event(c, member, args),
+    match current::<Member>(c)?.route() {
+        Route::Direct(direct) => match direct {
+            Direct::Construct => construct(c, args),
+            Direct::Close => {
+                let state = slots(c, this)?;
+                close(c, state, args)?;
+                Ok(c.undefined())
+            }
+            Direct::Send => send_data(c, this, args),
+            Direct::SetBinaryType => set_binary_type(c, this, args),
+        },
+        Route::Attribute(attribute) => read_attribute(c, this, attribute),
+        Route::Handler(handler) => handler_attribute(c, this, args, handler),
+        Route::Socket(socket) => socket_event(c, socket, args),
     }
 }
 
 /// The read-only attributes. `BufferedAmount` is always zero: nothing is buffered.
-fn read_attribute(c: &mut Context<'_>, this: RootId, member: Member) -> Outcome {
+fn read_attribute(c: &mut Context<'_>, this: RootId, member: Attribute) -> Outcome {
     let state = slots(c, this)?;
     let name = match member {
-        Member::ReadyState => STATE,
-        Member::Url => URL,
-        Member::Extensions => EXTENSIONS,
-        Member::Protocol => PROTOCOL,
-        Member::GetBinaryType => BINARY_TYPE,
-        Member::Construct
-        | Member::Close
-        | Member::Send
-        | Member::BufferedAmount
-        | Member::GetHandler
-        | Member::SetHandler
-        | Member::SetBinaryType
-        | Member::OnUpgrade
-        | Member::OnResponse
-        | Member::OnRequestError
-        | Member::OnData
-        | Member::OnSocketClose
-        | Member::OnSocketError => return Ok(c.number(0.0)),
+        Attribute::ReadyState => STATE,
+        Attribute::Url => URL,
+        Attribute::Extensions => EXTENSIONS,
+        Attribute::Protocol => PROTOCOL,
+        Attribute::GetBinaryType => BINARY_TYPE,
+        Attribute::BufferedAmount => return Ok(c.number(0.0)),
     };
     get(c, state, name)
 }
@@ -408,12 +374,12 @@ fn handler_attribute(
     c: &mut Context<'_>,
     this: RootId,
     args: &[RootId],
-    member: Member,
+    member: Handler,
 ) -> Outcome {
     let state = slots(c, this)?;
     let [index] = captured(c)?;
     let (name, kind) = HANDLERS[c.to_number(index)? as usize];
-    if member == Member::GetHandler {
+    if member == Handler::GetHandler {
         return crate::modules::event_target_shared_vm::event_handler(c, state, name);
     }
     let value = arg(c, args, 0);
@@ -422,10 +388,10 @@ fn handler_attribute(
 }
 
 /// The callbacks the socket and its request call back into.
-fn socket_event(c: &mut Context<'_>, member: Member, args: &[RootId]) -> Outcome {
+fn socket_event(c: &mut Context<'_>, member: Socket, args: &[RootId]) -> Outcome {
     let [state] = captured(c)?;
     match member {
-        Member::OnUpgrade => {
+        Socket::OnUpgrade => {
             let (message, socket, head) = (
                 arg(c, args, 0),
                 arg(c, args, 1),
@@ -433,12 +399,12 @@ fn socket_event(c: &mut Context<'_>, member: Member, args: &[RootId]) -> Outcome
             );
             on_upgrade(c, state, message, socket, head)?;
         }
-        Member::OnResponse => {
+        Socket::OnResponse => {
             let message = arg(c, args, 0);
             call_method(c, message, "resume", &[])?;
             fail(c, state, "Received network error or non-101 status code.")?;
         }
-        Member::OnRequestError | Member::OnSocketError => {
+        Socket::OnRequestError | Socket::OnSocketError => {
             let error = arg(c, args, 0);
             let message = if is_nullish(c, error) {
                 String::new()
@@ -448,23 +414,11 @@ fn socket_event(c: &mut Context<'_>, member: Member, args: &[RootId]) -> Outcome
             };
             fail(c, state, &message)?;
         }
-        Member::OnData => {
+        Socket::OnData => {
             let data = arg(c, args, 0);
             on_data(c, state, data)?
         }
-        Member::Construct
-        | Member::Close
-        | Member::Send
-        | Member::ReadyState
-        | Member::BufferedAmount
-        | Member::Url
-        | Member::Extensions
-        | Member::Protocol
-        | Member::GetHandler
-        | Member::SetHandler
-        | Member::GetBinaryType
-        | Member::SetBinaryType
-        | Member::OnSocketClose => on_socket_close(c, state)?,
+        Socket::OnSocketClose => on_socket_close(c, state)?,
     }
     Ok(c.undefined())
 }

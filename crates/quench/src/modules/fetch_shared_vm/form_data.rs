@@ -17,7 +17,9 @@ use quench_runtime::{RootId, RootedError};
 #[path = "form_data/operations.rs"]
 mod operations;
 
-use operations::{append_or_set, construct, delete, for_each, get_family, inspect, iterator_next};
+use operations::{
+    all_values, append_or_set, construct, delete, first_value, for_each, has_entry, inspect, iterator_next,
+};
 
 members!(
     Member,
@@ -393,7 +395,9 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
         Member::Construct => construct(c, this, args),
         Member::Append | Member::Set => append_or_set(c, this, args, member),
         Member::Delete => delete(c, this, args),
-        Member::Get | Member::GetAll | Member::Has => get_family(c, this, args, member),
+        Member::Get => first_value(c, this, args),
+        Member::GetAll => all_values(c, this, args),
+        Member::Has => has_entry(c, this, args),
         Member::Keys => iterator(c, this, KEYS),
         Member::Values => iterator(c, this, VALUES),
         Member::Entries => iterator(c, this, ENTRY_PAIRS),

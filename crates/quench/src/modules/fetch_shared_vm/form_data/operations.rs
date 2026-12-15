@@ -81,29 +81,14 @@ pub(super) fn delete(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
     Ok(c.undefined())
 }
 
-/// `get(name)`, `getAll(name)` or `has(name)`, by `member`.
-pub(super) fn get_family(
+/// The values of the entries named by the first argument, after the operation's argument check.
+fn named_values(
     c: &mut Context<'_>,
     this: RootId,
     args: &[RootId],
-    member: Member,
-) -> Outcome {
+    operation: &str,
+) -> Result<Vec<RootId>, RootedError> {
     let state = slots(c, this)?;
-    let operation = match member {
-        Member::Get => "FormData.get",
-        Member::GetAll => "FormData.getAll",
-        Member::Construct
-        | Member::Append
-        | Member::Delete
-        | Member::Has
-        | Member::Set
-        | Member::Keys
-        | Member::Values
-        | Member::Entries
-        | Member::ForEach
-        | Member::Inspect
-        | Member::IteratorNext => "FormData.has",
-    };
     required(c, args, 1, operation)?;
     let wanted = usv_string(c, args[0])?;
     let mut found = Vec::new();
@@ -112,21 +97,25 @@ pub(super) fn get_family(
             found.push(value);
         }
     }
-    Ok(match member {
-        Member::Get => found.first().copied().unwrap_or_else(|| c.null()),
-        Member::GetAll => c.array_rooted(&found)?,
-        Member::Construct
-        | Member::Append
-        | Member::Delete
-        | Member::Has
-        | Member::Set
-        | Member::Keys
-        | Member::Values
-        | Member::Entries
-        | Member::ForEach
-        | Member::Inspect
-        | Member::IteratorNext => c.boolean(!found.is_empty()),
-    })
+    Ok(found)
+}
+
+/// `get(name)`: the first value named `name`, or null.
+pub(super) fn first_value(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
+    let found = named_values(c, this, args, "FormData.get")?;
+    Ok(found.first().copied().unwrap_or_else(|| c.null()))
+}
+
+/// `getAll(name)`: every value named `name`, as an array.
+pub(super) fn all_values(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
+    let found = named_values(c, this, args, "FormData.getAll")?;
+    c.array_rooted(&found)
+}
+
+/// `has(name)`: whether any entry is named `name`.
+pub(super) fn has_entry(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
+    let found = named_values(c, this, args, "FormData.has")?;
+    Ok(c.boolean(!found.is_empty()))
 }
 
 pub(super) fn for_each(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
