@@ -33,21 +33,29 @@ struct Section {
     size: u64,
 }
 
+/// Accept only exact, immutable input sections, including when combining
+/// profiles from binaries with different crate hashes and address spaces.
+fn selector(name: &str) -> Option<Region> {
+    if !name
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_'))
+    {
+        return None;
+    }
+    Region::ALL.into_iter().find(|r| {
+        name.strip_prefix(r.name())
+            .is_some_and(|s| s.starts_with('.'))
+    })
+}
+
 /// lld map rows are VMA, LMA, size, alignment and archive(member):(section).
 /// The linker's own merged string and constant pools have no input selector.
 fn input(line: &str) -> Option<(u64, Section)> {
     let (prefix, name) = line.strip_suffix(')')?.rsplit_once(":(")?;
-    if prefix.ends_with("<internal>")
-        || !name
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_'))
-    {
+    if prefix.ends_with("<internal>") {
         return None;
     }
-    let region = Region::ALL.into_iter().find(|r| {
-        name.strip_prefix(r.name())
-            .is_some_and(|s| s.starts_with('.'))
-    })?;
+    let region = selector(name)?;
     let mut columns = prefix.split_ascii_whitespace();
     let start = quench_symbols::hex(columns.next()?)?;
     let size = quench_symbols::hex(columns.nth(1)?)?;
@@ -71,7 +79,12 @@ fn address(line: &str) -> Option<u64> {
     quench_symbols::hex(access.split_once(',')?.0)
 }
 
-fn order(map: impl BufRead, trace: impl BufRead, mut output: impl Write) -> io::Result<()> {
+fn order(
+    map: impl BufRead,
+    trace: impl BufRead,
+    prefix: &str,
+    mut output: impl Write,
+) -> io::Result<()> {
     let mut sections = Vec::new();
     for row in map.lines() {
         if let Some((base, section)) = input(&row?) {
@@ -81,20 +94,32 @@ fn order(map: impl BufRead, trace: impl BufRead, mut output: impl Write) -> io::
     sections.sort_unstable_by_key(|&(base, _)| base);
     let mut groups = Region::ALL.map(|_| Vec::new());
     let mut seen = BTreeSet::new();
+    // A prefix is another link's order, never another link's addresses.
+    for name in prefix.lines() {
+        if let Some(region) = selector(name)
+            && seen.insert(name)
+        {
+            groups[region as usize].push(name);
+        }
+    }
+    let mut observed = Region::ALL.map(|_| false);
     for line in trace.lines() {
         let Some(at) = address(&line?) else { continue };
         let end = sections.partition_point(|&(base, _)| base <= at);
         if let Some((base, section)) = sections[..end].last()
             && at - base < section.size
-            && seen.insert(&section.name)
         {
-            groups[section.region as usize].push(&section.name);
+            let index = section.region as usize;
+            observed[index] = true;
+            if seen.insert(&section.name) {
+                groups[index].push(&section.name);
+            }
         }
     }
     writeln!(output, "OVERWRITE_SECTIONS {{")?;
     for region in Region::ALL {
         let entries = &groups[region as usize];
-        if entries.is_empty() {
+        if !observed[region as usize] {
             return Err(io::Error::other(format!(
                 "no profile for {}",
                 region.name()
@@ -111,12 +136,18 @@ fn order(map: impl BufRead, trace: impl BufRead, mut output: impl Write) -> io::
 }
 
 fn main() -> io::Result<()> {
-    let path = env::args_os()
-        .nth(1)
-        .ok_or_else(|| io::Error::other("usage: data-order LINK_MAP < TRACE"))?;
+    let mut args = env::args_os().skip(1);
+    let path = args
+        .next()
+        .ok_or_else(|| io::Error::other("usage: data-order LINK_MAP [PREFIX.ld] < TRACE"))?;
     order(
         BufReader::new(File::open(path)?),
         io::stdin().lock(),
+        &args
+            .next()
+            .map(std::fs::read_to_string)
+            .transpose()?
+            .unwrap_or_default(),
         io::stdout().lock(),
     )
 }
@@ -131,10 +162,23 @@ mod tests {
             b"10 10 4 1 a:(.rodata.a)\n20 20 c 1 b:(.rodata.b)\n30 30 8 8 c:(.data.rel.ro.c)\n";
         let trace = b"I  10,1\n L 14,1\n L 30,1\n L 2b,1\n M 11,1\n L 20,1\n";
         let mut script = Vec::new();
-        order(&map[..], &trace[..], &mut script).unwrap();
+        order(&map[..], &trace[..], "", &mut script).unwrap();
         let text = String::from_utf8(script).unwrap();
         assert!(text.contains("*(\n.rodata.b\n.rodata.a\n)"));
         assert!(text.contains(".data.rel.ro : { *(\n.data.rel.ro.c\n)"));
+    }
+
+    #[test]
+    fn combine_by_section_without_replaying_addresses_or_script_directives() {
+        let map = b"10 10 4 1 a:(.rodata.a)\n20 20 4 1 b:(.data.rel.ro.b)\n";
+        let trace = b" L 10,1\n L 20,1\n";
+        let prefix = ".rodata.first\n.rodata.*\n.data.mutable\n.data.rel.ro.b\n";
+        let mut script = Vec::new();
+        order(&map[..], &trace[..], prefix, &mut script).unwrap();
+        let text = String::from_utf8(script).unwrap();
+        assert!(text.contains("*(\n.rodata.first\n.rodata.a\n)"));
+        assert_eq!(text.matches(".data.rel.ro.b").count(), 1);
+        assert!(!text.contains(".data.mutable"));
     }
 
     #[test]
@@ -147,6 +191,14 @@ mod tests {
         ] {
             assert!(input(&format!("10 10 8 1 {source}")).is_none());
         }
-        assert!(order(io::empty(), io::empty(), io::sink()).is_err());
+        assert!(
+            order(
+                io::empty(),
+                io::empty(),
+                ".rodata.a\n.data.rel.ro.c",
+                io::sink()
+            )
+            .is_err()
+        );
     }
 }
