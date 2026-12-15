@@ -26,6 +26,8 @@ pub use element_grow::ElementGrow;
 use element_grow::{store_past_length, write_element};
 mod elements;
 mod views;
+mod calls;
+pub use calls::{CallPlan, EdgeGuard, SolvedTarget};
 mod frame;
 mod text;
 pub use text::text_word;
