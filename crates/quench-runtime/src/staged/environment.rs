@@ -2,7 +2,7 @@
 //! interpreter reads it on `Concrete`; a specializer emits it.
 
 use super::region::Region;
-use super::value::is_ordinary;
+use super::value::{Kind, is_kind};
 use super::{Concrete, Stage};
 
 /// The address of `slot` of the dense run of `len` environment values at `values`, or `None` (leaving at `miss`) past
@@ -50,7 +50,7 @@ pub(crate) fn capture_at<S: Stage>(
     miss: S::Miss,
 ) -> Option<S::Word> {
     let value = stage.load_u64(Region::Cells.mutable(), address, 0);
-    let ordinary = is_ordinary(stage, value);
+    let ordinary = is_kind(stage, value, Kind::Ordinary);
     stage.guard(ordinary, miss)?;
     Some(value)
 }
@@ -98,7 +98,7 @@ pub fn dense_immediate_capture_store<S: Stage>(
     value: S::Word,
     miss: S::Miss,
 ) -> Option<()> {
-    let heap = super::value::is_heap(stage, value);
+    let heap = super::value::is_kind(stage, value, super::value::Kind::Heap);
     let immediate = stage.not(heap);
     stage.guard(immediate, miss)?;
     dense_capture_store(stage, slots, slot, value, miss)
@@ -240,7 +240,7 @@ pub fn environment_slot_define<S: Stage>(
     let (values, len) = storage_run(stage, storage, miss)?;
     let address = slot_address(stage, values, len, slot, miss)?;
     let current = stage.load_u64(Region::Cells.mutable(), address, 0);
-    let ordinary = is_ordinary(stage, current);
+    let ordinary = is_kind(stage, current, Kind::Ordinary);
     let hole = stage.eq_imm(current, crate::Value::DELETED.to_bits());
     let definable = stage.any(ordinary, hole);
     stage.guard(definable, miss)?;

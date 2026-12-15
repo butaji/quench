@@ -4,9 +4,7 @@
 //! code), which the frame makes in place (`NumericFrame::general_binary`) or declines, so every tier shares
 //! the one rule and the one boundary.
 
-use super::value::is_direct_string;
-#[cfg(not(stencil_build))]
-use super::value::is_heap;
+use super::value::{Kind, is_kind};
 use super::*;
 use crate::Value;
 #[cfg(not(stencil_build))]
@@ -326,8 +324,8 @@ fn string_part_guard<S: NumericStage, F: ArithFrame<S>>(
     source: Register,
 ) -> Option<()> {
     let bits = frame.tagged(stage, source);
-    let heap = is_heap(stage, bits);
-    let string = is_direct_string(stage, bits);
+    let heap = is_kind(stage, bits, Kind::Heap);
+    let string = is_kind(stage, bits, Kind::DirectString);
     let primitive = stage.not(heap);
     let itself = stage.either(primitive, string);
     let miss = frame.miss();
@@ -370,7 +368,7 @@ fn property_key<S: NumericStage, F: ArithFrame<S> + HostStepFrame<S>>(
     source: Register,
 ) -> Step<S::Word, F::Control> {
     let bits = frame.tagged(stage, source);
-    let string = is_direct_string(stage, bits);
+    let string = is_kind(stage, bits, Kind::DirectString);
     let mut converted = None;
     let key = stage.choose_leaving(
         string,

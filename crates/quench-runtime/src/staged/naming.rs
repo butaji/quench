@@ -74,7 +74,7 @@ pub fn site_name<S: Stage>(
 ) -> Option<()> {
     let present = stage.ne_imm(records, 0u32);
     stage.guard(present, miss)?;
-    let direct = super::value::is_direct_function(stage, function);
+    let direct = super::value::is_kind(stage, function, super::value::Kind::DirectFunction);
     stage.guard(direct, miss)?;
     let id = stage.and_imm(function, u64::from(u32::MAX));
     let offset = stage.mul_imm(id, FUNCTION.record_size as u64);

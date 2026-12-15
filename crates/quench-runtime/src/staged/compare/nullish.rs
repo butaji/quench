@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::bytecode::Register;
-use crate::staged::value::{is_direct_array, is_direct_object, is_heap};
+use crate::staged::value::{Kind, is_kind};
 use crate::staged::{Edge, generic};
 use crate::typed_ir::{Type, language_bit};
 
@@ -207,12 +207,12 @@ fn loosely_nullish<S: NumericStage, F: ArithFrame<S>>(
     if frame.html_dda_possible() {
         // Only a heap word can be such a cell, so the record families are tested inside the heap branch alone:
         // a word that is no heap value runs none of those tests, and its `cell` is 0 (no cell).
-        let heap = is_heap(stage, word);
+        let heap = is_kind(stage, word, Kind::Heap);
         let cell_word = stage.choose(
             heap,
             #[inline(always)]
             |stage| {
-                let (object, array) = (is_direct_object(stage, word), is_direct_array(stage, word));
+                let (object, array) = (is_kind(stage, word, Kind::DirectObject), is_kind(stage, word, Kind::DirectArray));
                 let record = stage.either(object, array);
                 let (one, zero) = (stage.constant(1), stage.constant(0));
                 stage.select(record, zero, one)

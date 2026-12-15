@@ -80,7 +80,7 @@ pub(crate) fn tagged_place<const P: u8, const H: u8>(s: &S) -> u64 {
 #[inline]
 pub(crate) fn number_word<const P: u8, const H: u8>(s: &S) -> Option<u64> {
     let word = tagged_place::<P, H>(s);
-    if P == MEM && !(value::is_int(&mut stage(), word) || value::is_double(&mut stage(), word)) {
+    if P == MEM && !(value::is_kind(&mut stage(), word, value::Kind::Int32) || value::is_kind(&mut stage(), word, value::Kind::Double)) {
         return None;
     }
     Some(word)
@@ -106,18 +106,18 @@ fn put_int<const D: u8>(s: &mut S, value: u64) {
 #[inline]
 fn put_tagged<const D: u8>(s: &mut S, word: u64) -> bool {
     match D {
-        PINF.. if value::is_double(&mut stage(), word) => {
+        PINF.. if value::is_kind(&mut stage(), word, value::Kind::Double) => {
             s.f[(D - PINF) as usize] = f64::from_bits(word)
         }
         PINF.. => {
             core::hint::cold_path();
-            if !value::is_int(&mut stage(), word) {
+            if !value::is_kind(&mut stage(), word, value::Kind::Int32) {
                 return false;
             }
             put_int::<D>(s, word);
         }
         PIN..=LAST_INT_PIN | MEMINT => {
-            if !value::is_int(&mut stage(), word) {
+            if !value::is_kind(&mut stage(), word, value::Kind::Int32) {
                 return false;
             }
             put_int::<D>(s, word);

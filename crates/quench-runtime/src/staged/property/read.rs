@@ -21,7 +21,7 @@ pub fn receiver<S: Stage, F: PropertyFrame<S>>(
     miss: S::Miss,
 ) -> Option<Reached<S::Word, S::Cond>> {
     let records = frame.object_records(stage)?;
-    let direct = value::is_direct_object(stage, object);
+    let direct = value::is_kind(stage, object, value::Kind::DirectObject);
     stage.guard(direct, miss)?;
     let id = stage.and_imm(object, u64::from(u32::MAX));
     Some(Reached::bare(object_record_at(stage, records, id)))

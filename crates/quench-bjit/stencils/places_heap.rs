@@ -98,7 +98,7 @@ impl ElementFrame<Concrete> for Places {
         base: u64,
         writable: bool,
     ) -> Option<ElementView<u64>> {
-        if value::is_direct_array(stage, base) {
+        if value::is_kind(stage, base, value::Kind::DirectArray) {
             return None;
         }
         let payload = payload(&self.s);
@@ -156,7 +156,7 @@ impl Places {
         source: Register,
     ) -> Option<()> {
         let base = self.tagged(stage, source);
-        value::is_direct_array(stage, base).then_some(())
+        value::is_kind(stage, base, value::Kind::DirectArray).then_some(())
     }
 
     /// `Frame::array_length`: the length of the direct array in `source`, as its int32 word, where

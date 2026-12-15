@@ -283,7 +283,7 @@ pub(super) fn direct_record<S: Stage>(
     object: S::Word,
     miss: S::Miss,
 ) -> Option<(S::Word, S::Word)> {
-    let direct = super::value::is_direct_object(stage, object);
+    let direct = super::value::is_kind(stage, object, super::value::Kind::DirectObject);
     stage.guard(direct, miss)?;
     let id = super::value::direct_object_id(stage, object);
     Some((id, super::object::object_record_at(stage, records, id)))
@@ -374,7 +374,7 @@ fn readable_record<S: Stage>(
     object: S::Word,
     miss: S::Miss,
 ) -> Option<S::Word> {
-    let direct = super::value::is_direct_object(stage, object);
+    let direct = super::value::is_kind(stage, object, super::value::Kind::DirectObject);
     let id = super::value::direct_object_id(stage, object);
     stage.choose_leaving(
         direct,
@@ -382,7 +382,7 @@ fn readable_record<S: Stage>(
         |stage| Some(super::object::object_record_at(stage, records, id)),
         #[inline(always)]
         |stage| {
-            let function = super::value::is_direct_function(stage, object);
+            let function = super::value::is_kind(stage, object, super::value::Kind::DirectFunction);
             stage.guard(function, miss)?;
             let present = stage.ne_imm(functions, 0u32);
             stage.guard(present, miss)?;

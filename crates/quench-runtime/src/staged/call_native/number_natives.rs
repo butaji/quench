@@ -178,7 +178,7 @@ pub(super) fn number_predicate_of<S: NumericStage>(
     miss: S::Miss,
 ) -> Option<S::Word> {
     let &[value] = args else { return None };
-    let int = is_int(stage, value);
+    let int = is_kind(stage, value, Kind::Int32);
     stage.choose_leaving(
         int,
         #[inline(always)]

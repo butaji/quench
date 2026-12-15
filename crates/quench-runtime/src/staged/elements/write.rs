@@ -366,7 +366,7 @@ pub(in super::super) fn recount<S: Stage>(
 /// One where `value` counts among a backing's others (it is no int32), else zero.
 #[inline(always)]
 pub(in super::super) fn other<S: Stage>(stage: &mut S, value: S::Word) -> S::Word {
-    let int = super::super::value::is_int(stage, value);
+    let int = super::super::value::is_kind(stage, value, super::super::value::Kind::Int32);
     let (zero, one) = (stage.constant(0), stage.constant(1));
     stage.select(int, zero, one)
 }

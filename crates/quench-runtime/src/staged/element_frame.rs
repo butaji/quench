@@ -140,7 +140,7 @@ pub trait ElementFrame<S: Stage>: PropertyFrame<S> + ArithFrame<S> {
     #[inline(always)]
     fn index_key(&mut self, stage: &mut S, key: Operand, miss: S::Miss) -> Option<S::Word> {
         let bits = self.key_word(stage, key)?;
-        let int = value::is_int(stage, bits);
+        let int = value::is_kind(stage, bits, value::Kind::Int32);
         stage.guard(int, miss)?;
         Some(stage.and_imm(bits, u64::from(u32::MAX)))
     }
