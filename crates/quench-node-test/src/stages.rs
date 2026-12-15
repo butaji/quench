@@ -41,27 +41,17 @@ pub fn list_stages() -> Vec<NodeStage> {
     stages
 }
 
-/// Convert all declared stages into concrete filesystem paths.
+/// Convert all declared stages into concrete filesystem paths. A stage whose directory is missing
+/// is kept: an empty stage is a non-fatal skip.
 pub fn resolve_stages(node_tests_root: &Path) -> Result<Vec<ResolvedStage>, String> {
-    let mut stages = Vec::new();
-    for stage in list_stages() {
-        let root = node_tests_root.join(&stage.path);
-        if !root.exists() {
-            // Stage is optional; an empty stage is a non-fatal skip.
-            stages.push(ResolvedStage {
-                id: stage.id,
-                path: stage.path,
-                root,
-            });
-            continue;
-        }
-        stages.push(ResolvedStage {
+    Ok(list_stages()
+        .into_iter()
+        .map(|stage| ResolvedStage {
+            root: node_tests_root.join(&stage.path),
             id: stage.id,
             path: stage.path,
-            root,
-        });
-    }
-    Ok(stages)
+        })
+        .collect())
 }
 
 /// Discover executable Node fixtures recursively under `root`.

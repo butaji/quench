@@ -1,4 +1,5 @@
 use crate::*;
+use quench_harness::process::output_text;
 
 pub(crate) fn host_snapshot() -> HostSnapshot {
     let (load_average, load_average_error) = capture_load_average();
@@ -131,15 +132,15 @@ const LS_TREE_OBJECT_FIELD: usize = 2;
 
 pub(crate) fn corpus_record(suite: Suite, selected: &[PathBuf]) -> CorpusRecord {
     let corpus = suite.corpus();
-    let pinned_revision = command_output("git", &["ls-tree", "HEAD", "--", corpus])
+    let pinned_revision = output_text("git", &["ls-tree", "HEAD", "--", corpus])
         .split_whitespace()
         .nth(LS_TREE_OBJECT_FIELD)
         .map(str::to_string);
-    let checkout_revision = command_output("git", &["-C", corpus, "rev-parse", "HEAD"])
+    let checkout_revision = output_text("git", &["-C", corpus, "rev-parse", "HEAD"])
         .lines()
         .next()
         .map(str::to_string);
-    let checkout_clean = command_output("git", &["-C", corpus, "status", "--porcelain"]).is_empty();
+    let checkout_clean = output_text("git", &["-C", corpus, "status", "--porcelain"]).is_empty();
     let expected = suite.fixtures().into_iter().collect::<BTreeSet<_>>();
     let actual = selected.iter().cloned().collect::<BTreeSet<_>>();
     CorpusRecord {
@@ -151,13 +152,13 @@ pub(crate) fn corpus_record(suite: Suite, selected: &[PathBuf]) -> CorpusRecord 
 }
 
 pub(crate) fn source_identity() -> (String, bool) {
-    let revision = command_output("git", &["rev-parse", "HEAD"])
+    let revision = output_text("git", &["rev-parse", "HEAD"])
         .lines()
         .next()
         .unwrap_or("")
         .to_string();
     let dirty =
-        !command_output("git", &["status", "--porcelain", "--untracked-files=all"]).is_empty();
+        !output_text("git", &["status", "--porcelain", "--untracked-files=all"]).is_empty();
     (revision, dirty)
 }
 
@@ -166,15 +167,15 @@ pub(crate) fn host_identity() -> HostRecord {
         .ok()
         .map(|value| value.trim().to_string())
         .or_else(|| {
-            command_output("sysctl", &["-n", "hw.model"])
+            output_text("sysctl", &["-n", "hw.model"])
                 .lines()
                 .next()
                 .map(str::to_string)
         });
     let memory_bytes = host_memory_bytes();
     HostRecord {
-        uname: command_output("uname", &["-a"]).trim().to_string(),
-        rustc: command_output("rustc", &["-Vv"]).trim().to_string(),
+        uname: output_text("uname", &["-a"]).trim().to_string(),
+        rustc: output_text("rustc", &["-Vv"]).trim().to_string(),
         model,
         memory_bytes,
         memory_limit_bytes: cgroup_memory_limit_bytes(),
@@ -204,7 +205,7 @@ pub(crate) fn host_memory_bytes() -> Option<u64> {
             .ok()?
             .checked_mul(KIBIBYTE);
     }
-    command_output("sysctl", &["-n", "hw.memsize"])
+    output_text("sysctl", &["-n", "hw.memsize"])
         .trim()
         .parse()
         .ok()
@@ -216,14 +217,4 @@ pub(crate) fn cgroup_memory_limit_bytes() -> Option<u64> {
         .trim()
         .parse()
         .ok()
-}
-
-pub(crate) fn command_output(program: &str, args: &[&str]) -> String {
-    Command::new(program)
-        .args(args)
-        .output()
-        .ok()
-        .filter(|output| output.status.success())
-        .map(|output| String::from_utf8_lossy(&output.stdout).into_owned())
-        .unwrap_or_default()
 }

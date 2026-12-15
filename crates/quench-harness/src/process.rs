@@ -1,12 +1,25 @@
 //! One child process run to its exit under a deadline, with both output streams captured.
 
 use std::{
+    ffi::OsStr,
     io::{self, Read},
     process::{Command, ExitStatus, Stdio},
     thread::{self, JoinHandle},
     time::Duration,
 };
 use wait_timeout::ChildExt;
+
+/// The standard output of `program args` as text. Empty when the program cannot run or exits
+/// unsuccessfully.
+pub fn output_text(program: impl AsRef<OsStr>, args: &[&str]) -> String {
+    Command::new(program)
+        .args(args)
+        .output()
+        .ok()
+        .filter(|output| output.status.success())
+        .map(|output| String::from_utf8_lossy(&output.stdout).into_owned())
+        .unwrap_or_default()
+}
 
 /// How a bounded process ended: its status (the kill's status when the deadline stopped it),
 /// whether the deadline did, and what it wrote to each stream.

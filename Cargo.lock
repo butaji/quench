@@ -2286,6 +2286,7 @@ dependencies = [
  "libc",
  "openssl",
  "quench",
+ "quench-harness",
  "quench-stack",
  "serde",
  "serde_json",

@@ -17,6 +17,7 @@ sha2 = "0.10"
 tempfile = "3"
 quench = { path = "../quench" }
 quench-stack = { path = "../quench-stack" }
+quench-harness = { path = "../quench-harness" }
 
 [dev-dependencies]
 url = "2"

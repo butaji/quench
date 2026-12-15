@@ -1,6 +1,7 @@
 use super::checkpoint::load_checkpoint;
 use super::pending::observe_pending_fixtures;
 use super::*;
+use quench_harness::process::output_text;
 use quench_node_test::fnv::{FNV_OFFSET_BASIS, fnv_bytes};
 use quench_stack::verdict::{Kind, Tally};
 use std::io::BufWriter;
@@ -264,29 +265,15 @@ fn inventory_hash(entries: &[PathBuf]) -> u64 {
     })
 }
 
-fn command_output(program: &str, args: &[&str]) -> String {
-    std::process::Command::new(program)
-        .args(args)
-        .output()
-        .ok()
-        .filter(|output| output.status.success())
-        .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_string())
-        .filter(|output| !output.is_empty())
-        .unwrap_or_else(|| "unknown".to_string())
+/// The trimmed output of `program args`, or `unknown` when it prints nothing.
+fn command_output(program: impl AsRef<std::ffi::OsStr>, args: &[&str]) -> String {
+    let text = output_text(program, args).trim().to_owned();
+    if text.is_empty() { "unknown".to_owned() } else { text }
 }
 
 fn node_version_output() -> String {
-    if let Some(executable) = std::env::var_os("QUENCH_NODE_TEST_EXECUTABLE") {
-        return std::process::Command::new(executable)
-            .arg("--version")
-            .output()
-            .ok()
-            .filter(|output| output.status.success())
-            .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_string())
-            .filter(|output| !output.is_empty())
-            .unwrap_or_else(|| "unknown".to_string());
-    }
-    command_output("node", &["--version"])
+    let node = std::env::var_os("QUENCH_NODE_TEST_EXECUTABLE").unwrap_or_else(|| "node".into());
+    command_output(node, &["--version"])
 }
 
 /// The runtime and `tests/node` checkout identities recorded with the results.
