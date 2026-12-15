@@ -1,5 +1,5 @@
 //! Range searches of a subject: a loop over a subject's matches that reads no captures.
-use super::{backtrack, literal_finder, Expr, LiteralFinder, Regex, Subject, ASCII_MAX};
+use super::{literal_finder, Expr, LiteralFinder, Regex, Subject, ASCII_MAX};
 use std::{cell::OnceCell, ops::Range};
 
 /// A pattern that is its `required_literal` alone, in ASCII: literals in sequence, which
@@ -45,14 +45,12 @@ impl Regex {
     /// the backend chosen once for every search of a loop over the subject's matches.
     pub fn range_searcher<'a>(&'a self, subject: &'a Subject) -> RangeSearcher<'a> {
         let complete = self.complete();
-        let backend = match (
-            subject.ascii(),
-            complete.literal_run.finder(&complete.required_literal),
-            Some(&complete.backtracking),
-        ) {
-            (Some(bytes), Some(finder), _) => RangeBackend::Literal { finder, bytes },
-            (Some(bytes), None, Some(program)) => RangeBackend::Backtracking { program, bytes },
-            _ => RangeBackend::General,
+        let backend = match subject.ascii() {
+            Some(bytes) => RangeBackend::Ascii {
+                bytes,
+                literal: complete.literal_run.finder(&complete.required_literal),
+            },
+            None => RangeBackend::General,
         };
         RangeSearcher {
             regex: self,
@@ -77,18 +75,14 @@ pub struct RangeSearcher<'a> {
     backend: RangeBackend<'a>,
 }
 
-/// The backend that answers a range search of an ASCII subject: the steps
-/// `find_range_in_subject` takes for every search, decided once.
+/// The backend that answers a range search: the steps `find_range_in_subject` takes for every
+/// search, decided once.
 enum RangeBackend<'a> {
-    /// One search for the literal a pattern is (`LiteralRun`).
-    Literal {
-        finder: &'a LiteralFinder,
+    /// The subject's ASCII bytes, searched by `Regex::find_range_ascii`; `literal` is the
+    /// finder of the literal run a pattern is (`LiteralRun`), where it is one.
+    Ascii {
         bytes: &'a [u8],
-    },
-    /// The backtracking program over the subject's bytes.
-    Backtracking {
-        program: &'a backtrack::Program,
-        bytes: &'a [u8],
+        literal: Option<&'a LiteralFinder>,
     },
     General,
 }
@@ -98,7 +92,11 @@ impl RangeSearcher<'_> {
     /// (`LiteralRun`): its occurrences in order, none overlapping the one before. A one-byte
     /// run is counted without visiting each occurrence.
     pub fn literal_matches(&self) -> Option<LiteralMatches> {
-        let RangeBackend::Literal { finder, bytes } = self.backend else {
+        let RangeBackend::Ascii {
+            bytes,
+            literal: Some(finder),
+        } = self.backend
+        else {
             return None;
         };
         let (count, last) = match *finder.needle() {
@@ -124,18 +122,8 @@ impl RangeSearcher<'_> {
             return None;
         }
         match self.backend {
-            RangeBackend::Literal { finder, bytes } => finder
-                .find(&bytes[start..])
-                .map(|at| start + at..start + at + finder.needle().len()),
-            RangeBackend::Backtracking { program, bytes } => {
-                let complete = regex.complete();
-                if bytes.len().saturating_sub(start) < complete.min_length {
-                    return None;
-                }
-                if let Some(literal) = complete.required_bytes.as_ref() {
-                    literal.find(&bytes[start..])?;
-                }
-                program.find_bounds(bytes, start, false)
+            RangeBackend::Ascii { bytes, .. } => {
+                regex.find_range_ascii(bytes, start, false).flatten()
             }
             RangeBackend::General => regex.find_range_in_subject(self.subject, start, false),
         }

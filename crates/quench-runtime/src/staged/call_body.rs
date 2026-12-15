@@ -3,6 +3,7 @@
 //! The interpreter runs them on machine words (`Concrete`); the rows are pure and branch-free, so
 //! a tier that emits them computes the same answer.
 
+use super::concrete_projection::concrete_projection;
 use super::Stage;
 use crate::Value;
 
@@ -17,15 +18,11 @@ pub(crate) fn body_this<S: Stage>(stage: &mut S, receiver: S::Word, lexical: S::
     stage.select(marked, marker, receiver)
 }
 
-/// `body_this` on machine words, for the interpreter's body calls.
-#[inline(always)]
-pub fn concrete_body_this(receiver: u64, lexical: bool) -> u64 {
-    body_this(
-        &mut super::Concrete::new(),
-        receiver,
-        lexical,
-    )
-}
+concrete_projection!(
+    /// `body_this` on machine words, for the interpreter's body calls.
+    #[inline(always)]
+    pub fn concrete_body_this(receiver: u64, lexical: bool) -> u64 => body_this
+);
 
 /// Which activation a lane body's call makes of its target, as three exclusive conditions (`none`
 /// where all are false): `plain`, the registers alone; `keeping`, by the keeping form; `environment`,
@@ -63,22 +60,16 @@ pub(crate) fn activation<S: Stage>(
     }
 }
 
-/// `activation` on machine words, for the interpreter's body calls.
-#[inline(always)]
-pub fn concrete_activation(
-    activates: bool,
-    forwards: bool,
-    fixed: bool,
-    environment: bool,
-) -> CallActivation<bool> {
-    activation(
-        &mut super::Concrete::new(),
-        activates,
-        forwards,
-        fixed,
-        environment,
-    )
-}
+concrete_projection!(
+    /// `activation` on machine words, for the interpreter's body calls.
+    #[inline(always)]
+    pub fn concrete_activation(
+        activates: bool,
+        forwards: bool,
+        fixed: bool,
+        environment: bool,
+    ) -> CallActivation<bool> => activation
+);
 
 /// Whether a lane body's call admits a target the VM resolved (`resolve_script_call_target`):
 /// a callee of the running program, whose records the body's view reads; another program's

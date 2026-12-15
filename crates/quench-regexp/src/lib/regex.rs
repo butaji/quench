@@ -42,6 +42,7 @@ impl Regex {
             complete,
             source: normalized_source.as_ref().into(),
             flags,
+            unicode: flags.unicode_mode(),
             capture_names: names,
             has_named_groups,
         })
@@ -82,7 +83,7 @@ impl Regex {
         }
         let program = &complete.backtracking;
         let first = first().map(u32::from);
-        (!(self.flags.contains(RegExpFlags::UNICODE) || self.flags.contains(RegExpFlags::UNICODE_SETS)) && program.anchor_excludes(start, first))
+        (!self.unicode && program.anchor_excludes(start, first))
             || (sticky && program.start_excludes(start, length, first))
     }
 
@@ -91,7 +92,7 @@ impl Regex {
     /// the backtracking program runs over ASCII bytes, and outside Unicode mode over code
     /// units too. A caller can then prepare such a subject for one search alone.
     pub fn searches_undecoded(&self, ascii: bool) -> bool {
-        ascii || !(self.flags.contains(RegExpFlags::UNICODE) || self.flags.contains(RegExpFlags::UNICODE_SETS))
+        ascii || !self.unicode
     }
 
     #[inline]
@@ -130,7 +131,7 @@ impl Regex {
         if start > text.len() {
             return Matches { item: None };
         }
-        let units = units_from_str(text, self.flags.contains(RegExpFlags::UNICODE) || self.flags.contains(RegExpFlags::UNICODE_SETS));
+        let units = units_from_str(text, self.unicode);
         Matches {
             item: self.find_units(&units, first_unit_at(&units, start), false),
         }
@@ -181,12 +182,11 @@ impl Regex {
         if let Some(bytes) = subject.ascii() {
             return self.find_ascii(bytes, start, sticky, captures).flatten();
         }
-        let unicode = self.flags.contains(RegExpFlags::UNICODE) || self.flags.contains(RegExpFlags::UNICODE_SETS);
         let complete = self.complete();
         if subject.len().saturating_sub(start) < complete.min_length {
             return None;
         }
-        if let (false, Some(units)) = (unicode, subject.wide()) {
+        if let (false, Some(units)) = (self.unicode, subject.wide()) {
             // Outside unicode mode a code unit is a pattern unit: no decoding, and
             // positions are offsets.
             if complete.prefilter_rejects(sticky, |complete| {
@@ -201,7 +201,7 @@ impl Regex {
                 .find(units, start, sticky, captures)
                 .map(|found| self.offset_match(found, captures));
         }
-        let units = subject.decoded(unicode);
+        let units = subject.decoded(self.unicode);
         self.find_units(units, first_unit_at(units, start), sticky)
     }
 
@@ -224,7 +224,7 @@ impl Regex {
         if start > input.len() {
             return Matches { item: None };
         }
-        let units = units_from_utf16(input, self.flags.contains(RegExpFlags::UNICODE) || self.flags.contains(RegExpFlags::UNICODE_SETS));
+        let units = units_from_utf16(input, self.unicode);
         Matches {
             item: self.find_units(&units, first_unit_at(&units, start), false),
         }

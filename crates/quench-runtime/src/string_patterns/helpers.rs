@@ -3,7 +3,7 @@
 
 use crate::vm::wtf16::Units;
 use crate::staged::host_rows::NumberParser;
-use crate::{NativeContext, RootId, RootedError, ValueType};
+use crate::{MetaHook, NativeContext, RootId, RootedError, ValueType};
 
 pub fn alloc_lua_bytes(cx: &mut NativeContext<'_>, bytes: &[u8]) -> RootId {
     if bytes.iter().all(u8::is_ascii) {
@@ -110,26 +110,17 @@ pub fn check_arg(args: &[RootId], cx: &mut NativeContext<'_>, fn_name: &str, idx
         .ok_or_else(|| bad_arg(cx, fn_name, idx, "value expected"))
 }
 
-pub fn lookup_meta_field(
-    cx: &mut NativeContext<'_>,
-    val: RootId,
-    field: &str,
-) -> Option<RootId> {
-    let mt = cx.get_meta_descriptor(val);
-    if matches!(cx.value_type_rooted(mt), None | Some(ValueType::Undefined | ValueType::Null)) {
-        return None;
-    }
-    let key = cx.string_rooted(field);
-    let hook = cx.raw_get(mt, key);
-    if matches!(cx.value_type_rooted(hook), None | Some(ValueType::Undefined | ValueType::Null)) {
+pub fn lookup_meta_field(cx: &mut NativeContext<'_>, val: RootId, hook: MetaHook) -> Option<RootId> {
+    let found = cx.meta_hook_rooted(val, hook)?;
+    if matches!(cx.value_type_rooted(found), None | Some(ValueType::Undefined | ValueType::Null)) {
         None
     } else {
-        Some(hook)
+        Some(found)
     }
 }
 
 pub fn tostring_bytes(cx: &mut NativeContext<'_>, val: RootId) -> Result<Vec<u8>, RootedError> {
-    if let Some(hook) = lookup_meta_field(cx, val, "__tostring") {
+    if let Some(hook) = lookup_meta_field(cx, val, MetaHook::Tostring) {
         let undef = cx.undefined();
         let res = cx.call_rooted(hook, undef, &[val])?;
         if let Some(bytes) = extract_lua_bytes(cx, res)? {
@@ -157,7 +148,7 @@ pub fn tostring_bytes(cx: &mut NativeContext<'_>, val: RootId) -> Result<Vec<u8>
 }
 
 fn meta_name_prefix(cx: &mut NativeContext<'_>, val: RootId) -> Result<Option<String>, RootedError> {
-    let Some(name_val) = lookup_meta_field(cx, val, "__name") else {
+    let Some(name_val) = lookup_meta_field(cx, val, MetaHook::Name) else {
         return Ok(None);
     };
     Ok(extract_lua_bytes(cx, name_val)?.map(|b| String::from_utf8_lossy(&b).into_owned()))

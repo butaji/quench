@@ -179,11 +179,9 @@ pub fn sole_definition(
             (instruction.jump_target() as usize).checked_sub(region.header as usize)
         })
         .any(|target| (defined + 1..=local).contains(&target));
-    let written_between = code[defined + 1..local].iter().any(|instruction| {
-        instruction
-            .written_registers()
-            .any(|register| register == callee)
-    });
+    // The last write before the call is past the read exactly when some write falls between them.
+    let written_between =
+        defining_write(code, local, callee).is_some_and(|written| written > defined);
     !jumped_into && !written_between
 }
 
@@ -293,14 +291,11 @@ pub fn radix_is_ten(
     local: usize,
     register: Register,
 ) -> bool {
-    let Some(at) = (0..local).rev().find(|at| {
-        region.instructions()[*at]
-            .written_registers()
-            .any(|written| written == register)
-    }) else {
+    let code = region.instructions();
+    let Some(at) = defining_write(code, local, register) else {
         return false;
     };
-    let load = region.instructions()[at];
+    let load = code[at];
     quench_runtime::staged::meaning_facts::loaded_constant_index(load)
         .and_then(|index| sites.known.constants.get(index))
         .and_then(|value| value.as_number())
@@ -310,11 +305,7 @@ pub fn radix_is_ten(
 /// The last instruction before `shape`'s call that writes its callee register: the read the callee was defined by.
 fn defining_read(region: &LoopRegion, shape: &CallShape) -> Option<usize> {
     let local = (shape.call_pc - region.header) as usize;
-    (0..local).rev().find(|at| {
-        region.instructions()[*at]
-            .written_registers()
-            .any(|register| register == shape.callee)
-    })
+    defining_write(region.instructions(), local, shape.callee)
 }
 
 /// The global read the defined register's instruction names, when it is a native member of a global.

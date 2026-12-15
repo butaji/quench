@@ -4,6 +4,8 @@ use std::fmt::Write as _;
 use std::fs;
 use std::path::PathBuf;
 
+use quench_rows::cost::{Ir, Measured, broken_links};
+
 const MODES: [&str; 5] = ["no-jit", "default", "b-jit", "u-jit", "aot"];
 
 struct Bench {
@@ -16,24 +18,20 @@ struct Bench {
 }
 
 impl Bench {
-    fn broken_links(&self) -> Vec<&'static str> {
-        let mut links = Vec::new();
-        if self.bjit > self.interp {
-            links.push("b-jit > no-jit");
+    /// The bench's measured costs; the name plays no part in the links.
+    fn measured(&self) -> Measured {
+        Measured {
+            bench: "",
+            interp: Ir::measured(self.interp),
+            bjit: Ir::measured(self.bjit),
+            ujit: Ir::measured(self.ujit),
+            aot: self.aot.map(Ir::measured),
+            default: Ir::measured(self.default),
         }
-        if self.ujit > self.bjit {
-            links.push("u-jit > b-jit");
-        }
-        if self.default > self.interp.min(self.bjit).min(self.ujit) {
-            links.push("default > min(no-jit, b-jit, u-jit)");
-        }
-        if self.aot.is_some_and(|aot| aot > self.ujit) {
-            links.push("aot > u-jit");
-        }
-        links
     }
 }
 
+/// The source text of a `Measured` cost.
 fn cost(ir: u64) -> String {
     format!("quench_rows::cost::Ir::measured({ir})")
 }
@@ -82,11 +80,13 @@ fn main() {
     }
     out.push_str("];\n");
     for (i, b) in benches.iter().enumerate() {
+        let measured = b.measured();
+        let links: Vec<&str> = broken_links(&measured).into_iter().flatten().collect();
         writeln!(
             out,
             "const _: () = assert!(quench_rows::cost::order_holds(&MEASURED[{i}]), \"tier order: {}: {}\");",
             b.name,
-            b.broken_links().join(", "),
+            links.join(", "),
         )
         .unwrap();
     }

@@ -59,12 +59,6 @@ pub(crate) const fn plain_packed(function: u32, argc: u16, flags: u64) -> u64 {
     function as u64 | frame::PLAIN_FLAG | flags | ((argc as u64) << frame::ARGC_SHIFT)
 }
 
-/// The byte offset of context word `word` below a window's register 0.
-#[inline(always)]
-const fn context_at(word: usize) -> i32 {
-    -((word * frame::VALUE_WORD_BYTES) as i32)
-}
-
 /// `push_plain` where the tier already holds the plain depth word `depth` (it loaded it for its
 /// admission, `LaneStack::plain_room`): the same stores, without reloading it.
 #[inline(always)]

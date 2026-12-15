@@ -236,7 +236,7 @@ pub(super) fn install_entry_in_lane(
         (*cx).registers = Registers(registers);
         (*cx).base = (*entry.view).records();
     }
-    // The callback family's context row (`staged::call_callback::install_callback`).
+    // The callback family's context row (`staged::protocol::write_context`).
     let context = entry.context();
     // SAFETY: the running lane's context; the program store keeps the view alive.
     note_lane_this(
@@ -244,7 +244,7 @@ pub(super) fn install_entry_in_lane(
         Value::from_bits(context.this),
         || unsafe { (*entry.view).this_rows },
     );
-    quench_runtime::staged::call_callback::install_callback(
+    quench_runtime::staged::protocol::write_context(
         &mut read_stage(cx),
         registers.expose_provenance() as u64,
         context,

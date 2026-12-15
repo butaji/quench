@@ -87,7 +87,7 @@ impl EntersCall<Concrete<Arenas>> for LaneEnvironmentCall<'_> {
             environment_row::EnvironmentEntry {
                 shape,
                 passed,
-                context: environment_row::WindowContext {
+                context: quench_runtime::staged::protocol::WindowContext {
                     this: self.this.to_bits(),
                     env: target.env.to_bits(),
                     capture: target.capture.expose_provenance() as u64,
@@ -356,7 +356,7 @@ fn push_environment_activation(
         (*cx).registers = callee_registers;
         (*cx).base = base;
     }
-    // The frame context was written with the window (`call_environment::bind_context`).
+    // The frame context was written with the window (`protocol::write_context`).
     if cross {
         enter_program_in_lane(cx, target.program());
     }

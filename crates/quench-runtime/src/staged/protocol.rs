@@ -266,6 +266,33 @@ pub fn fill_call<S: Stage>(
     stage.fill_window(top, undefined, prefix, passed, registers);
 }
 
+/// The frame context a callee runs with: its receiver, its closure's environment and captures.
+#[derive(Clone, Copy)]
+pub struct WindowContext<W> {
+    pub this: W,
+    pub env: W,
+    /// The captures' address (`ScriptCallTarget::capture`), as a word.
+    pub capture: W,
+}
+
+/// The byte offset of context word `word` below a window's register 0.
+#[inline(always)]
+pub(crate) const fn context_at(word: usize) -> i32 {
+    -((word * frame::VALUE_WORD_BYTES) as i32)
+}
+
+/// Writes the frame context of the window at `window`: `this`, `env` and `capture` at
+/// `frame::CONTEXT_THIS`, `CONTEXT_ENV` and `CONTEXT_CAPTURE` below its register 0. Writes those
+/// three `Region::Frame` words. Every entered window's context is this row (a keeping, callback,
+/// environment or construct window).
+#[inline(always)]
+pub fn write_context<S: Stage>(stage: &mut S, window: S::Word, context: WindowContext<S::Word>) {
+    let at = Region::Frame.mutable();
+    stage.store_u64(at, window, context_at(frame::CONTEXT_THIS), context.this);
+    stage.store_u64(at, window, context_at(frame::CONTEXT_ENV), context.env);
+    stage.store_u64(at, window, context_at(frame::CONTEXT_CAPTURE), context.capture);
+}
+
 /// The value of a call whose callee ended with `status`: the construction's `receiver` where
 /// there is one (a forwarding constructor yields its receiver whatever the initializer
 /// returned), else the callee's `value`. Any status but `returned` leaves at `miss`, where the

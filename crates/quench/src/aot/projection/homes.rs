@@ -9,7 +9,7 @@ use quench_runtime::ResidualProgram;
 use quench_runtime::bytecode::{Operand, OperandKind, Register};
 use quench_runtime::staged::proofs::{Fit, HeldClass, RegisterFacts, RepResult, RowFacts};
 
-use quench_compiled::compiled::base_region::repr::fixpoint::Lattice;
+use quench_edge::TryJoin;
 use quench_layers::engine::closed::convert;
 use quench_runtime::staged::proofs::join_reps;
 use super::refusal::Missing;
@@ -68,10 +68,10 @@ pub(super) struct Reps {
 
 /// The representations of one definition: the join is per class (`join_reps`), and a value the build holds whole joins
 /// into `held`. The shared fixpoint (`repr::fixpoint`) settles a register's `Reps` from its writers.
-impl Lattice for Reps {
+impl TryJoin for Reps {
     type Refusal = Missing;
 
-    fn join(self, other: Self) -> Result<Self, Missing> {
+    fn try_join(self, other: Self) -> Result<Self, Missing> {
         let mut classes = [None; CLASSES];
         for (at, slot) in classes.iter_mut().enumerate() {
             *slot = join_reps(self.classes[at], other.classes[at]).map_err(Missing::Representation)?;

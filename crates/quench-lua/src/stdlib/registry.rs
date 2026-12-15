@@ -30,6 +30,10 @@ pub const METAMETHOD_NAMES: [&str; META_HOOK_COUNT] = [
     "__eq",
     "__lt",
     "__le",
+    "__tostring",
+    "__pairs",
+    "__metatable",
+    "__name",
 ];
 
 mod entries;

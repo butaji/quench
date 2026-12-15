@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::heap::Object;
-use crate::vm::META_HOOK_COUNT;
+use crate::vm::{META_HOOK_COUNT, MetaHook};
 
 impl<'a> NativeContext<'a> {
     /// Allocates an indexed table with optional 1-based inline storage.
@@ -118,6 +118,12 @@ impl<'a> NativeContext<'a> {
         self.vm
             .set_meta_descriptor(t, m)
             .map_err(|error| self.error(error))
+    }
+
+    /// Reads metadata hook `hook` from `target`'s descriptor, without prototype walks or invoking it.
+    pub fn meta_hook_rooted(&mut self, target: RootId, hook: MetaHook) -> Option<RootId> {
+        let value = self.vm.root_value(target).and_then(|v| self.vm.meta_hook_value(v, hook))?;
+        Some(self.scoped_value(value))
     }
 
     /// Reads metadata descriptor attached to `target`, or its primitive prototype if any.

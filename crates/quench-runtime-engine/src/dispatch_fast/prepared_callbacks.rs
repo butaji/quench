@@ -150,10 +150,10 @@ impl PreparedEntry {
         }
     }
 
-    /// The context words its callee runs with (`staged::call_callback::CallbackContext`).
+    /// The frame context its callee runs with (`staged::protocol::WindowContext`).
     #[inline(always)]
-    fn context(&self) -> quench_runtime::staged::call_callback::CallbackContext<u64> {
-        quench_runtime::staged::call_callback::CallbackContext {
+    fn context(&self) -> quench_runtime::staged::protocol::WindowContext<u64> {
+        quench_runtime::staged::protocol::WindowContext {
             this: self.this.to_bits(),
             env: self.env.to_bits(),
             capture: self.capture.expose_provenance() as u64,

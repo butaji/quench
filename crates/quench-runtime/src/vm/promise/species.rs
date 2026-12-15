@@ -1,9 +1,8 @@
 //! Promise species: the constructor a reaction derives, its proof, and `Promise.resolve` for a constructor.
 
-use crate::vm::cache_dependents::hold_values;
+use crate::vm::cache_dependents::{HeldCache, hold_values};
 use super::*;
 use quench_edge::LayoutId;
-use crate::vm::cache_dependents::ClearOnRetire;
 
 impl Vm {
     /// Whether `promise`'s species steps provably answer the intrinsic `%Promise%`: its
@@ -37,15 +36,18 @@ impl Vm {
     #[inline]
     pub(in crate::vm) fn promise_species_proved(&self, promise: Value) -> bool {
         let proofs = self.proof.promise_species.borrow();
-        let Some(proof) = proofs.as_ref() else {
+        let Some(held) = proofs.as_ref() else {
             return false;
         };
         let Some(data) = self.heap.ordinary_object(promise) else {
             return false;
         };
-        data.layout_id() == proof.layout
-            && !data.has_side_descriptors(self.heap.extras_arena())
-            && proof.realm == self.realm.globals
+        held.with(|proof| {
+            data.layout_id() == proof.layout
+                && !data.has_side_descriptors(self.heap.extras_arena())
+                && proof.realm == self.realm.globals
+        })
+        .unwrap_or(false)
     }
 
     /// Records the `PromiseSpeciesProof` of `promise`, whose `constructor` read found the
@@ -98,20 +100,18 @@ impl Vm {
         hops: u8,
         holder: Value,
         constructor: Value,
-    ) -> Option<PromiseSpeciesProof> {
+    ) -> Option<HeldCache<PromiseSpeciesProof>> {
         let holder_shape = self.heap.object(holder)?.exact_shape();
         let constructor_shape = self.heap.object(constructor)?.exact_shape();
-        let dependent = ClearOnRetire::clearing(&self.proof.promise_species, |slot| {
-            slot.take();
-        });
-        let held = hold_values(&dependent, holder_shape)
-            && hold_values(&dependent, constructor_shape)
-            && self.hold_chain(prototype, hops, &dependent)
-            && self.hold_chain(constructor, 1, &dependent);
-        held.then_some(PromiseSpeciesProof {
+        let proof = PromiseSpeciesProof {
             layout,
             realm: self.realm.globals,
-            _dependent: dependent,
+        };
+        HeldCache::hold(proof, |dependent| {
+            hold_values(dependent, holder_shape)
+                && hold_values(dependent, constructor_shape)
+                && self.hold_chain(prototype, hops, dependent)
+                && self.hold_chain(constructor, 1, dependent)
         })
     }
 

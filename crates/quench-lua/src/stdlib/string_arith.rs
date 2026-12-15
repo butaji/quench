@@ -1,7 +1,7 @@
 //! Lua 5.4 string arithmetic coercion metamethods (`__add`, `__sub`, `__mul`, `__div`, `__idiv`, `__mod`, `__pow`, `__unm`).
 
 use super::helpers::{LuaNum, check_arg, lookup_meta_field, opt_lua_num, raise_msg};
-use quench_runtime::{NativeContext, RootId, RootedError, ValueType};
+use quench_runtime::{MetaHook, NativeContext, RootId, RootedError, ValueType};
 
 #[derive(Clone, Copy)]
 enum StrArithOp {
@@ -15,7 +15,20 @@ enum StrArithOp {
 }
 
 impl StrArithOp {
-    /// The metamethod field this operator is looked up under.
+    /// The metamethod hook this operator is looked up under on the other operand.
+    const fn hook(self) -> MetaHook {
+        match self {
+            Self::Add => MetaHook::Add,
+            Self::Sub => MetaHook::Sub,
+            Self::Mul => MetaHook::Mul,
+            Self::Div => MetaHook::Div,
+            Self::Idiv => MetaHook::FloorDiv,
+            Self::Mod => MetaHook::Mod,
+            Self::Pow => MetaHook::Pow,
+        }
+    }
+
+    /// The metamethod field name, for argument errors.
     const fn meta_name(self) -> &'static str {
         match self {
             Self::Add => "__add",
@@ -75,7 +88,7 @@ fn str_arith_bin(
     let a = check_arg(args, cx, mm_name, 1)?;
     let b = check_arg(args, cx, mm_name, super::helpers::ARG_2)?;
     let (Some(na), Some(nb)) = (opt_lua_num(cx, a)?, opt_lua_num(cx, b)?) else {
-        return try_other_meta(cx, a, b, mm_name);
+        return try_other_meta(cx, a, b, op.hook());
     };
     if let (LuaNum::Int(x), LuaNum::Int(y)) = (na, nb)
         && let Some(res) = int_arith(cx, op, x, y)?
@@ -150,16 +163,16 @@ fn try_other_meta(
     cx: &mut NativeContext<'_>,
     a: RootId,
     b: RootId,
-    mm_name: &str,
+    hook: MetaHook,
 ) -> Result<RootId, RootedError> {
     let undef = cx.undefined();
     if cx.value_type_rooted(b) != Some(ValueType::String)
-        && let Some(hook) = lookup_meta_field(cx, b, mm_name)
+        && let Some(hook) = lookup_meta_field(cx, b, hook)
     {
         return cx.call_rooted(hook, undef, &[a, b]);
     }
     if cx.value_type_rooted(a) != Some(ValueType::String)
-        && let Some(hook) = lookup_meta_field(cx, a, mm_name)
+        && let Some(hook) = lookup_meta_field(cx, a, hook)
     {
         return cx.call_rooted(hook, undef, &[a, b]);
     }

@@ -9,14 +9,13 @@
 use super::*;
 use crate::heap::Object;
 use quench_edge::ShapeId;
-use crate::vm::cache_dependents::ClearOnRetire;
-use std::rc::Rc;
+use crate::vm::cache_dependents::HeldCache;
 
 /// Entries of `Vm::in_presences`: a power of two, enough for the receiver shapes and keys a program's `in`s test.
 pub(crate) const IN_PRESENCES: usize = 64;
 
-/// The entries of `Vm::in_presences`, each with the dependent that clears it.
-pub(crate) type InPresenceTable = [Option<(InPresence, Rc<ClearOnRetire>)>; IN_PRESENCES];
+/// The entries of `Vm::in_presences`, each held on the layouts its answer read (`HeldCache`).
+pub(crate) type InPresenceTable = [Option<HeldCache<InPresence>>; IN_PRESENCES];
 
 /// What `key in object` answered for receivers of one exact shape and prototype link.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -60,12 +59,6 @@ impl Vm {
         let Some((holder, depth)) = self.presence_chain(proto, shape) else {
             return;
         };
-        let dependent = ClearOnRetire::clearing(&self.proof.in_presences, move |entries| {
-            entries.borrow_mut()[index] = None;
-        });
-        if !self.hold_chain(proto, depth, &dependent) {
-            return;
-        }
         let answer = InPresence {
             atom,
             shape,
@@ -74,16 +67,20 @@ impl Vm {
             holder,
             depth,
         };
-        self.proof.in_presences.borrow_mut()[index] = Some((answer, dependent));
+        let Some(held) = HeldCache::hold(answer, |dependent| self.hold_chain(proto, depth, dependent)) else {
+            return;
+        };
+        self.proof.in_presences.borrow_mut()[index] = Some(held);
     }
 
     /// Whether the memo entry at `index` already holds the answer `(atom, shape, link, present)`.
     fn presence_memoized(&self, index: usize, answer: (Atom, ShapeId, u32, bool)) -> bool {
         self.proof.in_presences.borrow()[index]
             .as_ref()
-            .is_some_and(|(entry, _)| {
-                (entry.atom, entry.shape, entry.link, entry.present) == answer
+            .and_then(|held| {
+                held.with(|entry| (entry.atom, entry.shape, entry.link, entry.present) == answer)
             })
+            .unwrap_or(false)
     }
 
     /// The holder and depth of an answer about a receiver of `shape` whose prototype is `proto`. Every link to the
@@ -121,8 +118,9 @@ impl Vm {
         let mut answers = entries
             .iter()
             .flatten()
-            .filter(|(entry, _)| entry.atom == atom);
-        let only = answers.next().map(|(entry, _)| *entry)?;
+            .filter_map(|held| held.with(|entry| *entry))
+            .filter(|entry| entry.atom == atom);
+        let only = answers.next()?;
         let unique = answers.next().is_none();
         unique.then_some(only)
     }
