@@ -40,14 +40,14 @@ pub(super) use concrete::Concrete;
 #[inline(always)]
 fn undo<T: Text + ?Sized>(stage: &mut Concrete<'_, T>, frame: Frame) {
     match frame {
-        Frame::Restore { register, value } => stage.assign(register, value),
+        Frame::Restore { register, value } => stage.restore(register, value),
         Frame::RestoreCapture {
             capture,
             start,
             end,
         } => {
-            stage.assign(start_register(capture), start);
-            stage.assign(start_register(capture) + 1, end);
+            stage.restore(start_register(capture), start);
+            stage.restore(start_register(capture) + 1, end);
         }
         _ => {}
     }

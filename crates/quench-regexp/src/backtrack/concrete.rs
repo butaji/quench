@@ -302,13 +302,8 @@ impl<T: Text + ?Sized> Machine for Concrete<'_, T> {
     }
 }
 
-/// The interpreter's frame stack and register writes, which `replay` runs.
+/// The interpreter's frame stack, which `replay` runs.
 impl<T: Text + ?Sized> Concrete<'_, T> {
-    #[inline]
-    pub(in crate::backtrack) fn assign(&mut self, register: u32, value: usize) {
-        self.registers[register as usize] = value;
-    }
-
     #[inline(always)]
     pub(in crate::backtrack) fn push(&mut self, frame: Frame) {
         let length = self.stack.len();

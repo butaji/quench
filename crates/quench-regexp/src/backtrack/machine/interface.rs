@@ -17,6 +17,11 @@ pub trait Machine: MatchStage {
     fn push_restore(&mut self, register: u32, old: Self::Pos);
     /// Backtracking writes both old bounds back to `capture`.
     fn push_capture_restore(&mut self, capture: u32, start: Self::Pos, end: Self::Pos);
+    /// Backtracking undoes a restore entry: `value` goes back to `register`, the write `store`
+    /// makes where no machine keeps the register apart.
+    fn restore(&mut self, register: u32, value: Self::Pos) {
+        self.store(register, value);
+    }
     /// Backtracking continues at `pc` from `position`.
     fn push_choice(&mut self, pc: u32, position: Self::Pos);
     /// A greedy repeat ending at `position`, before `pc`, may give back units down to `floor`.

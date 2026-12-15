@@ -173,10 +173,10 @@ impl Stencil {
         unsafe { *(address as *const [usize; FRAME_WORDS]) }
     }
 
-    /// The register a restore frame names gets its old value back.
+    /// The register a restore frame names gets its old value back (`Machine::restore`).
     #[inline(always)]
     pub(crate) fn write_back(&mut self, [_, register, value]: [usize; FRAME_WORDS]) {
-        self.store(register as u32, value);
+        self.restore(register as u32, value);
     }
 
     /// Where `step` goes: the next or taken pc's row (patched), any other pc's row by its
