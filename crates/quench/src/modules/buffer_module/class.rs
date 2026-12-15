@@ -9,23 +9,23 @@ use crate::modules::js::node_state;
 
 /// `Buffer.from`, `Buffer.alloc` and the other allocators.
 const ALLOCATORS: [Member; 5] = [
-    Member::Method(
+    Member::method(
         "from",
         marked_operation!("bufferFrom"),
         MethodData::Plain,
     ),
-    Member::Method("of", marked_operation!("bufferOf"), MethodData::Plain),
-    Member::Method(
+    Member::method("of", marked_operation!("bufferOf"), MethodData::Plain),
+    Member::method(
         "alloc",
         marked_operation!("bufferAlloc"),
         MethodData::Plain,
     ),
-    Member::Method(
+    Member::method(
         "allocUnsafe",
         marked_operation!("bufferAllocUnsafe"),
         MethodData::Plain,
     ),
-    Member::Method(
+    Member::method(
         "allocUnsafeSlow",
         marked_operation!("bufferAllocUnsafe"),
         MethodData::Plain,
@@ -34,32 +34,32 @@ const ALLOCATORS: [Member; 5] = [
 
 /// The `Buffer.is*` predicates and the static byte queries.
 const QUERIES: [Member; 6] = [
-    Member::Method(
+    Member::method(
         "isBuffer",
         marked_operation!("bufferIsBuffer"),
         MethodData::Plain,
     ),
-    Member::Method(
+    Member::method(
         "isEncoding",
         marked_operation!("bufferIsEncoding"),
         MethodData::Plain,
     ),
-    Member::Method(
+    Member::method(
         "byteLength",
         marked_operation!("bufferByteLength"),
         MethodData::Plain,
     ),
-    Member::Method(
+    Member::method(
         "compare",
         marked_operation!("bufferStaticCompare"),
         MethodData::Plain,
     ),
-    Member::Method(
+    Member::method(
         "concat",
         marked_operation!("bufferConcat"),
         MethodData::Plain,
     ),
-    Member::Method(
+    Member::method(
         "copyBytesFrom",
         marked_operation!("bufferCopyBytesFrom"),
         MethodData::Plain,
@@ -68,40 +68,40 @@ const QUERIES: [Member; 6] = [
 
 /// `toString`, `equals`, `compare`, `copy`, `fill` and `write` on the prototype.
 const BYTE_METHODS: [Member; 6] = [
-    Member::Method(
+    Member::method(
         "toString",
         marked_operation!("bufferToString"),
         MethodData::Plain,
     ),
-    Member::Method(
+    Member::method(
         "equals",
         marked_operation!("bufferEquals"),
         MethodData::Plain,
     ),
-    Member::Method(
+    Member::method(
         "compare",
         marked_operation!("bufferCompare"),
         MethodData::Plain,
     ),
-    Member::Method("copy", marked_operation!("bufferCopy"), MethodData::Plain),
-    Member::Method("fill", marked_operation!("bufferFill"), MethodData::Plain),
-    Member::Method("write", marked_operation!("bufferWrite"), MethodData::Plain),
+    Member::method("copy", marked_operation!("bufferCopy"), MethodData::Plain),
+    Member::method("fill", marked_operation!("bufferFill"), MethodData::Plain),
+    Member::method("write", marked_operation!("bufferWrite"), MethodData::Plain),
 ];
 
 /// `toJSON`, `subarray`, `slice` and `inspect` on the prototype.
 const VIEW_METHODS: [Member; 4] = [
-    Member::Method(
+    Member::method(
         "toJSON",
         marked_operation!("bufferToJson"),
         MethodData::Plain,
     ),
-    Member::Method(
+    Member::method(
         "subarray",
         marked_operation!("bufferSlice"),
         MethodData::Plain,
     ),
-    Member::Method("slice", marked_operation!("bufferSlice"), MethodData::Plain),
-    Member::Method(
+    Member::method("slice", marked_operation!("bufferSlice"), MethodData::Plain),
+    Member::method(
         "inspect",
         marked_operation!("bufferInspect"),
         MethodData::Plain,
@@ -110,17 +110,17 @@ const VIEW_METHODS: [Member; 4] = [
 
 /// `indexOf`, `lastIndexOf` and `includes`, each dispatching on its search mode.
 const SEARCHES: [Member; 3] = [
-    Member::Method(
+    Member::method(
         "indexOf",
         marked_operation!("bufferIndexOf"),
         MethodData::Index(SEARCH_FIRST as f64),
     ),
-    Member::Method(
+    Member::method(
         "lastIndexOf",
         marked_operation!("bufferIndexOf"),
         MethodData::Index(SEARCH_LAST as f64),
     ),
-    Member::Method(
+    Member::method(
         "includes",
         marked_operation!("bufferIndexOf"),
         MethodData::Index(SEARCH_INCLUDES as f64),
@@ -129,17 +129,17 @@ const SEARCHES: [Member; 3] = [
 
 /// The `buf.swapN()` methods, each with the unit width its data carries.
 const SWAPS: [Member; 3] = [
-    Member::Method(
+    Member::method(
         "swap16",
         marked_operation!("bufferSwap"),
         MethodData::Index(2.0),
     ),
-    Member::Method(
+    Member::method(
         "swap32",
         marked_operation!("bufferSwap"),
         MethodData::Index(4.0),
     ),
-    Member::Method(
+    Member::method(
         "swap64",
         marked_operation!("bufferSwap"),
         MethodData::Index(8.0),
@@ -148,72 +148,72 @@ const SWAPS: [Member; 3] = [
 
 /// The `*Slice` and `*Write` methods of each encoding, each dispatching on its encoding.
 const ENCODING_METHODS: [Member; 14] = [
-    Member::Method(
+    Member::method(
         "asciiSlice",
         marked_operation!("bufferEncodingSlice"),
         MethodData::Text("ascii"),
     ),
-    Member::Method(
+    Member::method(
         "asciiWrite",
         marked_operation!("bufferEncodingWrite"),
         MethodData::Text("ascii"),
     ),
-    Member::Method(
+    Member::method(
         "base64Slice",
         marked_operation!("bufferEncodingSlice"),
         MethodData::Text("base64"),
     ),
-    Member::Method(
+    Member::method(
         "base64Write",
         marked_operation!("bufferEncodingWrite"),
         MethodData::Text("base64"),
     ),
-    Member::Method(
+    Member::method(
         "base64urlSlice",
         marked_operation!("bufferEncodingSlice"),
         MethodData::Text("base64url"),
     ),
-    Member::Method(
+    Member::method(
         "base64urlWrite",
         marked_operation!("bufferEncodingWrite"),
         MethodData::Text("base64url"),
     ),
-    Member::Method(
+    Member::method(
         "latin1Slice",
         marked_operation!("bufferEncodingSlice"),
         MethodData::Text("latin1"),
     ),
-    Member::Method(
+    Member::method(
         "latin1Write",
         marked_operation!("bufferEncodingWrite"),
         MethodData::Text("latin1"),
     ),
-    Member::Method(
+    Member::method(
         "hexSlice",
         marked_operation!("bufferEncodingSlice"),
         MethodData::Text("hex"),
     ),
-    Member::Method(
+    Member::method(
         "hexWrite",
         marked_operation!("bufferEncodingWrite"),
         MethodData::Text("hex"),
     ),
-    Member::Method(
+    Member::method(
         "ucs2Slice",
         marked_operation!("bufferEncodingSlice"),
         MethodData::Text("ucs2"),
     ),
-    Member::Method(
+    Member::method(
         "ucs2Write",
         marked_operation!("bufferEncodingWrite"),
         MethodData::Text("ucs2"),
     ),
-    Member::Method(
+    Member::method(
         "utf8Slice",
         marked_operation!("bufferEncodingSlice"),
         MethodData::Text("utf8"),
     ),
-    Member::Method(
+    Member::method(
         "utf8Write",
         marked_operation!("bufferEncodingWrite"),
         MethodData::Text("utf8"),
@@ -247,8 +247,8 @@ pub(crate) fn build_class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
 
 /// `Buffer.from`, `Buffer.alloc` and the other statics, then `Buffer.poolSize`.
 fn define_statics(c: &mut Context<'_>, buffer: RootId) -> Result<(), RootedError> {
-    install_members(c, buffer, &ALLOCATORS, Attrs::ENUMERABLE)?;
-    install_members(c, buffer, &QUERIES, Attrs::ENUMERABLE)?;
+    install_members(c, buffer, &ALLOCATORS, Attrs::ENUMERABLE, &[])?;
+    install_members(c, buffer, &QUERIES, Attrs::ENUMERABLE, &[])?;
     let pool = c.number(POOL_SIZE);
     c.assign_named_property_rooted(buffer, "poolSize", pool)?;
     Ok(())
@@ -257,8 +257,8 @@ fn define_statics(c: &mut Context<'_>, buffer: RootId) -> Result<(), RootedError
 /// `Buffer.prototype`'s byte methods and views, then `toLocaleString`, which is the same
 /// function as `toString`.
 fn define_prototype_methods(c: &mut Context<'_>, prototype: RootId) -> Result<(), RootedError> {
-    install_members(c, prototype, &BYTE_METHODS, Attrs::ENUMERABLE)?;
-    install_members(c, prototype, &VIEW_METHODS, Attrs::ENUMERABLE)?;
+    install_members(c, prototype, &BYTE_METHODS, Attrs::ENUMERABLE, &[])?;
+    install_members(c, prototype, &VIEW_METHODS, Attrs::ENUMERABLE, &[])?;
     let to_string = get(c, prototype, "toString")?;
     c.assign_named_property_rooted(prototype, "toLocaleString", to_string)?; // one function, as Node assigns it
     Ok(())
@@ -266,13 +266,13 @@ fn define_prototype_methods(c: &mut Context<'_>, prototype: RootId) -> Result<()
 
 /// `indexOf`, `lastIndexOf` and `includes`, then the `swapN` methods.
 fn define_search_and_swap(c: &mut Context<'_>, prototype: RootId) -> Result<(), RootedError> {
-    install_members(c, prototype, &SEARCHES, Attrs::ENUMERABLE)?;
-    install_members(c, prototype, &SWAPS, Attrs::ENUMERABLE)
+    install_members(c, prototype, &SEARCHES, Attrs::ENUMERABLE, &[])?;
+    install_members(c, prototype, &SWAPS, Attrs::ENUMERABLE, &[])
 }
 
 /// The `*Slice` and `*Write` methods of each encoding.
 fn define_encoding_methods(c: &mut Context<'_>, prototype: RootId) -> Result<(), RootedError> {
-    install_members(c, prototype, &ENCODING_METHODS, Attrs::ENUMERABLE)
+    install_members(c, prototype, &ENCODING_METHODS, Attrs::ENUMERABLE, &[])
 }
 
 /// The numeric readers and writers, each `UInt` one also under its `Uint` name.
@@ -281,14 +281,14 @@ fn define_numeric_accessors(c: &mut Context<'_>, prototype: RootId) -> Result<()
         .iter()
         .enumerate()
         .map(|(index, accessor)| {
-            Member::Method(
+            Member::method(
                 accessor.name,
                 marked_operation!("bufferNumeric"),
                 MethodData::Index(index as f64),
             )
         })
         .collect();
-    install_members(c, prototype, &numeric, Attrs::ENUMERABLE)?;
+    install_members(c, prototype, &numeric, Attrs::ENUMERABLE, &[])?;
     // Node aliases each `UInt` accessor as `Uint`: the same function under a second name.
     for accessor in ACCESSORS.iter().filter(|accessor| accessor.name.contains("UInt")) {
         let function = get(c, prototype, accessor.name)?;

@@ -36,26 +36,26 @@ const MAX_TIMEOUT_DELAY: f64 = u32::MAX as f64;
 const ABORTED: (&str, &str) = ("This operation was aborted", "AbortError");
 const TIMED_OUT: (&str, &str) = ("The operation was aborted due to timeout", "TimeoutError");
 
-const SIGNAL_PROTOTYPE_ENUMERABLE_HEAD: [Member; 1] = [Member::Accessor(
+const SIGNAL_PROTOTYPE_ENUMERABLE_HEAD: [Member; 1] = [Member::accessor(
     "aborted",
     crate::host::shared_vm::marked_operation!("abortSignalAborted"),
     None,
     0.0,
 )];
 const SIGNAL_PROTOTYPE_HIDDEN: [Member; 2] = [
-    Member::Accessor(
+    Member::accessor(
         "reason",
         crate::host::shared_vm::marked_operation!("abortSignalReason"),
         None,
         0.0,
     ),
-    Member::Method(
+    Member::method(
         "throwIfAborted",
         crate::host::shared_vm::marked_operation!("abortSignalThrowIfAborted"),
         MethodData::Index(0.0),
     ),
 ];
-const SIGNAL_PROTOTYPE_ENUMERABLE_TAIL: [Member; 1] = [Member::Accessor(
+const SIGNAL_PROTOTYPE_ENUMERABLE_TAIL: [Member; 1] = [Member::accessor(
     "onabort",
     crate::host::shared_vm::marked_operation!("abortSignalGetOnabort"),
     Some(crate::host::shared_vm::marked_operation!(
@@ -64,30 +64,30 @@ const SIGNAL_PROTOTYPE_ENUMERABLE_TAIL: [Member; 1] = [Member::Accessor(
     0.0,
 )];
 const SIGNAL_STATICS: [Member; 3] = [
-    Member::Method(
+    Member::method(
         "abort",
         crate::host::shared_vm::marked_operation!("abortSignalStaticAbort"),
         MethodData::Index(0.0),
     ),
-    Member::Method(
+    Member::method(
         "timeout",
         crate::host::shared_vm::marked_operation!("abortSignalStaticTimeout"),
         MethodData::Index(0.0),
     ),
-    Member::Method(
+    Member::method(
         "any",
         crate::host::shared_vm::marked_operation!("abortSignalStaticAny"),
         MethodData::Index(0.0),
     ),
 ];
 const CONTROLLER_MEMBERS: [Member; 2] = [
-    Member::Accessor(
+    Member::accessor(
         "signal",
         crate::host::shared_vm::marked_operation!("abortControllerSignal"),
         None,
         0.0,
     ),
-    Member::Method(
+    Member::method(
         "abort",
         crate::host::shared_vm::marked_operation!("abortControllerAbort"),
         MethodData::Index(0.0),
@@ -116,10 +116,10 @@ fn install_signal_class(c: &mut Context<'_>, data: RootId) -> Result<(), RootedE
     c.set_prototype_rooted(signal, target)?;
     let prototype = get(c, signal, "prototype")?;
     c.set_prototype_rooted(prototype, target_prototype)?;
-    install_members(c, prototype, &SIGNAL_PROTOTYPE_ENUMERABLE_HEAD, Attrs::ENUMERABLE)?;
-    install_members(c, prototype, &SIGNAL_PROTOTYPE_HIDDEN, Attrs::HIDDEN)?;
-    install_members(c, prototype, &SIGNAL_PROTOTYPE_ENUMERABLE_TAIL, Attrs::ENUMERABLE)?;
-    install_members(c, signal, &SIGNAL_STATICS, Attrs::HIDDEN)?;
+    install_members(c, prototype, &SIGNAL_PROTOTYPE_ENUMERABLE_HEAD, Attrs::ENUMERABLE, &[])?;
+    install_members(c, prototype, &SIGNAL_PROTOTYPE_HIDDEN, Attrs::HIDDEN, &[])?;
+    install_members(c, prototype, &SIGNAL_PROTOTYPE_ENUMERABLE_TAIL, Attrs::ENUMERABLE, &[])?;
+    install_members(c, signal, &SIGNAL_STATICS, Attrs::HIDDEN, &[])?;
     install_tag_and_inspect(
         c,
         prototype,
@@ -138,7 +138,7 @@ fn install_controller_class(c: &mut Context<'_>, data: RootId) -> Result<(), Roo
         "AbortController",
     )?;
     let prototype = get(c, controller, "prototype")?;
-    install_members(c, prototype, &CONTROLLER_MEMBERS, Attrs::ENUMERABLE)?;
+    install_members(c, prototype, &CONTROLLER_MEMBERS, Attrs::ENUMERABLE, &[])?;
     install_tag_and_inspect(
         c,
         prototype,
