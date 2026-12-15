@@ -76,11 +76,17 @@ fn seeded<T: AbstractHalf>(stage: &mut T, words: &[u64]) -> AbstractFrame {
 /// Whether the abstract outcome `abstracted` is a sound approximation of the concrete outcome `concrete`. A
 /// leave on the abstract side approximates anything; a concrete leave constrains nothing.
 fn sound<C, D>(concrete: &Step<u64, C>, abstracted: &Step<AbstractValue, D>) -> bool {
-    match (concrete, abstracted) {
-        (Step::Unresolved, _) | (_, Step::Unresolved) => true,
-        (Step::Value(bits), Step::Value(value)) => value.word.contains(*bits),
-        (Step::Control(_), Step::Control(_)) => true,
-        _ => false,
+    match concrete {
+        Step::Unresolved => true,
+        Step::Value(bits) => match abstracted {
+            Step::Unresolved => true,
+            Step::Value(value) => value.word.contains(*bits),
+            Step::Control(_) => false,
+        },
+        Step::Control(_) => match abstracted {
+            Step::Unresolved | Step::Control(_) => true,
+            Step::Value(_) => false,
+        },
     }
 }
 

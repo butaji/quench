@@ -204,7 +204,9 @@ impl AbstractFrame {
     pub(super) fn operand_in(&self, stage: &mut Abstract, operand: Operand) -> Option<Slot> {
         match operand.decode()? {
             OperandRef::Local(slot) => Some(self.local(stage, slot)),
-            _ => self.operand_slot(operand),
+            OperandRef::Register { .. } |
+            OperandRef::Constant { .. } |
+            OperandRef::Field { .. } => self.operand_slot(operand),
         }
     }
 

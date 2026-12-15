@@ -167,11 +167,17 @@ impl Gate {
 
     /// The entries from `from` to `to`; `Runs::MAX` for a step the gate does not price.
     fn step(&self, from: Depth, to: Depth) -> Runs {
-        match (from, to) {
-            (Depth::Zero, Depth::Stencil) => self.zero_to_stencil,
-            (Depth::Zero, Depth::Full) => self.zero_to_full,
-            (Depth::Stencil, Depth::Full) => self.stencil_to_full,
-            _ => Runs::MAX,
+        match from {
+            Depth::Zero => match to {
+                Depth::Stencil => self.zero_to_stencil,
+                Depth::Full => self.zero_to_full,
+                Depth::Zero | Depth::Closed => Runs::MAX,
+            },
+            Depth::Stencil => match to {
+                Depth::Full => self.stencil_to_full,
+                Depth::Zero | Depth::Stencil | Depth::Closed => Runs::MAX,
+            },
+            Depth::Full | Depth::Closed => Runs::MAX,
         }
     }
 

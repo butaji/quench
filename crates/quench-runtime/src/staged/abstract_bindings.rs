@@ -151,11 +151,12 @@ impl Abstract {
     fn binding(&mut self, binding: Binding, initialized: bool) -> Slot {
         self.watch(Location::Binding(binding));
         let stored = self.bindings().cells.get(&binding).copied();
-        let start = match self.bindings().scopes.initial(binding) {
-            // A global name is a property of the global object, which a record write reaches too.
-            _ if self.bindings_escaped() || (self.escaped() && matches!(binding, Binding::Name(_))) => {
-                return Slot::ANY;
-            }
+        let initial = self.bindings().scopes.initial(binding);
+        // A global name is a property of the global object, which a record write reaches too.
+        if self.bindings_escaped() || (self.escaped() && matches!(binding, Binding::Name(_))) {
+            return Slot::ANY;
+        }
+        let start = match initial {
             Initial::Host => match binding {
                 Binding::Name(atom) => match self.realm_global(atom) {
                     Some(realm) => realm,
@@ -206,7 +207,7 @@ impl AbstractFrame {
                 Binding::Slot { owner, slot } if owner == self.at.0 => {
                     self.stored.contains(&Stored::Local(slot))
                 }
-                _ => self.stored.contains(&Stored::Captured(binding)),
+                Binding::Slot { .. } | Binding::Name(_) => self.stored.contains(&Stored::Captured(binding)),
             }
         };
         stage.binding(binding, initialized)
@@ -375,22 +376,54 @@ impl<T: AbstractHalf> HostStepFrame<T> for AbstractFrame {
     ) -> Option<(AbstractValue, Type)> {
         let stage = stage.abstract_half();
         match step {
-            super::Protocol::Class(super::protocol_classes::ClassStep::DefineField {
-                atom,
-                ..
-            }) => {
-                stage.define(self.operand(second), atom, self.operand(first));
-                answer(Slot::ANY)
-            }
-            super::Protocol::Literal(super::protocol_literals::LiteralStep::DefinePropertyRecord {
-                mode, value: source,
-            }) => {
-                let descriptor = crate::api::DescriptorFields::for_definition(mode, self.slot(source));
-                stage.define_method(self.at.0, self.operand(first), self.operand(second), descriptor)?;
-                self.effect = Some(Effect::Virtual);
-                answer(Slot::ANY)
-            }
-            _ => None,
+            super::Protocol::Class(class) => match class {
+                super::protocol_classes::ClassStep::DefineField { atom, .. } => {
+                    stage.define(self.operand(second), atom, self.operand(first));
+                    answer(Slot::ANY)
+                }
+                super::protocol_classes::ClassStep::DefineComputedField { .. }
+                | super::protocol_classes::ClassStep::DefinePrivateField { .. }
+                | super::protocol_classes::ClassStep::MarkPrivateName { .. }
+                | super::protocol_classes::ClassStep::CheckPrivate { .. }
+                | super::protocol_classes::ClassStep::PrivateIn { .. }
+                | super::protocol_classes::ClassStep::SetFunctionName { .. }
+                | super::protocol_classes::ClassStep::SetFunctionNameKey { .. }
+                | super::protocol_classes::ClassStep::SetFunctionDebugName { .. }
+                | super::protocol_classes::ClassStep::ValidateClassHeritage { .. }
+                | super::protocol_classes::ClassStep::SuperCallCheck { .. }
+                | super::protocol_classes::ClassStep::InitializeThis { .. }
+                | super::protocol_classes::ClassStep::LoadCallee { .. }
+                | super::protocol_classes::ClassStep::LoadImportMeta { .. } => None,
+            },
+            super::Protocol::Literal(literal) => match literal {
+                super::protocol_literals::LiteralStep::DefinePropertyRecord { mode, value: source } => {
+                    let descriptor = crate::api::DescriptorFields::for_definition(mode, self.slot(source));
+                    stage.define_method(self.at.0, self.operand(first), self.operand(second), descriptor)?;
+                    self.effect = Some(Effect::Virtual);
+                    answer(Slot::ANY)
+                }
+                super::protocol_literals::LiteralStep::Object { .. }
+                | super::protocol_literals::LiteralStep::Array { .. }
+                | super::protocol_literals::LiteralStep::ConstArray { .. }
+                | super::protocol_literals::LiteralStep::ObjectPair { .. }
+                | super::protocol_literals::LiteralStep::ObjectLiteral { .. }
+                | super::protocol_literals::LiteralStep::LiteralTemplate { .. }
+                | super::protocol_literals::LiteralStep::RegExp { .. }
+                | super::protocol_literals::LiteralStep::CacheTemplate { .. }
+                | super::protocol_literals::LiteralStep::LoadTemplate { .. }
+                | super::protocol_literals::LiteralStep::DefineArrayElement { .. }
+                | super::protocol_literals::LiteralStep::CopyDataProperties { .. }
+                | super::protocol_literals::LiteralStep::Closure { .. } => None,
+            },
+            super::Protocol::GetIterator { .. }
+            | super::Protocol::ForInStart { .. }
+            | super::Protocol::IteratorClose { .. }
+            | super::Protocol::AppendArray { .. }
+            | super::Protocol::RestView { .. }
+            | super::Protocol::ConstantFieldsHeld { .. }
+            | super::Protocol::Value(_)
+            | super::Protocol::Owned(_)
+            | super::Protocol::Wasm(_) => None,
         }
     }
 
@@ -463,7 +496,12 @@ impl<T: AbstractHalf> HostStepFrame<T> for AbstractFrame {
                 self.store(stage, binding, value);
                 answer(value)
             }
-            _ => None,
+            LocalStep::ArgumentsLength { .. }
+            | LocalStep::Argument { .. }
+            | LocalStep::Clone { .. }
+            | LocalStep::Read { .. }
+            | LocalStep::Assign { .. }
+            | LocalStep::Open { .. } => None,
         }
     }
 }

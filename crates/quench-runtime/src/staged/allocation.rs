@@ -112,7 +112,15 @@ impl Allocation {
         match self {
             Self::Empty => Some(InlineEmpty::Object),
             Self::Array { length: 0, .. } => Some(InlineEmpty::Array),
-            _ => None,
+            Self::Array { .. } |
+            Self::ArrayOf { .. } |
+            Self::RegExp { .. } |
+            Self::ConstArray { .. } |
+            Self::ObjectPair { .. } |
+            Self::ObjectLiteral { .. } |
+            Self::Closure { .. } |
+            Self::Template { .. } |
+            Self::Concat { .. } => None,
         }
     }
 
@@ -120,7 +128,16 @@ impl Allocation {
     pub fn inline_empty(self) -> Option<InlineEmpty> {
         match self {
             Self::Array { one_based: true, .. } => None,
-            _ => self.empty_kind(),
+            Self::Empty { .. } |
+            Self::Array { .. } |
+            Self::ArrayOf { .. } |
+            Self::RegExp { .. } |
+            Self::ConstArray { .. } |
+            Self::ObjectPair { .. } |
+            Self::ObjectLiteral { .. } |
+            Self::Closure { .. } |
+            Self::Template { .. } |
+            Self::Concat { .. } => self.empty_kind(),
         }
     }
 

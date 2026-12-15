@@ -79,7 +79,18 @@ fn sum(operation: Option<NumberOperation>) -> Option<[Operand; 2]> {
             Some([arithmetic.left, arithmetic.right])
         }
         NumberOperation::IncDec(step) => Some([Operand::register(step.source); 2]),
-        _ => None,
+        NumberOperation::Arithmetic { .. } |
+        NumberOperation::Relation { .. } |
+        NumberOperation::RelationValue { .. } |
+        NumberOperation::Bitwise { .. } |
+        NumberOperation::Remainder { .. } |
+        NumberOperation::Unary { .. } |
+        NumberOperation::BitwiseNot { .. } |
+        NumberOperation::ToNumeric { .. } |
+        NumberOperation::Math { .. } |
+        NumberOperation::Extreme { .. } |
+        NumberOperation::Imul { .. } |
+        NumberOperation::IntCase { .. } => None,
     }
 }
 

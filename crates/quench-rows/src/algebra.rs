@@ -124,8 +124,8 @@ impl<T: RowTable> Algebra for TraceOf<'_, T> {
         };
         let arms = match test {
             Test::Fact(_) if other_pure => taken,
-            _ if other_pure && taken.summary().is_pure() => Trace::pure(),
-            _ => Trace::of(Step::Branch(taken.summary() | other.summary())),
+            Test::Pure if other_pure && taken.summary().is_pure() => Trace::pure(),
+            Test::Pure | Test::Fact(_) => Trace::of(Step::Branch(taken.summary() | other.summary())),
         };
         head.then(arms)
     }

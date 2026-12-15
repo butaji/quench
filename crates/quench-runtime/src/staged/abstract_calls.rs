@@ -325,7 +325,15 @@ fn callees(stage: &Abstract, value: Slot, known: Option<u32>) -> Option<Vec<u32>
         .iter()
         .map(|&site| match stage.allocation(site) {
             Allocation::Closure { function } => Some(function),
-            _ => None,
+            Allocation::Empty { .. } |
+            Allocation::Array { .. } |
+            Allocation::ArrayOf { .. } |
+            Allocation::RegExp { .. } |
+            Allocation::ConstArray { .. } |
+            Allocation::ObjectPair { .. } |
+            Allocation::ObjectLiteral { .. } |
+            Allocation::Template { .. } |
+            Allocation::Concat { .. } => None,
         })
         .collect()
 }

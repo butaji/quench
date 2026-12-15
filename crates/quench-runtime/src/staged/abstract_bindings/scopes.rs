@@ -106,7 +106,7 @@ impl Scopes {
             Some(RootSlotRule::GlobalVar(atom) | RootSlotRule::GlobalLexical(atom)) => {
                 Binding::Name(atom)
             }
-            _ => Binding::Slot { owner, slot },
+            None | Some(RootSlotRule::Binding | RootSlotRule::Import) => Binding::Slot { owner, slot },
         }
     }
 

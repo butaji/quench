@@ -301,7 +301,13 @@ fn by_vm_operator_code(comparison: Comparison, both_registers: bool) -> Option<u
         Comparison::Equality { strict, negated } => equality_binary_operator(strict, negated),
         Comparison::ValueEquality { negated } => value_equality_operator(negated),
         Comparison::Bitwise(operation) => operation.binary_operator(),
-        _ => return None,
+        Comparison::Relation { .. } |
+        Comparison::Nullish { .. } |
+        Comparison::Boolean { .. } |
+        Comparison::Instanceof { .. } |
+        Comparison::Membership { .. } |
+        Comparison::Decided { .. } |
+        Comparison::Operator { .. } => return None,
     })
 }
 
@@ -397,12 +403,14 @@ pub fn pair_fact(left: Held, right: Held, absent_equal: bool) -> Option<PairFact
     if (left, right) == (Held::Optional, Held::Optional) || (absent_equal && number(left) && number(right)) {
         return Some(PairFact::Absent);
     }
-    match (left, right) {
-        (Held::Int32, Held::Int32) => Some(PairFact::Number(super::Domain::Int32)),
-        (left, right) if number(left) && number(right) => Some(PairFact::Number(super::Domain::Float64)),
-        (Held::Word, Held::Word) => Some(PairFact::Identity),
-        (Held::Byte, Held::Byte) => Some(PairFact::Boolean),
-        _ => None,
+    match left {
+        Held::Int32 if right == Held::Int32 => Some(PairFact::Number(super::Domain::Int32)),
+        Held::Int32 | Held::Float64 | Held::Optional if number(right) => {
+            Some(PairFact::Number(super::Domain::Float64))
+        }
+        Held::Word if right == Held::Word => Some(PairFact::Identity),
+        Held::Byte if right == Held::Byte => Some(PairFact::Boolean),
+        Held::Int32 | Held::Float64 | Held::Optional | Held::Word | Held::Byte | Held::Other => None,
     }
 }
 

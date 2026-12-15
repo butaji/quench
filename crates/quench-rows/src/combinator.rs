@@ -111,7 +111,7 @@ impl Combinator {
             Self::Id => Some(&[]),
             Self::Leaf(row) => Some(core::slice::from_ref(row)),
             Self::Run(rows) => Some(rows),
-            _ => None,
+            Self::Seq(..) | Self::Leave | Self::Branch { .. } | Self::Loop { .. } | Self::Call(_) => None,
         }
     }
 
@@ -126,9 +126,9 @@ impl Combinator {
     }
     /// `taken` where `test` holds. A pure branch whose arms are equal is its arm.
     pub fn branch(test: Test, taken: Combinator, other: Combinator) -> Self {
-        match (test, taken == other) {
-            (Test::Pure, true) => taken,
-            _ => Combinator::Branch { test, taken: Box::new(taken), other: Box::new(other) },
+        match test {
+            Test::Pure if taken == other => taken,
+            Test::Pure | Test::Fact(_) => Combinator::Branch { test, taken: Box::new(taken), other: Box::new(other) },
         }
     }
     /// A guard: `row` where `fact` holds, else a miss that leaves the straight line.

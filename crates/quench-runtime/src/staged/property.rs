@@ -76,7 +76,13 @@ pub(in crate::staged) fn read_with<S: Stage, F: PropertyFrame<S>>(
         FieldPlan::Readable(_) | FieldPlan::Probed { .. } | FieldPlan::Chain(_) => {
             nested_read(stage, frame, (owner, readable), object, plan, miss)
         }
-        _ => callout_read(stage, frame, owner, object, plan, miss),
+        super::FieldPlan::Entry { .. } |
+        super::FieldPlan::Known { .. } |
+        super::FieldPlan::Host { .. } |
+        super::FieldPlan::Geometry { .. } |
+        super::FieldPlan::Length { .. } |
+        super::FieldPlan::Private { .. } |
+        super::FieldPlan::Sealed { .. } => callout_read(stage, frame, owner, object, plan, miss),
     }
 }
 
@@ -110,7 +116,8 @@ pub fn step_local_field_miss_of<S: LocalFieldMiss>(stage: &mut S) -> Option<S::V
         }
         FieldSiteTier::Holder => stage.hit_holder(object),
         FieldSiteTier::Inherited => stage.hit_inherited(object),
-        _ => None,
+        FieldSiteTier::Nested { .. } | FieldSiteTier::General { .. } |
+        FieldSiteTier::Getter { .. } | FieldSiteTier::Polymorphic { .. } => None,
     };
     cached.or_else(|| stage.plain(object))
 }

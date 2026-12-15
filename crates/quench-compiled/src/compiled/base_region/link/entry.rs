@@ -93,7 +93,7 @@ fn number_guard(
         Place::PinF(_) => Some(
             numeric::stencil(row(Kind::Unbox)).map_err(|_| Refusal::Unlowered(None))?,
         ),
-        _ => None,
+        Place::Mem | Place::Const | Place::Imm | Place::MemInt => None,
     };
     let int32 = dst.holds_int32();
     let guarded = (kind == Kind::Guard).then_some(register);

@@ -93,7 +93,12 @@ pub fn global_row(known: Known, pc: u32, instruction: WideInstruction) -> Option
             }),
             ..word_row(instruction, value)
         }),
-        _ => None,
+        GlobalRead::Constant(_)
+        | GlobalRead::Stable { .. }
+        | GlobalRead::Frozen { .. }
+        | GlobalRead::Held(_)
+        | GlobalRead::Dynamic
+        | GlobalRead::NativeMember { .. } => None,
     }
 }
 

@@ -94,7 +94,14 @@ impl Abstract {
         let allocation = self.allocation(site);
         match allocation {
             Allocation::ObjectLiteral { .. } | Allocation::ObjectPair { .. } => Some(site),
-            _ => allocation.empty_kind().map(|_| site),
+            Allocation::Empty { .. } |
+            Allocation::Array { .. } |
+            Allocation::ArrayOf { .. } |
+            Allocation::RegExp { .. } |
+            Allocation::ConstArray { .. } |
+            Allocation::Closure { .. } |
+            Allocation::Template { .. } |
+            Allocation::Concat { .. } => allocation.empty_kind().map(|_| site),
         }
     }
 

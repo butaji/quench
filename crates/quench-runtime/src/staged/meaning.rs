@@ -124,7 +124,26 @@ fn operator_means(op: Op, meaning: Meaning) -> bool {
         Meaning::NumericUnary => op.js_denotation() == crate::bytecode::JsDenotation::NumericUnary,
         Meaning::NumericArithmetic => matches!(frame_arm(op), FrameArm::NumericArith),
         Meaning::StringCaseIndex => op.is_string_case_index(),
-        _ => unreachable!("`means` routes each meaning to its group"),
+        Meaning::LoadConst
+        | Meaning::Call
+        | Meaning::Construct
+        | Meaning::Throw
+        | Meaning::ConditionalJump
+        | Meaning::NamedFieldAccess
+        | Meaning::LoadLocal
+        | Meaning::StoreLocal
+        | Meaning::StoreVarBinding
+        | Meaning::InitializeTdz
+        | Meaning::ArgumentGet
+        | Meaning::ArgumentsLength
+        | Meaning::SetFunctionName
+        | Meaning::Move
+        | Meaning::Nop
+        | Meaning::Jump
+        | Meaning::TruthJump
+        | Meaning::CompareJump
+        | Meaning::BranchTable
+        | Meaning::MethodCall => unreachable!("`means` routes each meaning to its group"),
     }
 }
 
@@ -138,7 +157,27 @@ fn invocation_means(op: Op, meaning: Meaning) -> bool {
         Meaning::Throw => op.is_throw(),
         Meaning::SetFunctionName => op.class() == Class::SetFunctionName,
         Meaning::MethodCall => op.class() == Class::CallMethod,
-        _ => unreachable!("`means` routes each meaning to its group"),
+        Meaning::IncDec
+        | Meaning::Unary
+        | Meaning::Binary
+        | Meaning::ConditionalJump
+        | Meaning::NamedFieldAccess
+        | Meaning::LoadLocal
+        | Meaning::StoreLocal
+        | Meaning::StoreVarBinding
+        | Meaning::InitializeTdz
+        | Meaning::ArgumentGet
+        | Meaning::ArgumentsLength
+        | Meaning::Move
+        | Meaning::Nop
+        | Meaning::Jump
+        | Meaning::TruthJump
+        | Meaning::CompareJump
+        | Meaning::NumericBinary
+        | Meaning::NumericUnary
+        | Meaning::BranchTable
+        | Meaning::NumericArithmetic
+        | Meaning::StringCaseIndex => unreachable!("`means` routes each meaning to its group"),
     }
 }
 
@@ -153,7 +192,26 @@ fn slot_means(op: Op, meaning: Meaning) -> bool {
         Meaning::InitializeTdz => op.class() == Class::InitializeTdz,
         Meaning::ArgumentGet => op.class() == Class::ArgumentGet,
         Meaning::ArgumentsLength => op.class() == Class::ArgumentsLength,
-        _ => unreachable!("`means` routes each meaning to its group"),
+        Meaning::LoadConst
+        | Meaning::Call
+        | Meaning::Construct
+        | Meaning::IncDec
+        | Meaning::Unary
+        | Meaning::Binary
+        | Meaning::Throw
+        | Meaning::ConditionalJump
+        | Meaning::SetFunctionName
+        | Meaning::Move
+        | Meaning::Nop
+        | Meaning::Jump
+        | Meaning::TruthJump
+        | Meaning::CompareJump
+        | Meaning::NumericBinary
+        | Meaning::NumericUnary
+        | Meaning::BranchTable
+        | Meaning::MethodCall
+        | Meaning::NumericArithmetic
+        | Meaning::StringCaseIndex => unreachable!("`means` routes each meaning to its group"),
     }
 }
 
@@ -168,7 +226,26 @@ fn flow_means(op: Op, meaning: Meaning) -> bool {
         Meaning::TruthJump => matches!(op.class(), Class::JumpTrue | Class::JumpFalse),
         Meaning::CompareJump => op.class() == Class::JumpBinaryFalse,
         Meaning::BranchTable => op.class() == Class::WasmBranchTable,
-        _ => unreachable!("`means` routes each meaning to its group"),
+        Meaning::LoadConst
+        | Meaning::Call
+        | Meaning::Construct
+        | Meaning::IncDec
+        | Meaning::Unary
+        | Meaning::Binary
+        | Meaning::Throw
+        | Meaning::NamedFieldAccess
+        | Meaning::LoadLocal
+        | Meaning::StoreLocal
+        | Meaning::StoreVarBinding
+        | Meaning::InitializeTdz
+        | Meaning::ArgumentGet
+        | Meaning::ArgumentsLength
+        | Meaning::SetFunctionName
+        | Meaning::NumericBinary
+        | Meaning::NumericUnary
+        | Meaning::MethodCall
+        | Meaning::NumericArithmetic
+        | Meaning::StringCaseIndex => unreachable!("`means` routes each meaning to its group"),
     }
 }
 

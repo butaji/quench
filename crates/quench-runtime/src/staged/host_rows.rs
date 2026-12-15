@@ -172,7 +172,18 @@ impl HostRow {
             HostIntrinsic::ReturnMultiIfFirstHolds => Self::ReturnMultiIfFirstHolds,
             HostIntrinsic::PackTrailingReturns => Self::PackTrailingReturns,
             HostIntrinsic::TakeFirstExtraReturn => Self::TakeFirstExtraReturn,
-            _ => return None,
+            HostIntrinsic::FloatSqrt { .. } | HostIntrinsic::ExactFloor { .. } |
+            HostIntrinsic::ExactCeil { .. } | HostIntrinsic::ExactAbs { .. } |
+            HostIntrinsic::TakeExtraReturns { .. } | HostIntrinsic::RawNext { .. } |
+            HostIntrinsic::SequenceConcatOneBased { .. } |
+            HostIntrinsic::SequenceAppendOneBased { .. } |
+            HostIntrinsic::SequenceRemoveOneBased { .. } |
+            HostIntrinsic::SequenceUnpackOneBased { .. } |
+            HostIntrinsic::StringSliceOneBased { .. } |
+            HostIntrinsic::FloatRemainderTruncated { .. } | HostIntrinsic::FloatSplit { .. } |
+            HostIntrinsic::RestCount { .. } | HostIntrinsic::RestFrom { .. } |
+            HostIntrinsic::StringLen { .. } | HostIntrinsic::StringFind { .. } |
+            HostIntrinsic::SetMetaDescriptor { .. } => return None,
         })
     }
 

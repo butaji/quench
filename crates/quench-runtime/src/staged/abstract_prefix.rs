@@ -36,7 +36,85 @@ fn effect(instruction: WideInstruction, context: DecodeContext<'_>) -> Effect {
             | Operation::CompareJump { .. }
             | Operation::TypeofTest { .. },
         ) => Effect::Quiet,
-        _ => Effect::Observes,
+        None |
+        Some(Operation::LoadLocalChecked { .. }) |
+        Some(Operation::StoreLocalChecked { .. }) |
+        Some(Operation::LoadThis { .. }) |
+        Some(Operation::RequireObjectCoercible { .. }) |
+        Some(Operation::RequireIteratorResult { .. }) |
+        Some(Operation::LogicalNot { .. }) |
+        Some(Operation::TypeofIndex { .. }) |
+        Some(Operation::TypeofString { .. }) |
+        Some(Operation::IndexWrite { .. }) |
+        Some(Operation::AddSite { .. }) |
+        Some(Operation::NamingSite { .. }) |
+        Some(Operation::InstanceOf { .. }) |
+        Some(Operation::DirectArray { .. }) |
+        Some(Operation::ArrayLength { .. }) |
+        Some(Operation::TypedLength { .. }) |
+        Some(Operation::ArrayAppend { .. }) |
+        Some(Operation::Allocate { .. }) |
+        Some(Operation::SuperConstArrayObject2 { .. }) |
+        Some(Operation::DefineElement { .. }) |
+        Some(Operation::Safepoint { .. }) |
+        Some(Operation::GuardIdentity { .. }) |
+        Some(Operation::GuardRealm { .. }) |
+        Some(Operation::GuardDeclared { .. }) |
+        Some(Operation::GuardPrototype { .. }) |
+        Some(Operation::GuardShape { .. }) |
+        Some(Operation::GuardStores { .. }) |
+        Some(Operation::BackEdge { .. }) |
+        Some(Operation::IndexSetHelper { .. }) |
+        Some(Operation::LoadName { .. }) |
+        Some(Operation::Void { .. }) |
+        Some(Operation::Unary { .. }) |
+        Some(Operation::PropertyKey { .. }) |
+        Some(Operation::Equality { .. }) |
+        Some(Operation::Binary { .. }) |
+        Some(Operation::StoreEnvLocal { .. }) |
+        Some(Operation::ArgumentsLength { .. }) |
+        Some(Operation::ArgumentGet { .. }) |
+        Some(Operation::CloneEnv { .. }) |
+        Some(Operation::GlobalTypeof { .. }) |
+        Some(Operation::SetFunctionName { .. }) |
+        Some(Operation::GlobalWrite { .. }) |
+        Some(Operation::GlobalLexicalLoad { .. }) |
+        Some(Operation::GlobalLexicalStore { .. }) |
+        Some(Operation::Protocol { .. }) |
+        Some(Operation::ForInNext { .. }) |
+        Some(Operation::EnumeratedGet { .. }) |
+        Some(Operation::FieldStoreMiss { .. }) |
+        Some(Operation::IteratorCleanupPush { .. }) |
+        Some(Operation::IteratorCleanupPop { .. }) |
+        Some(Operation::StringCaseIndex { .. }) |
+        Some(Operation::Suspend { .. }) |
+        Some(Operation::Nop { .. }) |
+        Some(Operation::GetField { .. }) |
+        Some(Operation::SetField { .. }) |
+        Some(Operation::StoreField { .. }) |
+        Some(Operation::FieldGetHost { .. }) |
+        Some(Operation::FieldAdd { .. }) |
+        Some(Operation::Delete { .. }) |
+        Some(Operation::IndexGetHost { .. }) |
+        Some(Operation::Call { .. }) |
+        Some(Operation::SpreadCall { .. }) |
+        Some(Operation::SuperCall { .. }) |
+        Some(Operation::Return { .. }) |
+        Some(Operation::Throw { .. }) |
+        Some(Operation::ElementRead { .. }) |
+        Some(Operation::ElementReadOperand { .. }) |
+        Some(Operation::IncDecLocal { .. }) |
+        Some(Operation::ElementWrite { .. }) |
+        Some(Operation::StoreCapture { .. }) |
+        Some(Operation::WasmFloat { .. }) |
+        Some(Operation::WasmInt { .. }) |
+        Some(Operation::WasmJump { .. }) |
+        Some(Operation::BranchTable { .. }) |
+        Some(Operation::WasmState { .. }) |
+        Some(Operation::WasmAccess { .. }) |
+        Some(Operation::WasmVector { .. }) |
+        Some(Operation::Prologue { .. }) |
+        Some(Operation::BodyEntry { .. }) => Effect::Observes,
     }
 }
 
@@ -57,7 +135,7 @@ pub(super) fn receiver_prefix(program: &ResidualProgram, index: usize, context: 
         match effects[pc] {
             Effect::Observes => continue,
             Effect::Store(atom) if !after.contains(&atom) => after.push(atom),
-            _ => {}
+            Effect::Quiet { .. } => {}
         }
         for_each_instruction_successor(pc, code[pc], |successor| {
             let Some(into) = stored.get_mut(successor) else { return };

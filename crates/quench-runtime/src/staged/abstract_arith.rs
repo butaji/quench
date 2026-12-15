@@ -104,7 +104,13 @@ impl AbstractFrame {
             super::Comparison::Equality { negated, .. } | super::Comparison::ValueEquality { negated } => {
                 Some((a == b) != negated)
             }
-            _ => None,
+            super::Comparison::Nullish { .. }
+            | super::Comparison::Bitwise(_)
+            | super::Comparison::Boolean { .. }
+            | super::Comparison::Instanceof
+            | super::Comparison::Membership
+            | super::Comparison::Decided(_)
+            | super::Comparison::Operator(_) => None,
         }
     }
 

@@ -340,11 +340,28 @@ fn lowered_row(
         .then(|| instruction.jump_target());
     let (read, base) = match step {
         Step::Fast(fast) | Step::Guard(fast) => fast_operands(instruction, fast),
-        _ => (None, None),
+        Step::Helper
+        | Step::CallOut
+        | Step::Allocate
+        | Step::Leave
+        | Step::Return
+        | Step::Call(_)
+        | Step::Throw
+        | Step::Catch
+        | Step::Switch => (None, None),
     };
     let right = match step {
         Step::Fast(fast) => fast_right(instruction, fast, known),
-        _ => None,
+        Step::Helper
+        | Step::CallOut
+        | Step::Allocate
+        | Step::Guard(_)
+        | Step::Leave
+        | Step::Return
+        | Step::Call(_)
+        | Step::Throw
+        | Step::Catch
+        | Step::Switch => None,
     };
     let add = adds::of(known, instruction).filter(|add| own_arm(step, add.heap()));
     let name = names::of(known, instruction).filter(|name| own_arm(step, name.heap()));

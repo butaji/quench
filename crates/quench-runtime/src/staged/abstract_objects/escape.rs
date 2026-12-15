@@ -94,7 +94,8 @@ impl Abstract {
         let captures = stored.iter().filter_map(|fact| match *fact {
             Stored::Local(slot) => Some(Binding::Slot { owner, slot }),
             Stored::Captured(binding) => Some(binding),
-            _ => None,
+            Stored::Binding { .. } |
+            Stored::Field { .. } => None,
         });
         if let Some(previous) = self.objects.captures.get_mut(&site) {
             let before = previous.len();

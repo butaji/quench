@@ -157,7 +157,68 @@ impl WasmOperation {
                 Some(operator) => Some(Self::Convert { operator }),
                 None => None,
             },
-            _ => None,
+            Class::Other { .. } | Class::Move { .. } | Class::LoadConst { .. } |
+            Class::WasmI32AddRegister { .. } | Class::WasmI32AddImmediate { .. } |
+            Class::WasmI32SubtractImmediate { .. } | Class::WasmI32AddJump { .. } |
+            Class::WasmI32ShiftRightUnsignedAnd { .. } | Class::WasmI32Unary { .. } |
+            Class::WasmI64Binary { .. } | Class::WasmI64BinaryImmediate { .. } |
+            Class::WasmI64Unary { .. } | Class::WasmI64BinaryRaw { .. } |
+            Class::WasmI64BinaryImmediateRaw { .. } | Class::WasmI64UnaryRaw { .. } |
+            Class::WasmReturn64 { .. } | Class::WasmSelect { .. } | Class::WasmI32Load { .. } |
+            Class::WasmI32Load8U { .. } | Class::WasmI32Load16U { .. } |
+            Class::WasmI32Load16S { .. } | Class::WasmI32Load8S { .. } |
+            Class::WasmJumpI32EqualImmediate { .. } | Class::WasmJumpI32NotEqualImmediate { .. } |
+            Class::GetField { .. } | Class::LoadCapture { .. } | Class::SetIndex { .. } |
+            Class::GetIndex { .. } | Class::JumpBinaryFalse { .. } | Class::LoadThis { .. } |
+            Class::Nop { .. } | Class::Jump { .. } | Class::JumpTrue { .. } |
+            Class::Unary { .. } | Class::Return { .. } | Class::IncDec { .. } |
+            Class::Binary { .. } | Class::Call { .. } | Class::Construct { .. } |
+            Class::RequireObjectCoercible { .. } | Class::ToNumeric { .. } |
+            Class::CallKnown { .. } | Class::CallMethod { .. } | Class::ArgumentsLength { .. } |
+            Class::ArgumentGet { .. } | Class::Throw { .. } | Class::Await { .. } |
+            Class::Yield { .. } | Class::DefineArrayElement { .. } |
+            Class::StoreLocalPlain { .. } | Class::LoadLocalPlain { .. } |
+            Class::NumericAdd { .. } | Class::NumericMultiply { .. } | Class::JumpFalse { .. } |
+            Class::CloneEnv { .. } | Class::LoadName { .. } | Class::WasmFillRegisters { .. } |
+            Class::WasmMemoryAddress { .. } | Class::WasmMemorySize { .. } |
+            Class::WasmMemoryGrow { .. } | Class::WasmMemoryFill { .. } |
+            Class::WasmMemoryCopy { .. } | Class::WasmIndirectTarget { .. } |
+            Class::WasmRefFunc { .. } | Class::WasmUnreachable { .. } |
+            Class::WasmRefGetDesc { .. } | Class::WasmArrayNewData { .. } |
+            Class::WasmArrayNewElem { .. } | Class::WasmArrayNew { .. } |
+            Class::WasmArrayNewDefault { .. } | Class::WasmArrayNewFixed { .. } |
+            Class::WasmDescriptorTest { .. } | Class::WasmDescriptorCast { .. } |
+            Class::WasmRefTest { .. } | Class::WasmRefCast { .. } | Class::WasmMemoryLoad { .. } |
+            Class::WasmMemoryStore { .. } | Class::CallArray { .. } |
+            Class::CallForwardingArguments { .. } | Class::CallSpread { .. } |
+            Class::CallRest { .. } | Class::RestGet { .. } | Class::RestLength { .. } |
+            Class::CheckPrivate { .. } | Class::CopyDataProperties { .. } |
+            Class::CreateRegExpLiteral { .. } | Class::DefineField { .. } |
+            Class::DefinePrivateField { .. } | Class::MarkPrivateName { .. } |
+            Class::ForInNext { .. } | Class::YieldStar { .. } |
+            Class::DefinePropertyRecord { .. } | Class::Delete { .. } |
+            Class::InitializeTdz { .. } | Class::GetIterator { .. } |
+            Class::IteratorClose { .. } | Class::IteratorCleanupPop { .. } |
+            Class::IteratorCleanupPush { .. } | Class::LoadCallee { .. } |
+            Class::LoadEnvLocal { .. } | Class::LoadLocal { .. } | Class::LoadNameCall { .. } |
+            Class::LoadNameTypeof { .. } | Class::MakeArray { .. } | Class::MakeClosure { .. } |
+            Class::MakeConstArray { .. } | Class::MakeObject { .. } | Class::MakeObject2 { .. } |
+            Class::MakeObjectLiteral { .. } | Class::PrivateIn { .. } |
+            Class::SetFunctionName { .. } | Class::AppendArray { .. } |
+            Class::RequireIteratorResult { .. } | Class::StoreCapture { .. } |
+            Class::StoreEnvLocal { .. } | Class::StoreLocal { .. } | Class::StoreName { .. } |
+            Class::StoreVarBinding { .. } | Class::StringCaseIndex { .. } |
+            Class::SuperConstArrayObject2 { .. } | Class::ToPropertyKey { .. } |
+            Class::ForInStart { .. } | Class::WasmBranchTable { .. } |
+            Class::WasmGlobalGet { .. } | Class::WasmGlobalSet { .. } |
+            Class::WasmInstanceBinding { .. } | Class::WasmJumpI32NonZero { .. } |
+            Class::WasmJumpI32Zero { .. } | Class::WasmSimd { .. } |
+            Class::WasmSimdShuffle { .. } | Class::WasmTableSize { .. } |
+            Class::WasmTableGet { .. } | Class::WasmTableSet { .. } |
+            Class::WasmTableGrow { .. } | Class::WasmTableFill { .. } |
+            Class::WasmTableCopy { .. } | Class::WasmTableInit { .. } |
+            Class::WasmMemoryInit { .. } | Class::WasmSegmentDrop { .. } |
+            Class::TierPrologue { .. } | Class::BodyEntry { .. } => None,
         }
     }
 
@@ -181,7 +242,70 @@ impl WasmOperation {
                     None => None,
                 }
             }
-            _ => None,
+            Class::Other { .. } | Class::Move { .. } | Class::LoadConst { .. } |
+            Class::WasmFloatUnary32 { .. } | Class::WasmFloatUnary64 { .. } |
+            Class::WasmI32AddRegister { .. } | Class::WasmI32AddImmediate { .. } |
+            Class::WasmI32SubtractImmediate { .. } | Class::WasmI32AddJump { .. } |
+            Class::WasmI32ShiftRightUnsignedAnd { .. } | Class::WasmI32Unary { .. } |
+            Class::WasmI64Binary { .. } | Class::WasmI64BinaryImmediate { .. } |
+            Class::WasmI64Unary { .. } | Class::WasmI64BinaryRaw { .. } |
+            Class::WasmI64BinaryImmediateRaw { .. } | Class::WasmI64UnaryRaw { .. } |
+            Class::WasmFloatUnary64Raw { .. } | Class::WasmReturn64 { .. } |
+            Class::WasmScalarConvert { .. } | Class::WasmSelect { .. } |
+            Class::WasmI32Load { .. } | Class::WasmI32Load8U { .. } |
+            Class::WasmI32Load16U { .. } | Class::WasmI32Load16S { .. } |
+            Class::WasmI32Load8S { .. } | Class::WasmJumpI32EqualImmediate { .. } |
+            Class::WasmJumpI32NotEqualImmediate { .. } | Class::GetField { .. } |
+            Class::LoadCapture { .. } | Class::SetIndex { .. } | Class::GetIndex { .. } |
+            Class::JumpBinaryFalse { .. } | Class::LoadThis { .. } | Class::Nop { .. } |
+            Class::Jump { .. } | Class::JumpTrue { .. } | Class::Unary { .. } |
+            Class::Return { .. } | Class::IncDec { .. } | Class::Binary { .. } |
+            Class::Call { .. } | Class::Construct { .. } | Class::RequireObjectCoercible { .. } |
+            Class::ToNumeric { .. } | Class::CallKnown { .. } | Class::CallMethod { .. } |
+            Class::ArgumentsLength { .. } | Class::ArgumentGet { .. } | Class::Throw { .. } |
+            Class::Await { .. } | Class::Yield { .. } | Class::DefineArrayElement { .. } |
+            Class::StoreLocalPlain { .. } | Class::LoadLocalPlain { .. } |
+            Class::NumericAdd { .. } | Class::NumericMultiply { .. } | Class::JumpFalse { .. } |
+            Class::CloneEnv { .. } | Class::LoadName { .. } | Class::WasmFillRegisters { .. } |
+            Class::WasmMemoryAddress { .. } | Class::WasmMemorySize { .. } |
+            Class::WasmMemoryGrow { .. } | Class::WasmMemoryFill { .. } |
+            Class::WasmMemoryCopy { .. } | Class::WasmIndirectTarget { .. } |
+            Class::WasmRefFunc { .. } | Class::WasmUnreachable { .. } |
+            Class::WasmRefGetDesc { .. } | Class::WasmArrayNewData { .. } |
+            Class::WasmArrayNewElem { .. } | Class::WasmArrayNew { .. } |
+            Class::WasmArrayNewDefault { .. } | Class::WasmArrayNewFixed { .. } |
+            Class::WasmDescriptorTest { .. } | Class::WasmDescriptorCast { .. } |
+            Class::WasmRefTest { .. } | Class::WasmRefCast { .. } | Class::WasmMemoryLoad { .. } |
+            Class::WasmMemoryStore { .. } | Class::CallArray { .. } |
+            Class::CallForwardingArguments { .. } | Class::CallSpread { .. } |
+            Class::CallRest { .. } | Class::RestGet { .. } | Class::RestLength { .. } |
+            Class::CheckPrivate { .. } | Class::CopyDataProperties { .. } |
+            Class::CreateRegExpLiteral { .. } | Class::DefineField { .. } |
+            Class::DefinePrivateField { .. } | Class::MarkPrivateName { .. } |
+            Class::ForInNext { .. } | Class::YieldStar { .. } |
+            Class::DefinePropertyRecord { .. } | Class::Delete { .. } |
+            Class::InitializeTdz { .. } | Class::GetIterator { .. } |
+            Class::IteratorClose { .. } | Class::IteratorCleanupPop { .. } |
+            Class::IteratorCleanupPush { .. } | Class::LoadCallee { .. } |
+            Class::LoadEnvLocal { .. } | Class::LoadLocal { .. } | Class::LoadNameCall { .. } |
+            Class::LoadNameTypeof { .. } | Class::MakeArray { .. } | Class::MakeClosure { .. } |
+            Class::MakeConstArray { .. } | Class::MakeObject { .. } | Class::MakeObject2 { .. } |
+            Class::MakeObjectLiteral { .. } | Class::PrivateIn { .. } |
+            Class::SetFunctionName { .. } | Class::AppendArray { .. } |
+            Class::RequireIteratorResult { .. } | Class::StoreCapture { .. } |
+            Class::StoreEnvLocal { .. } | Class::StoreLocal { .. } | Class::StoreName { .. } |
+            Class::StoreVarBinding { .. } | Class::StringCaseIndex { .. } |
+            Class::SuperConstArrayObject2 { .. } | Class::ToPropertyKey { .. } |
+            Class::ForInStart { .. } | Class::WasmBranchTable { .. } |
+            Class::WasmGlobalGet { .. } | Class::WasmGlobalSet { .. } |
+            Class::WasmInstanceBinding { .. } | Class::WasmJumpI32NonZero { .. } |
+            Class::WasmJumpI32Zero { .. } | Class::WasmSimd { .. } |
+            Class::WasmSimdShuffle { .. } | Class::WasmTableSize { .. } |
+            Class::WasmTableGet { .. } | Class::WasmTableSet { .. } |
+            Class::WasmTableGrow { .. } | Class::WasmTableFill { .. } |
+            Class::WasmTableCopy { .. } | Class::WasmTableInit { .. } |
+            Class::WasmMemoryInit { .. } | Class::WasmSegmentDrop { .. } |
+            Class::TierPrologue { .. } | Class::BodyEntry { .. } => None,
         }
     }
 
@@ -204,7 +328,70 @@ impl WasmOperation {
                 }),
                 None => None,
             },
-            _ => None,
+            Class::Other { .. } | Class::Move { .. } | Class::LoadConst { .. } |
+            Class::WasmFloatBinary32 { .. } | Class::WasmFloatBinary64 { .. } |
+            Class::WasmI32AddRegister { .. } | Class::WasmI32AddImmediate { .. } |
+            Class::WasmI32SubtractImmediate { .. } | Class::WasmI32AddJump { .. } |
+            Class::WasmI32ShiftRightUnsignedAnd { .. } | Class::WasmI32Unary { .. } |
+            Class::WasmI64Binary { .. } | Class::WasmI64BinaryImmediate { .. } |
+            Class::WasmI64Unary { .. } | Class::WasmI64BinaryRaw { .. } |
+            Class::WasmI64BinaryImmediateRaw { .. } | Class::WasmI64UnaryRaw { .. } |
+            Class::WasmFloatBinary64Raw { .. } | Class::WasmReturn64 { .. } |
+            Class::WasmScalarConvert { .. } | Class::WasmSelect { .. } |
+            Class::WasmI32Load { .. } | Class::WasmI32Load8U { .. } |
+            Class::WasmI32Load16U { .. } | Class::WasmI32Load16S { .. } |
+            Class::WasmI32Load8S { .. } | Class::WasmJumpI32EqualImmediate { .. } |
+            Class::WasmJumpI32NotEqualImmediate { .. } | Class::GetField { .. } |
+            Class::LoadCapture { .. } | Class::SetIndex { .. } | Class::GetIndex { .. } |
+            Class::JumpBinaryFalse { .. } | Class::LoadThis { .. } | Class::Nop { .. } |
+            Class::Jump { .. } | Class::JumpTrue { .. } | Class::Unary { .. } |
+            Class::Return { .. } | Class::IncDec { .. } | Class::Binary { .. } |
+            Class::Call { .. } | Class::Construct { .. } | Class::RequireObjectCoercible { .. } |
+            Class::ToNumeric { .. } | Class::CallKnown { .. } | Class::CallMethod { .. } |
+            Class::ArgumentsLength { .. } | Class::ArgumentGet { .. } | Class::Throw { .. } |
+            Class::Await { .. } | Class::Yield { .. } | Class::DefineArrayElement { .. } |
+            Class::StoreLocalPlain { .. } | Class::LoadLocalPlain { .. } |
+            Class::NumericAdd { .. } | Class::NumericMultiply { .. } | Class::JumpFalse { .. } |
+            Class::CloneEnv { .. } | Class::LoadName { .. } | Class::WasmFillRegisters { .. } |
+            Class::WasmMemoryAddress { .. } | Class::WasmMemorySize { .. } |
+            Class::WasmMemoryGrow { .. } | Class::WasmMemoryFill { .. } |
+            Class::WasmMemoryCopy { .. } | Class::WasmIndirectTarget { .. } |
+            Class::WasmRefFunc { .. } | Class::WasmUnreachable { .. } |
+            Class::WasmRefGetDesc { .. } | Class::WasmArrayNewData { .. } |
+            Class::WasmArrayNewElem { .. } | Class::WasmArrayNew { .. } |
+            Class::WasmArrayNewDefault { .. } | Class::WasmArrayNewFixed { .. } |
+            Class::WasmDescriptorTest { .. } | Class::WasmDescriptorCast { .. } |
+            Class::WasmRefTest { .. } | Class::WasmRefCast { .. } | Class::WasmMemoryLoad { .. } |
+            Class::WasmMemoryStore { .. } | Class::CallArray { .. } |
+            Class::CallForwardingArguments { .. } | Class::CallSpread { .. } |
+            Class::CallRest { .. } | Class::RestGet { .. } | Class::RestLength { .. } |
+            Class::CheckPrivate { .. } | Class::CopyDataProperties { .. } |
+            Class::CreateRegExpLiteral { .. } | Class::DefineField { .. } |
+            Class::DefinePrivateField { .. } | Class::MarkPrivateName { .. } |
+            Class::ForInNext { .. } | Class::YieldStar { .. } |
+            Class::DefinePropertyRecord { .. } | Class::Delete { .. } |
+            Class::InitializeTdz { .. } | Class::GetIterator { .. } |
+            Class::IteratorClose { .. } | Class::IteratorCleanupPop { .. } |
+            Class::IteratorCleanupPush { .. } | Class::LoadCallee { .. } |
+            Class::LoadEnvLocal { .. } | Class::LoadLocal { .. } | Class::LoadNameCall { .. } |
+            Class::LoadNameTypeof { .. } | Class::MakeArray { .. } | Class::MakeClosure { .. } |
+            Class::MakeConstArray { .. } | Class::MakeObject { .. } | Class::MakeObject2 { .. } |
+            Class::MakeObjectLiteral { .. } | Class::PrivateIn { .. } |
+            Class::SetFunctionName { .. } | Class::AppendArray { .. } |
+            Class::RequireIteratorResult { .. } | Class::StoreCapture { .. } |
+            Class::StoreEnvLocal { .. } | Class::StoreLocal { .. } | Class::StoreName { .. } |
+            Class::StoreVarBinding { .. } | Class::StringCaseIndex { .. } |
+            Class::SuperConstArrayObject2 { .. } | Class::ToPropertyKey { .. } |
+            Class::ForInStart { .. } | Class::WasmBranchTable { .. } |
+            Class::WasmGlobalGet { .. } | Class::WasmGlobalSet { .. } |
+            Class::WasmInstanceBinding { .. } | Class::WasmJumpI32NonZero { .. } |
+            Class::WasmJumpI32Zero { .. } | Class::WasmSimd { .. } |
+            Class::WasmSimdShuffle { .. } | Class::WasmTableSize { .. } |
+            Class::WasmTableGet { .. } | Class::WasmTableSet { .. } |
+            Class::WasmTableGrow { .. } | Class::WasmTableFill { .. } |
+            Class::WasmTableCopy { .. } | Class::WasmTableInit { .. } |
+            Class::WasmMemoryInit { .. } | Class::WasmSegmentDrop { .. } |
+            Class::TierPrologue { .. } | Class::BodyEntry { .. } => None,
         }
     }
 
@@ -234,7 +421,66 @@ impl WasmOperation {
             Class::WasmI32AddJump => Some(Self::AddBranch),
             Class::WasmJumpI32NonZero => Some(Self::Test { nonzero: true }),
             Class::WasmJumpI32Zero => Some(Self::Test { nonzero: false }),
-            _ => None,
+            Class::Other { .. } | Class::Move { .. } | Class::LoadConst { .. } |
+            Class::WasmFloatBinary32 { .. } | Class::WasmFloatBinary64 { .. } |
+            Class::WasmFloatUnary32 { .. } | Class::WasmFloatUnary64 { .. } |
+            Class::WasmI32AddRegister { .. } | Class::WasmI32AddImmediate { .. } |
+            Class::WasmI32SubtractImmediate { .. } | Class::WasmFloatBinary64Raw { .. } |
+            Class::WasmFloatUnary64Raw { .. } | Class::WasmReturn64 { .. } |
+            Class::WasmScalarConvert { .. } | Class::WasmSelect { .. } |
+            Class::WasmI32Load { .. } | Class::WasmI32Load8U { .. } |
+            Class::WasmI32Load16U { .. } | Class::WasmI32Load16S { .. } |
+            Class::WasmI32Load8S { .. } | Class::WasmJumpI32EqualImmediate { .. } |
+            Class::WasmJumpI32NotEqualImmediate { .. } | Class::GetField { .. } |
+            Class::LoadCapture { .. } | Class::SetIndex { .. } | Class::GetIndex { .. } |
+            Class::JumpBinaryFalse { .. } | Class::LoadThis { .. } | Class::Nop { .. } |
+            Class::Jump { .. } | Class::JumpTrue { .. } | Class::Unary { .. } |
+            Class::Return { .. } | Class::IncDec { .. } | Class::Binary { .. } |
+            Class::Call { .. } | Class::Construct { .. } | Class::RequireObjectCoercible { .. } |
+            Class::ToNumeric { .. } | Class::CallKnown { .. } | Class::CallMethod { .. } |
+            Class::ArgumentsLength { .. } | Class::ArgumentGet { .. } | Class::Throw { .. } |
+            Class::Await { .. } | Class::Yield { .. } | Class::DefineArrayElement { .. } |
+            Class::StoreLocalPlain { .. } | Class::LoadLocalPlain { .. } |
+            Class::NumericAdd { .. } | Class::NumericMultiply { .. } | Class::JumpFalse { .. } |
+            Class::CloneEnv { .. } | Class::LoadName { .. } | Class::WasmFillRegisters { .. } |
+            Class::WasmMemoryAddress { .. } | Class::WasmMemorySize { .. } |
+            Class::WasmMemoryGrow { .. } | Class::WasmMemoryFill { .. } |
+            Class::WasmMemoryCopy { .. } | Class::WasmIndirectTarget { .. } |
+            Class::WasmRefFunc { .. } | Class::WasmUnreachable { .. } |
+            Class::WasmRefGetDesc { .. } | Class::WasmArrayNewData { .. } |
+            Class::WasmArrayNewElem { .. } | Class::WasmArrayNew { .. } |
+            Class::WasmArrayNewDefault { .. } | Class::WasmArrayNewFixed { .. } |
+            Class::WasmDescriptorTest { .. } | Class::WasmDescriptorCast { .. } |
+            Class::WasmRefTest { .. } | Class::WasmRefCast { .. } | Class::WasmMemoryLoad { .. } |
+            Class::WasmMemoryStore { .. } | Class::CallArray { .. } |
+            Class::CallForwardingArguments { .. } | Class::CallSpread { .. } |
+            Class::CallRest { .. } | Class::RestGet { .. } | Class::RestLength { .. } |
+            Class::CheckPrivate { .. } | Class::CopyDataProperties { .. } |
+            Class::CreateRegExpLiteral { .. } | Class::DefineField { .. } |
+            Class::DefinePrivateField { .. } | Class::MarkPrivateName { .. } |
+            Class::ForInNext { .. } | Class::YieldStar { .. } |
+            Class::DefinePropertyRecord { .. } | Class::Delete { .. } |
+            Class::InitializeTdz { .. } | Class::GetIterator { .. } |
+            Class::IteratorClose { .. } | Class::IteratorCleanupPop { .. } |
+            Class::IteratorCleanupPush { .. } | Class::LoadCallee { .. } |
+            Class::LoadEnvLocal { .. } | Class::LoadLocal { .. } | Class::LoadNameCall { .. } |
+            Class::LoadNameTypeof { .. } | Class::MakeArray { .. } | Class::MakeClosure { .. } |
+            Class::MakeConstArray { .. } | Class::MakeObject { .. } | Class::MakeObject2 { .. } |
+            Class::MakeObjectLiteral { .. } | Class::PrivateIn { .. } |
+            Class::SetFunctionName { .. } | Class::AppendArray { .. } |
+            Class::RequireIteratorResult { .. } | Class::StoreCapture { .. } |
+            Class::StoreEnvLocal { .. } | Class::StoreLocal { .. } | Class::StoreName { .. } |
+            Class::StoreVarBinding { .. } | Class::StringCaseIndex { .. } |
+            Class::SuperConstArrayObject2 { .. } | Class::ToPropertyKey { .. } |
+            Class::ForInStart { .. } | Class::WasmBranchTable { .. } |
+            Class::WasmGlobalGet { .. } | Class::WasmGlobalSet { .. } |
+            Class::WasmInstanceBinding { .. } | Class::WasmSimd { .. } |
+            Class::WasmSimdShuffle { .. } | Class::WasmTableSize { .. } |
+            Class::WasmTableGet { .. } | Class::WasmTableSet { .. } |
+            Class::WasmTableGrow { .. } | Class::WasmTableFill { .. } |
+            Class::WasmTableCopy { .. } | Class::WasmTableInit { .. } |
+            Class::WasmMemoryInit { .. } | Class::WasmSegmentDrop { .. } |
+            Class::TierPrologue { .. } | Class::BodyEntry { .. } => None,
         }
     }
 
@@ -243,7 +489,70 @@ impl WasmOperation {
     const fn selected_binary(class: Class, tag: u32) -> Option<Self> {
         let form = match class {
             Class::WasmI64Binary | Class::WasmI64BinaryRaw => Form::Register,
-            _ => Form::Short,
+            Class::Other { .. } | Class::Move { .. } | Class::LoadConst { .. } |
+            Class::WasmFloatBinary32 { .. } | Class::WasmFloatBinary64 { .. } |
+            Class::WasmFloatUnary32 { .. } | Class::WasmFloatUnary64 { .. } |
+            Class::WasmI32AddRegister { .. } | Class::WasmI32AddImmediate { .. } |
+            Class::WasmI32SubtractImmediate { .. } | Class::WasmI32AddJump { .. } |
+            Class::WasmI32ShiftRightUnsignedAnd { .. } | Class::WasmI32Unary { .. } |
+            Class::WasmI64BinaryImmediate { .. } | Class::WasmI64Unary { .. } |
+            Class::WasmI64BinaryImmediateRaw { .. } | Class::WasmI64UnaryRaw { .. } |
+            Class::WasmFloatBinary64Raw { .. } | Class::WasmFloatUnary64Raw { .. } |
+            Class::WasmReturn64 { .. } | Class::WasmScalarConvert { .. } |
+            Class::WasmSelect { .. } | Class::WasmI32Load { .. } | Class::WasmI32Load8U { .. } |
+            Class::WasmI32Load16U { .. } | Class::WasmI32Load16S { .. } |
+            Class::WasmI32Load8S { .. } | Class::WasmJumpI32EqualImmediate { .. } |
+            Class::WasmJumpI32NotEqualImmediate { .. } | Class::GetField { .. } |
+            Class::LoadCapture { .. } | Class::SetIndex { .. } | Class::GetIndex { .. } |
+            Class::JumpBinaryFalse { .. } | Class::LoadThis { .. } | Class::Nop { .. } |
+            Class::Jump { .. } | Class::JumpTrue { .. } | Class::Unary { .. } |
+            Class::Return { .. } | Class::IncDec { .. } | Class::Binary { .. } |
+            Class::Call { .. } | Class::Construct { .. } | Class::RequireObjectCoercible { .. } |
+            Class::ToNumeric { .. } | Class::CallKnown { .. } | Class::CallMethod { .. } |
+            Class::ArgumentsLength { .. } | Class::ArgumentGet { .. } | Class::Throw { .. } |
+            Class::Await { .. } | Class::Yield { .. } | Class::DefineArrayElement { .. } |
+            Class::StoreLocalPlain { .. } | Class::LoadLocalPlain { .. } |
+            Class::NumericAdd { .. } | Class::NumericMultiply { .. } | Class::JumpFalse { .. } |
+            Class::CloneEnv { .. } | Class::LoadName { .. } | Class::WasmFillRegisters { .. } |
+            Class::WasmMemoryAddress { .. } | Class::WasmMemorySize { .. } |
+            Class::WasmMemoryGrow { .. } | Class::WasmMemoryFill { .. } |
+            Class::WasmMemoryCopy { .. } | Class::WasmIndirectTarget { .. } |
+            Class::WasmRefFunc { .. } | Class::WasmUnreachable { .. } |
+            Class::WasmRefGetDesc { .. } | Class::WasmArrayNewData { .. } |
+            Class::WasmArrayNewElem { .. } | Class::WasmArrayNew { .. } |
+            Class::WasmArrayNewDefault { .. } | Class::WasmArrayNewFixed { .. } |
+            Class::WasmDescriptorTest { .. } | Class::WasmDescriptorCast { .. } |
+            Class::WasmRefTest { .. } | Class::WasmRefCast { .. } | Class::WasmMemoryLoad { .. } |
+            Class::WasmMemoryStore { .. } | Class::CallArray { .. } |
+            Class::CallForwardingArguments { .. } | Class::CallSpread { .. } |
+            Class::CallRest { .. } | Class::RestGet { .. } | Class::RestLength { .. } |
+            Class::CheckPrivate { .. } | Class::CopyDataProperties { .. } |
+            Class::CreateRegExpLiteral { .. } | Class::DefineField { .. } |
+            Class::DefinePrivateField { .. } | Class::MarkPrivateName { .. } |
+            Class::ForInNext { .. } | Class::YieldStar { .. } |
+            Class::DefinePropertyRecord { .. } | Class::Delete { .. } |
+            Class::InitializeTdz { .. } | Class::GetIterator { .. } |
+            Class::IteratorClose { .. } | Class::IteratorCleanupPop { .. } |
+            Class::IteratorCleanupPush { .. } | Class::LoadCallee { .. } |
+            Class::LoadEnvLocal { .. } | Class::LoadLocal { .. } | Class::LoadNameCall { .. } |
+            Class::LoadNameTypeof { .. } | Class::MakeArray { .. } | Class::MakeClosure { .. } |
+            Class::MakeConstArray { .. } | Class::MakeObject { .. } | Class::MakeObject2 { .. } |
+            Class::MakeObjectLiteral { .. } | Class::PrivateIn { .. } |
+            Class::SetFunctionName { .. } | Class::AppendArray { .. } |
+            Class::RequireIteratorResult { .. } | Class::StoreCapture { .. } |
+            Class::StoreEnvLocal { .. } | Class::StoreLocal { .. } | Class::StoreName { .. } |
+            Class::StoreVarBinding { .. } | Class::StringCaseIndex { .. } |
+            Class::SuperConstArrayObject2 { .. } | Class::ToPropertyKey { .. } |
+            Class::ForInStart { .. } | Class::WasmBranchTable { .. } |
+            Class::WasmGlobalGet { .. } | Class::WasmGlobalSet { .. } |
+            Class::WasmInstanceBinding { .. } | Class::WasmJumpI32NonZero { .. } |
+            Class::WasmJumpI32Zero { .. } | Class::WasmSimd { .. } |
+            Class::WasmSimdShuffle { .. } | Class::WasmTableSize { .. } |
+            Class::WasmTableGet { .. } | Class::WasmTableSet { .. } |
+            Class::WasmTableGrow { .. } | Class::WasmTableFill { .. } |
+            Class::WasmTableCopy { .. } | Class::WasmTableInit { .. } |
+            Class::WasmMemoryInit { .. } | Class::WasmSegmentDrop { .. } |
+            Class::TierPrologue { .. } | Class::BodyEntry { .. } => Form::Short,
         };
         match Binary::from_tag(tag) {
             Some(operator) => Some(Self::Binary {
@@ -288,7 +597,8 @@ impl WasmOperation {
             },
             Self::FloatBinary { .. } => (instruction.b(), Some(instruction.c())),
             Self::Test { .. } => (instruction.a(), None),
-            _ => (instruction.b(), None),
+            Self::Unary { .. } | Self::FloatUnary { .. } | Self::Convert { .. } |
+            Self::BitField { .. } | Self::AddBranch { .. } => (instruction.b(), None),
         }
     }
 

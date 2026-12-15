@@ -27,31 +27,33 @@ pub(super) enum Parent {
 }
 
 pub(super) fn parent_of(allocation: Allocation, position: Position) -> Parent {
-    match (allocation, position) {
-        (_, Position::Intrinsic(Holder::ObjectPrototype)) => Parent::End,
-        (_, Position::Intrinsic(Holder::Uint8ArrayConstructor | Holder::Uint8ArrayPrototype)) => {
-            Parent::Opaque
-        }
-        (_, Position::Intrinsic(holder)) if function_holder(holder) => {
-            Parent::Realm(Holder::FunctionPrototype)
-        }
-        (_, Position::Intrinsic(_) | Position::Construction(..) | Position::Prototype(_)) => {
+    match position {
+        Position::Intrinsic(Holder::ObjectPrototype) => Parent::End,
+        Position::Intrinsic(Holder::Uint8ArrayConstructor | Holder::Uint8ArrayPrototype) => Parent::Opaque,
+        Position::Intrinsic(holder) if function_holder(holder) => Parent::Realm(Holder::FunctionPrototype),
+        Position::Intrinsic(_) | Position::Construction(..) | Position::Prototype(_) => {
             Parent::Realm(Holder::ObjectPrototype)
         }
         // The intervening %TypedArray% constructor owns inherited methods.
-        (_, Position::Native(native)) if native.is_typed_array_kind_constructor() => Parent::Opaque,
-        (_, Position::Native(_)) | (Allocation::Closure { .. }, _) => {
-            Parent::Realm(Holder::FunctionPrototype)
-        }
-        (
-            Allocation::Empty | Allocation::ObjectPair { .. } | Allocation::ObjectLiteral { .. },
-            _,
-        ) => Parent::Realm(Holder::ObjectPrototype),
-        (
-            Allocation::Array { .. } | Allocation::ArrayOf { .. } | Allocation::ConstArray { .. },
-            _,
-        ) => Parent::Realm(Holder::ArrayPrototype),
-        _ => Parent::Opaque,
+        Position::Native(native) if native.is_typed_array_kind_constructor() => Parent::Opaque,
+        Position::Native(_) => Parent::Realm(Holder::FunctionPrototype),
+        Position::Allocation { .. }
+        | Position::Chunk { .. }
+        | Position::Arguments { .. }
+        | Position::Installed { .. }
+        | Position::Rest { .. }
+        | Position::Host { .. } => match allocation {
+            Allocation::Closure { .. } => Parent::Realm(Holder::FunctionPrototype),
+            Allocation::Empty | Allocation::ObjectPair { .. } | Allocation::ObjectLiteral { .. } => {
+                Parent::Realm(Holder::ObjectPrototype)
+            }
+            Allocation::Array { .. } | Allocation::ArrayOf { .. } | Allocation::ConstArray { .. } => {
+                Parent::Realm(Holder::ArrayPrototype)
+            }
+            Allocation::RegExp { .. }
+            | Allocation::Template { .. }
+            | Allocation::Concat { .. } => Parent::Opaque,
+        },
     }
 }
 
@@ -60,7 +62,14 @@ fn function_site(allocation: Allocation, position: Position) -> bool {
     match position {
         Position::Native(_) => true,
         Position::Intrinsic(holder) => function_holder(holder),
-        _ => matches!(allocation, Allocation::Closure { .. }),
+        Position::Allocation { .. } |
+        Position::Construction { .. } |
+        Position::Chunk { .. } |
+        Position::Prototype { .. } |
+        Position::Arguments { .. } |
+        Position::Installed { .. } |
+        Position::Rest { .. } |
+        Position::Host { .. } => matches!(allocation, Allocation::Closure { .. }),
     }
 }
 
@@ -154,7 +163,14 @@ impl Abstract {
             }
             Position::Native(native) => TypedArrayKind::of_constructor(native)?,
             Position::Intrinsic(holder) => return self.holder_own(holder, (prototype, name)),
-            _ => return None,
+            Position::Allocation { .. } |
+            Position::Construction { .. } |
+            Position::Chunk { .. } |
+            Position::Prototype { .. } |
+            Position::Arguments { .. } |
+            Position::Installed { .. } |
+            Position::Rest { .. } |
+            Position::Host { .. } => return None,
         };
         let (key, width) = crate::vm::typed_array_install::element_width(kind);
         if key == name {
@@ -162,7 +178,15 @@ impl Abstract {
         }
         match position {
             Position::Intrinsic(holder) => self.holder_own(holder, (prototype, name)),
-            _ => None,
+            Position::Allocation { .. } |
+            Position::Construction { .. } |
+            Position::Chunk { .. } |
+            Position::Prototype { .. } |
+            Position::Native { .. } |
+            Position::Arguments { .. } |
+            Position::Installed { .. } |
+            Position::Rest { .. } |
+            Position::Host { .. } => None,
         }
     }
 
@@ -194,7 +218,9 @@ impl Abstract {
                 Some(self.holder_object(object))
             }
             Some(Global::Constructor(None, _)) if prototype => Some(Slot::ANY),
-            _ => None,
+            None |
+            Some(Global::Namespace { .. }) |
+            Some(Global::Constructor { .. }) => None,
         }
     }
 
@@ -351,7 +377,15 @@ impl Abstract {
             .iter()
             .filter_map(|&site| match self.sites[site as usize].0 {
                 Position::Native(native) => Some(native),
-                _ => None,
+                Position::Allocation { .. } |
+                Position::Construction { .. } |
+                Position::Chunk { .. } |
+                Position::Prototype { .. } |
+                Position::Intrinsic { .. } |
+                Position::Arguments { .. } |
+                Position::Installed { .. } |
+                Position::Rest { .. } |
+                Position::Host { .. } => None,
             })
             .collect();
         (!sites.is_empty() && natives.len() == sites.len()).then_some(natives)
@@ -367,9 +401,18 @@ impl Abstract {
                 .map(|&site| match self.sites[site as usize].0 {
                     Position::Intrinsic(holder) => match holder.global() {
                         Some(Global::Constructor(_, made)) => Some(made),
-                        _ => None,
+                        None |
+                        Some(Global::Namespace { .. }) => None,
                     },
-                    _ => None,
+                    Position::Allocation { .. } |
+                    Position::Construction { .. } |
+                    Position::Chunk { .. } |
+                    Position::Prototype { .. } |
+                    Position::Native { .. } |
+                    Position::Arguments { .. } |
+                    Position::Installed { .. } |
+                    Position::Rest { .. } |
+                    Position::Host { .. } => None,
                 });
         let first = made.next()??;
         (first != Made::Opaque && made.all(|other| other == Some(first))).then_some(first)

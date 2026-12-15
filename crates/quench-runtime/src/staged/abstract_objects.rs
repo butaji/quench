@@ -346,7 +346,11 @@ impl AbstractFrame {
             Allocation::ConstArray { .. } | Allocation::Template { .. } => {
                 stage.named_store(record, ELEMENTS, Slot::ANY);
             }
-            _ => {}
+            Allocation::Empty { .. } |
+            Allocation::Array { .. } |
+            Allocation::RegExp { .. } |
+            Allocation::Closure { .. } |
+            Allocation::Concat { .. } => {}
         }
         allocation.empty_kind().is_some()
     }
@@ -409,7 +413,14 @@ impl<T: AbstractHalf> super::AllocationFrame<T> for AbstractFrame {
                 Type::language(ValueType::Function)
             }
             Allocation::Concat { .. } => Type::language(ValueType::String),
-            _ => Type::language(ValueType::Object),
+            Allocation::Empty { .. } |
+            Allocation::Array { .. } |
+            Allocation::ArrayOf { .. } |
+            Allocation::RegExp { .. } |
+            Allocation::ConstArray { .. } |
+            Allocation::ObjectPair { .. } |
+            Allocation::ObjectLiteral { .. } |
+            Allocation::Template { .. } => Type::language(ValueType::Object),
         };
         let empty = self.fill(stage, Slot { value, ty }, allocation);
         if let &[site] = stage.sites(value) && (empty || stage.static_descriptor(site)) {

@@ -291,7 +291,8 @@ impl<'a> Flow<'a> {
             Some(AbstractControl::Table(entries)) => {
                 self.table_edges(block, out, entries, &mut push)
             }
-            _ => self.normal_edges(block, out, &mut push),
+            None |
+            Some(AbstractControl::Jump { .. }) => self.normal_edges(block, out, &mut push),
         }
         self.handler_edges(block, input, out, &mut push);
         self.edges = edges;

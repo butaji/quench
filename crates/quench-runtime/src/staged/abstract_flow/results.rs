@@ -85,7 +85,9 @@ impl Count {
             (Self::Pending, value) | (value, Self::Pending) => value,
             (a, b) if a == b => a,
             (Self::Multiple(_), Self::Multiple(_)) => Self::Multiple(None),
-            _ => Self::Dynamic,
+            (Self::Zero | Self::One | Self::Dynamic | Self::Multiple(_), Self::Zero | Self::One | Self::Dynamic | Self::Multiple(_)) => {
+                Self::Dynamic
+            }
         }
     }
 }
@@ -135,7 +137,95 @@ impl Flow<'_> {
             match Operation::<(), ()>::decode(row, self.context) {
                 Some(Operation::Move { .. } | Operation::LoadConst { .. }) => {}
                 Some(Operation::StoreEnvLocal { slot, initialize: true, .. }) => return slot == opened,
-                _ => return false,
+                Some(Operation::LoadLocalPlain { .. }) |
+                Some(Operation::StoreLocalPlain { .. }) |
+                Some(Operation::LoadLocalChecked { .. }) |
+                Some(Operation::StoreLocalChecked { .. }) |
+                Some(Operation::InitializeLocal { .. }) |
+                Some(Operation::Jump { .. }) |
+                Some(Operation::JumpIf { .. }) |
+                Some(Operation::LoadThis { .. }) |
+                Some(Operation::LoadCallee { .. }) |
+                Some(Operation::Number { .. }) |
+                Some(Operation::RequireObjectCoercible { .. }) |
+                Some(Operation::RequireIteratorResult { .. }) |
+                Some(Operation::LogicalNot { .. }) |
+                Some(Operation::TypeofIndex { .. }) |
+                Some(Operation::TypeofTest { .. }) |
+                Some(Operation::TypeofString { .. }) |
+                Some(Operation::IndexWrite { .. }) |
+                Some(Operation::AddSite { .. }) |
+                Some(Operation::NamingSite { .. }) |
+                Some(Operation::InstanceOf { .. }) |
+                Some(Operation::DirectArray { .. }) |
+                Some(Operation::ArrayLength { .. }) |
+                Some(Operation::TypedLength { .. }) |
+                Some(Operation::ArrayAppend { .. }) |
+                Some(Operation::Allocate { .. }) |
+                Some(Operation::SuperConstArrayObject2 { .. }) |
+                Some(Operation::DefineElement { .. }) |
+                Some(Operation::Safepoint { .. }) |
+                Some(Operation::GuardIdentity { .. }) |
+                Some(Operation::GuardRealm { .. }) |
+                Some(Operation::GuardDeclared { .. }) |
+                Some(Operation::GuardPrototype { .. }) |
+                Some(Operation::GuardShape { .. }) |
+                Some(Operation::GuardStores { .. }) |
+                Some(Operation::BackEdge { .. }) |
+                Some(Operation::IndexSetHelper { .. }) |
+                Some(Operation::LoadName { .. }) |
+                Some(Operation::Void { .. }) |
+                Some(Operation::Unary { .. }) |
+                Some(Operation::PropertyKey { .. }) |
+                Some(Operation::Equality { .. }) |
+                Some(Operation::Binary { .. }) |
+                Some(Operation::LoadEnvLocal { .. }) |
+                Some(Operation::StoreEnvLocal { .. }) |
+                Some(Operation::ArgumentsLength { .. }) |
+                Some(Operation::ArgumentGet { .. }) |
+                Some(Operation::CloneEnv { .. }) |
+                Some(Operation::GlobalTypeof { .. }) |
+                Some(Operation::SetFunctionName { .. }) |
+                Some(Operation::GlobalWrite { .. }) |
+                Some(Operation::GlobalLexicalLoad { .. }) |
+                Some(Operation::GlobalLexicalStore { .. }) |
+                Some(Operation::Protocol { .. }) |
+                Some(Operation::ForInNext { .. }) |
+                Some(Operation::EnumeratedGet { .. }) |
+                Some(Operation::FieldStoreMiss { .. }) |
+                Some(Operation::IteratorCleanupPush { .. }) |
+                Some(Operation::IteratorCleanupPop { .. }) |
+                Some(Operation::StringCaseIndex { .. }) |
+                Some(Operation::Suspend { .. }) |
+                Some(Operation::Nop { .. }) |
+                Some(Operation::GetField { .. }) |
+                Some(Operation::SetField { .. }) |
+                Some(Operation::StoreField { .. }) |
+                Some(Operation::FieldGetHost { .. }) |
+                Some(Operation::FieldAdd { .. }) |
+                Some(Operation::Delete { .. }) |
+                Some(Operation::IndexGetHost { .. }) |
+                Some(Operation::Call { .. }) |
+                Some(Operation::SpreadCall { .. }) |
+                Some(Operation::SuperCall { .. }) |
+                Some(Operation::Return { .. }) |
+                Some(Operation::Throw { .. }) |
+                Some(Operation::ElementRead { .. }) |
+                Some(Operation::ElementReadOperand { .. }) |
+                Some(Operation::IncDecLocal { .. }) |
+                Some(Operation::ElementWrite { .. }) |
+                Some(Operation::LoadCapture { .. }) |
+                Some(Operation::StoreCapture { .. }) |
+                Some(Operation::CompareJump { .. }) |
+                Some(Operation::WasmFloat { .. }) |
+                Some(Operation::WasmInt { .. }) |
+                Some(Operation::WasmJump { .. }) |
+                Some(Operation::BranchTable { .. }) |
+                Some(Operation::WasmState { .. }) |
+                Some(Operation::WasmAccess { .. }) |
+                Some(Operation::WasmVector { .. }) |
+                Some(Operation::Prologue { .. }) |
+                Some(Operation::BodyEntry { .. }) => return false,
             }
         }
         false
@@ -199,7 +289,29 @@ impl Flow<'_> {
         match self.effect_at(pc)? {
             Effect::Direct(body) => Some(body),
             Effect::Callee(slot) => super::super::abstract_program::closure(&self.stage.borrow(), slot),
-            _ => None,
+            Effect::Abrupt { .. } |
+            Effect::TimeRecord { .. } |
+            Effect::TimeValue { .. } |
+            Effect::Clock { .. } |
+            Effect::Constant { .. } |
+            Effect::Math { .. } |
+            Effect::Choice { .. } |
+            Effect::Recognize { .. } |
+            Effect::Alias { .. } |
+            Effect::ReturnWindow { .. } |
+            Effect::Virtual { .. } |
+            Effect::Pack { .. } |
+            Effect::Branch { .. } |
+            Effect::Literal { .. } |
+            Effect::Input { .. } |
+            Effect::TextNumber { .. } |
+            Effect::Concatenate { .. } |
+            Effect::Call { .. } |
+            Effect::EmptyRecord { .. } |
+            Effect::Line { .. } |
+            Effect::Open { .. } |
+            Effect::Environment { .. } |
+            Effect::Field { .. } => None,
         }
     }
 
@@ -298,7 +410,26 @@ impl Flow<'_> {
                 | Effect::Literal(_),
             ) => Count::One,
             Some(Effect::Callee(slot)) if slot == Slot::UNSET => Count::Pending,
-            _ => Count::Dynamic,
+            None |
+            Some(Effect::Abrupt { .. }) |
+            Some(Effect::TimeRecord { .. }) |
+            Some(Effect::TimeValue { .. }) |
+            Some(Effect::Clock { .. }) |
+            Some(Effect::Math { .. }) |
+            Some(Effect::ReturnWindow { .. }) |
+            Some(Effect::Pack { .. }) |
+            Some(Effect::Branch { .. }) |
+            Some(Effect::Input { .. }) |
+            Some(Effect::TextNumber { .. }) |
+            Some(Effect::Concatenate { .. }) |
+            Some(Effect::Call { .. }) |
+            Some(Effect::EmptyRecord { .. }) |
+            Some(Effect::Callee { .. }) |
+            Some(Effect::Direct { .. }) |
+            Some(Effect::Line { .. }) |
+            Some(Effect::Open { .. }) |
+            Some(Effect::Environment { .. }) |
+            Some(Effect::Field { .. }) => Count::Dynamic,
         }
     }
 
@@ -324,7 +455,31 @@ impl Flow<'_> {
                     return Some(Effect::Call(site, None));
                 }
                 Some(Effect::Pack(None)) => Effect::Callee(Slot::UNSET),
-                _ => return original,
+                None |
+                Some(Effect::Abrupt { .. }) |
+                Some(Effect::TimeRecord { .. }) |
+                Some(Effect::TimeValue { .. }) |
+                Some(Effect::Clock { .. }) |
+                Some(Effect::Constant { .. }) |
+                Some(Effect::Math { .. }) |
+                Some(Effect::Choice { .. }) |
+                Some(Effect::Recognize { .. }) |
+                Some(Effect::Alias { .. }) |
+                Some(Effect::ReturnWindow { .. }) |
+                Some(Effect::Virtual { .. }) |
+                Some(Effect::Branch { .. }) |
+                Some(Effect::Literal { .. }) |
+                Some(Effect::Input { .. }) |
+                Some(Effect::TextNumber { .. }) |
+                Some(Effect::Concatenate { .. }) |
+                Some(Effect::Call { .. }) |
+                Some(Effect::EmptyRecord { .. }) |
+                Some(Effect::Callee { .. }) |
+                Some(Effect::Direct { .. }) |
+                Some(Effect::Line { .. }) |
+                Some(Effect::Open { .. }) |
+                Some(Effect::Environment { .. }) |
+                Some(Effect::Field { .. }) => return original,
             }
         } else if let Some(effect) = self.take_first(pc, frame, site) {
             return Some(effect);
@@ -359,7 +514,7 @@ impl Flow<'_> {
         let second = match self.call_count(pc - 1) {
             Count::Zero | Count::One => Extra::Nil,
             Count::Multiple(Some(value)) => value,
-            _ => return None,
+            Count::Pending | Count::Multiple { .. } | Count::Dynamic => return None,
         };
         let (effect, constant) = second.constant();
         let (value, ty) = super::super::abstract_frame::constant_word(constant);

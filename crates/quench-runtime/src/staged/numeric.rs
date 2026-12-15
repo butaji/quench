@@ -349,7 +349,10 @@ fn unary_step<const KIND: u8, S: NumericStage, F: ArithFrame<S>>(
         NumberOperation::IntCase(op) => {
             gated!(KIND, kind::INT_CASE, int_case(stage, frame, op))
         }
-        _ => Step::Unresolved,
+        NumberOperation::Arithmetic { .. } | NumberOperation::Relation { .. } |
+        NumberOperation::RelationValue { .. } | NumberOperation::Bitwise { .. } |
+        NumberOperation::Remainder { .. } | NumberOperation::Extreme { .. } |
+        NumberOperation::Imul { .. } => Step::Unresolved,
     }
 }
 
@@ -399,7 +402,11 @@ fn binary_parts(operation: &NumberOperation) -> Option<(Register, Operand, Opera
             relation,
             ..
         }) if !relation.is_equality() => (destination, left, right, relation.binary_operator()),
-        _ => return None,
+        NumberOperation::Relation { .. } | NumberOperation::RelationValue { .. } |
+        NumberOperation::IncDec { .. } | NumberOperation::Unary { .. } |
+        NumberOperation::BitwiseNot { .. } | NumberOperation::ToNumeric { .. } |
+        NumberOperation::Math { .. } | NumberOperation::Extreme { .. } |
+        NumberOperation::Imul { .. } | NumberOperation::IntCase { .. } => return None,
     })
 }
 

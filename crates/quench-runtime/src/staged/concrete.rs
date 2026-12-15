@@ -199,7 +199,8 @@ impl Stage for Concrete {
                     count.min(registers),
                 );
             },
-            _ => super::fill_by_rows(self, top, undefined, prefix, passed, registers),
+            super::Passed::Window { .. } |
+            super::Passed::List { .. } => super::fill_by_rows(self, top, undefined, prefix, passed, registers),
         }
     }
     #[inline(always)]

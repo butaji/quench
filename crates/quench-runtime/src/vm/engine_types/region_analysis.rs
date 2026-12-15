@@ -233,7 +233,15 @@ impl RegionDecline {
             Self::Locals => "locals",
             Self::EntryContract => "entry-contract",
             Self::Stub => "stub",
-            _ => unreachable!("`early_name` names every other decline"),
+            Self::Awaiting
+            | Self::Compiling
+            | Self::CalleeCapture
+            | Self::Capture
+            | Self::Field
+            | Self::FieldNumber
+            | Self::EntryFull
+            | Self::Array
+            | Self::FieldStore => unreachable!("`early_name` names every other decline"),
         }
     }
 
@@ -249,7 +257,14 @@ impl RegionDecline {
             Self::EntryFull => "entry-full",
             Self::Array => "array",
             Self::FieldStore => "field-store",
-            _ => return None,
+            Self::Inlined
+            | Self::Views
+            | Self::NoCompile
+            | Self::Frame
+            | Self::Room
+            | Self::Locals
+            | Self::EntryContract
+            | Self::Stub => return None,
         })
     }
 }

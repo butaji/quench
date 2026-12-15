@@ -135,7 +135,7 @@ fn checked_web(homes: &Homes, reads: &EntryReads, row: usize, web: usize) -> boo
     match homes.place(web as Register) {
         Place::Pin(_) | Place::PinF(_) | Place::MemInt => true,
         Place::Mem => reads.guards(row, usize::from(homes.orig[web])),
-        _ => false,
+        Place::Const | Place::Imm => false,
     }
 }
 

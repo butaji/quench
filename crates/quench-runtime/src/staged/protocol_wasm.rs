@@ -178,7 +178,11 @@ impl Protocol {
     pub fn wasm_instruction(self) -> Option<WideInstruction> {
         match self {
             Protocol::Wasm(step) => Some(step.fields().instruction()),
-            _ => None,
+            Protocol::GetIterator { .. } | Protocol::ForInStart { .. } |
+            Protocol::IteratorClose { .. } | Protocol::AppendArray { .. } |
+            Protocol::RestView { .. } | Protocol::ConstantFieldsHeld { .. } |
+            Protocol::Literal { .. } | Protocol::Class { .. } | Protocol::Value { .. } |
+            Protocol::Owned { .. } => None,
         }
     }
 }

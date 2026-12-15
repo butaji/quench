@@ -88,7 +88,9 @@ pub fn relation_jump(
         Comparison::Relation { relation, .. } => relation.row_kind(),
         Comparison::Equality { negated: false, .. } => Kind::Eq,
         Comparison::Equality { negated: true, .. } => Kind::Ne,
-        _ => return Err(Refusal::Type(Some(instruction.op()))),
+        Comparison::ValueEquality { .. } | Comparison::Nullish { .. } | Comparison::Bitwise(_) => {
+            return Err(Refusal::Type(Some(instruction.op())));
+        }
     };
     Ok(Decoded::number(
         kind,
@@ -125,7 +127,17 @@ pub fn test_row(
             strict: true,
             negated: false,
         } => boolean_row(known, instruction, (left, right)),
-        _ => None,
+        Comparison::Relation { .. }
+        | Comparison::Equality { strict: true, negated: true }
+        | Comparison::ValueEquality { .. }
+        | Comparison::Nullish { .. }
+        | Comparison::Bitwise(
+            NumberBitwise::Or
+            | NumberBitwise::Xor
+            | NumberBitwise::ShiftLeft
+            | NumberBitwise::ShiftRight
+            | NumberBitwise::ShiftRightUnsigned,
+        ) => None,
     }
 }
 

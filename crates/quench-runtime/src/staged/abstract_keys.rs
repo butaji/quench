@@ -276,7 +276,15 @@ impl Abstract {
                 }
                 closure
             }
-            _ => site,
+            Position::Allocation { .. } |
+            Position::Construction { .. } |
+            Position::Chunk { .. } |
+            Position::Intrinsic { .. } |
+            Position::Native { .. } |
+            Position::Arguments { .. } |
+            Position::Installed { .. } |
+            Position::Rest { .. } |
+            Position::Host { .. } => site,
         };
         let Position::Allocation(owner, pc) = self.sites[origin as usize].0 else {
             return None;
@@ -305,7 +313,12 @@ impl Abstract {
             | Allocation::ObjectLiteral { .. }
             | Allocation::ObjectPair { .. } => true,
             Allocation::Array { .. } => atom != self.objects.length && name.parse::<u32>().is_err(),
-            _ => false,
+            Allocation::ArrayOf { .. } |
+            Allocation::RegExp { .. } |
+            Allocation::ConstArray { .. } |
+            Allocation::Closure { .. } |
+            Allocation::Template { .. } |
+            Allocation::Concat { .. } => false,
         }
     }
 

@@ -229,7 +229,7 @@ impl super::RowKind {
                 fact: SiteFact::Form(u16::from(flag)).id()?,
                 leaf: RowRef::new(op, u16::from(acc) << FLAG_BITS),
             }),
-            _ => None,
+            LeafRow::Generated { .. } | LeafRow::Jump { .. } | LeafRow::Other { .. } => None,
         }
     }
 }

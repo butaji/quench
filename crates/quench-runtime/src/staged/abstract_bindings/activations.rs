@@ -103,7 +103,7 @@ impl Abstract {
                 self.watch(Location::Activation(owner));
                 true
             }
-            _ => false,
+            Activation::Unseen | Activation::Repeated => false,
         }
     }
 }

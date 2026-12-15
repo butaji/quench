@@ -130,21 +130,29 @@ pub(crate) fn math_call<S: NumericStage>(
     args: &[S::Word],
     miss: S::Miss,
 ) -> Option<S::Word> {
-    match (call, args) {
-        (_, &[only]) => math_call_of_one(stage, call, only, miss),
-        (MathCall::Extreme(maximum), &[left, right]) => {
-            extreme_pair(stage, maximum, (left, right), miss)
-        }
-        (MathCall::Imul, &[left, right]) => imul_pair(stage, (left, right), miss),
-        (MathCall::Extreme(maximum), &[]) => {
-            let start = super::Float64::constant(stage, MathCall::extreme_start(maximum));
-            Some(stage.box_number(start))
-        }
-        (MathCall::Imul, &[]) => {
-            // Both arguments are `undefined`, whose ToInt32 is 0.
-            let zero = stage.i32_constant(0);
-            Some(int_value(stage, zero))
-        }
+    match args {
+        &[only] => math_call_of_one(stage, call, only, miss),
+        &[left, right] => match call {
+            MathCall::Extreme(maximum) => extreme_pair(stage, maximum, (left, right), miss),
+            MathCall::Imul => imul_pair(stage, (left, right), miss),
+            MathCall::Unary { .. } | MathCall::LeadingZeros { .. } | MathCall::Libm { .. } | MathCall::Binary { .. } => {
+                None
+            }
+        },
+        &[] => match call {
+            MathCall::Extreme(maximum) => {
+                let start = super::Float64::constant(stage, MathCall::extreme_start(maximum));
+                Some(stage.box_number(start))
+            }
+            MathCall::Imul => {
+                // Both arguments are `undefined`, whose ToInt32 is 0.
+                let zero = stage.i32_constant(0);
+                Some(int_value(stage, zero))
+            }
+            MathCall::Unary { .. } | MathCall::LeadingZeros { .. } | MathCall::Libm { .. } | MathCall::Binary { .. } => {
+                None
+            }
+        },
         _ => None,
     }
 }
@@ -170,7 +178,7 @@ fn math_call_of_one<S: NumericStage>(
     // ToUint32 and ToInt32 share their low 32 bits, which `Math.clz32` reads.
     let operand = match math_operands(call) {
         Domain::Int32 => stage.to_int32(number, miss)?,
-        _ => number,
+        Domain::Float64 { .. } => number,
     };
     math_value(stage, call, &[operand])
 }
@@ -181,7 +189,10 @@ fn math_call_of_one<S: NumericStage>(
 pub const fn math_operands(call: MathCall) -> Domain {
     match call {
         MathCall::Imul | MathCall::LeadingZeros => Domain::Int32,
-        _ => Domain::Float64,
+        MathCall::Unary { .. } |
+        MathCall::Extreme { .. } |
+        MathCall::Libm { .. } |
+        MathCall::Binary { .. } => Domain::Float64,
     }
 }
 
@@ -195,27 +206,29 @@ pub fn math_of_operands<S: NumericStage>(
     call: MathCall,
     operands: &[S::Word],
 ) -> Option<(Domain, S::Word)> {
-    Some(match (call, operands) {
-        (MathCall::Imul, &[left, right]) => {
-            (Domain::Int32, super::math::multiply(stage, left, right))
-        }
-        (MathCall::LeadingZeros, &[only]) => {
-            (Domain::Int32, super::math::count_leading_zeros(stage, only))
-        }
-        (MathCall::Unary(operation), &[only]) => {
-            (Domain::Float64, super::math::unary(stage, operation, only))
-        }
-        (MathCall::Extreme(maximum), &[left, right]) => (
-            Domain::Float64,
-            super::math::extreme(stage, maximum, left, right),
-        ),
-        (MathCall::Extreme(maximum), &[only]) => {
-            let start = stage.f64_constant(MathCall::extreme_start(maximum));
-            (
+    Some(match operands {
+        &[left, right] => match call {
+            MathCall::Imul => (Domain::Int32, super::math::multiply(stage, left, right)),
+            MathCall::Extreme(maximum) => (
                 Domain::Float64,
-                super::math::extreme(stage, maximum, start, only),
-            )
-        }
+                super::math::extreme(stage, maximum, left, right),
+            ),
+            MathCall::Unary { .. } | MathCall::LeadingZeros { .. } | MathCall::Libm { .. } | MathCall::Binary { .. } => {
+                return None;
+            }
+        },
+        &[only] => match call {
+            MathCall::LeadingZeros => (Domain::Int32, super::math::count_leading_zeros(stage, only)),
+            MathCall::Unary(operation) => (Domain::Float64, super::math::unary(stage, operation, only)),
+            MathCall::Extreme(maximum) => {
+                let start = stage.f64_constant(MathCall::extreme_start(maximum));
+                (
+                    Domain::Float64,
+                    super::math::extreme(stage, maximum, start, only),
+                )
+            }
+            MathCall::Imul | MathCall::Libm { .. } | MathCall::Binary { .. } => return None,
+        },
         _ => return None,
     })
 }
