@@ -1,7 +1,6 @@
 //! The placed forms of object allocation records. Each allocating record of a view takes the form its site's placement
 //! names, read once here at derivation; the view keeps the forms, so `Vm::retire_placements` re-forms the record from them.
 use super::*;
-use crate::dispatch_fast::proof::{self, Why};
 use crate::dispatch_fast::rewrite;
 use quench_runtime::staged::lifetime::Placed;
 use quench_runtime::vm::allocation_forms::{ALLOCATION_FORMS, form_index, placement_entry};
@@ -12,8 +11,8 @@ use crate::dispatch_fast::lane_frame::FLAG_PLACED;
 macro_rules! forms_of {
     ($op:expr) => {
         [
-            lane_row!(generated_row; $op as u16, ACC_NONE, FLAG_UNREAD),
-            lane_row!(generated_row; $op as u16, ACC_NONE, FLAG_PLACED),
+            lane_row!(generated_row; $op as u16, ACC_NONE, FLAG_UNREAD, false),
+            lane_row!(generated_row; $op as u16, ACC_NONE, FLAG_PLACED, false),
         ]
     };
 }
@@ -48,11 +47,8 @@ impl<'a, 'live> Lane<'a, 'live> {
             let Some(forms) = allocation_forms_of(instruction.op()) else {
                 continue;
             };
-            let Some((form, proof)) = proof::derivation::placed_allocation(
-                self.scanned.records[pc].kind(),
-                forms,
-                placement(pc as u32),
-            ) else {
+            let record = &mut self.scanned.records[pc];
+            if record.kind() != forms[0].kind() {
                 continue;
             }
             rewrite::draft(record, forms[form_index(placed(pc as u32))], rewrite::Rule::Quicken);
