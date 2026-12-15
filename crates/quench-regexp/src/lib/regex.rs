@@ -293,8 +293,8 @@ fn capture_offsets(input: &[Unit], range: Range<usize>, match_end: usize) -> Ran
 /// The compiled matcher of `parsed`, held in a cell that is set once, here.
 fn lowered_cell(
     parsed: &ast::Pattern<'_>,
-    source: &std::borrow::Cow<'_, str>,
-    names: &Vec<String>,
+    source: &str,
+    names: &[String],
     flags: RegExpFlags,
 ) -> OnceCell<CompleteMatcher> {
     let complete = OnceCell::new();

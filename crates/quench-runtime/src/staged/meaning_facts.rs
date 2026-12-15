@@ -6,6 +6,7 @@
 use super::meaning::{Meaning, means};
 pub use super::meaning_instructions::*;
 pub use super::meaning_parts::*;
+pub use super::captures::is_capture_access_operation;
 use super::protocol_classes::ClassStep;
 use super::{NumberOperation, Operation, Passing, Protocol};
 use crate::bytecode::WideInstruction;
@@ -216,11 +217,6 @@ pub fn is_binding_store_operation<W, P>(operation: Option<&Operation<W, P>>) -> 
     })
 }
 
-/// Whether the decoded `operation` reads or writes a capture (`LoadCapture`, `StoreCapture`).
-#[inline(always)]
-pub fn is_capture_access_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
-    operation.is_some_and(|op| matches!(op, Operation::LoadCapture { .. } | Operation::StoreCapture { .. }))
-}
 
 /// Whether the decoded `operation` reads an element of a register base (`ElementRead`).
 pub fn is_element_read_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {

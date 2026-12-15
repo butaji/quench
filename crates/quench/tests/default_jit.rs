@@ -402,6 +402,8 @@ fn trailing_arguments_preserve_count_order_and_identity() {
     for flag in [Some("--no-jit"), None, Some("--b-jit"), Some("--u-jit")] {
         let (actual, _) = fixture_events(flag, "trailing_arguments.lua");
         assert_eq!(actual, b"513500\t1000\n", "{flag:?}");
+        let (actual, _) = fixture_events(flag, "return_window.lua");
+        assert_eq!(actual, b"16000\t8001\tfalse\t1\n", "{flag:?}");
     }
 }
 
