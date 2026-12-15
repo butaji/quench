@@ -102,7 +102,7 @@ impl LaneView {
     pub(crate) fn priced_runs(&self) -> quench_rows::cost::Runs {
         // SAFETY: as `lane_body`; read only.
         let entries = unsafe { &*self.tier().tier_lane.get() }.entries;
-        entries.roots() + quench_rows::cost::Runs::measured(u64::from(self.tier().history.get().runs))
+        quench_rows::cost::Runs::measured(entries) + quench_rows::cost::Runs::measured(u64::from(self.tier().history.get().runs))
     }
 
     /// The one promotion decision of the body after `runs` entries or completions (`tier_machine::decide`), priced as
@@ -114,12 +114,6 @@ impl LaneView {
         }
         let prices = quench_runtime::vm::cost_facts::prices();
         let unit = self.body_unit();
-        // SAFETY: as in priced_runs, the read ends before moving the memo.
-        let unit = if self.warming() {
-            unsafe { &*self.tier().tier_lane.get() }.entries.price(unit)
-        } else {
-            unit
-        };
         // SAFETY: as `lane_body`; the memo moves while no lane body runs.
         let memo = unsafe { &mut *self.tier().memo.get() };
         tier_machine::decide(memo, &self.tiers.priors.costs, &prices, unit, runs, self.cap);
@@ -131,7 +125,7 @@ impl LaneView {
     fn set_next_decision(&self, next: quench_rows::cost::Runs) {
         let history_runs = u64::from(self.tier().history.get().runs);
         // SAFETY: as `lane_body`; written here and at a residual's transition only.
-        unsafe { (*self.tier().tier_lane.get()).next_decision_at = next - quench_rows::cost::Runs::measured(history_runs) };
+        unsafe { (*self.tier().tier_lane.get()).next_decision_at = next.get().saturating_sub(history_runs) };
     }
 
     /// Whether its installed stencil is due its optimizing compile: the full promotion the cost layer decided over it
