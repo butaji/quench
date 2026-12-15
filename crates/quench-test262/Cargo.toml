@@ -25,17 +25,12 @@ tier-stress = ["quench-runtime/tier-stress", "quench-layers/tier-stress"]
 tempfile = "3"
 
 [dependencies]
-libc = "0.2"
 oxc_syntax.workspace = true
 quench-runtime = { path = "../quench-runtime", default-features = false, features = ["native-execution", "source"] }
 quench-layers = { path = "../quench-layers", default-features = false, features = ["native-execution"] }
 quench-stack = { path = "../quench-stack" }
 serde_json = "1"
 wait-timeout = "0.2.1"
-
-[[bin]]
-name = "emit-native"
-path = "src/bin/emit-native.rs"
 
 [lints]
 workspace = true

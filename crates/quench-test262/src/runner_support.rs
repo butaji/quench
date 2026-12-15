@@ -237,27 +237,6 @@ pub fn required_timeout_ms() -> Result<u64, String> {
         })
 }
 
-/// The files whose path below `base` contains any of `filters`; all of them when there are none.
-pub fn select_files(
-    files: Vec<PathBuf>,
-    base: &std::path::Path,
-    filters: &[String],
-) -> Vec<PathBuf> {
-    if filters.is_empty() {
-        return files;
-    }
-    files
-        .into_iter()
-        .filter(|path| {
-            let relative = path.strip_prefix(base).unwrap_or(path).to_string_lossy();
-            filters.iter().any(|filter| relative.contains(filter))
-        })
-        .collect()
-}
-
-/// Test files a worker claims at once from the shared queue.
-pub const WORK_BATCH: usize = 32;
-
 #[cfg(test)]
 mod tests {
     use super::*;
