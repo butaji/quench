@@ -3,15 +3,44 @@
 //! `Stage`, so the interpreter (`Concrete`) and the native tiers (`Emit`, the stencils) run the one definition.
 
 use super::Shaped;
-use super::{ArenaStage, Stage};
 use super::ic::Reached;
 use super::object::{
     Form, Layout, PackedAccess, arena_run, extras_record, has_extras, inline_storage, own_layout,
     proto_link, read_slot_value,
 };
 use super::region::Region;
+use super::{ArenaStage, Stage};
 use crate::heap::NATIVE_OBJECT_LAYOUT as OBJECT;
 use crate::typed_ir::Representation;
+
+/// Slot addressing requires a proved receiver. A prototype step drops this
+/// evidence, and the next guard must establish it for the new record.
+#[derive(Clone, Copy)]
+pub(super) struct SlotReceiver<W, C> {
+    pub(super) shaped: Shaped<W>,
+    inline: Option<C>,
+    formed: Option<u32>,
+}
+
+impl<W: Copy, C: Copy> Reached<W, C> {
+    #[inline(always)]
+    pub(super) fn slot_receiver(&self) -> Option<SlotReceiver<W, C>> {
+        Some(SlotReceiver {
+            shaped: self.shaped?,
+            inline: self.inline,
+            formed: self.formed,
+        })
+    }
+
+    #[inline(always)]
+    pub(super) fn formed_receiver(&self, shaped: Shaped<W>, bits: u32) -> SlotReceiver<W, C> {
+        SlotReceiver {
+            shaped,
+            inline: self.inline,
+            formed: Some(bits),
+        }
+    }
+}
 
 /// The value the hint `(guard, value)` records for the object part at `record`: `None` (leaving
 /// at `miss`) where the record's layout (`Object::guard_word`: the interned pair of its whole
@@ -20,19 +49,12 @@ use crate::typed_ir::Representation;
 #[inline(always)]
 pub(crate) fn holder_read<S: Stage>(
     stage: &mut S,
-    record: S::Word,
+    at: &Reached<S::Word, S::Cond>,
     guard: u64,
     value: u64,
     miss: S::Miss,
 ) -> Option<S::Word> {
-    let words = stage.load_u32(
-        Region::ShapeWord.mutable(),
-        record,
-        crate::heap::NATIVE_OBJECT_LAYOUT.layout_offset as i32,
-    );
-    let guard = stage.site(guard);
-    let same = stage.eq_imm(words, guard);
-    stage.guard(same, miss)?;
+    guard_layout_word(stage, at, guard, miss)?;
     let zero = stage.constant(0);
     let value = stage.site(value);
     Some(stage.add_imm(zero, value))
@@ -44,26 +66,19 @@ pub(crate) fn holder_read<S: Stage>(
 #[inline(always)]
 pub(crate) fn getter_own_read<S: ArenaStage>(
     stage: &mut S,
-    record: S::Word,
+    at: &Reached<S::Word, S::Cond>,
     guard: u64,
     slot: u16,
     miss: S::Miss,
 ) -> Option<S::Word> {
-    let words = stage.load_u32(
-        Region::ShapeWord.mutable(),
-        record,
-        crate::heap::NATIVE_OBJECT_LAYOUT.layout_offset as i32,
-    );
-    let guard = stage.site(guard);
-    let same = stage.eq_imm(words, guard);
-    stage.guard(same, miss)?;
-    let at = Reached {
-        shaped: Some(Shaped::of_guard(record)),
-        ..Reached::bare(record)
-    };
+    let shaped = guard_layout_word(stage, at, guard, miss)?;
     load_slot(
         stage,
-        &at,
+        SlotReceiver {
+            shaped,
+            inline: at.inline,
+            formed: None,
+        },
         (slot, Representation::Tagged),
         Form::Either,
         usize::from(slot) + 1,
@@ -175,12 +190,23 @@ pub(super) fn guard_layout<S: Stage>(
     id: u32,
     miss: S::Miss,
 ) -> Option<Shaped<S::Word>> {
+    guard_layout_word(stage, at, u64::from(id), miss)
+}
+
+/// Holder and getter guards carry the site operand at full word width.
+#[inline(always)]
+fn guard_layout_word<S: Stage>(
+    stage: &mut S,
+    at: &Reached<S::Word, S::Cond>,
+    id: u64,
+    miss: S::Miss,
+) -> Option<Shaped<S::Word>> {
     let loaded = at.word.unwrap_or_else(
         #[inline(always)]
         || layout_id(stage, at.record),
     );
     let same = {
-        let id = stage.site(u64::from(id));
+        let id = stage.site(id);
         stage.eq_imm(loaded, id)
     };
     stage.guard(same, miss)?;
@@ -248,7 +274,12 @@ pub(crate) const FORM_BITS: u32 = OBJECT.inline_form | OBJECT.extras_form | OBJE
 /// which no guard of a cleared hint admits. Reads the auxiliary word, which bounds its id.
 #[inline(always)]
 pub fn form_of_layout(id: u32) -> Form {
-    match crate::heap::layouts::auxiliary(id) & FORM_BITS {
+    form_of_bits(crate::heap::layouts::auxiliary(id) & FORM_BITS)
+}
+
+#[inline(always)]
+pub(super) fn form_of_bits(bits: u32) -> Form {
+    match bits {
         0 => Form::Arena,
         bits if bits == OBJECT.inline_form => Form::Packed,
         _ => Form::Either,
@@ -259,7 +290,7 @@ pub fn form_of_layout(id: u32) -> Form {
 #[inline(always)]
 pub(super) fn load_slot<S: ArenaStage>(
     stage: &mut S,
-    at: &Reached<S::Word, S::Cond>,
+    at: SlotReceiver<S::Word, S::Cond>,
     (slot, rep): (u16, Representation),
     form: Form,
     storage_len: usize,
@@ -275,14 +306,12 @@ pub(super) fn load_slot<S: ArenaStage>(
 #[inline(always)]
 pub(super) fn slot_layout<S: ArenaStage>(
     stage: &mut S,
-    at: &Reached<S::Word, S::Cond>,
+    at: SlotReceiver<S::Word, S::Cond>,
     form: Form,
     storage_len: usize,
     miss: S::Miss,
 ) -> Option<Layout<S::Word, S::Cond>> {
-    let shaped = at
-        .shaped
-        .expect("a slot read follows the guard of its shape");
+    let shaped = at.shaped;
     if let Some(bits) = at.formed
         && let Some(layout) = super::object::proved_own_layout(stage, shaped, bits, storage_len)
     {
@@ -308,7 +337,13 @@ pub(super) fn slot_layout<S: ArenaStage>(
 pub(super) fn shape_word<S: ArenaStage>(stage: &mut S, at: &Reached<S::Word, S::Cond>) -> S::Word {
     at.shape.unwrap_or_else(
         #[inline(always)]
-        || super::object::exact_shape(stage, at.record),
+        || {
+            let word = at.auxiliary.unwrap_or_else(
+                #[inline(always)]
+                || super::object::aux_word(stage, at.record),
+            );
+            super::object::recorded_shape(stage, word)
+        },
     )
 }
 

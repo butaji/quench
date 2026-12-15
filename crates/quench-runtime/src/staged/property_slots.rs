@@ -5,8 +5,8 @@
 use super::super::ic::{self, Reached};
 use super::super::object::{Form, Layout, read_slot_value};
 use super::{Owner, PropertyFrame};
-use crate::typed_ir::Representation;
 use crate::staged::ArenaStage;
+use crate::typed_ir::Representation;
 
 /// The value at `slot` of `owner`'s object, which must have exact `shape` and keep its values in
 /// a plain wide arena run: one compare of the record's auxiliary word, whose storage-form bits
@@ -22,24 +22,7 @@ pub(super) fn formed_slot<S: ArenaStage, F: PropertyFrame<S>>(
     (slot, rep, storage_len): (u16, Representation, usize),
     miss: S::Miss,
 ) -> Option<S::Word> {
-    // The word the receiver's header read, where it read one.
-    let word = at.auxiliary.unwrap_or_else(
-        #[inline(always)]
-        || {
-            super::super::object::header_u32(
-                stage,
-                super::super::region::Region::ShapeWord.mutable(),
-                at.record,
-                crate::heap::NATIVE_OBJECT_LAYOUT.auxiliary_offset,
-            )
-        },
-    );
-    let same = {
-        let shape = stage.shape_site(shape);
-        stage.eq_imm(word, shape)
-    };
-    stage.guard(same, miss)?;
-    let shaped = super::super::Shaped::of_guard(at.record);
+    let shaped = ic::guard_shape_formed(stage, at, shape, miss)?;
     frame.prove_shape(stage, owner, (shape, shaped), direct);
     let layout = keep_arena_layout(stage, frame, owner, (shape, shaped), at.record, storage_len);
     Some(read_slot_value(stage, layout, slot, rep))
@@ -86,17 +69,9 @@ pub(super) fn kept_slot<S: ArenaStage, F: PropertyFrame<S>>(
     {
         Some(layout) => layout,
         None => {
-            let layout = ic::slot_layout(stage, at, form, storage_len, miss)?;
-            frame.keep_layout(
-                owner,
-                (
-                    shape,
-                    at.shaped
-                        .expect("a slot read follows the guard of its shape")
-                        .fact(),
-                ),
-                layout,
-            );
+            let receiver = at.slot_receiver()?;
+            let layout = ic::slot_layout(stage, receiver, form, storage_len, miss)?;
+            frame.keep_layout(owner, (shape, receiver.shaped.fact()), layout);
             layout
         }
     };
@@ -130,12 +105,8 @@ pub(super) fn word_formed_slot<S: ArenaStage, F: PropertyFrame<S>>(
     // A form the site fixed is the layout's own: a constant, not a read of the layout table.
     let bits = form.unwrap_or_else(|| ic::layout_form(word));
     frame.prove_shape(stage, owner, (shape, shaped), direct);
-    let formed = Reached {
-        formed: Some(bits),
-        shaped: Some(shaped),
-        ..*at
-    };
-    let layout = ic::slot_layout(stage, &formed, ic::form_of_layout(word), storage_len, miss)?;
+    let formed = at.formed_receiver(shaped, bits);
+    let layout = ic::slot_layout(stage, formed, ic::form_of_bits(bits), storage_len, miss)?;
     frame.keep_layout(owner, (shape, shaped.fact()), layout);
     Some(read_slot_value(stage, layout, slot, rep))
 }

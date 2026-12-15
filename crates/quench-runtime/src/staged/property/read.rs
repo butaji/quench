@@ -7,11 +7,12 @@ use super::super::object::{Form, object_record_at};
 use super::super::{ShapeFact, Shaped, entry, sealed, value};
 use super::owned::{guard_receiver_shape, own_slot, run_owned};
 use super::{
-    Arm, EntryKind, FieldPlan, Owner, PlanSource, PropertyFrame, PrototypeProof, ReadPlan, read_with,
+    Arm, EntryKind, FieldPlan, Owner, PlanSource, PropertyFrame, PrototypeProof, ReadPlan,
+    read_with,
 };
 use crate::bytecode::{FieldBase, FieldLookup};
-use crate::typed_ir::Representation;
 use crate::staged::ArenaStage;
+use crate::typed_ir::Representation;
 
 /// The record of the direct object `object`; anything else leaves at `miss`.
 #[inline(always)]
@@ -205,23 +206,23 @@ fn arms<S: ArenaStage>(
     at: Reached<S::Word, S::Cond>,
     miss: S::Miss,
 ) -> Option<S::Word> {
-    let ((arm, rest), shaped) = (
-        plans.split_first()?,
-        Reached {
+    let (arm, rest) = plans.split_first()?;
+    let hit = |stage: &mut S| {
+        let shaped = Reached {
             shaped: Some(Shaped::of_guard(at.record)),
             ..at
-        },
-    );
+        };
+        ic::run(stage, arm.ops, shaped, miss)
+    };
     let exact = ic::shape_word(stage, &at);
     let member = stage.shape_in_site(exact, arm.shapes);
     if rest.is_empty() {
         stage.guard(member, miss)?;
-        return ic::run(stage, arm.ops, shaped, miss);
+        return hit(stage);
     }
     stage.choose_leaving(
         member,
-        #[inline(always)]
-        |stage| ic::run(stage, arm.ops, shaped, miss),
+        hit,
         #[inline(always)]
         |stage| arms(stage, rest, at, miss),
     )
