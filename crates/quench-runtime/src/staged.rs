@@ -25,6 +25,7 @@ use crate::typed_ir::Type;
 pub mod abstract_frame;
 pub mod closed_access;
 pub mod closed_numbers;
+pub mod closed_words;
 pub mod emitted_words;
 pub mod emit_stage_rules;
 pub mod scalar_stage_rules;
