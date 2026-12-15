@@ -164,7 +164,7 @@ fn site_values_change_holes_not_the_trace() {
     assert_eq!(second.holes, [6, 0]);
 }
 
-fn read_prototype_slot(receiver: u32, holder: u32) -> [IcOp<'static>; 4] {
+fn read_prototype_slot(receiver: ShapeId, holder: ShapeId) -> [IcOp<'static>; 4] {
     [
         IcOp::GuardShape(receiver),
         IcOp::Prototype,

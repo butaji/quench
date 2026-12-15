@@ -1,5 +1,6 @@
 //! The interpreter's stage: every staged operation run on machine words of live memory.
 
+use quench_rows::ShapeId;
 use super::machine::Machine;
 use super::region::Access;
 use super::wasm::Width;
@@ -222,7 +223,7 @@ impl<A: Copy> Stage for Concrete<A> {
         unsafe { ((base as *const u8).offset(offset as isize) as *const u64).read_unaligned() }
     }
     #[inline(always)]
-    fn shape_in_site(&mut self, shape: u64, shapes: &[u32]) -> bool {
+    fn shape_in_site(&mut self, shape: u64, shapes: &[ShapeId]) -> bool {
         self.shape_in(shape, shapes)
     }
 
@@ -311,8 +312,8 @@ impl<A: Copy> Stage for Concrete<A> {
         }
     }
     #[inline(always)]
-    fn shape_in(&mut self, shape: u64, shapes: &[u32]) -> bool {
-        u32::try_from(shape).is_ok_and(|shape| shapes.binary_search(&shape).is_ok())
+    fn shape_in(&mut self, shape: u64, shapes: &[ShapeId]) -> bool {
+        u32::try_from(shape).is_ok_and(|shape| shapes.binary_search(&ShapeId::from_word(shape)).is_ok())
     }
     #[inline(always)]
     fn guard(&mut self, cond: bool, _miss: ()) -> Option<()> {

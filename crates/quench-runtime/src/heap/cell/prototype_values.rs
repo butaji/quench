@@ -26,10 +26,10 @@ use std::rc::Rc;
 /// where the reader table is full. The chain the value was read through is a dependency of its
 /// own (`Heap::subscribe_prototype_chain`).
 pub fn subscribe_prototype_values(
-    holder: u32,
+    holder: quench_rows::ShapeId,
     code: &Rc<dyn crate::code_dependencies::DependentCode>,
 ) -> bool {
-    deps::subscribe(space::PROTOTYPE_VALUE, holder, code)
+    deps::subscribe(space::PROTOTYPE_VALUE, holder.word(), code)
 }
 
 /// The one owner of `space::PROTOTYPE_LAYOUT`.

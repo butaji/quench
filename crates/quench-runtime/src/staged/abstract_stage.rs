@@ -11,6 +11,7 @@
 #[path = "abstract_stage/operate.rs"]
 mod operate;
 
+use quench_rows::ShapeId;
 use super::abstract_word::{AbstractCond, AbstractWord};
 use super::region::Access;
 use super::{ArenaStage, Resolve, Stage, Table};
@@ -398,23 +399,24 @@ impl Stage for Abstract {
             None => AbstractCond::Unknown,
         }
     }
-    fn shape_in(&mut self, shape: AbstractValue, shapes: &[u32]) -> AbstractCond {
-        let inside =
-            |bits: u64| u32::try_from(bits).is_ok_and(|bits| shapes.binary_search(&bits).is_ok());
+    fn shape_in(&mut self, shape: AbstractValue, shapes: &[ShapeId]) -> AbstractCond {
+        let inside = |bits: u64| {
+            u32::try_from(bits).is_ok_and(|bits| shapes.binary_search(&ShapeId::from_word(bits)).is_ok())
+        };
         match shape.word.as_constant() {
             Some(bits) => AbstractCond::of(inside(bits)),
             // `shapes` is sorted: none lies in the word's interval where the first at or above its low
             // end is past its high end.
             None if shapes
-                .get(shapes.partition_point(|&s| u64::from(s) < shape.word.low()))
-                .is_none_or(|&s| u64::from(s) > shape.word.high()) =>
+                .get(shapes.partition_point(|&s| u64::from(s.word()) < shape.word.low()))
+                .is_none_or(|&s| u64::from(s.word()) > shape.word.high()) =>
             {
                 AbstractCond::False
             }
             None => AbstractCond::Unknown,
         }
     }
-    fn shape_in_site(&mut self, shape: AbstractValue, shapes: &[u32]) -> AbstractCond {
+    fn shape_in_site(&mut self, shape: AbstractValue, shapes: &[ShapeId]) -> AbstractCond {
         self.shape_in(shape, shapes)
     }
     fn choose(

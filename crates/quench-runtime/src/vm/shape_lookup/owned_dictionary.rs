@@ -48,7 +48,7 @@ fn facts_with(facts: ShapeFacts, slots: &[SlotEntry]) -> ShapeFacts {
 /// The owned dictionary after `parent` of `storage_len` slots, which `index` holds: one shape
 /// however many there are, as its index, not its chain, holds them.
 fn owned_dictionary_shape(
-    parent: u32,
+    parent: ShapeId,
     facts: ShapeFacts,
     storage_len: usize,
     index: Box<ShapeLookupIndex>,
@@ -83,8 +83,8 @@ pub(in crate::vm) fn rebuild_owned_dictionary(
     old_shape: ShapeId,
     shapes: &mut Vec<Shape>,
     accessors: &mut Vec<ShapeAccessors>,
-    parent: u32,
-) -> Option<u32> {
+    parent: ShapeId,
+) -> Option<ShapeId> {
     let slots: Vec<SlotEntry> = (owned_slots(old_shapes, old_shape)?.into_iter())
         .map(|entry| {
             entry.map(|(key, attributes)| (key, attributes.rehomed(old_accessors, accessors)))
@@ -95,12 +95,14 @@ pub(in crate::vm) fn rebuild_owned_dictionary(
         Box::new(ShapeLookupIndex::from_slots(&slots)),
     );
     shapes.push(owned_dictionary_shape(parent, facts, slots.len(), index));
-    Some(u32::try_from(shapes.len() - 1).expect("object shape table exhausted"))
+    let id = u32::try_from(shapes.len() - 1).expect("object shape table exhausted");
+    Some(ShapeId::from_word(id))
 }
 
 /// Every owned dictionary's slots, for a snapshot.
-pub(in crate::vm) fn owned_dictionaries(shapes: &[Shape]) -> Vec<(u32, Vec<SlotEntry>)> {
+pub(in crate::vm) fn owned_dictionaries(shapes: &[Shape]) -> Vec<(ShapeId, Vec<SlotEntry>)> {
     (0..shapes.len() as u32)
+        .map(ShapeId::from_word)
         .filter_map(|id| Some((id, owned_slots(shapes, id)?)))
         .collect()
 }
@@ -109,11 +111,11 @@ pub(in crate::vm) fn owned_dictionaries(shapes: &[Shape]) -> Vec<(u32, Vec<SlotE
 /// descriptors introduced.
 pub(in crate::vm) fn restore_owned_dictionaries(
     shapes: &mut [Shape],
-    owned: Vec<(u32, Vec<SlotEntry>)>,
+    owned: Vec<(ShapeId, Vec<SlotEntry>)>,
 ) -> SnapshotResult<()> {
     for (id, slots) in owned {
         let shape = shapes
-            .get_mut(id as usize)
+            .get_mut(id.index())
             .ok_or_else(|| SnapshotError("snapshot dictionary names no shape".into()))?;
         shape.facts = facts_with(shape.facts, &slots);
         shape.lookup_index = OnceCell::from(Box::new(ShapeLookupIndex::from_slots(&slots)));
@@ -134,7 +136,7 @@ impl Vm {
         &mut self,
         shape: ShapeId,
         transition: ShapeTransition,
-    ) -> Option<u32> {
+    ) -> Option<ShapeId> {
         if !is_owned(&self.shapes[shape.index()]) {
             return None;
         }
@@ -163,7 +165,7 @@ impl Vm {
 
     /// `transition` applied to owned dictionary `shape` in place: its index and facts change,
     /// and it stays `shape`, which offers no hint (`owned_shape_edits_in_place`).
-    fn edit_owned_in_place(&mut self, shape: ShapeId, transition: ShapeTransition) -> u32 {
+    fn edit_owned_in_place(&mut self, shape: ShapeId, transition: ShapeTransition) -> ShapeId {
         let index = self.shapes[shape.index()]
             .lookup_index
             .take()
@@ -196,7 +198,7 @@ impl Vm {
         key: Option<ShapeTransitionKey>,
         transition: ShapeTransition,
         next_storage_len: usize,
-    ) -> u32 {
+    ) -> ShapeId {
         let mut next = self.append_shape(shape, transition, next_storage_len);
         // A property-count dictionary stands for the add in the cache (`shape_transitions::origin`),
         // so every object taking it shares it; a deletion-pattern one is its object's own.
@@ -293,10 +295,12 @@ impl Vm {
         let parent = provenance::metadata_transitions(&self.shapes, shape)
             .collect::<Vec<_>>()
             .into_iter()
-            .fold(0, |parent, transition| {
+            .fold(ShapeId::from_word(0), |parent, transition| {
                 self.append_cached_shape_transition(parent, transition)
             });
-        let packed_shape = u32::try_from(self.shapes.len()).expect("object shape table exhausted");
+        let packed_shape = ShapeId::from_word(
+            u32::try_from(self.shapes.len()).expect("object shape table exhausted"),
+        );
         let child = owned_dictionary_shape(
             parent,
             self.shapes[shape.index()].facts,

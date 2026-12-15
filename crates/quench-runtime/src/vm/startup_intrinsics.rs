@@ -73,14 +73,14 @@ pub(super) struct StartupIntrinsics {
 
 impl StartupIntrinsics {
     /// The sealed shapes, which compaction must keep.
-    pub(super) fn sealed_shapes(&self) -> impl Iterator<Item = u32> + '_ {
+    pub(super) fn sealed_shapes(&self) -> impl Iterator<Item = ShapeId> + '_ {
         self.holders.iter().map(|holder| holder.shape)
     }
 
     /// Follows shape compaction (`mapping` from old to new shape ids).
     pub(super) fn remap_shapes(&mut self, mapping: &[u32]) {
         for holder in &mut self.holders {
-            holder.shape = mapping[holder.shape.index()];
+            holder.shape = ShapeId::from_word(mapping[holder.shape.index()]);
         }
     }
 }

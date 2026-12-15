@@ -139,7 +139,7 @@ fn layout_guarded_run<S: ArenaStage, F: PropertyFrame<S>>(
 fn formable_arena_slot<S: Stage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
-    (owner, direct, shape): (Owner, bool, u32),
+    (owner, direct, shape): (Owner, bool, ShapeId),
     rest: &[IcOp<'_>],
 ) -> Option<(u16, Representation, usize)> {
     let [
@@ -168,7 +168,7 @@ fn shape_guarded_run<S: ArenaStage, F: PropertyFrame<S>>(
     frame: &mut F,
     (owner, direct): (Owner, bool),
     at: Reached<S::Word, S::Cond>,
-    (shape, rest): (u32, &[IcOp<'_>]),
+    (shape, rest): (ShapeId, &[IcOp<'_>]),
     miss: S::Miss,
 ) -> Option<S::Word> {
     if let Some((slot, rep, storage_len)) =
@@ -197,7 +197,7 @@ fn shape_guarded_run<S: ArenaStage, F: PropertyFrame<S>>(
 fn kept_run<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
-    (owner, shape): (Owner, u32),
+    (owner, shape): (Owner, ShapeId),
     at: Reached<S::Word, S::Cond>,
     rest: &[IcOp<'_>],
     miss: S::Miss,

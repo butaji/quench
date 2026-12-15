@@ -18,7 +18,7 @@ impl ParallelShapeTrace<'_> {
     ) {
         let (word, mask) = (
             shape.index() / u64::BITS as usize,
-            1_u64 << (shape % u64::BITS),
+            1_u64 << (shape.index() % u64::BITS as usize),
         );
         if !prototype
             && trace_kind != GcTraceKind::VerifyFull
@@ -43,7 +43,7 @@ impl ParallelShapeTrace<'_> {
         // holder has nothing to add, so a shape already seen costs one load.
         let (word, mask) = (
             shape.index() / u64::BITS as usize,
-            1_u64 << (shape % u64::BITS),
+            1_u64 << (shape.index() % u64::BITS as usize),
         );
         if prototype
             || trace_kind == GcTraceKind::VerifyFull

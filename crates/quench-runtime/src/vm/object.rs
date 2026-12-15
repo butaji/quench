@@ -1,3 +1,4 @@
+use quench_rows::ShapeId;
 use super::dispatch_frame::this_is_fixed;
 pub use super::field_cache::FieldCacheProbe;
 use super::property_key::PropertyKey;
@@ -99,7 +100,7 @@ impl AtomClass {
     }
 }
 /// The shape of an object without properties, where every literal shape starts.
-const EMPTY_SHAPE: u32 = 0;
+const EMPTY_SHAPE: ShapeId = ShapeId::from_word(0);
 /// Transitions a shape lookup may walk before the walk counts as long.
 pub(super) const SHAPE_INDEX_WALK_DISTANCE: usize = 32;
 /// Long walks from one shape after which that shape gets a lookup index.

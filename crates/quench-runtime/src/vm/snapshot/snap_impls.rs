@@ -1,5 +1,6 @@
 //! How the VM's identity types are written to and read from a snapshot.
 use super::*;
+use quench_rows::ShapeId;
 use std::ops::Range;
 
 impl Snap for Native {
@@ -18,6 +19,16 @@ impl Snap for WellKnownSymbols {
     }
     fn unsnap(reader: &mut Reader<'_>) -> SnapshotResult<Self> {
         Ok(Self(Snap::unsnap(reader)?))
+    }
+}
+
+impl Snap for ShapeId {
+    fn snap(&self, writer: &mut Writer) -> SnapshotResult<()> {
+        writer.u32(self.word());
+        Ok(())
+    }
+    fn unsnap(reader: &mut Reader<'_>) -> SnapshotResult<Self> {
+        Ok(Self::from_word(reader.u32()?))
     }
 }
 

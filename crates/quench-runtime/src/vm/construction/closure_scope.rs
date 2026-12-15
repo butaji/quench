@@ -21,7 +21,7 @@ struct ClosureParts {
 #[derive(Clone, Copy)]
 struct ClosureLayout {
     shape: ShapeId,
-    backlink: Option<u32>,
+    backlink: Option<ShapeId>,
 }
 
 impl Vm {
@@ -276,7 +276,7 @@ impl Vm {
         p: &ResidualProgram,
         plan: &crate::bytecode::FunctionHeader,
         parts: &ClosureParts,
-        constructor: Option<u32>,
+        constructor: Option<ShapeId>,
         shape: ShapeId,
     ) {
         if plan
@@ -424,7 +424,7 @@ impl Vm {
     }
 
     #[inline(always)]
-    fn function_info_shape(&mut self) -> u32 {
+    fn function_info_shape(&mut self) -> ShapeId {
         self.shape
             .closure
             .info
@@ -433,7 +433,7 @@ impl Vm {
 
     /// Derive the layout from the two property additions once per shape table.
     #[cold]
-    fn derive_function_info_shape(&mut self) -> u32 {
+    fn derive_function_info_shape(&mut self) -> ShapeId {
         let empty = Self::empty_object(Value::NULL).shape();
         let length = self.transition_data_property_shape(
             empty,

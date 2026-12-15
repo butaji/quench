@@ -20,9 +20,9 @@ pub struct FieldCache {
 impl FieldCache {
     /// The entry of an own data field at `slot` of receivers of exact shape `receiver`.
     #[inline(always)]
-    pub const fn own(receiver: u32, slot: u16) -> Self {
+    pub const fn own(receiver: ShapeId, slot: u16) -> Self {
         Self {
-            receiver,
+            receiver: receiver.word(),
             holder: NO_FIELD_HOLDER,
             slot,
             holder_id: NO_FIELD_HOLDER_LAYOUT,
@@ -41,7 +41,7 @@ impl FieldCache {
             NO_FIELD_HOLDER_LAYOUT
         };
         Self {
-            receiver: shape,
+            receiver: shape.word(),
             holder: NO_FIELD_HOLDER,
             slot,
             holder_id,
@@ -143,7 +143,8 @@ pub(in crate::vm) const NO_ACCESSOR_FIELD: u32 = object::MRU_CHAIN_END;
 /// (`Vm::field_fact_dependent`) retires when any of them changes, and then empties the entries resting on it.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(in crate::vm) struct FieldKey {
-    holder_shape: ShapeId,
+    /// The holder shape whose values the fact holds; `None` for an add's chain alone.
+    holder_shape: Option<ShapeId>,
     link: ProtoLink,
     depth: u8,
 }
@@ -151,17 +152,17 @@ pub(in crate::vm) struct FieldKey {
 impl FieldKey {
     /// The fact of an add's prototype chain of `depth` shapes from `link`.
     pub(in crate::vm) fn chain(link: ProtoLink, depth: u8) -> Self {
-        Self { holder_shape: NO_FIELD_RECEIVER, link, depth }
+        Self { holder_shape: None, link, depth }
     }
 
     /// The fact of an accessor on a holder of `holder_shape`, `depth` prototypes above a receiver whose prototype is `link`.
     pub(in crate::vm) fn holder(holder_shape: ShapeId, link: ProtoLink, depth: u8) -> Self {
-        Self { holder_shape, link, depth }
+        Self { holder_shape: Some(holder_shape), link, depth }
     }
 
     /// The holder shape whose values the fact holds, if it has one.
-    pub(in crate::vm) fn holder_shape(self) -> Option<u32> {
-        (self.holder_shape != NO_FIELD_RECEIVER).then_some(self.holder_shape)
+    pub(in crate::vm) fn holder_shape(self) -> Option<ShapeId> {
+        self.holder_shape
     }
 
     /// The prototype link the fact's chain starts from.

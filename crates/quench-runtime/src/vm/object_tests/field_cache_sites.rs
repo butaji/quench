@@ -30,7 +30,7 @@ fn shape_slot_index_is_derived_from_immutable_shape_keys() {
     let mut vm = Vm::new(TestHost::default());
     let first = vm.intern_atom("first");
     let second = vm.intern_atom("second");
-    let first_shape = vm.transition_shape(0, first);
+    let first_shape = vm.transition_shape(quench_rows::ShapeId::from_word(0), first);
     let shape = vm.transition_shape(first_shape, second);
     assert_eq!(vm.shape_slot(shape, first), Some(0));
     assert_eq!(vm.shape_slot(shape, second), Some(1));

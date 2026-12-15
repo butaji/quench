@@ -245,10 +245,10 @@ pub trait Stage: Machine + crate::projection::Sealed {
     /// ToBoolean of the Number whose IEEE double bits are `bits` (`number_truthiness` at f64).
     fn number_truthy(&mut self, bits: Self::Word) -> Self::Cond;
     /// Whether the shape word `shape` is one of `shapes`, sorted.
-    fn shape_in(&mut self, shape: Self::Word, shapes: &[u32]) -> Self::Cond;
+    fn shape_in(&mut self, shape: Self::Word, shapes: &[ShapeId]) -> Self::Cond;
     /// `shape_in` of a site's shapes, each a per-site operand: a stage with holes takes one hole
     /// per entry, in entry order whatever the shapes are; Concrete and Emit take `shape_in`.
-    fn shape_in_site(&mut self, shape: Self::Word, shapes: &[u32]) -> Self::Cond;
+    fn shape_in_site(&mut self, shape: Self::Word, shapes: &[ShapeId]) -> Self::Cond;
     /// The word `then` computes where `cond` holds, else `otherwise`'s.
     fn choose(
         &mut self,

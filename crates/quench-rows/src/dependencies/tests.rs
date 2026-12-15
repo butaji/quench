@@ -5,12 +5,13 @@ use crate::region::FunctionId;
 use crate::snapshot::Snapshot;
 use crate::specialization::{self, Observed, SiteFact, Specialization};
 use crate::testing::{Relabel, admitted, leaf, program};
+use crate::binding::ShapeId;
 
 const AT: Instr = Instr {
     function: FunctionId(3),
     pc: 17,
 };
-const LAYOUT: Dep = Dep::shape(2);
+const LAYOUT: Dep = Dep::shape(ShapeId::from_word(2));
 const CALLEE: Dep = Dep::owner(Space(9), 5);
 
 use crate::region::Instr;

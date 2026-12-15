@@ -64,6 +64,27 @@ impl ShapeId {
     }
 }
 
+/// A property slot: the index of a property in an object's property storage, as shape lookup returns it. Register,
+/// frame and environment slots are other families and keep their own types.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[repr(transparent)]
+pub struct SlotIndex(u32);
+
+impl SlotIndex {
+    /// The slot at `index` of a property storage; a storage holds fewer than `u32::MAX` slots.
+    pub fn from_usize(index: usize) -> Self {
+        Self(u32::try_from(index).expect("property slot exceeds u32"))
+    }
+    /// This slot as an index into a property storage.
+    pub const fn index(self) -> usize {
+        self.0 as usize
+    }
+    /// The word a record stores for this slot.
+    pub const fn word(self) -> u32 {
+        self.0
+    }
+}
+
 /// A dependency as the registry names it: the concrete `Dependency` snapshots and registries share. Its space is part
 /// of its identity, so a shape id and a prototype id never collide, and nothing outside this crate picks raw ids.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]

@@ -32,13 +32,13 @@ impl ParallelShapeTrace<'_> {
     /// The mark callback sees every reachable object's shape, including shapes
     /// without symbol or accessor roots. Sweep needs no per-object shape list.
     /// Read the bitmap only after the mark workers have joined.
-    pub(super) fn live_shapes(&self) -> Vec<u32> {
+    pub(super) fn live_shapes(&self) -> Vec<ShapeId> {
         let mut shapes = Vec::new();
         for (word_index, word) in self.marked_shapes.iter().enumerate() {
             let mut marked = word.load(Ordering::Relaxed);
             while marked != 0 {
                 let bit = marked.trailing_zeros() as usize;
-                shapes.push((word_index * u64::BITS as usize + bit) as u32);
+                shapes.push(ShapeId::from_word((word_index * u64::BITS as usize + bit) as u32));
                 marked &= marked - 1;
             }
         }
@@ -64,7 +64,7 @@ impl ParallelShapeTrace<'_> {
         let (index, verify, mask) = (
             shape.index(),
             trace_kind == GcTraceKind::VerifyFull,
-            1_u64 << (shape % u64::BITS),
+            1_u64 << (shape.index() % u64::BITS as usize),
         );
         let word = index / u64::BITS as usize;
         // SAFETY: the shape table is borrowed immutably until all workers join.

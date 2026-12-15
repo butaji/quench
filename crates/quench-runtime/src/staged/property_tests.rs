@@ -39,8 +39,8 @@ struct Host<'p> {
     answers: bool,
     log: Vec<&'static str>,
     /// The shape this frame claims it proved of every owner, and the shapes its guards recorded.
-    proven: Option<u32>,
-    proved: Vec<u32>,
+    proven: Option<ShapeId>,
+    proved: Vec<ShapeId>,
 }
 
 impl<'p> Host<'p> {
@@ -118,7 +118,7 @@ impl<'p> PropertyFrame<Concrete> for Host<'p> {
         &mut self,
         _stage: &mut Concrete,
         _owner: Owner,
-    ) -> Option<(u32, crate::staged::ShapeFact)> {
+    ) -> Option<(ShapeId, crate::staged::ShapeFact)> {
         self.proven
             .map(|shape| (shape, crate::staged::ShapeFact::entry_guard()))
     }
@@ -126,7 +126,7 @@ impl<'p> PropertyFrame<Concrete> for Host<'p> {
         &mut self,
         _stage: &mut Concrete,
         _owner: Owner,
-        (shape, _): (u32, crate::staged::Shaped<u64>),
+        (shape, _): (ShapeId, crate::staged::Shaped<u64>),
         _direct: bool,
     ) {
         self.proved.push(shape);
@@ -271,7 +271,7 @@ fn heap_of(count: u32) -> Heap {
 }
 
 /// An object holding `values` in slots `0..`, and its exact shape.
-fn object_of(heap: &mut Heap, values: &[Value]) -> (Value, u32) {
+fn object_of(heap: &mut Heap, values: &[Value]) -> (Value, ShapeId) {
     let object = heap.alloc_object(Object::new(Value::NULL));
     for (index, value) in values.iter().enumerate() {
         heap.property_add(object, *value, index as u32 + 1);
@@ -322,8 +322,8 @@ fn read_owned_by(
     heap: &Heap,
     plan: FieldPlan<'static>,
     object: Value,
-    proven: Option<u32>,
-) -> (Option<Value>, Vec<u32>) {
+    proven: Option<ShapeId>,
+) -> (Option<Value>, Vec<ShapeId>) {
     let plans = Plans {
         read: plan,
         store: NO_STORE,

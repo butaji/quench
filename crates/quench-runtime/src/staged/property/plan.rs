@@ -34,7 +34,7 @@ impl Owner {
 /// read from the record the shapes already matched.
 #[derive(Clone, Copy)]
 pub struct Arm<'a> {
-    pub shapes: &'a [u32],
+    pub shapes: &'a [ShapeId],
     pub ops: &'a [IcOp<'a>],
     /// The exact shape of the prototypes whose values `ops` fold as constants, which a code
     /// dependency holds (`PropertyFrame::hold_prototype`).

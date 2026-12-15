@@ -80,11 +80,12 @@ impl FieldStubs {
         if self.entries.is_empty() {
             self.entries = vec![FieldStub::EMPTY; FIELD_STUB_ENTRIES].into_boxed_slice();
         }
-        let slot = shape_key_index(entry.receiver, atom, FIELD_STUB_BITS) as u32;
+        let receiver = ShapeId::from_word(entry.receiver);
+        let slot = shape_key_index(receiver, atom, FIELD_STUB_BITS) as u32;
         self.evict(registry, slot);
-        let dependency = Dep::shape(entry.receiver);
+        let dependency = Dep::shape(receiver);
         let stamp = Stamp { dependency, generation: registry.generation(dependency) };
-        let residue = Resident { slot, shape: entry.receiver };
+        let residue = Resident { slot, shape: receiver };
         let Ok(resident) = lifecycle::publish(residue, &[stamp], registry) else {
             return;
         };

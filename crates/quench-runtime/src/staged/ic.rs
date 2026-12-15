@@ -35,7 +35,7 @@ pub use concrete::{
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum IcOp<'a> {
     /// The record's exact shape (`Object::exact_shape`) is this one, else the read misses.
-    GuardShape(u32),
+    GuardShape(ShapeId),
     /// The record's layout id is this one (`Object::hint_shape`, a lane record's own-field
     /// hint), else the read misses: one compare of the record's own word proves the exact
     /// shape, the storage form, the prototype link and the flags, and the `LoadSlot` after it
@@ -49,7 +49,7 @@ pub enum IcOp<'a> {
     /// run (no extras, not inline, not narrow), so the `LoadSlot` after it reads the run with no form test. A
     /// site whose observed form is that run (`Form::Arena`) guards this way: a record in another form missed
     /// the run's form tests anyway (`object::plain_slots`), so only the tests go.
-    GuardShapeFormed(u32),
+    GuardShapeFormed(ShapeId),
     /// The record's layout id is the one an ahead image's loader resolves for field guard key
     /// `key` (`ImageWord::Layout`): a construction's exact shape, a plain arena run and its
     /// prototype link, proved by one compare, so the `LoadSlot` after it reads the run untested.

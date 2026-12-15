@@ -84,7 +84,7 @@ pub trait PropertyFrame<S: Stage>: Frame<S> {
 
     /// The exact shape `owner`'s object is proved to have, which makes a guard of it redundant.
     #[inline]
-    fn proven_shape(&mut self, _stage: &mut S, _owner: Owner) -> Option<(u32, ShapeFact)> {
+    fn proven_shape(&mut self, _stage: &mut S, _owner: Owner) -> Option<(ShapeId, ShapeFact)> {
         None
     }
 
@@ -95,7 +95,7 @@ pub trait PropertyFrame<S: Stage>: Frame<S> {
         &mut self,
         _stage: &mut S,
         _owner: Owner,
-        _proof: (u32, Shaped<S::Word>),
+        _proof: (ShapeId, Shaped<S::Word>),
         _direct: bool,
     ) {
     }
@@ -111,7 +111,7 @@ pub trait PropertyFrame<S: Stage>: Frame<S> {
     fn keep_layout(
         &mut self,
         _owner: Owner,
-        _proof: (u32, ShapeFact),
+        _proof: (ShapeId, ShapeFact),
         _layout: Layout<S::Word, S::Cond>,
     ) {
     }

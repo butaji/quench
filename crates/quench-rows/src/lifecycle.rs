@@ -13,7 +13,7 @@ use std::borrow::Cow;
 
 use crate::abstraction::Abstraction;
 use crate::admission::Admitted;
-use crate::binding::{Dep, Evidence, Generation, Stamp};
+use crate::binding::{Dep, Evidence, Generation, ShapeId, Stamp};
 use crate::projection::Projection;
 use crate::combinator::Combinator;
 use crate::region::{Program, Region};
@@ -251,7 +251,7 @@ mod tests {
     fn publication_keeps_single_evidence_inline_and_group_order_intact() {
         let mut registry = Dependencies::new();
         let first = Stamp { dependency: DEP, generation: Generation::INITIAL };
-        let second = Stamp { dependency: Dep::shape(1), generation: Generation::INITIAL };
+        let second = Stamp { dependency: Dep::shape(ShapeId::from_word(1)), generation: Generation::INITIAL };
         let one = publish((), &[first], &mut registry).expect("one stamp");
         assert!(matches!(one.evidence, Evidence::One(stamp) if stamp == first));
         for stamps in [&[][..], &[first, second, first]] {

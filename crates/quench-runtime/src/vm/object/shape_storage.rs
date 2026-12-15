@@ -1,17 +1,19 @@
 //! Shape growth, dictionary marks, property attributes, descriptors and index-free chain proofs.
 
-use quench_rows::ShapeId;
+use quench_rows::{ShapeId, SlotIndex};
 
 use super::*;
 
 impl Vm {
     pub(in crate::vm) fn append_shape(
         &mut self,
-        parent: u32,
+        parent: ShapeId,
         transition: ShapeTransition,
         storage_len: usize,
-    ) -> u32 {
-        let next = u32::try_from(self.shapes.len()).expect("object shape table exhausted");
+    ) -> ShapeId {
+        let next = ShapeId::from_word(
+            u32::try_from(self.shapes.len()).expect("object shape table exhausted"),
+        );
         let child = self.grown_shape(parent, transition, storage_len);
         self.shapes.push(child);
         let parent_length = self.shapes[parent.index()].storage_len();
@@ -25,7 +27,7 @@ impl Vm {
     /// the transition.
     fn grown_shape(
         &mut self,
-        parent: u32,
+        parent: ShapeId,
         transition: ShapeTransition,
         storage_len: usize,
     ) -> Shape {
@@ -71,7 +73,7 @@ impl Vm {
             if entry.facts.children() != 1 || entry.is_dictionary() {
                 break;
             }
-            let child_id = entry.last_child.get();
+            let child_id = ShapeId::from_word(entry.last_child.get());
             let Some(child) = self.shapes.get(child_id.index()) else {
                 break;
             };
@@ -89,13 +91,13 @@ impl Vm {
 
     /// Whether `to` is `from` extended by one appended property slot: the shape an add of
     /// one new data property makes, which `Heap::property_add` can apply directly.
-    pub(in crate::vm) fn shape_appends_one_slot(&self, from: u32, to: u32) -> bool {
+    pub(in crate::vm) fn shape_appends_one_slot(&self, from: ShapeId, to: ShapeId) -> bool {
         let (Some(from_shape), Some(to_shape)) =
             (self.shapes.get(from.index()), self.shapes.get(to.index()))
         else {
             return false;
         };
-        to_shape.parent == from
+        to_shape.parent() == Some(from)
             && to_shape.storage_len == from_shape.storage_len + 1
             && !self.shape_is_dictionary(from)
             && !self.shape_is_dictionary(to)
@@ -160,7 +162,7 @@ impl Vm {
     /// both resolve from its shape. A caller that reads both resolves it once and passes it to
     /// `property_attributes_at` and `own_property_at`.
     #[inline(always)]
-    pub(in crate::vm) fn own_shape_slot(&self, object: Value, atom: Atom) -> Option<usize> {
+    pub(in crate::vm) fn own_shape_slot(&self, object: Value, atom: Atom) -> Option<SlotIndex> {
         self.object_data(object)
             .and_then(|data| self.shape_slot(data.shape(), atom))
     }
@@ -171,7 +173,7 @@ impl Vm {
         &self,
         object: Value,
         key: PropertyKey,
-        slot: Option<usize>,
+        slot: Option<SlotIndex>,
     ) -> Option<PropertyAttributes> {
         if let Some(slot) = slot
             && let Some(attributes) = self

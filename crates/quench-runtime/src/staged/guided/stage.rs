@@ -230,10 +230,10 @@ impl<S: Stage> Stage for Guided<S> {
     fn number_truthy(&mut self, bits: Self::Word) -> Self::Cond {
         paired!(self, number_truthy, bits)
     }
-    fn shape_in(&mut self, shape: Self::Word, shapes: &[u32]) -> Self::Cond {
+    fn shape_in(&mut self, shape: Self::Word, shapes: &[ShapeId]) -> Self::Cond {
         paired!(self, shape_in, (shape.0, shapes), (shape.1, shapes))
     }
-    fn shape_in_site(&mut self, shape: Self::Word, shapes: &[u32]) -> Self::Cond {
+    fn shape_in_site(&mut self, shape: Self::Word, shapes: &[ShapeId]) -> Self::Cond {
         paired!(self, shape_in_site, (shape.0, shapes), (shape.1, shapes))
     }
 

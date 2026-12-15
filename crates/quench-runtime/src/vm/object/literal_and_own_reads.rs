@@ -1,5 +1,6 @@
 //! Array and literal construction, prototype-free property reads and length reads.
 
+use quench_rows::ShapeId;
 use super::*;
 
 impl Vm {
@@ -233,7 +234,7 @@ impl Vm {
     }
     /// The shape an empty object reaches by adding `atoms` as data properties in order: the
     /// transitions an object literal with those keys walks.
-    pub(in crate::vm) fn literal_shape(&mut self, atoms: &[Atom]) -> u32 {
+    pub(in crate::vm) fn literal_shape(&mut self, atoms: &[Atom]) -> ShapeId {
         atoms.iter().fold(EMPTY_SHAPE, |shape, atom| {
             self.transition_shape(shape, *atom)
         })

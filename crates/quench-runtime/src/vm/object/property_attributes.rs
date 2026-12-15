@@ -62,7 +62,7 @@ impl Vm {
         slot: usize,
         current: PropertyAttributes,
         attributes: PropertyAttributes,
-    ) -> u32 {
+    ) -> ShapeId {
         let recorded = ShapeAttributes::record(attributes, &mut self.shape.accessors);
         let next = self.append_cached_shape_transition(
             shape,
