@@ -9,6 +9,12 @@ use super::{ArenaStage, NumericFrame, NumericStage, Operation, Step};
 
 kind_group!(CaptureKinds_ = LoadCapture_, StoreCapture_);
 
+/// Whether the decoded `operation` reads or writes a capture (`LoadCapture`, `StoreCapture`).
+#[inline(always)]
+pub fn is_capture_access_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
+    operation.is_some_and(|op| matches!(op, Operation::LoadCapture { .. } | Operation::StoreCapture { .. }))
+}
+
 /// A capture read or write. Only an admitted operation can access the frame.
 #[inline(always)]
 pub(super) fn step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
