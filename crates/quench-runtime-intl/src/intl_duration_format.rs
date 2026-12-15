@@ -1,5 +1,5 @@
 use crate::intl_list_format::{ListStyle, ListType};
-use crate::intl_number::{UnitDisplay, hidden_option};
+use crate::intl_number::{UnitDisplay, hidden_option, intl_slot_string};
 use crate::intl_prelude::*;
 use crate::temporal::DURATION_FIELDS;
 use quench_runtime::units::DECIMAL_RADIX;
@@ -216,7 +216,7 @@ impl Vm {
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        self.duration_format_locale(p, this)?;
+        intl_slot_string(self, p, this, DURATION_FORMAT_LOCALE_SLOT, "DurationFormat")?;
         self.duration_format_format(p, this, args)
     }
 
@@ -226,7 +226,7 @@ impl Vm {
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        self.duration_format_locale(p, this)?;
+        intl_slot_string(self, p, this, DURATION_FORMAT_LOCALE_SLOT, "DurationFormat")?;
         self.duration_format_to_parts(p, this, args)
     }
 
@@ -235,7 +235,7 @@ impl Vm {
         p: &ResidualProgram,
         this: Value,
     ) -> Result<Value, JsError> {
-        self.duration_format_locale(p, this)?;
+        intl_slot_string(self, p, this, DURATION_FORMAT_LOCALE_SLOT, "DurationFormat")?;
         self.duration_format_resolved_options(p, this)
     }
 
@@ -252,7 +252,7 @@ impl Vm {
             Value::NULL,
             self.realm.globals,
         );
-        if self.duration_format_locale(p, this).is_err() {
+        if intl_slot_string(self, p, this, DURATION_FORMAT_LOCALE_SLOT, "DurationFormat").is_err() {
             return Ok(function);
         }
         let bound = self.bind_function(p, function, &[this])?;
@@ -281,23 +281,9 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         let parts = self.duration_format_parts(p, this, args.first().copied())?;
-        let mut values = Vec::with_capacity(parts.len());
-        for part in parts {
-            let object = self.object();
-            let kind_atom = self.intern_atom("type");
-            let kind = self.allocate_string(part.kind.into());
-            self.set_property(object, kind_atom, kind)?;
-            let value_atom = self.atom.runtime.value;
-            let value = self.allocate_string(part.value.into());
-            self.set_property(object, value_atom, value)?;
-            if let Some(unit) = part.unit {
-                let unit_atom = self.intern_atom("unit");
-                let unit = self.allocate_string(unit.into());
-                self.set_property(object, unit_atom, unit)?;
-            }
-            values.push(object);
-        }
-        Ok(self.allocate_array_of(self.proto.array, &values))
+        self.format_parts_array(parts.into_iter().map(|part| {
+            (part.kind, part.value, part.unit.map(|unit| ("unit", unit.to_string())))
+        }))
     }
 
     fn duration_format_parts(
@@ -318,7 +304,8 @@ impl Vm {
         p: &ResidualProgram,
         formatter: Value,
     ) -> Result<DurationFormatOptions, JsError> {
-        let locale = self.duration_format_locale(p, formatter)?;
+        let locale =
+            intl_slot_string(self, p, formatter, DURATION_FORMAT_LOCALE_SLOT, "DurationFormat")?;
         let numbering_system = self
             .hidden_string(formatter, DURATION_FORMAT_NUMBERING_SLOT)
             .unwrap_or_else(|| "latn".into());
@@ -377,15 +364,6 @@ impl Vm {
             self.set_property(result, atom, Value::number(digits as f64))?;
         }
         Ok(result)
-    }
-
-    fn duration_format_locale(
-        &mut self,
-        p: &ResidualProgram,
-        formatter: Value,
-    ) -> Result<String, JsError> {
-        self.hidden_string(formatter, DURATION_FORMAT_LOCALE_SLOT)
-            .ok_or_else(|| self.type_error(p, "not a DurationFormat object".into()))
     }
 }
 

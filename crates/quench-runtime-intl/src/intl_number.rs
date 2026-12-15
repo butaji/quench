@@ -14,14 +14,17 @@ mod store;
 pub(crate) use affixes::*;
 pub(crate) use digits::*;
 pub(crate) use format::IntlNumberFormatVm;
-pub(crate) use options::{IntlNumberOptionsVm, ROUNDING_INCREMENTS};
+pub(crate) use options::{
+    ISO_CURRENCY_CODE_LENGTH, IntlNumberOptionsVm, MAXIMUM_ROUNDING_INCREMENT, ROUNDING_INCREMENTS,
+};
 pub(crate) use parts::IntlNumberPartsVm;
 pub(crate) use range::IntlNumberRangeVm;
 pub(crate) use resolved::IntlNumberResolvedVm;
 use store::IntlNumberStoreVm;
 
 const DEFAULT_NUMBER_FORMAT_LOCALE: &str = "en-US";
-const NUMBER_FORMAT_MAX_FRACTION_DIGITS: f64 = 100.0;
+/// The largest `maximumFractionDigits` and `minimumFractionDigits` the spec allows.
+pub(crate) const MAXIMUM_FRACTION_DIGITS: usize = 100;
 const NUMBER_FORMAT_MAX_SIGNIFICANT_DIGITS: f64 = 21.0;
 const NUMBER_FORMAT_LARGE_DECIMAL_THRESHOLD: f64 = 1e21;
 const NUMBER_FORMAT_LOCALE_SLOT: &str = "\0quench:intl-number-format-locale";
@@ -155,6 +158,32 @@ struct NumberFormatOptions {
 /// The option variant a formatter's hidden slot stores, if the slot holds one of its spellings.
 pub(crate) fn hidden_option<T: OptionEnum>(vm: &Vm, object: Value, key: &str) -> Option<T> {
     T::from_spelling(&vm.hidden_string(object, key)?)
+}
+
+/// The string a hidden slot of an Intl object holds, or a TypeError saying the object is not a
+/// `what` when the slot is missing.
+pub(crate) fn intl_slot_string(
+    vm: &mut Vm,
+    p: &ResidualProgram,
+    object: Value,
+    key: &str,
+    what: &str,
+) -> Result<String, JsError> {
+    vm.hidden_string(object, key)
+        .ok_or_else(|| vm.type_error(p, format!("not a {what} object")))
+}
+
+/// The option variant a hidden slot of an Intl object stores, or a TypeError saying the object is
+/// not a `what` when the slot holds no spelling of it.
+pub(crate) fn intl_slot_option<T: OptionEnum>(
+    vm: &mut Vm,
+    p: &ResidualProgram,
+    object: Value,
+    key: &str,
+    what: &str,
+) -> Result<T, JsError> {
+    hidden_option(vm, object, key)
+        .ok_or_else(|| vm.type_error(p, format!("not a {what} object")))
 }
 
 #[quench_macros::ext(IntlNumberVm)]

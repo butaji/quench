@@ -106,7 +106,9 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         let (parts, unit) = self.relative_time_format_parts(p, this, args)?;
-        self.relative_parts_array(p, parts, unit)
+        self.format_parts_array(parts.into_iter().map(|part| {
+            (part.kind, part.value, part.unit.then(|| ("unit", unit.to_string())))
+        }))
     }
 
     fn relative_time_format_parts(
@@ -154,30 +156,6 @@ impl Vm {
             numeric,
             numbering_system,
         })
-    }
-
-    fn relative_parts_array(
-        &mut self,
-        p: &ResidualProgram,
-        parts: Vec<RelativeTimePart>,
-        unit: &str,
-    ) -> Result<Value, JsError> {
-        let values = parts
-            .into_iter()
-            .map(|part| {
-                let object = self.object();
-                let part_type = self.allocate_string(part.kind.into());
-                self.set_named(p, object, "type", part_type)?;
-                let part_value = self.allocate_string(part.value.into());
-                self.set_named(p, object, "value", part_value)?;
-                if part.unit {
-                    let part_unit = self.allocate_string(unit.into());
-                    self.set_named(p, object, "unit", part_unit)?;
-                }
-                Ok(object)
-            })
-            .collect::<Result<Vec<_>, JsError>>()?;
-        Ok(self.allocate_array_of(self.proto.array, &values))
     }
 
     pub(super) fn intl_relative_time_format_construct(

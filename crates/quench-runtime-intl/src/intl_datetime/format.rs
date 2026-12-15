@@ -193,30 +193,15 @@ impl Vm {
     }
 
     fn date_time_parts_array(&mut self, parts: Vec<(String, String)>) -> Result<Value, JsError> {
-        let parts = parts
-            .into_iter()
-            .map(|(kind, value)| (kind, value, None))
-            .collect();
-        self.date_time_parts_array_with_sources(parts)
+        self.format_parts_array(parts.into_iter().map(|(kind, value)| (kind, value, None)))
     }
 
     fn date_time_parts_array_with_sources(
         &mut self,
         parts: Vec<(String, String, Option<String>)>,
     ) -> Result<Value, JsError> {
-        let mut entries = Vec::with_capacity(parts.len());
-        for (kind, value, source) in parts {
-            let entry = self.allocate_object(Self::empty_object(self.proto.object));
-            let kind = self.allocate_string(kind.into());
-            let value = self.allocate_string(value.into());
-            self.set_hidden_value(entry, "type", kind)?;
-            self.set_hidden_value(entry, "value", value)?;
-            if let Some(source) = source {
-                let source = self.allocate_string(source.into());
-                self.set_hidden_value(entry, "source", source)?;
-            }
-            entries.push(entry);
-        }
-        Ok(self.allocate_array_of(self.proto.array, &entries))
+        self.format_parts_array(parts.into_iter().map(|(kind, value, source)| {
+            (kind, value, source.map(|source| ("source", source)))
+        }))
     }
 }

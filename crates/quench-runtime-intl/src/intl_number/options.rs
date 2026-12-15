@@ -10,13 +10,13 @@ use rules::IntlNumberOptionsRulesVm;
 /// for integers; both read the same bound from the spec.
 const NUMBER_FORMAT_MAX_INTEGER_DIGITS: f64 = 21.0;
 /// The largest `roundingIncrement`.
-const ROUNDING_INCREMENT_MAXIMUM: f64 = 5000.0;
+pub(crate) const MAXIMUM_ROUNDING_INCREMENT: usize = 5000;
 /// The `roundingIncrement` values the spec allows.
 pub(crate) const ROUNDING_INCREMENTS: &[usize] = &[
     1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 2500, 5000,
 ];
 /// The length of an ISO 4217 currency code.
-const ISO_CURRENCY_CODE_LENGTH: usize = 3;
+pub(crate) const ISO_CURRENCY_CODE_LENGTH: usize = 3;
 /// The maximum fraction digits of a currency whose notation is not `standard`.
 const NON_STANDARD_CURRENCY_MAX_FRACTION: usize = 3;
 /// Parses `value` as the option variant `key` names and stores it in `slot`.
@@ -278,7 +278,7 @@ impl Vm {
                 p,
                 value,
                 0.0,
-                NUMBER_FORMAT_MAX_FRACTION_DIGITS,
+                MAXIMUM_FRACTION_DIGITS as f64,
                 "minimumFractionDigits",
             )? as usize;
         } else {
@@ -286,7 +286,7 @@ impl Vm {
                 p,
                 value,
                 0.0,
-                NUMBER_FORMAT_MAX_FRACTION_DIGITS,
+                MAXIMUM_FRACTION_DIGITS as f64,
                 "maximumFractionDigits",
             )? as usize);
         }
@@ -329,7 +329,7 @@ impl Vm {
             p,
             value,
             1.0,
-            ROUNDING_INCREMENT_MAXIMUM,
+            MAXIMUM_ROUNDING_INCREMENT as f64,
             "roundingIncrement",
         )? as usize;
         if !ROUNDING_INCREMENTS.contains(&draft.options.rounding_increment) {

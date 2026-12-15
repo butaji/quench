@@ -1,3 +1,5 @@
+use crate::intl_number::{intl_slot_option, intl_slot_string};
+use crate::intl_number::ISO_CURRENCY_CODE_LENGTH;
 use crate::intl_prelude::*;
 use crate::option_read::get_option;
 use quench_intl::LocaleMatcher;
@@ -41,11 +43,10 @@ option_enum! {
     }
 }
 
-pub(crate) use quench_intl::{REGION_DIGIT_LENGTH, SHORT_LANGUAGE_LENGTHS};
+pub(crate) use quench_intl::{REGION_DIGIT_LENGTH, SHORT_LANGUAGE_LENGTHS, is_region_shape};
 
 pub(crate) const ALPHA2_LENGTH: usize = 2;
 pub(crate) const SCRIPT_CODE_LENGTH: usize = 4;
-const CURRENCY_CODE_LENGTH: usize = 3;
 pub(crate) const VARIANT_DIGIT_LENGTH: usize = 4;
 pub(crate) const LONG_SUBTAG_LENGTHS: RangeInclusive<usize> = 5..=8;
 const SUBTAG_LENGTHS: RangeInclusive<usize> = 2..=8;
@@ -192,7 +193,7 @@ impl Vm {
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        let locale = self.display_names_slot(p, this, DISPLAY_NAMES_LOCALE_SLOT)?;
+        let locale = intl_slot_string(self, p, this, DISPLAY_NAMES_LOCALE_SLOT, "DisplayNames")?;
         self.display_name_of(p, this, args, &locale)
     }
 
@@ -201,7 +202,7 @@ impl Vm {
         p: &ResidualProgram,
         this: Value,
     ) -> Result<Value, JsError> {
-        self.display_names_slot(p, this, DISPLAY_NAMES_LOCALE_SLOT)?;
+        intl_slot_string(self, p, this, DISPLAY_NAMES_LOCALE_SLOT, "DisplayNames")?;
         self.display_names_resolved_options(p, this)
     }
 
@@ -213,16 +214,22 @@ impl Vm {
         locale: &str,
     ) -> Result<Value, JsError> {
         let code = self.to_string(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
-        let kind =
-            display_names_option::<DisplayNamesType>(self, p, this, DISPLAY_NAMES_TYPE_SLOT)?;
+        let kind = intl_slot_option::<DisplayNamesType>(
+            self,
+            p,
+            this,
+            DISPLAY_NAMES_TYPE_SLOT,
+            "DisplayNames",
+        )?;
         if !valid_display_name_code(&code, kind) {
             return Err(self.range_error(p, "invalid code".into()));
         }
-        let fallback = display_names_option::<DisplayNamesFallback>(
+        let fallback = intl_slot_option::<DisplayNamesFallback>(
             self,
             p,
             this,
             DISPLAY_NAMES_FALLBACK_SLOT,
+            "DisplayNames",
         )?;
         Ok(display_name_value(&code, kind, locale, fallback)
             .map_or(Value::UNDEFINED, |name| self.allocate_string(name.into())))
@@ -233,22 +240,34 @@ impl Vm {
         p: &ResidualProgram,
         this: Value,
     ) -> Result<Value, JsError> {
-        let locale = self.display_names_slot(p, this, DISPLAY_NAMES_LOCALE_SLOT)?;
-        let style =
-            display_names_option::<DisplayNamesStyle>(self, p, this, DISPLAY_NAMES_STYLE_SLOT)?;
-        let display_type =
-            display_names_option::<DisplayNamesType>(self, p, this, DISPLAY_NAMES_TYPE_SLOT)?;
-        let fallback = display_names_option::<DisplayNamesFallback>(
+        let locale = intl_slot_string(self, p, this, DISPLAY_NAMES_LOCALE_SLOT, "DisplayNames")?;
+        let style = intl_slot_option::<DisplayNamesStyle>(
+            self,
+            p,
+            this,
+            DISPLAY_NAMES_STYLE_SLOT,
+            "DisplayNames",
+        )?;
+        let display_type = intl_slot_option::<DisplayNamesType>(
+            self,
+            p,
+            this,
+            DISPLAY_NAMES_TYPE_SLOT,
+            "DisplayNames",
+        )?;
+        let fallback = intl_slot_option::<DisplayNamesFallback>(
             self,
             p,
             this,
             DISPLAY_NAMES_FALLBACK_SLOT,
+            "DisplayNames",
         )?;
-        let language_display = display_names_option::<LanguageDisplay>(
+        let language_display = intl_slot_option::<LanguageDisplay>(
             self,
             p,
             this,
             DISPLAY_NAMES_LANGUAGE_DISPLAY_SLOT,
+            "DisplayNames",
         )?;
         let result = self.object();
         for (key, value) in [
@@ -264,43 +283,17 @@ impl Vm {
         }
         Ok(result)
     }
-
-    fn display_names_slot(
-        &mut self,
-        p: &ResidualProgram,
-        object: Value,
-        slot: &str,
-    ) -> Result<String, JsError> {
-        self.hidden_string(object, slot)
-            .ok_or_else(|| self.type_error(p, "not a DisplayNames object".into()))
-    }
-}
-
-/// The option variant a DisplayNames slot stores, or a TypeError when the object has no such slot.
-fn display_names_option<T: OptionEnum>(
-    vm: &mut Vm,
-    p: &ResidualProgram,
-    object: Value,
-    slot: &str,
-) -> Result<T, JsError> {
-    crate::intl_number::hidden_option(vm, object, slot)
-        .ok_or_else(|| vm.type_error(p, "not a DisplayNames object".into()))
 }
 
 fn valid_display_name_code(code: &str, kind: DisplayNamesType) -> bool {
     match kind {
         DisplayNamesType::Language => valid_language_code(code),
-        DisplayNamesType::Region => valid_region_code(code),
+        DisplayNamesType::Region => is_region_shape(code),
         DisplayNamesType::Script => valid_alpha_code(code, SCRIPT_CODE_LENGTH),
-        DisplayNamesType::Currency => valid_alpha_code(code, CURRENCY_CODE_LENGTH),
+        DisplayNamesType::Currency => valid_alpha_code(code, ISO_CURRENCY_CODE_LENGTH),
         DisplayNamesType::Calendar => valid_calendar_code(code),
         DisplayNamesType::DateTimeField => DATE_TIME_FIELDS.contains(&code),
     }
-}
-
-fn valid_region_code(code: &str) -> bool {
-    valid_alpha_code(code, ALPHA2_LENGTH)
-        || (code.len() == REGION_DIGIT_LENGTH && code.bytes().all(|byte| byte.is_ascii_digit()))
 }
 
 fn valid_calendar_code(code: &str) -> bool {
@@ -351,7 +344,7 @@ fn valid_language_code(code: &str) -> bool {
     true
 }
 
-fn valid_language_subtag(language: &str) -> bool {
+pub(crate) fn valid_language_subtag(language: &str) -> bool {
     (SHORT_LANGUAGE_LENGTHS.contains(&language.len())
         || LONG_SUBTAG_LENGTHS.contains(&language.len()))
         && language.bytes().all(|byte| byte.is_ascii_alphabetic())
@@ -368,7 +361,7 @@ enum LanguageSubtag {
 fn language_subtag_kind(part: &str) -> LanguageSubtag {
     if valid_alpha_code(part, SCRIPT_CODE_LENGTH) {
         LanguageSubtag::Script
-    } else if valid_region_code(part) {
+    } else if is_region_shape(part) {
         LanguageSubtag::Region
     } else if is_variant_subtag(part) {
         LanguageSubtag::Variant
