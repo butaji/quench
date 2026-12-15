@@ -30,6 +30,7 @@ pub(super) use class::{
     Accessor, AccessorName, Attr, Attrs, DataValue, FunctionName, Key, Member, Method, MethodData,
     Shallow, WellKnown, custom_inspect, install_members, install_tag_and_inspect,
 };
+pub(super) use class::{AttrUpdate, DescriptorSlots};
 pub(super) use dispatch::{dispatch, queue_uncaught};
 pub(crate) use dispatch::{
     dispatch_event, hybrid_dispatch, queue_listener_error, rethrow_listener_error,

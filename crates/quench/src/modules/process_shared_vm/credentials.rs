@@ -171,7 +171,7 @@ fn parse_credential_id(
             return Err(throw_with_code(
                 context,
                 error,
-                crate::modules::codes::OUT_OF_RANGE,
+                crate::modules::codes::OUT_OF_RANGE.as_str(),
             ));
         }
         Ok(number as u32)

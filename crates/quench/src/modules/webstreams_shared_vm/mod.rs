@@ -43,7 +43,7 @@ use crate::{
     modules::host_members::{self, Members},
     modules::js::node_state,
 };
-use quench_runtime::{DescriptorFields, PromiseSnapshot, RootId, RootedError};
+use quench_runtime::{PromiseSnapshot, RootId, RootedError};
 
 /// The `builtin_cache` key of the realm's streams intrinsics.
 const INTRINSICS: &str = "\0webstreams:intrinsics";

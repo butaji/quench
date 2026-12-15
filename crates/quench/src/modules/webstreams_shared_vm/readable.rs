@@ -8,7 +8,7 @@ use super::{
     done_result, fail, flag, get, high_water_mark, install_symbol_getter, instance, intrinsic,
     is_nullish, is_undefined, key, list, literal, mark_handled, method_function, num, optional,
     pipe, put, put_flag, put_num, read_result, record, rejected, rejected_with, released_error,
-    require_new, resolved, resolved_undefined, run_algorithm, set_length, settle, settle_undefined,
+    resolved, resolved_undefined, run_algorithm, set_length, settle, settle_undefined,
     size_algorithm, slots, state_of, this_state, throw, upon,
 };
 use crate::modules::host_members::{function, members};

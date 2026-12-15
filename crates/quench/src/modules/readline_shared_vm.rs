@@ -182,7 +182,7 @@ fn thrown(c: &mut Context<'_>, built: Outcome) -> RootedError {
     }
 }
 
-use super::util_shared_vm::validate_function;
+use super::util_shared_vm::invalid_type;
 
 fn invalid_value(c: &mut Context<'_>, value: RootId, name: &str) -> RootedError {
     super::util_shared_vm::invalid_value(c, value, name, "is invalid")

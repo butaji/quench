@@ -16,6 +16,12 @@ pub(crate) fn member(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome
     Ok(c.undefined())
 }
 
+/// Rejects the promise captured second, with `reason`.
+fn fail_captured(c: &mut Context<'_>, reason: RootId) -> Done {
+    let [_, promise] = captured(c)?;
+    fail(c, promise, reason)
+}
+
 fn step_member(c: &mut Context<'_>, member: StepMember, value: RootId) -> Done {
     match member {
         StepMember::StepReady => {

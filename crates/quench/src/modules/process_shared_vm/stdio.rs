@@ -274,7 +274,7 @@ fn invalid_stream_chunk(context: &mut NativeContext<'_>) -> Result<RootId, Roote
     Err(throw_with_code(
         context,
         error,
-        crate::modules::codes::INVALID_ARG_TYPE,
+        crate::modules::codes::INVALID_ARG_TYPE.as_str(),
     ))
 }
 
