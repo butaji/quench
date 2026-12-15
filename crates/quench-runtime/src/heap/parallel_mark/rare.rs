@@ -4,6 +4,8 @@
 use super::visit::{Visit, object_roots_sink};
 use super::*;
 use crate::heap::trace_walk::{self, TraceSpace};
+use crate::heap::ScopeView;
+use crate::heap::environment_scopes::scope_view_in;
 
 impl<'heap> ParallelMarkView<'heap> {
     /// `mark_value` for the kinds it does not visit inline (iterators, collections, promises,
@@ -22,14 +24,11 @@ impl<'heap> ParallelMarkView<'heap> {
             | HeapReference::SymbolRecord(_)
             | HeapReference::CollectionRecord(_)
             | HeapReference::PromiseRecord(_)
-            | HeapReference::AwaitRecord(_) => {
+            | HeapReference::AwaitRecord(_)
+            | HeapReference::EnvironmentRecord(_)
+            | HeapReference::WasmGcRecord(_) => {
                 let mut space = *self;
                 trace_walk::trace_kind(&mut space, value, reference, visit);
-            }
-            HeapReference::EnvironmentRecord(id) => self.mark_rare_environment(value, id, visit),
-            // A Wasm GC object's payload holds the references it keeps: marking it pushes them.
-            HeapReference::WasmGcRecord(id) => {
-                self.mark_rare_wasm_gc(value, id, visit.work, visit.batch)
             }
             HeapReference::LegacySlot(index) => self.mark_rare_legacy_cell(value, index, visit),
             HeapReference::ObjectRecord(_)
@@ -39,47 +38,6 @@ impl<'heap> ParallelMarkView<'heap> {
                 unreachable!("mark_value visits objects, arrays, functions and strings inline")
             }
         }
-    }
-
-    /// `mark_rare_value` of an environment: marked with its children, or set aside for the
-    /// collector's serial visit when its readers read what their closures read.
-    fn mark_rare_environment(&self, value: Value, id: RecordId, visit: &mut Visit<'_>) {
-        if !self.environments.occupied(id) {
-            return;
-        }
-        // SAFETY: occupied, and no record is written or freed while the view lives.
-        let environment = unsafe { self.environments.get(id) };
-        // Environments read by what their readers read are traced serially after the round.
-        if self.reads_closures || self.projection_function == Some(environment.function) {
-            visit.batch.environments.push(value);
-            return;
-        }
-        if !self.environments.mark_if_new(id) {
-            return;
-        }
-        let scope = crate::heap::environment_scopes::scope_view_in(self.environment_scopes, environment.scope);
-        Heap::environment_children(environment, scope, &self.environments_runs, visit.work, visit.last_proto);
-    }
-
-    /// `mark_rare_value` of a Wasm GC object: marked with the references its payload keeps.
-    fn mark_rare_wasm_gc(
-        &self,
-        value: Value,
-        id: RecordId,
-        work: &mut Vec<Value>,
-        batch: &mut ParallelMarkBatch,
-    ) {
-        if !self.wasm_gcs.occupied(id) {
-            return;
-        }
-        // SAFETY: occupied, and no record is written or freed while the view lives.
-        let record = unsafe { self.wasm_gcs.get(id) };
-        if !self.wasm_gcs.mark_if_new(id) {
-            return;
-        }
-        record.trace_children(work);
-        // A weak map's value may wait on the object as its key.
-        self.note_marked_key(value, batch);
     }
 
     /// `mark_rare_value` of a legacy cell: marked with its children, or set aside as a weak map's
@@ -115,6 +73,7 @@ impl<'heap> ParallelMarkView<'heap> {
 impl<'heap> TraceSpace for ParallelMarkView<'heap> {
     type Extras = ExtrasReader<'heap>;
     type Elements = ElementReader;
+    type Runs = EnvironmentReader;
 
     fn mark_symbol(&mut self, id: RecordId) -> bool {
         self.symbols.mark_if_new(id)
@@ -192,5 +151,34 @@ impl<'heap> TraceSpace for ParallelMarkView<'heap> {
     /// never asks which values are marked.
     fn mark_test(&self) -> impl Fn(Value) -> bool + '_ {
         |_| unreachable!("a parallel walk defers its weak entries to the collector")
+    }
+
+    fn mark_environment(&mut self, id: RecordId) -> bool {
+        self.environments.mark_if_new(id)
+    }
+
+    fn mark_wasm_gc(&mut self, id: RecordId) -> bool {
+        self.wasm_gcs.mark_if_new(id)
+    }
+
+    fn environment_record(&self, id: RecordId) -> Option<&EnvironmentRecord> {
+        if !self.environments.occupied(id) {
+            return None;
+        }
+        // SAFETY: occupied, and no record is written or freed while the view lives.
+        Some(unsafe { self.environments.get(id) })
+    }
+
+    fn scope_of(&self, environment: &EnvironmentRecord) -> ScopeView<'_> {
+        scope_view_in(self.environment_scopes, environment.scope)
+    }
+
+    fn environment_runs(&self) -> &EnvironmentReader {
+        &self.environments_runs
+    }
+
+    fn wasm_gc(&self, id: RecordId) -> &WasmGcRecord {
+        // SAFETY: the walk marked this record in this view before reading it.
+        unsafe { self.wasm_gcs.get(id) }
     }
 }

@@ -18,49 +18,6 @@ macro_rules! ephemeron_tail {
 }
 
 impl Heap {
-    /// Marks a direct environment, or counts it whole where its readers see it (`mark_rare_value`).
-    pub(super) fn mark_environment<R>(
-        &mut self,
-        value: Value,
-        record_id: RecordId,
-        ctx: &mut MarkCtx<'_, '_, R>,
-    ) where
-        R: FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
-    {
-        // A full collection traces environments by what their readers read.
-        // SAFETY: a direct environment Value names an initialized record while it is live.
-        let function = unsafe { self.environment_records.get_live(record_id) }.function;
-        if ctx.environments.whole(value, record_id, function) {
-            return;
-        }
-        if !self.environment_records.mark(record_id) {
-            return;
-        }
-        // SAFETY: as above.
-        let environment = unsafe { self.environment_records.get_live(record_id) };
-        let scope = self.scope_view(environment.scope);
-        Self::environment_children(environment, scope, &self.environment_runs, ctx.work, &mut ctx.last_proto);
-    }
-
-    /// Marks a Wasm GC object and traces the references its payload holds.
-    pub(super) fn mark_wasm_gc<R>(
-        &mut self,
-        value: Value,
-        record_id: RecordId,
-        ctx: &mut MarkCtx<'_, '_, R>,
-    ) where
-        R: FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
-    {
-        // The payload holds the references the object keeps: marking it pushes them.
-        if self.wasm_gc_records.mark(record_id) {
-            // SAFETY: just marked, so occupied.
-            unsafe { self.wasm_gc_records.get_live(record_id) }.trace_children(ctx.work);
-            // A Wasm GC object may key a weak map (a JS cache of its wrapper): the value that
-            // waits on it is told that it is marked.
-            self.notify_ephemerons_marked(value, None, ctx.ephemerons, ctx.work);
-        }
-    }
-
     /// Marks a legacy heap cell (`mark_rare_value`), the last kind a value can be.  // AUDIT(TOD-2541 #67) open work order (do it, then delete this comment; never delete it unfixed): Remove mark_legacy_cell: ordinary objects have one representation, record space, so this legacy cell arm is deleted.
     pub(super) fn mark_legacy_cell<R>(
         &mut self,

@@ -15,6 +15,10 @@ pub(super) struct Visit<'a> {
     pub(super) last_proto: &'a mut PushedProtos,
     /// The keys weak map values wait for (`ParallelMarkBatch::ephemeron_owners`).
     pub(super) ephemerons: &'a weak::EphemeronWork,
+    /// `ParallelMarkView::reads_closures` and `projection_function`: the environments a round
+    /// leaves to the collector (`ParallelMarkBatch::environments`).
+    pub(super) reads_closures: bool,
+    pub(super) projection_function: Option<u32>,
 }
 
 impl MarkVisitor for Visit<'_> {
@@ -32,6 +36,14 @@ impl MarkVisitor for Visit<'_> {
         if self.ephemerons.awaits_key(value) {
             self.batch.ephemeron_owners.push(value);
         }
+    }
+
+    fn environment(&mut self, value: Value, _record_id: RecordId, function: u32) -> bool {
+        if self.reads_closures || self.projection_function == Some(function) {
+            self.batch.environments.push(value);
+            return true;
+        }
+        false
     }
 }
 

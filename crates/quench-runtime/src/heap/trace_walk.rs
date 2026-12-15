@@ -15,6 +15,9 @@ pub(crate) trait MarkVisitor {
     /// Releases the weak map values that wait on `value`, a newly marked value (`cell` is its
     /// legacy cell, when it has one). `is_marked` answers whether a value is marked.
     fn weak_entry(&mut self, value: Value, cell: Option<&Cell>, is_marked: &dyn Fn(Value) -> bool);
+    /// Whether the environment `record_id` of `function` is left whole to the collector's
+    /// environment trace, which is then the visit (`EnvironmentTrace::whole`).
+    fn environment(&mut self, value: Value, record_id: RecordId, function: u32) -> bool;
 }
 
 /// The parts of a visitor a child walk writes to, borrowed apart from one another.
@@ -30,6 +33,7 @@ pub(crate) struct VisitParts<'a> {
 pub(crate) trait TraceSpace {
     type Extras: ExtrasRead;
     type Elements: ElementRead;
+    type Runs: EnvironmentRead;
     /// Marks a symbol, answering whether it was newly marked.
     fn mark_symbol(&mut self, id: RecordId) -> bool;
     /// Marks a vector, answering whether it was newly marked.
@@ -42,6 +46,17 @@ pub(crate) trait TraceSpace {
     fn mark_promise(&mut self, id: RecordId) -> bool;
     /// Marks an await state, answering whether it was newly marked.
     fn mark_await(&mut self, id: RecordId) -> bool;
+    /// Marks an environment, answering whether it was newly marked.
+    fn mark_environment(&mut self, id: RecordId) -> bool;
+    /// Marks a Wasm GC object, answering whether it was newly marked.
+    fn mark_wasm_gc(&mut self, id: RecordId) -> bool;
+    /// The record of an environment, when one is live.
+    fn environment_record(&self, id: RecordId) -> Option<&EnvironmentRecord>;
+    /// The scope view of a live environment.
+    fn scope_of(&self, environment: &EnvironmentRecord) -> ScopeView<'_>;
+    fn environment_runs(&self) -> &Self::Runs;
+    /// The record of a marked Wasm GC object.
+    fn wasm_gc(&self, id: RecordId) -> &WasmGcRecord;
     /// The record of a marked iterator.
     fn iterator(&self, id: RecordId) -> &IteratorRecord;
     /// The record of a marked collection.
@@ -83,6 +98,8 @@ pub(crate) fn trace_kind<S: TraceSpace, V: MarkVisitor>(
         HeapReference::CollectionRecord(id) => trace_collection(space, value, id, v),
         HeapReference::PromiseRecord(id) => trace_promise(space, value, id, v),
         HeapReference::AwaitRecord(id) => trace_await(space, id, v),
+        HeapReference::EnvironmentRecord(id) => trace_environment(space, value, id, v),
+        HeapReference::WasmGcRecord(id) => trace_wasm_gc(space, value, id, v),
         _ => unreachable!("trace_kind walks only the kinds it is dispatched"),
     }
 }
@@ -166,9 +183,66 @@ fn trace_await<S: TraceSpace, V: MarkVisitor>(space: &mut S, id: RecordId, v: &m
     v.with_parts(|parts| state.extend_roots(parts.work));
 }
 
+/// The walk of a direct environment: its children, unless the environment trace takes it
+/// whole (`MarkVisitor::environment`).
+fn trace_environment<S: TraceSpace, V: MarkVisitor>(space: &mut S, value: Value, id: RecordId, v: &mut V) {
+    let Some(function) = space.environment_record(id).map(|environment| environment.function) else {
+        return;
+    };
+    if v.environment(value, id, function) || !space.mark_environment(id) {
+        return;
+    }
+    let space: &S = space;
+    let Some(environment) = space.environment_record(id) else {
+        return;
+    };
+    let scope = space.scope_of(environment);
+    let runs = space.environment_runs();
+    v.with_parts(|parts| {
+        Heap::environment_children(environment, scope, runs, parts.work, parts.last_proto);
+    });
+}
+
+/// The walk of a Wasm GC object: the references its payload holds, then the weak entries.
+fn trace_wasm_gc<S: TraceSpace, V: MarkVisitor>(space: &mut S, value: Value, id: RecordId, v: &mut V) {
+    if !space.mark_wasm_gc(id) {
+        return;
+    }
+    let space: &S = space;
+    v.with_parts(|parts| space.wasm_gc(id).trace_children(parts.work));
+    notify_marked(space, v, value);
+}
+
 impl TraceSpace for Heap {
     type Extras = ExtrasArena;
     type Elements = ElementArena;
+    type Runs = EnvironmentRuns;
+
+    fn mark_environment(&mut self, id: RecordId) -> bool {
+        self.environment_records.mark(id)
+    }
+
+    fn mark_wasm_gc(&mut self, id: RecordId) -> bool {
+        self.wasm_gc_records.mark(id)
+    }
+
+    fn environment_record(&self, id: RecordId) -> Option<&EnvironmentRecord> {
+        // SAFETY: a direct environment Value names an initialized record while it is live.
+        Some(unsafe { self.environment_records.get_live(id) })
+    }
+
+    fn scope_of(&self, environment: &EnvironmentRecord) -> ScopeView<'_> {
+        self.scope_view(environment.scope)
+    }
+
+    fn environment_runs(&self) -> &EnvironmentRuns {
+        &self.environment_runs
+    }
+
+    fn wasm_gc(&self, id: RecordId) -> &WasmGcRecord {
+        // SAFETY: the caller marked this direct Wasm GC Value, which names an initialized record.
+        unsafe { self.wasm_gc_records.get_live(id) }
+    }
 
     fn mark_symbol(&mut self, id: RecordId) -> bool {
         self.symbol_records.mark(id)
@@ -249,6 +323,10 @@ impl TraceSpace for Heap {
 }
 
 impl<R: FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>)> MarkVisitor for MarkCtx<'_, '_, R> {
+    fn environment(&mut self, value: Value, record_id: RecordId, function: u32) -> bool {
+        self.environments.whole(value, record_id, function)
+    }
+
     fn with_parts<T>(&mut self, f: impl FnOnce(VisitParts<'_>) -> T) -> T {
         f(VisitParts {
             work: &mut *self.work,

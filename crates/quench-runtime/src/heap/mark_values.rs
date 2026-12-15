@@ -144,9 +144,9 @@ impl Heap {
             | HeapReference::SymbolRecord(_)
             | HeapReference::CollectionRecord(_)
             | HeapReference::PromiseRecord(_)
-            | HeapReference::AwaitRecord(_) => trace_walk::trace_kind(self, value, reference, ctx),
-            HeapReference::EnvironmentRecord(id) => self.mark_environment(value, id, ctx),
-            HeapReference::WasmGcRecord(id) => self.mark_wasm_gc(value, id, ctx),
+            | HeapReference::AwaitRecord(_)
+            | HeapReference::EnvironmentRecord(_)
+            | HeapReference::WasmGcRecord(_) => trace_walk::trace_kind(self, value, reference, ctx),
             HeapReference::LegacySlot(index) => self.mark_legacy_cell(value, index, ctx),
             HeapReference::ObjectRecord(_)
             | HeapReference::ArrayRecord(_)

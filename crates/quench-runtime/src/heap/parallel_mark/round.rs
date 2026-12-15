@@ -40,6 +40,8 @@ impl<'scope> ParallelRound<'scope> {
                 trace_kind: self.trace_kind,
                 last_proto: &mut last_proto,
                 ephemerons: self.view.ephemerons,
+                reads_closures: self.view.reads_closures,
+                projection_function: self.view.projection_function,
             };
             self.view.mark_value(value, &mut visit);
             self.split_off_work(scope, &mut work);
