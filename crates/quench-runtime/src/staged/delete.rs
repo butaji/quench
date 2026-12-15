@@ -9,7 +9,7 @@ use crate::staged::Strictness;
 
 /// `delete base[key]` into `destination`: the frame's deletion, else the VM's.
 #[inline(always)]
-pub(super) fn step<S: NumericStage, F: NumericFrame<S>, T: Strictness>(
+pub(super) fn step<S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>, T: Strictness>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,

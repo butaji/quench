@@ -71,68 +71,11 @@ impl<T: AbstractHalf> HostStepFrame<T> for AbstractFrame {
         }
     }
 
-    /// A class step: a field definition is the abstract VM's define; the rest are the host's.
-    fn class_protocol(
-        &mut self,
-        stage: &mut Abstract,
-        class: super::super::protocol_classes::ClassStep,
-        [first, second]: [Option<Register>; 2],
-    ) -> Option<(AbstractValue, Type)> {
-        match class {
-            super::super::protocol_classes::ClassStep::DefineField { atom, .. } => {
-                stage.define(self.operand(second), atom, self.operand(first));
-                answer(Slot::ANY)
-            }
-            super::super::protocol_classes::ClassStep::DefineComputedField { .. }
-            | super::super::protocol_classes::ClassStep::DefinePrivateField { .. }
-            | super::super::protocol_classes::ClassStep::MarkPrivateName { .. }
-            | super::super::protocol_classes::ClassStep::CheckPrivate { .. }
-            | super::super::protocol_classes::ClassStep::PrivateIn { .. }
-            | super::super::protocol_classes::ClassStep::SetFunctionName { .. }
-            | super::super::protocol_classes::ClassStep::SetFunctionNameKey { .. }
-            | super::super::protocol_classes::ClassStep::SetFunctionDebugName { .. }
-            | super::super::protocol_classes::ClassStep::ValidateClassHeritage { .. }
-            | super::super::protocol_classes::ClassStep::SuperCallCheck { .. }
-            | super::super::protocol_classes::ClassStep::InitializeThis { .. }
-            | super::super::protocol_classes::ClassStep::LoadCallee { .. }
-            | super::super::protocol_classes::ClassStep::LoadImportMeta { .. } => None,
-        }
-    }
-
-    /// A literal step: a property record's definition is the abstract VM's define method; the rest are the host's.
-    fn literal_protocol(
-        &mut self,
-        stage: &mut Abstract,
-        literal: super::super::protocol_literals::LiteralStep,
-        [first, second]: [Option<Register>; 2],
-    ) -> Option<(AbstractValue, Type)> {
-        match literal {
-            super::super::protocol_literals::LiteralStep::DefinePropertyRecord { mode, value: source } => {
-                let descriptor = crate::api::DescriptorFields::for_definition(mode, self.slot(source));
-                stage.define_method(self.at.0, self.operand(first), self.operand(second), descriptor)?;
-                self.effect = Some(Effect::Virtual);
-                answer(Slot::ANY)
-            }
-            super::super::protocol_literals::LiteralStep::Object { .. }
-            | super::super::protocol_literals::LiteralStep::Array { .. }
-            | super::super::protocol_literals::LiteralStep::ConstArray { .. }
-            | super::super::protocol_literals::LiteralStep::ObjectPair { .. }
-            | super::super::protocol_literals::LiteralStep::ObjectLiteral { .. }
-            | super::super::protocol_literals::LiteralStep::LiteralTemplate { .. }
-            | super::super::protocol_literals::LiteralStep::RegExp { .. }
-            | super::super::protocol_literals::LiteralStep::CacheTemplate { .. }
-            | super::super::protocol_literals::LiteralStep::LoadTemplate { .. }
-            | super::super::protocol_literals::LiteralStep::DefineArrayElement { .. }
-            | super::super::protocol_literals::LiteralStep::CopyDataProperties { .. }
-            | super::super::protocol_literals::LiteralStep::Closure { .. } => None,
-        }
-    }
-
     /// `LoadNameCall` of a global: its binding, called with an `undefined` receiver.
     fn name_call(
         &mut self,
         stage: &mut T,
-        atom: u32,
+        atom: crate::bytecode::Atom,
         _site: u16,
     ) -> Option<[(AbstractValue, Type); 2]> {
         let stage = stage.abstract_half();
@@ -203,6 +146,65 @@ impl<T: AbstractHalf> HostStepFrame<T> for AbstractFrame {
             | LocalStep::Read { .. }
             | LocalStep::Assign { .. }
             | LocalStep::Open { .. } => None,
+        }
+    }
+}
+
+impl AbstractFrame {
+    /// A class step: a field definition is the abstract VM's define; the rest are the host's.
+    fn class_protocol(
+        &mut self,
+        stage: &mut Abstract,
+        class: super::super::protocol_classes::ClassStep,
+        [first, second]: [Option<Register>; 2],
+    ) -> Option<(AbstractValue, Type)> {
+        match class {
+            super::super::protocol_classes::ClassStep::DefineField { atom, .. } => {
+                stage.define(self.operand(second), atom, self.operand(first));
+                answer(Slot::ANY)
+            }
+            super::super::protocol_classes::ClassStep::DefineComputedField { .. }
+            | super::super::protocol_classes::ClassStep::DefinePrivateField { .. }
+            | super::super::protocol_classes::ClassStep::MarkPrivateName { .. }
+            | super::super::protocol_classes::ClassStep::CheckPrivate { .. }
+            | super::super::protocol_classes::ClassStep::PrivateIn { .. }
+            | super::super::protocol_classes::ClassStep::SetFunctionName { .. }
+            | super::super::protocol_classes::ClassStep::SetFunctionNameKey { .. }
+            | super::super::protocol_classes::ClassStep::SetFunctionDebugName { .. }
+            | super::super::protocol_classes::ClassStep::ValidateClassHeritage { .. }
+            | super::super::protocol_classes::ClassStep::SuperCallCheck { .. }
+            | super::super::protocol_classes::ClassStep::InitializeThis { .. }
+            | super::super::protocol_classes::ClassStep::LoadCallee { .. }
+            | super::super::protocol_classes::ClassStep::LoadImportMeta { .. } => None,
+        }
+    }
+
+    /// A literal step: a property record's definition is the abstract VM's define method; the rest are the host's.
+    fn literal_protocol(
+        &mut self,
+        stage: &mut Abstract,
+        literal: super::super::protocol_literals::LiteralStep,
+        [first, second]: [Option<Register>; 2],
+    ) -> Option<(AbstractValue, Type)> {
+        match literal {
+            super::super::protocol_literals::LiteralStep::DefinePropertyRecord { mode, value: source } => {
+                let descriptor = crate::api::DescriptorFields::for_definition(mode, self.slot(source));
+                stage.define_method(self.at.0, self.operand(first), self.operand(second), descriptor)?;
+                self.effect = Some(Effect::Virtual);
+                answer(Slot::ANY)
+            }
+            super::super::protocol_literals::LiteralStep::Object { .. }
+            | super::super::protocol_literals::LiteralStep::Array { .. }
+            | super::super::protocol_literals::LiteralStep::ConstArray { .. }
+            | super::super::protocol_literals::LiteralStep::ObjectPair { .. }
+            | super::super::protocol_literals::LiteralStep::ObjectLiteral { .. }
+            | super::super::protocol_literals::LiteralStep::LiteralTemplate { .. }
+            | super::super::protocol_literals::LiteralStep::RegExp { .. }
+            | super::super::protocol_literals::LiteralStep::CacheTemplate { .. }
+            | super::super::protocol_literals::LiteralStep::LoadTemplate { .. }
+            | super::super::protocol_literals::LiteralStep::DefineArrayElement { .. }
+            | super::super::protocol_literals::LiteralStep::CopyDataProperties { .. }
+            | super::super::protocol_literals::LiteralStep::Closure { .. } => None,
         }
     }
 }

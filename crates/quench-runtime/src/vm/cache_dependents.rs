@@ -16,7 +16,6 @@ use std::rc::{Rc, Weak};
 /// published again.
 pub struct ClearOnRetire {
     published: Cell<bool>,
-    reader_id: Cell<u64>,
     clear: Box<dyn Fn()>,
 }
 
@@ -25,7 +24,6 @@ impl ClearOnRetire {
     pub(crate) fn new(clear: impl Fn() + 'static) -> Rc<Self> {
         Rc::new(Self {
             published: Cell::new(true),
-            reader_id: Cell::new(0),
             clear: Box::new(clear),
         })
     }
@@ -53,9 +51,6 @@ impl DependentCode for ClearOnRetire {
         }
     }
 
-    fn reader_id(&self) -> &Cell<u64> {
-        &self.reader_id
-    }
 }
 
 /// Holds `dependent` on the values of the prototypes of exact shape `shape`: it retires when one of them changes a

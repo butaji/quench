@@ -27,11 +27,11 @@ impl crate::staged::HostStepFrame<Concrete<Arenas>> for InterpreterFrame<'_> {
     fn name_call(
         &mut self,
         _stage: &mut Concrete<Arenas>,
-        atom: u32,
+        atom: crate::bytecode::Atom,
         site: u16,
     ) -> Option<[(u64, InterpreterFact); 2]> {
         let (program, call_site) = (self.program, self.site);
-        let read = self.vm().name_call_step(program, call_site, (Atom::from_raw(atom), site));
+        let read = self.vm().name_call_step(program, call_site, (atom, site));
         crate::vm::call_out::stash_raise(&mut self.raised, read).map(|(callee, this)| {
             [
                 (callee.to_bits(), InterpreterFact::Value),
