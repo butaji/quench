@@ -112,7 +112,7 @@ impl Vm {
             field: FieldSites::new(),
             method: MethodSites::default(),
             descriptors: FxHashMap::default(),
-            eval: EvalState::new(),
+            eval: EvalState::default(),
         }
         .initialized()
     }

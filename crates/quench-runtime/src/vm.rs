@@ -67,7 +67,6 @@ pub(crate) use wasm_exception::{js_tag_cell, js_tag_type};
 mod require;
 pub(in crate::vm) use require::*;
 mod vm_constants;
-mod vm_reports;
 mod vm_setup;
 pub mod wasm_indirect;
 pub mod wasm_table;
