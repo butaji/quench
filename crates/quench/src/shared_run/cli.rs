@@ -46,6 +46,13 @@ fn command_exit(args: &[String], check: bool) -> Result<Option<ExitCode>, String
         print_bash_completion();
         return Ok(Some(ExitCode::SUCCESS));
     }
+    if args
+        .first()
+        .is_some_and(|argument| argument == "--print-modes")
+    {
+        quench_runtime::jit_mode::print_modes();
+        return Ok(Some(ExitCode::SUCCESS));
+    }
     let has_eval = args.iter().any(|argument| {
         matches!(argument.as_str(), "-e" | "--eval") || argument.starts_with("--eval=")
     });
@@ -57,8 +64,11 @@ fn command_exit(args: &[String], check: bool) -> Result<Option<ExitCode>, String
     if matches!(args.first().map(String::as_str), Some("--help" | "-h")) {
         print_cli_help();
         // Quench's own options follow Node's.
+        let jit_flags = quench_runtime::jit_mode::flags()
+            .collect::<Vec<_>>()
+            .join("|");
         println!(
-            "quench [--no-jit|--b-jit|--u-jit] [{}] [-e CODE|SCRIPT]",
+            "quench [{jit_flags}] [{}] [-e CODE|SCRIPT]",
             crate::host::hmr::FLAG
         );
         return Ok(Some(ExitCode::SUCCESS));

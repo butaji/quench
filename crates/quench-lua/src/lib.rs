@@ -25,7 +25,10 @@ pub fn file_chunk_name(path: &str) -> String {
     format!("{FILE_CHUNK_PREFIX}{path}")
 }
 
-const USAGE: &str = "usage: quench-lua [--no-jit|--b-jit|--u-jit] [-e CODE] [SCRIPT [ARGS...]]";
+fn usage() -> String {
+    let jit_flags = jit_mode::flags().collect::<Vec<_>>().join("|");
+    format!("usage: quench-lua [{jit_flags}] [-e CODE] [SCRIPT [ARGS...]]")
+}
 
 /// Memory-first disables both function and loop compilation in the shared
 /// runtime. Keep its tighter heap pacing for interpreter-only execution.
@@ -71,7 +74,7 @@ fn execute_chunk(
 /// Parses Lua CLI flags/arguments and executes the selected chunks on the calling thread.
 pub fn run_cli(args: &[String]) -> Result<ExitCode, String> {
     let Some((mode, evals, remaining)) = parse_cli_args(args)? else {
-        println!("{USAGE}");
+        println!("{}", usage());
         return Ok(ExitCode::SUCCESS);
     };
     let mode = jit_mode::install(mode);

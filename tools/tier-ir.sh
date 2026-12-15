@@ -8,7 +8,7 @@ set -e
 LIB="$(dirname "$0")/lib"; CG="$LIB/callgrind.py"
 . "$LIB/clean-env.sh"; clean_env
 Q=$1; JS=${2:-/tmp/claude-0/s1/rn.js}; shift 2 2>/dev/null || shift $#
-MODES=${*:-$(python3 "$LIB/tiers.py" names)}
+MODES=${*:-$(QUENCH=$Q python3 "$LIB/tiers.py" names)}
 W=$(mktemp -d)
 # Each run gets its own empty cache: a shared one lets a run reuse what a concurrent run wrote, which moved
 # Ir/run by up to 0.8M depending on the race (exact counts are the gate).
@@ -19,7 +19,7 @@ export QUENCH_STARTUP_SNAPSHOT=off QUENCH_DEV=sync-compile
 case " $MODES " in *" aot "*) XDG_CACHE_HOME=$W/xdg-aot "$Q" compile "$JS" -o "$W/aot.image" > "$W/aot.compile" 2>&1 || true
   [ -e "$W/aot.image" ] || { echo "FAIL aot: compile refused or failed: $(head -n 1 "$W/aot.compile")"; MODES=$(echo " $MODES " | sed 's/ aot / /'); } ;; esac
 for m in $MODES; do
-  flag=; [ "$m" = aot ] || flag=$(python3 "$LIB/tiers.py" flag "$m")
+  flag=; [ "$m" = aot ] || flag=$(QUENCH=$Q python3 "$LIB/tiers.py" flag "$m")
   run="$Q $flag $JS"; [ "$m" = aot ] && run="$W/aot.image"
   for n in 2 6; do
     XDG_CACHE_HOME=$W/xdg-$m-$n setarch -R valgrind --tool=callgrind --branch-sim=yes --dump-instr=no --smc-check=all --callgrind-out-file=$W/$m$n.out $run $n > $W/$m$n.stdout 2> $W/$m$n.err &
