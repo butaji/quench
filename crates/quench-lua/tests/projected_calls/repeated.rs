@@ -429,3 +429,34 @@ fn local_record_reads_one_field_from_the_original_register() {
     assert_eq!(writes, 1);
     assert!(super::effects(body).any(|effect| matches!(effect, Effect::EmptyRecord(_))));
 }
+
+#[test]
+fn private_integer_records_require_only_payload_observers() {
+    for (observer, scalar) in [
+        ("print(a:read())", true),
+        ("local b=a print(b:read())", true),
+        ("a.x=2 print(a:read())", false),
+        ("print(a==make(4))", false),
+        ("print(a[arg[1]])", false),
+        ("local t={a} print(t[1].x)", false),
+        ("local function f() return a end print(f())", false),
+        ("print(a)", false),
+        ("print(getmetatable(a))", false),
+        ("return a", false),
+    ] {
+        let bodies = project(&format!(
+            "local T={{}}
+             local function make(x)
+               local t={{x=x}}
+               return setmetatable(t,{{__index=T}})
+             end
+             function T:read() return self.x end
+             local a=make(4) {observer}"
+        ));
+        let make = bodies[1].as_ref().unwrap();
+        assert_eq!(make.returned.ty.is_int32(), scalar, "{observer}");
+        if scalar {
+            assert!(!super::effects(make).any(|effect| matches!(effect, Effect::EmptyRecord(_))));
+        }
+    }
+}

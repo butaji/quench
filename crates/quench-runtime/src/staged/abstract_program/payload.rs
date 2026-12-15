@@ -1,0 +1,286 @@
+//! Replace a private single-field record with the integer it carries.
+//! The allocation, every transport edge and every consumer must agree.
+//! Prove the entire substitution before changing any row.
+use super::{Abstract, Atom, Effect, ProgramSet, Slot, Solved, views::single};
+use crate::bytecode::{Register, WideInstruction};
+use crate::compile::liveness::{RegisterSet, transfer};
+use crate::staged::abstract_frame::Access;
+use crate::staged::{Arguments, Invocation, Operation, abstract_stage::Site};
+
+struct Payload {
+    site: Site,
+    atom: Atom,
+    /// Joined facts only. Each dynamic instance carries its own argument in the
+    /// original record register, including across loop iterations.
+    value: Slot,
+    input: Register,
+    owner: usize,
+}
+
+enum Use {
+    Transport,
+    Replace(Effect),
+}
+
+struct Edit {
+    body: usize,
+    pc: usize,
+    effect: Effect,
+}
+
+pub(super) fn replace(stage: &mut Abstract, set: &ProgramSet<'_>, solution: &mut super::Solution) {
+    let solved = &mut solution.solved;
+    if !stage.closed()
+        || !stage.typed_keys()
+        || stage.bare.is_none()
+        || stage.escaped()
+        || !solved[solution.entry].as_ref().is_some_and(|b| b.count == super::Count::Zero)
+    {
+        return;
+    }
+    for owner in 0..solved.len() {
+        let Some(body) = &solved[owner] else { continue };
+        let Some(payload) = Payload::constructor(stage, set, body, owner) else {
+            continue;
+        };
+        if let Some(mut edits) = payload.prove(stage, set, solved) {
+            if let Some(edit) = payload.tail_descriptor(stage, set, body) {
+                edits.push(edit);
+            }
+            payload.apply(stage, solved, edits);
+        }
+    }
+}
+
+impl Payload {
+    /// The erased receiver is the only value leaving this activation.
+    /// A freshly constructed descriptor passed straight to its folded
+    /// tail call therefore has no remaining observer.
+    fn tail_descriptor(&self, stage: &mut Abstract, set: &ProgramSet<'_>, body: &Solved) -> Option<Edit> {
+        let pc = body.before.len().checked_sub(2)?;
+        let Effect::EmptyRecord(site) = body.before[pc].as_ref()?.effect? else { return None };
+        let Effect::Alias(source) = body.before[pc + 1].as_ref()?.effect? else { return None };
+        if !stage.static_descriptor(site) {
+            return None;
+        }
+        let mut code = set.record(body.source).instructions().skip(pc);
+        let alloc = code.next()?;
+        let Operation::Allocate { destination, .. } = Operation::<(), ()>::decode_literal(alloc, || ())?
+        else {
+            return None;
+        };
+        let call = Invocation::of(code.next()?, set.context(body.source))?;
+        let Arguments::Window { first, count: 2 } = call.arguments else { return None };
+        if !call.returns
+            || call.forwards
+            || alloc.returns_from_frame()
+            || first != source
+            || first.offset(1) != destination
+        {
+            return None;
+        }
+        let row = body.before[pc + 1].as_ref()?;
+        if single(stage, row.slots[source.index()])? != self.site
+            || single(stage, row.slots[destination.index()])? != site
+        {
+            return None;
+        }
+        Some(Edit { body: self.owner, pc, effect: Effect::Virtual })
+    }
+
+    /// The first two rows allocate an empty table and initialize it
+    /// from an argument. No path may enter between them.
+    fn constructor(stage: &Abstract, set: &ProgramSet<'_>, body: &Solved, owner: usize) -> Option<Self> {
+        let [Some(first), Some(second), ..] = body.before.as_slice() else {
+            return None;
+        };
+        let Effect::EmptyRecord(site) = first.effect? else {
+            return None;
+        };
+        if !stage.typed_table(site)
+            || stage.objects.released.contains(site as usize)
+            || single(stage, body.returned)? != site
+            || body.leaders.contains(1)
+        {
+            return None;
+        }
+        let function = set.record(body.source);
+        let alloc = function.instructions().next()?;
+        let Operation::Allocate { allocation, destination, .. } =
+            Operation::<(), ()>::decode_literal(alloc, || ())?
+        else {
+            return None;
+        };
+        allocation.empty_kind()?;
+        let Effect::Field { base, atom, access: Access::Store(input) } = second.effect? else {
+            return None;
+        };
+        let value = *first.slots.get(input.index())?;
+        if input == destination
+            || input.index() >= usize::from(function.params)
+            || !value.ty.is_int32()
+            || single(stage, base)? != site
+            || single(stage, second.slots[destination.index()])? != site
+        {
+            return None;
+        }
+        Some(Self { site, atom, value, input, owner })
+    }
+
+    fn touches(&self, stage: &Abstract, slot: Slot) -> bool {
+        stage.reachable_sites(slot.value).contains(&self.site)
+    }
+
+    fn prove(&self, stage: &Abstract, set: &ProgramSet<'_>, solved: &[Option<Solved>]) -> Option<Vec<Edit>> {
+        let mut edits = vec![
+            Edit { body: self.owner, pc: 0, effect: Effect::Alias(self.input) },
+            Edit { body: self.owner, pc: 1, effect: Effect::Virtual },
+        ];
+        for (index, body) in solved.iter().enumerate() {
+            let Some(body) = body else { continue };
+            self.check_body(stage, set, solved, index, body, &mut edits)?;
+        }
+        Some(edits)
+    }
+
+    fn check_body(
+        &self,
+        stage: &Abstract,
+        set: &ProgramSet<'_>,
+        solved: &[Option<Solved>],
+        index: usize,
+        body: &Solved,
+        edits: &mut Vec<Edit>,
+    ) -> Option<()> {
+        let function = set.record(body.source);
+        let (p, _) = set.function(body.source);
+        if u32::from(function.registers) > RegisterSet::BITS
+            || body.exits.abrupt.is_some_and(|v| self.touches(stage, v))
+            || (self.touches(stage, body.returned) && index != self.owner)
+        {
+            return None;
+        }
+        for (pc, ins) in function.instructions().enumerate() {
+            let Some(row) = &body.before[pc] else {
+                continue;
+            };
+            if index == self.owner && pc == 1 {
+                continue;
+            }
+            if self.touches(stage, row.this) {
+                return None;
+            }
+            let (reads, _) = transfer(ins, p, &p.field_sites, &p.superinstructions);
+            for reg in reads.members() {
+                if !self.observed(stage, *row.slots.get(reg)?)? {
+                    continue;
+                }
+                let source = Register::from_raw(reg as u16);
+                let use_of = self.consumer(stage, set, solved, body, (pc, ins), source)?;
+                if let Use::Replace(effect) = use_of {
+                    edits.push(Edit { body: index, pc, effect });
+                }
+            }
+        }
+        Some(())
+    }
+
+    fn observed(&self, stage: &Abstract, slot: Slot) -> Option<bool> {
+        if !self.touches(stage, slot) {
+            return Some(false);
+        }
+        (single(stage, slot)? == self.site).then_some(true)
+    }
+
+    fn call(
+        &self,
+        stage: &Abstract,
+        set: &ProgramSet<'_>,
+        solved: &[Option<Solved>],
+        call: Invocation,
+        effect: Effect,
+        source: Register,
+    ) -> Option<Use> {
+        let Arguments::Window { first, count } = call.arguments else {
+            return None;
+        };
+        let position = (0..count).find(|&i| first.offset(i) == source)?;
+        if call.forwards {
+            return None;
+        }
+        match effect {
+            Effect::Direct(target) => {
+                let target = solved.get(target as usize)?.as_ref()?;
+                if usize::from(count) != usize::from(set.record(target.source).params) {
+                    return None;
+                }
+                let entry = target.before.first()?.as_ref()?;
+                let parameter = *entry.slots.get(usize::from(position))?;
+                (single(stage, parameter)? == self.site).then_some(Use::Transport)
+            }
+            Effect::Alias(reg) if reg == source => Some(Use::Transport),
+            _ => None,
+        }
+    }
+
+    /// A known method needs no receiver lookup. Its direct call still
+    /// executes, with the same payload substitution in the callee.
+    fn consumer(
+        &self,
+        stage: &Abstract,
+        set: &ProgramSet<'_>,
+        solved: &[Option<Solved>],
+        body: &Solved,
+        (pc, ins): (usize, WideInstruction),
+        source: Register,
+    ) -> Option<Use> {
+        let row = body.before[pc].as_ref()?;
+        let context = set.context(body.source);
+        if let Some(call) = Invocation::of(ins, context) {
+            return self.call(stage, set, solved, call, row.effect?, source);
+        }
+        match Operation::<(), ()>::decode(ins, context)? {
+            Operation::Move { source: from, .. } if from == source => Some(Use::Transport),
+            Operation::Return { .. } => Some(Use::Transport),
+            Operation::GetField { base, destination, .. } if base.register_index()? == source => {
+                let Effect::Field { atom, .. } = row.effect? else {
+                    return None;
+                };
+                if atom == self.atom {
+                    return Some(Use::Replace(Effect::Alias(source)));
+                }
+                super::closure(stage, body.normal_result(pc, ins, destination)?)?;
+                Some(Use::Replace(Effect::Virtual))
+            }
+            _ => None,
+        }
+    }
+
+    fn apply(&self, stage: &Abstract, solved: &mut [Option<Solved>], edits: Vec<Edit>) {
+        for Edit { body, pc, effect } in edits {
+            solved[body].as_mut().unwrap().before[pc].as_mut().unwrap().effect = Some(effect);
+        }
+        for body in solved.iter_mut().flatten() {
+            if single(stage, body.returned) == Some(self.site) {
+                body.returned = self.value;
+            }
+            for frame in body.entries.iter_mut().flatten() {
+                self.rewrite(stage, &mut frame.slots);
+            }
+            for row in body.before.iter_mut().flatten() {
+                self.rewrite(stage, &mut row.slots);
+                if let Some(after) = row.returned.as_deref_mut() {
+                    self.rewrite(stage, &mut after.slots);
+                }
+            }
+        }
+    }
+
+    fn rewrite(&self, stage: &Abstract, slots: &mut crate::staged::abstract_frame::Registers) {
+        for index in 0..slots.len() {
+            if single(stage, slots[index]) == Some(self.site) {
+                slots[index] = self.value;
+            }
+        }
+    }
+}
