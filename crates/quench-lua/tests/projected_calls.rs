@@ -474,3 +474,21 @@ fn replay_of_nested_field_updates_can_reference_an_outer_allocation() {
         assert!(solved[0].is_some());
     }
 }
+
+#[test]
+fn one_integer_cell_requires_a_reaching_store_and_a_unique_key() {
+    let boolean = Type::language(ValueType::Boolean);
+    for (writes, read, present) in [
+        ("t[1]=false", "t[1]", true),
+        ("t[-1]=true", "alias[-1]", true),
+        ("t[1]=false t['1']=7", "t[1]", true),
+        ("t[1]=false", "t[2]", false),
+        ("t[1]=true alias[1]=nil", "t[1]", false),
+        ("if arg[1] then t[1]=true end", "t[1]", false),
+        ("t[4]=false t[3]=true", "t[4]", false),
+    ] {
+        let bodies = project(&format!("local t={{}} local alias=t {writes} return {read}"));
+        let entry = bodies[0].as_ref().unwrap();
+        assert_eq!(entry.returned.ty == boolean, present, "{writes} -> {read}");
+    }
+}

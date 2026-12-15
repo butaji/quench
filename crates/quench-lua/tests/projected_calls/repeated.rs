@@ -460,3 +460,20 @@ fn private_integer_records_require_only_payload_observers() {
         }
     }
 }
+
+#[test]
+fn the_default_factory_summary_owns_its_table_but_not_its_lexical_environment() {
+    for order in ["init(a) init(b)", "init(b) init(a)"] {
+        let bodies = project(&format!(
+            "local function alloc(n) local t={{}} t.n=n return t end
+             local function init(holder) holder.data=alloc(10) end
+             local a,b={{}},{{}}
+             {order}
+             a.data[1]=false
+             b.data[1]={{x=1}}
+             return a.data[1]"
+        ));
+        let root = bodies[0].as_ref().unwrap();
+        assert_eq!(root.returned.ty, super::Type::language(super::ValueType::Boolean), "{order}");
+    }
+}

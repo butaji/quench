@@ -87,6 +87,9 @@ impl Abstract {
         key: Slot,
         stored: &[Stored],
     ) -> (Slot, Option<Atom>) {
+        if let Some(atom) = self.index_field(base, key) {
+            return (self.read_field(base, atom, stored), Some(atom));
+        }
         let Some(atoms) = self.string_keys(key) else {
             return (self.general_key(base, key, stored), None);
         };
@@ -143,6 +146,9 @@ impl Abstract {
         }
         if key.ty.is_subtype(index()) {
             self.store_index(base, key, value);
+            if let Some(atom) = self.index_field(base, key) {
+                return KeyWrite::Named(atom);
+            }
         } else {
             self.named_store(base, ANY_KEY, value);
         }
@@ -324,7 +330,12 @@ impl Abstract {
         let Position::Allocation(owner, pc) = self.sites[origin as usize].0 else {
             return None;
         };
-        (self.allocated_once(owner, pc)
+        let unique = if self.typed_table(site) {
+            self.direct_edge(owner, pc).is_some()
+        } else {
+            self.allocated_once(owner, pc)
+        };
+        (unique
             && !self.objects.released.contains(site as usize)
             && self.data_field(site, atom)).then_some(owner)
     }
@@ -347,6 +358,9 @@ impl Abstract {
     pub fn data_field(&self, site: Site, atom: Atom) -> bool {
         use super::Allocation;
         let allocation = self.allocation(site);
+        if atom == super::abstract_objects::ELEMENTS {
+            return self.single_element(site).is_some();
+        }
         let Some(name) = self.objects.names.get(atom.index()) else {
             return false;
         };

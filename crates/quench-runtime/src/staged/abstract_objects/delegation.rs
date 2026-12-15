@@ -143,9 +143,9 @@ impl Abstract {
         {
             self.watch_field(site, ELEMENTS);
             if !self.objects.cells.contains_key(&(site, super::super::abstract_keys::ANY_KEY))
-                && let Some(&border) = self.objects.borders.get(&site)
+                && let Some(indices) = self.objects.indices.get(&site)
             {
-                return border;
+                return indices.border;
             }
             return Type::NUMBER;
         }
@@ -291,18 +291,49 @@ fn border(key: Option<Slot>) -> Option<Type> {
     Some(Type::int(IntRange { min: 0, max }))
 }
 
+/// Numeric writes to an initially empty typed table. The border widens
+/// independently of the proof that every writer targets the same cell.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) struct Indices {
+    border: Type,
+    only: Option<i64>,
+}
+
+fn exact_index(key: Slot) -> Option<i64> {
+    let range = key.integer_range()?;
+    (range.min == range.max).then_some(range.min)
+}
+
 impl Abstract {
-    pub(super) fn extend_border(&mut self, site: Site, key: Option<Slot>) {
+    pub(super) fn extend_indices(&mut self, site: Site, key: Option<Slot>, single: bool) {
         if !self.typed_table(site)
             || !matches!(self.allocation(site), Allocation::Array { length: 0, one_based: true, .. })
         {
             return;
         }
-        let old = self.objects.borders.get(&site).copied().unwrap_or(Type::NEVER);
-        let new = old.join(border(key).unwrap_or(Type::NUMBER));
-        if old != new {
-            self.objects.borders.insert(site, new);
+        let old = self.objects.indices.get(&site).copied();
+        let only = key.and_then(exact_index).filter(|&i| {
+            single && old.is_none_or(|prior| prior.only == Some(i))
+        });
+        let bound = old.map_or(Type::NEVER, |prior| prior.border);
+        let new = Indices { border: bound.join(border(key).unwrap_or(Type::NUMBER)), only };
+        if old != Some(new) {
+            self.objects.indices.insert(site, new);
             self.changed_field(site, ELEMENTS);
         }
+    }
+
+    pub(in crate::staged) fn single_element(&self, site: Site) -> Option<i64> {
+        self.objects.indices.get(&site)?.only
+    }
+
+    /// A second key, an ambiguous writer or a wildcard retires every
+    /// dependent access, even if the value type and border stay unchanged.
+    pub(in crate::staged) fn index_field(&mut self, base: Slot, key: Slot) -> Option<Atom> {
+        let index = exact_index(key)?;
+        let site = self.local_record(base)?;
+        self.watch_field(site, ELEMENTS);
+        (self.single_element(site)? == index && !self.objects.links.contains_key(&site))
+            .then_some(ELEMENTS)
     }
 }
