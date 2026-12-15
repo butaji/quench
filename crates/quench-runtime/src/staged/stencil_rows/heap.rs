@@ -148,13 +148,12 @@ pub(crate) fn step_guard_declared_of<const KIND: u16, S: NumericStage + crate::s
     ))
 }
 
-/// `GuardPrototype`: whether `source` is a direct object of `shape` with prototype `link`, its record in `records` (`step_of`).
+/// `GuardPrototype`: whether `source` is a direct object of `shape` with prototype `link`, (`step_of`).
 #[inline(always)]
 pub(crate) fn step_guard_prototype_of<const KIND: u16, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     source: S::Word,
-    records: S::Word,
     shape: u64,
     link: u64,
 ) -> bool {
@@ -163,20 +162,18 @@ pub(crate) fn step_guard_prototype_of<const KIND: u16, S: NumericStage + crate::
         frame,
         Operation::GuardPrototype {
             source,
-            records,
             shape,
             link,
         },
     ))
 }
 
-/// `GuardShape`: whether `source` is a direct object of `shape` in storage `form`, its record in `records` (`step_of`).
+/// `GuardShape`: whether `source` is a direct object of `shape` in storage `form`, (`step_of`).
 #[inline(always)]
 pub(crate) fn step_guard_shape_of<const KIND: u16, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     source: S::Word,
-    records: S::Word,
     shape: u64,
     form: Form,
 ) -> bool {
@@ -185,7 +182,6 @@ pub(crate) fn step_guard_shape_of<const KIND: u16, S: NumericStage + crate::stag
         frame,
         Operation::GuardShape {
             source,
-            records,
             shape,
             form,
         },
@@ -238,7 +234,7 @@ pub(crate) fn step_capture_identity_of<S: super::super::Stage + crate::staged::A
 /// An empty allocation from the cursor run at `cursor` (`bump::bump_record`): a family with no cursor or
 /// record table installed leaves at `miss`, as a spent run or a site with no template does.
 #[inline(always)]
-pub(crate) fn step_empty_allocation_of<S: super::super::Stage + crate::staged::ArenaStage>(
+pub(crate) fn step_empty_allocation_of<S: super::super::ArenaStage, F: super::super::stage::Family>(
     stage: &mut S,
     cursor: S::Word,
     template: super::super::bump::Template<S::Word>,
@@ -246,9 +242,10 @@ pub(crate) fn step_empty_allocation_of<S: super::super::Stage + crate::staged::A
 ) -> Option<S::Word> {
     let installed = stage.ne_imm(cursor, 0u64);
     stage.guard(installed, miss)?;
-    let table = stage.ne_imm(template.records, 0u64);
+    let table = super::super::stage::family_base::<S, F>(stage);
+    let table = stage.ne_imm(table, 0u64);
     stage.guard(table, miss)?;
-    super::super::bump::bump_record(stage, cursor, template, miss)
+    super::super::bump::bump_record::<S, F>(stage, cursor, template, miss)
 }
 
 /// `charCodeAt` of the flat string `base` names among the string records at `strings`, at `index` (an int32,

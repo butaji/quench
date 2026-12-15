@@ -37,8 +37,24 @@ impl Vm {
         {
             return None;
         }
-        let value = self.record_field_entry_hit(cache, object)?;
-        Some(value)
+        self.primary_site_read(object, site)
+    }
+
+    /// The primary entry of `site` read by the staged `site_read` row (`staged::concrete_site_read`),
+    /// own or prototype-held, over the running program's field table and the heap's record table.
+    #[inline(always)]
+    fn primary_site_read(&self, object: Value, site: u16) -> Option<Value> {
+        let offset = u64::from(site) * super::super::NATIVE_FIELD_CACHE_LAYOUT.entry_size as u64;
+        // SAFETY: as `primary_own_field_hit`: the active table, the site one of its sites, and the
+        // heap's own record table and arena; the read ends here.
+        unsafe {
+            crate::staged::concrete_site_read(
+                &self.heap,
+                self.active.field_entries as u64,
+                object,
+                offset,
+            )
+        }
     }
 
     /// `primary_own_field_hit` for a receiver any heap cell holds, such as a function's own
@@ -190,16 +206,22 @@ impl Vm {
         let fn_receiver = kind == super::super::field_cache::InheritedReceiver::Function;
         (!self.needs_meta_index_fallback(receiver) && self.inherited_entry_answers(kind, index))
             .then_some(())?;
-        let layout = receiver.layout_id();
         let mut tables = self.field.tables.borrow_mut();
         let cache = tables.inherited.get_mut(index as usize)?;
         (cache.receiver != NO_FIELD_RECEIVER && (cache.function_links || !fn_receiver)).then_some(())?;
-        if layout != cache.layout {
-            // An entry answers the receivers of its shape and prototype, whatever their layouts.
-            (cache.receiver == receiver.shape() && cache.prototype == receiver.proto_link())
-                .then_some(())?;
-            cache.layout = layout;
+        // The layout the entry proved reads its constant through the staged holder row's guard.
+        let proved = crate::staged::holder::concrete_holder_read(
+            receiver,
+            u64::from(cache.layout),
+            cache.constant,
+        );
+        if let Some(value) = proved {
+            return Some(value);
         }
+        // An entry answers the receivers of its shape and prototype, whatever their layouts.
+        (cache.receiver == receiver.shape() && cache.prototype == receiver.proto_link())
+            .then_some(())?;
+        cache.layout = receiver.layout_id();
         Some(cache.constant)
     }
 

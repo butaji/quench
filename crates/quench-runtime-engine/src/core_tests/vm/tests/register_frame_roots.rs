@@ -184,7 +184,8 @@ fn wasm_retirement_invalidates_register_reuse_after_shrinking() {
     frame.prepare_registers(u16::MAX, quench_runtime::bytecode::InitialRegister::I32Zero);
     let prior_capacity = frame.registers.capacity();
     vm.frames.push(frame);
-    vm.retire_wasm_frame();
+    let callee = vm.live_frame(0);
+    vm.retire_wasm_frame(callee);
     let mut frame = vm.pooled_frame();
     assert!(frame.registers.capacity() < prior_capacity);
     assert_eq!(frame.initialized_registers, 0);

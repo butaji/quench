@@ -14,7 +14,6 @@ use crate::typed_ir::Type;
 /// A frame over a few registers and the heap's array records, whose host paths log their name.
 struct Probe {
     registers: Vec<u64>,
-    records: u64,
     chain: Option<u64>,
     span: Option<elements::DenseView<u64>>,
     fact: Type,
@@ -82,12 +81,12 @@ impl PropertyFrame<Concrete> for Probe {
 }
 
 impl ElementFrame<Concrete> for Probe {
-    fn array_records(&mut self, _stage: &mut Concrete) -> Option<u64> {
-        self.span.is_none().then_some(self.records)
+    fn array_records(&mut self, _stage: &mut Concrete) -> Option<()> {
+        self.span.is_none().then_some(())
     }
 
-    fn addition_records(&mut self, _stage: &mut Concrete) -> Option<u64> {
-        Some(self.records)
+    fn addition_records(&mut self, _stage: &mut Concrete) -> Option<()> {
+        Some(())
     }
 
     fn index_free_chain(&mut self, _stage: &mut Concrete) -> Option<u64> {
@@ -156,7 +155,6 @@ fn probe(heap: &Heap, registers: [Value; 3], fact: Type) -> Probe {
         registers: registers.map(Value::to_bits).to_vec(),
         chain: None,
         span: None,
-        records: heap.array_record_base().map_or(0, |base| base as u64),
         fact,
         log: Vec::new(),
     }

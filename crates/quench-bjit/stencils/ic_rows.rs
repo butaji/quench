@@ -40,7 +40,6 @@ use crate::codes::{
     IC_KNOWN_SET_INT_ADMITTED_ROW, IC_KNOWN_SET_INT_FLAT_ADMITTED_ROW, IC_KNOWN_SET_INT_FLAT_ROW,
     IC_KNOWN_SET_INT_ROW, IC_KNOWN_SET_ROW, IC_PROOF_ROW, IC_SET_INT_ROW, MEM,
 };
-use crate::layout::JS_STEP_OBJECT_RECORD_BASE;
 use crate::places::{DEST, LEFT, Places, deliver, deliver_number, finish_chained, number_word, operand_object, site_object};
 use crate::places_property::{Callout, planned_frame};
 use crate::stage::StencilStage;
@@ -144,8 +143,7 @@ fn set_row<const INT: bool, const CHAINED: bool, const A: u8>(s: S, payload: usi
 #[inline(always)]
 fn known_get<const D: u8, const NUMBER: bool>(s: S, payload: usize) -> Out {
     let mut stage = StencilStage::with_payload(ENTRY_HOLES, payload as u64);
-    let records = word_at(payload, JS_STEP_OBJECT_RECORD_BASE);
-    let word = step_known_get_of(&mut stage, (site_object(&s), records), ());
+    let word = step_known_get_of(&mut stage, site_object(&s), ());
     finish_chained::<true>(s, word.map_or(Step::Unresolved, Step::Value), |s, word| {
         if NUMBER {
             deliver_number::<D>(s, word)
@@ -160,8 +158,7 @@ fn known_get<const D: u8, const NUMBER: bool>(s: S, payload: usize) -> Out {
 #[inline(always)]
 fn known_get_flat<const D: u8>(s: S, payload: usize) -> Out {
     let mut stage = StencilStage::with_payload(ENTRY_HOLES + 1, payload as u64);
-    let records = word_at(payload, JS_STEP_OBJECT_RECORD_BASE);
-    let word = step_known_get_flat_of(&mut stage, (site_object(&s), records));
+    let word = step_known_get_flat_of(&mut stage, site_object(&s));
     finish_chained::<true>(s, Step::Value(word), |s, word| deliver::<D>(s, word))
 }
 
@@ -191,9 +188,7 @@ fn known_store<const INT: bool, const A: u8, const ADMITTED: bool, const FLAT: b
     let mut stage = StencilStage::with_payload(ENTRY_HOLES, payload as u64);
     // An admitted store's run-level test is the region's entry row (`STORES_ROW`), which held with no call since.
     let specialized = (!ADMITTED).then(|| stage.stores_specialized(payload as u64));
-    let records = word_at(payload, JS_STEP_OBJECT_RECORD_BASE);
-    let receiver = (operand_object(s), records);
-    step_known_store_of::<INT, FLAT, _>(&mut stage, receiver, specialized, word, ())?;
+    step_known_store_of::<INT, FLAT, _>(&mut stage, operand_object(s), specialized, word, ())?;
     Some(word)
 }
 
@@ -202,8 +197,7 @@ fn known_store<const INT: bool, const A: u8, const ADMITTED: bool, const FLAT: b
 #[inline(always)]
 fn proof(s: S, payload: usize) -> Out {
     let mut stage = StencilStage::with_payload(ENTRY_HOLES, payload as u64);
-    let records = word_at(payload, JS_STEP_OBJECT_RECORD_BASE);
-    match step_receiver_proof_of(&mut stage, (operand_object(&s), records), ()) {
+    match step_receiver_proof_of(&mut stage, operand_object(&s), ()) {
         Some(()) => Out::Next(s),
         None => Out::Exit(s),
     }

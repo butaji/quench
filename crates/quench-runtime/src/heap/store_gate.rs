@@ -3,6 +3,7 @@ use super::heap_state::HeapFlags;
 use super::{Heap, Object};
 use crate::Value;
 use crate::staged::StagedRecordSpace;
+use quench_edge::{Proven, SlotClass};
 
 impl Heap {
     /// Whether a store of `value` into record `record_id` of `space` needs neither the arena's
@@ -23,6 +24,24 @@ impl Heap {
             StagedRecordSpace::Object => self.object_records.store_logs(record_id, value),
             StagedRecordSpace::Function => self.function_records.store_logs(record_id, value),
         };
+        !self.tracks_slot_values() && !logs
+    }
+
+    /// `store_unlogged` of a store whose value's exact class is proven (`quench_edge::class_of`).
+    /// A class without a reference logs nothing by type, so no tag of the word is tested; a
+    /// reference class asks the record's mark bit alone. Only slot observation remains to ask.
+    #[inline(always)]
+    pub(crate) fn store_unlogged_proven(
+        &self,
+        space: StagedRecordSpace,
+        record_id: u32,
+        class: &Proven<SlotClass>,
+    ) -> bool {
+        let logs = class.fact().may_reference()
+            && match space {
+                StagedRecordSpace::Object => self.object_records.store_logs_reference(record_id),
+                StagedRecordSpace::Function => self.function_records.store_logs_reference(record_id),
+            };
         !self.tracks_slot_values() && !logs
     }
 

@@ -15,17 +15,15 @@ use crate::staged::ArenaStage;
 
 /// The record of the direct object `object`; anything else leaves at `miss`.
 #[inline(always)]
-pub fn receiver<S: Stage, F: PropertyFrame<S>>(
+pub fn receiver<S: ArenaStage>(
     stage: &mut S,
-    frame: &mut F,
     object: S::Word,
     miss: S::Miss,
 ) -> Option<Reached<S::Word, S::Cond>> {
-    let records = frame.object_records(stage)?;
     let direct = value::is_kind(stage, object, value::Kind::DirectObject);
     stage.guard(direct, miss)?;
     let id = stage.and_imm(object, u64::from(u32::MAX));
-    Some(Reached::bare(object_record_at(stage, records, id)))
+    Some(Reached::bare(object_record_at(stage, id)))
 }
 
 /// The base of a field access: the activation's bound `this`, or a register's tagged word;
@@ -63,14 +61,13 @@ pub(super) fn proven_arm<S: ArenaStage>(
     stage: &mut S,
     arm: &Arm<'_>,
     (at, fact): (Reached<S::Word, S::Cond>, ShapeFact),
-    records: Option<S::Word>,
     miss: S::Miss,
 ) -> Option<S::Word> {
     let at = Reached {
         shaped: Some(Shaped::by_fact(at.record, fact)),
         ..at
     };
-    ic::run(stage, arm.ops, at, records, miss)
+    ic::run(stage, arm.ops, at, miss)
 }
 
 /// The arms of a receiver whose shape the frame has not proved: the shape is read once, and the
@@ -80,7 +77,6 @@ pub(super) fn arms_at<S: ArenaStage>(
     stage: &mut S,
     plans: &[Arm<'_>],
     at: Reached<S::Word, S::Cond>,
-    records: Option<S::Word>,
     miss: S::Miss,
 ) -> Option<S::Word> {
     let shape = ic::shape_word(stage, &at);
@@ -91,7 +87,6 @@ pub(super) fn arms_at<S: ArenaStage>(
             shape: Some(shape),
             ..at
         },
-        records,
         miss,
     )
 }
@@ -208,7 +203,6 @@ fn arms<S: ArenaStage>(
     stage: &mut S,
     plans: &[Arm<'_>],
     at: Reached<S::Word, S::Cond>,
-    records: Option<S::Word>,
     miss: S::Miss,
 ) -> Option<S::Word> {
     let ((arm, rest), shaped) = (
@@ -222,14 +216,14 @@ fn arms<S: ArenaStage>(
     let member = stage.shape_in_site(exact, arm.shapes);
     if rest.is_empty() {
         stage.guard(member, miss)?;
-        return ic::run(stage, arm.ops, shaped, records, miss);
+        return ic::run(stage, arm.ops, shaped, miss);
     }
     stage.choose_leaving(
         member,
         #[inline(always)]
-        |stage| ic::run(stage, arm.ops, shaped, records, miss),
+        |stage| ic::run(stage, arm.ops, shaped, miss),
         #[inline(always)]
-        |stage| arms(stage, rest, at, records, miss),
+        |stage| arms(stage, rest, at, miss),
     )
 }
 
@@ -244,8 +238,7 @@ pub(crate) fn ops_read<S: ArenaStage, F: PropertyFrame<S>>(
     miss: S::Miss,
 ) -> Option<S::Word> {
     let at = frame.receiver_record(stage, owner, object, readable, miss)?;
-    let records = frame.object_records(stage);
-    run_owned(stage, frame, (owner, !readable), ops, (at, records), miss)
+    run_owned(stage, frame, (owner, !readable), ops, at, miss)
 }
 
 /// The own slot of `layout` and `slot` in the receiver's record.
@@ -311,13 +304,7 @@ pub(crate) fn inherited<S: ArenaStage, F: PropertyFrame<S>>(
                 shaped: Some(shaped),
                 ..Reached::bare(at.record)
             };
-            ic::run(
-                stage,
-                &[IcOp::PrototypeConstants(constants)],
-                at,
-                None,
-                miss,
-            )
+            ic::run(stage, &[IcOp::PrototypeConstants(constants)], at, miss)
         }
         PrototypeProof::Linked { expected_link } => {
             linked_constant(stage, &at, (shape, expected_link), constants, miss)
@@ -386,7 +373,7 @@ fn nested_hop<S: ArenaStage, F: PropertyFrame<S>>(
             rep: Representation::Tagged,
         },
     ];
-    ic::run(stage, &ops, at, None, miss)
+    ic::run(stage, &ops, at, miss)
 }
 
 /// `GetField`: `base`'s value, as the loop's entry or the record of an OSR region already

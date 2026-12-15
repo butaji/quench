@@ -182,6 +182,12 @@ pub(crate) const JS_STEP_FOR_IN_FLAGS: usize =
 /// The string record range's base, which a string `length` read finds the record from.
 pub(crate) const JS_STEP_STRING_RECORD_BASE: usize =
     core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, string_record_base);
+/// The Map and Set record range's base, which a method read by name of a collection addresses.
+pub(crate) const JS_STEP_COLLECTION_RECORD_BASE: usize =
+    core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, collection_record_base);
+/// The iterator record range's base, which a direct iterator's step addresses.
+pub(crate) const JS_STEP_ITERATOR_RECORD_BASE: usize =
+    core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, iterator_record_base);
 /// What a store into a function's own properties reads (`StagedRecordSpace::Function`): the function
 /// records' mark blocks and their count, as the object records' (`JS_STEP_OBJECT_MARK_BLOCKS`); and the
 /// empty string's word, which a function's inferred name replaces (`staged::naming`).

@@ -42,7 +42,7 @@ use quench_runtime::bytecode::{
 use quench_runtime::staged::{Concrete, Form, Step, op_kind::BACK_EDGE, step_back_edge_of};
 use quench_runtime::tier_surface::InlineObjectHeader;
 use quench_runtime::value_vec::INLINE_PROPERTY_COUNT;
-use quench_runtime::vm::dispatch_frame::PendingGeneralCall;
+use quench_runtime::vm::dispatch_frame::{CallRecord, FrameHandle, Live, PendingGeneralCall};
 use quench_runtime::vm::engine_types::{
     ACC_A, ACC_B, ACC_C, ActivationKind, ActivationShape, Admission, CONSTRUCT_PLANS, CallOperand,
     CallbackHeader, CallbackTrampoline, CalleeLeave, Completion, EMPTY_SCRIPT_CALL_TARGET,

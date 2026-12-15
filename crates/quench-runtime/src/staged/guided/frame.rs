@@ -215,15 +215,8 @@ impl<S: Stage, F: Frame<S>> Frame<Guided<S>> for GuidedFrame<'_, F> {
     fn count_edge(&mut self, stage: &mut Guided<S>) -> Option<()> {
         self.inner.count_edge(stage.inner())
     }
-    fn heap_records(
-        &mut self,
-        stage: &mut Guided<S>,
-    ) -> Option<(GuidedWord<S>, GuidedWord<S>, GuidedWord<S>)> {
-        let (table, objects, epoch) = self.inner.heap_records(stage.inner())?;
-        Some((top::<S>(table), top::<S>(objects), top::<S>(epoch)))
-    }
-    fn object_records(&mut self, stage: &mut Guided<S>) -> Option<GuidedWord<S>> {
-        self.inner.object_records(stage.inner()).map(top::<S>)
+    fn for_in_valid_flags(&mut self, stage: &mut Guided<S>) -> Option<GuidedWord<S>> {
+        self.inner.for_in_valid_flags(stage.inner()).map(top::<S>)
     }
     fn index_set_helper(
         &mut self,

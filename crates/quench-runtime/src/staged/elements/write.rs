@@ -132,14 +132,13 @@ pub fn append_element<S: Stage>(
 #[inline(always)]
 fn fillable_backing<S: super::super::NumericStage + super::super::ArenaStage>(
     stage: &mut S,
-    record_base: S::Word,
     chain: S::Word,
     base: S::Word,
     miss: S::Miss,
 ) -> Option<(Backing<S::Word>, S::Word, S::Word)> {
     use crate::heap::NATIVE_ARRAY_LAYOUT as ARRAY;
     // A wide or a double backing (`new Array(n)`'s holes start double); a narrow one leaves.
-    let flagged = flagged_backing(stage, record_base, base, miss)?;
+    let flagged = flagged_backing(stage, base, miss)?;
     let (length, double, origin) = wide_or_double(stage, flagged.length, miss)?;
     let backing = Backing { length, ..flagged };
     writable_backing(stage, backing, miss)?;
@@ -160,7 +159,7 @@ fn fillable_backing<S: super::super::NumericStage + super::super::ArenaStage>(
 }
 
 /// Adds `value` as the element at the int32 `key` (a value word) of the direct array `base` among
-/// the array records at `record_base`, whose store the caller proved passes the write barrier
+/// the array records, whose store the caller proved passes the write barrier
 /// unlogged, where the element is absent: OrdinarySet then defines a plain data element, one write
 /// in place, where the backing is wide or double, the array's own, extensible and plain
 /// (`writable_backing`) and either unnamed with a null prototype or covered by the held
@@ -171,13 +170,12 @@ fn fillable_backing<S: super::super::NumericStage + super::super::ArenaStage>(
 #[inline(always)]
 pub fn store_added<S: super::super::NumericStage + super::super::ArenaStage>(
     stage: &mut S,
-    record_base: S::Word,
     chain: S::Word,
     (base, key, value): (S::Word, S::Word, S::Word),
     miss: S::Miss,
 ) -> Option<()> {
     let index = int32_index(stage, key, miss)?;
-    let (backing, double, origin) = fillable_backing(stage, record_base, chain, base, miss)?;
+    let (backing, double, origin) = fillable_backing(stage, chain, base, miss)?;
     let zero_origin = stage.eq_imm(origin, 0u32);
     let defined = stage.ne_imm(value, crate::Value::UNDEFINED.to_bits());
     let present = stage.either(zero_origin, defined);

@@ -2,7 +2,6 @@
 //! its own kinds and the others through `other_kinds!`, so every match stays exhaustive.
 
 use super::*;
-use crate::staged::string_layout::StringBases;
 use crate::staged::{ArenaStage};
 
 /// The op kinds a group's match does not take, as one pattern: a group's arms and this pattern cover
@@ -77,7 +76,6 @@ pub(super) fn run_op<S: ArenaStage>(
     stage: &mut S,
     op: &IcOp<'_>,
     at: &mut Reached<S::Word, S::Cond>,
-    records: Option<S::Word>,
     miss: S::Miss,
 ) -> core::ops::ControlFlow<Option<S::Word>> {
     match *op {
@@ -86,7 +84,7 @@ pub(super) fn run_op<S: ArenaStage>(
         | IcOp::GuardShapeFormed(_)
         | IcOp::GuardImageLayout(_)
         | IcOp::GuardFormed { .. } => run_guard_op(stage, op, at, miss),
-        IcOp::Prototype => step_prototype(stage, at, records, miss),
+        IcOp::Prototype => step_prototype(stage, at, miss),
         IcOp::LoadSlot { .. }
         | IcOp::LoadPrototypeSlot(_)
         | IcOp::PrototypeConstants(_)
@@ -108,15 +106,13 @@ pub(super) fn run_op<S: ArenaStage>(
 fn step_prototype<S: ArenaStage>(
     stage: &mut S,
     at: &mut Reached<S::Word, S::Cond>,
-    records: Option<S::Word>,
     miss: S::Miss,
 ) -> core::ops::ControlFlow<Option<S::Word>> {
     let link = proto_link(stage, at.record);
     let Some(id) = proto_object_record_id(stage, link, miss) else {
         return core::ops::ControlFlow::Break(None);
     };
-    let records = records.expect("a read through a prototype has the record table");
-    *at = Reached::bare(object_record_at(stage, records, id));
+    *at = Reached::bare(object_record_at(stage, id));
     core::ops::ControlFlow::Continue(())
 }
 
@@ -231,18 +227,8 @@ fn run_own_op<S: ArenaStage>(
 ) -> core::ops::ControlFlow<Option<S::Word>> {
     let read = match *op {
         IcOp::OwnConstant { record: id, value } => own_constant_read(stage, record, id, value, miss),
-        IcOp::ArrayLength { records } => {
-            let records = site_word(stage, records);
-            super::super::elements::array_length(stage, records, record, miss)
-        }
-        IcOp::StringLength { strings } => {
-            let strings = StringBases {
-                records: site_word(stage, strings.records),
-                latin1: site_word(stage, strings.latin1),
-                wide: site_word(stage, strings.wide),
-            };
-            super::super::string_length::string_length(stage, strings, record, miss)
-        }
+        IcOp::ArrayLength => super::super::elements::array_length(stage, record, miss),
+        IcOp::StringLength => super::super::string_length::string_length(stage, record, miss),
         other_kinds!(own) => unreachable!("`run_op` routes only own reads here"),
     };
     core::ops::ControlFlow::Break(read)

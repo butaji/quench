@@ -278,20 +278,12 @@ impl Vm {
     ) -> Option<Value> {
         debug_assert!(self.specialized_operations_enabled(p));
         debug_assert!(self.field_cache_index(site) < self.field.caches.len());
-        let (entries, records) = (
-            self.active.field_entries as u64,
-            self.heap.object_record_base()? as u64,
-        );
+        let entries = self.active.field_entries as u64;
         let offset = usize::from(site) as u64 * super::NATIVE_FIELD_CACHE_LAYOUT.entry_size as u64;
         // SAFETY: `active_field_entries` is the running program's table (`field_cache_entry`), the
         // site one of its sites, and the record table and arena the heap's own; the read ends here.
         let value = unsafe {
-            crate::staged::concrete_site_own_read(
-                &self.heap,
-                (entries, records),
-                object,
-                offset,
-            )
+            crate::staged::concrete_site_own_read(&self.heap, entries, object, offset)
         }?;
         Some(value)
     }
@@ -306,17 +298,14 @@ impl Vm {
         (first, second): (u16, u16),
     ) -> Option<Value> {
         debug_assert!(self.specialized_operations_enabled(p));
-        let (entries, records) = (
-            self.active.field_entries as u64,
-            self.heap.object_record_base()? as u64,
-        );
+        let entries = self.active.field_entries as u64;
         let offset =
             |site: u16| u64::from(site) * super::NATIVE_FIELD_CACHE_LAYOUT.entry_size as u64;
         // SAFETY: as `primary_own_field_hit`, for both sites.
         let value = unsafe {
             crate::staged::concrete_site_own_chain(
                 &self.heap,
-                (entries, records),
+                entries,
                 base,
                 (offset(first), offset(second)),
             )

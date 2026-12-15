@@ -393,7 +393,8 @@ unsafe fn arena_own_store(
     slot: u16,
     value: crate::Value,
 ) -> bool {
-    if !heap.store_unlogged(super::StagedRecordSpace::Object, record_id, value) {
+    let class = class_of(value.to_bits());
+    if !heap.store_unlogged_proven(super::StagedRecordSpace::Object, record_id, &class) {
         return false;
     }
     // SAFETY: the layout holds `slot` in its run; the gate admitted the write.
@@ -428,10 +429,11 @@ pub(crate) unsafe fn concrete_narrow_store(
     let Some(start) = (unsafe { (*record).formed_narrow_start(shape) }) else {
         return false;
     };
-    let Some(narrow) = value.to_narrow() else {
+    let class = class_of(value.to_bits());
+    let Some(narrow) = value.to_narrow_of(&class) else {
         return false;
     };
-    if !heap.store_unlogged(super::StagedRecordSpace::Object, record_id, value) {
+    if !heap.store_unlogged_proven(super::StagedRecordSpace::Object, record_id, &class) {
         return false;
     }
     // SAFETY: the shape matched, so the run's halves hold `slot`; the gate admitted the write.

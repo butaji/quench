@@ -78,7 +78,7 @@ pub(super) fn apply_rule(
 pub(super) fn sound_replacement(first: Instr, second: Instr, replacement: Instr) -> Option<Instr> {
     replacement
         .effect()
-        .includes(first.effect().union(second.effect()))
+        .contains(first.effect().union(second.effect()))
         .then_some(replacement)
 }
 

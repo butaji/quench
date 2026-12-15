@@ -95,16 +95,6 @@ impl Decisions {
             .map(|fact| fact.link)
     }
 
-    /// The base of the object record table.
-    #[inline(always)]
-    pub(super) fn records(self) -> Option<u64> {
-        // SAFETY: as `decide`.
-        unsafe { vm(self.0) }
-            .heap_reads()
-            .object_record_base()
-            .map(|base| base as u64)
-    }
-
     /// `value instanceof constructor` by the VM's published proof of the constructor's chain
     /// (`Vm::record_instanceof`), recorded here as well as read (`proved_instanceof`) since the lane decides every
     /// steady `instanceof`, else the ordinary walk (`Vm::ordinary_instanceof`).

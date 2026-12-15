@@ -17,7 +17,6 @@ use super::numeric::{Domain, NumericStage};
 use super::region::Region;
 use super::{Concrete, Stage};
 use crate::Value;
-use crate::heap::ArrayObject;
 use crate::vm::operations::{NumberArithmetic, NumberRelation};
 use crate::staged::ArenaStage;
 
@@ -286,19 +285,18 @@ pub fn step_array_native_of<S: ArenaStage>(
     }
 }
 
-/// `Array.isArray` of an ordinary array: `true` where `value` is a direct array among the array records at
-/// `record_base` whose record holds no extras (an arguments object always holds extras, its brand being one).
+/// `Array.isArray` of an ordinary array: `true` where `value` is a direct array among the array records
+/// whose record holds no extras (an arguments object always holds extras, its brand being one).
 /// Any other value leaves at `miss`, before anything is written, where the native's own steps answer it
 /// (`Vm::steady_is_array`: a plain object, a proxy). The b-jit's builtin row and the u-jit's lowering run this one step.
 #[inline(always)]
 pub fn is_plain_array<S: ArenaStage>(
     stage: &mut S,
-    record_base: S::Word,
     value: S::Word,
     miss: S::Miss,
 ) -> Option<S::Word> {
     let edge = super::FactEdge::core_check_debt();
-    super::proof::ArrayRecord::guard(stage, record_base, value, miss, &edge)?
+    super::proof::ArrayRecord::guard(stage, value, miss, &edge)?
         .plain_header(stage, miss, &edge)?;
     Some(stage.constant(Value::boolean(true).to_bits()))
 }
@@ -348,18 +346,17 @@ pub(crate) fn concrete_same_number(left: Value, right: Value) -> Option<bool> {
 }
 
 /// The interpreter's `push` of `array` (`step_array_native_of`), a direct array among the records at
-/// `record_base` of `heap` whose backing has room for `room` values: the new length.
+/// of `heap` whose backing has room for `room` values: the new length.
 #[cfg(not(stencil_build))]
 #[inline(always)]
 pub(crate) fn concrete_array_push(
     heap: &crate::heap::Heap,
-    record_base: *const ArrayObject,
     array: Value,
     room: usize,
     value: Value,
 ) -> Option<Value> {
     let mut stage = Concrete::reading(heap);
-    let backing = array_backing(&mut stage, record_base as u64, array.to_bits(), ())?;
+    let backing = array_backing(&mut stage, array.to_bits(), ())?;
     step_array_native_of(
         &mut stage,
         ArrayNative::Push {
@@ -372,17 +369,12 @@ pub(crate) fn concrete_array_push(
     .map(Value::from_bits)
 }
 
-/// The interpreter's `pop` of `array` (`step_array_native_of`), a direct array among the records at
-/// `record_base` of `heap`.
+/// The interpreter's `pop` of `array` (`step_array_native_of`), a direct array among the records of `heap`.
 #[cfg(not(stencil_build))]
 #[inline(always)]
-pub(crate) fn concrete_array_pop(
-    heap: &crate::heap::Heap,
-    record_base: *const ArrayObject,
-    array: Value,
-) -> Option<Value> {
+pub(crate) fn concrete_array_pop(heap: &crate::heap::Heap, array: Value) -> Option<Value> {
     let mut stage = Concrete::reading(heap);
-    let backing = array_backing(&mut stage, record_base as u64, array.to_bits(), ())?;
+    let backing = array_backing(&mut stage, array.to_bits(), ())?;
     step_array_native_of(&mut stage, ArrayNative::Pop, backing, ()).map(Value::from_bits)
 }
 

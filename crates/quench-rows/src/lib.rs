@@ -6,8 +6,9 @@
 //!   and `Dyn`. Nothing converts `Dyn` to `Static` or `Stable`; the only promotion takes a `Proven` fact, and a
 //!   `Proven` is made only by an edge's prover (`quench_edge::prove_*`), so a residual cannot check again what an edge
 //!   proved.
-//! - A **combinator** (`combinator`) composes rows: `seq` (fusion), `guard` (a row under a proven fact, a quickened
-//!   form) and `kernel` (a loop body over a trip fact). Rows and combinators form a category: `seq` is associative,
+//! - A **combinator** (`combinator`) composes rows: `seq` (fusion), `branch` (a choice on a result), `loop_` (a body
+//!   over a trip fact) and `call` (a program's function); `guard` (a row under a proven fact, a quickened form) is the
+//!   one fact-checked edge. Rows and combinators form a category: `seq` is associative,
 //!   `id` is its unit, and cost is additive along it. Effects are ordered: `trace` (`trace` module) keeps the steps in
 //!   order, `commutes_with` decides reordering, and `effects` is only the union of the trace.
 //! - An **algebra** (`algebra`) is a tier as a functor over combinators: `map` folds a term through its images of the

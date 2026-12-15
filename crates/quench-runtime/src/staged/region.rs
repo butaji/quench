@@ -118,5 +118,5 @@ impl Region {
     }
 }
 
-/// A `RegionSet` holds one bit per region in a `u16`.
+/// An effect row (`quench_rows::Effects`) names each region with one read bit and one write bit, and the regions fit one word.
 const _: () = assert!(Region::ALL.len() <= u16::BITS as usize);

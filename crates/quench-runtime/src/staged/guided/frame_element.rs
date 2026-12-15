@@ -399,11 +399,11 @@ impl<S: Stage, F: ElementFrame<S>> ElementFrame<Guided<S>> for GuidedFrame<'_, F
     fn index_free_chain(&mut self, stage: &mut Guided<S>) -> Option<GuidedWord<S>> {
         self.inner.index_free_chain(stage.inner()).map(top::<S>)
     }
-    fn addition_records(&mut self, stage: &mut Guided<S>) -> Option<GuidedWord<S>> {
-        self.inner.addition_records(stage.inner()).map(top::<S>)
+    fn addition_records(&mut self, stage: &mut Guided<S>) -> Option<()> {
+        self.inner.addition_records(stage.inner())
     }
-    fn array_records(&mut self, stage: &mut Guided<S>) -> Option<GuidedWord<S>> {
-        self.inner.array_records(stage.inner()).map(top::<S>)
+    fn array_records(&mut self, stage: &mut Guided<S>) -> Option<()> {
+        self.inner.array_records(stage.inner())
     }
     fn key_word(&mut self, stage: &mut Guided<S>, key: Operand) -> Option<GuidedWord<S>> {
         let word = self.inner.key_word(stage.inner(), key)?;

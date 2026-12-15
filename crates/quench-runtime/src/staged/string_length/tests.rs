@@ -1,13 +1,12 @@
 use super::*;
 use crate::Value;
 use crate::heap::Heap;
-use crate::staged::string_layout::StringBases;
 use crate::vm::wtf16::{JsString, SHORT_ASCII_CAPACITY};
 
 /// The string row of `value` on the heap's own records.
 fn length(heap: &Heap, value: Value) -> Option<Value> {
-    let mut stage = crate::staged::Concrete::new();
-    string_length(&mut stage, heap.string_bases()?, value.to_bits(), ()).map(Value::from_bits)
+    let mut stage = crate::staged::Concrete::reading(heap);
+    string_length(&mut stage, value.to_bits(), ()).map(Value::from_bits)
 }
 
 #[test]
@@ -53,13 +52,8 @@ fn a_slice_leaves() {
 #[test]
 fn the_row_has_no_per_site_hole() {
     let mut stage = crate::staged::trace::Trace::default();
-    let bases = StringBases {
-        records: stage.constant(0),
-        latin1: stage.constant(0),
-        wide: stage.constant(0),
-    };
     let value = stage.constant(1);
-    string_length(&mut stage, bases, value, ());
+    string_length(&mut stage, value, ());
     assert!(stage.holes.is_empty(), "{:?}", stage.holes);
 }
 
@@ -68,14 +62,13 @@ fn a_rope_answers_length_and_truth_without_exposing_units() {
     let mut heap = Heap::new();
     let half = JsString::from_text(&"\u{1f338}".repeat(512));
     let value = heap.alloc_string(half.concat(&half));
-    let bases = heap.string_bases().unwrap();
-    let mut stage = crate::staged::Concrete::new();
+    let mut stage = crate::staged::Concrete::reading(&heap);
     assert_eq!(length(&heap, value), Some(Value::length(2048)));
     assert_eq!(concrete_string_length(&heap, value), Some(2048));
-    assert_eq!(flat_truth(&mut stage, bases, value.to_bits()), 1);
-    assert!(flat_record(&mut stage, bases, value.to_bits(), ()).is_none());
+    assert_eq!(flat_truth(&mut stage, value.to_bits()), 1);
+    assert!(flat_record(&mut stage, value.to_bits(), ()).is_none());
     assert_eq!(heap.flat_text(value).unwrap().units().len(), 2048);
-    assert!(flat_record(&mut stage, bases, value.to_bits(), ()).is_some());
+    assert!(flat_record(&mut stage, value.to_bits(), ()).is_some());
 }
 
 #[test]
@@ -93,10 +86,9 @@ fn deferred_parts_do_not_observe_a_placeholder_count() {
         .unwrap();
     for value in [small, large] {
         assert_eq!(length(&heap, value), None);
-        let mut stage = crate::staged::Concrete::new();
-        let bases = heap.string_bases().unwrap();
+        let mut stage = crate::staged::Concrete::reading(&heap);
         assert_eq!(
-            flat_truth(&mut stage, bases, value.to_bits()),
+            flat_truth(&mut stage, value.to_bits()),
             FLAT_TRUTH_UNDECIDED
         );
         assert_eq!(concrete_string_length(&heap, value), Some(2));

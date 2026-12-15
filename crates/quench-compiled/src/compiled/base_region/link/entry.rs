@@ -119,57 +119,97 @@ fn number_guard(
 /// they check. The loop receivers' shape checks (`loop_shape_rows`) come before the stores and identities of a body, but
 /// lead a loop region's rows, so its proven entry starts past exactly them (`loop_shape_count`).
 /// `at` is the row the entry enters at (0 for the body's entry, a stub's PC for a resume stub): a Mem
-/// slot's Number guard is emitted only where `layout.entry_reads` says a row reads its entry value.
-pub fn entry_rows(layout: &Layout, entered: &[usize], at: usize) -> Result<Vec<EntryRow>, Refusal> {
-    let shapes = loop_shape_rows(layout)?;
-    let mut others = realm_row(layout)?;
-    others.extend(number_rows(layout, entered, at)?);
-    let (numbers, rest): (Vec<EntryRow>, Vec<EntryRow>) = others.into_iter().partition(EntryRow::guards);
-    let stores = stores_identity_rows(layout)?;
-    Ok(match layout.ending {
-        Ending::Region => shapes.into_iter().chain(numbers).chain(rest).chain(stores).collect(),
-        Ending::Body => numbers.into_iter().chain(rest).chain(shapes).chain(stores).collect(),
-    })
-}
-
-/// The number of the entry's shape checks (`loop_shape_rows`): one per receiver that is no argument.
-pub fn loop_shape_count(layout: &Layout) -> usize {
-    layout.shapes.iter().filter(|proto| proto.param.is_none()).count()
-}
-
-/// The entry row of the body's realm, where the entry proves one (`Layout::realm`).
-fn realm_row(layout: &Layout) -> Result<Vec<EntryRow>, Refusal> {
-    let Some(realm) = layout.realm else {
-        return Ok(Vec::new());
-    };
-    let row = HeapRow {
-        heap: Heap::Realm,
-        dst: Place::Mem,
-        a: Place::Mem,
-        b: Place::Mem,
-        entry: false,
-    };
-    Ok(vec![EntryRow {
-        stencil: base_rows::stencil(row).map_err(|_| Refusal::Unlowered(None))?,
-        holes: padded_holes([0, realm.offset, realm.global]),
-        declared: false,
-        number: None,
-        int32: None,
-        unbox: None,
-    }])
+/// slot's Number guard is emitted only where `layout.entry_reads` says a row reads its entry value. `key` is the argument
+/// facts the object tests may drop: the layout's for the body's entry, none for a resume stub, which the interpreter enters.
+pub fn entry_rows(
+    layout: &Layout,
+    entered: &[usize],
+    at: usize,
+    key: ArgFacts,
+) -> Result<Vec<EntryRow>, Refusal> {
+    let mut rows = Vec::new();
+    if let Some(realm) = layout.realm {
+        let row = HeapRow {
+            heap: Heap::Realm,
+            dst: Place::Mem,
+            a: Place::Mem,
+            b: Place::Mem,
+            entry: false,
+        };
+        rows.push(EntryRow {
+            stencil: base_rows::stencil(row).map_err(|_| Refusal::Unlowered(None))?,
+            holes: padded_holes([0, realm.offset, realm.global]),
+            declared: false,
+            number: None,
+            int32: None,
+            unbox: None,
+        });
+    }
+    rows.extend(number_rows(layout, entered, at, &key)?);
+    rows.extend(object_rows(layout, key)?);
+    let (mut numbers, rest): (Vec<EntryRow>, Vec<EntryRow>) =
+        rows.into_iter().partition(EntryRow::guards);
+    numbers.extend(rest);
+    Ok(numbers)
 }
 
 /// The entry rows of the body's Number webs: the pinned int32 and double webs the entry holds, and the frame slots
 /// (`number_guard`), and the entered webs the entry reads as guarded.
-fn number_rows(layout: &Layout, entered: &[usize], at: usize) -> Result<Vec<EntryRow>, Refusal> {
-    let mut rows = pin_rows(layout, entered)?;
-    rows.extend(slot_rows(layout, entered)?);
-    rows.extend(memory_rows(layout, entered, at)?);
+fn number_rows(
+    layout: &Layout,
+    entered: &[usize],
+    at: usize,
+    key: &ArgFacts,
+) -> Result<Vec<EntryRow>, Refusal> {
+    let mut rows = pin_rows(layout, entered, key)?;
+    rows.extend(slot_rows(layout, entered, key)?);
+    rows.extend(memory_rows(layout, entered, at, key)?);
     Ok(rows)
 }
 
+/// The argument position `register` is a parameter's, where the body's parameter enters in it (`Layout::param_registers`).
+fn argument_of(layout: &Layout, register: Register) -> Option<usize> {
+    layout.param_registers.iter().position(|param| *param == register)
+}
+
+/// Whether the key proves the entry value of `register` a Number (an int32, where `int32`): an argument its callers
+/// observed as such, so the entry need not test it (`ArgFacts::guarantees_number`, `ArgFacts::guarantees_int32`).
+fn held_by_key(layout: &Layout, key: &ArgFacts, register: Register, int32: bool) -> bool {
+    argument_of(layout, register).is_some_and(|k| {
+        if int32 {
+            key.guarantees_int32(k)
+        } else {
+            key.guarantees_number(k)
+        }
+    })
+}
+
+/// The entry row of a pinned guard the key proves: its unboxing row alone, which loads the pin without the tag test
+/// (`number_guard`'s `unbox`, whose holes the guard row shares).
+fn proven_pin_row(dst: Place, offset: u64) -> Result<EntryRow, Refusal> {
+    let kind = match dst {
+        Place::Pin(_) => Kind::UnboxInt,
+        _ => Kind::Unbox,
+    };
+    let row = numeric::Row {
+        kind,
+        dst,
+        a: Place::Mem,
+        b: Place::Mem,
+        speculate: true,
+    };
+    Ok(EntryRow {
+        stencil: numeric::stencil(row).map_err(|_| Refusal::Unlowered(None))?,
+        holes: padded_holes([0, offset, 0]),
+        declared: false,
+        number: None,
+        int32: None,
+        unbox: None,
+    })
+}
+
 /// The guards of the entered pinned integer and float homes, in pin order.
-fn pin_rows(layout: &Layout, entered: &[usize]) -> Result<Vec<EntryRow>, Refusal> {
+fn pin_rows(layout: &Layout, entered: &[usize], key: &ArgFacts) -> Result<Vec<EntryRow>, Refusal> {
     let mut rows = Vec::new();
     for (pin, web) in layout
         .homes
@@ -177,12 +217,13 @@ fn pin_rows(layout: &Layout, entered: &[usize]) -> Result<Vec<EntryRow>, Refusal
         .iter()
         .filter(|(_, web)| entered.contains(&usize::from(*web)))
     {
-        rows.push(number_guard(
-            Kind::Guard,
-            Place::Pin(*pin as u8),
-            home_slot(layout, *web),
-            layout.homes.orig[usize::from(*web)],
-        )?);
+        let register = layout.homes.orig[usize::from(*web)];
+        let dst = Place::Pin(*pin as u8);
+        if held_by_key(layout, key, register, true) {
+            rows.push(proven_pin_row(dst, home_slot(layout, *web))?);
+        } else {
+            rows.push(number_guard(Kind::Guard, dst, home_slot(layout, *web), register)?);
+        }
     }
     for (pin, web) in layout
         .homes
@@ -190,39 +231,52 @@ fn pin_rows(layout: &Layout, entered: &[usize]) -> Result<Vec<EntryRow>, Refusal
         .iter()
         .filter(|(_, web)| entered.contains(&usize::from(*web)))
     {
-        rows.push(number_guard(
-            Kind::Guard,
-            Place::PinF(*pin as u8),
-            home_slot(layout, *web),
-            layout.homes.orig[usize::from(*web)],
-        )?);
+        let register = layout.homes.orig[usize::from(*web)];
+        let dst = Place::PinF(*pin as u8);
+        if held_by_key(layout, key, register, false) {
+            rows.push(proven_pin_row(dst, home_slot(layout, *web))?);
+        } else {
+            rows.push(number_guard(Kind::Guard, dst, home_slot(layout, *web), register)?);
+        }
     }
     Ok(rows)
 }
 
 /// The guards, or tag initialisers for the unentered ones, of the body's integer slot homes.
-fn slot_rows(layout: &Layout, entered: &[usize]) -> Result<Vec<EntryRow>, Refusal> {
+fn slot_rows(layout: &Layout, entered: &[usize], key: &ArgFacts) -> Result<Vec<EntryRow>, Refusal> {
     let mut rows = Vec::new();
     for web in &layout.homes.slots {
         let live = entered.contains(&usize::from(*web));
+        let register = layout.homes.orig[usize::from(*web)];
+        // A proven int32 slot writes nothing, and its check is what the key already settles.
+        if live && held_by_key(layout, key, register, true) {
+            continue;
+        }
         rows.push(number_guard(
             if live { Kind::Guard } else { Kind::TagInit },
             Place::MemInt,
             home_slot(layout, *web),
-            layout.homes.orig[usize::from(*web)],
+            register,
         )?);
     }
     Ok(rows)
 }
 
 /// The guards of the entered memory homes that the body's entry reads check at `at`.
-fn memory_rows(layout: &Layout, entered: &[usize], at: usize) -> Result<Vec<EntryRow>, Refusal> {
+fn memory_rows(
+    layout: &Layout,
+    entered: &[usize],
+    at: usize,
+    key: &ArgFacts,
+) -> Result<Vec<EntryRow>, Refusal> {
     let mut rows = Vec::new();
     for web in entered.iter().map(|web| *web as Register) {
+        let register = layout.homes.orig[usize::from(web)];
         if layout.homes.place(web) == Place::Mem
             && layout
                 .entry_reads
                 .guards(at, usize::from(layout.homes.orig[usize::from(web)]))
+            && !held_by_key(layout, key, register, false)
         {
             rows.push(number_guard(
                 Kind::Guard,

@@ -10,10 +10,7 @@
 
 use crate::bytecode::{Operand, Register};
 use crate::codes::*;
-use crate::layout::{
-    CONTEXT_THIS, JS_STEP_ARRAY_RECORD_BASE, JS_STEP_FOR_IN_FLAGS, JS_STEP_LOCAL_COUNT,
-    JS_STEP_NATIVE_LOCALS, JS_STEP_OBJECT_RECORD_BASE,
-};
+use crate::layout::{CONTEXT_THIS, JS_STEP_LOCAL_COUNT, JS_STEP_NATIVE_LOCALS};
 pub(crate) use crate::places_proof::index_of;
 use crate::places_proof::{bitwise_place, int_place, number_place};
 use crate::staged::{

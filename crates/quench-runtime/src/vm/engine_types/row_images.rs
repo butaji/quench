@@ -4,9 +4,7 @@
 //! definition. The families are the engine's row macros (`lane_row!`), named here once.
 
 use crate::fnv::{FNV_OFFSET_BASIS, fnv_bytes};
-use quench_rows::image::{
-    CHAIN_LINKS, CHAIN_SETTINGS_BITS, LEAF_FORM_BITS, NO_OP, PAIR_SETTINGS_BITS,
-};
+use quench_rows::image::{CHAIN_LINKS, LEAF_FORM_BITS, NO_OP};
 use quench_rows::{RowImage, Shape};
 
 /// The families whose instances are one opcode's row: the first const parameter is the opcode.
@@ -16,13 +14,12 @@ const LEAF_FAMILIES: [&[u8]; 4] = [
     b"returning_row",
     b"row_jump",
 ];
-/// The family of two rows as one record (`fused_rows`): opcodes `A`, `B`, then its settings.
-const PAIR_FAMILY: &[u8] = b"fused_rows";
+/// The seq families: a fused pair (`fused_rows`) and a fused run (`chain_rows`), each with the links its
+/// params lead with, then its settings.
+const SEQ_FAMILIES: [(&[u8], usize); 2] = [(b"fused_rows", 2), (b"chain_rows", CHAIN_LINKS)];
 /// The quickened operator rows (`operator_row<OP, ACC, OPERATOR, FORM>`): opcode `OP` at accumulator `ACC`
 /// and operator `OPERATOR`, specialized on the operand form `FORM` its site proved (`guard(FORM, leaf)`).
 const OPERATOR_FAMILY: &[u8] = b"operator_row";
-/// The family of a fused run (`chain_rows`): its links, then its settings.
-const CHAIN_FAMILY: &[u8] = b"chain_rows";
 /// The suffixes of a guard's edge rows: a miss, a first run, a refresh.
 const EDGE_SUFFIXES: [&[u8]; 3] = [b"_miss", b"_refresh", b"_first"];
 /// The family whose form is its accumulator field and site flag, packed exactly (`ACC`, `FLAG`: one byte each).
@@ -109,22 +106,19 @@ const fn leaf_form(family: u8, rest: &[u64]) -> u64 {
     }
 }
 
-const fn chain_image(params: &[u64]) -> RowImage {
-    let mut links = [NO_OP; CHAIN_LINKS];
+/// The one encoding of a `seq` of leaves as a record (`quench_rows::RowImage::seq`): the first `links` params are
+/// its opcodes (`NO_LINK` an absent chain link), the rest its settings, digested.
+const fn seq_image(links: usize, params: &[u64]) -> RowImage {
+    let (opcodes, settings) = params.split_at(links);
+    let mut row = [NO_OP; CHAIN_LINKS];
     let mut k = 0;
-    while k < CHAIN_LINKS {
-        if params[k] != NO_LINK {
-            links[k] = params[k] as u16;
+    while k < links {
+        if opcodes[k] != NO_LINK {
+            row[k] = opcodes[k] as u16;
         }
         k += 1;
     }
-    RowImage::chain(
-        links,
-        fit(
-            digest(FNV_OFFSET_BASIS, params.split_at(CHAIN_LINKS).1),
-            CHAIN_SETTINGS_BITS,
-        ),
-    )
+    RowImage::seq(row.split_at(links).0, digest(FNV_OFFSET_BASIS, settings))
 }
 
 /// Feedback collection is a handler choice above the operand class domain.
@@ -153,17 +147,18 @@ pub(super) const fn image_of(name: &[u8], params: &[u64]) -> RowImage {
     if let (Some(family), [op, rest @ ..]) = (position(&LEAF_FAMILIES, name), params) {
         return RowImage::leaf(family as u8, *op as u16, leaf_form(family as u8, rest));
     }
-    if let (true, [a, b, settings @ ..]) = (same(name, PAIR_FAMILY), params) {
-        let settings = fit(digest(FNV_OFFSET_BASIS, settings), PAIR_SETTINGS_BITS);
-        return RowImage::pair(*a as u16, *b as u16, settings);
+    let mut seq = 0;
+    while seq < SEQ_FAMILIES.len() {
+        let (family, links) = SEQ_FAMILIES[seq];
+        if same(name, family) {
+            return seq_image(links, params);
+        }
+        seq += 1;
     }
     if let (true, [op, acc, operator, fact]) = (same(name, OPERATOR_FAMILY), params) {
         let feedback = if *fact & OPERANDS_NOTED as u64 == 0 { 0 } else { NOTED_FORM };
         let form = feedback | *acc << FLAG_BITS | *operator;
         return RowImage::guard(*op as u16, operand_fact(*fact), form);
-    }
-    if same(name, CHAIN_FAMILY) {
-        return chain_image(params);
     }
     let named = digest(fnv_bytes(FNV_OFFSET_BASIS, name), params);
     let shape = if is_edge(name) {

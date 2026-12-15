@@ -265,7 +265,8 @@ impl Vm {
             passed,
             &constructor_registers,
         );
-        pend_forwarding_call(pending, ret, frame.state.this, forwarder.method);
+        let callee = self.live_frame(ret.caller + 1);
+        pend_forwarding_call(pending, ret, callee, frame.state.this, forwarder.method);
     }
 
     /// Gives the frame an environment activation became its environment and locals: the frame its
@@ -358,18 +359,22 @@ fn activation_context(frame: &ActivationFrame, script: ScriptActivation) -> Call
 fn pend_forwarding_call(
     pending: &mut Vec<PendingGeneralCall>,
     ret: &mut ReturnRecord,
+    callee: FrameHandle<Live>,
     this: Value,
     method: quench_runtime::bytecode::ForwardedThisMethod,
 ) {
     pending.push(PendingGeneralCall {
-        caller: ret.caller,
-        caller_cursor: None,
-        call_pc: ret.call_pc as u32,
-        destination: ret.result & quench_runtime::bytecode::REGISTER_MASK,
-        completion: CallCompletion::Constructor(this),
-        returns: quench_runtime::vm::engine_types::returns_from_frame_bits(ret.result),
-        call_guard: quench_runtime::stack::GuestCallGuard::enter().ok(),
-        caller_program: None,
+        callee,
+        record: CallRecord {
+            caller: ret.caller,
+            caller_cursor: None,
+            call_pc: ret.call_pc as u32,
+            destination: ret.result & quench_runtime::bytecode::REGISTER_MASK,
+            completion: CallCompletion::Constructor(this),
+            returns: quench_runtime::vm::engine_types::returns_from_frame_bits(ret.result),
+            call_guard: quench_runtime::stack::GuestCallGuard::enter().ok(),
+            caller_program: None,
+        },
     });
     ret.caller = ret.caller.wrapping_add(1);
     ret.call_pc = method.call_pc as usize;

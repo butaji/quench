@@ -13,7 +13,6 @@ use super::region::Region;
 pub use super::ic_read::*;
 use crate::heap::NATIVE_OBJECT_LAYOUT as OBJECT;
 use crate::typed_ir::Representation;
-use super::string_layout::StringBases;
 
 // The concrete wrappers bind live VM property tables. Stencils project the operations below.
 #[cfg(not(stencil_build))]
@@ -24,12 +23,10 @@ mod ops;
 
 use ops::run_op;
 
-#[cfg(all(test, not(stencil_build)))]
-pub(crate) use concrete::concrete_site_read;
 #[cfg(not(stencil_build))]
 pub use concrete::{
     concrete_global_field_hit, concrete_hinted_own_field_hit, concrete_own_field_hit,
-    concrete_site_own_chain, concrete_site_own_read, concrete_site_store,
+    concrete_site_own_chain, concrete_site_own_read, concrete_site_read, concrete_site_store,
 };
 
 /// One step of a proved property read, over the record the read has reached.
@@ -61,11 +58,11 @@ pub enum IcOp<'a> {
     /// object's shape, so a write to its values retires the read.
     OwnConstant { record: u64, value: u64 },
     /// A direct array's `length` from the receiver's word, its record among the array records
-    /// at `records` (`elements::array_length`); any other receiver or form misses.
-    ArrayLength { records: u64 },
+    /// (`elements::array_length`); any other receiver or form misses.
+    ArrayLength,
     /// A flat string's `length` from the receiver's word, its record among the string records
-    /// in `strings` (`string_length::string_length`); any other receiver or form misses.
-    StringLength { strings: StringBases<u64> },
+    /// (`string_length::string_length`); any other receiver or form misses.
+    StringLength,
     /// The read moves to the record's prototype, an object record, else misses.
     Prototype,
     /// The value at `slot` of the record, whose guarded shapes keep at least `storage_len`
@@ -144,7 +141,7 @@ impl<W, C> Reached<W, C> {
 }
 
 #[cfg_attr(feature = "test-support", quench_macros::test_visible)]
-/// The value `ops` read from `start`, prototypes found in the record table at `records`, or
+/// The value `ops` read from `start`, prototypes found in the object record table, or
 /// `miss` where a guard fails. `None` where the stage leaves at `miss`, or the list ends
 /// before a load.
 #[inline(always)]
@@ -152,11 +149,10 @@ pub(crate) fn run<S: ArenaStage>(
     stage: &mut S,
     ops: &[IcOp<'_>],
     mut at: Reached<S::Word, S::Cond>,
-    records: Option<S::Word>,
     miss: S::Miss,
 ) -> Option<S::Word> {
     for op in ops {
-        if let core::ops::ControlFlow::Break(read) = run_op(stage, op, &mut at, records, miss) {
+        if let core::ops::ControlFlow::Break(read) = run_op(stage, op, &mut at, miss) {
             return read;
         }
     }
@@ -173,7 +169,6 @@ pub(crate) fn run_unrolled<S: ArenaStage>(
     stage: &mut S,
     ops: &[IcOp<'_>],
     mut at: Reached<S::Word, S::Cond>,
-    records: Option<S::Word>,
     miss: S::Miss,
 ) -> Option<S::Word> {
     // The first ops one by one, then any rest in a loop: a stencil row's list is a constant of at most
@@ -182,7 +177,7 @@ pub(crate) fn run_unrolled<S: ArenaStage>(
     macro_rules! step {
         ($index:expr) => {
             let op = ops.get($index)?;
-            if let core::ops::ControlFlow::Break(read) = run_op(stage, op, &mut at, records, miss) {
+            if let core::ops::ControlFlow::Break(read) = run_op(stage, op, &mut at, miss) {
                 return read;
             }
         };
@@ -192,7 +187,7 @@ pub(crate) fn run_unrolled<S: ArenaStage>(
     step!(2);
     step!(3);
     for op in ops.get(UNROLLED..).unwrap_or(&[]) {
-        if let core::ops::ControlFlow::Break(read) = run_op(stage, op, &mut at, records, miss) {
+        if let core::ops::ControlFlow::Break(read) = run_op(stage, op, &mut at, miss) {
             return read;
         }
     }

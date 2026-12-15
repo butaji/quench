@@ -70,7 +70,7 @@ pub trait PropertyFrame<S: Stage>: Frame<S> {
     where
         Self: Sized,
     {
-        receiver(stage, self, object, miss)
+        receiver(stage, object, miss)
     }
 
     /// The base object of a nested lookup `a.b.c`, which the frame's record names: the first

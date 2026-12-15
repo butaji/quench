@@ -155,12 +155,12 @@ view_handler! {
             if const { FLAG == crate::dispatch_fast::LOCAL_FIELD_SITE } {
                 // A local's read through the own-field hint its record holds (`local_field_handler`): the hint's
                 // layout over the bound object records. An unbound table or hint leaves to the local's miss.
-                let records = unsafe { (*script).binding.object_base } as u64;
+                let bound = quench_runtime::staged::family_base::<_, quench_runtime::staged::ObjectRecords>(&mut read_stage(script));
                 let hint = i.field_hint();
-                if records == 0 || hint.receiver == quench_runtime::vm::NO_FIELD_RECEIVER {
+                if bound == 0 || hint.receiver == quench_runtime::vm::NO_FIELD_RECEIVER {
                     sibling!(crate::dispatch_fast::local_field_miss, r, ip, Carried::script_in(script, view))
                 }
-                frame.plan = Some(RecordPlan::own_word(hint.receiver, hint.slot, None, records));
+                frame.plan = Some(RecordPlan::own_word(hint.receiver, hint.slot, None));
             } else if const { crate::dispatch_fast::inherited_site(FLAG) } {
                 // A read through the record's inherited hint (`IcOp::Held` over the layout its proof
                 // last answered); at the other site, of any receiver's object part.
@@ -168,7 +168,7 @@ view_handler! {
                 let others = const { crate::dispatch_fast::inherited_other_site(FLAG) };
                 if (const { crate::dispatch_fast::own_site_this(FLAG) } || (const { crate::dispatch_fast::runtime_base(FLAG) } && i.b == quench_runtime::bytecode::FieldBase::THIS.0)) { frame.this = r.this(); }
                 let other = if others { Some(std::ptr::from_ref::<Vm>(machine)) } else { None };
-                frame.plan = Some(RecordPlan::held(i.baked_layout(), i.mode, machine.heap_reads().live_object_records() as u64, other));
+                frame.plan = Some(RecordPlan::held(i.baked_layout(), i.mode, other));
             } else if const { crate::dispatch_fast::nested_site(FLAG) || crate::dispatch_fast::sink_site(FLAG) } {
                 // A nested read's two own hops: the record's hint is the first step's layout and
                 // slot, the site's second entry the second, both primary own entries; the base is
@@ -181,8 +181,7 @@ view_handler! {
                     let (layout, slot, base) = crate::dispatch_fast::nested_mode_parts(i.mode);
                     if base == quench_runtime::bytecode::FieldBase::THIS { frame.this = r.this(); }
                     let forms = const { crate::dispatch_fast::nested_hop_forms(FLAG) };
-                    frame.plan = Some(RecordPlan::nested_formed((hint.receiver, hint.slot, forms[0]), (layout, slot, forms[1]), base,
-                        machine.heap_reads().live_object_records() as u64));
+                    frame.plan = Some(RecordPlan::nested_formed((hint.receiver, hint.slot, forms[0]), (layout, slot, forms[1]), base));
                 } else {
                 let code = unsafe { &*(*script).code };
                 let site = unsafe { code.field_sites.get_unchecked(i.imm() as usize) };
@@ -205,8 +204,7 @@ view_handler! {
                 }
                 if site.base == quench_runtime::bytecode::FieldBase::THIS { frame.this = r.this(); }
                 let forms = const { crate::dispatch_fast::nested_hop_forms(FLAG) };
-                frame.plan = Some(RecordPlan::nested((hint.receiver, hint.slot, forms[0]), (entry.receiver, entry.slot, forms[1]), site.base,
-                    machine.heap_reads().live_object_records() as u64));
+                frame.plan = Some(RecordPlan::nested((hint.receiver, hint.slot, forms[0]), (entry.receiver, entry.slot, forms[1]), site.base));
                 }
             } else if const { crate::dispatch_fast::private_field_site(FLAG) } {
                 // A private name's field of the record, under the brand its site names (`FieldPlan::Private`).
@@ -219,25 +217,24 @@ view_handler! {
             } else if const { crate::dispatch_fast::returning_field_site(FLAG) } {
                 // A returning own read of the record's hint (`RecordPlan::own`); the lane's unbound
                 // object records are the miss's to bind.
-                let records = unsafe { (*script).binding.object_base } as u64;
-                if records == 0 { property_miss!() }
+                let bound = quench_runtime::staged::family_base::<_, quench_runtime::staged::ObjectRecords>(&mut read_stage(script));
+                if bound == 0 { property_miss!() }
                 if const { crate::dispatch_fast::own_site_this(FLAG) } { frame.this = r.this(); }
                 let hint = i.field_hint();
-                frame.plan = Some(RecordPlan::own_word(hint.receiver, hint.slot, None, records));
+                frame.plan = Some(RecordPlan::own_word(hint.receiver, hint.slot, None));
             } else if const { crate::dispatch_fast::cell_own_site(FLAG) } {
                 // A receiver outside the object records (a function) by its layout id; a direct
                 // object, should the site meet one, through the bound records.
                 let machine = unsafe { vm(script) };
                 // The live record table: a direct object receiver proves it reserved.
-                let records = machine.heap_reads().live_object_records() as u64;
                 if const { crate::dispatch_fast::own_site_this(FLAG) } { frame.this = r.this(); }
                 let hint = i.field_hint();
                 // A fixed form is the hint layout's own (the decision chose the row by it).
                 let form = const { crate::dispatch_fast::own_site_form(FLAG) };
                 frame.plan = Some(if form == HINTED_FORM {
-                    RecordPlan::own_other(hint.receiver, hint.slot, records, std::ptr::from_ref::<Vm>(machine))
+                    RecordPlan::own_other(hint.receiver, hint.slot, std::ptr::from_ref::<Vm>(machine))
                 } else {
-                    RecordPlan::own_other_formed(hint.receiver, form & !quench_runtime::staged::TAGGED_SLOTS, hint.slot, records, std::ptr::from_ref::<Vm>(machine))
+                    RecordPlan::own_other_formed(hint.receiver, form & !quench_runtime::staged::TAGGED_SLOTS, hint.slot, std::ptr::from_ref::<Vm>(machine))
                 });
             } else if const { crate::dispatch_fast::own_constant_site(FLAG) } {
                 // One object's own constant: its record's address, then its value.
@@ -248,9 +245,10 @@ view_handler! {
                 // A register's `length`: an array's or a string's, as the site's tier decided.
                 let machine = unsafe { vm(script) };
                 frame.plan = Some(RecordPlan::length(if const { FLAG == crate::dispatch_fast::ARRAY_LENGTH_SITE } {
-                    quench_runtime::staged::ic::IcOp::ArrayLength { records: bind_array_records(&mut stage, machine) }
+                    bind_arenas(&mut stage, machine);
+                    quench_runtime::staged::ic::IcOp::ArrayLength
                 } else {
-                    quench_runtime::staged::ic::IcOp::StringLength { strings: machine.heap_reads().live_string_bases() }
+                    quench_runtime::staged::ic::IcOp::StringLength
                 }));
             } else if const { crate::dispatch_fast::host_read_site(FLAG) } {
                 // A read the VM's geometry or length answers from the receiver's word (`FieldPlan::Length`,
@@ -267,7 +265,7 @@ view_handler! {
                 // getter's refresh, which makes the hint.
                 let machine = unsafe { vm(script) };
                 if const { crate::dispatch_fast::own_site_this(FLAG) } { frame.this = r.this(); }
-                frame.plan = Some(RecordPlan::getter(i.baked_layout(), i.mode as u16, machine.heap_reads().live_object_records() as u64));
+                frame.plan = Some(RecordPlan::getter(i.baked_layout(), i.mode as u16));
             } else if const { FLAG == crate::dispatch_fast::STRING_SITE } {
                 // A string receiver's read through the `String.prototype` answer baked into the record at
                 // install (`hold_primitive_answer`); its hint's retirement takes the record off this row.
@@ -281,13 +279,12 @@ view_handler! {
                 // (`RecordPlan::polymorphic`), the other entries alone.
                 let machine = unsafe { vm(script) };
                 if (const { crate::dispatch_fast::own_site_this(FLAG) } || (const { crate::dispatch_fast::runtime_base(FLAG) } && i.b == quench_runtime::bytecode::FieldBase::THIS.0)) { frame.this = r.this(); }
-                let records = machine.heap_reads().live_object_records() as u64;
                 frame.entries = Some(EntryReads::of(script, ip));
                 frame.plan = Some(if const { FLAG == crate::dispatch_fast::POLYMORPHIC_SITE } {
                     let hint = i.field_hint();
-                    RecordPlan::polymorphic(hint.receiver, hint.slot, records)
+                    RecordPlan::polymorphic(hint.receiver, hint.slot)
                 } else {
-                    RecordPlan::entry(const { crate::dispatch_fast::entry_kind(FLAG) }, records)
+                    RecordPlan::entry(const { crate::dispatch_fast::entry_kind(FLAG) })
                 });
             } else if const { crate::dispatch_fast::held_site(FLAG) } {
                 // A read through the record's prototype hint (`IcOp::Held`): the hint's operands,
@@ -298,27 +295,27 @@ view_handler! {
                 // A direct object's record is addressed in the table after its family test; at the
                 // held-other site, any other receiver's object part is resolved out of line.
                 let other = if const { crate::dispatch_fast::held_other_site(FLAG) } { Some(std::ptr::from_ref::<Vm>(machine)) } else { None };
-                frame.plan = Some(RecordPlan::held(i.baked_layout(), i.mode, machine.heap_reads().live_object_records() as u64, other));
+                frame.plan = Some(RecordPlan::held(i.baked_layout(), i.mode, other));
             } else {
-            let records = unsafe { (*script).binding.object_base } as u64;
+            let bound = quench_runtime::staged::family_base::<_, quench_runtime::staged::ObjectRecords>(&mut read_stage(script));
             if const { crate::dispatch_fast::own_site_form(FLAG) == HINTED_FORM } {
                 // The form of no particular hint is the row a site starts on, before the lane bound
                 // its object records: its first miss binds them.
-                if records == 0 {
+                if bound == 0 {
                     if (const { crate::dispatch_fast::own_site_this(FLAG) } || (const { crate::dispatch_fast::runtime_base(FLAG) } && i.b == quench_runtime::bytecode::FieldBase::THIS.0)) {
                         sibling!(row_get_field_own_refresh::<true, false>, r, ip, Carried::script_in(script, view))
                     }
                     sibling!(row_get_field_own_refresh::<false, false>, r, ip, Carried::script_in(script, view))
                 }
             }
-            debug_assert_ne!(records, 0, "an own-field row runs over bound object records");
+            debug_assert_ne!(bound, 0, "an own-field row runs over bound object records");
             if (const { crate::dispatch_fast::own_site_this(FLAG) } || (const { crate::dispatch_fast::runtime_base(FLAG) } && i.b == quench_runtime::bytecode::FieldBase::THIS.0)) { frame.this = r.this(); }
             let hint = i.field_hint();
             let form = const { crate::dispatch_fast::own_site_form(FLAG) };
             let fixed = (form != HINTED_FORM).then_some(form & !quench_runtime::staged::TAGGED_SLOTS);
             // A fixed form is the hint's layout's own (`own_formed_handler` chose the row by it): the
             // plan carries it, so the read takes it as a constant, not from the layout table.
-            frame.plan = Some(RecordPlan::own_word(hint.receiver, hint.slot, fixed, records));
+            frame.plan = Some(RecordPlan::own_word(hint.receiver, hint.slot, fixed));
             }
         }
         // An arithmetic row completes a double, an int32 overflow and a `% 0` itself, so no miss sees them: it

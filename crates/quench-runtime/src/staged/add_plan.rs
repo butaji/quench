@@ -232,7 +232,6 @@ mod tests {
     fn a_site_add_tests_the_object_word_and_the_prototype_link() {
         use super::super::add::site_add;
         let (mut heap, object) = heap_of(2);
-        let records = heap.object_record_base().expect("a record table") as u64;
         let link = u64::from(heap.object(object).expect("an object").proto_link().bits());
         let before = heap.object(object).expect("an object").layout_id();
         let edge = Edge {
@@ -244,7 +243,6 @@ mod tests {
             let mut stage = Concrete::storing(heap);
             site_add(
                 &mut stage,
-                records,
                 word.to_bits(),
                 (edge, link),
                 Form::Packed,

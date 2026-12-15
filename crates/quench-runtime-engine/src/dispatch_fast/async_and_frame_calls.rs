@@ -172,10 +172,11 @@ pub(super) fn return_script_frame_in_lane(
     let mut frame = unsafe { (*cx).frame() };
     let mut exit_ip = ip;
     while returns_pending_call_here(cx, vm, pending, frame, value) {
-        let mut call = pending
+        let (callee, mut call) = pending
             .pop()
-            .expect("a pending call names the returning frame");
-        value = retire_returned_frame_in_lane(cx, vm, &mut call, value);
+            .expect("a pending call names the returning frame")
+            .split();
+        value = retire_returned_frame_in_lane(cx, vm, callee, &mut call, value);
         frame = call.caller;
         value = caller_completion_value(vm, &call, value);
         if !call.returns {
@@ -214,7 +215,8 @@ fn returns_pending_call_here(
 fn retire_returned_frame_in_lane(
     cx: *mut LaneContext,
     vm: &mut Vm,
-    call: &mut PendingGeneralCall,
+    callee: FrameHandle<Live>,
+    call: &mut CallRecord,
     value: Value,
 ) -> Value {
     let completed = vm
@@ -229,7 +231,8 @@ fn retire_returned_frame_in_lane(
     } else {
         value
     };
-    let (value, generator) = vm.retire_returned_frame(completed, &mut call.completion, value, None);
+    let (value, generator) =
+        vm.retire_returned_frame(callee, completed, &mut call.completion, value, None);
     if generator {
         note_allocation(vm);
     }
@@ -246,7 +249,7 @@ fn retire_returned_frame_in_lane(
 
 /// The value a returning call's caller takes: the caller's registers become the active ones,
 /// which the completion may read (`CallCompletion::Assigned`).
-fn caller_completion_value(vm: &mut Vm, call: &PendingGeneralCall, value: Value) -> Value {
+fn caller_completion_value(vm: &mut Vm, call: &CallRecord, value: Value) -> Value {
     vm.active.registers = vm.frames[call.caller].registers.as_mut_ptr();
     vm.completed_call_value(&call.completion, call.caller, call.destination, value)
 }

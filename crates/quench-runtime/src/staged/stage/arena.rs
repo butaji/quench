@@ -36,9 +36,20 @@ impl<W: Copy, F: Family> Id<W, F> {
     #[inline(always)]
     pub(crate) fn resolve<S: ArenaStage<Word = W>>(self, stage: &mut S) -> W {
         let offset = stage.mul_imm(self.index, F::STRIDE);
-        let base = stage.table(F::TABLE, Resolve(()));
+        let base = family_base::<S, F>(stage);
         stage.add(base, offset)
     }
+
+    /// The index word, for a check against the family's own table (never an address).
+    pub(crate) fn index(self) -> W {
+        self.index
+    }
+}
+
+/// The base of family `F`'s table: zero where the heap has none, which a caller guards before a resolve.
+#[inline(always)]
+pub fn family_base<S: ArenaStage, F: Family>(stage: &mut S) -> S::Word {
+    stage.table(F::TABLE, Resolve(()))
 }
 
 /// A record field that holds an id of family `F` as a `u32`: its offset, readable only by

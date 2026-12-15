@@ -375,6 +375,12 @@ pub fn subscribe_prototype_hint(holder: u32, code: &Rc<dyn DependentCode>) -> bo
     subscribe(space::PROTOTYPE, holder, code)
 }
 
+/// Subscribes `code` to a call site's argument observation (`Specializations::call_site_dependency`): its widening
+/// retires `code`.
+pub fn subscribe_argument_observation(dependency: quench_rows::Dep, code: &Rc<dyn DependentCode>) -> bool {
+    subscribe(dependency.space(), dependency.index(), code)
+}
+
 /// A site's operand feedback gained a bit (`operand_feedback::observe`): retires the code enrolled on the site.
 pub fn retire_site_feedback(site: u32) {
     retire(space::SITE_FEEDBACK, site);

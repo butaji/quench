@@ -93,9 +93,9 @@ fn store_added<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
     if !frame.rests_on_ordinary() {
         return decline(stage, miss);
     }
-    let records = frame.addition_records(stage)?;
+    frame.addition_records(stage)?;
     let chain = frame.index_free_chain(stage)?;
-    super::super::elements::store_added(stage, records, chain, (object, key, word), miss)
+    super::super::elements::store_added(stage, chain, (object, key, word), miss)
 }
 
 /// The store the frame's facts decide, where they decide one: the named store of the atom a key the frame proves

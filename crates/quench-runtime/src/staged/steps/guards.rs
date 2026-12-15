@@ -81,23 +81,21 @@ fn guard_shape_held_of<const KIND: u16, S: NumericStage + ArenaStage, F: Numeric
     match operation {
         Operation::GuardPrototype {
             source,
-            records,
             shape,
             link,
         } => admitted_arm!(
             KIND,
             &[super::op_kind::GUARD_PROTOTYPE],
-            super::guard::prototype(stage, records, source, (shape, link), miss).map(drop)
+            super::guard::prototype(stage, source, (shape, link), miss).map(drop)
         ),
         Operation::GuardShape {
             source,
-            records,
             shape,
             form,
         } => admitted_arm!(
             KIND,
             &[super::op_kind::GUARD_SHAPE],
-            super::guard::shape(stage, records, source, (shape, form), miss).map(drop)
+            super::guard::shape(stage, source, (shape, form), miss).map(drop)
         ),
         rest => guard_stores_held_of::<KIND, S, F>(stage, frame, rest, miss),
     }

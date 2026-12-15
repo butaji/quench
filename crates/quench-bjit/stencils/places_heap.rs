@@ -24,20 +24,14 @@ use crate::staged::{Concrete, ElementFrame, Frame, elements, entry, value};
 use crate::typed_ir::Representation;
 use crate::words::{int_bits, payload, word_at};
 
-/// The table of array records the dispatch payload holds, where one is reserved.
-#[inline(always)]
-fn record_table(payload_base: usize) -> Option<u64> {
-    let records = word_at(payload_base, JS_STEP_ARRAY_RECORD_BASE);
-    (records != 0).then_some(records)
-}
-
 impl ElementFrame<Concrete> for Places {
-    /// The array record table the activation's dispatch payload holds.
+    /// The array records the activation's dispatch payload holds, where one is reserved: the stage
+    /// binds to the payload, and its ids resolve through the reserved base (`JS_STEP_ARRAY_RECORD_BASE`).
     #[inline(always)]
-    fn array_records(&mut self, stage: &mut Concrete) -> Option<u64> {
+    fn array_records(&mut self, stage: &mut Concrete) -> Option<()> {
         let dispatch = payload(&self.s);
         stage.bind_dispatch(dispatch);
-        record_table(dispatch)
+        (word_at(dispatch, JS_STEP_ARRAY_RECORD_BASE) != 0).then_some(())
     }
 
     /// The int32 index of the key register: the place's int32 (`places::index_of`), as its low
@@ -174,9 +168,9 @@ impl Places {
         stage: &mut Concrete,
         source: Register,
     ) -> Option<(u64, Representation)> {
-        let records = self.array_records(stage)?;
+        self.array_records(stage)?;
         let base = self.tagged(stage, source);
-        let length = elements::array_length(stage, records, base, ())?;
+        let length = elements::array_length(stage, base, ())?;
         Some((length, Representation::Tagged))
     }
 
@@ -205,11 +199,11 @@ impl Places {
         array: Register,
         value: u64,
     ) -> Option<()> {
-        let records = self.addition_records(stage)?;
+        self.addition_records(stage)?;
         let base = self.tagged(stage, array);
-        let length = elements::array_length(stage, records, base, ())?;
+        let length = elements::array_length(stage, base, ())?;
         self.array_store_gate(stage, base, value, ())?;
         let chain = self.index_free_chain(stage)?;
-        elements::store_added(stage, records, chain, (base, length, value), ())
+        elements::store_added(stage, chain, (base, length, value), ())
     }
 }

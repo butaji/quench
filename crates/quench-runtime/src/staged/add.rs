@@ -13,8 +13,7 @@
 //! planner (`add_plan`) decides which form can take the add and the row never grows storage. Any
 //! other add is the VM's, which allocates and grows.
 
-use super::entry::direct_record;
-use super::object::{Form, plain_payload, proto_link};
+use super::object::{Form, direct_object_record, plain_payload, proto_link};
 use super::region::Region;
 use super::slot_store::store_slot;
 use super::{ArenaStage, Stage, StagedRecordSpace};
@@ -145,8 +144,7 @@ pub(crate) fn add_property<S: ArenaStage, const HELD: bool>(
     write_added(stage, record, payload, edge, (form, fact), value, miss)
 }
 
-/// `add_property` for the object word `object` of the record table at `records`, the way a
-/// compiled site holds it: the word is a direct object (else `None`, leaving at `miss`), and where
+/// `add_property` for the object word `object`, the way a compiled site holds it: the word is a direct object (else `None`, leaving at `miss`), and where
 /// `link` is given (an add the prototype chain can intercept, whose chain proof the code holds as
 /// a Stable fact for exactly that prototype) the object's prototype link is it. The chain's own
 /// shapes are not read: a change to the layout of a prototype on it retires the code
@@ -154,16 +152,13 @@ pub(crate) fn add_property<S: ArenaStage, const HELD: bool>(
 #[inline(always)]
 pub(crate) fn site_add<S: ArenaStage>(
     stage: &mut S,
-    records: S::Word,
     object: S::Word,
     (edge, link): (Edge<S::Word>, Option<S::Word>),
     form: Form,
     value: S::Word,
     miss: S::Miss,
 ) -> Option<()> {
-    let present = stage.ne_imm(records, 0u32);
-    stage.guard(present, miss)?;
-    let (id, record) = direct_record(stage, records, object, miss)?;
+    let (id, record) = direct_object_record(stage, object, miss)?;
     if let Some(link) = link {
         let held = proto_link(stage, record);
         let moved = stage.sub(held, link);

@@ -55,13 +55,12 @@ use crate::ic_rows;
 use crate::layout::shared_words::{capture_len, capture_values};
 use crate::layout::words::{DIRECT_ARRAY_TAG, DIRECT_OBJECT_TAG};
 use crate::layout::{
-    CONTEXT_BODY, JS_STEP_ARRAY_RECORD_BASE, JS_STEP_OBJECT_RECORD_BASE,
-    JS_STEP_STORES_SPECIALIZED,
+    CONTEXT_BODY, JS_STEP_STORES_SPECIALIZED,
 };
 use crate::layout::{
     JS_STEP_ARRAY_CURSOR, JS_STEP_EMPTY_ARRAY_LAYOUT, JS_STEP_EMPTY_ARRAY_PAYLOAD,
     JS_STEP_EMPTY_OBJECT_LAYOUT, JS_STEP_EMPTY_OBJECT_PAYLOAD, JS_STEP_OBJECT_CURSOR,
-    NATIVE_ARRAY_LAYOUT, NATIVE_OBJECT_LAYOUT, NATIVE_RECORD_CURSOR_LAYOUT,
+    NATIVE_RECORD_CURSOR_LAYOUT,
 };
 use crate::places::{DEST, LEFT, Places, RIGHT, deliver, finish, finish_fast, index_of};
 use crate::places_view::{ELEMENT_SITES, PlacesView, entry_dense, entry_typed, typed_kind};

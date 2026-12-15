@@ -3,8 +3,9 @@
 //! own allocation (`RecordSpace::cursor_take`) runs it over the concrete stage, and the u-jit's
 //! templated allocation (`lane_region::frame_calls::allocate_template`) emits it.
 
-use super::Stage;
 use super::region::Region;
+use super::stage::{Family, id_of_index};
+use super::{ArenaStage, Stage};
 use crate::heap::{NATIVE_OBJECT_LAYOUT as OBJECT, NATIVE_RECORD_CURSOR_LAYOUT as CURSOR};
 
 /// The cursor at `cursor`'s next id and whether its run still has it.
@@ -75,21 +76,19 @@ pub fn cell_bump<S: Stage>(stage: &mut S, record: S::Word, run: CellRun, cell: S
     stage.store_u64(Region::HeapMeta.mutable(), record, run.cursor, next);
 }
 
-/// What a templated object allocation writes: the record table and its stride, and the template's
-/// layout id (0 where the site has no template yet) and payload word.
+/// What a templated allocation writes: the template's layout id (0 where the site has no template
+/// yet), its payload word and its tag. The record it fills is the one `F` names by the bumped id.
 #[derive(Clone, Copy)]
 pub struct Template<W> {
-    pub records: W,
-    pub record_size: u64,
     pub layout: W,
     pub words: W,
     pub tag: u64,
 }
 
-/// A templated object record from the cursor run at `cursor`: its payload word and layout written,
-/// answered as the tagged value. A spent run or a site with no template leaves at `miss`.
+/// A templated record of family `F` from the cursor run at `cursor`: its payload word and layout
+/// written, answered as the tagged value. A spent run or a site with no template leaves at `miss`.
 #[inline(always)]
-pub fn bump_record<S: Stage>(
+pub fn bump_record<S: ArenaStage, F: Family>(
     stage: &mut S,
     cursor: S::Word,
     template: Template<S::Word>,
@@ -100,8 +99,7 @@ pub fn bump_record<S: Stage>(
     let inline = stage.all(room, templated);
     stage.guard(inline, miss)?;
     cursor_bump(stage, cursor, next);
-    let stride = stage.mul_imm(next, template.record_size);
-    let record = stage.add(template.records, stride);
+    let record = id_of_index::<_, F>(next).resolve(stage);
     stage.store_u64(
         Region::Payload.mutable(),
         record,

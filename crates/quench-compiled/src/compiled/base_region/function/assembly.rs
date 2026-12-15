@@ -79,7 +79,8 @@ pub(super) fn assemble(
         holders: &inputs.chain_holders,
         builtins: &inputs.builtins,
         keyed: &sites.callees.keyed,
-        key,
+        observed_args: spec.observed_args,
+        param_registers: spec.param_registers,
     };
     let placed = place_rows(&layout, &rows, helpers)?;
     Ok(body_of(&layout, placed, rows, &sites, spec))
@@ -304,6 +305,7 @@ fn body_of(layout: &Layout, placed: Placed, rows: Rows, sites: &Sites, spec: &Bo
         returns: rows.returns,
         leaves: leave_facts(layout, &rows.decoded, &rows.reached),
         entry: entry_facts(layout),
+        arguments: Box::new([]),
     }
 }
 

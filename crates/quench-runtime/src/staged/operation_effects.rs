@@ -1,41 +1,24 @@
-//! What an operation reads, writes and may do, as data (Stage v2): the alias regions a native
-//! load or store belongs to, and one effect type, `Effects`, which every opcode row declares
-//! (`bytecode::opcode_rows`) and every `Operation` has. A specializer reads them to keep facts
-//! across operations (a fact about a region survives until an operation that writes the region);
-//! the bytecode rewrites read whether an instruction writes the heap, throws or leaves its line.
+//! The effect row of every `Operation` and `CallOperation`: one arm per variant, expanded by `effect_table!`, so an
+//! operation without a row does not compile. Its rows are `quench_rows::Effects`, the one effect type; a region names
+//! its bits (`Region::reads`, `Region::writes`). A specializer reads them to keep facts across operations, and the
+//! bytecode rewrites read whether an instruction writes the heap, throws or leaves its line.
 
-pub use super::region::Region;
+use super::region::Region;
 use super::{Allocation, CallOperation, Operation};
 use quench_rows::effects::CallEffects;
 
-/// A set of regions, one bit each, so a fact's invalidation is a mask intersection.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub struct RegionSet(pub(crate) u16);
+const _: () = assert!(Region::Frame as u32 == Effects::FRAME);
+const _: () = assert!(Region::ALL.len() as u32 <= Effects::REGIONS);
 
-impl RegionSet {
-    pub(crate) const NONE: Self = Self(0);
-
-    pub(crate) const fn of(region: Region) -> Self {
-        Self(1 << region as u16)
+impl Region {
+    /// The effect of reading this alias region (`Effects::read_region`).
+    pub(crate) const fn reads(self) -> Effects {
+        Effects::read_region(self as u32)
     }
 
-    pub(crate) const fn with(self, region: Region) -> Self {
-        Self(self.0 | 1 << region as u16)
-    }
-
-    pub(crate) const fn contains(self, region: Region) -> bool {
-        self.0 & 1 << region as u16 != 0
-    }
-
-    /// Every region but the frame: the memory an opcode row's heap read or write names.
-    const HEAP: Self = Self(!Self::of(Region::Frame).0);
-
-    const fn union(self, other: Self) -> Self {
-        Self(self.0 | other.0)
-    }
-
-    const fn includes(self, other: Self) -> bool {
-        self.0 & other.0 == other.0
+    /// The effect of writing this alias region (`Effects::write_region`).
+    pub(crate) const fn writes(self) -> Effects {
+        Effects::write_region(self as u32)
     }
 
     const fn intersects(self, other: Self) -> bool {
@@ -56,20 +39,8 @@ impl RegionSet {
         .with(Region::Elements);
 }
 
-/// An operation's effect row. `may_collect` is separate from `may_alloc`: an allocation whose
-/// fast path is inline does not collect; only a slow helper and a safepoint do. `control` is a
-/// transfer of control the instruction makes (a jump, a return, a throw), which the bytecode
-/// rewrites never move an instruction across.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub struct Effects {
-    pub(crate) reads: RegionSet,
-    pub(crate) writes: RegionSet,
-    pub(crate) may_alloc: bool,
-    pub(crate) may_collect: bool,
-    pub(crate) may_call_js: bool,
-    pub(crate) may_throw: bool,
-    pub(crate) control: bool,
-}
+/// An element read: the elements, and a getter or proxy trap its host arm may run.
+const ELEMENT_READ: Effects = Region::Elements.reads().union(Effects::CALLS_JS).union(Effects::MAY_THROW);
 
 impl Effects {
     pub(crate) const NONE: Self = Self {
@@ -224,8 +195,8 @@ impl<W> CallOperation<W> {
             | Self::Receiver { .. }
             | Self::BindThis { .. }
             | Self::Room { .. }
-            | Self::Complete { .. } => Effects::NONE,
-            Self::Window { .. } => Effects::writes(Region::Frame),
+            | Self::Complete { .. } => Effects::PURE,
+            Self::Window { .. } => Region::Frame.writes(),
             Self::Site(_) => Effects::ANY,
         }
     }
@@ -239,9 +210,9 @@ impl<W, P> Operation<W, P> {
     pub fn moves_arrays(&self) -> bool {
         let effects = self.effects();
         !matches!(self, Self::ElementRead { .. })
-            && (effects.writes.contains(Region::Elements)
-                || effects.may_alloc
-                || effects.may_call_js)
+            && (effects.writes_region(Region::Elements as u32)
+                || effects.contains(Effects::ALLOCATES)
+                || effects.contains(Effects::CALLS_JS))
     }
 
 }
@@ -264,24 +235,24 @@ macro_rules! effect_table {
 }
 
 effect_table! {
-    Self::Move { .. } | Self::LoadConst { .. } | Self::LoadThis { .. } => Effects::NONE,
+    Self::Move { .. } | Self::LoadConst { .. } | Self::LoadThis { .. } => Effects::PURE,
     Self::Jump { .. } | Self::JumpIf { .. } | Self::Return { .. } => Effects::CONTROL,
-    Self::Number { .. } | Self::LogicalNot { .. } | Self::Nop { .. } => Effects::NONE,
-    Self::LoadLocalPlain { .. } | Self::LoadLocalChecked { .. } => Effects::reads(Region::Frame),
-    Self::StoreLocalPlain { .. } | Self::StoreLocalChecked { .. } => Effects::writes(Region::Frame),
-    Self::InitializeLocal { .. } => Effects::writes(Region::Frame),
+    Self::Number { .. } | Self::LogicalNot { .. } | Self::Nop { .. } => Effects::PURE,
+    Self::LoadLocalPlain { .. } | Self::LoadLocalChecked { .. } => Region::Frame.reads(),
+    Self::StoreLocalPlain { .. } | Self::StoreLocalChecked { .. } => Region::Frame.writes(),
+    Self::InitializeLocal { .. } => Region::Frame.writes(),
     Self::CompareJump { comparison, .. } => {
         if comparison.runs_guest_code() { Effects::ANY } else { Effects::CONTROL }
     },
     // A counted loop reads and writes its window and may leave to the VM, which raises Lua's errors.
     Self::CountedLoop { .. } => Effects::ANY,
-    Self::RequireObjectCoercible { .. } | Self::RequireIteratorResult { .. } => Effects::THROWS,
-    Self::Safepoint { .. } => Effects::COLLECTS,
+    Self::RequireObjectCoercible { .. } | Self::RequireIteratorResult { .. } => Effects::MAY_THROW,
+    Self::Safepoint { .. } => Effects::MAY_COLLECT,
     Self::Call(operation) => operation.effects(),
-    Self::IndexWrite { .. } | Self::DefineElement { .. } => Effects::writes(Region::Elements),
-    Self::ElementRead { .. } => Effects::ELEMENT_READ,
+    Self::IndexWrite { .. } | Self::DefineElement { .. } => Region::Elements.writes(),
+    Self::ElementRead { .. } => ELEMENT_READ,
     Self::Allocate { allocation, .. } => allocation_effects(allocation),
-    Self::GetField { .. } => Effects::FIELD_READ,
+    Self::GetField { .. } => FIELD_READ,
     // A suspension resumes the activation after anything: an `await` may run guest code
     // through PromiseResolve, and the frame's state is the generator's again.
     #[cfg(not(stencil_build))]
@@ -327,24 +298,15 @@ effect_table! {
 const fn allocation_effects(allocation: &Allocation) -> Effects {
     match allocation {
         // A closure promotes the activation's captured locals into its environment.
-        Allocation::Closure { .. } => {
-            let fresh = fresh_record_effects();
-            Effects {
-                writes: fresh.writes.with(Region::Frame),
-                ..fresh
-            }
-        }
+        Allocation::Closure { .. } => fresh_record_effects().union(Region::Frame.writes()),
         // A callee-argument regexp literal reads its callee register, and its shared object's
         // `lastIndex` and the proofs it is kept under (`Vm::regexp_literal_argument_of`).
-        Allocation::RegExp {
-            callee: Some(_), ..
-        } => Effects {
-            reads: RegionSet::of(Region::Frame)
-                .with(Region::ObjectSlots)
-                .with(Region::ShapeWord)
-                .with(Region::Records),
-            ..fresh_record_effects()
-        },
+        Allocation::RegExp { callee: Some(_), .. } => Region::Frame
+            .reads()
+            .union(Region::ObjectSlots.reads())
+            .union(Region::ShapeWord.reads())
+            .union(Region::Records.reads())
+            .union(fresh_record_effects()),
         Allocation::Empty
         | Allocation::Array { .. }
         | Allocation::RegExp { callee: None, .. }
@@ -352,10 +314,7 @@ const fn allocation_effects(allocation: &Allocation) -> Effects {
         Allocation::ObjectLiteral { .. }
         | Allocation::ObjectPair { .. }
         | Allocation::ArrayOf { .. }
-        | Allocation::Template { .. } => Effects {
-            reads: RegionSet::of(Region::Frame),
-            ..fresh_record_effects()
-        },
+        | Allocation::Template { .. } => Region::Frame.reads().union(fresh_record_effects()),
         Allocation::Concat { .. } => Effects::ANY,
     }
 }
@@ -363,15 +322,13 @@ const fn allocation_effects(allocation: &Allocation) -> Effects {
 /// The effect row of a fresh record: it allocates and writes the heap's record metadata and the
 /// record's own words.
 const fn fresh_record_effects() -> Effects {
-    Effects {
-        writes: RegionSet::of(Region::HeapMeta)
-            .with(Region::ObjectSlots)
-            .with(Region::Records)
-            .with(Region::ShapeWord)
-            .with(Region::Payload),
-        may_alloc: true,
-        ..Effects::NONE
-    }
+    Region::HeapMeta
+        .writes()
+        .union(Region::ObjectSlots.writes())
+        .union(Region::Records.writes())
+        .union(Region::ShapeWord.writes())
+        .union(Region::Payload.writes())
+        .union(Effects::ALLOCATES)
 }
 
 #[cfg(test)]
