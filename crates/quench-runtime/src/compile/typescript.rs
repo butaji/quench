@@ -148,22 +148,6 @@ fn parameter_language(
     }
 }
 
-/// The lines a program made by `make` prints in each execution mode, which must agree.
-#[cfg(test)]
-fn lines_in_both_modes(make: impl Fn() -> crate::ResidualProgram) -> Vec<String> {
-    let outputs = [crate::ExecutionMode::Interpreted, crate::ExecutionMode::Compiled].map(|mode| {
-        let host = crate::test_host::TestHost::default();
-        let view = host.clone();
-        let mut runtime = crate::Runtime::new(host);
-        runtime.set_execution_mode(mode);
-        runtime.execute(&make()).unwrap();
-        view.lines().to_vec()
-    });
-    let [interpreted, compiled] = outputs;
-    assert_eq!(interpreted, compiled);
-    interpreted
-}
-
 #[cfg(test)]
 mod tests;
 
