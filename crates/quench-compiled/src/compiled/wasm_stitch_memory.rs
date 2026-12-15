@@ -9,6 +9,7 @@
 //! a bulk step names holds the frame's memory. `memory.grow` has no row here: it calls the VM.
 
 use super::{Planned, Rows, codes, plan, row, slot};
+use crate::compiled_prelude::Register;
 use crate::compiled::wasm_memory_walk::MemorySink;
 use crate::compiled::wasm_stitch::EXTRA_HOLE;
 use quench_runtime::bytecode::WideInstruction;

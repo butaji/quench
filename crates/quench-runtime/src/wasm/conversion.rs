@@ -24,7 +24,7 @@ macro_rules! scalar_conversions {
         selectors!(@decoded ScalarConversionOperator; $($name, $wasm;)+);
 
         impl ScalarConversionOperator {
-            pub(crate) fn source_type(self) -> WasmType {
+            pub fn source_type(self) -> WasmType {
                 match self { $(Self::$name => WasmType::$source,)+ }
             }
 

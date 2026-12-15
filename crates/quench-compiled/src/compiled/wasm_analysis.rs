@@ -412,7 +412,7 @@ impl Analysis<'_> {
         result: Option<quench_runtime::WasmType>,
     ) -> Option<()> {
         let step = Step::of(instruction.op(), instruction.imm())?;
-        admitted(function, instruction, step, memory.0)?;
+        wasm_step_admitted(function, instruction, step, memory.0)?;
         let mut tier = Transfer {
             analysis: self,
             function,

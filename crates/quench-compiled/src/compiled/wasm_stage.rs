@@ -4,7 +4,7 @@
 //! (`emit_machine`). The variant walk is `wasm_numeric_walk`'s; `Emitter` is its u-jit sink.
 use super::wasm_numeric_walk::{NumericSink, numeric};
 use super::{AnalysisState, Emitter, Kind, Slot};
-use cranelift_codegen::ir;
+use quench_emit::codegen::ir;
 use quench_runtime::WasmType;
 use quench_runtime::bytecode::Register;
 use quench_runtime::bytecode::WideInstruction;
