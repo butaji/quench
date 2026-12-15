@@ -129,6 +129,7 @@ use operand_feedback::note_operands;
 use operand_feedback::{has_operand_feedback, seed_declared_feedback};
 #[path = "body_tier_in_lane.rs"]
 pub(crate) mod body_tier_in_lane;
+use body_tier_in_lane::specialize::BodyTrigger;
 #[path = "loop_tier.rs"]
 pub(crate) mod loop_tier;
 use quench_runtime::vm::engine_types::LaneLeaves;

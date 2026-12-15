@@ -1,20 +1,17 @@
 //! dispatch_fast: loop native runs' lane body specialization, on the ahead image or the JIT's routes.
 use super::*;
 
-/// Counts an entry of `function`'s lane activation toward its lane body (`own`), or, `now`,
-/// specializes it at once, from the targets and callees the program's views hold now. Whether the body
-/// is still warming or specialized (`LaneView::specialize_lane_body`).
+/// Serves a specialization request using the targets and callees the program's views hold now.
+/// A constructor arrives without the prologue's warm-up step.
 pub(in crate::dispatch_fast) fn specialize_in_lane(
     cx: *mut LaneContext,
     own: &LaneView,
     function: u32,
-    now: bool,
-    parameters: &[Value],
-    looped: Option<(u64, u64)>,
+    trigger: BodyTrigger<'_>,
 ) -> bool {
     serve_keyed_demands(cx, own, function);
     let vm = unsafe { vm(cx) };
-    if !now && own.counted_warming_entry() {
+    if matches!(trigger, BodyTrigger::Constructor) && own.counted_warming_entry() {
         return true;
     }
     // SAFETY: the context's program outlives the lane run.
@@ -22,7 +19,7 @@ pub(in crate::dispatch_fast) fn specialize_in_lane(
     if lane_takes_ahead_image(cx, own, code, vm) {
         install_ahead_in_lane(cx, own, function, code, vm)
     } else {
-        body_on_jit_routes(cx, own, function, now, parameters, looped)
+        body_on_jit_routes(cx, own, function, trigger)
     }
 }
 
@@ -33,10 +30,12 @@ fn body_on_jit_routes(
     cx: *mut LaneContext,
     own: &LaneView,
     function: u32,
-    now: bool,
-    parameters: &[Value],
-    looped: Option<(u64, u64)>,
+    trigger: BodyTrigger<'_>,
 ) -> bool {
+    let parameters = match trigger {
+        BodyTrigger::Prologue(parameters) => parameters,
+        BodyTrigger::Constructor | BodyTrigger::Respecialize | BodyTrigger::Backedge => &[],
+    };
     let jit = crate::jit_routes::jit().map(|routes| routes.lane);
     let specialize = || {
         jit.map_or(crate::compiled::LaneBodyOutcome::Declined, |jit| {
@@ -44,11 +43,10 @@ fn body_on_jit_routes(
         })
     };
     let published = own.entry_published();
-    let warming = if now {
-        own.specialize_lane_body_now(unsafe { code_memo(cx) }, body_entry_row(), looped.is_some(), specialize);
-        own.body_view_in_lane().is_some()
-    } else {
-        own.specialize_lane_body(unsafe { code_memo(cx) }, body_entry_row(), false, specialize)
+    let active = own.specialize_lane_body(unsafe { code_memo(cx) }, body_entry_row(), trigger, specialize);
+    let warming = match trigger {
+        BodyTrigger::Prologue(_) | BodyTrigger::Constructor => active,
+        BodyTrigger::Respecialize | BodyTrigger::Backedge => own.body_view_in_lane().is_some(),
     };
     // Every cell body is published here (`tier_machine::publish` from `pin_native_entry`): the
     // proved calls of the view, which skip the cell body, lose their proof.

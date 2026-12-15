@@ -15,6 +15,8 @@ pub(crate) use quench_runtime::vm::engine_types::LaneBodyHistory;
 
 #[path = "body_tier_in_lane/entries.rs"]
 mod entries;
+#[path = "body_tier_in_lane/trips.rs"]
+mod trips;
 #[path = "body_tier_in_lane/leaves.rs"]
 mod leaves;
 #[path = "body_tier_in_lane/publish.rs"]
@@ -131,25 +133,24 @@ impl LaneView {
         tier_machine::compiling(unsafe { &*self.tier().memo.get() })
     }
 
-    /// The bytecodes one entry runs in the interpreter inside its loops: each loop that runs in no
-    /// region, its iteration span times its mean trip count (one iteration without a native run).
-    pub(crate) fn loop_work(&self, memo: &std::cell::RefCell<quench_runtime::vm::specializations::Specializations>) -> u64 {
-        self.loops
-            .iter()
-            .filter(|site| !site.runs_region(memo))
-            .map(|site| site.span() * site.tier.borrow().mean_trip().unwrap_or(1))
-            .sum()
+    /// Loop counters live with the view. Only the first warming body shares their counting
+    /// window. A retired body's successor starts with fresh entries and keeps the cold prior.
+    fn loop_entries(&self) -> Option<std::num::NonZeroU64> {
+        if self.body_epoch() != 0 || !self.warming() {
+            return None;
+        }
+        // SAFETY: as `priced_runs`; read only.
+        std::num::NonZeroU64::new(unsafe { &*self.tier().tier_lane.get() }.entries)
     }
 
-    /// The bytecodes one entry runs inside its loops, whether they run in a region or in the
-    /// interpreter: each loop's iteration span times its mean trip count (one iteration before any
-    /// run). A body's entry repays itself on this work (`lane_facts::EntryWork`), as its code runs
-    /// every one of those loops itself.
+    /// Work left to interpret outside installed regions.
+    pub(crate) fn loop_work(&self, memo: &std::cell::RefCell<quench_runtime::vm::specializations::Specializations>) -> u64 {
+        trips::work(self.loop_entries(), self.loops.iter().filter(|site| !site.runs_region(memo)).map(loop_sample))
+    }
+
+    /// Work a whole body covers, including loops currently served by regions.
     pub(crate) fn entry_loop_work(&self) -> u64 {
-        self.loops
-            .iter()
-            .map(|site| site.span() * site.tier.borrow().mean_trip().unwrap_or(1))
-            .sum()
+        trips::work(self.loop_entries(), self.loops.iter().map(loop_sample))
     }
 
     /// Warms again a body declined for its length alone, once a caller's compile meets a call to
@@ -262,4 +263,12 @@ impl LaneView {
         unsafe { rewrite::detached::<rewrite::Retire>(&mut *self.prologue.get(), prologue, rewrite::UNCONDITIONAL) };
         self.withdraw_installed(codes, false);
     }
+}
+
+fn loop_sample(site: &super::LoopSite) -> (u64, trips::Trips) {
+    let sample = match site.tier.borrow().mean_trip() {
+        Some(mean) => trips::Trips::Region(mean),
+        None => trips::Trips::Interpreter(site.body_iterations()),
+    };
+    (site.span(), sample)
 }

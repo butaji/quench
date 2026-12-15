@@ -3,8 +3,19 @@
 //! decision began (`body_after`).
 
 use super::*;
+use crate::dispatch_fast::Value;
 use quench_runtime::vm::engine_types::LaneRow;
 use quench_runtime::vm::tier_machine;
+
+/// What brought the lane to specialization. Only the prologue carries arguments. A backward
+/// jump belongs to an activation already counted at its entry.
+#[derive(Clone, Copy)]
+pub(crate) enum BodyTrigger<'a> {
+    Prologue(&'a [Value]),
+    Constructor,
+    Respecialize,
+    Backedge,
+}
 
 /// Whether the mode compiles function bodies at all (Cranelift's tiers or `--b-jit`'s stencils): `--no-jit` compiles none.
 fn mode_compiles_bodies() -> bool {
@@ -44,16 +55,24 @@ impl LaneView {
         &self,
         codes: &mut tier_machine::Codes,
         entry: LaneRow,
-        looped: bool,
+        trigger: BodyTrigger<'_>,
         work: impl FnOnce() -> crate::compiled::LaneBodyOutcome,
     ) -> bool {
         if self.declined_by_mode() || self.declined_in_lane() {
             return false;
         }
         self.settle_retired_body(codes);
-        self.count_entry();
-        // A hot loop's backward jump asks at once: its runs price the compile as paid, and the work prices it again.
-        self.promote(if looped { quench_rows::cost::Runs::MAX } else { self.priced_runs() });
+        // A warming prologue or constructor already counted the entry that decided its compile.
+        // A backedge requests a decision immediately, without inventing another activation.
+        if !self.compiling() {
+            match trigger {
+                BodyTrigger::Backedge => self.promote(quench_rows::cost::Runs::MAX),
+                BodyTrigger::Prologue(_) | BodyTrigger::Constructor | BodyTrigger::Respecialize => {
+                    self.count_entry();
+                    self.promote(self.priced_runs());
+                }
+            }
+        }
         if !self.compiling() {
             return true;
         }
@@ -165,18 +184,6 @@ impl LaneView {
         let tier = self.tier();
         tier.body_epoch.set(tier.body_epoch.get().wrapping_add(1));
         crate::dispatch_fast::relink_refused_jumps(tier.refused_jumps.take());
-    }
-
-    /// `specialize_lane_body` past the warm-up: a hot loop's backward jump has run its calls, so their sites have
-    /// linked (`lane_loop_retire`).
-    pub(crate) fn specialize_lane_body_now(
-        &self,
-        codes: &mut tier_machine::Codes,
-        entry: LaneRow,
-        looped: bool,
-        specialize: impl FnOnce() -> crate::compiled::LaneBodyOutcome,
-    ) {
-        self.specialize_lane_body(codes, entry, looped, specialize);
     }
 
     /// Whether the tier model priced a compile of its body and found it would not pay

@@ -82,7 +82,7 @@ fn image_body_declined(
         && own.body_view_in_lane().is_none()
         && !own.declined_in_lane()
         && vm.holds_ahead_image(program, code)
-        && !specialize_in_lane(cx, own, function, true, &[], None)
+        && !specialize_in_lane(cx, own, function, BodyTrigger::Respecialize)
 }
 
 /// Runs the entry body `method` of the entered frame over `registers`: nested under a body that is
