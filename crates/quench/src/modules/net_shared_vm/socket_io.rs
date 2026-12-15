@@ -17,15 +17,17 @@ pub(crate) fn write_with(
     socket: u64,
     encode: impl FnOnce(&mut Vec<u8>),
 ) -> Result<(), String> {
-    if let Some(stream) = transport.sockets.get_mut(&socket) {
-        encode(&mut stream.pending_write);
-        return Ok(());
+    match transport.endpoints.get_mut(socket) {
+        Some(Endpoint::Socket(stream)) => {
+            encode(&mut stream.pending_write);
+            Ok(())
+        }
+        Some(Endpoint::Connecting(connecting)) => {
+            encode(&mut connecting.pending_write);
+            Ok(())
+        }
+        _ => Err("shared TCP socket is not connected".to_owned()),
     }
-    if let Some(connecting) = transport.connecting.get_mut(&socket) {
-        encode(&mut connecting.pending_write);
-        return Ok(());
-    }
-    Err("shared TCP socket is not connected".to_owned())
 }
 
 /// Record the byte boundary for a guest stream write. Raw protocol writes
@@ -38,8 +40,7 @@ pub(crate) fn write_with_completion(
 ) -> Result<(), String> {
     write(transport, socket, bytes)?;
     let stream = transport
-        .sockets
-        .get_mut(&socket)
+        .socket_mut(socket)
         .expect("write checked live socket");
     stream.raw_write = raw;
     stream.completions.push_back(WriteBoundary {
@@ -91,21 +92,23 @@ pub(super) fn is_raw_wrapped_socket(
 /// of transport progress. Connecting and closed sockets have no native queue.
 pub(crate) fn socket_write_queue_size(transport: &Transport, id: u64) -> usize {
     transport
-        .sockets
-        .get(&id)
+        .socket(id)
         .map_or(0, |socket| socket.pending_write.len() - socket.write_offset)
 }
 
 pub(crate) fn socket_is_open(transport: &Transport, id: u64) -> bool {
-    transport.sockets.contains_key(&id) || transport.connecting.contains_key(&id)
+    matches!(
+        transport.endpoints.get(id),
+        Some(Endpoint::Socket(_) | Endpoint::Connecting(_))
+    )
 }
 
 pub(crate) fn is_connected(transport: &Transport, socket: u64) -> bool {
-    transport.sockets.contains_key(&socket)
+    transport.socket(socket).is_some()
 }
 
 pub(crate) fn end(transport: &mut Transport, socket: u64, raw: bool) -> Result<(), String> {
-    if let Some(stream) = transport.sockets.get_mut(&socket) {
+    if let Some(stream) = transport.socket_mut(socket) {
         stream.end_after_write = true;
         stream.raw_end_after_write = raw;
     }
@@ -113,7 +116,7 @@ pub(crate) fn end(transport: &mut Transport, socket: u64, raw: bool) -> Result<(
 }
 
 pub(crate) fn close_listener(transport: &mut Transport, listener: u64) {
-    if let Some(listener) = transport.listeners.get_mut(&listener) {
+    if let Some(listener) = transport.listener_mut(listener) {
         if matches!(listener.state, ListenerState::Open(_)) {
             listener.state = ListenerState::CloseRequested;
         }
@@ -122,15 +125,13 @@ pub(crate) fn close_listener(transport: &mut Transport, listener: u64) {
 
 pub(crate) fn close_socket(transport: &mut Transport, id: u64) {
     let referenced = transport
-        .connecting
-        .remove(&id)
-        .map(|socket| socket.referenced.has_ref())
-        .or_else(|| {
-            transport
-                .sockets
-                .remove(&id)
-                .map(|socket| socket.referenced.has_ref())
-        });
+        .endpoints
+        .transition(id, |endpoint| match endpoint {
+            Endpoint::Connecting(socket) => (None, Some(socket.referenced.has_ref())),
+            Endpoint::Socket(socket) => (None, Some(socket.referenced.has_ref())),
+            other => (Some(other), None),
+        })
+        .flatten();
     if let Some(referenced) = referenced {
         request_socket_close(transport, id, referenced);
     }
@@ -138,8 +139,7 @@ pub(crate) fn close_socket(transport: &mut Transport, id: u64) {
 
 pub(crate) fn reset_socket(transport: &Transport, id: u64) -> std::io::Result<()> {
     let socket = transport
-        .sockets
-        .get(&id)
+        .socket(id)
         .ok_or_else(|| std::io::Error::from_raw_os_error(libc::ENOTCONN))?;
     match socket.stream.raw() {
         RawStream::Tcp(stream) => {
@@ -177,44 +177,44 @@ pub(crate) fn set_timeout(
 }
 
 pub(crate) fn listener_reference(transport: &mut Transport, id: u64, referenced: bool) {
-    if let Some(listener) = transport.listeners.get_mut(&id) {
+    if let Some(listener) = transport.listener_mut(id) {
         listener.referenced = RefState::from(referenced);
     }
 }
 pub(crate) fn listener_has_ref(transport: &Transport, id: u64) -> Option<bool> {
     transport
-        .listeners
-        .get(&id)
+        .listener(id)
         .map(|listener| listener.referenced.has_ref())
 }
 
 pub(crate) fn socket_reference(transport: &mut Transport, id: u64, referenced: bool) {
-    if let Some(socket) = transport.connecting.get_mut(&id) {
-        socket.referenced = RefState::from(referenced);
-    } else if let Some(socket) = transport.sockets.get_mut(&id) {
-        socket.referenced = RefState::from(referenced);
-    } else if let Some(socket) = transport
-        .closing_sockets
-        .iter_mut()
-        .find_map(|(existing, socket)| (*existing == CloseTarget::Stream(id)).then_some(socket))
-    {
-        socket.referenced = RefState::from(referenced);
+    match transport.endpoints.get_mut(id) {
+        Some(Endpoint::Connecting(socket)) => socket.referenced = RefState::from(referenced),
+        Some(Endpoint::Socket(socket)) => socket.referenced = RefState::from(referenced),
+        _ => {
+            if let Some(socket) = transport
+                .closing_sockets
+                .iter_mut()
+                .find_map(|(existing, socket)| {
+                    (*existing == CloseTarget::Stream(id)).then_some(socket)
+                })
+            {
+                socket.referenced = RefState::from(referenced);
+            }
+        }
     }
 }
 pub(crate) fn socket_has_ref(transport: &Transport, id: u64) -> Option<bool> {
-    transport
-        .connecting
-        .get(&id)
-        .map(|socket| socket.referenced.has_ref())
-        .or_else(|| transport.sockets.get(&id).map(|socket| socket.referenced.has_ref()))
-        .or_else(|| {
-            transport
-                .closing_sockets
-                .iter()
-                .find_map(|(existing, socket)| {
-                    (*existing == CloseTarget::Stream(id)).then_some(socket.referenced.has_ref())
-                })
-        })
+    match transport.endpoints.get(id) {
+        Some(Endpoint::Connecting(socket)) => Some(socket.referenced.has_ref()),
+        Some(Endpoint::Socket(socket)) => Some(socket.referenced.has_ref()),
+        _ => transport
+            .closing_sockets
+            .iter()
+            .find_map(|(existing, socket)| {
+                (*existing == CloseTarget::Stream(id)).then_some(socket.referenced.has_ref())
+            }),
+    }
 }
 
 pub(crate) fn close_completed(

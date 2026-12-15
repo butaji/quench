@@ -11,7 +11,7 @@ const WRITE_CALLBACK_SLOT: usize = 2;
 const WRITE_FALLBACK_SLOT: usize = 3;
 
 pub(crate) fn release_delivery(transport: &mut Transport, id: u64) {
-    if let Some(socket) = transport.sockets.get_mut(&id) {
+    if let Some(socket) = transport.socket_mut(id) {
         socket.delivery = DeliveryPhase::Delivered;
     }
 }
@@ -95,7 +95,7 @@ pub(super) fn complete_connection_delivery(
         as u64;
     {
         let shared = node_state(context);
-        if let Some(socket) = shared.borrow_mut().tcp.sockets.get_mut(&socket) {
+        if let Some(socket) = shared.borrow_mut().tcp.socket_mut(socket) {
             socket.delivery = DeliveryPhase::DeliveringConnection;
         };
     }
@@ -201,7 +201,6 @@ pub(crate) fn initialize_server_emitter(
 /// callback begins. Read delivery stays blocked until that callback completes.
 pub(crate) fn connection_delivery_started(transport: &Transport, id: u64) -> bool {
     transport
-        .sockets
-        .get(&id)
+        .socket(id)
         .is_none_or(|socket| !matches!(socket.delivery, DeliveryPhase::Pending))
 }

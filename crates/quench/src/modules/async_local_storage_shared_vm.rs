@@ -68,7 +68,7 @@ fn replace_local_store(
     local_id: u64,
     store: RootId,
 ) -> Option<RootId> {
-    state.enabled_local_storages.insert(local_id);
+    state.enabled_local_storages.insert_growing(local_id as usize);
     let frame = state.local_stores.entry(context).or_default();
     let previous = frame.insert(local_id, store);
     state.retain_store(store);
@@ -140,7 +140,10 @@ pub(crate) fn disable_storage(
         let shared_state = node_state(context);
         let mut shared = shared_state.borrow_mut();
         let current = shared.async_hooks.identity.store_context();
-        shared.async_hooks.enabled_local_storages.remove(local_id);
+        shared
+            .async_hooks
+            .enabled_local_storages
+            .remove(local_id as usize);
         let previous = shared
             .async_hooks
             .local_stores
