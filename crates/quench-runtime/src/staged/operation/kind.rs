@@ -42,8 +42,8 @@ pub trait OpKind<W, P> {
     const KIND: u16;
     /// The variant's fields (`kind_types::VFields`).
     type Fields;
-    /// The variant's fields where `op` is that variant.
-    fn fields(op: Operation<W, P>) -> Option<Self::Fields>;
+    /// The variant's fields where `op` is that variant, else `op` back.
+    fn fields(op: Operation<W, P>) -> Result<Self::Fields, Operation<W, P>>;
 }
 
 /// The fields of `op` where `op` is variant `V` and a dispatcher instantiated for `KIND` admits `V`; else `None`. A
@@ -52,11 +52,16 @@ pub trait OpKind<W, P> {
 pub(crate) fn admitted<KIND: KindGroup, V: KindGroup + OpKind<W, P>, W, P>(
     op: Operation<W, P>,
 ) -> Option<V::Fields> {
-    if const { admits::<KIND, V>() } {
-        V::fields(op)
-    } else {
-        None
-    }
+    admit::<KIND, V, W, P>(op).ok()
+}
+
+/// `admitted`, handing the operation back where it is not admitted: a chain of tests over an operation that holds a
+/// linear proof (`Stage::Proof`) moves it from one test to the next.
+#[inline(always)]
+pub(crate) fn admit<KIND: KindGroup, V: KindGroup + OpKind<W, P>, W, P>(
+    op: Operation<W, P>,
+) -> Result<V::Fields, Operation<W, P>> {
+    if const { admits::<KIND, V>() } { V::fields(op) } else { Err(op) }
 }
 
 /// Whether a dispatcher instantiated for `KIND` runs a catch-all arm after the arms of group `G`: it has a kind

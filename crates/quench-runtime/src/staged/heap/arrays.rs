@@ -3,7 +3,7 @@
 
 use crate::staged::op_kind::KindGroup;
 use super::*;
-use op_kind::admitted;
+use op_kind::{admit, admitted};
 
 /// The array and typed-array operations over a frame's heap: each answer is the frame's
 /// (`Frame::direct_array`, `array_length`, `typed_length`, `array_append`), and the default leaves
@@ -14,15 +14,18 @@ pub(super) fn array_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: Nu
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
-    if let Some(fields) = admitted::<KIND, DirectArray_, _, _>(operation) {
-        return direct_array_step(stage, frame, fields);
-    }
-    if let Some(fields) = admitted::<KIND, ArrayLength_, _, _>(operation) {
-        return array_length_step(stage, frame, fields);
-    }
-    if let Some(fields) = admitted::<KIND, TypedLength_, _, _>(operation) {
-        return typed_length_step(stage, frame, fields);
-    }
+    let operation = match admit::<KIND, DirectArray_, _, _>(operation) {
+        Ok(fields) => return direct_array_step(stage, frame, fields),
+        Err(operation) => operation,
+    };
+    let operation = match admit::<KIND, ArrayLength_, _, _>(operation) {
+        Ok(fields) => return array_length_step(stage, frame, fields),
+        Err(operation) => operation,
+    };
+    let operation = match admit::<KIND, TypedLength_, _, _>(operation) {
+        Ok(fields) => return typed_length_step(stage, frame, fields),
+        Err(operation) => operation,
+    };
     match admitted::<KIND, ArrayAppend_, _, _>(operation) {
         Some(fields) => array_append_step(stage, frame, fields),
         None => Step::Unresolved,

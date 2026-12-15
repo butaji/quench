@@ -171,7 +171,7 @@ impl Heap {
 
     /// The array `value` for a store of `stored` the write barrier passes without logging
     /// (`unlogged_array_mutation`), with the arenas its elements change in.
-    fn unlogged_array_mut(
+    pub(in crate::heap) fn unlogged_array_mut(
         &mut self,
         value: Value,
         stored: Value,

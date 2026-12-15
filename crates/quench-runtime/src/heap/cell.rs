@@ -52,7 +52,9 @@ pub use global_values::{
 };
 pub(crate) use modes::{ElementFacts, HelperPhase, ObjectBrand, ViewLength};
 #[allow(unused_imports)]
-pub use prototype_values::{subscribe_prototype_layouts, subscribe_prototype_values};
+pub use prototype_values::{
+    record_prototype_layouts, record_prototype_values, subscribe_prototype_layouts, subscribe_prototype_values,
+};
 pub(crate) use typed_array_kind::for_each_typed_array;
 pub use typed_array_kind::{TYPED_ARRAYS, TypedArrayKind, TypedArrayRow};
 pub use wasm_fields::{TableTarget, TableWords, WasmGcFields, WasmGcRecord, WasmTableElements};

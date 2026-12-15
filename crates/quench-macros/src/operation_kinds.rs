@@ -93,6 +93,7 @@ fn fields_struct(variant: &Variant, name: &Ident, used: &[&Ident]) -> TokenStrea
 fn as_method(name: &Ident, variant: &Variant, params: &[Ident], used: &[&Ident]) -> TokenStream {
     let (cfg, variant_name) = (cfgs(variant), &variant.ident);
     let method = format_ident!("as_{}", snake(variant_name));
+    let take = format_ident!("try_{}", snake(variant_name));
     let fields_name = format_ident!("{}Fields", variant_name);
     let impl_generics = angled(&params.iter().collect::<Vec<_>>());
     let generics = angled(used);
@@ -121,12 +122,16 @@ fn as_method(name: &Ident, variant: &Variant, params: &[Ident], used: &[&Ident])
     quote! {
         #(#cfg)*
         impl #impl_generics #name #impl_generics {
+            /// The fields of this operation where it is `#variant_name`, else the operation back.
+            pub fn #take(self) -> Result<kind_types::#fields_name #generics, Self> {
+                match self {
+                    #pattern => Ok(#value),
+                    other => Err(other),
+                }
+            }
             /// The fields of this operation where it is `#variant_name`, else `None`.
             pub fn #method(self) -> Option<kind_types::#fields_name #generics> {
-                match self {
-                    #pattern => Some(#value),
-                    _ => None,
-                }
+                self.#take().ok()
             }
         }
     }
@@ -142,7 +147,7 @@ fn kind_type(name: &Ident, variant: &Variant, number: u16, params: &[Ident]) -> 
     let marker = format_ident!("{}_", variant.ident);
     let fields_name = format_ident!("{}Fields", variant.ident);
     let fields = fields_struct(variant, &fields_name, &used);
-    let method = format_ident!("as_{}", snake(&variant.ident));
+    let method = format_ident!("try_{}", snake(&variant.ident));
     quote! {
         #(#cfg)*
         pub struct #marker;
@@ -152,7 +157,7 @@ fn kind_type(name: &Ident, variant: &Variant, number: u16, params: &[Ident]) -> 
         impl #all_generics OpKind #all_generics for #marker {
             const KIND: u16 = #number;
             type Fields = #fields_name #generics;
-            fn fields(op: #name #all_generics) -> Option<#fields_name #generics> {
+            fn fields(op: #name #all_generics) -> Result<#fields_name #generics, #name #all_generics> {
                 op.#method()
             }
         }

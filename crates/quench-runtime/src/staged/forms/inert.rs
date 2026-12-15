@@ -9,6 +9,7 @@ macro_rules! inert_ops {
         Op::StoreEnvLocal { .. } | Op::LoadCapture { .. } | Op::StoreCapture { .. } | Op::LoadName { .. } |
         Op::LoadNameCall { .. } | Op::LoadNameTypeof { .. } | Op::ResolveName { .. } |
         Op::LoadResolvedName { .. } | Op::DeleteName { .. } | Op::StoreName { .. } |
+        Op::StoreResolvedNameStrict { .. } | Op::SetIndexStrict { .. } | Op::DeleteStrict { .. } | Op::IteratorCall { .. } | Op::CloseScope { .. } | Op::CountedLoopPrep { .. } | Op::CountedLoopStep { .. } |
         Op::LoadGlobalLexical { .. } | Op::StoreGlobalLexical { .. } | Op::StoreResolvedName { .. } |
         Op::LoadThis { .. } | Op::LoadCallee { .. } | Op::LoadImportMeta { .. } | Op::MakeClosure { .. } |
         Op::MakeArray { .. } | Op::MakeConstArray { .. } | Op::StringCaseIndex { .. } |

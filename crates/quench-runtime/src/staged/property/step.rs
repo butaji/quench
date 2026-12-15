@@ -10,7 +10,7 @@ use super::Owner;
 use super::read::get_field;
 use crate::bytecode::Register;
 use super::ArenaStage;
-use op_kind::{admitted, kind_types::*};
+use op_kind::{admit, admitted, kind_types::*};
 
 /// The property operations of `step`: the word each produces, or `Unresolved` where the
 /// frame holds no plan or callout for it.
@@ -21,12 +21,13 @@ pub(in crate::staged) fn property_step_of<KIND: KindGroup, S: NumericStage + Are
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
     let miss = frame.miss();
-    if let Some(fields) = admitted::<KIND, GetField_, _, _>(operation) {
-        return get_step(stage, frame, fields, miss);
-    }
-    let word = match admitted::<KIND, SetField_, _, _>(operation) {
-        Some(fields) => set_step(stage, frame, fields, miss),
-        None => write_or_host_word::<KIND, S, F>(stage, frame, operation, miss),
+    let operation = match admit::<KIND, GetField_, _, _>(operation) {
+        Ok(fields) => return get_step(stage, frame, fields, miss),
+        Err(operation) => operation,
+    };
+    let word = match admit::<KIND, SetField_, _, _>(operation) {
+        Ok(fields) => set_step(stage, frame, fields, miss),
+        Err(operation) => write_or_host_word::<KIND, S, F>(stage, frame, operation, miss),
     };
     word.map_or(Step::Unresolved, Step::Value)
 }
@@ -39,15 +40,18 @@ fn write_or_host_word<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericF
     operation: Operation<S::Word, S::Proof>,
     miss: S::Miss,
 ) -> Option<S::Word> {
-    if let Some(fields) = admitted::<KIND, StoreField_, _, _>(operation) {
-        return store_step(stage, frame, fields, miss);
-    }
-    if let Some(fields) = admitted::<KIND, FieldGetHost_, _, _>(operation) {
-        return host_get_step(stage, frame, fields, miss);
-    }
-    if let Some(fields) = admitted::<KIND, FieldAdd_, _, _>(operation) {
-        return add_step(stage, frame, fields, miss);
-    }
+    let operation = match admit::<KIND, StoreField_, _, _>(operation) {
+        Ok(fields) => return store_step(stage, frame, fields, miss),
+        Err(operation) => operation,
+    };
+    let operation = match admit::<KIND, FieldGetHost_, _, _>(operation) {
+        Ok(fields) => return host_get_step(stage, frame, fields, miss),
+        Err(operation) => operation,
+    };
+    let operation = match admit::<KIND, FieldAdd_, _, _>(operation) {
+        Ok(fields) => return add_step(stage, frame, fields, miss),
+        Err(operation) => operation,
+    };
     let fields = admitted::<KIND, IndexGetHost_, _, _>(operation)?;
     index_step(stage, frame, fields, miss)
 }

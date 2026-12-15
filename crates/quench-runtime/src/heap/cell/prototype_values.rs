@@ -35,6 +35,18 @@ pub fn subscribe_prototype_values(
 /// The one owner of `space::PROTOTYPE_LAYOUT`.
 const ANY_PROTOTYPE: u32 = 0;
 
+/// The stamp that retires the code holding a value of a prototype of exact shape `holder` when it changes a value or
+/// its own layout (`subscribe_prototype_values`, as a stamp for code a memo holds).
+pub fn record_prototype_values(holder: u32) -> quench_rows::Stamp {
+    deps::current_stamp(quench_rows::Dep::owner(space::PROTOTYPE_VALUE, holder))
+}
+
+/// The stamp that retires the code when any prototype changes its layout (`subscribe_prototype_layouts`, as a
+/// stamp).
+pub fn record_prototype_layouts() -> quench_rows::Stamp {
+    deps::current_stamp(quench_rows::Dep::owner(space::PROTOTYPE_LAYOUT, ANY_PROTOTYPE))
+}
+
 /// Makes `code` retire when any prototype changes its layout: the fallback for a fact read
 /// through a chain with a link no dependency table watches, so no subject names it
 /// (`Heap::subscribe_prototype_chain`). `false` where the reader table is full.

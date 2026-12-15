@@ -251,7 +251,7 @@ pub use readers::jones_count;
 /// names for them. Shape departures use quench-rows' `Space::SHAPE`, the space its stamps of a shape use, so a shape
 /// is one dependency whoever holds it.
 pub(crate) mod space {
-    use quench_rows::{Space, spaces};
+    use quench_rows::{Space, binding::spaces};
     /// A shape's departure (`ValueArena::record_shape`).
     pub(crate) const SHAPE: Space = spaces::SHAPE;
     /// A slot owner's type (`ValueArena::slot_owner`), retired by a write that widens it.

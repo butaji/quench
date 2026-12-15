@@ -20,7 +20,7 @@ use quench_rows::memo::Memo;
 use quench_rows::registry::Registry;
 use quench_rows::residual::Certificate;
 use quench_edge::ShapeId;
-use quench_rows::{Dep, Dependencies, Stamp, spaces};
+use quench_rows::{Dep, Dependencies, Stamp, binding::spaces};
 
 /// Bits of an entry's index (`shape_key_index`).
 const FIELD_STUB_BITS: u32 = 12;
