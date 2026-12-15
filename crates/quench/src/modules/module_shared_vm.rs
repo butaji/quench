@@ -1,6 +1,6 @@
 use crate::modules::event_target_shared_vm::{Attrs, Key, Member, install_members};
 use crate::modules::host_members::define_data;
-use crate::modules::js::{call_method, get, node_state, set_checked};
+use crate::modules::js::{call_method, get, node_state, set, set_checked};
 use quench_runtime::{NativeContext, RootId, RootedError};
 use std::path::{Path, PathBuf};
 

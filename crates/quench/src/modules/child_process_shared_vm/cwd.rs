@@ -25,7 +25,7 @@ pub(super) fn property_cwd(
     // it is own so own accessors still observe Node's normal getter behavior.
     let key = context.string_rooted("cwd");
     let descriptor = context.own_property_descriptor_rooted(options, key)?;
-    if is_undefined_root(context, descriptor) {
+    if is_undefined(context, descriptor) {
         return Ok(None);
     }
     let value = context.get_property_rooted(options, key)?;

@@ -108,7 +108,7 @@ pub(super) fn project_sync_output(
         return Ok(());
     }
     let output = property(context, result, "output")?;
-    if is_null_root(context, output) {
+    if is_null(context, output) {
         return Ok(());
     }
     for (index, name) in [(STDOUT, "stdout"), (STDERR, "stderr")] {
@@ -127,7 +127,7 @@ fn project_stream(
     name: &str,
 ) -> Result<(), RootedError> {
     let buffer = property(context, result, name)?;
-    if is_null_root(context, buffer) {
+    if is_null(context, buffer) {
         return Ok(());
     }
     let to_string = property(context, buffer, "toString")?;

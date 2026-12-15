@@ -98,7 +98,7 @@ fn sync_max_buffer(
         return Ok(crate::modules::child_process_exec_shared_vm::DEFAULT_MAX_BUFFER);
     };
     let value = property(context, options, "maxBuffer")?;
-    if is_undefined_root(context, value) {
+    if is_undefined(context, value) {
         return Ok(crate::modules::child_process_exec_shared_vm::DEFAULT_MAX_BUFFER);
     }
     crate::modules::child_process_exec_shared_vm::validate_limit(

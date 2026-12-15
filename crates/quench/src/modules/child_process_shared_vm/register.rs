@@ -68,7 +68,7 @@ fn watch_stream_close(
     stream: RootId,
     is_stdout: bool,
 ) -> Result<(), RootedError> {
-    if is_null_root(context, stream) {
+    if is_null(context, stream) {
         return Ok(());
     }
     let id = context.number(id as f64);
