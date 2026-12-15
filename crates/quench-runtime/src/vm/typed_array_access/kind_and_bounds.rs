@@ -10,15 +10,6 @@ impl Vm {
         }
     }
 
-    /// The kind of the typed array `object`, which picks a site's kind variant
-    /// (`typed_element_quick`).
-    pub fn typed_array_kind_of(&self, object: Value) -> Option<TypedArrayKind> {
-        match self.heap.get(object) {
-            Some(Cell::TypedArray { object, .. }) => Some(object.native.kind()),
-            _ => None,
-        }
-    }
-
     pub(in crate::vm) fn typed_array_length(&self, object: Value) -> Option<usize> {
         let (buffer, offset, length, kind) = match self.heap.get(object) {
             Some(Cell::TypedArray {
@@ -76,9 +67,19 @@ impl Vm {
         }
     }
 
+    /// The kind of the typed array `object`, which picks a site's kind variant
+    /// (`typed_element_quick`).
     pub fn typed_array_kind(&self, object: Value) -> Option<TypedArrayKind> {
         match self.heap.get(object) {
             Some(Cell::TypedArray { object, .. }) => Some(object.native.kind()),
+            _ => None,
+        }
+    }
+
+    /// The buffer that the typed array `view` views.
+    pub(in crate::vm) fn typed_array_buffer(&self, view: Value) -> Option<Value> {
+        match self.heap.get(view) {
+            Some(Cell::TypedArray { buffer, .. }) => Some(*buffer),
             _ => None,
         }
     }

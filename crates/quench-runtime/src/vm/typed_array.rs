@@ -273,10 +273,9 @@ impl Vm {
         let start = begin.min(end);
         let count = end.saturating_sub(begin);
         let target = self.typed_array_species_create_for_writing(p, this, count)?;
-        let target_buffer = match self.heap.get(target) {
-            Some(Cell::TypedArray { buffer, .. }) => *buffer,
-            _ => unreachable!("species result was validated as a typed array"),
-        };
+        let target_buffer = self
+            .typed_array_buffer(target)
+            .expect("species result was validated as a typed array");
         let current_length = self.typed_array_length(this).unwrap_or_default();
         if count > 0 && (self.typed_array_out_of_bounds(this) || self.array_buffer_detached(buffer))
         {
