@@ -12,6 +12,7 @@ use crate::staged::ArenaStage;
 use crate::staged::LoadCell;
 use crate::staged::Resolve;
 use crate::staged::StoreCell;
+use crate::staged::stage::choose_decided;
 #[path = "abstract_stage/operate.rs"]
 mod operate;
 
@@ -403,15 +404,17 @@ impl Stage for Abstract {
         then: impl FnOnce(&mut Self) -> AbstractValue,
         otherwise: impl FnOnce(&mut Self) -> AbstractValue,
     ) -> AbstractValue {
-        match cond {
-            AbstractCond::True => then(self),
-            AbstractCond::False => otherwise(self),
-            AbstractCond::Unknown => {
-                let a = self.undecided_arm(then);
-                let b = self.undecided_arm(otherwise);
-                self.join(a, b)
-            }
-        }
+        choose_decided(
+            self,
+            cond.known(),
+            then,
+            otherwise,
+            |stage, then, otherwise| {
+                let a = stage.undecided_arm(then);
+                let b = stage.undecided_arm(otherwise);
+                stage.join(a, b)
+            },
+        )
     }
     /// Both arms where the condition is undecided; the whole leaves only where every arm that may
     /// run leaves.

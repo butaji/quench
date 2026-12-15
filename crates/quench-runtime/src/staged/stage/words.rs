@@ -74,6 +74,27 @@ pub fn choose_leaving_by_rows<S: super::Stage + ?Sized>(
     (!left.get()).then_some(word)
 }
 
+/// The word of a condition: the arm `decided` picks where the stage knows it, else `undecided` runs both arms and
+/// joins them. Each stage supplies only how its undecided arms run and join.
+#[inline(always)]
+pub(in crate::staged) fn choose_decided<S, W, A, B>(
+    stage: &mut S,
+    decided: Option<bool>,
+    then: A,
+    otherwise: B,
+    undecided: impl FnOnce(&mut S, A, B) -> W,
+) -> W
+where
+    A: FnOnce(&mut S) -> W,
+    B: FnOnce(&mut S) -> W,
+{
+    match decided {
+        Some(true) => then(stage),
+        Some(false) => otherwise(stage),
+        None => undecided(stage, then, otherwise),
+    }
+}
+
 /// Default `Stage::effect_if` over `Stage::choose`: runs `then` or `cold` without joining values.
 #[inline(always)]
 pub fn effect_if_by_rows<S: super::Stage + ?Sized>(
