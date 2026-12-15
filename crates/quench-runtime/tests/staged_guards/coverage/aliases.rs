@@ -178,7 +178,12 @@ fn alias_selectors_name_one_row() {
         "the test's aliases are ALIAS_SELECTORS, in order"
     );
     let constants = [Constant::untyped(quench_runtime::Value::UNDEFINED); 4];
-    let sites = [MethodSite::plain(8, 3, 0, 2); 4];
+    let sites = [MethodSite::plain(
+        quench_runtime::bytecode::Atom::from_raw(8),
+        3,
+        0,
+        2,
+    ); 4];
     let contexts = [
         DecodeContext::EMPTY,
         DecodeContext {

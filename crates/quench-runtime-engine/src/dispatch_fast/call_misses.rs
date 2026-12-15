@@ -45,10 +45,9 @@ pub(super) fn forward_return_window(
     let args = unsafe { call_window_in_lane(r, i) };
     let callee = r.get(Register::from_raw(i.b));
     let passed = unsafe { vm(cx) }.borrowed_return_window(callee, args)?;
-    let count = u16::try_from(passed.len()).ok()?;
     let mut slot = None;
     let call = passed_linked_binding_in_lane(
-        cx, (r, successor), consumer, (passed.as_ptr(), count, count), &mut slot,
+        cx, (r, successor), consumer, PassedValues::Window(passed), &mut slot,
     )?;
     let (registers, base) = linked_step(cx, call)?;
     Some(Resumed::At(registers, base, Carried::script(cx)))

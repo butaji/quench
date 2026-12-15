@@ -20,7 +20,6 @@ pub(crate) fn run_oracle(binary: &str, jit: bool, flags: &[&str], program: &Path
         .arg(program)
         .env_remove("NODE_OPTIONS")
         .env("QUENCH_STARTUP_SNAPSHOT", "off")
-        .env("QUENCH_COMPILE_CACHE", "")
         .output()
         .unwrap_or_else(|error| panic!("{binary} {}: {error}", program.display()))
 }

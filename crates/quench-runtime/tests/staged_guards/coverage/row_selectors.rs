@@ -2,7 +2,7 @@
 //! decode arm its doc names, so a record of that opcode decodes to that arm's variant.
 
 use super::*;
-use quench_runtime::bytecode::{MethodSite, Op, WideInstruction};
+use quench_runtime::bytecode::{Atom, MethodSite, Op, Register, WideInstruction};
 use quench_runtime::staged::{Constant, DecodeContext};
 
 /// Each row constant a tier selects a row by (`staged::*_ROW`) names the opcode whose decode arm
@@ -46,7 +46,9 @@ fn decodes_move_and_return_rows() {
     assert!(
         decoded(quench_runtime::bytecode::index::MOVE, 1, 2, 0, 0)
             .and_then(Row::as_move)
-            .is_some_and(|m| m.destination == 1 && m.source == 2),
+            .is_some_and(|m| {
+                m.destination == Register::from_raw(1) && m.source == Register::from_raw(2)
+            }),
         "quench_runtime::bytecode::index::MOVE"
     );
     // The return selector belongs to the opcode catalog. It must identify
@@ -56,7 +58,7 @@ fn decodes_move_and_return_rows() {
     assert!(
         decoded(quench_runtime::bytecode::RETURN_ROW as u16, 1, 0, 0, 0)
             .and_then(Row::as_return)
-            .is_some_and(|r| r.source == 1),
+            .is_some_and(|r| r.source == Register::from_raw(1)),
         "RETURN_ROW"
     );
 }
@@ -67,7 +69,9 @@ fn decodes_argument_row() {
         (0..8).any(|slot| {
             decoded(quench_runtime::bytecode::index::ARGUMENT_GET, 1, 2, 0, slot)
                 .and_then(Row::as_argument_get)
-                .is_some_and(|a| a.destination == 1 && a.index == 2)
+                .is_some_and(|a| {
+                    a.destination == Register::from_raw(1) && a.index == Register::from_raw(2)
+                })
         }),
         "quench_runtime::bytecode::index::ARGUMENT_GET"
     );
@@ -75,7 +79,7 @@ fn decodes_argument_row() {
 
 /// A method call names its site in the program's method-site table, so it decodes against one.
 fn decodes_method_call_row() {
-    let sites = [MethodSite::plain(8, 3, 0, 2)];
+    let sites = [MethodSite::plain(Atom::from_raw(8), 3, 0, 2)];
     let methods = DecodeContext {
         constants: &[],
         constant_at: None,
@@ -90,9 +94,13 @@ fn decodes_method_call_row() {
 /// An element definition is a literal row: its decoder reads it under the tier's allocation proof.
 fn decodes_define_element_row() {
     assert!(
-        Row::decode_literal_with(record(Row::DEFINE_ELEMENT_OP as u16, 1, 2, 0, 3), None, ())
+        Row::decode_literal_with(record(Row::DEFINE_ELEMENT_OP as u16, 1, 2, 0, 3), None, || ())
             .and_then(Row::as_define_element)
-            .is_some_and(|d| d.array == 2 && d.index == 3 && d.value == 1),
+            .is_some_and(|d| {
+                d.array == Register::from_raw(2)
+                    && d.index == 3
+                    && d.value == Register::from_raw(1)
+            }),
         "DEFINE_ELEMENT_OP"
     );
 }
@@ -108,7 +116,7 @@ fn decodes_load_const_row() {
     assert!(
         Row::decode(record(quench_runtime::bytecode::index::LOAD_CONST, 1, 0, 0, 0), context)
             .and_then(Row::as_load_const)
-            .is_some_and(|l| l.destination == 1),
+            .is_some_and(|l| l.destination == Register::from_raw(1)),
         "quench_runtime::bytecode::index::LOAD_CONST"
     );
 }

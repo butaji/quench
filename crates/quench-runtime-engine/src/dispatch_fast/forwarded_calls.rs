@@ -9,7 +9,7 @@ use quench_runtime::vm::call_arguments::INLINE_ARGUMENTS;
 #[path = "forwarded_calls/linked_calls.rs"]
 mod linked_calls;
 pub(super) use linked_calls::{
-    LinkedCall, passed_linked_binding_in_lane, spread_linked_binding_in_lane,
+    LinkedCall, PassedValues, passed_linked_binding_in_lane,
 };
 
 /// Notes the function a forwarded call calls as the site's callee, through its native `through`, for a body that

@@ -157,6 +157,37 @@ pub enum Global {
     Placements = 10,
 }
 
+impl Global {
+    /// Whether the fact is about every object of the heap, so no subject names its change: a shape-keyed or
+    /// object-keyed answer anywhere may rest on it (the shape table, descriptors and prototype links in place, the
+    /// metamethod hooks). Its change clears what the heap derived, besides retiring its readers; a fact of one
+    /// site, function or program (`OperandFeedback`, `Placements`) retires its readers alone.
+    pub const fn spans_heap(self) -> bool {
+        matches!(
+            self,
+            Global::MetaHooks
+                | Global::PrototypeAfterNil
+                | Global::ShapeTable
+                | Global::ObjectDescriptors
+                | Global::PrototypeLinks
+        )
+    }
+
+    const ALL: [Global; 11] = [
+        Global::ProgramText,
+        Global::OperandKinds,
+        Global::LayoutForms,
+        Global::OperandFeedback,
+        Global::ClosedWorld,
+        Global::MetaHooks,
+        Global::PrototypeAfterNil,
+        Global::ShapeTable,
+        Global::ObjectDescriptors,
+        Global::PrototypeLinks,
+        Global::Placements,
+    ];
+}
+
 /// The bit at which a dependency's space begins: the high word of its packed id.
 const SPACE_SHIFT: u32 = 32;
 
@@ -182,6 +213,21 @@ impl Dep {
     /// The owner's number within its space.
     pub const fn index(self) -> u32 {
         self.0 as u32
+    }
+    /// The program-wide fact this dependency is, if it is one (`Dep::global`).
+    pub const fn global_fact(self) -> Option<Global> {
+        if self.space().raw() != spaces::GLOBAL.raw() {
+            return None;
+        }
+        let index = self.index() as usize;
+        if index < Global::ALL.len() { Some(Global::ALL[index]) } else { None }
+    }
+    /// Whether this dependency is a heap-wide fact (`Global::spans_heap`).
+    pub const fn spans_heap(self) -> bool {
+        match self.global_fact() {
+            Some(fact) => fact.spans_heap(),
+            None => false,
+        }
     }
 }
 

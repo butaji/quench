@@ -358,7 +358,7 @@ impl<'a> Compiler<'a> {
                 function,
                 methods,
                 field_sites: &mut self.sites.field_sites,
-                superinstructions: &mut self.sites.superinstructions,
+                superinstructions: self.sites.superinstructions.as_slice(),
                 current: None,
                 scratch: &mut self.scratch,
             });

@@ -200,7 +200,6 @@ fn environment(command: &mut Command, mode: &str, scratch: &Path) {
         command.env("QUENCH_DEV", "sync-compile");
     }
     command
-        .env("QUENCH_COMPILE_CACHE", "")
         .env("QUENCH_STARTUP_SNAPSHOT", "off")
         .env("XDG_CACHE_HOME", scratch);
 }
