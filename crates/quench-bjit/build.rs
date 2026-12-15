@@ -147,7 +147,12 @@ const VARIANTS: [(&str, Option<&str>); 2] =
 const RUSTC_FLAGS_FILE: &str = "stencil-rustc-flags.txt";
 /// Cargo watches the generator inputs. Each shard key binds their effects via
 /// parsed compiler arguments and the generated rows of that shard.
-const EXTRA_WATCHED: [&str; 3] = ["supernodes.txt", RUSTC_FLAGS_FILE, supernodes::OPCODE_TABLE];
+const EXTRA_WATCHED: [&str; 4] = [
+    "supernodes.txt",
+    RUSTC_FLAGS_FILE,
+    supernodes::OPCODE_TABLE,
+    supernodes::FUSED_ROWS_SOURCE,
+];
 
 /// The flags of `RUSTC_FLAGS_FILE` in file order: one flag or flag-and-value pair per line, `#` starts a comment.
 fn rustc_flags() -> Vec<String> {
