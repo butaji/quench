@@ -114,6 +114,7 @@ fn ahead_lane_view(
         name_records: Box::new([]),
         int_speculating: Box::new([]),
         allocations: Box::new([]),
+        placements: Default::default(),
         speculative_registers: Box::new([]),
     }
 }

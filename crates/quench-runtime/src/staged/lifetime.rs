@@ -130,8 +130,9 @@ impl<L: Lifetime> Proof<L> {
         Alloc { word, proof: self }
     }
 
-    /// A fresh proof of the same site, minted by the table on each query (`Plans::placed`).
-    fn mint(&self) -> Self {
+    /// A fresh proof of the same site, minted by the table on each query (`Plans::placed`). A holder of a borrowed proof
+    /// mints one to spend, since a proof is never copied.
+    pub fn mint(&self) -> Self {
         Self::new(self.site, self.origin)
     }
 }
@@ -199,8 +200,8 @@ impl Placed {
         }
     }
 
-    /// A fresh placement of the same site, minted from the table's entry (`Plans::placed`).
-    fn mint(&self) -> Self {
+    /// A fresh placement of the same site, minted from the table's entry (`Plans::placed`), or from a borrowed one.
+    pub fn mint(&self) -> Self {
         match self {
             Self::Static(proof) => Self::Static(proof.mint()),
             Self::Region(proof) => Self::Region(proof.mint()),

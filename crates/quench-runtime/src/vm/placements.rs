@@ -24,16 +24,17 @@ impl Vm {
             .is_some_and(|code| !(code.is_async || code.is_generator))
     }
 
-    /// Applies the proof `placed` gives to `value`, the object a site just allocated, through the site's typed handle
-    /// (`Proof::alloc`). `None` and `Placed::Heap` are the collector's arena, which records nothing. A `Static` object is
-    /// pinned as a root. A `Region` object is recorded in the running activation's region. A `Register` object keeps its
-    /// heap record here: the interpreter keeps no variables, so it is region-recorded like a region object.
+    /// Applies the proof `placed` gives to `value`, the object a site just allocated. `None` and `Placed::Heap` are the
+    /// collector's arena, which records nothing. A `Static` object is pinned as a root. A `Region` object is recorded in
+    /// the running activation's region. A `Register` object keeps its heap record here: the interpreter keeps no
+    /// variables, so it is region-recorded like a region object. The borrowed proof is minted afresh and spent through
+    /// the site's typed handle (`Proof::alloc`), so the table that holds it keeps it.
     pub fn place_allocated(&mut self, placed: Option<&Placed>, value: Value) -> Value {
         match placed {
             None | Some(Placed::Heap(_)) => {}
-            Some(Placed::Static(proof)) => self.pin_static_allocation(proof.alloc(value).word()),
-            Some(Placed::Region(proof)) => self.record_region(proof.alloc(value).word()),
-            Some(Placed::Register(proof)) => self.record_region(proof.alloc(value).word()),
+            Some(Placed::Static(proof)) => self.pin_static_allocation(proof.mint().alloc(value).word()),
+            Some(Placed::Region(proof)) => self.record_region(proof.mint().alloc(value).word()),
+            Some(Placed::Register(proof)) => self.record_region(proof.mint().alloc(value).word()),
         }
         value
     }

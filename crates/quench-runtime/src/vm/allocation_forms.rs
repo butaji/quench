@@ -1,5 +1,6 @@
 //! The row forms of an object allocation site, one per placement. A lane view derives each allocating record in the
-//! form its site's placement names, read once there; execution never reads the placements again. When a function's
+//! form its site's placement names, read once there, and keeps the proof each record places by (`LaneView::placements`);
+//! execution reads that table, never the `Vm`'s placements. When a function's
 //! placements are (re)published, `Vm::retire_placements` re-forms its derived view's records from the forms the view
 //! already holds, so no form is built at retirement.
 
@@ -26,9 +27,19 @@ pub fn form_index(placed: Option<&Placed>) -> usize {
     }
 }
 
+/// The table entry of the allocation at `pc` under `placed`: a copy minted from its proof, and nothing where the site is
+/// the collector's (`None`, `Heap`). A lane view keeps these entries, so its literal rows place each allocation by them.
+pub fn placement_entry<'p>(pc: u32, placed: &dyn Fn(u32) -> Option<&'p Placed>) -> Option<(u32, Placed)> {
+    match placed(pc) {
+        None | Some(Placed::Heap(_)) => None,
+        Some(proof) => Some((pc, proof.mint())),
+    }
+}
+
 impl LaneView {
-    /// Re-forms each allocating record of this view under the placement `placement` names for its pc. A record whose
-    /// row is none of its forms (fused, or rewritten by another rule) keeps its row.
+    /// Re-forms each allocating record of this view under the placement `placed` names for its pc, and re-mints the
+    /// table of proofs the records place by. A record whose row is none of its forms (fused, or rewritten by another
+    /// rule) keeps its row.
     pub(in crate::vm) fn reform_allocations<'p>(&self, placed: &dyn Fn(u32) -> Option<&'p Placed>) {
         for (pc, forms) in self.allocations.iter() {
             let current = self.records.kind(*pc as usize);
@@ -37,6 +48,10 @@ impl LaneView {
                 rewrite::region(&self.records, *pc as usize, row, Rule::Quicken);
             }
         }
+        let table: Box<[(u32, Placed)]> =
+            self.allocations.iter().filter_map(|(pc, _)| placement_entry(*pc, placed)).collect();
+        // SAFETY: a publication runs at a lane exit, where no lane run holds the view's proofs (`placed_at`).
+        unsafe { *self.placements.get() = table };
     }
 }
 
