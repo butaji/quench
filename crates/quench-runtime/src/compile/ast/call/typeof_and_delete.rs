@@ -68,14 +68,14 @@ impl FunctionCompiler<'_, '_> {
         // `typeof a === typeof b`: each name is one kind's (`TYPEOF_NAMES`), so the names are
         // equal exactly when the kinds' indices are, compared as integers.
         if let (Expression::UnaryExpression(left), Expression::UnaryExpression(right)) =
-            (unparenthesized(&value.left), unparenthesized(&value.right))
+            (value.left.without_parentheses(), value.right.without_parentheses())
             && left.operator == UnaryOperator::Typeof
             && right.operator == UnaryOperator::Typeof
         {
             return Some(self.typeof_pair_test(left, right, negated));
         }
         let (typeof_argument, operator) =
-            match (unparenthesized(&value.left), unparenthesized(&value.right)) {
+            match (value.left.without_parentheses(), value.right.without_parentheses()) {
                 (Expression::UnaryExpression(unary), Expression::StringLiteral(name))
                 | (Expression::StringLiteral(name), Expression::UnaryExpression(unary))
                     if unary.operator == UnaryOperator::Typeof =>
@@ -209,12 +209,4 @@ impl FunctionCompiler<'_, '_> {
         );
         self.literal(Constant::Undefined)
     }
-}
-
-/// `expression` without its enclosing parentheses.
-fn unparenthesized<'e, 'a>(mut expression: &'e Expression<'a>) -> &'e Expression<'a> {
-    while let Expression::ParenthesizedExpression(parenthesized) = expression {
-        expression = &parenthesized.expression;
-    }
-    expression
 }

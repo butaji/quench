@@ -14,15 +14,6 @@ impl ResidualProgram {
         )
     }
 
-    /// The index of String constant `text`, appended as `number_constant` appends: the key of an unrolled `for-in`.
-    #[inline]
-    pub fn string_constant(&mut self, text: &str) -> Option<u32> {
-        self.interned(
-            |constant| matches!(constant, Constant::String(held) if held.as_ref() == text),
-            || Constant::String(text.into()),
-        )
-    }
-
     /// The index of the `undefined` constant, appended as `number_constant` appends.
     #[inline]
     pub fn undefined_constant(&mut self) -> Option<u32> {
@@ -30,30 +21,6 @@ impl ResidualProgram {
             |constant| matches!(constant, Constant::Undefined),
             || Constant::Undefined,
         )
-    }
-
-    /// The index of the first of String constants `texts`, consecutive as a `MakeConstArray` reads them: a run the
-    /// table holds already, else one appended where the table has room (a folded `split` of constants).
-    pub fn string_run(&mut self, texts: &[&str]) -> Option<u32> {
-        let held = |at: usize| {
-            texts.iter().enumerate().all(|(offset, text)| {
-                matches!(self.constants.get(at + offset), Some(Constant::String(held)) if held.as_ref() == *text)
-            })
-        };
-        let at = match (0..self.constants.len()).find(|at| held(*at)) {
-            Some(at) => at,
-            None => {
-                if self.constants.spare() < texts.len()
-                    && !self.constants.reserve_unshared(texts.len())
-                {
-                    return None;
-                }
-                self.constants
-                    .append(texts.iter().map(|text| Constant::String((*text).into())));
-                self.constants.len() - texts.len()
-            }
-        };
-        u32::try_from(at).ok()
     }
 
     /// The index of the first constant `held` accepts, else of `made` appended where the table has room.
@@ -73,14 +40,6 @@ impl ResidualProgram {
             }
         };
         u32::try_from(at).ok()
-    }
-
-    /// The keys, in order, of object literal `site`'s shape (`MakeObject2`, `MakeObjectLiteral`).
-    #[inline]
-    pub fn object_site_atoms(&self, site: usize) -> Option<&[Atom]> {
-        self.object_sites
-            .get(site)
-            .map(|site| site.atoms.as_slice())
     }
 
     /// Original compiler text used by diagnostics and Function.prototype.toString.
@@ -117,12 +76,6 @@ impl ResidualProgram {
             Some(function) => function,
             None => self.recompile_function(index),
         }
-    }
-
-    /// The pattern and flags constants of regular expression literal site `site` (`CreateRegExpLiteral`).
-    pub fn regexp_literal_constants(&self, site: usize) -> Option<(u32, u32)> {
-        let site = self.regexp_literal_sites.get(site)?;
-        Some((site.pattern_constant, site.flags_constant))
     }
 
     /// `function`, for an index that may lie outside the table.

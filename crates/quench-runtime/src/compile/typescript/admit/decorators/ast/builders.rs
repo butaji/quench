@@ -9,15 +9,6 @@ impl<'a> Emit<'a> {
         list
     }
 
-    pub(super) fn string_literal(&self, value: &str) -> Expression<'a> {
-        Expression::new_string_literal(
-            self.span,
-            self.text(value),
-            Some(self.text(&enums::quote(value)).into()),
-            &self.ast,
-        )
-    }
-
     pub(super) fn number_literal(&self, value: usize) -> Expression<'a> {
         let text = self.text(&value.to_string());
         Expression::new_numeric_literal(
