@@ -317,15 +317,22 @@ fn distinct_factory_calls_keep_their_record_sites_through_updates() {
     let bodies = project(
         "local function new() return {root=nil} end
          local function node(value) return {value=value} end
+         local function link(t,x) t.root=x end
          local function put(t,v)
              local x=t.root
-             if x then x.value=v else t.root=node(v) end
+             if x then x.value=v else link(t,node(v)) end
          end
          local marks=new()
          local points=new()
          put(marks,true)
          put(points,{x=1})",
     );
+    let linked: Vec<_> = bodies.iter().flatten()
+        .filter(|body| body.source == 3)
+        .map(|body| body.entries[0].as_ref().unwrap().slots[1].value.points)
+        .collect();
+    assert_eq!(linked.len(), 2);
+    assert_ne!(linked[0], linked[1]);
     for source in [1, 2] {
         let records: Vec<_> = bodies.iter().flatten()
             .filter(|body| body.source == source)

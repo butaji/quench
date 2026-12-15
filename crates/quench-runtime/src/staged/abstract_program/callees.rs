@@ -5,7 +5,7 @@ use super::super::abstract_flow::Solved;
 use super::super::abstract_frame::{Effect, Slot};
 use super::super::abstract_objects::records;
 use super::super::abstract_stage::Abstract;
-use crate::typed_ir::Type;
+use crate::typed_ir::{Lattice, Type};
 use quench_facts::ids::TextId;
 
 /// The closures `slot` names: the function of each site it names, where every site is a closure; `None` where any
@@ -94,9 +94,9 @@ pub(super) enum Argument {
         position: usize,
         literal: TextId,
     },
-    View {
+    Record {
         position: usize,
-        site: super::super::abstract_stage::Site,
+        sites: super::super::abstract_stage::SiteSet,
     },
 }
 
@@ -132,9 +132,28 @@ impl Argument {
                 && let &[site] = stage.sites(slot.value)
                 && stage.objects.views.contains_key(&site)
             {
-                view = Some(Self::View { position, site });
+                view = Some(Self::Record { position, sites: slot.value.points.set() });
             }
         }
-        view.or(boolean)
+        view.or_else(|| Self::record(stage, args, boolean))
+    }
+
+    /// Partition by one interned set of possible receiver layouts.
+    /// An optional receiver can only complete the lookup on its table
+    /// alternatives. A trailing marker instead partitions the payload.
+    fn record(stage: &Abstract, args: &[Slot], marker: Option<Self>) -> Option<Self> {
+        if !stage.typed_keys() || matches!(marker, Some(Self::Boolean { position: 1.. })) {
+            return marker;
+        }
+        let object = Type::language(crate::ValueType::Object).join(Type::NULLISH);
+        for (position, slot) in args.iter().enumerate() {
+            let sites = stage.sites(slot.value);
+            if slot.ty.is_subtype(object) && !sites.is_empty()
+                && sites.iter().all(|&site| stage.typed_table(site))
+            {
+                return Some(Self::Record { position, sites: slot.value.points.set() });
+            }
+        }
+        marker
     }
 }
