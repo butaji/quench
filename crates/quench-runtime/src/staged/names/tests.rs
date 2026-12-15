@@ -5,7 +5,7 @@ use crate::staged::Operation as Row;
 use crate::staged::{
     ArithFrame, Concrete, Constant, Edge, EnvironmentFrame, Frame, GatheredCall, GeneralBinary,
     GlobalBinding, GlobalFrame, GlobalName, LocalStep, NoPlans, NumericFrame, Operation,
-    PropertyFrame, Protocol, Step, step,
+    PropertyFrame, Protocol, Step, Strictness, step,
 };
 use crate::typed_ir::Type;
 mod environment_and_calls;
@@ -130,17 +130,16 @@ impl crate::staged::HostStepFrame<Concrete> for Probe {
         self.gathered_calls.push(call);
         Some((Value::number(9.0).to_bits(), ()))
     }
-    fn delete_reference(
+    fn delete_reference<T: Strictness>(
         &mut self,
         _stage: &mut Concrete,
         base: Register,
         key: Register,
-        strict: bool,
     ) -> Option<(u64, ())> {
         if !self.answers() {
             return None;
         }
-        self.deletes.push((base, key, strict));
+        self.deletes.push((base, key, T::STRICT));
         Some((Value::number(9.0).to_bits(), ()))
     }
     fn for_in_next(&mut self, _stage: &mut Concrete, _state: Register) -> Option<(u64, ())> {

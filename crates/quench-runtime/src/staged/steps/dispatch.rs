@@ -8,6 +8,7 @@ use super::registers::{RegisterKinds_, register_step_of};
 use super::property::PropertyKinds_;
 use super::values::value_step_of;
 use super::*;
+use crate::staged::{Sloppy, Strict};
 
 /// The kinds of the keyed operations (`keyed_step_of`).
 kind_group!(KeyedKinds_ = super::op_kind::kind_types::Delete_, super::op_kind::kind_types::ElementRead_, super::op_kind::kind_types::ElementReadOperand_, super::op_kind::kind_types::ElementWrite_);
@@ -338,7 +339,10 @@ pub(super) fn keyed_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: Nu
         } => admitted_arm!(
             KIND,
             super::op_kind::kind_types::Delete_,
-            super::delete::step(stage, frame, destination, [base, key], strict)
+            match strict {
+                true => super::delete::step::<_, _, Strict>(stage, frame, destination, [base, key]),
+                false => super::delete::step::<_, _, Sloppy>(stage, frame, destination, [base, key]),
+            }
         ),
         element => excluded_arm!(
             KIND,

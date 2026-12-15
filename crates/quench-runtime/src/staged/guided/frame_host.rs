@@ -8,7 +8,7 @@ use crate::Value;
 use crate::bytecode::Register;
 use crate::staged::{
     Allocation, AllocationFrame, EnvironmentFrame, GatheredCall, GlobalBinding, GlobalFrame,
-    GlobalName, HostStepFrame, LocalStep, Protocol, Stage,
+    GlobalName, HostStepFrame, LocalStep, Protocol, Stage, Strictness,
 };
 use crate::typed_ir::Type;
 
@@ -295,17 +295,13 @@ impl<S: Stage, F: HostStepFrame<S>> HostStepFrame<Guided<S>> for GuidedFrame<'_,
     ) -> Option<(GuidedWord<S>, Self::Fact)> {
         top_fact::<S, _>(self.inner.enumerated_get(stage.inner(), base, key))
     }
-    fn delete_reference(
+    fn delete_reference<T: Strictness>(
         &mut self,
         stage: &mut Guided<S>,
         base: Register,
         key: Register,
-        strict: bool,
     ) -> Option<(GuidedWord<S>, Self::Fact)> {
-        top_fact::<S, _>(
-            self.inner
-                .delete_reference(stage.inner(), base, key, strict),
-        )
+        top_fact::<S, _>(self.inner.delete_reference::<T>(stage.inner(), base, key))
     }
     fn for_in_next(
         &mut self,

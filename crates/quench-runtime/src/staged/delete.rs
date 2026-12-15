@@ -5,25 +5,25 @@
 
 use super::callout::defining;
 use super::*;
+use crate::staged::Strictness;
 
 /// `delete base[key]` into `destination`: the frame's deletion, else the VM's.
 #[inline(always)]
-pub(super) fn step<S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn step<S: NumericStage, F: NumericFrame<S>, T: Strictness>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,
     [base, key]: [Register; 2],
-    strict: bool,
 ) -> Step<S::Word, F::Control> {
     let miss = frame.miss();
     let (base_word, key_word) = (frame.tagged(stage, base), frame.tagged(stage, key));
-    match frame.delete_property(stage, base_word, key_word, strict, miss) {
+    match frame.delete_property(stage, base_word, key_word, T::STRICT, miss) {
         Some((deleted, fact)) => {
             frame.write(stage, destination, deleted, fact);
             Step::Value(deleted)
         }
         None => {
-            let answer = frame.delete_reference(stage, base, key, strict);
+            let answer = frame.delete_reference::<T>(stage, base, key);
             defining(stage, frame, answer, Some(destination))
         }
     }
