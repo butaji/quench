@@ -101,7 +101,7 @@ impl AtomClass {
     }
 }
 /// The shape of an object without properties, where every literal shape starts.
-const EMPTY_SHAPE: ShapeId = ShapeId::from_word(0);
+const EMPTY_SHAPE: ShapeId = ShapeId::from_raw(0);
 /// Transitions a shape lookup may walk before the walk counts as long.
 pub(super) const SHAPE_INDEX_WALK_DISTANCE: usize = 32;
 /// Long walks from one shape after which that shape gets a lookup index.
@@ -369,7 +369,7 @@ impl Vm {
             .filter(|cache| cache.receiver != NO_FIELD_RECEIVER && cache.holder == NO_FIELD_HOLDER);
         for cache in own_entries {
             reps[classes
-                .get(&(cache.receiver, cache.slot))
+                .get(&(ShapeId::from_raw(cache.receiver), cache.slot))
                 .copied()
                 .unwrap_or(SlotType::None) as usize] += 1;
         }
@@ -388,9 +388,10 @@ impl Vm {
     /// of its shape, the join of their values' classes (`SlotType`).
     fn joined_slot_classes(
         &self,
-    ) -> std::collections::HashMap<(u32, SlotIndex), crate::typed_ir::SlotType> {
+    ) -> std::collections::HashMap<(ShapeId, SlotIndex), crate::typed_ir::SlotType> {
         use crate::typed_ir::SlotType;
-        let mut classes: std::collections::HashMap<(u32, SlotIndex), SlotType> =
+        use quench_rows::Lattice;
+        let mut classes: std::collections::HashMap<(ShapeId, SlotIndex), SlotType> =
             std::collections::HashMap::new();
         self.heap.for_each_live_object_record(|object| {
             let shape = object.exact_shape();

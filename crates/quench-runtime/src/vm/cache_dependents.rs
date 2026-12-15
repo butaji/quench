@@ -145,7 +145,8 @@ impl Vm {
             link: ProtoLink::of(prototype).bits(),
             depth,
         };
-        self.heap.subscribe_prototype_chain(chain, code)
+        let stamps = self.heap.record_prototype_chain(chain);
+        crate::code_dependencies::subscribe_stamps(stamps.as_slice(), code)
     }
 
     /// Holds `code` on the subjects `rests` names: the values of its holder shape, for a data answer

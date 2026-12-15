@@ -69,7 +69,8 @@ impl Vm {
         // retires the proof's cell; marking one that was no prototype yet changes no layout.
         if let Some(cell) = u8::try_from(depth)
             .ok()
-            .and_then(|depth| self.chain_cell(prototype, depth))
+            .and_then(|depth| self.heap.chain_subjects(prototype, depth))
+            .map(|subjects| self.heap.dependencies().chain_cell(&subjects))
         {
             *self.shape.typed_array_geometry.0[geometry_slot(atom, layout)].borrow_mut() =
                 Some(TypedArrayGeometryProof {

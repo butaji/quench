@@ -59,7 +59,7 @@ impl Vm {
     #[inline(always)]
     pub fn hinted_private_field(&self, hint: FieldCache, object: Value, atom: Atom) -> Option<Value> {
         let data = self.object_data(object)?;
-        if data.shape() != hint.receiver || !self.private.classes.unique_name(atom) {
+        if data.shape().raw() != hint.receiver || !self.private.classes.unique_name(atom) {
             return None;
         }
         self.heap.property_get(data, hint.slot.index())
@@ -214,7 +214,7 @@ impl Vm {
     /// the memo's callee, and so its environment and home, does.
     pub fn site_private_field_entry(&self, site: usize, environment: Value) -> Option<FieldCache> {
         let (shape, slot) = self.private.site_homes.field_entry(site, environment)?;
-        (slot.index() < FIELD_CACHE_SLOT_CAPACITY).then(|| FieldCache::own(shape, slot))
+        (slot.index() < super::object::FIELD_CACHE_SLOT_CAPACITY).then(|| FieldCache::own(shape, slot))
     }
 
     /// The private names `object` carries, each once, fields and methods alike.

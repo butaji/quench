@@ -32,7 +32,7 @@ struct SiteHome {
 }
 
 /// `SiteHome::shape` of an entry that records no shape.
-const NO_SHAPE: u32 = u32::MAX;
+const NO_SHAPE: ShapeId = ShapeId::from_raw(u32::MAX);
 
 /// `SiteHome::slot` of a read site's shape that carries the brand of a private method or
 /// accessor, not a field (`record_brand_shape`): the read answers the entry's element.
@@ -125,7 +125,7 @@ impl PrivateSiteHomes {
         site: usize,
         environment: Value,
         shape: ShapeId,
-    ) -> Option<usize> {
+    ) -> Option<SlotIndex> {
         let entry = self.entries.get(Self::index(site))?;
         (entry.site == site
             && entry.environment == environment
@@ -138,7 +138,7 @@ impl PrivateSiteHomes {
     /// (`SiteHome::unique`), which only a site whose private name stays unique may take
     /// (`PrivateClasses::unique_name`): the shape names the field's key with that home.
     #[inline(always)]
-    pub fn unique_field_slot(&self, site: usize, shape: ShapeId) -> Option<usize> {
+    pub fn unique_field_slot(&self, site: usize, shape: ShapeId) -> Option<SlotIndex> {
         let entry = self.entries.get(Self::index(site))?;
         (entry.site == site && entry.shape == shape && entry.unique && entry.slot != BRAND_SLOT)
             .then_some(SlotIndex::from_word(entry.slot))
@@ -192,7 +192,7 @@ impl PrivateSiteHomes {
         &self,
         site: usize,
         environment: Value,
-    ) -> Option<(ShapeId, usize)> {
+    ) -> Option<(ShapeId, SlotIndex)> {
         let entry = self.entries.get(Self::index(site))?;
         (entry.site == site
             && entry.environment == environment
@@ -209,7 +209,7 @@ impl PrivateSiteHomes {
         site: usize,
         home: Value,
         shape: ShapeId,
-        slot: usize,
+        slot: SlotIndex,
         unique: bool,
     ) {
         let index = Self::index(site);

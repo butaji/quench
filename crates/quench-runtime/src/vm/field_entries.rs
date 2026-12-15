@@ -30,7 +30,7 @@ impl FieldCache {
 
     /// The entry of an own data field at `slot` of receivers of exact shape `receiver`.
     #[inline(always)]
-    pub const fn own(receiver: ShapeId, slot: u16) -> Self {
+    pub const fn own(receiver: ShapeId, slot: SlotIndex) -> Self {
         Self {
             receiver: receiver.raw(),
             holder: NO_FIELD_HOLDER,
@@ -46,12 +46,12 @@ impl FieldCache {
     pub(in crate::vm) fn own_formed(receiver: &Object, slot: SlotIndex) -> Self {
         let shape = receiver.shape();
         let holder_id = if receiver.exact_shape() == shape {
-            receiver.layout_id()
+            receiver.layout_id().raw()
         } else {
             NO_FIELD_HOLDER_LAYOUT
         };
         Self {
-            receiver: shape.word(),
+            receiver: shape.raw(),
             holder: NO_FIELD_HOLDER,
             slot,
             holder_id,
@@ -124,7 +124,7 @@ impl AccessorFieldCache {
     /// Empties the entry once its fact retired: no receiver's layout is `NO_FIELD_RECEIVER`, so it answers nothing.
     pub(in crate::vm) fn forget(&mut self) {
         self.receiver = NO_FIELD_RECEIVER;
-        self.layout = NO_FIELD_RECEIVER;
+        self.layout = LayoutId::from_raw(NO_FIELD_RECEIVER);
         self.fact = None;
     }
 }

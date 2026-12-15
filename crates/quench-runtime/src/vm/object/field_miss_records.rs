@@ -3,7 +3,6 @@
 use quench_rows::SlotIndex;
 
 use super::*;
-use quench_edge::ShapeId;
 
 impl Vm {
     /// The part of `get_field_miss` that reads a data property of a shaped receiver or its
@@ -58,7 +57,7 @@ impl Vm {
             return None;
         }
         let entry = FieldCache {
-            receiver: receiver.shape(),
+            receiver: receiver.shape().raw(),
             holder: holder_shape,
             slot,
             holder_id,
@@ -71,7 +70,6 @@ impl Vm {
         &mut self,
         site: usize,
         cache: InheritedFieldCache,
-        shapes: &[ShapeId; INHERITED_FIELD_CACHE_MAX_DEPTH],
     ) {
         if self.field_cache_records(site) {
             self.record_inherited_field(site, cache);

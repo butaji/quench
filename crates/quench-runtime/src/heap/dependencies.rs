@@ -147,26 +147,6 @@ pub(crate) enum ProofKind {
     IndexFreeChain,
 }
 
-/// That no prototype on the chain from `first` holds an array index property: no indexed
-/// descriptor or index key, no element (an array holder's dense or sparse), and none of
-/// them exotic. Held while every prototype it read keeps its layout and elements.
-#[derive(Debug)]
-pub(crate) struct IndexFreeChainProof {
-    pub(crate) first: Value,
-    /// `first`'s prototype, whose chain the proof covers as well: a watched `first` keeps it.
-    pub(crate) next: Value,
-    /// `first` and `next` as prototype links (`ProtoLink::bits`), which a holder's header
-    /// matches without decoding its link.
-    pub(crate) links: [u32; 2],
-}
-
-impl IndexFreeChainProof {
-    pub(crate) fn new(first: Value, next: Value) -> Self {
-        let links = [first, next].map(|proto| super::cell::ProtoLink::of(proto).bits());
-        Self { first, next, links }
-    }
-}
-
 /// The proofs the table holds, each cleared when a subject it read changes.
 #[derive(Default)]
 pub(crate) struct Proofs {
@@ -224,7 +204,7 @@ impl Drop for Table {
 /// dependencies and compiled code), to retire once
 /// the table is no longer borrowed.
 #[must_use]
-struct Retired(Vec<Rc<dyn DependentCode>>);
+struct Retired(Vec<Rc<dyn DependentCode>>, u16);
 
 impl Retired {
     fn retire(self) {
@@ -244,8 +224,7 @@ impl Table {
             held.extend(table.take(space::CHAIN_CELL, subject));
             held
         });
-        self.fuses.note_layout_change(subject);
-        Retired(held)
+        Retired(held, self.fuses.note_layout_change(subject))
     }
 
     /// Retires every chain cell and gives every layout holder to retire: an event no subject names
@@ -257,7 +236,7 @@ impl Table {
             held
         });
         held.extend(self.chain_cells.drain().map(|(_, hold)| hold.reader));
-        Retired(held)
+        Retired(held, 0)
     }
 
     /// Clears what `holds` names in the table.
@@ -318,11 +297,10 @@ impl Dependencies {
         self.0.get_mut()
     }
 
-    /// The held index-free chain proof, if any (`ProofKind::IndexFreeChain`), borrowed for the
-    /// caller's read; no mutation of the table happens while it is held.
+    /// Whether a recorded chain from this link still has no indexed property.
     #[inline(always)]
-    pub(crate) fn index_free_chain(&self) -> Option<&IndexFreeChainProof> {
-        self.table().proofs.index_free_chain.as_ref()
+    pub(crate) fn index_free_chain_holds(&self, link: crate::heap::ProtoLink) -> bool {
+        self.table().proofs.index_free_chains.contains(&link.bits())
     }
 
     /// A subject for a newly watched prototype, and the watch its extras keep.
@@ -372,22 +350,22 @@ impl Dependencies {
         for kind in PROOF_KINDS {
             table.retire_kind(kind);
         }
-        table.fuses.forget_all();
+        let dropped = table.fuses.forget_all();
         table.retire_cells().retire();
+        deps::retire_fuses(dropped);
     }
 
     #[quench_macros::test_visible]
-    /// Retires every layout holder (`Table::retire_layouts`), for an event no subject names: a
+    /// Retires every layout holder (`Table::retire_cells`), for an event no subject names: a
     /// collection that may let a dead prototype's record be reused, or a shape compaction,
     /// which renumbers the shapes proofs name.
     pub(crate) fn retire_layouts(&mut self) {
-        self.table_mut().retire_layouts().retire();
+        self.table_mut().retire_cells().retire();
     }
 
-    /// Holds fact-table entry `entry` of `store` as read from `subjects`: a change to any of
-    /// them clears it (`Table::retire`). A list past twice the store's entries is
-    /// deduplicated.
-    pub(crate) fn prove_fact(&self, store: FactStore, entry: u32, subjects: &[u32]) {
+    /// A cell shared by walks of the same depth from the same subject. A changed link
+    /// retires the cell before a walk through a different chain can reuse it.
+    pub(crate) fn chain_cell(&self, subjects: &[u32]) -> ChainCell {
         // SAFETY: as `table`: no reference to the table is live across this call.
         let table = unsafe { &mut *self.0.get() };
         let key = (

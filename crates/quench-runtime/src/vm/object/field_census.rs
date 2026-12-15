@@ -7,8 +7,12 @@ use quench_edge::{ShapeId, LayoutId};
 /// holder. Caches never record a module namespace (`immediate_prototype_data_field`), whose
 /// shape no other object shares, so a match is never a namespace and needs no test of it.
 #[inline(always)]
-pub(super) fn cached_holder_matches(holder: &crate::heap::Object, shape: ShapeId) -> bool {
-    let matches = holder.exact_shape() == shape;
+pub(super) fn cached_holder_matches(
+    holder: &crate::heap::Object,
+    extras: &crate::heap::extras_arena::ExtrasArena,
+    stored_shape: u32,
+) -> bool {
+    let matches = holder.exact_shape().raw() == stored_shape;
     debug_assert!(
         !matches || !holder.is_module_namespace(extras),
         "a field cache names no module namespace"
@@ -45,10 +49,10 @@ pub(super) fn declared_field_type(
 #[inline]
 pub(super) fn holder_layout_id(holder: &Object, shape: ShapeId) -> LayoutId {
     let id = holder.layout_id();
-    if id != NO_FIELD_HOLDER_LAYOUT && crate::staged::ic::layout_shape(id) == shape {
+    if id.raw() != NO_FIELD_HOLDER_LAYOUT && crate::staged::ic::layout_shape(id.raw()) == shape {
         id
     } else {
-        NO_FIELD_HOLDER_LAYOUT
+        LayoutId::from_raw(NO_FIELD_HOLDER_LAYOUT)
     }
 }
 

@@ -165,7 +165,7 @@ fn trace_legacy_cell<S: TraceSpace, V: MarkVisitor>(space: &S, value: Value, ind
     if !space.mark_legacy(index) {
         return;
     }
-    v.with_parts(|parts| {
+    v.with_parts(|mut parts| {
         Heap::children(
             value,
             cell,
@@ -211,7 +211,7 @@ fn trace_array<S: TraceSpace, V: MarkVisitor>(space: &S, value: Value, id: Recor
         return;
     }
     let array = space.array(id);
-    v.with_parts(|parts| {
+    v.with_parts(|mut parts| {
         Heap::array_children(
             value,
             array,

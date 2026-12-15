@@ -16,13 +16,13 @@ impl StableFacts {
             .iter()
             .copied()
             .chain(self.instanceofs.iter().map(|fact| fact.chain))
-            .for_each(|chain| stamps.extend(facts.record_prototype_chain(chain)));
+            .for_each(|chain| stamps.extend(facts.record_prototype_chain(chain).as_slice().iter().copied()));
     }
 
     /// Records the facts a body folds, after every chain walk; whether all of them hold.
     fn record_rest(&self, facts: &FactWatch<'_>, stamps: &mut Stamps) -> bool {
         self.record_prototypes(facts, stamps)
-            && self.shapes.iter().all(|shape| stamps.admit(facts.record_shape(*shape)))
+            && self.shapes.iter().all(|shape| stamps.admit(facts.record_shape(quench_edge::ShapeId::from_raw(*shape))))
             && self.globals.iter().all(|global| stamps.admit(heap::record_global_value(*global)))
             && self.layouts.iter().all(|layout| stamps.admit(heap::record_global_layout(*layout)))
             && self.slots.iter().all(|slot| stamps.admit(facts.record_slot_observation(*slot)))

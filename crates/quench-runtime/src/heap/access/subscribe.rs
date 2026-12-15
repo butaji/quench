@@ -1,12 +1,15 @@
 //! The slot and shape facts a native reader records, forwarded to the value arena that owns their reader tables, and
 //! the prototype chains it read through, whose layouts the dependency table holds by their prototypes' subjects.
 
-use crate::code_dependencies::{self as deps, DependentCode, PrototypeChain, SlotDependency, space};
+use crate::code_dependencies::{self as deps, PrototypeChain, SlotDependency, space};
 use crate::heap::{Heap, INHERITED_FIELD_CACHE_MAX_DEPTH, ProtoLink};
 use crate::value::Value;
 use quench_edge::ShapeId;
 use quench_rows::{Dep, Stamp, Stamps};
+#[cfg(test)]
 use std::rc::Rc;
+#[cfg(test)]
+use crate::code_dependencies::DependentCode;
 
 /// The subjects of one chain's prototypes, nearest first (`Heap::chain_subjects`).
 pub(crate) type ChainSubjects = smallvec::SmallVec<[u32; INHERITED_FIELD_CACHE_MAX_DEPTH]>;

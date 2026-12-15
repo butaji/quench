@@ -26,12 +26,13 @@ const TYPED_ARRAY_GEOMETRY_ENTRIES: usize = 8;
 /// That reading `atom` from a typed array whose own shape lacks it, with prototype
 /// `prototype`, calls `getter`: every prototype before the holder lacks the name, which the
 /// holder keeps as that accessor. Held under the cell of the links up to the holder
-/// (`Vm::chain_cell`), which a change to one of them, or its death, retires.
+/// (`Dependencies::chain_cell`), which a change to one of them, or its death, retires.
 struct TypedArrayGeometryProof {
     /// The receiver's layout id (`Object::layout_id`): its own shape, which proved itself
     /// neither a dictionary nor holding the name, and its prototype, one fact compared once.
     layout: LayoutId,
     atom: Atom,
+    cell: crate::heap::ChainCell,
     /// The intrinsic accessor's native (`Vm::pure_native_getter`), fixed with the getter.
     native: Native,
 }
@@ -41,7 +42,7 @@ struct TypedArrayGeometryProof {
 #[inline(always)]
 fn geometry_slot(atom: Atom, layout: LayoutId) -> usize {
     const { assert!(TYPED_ARRAY_GEOMETRY_ENTRIES.is_power_of_two()) };
-    ((atom as usize) ^ (layout.index())) & (TYPED_ARRAY_GEOMETRY_ENTRIES - 1)
+    (atom.index() ^ layout.index()) & (TYPED_ARRAY_GEOMETRY_ENTRIES - 1)
 }
 
 #[derive(Default)]
