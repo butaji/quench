@@ -45,15 +45,7 @@ impl Vm {
                 Native::TemporalInstantEpochMillisecondsGetter,
             ),
         ] {
-            let getter = self.native_value(native);
-            self.set_builtin_function_name(getter, &format!("get {name}"))?;
-            let key = self.intern_atom(name);
-            self.set_property_with_attributes(
-                prototype,
-                key,
-                Value::UNDEFINED,
-                PropertyAttributes::builtin_accessor(Some(getter), None),
-            )?;
+            self.install_getter(prototype, name, native)?;
         }
         Ok(())
     }

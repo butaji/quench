@@ -48,11 +48,8 @@ fn property_item_matches(
 ) -> bool {
     if ignore_case
         && negative
-        && (matches!(name, "Lu" | "Ll" | "Uppercase_Letter" | "Lowercase_Letter")
-            || matches!(
-                property,
-                Some("Lu" | "Ll" | "Uppercase_Letter" | "Lowercase_Letter")
-            ))
+        && (LETTER_CASE_CATEGORY_NAMES.contains(&name)
+            || property.is_some_and(|property| LETTER_CASE_CATEGORY_NAMES.contains(&property)))
     {
         return true;
     }
