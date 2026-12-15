@@ -48,6 +48,7 @@ pub mod projection;
 pub mod region;
 pub mod registry;
 pub mod row;
+pub mod samples;
 pub mod snapshot;
 pub mod specialization;
 pub mod trace;

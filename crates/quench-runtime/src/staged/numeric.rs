@@ -397,4 +397,4 @@ fn binary_parts(operation: &NumberOperation) -> Option<(Register, Operand, Opera
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

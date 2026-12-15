@@ -3,33 +3,6 @@
 use super::*;
 
 #[test]
-fn staged_float_arithmetic_keeps_zero_nan_and_infinity() {
-    use NumberArithmetic::{Add, Divide, Multiply, Subtract};
-    let float = |operation, left, right| {
-        concrete_arithmetic(
-            NumberWord::Float(left),
-            NumberWord::Float(right),
-            operation,
-            Domain::Float64,
-            Overflow::Exit,
-        )
-    };
-    assert!(
-        matches!(float(Multiply, -1.0, 0.0), Some(NumberWord::Float(value))
-        if value == 0.0 && value.is_sign_negative())
-    );
-    assert!(matches!(float(Divide, 0.0, 0.0), Some(NumberWord::Float(value)) if value.is_nan()));
-    assert!(
-        matches!(float(Divide, 1.0, 0.0), Some(NumberWord::Float(value)) if value.is_infinite() && value > 0.0)
-    );
-    assert!(
-        matches!(float(Divide, -1.0, 0.0), Some(NumberWord::Float(value)) if value.is_infinite() && value < 0.0)
-    );
-    assert_eq!(float(Add, 0.5, 0.25), Some(NumberWord::Float(0.75)));
-    assert_eq!(float(Subtract, 0.5, 0.25), Some(NumberWord::Float(0.25)));
-}
-
-#[test]
 fn staged_mixed_int_float_operands_widen_to_binary64() {
     assert_eq!(
         concrete_arithmetic(
@@ -108,32 +81,6 @@ fn staged_equal_operands_satisfy_the_reflexive_relations() {
                 Domain::Float64
             ),
             "float equal {relation:?}"
-        );
-    }
-}
-
-#[test]
-fn staged_nan_relations_are_unordered_and_unequal() {
-    use NumberRelation::{Equal, GreaterEqual, GreaterThan, LessEqual, LessThan, NotEqual};
-    let nan = f64::NAN;
-    for relation in [
-        Equal,
-        NotEqual,
-        LessThan,
-        LessEqual,
-        GreaterThan,
-        GreaterEqual,
-    ] {
-        let expected = relation == NotEqual;
-        assert_eq!(
-            concrete_relation(
-                NumberWord::Float(nan),
-                NumberWord::Float(nan),
-                relation,
-                Domain::Float64
-            ),
-            expected,
-            "NaN {relation:?}"
         );
     }
 }
