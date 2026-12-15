@@ -8,8 +8,7 @@ use crate::codes::{
     CALLEE_CAPTURE_ROW, CAPTURE_ROW, CAPTURE_SET_ROW, ENV_ROW, ENV_SET_ROW, GLOBAL_READ_ROW,
     GLOBAL_STORE_ROW, LEXICAL_READ_ROW, LEXICAL_WRITE_ROW,
 };
-use crate::numeric::{HOLE_A, HOLE_B, Out, S, deliver};
-use crate::places::{DEST, LEFT, Places, settle, tagged_place};
+use crate::places::{DEST, LEFT, Places, deliver, settle, tagged_place};
 use crate::places_property::run_lexical;
 use crate::stage::{StencilStage, bound_stage};
 use crate::staged::stencil_rows::{
@@ -17,7 +16,7 @@ use crate::staged::stencil_rows::{
     step_env_store_of,
 };
 use crate::staged::{Stage, StagedRecordSpace, op_kind, step_names_of};
-use crate::words::{hole, hole64};
+use crate::words::{HOLE_A, HOLE_B, Out, S, hole, hole64};
 
 /// The depth-0 capture slot (holes 1 and 2): read into the destination (`LoadCapture`), or, where `WRITE`, the value operand
 /// (hole 0, the frame's destination place `P`) stored into it, where the run's slots admit every direct store

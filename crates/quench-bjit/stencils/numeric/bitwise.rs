@@ -25,7 +25,7 @@ pub(super) fn bitwise_row<const K: u8, const D: u8, const A: u8>(mut frame: Plac
         Operand::register(RIGHT),
         bitwise_of(K),
     );
-    let done = staged(
+    let done = number_step(
         &mut frame,
         NumberOperation::Bitwise(BitwiseOperation {
             destination: DEST,

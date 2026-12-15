@@ -1,6 +1,6 @@
 //! Scalar conversions keep selector, input/output type, and semantics together.
 
-use crate::staged::wasm_simd_lanes::wasm_lists::scalar_conversion_list;
+use crate::staged::wasm_scalar_lists::scalar_conversion_list;
 
 #[cfg(not(stencil_build))]
 #[cfg(test)]

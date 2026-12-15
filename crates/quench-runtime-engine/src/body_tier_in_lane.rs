@@ -20,6 +20,8 @@ mod entries;
 mod leaves;
 #[path = "body_tier_in_lane/publish.rs"]
 mod publish;
+#[path = "body_tier_in_lane/trial.rs"]
+mod trial;
 #[path = "lane_body_specialize.rs"]
 pub(crate) mod specialize;
 
@@ -107,7 +109,30 @@ impl LaneView {
             return self.note_completed_run(completed, method);
         }
         name_leave(leaves_at, exit, method, left_new);
-        false
+        if !self.unpaid_trial(exit) {
+            return false;
+        }
+        // A new native caller can still demand this body through note_native_caller.
+        self.tier().history.set(LaneBodyHistory {
+            unpaid: true,
+            ..self.tier().history.get()
+        });
+        self.retire_body(body, LaneBody::Declined);
+        true
+    }
+
+    /// Reuse the entry cell's low half until the first completion. The high half
+    /// holds completion credits from both the lane and its native callers.
+    fn unpaid_trial(&self, exit: LaneExit) -> bool {
+        let evidence = self.entry.evidence();
+        let Some(next) = trial::unpaid_prefix(self.tiers, exit, !self.loops.is_empty(), evidence)
+        else {
+            return false;
+        };
+        if evidence.1 != next {
+            self.entry.counters.set(next);
+        }
+        next >= u64::from(self.tiers.lane_body.warmup_entries)
     }
 
     /// Notes the level of the compile it plans now: quick, of about `ir` IR instructions, or optimizing.

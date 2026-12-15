@@ -1,11 +1,12 @@
-//! A view construction is unobservable when every use just reads a
-//! proven dimension. Reject escaping sites independently, including uses
+//! Elide views when every observer has a proven result. Reject escaping sites independently, including uses
 //! through joins that no longer retain a unique receiver.
 use super::{Abstract, BitSet, Effect, ResidualProgram, Slot, Solved, Type};
 use crate::bytecode::{Op, WideInstruction};
 use crate::compile::liveness::{RegisterSet, transfer};
+use crate::staged::Operation;
 use crate::staged::abstract_frame::{Access, Snapshot};
 use crate::staged::abstract_host::numbers::exact_number;
+use crate::staged::abstract_objects::Contents;
 use crate::staged::abstract_stage::Site;
 
 impl Abstract {
@@ -38,6 +39,7 @@ pub(super) fn scalarize(
     let mut demand = Demand {
         keep: candidates(stage),
         inputs: Vec::new(),
+        contents: Contents::default(),
     };
     let mut edits = Vec::new();
     for (index, body) in solved.iter().enumerate() {
@@ -83,6 +85,7 @@ fn candidates(stage: &Abstract) -> BitSet {
 struct Demand {
     keep: BitSet,
     inputs: Vec<(Site, Site)>,
+    contents: Contents,
 }
 
 impl Demand {
@@ -100,8 +103,31 @@ impl Demand {
         }
     }
 
+    fn observe_inputs(
+        &mut self,
+        stage: &Abstract,
+        program: &ResidualProgram,
+        instruction: WideInstruction,
+        row: &Snapshot,
+        allowed: Option<Site>,
+    ) {
+        let (reads, _) = transfer(
+            instruction,
+            program,
+            &program.field_sites,
+            &program.superinstructions,
+        );
+        for index in reads.members() {
+            let Some(&slot) = row.slots.get(index) else {
+                continue;
+            };
+            self.observe(stage, slot, allowed);
+        }
+    }
+
     fn resolve(mut self) -> BitSet {
         // Keep only actual copy edges. Most sites have no view at all.
+        self.contents.invalidate(&mut self.keep);
         self.inputs.sort_unstable();
         self.inputs.dedup();
         let mut pending = BitSet::default();
@@ -145,26 +171,25 @@ fn check_body(
         demand.observe(stage, thrown, None);
     }
     for (pc, instruction) in function.instructions().enumerate() {
+        if pc == 0 || body.leaders.contains(pc) {
+            demand.contents.enter_block();
+        }
         let Some(row) = &body.before[pc] else {
             continue;
         };
-        let allowed =
-            candidate(stage, program, body, (pc, instruction), row).map(|(site, effect)| {
-                edit(pc, site, effect);
-                site
-            });
-        let (reads, _) = transfer(
-            instruction,
+        let allowed = candidate(
+            stage,
             program,
-            &program.field_sites,
-            &program.superinstructions,
-        );
-        for index in reads.members() {
-            let Some(&slot) = row.slots.get(index) else {
-                continue;
-            };
-            demand.observe(stage, slot, allowed);
-        }
+            body,
+            (pc, instruction),
+            row,
+            &mut demand.contents,
+        )
+        .map(|(site, effect)| {
+            edit(pc, site, effect);
+            site
+        });
+        demand.observe_inputs(stage, program, instruction, row, allowed);
     }
     true
 }
@@ -175,11 +200,13 @@ fn candidate(
     body: &Solved,
     (pc, instruction): (usize, WideInstruction),
     row: &Snapshot,
+    contents: &mut Contents,
 ) -> Option<(Site, Effect)> {
-    if instruction.op() == Op::GetIndex {
-        return element(stage, program, instruction, row);
+    if let Some(operation) = Operation::decode_element(instruction) {
+        return element(stage, program, operation, row, contents);
     }
     if let Some(Effect::FreshView(site)) = row.effect {
+        contents.fresh(stage, site);
         return Some((stage.backing(site)?, Effect::Virtual));
     }
     if instruction.op().is_define_array_element() {
@@ -233,13 +260,27 @@ fn getter(
 fn element(
     stage: &Abstract,
     program: &ResidualProgram,
-    instruction: WideInstruction,
+    operation: Operation<(), ()>,
     row: &Snapshot,
+    contents: &mut Contents,
 ) -> Option<(Site, Effect)> {
-    let base = instruction.operand_b().register_index()?;
-    let key = instruction.operand_c().register_index()?;
-    let site = single(stage, *row.slots.get(usize::from(base))?)?;
-    let range = row.slots.get(usize::from(key))?.integer_range()?;
-    let number = stage.initial_read(program, site, range)?;
-    Some((stage.backing(site)?, Effect::Constant(number)))
+    let slot = |register: crate::bytecode::Register| row.slots.get(usize::from(register)).copied();
+    match operation {
+        Operation::ElementRead { base, key, .. } => {
+            let site = single(stage, slot(base)?)?;
+            let range = slot(key.register_index()?)?.integer_range()?;
+            let (backing, number) = contents.read(stage, program, site, range)?;
+            Some((backing, Effect::Constant(number)))
+        }
+        Operation::ElementWrite {
+            value, base, key, ..
+        } => {
+            let site = single(stage, slot(base)?)?;
+            let range = slot(key)?.integer_range()?;
+            let number = exact_number(slot(value)?)?.as_number()?;
+            let backing = contents.write(stage, site, range, number)?;
+            Some((backing, Effect::Virtual))
+        }
+        _ => None,
+    }
 }

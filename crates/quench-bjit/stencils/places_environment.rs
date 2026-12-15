@@ -4,7 +4,6 @@
 //! holes are consumed in the order the stage's `site` calls name them, as the hand rows did.
 
 use crate::bytecode::Register;
-use crate::heap_rows::{context_word, payload, word_at};
 use crate::layout::shared_words::{capture_len, capture_stores, capture_values};
 use crate::layout::{CONTEXT_BODY, JS_STEP_ENV_STORAGE, JS_STEP_OBJECT_RECORD_BASE};
 use crate::places::Places;
@@ -16,7 +15,7 @@ use crate::staged::region::Region;
 use crate::staged::{EnvironmentFrame, Frame, GlobalFrame, Stage, environment};
 use crate::typed_ir::Representation;
 use crate::typed_ir::Type;
-use crate::words::{HOLE_A, hole};
+use crate::words::{HOLE_A, context_word, hole, payload, word_at};
 
 type Concrete = StencilStage;
 
