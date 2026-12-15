@@ -93,7 +93,7 @@ pub const BLOCK_WORDS: usize = RECORDS_PER_BLOCK / OCCUPANCY_WORD_BITS;
 #[repr(C)]
 pub(crate) struct RecordBlock {
     pub(crate) occupied: [u64; BLOCK_WORDS],
-    pub(crate) marked: [std::sync::atomic::AtomicU64; BLOCK_WORDS],
+    pub(crate) marked: [u64; BLOCK_WORDS],
     /// Young records that survived one minor collection (`PromotionAge::Second`): unmarked,
     /// swept by the next minor collection, which frees or promotes them.
     pub aged: [u64; BLOCK_WORDS],

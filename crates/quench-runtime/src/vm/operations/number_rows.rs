@@ -5,7 +5,9 @@
 
 /// An int32 shift count is its low five bits (ECMAScript ToUint32 of the count, modulo 32): the edge's
 /// `types::WORD32_SHIFT_MASK`, which the integer ranges that fold shifts also read.
-pub use crate::types::WORD32_SHIFT_MASK;
+/// The edge's mask (`quench_edge::types::WORD32_SHIFT_MASK`), named here because the build script compiles this file
+/// without the edge.
+pub const WORD32_SHIFT_MASK: u32 = u32::BITS - 1;
 
 /// A stage supplies the machine operation for each semantic Number relation.
 /// The relation family (`number_rows/operator_families.rs`) is shared by interpreter values and native emitters.

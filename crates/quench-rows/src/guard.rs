@@ -133,7 +133,7 @@ impl Establishes for Int32 {
 
 /// A set of kinds that proofs establish. `discharge` is the only way to an `Assumes<Self>`: each kind needs a proven
 /// site fact that admits it, else there is no token and a rewrite needing the set does not run.
-pub trait Discharge: FactSet {
+pub trait Discharge: FactSet + Sized {
     fn discharge(proofs: &[Proven<SiteFact>]) -> Option<Assumes<Self>>;
 }
 

@@ -67,7 +67,11 @@ pub enum SiteFact {
     Form(u16),
     /// The site's operands that the int32 solve proves int32, one bit per operand (bit 0 the left, bit 1 the right):
     /// a proven operator or comparison row's fact.
+    /// The site's operands that the int32 solve proves int32, one bit per operand (bit 0 the left, bit 1 the right):
+    /// a proven operator or comparison row's fact.
     IntKinds(u16),
+    /// The arguments of a call: the kinds its arguments were seen to hold (`ArgFactBits`).
+    Args(ArgFactBits),
     /// The site's program text is decoded: the one fact a structural row (no operand or receiver seen) rests on.
     Decoded,
 }
@@ -81,6 +85,7 @@ pub enum Observed {
     Int(i32),
     Form(u16),
     IntKinds(u16),
+    Args(ArgFactBits),
     Decoded,
 }
 
@@ -130,6 +135,7 @@ const RANGE: u32 = 3;
 const FORM: u32 = 4;
 const INT_KINDS: u32 = 5;
 const DECODED: u32 = 6;
+const ARGS: u32 = 7;
 
 impl SiteFact {
     /// The fact as one word, the id a `Proof` and `Facts::holds` name it by: kind in the top two bits, payload below.
@@ -142,6 +148,7 @@ impl SiteFact {
             SiteFact::Range { signed, bits } => (RANGE, (signed as u32) << u8::BITS | bits as u32),
             SiteFact::Form(form) => (FORM, form as u32),
             SiteFact::IntKinds(kinds) => (INT_KINDS, kinds as u32),
+            SiteFact::Args(bits) => (ARGS, args_payload(bits)),
             SiteFact::Decoded => (DECODED, 0),
         };
         if payload < 1 << PAYLOAD { Some(kind << PAYLOAD | payload) } else { None }
@@ -160,8 +167,25 @@ impl SiteFact {
             }
             FORM => SiteFact::Form(u16::try_from(payload).ok()?),
             INT_KINDS => SiteFact::IntKinds(u16::try_from(payload).ok()?),
+            ARGS if payload != u32::MAX => SiteFact::Args(args_from_payload(payload)),
             DECODED if payload == 0 => SiteFact::Decoded,
             _ => return None,
         })
     }
+}
+
+/// The payload of an argument fact: its Number bits, then its int32 bits above them. A bit past `ARG_SLOTS` has no id.
+const fn args_payload(bits: ArgFactBits) -> u32 {
+    let slots = ARG_SLOTS as u32;
+    if (bits.numbers | bits.int32s) >> slots != 0 {
+        u32::MAX
+    } else {
+        bits.numbers | bits.int32s << slots
+    }
+}
+
+/// The argument fact a payload names: the exact inverse of `args_payload`.
+const fn args_from_payload(payload: u32) -> ArgFactBits {
+    let slots = ARG_SLOTS as u32;
+    ArgFactBits { numbers: payload & ((1 << slots) - 1), int32s: payload >> slots }
 }

@@ -5,6 +5,7 @@
 //! need `&mut`. Reading must still leave the state as `S`'s equality sees it.
 
 use std::fmt::Debug;
+use std::marker::PhantomData;
 
 /// A lens from `S` to `A`: `get` reads the focus, `put` writes it back into the state.
 pub trait Lens<S, A> {
@@ -13,9 +14,9 @@ pub trait Lens<S, A> {
 }
 
 /// `Lens<S, B>` (the outer, `L1`) after `Lens<B, A>` (the inner, `L2`): focuses `A` inside `B` inside `S`.
-pub struct Compose<L1, L2>(pub L1, pub L2);
+pub struct Compose<B, L1, L2>(pub L1, pub L2, pub PhantomData<B>);
 
-impl<S, B, A, L1: Lens<S, B>, L2: Lens<B, A>> Lens<S, A> for Compose<L1, L2> {
+impl<S, B, A, L1: Lens<S, B>, L2: Lens<B, A>> Lens<S, A> for Compose<B, L1, L2> {
     fn get(&self, s: &mut S) -> A {
         let mut b = self.0.get(s);
         self.1.get(&mut b)
@@ -138,14 +139,14 @@ mod tests {
     #[test]
     fn a_composition_of_lenses_satisfies_the_lens_laws() {
         let nested = vec![(((1, 2), 3), 9), (((4, 5), 6), 0), (((7, 8), 9), 4)];
-        assert_lens_laws(&Compose(Inner, First), &nested);
+        assert_lens_laws(&Compose(Inner, First, PhantomData), &nested);
     }
 
     #[test]
     fn composition_focuses_the_inner_component_of_the_outer_focus() {
         let mut state = ((1, 2), 3);
-        assert_eq!(Compose(Inner, First).get(&mut state), 1);
-        Compose(Inner, First).put(&mut state, 7);
+        assert_eq!(Compose(Inner, First, PhantomData).get(&mut state), 1);
+        Compose(Inner, First, PhantomData).put(&mut state, 7);
         assert_eq!(state, ((7, 2), 3));
     }
 

@@ -3,6 +3,7 @@
 //! is their hull; widening (`Type::widen`) is the join that settles a growing range at int32's.
 
 use super::{IntRange, Type, TypeKind};
+use crate::lattice::Lattice;
 
 impl Type {
     /// The integers within `range`: any such range is a Number type, and one that fits int32

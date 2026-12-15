@@ -67,17 +67,3 @@ impl Rep {
     }
 }
 
-/// Whether `have` holds at least the numeric representation `want`, in the `numeric_rank` order. An unseen
-/// representation (`None`) holds nothing.
-pub fn at_least(have: Option<Rep>, want: Rep) -> bool {
-    have.is_some_and(|have| have.numeric_rank() >= want.numeric_rank())
-}
-
-/// The wider of two representations in the `numeric_rank` order, where `None` (unseen) is narrower than any. Ties keep
-/// `a`.
-pub fn widest(a: Option<Rep>, b: Option<Rep>) -> Option<Rep> {
-    match (a, b) {
-        (None, other) | (other, None) => other,
-        (Some(a), Some(b)) => Some(if b.numeric_rank() > a.numeric_rank() { b } else { a }),
-    }
-}

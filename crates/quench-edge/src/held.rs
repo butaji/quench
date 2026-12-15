@@ -2,7 +2,7 @@
 //! (`Int32::by_fact`, `Float64::by_fact`, `Shaped::by_fact`, `Viewed::by_fact` in the runtime's `staged/proof.rs`).
 //! It carries its word, so a token made for one word cannot prove another, and it is linear: no `Clone`, no `Copy`.
 //!
-//! The provers below mint one from the evidence the analysis or the specializer holds, a `Type` or a `Representation`.
+//! The provers below mint one from the evidence the analysis or the specializer holds, a `Type` or a `Rep`.
 //! The other mints take the evidence of their kind, and the runtime has no other way to mint a `Held`:
 //! - `Held::from_test`: a predicate of this crate ran on the word (`Tested::of_raw`).
 //! - `Held::from_dependency`: a site fact the runtime holds under a registered code dependency (`Proven<SiteFact>`).
@@ -14,7 +14,7 @@ use crate::fact::{DirectObject, Int32, Number, Word};
 use crate::id::ShapeId;
 use crate::proof::Proven;
 use crate::site::SiteFact;
-use crate::types::{Representation, Type};
+use crate::types::{Rep, Type};
 
 /// Evidence that the edge's predicate for `F` holds of `word`. Its only constructor, `of_raw`, runs the predicate, so a
 /// `Tested` names a word a test of this crate decided.
@@ -41,7 +41,7 @@ pub struct Pinned<F> {
 }
 
 impl Pinned<Int32> {
-    /// An int place or an int register: `Representation::Int32`, and the `Int64` homes the int rows read as int32.
+    /// An int place or an int register: `Rep::Int32`, and the `Int64` homes the int rows read as int32.
     #[must_use]
     #[inline(always)]
     pub const fn int32() -> Self {
@@ -50,7 +50,7 @@ impl Pinned<Int32> {
 }
 
 impl Pinned<Number> {
-    /// A binary64 register: `Representation::Float64`.
+    /// A binary64 register: `Rep::Float64`.
     #[must_use]
     #[inline(always)]
     pub const fn float64() -> Self {
@@ -116,10 +116,10 @@ pub fn int32_of_type<W>(ty: Type, word: W) -> Option<Held<Int32, W>> {
     ty.is_subtype(Type::INT32).then(|| Held::new(word))
 }
 
-/// The int32 `word` the specializer holds unboxed as an int32 (`Representation::Int32`).
+/// The int32 `word` the specializer holds unboxed as an int32 (`Rep::Int32`).
 #[inline]
-pub fn int32_of_representation<W>(representation: Representation, word: W) -> Option<Held<Int32, W>> {
-    (representation == Representation::Int32).then(|| Held::new(word))
+pub fn int32_of_representation<W>(representation: Rep, word: W) -> Option<Held<Int32, W>> {
+    (representation == Rep::Int32).then(|| Held::new(word))
 }
 
 /// The Number `word` the analysis proved a Number (its type is a subtype of `Type::NUMBER`).
@@ -128,10 +128,10 @@ pub fn number_of_type<W>(ty: Type, word: W) -> Option<Held<Number, W>> {
     ty.is_subtype(Type::NUMBER).then(|| Held::new(word))
 }
 
-/// The binary64 `word` the specializer holds unboxed as a binary64 (`Representation::Float64`).
+/// The binary64 `word` the specializer holds unboxed as a binary64 (`Rep::Float64`).
 #[inline]
-pub fn number_of_representation<W>(representation: Representation, word: W) -> Option<Held<Number, W>> {
-    (representation == Representation::Float64).then(|| Held::new(word))
+pub fn number_of_representation<W>(representation: Rep, word: W) -> Option<Held<Number, W>> {
+    (representation == Rep::Float64).then(|| Held::new(word))
 }
 
 /// The direct object `record` the analysis proved of one exact shape (`Type::object_shape`): that shape, and the fact.

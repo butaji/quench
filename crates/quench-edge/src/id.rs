@@ -2,8 +2,8 @@
 //! to another, so passing a layout's id where a shape's goes fails to compile. Families are sealed: the markers below
 //! are the only ones, and only this crate names them.
 
-use std::fmt;
-use std::marker::PhantomData;
+use core::fmt;
+use core::marker::PhantomData;
 
 mod sealed {
     pub trait Sealed {}

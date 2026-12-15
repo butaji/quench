@@ -1,4 +1,4 @@
-//! The value-type vocabulary: the semantic `Type` lattice, its integer ranges and the machine `Representation`s, as pure
+//! The value-type vocabulary: the semantic `Type` lattice, its integer ranges and the machine `Rep`s, as pure
 //! data and order with no heap or VM behind them. The runtime's `typed_ir` re-exports them, and the b-jit stencils mount
 //! this file by `#[path]`, so both tiers fold the same facts. Each child is mounted by an explicit `#[path]`, so the mount
 //! resolves the same files in every crate that includes this one.
@@ -13,7 +13,7 @@ mod representation;
 mod semantic;
 
 pub use int_range::IntRange;
-pub use representation::Representation;
+pub use representation::Rep;
 pub use semantic::{ANY_LANGUAGES, Languages, Type, TypeKind, language_bit};
 
 /// An ECMAScript language type; `Function` marks callable objects.

@@ -60,6 +60,7 @@ pub mod rewrite;
 pub mod session;
 #[path = "../../quench-bjit/src/call_record.rs"]
 pub mod call_record;
+pub mod call_facts;
 pub mod samples;
 pub mod snapshot;
 pub mod specialization;
@@ -75,7 +76,7 @@ mod testing;
 pub use admission::{Admission, Admitted, CodeBudget, Declined, admit};
 pub use binding::{Dep, Dyn, Fact, Generation, Global, Proven, ShapeId, SlotIndex, Space, Stable, Stamp, Static};
 pub use combinator::{Combinator, GuardedLeaf, compose};
-pub use cost::Cost;
+pub use cost::{Bytes, Ir, IrPerByte, Runs};
 pub use depth::{Depth, DepthCap};
 pub use dependencies::Dependencies;
 pub use effects::Effects;

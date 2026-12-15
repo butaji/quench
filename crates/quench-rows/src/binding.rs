@@ -2,7 +2,7 @@
 //! `Stable`; anything else is `Dyn`. Lifting goes down freely (`Static` to `Stable` to `Dyn`). Promotion goes up only
 //! through a `Proven` fact, which only an edge's prover (`quench_edge::prove_*`) makes: there is no `From<Dyn<T>>` for `Static<T>` or `Stable<T, D>`.
 
-pub use quench_edge::{Fact, Proven, ShapeId, SpaceId};
+pub use quench_edge::{Fact, Proven, SpaceId};
 
 /// A value fixed when the code is built: a specializer folds it into the residual.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -82,26 +82,8 @@ pub mod spaces {
     pub const CHAIN_CELL: Space = Space::from_raw(20);
 }
 
-/// A shape's id: the dense number a heap's shape tables are keyed by. The word a record stores is `word`; a table
-/// reads it as `index`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-#[repr(transparent)]
-pub struct ShapeId(u32);
-
-impl ShapeId {
-    /// The id a stored word names (a record's word, a staged word).
-    pub const fn from_word(word: u32) -> Self {
-        Self(word)
-    }
-    /// The word a record stores for this id.
-    pub const fn word(self) -> u32 {
-        self.0
-    }
-    /// This id as an index into a shape table.
-    pub const fn index(self) -> usize {
-        self.0 as usize
-    }
-}
+/// A shape's id: the edge's dense `Id<Shape>`, the one `ShapeId` the workspace uses.
+pub use quench_edge::ShapeId;
 
 /// A property slot: the index of a property in an object's property storage, as shape lookup returns it. Register,
 /// frame and environment slots are other families and keep their own types.

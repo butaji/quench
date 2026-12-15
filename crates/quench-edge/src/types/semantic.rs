@@ -111,8 +111,6 @@ impl Type {
             .bits(),
     ));
     pub const NUMBER: Self = Self::language(ValueType::Number);
-    /// `undefined`, what `Type::immediate(Value::UNDEFINED)` is, as a constant the stencil build can name.
-    pub(crate) const UNDEFINED: Self = Self::language(ValueType::Undefined);
     /// The integers of the whole int32 span, the widest range an int32-represented value holds.
     pub const INT32: Self = Self(TypeKind::Int(IntRange::FULL));
     /// The canonical direct-object tag only: no object-table range, base,
@@ -228,13 +226,6 @@ impl Type {
     #[inline]
     pub const fn direct_object(shape: ShapeId) -> Self {
         Self(TypeKind::DirectObjectShape { shape, nullish: 0 })
-    }
-
-    /// Whether every language type of this one is among `other`'s: `is_subtype` of a plain language set,
-    /// as a const word test a stencil's constant fact folds (no `join`, no derived `==`).
-    #[inline(always)]
-    pub(crate) const fn within_languages(self, other: Self) -> bool {
-        self.kinds() & !other.kinds() == 0
     }
 
     #[inline(always)]

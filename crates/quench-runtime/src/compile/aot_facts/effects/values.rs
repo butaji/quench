@@ -205,20 +205,20 @@ fn operation_value(
         Some(Operation::LoadEnvLocal { slot, .. } | Operation::LoadLocalPlain { slot, .. }) => {
             resolved(ctx, ctx.scope.binding(ctx.id, slot))
         }
-        Operation::LoadCapture { depth, slot, .. } => ctx
+        Some(Operation::LoadCapture { depth, slot, .. }) => ctx
             .scope
             .owner(ctx.id, depth)
             .map_or(AotSlot::UNKNOWN, |owner| {
                 resolved(ctx, ctx.scope.binding(owner, slot))
             }),
-        Operation::Allocate {
+        Some(Operation::Allocate {
             allocation: Allocation::Closure { function },
             ..
         }) => AotSlot::closure(function),
         // A function's `this` is the join of the receivers its calls pass (`types::Types::this`).
-        Operation::LoadThis { .. } if !ctx.is_root => this_fact(ctx),
-        _ => return None,
-    })
+        Some(Operation::LoadThis { .. }) if !ctx.is_root => this_fact(ctx),
+        _ => computed_value(ctx, instruction, operation, state),
+    }
 }
 
 /// The fact of an operation that computes its value: a Number, a Boolean, `undefined`, an element read or

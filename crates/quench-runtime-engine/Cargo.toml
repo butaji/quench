@@ -31,7 +31,6 @@ quench-emit = { path = "../quench-emit", default-features = false }
 quench-bjit = { path = "../quench-bjit" }
 quench-stack = { path = "../quench-stack" }
 quench-rows = { path = "../quench-rows" }
-quench-edge = { path = "../quench-edge" }
 oxc_ast = { workspace = true }
 smallvec = { version = "1.15.2", features = ["const_generics"] }
 rustc-hash = "2.1"

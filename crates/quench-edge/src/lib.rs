@@ -31,7 +31,10 @@ mod world;
 
 use quench_layout::value_encoding as encoding;
 
+pub use engine_facts::*;
 pub use family::{Family, direct_index, is_object_family};
+pub use found::*;
+pub use reads::*;
 pub use fact::{Any, DirectObject, Function, Int32, Number, Object, Str, TypedView, Weaker, Word};
 pub use held::{
     Held, Pinned, Tested, int32_of_representation, int32_of_type, number_of_representation, number_of_type,

@@ -69,7 +69,7 @@ depth_marker!(Zero);
 depth_marker!(Stencil);
 depth_marker!(Full);
 depth_marker!(Closed);
-/// The depth marker of a memo whose entries are keyed by their depth: it names no single depth, so it is no `Admits`.
+// The depth marker of a memo whose entries are keyed by their depth: it names no single depth, so it is no `Admits`.
 depth_marker!(AnyDepth);
 
 cap_marker!(NoJit, Depth::Zero);
