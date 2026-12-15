@@ -33,9 +33,6 @@ use std::{collections::HashSet, env, fs, process::ExitCode};
 /// changes between builds while the function is the same.
 const LTO_LOCAL_SUFFIX: &str = ".llvm.";
 
-/// The exit status of a usage error.
-const USAGE_ERROR_EXIT: u8 = 2;
-
 /// A symbol's name without its LTO module hash.
 fn stable_name(name: &str) -> &str {
     name.split_once(LTO_LOCAL_SUFFIX)
@@ -52,7 +49,7 @@ const PROCESS_RUNTIME: &[&str] = &[
     "frame_dummy",
 ];
 
-use quench_symbols::{CodeTable, RUST_SYMBOL_PREFIX};
+use quench_symbols::{CodeTable, RUST_SYMBOL_PREFIX, USAGE_EXIT, write_lines};
 
 /// The functions a profile executed, in first-appearance order. Callgrind
 /// compresses a repeated name to its `(id)`, which the first use defines.
@@ -249,9 +246,7 @@ fn run(
 
 /// Writes `order`, one symbol per line, to `out`.
 fn write_order(out: &str, order: &[&str]) -> Result<(), String> {
-    let mut text = order.join("\n");
-    text.push('\n');
-    fs::write(out, text).map_err(|error| format!("{out}: {error}"))?;
+    write_lines(out, order).map_err(|error| format!("{out}: {error}"))?;
     eprintln!("{} symbols", order.len());
     Ok(())
 }
@@ -302,7 +297,7 @@ fn main() -> ExitCode {
         eprintln!(
             "usage: symbol-order <binary> <out.order> [--foreign-first] [--dense PATTERN]... <cachegrind.out>... [--sets <cachegrind.out>...]... [--run <callgrind.out>...]..."
         );
-        return ExitCode::from(USAGE_ERROR_EXIT);
+        return ExitCode::from(USAGE_EXIT);
     };
     let (dense, foreign_first, rest) = split_flags(profiles);
     match run(binary, out, &group_profiles(rest), &dense, foreign_first) {
