@@ -166,8 +166,9 @@ mod ids;
 /// The register, atom and operand names the staged rows take.
 pub(crate) mod bytecode {
     pub(crate) use super::ids::{Atom, Register};
+    pub use super::operands::LoopWindow;
     pub(crate) use super::operands::{
-        ConstructArguments, FieldBase, FieldLookup, LoopWindow, Operand, OperandKind, REGISTER_MASK,
+        ConstructArguments, FieldBase, FieldLookup, Operand, OperandKind, REGISTER_MASK,
         RegisterWindow, SET_THIS_REGISTER,
     };
     pub(crate) use super::register_list::{ARRAY_LITERAL_WINDOW, RegisterList};
