@@ -413,7 +413,7 @@ pub(super) const fn returning_operator_miss_of<const LEAF: u8>(operator: u8) -> 
 const fn returning_operator_miss_of_key<const LEAF: u8>(operator: u8) -> Option<LaneRow> {
     macro_rules! pick {
         ($op:expr) => {
-            lane_row!(returning_operator_miss::<{ $op }, LEAF>; $op, LEAF)
+            lane_row!(returning_operator_miss::<{ $op as u8 }, LEAF>; $op, LEAF)
         };
     }
     macro_rules! relation {
