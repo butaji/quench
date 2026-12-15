@@ -73,6 +73,19 @@ pub fn writes(instruction: WideInstruction) -> super::facts::Writes {
     instruction.written_registers().collect()
 }
 
+/// The last instruction before `pc` of `code` that writes `register`: the definition the register holds at `pc`.
+pub(crate) fn defining_write(
+    code: &[WideInstruction],
+    pc: usize,
+    register: Register,
+) -> Option<usize> {
+    (0..pc).rev().find(|at| {
+        code[*at]
+            .written_registers()
+            .any(|written| written == register)
+    })
+}
+
 /// What a run-time address in emitted code addresses.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)]

@@ -112,11 +112,7 @@ pub fn native_method_call(machine: &mut Vm, decoded: &[WideInstruction], pc: usi
     let Some(callee) = quench_runtime::staged::meaning::callee_register(call) else {
         return false;
     };
-    let Some(definition) = (0..pc).rev().find(|at| {
-        decoded[*at]
-            .written_registers()
-            .any(|register| register == callee)
-    }) else {
+    let Some(definition) = defining_write(decoded, pc, callee) else {
         return false;
     };
     let Some(quench_runtime::vm::global_facts::GlobalRead::NativeMember { native, .. }) =
