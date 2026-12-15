@@ -330,7 +330,7 @@ const _: quench_runtime::vm::engine_calls::signatures::quench_engine_fn_names_de
     quench_engine_fn_names_dead_callee;
 #[unsafe(no_mangle)]
 fn quench_engine_fn_jit_wasm_selective_enabled() -> bool {
-    crate::compiled::jit_wasm_selective_enabled()
+    quench_compiled::compiled::wasm_jit_modes::jit_wasm_selective_enabled()
 }
 const _: quench_runtime::vm::engine_calls::signatures::quench_engine_fn_jit_wasm_selective_enabled =
     quench_engine_fn_jit_wasm_selective_enabled;

@@ -142,7 +142,6 @@ pub(crate) mod ext_traits {
     pub use crate::dispatch_fast::generator_windows::WindowPlanOps1 as _;
     pub use crate::dispatch_fast::generator_yields::DispatchFastGeneratorYieldsVm as _;
     pub use crate::dispatch_fast::in_place_natives::DispatchFastInPlaceNativesVm as _;
-    pub use crate::dispatch_fast::lane_body_stats::LaneBodyStatsOps1 as _;
     pub use crate::dispatch_fast::lane_eval::LaneStackOps10 as _;
     pub use crate::dispatch_fast::lane_frames::ActivationViewOps1 as _;
     pub use crate::dispatch_fast::lane_frames::LaneStackOps3 as _;

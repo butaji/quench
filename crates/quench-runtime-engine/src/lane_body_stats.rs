@@ -1,8 +1,5 @@
 //! A lane view's lane-body counters, kept under `QUENCH_TRACE=js-jit`.
 
-
-pub(crate) use quench_runtime::vm::engine_types::LaneBodyStats;
-
 /// Why a lane body's call or construction helper answered `LANE_CALL_MISSED`, which leaves the
 /// body at the call: one variant per refusal site in `body_call_helper`, `body_construct_helper` and
 /// `body_native_call_in_lane`, named `site:reason` (`MISS_NAMES`).

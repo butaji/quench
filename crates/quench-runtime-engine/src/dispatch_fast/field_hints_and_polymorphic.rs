@@ -1,7 +1,7 @@
 //! dispatch_fast: field hints and polymorphic.
 #![allow(unused_imports)]
 use super::*;
-use super::quickening::{FieldSite, PROGRAM_TEXT};
+use super::quickening::{FieldSite, PROGRAM_TEXT, field_site_at};
 
 /// Makes the own field entry `entry` the hint of the field read/store record at `ip`
 /// (`LaneInstruction::field_hint`). A held loop header's `call_link` names its site
@@ -221,7 +221,7 @@ pub(super) fn polymorphic_entry(cx: *mut LaneContext, ip: Ip, object: Value) -> 
 #[inline(always)]
 fn holds_arms(i: &LaneInstruction) -> bool {
     // SAFETY: the view writes `field` for every `GetField` record, the only records whose handlers read it.
-    unsafe { i.operand.field.shape } == ARMS_HINT
+    (unsafe { i.operand.field.shape }) == ARMS_HINT
 }
 
 /// The span of `LaneView::baked_arms` the record's mode names, while it holds arms.

@@ -1,7 +1,6 @@
 //! Lane view operations: activation shapes, lane recovery space and the lane view state.
 
 use super::*;
-use crate::dispatch_fast::proof::Why;
 use crate::dispatch_fast::rewrite;
 
 #[quench_macros::ext(ActivationShapeOps1)]

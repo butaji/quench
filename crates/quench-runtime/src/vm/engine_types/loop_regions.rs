@@ -90,23 +90,6 @@ pub struct LoopSite {
     pub enclosed: std::cell::Cell<bool>,
 }
 
-/// The counts a loop site keeps of the runs, entries, exits and compiles it made, which the
-/// diagnostics report and the tier model reads.
-#[derive(Default)]
-pub struct LoopSiteCounters {
-    pub lane_backedge_count: std::cell::Cell<u64>,
-    pub native_entry_attempts: std::cell::Cell<u64>,
-    pub native_region_runs: std::cell::Cell<u64>,
-    /// Bodies published for this loop (`plan_loop_body`) and runs of them (`run_loop_body`).
-    pub tier_ups: std::cell::Cell<u64>,
-    pub body_runs: std::cell::Cell<u64>,
-    pub entry_guard_misses: std::cell::Cell<u64>,
-    pub native_exits: std::cell::Cell<u64>,
-    pub widenings: std::cell::Cell<u64>,
-    pub compile_attempts: std::cell::Cell<u64>,
-    pub compile_successes: std::cell::Cell<u64>,
-}
-
 /// A loop's admissible region and the facts its entry needs.
 pub struct LoopRegion {
     pub header: u32,

@@ -262,6 +262,16 @@ impl LaneStack {
         self.refused & Admission::CONDITIONS != 0
     }
 
+    /// Notes whether the tier's diagnostics count every entry (`Admission::DIAGNOSED`), which
+    /// every lane run's start mirrors (`Vm::drive_lane`): while they do, no proved plain call
+    /// runs. Changes nothing where it is already so.
+    #[inline(always)]
+    pub(crate) fn set_diagnosed(&mut self, diagnosed: bool) {
+        if (self.refused & Admission::DIAGNOSED != 0) != diagnosed {
+            self.set_condition(Admission::DIAGNOSED, diagnosed);
+        }
+    }
+
     /// Retires every script call target and link: a view whose entry cell just published a body
     /// makes its entries' proofs (`Admission::UNPROVEN`) stale, as a proved call would skip the body.
     pub(crate) fn retire_view_targets(&mut self) {
@@ -282,9 +292,6 @@ impl LaneStack {
         Admission(Admission::new(self.generation, program).0 | self.refused & Admission::DIAGNOSED)
     }
 
-}
-
-impl LaneStack {
     /// Zeroes the invalidation slots of the frames `from..to` (`invalidation_table`), which popped: a slot names
     /// the word of a frame that stands, so a caller index never reads a frame that is gone.
     pub(crate) fn clear_invalidations(&mut self, from: usize, to: usize) {

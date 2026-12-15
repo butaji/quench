@@ -163,7 +163,7 @@ pub(crate) mod loop_resume;
 use lane_frame::{
     FLAG_LOOP, FLAG_NAME_GLOBAL, FLAG_NAME_GLOBAL_SCOPED, FLAG_NAME_INTRINSIC, FLAG_NAME_LEXICAL,
     FLAG_NAME_NATIVE, FLAG_NAME_UNDEFINED, FLAG_ROOT, FLAG_SCOPE, FLAG_SET, FLAG_UNREAD,
-    FLAG_WINDOW, admits_row, is_row, jump_row, jumps_by_row, name_row, operator_row, plain_row,
+    FLAG_ORDINARY, FLAG_WINDOW, admits_row, is_row, jump_row, jumps_by_row, name_row, operator_row, plain_row,
     operator_int32_key, protocol_family, protocol_handler, returning_operator_miss,
     returning_operator_row, row_near,
     row_produces,

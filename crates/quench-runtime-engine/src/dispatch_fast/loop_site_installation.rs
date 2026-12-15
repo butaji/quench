@@ -3,7 +3,7 @@
 use super::*;
 use crate::dispatch_fast::proof::Why;
 use crate::dispatch_fast::rewrite;
-use quench_runtime::vm::engine_types::{HeaderRow, LoopRefusal};
+use quench_runtime::vm::engine_types::HeaderRow;
 use quench_runtime::vm::specializations::Specializations;
 
 /// The records a move pair spans: its jump is two records after the move (`install_loop_sites`).
@@ -234,7 +234,6 @@ fn new_loop_site(
         declines: Default::default(),
         skipped_entries: std::cell::Cell::new(0),
         tiers,
-        counters: LoopSiteCounters::default(),
         tier: std::cell::RefCell::new(quench_runtime::vm::engine_types::LoopTier::start()),
         body: std::cell::RefCell::new(LoopBody::initial(tiers)),
         body_seen: std::cell::Cell::new(0),

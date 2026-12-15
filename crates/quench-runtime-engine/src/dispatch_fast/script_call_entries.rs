@@ -1,6 +1,7 @@
 //! Script call entries: the linked call entries of a call site and their cross-program variants.
 
 use super::*;
+use crate::dispatch_fast::proof::Why;
 
 /// Linked call records the list holds before a retirement, so a long generation's links stay bounded.
 pub const LINKED_CALLS: usize = 1 << 12;
@@ -14,11 +15,11 @@ pub(super) fn hold_linked_call(cx: *mut LaneContext, ip: Ip, unlinked: LaneRow) 
     }
     // SAFETY: `cx` is the running lane's context, whose base is the first record of the view holding `ip`.
     let view = unsafe { (*cx).base };
-    vm.lane_stack.resolved.linked_calls.push(LinkedCall { view, site: ip, unlinked });
+    vm.lane_stack.resolved.linked_calls.push(quench_runtime::vm::engine_types::LinkedCall { view, site: ip, unlinked });
 }
 
 /// Requickens each linked call record to its unlinked row and empties the list (`LaneStack::retire_linked_calls`).
-pub(crate) fn retire_linked_calls(calls: &mut Vec<LinkedCall>) {
+pub(crate) fn retire_linked_calls(calls: &mut Vec<quench_runtime::vm::engine_types::LinkedCall>) {
     for call in calls.drain(..) {
         // SAFETY: a linked call's view is alive while the list holds it: a collection retires the list before it
         // frees any view (`Vm::finish_collection`).

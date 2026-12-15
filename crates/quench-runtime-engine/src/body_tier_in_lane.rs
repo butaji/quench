@@ -4,7 +4,6 @@
 
 use super::{LaneBody, LaneLeaves, LaneView};
 use crate::compiled::LaneExit;
-use crate::dispatch_fast::proof::Why;
 use crate::dispatch_fast::rewrite;
 use crate::ext_traits::*;
 use entries::LaneViewEntryOps;
