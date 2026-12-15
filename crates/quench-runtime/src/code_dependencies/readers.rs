@@ -184,7 +184,7 @@ pub(crate) fn retire(space: Space, owner: u32) -> bool {
 
 /// The class of the dependencies of each owner space, by its number (the `space` consts): a shape, slot, layout,
 /// integrity or field cache step is `Shape`, a site's feedback `Feedback`, the rest `Callee`.
-const SPACE_CLASSES: [DependencyClass; 16] = [
+const SPACE_CLASSES: [DependencyClass; 18] = [
     DependencyClass::Callee,
     DependencyClass::Shape,
     DependencyClass::Callee,
@@ -200,6 +200,8 @@ const SPACE_CLASSES: [DependencyClass; 16] = [
     DependencyClass::Shape,
     DependencyClass::Feedback,
     DependencyClass::Shape,
+    DependencyClass::Callee,
+    DependencyClass::Callee,
     DependencyClass::Shape,
 ];
 
