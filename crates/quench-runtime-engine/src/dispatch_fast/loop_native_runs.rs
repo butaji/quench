@@ -8,7 +8,7 @@ mod jumps;
 mod lane_bodies;
 pub(super) use jumps::{count_backedge, holds_edge, take_jump};
 pub(crate) use lane_bodies::jit_lane_body;
-pub(super) use lane_bodies::specialize_in_lane;
+pub(super) use lane_bodies::{serve_keyed_demands, specialize_in_lane};
 
 /// `loop_native_in_lane`'s entry and run of `region` into `entry`: how it continues, or `None`
 /// where its code is awaited or its entry record cannot be built (the site notes the decline).
@@ -290,7 +290,7 @@ fn refuse_warming_loop(cx: *mut LaneContext, ip: Ip, site: &LoopSite) -> bool {
     else {
         return false;
     };
-    specialize_in_lane(cx, own, site.function, BodyTrigger::Backedge);
+    specialize_in_lane(cx, own, site.function, &[], true);
     // A body the model priced with the loop's work and found unpaid gains nothing from the loop asking
     // again: the loop retires to its plain jump, which costs no countdown per back edge (TOD-2062).
     if own.warming() && !own.body_unpaid() {

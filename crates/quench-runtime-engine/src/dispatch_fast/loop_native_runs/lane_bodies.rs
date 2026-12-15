@@ -1,27 +1,25 @@
 //! dispatch_fast: loop native runs' lane body specialization, on the ahead image or the JIT's routes.
 use super::*;
+use crate::compiled::lane_words::code_memo;
 
-/// Serves a specialization request using the targets and callees the program's views hold now.
-/// A constructor arrives without the prologue's warm-up step.
+/// Serves a specialization request of `function`'s body using the targets and callees the program's views hold now:
+/// an entry with the activation's `parameters`, or a loop's back edge (`looped`). Whether the lane keeps the body's
+/// prologue (`LaneView::specialize_lane_body`).
 pub(in crate::dispatch_fast) fn specialize_in_lane(
     cx: *mut LaneContext,
     own: &LaneView,
     function: u32,
-    trigger: BodyTrigger<'_>,
+    parameters: &[Value],
+    looped: bool,
 ) -> bool {
     serve_keyed_demands(cx, own, function);
     let vm = unsafe { vm(cx) };
-    if matches!(trigger, BodyTrigger::Constructor)
-        && own.counted_between_attempts(false, vm.specializations())
-    {
-        return true;
-    }
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };
     if lane_takes_ahead_image(cx, own, code, vm) {
         install_ahead_in_lane(cx, own, function, code, vm)
     } else {
-        body_on_jit_routes(cx, own, function, trigger)
+        body_on_jit_routes(cx, own, function, parameters, looped)
     }
 }
 
@@ -32,12 +30,9 @@ fn body_on_jit_routes(
     cx: *mut LaneContext,
     own: &LaneView,
     function: u32,
-    trigger: BodyTrigger<'_>,
+    parameters: &[Value],
+    looped: bool,
 ) -> bool {
-    let parameters = match trigger {
-        BodyTrigger::Prologue(parameters) => parameters,
-        BodyTrigger::Constructor | BodyTrigger::Respecialize | BodyTrigger::Backedge => &[],
-    };
     let jit = crate::jit_routes::jit().map(|routes| routes.lane);
     let specialize = || {
         jit.map_or(crate::compiled::LaneBodyOutcome::Declined, |jit| {
@@ -45,22 +40,19 @@ fn body_on_jit_routes(
         })
     };
     let published = own.entry_published();
+    // SAFETY: the context's program lives as long as the lane run, whose code memo is read and moved here only.
     let active = own.specialize_lane_body(
+        unsafe { code_memo(cx) },
         body_entry_row(),
-        trigger,
+        looped,
         specialize,
-        unsafe { vm(cx) }.specializations(),
     );
-    let warming = match trigger {
-        BodyTrigger::Prologue(_) | BodyTrigger::Constructor => active,
-        BodyTrigger::Respecialize | BodyTrigger::Backedge => own.body_view_in_lane().is_some(),
-    };
     // Every cell body is published here (`tier_machine::publish` from `pin_native_entry`): the
     // proved calls of the view, which skip the cell body, lose their proof.
     if !published && own.entry_published() {
         unsafe { super::vm(cx) }.retire_view_targets();
     }
-    warming
+    active
 }
 
 /// Whether `own`'s body comes from the program's ahead image at entry, rather than the stencil tier: an ahead
@@ -99,7 +91,8 @@ fn install_ahead_in_lane(
     let published = own.entry_published();
     let quick_ir =
         crate::compiled::ahead_images::ahead_quick_ir(vm.programs.tiers(), code, function);
-    let installed = own.install_ahead_lane_body(body_entry_row(), quick_ir, || {
+    // SAFETY: as `body_on_jit_routes`.
+    let installed = own.install_ahead_lane_body(unsafe { code_memo(cx) }, body_entry_row(), quick_ir, || {
         crate::compiled::admission::ahead_unit()
             .and_then(|unit| vm.install_ahead_body(unit, code, function, None, &[]))
     });
@@ -163,7 +156,8 @@ pub(in crate::dispatch_fast) fn serve_keyed_demands(
         }
         for waiting in demands.iter().filter(|waiting| waiting.key == demand.key) {
             // SAFETY: a demanding caller's view outlives the demand it made (`LaneView::demand_keyed`).
-            unsafe { &*waiting.caller }.respecialize();
+            // SAFETY: as `body_on_jit_routes`.
+            unsafe { &*waiting.caller }.respecialize(unsafe { code_memo(cx) });
         }
     }
 }

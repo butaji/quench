@@ -3,6 +3,7 @@
 //! decision began (`body_after`).
 
 use super::*;
+use crate::dispatch_fast::relink_refused_jumps;
 use quench_runtime::vm::engine_types::LaneRow;
 use quench_runtime::vm::tier_machine;
 
@@ -165,10 +166,12 @@ impl LaneView {
         self.bump_body_epoch();
     }
 
-    /// Moves the body epoch on: a state change that the view's attempts depend on.
+    /// Moves the body epoch on: a state change that the view's attempts depend on, which relinks the back edges a refused
+    /// loop compile left (`refuse_jump_in_lane`) so their sites ask again.
     fn bump_body_epoch(&self) {
         let epochs = &self.tier().body_epoch;
         epochs.set(epochs.get().wrapping_add(1));
+        relink_refused_jumps(self.tier().refused_jumps.take());
     }
 
     /// Whether the tier model priced a compile of its body and found it would not pay

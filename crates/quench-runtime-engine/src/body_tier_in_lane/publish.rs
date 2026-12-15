@@ -53,7 +53,6 @@ impl LaneView {
             method: method.clone(),
             tier_prologue,
             leaves_at: std::cell::Cell::new(LaneLeaves::NONE),
-            completed: std::cell::Cell::new(false),
             certificate,
         };
         // SAFETY: as `lane_body`; installing runs no lane body.

@@ -178,6 +178,9 @@ pub struct LaneTier {
     /// The views whose bodies compiled a call of this function (`LaneView::note_caller`):
     /// they specialize again when its body publishes, to call it by its entry.
     pub callers: std::cell::RefCell<Vec<*const LaneView>>,
+    /// The back edges a refused loop compile left as plain jumps, as (view's first record, edge): `body_epoch` moving
+    /// relinks them to their loop rows, so the site asks the compile again (`relink_refused_jumps`).
+    pub refused_jumps: std::cell::RefCell<Vec<(Ip, Ip)>>,
 }
 
 /// What a lane body's code relies on beyond its guards, its direct callees' included, once
@@ -206,8 +209,6 @@ pub struct LaneResidual {
     pub tier_prologue: *const (),
     /// Its leaves' places (`LaneLeaves`), the feedback its next body plans around.
     pub leaves_at: std::cell::Cell<LaneLeaves>,
-    /// Whether a run of it completed, natively called ones included.
-    pub completed: std::cell::Cell<bool>,
     /// The unit the body was priced as: its IR size and what its code rests on.
     pub unit: Unit,
     /// The exit census of the body's classified residual (`LaneMethod::certificate`), which its code counts in the Jones
@@ -363,6 +364,7 @@ impl Default for LaneTier {
             body_stats: LaneBodyStats::default(),
             retired: std::cell::RefCell::default(),
             callers: std::cell::RefCell::default(),
+            refused_jumps: std::cell::RefCell::default(),
         }
     }
 }
