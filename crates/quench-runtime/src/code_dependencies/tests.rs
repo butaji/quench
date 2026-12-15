@@ -185,7 +185,7 @@ fn fuses_pop_on_their_slot_write_and_are_proved_again_after_a_layout_change() {
     let (holder, other) = (Value::integer(1), Value::integer(2));
     let mut fuses = Fuses::default();
     assert_eq!(fuses.intact(IntactFuse::ArrayIterator, holder), None);
-    fuses.prove(IntactFuse::ArrayIterator, holder, 4, Some(3));
+    fuses.prove(IntactFuse::ArrayIterator, holder, 4, Found::Slot(3));
     assert_eq!(fuses.intact(IntactFuse::ArrayIterator, holder), Some(true));
     assert_eq!(
         fuses.intact(IntactFuse::ArrayIterator, other),
@@ -210,7 +210,7 @@ fn assert_popped_after_layout_changes(fuses: &mut Fuses, holder: crate::Value) {
         None,
         "a layout change asks for one proof"
     );
-    fuses.prove(IntactFuse::ArrayIterator, holder, 4, Some(3));
+    fuses.prove(IntactFuse::ArrayIterator, holder, 4, Found::Slot(3));
     fuses.note_slot_write(4, 3);
     assert_eq!(fuses.intact(IntactFuse::ArrayIterator, holder), Some(false));
     fuses.note_layout_change(4);
@@ -289,14 +289,31 @@ fn replacing_a_fuse_proof_checks_both_holders_before_publication() {
     let mut fuses = Fuses::default();
     let fuse = IntactFuse::ArrayIterator;
     let (holder, other) = (crate::Value::TRUE, crate::Value::FALSE);
-    assert!(!fuses.prove(fuse, holder, 4, Some(3)));
-    assert!(!fuses.prove(fuse, holder, 4, Some(3)));
-    assert!(fuses.prove(fuse, other, 5, Some(2)));
+    assert!(!fuses.prove(fuse, holder, 4, Found::Slot(3)));
+    assert!(!fuses.prove(fuse, holder, 4, Found::Slot(3)));
+    assert!(fuses.prove(fuse, other, 5, Found::Slot(2)));
     assert_eq!(fuses.intact(fuse, holder), None);
     assert_eq!(fuses.intact(fuse, other), Some(true));
     assert_eq!(fuses.slot(fuse), Some(2));
     assert_eq!(fuses.note_slot_write(4, 3), 0);
-    assert!(fuses.prove(fuse, other, 5, None));
+    assert!(fuses.prove(fuse, other, 5, Found::Other));
     assert_eq!(fuses.intact(fuse, other), Some(false));
     assert_eq!(fuses.slot(fuse), None);
+}
+
+#[test]
+fn absence_proofs_break_when_the_key_is_added_and_pop_when_it_is_found() {
+    let (fuse, holder) = (IntactFuse::ObjectToPrimitiveAbsent, crate::Value::TRUE);
+    let mut fuses = Fuses::default();
+    fuses.prove(fuse, holder, 4, Found::Absent);
+    assert_eq!(fuses.intact(fuse, holder), Some(true));
+    assert_eq!(fuses.slot(fuse), None, "an absent key has no slot");
+    assert_eq!(fuses.note_slot_write(4, 0), 0, "no slot write reaches an absent key");
+    assert_ne!(fuses.note_layout_change(4), 0, "adding the key changes the layout");
+    assert_eq!(fuses.intact(fuse, holder), None);
+    assert!(
+        fuses.prove(fuse, holder, 4, Found::Other),
+        "a key found where none was proved pops the fuse"
+    );
+    assert_eq!(fuses.intact(fuse, holder), Some(false));
 }

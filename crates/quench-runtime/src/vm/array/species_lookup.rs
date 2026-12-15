@@ -1,5 +1,6 @@
 //! Array builtins: species lookup.
 
+use crate::code_dependencies::IntactFuse;
 use crate::vm::cache_dependents::{ClearOnRetire, hold_fuse};
 use super::*;
 use quench_edge::ShapeId;
@@ -14,27 +15,42 @@ impl Vm {
         if self.heap.array(array).is_none() {
             return false;
         }
-        let constructor = match self.own_plain_data(array, atom) {
-            Some(Some(constructor)) => constructor,
+        // A constructor read from `Array.prototype` is the realm's `Array` while the
+        // `ArrayConstructor` proof holds, which proves the callee without a native identity check.
+        let (constructor, intrinsic) = match self.own_plain_data(array, atom) {
+            Some(Some(constructor)) => (constructor, false),
             Some(None) => {
                 let prototype = self.array_prototype_for_realm(self.realm.globals);
                 if self.object_data(array).map(Object::proto) != Some(prototype) {
                     return false;
                 }
                 match self.own_plain_data(prototype, atom) {
-                    Some(Some(constructor)) => constructor,
+                    Some(Some(constructor)) => (
+                        constructor,
+                        self.heap
+                            .dependencies()
+                            .fuses()
+                            .intact(IntactFuse::ArrayConstructor, prototype)
+                            == Some(true),
+                    ),
                     _ => return false,
                 }
             }
             None => return false,
         };
         constructor.is_undefined()
-            || (matches!(
-                self.heap.function(constructor),
-                Some(record)
-                    if record.kind() == FunctionKind::Native(Native::Array)
-                        && self.record_realm(record) == self.realm.globals
-            ) && self.has_intrinsic_species_getter(constructor))
+            || ((intrinsic || self.is_intrinsic_array_function(constructor))
+                && self.has_intrinsic_species_getter(constructor))
+    }
+
+    /// Whether `value` is this realm's `Array` function, by its native identity.
+    fn is_intrinsic_array_function(&self, value: Value) -> bool {
+        matches!(
+            self.heap.function(value),
+            Some(record)
+                if record.kind() == FunctionKind::Native(Native::Array)
+                    && self.record_realm(record) == self.realm.globals
+        )
     }
 
     pub(in crate::vm) fn array_species_create(
@@ -48,13 +64,7 @@ impl Vm {
         }
         let constructor = self.array_species_constructor(p, source)?;
         // `new Array(length)` of this realm is ArrayCreate: Array.prototype is fixed.
-        let constructor_is_intrinsic_array = matches!(
-            self.heap.function(constructor),
-            Some(record)
-                if record.kind() == FunctionKind::Native(Native::Array)
-                    && self.record_realm(record) == self.realm.globals
-        );
-        if constructor.is_undefined() || constructor_is_intrinsic_array {
+        if constructor.is_undefined() || self.is_intrinsic_array_function(constructor) {
             return self.array_create(p, length);
         }
         if !self.is_constructable(constructor) {
@@ -135,7 +145,6 @@ impl Vm {
         shape: ShapeId,
         prototype: Value,
     ) -> bool {
-        use crate::code_dependencies::IntactFuse;
         let proved = self
             .proof
             .array_species
@@ -173,7 +182,6 @@ impl Vm {
     /// `prototype.constructor` while the `ArrayConstructor` fuse proves it intact there, read
     /// at the slot the proof holds.
     fn intact_array_constructor(&mut self, prototype: Value) -> Option<Value> {
-        use crate::code_dependencies::IntactFuse;
         if !self.fuse_intact_at(IntactFuse::ArrayConstructor, prototype) {
             return None;
         }

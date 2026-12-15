@@ -240,7 +240,7 @@ impl InstanceofFact {
 
 #[path = "code_dependencies/fuses.rs"]
 mod fuses;
-pub(crate) use fuses::{FuseKey, Fuses, IntactFuse};
+pub(crate) use fuses::{Expect, FuseKey, Found, Fuses, IntactFuse};
 pub(crate) mod readers;
 pub(crate) use readers::{
     current_stamp, memory_bytes, readers, reset, retire, retire_codes, subscribe, subscribe_stamps,

@@ -8,7 +8,7 @@ use quench_rows::SlotIndex;
 use super::property_key::PropertyKey;
 use super::iterators::IterationSource;
 use super::*;
-use crate::code_dependencies::{FuseKey, IntactFuse};
+use crate::code_dependencies::{Expect, Found, FuseKey, IntactFuse};
 use quench_edge::ShapeId;
 
 impl IterationSource {
@@ -37,7 +37,7 @@ impl Vm {
 
     /// `fuse_intact` of `holder`, an object that may keep `fuse`'s method as the realm's own
     /// holder does. A foreign holder can still prove the fuse while it keeps the
-    /// intrinsic as an own data property (`fuse_slot`).
+    /// intrinsic as an own data property (`fuse_found`).
     pub(super) fn fuse_intact_at(&mut self, fuse: IntactFuse, holder: Value) -> bool {
         match self.heap.dependencies().fuses().intact(fuse, holder) {
             Some(intact) => intact,
@@ -108,6 +108,8 @@ impl Vm {
             // Proved for the realm's RegExp constructor (`Vm::regexp_literal_argument_of`,
             // through `fuse_intact_at`); proved for the prototype it only answers `false`.
             IntactFuse::RegExpSpecies => self.proto.regexp,
+            IntactFuse::ObjectToPrimitiveAbsent => self.proto.object,
+            IntactFuse::FunctionHasInstance => self.proto.function,
         }
     }
 
@@ -117,54 +119,88 @@ impl Vm {
             .map(PropertyKey::symbol)
     }
 
-    /// `fuse`'s key and the intrinsic it holds.
-    fn fuse_property(&self, fuse: IntactFuse) -> Option<(PropertyKey, Native)> {
-        let (key, native) = IntactFuse::SPEC[fuse as usize];
+    /// `fuse`'s key and what its holder keeps under it.
+    fn fuse_property(&self, fuse: IntactFuse) -> Option<(PropertyKey, Expect)> {
+        let (key, expect) = IntactFuse::SPEC[fuse as usize];
         let key = match key {
             FuseKey::IteratorSymbol => self.iterator_symbol_key()?,
             FuseKey::Next => PropertyKey::string(self.atom.runtime.next),
             FuseKey::Named(name) => PropertyKey::string(self.lookup_atom(name)?),
             FuseKey::Method => {
+                let Expect::Native(native) = expect else {
+                    return None;
+                };
                 PropertyKey::string(self.lookup_atom(super::native_rows::row_name(native)?)?)
             }
             FuseKey::SpeciesSymbol => {
                 PropertyKey::symbol(self.well_known_symbols.get(WellKnownSymbol::Species)?)
             }
+            FuseKey::ToPrimitiveSymbol => {
+                PropertyKey::symbol(self.well_known_symbols.get(WellKnownSymbol::ToPrimitive)?)
+            }
+            FuseKey::HasInstanceSymbol => {
+                PropertyKey::symbol(self.well_known_symbols.get(WellKnownSymbol::HasInstance)?)
+            }
         };
-        Some((key, native))
+        Some((key, expect))
     }
 
     /// Proves `fuse` for `holder` by one lookup, after making the holder a watched prototype
     /// whose writes and layout changes the fuse hears. A holder that cannot be watched answers
-    /// without a proof.
+    /// without a record.
     #[cold]
     #[inline(never)]
     fn prove_fuse(&mut self, fuse: IntactFuse, holder: Value) -> bool {
         self.heap.mark_prototype(holder);
-        let slot = self.fuse_slot(fuse, holder);
+        let Some(found) = self.fuse_found(fuse, holder) else {
+            return false;
+        };
         if let Some(subject) = self
             .heap
             .object(holder)
             .and_then(|data| data.watched_subject(&self.heap.extras_arena))
         {
-            let slot = slot.map(SlotIndex::word);
             let breaks = self
                 .heap
                 .dependencies_mut()
                 .fuses_mut()
-                .prove(fuse, holder, subject, slot);
+                .prove(fuse, holder, subject, found);
             if breaks {
                 crate::code_dependencies::retire_fuse(fuse);
             }
         }
-        slot.is_some()
+        found != Found::Other
     }
 
-    /// The slot where `holder` keeps `fuse`'s intrinsic as an own data property, if it does.
-    fn fuse_slot(&self, fuse: IntactFuse, holder: Value) -> Option<SlotIndex> {
-        let (key, native) = self.fuse_property(fuse)?;
-        let data = self.object_data(holder)?;
-        let slot = self.property_shape_slot(data.shape(), key)?;
+    /// What `holder` keeps under `fuse`'s key, for a proof to record: the slot of the intrinsic,
+    /// the key's absence, or `Other`. `None` where the holder's side descriptors may hold the key
+    /// the shape lacks, so no absence can be proved.
+    fn fuse_found(&self, fuse: IntactFuse, holder: Value) -> Option<Found> {
+        let Some((key, expect)) = self.fuse_property(fuse) else {
+            return Some(Found::Other);
+        };
+        let Some(data) = self.object_data(holder) else {
+            return Some(Found::Other);
+        };
+        let slot = self.property_shape_slot(data.shape(), key);
+        match expect {
+            Expect::Absent if data.has_side_descriptors(&self.heap.extras_arena) => None,
+            Expect::Absent => Some(if slot.is_none() { Found::Absent } else { Found::Other }),
+            Expect::Native(native) => Some(match slot {
+                Some(slot) if self.holds_intrinsic(fuse, holder, slot, native) => {
+                    Found::Slot(SlotIndex::word(slot))
+                }
+                _ => Found::Other,
+            }),
+        }
+    }
+
+    /// Whether `holder`'s own property at `slot` holds `native` as the current realm's intrinsic:
+    /// a data property, or for `FuseKey::SpeciesSymbol` the getter of a getter-only accessor.
+    fn holds_intrinsic(&self, fuse: IntactFuse, holder: Value, slot: SlotIndex, native: Native) -> bool {
+        let Some(data) = self.object_data(holder) else {
+            return false;
+        };
         // A getter-only accessor keeps its getter in the slot, as the fuse's intrinsic; a
         // data property holds its value there.
         let getter = matches!(IntactFuse::SPEC[fuse as usize].0, FuseKey::SpeciesSymbol);
@@ -174,13 +210,40 @@ impl Vm {
                     .shape_slot_attributes(data.shape(), slot)
                     .is_some_and(ShapeAttributes::slot_getter)
         } else {
-            !self.slot_attributes(data, slot)?.accessor
+            self.slot_attributes(data, slot)
+                .is_some_and(|attributes| !attributes.accessor)
         };
-        if !holds {
-            return None;
+        holds
+            && self
+                .heap
+                .property_get(data, slot.index())
+                .is_some_and(|value| self.is_current_realm_native(value, native))
+    }
+
+    /// Whether ToPrimitive finds no `@@toPrimitive` on `value` without reading any property: an
+    /// ordinary object whose prototype is this realm's `Object.prototype`, which keeps none
+    /// (`IntactFuse::ObjectToPrimitiveAbsent`), with no own `@@toPrimitive` in its layout and no
+    /// side descriptors that could hold one.
+    pub(super) fn to_primitive_absent(&mut self, value: Value) -> bool {
+        let Some(symbol) = self.well_known_symbols.get(WellKnownSymbol::ToPrimitive) else {
+            return false;
+        };
+        if matches!(self.heap.get(value), Some(Cell::Proxy { .. })) {
+            return false;
         }
-        let value = self.heap.property_get(data, slot.index())?;
-        self.is_current_realm_native(value, native).then_some(slot)
+        let Some(object) = self.heap.object(value) else {
+            return false;
+        };
+        let (proto, shape) = (object.proto(), object.shape());
+        if proto != self.proto.object
+            || object.has_side_descriptors(&self.heap.extras_arena)
+            || self
+                .property_shape_slot(shape, PropertyKey::symbol(symbol))
+                .is_some()
+        {
+            return false;
+        }
+        self.fuse_intact(IntactFuse::ObjectToPrimitiveAbsent)
     }
 
     /// Whether GetIterator on `source` calls the realm's intrinsic `Array.prototype.values`
@@ -306,7 +369,7 @@ mod tests {
     #[test]
     fn iteration_proofs_cover_both_methods_of_each_source() {
         use super::{FuseKey, IntactFuse, IterationSource};
-        use crate::code_dependencies::Fuses;
+        use crate::code_dependencies::{Found, Fuses};
 
         let mut seen = [false; IterationSource::COUNT];
         for kind in [IterationSource::Array, IterationSource::Map, IterationSource::Set, IterationSource::String] {
@@ -317,8 +380,8 @@ mod tests {
             for (changed, other) in [(iterator, next), (next, iterator)] {
                 let mut facts = Fuses::default();
                 let holder = crate::Value::TRUE;
-                facts.prove(changed, holder, 4, Some(1));
-                facts.prove(other, holder, 4, Some(2));
+                facts.prove(changed, holder, 4, Found::Slot(1));
+                facts.prove(other, holder, 4, Found::Slot(2));
                 assert_ne!(facts.note_slot_write(4, 1), 0);
                 assert_eq!(facts.intact(changed, holder), Some(false));
                 assert_eq!(facts.intact(other, holder), Some(true));
