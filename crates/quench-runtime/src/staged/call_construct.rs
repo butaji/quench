@@ -22,6 +22,7 @@
 //! receiver rule is `invoke::callee_this`'s `allocates_receiver` arm and whose completion is
 //! `protocol::complete_call` with the receiver.
 
+use super::concrete_projection::concrete_projection;
 use super::Stage;
 use super::frame;
 use super::protocol::context_at;
@@ -177,27 +178,17 @@ pub(crate) fn complete_construct<S: Stage>(
     )
 }
 
-/// `construct_value` on machine words.
-#[inline(always)]
-pub fn concrete_construct_value(value: u64, receiver: u64, object: bool) -> u64 {
-    construct_value(
-        &mut super::Concrete::new(),
-        value,
-        receiver,
-        object,
-    )
-}
+concrete_projection!(
+    /// `construct_value` on machine words.
+    #[inline(always)]
+    pub fn concrete_construct_value(value: u64, receiver: u64, object: bool) -> u64 => construct_value
+);
 
-/// `complete_construct` on machine words: `window` is the returning activation's register 0.
-#[inline(always)]
-pub fn concrete_complete_construct(window: u64, value: u64, object: bool) -> u64 {
-    complete_construct(
-        &mut super::Concrete::new(),
-        window,
-        value,
-        object,
-    )
-}
+concrete_projection!(
+    /// `complete_construct` on machine words: `window` is the returning activation's register 0.
+    #[inline(always)]
+    pub fn concrete_complete_construct(window: u64, value: u64, object: bool) -> u64 => complete_construct
+);
 
 /// The completion of a skipped forwarding constructor (`Completion::Forwarder`): its receiver,
 /// whatever the method returned (`_value` is not read). Its body returns `undefined` after the

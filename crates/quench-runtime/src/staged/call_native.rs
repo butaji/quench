@@ -7,11 +7,12 @@
 //! them computes the same words. A row leaves at its `miss` for any case the native's own steps
 //! decide: another callee, an argument that is no Number, an argument count the row does not take.
 
+use super::concrete_projection::concrete_projection;
 use super::math::FloatUnary;
 use super::numeric::{Domain, NumericStage};
 use super::region::Region;
 use super::value::{Kind, int_word, is_kind};
-use super::{Concrete, Stage, word_bytes, word_offset};
+use super::{Stage, word_bytes, word_offset};
 use crate::Value;
 use crate::bytecode::Register;
 use crate::vm::operations::{NumberArithmetic, NumberRelation};
@@ -21,11 +22,11 @@ mod number_natives;
 pub use number_natives::{MathCall, NumberNative, concrete_math_call};
 use number_natives::{number_predicate_of, same_value_of};
 
-/// `guard::same_word` on machine words, for the interpreter's native call handlers.
-#[inline(always)]
-pub fn concrete_admit_identity(callee: u64, expected: u64) -> bool {
-    super::guard::same_word(&mut Concrete::new(), callee, expected, ()).is_some()
-}
+concrete_projection!(
+    /// `guard::same_word` on machine words, for the interpreter's native call handlers.
+    #[inline(always)]
+    pub fn concrete_admit_identity(callee: u64, expected: u64) -> bool => super::guard::same_word, admitted
+);
 
 /// The registers of a call site's in-place native call: its callee, receiver, first argument (the
 /// window the arguments lie in) and result.

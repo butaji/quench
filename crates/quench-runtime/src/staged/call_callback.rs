@@ -19,6 +19,7 @@
 
 use super::call::admit_room;
 use super::call_keeping::{KeepingWindow, fill_passed};
+use super::concrete_projection::concrete_projection;
 use super::protocol::fill_call;
 use super::region::Region;
 use super::{Passed, Stage, word_offset};
@@ -48,17 +49,11 @@ pub(crate) fn admit_depth<S: Stage>(
     stage.guard(below, miss)
 }
 
-/// `admit_depth` on machine words, for the interpreter's re-entry of an array step's activation.
-#[inline(always)]
-pub fn concrete_below(count: u64, limit: u64) -> bool {
-    admit_depth(
-        &mut super::Concrete::new(),
-        count,
-        limit,
-        (),
-    )
-    .is_some()
-}
+concrete_projection!(
+    /// `admit_depth` on machine words, for the interpreter's re-entry of an array step's activation.
+    #[inline(always)]
+    pub fn concrete_below(count: u64, limit: u64) -> bool => admit_depth, admitted
+);
 
 /// A callback's admission: one more record (`admit_depth`) and `needed` words of the `free` the
 /// values stack keeps (`call::admit_room`). Reads and writes no memory; leaves at `miss`, having
@@ -76,19 +71,11 @@ pub(crate) fn admit_callback<S: Stage>(
     admit_room(stage, free, needed, miss)
 }
 
-/// `admit_callback` on machine words (`lane_admit_prepared`).
-#[inline(always)]
-pub fn concrete_admit_callback(count: u64, limit: u64, free: u64, needed: u64) -> bool {
-    admit_callback(
-        &mut super::Concrete::new(),
-        count,
-        limit,
-        free,
-        needed,
-        (),
-    )
-    .is_some()
-}
+concrete_projection!(
+    /// `admit_callback` on machine words (`lane_admit_prepared`).
+    #[inline(always)]
+    pub fn concrete_admit_callback(count: u64, limit: u64, free: u64, needed: u64) -> bool => admit_callback, admitted
+);
 
 /// A callback's window at `window`, its passed words at `arguments`: registers
 /// `0..window.registers` written (the first `passed` from `arguments`, the rest undefined), then,

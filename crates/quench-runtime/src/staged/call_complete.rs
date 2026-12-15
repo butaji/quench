@@ -7,6 +7,7 @@
 //! `Concrete`. The activation records, the lane's state and the heap work of a completion stay
 //! the interpreter's own; a row takes the words those read and yields the word they write.
 
+use super::concrete_projection::concrete_projection;
 use super::region::Region;
 use super::{Stage, frame, word_offset};
 use crate::Value;
@@ -234,14 +235,11 @@ pub(crate) fn settles_in_lane<S: Stage>(stage: &mut S, observes_lifecycle: S::Co
     stage.not(observes_lifecycle)
 }
 
-/// `settles_in_lane` on a machine fact.
-#[inline(always)]
-pub fn concrete_settles_in_lane(observes_lifecycle: bool) -> bool {
-    settles_in_lane(
-        &mut super::Concrete::new(),
-        observes_lifecycle,
-    )
-}
+concrete_projection!(
+    /// `settles_in_lane` on a machine fact.
+    #[inline(always)]
+    pub fn concrete_settles_in_lane(observes_lifecycle: bool) -> bool => settles_in_lane
+);
 
 /// Whether a settling call's return yields its value with no promise: a call whose result only
 /// the `await` after it reads (no rooted promise) returning a primitive, which awaiting
@@ -256,11 +254,11 @@ pub(crate) fn settles_without_promise<S: Stage>(
     stage.not(either)
 }
 
-/// `settles_without_promise` on machine facts.
-#[inline(always)]
-pub fn concrete_settles_without_promise(rooted: bool, object: bool) -> bool {
-    settles_without_promise(&mut super::Concrete::new(), rooted, object)
-}
+concrete_projection!(
+    /// `settles_without_promise` on machine facts.
+    #[inline(always)]
+    pub fn concrete_settles_without_promise(rooted: bool, object: bool) -> bool => settles_without_promise
+);
 
 /// Whether a returning call is admitted to the lane: it is, unless the host makes the call a
 /// proper tail call and the caller is strict, which the general dispatch path takes instead.
@@ -275,15 +273,11 @@ pub(crate) fn admits_returning_call<S: Stage>(
     stage.not(proper_strict)
 }
 
-/// `admits_returning_call` on machine words.
-#[inline(always)]
-pub fn concrete_admits_returning_call(proper_tail_calls: bool, strict: bool) -> bool {
-    admits_returning_call(
-        &mut super::Concrete::new(),
-        proper_tail_calls,
-        strict,
-    )
-}
+concrete_projection!(
+    /// `admits_returning_call` on machine words.
+    #[inline(always)]
+    pub fn concrete_admits_returning_call(proper_tail_calls: bool, strict: bool) -> bool => admits_returning_call
+);
 
 /// The packed word of the frame whose window is `window` (`frame::CONTEXT_PACKED`, call protocol
 /// v2 stage C): function, flags and argc. Reads one word of the frame region.
@@ -345,24 +339,17 @@ pub(crate) fn side_flags<S: Stage>(
     stage.or(flags, owns)
 }
 
-/// `side_flags` on machine facts.
-#[inline(always)]
-pub fn concrete_side_flags(
-    keeps: bool,
-    env: bool,
-    crosses: bool,
-    completes: bool,
-    owns: bool,
-) -> u64 {
-    side_flags(
-        &mut super::Concrete::new(),
-        keeps,
-        env,
-        crosses,
-        completes,
-        owns,
-    )
-}
+concrete_projection!(
+    /// `side_flags` on machine facts.
+    #[inline(always)]
+    pub fn concrete_side_flags(
+        keeps: bool,
+        env: bool,
+        crosses: bool,
+        completes: bool,
+        owns: bool,
+    ) -> u64 => side_flags
+);
 
 /// Write `flags` as the side-record flags of the frame header below `window`
 /// (`frame::SIDE_FLAGS`), its function, other flags and argc kept: a frame given another
@@ -381,11 +368,11 @@ pub(crate) fn write_side_flags<S: Stage>(stage: &mut S, window: S::Word, flags: 
     );
 }
 
-/// `write_side_flags` on machine words.
-#[inline(always)]
-pub fn concrete_write_side_flags(window: u64, flags: u64) {
-    write_side_flags(&mut super::Concrete::new(), window, flags);
-}
+concrete_projection!(
+    /// `write_side_flags` on machine words.
+    #[inline(always)]
+    pub fn concrete_write_side_flags(window: u64, flags: u64) => write_side_flags
+);
 
 /// What a side record's completion runs past the header's pop, selected by the flags of the
 /// popped frame's packed word: the caller's program entered again (`crosses`); keeping and
@@ -407,11 +394,11 @@ pub(crate) fn side_completion<S: Stage>(stage: &mut S, packed: S::Word) -> SideC
     SideCompletion { sided, crosses }
 }
 
-/// `side_completion` on a machine word.
-#[inline(always)]
-pub fn concrete_side_completion(packed: u64) -> SideCompletion<bool> {
-    side_completion(&mut super::Concrete::new(), packed)
-}
+concrete_projection!(
+    /// `side_completion` on a machine word.
+    #[inline(always)]
+    pub fn concrete_side_completion(packed: u64) -> SideCompletion<bool> => side_completion
+);
 
 #[cfg(test)]
 mod tests;
