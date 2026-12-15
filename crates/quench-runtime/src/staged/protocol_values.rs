@@ -207,7 +207,7 @@ fn resolved_reference_step(instruction: WideInstruction) -> Option<Row> {
         ProtocolValueRoute::StoreResolvedName => (
             ValueStep::StoreResolvedName {
                 atom: instruction.atom_index(),
-                strict: instruction.boolean_field(InstructionField::C)?,
+                strict: instruction.op().traits().has(crate::bytecode::Traits::STRICT_STORE),
             },
             None,
             [
