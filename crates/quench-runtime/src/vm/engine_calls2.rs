@@ -18,7 +18,7 @@ crate::vm::layer_hooks::engine_hooks! {
         program: &ResidualProgram,
         bindings: &[crate::WasmBindingType],
     ) -> Result<AheadImages, String>;
-    safe fn quench_engine2_laneview_invalidate_shape_bindings(this: &LaneView, bodies: &mut crate::vm::tier_machine::Bodies) -> ();
+    safe fn quench_engine2_laneview_invalidate_shape_bindings(this: &LaneView, codes: &mut crate::vm::tier_machine::Codes) -> ();
     safe fn quench_engine2_fn_function_candidate(
         function: &Function,
         program: &ResidualProgram,
@@ -57,12 +57,12 @@ impl EngineAheadImages for AheadImages {
 
 /// The engine methods of `LaneView` the core calls.
 pub trait EngineLaneView {
-    fn invalidate_shape_bindings(&self, bodies: &mut crate::vm::tier_machine::Bodies) -> ();
+    fn invalidate_shape_bindings(&self, codes: &mut crate::vm::tier_machine::Codes) -> ();
 }
 impl EngineLaneView for LaneView {
     #[inline(always)]
-    fn invalidate_shape_bindings(&self, bodies: &mut crate::vm::tier_machine::Bodies) {
-        quench_engine2_laneview_invalidate_shape_bindings(self, bodies)
+    fn invalidate_shape_bindings(&self, codes: &mut crate::vm::tier_machine::Codes) {
+        quench_engine2_laneview_invalidate_shape_bindings(self, codes)
     }
 }
 
@@ -105,7 +105,7 @@ pub mod signatures {
         &[crate::WasmBindingType],
     ) -> Result<AheadImages, String>;
     #[allow(non_camel_case_types)]
-    pub type quench_engine2_laneview_invalidate_shape_bindings = fn(&LaneView, &mut crate::vm::tier_machine::Bodies) -> ();
+    pub type quench_engine2_laneview_invalidate_shape_bindings = fn(&LaneView, &mut crate::vm::tier_machine::Codes) -> ();
     #[allow(non_camel_case_types)]
     pub type quench_engine2_fn_function_candidate = fn(&Function, &ResidualProgram) -> bool;
     #[allow(non_camel_case_types)]

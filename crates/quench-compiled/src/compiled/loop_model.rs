@@ -11,6 +11,8 @@ use quench_rows::depth::Depth;
 use quench_rows::depth_state::{BJit, Capped};
 use quench_runtime::vm::engine_types::{LoopMemo, LoopPending, LoopResidual};
 use quench_runtime::vm::memo_entry::{Decided, Promotion};
+use quench_runtime::vm::tier_machine::{CodeResidual, Codes, loop_id};
+use quench_rows::FunctionId;
 use quench_rows::residual::Certificate;
 use quench_runtime::vm::tier_policy::ASSUMED_LOOP_TRIP;
 
@@ -26,13 +28,28 @@ pub fn decide(tiers: &Tiers, memo: LoopMemo, span: u64, entries: u64, measured: 
     memo.decide(&table, &prices, unit, Runs::measured(entries), Capped::<BJit>::new())
 }
 
-/// Installs a loop region's code as the stencil its compile decided (`Promotion::install_stencil`), with its exit
-/// `certificate` counted in the Jones census by the code (`PublishedCode::count_exits`). A promotion that does not take
-/// it is handed back, and the caller gives the compile up.
-pub fn install(promotion: Promotion, code: &LoopResidual, certificate: Certificate) -> Result<LoopMemo, Promotion> {
-    let memo = promotion.install_stencil(Capped::<BJit>::new())?;
+/// Installs a loop region's code as the stencil its compile decided (`Promotion::install_stencil`). The code memo holds
+/// it under the loop's id, resting on `function`, and its exit `certificate` is counted in the Jones census by the code
+/// (`PublishedCode::count_exits`). Returns the memo and the memo's residual, which the loop's cell holds. A promotion
+/// that does not take it retires the code and hands the promotion back, and the caller gives the compile up.
+pub fn install(
+    codes: &mut Codes,
+    promotion: Promotion,
+    function: FunctionId,
+    header: u32,
+    code: LoopResidual,
+    certificate: Certificate,
+) -> Result<(LoopMemo, std::rc::Rc<CodeResidual>), Promotion> {
+    let memo = match promotion.install_stencil(Capped::<BJit>::new()) {
+        Ok(memo) => memo,
+        Err(promotion) => {
+            code.retire();
+            return Err(promotion);
+        }
+    };
     code.count_exits(certificate);
-    Ok(memo)
+    let resident = codes.insert(function, loop_id(function, header), REGION_DEPTH, CodeResidual::Loop(code), certificate);
+    Ok((memo, resident))
 }
 
 /// The entries a region of `span` ops, each running `trips` iterations, must run before its compile pays: the

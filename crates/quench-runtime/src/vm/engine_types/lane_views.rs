@@ -1,6 +1,7 @@
 //! Lane views: a function's compiled lane records, their tiers, hints and retirement.
 
 use super::*;
+use crate::vm::tier_machine::{CodeKey, CodeResidual, Codes};
 
 /// A function's lane view: one record per instruction, and the one register
 /// its direct memory accesses go through. Accesses through any other
@@ -20,7 +21,7 @@ pub struct LaneView {
     /// The depth cap of the run the view was derived under, resolved once from the process's `DepthCap`
     /// (`CapFor::of`): every promotion of the view's bodies is decided and installed under it.
     pub cap: quench_rows::depth_state::CapFor,
-    /// The function the view derives: the function half of its bodies' keys in the body memo (`tier_machine::BodyKey`).
+    /// The function the view derives: the function half of its bodies' and loops' keys in the code memo (`tier_machine::CodeKey`).
     pub function: quench_rows::FunctionId,
     pub memory_register: Option<u16>,
     /// How a lane call activates the function without a frame; `None`
@@ -121,36 +122,49 @@ impl LaneView {
     pub fn installed(&self) -> Option<&LaneResidual> {
         // SAFETY: the cell is written only where the memo installs or evicts (`set_resident`), which runs no lane body
         // while a borrow of it is held.
-        unsafe { &*self.tier().resident.get() }.as_deref()
+        unsafe { &*self.tier().resident.get() }.as_deref().and_then(CodeResidual::body)
     }
 
     /// Holds `residual` as the body the view runs at, which the memo's transition named (`tier_machine::resident`).
-    pub fn set_resident(&self, residual: Option<std::rc::Rc<LaneResidual>>) {
+    pub fn set_resident(&self, residual: Option<std::rc::Rc<CodeResidual>>) {
         // SAFETY: as `installed`; a transition runs no lane body.
         unsafe { *self.tier().resident.get() = residual };
     }
 
-    /// Repoints the view after the body memo evicted its residual at `depth` (`tier_machine::evicted`). The evicted
+    /// Repoints the view after the code memo evicted its body residual at `depth` (`tier_machine::evicted`). The evicted
     /// body's exits leave the census, and its code stays alive for the direct callers still running it (`retired`).
-    pub fn body_evicted(&self, bodies: &super::tier_machine::Bodies, depth: quench_rows::depth::Depth, residual: std::rc::Rc<LaneResidual>) {
-        residual.method.release_exits();
-        self.tier().retired.borrow_mut().push(residual.method.clone());
+    pub fn body_evicted(&self, codes: &Codes, depth: quench_rows::depth::Depth, residual: std::rc::Rc<CodeResidual>) {
+        if let Some(body) = residual.body() {
+            body.method.release_exits();
+            self.tier().retired.borrow_mut().push(body.method.clone());
+        }
         // SAFETY: as `lane_body`; the eviction runs no lane body.
         let memo = unsafe { &mut *self.tier().memo.get() };
-        let lower = super::tier_machine::evicted(memo, bodies, &self.entry, (self.function, depth));
+        let lower = super::tier_machine::evicted(memo, codes, &self.entry, self.function, depth);
         self.set_resident(lower);
     }
 
-    /// Retires every body of the view: each residual of its function the body memo holds is evicted (`Bodies::retire`),
-    /// its code retires with it, and the view repoints to the one below (`body_evicted`). The installed body's bookkeeping
-    /// is that of `drop_body`.
-    pub fn retire_body(&self, bodies: &mut super::tier_machine::Bodies) {
+    /// The memo evicted the loop region of the loop headed at `header`: that loop's memo falls to zero facts and its
+    /// cell withdraws (`LoopTier::evicted`).
+    fn loop_evicted(&self, header: u32) {
+        if let Some(site) = self.loops.iter().find(|site| site.header == header) {
+            site.tier.borrow_mut().evicted();
+        }
+    }
+
+    /// Retires every code of the view's function the code memo holds (`Codes::retire`): its bodies and its loop regions.
+    /// Each code retires with it; a body's view repoints to the one below (`body_evicted`) and a loop's withdraws
+    /// (`loop_evicted`). The installed body's bookkeeping is that of `drop_body`.
+    pub fn retire_body(&self, codes: &mut Codes) {
         if let Some(leaves_at) = self.installed().map(|live| live.leaves_at.get()) {
             self.book_dropped_body(leaves_at);
         }
-        for ((_, depth), residual) in bodies.retire(self.function) {
-            residual.method.retire();
-            self.body_evicted(bodies, depth, residual);
+        for ((code, depth), residual) in codes.retire(self.function) {
+            residual.retire();
+            match code {
+                CodeKey::Body(_) => self.body_evicted(codes, depth, residual),
+                CodeKey::Loop(_, header) => self.loop_evicted(header),
+            }
         }
     }
 
@@ -355,21 +369,22 @@ impl LaneView {
 impl LaneView {
     /// Withdraws the installed body (`tier_machine::withdraw`), which the view keeps (`retired`) for the direct callers
     /// still running it. Its entries restart at zero; `declined` marks a body retired for a refused compile.
-    pub fn withdraw_installed(&self, bodies: &mut super::tier_machine::Bodies, declined: bool) {
+    pub fn withdraw_installed(&self, codes: &mut Codes, declined: bool) {
         // SAFETY: as `lane_body`; no lane body runs while the memo transitions.
         let memo = unsafe { &mut *self.tier().memo.get() };
-        let residual = super::tier_machine::withdraw(memo, bodies, &self.entry, self.function);
-        self.set_resident(super::tier_machine::resident(memo, bodies, self.function));
+        let residual = super::tier_machine::withdraw(memo, codes, &self.entry, self.function);
+        self.set_resident(super::tier_machine::resident(memo, codes, self.function));
         // SAFETY: as `lane_body`.
         unsafe { (*self.tier().tier_lane.get()).entries = 0 };
         let history = self.tier().history.get();
+        let body = residual.as_ref().and_then(|residual| residual.body());
         self.tier().history.set(LaneBodyHistory {
             declined,
-            unit: residual.as_ref().map(|residual| residual.unit).or(history.unit),
+            unit: body.map(|body| body.unit).or(history.unit),
             ..history
         });
-        if let Some(residual) = residual {
-            self.tier().retired.borrow_mut().push(residual.method.clone());
+        if let Some(body) = body {
+            self.tier().retired.borrow_mut().push(body.method.clone());
         }
     }
 
@@ -383,12 +398,12 @@ impl LaneView {
     /// A body that went at a lifecycle edge warms again from the start, keeping where it and its predecessors left,
     /// and its recompiles, as its successor's feedback: a call site's behavior outlives the shape ids the edge
     /// renumbered. One no run of which completed counts as wasted (`LaneBodyHistory`).
-    pub fn drop_body(&self, bodies: &mut super::tier_machine::Bodies) {
+    pub fn drop_body(&self, codes: &mut Codes) {
         let Some(leaves_at) = self.installed().map(|live| live.leaves_at.get()) else {
             return;
         };
         self.book_dropped_body(leaves_at);
-        self.withdraw_installed(bodies, false);
+        self.withdraw_installed(codes, false);
     }
 
     /// The bookkeeping of a body that goes at a lifecycle edge: its runs are credited, its lifetime counted, and the

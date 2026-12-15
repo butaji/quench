@@ -42,7 +42,7 @@ impl LaneView {
     /// nothing the specialization proved (`lane_body_entry`).
     pub(crate) fn specialize_lane_body(
         &self,
-        bodies: &mut tier_machine::Bodies,
+        codes: &mut tier_machine::Codes,
         entry: LaneRow,
         looped: bool,
         work: impl FnOnce() -> crate::compiled::LaneBodyOutcome,
@@ -50,14 +50,14 @@ impl LaneView {
         if self.declined_by_mode() || self.declined_in_lane() {
             return false;
         }
-        self.settle_retired_body(bodies);
+        self.settle_retired_body(codes);
         self.count_entry();
         // A hot loop's backward jump asks at once: its runs price the compile as paid, and the work prices it again.
         self.promote(if looped { quench_rows::cost::Runs::MAX } else { self.priced_runs() });
         if !self.compiling() {
             return true;
         }
-        self.run_compile(bodies, entry, work)
+        self.run_compile(codes, entry, work)
     }
 
     /// Counts an entry of a body still warming, and prices its promotion: whether the body stays warming, so the entry
@@ -82,7 +82,7 @@ impl LaneView {
     /// lifetimes budget affords no compile, the decision is abandoned, and the body stays where it is.
     fn run_compile(
         &self,
-        bodies: &mut tier_machine::Bodies,
+        codes: &mut tier_machine::Codes,
         entry: LaneRow,
         work: impl FnOnce() -> crate::compiled::LaneBodyOutcome,
     ) -> bool {
@@ -93,7 +93,7 @@ impl LaneView {
         crate::compiled::base_region::count(crate::compiled::base_region::Event::BodyCompile);
         let outcome = work();
         let ops = self.records.len() as u64;
-        self.body_after(bodies, entry, outcome, ops)
+        self.body_after(codes, entry, outcome, ops)
     }
 
     /// Abandons the compile the memo began, where its work published no body: the body is at zero facts again.
@@ -107,7 +107,7 @@ impl LaneView {
     /// Whether the body is still in the lane.
     fn body_after(
         &self,
-        bodies: &mut tier_machine::Bodies,
+        codes: &mut tier_machine::Codes,
         entry: LaneRow,
         outcome: crate::compiled::LaneBodyOutcome,
         ops: u64,
@@ -115,8 +115,8 @@ impl LaneView {
         count_body_outcome(&outcome);
         match outcome {
             crate::compiled::LaneBodyOutcome::Published(published) => {
-                self.respecialize_callers(bodies);
-                let installed = self.install_published(bodies, entry, published, ops);
+                self.respecialize_callers(codes);
+                let installed = self.install_published(codes, entry, published, ops);
                 self.bump_body_epoch();
                 installed
             }
@@ -169,12 +169,12 @@ impl LaneView {
     /// linked (`lane_loop_retire`).
     pub(crate) fn specialize_lane_body_now(
         &self,
-        bodies: &mut tier_machine::Bodies,
+        codes: &mut tier_machine::Codes,
         entry: LaneRow,
         looped: bool,
         specialize: impl FnOnce() -> crate::compiled::LaneBodyOutcome,
     ) {
-        self.specialize_lane_body(bodies, entry, looped, specialize);
+        self.specialize_lane_body(codes, entry, looped, specialize);
     }
 
     /// Whether the tier model priced a compile of its body and found it would not pay
@@ -189,14 +189,14 @@ impl LaneView {
     /// Whether it has a body.
     pub(crate) fn install_ahead_lane_body(
         &self,
-        bodies: &mut tier_machine::Bodies,
+        codes: &mut tier_machine::Codes,
         entry: LaneRow,
         quick_ir: usize,
         install: impl FnOnce() -> Option<
             std::rc::Rc<quench_runtime::vm::engine_types::PublishedLaneMethod>,
         >,
     ) -> bool {
-        self.settle_retired_body(bodies);
+        self.settle_retired_body(codes);
         if self.installed().is_some() || self.declined_in_lane() {
             return !self.declined_in_lane();
         }
@@ -208,7 +208,7 @@ impl LaneView {
             crate::compiled::LaneBodyOutcome::Declined,
             crate::compiled::LaneBodyOutcome::Published,
         );
-        self.body_after(bodies, entry, outcome, quick_ir.max(1) as u64)
+        self.body_after(codes, entry, outcome, quick_ir.max(1) as u64)
     }
 }
 

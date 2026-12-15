@@ -61,7 +61,7 @@ impl ProgramStore {
     /// the IDs held by field hints and native own-field descriptors.
     pub(in crate::vm) fn invalidate_shape_bindings(&mut self) {
         for entry in self.programs.iter().flatten() {
-            entry.views_in_lane.invalidate_shape_bindings(&mut self.bodies);
+            entry.views_in_lane.invalidate_shape_bindings(&mut self.codes);
         }
     }
 

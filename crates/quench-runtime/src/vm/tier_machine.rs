@@ -1,7 +1,7 @@
 //! The lane body's tier machine: the effects of a body's depth moves. The depth is typed (`quench_rows::depth_state`)
 //! and lives in the view's `LaneMemo` (`memo_entry`); the cost layer decides each move (`MemoEntry::decide`). The
-//! residuals live in the program's `Bodies`, keyed by (function, depth): an installed depth's residual is the one the
-//! memo holds under its key. This module names the effects a move has on the entry cell native callers read: a closed
+//! residuals live in the program's `Codes`, keyed by (code, depth): a lane body's or a loop region's, each at the
+//! depth it is installed at. This module names the effects a move has on the entry cell native callers read: a closed
 //! body's publication, its withdrawal, and the repoint an eviction makes.
 //!
 //! ```text
@@ -14,7 +14,7 @@
 //! Whether a tier may run at all is a separate fact with one home: `tier_policy::tier_may_run`. The run's cap
 //! (`CapFor`) is the mode half: it admits a depth or it does not, so no mode check is made here.
 
-use super::engine_types::{EntryCell, LaneMemo, LaneResidual};
+use super::engine_types::{EntryCell, LaneMemo, LaneResidual, LoopResidual};
 use super::memo_entry::DepthState;
 use crate::trace::Channel;
 use quench_rows::cost::{CostTable, Ir, Prices, Runs, Unit, entry_saving, threshold};
@@ -27,16 +27,60 @@ use quench_rows::{Dep, Dependencies, FunctionId, Space, Stamp};
 use std::hash::Hash;
 use std::rc::Rc;
 
-/// The key of a body residual: the function, and the depth its residual is installed at.
-pub type BodyKey = (FunctionId, Depth);
+/// What a residual in the code memo is: a lane body of a function, or a loop region of a function, by its header.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum CodeKey {
+    Body(FunctionId),
+    Loop(FunctionId, u32),
+}
 
-/// The body memo of a program: every installed body's residual by (function, depth).
-pub type Bodies = Residuals<BodyKey, LaneResidual>;
+/// The key of a code residual: what the code is, and the depth its residual is installed at.
+pub type CodeId = (CodeKey, Depth);
+
+/// The residual of one code: a lane body's, or a loop region's published code.
+pub enum CodeResidual {
+    Body(LaneResidual),
+    Loop(LoopResidual),
+}
+
+impl CodeResidual {
+    /// The body's residual, if this is one.
+    pub fn body(&self) -> Option<&LaneResidual> {
+        match self {
+            Self::Body(body) => Some(body),
+            Self::Loop(_) => None,
+        }
+    }
+
+    /// The loop region's published code, if this is one.
+    pub fn loop_code(&self) -> Option<&LoopResidual> {
+        match self {
+            Self::Loop(code) => Some(code),
+            Self::Body(_) => None,
+        }
+    }
+
+    /// Retires the published code the residual holds, for runs already inside it to finish.
+    pub fn retire(&self) {
+        match self {
+            Self::Body(body) => body.method.retire(),
+            Self::Loop(code) => code.retire(),
+        }
+    }
+}
+
+/// The code memo of a program: every installed body and loop residual by (code, depth).
+pub type Codes = Residuals<CodeId, CodeResidual>;
+
+/// The memo entry of the loop region headed at `header` in `function`: its residual is installed at stencil depth.
+pub fn loop_id(function: FunctionId, header: u32) -> CodeId {
+    (CodeKey::Loop(function, header), Depth::Stencil)
+}
 
 /// A keyed memo of residuals: each published residual by key, resting on its owner function's dependency in this
-/// memo's own registry. A function's residuals share that dependency, so retiring the function evicts all of them, and
-/// the memo hands them back for their owners' eviction handlers. The registry holds one space, so an owner number
-/// names its function.
+/// memo's own registry. A function's residuals, its bodies and its loop regions alike, share that dependency, so
+/// retiring the function evicts all of them, and the memo hands them back for their owners' eviction handlers. The
+/// registry holds one space, so an owner number names its function.
 pub struct Residuals<K, R> {
     memo: Memo<K, AnyDepth, Rc<R>>,
     registry: Dependencies,
@@ -105,10 +149,10 @@ fn installed_depth(memo: &LaneMemo) -> Option<Depth> {
     }
 }
 
-/// The residual the body of `function` runs at under `memo`: the installed depth's, which the body memo holds. A view
+/// The residual the body of `function` runs at under `memo`: the installed depth's, which the code memo holds. A view
 /// keeps it beside its memo (`LaneView::set_resident`), so only installs and evictions consult the memo.
-pub fn resident(memo: &LaneMemo, bodies: &Bodies, function: FunctionId) -> Option<Rc<LaneResidual>> {
-    bodies.get(&(function, installed_depth(memo)?)).cloned()
+pub fn resident(memo: &LaneMemo, codes: &Codes, function: FunctionId) -> Option<Rc<CodeResidual>> {
+    codes.get(&(CodeKey::Body(function), installed_depth(memo)?)).cloned()
 }
 
 /// Moves the body's memo by the cost layer's decision after `runs` entries, priced as `unit`, under `cap`
@@ -146,17 +190,17 @@ fn report_install(table: &CostTable, prices: &Prices, unit: Unit, runs: Runs) {
     eprintln!("QUENCH_INSTALL unit={} runs={} saving={} threshold={repaid}", unit.ops, runs.get(), saving.get());
 }
 
-/// Installs `residual` as the depth the memo's compile decided, where `cap` admits that depth. The memo keeps the
-/// residual under (function, depth) and its code counts the residual's exit certificate in the thread's Jones census
-/// while it is installed (`PublishedCode::count_exits`). Returns the installed residual; otherwise the residual is
-/// handed back and nothing moves.
+/// Installs `residual` as the depth the memo's compile decided, where `cap` admits that depth. The code memo keeps the
+/// residual under (body of function, depth) and its code counts the residual's exit certificate in the thread's Jones
+/// census while it is installed (`PublishedCode::count_exits`). Returns the installed residual; otherwise the residual
+/// is handed back and nothing moves.
 pub fn install(
     slot: &mut LaneMemo,
-    bodies: &mut Bodies,
+    codes: &mut Codes,
     function: FunctionId,
     residual: LaneResidual,
     cap: CapFor,
-) -> Result<Rc<LaneResidual>, LaneResidual> {
+) -> Result<Rc<CodeResidual>, LaneResidual> {
     let memo = std::mem::replace(slot, LaneMemo::start());
     let code = Rc::clone(&residual.method);
     let certificate = residual.certificate;
@@ -172,7 +216,7 @@ pub fn install(
         Ok((memo, depth)) => {
             *slot = memo;
             code.count_exits(certificate);
-            Ok(bodies.insert(function, (function, depth), depth, residual, certificate))
+            Ok(codes.insert(function, (CodeKey::Body(function), depth), depth, CodeResidual::Body(residual), certificate))
         }
         Err(memo) => {
             *slot = memo;
@@ -202,18 +246,20 @@ pub fn publish(cell: &EntryCell, residual: &LaneResidual) {
     cell.publish(&residual.method);
 }
 
-/// Retires the body's installed depth (`MemoEntry::retire`), removes its residual from the body memo, releases its
+/// Retires the body's installed depth (`MemoEntry::retire`), removes its residual from the code memo, releases its
 /// code's exits from the Jones census (`PublishedCode::release_exits`), and withdraws the entry cell's body with it.
 /// The residual handed back is the body's, which its frame leaves through; a full residual's retirement may leave its
 /// stencil installed, which the memo keeps.
-pub fn withdraw(slot: &mut LaneMemo, bodies: &mut Bodies, cell: &EntryCell, function: FunctionId) -> Option<Rc<LaneResidual>> {
+pub fn withdraw(slot: &mut LaneMemo, codes: &mut Codes, cell: &EntryCell, function: FunctionId) -> Option<Rc<CodeResidual>> {
     cell.withdraw();
     let memo = std::mem::replace(slot, LaneMemo::start());
     match memo.retire() {
         Ok((depth, memo)) => {
             *slot = memo;
-            let residual = bodies.remove(&(function, depth))?;
-            residual.method.release_exits();
+            let residual = codes.remove(&(CodeKey::Body(function), depth))?;
+            if let Some(body) = residual.body() {
+                body.method.release_exits();
+            }
             Some(residual)
         }
         Err(memo) => {
@@ -223,19 +269,27 @@ pub fn withdraw(slot: &mut LaneMemo, bodies: &mut Bodies, cell: &EntryCell, func
     }
 }
 
-/// The body memo's eviction handler: the residual of `(function, depth)` was evicted by `Bodies::retire`. The memo's
+/// The code memo's eviction handler: the body of `function` at `depth` was evicted by `Codes::retire`. The memo's
 /// depth falls below it, and the entry cell repoints to the highest lower residual the memo still holds, or withdraws
 /// where none remains. Returns that residual, the view's new resident one.
-pub fn evicted(slot: &mut LaneMemo, bodies: &Bodies, cell: &EntryCell, (function, depth): BodyKey) -> Option<Rc<LaneResidual>> {
+pub fn evicted(
+    slot: &mut LaneMemo,
+    codes: &Codes,
+    cell: &EntryCell,
+    function: FunctionId,
+    depth: Depth,
+) -> Option<Rc<CodeResidual>> {
     let memo = std::mem::replace(slot, LaneMemo::start());
     *slot = drop_depth(memo, depth);
     match [Depth::Full, Depth::Stencil]
         .into_iter()
         .filter(|lower| *lower < depth)
-        .find_map(|lower| bodies.get(&(function, lower)).cloned())
+        .find_map(|lower| codes.get(&(CodeKey::Body(function), lower)).cloned())
     {
         Some(lower) => {
-            publish(cell, &lower);
+            if let Some(body) = lower.body() {
+                publish(cell, body);
+            }
             Some(lower)
         }
         None => {

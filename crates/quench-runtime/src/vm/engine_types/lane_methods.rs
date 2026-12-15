@@ -158,9 +158,9 @@ pub struct LaneTier {
     /// The depth of the frameless body the prologue runs (`Vm::compile_lane_method`): its memo's typed state; the
     /// published body at that depth is the body memo's (`LaneResidual`).
     pub memo: std::cell::UnsafeCell<LaneMemo>,
-    /// The residual the body runs at, held beside the memo so a call reads it without a lookup in the body memo: written
+    /// The residual the body runs at, held beside the memo so a call reads it without a lookup in the code memo: written
     /// where the memo installs or evicts (`LaneView::set_resident`).
-    pub resident: std::cell::UnsafeCell<Option<std::rc::Rc<LaneResidual>>>,
+    pub resident: std::cell::UnsafeCell<Option<std::rc::Rc<crate::vm::tier_machine::CodeResidual>>>,
     /// The body's state that is not its depth (`LaneBody`).
     pub tier_lane: std::cell::UnsafeCell<LaneBody>,
     /// Counts the state changes of the body (`LaneView::body_epoch`): a refused loop compile retries once it moves.
@@ -197,7 +197,7 @@ pub struct LaneDependencies {
     pub callees: Vec<Rc<LaneMethod>>,
 }
 
-/// The residual of a lane body at one depth, held by the body memo (`tier_machine::Bodies`): the published body, and
+/// The residual of a lane body at one depth, held by the body memo (`tier_machine::Codes`): the published body, and
 /// what its runs left for the body its successor plans around. Its unit is the price the promotion rule reads for this
 /// body (`LaneMemo::decide`).
 pub struct LaneResidual {
@@ -216,7 +216,7 @@ pub struct LaneResidual {
 }
 
 /// A view's lane body memo: the depth the body stands at (`tier_machine`). Its residual is the program's body memo's,
-/// keyed by the function and the depth (`tier_machine::Bodies`), and the view holds the one it runs at (`LaneTier::resident`).
+/// keyed by the function and the depth (`tier_machine::Codes`), and the view holds the one it runs at (`LaneTier::resident`).
 pub type LaneMemo = MemoEntry;
 
 /// A view's lane body state that is not its depth: the depth is the view's `LaneMemo`. What remains is the entries

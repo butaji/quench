@@ -54,10 +54,10 @@ fn body_on_jit_routes(
     };
     let published = own.entry_published();
     let warming = if now {
-        own.specialize_lane_body_now(unsafe { body_memo(cx) }, body_entry_row(), looped.is_some(), specialize);
+        own.specialize_lane_body_now(unsafe { code_memo(cx) }, body_entry_row(), looped.is_some(), specialize);
         own.body_view_in_lane().is_some()
     } else {
-        own.specialize_lane_body(unsafe { body_memo(cx) }, body_entry_row(), false, specialize)
+        own.specialize_lane_body(unsafe { code_memo(cx) }, body_entry_row(), false, specialize)
     };
     // Every cell body is published here (`tier_machine::publish` from `pin_native_entry`): the
     // proved calls of the view, which skip the cell body, lose their proof.
@@ -98,7 +98,7 @@ fn install_ahead_in_lane(
     let published = own.entry_published();
     let quick_ir =
         crate::compiled::ahead_images::ahead_quick_ir(vm.programs.tiers(), code, function);
-    let installed = own.install_ahead_lane_body(unsafe { body_memo(cx) }, body_entry_row(), quick_ir, || {
+    let installed = own.install_ahead_lane_body(unsafe { code_memo(cx) }, body_entry_row(), quick_ir, || {
         crate::compiled::admission::ahead_unit()
             .and_then(|unit| vm.install_ahead_body(unit, code, function, None, &[]))
     });
@@ -149,7 +149,7 @@ pub(in crate::dispatch_fast) fn serve_keyed_demands(cx: *mut LaneContext, own: &
         }
         for waiting in demands.iter().filter(|waiting| waiting.key == demand.key) {
             // SAFETY: a demanding caller's view outlives the demand it made (`LaneView::demand_keyed`).
-            unsafe { &*waiting.caller }.respecialize(unsafe { body_memo(cx) });
+            unsafe { &*waiting.caller }.respecialize(unsafe { code_memo(cx) });
         }
     }
 }

@@ -13,7 +13,7 @@ impl LaneView {
     /// Its body published: each caller that compiled against the one before, or against
     /// none, specializes again at its next entry and calls this one by its entry
     /// (`compiled::DirectCallee`). A caller's running body keeps its code (`retired`).
-    fn respecialize_callers(&self, bodies: &mut tier_machine::Bodies) {
+    fn respecialize_callers(&self, codes: &mut tier_machine::Codes) {
         let callers = self.tier().callers.take();
         // A caller's code keeps running while it waits to specialize again (a loop it entered
         // never returns to its entry), and calls through the lane's helper until then: its
@@ -25,7 +25,7 @@ impl LaneView {
             });
         }
         for caller in callers {
-            unsafe { &*caller }.respecialize(bodies);
+            unsafe { &*caller }.respecialize(codes);
         }
     }
 
@@ -35,7 +35,7 @@ impl LaneView {
     /// does not admit is abandoned.
     pub(crate) fn install_published(
         &self,
-        bodies: &mut tier_machine::Bodies,
+        codes: &mut tier_machine::Codes,
         entry: LaneRow,
         method: Rc<PublishedLaneMethod>,
         ops: u64,
@@ -57,7 +57,7 @@ impl LaneView {
         };
         // SAFETY: as `lane_body`; installing runs no lane body.
         let memo = unsafe { &mut *self.tier().memo.get() };
-        match tier_machine::install(memo, bodies, self.function, residual, self.cap) {
+        match tier_machine::install(memo, codes, self.function, residual, self.cap) {
             Ok(installed) => self.set_resident(Some(installed)),
             Err(_) => {
                 tier_machine::abandon(memo);

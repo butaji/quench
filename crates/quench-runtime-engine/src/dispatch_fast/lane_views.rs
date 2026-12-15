@@ -156,7 +156,7 @@ impl LaneView {
     /// A specialized body whose publication a lifecycle edge retired
     /// (`ProgramStore::retire_dead_native_calls`) warms again: its prologue takes back the
     /// tier's handler.
-    fn settle_retired_body(&self, bodies: &mut quench_runtime::vm::tier_machine::Bodies) {
+    fn settle_retired_body(&self, codes: &mut quench_runtime::vm::tier_machine::Codes) {
         let Some(live) = self.installed() else {
             return;
         };
@@ -164,7 +164,7 @@ impl LaneView {
             let tier_prologue = live.tier_prologue;
             // SAFETY: as `claim_for_tier`; the prologue's handler runs no more for this entry.
             unsafe { rewrite::detached::<rewrite::Retire>(&mut *self.prologue.get(), tier_prologue, rewrite::UNCONDITIONAL) };
-            self.drop_body(bodies);
+            self.drop_body(codes);
         }
     }
 

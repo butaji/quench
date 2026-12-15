@@ -39,7 +39,8 @@ pub(super) fn loop_ready_in_lane(
     // The code alone is held for the run (its publication is the tier's): one count, not two.
     let code = {
         let mut tier = site.tier.borrow_mut();
-        if !tier.select(site.tiers, views) {
+        // SAFETY: as `lane_body`; the code memo is borrowed for this one transition.
+        if !tier.select(unsafe { code_memo(cx) }, site, views) {
             return Err(site.declined(RegionDecline::Views));
         }
         loop_tier_ready_in_lane(cx, r, site, region, &mut tier)?;
@@ -91,7 +92,8 @@ fn loop_tier_ready_in_lane(
         if !tier.may_run(site.tiers, unsafe { vm(cx) }.heap_reads().memory_policy()) {
             return Err(site.declined(RegionDecline::NoCompile));
         }
-        let Some(promotion) = tier.decide(site) else {
+        // SAFETY: as `lane_body`; the code memo is borrowed for this one transition.
+        let Some(promotion) = tier.decide(unsafe { code_memo(cx) }, site) else {
             return Err(site.declined(RegionDecline::NoCompile));
         };
         loop_compile_in_lane(cx, r, site, region, tier, promotion);
@@ -160,7 +162,7 @@ pub(super) fn loop_run_left_in_lane(
     use crate::compiled::{LaneExit, RegionRun};
     let RegionRun { exit, nested } = run;
     if run.entered_nothing() {
-        return loop_entry_missed_in_lane(site, exit);
+        return loop_entry_missed_in_lane(cx, site, exit);
     }
     if matches!(exit, LaneExit::Terminated) {
         return LoopContinuation::Safepoint;
@@ -182,10 +184,12 @@ pub(super) fn loop_run_left_in_lane(
 /// The entry guard of a native run missed: registers are untouched, so the backward jump runs in the
 /// interpreter.
 fn loop_entry_missed_in_lane(
+    cx: *mut LaneContext,
     site: &LoopSite,
     exit: crate::compiled::LaneExit,
 ) -> LoopContinuation {
-    site.tier.borrow_mut().missed_entry(site.tiers, site.span());
+    // SAFETY: as `lane_body`; the code memo is borrowed for this one transition.
+    site.tier.borrow_mut().missed_entry(unsafe { code_memo(cx) }, site);
     site.note_decline();
     site.declined(if matches!(exit, crate::compiled::LaneExit::Stub) {
         RegionDecline::Stub
