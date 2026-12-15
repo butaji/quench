@@ -42,29 +42,54 @@ impl Vm {
         true
     }
 
-    /// `push(value)` onto a direct array whose elements are ordinary and dense
-    /// (`Object::holds_ordinary_elements`) and whose prototypes hold no index
-    /// (`chain_holds_no_index`, a held proof that a change to any of them retires): OrdinarySet
-    /// of the index at its length defines a plain element there, and `length` grows by one,
-    /// so the steps are one append: in the backing's room by the staged row (`push_in_room`),
-    /// else through the heap, which copies a shared backing and logs a store the write
-    /// barrier needs. `None` leaves any other call to `array_push_dense`.
+    /// `push(value)` onto a direct array whose ordinary push is proved (`ordinary_push_proved`):
+    /// OrdinarySet of the index at its length defines a plain element there, and `length` grows
+    /// by one, so the steps are one append: in the backing's room by the staged row
+    /// (`push_in_room`), else through the heap, which copies a shared backing and logs a store
+    /// the write barrier needs. `None` leaves any other call to `array_push_dense`.
     #[inline(always)]
     pub(in crate::vm) fn array_push_one(&mut self, this: Value, value: Value) -> Option<Value> {
         let object = self.heap.record_array(this)?;
         let elements = object.elements_if_backed(self.heap.extras_arena())?;
         let length = elements.len(self.heap.element_arena());
         let room = elements.capacity(self.heap.element_arena());
-        if !object.holds_ordinary_elements(self.heap.extras_arena())
-            || length >= MAX_ARRAY_LENGTH
-            || !self.link_chain_holds_no_index(object.proto_link())
-        {
+        if length >= MAX_ARRAY_LENGTH || !self.ordinary_push_proved(this) {
             return None;
         }
         match self.push_in_room(this, value, room) {
             Some(grown) => Some(grown),
             None => self.push_by_heap(this, value, length),
         }
+    }
+
+    /// Whether the ordinary push proof covers `array`: one compare of its record ID with the
+    /// held proof's (`held_ordinary_push_array`). Any other array is proved once, here, and
+    /// its proof then holds until a change retires it.
+    #[inline(always)]
+    fn ordinary_push_proved(&self, array: Value) -> bool {
+        array.direct_array_index() == Some(crate::heap::held_ordinary_push_array())
+            || self.prove_ordinary_push(array)
+    }
+
+    /// `ordinary_push_proved` past the held proof: the array holds ordinary dense elements
+    /// (`Object::holds_ordinary_elements`) and its prototype chain holds no index
+    /// (`link_chain_holds_no_index`, whose proof a change to any prototype retires). The proof
+    /// is held only once both facts are, so a change that falsifies either retires it.
+    #[cold]
+    #[inline(never)]
+    fn prove_ordinary_push(&self, array: Value) -> bool {
+        let Some(object) = self.heap.record_array(array) else {
+            return false;
+        };
+        if !object.holds_ordinary_elements(self.heap.extras_arena())
+            || !self.link_chain_holds_no_index(object.proto_link())
+        {
+            return false;
+        }
+        if let Some(id) = array.direct_array_index() {
+            crate::heap::set_ordinary_push_array(id);
+        }
+        true
     }
 
     /// `chain_holds_no_index` of the prototype `link` names, matched undecoded against the

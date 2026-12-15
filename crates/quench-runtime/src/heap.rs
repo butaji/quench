@@ -165,9 +165,10 @@ pub use typed_view::{NATIVE_TYPED_ARRAY_LAYOUT, NO_KIND, NativeView};
 pub(crate) use array_elements::NARROW_LEN;
 mod array_proofs;
 pub use array_proofs::{
-    ArrayStorageProofs, LaneProofScope, NO_INDEX_FREE_CHAIN_LINK, armed_proofs_address,
-    index_free_chain_link, index_free_chain_link_address, retire_array_storage_proofs,
-    set_index_free_chain_link,
+    ArrayStorageProofs, LaneProofScope, NO_INDEX_FREE_CHAIN_LINK,
+    armed_proofs_address, held_ordinary_push_array, index_free_chain_link,
+    index_free_chain_link_address, retire_array_storage_proofs, set_index_free_chain_link,
+    set_ordinary_push_array,
 };
 mod cell;
 mod dependencies;
