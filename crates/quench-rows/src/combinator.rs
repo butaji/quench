@@ -2,9 +2,10 @@
 //! kernel is `kernel`; each carries the cost and effects of its parts, so fusion is specialize(compose(rows)) and
 //! never a hand-written body.
 
+use crate::algebra::{CostOf, TraceOf, map};
 use crate::region::FunctionId;
 use crate::row::{RowRef, RowTable};
-use crate::trace::{Step, Trace};
+use crate::trace::Trace;
 use crate::{Cost, Effects};
 
 /// A row built from rows. Values compare and hash, so a rewrite rule can match and pick among them.
@@ -27,10 +28,6 @@ pub enum Combinator {
     /// that sees the whole program reads; alone it is a call's.
     Call(FunctionId),
 }
-
-/// The effects of a call alone: control, a throw, and any heap access the callee may make.
-const CALL_EFFECTS: Effects =
-    Effects::CONTROL.union(Effects::MAY_THROW).union(Effects::READS_HEAP).union(Effects::WRITES_HEAP);
 
 /// The single-site subset of the algebra. Keep it inline in the memo and its reverse index.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -111,33 +108,14 @@ impl Combinator {
         Combinator::Kernel { trip, trips, body: Box::new(body) }
     }
 
-    /// The cost of running this combinator once, from the one row table: additive along `seq`.
+    /// The cost of running this combinator once, from the one row table: the cost algebra's image, additive along `seq`.
     pub fn cost(&self, table: &impl RowTable) -> Cost {
-        match self {
-            Combinator::Id => Cost::ZERO,
-            Combinator::Leaf(row) => table.cost(*row),
-            Combinator::Run(rows) => rows.iter().fold(Cost::ZERO, |sum, row| sum + table.cost(*row)),
-            Combinator::Seq(a, b) => a.cost(table) + b.cost(table),
-            Combinator::Guard { fact, row } => table.guard_cost(*fact) + row.cost(table),
-            Combinator::Kernel { trips, body, .. } => body.cost(table).times(*trips),
-            Combinator::Call(_) => table.call_cost(),
-        }
+        map(&mut CostOf(table), self)
     }
 
-    /// The ordered trace of this combinator: its steps in the order they run. `seq` concatenates; a guard's exit comes
-    /// before its row; a kernel is one loop step over its body's summary; a call is one opaque step.
+    /// The ordered trace of this combinator: the trace algebra's image, its steps in the order they run.
     pub fn trace(&self, table: &impl RowTable) -> Trace {
-        match self {
-            Combinator::Id => Trace::pure(),
-            Combinator::Leaf(row) => Trace::of(Step::Atom(table.effects(*row))),
-            Combinator::Run(rows) => Trace::atoms(rows.iter().map(|row| table.effects(*row))),
-            Combinator::Seq(a, b) => a.trace(table).then(b.trace(table)),
-            Combinator::Guard { row, .. } => Trace::of(Step::Atom(Effects::MAY_EXIT)).then(row.trace(table)),
-            Combinator::Kernel { body, .. } => {
-                Trace::of(Step::Loop(body.trace(table).summary().union(Effects::CONTROL)))
-            }
-            Combinator::Call(_) => Trace::of(Step::Opaque(CALL_EFFECTS)),
-        }
+        map(&mut TraceOf(table), self)
     }
 
     /// The union of the trace's steps: a derived helper, which forgets the order `trace` keeps.
