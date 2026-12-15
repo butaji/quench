@@ -161,14 +161,4 @@ console.log(JSON.stringify(out));
     compare_node_stream_source(&source);
 }
 
-#[test]
-fn native_zlib_streaming_counts_bytes_pending_close_and_iterable_pipelines_match_node() {
-    compare_node_source_with_args(
-        include_str!("../../node-tests/test-native-zlib-streaming.js"),
-        &[
-            "--no-warnings",
-            "--expose-internals",
-            "--experimental-stream-iter",
-        ],
-    );
-}
+node_test! { native_zlib_streaming_counts_bytes_pending_close_and_iterable_pipelines_match_node, "test-native-zlib-streaming.js", &["--no-warnings", "--expose-internals", "--experimental-stream-iter"] }

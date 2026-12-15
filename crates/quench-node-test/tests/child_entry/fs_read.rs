@@ -79,12 +79,7 @@ regression!(read_file_unknown_size_supplied_buffer_errors_preserve_node_prototyp
 #[cfg(unix)]
 regression!(read_sync_positional_directory_errors_preserve_kernel_errno);
 
-#[test]
-fn file_handle_read_parameters_preserve_defaults_options_getter_order_and_result_prototype() {
-    compare_node_stream_source(include_str!(
-        "../../node-tests/test-file-handle-read-parameters.js"
-    ));
-}
+node_test! { file_handle_read_parameters_preserve_defaults_options_getter_order_and_result_prototype, "test-file-handle-read-parameters.js" }
 
 #[test]
 fn read_file_before_buffer_keeps_node_buffer_semantics() {

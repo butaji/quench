@@ -6,53 +6,17 @@ regression!(buffer_pool_size_preserves_public_configuration_and_legacy_numeric_c
 regression!(native_buffer_from_and_copy_bytes_preserve_conversion_bounds_brands_and_hooks);
 regression!(internal_fast_buffer_shares_public_buffer_identity_and_backing);
 
-#[test]
-fn native_buffer_backing_allocations_preserve_real_alignment_and_snapshots() {
-    compare_node_source_with_args(
-        include_str!("../../node-tests/test-native-buffer-allocation.js"),
-        &["--no-warnings", "--expose-internals", "--expose-gc"],
-    );
-}
+node_test! { native_buffer_backing_allocations_preserve_real_alignment_and_snapshots, "test-native-buffer-allocation.js", &["--no-warnings", "--expose-internals", "--expose-gc"] }
 
-#[test]
-fn native_buffer_pool_shares_real_aligned_backing_and_preserves_reentrant_copies() {
-    compare_node_source_with_args(
-        include_str!("../../node-tests/test-native-buffer-pool.js"),
-        &["--no-warnings", "--experimental-stream-iter"],
-    );
-}
+node_test! { native_buffer_pool_shares_real_aligned_backing_and_preserves_reentrant_copies, "test-native-buffer-pool.js", &["--no-warnings", "--experimental-stream-iter"] }
 
-#[test]
-fn native_buffer_unsafe_allocations_preserve_alignment_pooling_snapshots_and_errors() {
-    compare_node_source_with_args(
-        include_str!("../../node-tests/test-native-buffer-unsafe-alignment.js"),
-        &["--no-warnings", "--expose-internals", "--expose-gc"],
-    );
-}
+node_test! { native_buffer_unsafe_allocations_preserve_alignment_pooling_snapshots_and_errors, "test-native-buffer-unsafe-alignment.js", &["--no-warnings", "--expose-internals", "--expose-gc"] }
 
-#[test]
-fn native_buffer_concat_preserves_pooling_proxy_reads_reentrancy_and_padding() {
-    compare_node_source_with_args(
-        include_str!("../../node-tests/test-native-buffer-concat-pool.js"),
-        &[],
-    );
-}
+node_test! { native_buffer_concat_preserves_pooling_proxy_reads_reentrancy_and_padding, "test-native-buffer-concat-pool.js" }
 
-#[test]
-fn native_buffer_latin1_classifies_actual_units_and_preserves_original_validation() {
-    compare_node_source_with_args(
-        include_str!("../../node-tests/test-native-buffer-latin1.js"),
-        &["--no-warnings", "--expose-internals"],
-    );
-}
+node_test! { native_buffer_latin1_classifies_actual_units_and_preserves_original_validation, "test-native-buffer-latin1.js", &["--no-warnings", "--expose-internals"] }
 
-#[test]
-fn native_buffer_public_policy_captures_original_validators_and_coded_constructors() {
-    compare_node_source_with_args(
-        include_str!("../../node-tests/test-native-buffer-policy-captures.js"),
-        &["--no-warnings", "--expose-internals"],
-    );
-}
+node_test! { native_buffer_public_policy_captures_original_validators_and_coded_constructors, "test-native-buffer-policy-captures.js", &["--no-warnings", "--expose-internals"] }
 
 #[test]
 fn buffer_prototype_keys_match_node() {

@@ -203,21 +203,9 @@ fn fatal_source_excerpts_follow_javascript_line_terminators_and_original_file_li
     }
 }
 
-#[test]
-fn process_fatal_handler_exits_preserve_sdk_status_event_suppression_and_explicit_requests() {
-    compare_node_source_with_args(
-        include_str!("../../node-tests/test-process-fatal-handler-exit.js"),
-        &[],
-    );
-}
+node_test! { process_fatal_handler_exits_preserve_sdk_status_event_suppression_and_explicit_requests, "test-process-fatal-handler-exit.js" }
 
-#[test]
-fn native_exit_listener_accepts_owned_dns_and_crypto_work_without_callbacks() {
-    compare_node_source_with_args(
-        include_str!("../../node-tests/test-native-exit-work-normal.js"),
-        &["--no-warnings"],
-    );
-}
+node_test! { native_exit_listener_accepts_owned_dns_and_crypto_work_without_callbacks, "test-native-exit-work-normal.js", &["--no-warnings"] }
 
 #[test]
 fn native_exit_listener_throw_still_abandons_owned_work_without_callbacks() {

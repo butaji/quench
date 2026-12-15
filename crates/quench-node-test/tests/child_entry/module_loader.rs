@@ -36,10 +36,4 @@ fn application_internal_module_names_do_not_receive_node_bootstrap_transforms() 
     compare_node_stream_source(&source);
 }
 
-#[test]
-fn missing_internal_bindings_throw_native_module_errors_with_original_descriptors() {
-    compare_node_source_with_args(
-        include_str!("../../node-tests/test-internal-binding-missing-error.js"),
-        &["--no-warnings", "--expose-internals"],
-    );
-}
+node_test! { missing_internal_bindings_throw_native_module_errors_with_original_descriptors, "test-internal-binding-missing-error.js", &["--no-warnings", "--expose-internals"] }

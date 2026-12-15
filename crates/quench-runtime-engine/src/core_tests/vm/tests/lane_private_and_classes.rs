@@ -69,42 +69,6 @@ if(!Stamp.has(Stamp.prototype)||Stamp.read(Stamp.prototype)!==7)throw Error('pro
     );
 }
 
-#[test]
-fn constant_field_initializers_evaluate_in_the_constructor() {
-    // Literal and literal-container initializers evaluate inline: order, signed zero, fresh
-    // containers per instance, `__proto__` keys, setters on the prototype and derived classes.
-    let source = r#"
-      const out = [];
-      let order = [];
-      const key = (k) => (order.push(k), k);
-      class Base { constructor() { out.push(Object.keys(this).join("+")); } }
-      class A extends Base {
-        n = -0; s = "str"; b = !0; u = void 0; arr = [1, "two", null]; obj = { a: 1, "b-c": 2, __proto__: null };
-        [key("computed")] = 5; later = this.n; #p = 7; e = [];
-        constructor(x) { super(); this.x = x; }
-        get p() { return this.#p; }
-      }
-      class B { set s(v) { out.push("setter"); } }
-      class C extends B { s = 1; }
-      class D { y = 1; constructor(y) { out.push(this.y); } }
-      for (let i = 0; i < 3; i++) {
-        const a = new A(i), a2 = new A(i);
-        out.push(Object.is(a.n, -0), a.s, a.b, a.u, a.arr.join("/"), a.arr !== a2.arr, a.e !== a2.e, Object.getPrototypeOf(a.obj) === null, a.obj["b-c"]);
-        out.push(Object.keys(a).join(","), a.computed, Object.is(a.later, -0), a.p, Object.getOwnPropertyDescriptor(a, "s").writable);
-        const c = new C(); out.push(c.s, Object.getOwnPropertyNames(c).join());
-        out.push(new D(5).y);
-      }
-      out.push(order.join());
-      print(out.join("|"));
-    "#;
-    assert_eq!(
-        printed_lines(source, "class-field-constants.js"),
-        [
-            "||true|str|true||1/two/|true|true|true|2|n,s,b,u,arr,obj,computed,later,e,x|5|true|7|true|1|s|1|1|||true|str|true||1/two/|true|true|true|2|n,s,b,u,arr,obj,computed,later,e,x|5|true|7|true|1|s|1|1|||true|str|true||1/two/|true|true|true|2|n,s,b,u,arr,obj,computed,later,e,x|5|true|7|true|1|s|1|1|computed"
-        ]
-    );
-}
-
 /// The `source` text of `function_field_initializers_keep_their_scope_and_activation`.
 const FUNCTION_FIELD_INITIALIZERS_KEEP_THEIR_SCOPE_AND_ACTIVATION_SOURCE: &str = r#"
       const out = [];
@@ -148,36 +112,6 @@ fn function_field_initializers_keep_their_scope_and_activation() {
         printed_lines(source, "class-field-functions.js"),
         [
             "0|10|outer|undefined|string|base-hello|object|number|named|get|true|outer|true|ctor-param|shadow,self,p|2|2|arg2|outer-x!|ctor-e|1|11|outer|undefined|string|base-hello|object|number|named|get|true|outer|true|ctor-param|shadow,self,p|2|2|arg2|outer-x!|ctor-e|2|12|outer|undefined|string|base-hello|object|number|named|get|true|outer|true|ctor-param|shadow,self,p|2|2|arg2|outer-x!|ctor-e"
-        ]
-    );
-}
-
-#[test]
-fn lane_in_place_steps_keep_private_brands_and_field_definitions() {
-    // Private fields, brand checks and class field definitions run in place; Proxy and
-    // frozen receivers, double initialization and named field functions stay exact.
-    let source = r#"
-      const out = [];
-      class Base { constructor(o) { if (o) return o; } }
-      class Stamp extends Base { #s = 1; static has(o) { return #s in o; } static get(o) { return o.#s; } }
-      class P { #a = 1; #b; #m() { return this.#a; } constructor(x) { this.#b = x; } read() { return [this.#a, this.#b, this.#m()].join(":"); } static isP(o) { try { o.#a; return true; } catch (e) { return e.constructor.name; } } }
-      for (let i = 0; i < 3; i++) {
-        out.push(new P(i).read(), P.isP(new P(1)), P.isP({}));
-        const target = {}; new Stamp(target); out.push(Stamp.has(target), Stamp.get(target));
-        try { new Stamp(target); } catch (e) { out.push(e.constructor.name); }
-        const proxy = new Proxy({}, {}); new Stamp(proxy); out.push(Stamp.has(proxy));
-        class F extends Base { x = 1; y = 2; }
-        const frozen = Object.freeze({}); try { new F(frozen); } catch (e) { out.push(e.constructor.name); }
-        const seen = []; const prox = new Proxy({}, { defineProperty(t, k, d) { seen.push(k); return Reflect.defineProperty(t, k, d); } });
-        new F(prox); out.push(seen.join("+"), Object.keys(new F()).join());
-        class N { f = function () {}; g = () => {}; ["h"] = class {}; } const n = new N(); out.push(n.f.name, n.g.name, n.h.name);
-      }
-      print(out.join("|"));
-    "#;
-    assert_eq!(
-        printed_lines(source, "lane-private-fields.js"),
-        [
-            "1:0:1|true|TypeError|true|1|TypeError|true|TypeError|x+y|x,y|f|g|h|1:1:1|true|TypeError|true|1|TypeError|true|TypeError|x+y|x,y|f|g|h|1:2:1|true|TypeError|true|1|TypeError|true|TypeError|x+y|x,y|f|g|h"
         ]
     );
 }

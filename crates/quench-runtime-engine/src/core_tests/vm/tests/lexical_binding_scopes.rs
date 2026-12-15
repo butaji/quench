@@ -170,32 +170,6 @@ fn shorthand_assignment_captures_with_binding_without_reading_its_value() {
 }
 
 #[test]
-fn strict_terminal_calls_preserve_catch_and_finally_handlers() {
-    let source = r#"
-      'use strict';
-      function bad() { throw 17; }
-      function caught() { try { return bad(); } catch (error) { return error + 1; } }
-      function nested() {
-        try { return bad(); }
-        catch (error) { try { return bad(); } catch (inner) { return inner + error; } }
-      }
-      const events = [];
-      function finalized() {
-        try { return bad(); }
-        catch (error) { return error + 2; }
-        finally { events.push('finally'); }
-      }
-      function nativeError() { try { return JSON.parse(']'); } catch (error) { return error.name; } }
-      function protectedCall(fn) { try { return fn(); } catch (error) { return error + 3; } }
-      print(JSON.stringify([caught(), nested(), finalized(), nativeError(), protectedCall(bad), events]));
-    "#;
-    assert_eq!(
-        printed_lines(source, "strict-terminal-handlers.js"),
-        [r#"[18,34,19,"SyntaxError",20,["finally"]]"#]
-    );
-}
-
-#[test]
 fn environment_window_calls_start_locals_undefined_and_keep_captures() {
     // A function with captured bindings runs in an environment window on each call: its
     // captured parameter and var, and its uncaptured `fresh`, start `undefined` every time

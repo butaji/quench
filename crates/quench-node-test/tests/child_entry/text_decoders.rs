@@ -16,12 +16,7 @@ console.log(JSON.stringify(result));
     assert!(observations.iter().all(|observation| !observation.stdout.is_empty()));
 }
 
-#[test]
-fn canonical_string_decoder_preserves_native_boundaries_and_live_state_views() {
-    compare_node_stream_source(include_str!(
-        "../../node-tests/test-string-decoder-native-state.js"
-    ));
-}
+node_test! { canonical_string_decoder_preserves_native_boundaries_and_live_state_views, "test-string-decoder-native-state.js" }
 regression!(text_decoder_stream_boundaries_and_repeated_flush_match_node);
 regression!(text_decoder_descriptors_validation_and_utf8_encoding_match_node);
 regression!(text_decoder_stream_errors_recover_and_reset_bom_match_node);

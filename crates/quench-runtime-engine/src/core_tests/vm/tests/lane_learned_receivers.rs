@@ -72,24 +72,6 @@ fn hot_loops_keep_function_constructed_receivers_as_their_fields() {
     );
 }
 
-#[test]
-fn a_construction_that_ends_a_branch_builds_the_receiver_its_join_reads() {
-    // `inner = new P(..)` as the last instruction of a branch, joined with `inner = null`,
-    // then passed on (JetStream earley-boyer's `rewrite_args_nboyer`): the join reads the
-    // object the construction made, never a receiver kept as its fields.
-    let source = r#"
-      function P(car, cdr) { this.car = car; this.cdr = cdr; }
-      function ra(lst) { if (lst === null) return null; var l2 = lst.cdr; var inner;
-        if (l2 === null) inner = null; else inner = new P(l2.car, ra(l2.cdr)); return new P(lst.car, inner); }
-      function list(n) { var l = null; for (var i = n; i > 0; i--) l = new P(i, l); return l; }
-      function sum(l) { var s = 0; while (l !== null) { s += l.car; l = l.cdr; } return s; }
-      var total = 0;
-      for (var k = 0; k < 3000; k++) total += sum(ra(list(7)));
-      print(total);
-    "#;
-    assert_eq!(printed_lines(source, "branch-construct.js"), ["84000"]);
-}
-
 const LEARNED_RECEIVERS_SOURCE: &str = r#"
         const out = [];
         globalThis.keep = [];

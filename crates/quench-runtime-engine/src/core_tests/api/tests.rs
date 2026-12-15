@@ -5,14 +5,10 @@ use crate::ext_traits::*;
 
 use quench_runtime::test_host::TestHost;
 
-#[path = "api_tests/calls.rs"]
-mod calls;
 #[path = "api_tests/class_eval.rs"]
 mod class_eval;
 #[path = "api_tests/class_fields.rs"]
 mod class_fields;
-#[path = "api_tests/coercion.rs"]
-mod coercion;
 #[path = "api_tests/constructors.rs"]
 mod constructors;
 #[path = "api_tests/dates.rs"]
@@ -21,26 +17,14 @@ mod dates;
 mod descriptors;
 #[path = "api_tests/errors.rs"]
 mod errors;
-#[path = "api_tests/field_eval.rs"]
-mod field_eval;
-#[path = "api_tests/functions.rs"]
-mod functions;
 #[path = "api_tests/gc_roots.rs"]
 mod gc_roots;
 #[path = "api_tests/generators.rs"]
 mod generators;
-#[path = "api_tests/iterators.rs"]
-mod iterators;
 #[path = "api_tests/modules.rs"]
 mod modules;
-#[path = "api_tests/numbers.rs"]
-mod numbers;
-#[path = "api_tests/proxy_revocation.rs"]
-mod proxy_revocation;
 #[path = "api_tests/regexp.rs"]
 mod regexp;
-#[path = "api_tests/regexp_strings.rs"]
-mod regexp_strings;
 #[path = "api_tests/scopes.rs"]
 mod scopes;
 #[path = "api_tests/stack_limits.rs"]
@@ -94,7 +78,8 @@ fn assert_output_in_execution_modes(source: &str, expected: &[&str]) {
     }
 }
 
-/// Checks every `fixtures/output/*.js` file: its JS source must print its `// expect:` lines.
+/// Checks every `fixtures/output/*.js` file: its JS source must print its expected lines. A
+/// `// form: program` or `// form: vm` first line checks that form instead of the execution modes.
 #[test]
 fn output_fixtures_print_their_expected_lines() {
     let dir = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/output"));
@@ -105,35 +90,56 @@ fn output_fixtures_print_their_expected_lines() {
     paths.sort();
     let mut failures = Vec::new();
     for path in paths {
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
         let text = std::fs::read_to_string(&path).unwrap();
         let (source, expected) = split_output_fixture(&text);
-        let passed =
-            std::panic::catch_unwind(|| assert_output_in_execution_modes(&source, &expected))
-                .is_ok();
+        let form = text.lines().next().unwrap_or_default();
+        let passed = std::panic::catch_unwind(|| match form {
+            "// form: program" => assert_output_in_program_forms(&source, &name, &expected),
+            "// form: vm" => assert_output_in_vm(&source, &name, &expected),
+            _ => assert_output_in_execution_modes(&source, &expected),
+        })
+        .is_ok();
         if !passed {
-            failures.push(path.file_name().unwrap().to_string_lossy().into_owned());
+            failures.push(name);
         }
     }
     assert!(failures.is_empty(), "failing fixtures: {failures:?}");
 }
 
-/// Splits a fixture into its JS source (the text before the `// expect:` lines) and those lines.
+/// Runs `source` in a fresh VM under the default mode: it must print `expected`.
+fn assert_output_in_vm(source: &str, name: &str, expected: &[&str]) {
+    let output = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let program = Engine::specialize(source, name).unwrap();
+    quench_runtime::vm::Vm::new(TestHost::writing_to(output.clone()))
+        .execute(&program)
+        .unwrap();
+    assert_eq!(output.take(), expected);
+}
+
+/// Splits a fixture into its JS source (the text before the `// expect:` and `// repeat: N`
+/// lines) and the lines they expect, a repeat line standing for N copies of its value.
 fn split_output_fixture(text: &str) -> (String, Vec<&str>) {
     const PREFIX: &str = "// expect:";
+    const REPEAT: &str = "// repeat: ";
+    let is_expectation = |line: &str| line.starts_with(PREFIX) || line.starts_with(REPEAT);
     let body = text.strip_suffix('\n').unwrap_or(text);
     let lines: Vec<&str> = body.split('\n').collect();
     let start = lines
         .iter()
-        .rposition(|line| !line.starts_with(PREFIX))
+        .rposition(|&line| !is_expectation(line))
         .map_or(0, |i| i + 1);
     let source = lines[..start].join("\n");
-    let expected = lines[start..]
-        .iter()
-        .map(|&line| {
+    let mut expected = Vec::new();
+    for &line in &lines[start..] {
+        if let Some(repeat) = line.strip_prefix(REPEAT) {
+            let (count, value) = repeat.split_once(' ').unwrap();
+            expected.extend(std::iter::repeat_n(value, count.parse().unwrap()));
+        } else {
             let value = &line[PREFIX.len()..];
-            value.strip_prefix(' ').unwrap_or(value)
-        })
-        .collect();
+            expected.push(value.strip_prefix(' ').unwrap_or(value));
+        }
+    }
     (source, expected)
 }
 

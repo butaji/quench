@@ -82,35 +82,6 @@ fn regexp_argument_literals_share_an_object_only_while_no_evaluation_can_tell() 
 }
 
 #[test]
-fn lane_regexp_exec_keeps_last_index_and_coercion_order() {
-    // Exec calls made from frameless activations: a global pattern advances `lastIndex`,
-    // an object `lastIndex` is still converted exactly once per call, and a frozen global
-    // pattern still throws when exec writes `lastIndex`.
-    let source = r#"
-      function step(re, text) { return re.exec(text); }
-      function match(layer, text) { return step(layer.re, text); }
-      const global = { re: /a/g };
-      const seen = [];
-      for (let i = 0; i < 3; i++) {
-        const found = match(global, 'aab');
-        seen.push(found ? found.index : 'null', global.re.lastIndex);
-      }
-      let conversions = 0;
-      const plain = { re: /b/ };
-      plain.re.lastIndex = { valueOf() { conversions++; return 0; } };
-      for (let i = 0; i < 2; i++) seen.push(match(plain, 'ab').index);
-      seen.push(conversions);
-      const frozen = { re: Object.freeze(/a/g) };
-      try { match(frozen, 'a'); seen.push('no throw'); } catch (error) { seen.push(error.constructor.name); }
-      print(seen.join(','));
-    "#;
-    assert_eq!(
-        printed_lines(source, "lane-regexp-exec.js"),
-        ["0,1,1,2,null,0,1,1,2,TypeError"]
-    );
-}
-
-#[test]
 #[cfg(not(quench_profiled))]
 fn lane_loops_make_regexp_literals_natively_with_fresh_state() {
     // A regexp literal in a loop (`Allocation::RegExp`, `new_regexp_in_lane`) is a fresh object of

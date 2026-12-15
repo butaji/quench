@@ -92,17 +92,7 @@ fn implemented_cli_option_snapshots_tokenization_and_stream_iterator_policy_matc
     }
 }
 
-#[test]
-fn stream_iterator_webidl_uses_genuine_original_abort_signal_brands() {
-    compare_node_source_with_args(
-        include_str!("../../node-tests/test-stream-iter-abort-brand.js"),
-        &[
-            "--no-warnings",
-            "--expose-internals",
-            "--experimental-stream-iter",
-        ],
-    );
-}
+node_test! { stream_iterator_webidl_uses_genuine_original_abort_signal_brands, "test-stream-iter-abort-brand.js", &["--no-warnings", "--expose-internals", "--experimental-stream-iter"] }
 
 #[test]
 fn native_tcp_constructor_bind_and_inherited_stream_prototypes_match_node() {

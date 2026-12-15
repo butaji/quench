@@ -108,21 +108,9 @@ assert.strictEqual(events.on,descriptor.value);Object.freeze(events);assert.stri
     );
 }
 
-#[test]
-fn internal_abort_operation_uses_original_provider_state_reason_and_dependent_delivery() {
-    compare_node_source_with_args(
-        include_str!("../../node-tests/test-internal-abort-provider.js"),
-        &["--no-warnings", "--expose-internals"],
-    );
-}
+node_test! { internal_abort_operation_uses_original_provider_state_reason_and_dependent_delivery, "test-internal-abort-provider.js", &["--no-warnings", "--expose-internals"] }
 
-#[test]
-fn abort_listener_errors_are_reported_on_ticks_without_replacing_source_errors() {
-    compare_node_source_with_args(
-        include_str!("../../node-tests/test-abort-listener-errors.js"),
-        &["--no-warnings", "--experimental-stream-iter"],
-    );
-}
+node_test! { abort_listener_errors_are_reported_on_ticks_without_replacing_source_errors, "test-abort-listener-errors.js", &["--no-warnings", "--experimental-stream-iter"] }
 
 #[test]
 fn abort_timeouts_use_original_sdk_weak_owners_and_listener_persistence() {
