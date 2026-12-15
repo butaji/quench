@@ -16,7 +16,7 @@ use quench_bjit::numeric::{Place, library};
 use quench_runtime::staged::Form;
 
 /// The heap catalog's macro (`quench-bjit/stencils/row_catalog.rs`, exported by the lib) and its heap row names
-/// (`row_names.rs`, the lib's copy); `heap_code_of!` reads each row's catalog line.
+/// (`row_names.rs`, the lib's copy); `heap_code_of!` reads each row's line of `heap_row_list.rs`, through the catalog.
 use quench_bjit::catalog;
 use quench_bjit::numeric::row_names;
 
@@ -295,7 +295,7 @@ pub struct HeapRow {
 }
 
 impl Heap {
-    /// The row's code in `quench_bjit::numeric::library`: the catalog line of the row names its variant (`row_catalog.rs`).
+    /// The row's code in `quench_bjit::numeric::library`: the line of `heap_row_list.rs` that names its variant.
     pub fn code(self) -> u8 {
         match self {
             Heap::Staged(code) => code,
