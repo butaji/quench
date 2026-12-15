@@ -7,7 +7,7 @@
 /// `Returned`: the activation completes, its result word holds the value and `JsStepDispatch::returned_pc`
 /// names the completing record. `Threw`: the exception is in `Vm::lane_raised` and `returned_pc` names the
 /// record that raised it (`LaneExit::Threw`), which native callers unwind through.
-pub use quench_bjit::call_record::{LANE_BODY_RETURNED, LANE_BODY_THREW};
+pub use quench_bjit::call_record::{LANE_BODY_RETIRED, LANE_BODY_RETURNED, LANE_BODY_THREW};
 
 /// What a lane body's native call (`dispatch_fast::body_call_helper`) did: completed, with its
 /// result in the call's register; missed before any effect, so the body leaves at the call;

@@ -153,6 +153,13 @@ pub enum LaneExit {
     Threw {
         pc: usize,
     },
+    /// A callee returned `value` to a caller whose body was retired during the call, the call at
+    /// record `pc` (`LANE_BODY_RETIRED`): the lane resumes the caller at the record after it, with
+    /// `value` as the call's result.
+    Retired {
+        pc: usize,
+        value: Value,
+    },
     /// The entry's proof of its inputs failed before any instruction ran: the activation
     /// resumes at its first record, and a plan again proves no input contract.
     Entry,

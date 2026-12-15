@@ -277,6 +277,19 @@ impl LaneStack {
         self.resolved.read_memos.clear();
     }
 
+    /// Tags the body-table entries that name the body `body` retired (`RETIRED_BODY_BIT`), so that a direct
+    /// call returning into one of its activations reports `LANE_BODY_RETIRED` (`DirectFrame::ended`). The
+    /// entries are the frames' bodies by total frame index, up to `body_top`.
+    pub fn retire_named_bodies(&mut self, body: usize) {
+        let tag = quench_bjit::call_record::RETIRED_BODY_BIT as usize;
+        for index in 0..self.body_top.get() {
+            let entry = self.body_table[index];
+            if entry != 0 && entry & !tag == body {
+                self.body_table[index] = entry | tag;
+            }
+        }
+    }
+
     /// Drops the callees a collection swept from the sites' records before any allocation
     /// reuses their records: a body inlining one would take another function for it.
     #[inline]

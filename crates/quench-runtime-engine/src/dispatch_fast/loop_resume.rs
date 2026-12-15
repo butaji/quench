@@ -123,6 +123,7 @@ fn continuation_left(
         LoopContinuation::Completed(next, value) => LaneBodyLeft::Completed(at(next), value),
         LoopContinuation::Recovered(left) => left,
         LoopContinuation::Threw(next) => LaneBodyLeft::Raised(at(next)),
+        LoopContinuation::Retired { pc: call, value } => retired_left_in_lane(cx, r, call as usize, value),
         LoopContinuation::Callee => {
             let mut carried = Carried::script(cx);
             // SAFETY: `body_call_helper` set both before the region left.

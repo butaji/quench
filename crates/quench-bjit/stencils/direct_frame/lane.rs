@@ -5,6 +5,7 @@
 use super::*;
 use crate::layout::JS_STEP_ACTIVATION_LIMIT;
 use crate::staged::call::NativeStack;
+use crate::layout::call_record::RETIRED_BODY_BIT;
 use crate::staged::call_outcome::{CallOutcome, Word};
 
 /// Admits the call's window in the lane's room: `admit_native` over the values past the stack's top,
@@ -172,13 +173,31 @@ impl<'p, const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: b
         );
     }
 
+    /// Whether the caller of the pushed callee was retired during the call: the retired tag bit of the entry
+    /// its frame's body-table slot holds, which the callee's push left below it (`index - 1`). Zero where the
+    /// slot names no body, so a plain caller never reads as retired.
+    #[inline(always)]
+    fn caller_retired(a: &Admitted) -> bool {
+        let caller = (a.frames.saturating_sub(1) as usize) * core::mem::size_of::<usize>();
+        let bodies = word_at(a.payload, JS_STEP_BODY_TABLE) as usize;
+        word_at(bodies, caller) & RETIRED_BODY_BIT != 0
+    }
+
     /// How the call ended, after the staged call (`returned`: whether it completed; its word is the call's
-    /// value, stored by the settle). Not entered pops; an exception pops, is counted in the callee's cell and
-    /// raises in the caller; any other status keeps the frames (the lane links them).
+    /// value, stored by the settle). A completed call whose caller was retired during it is `Retired`, else
+    /// `Next`. Not entered pops; an exception pops, is counted in the callee's cell and raises in the caller;
+    /// any other status keeps the frames (the lane links them).
     #[inline(always)]
     pub(crate) fn ended(&self, returned: bool) -> CallOutcome<Word> {
         if returned {
-            return CallOutcome::Next(self.returned.map_or(0, |body| body.value));
+            let value = self.returned.map_or(0, |body| body.value);
+            let retired = self.admitted.as_ref().is_some_and(Self::caller_retired);
+            // The row names the call's record itself (`step_leave_of`), so the pc here is not read.
+            return if retired {
+                CallOutcome::Retired { pc: 0, value }
+            } else {
+                CallOutcome::Next(value)
+            };
         }
         let (Some(a), Some(body)) = (self.admitted, self.returned) else {
             return CallOutcome::NotEntered;

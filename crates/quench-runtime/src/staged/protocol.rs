@@ -383,8 +383,8 @@ pub fn push_body_header<S: Stage>(stage: &mut S, window: S::Word, header: BodyHe
     );
 }
 
-/// Records `pc`, the record a raised exception unwinds from, in the dispatch payload
-/// (`JS_STEP_RETURNED_PC`) for the lane to read.
+/// Records `pc`, the record a raised exception unwinds from or a retired caller resumes after its call, in the
+/// dispatch payload (`JS_STEP_RETURNED_PC`) for the lane to read: the two statuses never leave together.
 #[cfg(stencil_build)]
 #[inline(always)]
 fn record_raised_pc<S: Stage>(stage: &mut S, payload: S::Word, pc: S::Word) {
@@ -397,7 +397,7 @@ fn record_raised_pc<S: Stage>(stage: &mut S, payload: S::Word, pc: S::Word) {
 }
 
 /// The (status, word) a call row leaves the lane with by `leave` at the call `pc`
-/// (`crate::layout::call_record::Leave`): a raise records `pc` first.
+/// (`crate::layout::call_record::Leave`): a raise or a retirement records `pc` first.
 #[cfg(stencil_build)]
 #[inline(always)]
 pub(crate) fn step_leave_of<S: Stage>(
@@ -406,7 +406,10 @@ pub(crate) fn step_leave_of<S: Stage>(
     payload: S::Word,
     pc: S::Word,
 ) -> (u32, u64) {
-    if leave == crate::layout::call_record::Leave::Raised {
+    if matches!(
+        leave,
+        crate::layout::call_record::Leave::Raised | crate::layout::call_record::Leave::Retired
+    ) {
         record_raised_pc(stage, payload, pc);
     }
     leave.status()

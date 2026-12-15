@@ -127,6 +127,9 @@ fn continuation_attempt(
             inlined_attempt(cx, r, region, entry, header, site, frame, pc)
         }
         LoopContinuation::Recovered(resumed) => loop_body::loop_attempt(cx, record, resumed),
+        LoopContinuation::Retired { pc, value } => {
+            loop_body::loop_attempt(cx, record, retired_left_in_lane(cx, r, pc as usize, value))
+        }
         LoopContinuation::Safepoint => {
             LoopAttempt::Leave(safepoint_at(record, header, Slot::unset()))
         }
@@ -373,6 +376,7 @@ pub(super) fn count_continuation(cx: *mut LaneContext, continuation: &LoopContin
         | LoopContinuation::Recovered(_)
         | LoopContinuation::Safepoint
         | LoopContinuation::Callee
+        | LoopContinuation::Retired { .. }
         | LoopContinuation::Threw(_) => (Region::Left, Some(Event::OsrLeft)),
         LoopContinuation::Resume(_) | LoopContinuation::Completed(..) => {
             (Region::Entered, Some(Event::OsrEntered))

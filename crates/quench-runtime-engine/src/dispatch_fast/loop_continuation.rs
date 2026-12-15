@@ -45,6 +45,9 @@ pub(crate) enum LoopContinuation {
     Compiling,
     /// The region completed its activation with this value at this record.
     Completed(u32, Value),
+    /// The call at record `pc` returned `value` to an activation whose body was retired during it (`LaneExit::Retired`):
+    /// the activation resumes after the call with the value as the call's result (`retired_left_in_lane`).
+    Retired { pc: u32, value: Value },
     /// The region raised the exception in `Vm::lane_raised` at this record: unwind from it.
     Threw(u32),
     /// A call activated the callee's lane body: leave the run in that activation.

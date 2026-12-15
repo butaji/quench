@@ -211,6 +211,7 @@ fn loop_exit_in_lane(
         LaneExit::Callee => LoopContinuation::Callee,
         LaneExit::Returned { pc, value } => LoopContinuation::Completed(pc as u32, value),
         LaneExit::Threw { pc } => LoopContinuation::Threw(pc as u32),
+        LaneExit::Retired { pc, value } => LoopContinuation::Retired { pc: pc as u32, value },
         LaneExit::Entry | LaneExit::Stub | LaneExit::Terminated => {
             unreachable!("handled before the run paid")
         }

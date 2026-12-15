@@ -15,14 +15,14 @@ mod lane_protocol;
 #[allow(unused_imports)]
 pub use call_outcome::{
     CallOutcome, GENERAL_DISPATCH_BLOCKS, GENERAL_RETURN_STATUS_BASE, LANE_BODY_NOT_ENTERED,
-    LANE_BODY_RETURNED, LANE_BODY_THREW, LaneStatus, NATIVE_JS_STOPPED, RETURN_PC_MASK,
-    TERMINATED_STATUS, Word, return_status, return_status_pc,
+    LANE_BODY_RETIRED, LANE_BODY_RETURNED, LANE_BODY_THREW, LaneStatus, NATIVE_JS_STOPPED,
+    RETURN_PC_MASK, TERMINATED_STATUS, Word, return_status, return_status_pc,
 };
 #[allow(unused_imports)]
 pub use lane_protocol::{
     CALLEE_EXIT, LANE_CALL_BRANCHED, LANE_CALL_COMPLETED, LANE_CALL_HOLDS, LANE_CALL_LEFT,
-    LANE_CALL_MISSED, LANE_CALL_RAISED, LANE_CALL_TERMINATED, LaneCall, Leave, Outcome,
-    helper_outcome,
+    LANE_CALL_MISSED, LANE_CALL_RAISED, LANE_CALL_RETIRED, LANE_CALL_TERMINATED, LaneCall, Leave,
+    Outcome, RETIRED_BODY_BIT, helper_outcome,
 };
 
 /// The most arguments a direct-call row passes (`call_direct_a0` .. `call_direct_a6`); a call

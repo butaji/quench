@@ -56,9 +56,13 @@ impl LaneExit {
             }
             Self::Callee => ExitKind::Callee.word(0),
             Self::Entry => ExitKind::Entry.word(0),
-            Self::Returned { .. } | Self::Threw { .. } | Self::Terminated | Self::Stub => {
+            Self::Returned { .. }
+            | Self::Threw { .. }
+            | Self::Retired { .. }
+            | Self::Terminated
+            | Self::Stub => {
                 unreachable!(
-                    "a completion, an exception or an unentered call is a status, not a leave word"
+                    "a completion, a retirement, an exception or an unentered call is a status, not a leave word"
                 )
             }
         }
@@ -95,6 +99,10 @@ impl LaneExit {
                 value: Value::from_bits(value),
             },
             CallOutcome::Threw { pc } => Self::Threw { pc: pc as usize },
+            CallOutcome::Retired { pc, value } => Self::Retired {
+                pc: pc as usize,
+                value: Value::from_bits(value),
+            },
             CallOutcome::Exit(word) => Self::decode(word),
             CallOutcome::NotEntered => Self::Stub,
             // Dispatch reaches an invalid PC only before any instruction ran.
@@ -120,7 +128,9 @@ impl LaneExit {
     pub fn inside(self, range: std::ops::RangeInclusive<u32>) -> bool {
         match self {
             Self::At(pc) => range.contains(&(pc as u32)),
-            Self::Returned { .. } | Self::Threw { .. } | Self::Terminated => false,
+            Self::Returned { .. } | Self::Threw { .. } | Self::Retired { .. } | Self::Terminated => {
+                false
+            }
             _ => true,
         }
     }
@@ -157,7 +167,10 @@ impl RegionRun {
     /// in an inlined or entered callee, or a call that made its callee's activation.
     pub fn left(&self, region: &LoopRegion) -> bool {
         self.nested
-            || matches!(self.exit, LaneExit::Inlined { .. } | LaneExit::Callee)
+            || matches!(
+                self.exit,
+                LaneExit::Inlined { .. } | LaneExit::Callee | LaneExit::Retired { .. }
+            )
             || region.holds_exit(self.exit)
     }
 }
