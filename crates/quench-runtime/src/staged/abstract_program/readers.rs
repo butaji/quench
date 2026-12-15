@@ -166,6 +166,12 @@ impl Abstract {
 }
 
 impl Readers {
+    /// The body whose rows are being solved, including argument versions.
+    pub(in crate::staged) fn summary(&self) -> Option<u32> {
+        self.current.map(|index| index as u32)
+    }
+
+
     /// A binding has one identity independent of its current contents.
     #[cold]
     pub(super) fn observed(&self, location: Location, live: &BitSet) -> bool {
