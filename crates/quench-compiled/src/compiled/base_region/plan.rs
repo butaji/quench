@@ -15,6 +15,11 @@ use holes::*;
 mod chains;
 pub use chains::{chain_reads, method_read};
 
+/// The destination and receiver offsets share a hole in field and prototype rows.
+fn site_object_hole(destination: u64, receiver: u64) -> u64 {
+    destination | receiver << numeric::site_bits::SITE_OBJECT_AT
+}
+
 /// The place and hole of an operand: an int32 constant is an immediate.
 pub fn operand(homes: &Homes, source: Option<Source>) -> (Place, u64) {
     match source {
@@ -223,7 +228,7 @@ fn holder_heap_run(
         decoded,
         base_rows::stencil(row)?,
         pc,
-        dst_hole | a_hole << numeric::site_bits::SITE_OBJECT_AT,
+        site_object_hole(dst_hole, a_hole),
     )
 }
 

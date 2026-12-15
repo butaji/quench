@@ -356,7 +356,7 @@ fn guard_object_rows(layout: &Layout, key: &ArgFacts) -> Result<Vec<EntryRow>, R
         }
         rows.push(object_row(
             Heap::Declared,
-            [u64::from(register.raw()) * SLOT, u64::from(*languages), 0],
+            [frame_slot(*register), u64::from(*languages), 0],
         )?);
     }
     // The entry is where the body's shapes are first checked: no guard before it assumes one, so its tokens are minted here.
@@ -374,7 +374,7 @@ fn guard_object_rows(layout: &Layout, key: &ArgFacts) -> Result<Vec<EntryRow>, R
         let (heap, compared) = shape_check(proto.shape, proto.layout);
         rows.push(shape_row(
             heap,
-            [u64::from(proto.register.raw()) * SLOT, compared, 0],
+            [frame_slot(proto.register), compared, 0],
             entry.check::<Shape>(),
         )?);
     }
@@ -401,7 +401,7 @@ fn guaranteed(key: &ArgFacts, param: Option<usize>, wanted: ExactShape) -> bool 
 fn prototype_rows(layout: &Layout, key: &ArgFacts) -> Result<Vec<EntryRow>, Refusal> {
     let mut rows = Vec::new();
     for proto in &layout.prototypes {
-        let offset = u64::from(proto.register.raw()) * SLOT;
+        let offset = frame_slot(proto.register);
         let param = Some(proto.param);
         let linked = ExactShape {
             shape: proto.shape,
@@ -445,7 +445,7 @@ fn loop_shape_rows(layout: &Layout) -> Result<Vec<EntryRow>, Refusal> {
         let (heap, compared) = shape_check(proto.shape, proto.layout);
         rows.push(shape_row(
             heap,
-            [u64::from(proto.register.raw()) * SLOT, compared, 0],
+            [frame_slot(proto.register), compared, 0],
             entry.check::<Shape>(),
         )?);
     }

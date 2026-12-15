@@ -26,7 +26,7 @@ pub(super) fn site_holes(
 ) -> Option<[u64; HOLES]> {
     let upper = quench_runtime::value::narrow_upper_words() as u64;
     let folded = decoded.folded.map_or(0, Folded::word);
-    let object = dst_hole | a_hole << numeric::site_bits::SITE_OBJECT_AT;
+    let object = site_object_hole(dst_hole, a_hole);
     Some(padded_holes(match heap {
         Heap::SiteStore => [base, a_hole, decoded.hole, decoded.admitted_tags(), 0],
         Heap::ThisStore => [0, a_hole, decoded.hole, decoded.admitted_tags(), 0],

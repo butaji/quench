@@ -43,7 +43,7 @@ impl Homes {
     }
 
     pub fn offset(&self, web: Register) -> u64 {
-        u64::from(self.original(web).raw()) * SLOT
+        frame_slot(self.original(web))
     }
 
     pub fn place(&self, register: Register) -> Place {

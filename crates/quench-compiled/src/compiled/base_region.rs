@@ -170,6 +170,8 @@ impl Known<'_> {
     }
 }
 
+use call_plan::parts::slot as frame_slot;
+
 /// Bytes of a register slot in the activation's register file: the shared word (`call_record::REGISTER_BYTES`,
 /// which the call rows read the same slots by; a test pins it to `size_of::<Value>()`).
 #[quench_macros::test_visible]
