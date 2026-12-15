@@ -57,6 +57,28 @@ fn write_object_cell(
     extras: &impl ExtrasRead,
 ) -> SnapshotResult<()> {
     match cell {
+        Cell::WeakMap { .. } | Cell::WeakSet { .. } | Cell::WeakRef { .. } => {
+            write_weak_cell(cell, writer, extras)
+        }
+        Cell::Date {
+            milliseconds,
+            object,
+        } => {
+            writer.u8(tag::DATE);
+            writer.f64(*milliseconds);
+            write_object(writer, extras, object)
+        }
+        _ => write_linked_cell(cell, writer, extras),
+    }
+}
+
+/// Writes the weak collections and the weak reference.
+fn write_weak_cell(
+    cell: &Cell,
+    writer: &mut Writer,
+    extras: &impl ExtrasRead,
+) -> SnapshotResult<()> {
+    match cell {
         Cell::WeakMap { object, entries } => {
             writer.u8(tag::WEAK_MAP);
             write_object(writer, extras, object)?;
@@ -79,6 +101,17 @@ fn write_object_cell(
             writer.option_value(target.map(|handle| handle.value));
             Ok(())
         }
+        _ => write_value_cell(cell, writer),
+    }
+}
+
+/// Writes the shadow realm and proxy cells, which hold references to other values.
+fn write_linked_cell(
+    cell: &Cell,
+    writer: &mut Writer,
+    extras: &impl ExtrasRead,
+) -> SnapshotResult<()> {
+    match cell {
         Cell::ShadowRealm {
             object,
             caller_global,
@@ -102,14 +135,6 @@ fn write_object_cell(
             writer.value(*target);
             writer.value(*handler);
             Ok(())
-        }
-        Cell::Date {
-            milliseconds,
-            object,
-        } => {
-            writer.u8(tag::DATE);
-            writer.f64(*milliseconds);
-            write_object(writer, extras, object)
         }
         _ => write_value_cell(cell, writer),
     }
@@ -144,6 +169,13 @@ fn write_value_cell(cell: &Cell, writer: &mut Writer) -> SnapshotResult<()> {
             writer.str(message);
             Ok(())
         }
+        _ => write_state_cell(cell, writer),
+    }
+}
+
+/// Writes the promise-state and accessor-pair cells.
+fn write_state_cell(cell: &Cell, writer: &mut Writer) -> SnapshotResult<()> {
+    match cell {
         Cell::PromiseResolvingState {
             promise,
             already_resolved,

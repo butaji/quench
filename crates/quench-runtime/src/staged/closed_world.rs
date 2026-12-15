@@ -85,6 +85,8 @@ pub fn solve_with<R: Reduction>(stage: Stage, set: &ProgramSet<'_>, roots: &[u32
 }
 
 /// The solve of `roots`' files: a single file is entered at its body with every slot unknown, several each at its root.
+/// Runs once per closed program, at setup.
+#[cfg_attr(not(stencil_build), cold, inline(never))]
 fn solve_roots<R: Reduction>(stage: &mut Abstract, set: &ProgramSet<'_>, roots: &[u32]) -> Vec<Option<Solved>> {
     if let &[entry] = roots {
         let registers = usize::from(set.record(entry).registers);

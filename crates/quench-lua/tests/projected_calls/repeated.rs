@@ -2,6 +2,7 @@
 //! next iteration takes the same control path.
 use super::{Effect, project};
 use quench_runtime::Value;
+use quench_runtime::dense_map::FlatSet;
 
 fn result(update: &str, dt: &str, count: &str, expected: &str) -> Option<Value> {
     let source = format!(
@@ -89,15 +90,15 @@ fn closed_motion_provisions_every_dispatch_version_and_preserves_calls() {
     let set = ProgramSet::new(vec![&program]).unwrap();
     let stage = closed_world::Stage::bare_host(&super::LuaHost::new("motion.lua", Vec::new()), "_G");
     let world = closed_world::solve(stage, &set, &[0]).unwrap();
-    let mut versions = std::collections::HashSet::new();
-    let mut held_fields = std::collections::HashSet::new();
+    let mut versions = FlatSet::new();
+    let mut held_fields = FlatSet::new();
     let mut transfers = 0;
     for index in 0..world.summary_count() as u32 {
         transfers += check_motion_function(&world, &set, index, &mut versions, &mut held_fields);
     }
     assert!(transfers > 0);
     assert!(versions.len() >= 2);
-    assert!(versions.is_subset(&held_fields));
+    assert!(versions.iter().all(|version| held_fields.contains(version)));
 }
 
 /// Checks each row of the proven function `index` of the closed motion world: its direct targets are
@@ -107,8 +108,8 @@ fn check_motion_function(
     world: &quench_runtime::staged::closed_world::ClosedWorld,
     set: &quench_runtime::staged::program_set::ProgramSet<'_>,
     index: u32,
-    versions: &mut std::collections::HashSet<u32>,
-    held_fields: &mut std::collections::HashSet<u32>,
+    versions: &mut FlatSet<u32>,
+    held_fields: &mut FlatSet<u32>,
 ) -> u32 {
     let Some(source) = world.proven(|p| p.source_of(index)) else { return 0 };
     let mut transfers = 0;

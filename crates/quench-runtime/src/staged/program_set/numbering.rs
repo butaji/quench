@@ -1,5 +1,8 @@
 //! The numbering of a program set: the global ids its files share. Texts and atoms unify by
 //! content across files, and each file's method sites take the global atoms of its own.
+//!
+//! These functions run once, when a program set is built (a set's setup, not an operation of a
+//! running program), so each is `#[cold]`: its allocations and lookups are the cost of numbering.
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -9,6 +12,7 @@ use crate::bytecode::{Atom, Constant as Pool, MethodSite, ReceiverPath};
 
 /// The start of each of a run of blocks with the given lengths, in order: block `i` begins at the sum of
 /// the lengths before it.
+#[cold]
 pub(super) fn prefix_starts(lengths: impl Iterator<Item = usize>) -> Vec<u32> {
     let mut total = 0u32;
     lengths
@@ -45,6 +49,7 @@ impl Texts {
 /// The global text table of `files`, and each file's pool index to text id map. Every pool index takes
 /// its own id, so file 0's ids are its pool indices (and a single program's). A later file's string takes
 /// the id of an earlier file's string with the same content.
+#[cold]
 pub(super) fn unify_texts(files: &[&ResidualProgram]) -> (Vec<Option<Rc<str>>>, Vec<Vec<Option<TextId>>>) {
     let mut table = Texts::default();
     let mut maps = Vec::with_capacity(files.len());
@@ -80,6 +85,7 @@ fn global_site(site: &MethodSite, atoms: &[Atom]) -> MethodSite {
 
 /// The global atom names of `files`, and each file's atoms among them. The first file keeps its
 /// atom ids as they are; a later file's atom that names an earlier atom takes that atom's id.
+#[cold]
 pub(super) fn unify_atoms(files: &[&ResidualProgram]) -> (Vec<Rc<str>>, Vec<Vec<Atom>>) {
     let mut names: Vec<Rc<str>> = Vec::new();
     let mut by_name: HashMap<Rc<str>, Atom> = HashMap::new();
@@ -102,6 +108,7 @@ pub(super) fn unify_atoms(files: &[&ResidualProgram]) -> (Vec<Rc<str>>, Vec<Vec<
     (names, maps)
 }
 /// The method sites of each file, with the atoms they name taken as the set numbers them.
+#[cold]
 pub(super) fn global_method_sites(sites: &[&[MethodSite]], atoms: &[Vec<Atom>]) -> Vec<Vec<MethodSite>> {
     sites
         .iter()

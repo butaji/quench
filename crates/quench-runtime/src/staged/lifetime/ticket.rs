@@ -43,6 +43,8 @@ pub struct ProofTable<P> {
 }
 
 impl<P> Default for ProofTable<P> {
+    /// The empty table a plan starts from: setup, not a per-query cost.
+    #[cfg_attr(not(stencil_build), cold, inline(never))]
     fn default() -> Self {
         Self { entries: Vec::new() }
     }

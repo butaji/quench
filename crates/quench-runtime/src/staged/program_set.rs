@@ -119,6 +119,8 @@ pub struct ProgramSet<'a> {
     /// The global text table, by global text id: the text a string id names, or `None` for an id that
     /// names no text (a `StringUnits` or a non-string constant's slot).
     texts: Vec<Option<Rc<str>>>,
+    /// The indices of `texts` that name a string, ordered by their text (`text_order`), which `find_text` searches.
+    text_order: Vec<u32>,
     /// Per file, each pool index's global text id, where the constant is a string.
     text_ids: Vec<Vec<Option<TextId>>>,
     /// The global constant id of each file's pool index 0.
@@ -132,6 +134,7 @@ impl<'a> ProgramSet<'a> {
     /// the entry file's. Each file's constants are its own pool's (`Constant::from_pool`), with their
     /// strings given the set's text ids.
     #[cfg(not(stencil_build))]
+    #[cold]
     pub fn new(files: Vec<&'a ResidualProgram>) -> Result<Self, SetError> {
         let rule = files.first().map(|program| program.key_rule);
         if let Some(file) = files.iter().position(|program| Some(program.key_rule) != rule) {
@@ -151,6 +154,7 @@ impl<'a> ProgramSet<'a> {
     /// the caller's tables unchanged: its string ids are its pool indices, as `unify_texts` numbers them,
     /// and the context types its other constants.
     #[cfg(not(stencil_build))]
+    #[cold]
     pub fn single(program: &'a ResidualProgram, context: DecodeContext<'a>) -> Self {
         let (texts, text_ids) = unify_texts(&[program]);
         let constants = pool(program, text_ids[0].clone(), move |index| context.constant(index));
@@ -170,6 +174,7 @@ impl<'a> ProgramSet<'a> {
         let (names, atoms) = unify_atoms(&files);
         let constant_bases = prefix_starts(files.iter().map(|program| program.constants.len()));
         let method_sites = global_method_sites(&sites, &atoms);
+        let text_order = text_order(&texts);
         Self {
             files,
             bases,
@@ -179,6 +184,7 @@ impl<'a> ProgramSet<'a> {
             method_sites,
             constants,
             texts,
+            text_order,
             text_ids,
             constant_bases,
             links: ModuleLinks::default(),
@@ -258,7 +264,9 @@ impl<'a> ProgramSet<'a> {
     }
 
     /// The instructions of global function `global`, with each atom immediate numbered as the set
-    /// numbers its file's atoms, so a decode of them names global atoms.
+    /// numbers its file's atoms, so a decode of them names global atoms. Materialized once per projected
+    /// function, never per operation.
+    #[cold]
     pub fn instructions(&self, global: u32) -> Vec<WideInstruction> {
         let file = self.file(global);
         let (program, local) = self.function(global);
@@ -313,10 +321,14 @@ impl<'a> ProgramSet<'a> {
         self.texts.get(text.index() as usize)?.as_deref()
     }
 
-    /// The first text id whose text is `text`, where the set holds one.
+    /// The first text id whose text is `text`, where the set holds one: a binary search of `text_order`.
     pub fn find_text(&self, text: &str) -> Option<TextId> {
-        let index = self.texts.iter().position(|entry| entry.as_deref() == Some(text))?;
-        Some(TextId::new(index as u32))
+        let probe = Some(text);
+        let at = self
+            .text_order
+            .partition_point(|&index| self.texts[index as usize].as_deref() < probe);
+        let index = *self.text_order.get(at)?;
+        (self.texts[index as usize].as_deref() == probe).then(|| TextId::new(index))
     }
 
     /// The text id of the empty string, which every set holds (`unify_texts` appends it): the message an Error record
@@ -344,7 +356,19 @@ impl<'a> ProgramSet<'a> {
     }
 }
 
+/// The indices of `texts` that name a string, sorted by text. The sort is stable, so equal texts keep
+/// their index order and the first of them is the one `find_text` returns.
+#[cold]
+fn text_order(texts: &[Option<Rc<str>>]) -> Vec<u32> {
+    let mut order: Vec<u32> = (0..texts.len() as u32)
+        .filter(|&index| texts[index as usize].is_some())
+        .collect();
+    order.sort_by(|&a, &b| texts[a as usize].cmp(&texts[b as usize]));
+    order
+}
+
 /// The global id of each file's function 0 and of its object site 0, in file order.
+#[cold]
 fn file_bases(files: &[&ResidualProgram]) -> (Vec<u32>, Vec<u32>) {
     let mut bases = Vec::with_capacity(files.len());
     let mut object_bases = Vec::with_capacity(files.len());
@@ -361,6 +385,7 @@ fn file_bases(files: &[&ResidualProgram]) -> (Vec<u32>, Vec<u32>) {
 /// The constants of `program`: a string pool index takes its global text id (`ids`: each pool index's,
 /// as `unify_texts` numbers them), and every other index is typed by `typed`.
 #[cfg(not(stencil_build))]
+#[cold]
 fn pool<'a>(
     program: &'a ResidualProgram,
     ids: Vec<Option<TextId>>,

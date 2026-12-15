@@ -25,11 +25,12 @@ fn may_be_bigint(ty: Type) -> bool {
         || !lacks(ty, ValueType::Function)
 }
 
-/// What a numeric operator answers on operands of `types`, one rule for every operator. A BigInt is
-/// the answer only where every operand may be one: a BigInt beside a Number raises, so any other
-/// operand mix answers a Number (NaN included, which is no int32 claim).
-fn numeric_of(types: &[Type]) -> Type {
-    if types.iter().all(|&ty| may_be_bigint(ty)) {
+/// What a numeric operator answers, one rule for every operator, given whether every one of its
+/// operands may be a BigInt. A BigInt is the answer only where every operand may be one: a BigInt
+/// beside a Number raises, so any other operand mix answers a Number (NaN included, which is no
+/// int32 claim).
+fn numeric_when(every_operand_may_be_bigint: bool) -> Type {
+    if every_operand_may_be_bigint {
         numeric()
     } else {
         Type::NUMBER
@@ -61,10 +62,10 @@ pub(crate) fn binary_result_type(operator: u32, operands: [Type; 2]) -> Type {
         op::Addition if left.is_subtype(string) || right.is_subtype(string) => string,
         // A string may be one operand: the answer is a string, or the numeric answer of the operands.
         op::Addition if !lacks(left, ValueType::String) || !lacks(right, ValueType::String) => {
-            numeric_of(&[left, right]).join(string)
+            numeric_when(may_be_bigint(left) && may_be_bigint(right)).join(string)
         }
         op::ShiftRightZeroFill => Type::NUMBER,
-        _ => numeric_of(&[left, right]),
+        _ => numeric_when(may_be_bigint(left) && may_be_bigint(right)),
     }
 }
 
@@ -73,7 +74,7 @@ pub(crate) fn binary_result_type(operator: u32, operands: [Type; 2]) -> Type {
 /// Number, or a BigInt where the operand may be one.
 pub(crate) fn unary_result_type(operator: u32, operand: Type) -> Type {
     match operator {
-        unary::UnaryNegation | unary::BitwiseNot => numeric_of(&[operand]),
+        unary::UnaryNegation | unary::BitwiseNot => numeric_when(may_be_bigint(operand)),
         unary::UnaryPlus => Type::NUMBER,
         unary::LogicalNot | unary::Delete => Type::language(ValueType::Boolean),
         unary::Typeof => Type::language(ValueType::String),
@@ -84,5 +85,5 @@ pub(crate) fn unary_result_type(operator: u32, operand: Type) -> Type {
 /// What an increment or decrement of a value of `operand` answers: a Number, or a BigInt where the
 /// operand may be one.
 pub(crate) fn update_result_type(operand: Type) -> Type {
-    numeric_of(&[operand])
+    numeric_when(may_be_bigint(operand))
 }
