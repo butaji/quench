@@ -51,38 +51,37 @@ impl Vm {
         env: Value,
         unit: admission::CompiledUnit,
     ) -> Option<CompiledProgram> {
-        self.compile_program_with_diagnostics(program, env, jit_diagnostics_enabled(), unit)
+        self.compile_program_with_diagnostics(
+            program,
+            env,
+            Diagnostics::from(jit_diagnostics_enabled()),
+            unit,
+        )
     }
 
     fn compile_program_with_diagnostics(
         &self,
         program: ProgramId,
         env: Value,
-        diagnostics_enabled: bool,
+        diagnostics: Diagnostics,
         unit: admission::CompiledUnit,
     ) -> Option<CompiledProgram> {
         let root = jit_root_override().ok()?;
-        self.compile_program_with_diagnostics_and_root(
-            program,
-            env,
-            diagnostics_enabled,
-            root,
-            unit,
-        )
+        self.compile_program_with_diagnostics_and_root(program, env, diagnostics, root, unit)
     }
 
     fn compile_program_with_diagnostics_and_root(
         &self,
         program: ProgramId,
         env: Value,
-        diagnostics_enabled: bool,
+        diagnostics: Diagnostics,
         root: Option<usize>,
         unit: admission::CompiledUnit,
     ) -> Option<CompiledProgram> {
         self.compile_program_with_diagnostics_and_root_mode(
             program,
             env,
-            diagnostics_enabled,
+            diagnostics,
             root,
             false,
             unit,
@@ -97,7 +96,7 @@ impl Vm {
         &self,
         program: ProgramId,
         env: Value,
-        diagnostics_enabled: bool,
+        diagnostics: Diagnostics,
         root: Option<usize>,
         root_only: bool,
         unit: admission::CompiledUnit,
@@ -107,7 +106,7 @@ impl Vm {
             self,
             program,
             env,
-            diagnostics_enabled,
+            diagnostics,
             root,
             root_only,
             unit,
@@ -123,7 +122,9 @@ impl Vm {
         let Some(compiled) = jit_root_override()
             .ok()
             .and_then(|root| self.wasm_module_unit(program, root, false))
-            .and_then(|unit| self.compile_program_with_diagnostics(program, env, true, unit))
+            .and_then(|unit| {
+                self.compile_program_with_diagnostics(program, env, Diagnostics::On, unit)
+            })
             .map(Rc::new)
         else {
             return false;
@@ -142,7 +143,13 @@ impl Vm {
         let Some(compiled) = self
             .wasm_module_unit(program, Some(root), false)
             .and_then(|unit| {
-                self.compile_program_with_diagnostics_and_root(program, env, true, Some(root), unit)
+                self.compile_program_with_diagnostics_and_root(
+                    program,
+                    env,
+                    Diagnostics::On,
+                    Some(root),
+                    unit,
+                )
             })
             .map(Rc::new)
         else {
@@ -165,7 +172,7 @@ impl Vm {
                 self.compile_program_with_diagnostics_and_root_mode(
                     program,
                     env,
-                    true,
+                    Diagnostics::On,
                     Some(root),
                     true,
                     unit,
@@ -228,7 +235,7 @@ impl Vm {
                     self.compile_program_with_diagnostics_and_root(
                         program,
                         env,
-                        jit_diagnostics_enabled(),
+                        Diagnostics::from(jit_diagnostics_enabled()),
                         Some(id as usize),
                         unit,
                     )

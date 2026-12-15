@@ -261,7 +261,7 @@ impl Vm {
         env: Value,
         root_first: bool,
     ) -> Option<Rc<CompiledProgram>> {
-        let diagnose = jit_diagnostics_enabled();
+        let diagnose = Diagnostics::from(jit_diagnostics_enabled());
         let started = diagnose.then(quench_runtime::clock::host_instant);
         let root = jit_root_override().ok().flatten();
         let compiled = root
@@ -279,7 +279,7 @@ impl Vm {
                     })
             })
             .map(Rc::new);
-        if diagnose && compiled.is_none() {
+        if diagnose.is_on() && compiled.is_none() {
             report_root_compile_failure(program, root, root_first, started);
         }
         self.settle_compile_decision(program, compiled)

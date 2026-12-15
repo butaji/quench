@@ -376,7 +376,7 @@ pub type WasmCompile = fn(
     &Vm,
     ProgramId,
     Value,
-    bool,
+    Diagnostics,
     Option<usize>,
     bool,
     admission::CompiledUnit,

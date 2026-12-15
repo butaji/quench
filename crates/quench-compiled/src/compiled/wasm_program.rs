@@ -48,39 +48,34 @@ impl Vm {
         &self,
         program: ProgramId,
         env: Value,
-        diagnostics_enabled: bool,
+        diagnostics: Diagnostics,
         root: Option<usize>,
         root_only: bool,
         unit: admission::CompiledUnit,
     ) -> Option<CompiledProgram> {
         let _ = unit;
         let code = self.programs.get(program)?;
-        let compile_started = diagnostics_enabled.then(quench_runtime::clock::host_instant);
+        let compile_started = diagnostics.then(quench_runtime::clock::host_instant);
         let compile_rejections =
-            diagnostics_enabled.then(|| std::cell::RefCell::new(vec![None; code.functions.len()]));
+            diagnostics.then(|| std::cell::RefCell::new(vec![None; code.functions.len()]));
         let (mut analysis, plans) = self.settle_compile(
             (program, env),
             &code,
             (root, root_only),
-            diagnostics_enabled,
+            diagnostics,
             compile_rejections.as_ref(),
         )?;
-        let (isa, settled) =
-            self.wasm_settled(env, &code, plans, (root, root_only), diagnostics_enabled)?;
+        // The settle, layout and install stages below still take the recorded flag.
+        let recorded = diagnostics.is_on();
+        let (isa, settled) = self.wasm_settled(env, &code, plans, (root, root_only), recorded)?;
         let layout = self.lay_out_wasm_bodies(
             &mut analysis,
             &code,
             &settled,
             isa.as_deref(),
-            (root, diagnostics_enabled),
+            (root, recorded),
         )?;
-        self.install_wasm_program(
-            program,
-            compile_started,
-            diagnostics_enabled,
-            layout,
-            settled,
-        )
+        self.install_wasm_program(program, compile_started, recorded, layout, settled)
     }
 
     /// Settles the plans of the functions a compile takes, with the analysis that settled them;
@@ -90,12 +85,12 @@ impl Vm {
         (program, env): (ProgramId, Value),
         code: &'a ResidualProgram,
         (root, root_only): (Option<usize>, bool),
-        diagnostics_enabled: bool,
+        diagnostics: Diagnostics,
         rejections: Option<&'a std::cell::RefCell<Vec<Option<String>>>>,
     ) -> Option<(Analysis<'a>, WasmPlans)> {
         let count = code.functions.len();
         let allowed =
-            self.selected_wasm_functions(program, env, code, root, root_only, diagnostics_enabled)?;
+            self.selected_wasm_functions(program, env, code, root, root_only, diagnostics)?;
         let mut analysis = wasm_analysis(self, program, code, env, root, root_only, rejections);
         let plans = self.settle_wasm_plans(&mut analysis, env, &allowed);
         analysis.grows_memory = wasm_growth::growing_functions(
@@ -186,18 +181,18 @@ impl Vm {
         code: &ResidualProgram,
         root: Option<usize>,
         root_only: bool,
-        diagnostics_enabled: bool,
+        diagnostics: Diagnostics,
     ) -> Option<BitSet> {
         let count = code.functions.len();
         let Some(root) = root else {
             return Some(BitSet::from_fn(count, |_| true));
         };
         if root_only {
-            return root_only_selection(code, root, count, diagnostics_enabled);
+            return root_only_selection(code, root, count, diagnostics);
         }
         let mut selected = BitSet::new(count);
         let mut pending = vec![root];
-        close_selection(code, root, &mut selected, &mut pending, diagnostics_enabled)?;
+        close_selection(code, root, &mut selected, &mut pending, diagnostics)?;
         self.close_profiled_targets(
             program,
             env,
@@ -205,9 +200,9 @@ impl Vm {
             root,
             &mut selected,
             &mut pending,
-            diagnostics_enabled,
+            diagnostics,
         )?;
-        if !within_function_limit(&selected, root, diagnostics_enabled) {
+        if !within_function_limit(&selected, root, diagnostics) {
             return None;
         }
         Some(selected)
@@ -227,7 +222,7 @@ impl Vm {
         root: usize,
         selected: &mut BitSet,
         pending: &mut Vec<usize>,
-        diagnostics_enabled: bool,
+        diagnostics: Diagnostics,
     ) -> Option<()> {
         let Some(baseline) = self.programs.compiled(program).flatten() else {
             return Some(());
@@ -238,12 +233,12 @@ impl Vm {
             if target >= count || selected.contains(target) {
                 continue;
             }
-            if diagnostics_enabled {
-                eprintln!("QUENCH_WASM_JIT_PROFILED_INDIRECT_TARGET root={root} function={target}");
-            }
+            diagnostics.report(|| {
+                format!("QUENCH_WASM_JIT_PROFILED_INDIRECT_TARGET root={root} function={target}")
+            });
             pending.push(target);
         }
-        close_selection(code, root, selected, pending, diagnostics_enabled)
+        close_selection(code, root, selected, pending, diagnostics)
     }
 
     /// The greatest fixpoint of the callable set: every allowed function is assumed to compile, and
