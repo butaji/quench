@@ -1,7 +1,7 @@
 //! Public builder for constructing validated `ResidualProgram` instances from any frontend.
 
 use super::{
-    Atom, AtomTable, Constant, DispatchClass, EnvironmentClones, Function, Handler, KeyRule,
+    Atom, AtomTable, Constant, ConstantPool, DispatchClass, EnvironmentClones, Function, Handler, KeyRule,
     LocalRegister, MethodSite, ObjectSite, ProgramKind, ProgramSource, Register, ResidualProgram,
     SHARED_UNCACHED_SITE, SourceOffset, SourcePositions, SourcePositionsBuilder, SourceText,
     WideInstruction,
@@ -34,9 +34,6 @@ pub struct FunctionDraft {
     pub wide: Vec<WideInstruction>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
-struct FloatBits(u64);
-
 /// A capture-free global closure supplied as ordinary guest bytecode.
 /// The same builder supplies the installed closure and its program body.
 pub struct GlobalBody {
@@ -51,12 +48,7 @@ pub struct ProgramBuilder {
     source: Option<ProgramSource>,
     atoms: Vec<Rc<str>>,
     atom_ids: FxHashMap<String, Atom>,
-    constants: Vec<Constant>,
-    int_constants: FxHashMap<i64, u32>,
-    float_constants: FxHashMap<FloatBits, u32>,
-    str_constants: FxHashMap<String, u32>,
-    bool_constants: [Option<u32>; 2],
-    undef_constant: Option<u32>,
+    constants: ConstantPool,
     functions: Vec<Option<Function>>,
     cache_sites: u16,
     method_sites: Vec<MethodSite>,
@@ -73,12 +65,7 @@ impl ProgramBuilder {
             source: None,
             atoms: Vec::new(),
             atom_ids: FxHashMap::default(),
-            constants: Vec::new(),
-            int_constants: FxHashMap::default(),
-            float_constants: FxHashMap::default(),
-            str_constants: FxHashMap::default(),
-            bool_constants: [None, None],
-            undef_constant: None,
+            constants: ConstantPool::default(),
             functions: Vec::new(),
             cache_sites: 0,
             method_sites: Vec::new(),
@@ -152,40 +139,31 @@ impl ProgramBuilder {
         index
     }
 
+    /// Interns `constant`, deduplicated against the program's constants.
+    fn constant(&mut self, constant: Constant) -> u32 {
+        self.constants
+            .intern(&[], constant)
+            .expect("constant pool exceeded")
+    }
+
     /// Deduplicates and interns an exact 64-bit integer constant.
     pub fn const_exact_int(&mut self, value: i64) -> u32 {
-        if let Some(&idx) = self.int_constants.get(&value) {
-            return idx;
-        }
-        let idx = self.push_constant(Constant::ExactInt64(value));
-        self.int_constants.insert(value, idx);
-        idx
+        self.constant(Constant::ExactInt64(value))
     }
 
     /// Deduplicates and interns an IEEE-754 binary64 constant.
     pub fn const_float(&mut self, value: f64) -> u32 {
-        let bits = FloatBits(value.to_bits());
-        if let Some(&idx) = self.float_constants.get(&bits) {
-            return idx;
-        }
-        let idx = self.push_constant(Constant::Float64(value));
-        self.float_constants.insert(bits, idx);
-        idx
+        self.constant(Constant::Float64(value))
     }
 
     /// Deduplicates and interns a UTF-8 string constant.
     pub fn const_str(&mut self, text: &str) -> u32 {
-        if let Some(&idx) = self.str_constants.get(text) {
-            return idx;
-        }
-        let idx = self.push_constant(Constant::String(Rc::from(text)));
-        self.str_constants.insert(text.to_owned(), idx);
-        idx
+        self.constant(Constant::String(Rc::from(text)))
     }
 
-    /// Interns a WTF-16 / Latin-1 code-unit string constant without deduplicating across non-UTF-8 sequences.
+    /// Interns a WTF-16 / Latin-1 code-unit string constant.
     pub fn const_units(&mut self, units: Vec<u16>) -> u32 {
-        self.push_constant(Constant::StringUnits(units.into_boxed_slice()))
+        self.constant(Constant::StringUnits(units.into_boxed_slice()))
     }
 
     /// The constant of raw string bytes. ASCII text is also an atom: under typed-value keys a string key names the
@@ -202,29 +180,12 @@ impl ProgramBuilder {
 
     /// Deduplicates and interns a boolean constant.
     pub fn const_bool(&mut self, value: bool) -> u32 {
-        let slot = usize::from(value);
-        if let Some(idx) = self.bool_constants[slot] {
-            return idx;
-        }
-        let idx = self.push_constant(Constant::Boolean(value));
-        self.bool_constants[slot] = Some(idx);
-        idx
+        self.constant(Constant::Boolean(value))
     }
 
     /// Deduplicates and interns the undefined constant.
     pub fn const_undefined(&mut self) -> u32 {
-        if let Some(idx) = self.undef_constant {
-            return idx;
-        }
-        let idx = self.push_constant(Constant::Undefined);
-        self.undef_constant = Some(idx);
-        idx
-    }
-
-    fn push_constant(&mut self, value: Constant) -> u32 {
-        let idx = u32::try_from(self.constants.len()).expect("constant pool exceeded");
-        self.constants.push(value);
-        idx
+        self.constant(Constant::Undefined)
     }
 
     /// Reserves a function slot so forward closure references can emit its index before completion.
@@ -268,7 +229,7 @@ impl ProgramBuilder {
             source_name: self.source_name,
             source: self.source,
             atoms: AtomTable::from_rcs(&self.atoms),
-            constants: self.constants.into(),
+            constants: self.constants.into_constants().into(),
             functions: functions.into(),
             cache_sites: self.cache_sites.into(),
             method_sites: self.method_sites.into(),

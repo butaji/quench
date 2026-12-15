@@ -10,8 +10,7 @@ use crate::{Diagnostic, Engine};
 use std::rc::Rc;
 use wasmparser::{BinaryReaderError, Operator};
 
-mod constant_pool;
-use constant_pool::ConstantPool;
+use crate::bytecode::ConstantPool;
 mod constant;
 pub(crate) mod extern_kind;
 pub mod gc;
