@@ -63,6 +63,7 @@ pub mod rewrite;
 pub mod samples;
 pub mod session;
 pub mod snapshot;
+pub mod spec;
 pub mod specialization;
 pub mod stamps;
 pub mod trace;
