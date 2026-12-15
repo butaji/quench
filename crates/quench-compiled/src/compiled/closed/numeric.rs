@@ -199,7 +199,7 @@ pub fn number(
         plans: &plans,
         called: None,
         context: DecodeContext::EMPTY,
-        edges: None,
+        emitters: super::calls::Emitters::default(),
     };
     let step = staged::numeric::step_of::<{ staged::numeric::kind::ANY }, _, _>(
         &mut stage, &mut frame, operation,

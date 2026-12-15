@@ -2,7 +2,7 @@
 //! they name: field, store, element, slot and environment plans, and the operand facts an operator reads by (`Absence`).
 use super::*;
 use quench_runtime::staged::demand::WrapProof;
-use quench_runtime::staged::lifetime::{ProofTable, Ticket};
+use quench_runtime::staged::lifetime::{Passable, ProofTable, Returnable, Ticket};
 use quench_runtime::staged::proofs::MessageSource;
 use quench_facts::held::{StoredProof, StoredValue};
 
@@ -324,6 +324,10 @@ pub struct ClosedPlans {
 pub struct ClosedProofs {
     pub stored: ProofTable<StoredProof>,
     pub wraps: ProofTable<WrapProof>,
+    /// The argument proofs of a call's passed words (`Passable`), one per argument and receiver.
+    pub passable: ProofTable<Passable>,
+    /// The return proof of a call's result (`Returnable`), where the call returns it.
+    pub returnable: ProofTable<Returnable>,
 }
 
 /// How an operator reads a Number operand that may be absent: a Number-or-absent binary64 holds `undefined` as NaN and

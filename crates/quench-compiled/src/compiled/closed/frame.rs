@@ -1,7 +1,7 @@
 //! The register frame of a closed function (`ClosedFrame`): its homes, plans and residue, the operand and slot reads
 //! the row answers come from, and the global and call answers (`GlobalFrame`, `CallFrame`).
 use super::*;
-use super::calls::Called;
+use super::calls::{Called, Emitters};
 use quench_runtime::staged::optic::{CellLens, ElementLens, Lens};
 
 /// The word a write of representation `from` leaves in an environment cell of place `held`, decided by the two proofs:
@@ -35,8 +35,8 @@ pub(super) struct ClosedFrame<'h, 'p, H: Homes> {
     pub(super) called: Option<Called>,
     /// The program's constants, which a constant operand names.
     pub(super) context: DecodeContext<'h>,
-    /// The caller's host edges (the image's support imports), which the host rows call by id (`EdgeEmitter`).
-    pub(super) edges: Option<&'h dyn EdgeEmitter>,
+    /// The caller's host edges (the image's support imports, `EdgeEmitter`) and direct calls (`CallEmitter`).
+    pub(super) emitters: Emitters<'h>,
 }
 
 impl<H: Homes> ClosedFrame<'_, '_, H> {

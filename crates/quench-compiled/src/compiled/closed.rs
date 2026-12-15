@@ -27,7 +27,7 @@ use element_grow::grow_element;
 mod elements;
 mod views;
 mod calls;
-pub use calls::{CallPlan, EdgeGuard, SolvedTarget};
+pub use calls::{CallEmitter, CallPlan, Callee, EdgeGuard, Emitters, SolvedTarget};
 mod frame;
 mod text;
 pub use text::text_word;

@@ -1,6 +1,6 @@
 //! The staged step of a closed instruction (`step`): which row families its plans admit, its decoded operation, and what
 //! its outcome defines in the caller's homes.
-use super::calls::Called;
+use super::calls::{Called, Emitters};
 use super::frame::ClosedFrame;
 use super::*;
 use quench_runtime::bytecode::{ControlFlowLayout, Decoder};
@@ -31,7 +31,7 @@ pub fn step(
     (plans, facts): (ClosedPlans, &Facts),
     instruction: WideInstruction,
     context: DecodeContext<'_>,
-    edges: Option<&dyn EdgeEmitter>,
+    emitters: Emitters<'_>,
 ) -> Result<Option<Stepped>, Residue> {
     let mut plans = plans;
     complete_plans(&mut plans, builder, homes, instruction)?;
@@ -46,7 +46,7 @@ pub fn step(
     let miss = plans
         .trap
         .map_or_else(|| miss_block(builder), |trap| (trap, usize::MAX));
-    let (step, called) = run_row(builder, &mut *homes, (&plans, facts), miss, context, operation, edges)?;
+    let (step, called) = run_row(builder, &mut *homes, (&plans, facts), miss, context, operation, emitters)?;
     settle(builder, homes, &plans, instruction, step, called)
 }
 
@@ -92,9 +92,9 @@ fn run_row(
     miss: (ir::Block, usize),
     context: DecodeContext<'_>,
     operation: staged::Operation<GuidedWord<Emit<'_, '_>>, EmitProof>,
-    edges: Option<&dyn EdgeEmitter>,
+    emitters: Emitters<'_>,
 ) -> Result<(staged::Step<ir::Value, Flow>, Option<Called>), Residue> {
-    let (step, called, residue) = execute(builder, homes, (plans, facts), miss.0, context, operation, edges);
+    let (step, called, residue) = execute(builder, homes, (plans, facts), miss.0, context, operation, emitters);
     // A Static result reads its operands as the caller's values: a read with no word is no residue there.
     if (residue && !plans.static_result) || has_predecessor(builder, miss) {
         return Err(Residue);
@@ -111,7 +111,7 @@ fn execute(
     miss: ir::Block,
     context: DecodeContext<'_>,
     operation: staged::Operation<GuidedWord<Emit<'_, '_>>, EmitProof>,
-    edges: Option<&dyn EdgeEmitter>,
+    emitters: Emitters<'_>,
 ) -> (
     staged::Step<ir::Value, Flow>,
     Option<Called>,
@@ -123,7 +123,7 @@ fn execute(
         gate: None,
         payload: None,
     };
-    let mut frame = ClosedFrame { homes, miss, residue: false, plans, called: None, context, edges };
+    let mut frame = ClosedFrame { homes, miss, residue: false, plans, called: None, context, emitters };
     // A `super(...)` is the call of the frame's `this` the caller realizes (`Stepped::Call`), not a word here; its edge
     // test is emitted in the row, as a call's is (`guarded_call`).
     if let Some(site) = operation.super_invocation() {

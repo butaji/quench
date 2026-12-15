@@ -345,11 +345,13 @@ impl<'f> Definer<'_, '_, 'f> {
     ) -> Result<Stepped, Missing> {
         let module = self.module;
         let (facts, context) = (module.world.facts(), module.set.context(self.source));
-        let edges: &dyn closed::EdgeEmitter = &host::RowEdges { image: module.image, catching: self.catching };
+        let row = &host::RowEdges { image: module.image, catching: self.catching };
+        let (edges, calls): (&dyn closed::EdgeEmitter, &dyn closed::CallEmitter) = (row, row);
+        let emitters = closed::Emitters { edges: Some(edges), calls: Some(calls) };
         let wraps = &self.signature.wraps;
         let (builder, mut homes) = self.registers(before);
         homes.wrapped = wraps.proof_at(pc).map(|proof| (wraps, proof));
-        let stepped = closed::step(builder, &mut homes, (plans, facts), instruction, context, Some(edges))
+        let stepped = closed::step(builder, &mut homes, (plans, facts), instruction, context, emitters)
             .map_err(|_| Missing::OpenGuard)?;
         if let Some(why) = homes.refused {
             return Err(why);

@@ -5,6 +5,7 @@
 use super::frame::ClosedFrame;
 use super::*;
 use crate::compiled::base_region::call_plan::{CallSource, Choice, Declined, choose_direct};
+use super::edges::EdgeEmitter;
 use quench_facts::host_edges::HostEdge;
 use quench_runtime::staged::edge_checks::{EdgeCheck, EdgeTest};
 use quench_runtime::staged::error_class::CLASS_WORD;
@@ -30,6 +31,30 @@ pub struct EdgeGuard {
 /// A closed call's plan, which its row reads (`ClosedPlans::call_plan`): the edge test the solve proves of it, if any.
 pub struct CallPlan {
     pub edge: Option<EdgeGuard>,
+}
+
+/// A closed function a call of it is realized by: its module number, its ABI parameter and result types, the representation
+/// its result takes in a home, and whether it never returns normally (a call of it ends the row in `unreachable`).
+pub struct Callee<'a> {
+    pub number: u32,
+    pub params: &'a [ir::Type],
+    pub returns: &'a [ir::Type],
+    pub return_rep: Option<Rep>,
+    pub noreturn: bool,
+}
+
+/// The caller's direct calls of closed functions (the image's declared bodies), which the closed frame reaches only through
+/// this: it passes the call's words and takes its results, under the caller's handler where the call may throw.
+pub trait CallEmitter {
+    fn invoke(&self, builder: &mut Builder<'_>, callee: &Callee<'_>, arguments: &[ir::Value]) -> Vec<ir::Value>;
+}
+
+/// The caller's emitters a closed frame calls through: its host edges and its direct calls. Both are absent where the frame
+/// has no caller (a closed row answered alone, with no image).
+#[derive(Default, Clone, Copy)]
+pub struct Emitters<'a> {
+    pub edges: Option<&'a dyn EdgeEmitter>,
+    pub calls: Option<&'a dyn CallEmitter>,
 }
 
 /// What a call row left for the caller: the call to realize (`Invoke`), or nothing more where the row's edge test always
