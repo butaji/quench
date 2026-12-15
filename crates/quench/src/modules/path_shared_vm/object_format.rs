@@ -1,6 +1,7 @@
 //! `path.format(pathObject)`: the path a parsed object names, from its `dir` or `root`, and
 //! its `base`, or else its `name` and `ext`.
 use super::*;
+use crate::modules::single_quote::single_quoted;
 
 pub(super) fn format_operation_result(
     context: &mut NativeContext<'_>,
@@ -46,7 +47,7 @@ fn received_description(
     } else if value.is_some_and(|value| value.as_number().is_some()) {
         format!("type number ({})", context.to_string(object)?)
     } else if let Some(string) = context.string_text(object)? {
-        format!("type string ('{}')", string.replace('\'', "\\'"))
+        format!("type string ({})", single_quoted(&string))
     } else {
         "an instance of Object".to_owned()
     })

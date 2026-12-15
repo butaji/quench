@@ -1,3 +1,4 @@
+use quench_layout::decimal_digits::increment_decimal_ascii;
 use quench_temporal::option_enum;
 
 const DECIMAL_GROUP_SIZE: usize = 3;
@@ -84,19 +85,9 @@ fn significant_round(digits: &str, limit: Option<usize>) -> String {
     };
     let mut kept = digits.as_bytes()[..limit].to_vec();
     if digits.as_bytes()[limit] >= b'5' {
-        round_digits(&mut kept);
+        increment_decimal_ascii(&mut kept);
     }
     let mut result = String::from_utf8_lossy(&kept).into_owned();
     result.extend(std::iter::repeat_n('0', digits.len() - limit));
     result
-}
-
-fn round_digits(digits: &mut [u8]) {
-    for digit in digits.iter_mut().rev() {
-        if *digit < b'9' {
-            *digit += 1;
-            return;
-        }
-        *digit = b'0';
-    }
 }

@@ -4,6 +4,7 @@ use super::super::report::{Failure, Yaml};
 use super::text_of;
 use crate::host::shared_vm::commonjs::util_module;
 use crate::modules::js::{get, put, Context};
+use crate::modules::single_quote::single_quoted;
 use quench_runtime::{RootId, RootedError};
 
 /// A failing test's error, as Node's reporters show it: the error wrapper's `failureType`,
@@ -19,13 +20,13 @@ pub(super) fn failure(c: &mut Context<'_>, error: RootId) -> Result<Failure, Roo
     let wrapper_message = text_of(c, error, "message")?.unwrap_or_default();
     let mut fields = Vec::new();
     if !failure_type.is_empty() {
-        fields.push(("failureType".to_owned(), Yaml::Scalar(quote(&failure_type))));
+        fields.push(("failureType".to_owned(), Yaml::Scalar(single_quoted(&failure_type))));
     }
     if has_cause {
         fields.push(("cause".to_owned(), Yaml::Map(Vec::new())));
     }
     if !message.is_empty() {
-        fields.push(("error".to_owned(), Yaml::Scalar(quote(&message))));
+        fields.push(("error".to_owned(), Yaml::Scalar(single_quoted(&message))));
     }
     if let Some(stack) = text_of(c, source, "stack")? {
         fields.push(("stack".to_owned(), Yaml::Lines(frame_lines(&stack))));
@@ -63,8 +64,4 @@ fn inspect(c: &mut Context<'_>, value: RootId) -> Result<String, RootedError> {
     put(c, options, "breakLength", break_length)?;
     let text = c.call_rooted(method, util, &[value, options])?;
     Ok(c.string_text(text)?.unwrap_or_default())
-}
-
-fn quote(text: &str) -> String {
-    format!("'{}'", text.replace('\'', "\\'"))
 }

@@ -1,6 +1,6 @@
 use super::*;
 use crate::heap::BufferState;
-use crate::units::HEXADECIMAL_RADIX;
+use crate::units::{HEXADECIMAL_RADIX, hex_value};
 
 const BASE64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 const BASE64_URL: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
@@ -365,15 +365,14 @@ fn decode_hex(input: &str, limit: usize) -> Decoded {
         return decoded;
     }
     while decoded.read < bytes.len() && decoded.bytes.len() < limit {
-        let pair = (bytes[decoded.read] as char, bytes[decoded.read + 1] as char);
         let (Some(high), Some(low)) = (
-            pair.0.to_digit(HEXADECIMAL_RADIX),
-            pair.1.to_digit(HEXADECIMAL_RADIX),
+            hex_value(u16::from(bytes[decoded.read])),
+            hex_value(u16::from(bytes[decoded.read + 1])),
         ) else {
             decoded.failed = true;
             break;
         };
-        decoded.bytes.push((high * HEXADECIMAL_RADIX + low) as u8);
+        decoded.bytes.push(high * HEXADECIMAL_RADIX as u8 + low);
         decoded.read += HEX_DIGITS_PER_BYTE;
     }
     decoded

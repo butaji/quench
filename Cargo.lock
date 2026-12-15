@@ -2258,6 +2258,7 @@ dependencies = [
  "icu_locale_core",
  "icu_plurals",
  "icu_provider",
+ "quench-layout",
  "quench-temporal",
  "unicode-normalization",
 ]
@@ -2435,6 +2436,7 @@ dependencies = [
  "chrono",
  "chrono-tz",
  "quench-intl",
+ "quench-layout",
  "quench-macros",
  "quench-runtime",
  "quench-temporal",

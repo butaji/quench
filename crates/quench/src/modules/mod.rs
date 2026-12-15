@@ -150,6 +150,7 @@ pub(crate) mod repl;
 pub(crate) mod sea_shared_vm;
 pub(crate) mod serdes_shared_vm;
 pub(crate) mod shared_event_loop;
+pub(crate) mod single_quote;
 pub(crate) mod source_map_shared_vm;
 pub(crate) mod sqlite_shared_vm;
 pub(crate) mod stream_shared_vm;

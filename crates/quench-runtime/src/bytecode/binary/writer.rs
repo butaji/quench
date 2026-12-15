@@ -2,6 +2,7 @@
 //! and instructions, as a body or a packed record writes them.
 
 use super::*;
+use quench_layout::leb128;
 
 pub(crate) struct BinaryWriter {
     pub(crate) bytes: Vec<u8>,
@@ -37,7 +38,7 @@ impl BinaryWriter {
     #[inline]
     pub(crate) fn with_atoms(atoms: AtomEncoding) -> Self { Self { bytes: Vec::new(), atoms, packed: false, unlowered: false } }
     #[inline]
-    pub(crate) fn leb(&mut self, mut value: u32) { while value >= u32::from(PACKED_CONTINUATION) { self.bytes.push(value as u8 | PACKED_CONTINUATION); value >>= PACKED_PAYLOAD_BITS; } self.bytes.push(value as u8); }
+    pub(crate) fn leb(&mut self, value: u32) { leb128::put_uleb(&mut self.bytes, u64::from(value)); }
     #[inline]
     pub(crate) fn atom(&mut self, atom: Atom) {
         let encoded = self.encoded_atom(atom.raw());
