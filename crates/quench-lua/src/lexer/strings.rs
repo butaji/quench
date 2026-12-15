@@ -2,6 +2,7 @@
 
 use super::numbers::{HEX_BASE, hex_nibble};
 use crate::ast::Span;
+use crate::error::{LuaError, LuaErrorKind};
 
 const MAX_DECIMAL_ESCAPE: u32 = 255;
 const MAX_UNICODE_ESCAPE: u32 = 0x7FFF_FFFF;
@@ -106,7 +107,7 @@ pub(super) fn count_open_equals(cur: &Cursor<'_>) -> Option<usize> {
     (cur.peek(1 + eq) == Some(b'[')).then_some(eq)
 }
 
-pub(super) fn scan_long_bracket(cur: &mut Cursor<'_>, eq_count: usize) -> Result<Vec<u8>, String> {
+pub(super) fn scan_long_bracket(cur: &mut Cursor<'_>, eq_count: usize) -> Result<Vec<u8>, LuaError> {
     let start_span = cur.span();
     for _ in 0..eq_count + BRACKET_BOOKEND_LEN {
         cur.bump();
@@ -126,10 +127,7 @@ pub(super) fn scan_long_bracket(cur: &mut Cursor<'_>, eq_count: usize) -> Result
             out.push(b);
         }
     }
-    Err(format!(
-        "{}:{}: unfinished long string/comment",
-        start_span.line, start_span.col
-    ))
+    Err(LuaError::at(start_span, LuaErrorKind::UnfinishedLongString))
 }
 
 fn matches_closing_bracket(cur: &Cursor<'_>, eq_count: usize) -> bool {
@@ -144,7 +142,7 @@ fn matches_closing_bracket(cur: &Cursor<'_>, eq_count: usize) -> bool {
     cur.peek(1 + eq_count) == Some(b']')
 }
 
-pub(super) fn scan_short_string(cur: &mut Cursor<'_>, quote: u8) -> Result<Vec<u8>, String> {
+pub(super) fn scan_short_string(cur: &mut Cursor<'_>, quote: u8) -> Result<Vec<u8>, LuaError> {
     let start_span = cur.span();
     cur.bump();
     let mut out = Vec::new();
@@ -163,20 +161,17 @@ pub(super) fn scan_short_string(cur: &mut Cursor<'_>, quote: u8) -> Result<Vec<u
             cur.bump();
         }
     }
-    Err(format!(
-        "{}:{}: unfinished string",
-        start_span.line, start_span.col
-    ))
+    Err(LuaError::at(start_span, LuaErrorKind::UnfinishedString))
 }
 
-fn scan_escape(cur: &mut Cursor<'_>, out: &mut Vec<u8>, span: Span) -> Result<(), String> {
+fn scan_escape(cur: &mut Cursor<'_>, out: &mut Vec<u8>, span: Span) -> Result<(), LuaError> {
     cur.bump();
     if cur.consume_newline() {
         out.push(b'\n');
         return Ok(());
     }
     let Some(esc) = cur.peek(0) else {
-        return Err(format!("{}:{}: unfinished escape", span.line, span.col));
+        return Err(LuaError::at(span, LuaErrorKind::UnfinishedEscape));
     };
     if let Some(simple) = simple_escape(esc) {
         cur.bump();
@@ -198,7 +193,7 @@ fn scan_complex_escape(
     esc: u8,
     out: &mut Vec<u8>,
     span: Span,
-) -> Result<(), String> {
+) -> Result<(), LuaError> {
     match esc {
         b'z' => {
             cur.bump();
@@ -212,14 +207,11 @@ fn scan_complex_escape(
         b'x' => scan_hex_byte_escape(cur, out, span),
         b'u' => scan_unicode_escape(cur, out, span),
         b'0'..=b'9' => scan_dec_escape(cur, out, span),
-        _ => Err(format!(
-            "{}:{}: invalid escape '\\{}'",
-            span.line, span.col, esc as char
-        )),
+        _ => Err(LuaError::at(span, LuaErrorKind::InvalidEscape(esc))),
     }
 }
 
-fn scan_hex_byte_escape(cur: &mut Cursor<'_>, out: &mut Vec<u8>, span: Span) -> Result<(), String> {
+fn scan_hex_byte_escape(cur: &mut Cursor<'_>, out: &mut Vec<u8>, span: Span) -> Result<(), LuaError> {
     cur.bump();
     let d1 = cur.bump().filter(u8::is_ascii_hexdigit);
     let d2 = cur.bump().filter(u8::is_ascii_hexdigit);
@@ -228,11 +220,11 @@ fn scan_hex_byte_escape(cur: &mut Cursor<'_>, out: &mut Vec<u8>, span: Span) -> 
             out.push((hex_nibble(a) << HEX_HIGH_NIBBLE_SHIFT) | hex_nibble(b));
             Ok(())
         }
-        _ => Err(format!("{}:{}: invalid \\x escape", span.line, span.col)),
+        _ => Err(LuaError::at(span, LuaErrorKind::InvalidHexEscape)),
     }
 }
 
-fn scan_dec_escape(cur: &mut Cursor<'_>, out: &mut Vec<u8>, span: Span) -> Result<(), String> {
+fn scan_dec_escape(cur: &mut Cursor<'_>, out: &mut Vec<u8>, span: Span) -> Result<(), LuaError> {
     let mut val = 0_u32;
     for _ in 0..DEC_ESCAPE_MAX_DIGITS {
         let Some(d) = cur.peek(0).filter(u8::is_ascii_digit) else {
@@ -242,19 +234,16 @@ fn scan_dec_escape(cur: &mut Cursor<'_>, out: &mut Vec<u8>, span: Span) -> Resul
         val = val * DEC_ESCAPE_RADIX + u32::from(d - b'0');
     }
     if val > MAX_DECIMAL_ESCAPE {
-        return Err(format!(
-            "{}:{}: decimal escape too large",
-            span.line, span.col
-        ));
+        return Err(LuaError::at(span, LuaErrorKind::DecimalEscapeTooLarge));
     }
     out.push(val as u8);
     Ok(())
 }
 
-fn scan_unicode_escape(cur: &mut Cursor<'_>, out: &mut Vec<u8>, span: Span) -> Result<(), String> {
+fn scan_unicode_escape(cur: &mut Cursor<'_>, out: &mut Vec<u8>, span: Span) -> Result<(), LuaError> {
     cur.bump();
     if cur.bump() != Some(b'{') {
-        return Err(format!("{}:{}: missing '{{' in \\u", span.line, span.col));
+        return Err(LuaError::at(span, LuaErrorKind::MissingUnicodeBrace));
     }
     let mut cp = 0_u32;
     let mut count = 0_usize;
@@ -265,10 +254,10 @@ fn scan_unicode_escape(cur: &mut Cursor<'_>, out: &mut Vec<u8>, span: Span) -> R
             .checked_mul(HEX_BASE)
             .and_then(|v| v.checked_add(u32::from(hex_nibble(d))))
             .filter(|&v| v <= MAX_UNICODE_ESCAPE)
-            .ok_or_else(|| format!("{}:{}: UTF-8 value too large", span.line, span.col))?;
+            .ok_or_else(|| LuaError::at(span, LuaErrorKind::UnicodeTooLarge))?;
     }
     if count == 0 || cur.bump() != Some(b'}') {
-        return Err(format!("{}:{}: invalid \\u escape", span.line, span.col));
+        return Err(LuaError::at(span, LuaErrorKind::InvalidUnicodeEscape));
     }
     push_extended_utf8(out, cp);
     Ok(())

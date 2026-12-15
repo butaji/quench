@@ -58,7 +58,7 @@ pub(crate) fn host_load(
     };
     let Ok(program) = compiled else {
         let u = cx.undefined();
-        let e = cx.string_rooted(&compiled.expect_err("err checked"));
+        let e = cx.string_rooted(&compiled.expect_err("err checked").to_string());
         return cx.return_multiple(&[u, e]);
     };
     let closure = cx.instantiate_program(program)?;

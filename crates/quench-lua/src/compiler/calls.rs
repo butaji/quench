@@ -101,7 +101,19 @@ impl Compiler {
                 self.emit_load_helper(spread, helper);
                 self.emit_load_vararg_slot(tail);
             }
-            _ => unreachable!("has_trailing_multival checked"),
+            Expr::Nil(..)
+            | Expr::Bool(..)
+            | Expr::Int(..)
+            | Expr::Float(..)
+            | Expr::Str(..)
+            | Expr::Name(..)
+            | Expr::Paren(..)
+            | Expr::Unary { .. }
+            | Expr::Binary { .. }
+            | Expr::Table { .. }
+            | Expr::Function(..)
+            | Expr::Field { .. }
+            | Expr::Index { .. } => unreachable!("has_trailing_multival checked"),
         }
         self.fn_mut().code.call(result, helper, this, window);
     }

@@ -310,7 +310,7 @@ impl FnState {
                 VarStorage::Slot(slot) if v.captured && self.env_owned_slots.contains(&slot) => {
                     Some(slot)
                 }
-                _ => None,
+                VarStorage::Slot(_) | VarStorage::Reg(_) => None,
             })
             .collect()
     }
@@ -321,7 +321,7 @@ impl FnState {
             .iter()
             .filter_map(|v| match v.storage {
                 VarStorage::Slot(slot) if v.captured => Some(slot),
-                _ => None,
+                VarStorage::Slot(_) | VarStorage::Reg(_) => None,
             })
             .collect();
         if fresh.is_empty() {

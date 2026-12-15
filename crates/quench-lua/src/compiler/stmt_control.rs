@@ -3,6 +3,7 @@
 use super::Compiler;
 use super::scope::{LabelDef, PendingGoto};
 use crate::ast::Span;
+use crate::error::{LuaError, LuaErrorKind};
 use quench_runtime::bytecode::{Emit as _, Operations as _};
 use quench_runtime::bytecode::{Pc, Register};
 
@@ -99,17 +100,14 @@ impl Compiler {
         self.fn_mut().next_reg = saved;
     }
 
-    pub(super) fn record_label(&mut self, name: &str, span: Span) -> Result<(), String> {
+    pub(super) fn record_label(&mut self, name: &str, span: Span) -> Result<(), LuaError> {
         let pc = self.fn_mut().code.pc();
         let scope_path = self.fn_mut().scope_path();
         let active_var_count = self.fn_mut().active_var_count();
         let close_slots_len = self.fn_mut().close_slots_above(0).len();
         for (existing, def) in &self.fn_mut().labels {
             if existing == name && def.scope_path == scope_path {
-                return Err(format!(
-                    "{}:{}: label '{name}' already defined",
-                    span.line, span.col
-                ));
+                return Err(LuaError::at(span, LuaErrorKind::DuplicateLabel(name.to_owned())));
             }
         }
         self.fn_mut().labels.push((
@@ -124,7 +122,7 @@ impl Compiler {
         Ok(())
     }
 
-    pub(super) fn record_goto(&mut self, name: &str, span: Span) -> Result<(), String> {
+    pub(super) fn record_goto(&mut self, name: &str, span: Span) -> Result<(), LuaError> {
         let scope_path = self.fn_mut().scope_path();
         let active_var_count = self.fn_mut().active_var_count();
         let close_slots_at_goto = self.fn_mut().close_slots_above(0);
