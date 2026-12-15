@@ -67,14 +67,10 @@ pub(super) fn proxy_prototype(c: &mut Context<'_>, session: RootId) -> Outcome {
 }
 
 /// `session.ref()` and `session.unref()`, forwarded to the bound socket.
-pub(super) fn ref_socket(c: &mut Context<'_>, session: RootId, member: Member) -> Outcome {
+pub(super) fn ref_socket(c: &mut Context<'_>, session: RootId, referenced: bool) -> Outcome {
     let socket = get_slot(c, session, Slot::Socket)?;
     if c.truthy_rooted(socket)? {
-        let name = if matches!(member, Member::Ref) {
-            "ref"
-        } else {
-            "unref"
-        };
+        let name = if referenced { "ref" } else { "unref" };
         call_method(c, socket, name, &[])?;
     }
     Ok(c.undefined())

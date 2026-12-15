@@ -227,7 +227,7 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
         undefined,
     };
     let member = current::<Member>(c)?;
-    routes::construction(c, this, args, member)
+    routes::route(c, this, args, member)
 }
 
 /// The session type a constructor or setup argument names by its number.
@@ -238,7 +238,6 @@ fn session_type_value(c: &mut Context<'_>, value: RootId) -> Result<SessionType,
         SessionType::Client
     })
 }
-
 
 /// Node's `AbortError` with `cause`.
 fn abort_error(c: &mut Context<'_>, cause: RootId) -> Outcome {

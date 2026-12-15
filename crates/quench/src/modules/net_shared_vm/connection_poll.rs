@@ -151,17 +151,18 @@ pub(super) fn poll_native_connects(transport: &mut Transport) -> Vec<TransportEv
         .collect::<Vec<_>>();
     let mut events = Vec::new();
     for id in ids {
-        let result = transport.native_tcp_connecting[&id].socket.connect_ready();
-        if matches!(result, Ok(false)) {
-            continue;
-        }
+        let result = match transport.native_tcp_connecting[&id].socket.connect_ready() {
+            Ok(false) => continue,
+            Ok(true) => Ok(()),
+            Err(error) => Err(error),
+        };
         let connection = transport
             .native_tcp_connecting
             .remove(&id)
             .expect("observed native connect");
         let request = connection.request;
         let status = match result {
-            Ok(true) => {
+            Ok(()) => {
                 let referenced = connection.socket.referenced.has_ref();
                 let stream = SocketStream::Plain(RawStream::Tcp(connection.socket.into_stream()));
                 transport
@@ -174,7 +175,6 @@ pub(super) fn poll_native_connects(transport: &mut Transport) -> Vec<TransportEv
                 transport.native_tcp_unbound.insert(id, connection.socket);
                 -error.raw_os_error().unwrap_or(libc::EIO)
             }
-            Ok(false) => unreachable!("pending connection skipped"),
         };
         events.push(TransportEvent::NativeConnectComplete { request, status });
     }
