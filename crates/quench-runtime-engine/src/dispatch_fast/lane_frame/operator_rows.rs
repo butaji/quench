@@ -143,14 +143,14 @@ miss_projection! { @raw
 
 /// The steady entry's Number operation over the record's operands, or `None` where `operator_row_full` takes the record.
 fn steady_number<const ACC: u8, const OPERATOR: u8, const FORM: u8>(r: Registers, i: &LaneInstruction) -> Option<NumberOperation> {
-    if !steady_form_admitted::<ACC, FORM>() {
+    if const { !steady_form_admitted::<ACC, FORM>() } {
         return None;
     }
     // Every steady form's left operand is a register (`specialize_plain_operators`), and the register pairs' right
     // one too; the int32 forms' right operand is the int32 constant the record's `mode` holds. The operands are
     // rebuilt with those kinds as constants, so the step's reads fold their kind dispatch: an assumption on the
     // record's own kind bits did not survive every inlining, and the row re-dispatched on them per execution.
-    let right_kind = if const { form_facts(FORM).right_constant } {
+    let right_kind = if const { OperandForm::<FORM>::FACTS.right_constant } {
         OperandKind::Constant
     } else {
         OperandKind::Register
@@ -165,7 +165,7 @@ fn steady_number<const ACC: u8, const OPERATOR: u8, const FORM: u8>(r: Registers
         return None;
     }
     let (left, right) = (Operand::new(OperandKind::Register, left), Operand::new(right_kind, right));
-    if steady_int32_operation::<FORM, OPERATOR>() {
+    if const { steady_int32_operation::<FORM, OPERATOR>() } {
         quench_runtime::staged::numeric::int32_binary_operation(OPERATOR as u32, Register::from_raw(i.a), left, right)
     } else {
         quench_runtime::staged::numeric::binary_operation(OPERATOR as u32, Register::from_raw(i.a), left, right)
@@ -173,9 +173,10 @@ fn steady_number<const ACC: u8, const OPERATOR: u8, const FORM: u8>(r: Registers
 }
 
 /// Whether the steady entry of `FORM` under the accumulator `ACC` has a proven or guarded form to run.
-fn steady_form_admitted<const ACC: u8, const FORM: u8>() -> bool {
+const fn steady_form_admitted<const ACC: u8, const FORM: u8>() -> bool {
+    let facts = OperandForm::<FORM>::FACTS;
     ACC == ACC_NONE
-        && (form_facts(FORM).int32_constant || form_facts(FORM).proven() || form_facts(FORM).guarded())
+        && (facts.int32_constant || facts.proven() || facts.guarded())
 }
 
 /// Whether the operands of `FORM`'s record hold the values its proof or guard assumes: a guarded pair
@@ -185,14 +186,15 @@ fn steady_operands_admitted<const FORM: u8>(
     (left, right): (Register, Register),
     edge: &quench_facts::fact_edge::FactEdge,
 ) -> bool {
-    (!form_facts(FORM).guarded() || (r.int(left, edge).is_some() && r.int(right, edge).is_some()))
-        && (!(form_facts(FORM).int32_constant && !form_facts(FORM).proven())
+    let facts = OperandForm::<FORM>::FACTS;
+    (!facts.guarded() || (r.int(left, edge).is_some() && r.int(right, edge).is_some()))
+        && (!(facts.int32_constant && !facts.proven())
             || r.int(left, edge).is_some())
 }
 
 /// Whether `FORM`'s steady operation computes int32 arithmetic, or an exact operator of `OPERATOR`.
-fn steady_int32_operation<const FORM: u8, const OPERATOR: u8>() -> bool {
-    form_facts(FORM).int32_operation
+const fn steady_int32_operation<const FORM: u8, const OPERATOR: u8>() -> bool {
+    OperandForm::<FORM>::FACTS.int32_operation
         || (OPERATOR as u32 >= quench_runtime::vm::operations::BINARY_OP_EXACT_ADD
             && OPERATOR as u32 != quench_runtime::vm::operations::BINARY_OP_FLOAT_DIV)
 }
@@ -203,7 +205,7 @@ fn operator_steady_step<const OP: u16, const ACC: u8, const OPERATOR: u8, const 
     let mut stage = read_stage(cx);
     let mut frame = operator_frame::<OP, ACC>(cx, r, ip, view, false);
     frame.general = false;
-    if const { form_facts(FORM).int32_constant } {
+    if const { OperandForm::<FORM>::FACTS.int32_constant } {
         frame.reads = frame.reads.with_immediate(Value::integer(i.mode as u32 as i32));
     }
     frame.operands_int = true;

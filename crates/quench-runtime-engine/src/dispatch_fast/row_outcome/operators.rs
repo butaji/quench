@@ -7,7 +7,7 @@ use crate::dispatch_fast::proof::{self, Why};
 use crate::dispatch_fast::general_step;
 use crate::dispatch_fast::lane_frame::{
     FLAG_UNREAD, OPERANDS_ANY, OPERANDS_NOTED, OPERANDS_PROVEN, OPERANDS_REGISTER_CONSTANT,
-    OPERANDS_REGISTERS, OPERANDS_CONSTANT_REGISTER, OperatorFrame, binary_number_kind, form_facts,
+    OPERANDS_REGISTERS, OPERANDS_CONSTANT_REGISTER, OperatorFrame, binary_number_kind, OperandForm,
     operator_frame, operator_row, step_binary_number,
 };
 use quench_runtime::bytecode::{Operand, OperandKind};
@@ -20,16 +20,16 @@ use quench_runtime::staged::{NumberOperation, Step};
 fn assert_form_operands<const FORM: u8>(i: &LaneInstruction) {
     // SAFETY: `specialize_plain_operators` chose `FORM` from the record's own operand kinds.
     unsafe {
-        if const { form_facts(FORM).left_register } {
+        if const { OperandForm::<FORM>::FACTS.left_register } {
             std::hint::assert_unchecked(Operand(i.b).kind() == Some(OperandKind::Register));
         }
-        if const { form_facts(FORM).left_constant } {
+        if const { OperandForm::<FORM>::FACTS.left_constant } {
             std::hint::assert_unchecked(Operand(i.b).kind() == Some(OperandKind::Constant));
         }
-        if const { form_facts(FORM).right_register } {
+        if const { OperandForm::<FORM>::FACTS.right_register } {
             std::hint::assert_unchecked(Operand(i.c).kind() == Some(OperandKind::Register));
         }
-        if const { form_facts(FORM).right_constant } {
+        if const { OperandForm::<FORM>::FACTS.right_constant } {
             std::hint::assert_unchecked(Operand(i.c).kind() == Some(OperandKind::Constant));
         }
     }
@@ -59,11 +59,11 @@ fn noted_twin<const OP: u16, const ACC: u8, const OPERATOR: u8, const FORM: u8>(
     const NOTED_REGISTER_CONSTANT: u8 = OPERANDS_REGISTER_CONSTANT | OPERANDS_NOTED;
     const NOTED_CONSTANT_REGISTER: u8 = OPERANDS_CONSTANT_REGISTER | OPERANDS_NOTED;
     const NOTED_ANY: u8 = OPERANDS_ANY | OPERANDS_NOTED;
-    if const { form_facts(FORM).twin == NOTED_REGISTERS } {
+    if const { OperandForm::<FORM>::FACTS.twin == NOTED_REGISTERS } {
         lane_row!(operator_row::<OP, ACC, OPERATOR, NOTED_REGISTERS>; OP, ACC, OPERATOR, NOTED_REGISTERS)
-    } else if const { form_facts(FORM).twin == NOTED_REGISTER_CONSTANT } {
+    } else if const { OperandForm::<FORM>::FACTS.twin == NOTED_REGISTER_CONSTANT } {
         lane_row!(operator_row::<OP, ACC, OPERATOR, NOTED_REGISTER_CONSTANT>; OP, ACC, OPERATOR, NOTED_REGISTER_CONSTANT)
-    } else if const { form_facts(FORM).twin == NOTED_CONSTANT_REGISTER } {
+    } else if const { OperandForm::<FORM>::FACTS.twin == NOTED_CONSTANT_REGISTER } {
         lane_row!(operator_row::<OP, ACC, OPERATOR, NOTED_CONSTANT_REGISTER>; OP, ACC, OPERATOR, NOTED_CONSTANT_REGISTER)
     } else {
         lane_row!(operator_row::<OP, ACC, OPERATOR, NOTED_ANY>; OP, ACC, OPERATOR, NOTED_ANY)
@@ -74,11 +74,11 @@ fn noted_twin<const OP: u16, const ACC: u8, const OPERATOR: u8, const FORM: u8>(
 /// where the pair is no Number pair, which takes the general step.
 #[inline(always)]
 fn widened_row<const OP: u16, const ACC: u8, const OPERATOR: u8, const FORM: u8>() -> Option<LaneRow> {
-    if const { form_facts(FORM).widened == OPERANDS_REGISTERS } {
+    if const { OperandForm::<FORM>::FACTS.widened == OPERANDS_REGISTERS } {
         Some(lane_row!(operator_row::<OP, ACC, OPERATOR, OPERANDS_REGISTERS>; OP, ACC, OPERATOR, OPERANDS_REGISTERS))
-    } else if const { form_facts(FORM).widened == OPERANDS_REGISTER_CONSTANT } {
+    } else if const { OperandForm::<FORM>::FACTS.widened == OPERANDS_REGISTER_CONSTANT } {
         Some(lane_row!(operator_row::<OP, ACC, OPERATOR, OPERANDS_REGISTER_CONSTANT>; OP, ACC, OPERATOR, OPERANDS_REGISTER_CONSTANT))
-    } else if const { form_facts(FORM).widened == OPERANDS_ANY } {
+    } else if const { OperandForm::<FORM>::FACTS.widened == OPERANDS_ANY } {
         // An int32 constant's or a Number form's pair is no Number pair (a concatenation, a BigInt, a
         // mixed relation): the any form, whose step asks the lane's pure binary (`binary_values`).
         Some(lane_row!(operator_row::<OP, ACC, OPERATOR, OPERANDS_ANY>; OP, ACC, OPERATOR, OPERANDS_ANY))
@@ -105,7 +105,7 @@ fn note_value<const OP: u16, const ACC: u8, const OPERATOR: u8, const FORM: u8>(
     // An int32 pair notes nothing, so only a noted pair asks whether the kinds settled.
     // SAFETY: as the note's.
     // SAFETY: as the note's.
-    if unsafe { proof::derivation::operands_settled(cx, ip, operands, result, const { form_facts(FORM).general }) } {
+    if unsafe { proof::derivation::operands_settled(cx, ip, operands, result, const { OperandForm::<FORM>::FACTS.general }) } {
         requicken(cx, ip, noted_twin::<OP, ACC, OPERATOR, FORM>(), Why::INSTALL);
     }
 }
@@ -136,15 +136,15 @@ fn number_frame<const OP: u16, const ACC: u8, const FORM: u8>(
     let mut frame = operator_frame::<OP, ACC>(cx, r, ip, view, false);
     // A Number form's refused operands (an int32 overflow, `a * k` past int32) widen to the next form
     // below, not to the VM's binary call-out. The `ANY` form keeps it, as it has no widening of its own.
-    if const { !form_facts(FORM).general } {
+    if const { !OperandForm::<FORM>::FACTS.general } {
         frame.general = false;
     }
     // The int32 constant the view folded into the record's `mode` (`specialize_plain_operators`).
-    if const { form_facts(FORM).int32_constant } {
+    if const { OperandForm::<FORM>::FACTS.int32_constant } {
         frame.reads = frame.reads.with_immediate(Value::integer(i.mode as u32 as i32));
     }
     // The view's int32 kinds proved each register operand an int32 (`int_kinds`).
-    if const { form_facts(FORM).proven() } {
+    if const { OperandForm::<FORM>::FACTS.proven() } {
         frame.operands_int = true;
     }
     frame
@@ -154,7 +154,7 @@ fn number_frame<const OP: u16, const ACC: u8, const FORM: u8>(
 #[inline(always)]
 fn number_operation<const OPERATOR: u8, const FORM: u8>(i: &LaneInstruction) -> Option<NumberOperation> {
     let (left, right) = (Operand(i.b), Operand(i.c));
-    if const { form_facts(FORM).int32_operation } {
+    if const { OperandForm::<FORM>::FACTS.int32_operation } {
         quench_runtime::staged::numeric::int32_binary_operation(OPERATOR as u32, Register::from_raw(i.a), left, right)
     } else {
         quench_runtime::staged::numeric::binary_operation(OPERATOR as u32, Register::from_raw(i.a), left, right)
@@ -173,7 +173,7 @@ pub(crate) fn resolve_operator_row_full<const OP: u16, const ACC: u8, const OPER
     view: Carried,
 ) -> RowOutcome {
     assert_form_operands::<FORM>(i);
-    if const { form_facts(FORM).guarded() } {
+    if const { OperandForm::<FORM>::FACTS.guarded() } {
         return guarded_outcome::<OP, ACC, OPERATOR>(r, i);
     }
     let Some(number) = number_operation::<OPERATOR, FORM>(i) else {
@@ -183,7 +183,7 @@ pub(crate) fn resolve_operator_row_full<const OP: u16, const ACC: u8, const OPER
     let mut stage = read_stage(cx);
     let mut frame = number_frame::<OP, ACC, FORM>(cx, r, ip, i, view);
     // A Number form notes its operand pair where the step left int32, read before the step writes its register.
-    let notes = const { form_facts(FORM).notes };
+    let notes = const { OperandForm::<FORM>::FACTS.notes };
     let operands = if notes {
         crate::dispatch_fast::operand_feedback::row_operands(cx, r, i)
     } else {
