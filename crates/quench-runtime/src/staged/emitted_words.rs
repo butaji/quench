@@ -417,17 +417,6 @@ pub fn load_word<M: MachineAccess>(
     m.load_word(Staged::WITNESS, width, flags, base, offset)
 }
 
-/// The `width` word `offset` bytes from `base` under `flags`.
-pub fn load_word<M: MachineAccess>(
-    m: &mut M,
-    width: Width,
-    flags: M::Flags,
-    base: M::Word,
-    offset: i32,
-) -> M::Word {
-    m.load_word(Staged::WITNESS, width, flags, base, offset)
-}
-
 /// Stores `value`, a word of its own lane, `offset` bytes from `base` under `flags`.
 pub fn store_word<M: MachineAccess>(
     m: &mut M,
@@ -437,29 +426,4 @@ pub fn store_word<M: MachineAccess>(
     offset: i32,
 ) {
     m.store_word(Staged::WITNESS, flags, value, base, offset);
-}
-
-/// The address `offset` bytes into `slot`.
-pub fn slot_address<M: MachineAccess>(m: &mut M, slot: M::Slot, offset: i32) -> M::Word {
-    m.slot_address(Staged::WITNESS, slot, offset)
-}
-
-/// A call of the slow path `leaf` on `arguments`: its word.
-pub fn call_leaf<M: MachineAccess>(m: &mut M, leaf: impl SlowPath, arguments: &[M::Word]) -> M::Word {
-    m.call_leaf(Staged::WITNESS, leaf, arguments)
-}
-
-/// Continues building at `block`, whose every predecessor has been built.
-pub fn enter<M: MachineFlow>(m: &mut M, block: M::Block) {
-    m.enter(Staged::WITNESS, block);
-}
-
-/// Continues at `block` with `arguments` as its parameters.
-pub fn goto<M: MachineFlow>(m: &mut M, block: M::Block, arguments: &[M::Word]) {
-    m.goto(Staged::WITNESS, block, arguments);
-}
-
-/// Leaves the function with `values`.
-pub fn leave<M: MachineFlow>(m: &mut M, values: &[M::Word]) {
-    m.leave(Staged::WITNESS, values);
 }
