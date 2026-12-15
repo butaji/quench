@@ -3,8 +3,7 @@
 #[path = "request/init.rs"]
 mod init;
 
-use super::body;
-
+use super::body::{self, Consume};
 use super::headers::{self, Guard};
 use super::{Slot, private_slot, required, type_error};
 use crate::modules::host_members::{captured, current, function, members};
@@ -61,17 +60,6 @@ pub(crate) mod field {
     pub(crate) const DUPLEX: &str = "duplex";
 }
 use field::*;
-
-/// The body reader of each `Read` member, in the members' order (`Blob`, `ArrayBuffer`, `Text`, `Json`,
-/// `FormData`, `Bytes`), which the request and response members both read with.
-pub(crate) const READ_KINDS: [body::Consume; 6] = [
-    body::Consume::Blob,
-    body::Consume::ArrayBuffer,
-    body::Consume::Text,
-    body::Consume::Json,
-    body::Consume::FormData,
-    body::Consume::Bytes,
-];
 
 /// The getters' order on the prototype, which is also inspection's.
 /// The getters inspection prints: the first entries of `MEMBERS`, which precede its methods.

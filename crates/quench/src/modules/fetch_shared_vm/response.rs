@@ -1,7 +1,7 @@
 //! `Response` (undici's `lib/web/fetch/response.js`).
 
 use crate::modules::event_target_shared_vm::Attrs;
-use super::body;
+use super::body::{self, Consume};
 use super::headers::{self, Guard};
 use super::request::init_member;
 use super::{private_slot, type_error, usv_or_byte_string, Slot};
