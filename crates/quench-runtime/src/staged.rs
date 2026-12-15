@@ -456,6 +456,8 @@ mod test_words;
 #[cfg(test)]
 pub(crate) mod test_frame;
 #[cfg(test)]
+mod op_laws;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod typed_element_tests;

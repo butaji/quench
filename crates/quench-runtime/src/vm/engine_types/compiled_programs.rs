@@ -205,7 +205,7 @@ impl SidePayload {
     pub fn forwarder(self) -> Option<SkippedForwarder> {
         match self {
             Self::Forwarder(skipped) => Some(skipped),
-            _ => None,
+            Self::None | Self::Settles(_) | Self::ToWasm(_) | Self::Trapped(_) => None,
         }
     }
 }
