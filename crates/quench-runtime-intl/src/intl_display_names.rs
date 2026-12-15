@@ -105,14 +105,7 @@ impl Vm {
             prototype,
         );
         self.set_builtin_function_name(constructor, "DisplayNames")?;
-        self.set_builtin_value_named(constructor, "prototype", prototype)?;
-        let prototype_atom = self.prototype_atom();
-        self.set_property_attributes(
-            constructor,
-            PropertyKey::string(prototype_atom),
-            PropertyAttributes::FROZEN,
-        );
-        self.set_builtin_value_named(prototype, "constructor", constructor)?;
+        self.link_constructor(constructor, prototype)?;
         self.install_builtin_to_string_tag(prototype, "Intl.DisplayNames")?;
         self.install_display_names_methods(global, prototype, constructor)?;
         self.set_builtin_value_named(intl, "DisplayNames", constructor)?;

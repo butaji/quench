@@ -1,5 +1,5 @@
 use super::*;
-use crate::option_read::get_option;
+use crate::option_read::{get_option, read_fractional_second_digits};
 
 #[quench_macros::ext(TemporalDurationFormatVm)]
 impl Vm {
@@ -16,9 +16,7 @@ impl Vm {
         if !self.is_object_like(options) {
             return Err(self.type_error(p, "Options must be an object".into()));
         }
-        let fractional_atom = self.intern_atom("fractionalSecondDigits");
-        let fractional = self.get_property(p, options, fractional_atom)?;
-        let digits = self.duration_fractional_digits(p, fractional)?;
+        let digits = read_fractional_second_digits(self, p, options, MAX_FRACTIONAL_SECOND_DIGITS)?;
         let rounding_mode = get_option(self, p, options, "roundingMode")?.unwrap_or(RoundingMode::Trunc);
         let smallest_atom = self.intern_atom("smallestUnit");
         let smallest = self.get_property(p, options, smallest_atom)?;
@@ -26,30 +24,6 @@ impl Vm {
         let rounded = round_duration_for_string(fields, digits, rounding_mode);
         self.validate_duration_fields(p, &rounded)?;
         Ok(format_duration_with_digits(&rounded, digits))
-    }
-
-    pub(super) fn duration_fractional_digits(
-        &mut self,
-        p: &ResidualProgram,
-        value: Value,
-    ) -> Result<Option<usize>, JsError> {
-        if value.is_undefined() {
-            return Ok(None);
-        }
-        if value.as_number().is_some() {
-            let number = self.to_number(p, value)?.floor();
-            if !number.is_finite() || !(0.0..=MAX_FRACTIONAL_SECOND_DIGITS as f64).contains(&number)
-            {
-                return Err(self.range_error(p, "Invalid fractionalSecondDigits".into()));
-            }
-            return Ok(Some(number as usize));
-        }
-        let text = self.to_string(p, value)?;
-        if text == "auto" {
-            Ok(None)
-        } else {
-            Err(self.range_error(p, "Invalid fractionalSecondDigits".into()))
-        }
     }
 
     pub(super) fn duration_smallest_unit_digits(

@@ -193,7 +193,7 @@ impl Vm {
         p: &ResidualProgram,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        let constructor = self.temporal_plain_date_time_constructor(p)?;
+        let constructor = self.temporal_intrinsic(p, "PlainDateTime")?;
         let left = self.temporal_plain_date_time_from(
             p,
             constructor,
@@ -212,16 +212,6 @@ impl Vm {
         Ok(Value::number(f64::from(ordering as i8)))
     }
 
-    pub(super) fn temporal_plain_date_time_constructor(
-        &mut self,
-        p: &ResidualProgram,
-    ) -> Result<Value, JsError> {
-        let temporal_atom = self.intern_atom("Temporal");
-        let temporal = self.get_property(p, self.realm.globals, temporal_atom)?;
-        let constructor_atom = self.intern_atom("PlainDateTime");
-        self.get_property(p, temporal, constructor_atom)
-    }
-
     fn temporal_plain_date_time_equals(
         &mut self,
         p: &ResidualProgram,
@@ -229,7 +219,7 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         let left = self.temporal_plain_date_time_slots(p, this)?;
-        let constructor = self.temporal_plain_date_time_constructor(p)?;
+        let constructor = self.temporal_intrinsic(p, "PlainDateTime")?;
         let other = self.temporal_plain_date_time_from(
             p,
             constructor,
@@ -324,10 +314,7 @@ impl Vm {
         if epoch.unsigned_abs() > crate::temporal_zoned_date_time::MAX_EPOCH_NANOSECONDS as u128 {
             return Err(self.range_error(p, "Invalid instant".into()));
         }
-        let temporal_atom = self.intern_atom("Temporal");
-        let temporal = self.get_property(p, self.realm.globals, temporal_atom)?;
-        let constructor_atom = self.intern_atom("ZonedDateTime");
-        let constructor = self.get_property(p, temporal, constructor_atom)?;
+        let constructor = self.temporal_intrinsic(p, "ZonedDateTime")?;
         self.make_temporal_zoned_date_time(
             p,
             constructor,

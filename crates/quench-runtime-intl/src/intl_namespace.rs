@@ -108,7 +108,7 @@ impl Vm {
     }
 
     /// Sets a constructor's `prototype` (fixed, non-writable) and the prototype's `constructor`.
-    fn link_constructor(&mut self, constructor: Value, prototype: Value) -> Result<(), JsError> {
+    pub(crate) fn link_constructor(&mut self, constructor: Value, prototype: Value) -> Result<(), JsError> {
         self.set_builtin_value_named(constructor, "prototype", prototype)?;
         let prototype_atom = self.prototype_atom();
         self.set_property_attributes(

@@ -265,15 +265,24 @@ impl Vm {
         Ok(fields)
     }
 
+    /// `globalThis.Temporal[name]`, read at the call: an intrinsic constructor or namespace member.
+    pub(crate) fn temporal_intrinsic(
+        &mut self,
+        p: &ResidualProgram,
+        name: &str,
+    ) -> Result<Value, JsError> {
+        let temporal_atom = self.intern_atom("Temporal");
+        let temporal = self.get_property(p, self.realm.globals, temporal_atom)?;
+        let name_atom = self.intern_atom(name);
+        self.get_property(p, temporal, name_atom)
+    }
+
     pub(super) fn make_temporal_duration(
         &mut self,
         p: &ResidualProgram,
         fields: [f64; TEMPORAL_DURATION_FIELDS],
     ) -> Result<Value, JsError> {
-        let temporal_atom = self.intern_atom("Temporal");
-        let temporal = self.get_property(p, self.realm.globals, temporal_atom)?;
-        let duration_atom = self.intern_atom("Duration");
-        let constructor = self.get_property(p, temporal, duration_atom)?;
+        let constructor = self.temporal_intrinsic(p, "Duration")?;
         let prototype_atom = self.prototype_atom();
         let prototype = self.get_property(p, constructor, prototype_atom)?;
         let value = self.allocate_cell(Cell::TemporalDuration {

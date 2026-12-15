@@ -389,7 +389,7 @@ impl Vm {
                 Err(self.type_error(p, "Temporal.PlainDate requires new".into()))
             }
             PlainDateNative::TemporalPlainDateFrom => {
-                let constructor = self.temporal_plain_date_constructor(p)?;
+                let constructor = self.temporal_intrinsic(p, "PlainDate")?;
                 self.temporal_plain_date_from(p, constructor, args)
             }
             PlainDateNative::TemporalPlainDateCompare => self.temporal_plain_date_compare(p, args),
@@ -524,7 +524,7 @@ impl Vm {
                 Err(self.type_error(p, "Temporal.PlainDateTime requires new".into()))
             }
             PlainDateTimeNative::TemporalPlainDateTimeFrom => {
-                let constructor = self.temporal_plain_date_time_constructor(p)?;
+                let constructor = self.temporal_intrinsic(p, "PlainDateTime")?;
                 self.temporal_plain_date_time_from(p, constructor, args)
             }
             PlainDateTimeNative::TemporalPlainDateTimeCompare => {

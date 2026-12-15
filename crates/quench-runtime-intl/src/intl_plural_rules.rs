@@ -112,9 +112,7 @@ impl Vm {
         self.realm
             .intrinsics
             .set_intl(global, IntlIntrinsic::PluralRulesPrototype, prototype);
-        self.set_builtin_value_named(constructor, "prototype", prototype)?;
-        self.set_non_writable_property(constructor, "prototype");
-        self.set_builtin_value_named(prototype, "constructor", constructor)?;
+        self.link_constructor(constructor, prototype)?;
         self.install_builtin_to_string_tag(prototype, "Intl.PluralRules")?;
         for (name, native) in [
             ("select", Native::IntlPluralRulesSelect),

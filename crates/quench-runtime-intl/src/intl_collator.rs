@@ -39,9 +39,7 @@ impl Vm {
         self.realm
             .intrinsics
             .set_intl(global, IntlIntrinsic::CollatorPrototype, prototype);
-        self.set_builtin_value_named(constructor, "prototype", prototype)?;
-        self.set_non_writable_property(constructor, "prototype");
-        self.set_builtin_value_named(prototype, "constructor", constructor)?;
+        self.link_constructor(constructor, prototype)?;
         self.install_builtin_to_string_tag(prototype, "Intl.Collator")?;
         self.install_collator_accessors(global, prototype)?;
         self.set_builtin_value_named(intl, "Collator", constructor)?;
@@ -72,15 +70,6 @@ impl Vm {
             PropertyAttributes::builtin_accessor(Some(compare_getter), None),
         );
         Ok(())
-    }
-
-    pub(super) fn set_non_writable_property(&mut self, object: Value, name: &str) {
-        let atom = self.intern_atom(name);
-        self.set_property_attributes(
-            object,
-            PropertyKey::string(atom),
-            PropertyAttributes::FROZEN,
-        );
     }
 
     pub(super) fn intl_collator_construct(

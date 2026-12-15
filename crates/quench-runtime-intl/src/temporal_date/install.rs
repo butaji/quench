@@ -12,14 +12,7 @@ impl Vm {
         self.set_builtin_function_name(constructor, "PlainDate")?;
         let prototype = self.object();
         self.proto.temporal_plain_date = prototype;
-        self.set_builtin_value_named(constructor, "prototype", prototype)?;
-        let prototype_atom = self.prototype_atom();
-        self.set_property_attributes(
-            constructor,
-            PropertyKey::string(prototype_atom),
-            PropertyAttributes::FROZEN,
-        );
-        self.set_builtin_value_named(prototype, "constructor", constructor)?;
+        self.link_constructor(constructor, prototype)?;
         for (name, native) in [
             ("from", Native::TemporalPlainDateFrom),
             ("compare", Native::TemporalPlainDateCompare),
@@ -28,7 +21,7 @@ impl Vm {
         }
         self.install_plain_date_getters(prototype)?;
         self.install_plain_date_methods(p, prototype)?;
-        self.install_plain_date_to_string_tag(prototype)?;
+        self.install_temporal_to_string_tag(prototype, "PlainDate")?;
         self.set_builtin_value_named(temporal, "PlainDate", constructor)
     }
 
@@ -94,16 +87,4 @@ impl Vm {
         Ok(())
     }
 
-    fn install_plain_date_to_string_tag(&mut self, prototype: Value) -> Result<(), JsError> {
-        if let Some(symbol) = self.well_known_symbols.get(WellKnownSymbol::ToStringTag) {
-            let tag = self.allocate_string("Temporal.PlainDate".into());
-            self.set_symbol_property(prototype, symbol, tag)?;
-            self.set_property_attributes(
-                prototype,
-                PropertyKey::symbol(symbol),
-                PropertyAttributes::READ_ONLY,
-            );
-        }
-        Ok(())
-    }
 }

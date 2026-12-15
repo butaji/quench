@@ -1,5 +1,5 @@
 use super::*;
-use crate::option_read::get_option;
+use crate::option_read::{first_defined_option, read_option, read_overflow};
 use quench_temporal::Overflow;
 
 /// The date a `with` call starts from, in the receiver's calendar.
@@ -61,7 +61,7 @@ impl Vm {
         }
         let options = args.get(1).copied().unwrap_or(Value::UNDEFINED);
         let primitive_options = !options.is_undefined() && !self.is_object_like(options);
-        let overflow = self.read_with_overflow(p, options, primitive_options)?;
+        let overflow = read_overflow(self, p, options, primitive_options)?;
         let month_code = self.with_month_code(p, month_code, calendar, year, overflow)?;
         let month = self
             .agreed_month(p, changes.month, month_code)?
@@ -101,10 +101,8 @@ impl Vm {
         changes: Value,
     ) -> Result<(), JsError> {
         self.reject_non_plain_with_bag(p, changes)?;
-        for name in ["calendar", "timeZone"] {
-            if !self.plain_date_property(p, changes, name)?.is_undefined() {
-                return Err(self.type_error(p, "Invalid fields".into()));
-            }
+        if first_defined_option(self, p, changes, &["calendar", "timeZone"])?.is_some() {
+            return Err(self.type_error(p, "Invalid fields".into()));
         }
         Ok(())
     }
@@ -116,18 +114,18 @@ impl Vm {
         changes: Value,
         calendar: CalendarId,
     ) -> Result<WithChanges, JsError> {
-        let day = self.plain_date_property(p, changes, "day")?;
+        let day = read_option(self, p, changes, "day")?;
         let day = self.plain_date_optional_integer(p, day)?;
         let (era, era_year) = self.read_calendar_era_fields(p, changes, calendar)?;
-        let month = self.plain_date_property(p, changes, "month")?;
+        let month = read_option(self, p, changes, "month")?;
         let month = self.plain_date_optional_integer(p, month)?;
-        let month_code = self.plain_date_property(p, changes, "monthCode")?;
+        let month_code = read_option(self, p, changes, "monthCode")?;
         let month_code = if month_code.is_undefined() {
             None
         } else {
             Some(self.to_string(p, month_code)?)
         };
-        let year = self.plain_date_property(p, changes, "year")?;
+        let year = read_option(self, p, changes, "year")?;
         let year = self.plain_date_optional_integer(p, year)?;
         let supplies_nothing = day.is_none()
             && month.is_none()
@@ -167,18 +165,5 @@ impl Vm {
                 changes.era_year,
             ),
         }
-    }
-
-    /// Reads the overflow option of a `with` call; a primitive options argument reads nothing.
-    fn read_with_overflow(
-        &mut self,
-        p: &ResidualProgram,
-        options: Value,
-        primitive_options: bool,
-    ) -> Result<Overflow, JsError> {
-        if options.is_undefined() || primitive_options {
-            return Ok(Overflow::Constrain);
-        }
-        Ok(get_option(self, p, options, "overflow")?.unwrap_or(Overflow::Constrain))
     }
 }

@@ -81,17 +81,8 @@ impl Vm {
         let result =
             crate::temporal_date::checked_iso_date(result.0, result.1 as i32, result.2 as i32)
                 .ok_or_else(|| self.range_error(p, "Invalid PlainDate".into()))?;
-        let constructor = self.temporal_plain_date_constructor(p)?;
+        let constructor = self.temporal_intrinsic(p, "PlainDate")?;
         self.make_temporal_plain_date(p, result, calendar, constructor)
     }
 
-    pub(super) fn temporal_plain_date_constructor(
-        &mut self,
-        p: &ResidualProgram,
-    ) -> Result<Value, JsError> {
-        let temporal_atom = self.intern_atom("Temporal");
-        let plain_date_atom = self.intern_atom("PlainDate");
-        let temporal = self.get_property(p, self.realm.globals, temporal_atom)?;
-        self.get_property(p, temporal, plain_date_atom)
-    }
 }

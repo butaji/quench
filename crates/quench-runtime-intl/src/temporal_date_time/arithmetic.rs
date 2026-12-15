@@ -26,7 +26,7 @@ impl Vm {
         let (days, remainder) = self.date_time_duration_carry(p, time, &duration)?;
         let date = self.add_date_time_duration(p, date, &duration, days, calendar, overflow)?;
         let time = self.date_time_time_from_nanoseconds(p, remainder)?;
-        let constructor = self.temporal_plain_date_time_constructor(p)?;
+        let constructor = self.temporal_intrinsic(p, "PlainDateTime")?;
         self.make_plain_date_time(
             p,
             constructor,
@@ -53,7 +53,7 @@ impl Vm {
         let date = crate::temporal_date::shift_iso_days(date, days)
             .ok_or_else(|| self.range_error(p, "Invalid PlainDateTime".into()))?;
         let time = self.date_time_time_from_nanoseconds(p, remainder)?;
-        let constructor = self.temporal_plain_date_time_constructor(p)?;
+        let constructor = self.temporal_intrinsic(p, "PlainDateTime")?;
         self.make_plain_date_time(
             p,
             constructor,
