@@ -1,6 +1,7 @@
 //! The jump rows: a jump by its record, a backward jump's row, and the comparison jump's handler.
 
 use super::*;
+use crate::dispatch_fast::proof::{self, Why};
 
 /// Where opcode `op`'s jump row leaves when its words do not decide the edge: a comparison the
 /// frame leaves takes the lane's comparison chain (`binary_false_chain_miss`); any other, a truth
@@ -96,23 +97,21 @@ macro_rules! row_jump_body {
                 .and_then(|index| unsafe { &*(*cx).constants }.get(usize::from(index)).copied());
             let formable = right.constant_index().is_none() || constant.is_some();
             // A register tested against a constant `null` or `undefined`: its tag decides it (`Comparison::Nullish`).
-            if decodes_so && Operand(i.b).kind() == Some(quench_runtime::bytecode::OperandKind::Register)
-                && let Some(handler) = constant.and_then(|constant| nullish_jump_row::<BACKWARD>(operator, constant)) {
-                requicken(cx, ip, handler, rewrite::Rule::Quicken);
+            if decodes_so && let Some((handler, proof)) = proof::calls::nullish_jump::<BACKWARD>(operator, Operand(i.b), constant) {
+                requicken(cx, ip, handler, Why::quicken(proof));
                 sibling!(handler.dispatch(), r, ip, view)
             }
             // A register tested against a constant Boolean (`x === true`, `x !== false`): identity decides it (`Comparison::Boolean`).
-            if decodes_so && Operand(i.b).kind() == Some(quench_runtime::bytecode::OperandKind::Register)
-                && let Some(handler) = constant.and_then(|constant| boolean_jump_row::<BACKWARD>(operator, constant)) {
-                requicken(cx, ip, handler, rewrite::Rule::Quicken);
+            if decodes_so && let Some((handler, proof)) = proof::calls::boolean_jump::<BACKWARD>(operator, Operand(i.b), constant) {
+                requicken(cx, ip, handler, Why::quicken(proof));
                 sibling!(handler.dispatch(), r, ip, view)
             }
-            if decodes_so && formable && let Some(handler) = compare_jump_row::<BACKWARD>(operator, Operand(i.b), right) {
+            if decodes_so && formable && let Some((handler, proof)) = proof::calls::compare_jump::<BACKWARD>(operator, Operand(i.b), right) {
                 if let Some(constant) = constant.filter(|_| formed_with_constant(operator, Operand(i.b), right)) {
                     // SAFETY: `ip` is this record of the running view, whose handler changes with it here.
                     unsafe { (*ip.cast_mut()).mode = constant.to_bits() };
                 }
-                requicken(cx, ip, handler, rewrite::Rule::Quicken);
+                requicken(cx, ip, handler, Why::quicken(proof));
                 sibling!(handler.dispatch(), r, ip, view)
             }
         }
@@ -209,9 +208,9 @@ macro_rules! row_jump_body {
             // The staged row consumes its feedback slot only on a widened pair. Once
             // settled, the twin skips observation entirely, including the tag reads.
             if notes && operator.feedback.is_none() && !matches!(step, Step::Unresolved)
-                && unsafe { crate::dispatch_fast::operand_feedback::form_noted(cx, ip, false) }
+                && let Some(proof) = unsafe { proof::derivation::compare_settled(cx, ip) }
             {
-                requicken(cx, ip, lane_row!(row_jump_noted; OP, BACKWARD, FLAG), rewrite::Rule::Quicken);
+                requicken(cx, ip, lane_row!(row_jump_noted; OP, BACKWARD, FLAG), Why::quicken(proof));
             }
             step
         } else {

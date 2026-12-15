@@ -1,6 +1,7 @@
 //! The passes of `derive_lane_view`, run in order on one [`Lane`]: the record scan's state,
 //! which each pass reads and rewrites until the lane view takes it.
 use super::*;
+use crate::dispatch_fast::proof::Why;
 use crate::dispatch_fast::rewrite;
 
 #[path = "passes/allocations.rs"]
@@ -89,7 +90,7 @@ impl<'a, 'live> Lane<'a, 'live> {
         for region in &regions {
             rewrite::draft(
                 &mut self.scanned.records[region.first()],
-                vector_region::region_handler(), rewrite::Rule::Install,
+                vector_region::region_handler(), Why::INSTALL.rule(),
             );
             self.scanned.records[region.first()].operand = LaneOperand { region };
         }
@@ -106,7 +107,7 @@ impl<'a, 'live> Lane<'a, 'live> {
                 && quench_runtime::bytecode::branch_table_entries(pc, instruction)
                     .any(|entry| self.scanned.exits.contains(entry))
             {
-                rewrite::draft(&mut self.scanned.records[pc], lane_row!(exit_lane), rewrite::Rule::Install);
+                rewrite::draft(&mut self.scanned.records[pc], lane_row!(exit_lane), Why::INSTALL.rule());
                 self.scanned.exits.insert(pc);
                 self.scanned.accumulator_registers[pc] = NO_ACCUMULATOR;
             }
@@ -271,7 +272,7 @@ impl<'a, 'live> Lane<'a, 'live> {
                 continue;
             };
             if let Some(plain) = handler_in_lane(backward, ACC_NONE, usize::from(op)) {
-                rewrite::draft(&mut self.scanned.records[pc], plain.handler, rewrite::Rule::Install);
+                rewrite::draft(&mut self.scanned.records[pc], plain.handler, Why::INSTALL.rule());
             }
         }
     }

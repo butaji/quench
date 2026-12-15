@@ -2,6 +2,7 @@
 //! mirroring `cross_call_misses.rs` and `call_misses.rs` on the interpreter-thread branch.
 
 use super::*;
+use crate::dispatch_fast::proof::{self, Why};
 use quench_runtime::staged::call_activation::step_activation_of;
 
 /// `script_call_cross_miss`: the decision of a call of another program's callee.
@@ -23,7 +24,7 @@ pub(crate) fn resolve_script_call_cross_miss(
     let Some(target) = vm.linked_cross_call_entry(callee, &i.call_link) else {
         let row = script_call_handler(i.imm());
         let after = lane_row!(script_call_prove_miss::<ANY_ARGC, false>);
-        return RowOutcome::Requicken(row, rewrite::Rule::Widen, Then::Sibling(after));
+        return RowOutcome::Requicken(row, Why::WIDEN, Then::Sibling(after));
     };
     // SAFETY: as `Vm::script_call_entry`; nothing below resolves a target or collects.
     let target = unsafe { &*target };
@@ -75,8 +76,8 @@ fn cross_plain_activation(
     argc: u16,
 ) -> RowOutcome {
     // SAFETY: `ip` is this call record of the running region.
-    unsafe { prove_plain_link(cx, ip, i) };
-    requicken(cx, ip, cross_plain_handler(argc), rewrite::Rule::Quicken);
+    let proof = unsafe { proof::calls::plain_link(cx, ip, i) };
+    requicken(cx, ip, cross_plain_handler(argc), Why::quicken(proof));
     let arguments = ImmediateLayout::call_window_base(i.imm());
     // SAFETY: the record's window of `r` holds its values.
     let passed = unsafe { r.0.add(usize::from(arguments)).cast_const() };

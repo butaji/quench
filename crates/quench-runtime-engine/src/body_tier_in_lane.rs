@@ -4,6 +4,7 @@
 
 use super::{LaneBody, LaneLeaves, LaneView};
 use crate::compiled::LaneExit;
+use crate::dispatch_fast::proof::Why;
 use crate::dispatch_fast::rewrite;
 use crate::ext_traits::*;
 use entries::LaneViewEntryOps;
@@ -257,7 +258,7 @@ impl LaneView {
             late_calls: 0,
             ..history
         });
-        unsafe { rewrite::detached(&mut *self.prologue.get(), *tier_prologue, rewrite::Rule::Retire) };
+        unsafe { rewrite::detached(&mut *self.prologue.get(), *tier_prologue, Why::RETIRE.rule()) };
         let next = LaneBody::Unspecialized {
             entries: u32::from(self.tiers.lane_body.warmup_entries) - 1,
         };

@@ -2,6 +2,7 @@
 //! callers that compiled against the body before.
 
 use super::*;
+use crate::dispatch_fast::proof::Why;
 use crate::dispatch_fast::rewrite;
 use quench_runtime::vm::engine_types::LaneRow;
 use quench_runtime::vm::tier_machine::TierState;
@@ -71,7 +72,7 @@ impl LaneView {
             unsafe {
                 let prologue = &mut *self.prologue.get();
                 let previous = prologue.handler();
-                rewrite::detached(prologue, entry.handler(), rewrite::Rule::Install);
+                rewrite::detached(prologue, entry.handler(), Why::INSTALL.rule());
                 previous
             }
         } else {

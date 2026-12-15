@@ -1,6 +1,7 @@
 //! Lane instruction, loop-site, indirect-slot and lane-view operations: the fields a record packs.
 
 use super::*;
+use crate::dispatch_fast::proof::Why;
 use crate::dispatch_fast::rewrite;
 use quench_runtime::code_dependencies::retire_site_feedback;
 use quench_runtime::vm::engine_types::SpecializedRegion;
@@ -222,7 +223,7 @@ impl LaneView {
             for pc in 0..self.records.len() {
                 let kind = self.records.kind(pc);
                 if let Some(index) = KINDS.iter().position(|&plain| plain == kind) {
-                    rewrite::region(&self.records, pc, rows[index], rewrite::Rule::Install);
+                    rewrite::region(&self.records, pc, rows[index], Why::INSTALL.rule());
                 }
             }
         }

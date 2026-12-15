@@ -3,7 +3,7 @@
 use super::*;
 
 #[path = "async_and_frame_calls/frame_calls.rs"]
-mod frame_calls;
+pub(crate) mod frame_calls;
 #[path = "async_and_frame_calls/frame_construct.rs"]
 mod frame_construct;
 pub(super) use frame_calls::{

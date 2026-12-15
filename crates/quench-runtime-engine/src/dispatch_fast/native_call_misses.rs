@@ -2,6 +2,7 @@
 
 use super::native_calls::{MathLane, in_place_site};
 use super::*;
+use crate::dispatch_fast::proof::Why;
 use super::row_outcome::resolve_script_construct_miss;
 use quench_runtime::staged::call_activation::step_activation_of;
 use quench_runtime::staged::call_construct::step_planned_construct_of;
@@ -169,7 +170,7 @@ miss_projection! {
     pub(super) fn planned_construct_full_in_lane<>(cx, r, ip, i, view) chain [
         let call = &mut LanePlannedConstruct::<true> { cx, r, i };
         when step_planned_construct_of(&mut read_stage(cx), call, ()).is_err()
-            => requicken protocol_handler::<{ quench_runtime::bytecode::CONSTRUCT_ROW as u16 }, ACC_NONE, { protocol_family::CONSTRUCT | protocol_misses::construct::SCRIPT_CONSTRUCT as u16 }>(), rewrite::Rule::Widen then sibling!(script_construct_miss);
+            => requicken protocol_handler::<{ quench_runtime::bytecode::CONSTRUCT_ROW as u16 }, ACC_NONE, { protocol_family::CONSTRUCT | protocol_misses::construct::SCRIPT_CONSTRUCT as u16 }>(), (Why::WIDEN) then sibling!(script_construct_miss);
         resume Resumed::At(r, following(ip), Carried::script_in(cx, view))
     ]
 }
@@ -182,7 +183,7 @@ miss_projection! {
     /// to `script_construct_miss`.
     pub(super) fn planned_construct_returned_miss<>(cx, r, ip, i, view) chain [
         let outcome = step_planned_construct_of(&mut read_stage(cx), &mut LaneReturnedConstruct { cx, r, ip }, ());
-        when matches!(outcome, Err(Some(()))) => requicken protocol_handler::<{ quench_runtime::bytecode::CONSTRUCT_ROW as u16 }, ACC_NONE, { protocol_family::CONSTRUCT | protocol_misses::construct::SCRIPT_CONSTRUCT as u16 }>(), rewrite::Rule::Widen then sibling!(script_construct_miss);
+        when matches!(outcome, Err(Some(()))) => requicken protocol_handler::<{ quench_runtime::bytecode::CONSTRUCT_ROW as u16 }, ACC_NONE, { protocol_family::CONSTRUCT | protocol_misses::construct::SCRIPT_CONSTRUCT as u16 }>(), (Why::WIDEN) then sibling!(script_construct_miss);
         let Ok(resumed) = outcome, else exit;
         resume resumed
     ]
@@ -209,7 +210,7 @@ fn keeping_call_resumed(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInst
         // A site this form serves since `script_call_prove_miss` saw a keeping target calls
         // the full form once its callee keeps nothing.
         Err(None) => {
-            requicken(cx, ip, call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::FULL as u16 }>(), rewrite::Rule::Widen);
+            requicken(cx, ip, call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::FULL as u16 }>(), Why::WIDEN);
             return None;
         }
     };
@@ -254,7 +255,7 @@ fn keeping_construct_resumed(cx: *mut LaneContext, r: Registers, ip: Ip, i: &Lan
         Ok(KeepingConstruction::Finished(this)) => this,
         Err(Some(next)) => return Some(Resumed::Exit(next)),
         Err(None) => {
-            requicken(cx, ip, protocol_handler::<{ quench_runtime::bytecode::CONSTRUCT_ROW as u16 }, ACC_NONE, { protocol_family::CONSTRUCT | protocol_misses::construct::SCRIPT_CONSTRUCT as u16 }>(), rewrite::Rule::Widen);
+            requicken(cx, ip, protocol_handler::<{ quench_runtime::bytecode::CONSTRUCT_ROW as u16 }, ACC_NONE, { protocol_family::CONSTRUCT | protocol_misses::construct::SCRIPT_CONSTRUCT as u16 }>(), Why::WIDEN);
             return None;
         }
     };

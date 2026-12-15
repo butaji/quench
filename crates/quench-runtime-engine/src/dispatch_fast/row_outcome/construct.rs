@@ -2,6 +2,7 @@
 //! mirroring `native_call_misses.rs` on the interpreter-thread branch.
 
 use super::*;
+use crate::dispatch_fast::proof::{self, Proved, Why};
 use quench_runtime::staged::call_activation::step_activation_of;
 
 /// `script_construct_miss`: the decision of a `new`, planned, keeping, built in place, or sent away.
@@ -60,8 +61,8 @@ fn construct_of(
         }
     }
     let target = *target;
-    if target.forwards() {
-        return keeping_construction();
+    if let Some(proof) = proof::calls::forwarding_target(&target) {
+        return keeping_construction(proof);
     }
     let Some((this, initialized)) = built_receiver(cx, r, i, callee, &target) else {
         return RowOutcome::Exit(LaneExit::At((ip) as usize));
@@ -91,17 +92,14 @@ fn planned_construction(
     // Allocating the receiver can make a collection due.
     note_allocation(vm);
     // The site notes its callee, which a body reads to keep the receiver as its field values.
-    let binding = crate::compiled::CalleeBinding::Identity(callee);
-    let call_target = crate::compiled::CallTarget { callee: binding, function: target.function };
-    // SAFETY: `ip` is a call record of the running view.
-    vm.note_site_callee(unsafe { &(*ip).call_link }, call_target);
+    let proof = proof::calls::callee_identity(vm, ip, callee, target);
     if !i.returns_from_frame() {
         let row = protocol_handler::<
             { quench_runtime::bytecode::CONSTRUCT_ROW as u16 },
             ACC_NONE,
             { protocol_family::CONSTRUCT | protocol_misses::construct::PLANNED_CONSTRUCT as u16 },
         >();
-        requicken(cx, ip, row, rewrite::Rule::Quicken);
+        requicken(cx, ip, row, Why::quicken(proof));
         return RowOutcome::Next(this);
     }
     let row = protocol_handler::<
@@ -109,7 +107,7 @@ fn planned_construction(
         ACC_NONE,
         { protocol_family::CONSTRUCT | protocol_misses::construct::PLANNED_CONSTRUCT_RETURNED as u16 },
     >();
-    requicken(cx, ip, row, rewrite::Rule::Quicken);
+    requicken(cx, ip, row, Why::quicken(proof));
     match complete_activation_in_lane(cx, ip, this) {
         Some(resumed) => RowOutcome::Resume(resumed),
         None => RowOutcome::Frame(frame_return(vm, ip, this)),
@@ -128,14 +126,14 @@ fn uncached_construct(cx: *mut LaneContext, callee: Value) -> RowOutcome {
 }
 
 /// `script_construct_miss` of a forwarding target: the keeping construction, which the record moves to.
-fn keeping_construction() -> RowOutcome {
+fn keeping_construction(proof: Proved<proof::calls::ForwardingTarget>) -> RowOutcome {
     let row = protocol_handler::<
         { quench_runtime::bytecode::CONSTRUCT_ROW as u16 },
         ACC_NONE,
         { protocol_family::CONSTRUCT | protocol_misses::construct::SCRIPT_CONSTRUCT_KEEPING as u16 },
     >();
     let after = lane_row!(script_construct_keeping_miss);
-    RowOutcome::Requicken(row, rewrite::Rule::Quicken, Then::Sibling(after))
+    RowOutcome::Requicken(row, Why::quicken(proof), Then::Sibling(after))
 }
 
 /// The completion of a construction whose body initialized its receiver, which [[Construct]] yields:

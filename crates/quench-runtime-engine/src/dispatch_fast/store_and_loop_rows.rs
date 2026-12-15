@@ -1,6 +1,7 @@
 //! Store and loop rows: field stores, binary jumps and loop headers and their miss paths.
 
 use super::*;
+use crate::dispatch_fast::proof::{self, Why};
 use crate::dispatch_fast::lane_frame::{EdgeAt, LaneFrame};
 use super::row_outcome::resolve_loop_jump_miss;
 
@@ -101,15 +102,15 @@ fn field_store_resumed<const OP: u16, const THIS: bool>(cx: *mut LaneContext, r:
     if typed_keys(cx) && vm.typed_nil_store_writes_nothing(receiver, i.imm(), r.get(i.a)) {
         return Resumed::At(r, following(ip), Carried::script_in(cx, view));
     }
-    if let Some(handler) = store_site_row::<OP, THIS>(cx, r, i) {
-        requicken(cx, ip, handler, rewrite::Rule::Quicken);
+    if let Some((handler, proof)) = proof::derivation::observed_store::<OP, THIS>(cx, r, i) {
+        requicken(cx, ip, handler, Why::quicken(proof));
     }
     general_step(cx, r, ip, Carried::script_in(cx, view))
 }
 
 /// The site a store's miss moves its record to, by what the site observed (`ADD_SITE`, `POLY_SITE`,
 /// `GENERAL_SITE`); `None` where it observed nothing to keep.
-fn store_site_row<const OP: u16, const THIS: bool>(cx: *mut LaneContext, r: Registers, i: &LaneInstruction) -> Option<LaneRow> {
+pub(super) fn store_site_row<const OP: u16, const THIS: bool>(cx: *mut LaneContext, r: Registers, i: &LaneInstruction) -> Option<LaneRow> {
     let vm = unsafe { vm(cx) };
     let polymorphic = vm.field_site_polymorphic(i.c);
     let adds = vm.field_site_adds(i.c);

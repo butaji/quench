@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::dispatch_fast::leaf_calls::{leaf_this_in_lane, lane_run_leaf, other_leaf_form};
+use crate::dispatch_fast::proof::{self, Why};
 
 /// `script_call_prove_miss`: the decision for a call record whose link is unproved or unlinked.
 pub(crate) fn resolve_script_call_prove_miss<const ARGC: u16, const PLAIN: bool>(
@@ -26,8 +27,8 @@ pub(crate) fn resolve_script_call_prove_miss<const ARGC: u16, const PLAIN: bool>
     let target = unsafe { &*target };
     let argc = call_argument_count::<ARGC>(i);
     let returns = i.returns_from_frame();
-    if let Some(form) = script_call_misses::entry_call_form(target.entry, argc, returns) {
-        return RowOutcome::Requicken(form, rewrite::Rule::Quicken, Then::Sibling(form));
+    if let Some((form, proof)) = proof::calls::entry_form(target, argc, returns) {
+        return RowOutcome::Requicken(form, Why::quicken(proof), Then::Sibling(form));
     }
     if returns && !returning_call_admitted(cx) {
         return RowOutcome::Exit(LaneExit::At((ip) as usize));
@@ -108,10 +109,10 @@ fn full_form_of(
             None => RowOutcome::Exit(LaneExit::At((ip) as usize)),
         };
     }
-    if target.entry == CallEntry::Environment {
+    if let Some(proof) = proof::calls::environment_entry(target) {
         // The site calls its environment target's form directly from now on.
         let row = call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::ENVIRONMENT as u16 }>();
-        return RowOutcome::Requicken(row, rewrite::Rule::Quicken, Then::Sibling(lane_row!(script_call_environment_miss)));
+        return RowOutcome::Requicken(row, Why::quicken(proof), Then::Sibling(lane_row!(script_call_environment_miss)));
     }
     if target.settles() {
         return RowOutcome::Sibling(lane_row!(script_call_settles_miss));
@@ -172,10 +173,8 @@ fn activation_in_place(
     if spills || !activation_room_in_lane(vm, target) || vm.scope.with_entered {
         return RowOutcome::Sibling(lane_row!(script_call_general_miss));
     }
-    if target.entry == CallEntry::ForwardsRead
-        && let Some(row) = simplify_forwarding_call(vm, target, i, argc, returns)
-    {
-        requicken(cx, ip, row, rewrite::Rule::Quicken);
+    if let Some((row, proof)) = proof::calls::forwarding_simplified(vm, target, i, argc, returns) {
+        requicken(cx, ip, row, Why::quicken(proof));
     }
     // SAFETY: the call's window of `r` holds its `argc` values.
     let passed = unsafe { r.0.add(usize::from(arguments)).cast_const() };
@@ -202,7 +201,7 @@ pub(crate) fn resolve_script_call_settles_miss(
     // SAFETY: as `Vm::script_call_entry`; the target is copied before anything allocates.
     let Some(target) = target.map(|target| unsafe { *target }).filter(ScriptCallTarget::settles) else {
         let row = call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::FULL as u16 }>();
-        return RowOutcome::Requicken(row, rewrite::Rule::Widen, Then::Sibling(lane_row!(script_call_full_miss)));
+        return RowOutcome::Requicken(row, Why::WIDEN, Then::Sibling(lane_row!(script_call_full_miss)));
     };
     let returns = i.returns_from_frame();
     if ImmediateLayout::argument_count(i.imm()) > target.params

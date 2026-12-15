@@ -1,6 +1,7 @@
 //! Script call misses: the slow paths of script call records.
 
 use super::*;
+use crate::dispatch_fast::proof::Why;
 use quench_runtime::staged::call_activation::step_activation_of;
 use super::row_outcome::{
     resolve_script_call_full_miss, resolve_script_call_prove_miss, resolve_script_call_settles_miss,
@@ -130,7 +131,7 @@ miss_projection! {
         // SAFETY: as `Vm::script_call_entry`; nothing below resolves a target or collects.
         let target = unsafe { &*target };
         // A site this form serves calls the full form once its callee's target differs.
-        when target.entry != CallEntry::Environment => requicken call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::FULL as u16 }>(), rewrite::Rule::Widen then sibling!(script_call_full_miss);
+        when target.entry != CallEntry::Environment => requicken call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::FULL as u16 }>(), (Why::WIDEN) then sibling!(script_call_full_miss);
         let Some(this) = call_this_in_lane(vm, target, r.get(i.c)), else exit;
         // SAFETY: the call's window is registers of the running function.
         let passed = unsafe { call_window_in_lane(r, i) };

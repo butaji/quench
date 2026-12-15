@@ -1,6 +1,7 @@
 //! Construction of an inlined view (N7a): the leaf callees a function's call sites link, spliced into its
 //! unit, derived as a second record array with its call markers, and registered with the callee facts.
 use super::*;
+use crate::dispatch_fast::proof::Why;
 use crate::dispatch_fast::rewrite;
 
 /// Whether `function` of `code` is a callee N7a inlines: a leaf (no call), straight-line (no
@@ -144,7 +145,7 @@ fn mark_unit_calls(
         // SAFETY: the marker is a record of the view, which no run has entered yet.
         let record = unsafe { &mut *std::cell::UnsafeCell::raw_get(&derived.records[marker]) };
         let row = mark_call(record, frame, code);
-        rewrite::region(&derived.records, marker, row, rewrite::Rule::Install);
+        rewrite::region(&derived.records, marker, row, Why::INSTALL.rule());
     }
 }
 

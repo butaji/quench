@@ -6,10 +6,10 @@
 
 use quench_runtime::vm::rewrite::Rule;
 
-mod calls;
-mod derivation;
-pub(super) mod operands;
-pub(super) mod sites;
+pub(crate) mod calls;
+pub(crate) mod derivation;
+pub(crate) mod operands;
+pub(crate) mod sites;
 use std::marker::PhantomData;
 
 /// A fact a quickened row assumes: a marker type, one per distinct fact (never per site).

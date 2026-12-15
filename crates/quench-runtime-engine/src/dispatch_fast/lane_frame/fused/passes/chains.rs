@@ -2,6 +2,7 @@
 //! its direction (`fuse_chains`).
 
 use super::*;
+use crate::dispatch_fast::proof::Why;
 
 use super::pairs::table_bits;
 use super::raw::{chain_link_raw, jump_targets, raw_out_link};
@@ -156,7 +157,7 @@ pub(crate) fn fuse_chains(
             pc,
             chain,
         );
-        rewrite::draft(&mut records[pc], row, rewrite::Rule::Fuse);
+        rewrite::draft(&mut records[pc], row, Why::FUSE.rule());
         records[pc].mode = mode;
         fused_records.push((pc, pc + length - 1));
     }

@@ -1,6 +1,7 @@
 //! The placed forms of object allocation records. Each allocating record of a view takes the form its site's placement
 //! names, read once here at derivation; the view keeps the forms, so `Vm::retire_placements` re-forms the record from them.
 use super::*;
+use crate::dispatch_fast::proof::{self, Why};
 use crate::dispatch_fast::rewrite;
 use quench_runtime::staged::lifetime::Placement;
 use quench_runtime::vm::allocation_forms::{ALLOCATION_FORMS, form_index};
@@ -47,11 +48,14 @@ impl<'a, 'live> Lane<'a, 'live> {
             let Some(forms) = allocation_forms_of(instruction.op()) else {
                 continue;
             };
-            let record = &mut self.scanned.records[pc];
-            if record.kind() != forms[0].kind() {
+            let Some((form, proof)) = proof::derivation::placed_allocation(
+                self.scanned.records[pc].kind(),
+                forms,
+                placement(pc as u32),
+            ) else {
                 continue;
-            }
-            rewrite::draft(record, forms[form_index(placement(pc as u32))], rewrite::Rule::Quicken);
+            };
+            rewrite::draft(&mut self.scanned.records[pc], form, Why::quicken(proof).rule());
             self.spec.allocations.push((pc as u32, forms));
         }
     }

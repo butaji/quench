@@ -102,10 +102,10 @@ pub(crate) use jumps::*;
 mod property_misses;
 pub(crate) use property_misses::{property_miss_of, reads_this};
 #[path = "lane_frame/compare_flags.rs"]
-mod compare_flags;
+pub(crate) mod compare_flags;
 use compare_flags::*;
 #[path = "lane_frame/compare_jumps.rs"]
-mod compare_jumps;
+pub(crate) mod compare_jumps;
 pub(crate) use compare_jumps::*;
 #[path = "lane_frame/generated_shards.rs"]
 mod generated_shards;
