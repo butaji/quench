@@ -39,18 +39,8 @@ impl Vm {
             None => return false,
         };
         constructor.is_undefined()
-            || ((intrinsic || self.is_intrinsic_array_function(constructor))
+            || ((intrinsic || self.realm_array_constructor(constructor))
                 && self.has_intrinsic_species_getter(constructor))
-    }
-
-    /// Whether `value` is this realm's `Array` function, by its native identity.
-    fn is_intrinsic_array_function(&self, value: Value) -> bool {
-        matches!(
-            self.heap.function(value),
-            Some(record)
-                if record.kind() == FunctionKind::Native(Native::Array)
-                    && self.record_realm(record) == self.realm.globals
-        )
     }
 
     pub(in crate::vm) fn array_species_create(
@@ -64,7 +54,7 @@ impl Vm {
         }
         let constructor = self.array_species_constructor(p, source)?;
         // `new Array(length)` of this realm is ArrayCreate: Array.prototype is fixed.
-        if constructor.is_undefined() || self.is_intrinsic_array_function(constructor) {
+        if constructor.is_undefined() || self.realm_array_constructor(constructor) {
             return self.array_create(p, length);
         }
         if !self.is_constructable(constructor) {

@@ -46,7 +46,7 @@ pub(super) enum SiteTable<'a, T> {
     Replay {
         entries: &'a [T],
         next: usize,
-        written: FxHashMap<usize, T>,
+        written: crate::dense_map::FlatMap<usize, T>,
     },
     /// The first replay of a function whose load deferred its rewrites: its entries go
     /// straight into the program's table, in the room the load reserved.
@@ -73,7 +73,7 @@ impl<'a, T: Clone> SiteTable<'a, T> {
         Self::Replay {
             entries,
             next,
-            written: FxHashMap::default(),
+            written: crate::dense_map::FlatMap::new(),
         }
     }
 
@@ -174,9 +174,7 @@ impl<T: Clone> IndexMut<usize> for SiteTable<'_, T> {
             Self::Delta { base, added, .. } => &mut added[index - *base],
             Self::Replay {
                 entries, written, ..
-            } => written
-                .entry(index)
-                .or_insert_with(|| entries[index].clone()),
+            } => written.get_or_insert_with(index, || entries[index].clone()),
         }
     }
 }

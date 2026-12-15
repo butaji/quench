@@ -2,7 +2,7 @@
 //! the high bit set on every byte but the last.
 
 extern crate alloc;
-use alloc::vec::Vec;
+use self::alloc::vec::Vec;
 
 /// The payload bits of one byte.
 pub const PAYLOAD_BITS: u32 = 7;

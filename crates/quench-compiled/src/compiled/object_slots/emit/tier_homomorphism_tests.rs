@@ -13,7 +13,7 @@
 use quench_edge::{Held, Pinned};
 use quench_runtime::staged::{NumericStage as _, Stage as _};
 use quench_runtime::staged::machine::MachineScalar as _;
-use crate::compiled::prelude::*;
+use crate::compiled_unit_tests::prelude::*;
 use crate::compiled::object_slots::*;
 use quench_emit::regions;
 use quench_runtime::staged::flow::FlowStage;

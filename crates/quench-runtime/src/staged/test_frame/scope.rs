@@ -6,7 +6,7 @@ use super::*;
 use crate::staged::{Allocation, EdgeEvent, FactEdge, Float64, Int32};
 
 /// The `window` size an allocation reads from its registers, as the allocation test counts them.
-fn window_values(allocation: Allocation) -> i32 {
+pub(super) fn window_values(allocation: Allocation) -> i32 {
     match allocation {
         Allocation::ObjectLiteral { window, .. } | Allocation::Concat { window } => {
             i32::from(window.count)

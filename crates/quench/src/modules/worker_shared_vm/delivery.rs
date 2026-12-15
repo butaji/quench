@@ -26,14 +26,14 @@ fn next_delivery(state: &mut State) -> Option<Delivery> {
 }
 
 fn next_port_delivery(state: &State) -> Option<Delivery> {
-    for (id, port) in &state.ports {
+    for (id, port) in state.ports.iter() {
         if port.started.is_started() && port.liveness.is_open() {
             if let Some(message) = port.endpoint.receive() {
                 return Some(Delivery::Message(port.object, message));
             }
         }
         if port.liveness.is_closing() || port.endpoint.peer_closed() {
-            return Some(Delivery::Close(*id, port.object));
+            return Some(Delivery::Close(id, port.object));
         }
     }
     None
@@ -87,7 +87,7 @@ fn deliver_message(c: &mut Context<'_>, port: RootId, message: Message) -> Resul
 }
 
 fn deliver_close(c: &mut Context<'_>, id: u64, port: RootId) -> Result<(), RootedError> {
-    let removed = state(c).borrow_mut().modules.messaging.ports.remove(&id);
+    let removed = state(c).borrow_mut().modules.messaging.ports.remove(id);
     let Some(removed) = removed else {
         return Ok(());
     };

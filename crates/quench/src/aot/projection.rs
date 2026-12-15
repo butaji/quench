@@ -26,7 +26,7 @@ mod tier;
 
 use quench_rows::lifecycle::{Decline, specialize};
 use quench_rows::spec::{Analysis, Refused, Staged, Then};
-use crate::aot::closed_world::FileSpec;
+use super::closed_world::FileSpec;
 use quench_runtime::vm::tier_policy::JS_COMPILED_MAX_INSTRUCTIONS;
 use crate::host::shared_vm::commonjs::is_builtin_specifier;
 use std::path::Path;

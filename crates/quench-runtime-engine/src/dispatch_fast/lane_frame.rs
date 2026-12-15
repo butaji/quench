@@ -111,13 +111,14 @@ pub(crate) mod compare_jumps;
 pub(crate) use compare_jumps::*;
 /// Run a dense store at its own record, including its observation and miss.
 #[inline(always)]
-fn span_store<const OP: u16, const TYPED: bool>(
+fn span_store<const OP: u16>(
     cx: *mut LaneContext,
     r: Registers,
     ip: Ip,
     i: &LaneInstruction,
     view: Carried,
     known: Option<crate::dispatch_fast::operand_feedback::OperandKinds>,
+    typed: impl FnOnce() -> bool,
 ) -> Result<(), Handler> {
     use crate::dispatch_fast::operand_feedback::{OperandKinds, note_element, note_element_kinds};
     let mut stage = read_stage(cx);
@@ -130,7 +131,7 @@ fn span_store<const OP: u16, const TYPED: bool>(
         // SAFETY: the row finished using the lane's span. An in-place
         // append may have extended the backing beyond its proved prefix.
         unsafe { (*cx).proofs.forget_prefix(i.b) };
-        return Err(crate::dispatch_fast::element_protocol_row(false, TYPED).dispatch());
+        return Err(crate::dispatch_fast::element_protocol_row(false, typed()).dispatch());
     };
     // SAFETY: this is the store's record, including in a fused sequence.
     unsafe {

@@ -340,7 +340,7 @@ impl ValueSerializer {
 pub struct ValueDeserializer {
     input: SharedWireInput,
     objects: Vec<Option<RootId>>,
-    transfers: HashMap<u32, RootId>,
+    transfers: crate::dense_map::FlatMap<u32, RootId>,
     roots: Vec<RootId>,
 }
 
@@ -349,7 +349,7 @@ impl ValueDeserializer {
         Self {
             input,
             objects: Vec::new(),
-            transfers: HashMap::new(),
+            transfers: crate::dense_map::FlatMap::new(),
             roots: Vec::new(),
         }
     }

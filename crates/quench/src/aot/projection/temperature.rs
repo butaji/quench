@@ -26,7 +26,7 @@ mod tests {
         function
             .name
             .or(function.inferred_name)
-            .and_then(|atom| program.atoms.get(atom as usize))
+            .and_then(|atom| program.atoms.get(atom.index()))
             .map(ToString::to_string)
     }
 

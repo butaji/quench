@@ -62,7 +62,7 @@ pub(super) fn close_session(
 fn flush_submitted(c: &mut Context<'_>, session: RootId) -> Result<(), RootedError> {
     if let Some(key) = handle_of(c, session)? {
         let pending = with_state(c, |state| {
-            let handle = state.sessions.get_mut(&key)?;
+            let handle = state.sessions.get_mut(key)?;
             Some((handle.connection.as_mut()?.take_output(), handle.socket))
         });
         if let Some((output, socket)) = pending {
@@ -102,7 +102,7 @@ fn terminate_connection(
         .unwrap_or(0.0) as u32;
     let socket_destroyed = c.is_object_rooted(socket)? && truthy_member(c, socket, "destroyed")?;
     let teardown = with_state(c, |state| {
-        let handle = state.sessions.get_mut(&key)?;
+        let handle = state.sessions.get_mut(key)?;
         let mut connection = handle.connection.take()?;
         if !socket_destroyed {
             connection.terminate(wire_code);
@@ -177,7 +177,7 @@ fn cleanup(c: &mut Context<'_>, session: RootId, socket: RootId) -> Result<(), R
         call_method(c, sessions, "delete", &[session])?;
     }
     let Some(key) = key else { return Ok(()) };
-    let released = with_state(c, |state| state.sessions.remove(&key));
+    let released = with_state(c, |state| state.sessions.remove(key));
     if let Some(handle) = released {
         let SessionHandle {
             object,

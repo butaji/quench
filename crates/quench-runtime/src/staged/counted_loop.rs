@@ -419,21 +419,22 @@ fn continues<S: NumericStage>(stage: &mut S, [next, bound, left]: [S::Word; 3], 
 #[cfg(not(stencil_build))]
 mod repeat;
 #[cfg(all(test, not(stencil_build)))]
+#[path = "counted_loop/edge_tests.rs"]
 mod edge_tests;
 
 
+#[path = "counted_loop/bounded.rs"]
 mod bounded;
 
 #[cfg(not(stencil_build))]
+#[path = "counted_loop/trips.rs"]
 mod trips;
 #[cfg(not(stencil_build))]
 pub use trips::Trips;
 
 /// The window registers a `Prep` row reads (`inputs`).
-#[cfg(not(stencil_build))]
 const PREP_INPUTS: usize = 3;
 /// The window registers a `Step` row reads (`inputs`).
-#[cfg(not(stencil_build))]
 const STEP_INPUTS: usize = 5;
 
 #[cfg(not(stencil_build))]

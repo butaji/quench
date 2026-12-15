@@ -16,101 +16,38 @@ impl<S: Summary> Stage for Summarized<S> {
     type Miss = ();
     type Imm = u64;
 
-    fn call(&mut self, kind: CallKind) {
-        self.note(Primitive::Call(kind));
-        self.inner.call(kind)
-    }
-    fn heap_read(&mut self) {
-        self.note(Primitive::HeapRead);
-        self.inner.heap_read()
-    }
-    fn heap_write(&mut self) {
-        self.note(Primitive::HeapWrite);
-        self.inner.heap_write()
-    }
-    fn load_cell(&mut self, cell: LoadCell, at: Access, base: AbstractValue, offset: i32) -> AbstractValue {
-        self.note(Primitive::Load(at.region));
-        self.inner.load_cell(cell, at, base, offset)
-    }
-    fn load_site(&mut self, at: Access, base: AbstractValue, offset: u64) -> AbstractValue {
-        self.note(Primitive::Load(at.region));
-        self.inner.load_site(at, base, offset)
-    }
-    fn load_table(&mut self, at: Access, address: AbstractValue) -> AbstractValue {
-        self.note(Primitive::Load(at.region));
-        self.inner.load_table(at, address)
-    }
-    fn store_cell(&mut self, cell: StoreCell, at: Access, base: AbstractValue, offset: i32, value: AbstractValue) {
-        self.note(Primitive::Store(at.region));
-        self.inner.store_cell(cell, at, base, offset, value)
-    }
-    fn store_gate(&mut self, space: StagedRecordSpace, record_id: AbstractValue, value: AbstractValue) -> AbstractCond {
-        self.note(Primitive::Load(Region::HeapMeta));
-        self.inner.store_gate(space, record_id, value)
-    }
-    fn guard(&mut self, cond: AbstractCond, miss: ()) -> Option<()> {
-        self.note(Primitive::Guard);
-        self.inner.guard(cond, miss)
-    }
-    fn sar32_imm(&mut self, a: AbstractValue, shift: u32) -> AbstractValue {
-        self.note(Primitive::Alu);
-        self.inner.sar32_imm(a, shift)
-    }
-    fn mul_imm(&mut self, a: AbstractValue, imm: impl Into<u64>) -> AbstractValue {
-        self.note(Primitive::Alu);
-        self.inner.mul_imm(a, imm)
-    }
-    fn ult(&mut self, a: AbstractValue, b: AbstractValue) -> AbstractCond {
-        self.note(Primitive::Alu);
-        self.inner.ult(a, b)
-    }
-    fn eq(&mut self, a: AbstractValue, b: AbstractValue) -> AbstractCond {
-        self.note(Primitive::Alu);
-        self.inner.eq(a, b)
-    }
-    fn uextend32(&mut self, a: AbstractValue) -> AbstractValue {
-        self.note(Primitive::Alu);
-        self.inner.uextend32(a)
-    }
-    fn select(&mut self, cond: AbstractCond, then: AbstractValue, otherwise: AbstractValue) -> AbstractValue {
-        self.note(Primitive::Alu);
-        self.inner.select(cond, then, otherwise)
-    }
-    fn f64_from_bits(&mut self, bits: AbstractValue) -> AbstractValue {
-        self.note(Primitive::Alu);
-        self.inner.f64_from_bits(bits)
-    }
-    fn box_number(&mut self, number: Float64<AbstractValue>) -> AbstractValue {
-        self.note(Primitive::Alu);
-        self.inner.box_number(number)
-    }
-    fn clamp_u8(&mut self, a: AbstractValue) -> AbstractValue {
-        self.note(Primitive::Alu);
-        self.inner.clamp_u8(a)
-    }
-    fn not(&mut self, cond: AbstractCond) -> AbstractCond {
-        self.note(Primitive::Alu);
-        self.inner.not(cond)
-    }
-    fn any(&mut self, a: AbstractCond, b: AbstractCond) -> AbstractCond {
-        self.note(Primitive::Alu);
-        self.inner.any(a, b)
-    }
-    fn pick(&mut self, cond: AbstractCond, then: AbstractCond, otherwise: AbstractCond) -> AbstractCond {
-        self.note(Primitive::Alu);
-        self.inner.pick(cond, then, otherwise)
-    }
-    fn number_truthy(&mut self, bits: AbstractValue) -> AbstractCond {
-        self.note(Primitive::Alu);
-        self.inner.number_truthy(bits)
-    }
-    fn shape_in(&mut self, shape: AbstractValue, shapes: &[ShapeId]) -> AbstractCond {
-        self.note(Primitive::Alu);
-        self.inner.shape_in(shape, shapes)
-    }
-    fn shape_in_site(&mut self, shape: AbstractValue, shapes: &[ShapeId]) -> AbstractCond {
-        self.note(Primitive::Alu);
-        self.inner.shape_in_site(shape, shapes)
+    forward_stage! {
+        to self.inner;
+        via core::convert::identity;
+        lower core::convert::identity, core::convert::identity;
+        lift core::convert::identity, core::convert::identity;
+        mut {
+            fn call(&mut self, kind: CallKind) => pass, note Self::note, Primitive::Call(kind);
+            fn heap_read(&mut self) => pass, note Self::note, Primitive::HeapRead;
+            fn heap_write(&mut self) => pass, note Self::note, Primitive::HeapWrite;
+            fn load_cell(&mut self, cell: LoadCell, at: Access, base: AbstractValue, offset: i32) -> AbstractValue => pass, note Self::note, Primitive::Load(at.region);
+            fn load_site(&mut self, at: Access, base: AbstractValue, offset: u64) -> AbstractValue => pass, note Self::note, Primitive::Load(at.region);
+            fn load_table(&mut self, at: Access, address: AbstractValue) -> AbstractValue => pass, note Self::note, Primitive::Load(at.region);
+            fn store_cell(&mut self, cell: StoreCell, at: Access, base: AbstractValue, offset: i32, value: AbstractValue) => pass, note Self::note, Primitive::Store(at.region);
+            fn store_gate(&mut self, space: StagedRecordSpace, record_id: AbstractValue, value: AbstractValue) -> AbstractCond => pass, note Self::note, Primitive::Load(Region::HeapMeta);
+            fn guard(&mut self, cond: AbstractCond, miss: ()) -> Option<()> => pass, note Self::note, Primitive::Guard;
+            fn sar32_imm(&mut self, a: AbstractValue, shift: u32) -> AbstractValue => pass, note Self::note, Primitive::Alu;
+            fn mul_imm(&mut self, a: AbstractValue, imm: impl Into<u64>) -> AbstractValue => pass, note Self::note, Primitive::Alu;
+            fn ult(&mut self, a: AbstractValue, b: AbstractValue) -> AbstractCond => pass, note Self::note, Primitive::Alu;
+            fn eq(&mut self, a: AbstractValue, b: AbstractValue) -> AbstractCond => pass, note Self::note, Primitive::Alu;
+            fn uextend32(&mut self, a: AbstractValue) -> AbstractValue => pass, note Self::note, Primitive::Alu;
+            fn select(&mut self, cond: AbstractCond, then: AbstractValue, otherwise: AbstractValue) -> AbstractValue => pass, note Self::note, Primitive::Alu;
+            fn f64_from_bits(&mut self, bits: AbstractValue) -> AbstractValue => pass, note Self::note, Primitive::Alu;
+            fn box_number(&mut self, number: Float64<AbstractValue>) -> AbstractValue => pass, note Self::note, Primitive::Alu;
+            fn clamp_u8(&mut self, a: AbstractValue) -> AbstractValue => pass, note Self::note, Primitive::Alu;
+            fn not(&mut self, cond: AbstractCond) -> AbstractCond => pass, note Self::note, Primitive::Alu;
+            fn any(&mut self, a: AbstractCond, b: AbstractCond) -> AbstractCond => pass, note Self::note, Primitive::Alu;
+            fn pick(&mut self, cond: AbstractCond, then: AbstractCond, otherwise: AbstractCond) -> AbstractCond => pass, note Self::note, Primitive::Alu;
+            fn number_truthy(&mut self, bits: AbstractValue) -> AbstractCond => pass, note Self::note, Primitive::Alu;
+            fn shape_in(&mut self, shape: AbstractValue, shapes: &[ShapeId]) -> AbstractCond => pass, note Self::note, Primitive::Alu;
+            fn shape_in_site(&mut self, shape: AbstractValue, shapes: &[ShapeId]) -> AbstractCond => pass, note Self::note, Primitive::Alu;
+        }
+        shared {}
     }
 
     fn allocate(&mut self, kind: AllocKind) {

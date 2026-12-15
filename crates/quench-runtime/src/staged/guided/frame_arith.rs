@@ -7,6 +7,7 @@ use super::GuidedFrame;
 use super::words::{inner, int_pair, number_pair, top, top_cond};
 use crate::bytecode::{Operand, Register};
 use crate::staged::abstract_stage::AbstractValue;
+use crate::staged::compare::PointerWords;
 use crate::staged::{
     ArithFrame, Frame, GeneralBinary, IntOf, NamedStore, NumberOf, NumberOperation, NumberProof,
     NumericFrame, NumericStage, NumericUpdate, Stage,
@@ -195,6 +196,7 @@ impl<S: Stage, F: ArithFrame<S>> ArithFrame<Guided<S>> for GuidedFrame<'_, F> {
         let (word, cond) = self.inner.optional_int(stage.inner(), operand)?;
         Some((top::<S>(word), cond.map(top_cond::<S>)))
     }
+
     #[cfg(not(stencil_build))]
     fn pointer_words(
         &mut self,
@@ -214,17 +216,18 @@ impl<S: Stage, F: ArithFrame<S>> ArithFrame<Guided<S>> for GuidedFrame<'_, F> {
             },
         })
     }
+
     #[cfg(not(stencil_build))]
     fn text_contents_equal(
         &mut self,
         stage: &mut Guided<S>,
         words: [GuidedWord<S>; 2],
     ) -> Option<GuidedCond<S>> {
-        let words = words.map(inner::<S>);
         self.inner
-            .text_contents_equal(stage.inner(), words)
+            .text_contents_equal(stage.inner(), words.map(inner::<S>))
             .map(top_cond::<S>)
     }
+
     #[cfg(not(stencil_build))]
     fn absent_words(
         &mut self,

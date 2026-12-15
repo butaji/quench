@@ -3,6 +3,7 @@
 //!
 //! A console's state is one private slot: its group indentation, counters and timers. Its
 //! streams are its `_stdout` and `_stderr`; the global console writes to the process's.
+use crate::modules::js::memo;
 use crate::modules::event_target_shared_vm::{Attrs, DataValue, FunctionName, Key, Member, MethodData, install_members};
 use crate::modules::host_members::define_data;
 use super::console_shared_vm::Stream;

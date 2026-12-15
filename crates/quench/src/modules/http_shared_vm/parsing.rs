@@ -85,7 +85,7 @@ fn with_parser<T>(
         .borrow_mut()
         .http
         .parsers
-        .get_mut(&id)
+        .get_mut(id)
         .map(operation)
 }
 
@@ -229,7 +229,7 @@ pub(crate) fn free(
     socket: RootId,
 ) -> Result<(), RootedError> {
     if let Some(id) = parser_id(c, parser)? {
-        node_state(c).borrow_mut().http.parsers.remove(&id);
+        node_state(c).borrow_mut().http.parsers.remove(id);
         let undefined = c.undefined();
         put_slot(c, parser, Slot::ParserId, undefined)?;
         let null = c.null();

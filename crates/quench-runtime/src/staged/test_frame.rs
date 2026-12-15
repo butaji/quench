@@ -21,6 +21,7 @@ use std::ops::{Deref, DerefMut};
 
 mod callouts;
 mod scope;
+pub(crate) use scope::window_values;
 
 /// The status a native or direct callee returns with unless a test says otherwise.
 pub(crate) const RETURNED: u32 = 3;

@@ -94,34 +94,38 @@ impl DeserializerDelegate for ScriptedDeserializer {
 
 /// Run `operation` with the handle's serializer taken out of the table, so hooks that
 /// re-enter the binding see it busy rather than borrowed.
+fn with_entry<S, T>(
+    c: &mut Context<'_>,
+    receiver: RootId,
+    slot: fn(&mut State, u64) -> Option<&mut Option<S>>,
+    busy: &str,
+    operation: impl FnOnce(&mut Context<'_>, &mut S) -> Result<T, RootedError>,
+) -> Result<T, RootedError> {
+    let id = handle(c, receiver)?;
+    let taken = slot(&mut state(c).borrow_mut().modules.serdes, id).and_then(Option::take);
+    let Some(mut inner) = taken else {
+        return Err(throw_error(c, busy));
+    };
+    let result = operation(c, &mut inner);
+    match slot(&mut state(c).borrow_mut().modules.serdes, id) {
+        Some(place) => *place = Some(inner),
+        None => drop(inner),
+    }
+    result
+}
+
 fn with_serializer<T>(
     c: &mut Context<'_>,
     receiver: RootId,
     operation: impl FnOnce(&mut Context<'_>, &mut ValueSerializer) -> Result<T, RootedError>,
 ) -> Result<T, RootedError> {
-    let id = handle(c, receiver)?;
-    let taken = state(c)
-        .borrow_mut()
-        .modules
-        .serdes
-        .serializers
-        .get_mut(&id)
-        .and_then(|entry| entry.serializer.take());
-    let Some(mut serializer) = taken else {
-        return Err(throw_error(c, "Serializer is busy or released"));
-    };
-    let result = operation(c, &mut serializer);
-    match state(c)
-        .borrow_mut()
-        .modules
-        .serdes
-        .serializers
-        .get_mut(&id)
-    {
-        Some(entry) => entry.serializer = Some(serializer),
-        None => drop(serializer),
-    }
-    result
+    with_entry(
+        c,
+        receiver,
+        State::serializer_mut,
+        "Serializer is busy or released",
+        operation,
+    )
 }
 
 fn with_deserializer<T>(
@@ -129,29 +133,13 @@ fn with_deserializer<T>(
     receiver: RootId,
     operation: impl FnOnce(&mut Context<'_>, &mut ValueDeserializer) -> Result<T, RootedError>,
 ) -> Result<T, RootedError> {
-    let id = handle(c, receiver)?;
-    let taken = state(c)
-        .borrow_mut()
-        .modules
-        .serdes
-        .deserializers
-        .get_mut(&id)
-        .and_then(|entry| entry.deserializer.take());
-    let Some(mut deserializer) = taken else {
-        return Err(throw_error(c, "Deserializer is busy or released"));
-    };
-    let result = operation(c, &mut deserializer);
-    match state(c)
-        .borrow_mut()
-        .modules
-        .serdes
-        .deserializers
-        .get_mut(&id)
-    {
-        Some(entry) => entry.deserializer = Some(deserializer),
-        None => drop(deserializer),
-    }
-    result
+    with_entry(
+        c,
+        receiver,
+        State::deserializer_mut,
+        "Deserializer is busy or released",
+        operation,
+    )
 }
 
 pub(crate) fn write_header(

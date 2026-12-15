@@ -127,7 +127,20 @@ impl Vm {
             IntlCall::PluralRules(c) => self.intl_plural_rules_route(p, c, this, args),
             IntlCall::LocaleNamespace(c) => self.intl_locale_namespace_route(p, c, this, args),
             IntlCall::DateTimeFormat(c) => self.intl_date_time_format_route(p, c, this, args),
-            IntlCall::Duration(c) => self.temporal_duration_route(p, c, this, args),
+            _ => self.temporal_native_route(p, call, this, args),
+        }
+    }
+
+    /// The Temporal natives of the families past the Intl ones, by their plain and calendar halves.
+    fn temporal_native_route(
+        &mut self,
+        p: &ResidualProgram,
+        call: IntlCall,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
+        match call {
+            IntlCall::Duration(c) => self.temporal_duration_native(p, c, this, args),
             IntlCall::PlainDate(c) => self.temporal_plain_date_route(p, c, this, args),
             IntlCall::PlainDateConversion(c) => {
                 self.temporal_plain_date_conversion_route(p, c, this, args)
@@ -139,6 +152,19 @@ impl Vm {
                 self.temporal_plain_date_time_more_route(p, c, this, args)
             }
             IntlCall::PlainTime(c) => self.temporal_plain_time_route(p, c, this, args),
+            _ => self.temporal_zoned_native_route(p, call, this, args),
+        }
+    }
+
+    /// The calendar-projection, zoned, instant, now and projection natives.
+    fn temporal_zoned_native_route(
+        &mut self,
+        p: &ResidualProgram,
+        call: IntlCall,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
+        match call {
             IntlCall::CalendarProjection(c) => {
                 self.temporal_calendar_projection_route(p, c, this, args)
             }
@@ -158,6 +184,7 @@ impl Vm {
             IntlCall::Instant(c) => self.temporal_instant_route(p, c, this, args),
             IntlCall::Now(c) => self.temporal_now_route(p, c, args),
             IntlCall::ProjectionString(c) => self.temporal_projection_route(p, c, this, args),
+            _ => unreachable!("the families before this one route their natives"),
         }
     }
 

@@ -4,7 +4,7 @@ use super::*;
 
 impl Emitter<'_, '_> {
     /// A stack slot of `words` words.
-    pub(super) fn words_slot(&mut self, words: usize) -> ir::StackSlot {
+    pub(in super::super) fn words_slot(&mut self, words: usize) -> ir::StackSlot {
         self.body
             .core
             .builder

@@ -5,7 +5,9 @@
 
 use super::{Frame, GatheredCall, GlobalName, LocalStep, NumericStage, Operation, Register, Step};
 
+#[path = "callout/lowering.rs"]
 mod lowering;
+#[path = "callout/vocabulary.rs"]
 mod vocabulary;
 pub use lowering::HostStep;
 pub use vocabulary::{GeneralBinary, KeyedStore, NamedStore, NumericUpdate};

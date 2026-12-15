@@ -58,6 +58,9 @@ pub(super) const TARGET_SLOT: &str = "targetSlot";
 pub(super) const DETAIL_SLOT: &str = "detailSlot";
 /// A target's listener-count hook (`listener_hook`).
 pub(super) const LISTENER_HOOK_SLOT: &str = "listenerHookSlot";
+/// Constructor `length = 1` descriptor shared across Node host classes.
+pub(in crate::modules) const LENGTH_ONE: [Member; 1] =
+    [Member::Data(Key::Name("length"), DataValue::Number(1.0))];
 
 /// `Event.NONE` .. `Event.BUBBLING_PHASE`.
 const PHASES: [(&str, f64); 4] = [

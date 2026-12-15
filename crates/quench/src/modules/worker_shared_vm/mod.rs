@@ -41,9 +41,9 @@ pub(crate) use api::{
 };
 use broadcast_bus::{broadcast, subscribe, unsubscribe};
 pub(crate) use delivery::drain;
+use crate::handle_table::HandleTable;
 use ports::{Endpoint, Message};
 use quench_runtime::{RootId, RootedError};
-use std::collections::BTreeMap;
 use std::sync::Arc;
 pub(crate) use thread::{WorkerContext, capture_error, capture_fatal};
 use workers::{set_worker_referenced, start_worker, terminate_worker, worker_exited};
@@ -89,9 +89,8 @@ struct LocalWorker {
 /// Per-VM messaging state.
 #[derive(Default)]
 pub(crate) struct State {
-    ports: BTreeMap<u64, LocalPort>,
+    ports: HandleTable<LocalPort>,
     workers: Vec<LocalWorker>,
-    next_port: u64,
     /// The classes `api::build` makes, built once per VM.
     api: Option<RootId>,
     /// Set when this VM is a worker.
@@ -172,7 +171,7 @@ fn adopt(c: &mut Context<'_>, endpoint: Arc<Endpoint>) -> Result<RootId, RootedE
     let object = api::create_port(c, id)?;
     c.require_transfer_rooted(object)?;
     let retained = c.retain(object)?;
-    if let Some(port) = state(c).borrow_mut().modules.messaging.ports.get_mut(&id) {
+    if let Some(port) = state(c).borrow_mut().modules.messaging.ports.get_mut(id) {
         port.object = retained;
     }
     Ok(object)
@@ -190,8 +189,6 @@ fn register(
     let placeholder = c.undefined();
     let shared = state(c);
     let mut shared = shared.borrow_mut();
-    shared.modules.messaging.next_port += 1;
-    let id = shared.modules.messaging.next_port;
     let referenced = broadcast.is_some();
     let port = LocalPort {
         endpoint,
@@ -205,13 +202,13 @@ fn register(
         liveness: Liveness::Open,
         broadcast,
     };
-    shared.modules.messaging.ports.insert(id, port);
+    let id = shared.modules.messaging.ports.insert(port);
     shared.poll_on(crate::host::node_host::PollSlot::Worker, poll);
     Ok(id)
 }
 
 fn with_port(c: &mut Context<'_>, id: u64, update: impl FnOnce(&mut LocalPort)) {
-    if let Some(port) = state(c).borrow_mut().modules.messaging.ports.get_mut(&id) {
+    if let Some(port) = state(c).borrow_mut().modules.messaging.ports.get_mut(id) {
         update(port);
     }
 }
@@ -250,7 +247,7 @@ fn validate_transfer_ports(
             .modules
             .messaging
             .ports
-            .get(id)
+            .get(*id)
             .is_some_and(|port| port.liveness.is_open());
         if !usable {
             return Err(data_clone_error(
@@ -271,7 +268,7 @@ fn detach_ports(c: &mut Context<'_>, ports: Vec<(RootId, u64)>) -> Vec<Arc<Endpo
             .modules
             .messaging
             .ports
-            .remove(&id)
+            .remove(id)
             .expect("validated transferred port");
         c.release_root(port.object);
         endpoints.push(port.endpoint);
@@ -332,7 +329,7 @@ fn post(
         .modules
         .messaging
         .ports
-        .get(&id)
+        .get(id)
         .filter(|port| port.liveness.is_open())
         .map(|port| port.endpoint.clone());
     if let Some(endpoint) = endpoint {
@@ -348,7 +345,7 @@ fn receive(c: &mut Context<'_>, id: u64) -> Result<RootId, RootedError> {
         .modules
         .messaging
         .ports
-        .get(&id)
+        .get(id)
         .map(|port| port.endpoint.clone());
     let Some(message) = endpoint.and_then(|endpoint| endpoint.receive()) else {
         return Ok(c.undefined());
@@ -456,7 +453,6 @@ impl State {
         let Self {
             ports,
             workers,
-            next_port,
             api,
             context,
         } = self;
@@ -464,14 +460,13 @@ impl State {
             ports.is_empty() && workers.is_empty() && context.is_none(),
             "a message port",
         )?;
-        next_port.snap(writer)?;
         api.snap(writer)
     }
     pub(crate) fn read_snapshot(
         &mut self,
         reader: &mut quench_runtime::snapshot::Reader<'_>,
     ) -> quench_runtime::snapshot::SnapshotResult<()> {
-        self.next_port = quench_runtime::snapshot::Snap::unsnap(reader)?;
+        self.ports.clear();
         self.api = quench_runtime::snapshot::Snap::unsnap(reader)?;
         Ok(())
     }

@@ -17,9 +17,13 @@ use quench_facts::fact_edge::FactEdge;
 use quench_edge as edge;
 pub use quench_edge::{Pinned, Tested};
 
+#[path = "proof/arrays.rs"]
 mod arrays;
+#[path = "proof/carrier.rs"]
 mod carrier;
+#[path = "proof/numeric_guards.rs"]
 mod numeric_guards;
+#[path = "proof/word_guards.rs"]
 mod word_guards;
 pub use arrays::ArrayRecord;
 #[cfg(not(stencil_build))]

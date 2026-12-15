@@ -11,9 +11,9 @@ use crate::host::NodeHost;
 use crate::host::shared_vm::{MarkedOperation, marked_operation};
 use crate::modules::js::{Context, arg, functions, node_state};
 use crate::modules::node_errors_shared_vm::{ErrorClass, throw_coded};
+use crate::handle_table::HandleTable;
 use quench_runtime::{BuiltinBrand, DeserializerDelegate, HostObjectRead, HostWeakRoot, RootId, RootedError, SerializerDelegate, SharedWireInput, Value, ValueDeserializer, ValueSerializer, WireInput, WireOutput};
 use std::cell::RefCell;
-use std::collections::HashMap;
 use std::rc::Rc;
 
 #[path = "serdes_shared_vm/ops.rs"]
@@ -29,31 +29,56 @@ pub(crate) use ops::{
 };
 pub(crate) use views::{read_view, view_bytes, write_view};
 
-/// One serializer: the runtime state, absent while a `writeValue` runs, and its output.
-struct SerializerEntry {
-    identity: HostWeakRoot,
-    serializer: Option<ValueSerializer>,
-    output: WireOutput,
+enum SerdesKind {
+    Serializer {
+        serializer: Option<ValueSerializer>,
+        output: WireOutput,
+    },
+    Deserializer {
+        deserializer: Option<ValueDeserializer>,
+        input: SharedWireInput,
+    },
 }
 
-struct DeserializerEntry {
+/// One serializer or deserializer entry, whose inner runtime state is taken while executing.
+struct SerdesEntry {
     identity: HostWeakRoot,
-    deserializer: Option<ValueDeserializer>,
-    input: SharedWireInput,
+    kind: SerdesKind,
 }
 
 /// This VM's live scripted serializers and deserializers by handle id.
 #[derive(Default)]
 pub(crate) struct State {
-    next_id: u64,
-    serializers: HashMap<u64, SerializerEntry>,
-    deserializers: HashMap<u64, DeserializerEntry>,
+    entries: HandleTable<SerdesEntry>,
 }
 
 impl State {
-    fn allocate(&mut self) -> u64 {
-        self.next_id += 1;
-        self.next_id
+    pub(super) fn serializer_mut(&mut self, id: u64) -> Option<&mut Option<ValueSerializer>> {
+        match &mut self.entries.get_mut(id)?.kind {
+            SerdesKind::Serializer { serializer, .. } => Some(serializer),
+            SerdesKind::Deserializer { .. } => None,
+        }
+    }
+
+    pub(super) fn deserializer_mut(&mut self, id: u64) -> Option<&mut Option<ValueDeserializer>> {
+        match &mut self.entries.get_mut(id)?.kind {
+            SerdesKind::Deserializer { deserializer, .. } => Some(deserializer),
+            SerdesKind::Serializer { .. } => None,
+        }
+    }
+
+    fn output(&self, id: u64) -> Option<&WireOutput> {
+        match &self.entries.get(id)?.kind {
+            SerdesKind::Serializer { output, .. } => Some(output),
+            SerdesKind::Deserializer { .. } => None,
+        }
+    }
+
+    fn input(&self, id: u64) -> Option<&SharedWireInput> {
+        match &self.entries.get(id)?.kind {
+            SerdesKind::Deserializer { input, .. } => Some(input),
+            SerdesKind::Serializer { .. } => None,
+        }
     }
 
     /// Forget runtime roots when the VM heap is replaced.
@@ -97,9 +122,8 @@ pub(crate) fn serializer_output(
     shared
         .modules
         .serdes
-        .serializers
-        .get(&id)
-        .map(|entry| entry.output.clone())
+        .output(id)
+        .cloned()
         .ok_or_else(|| RootedError::host("released serializer"))
 }
 
@@ -113,9 +137,8 @@ pub(crate) fn deserializer_input(
     shared
         .modules
         .serdes
-        .deserializers
-        .get(&id)
-        .map(|entry| entry.input.clone())
+        .input(id)
+        .cloned()
         .ok_or_else(|| RootedError::host("released deserializer"))
 }
 
@@ -237,12 +260,32 @@ fn construct_call_required(c: &mut Context<'_>, name: &str) -> Result<(), Rooted
     Err(c.throw(error))
 }
 
-fn bind_handle(c: &mut Context<'_>, receiver: RootId) -> Result<(u64, HostWeakRoot), RootedError> {
-    let id = state(c).borrow_mut().modules.serdes.allocate();
+fn bind_reserved_handle(
+    c: &mut Context<'_>,
+    receiver: RootId,
+    id: u64,
+) -> Result<HostWeakRoot, RootedError> {
     let key = handle_key(c)?;
     let value = c.number(id as f64);
     define_data(c, receiver, &[(Key::Rooted(key), value)], Attrs::of(&[]))?;
-    Ok((id, c.host_weak_root(receiver)?))
+    c.host_weak_root(receiver)
+}
+
+fn bind_handle(c: &mut Context<'_>, receiver: RootId) -> Result<(u64, HostWeakRoot), RootedError> {
+    let id = state(c)
+        .borrow_mut()
+        .modules
+        .serdes
+        .entries
+        .reserve()
+        .ok_or_else(|| RootedError::host("serdes handle table exhausted"))?;
+    match bind_reserved_handle(c, receiver, id) {
+        Ok(identity) => Ok((id, identity)),
+        Err(error) => {
+            state(c).borrow_mut().modules.serdes.entries.cancel_reserved(id);
+            Err(error)
+        }
+    }
 }
 
 /// `new Serializer()`.
@@ -255,12 +298,14 @@ pub(crate) fn serializer(
     let (id, identity) = bind_handle(c, receiver)?;
     let output = WireOutput::default();
     let serializer = ValueSerializer::new(output.clone());
-    state(c).borrow_mut().modules.serdes.serializers.insert(
+    state(c).borrow_mut().modules.serdes.entries.insert_reserved(
         id,
-        SerializerEntry {
+        SerdesEntry {
             identity,
-            serializer: Some(serializer),
-            output,
+            kind: SerdesKind::Serializer {
+                serializer: Some(serializer),
+                output,
+            },
         },
     );
     Ok(receiver)
@@ -286,12 +331,14 @@ pub(crate) fn deserializer(
     let (id, identity) = bind_handle(c, receiver)?;
     let input: SharedWireInput = Rc::new(RefCell::new(WireInput::new(bytes)));
     let deserializer = ValueDeserializer::new(input.clone());
-    state(c).borrow_mut().modules.serdes.deserializers.insert(
+    state(c).borrow_mut().modules.serdes.entries.insert_reserved(
         id,
-        DeserializerEntry {
+        SerdesEntry {
             identity,
-            deserializer: Some(deserializer),
-            input,
+            kind: SerdesKind::Deserializer {
+                deserializer: Some(deserializer),
+                input,
+            },
         },
     );
     Ok(receiver)
@@ -304,63 +351,43 @@ pub(crate) fn prune_collected(
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
     let shared = state(c);
-    let (serializers, deserializers) = dead_handles(c, &shared.borrow());
-    for id in serializers {
-        release_serializer(c, &shared, id);
-    }
-    for id in deserializers {
-        release_deserializer(c, &shared, id);
+    for id in dead_handles(c, &shared.borrow()) {
+        release_entry(c, &shared, id);
     }
     Ok(c.undefined())
 }
 
 /// The handle ids of the serializers and deserializers whose objects were collected.
-fn dead_handles(c: &Context<'_>, table: &crate::host::SharedNodeState) -> (Vec<u64>, Vec<u64>) {
-    let dead = |identity: HostWeakRoot| !c.host_weak_root_is_live(identity);
-    let serializers = table
+fn dead_handles(c: &Context<'_>, table: &crate::host::SharedNodeState) -> Vec<u64> {
+    table
         .modules
         .serdes
-        .serializers
+        .entries
         .iter()
-        .filter(|(_, entry)| dead(entry.identity))
-        .map(|(id, _)| *id)
-        .collect();
-    let deserializers = table
-        .modules
-        .serdes
-        .deserializers
-        .iter()
-        .filter(|(_, entry)| dead(entry.identity))
-        .map(|(id, _)| *id)
-        .collect();
-    (serializers, deserializers)
+        .filter(|(_, entry)| !c.host_weak_root_is_live(entry.identity))
+        .map(|(id, _)| id)
+        .collect()
 }
 
-fn release_serializer(
+fn release_entry(
     c: &mut Context<'_>,
     shared: &Rc<RefCell<crate::host::SharedNodeState>>,
     id: u64,
 ) {
-    let entry = shared.borrow_mut().modules.serdes.serializers.remove(&id);
-    if let Some(mut entry) = entry {
-        c.release_host_weak_root(entry.identity);
-        if let Some(serializer) = entry.serializer.as_mut() {
-            c.serializer_release(serializer);
-        }
-    }
-}
-
-fn release_deserializer(
-    c: &mut Context<'_>,
-    shared: &Rc<RefCell<crate::host::SharedNodeState>>,
-    id: u64,
-) {
-    let entry = shared.borrow_mut().modules.serdes.deserializers.remove(&id);
-    if let Some(mut entry) = entry {
-        c.release_host_weak_root(entry.identity);
-        if let Some(deserializer) = entry.deserializer.as_mut() {
-            c.deserializer_release(deserializer);
-        }
+    let Some(mut entry) = shared.borrow_mut().modules.serdes.entries.remove(id) else {
+        return;
+    };
+    c.release_host_weak_root(entry.identity);
+    match &mut entry.kind {
+        SerdesKind::Serializer {
+            serializer: Some(serializer),
+            ..
+        } => c.serializer_release(serializer),
+        SerdesKind::Deserializer {
+            deserializer: Some(deserializer),
+            ..
+        } => c.deserializer_release(deserializer),
+        SerdesKind::Serializer { .. } | SerdesKind::Deserializer { .. } => {}
     }
 }
 
@@ -379,23 +406,21 @@ pub(crate) fn prune(runtime: &mut quench_runtime::Runtime<NodeHost>) -> Result<(
 
 impl State {
     fn is_empty(&self) -> bool {
-        self.serializers.is_empty() && self.deserializers.is_empty()
+        self.entries.is_empty()
     }
 
     pub(crate) fn write_snapshot(
         &self,
-        writer: &mut quench_runtime::snapshot::Writer<'_>,
+        _: &mut quench_runtime::snapshot::Writer<'_>,
     ) -> quench_runtime::snapshot::SnapshotResult<()> {
-        use quench_runtime::snapshot::Snap;
-        use crate::host::startup_snapshot::require_quiescent;
-        require_quiescent(self.is_empty(), "a v8 serializer")?;
-        self.next_id.snap(writer)
+        crate::host::startup_snapshot::require_quiescent(self.is_empty(), "a v8 serializer")
     }
+
     pub(crate) fn read_snapshot(
         &mut self,
-        reader: &mut quench_runtime::snapshot::Reader<'_>,
+        _: &mut quench_runtime::snapshot::Reader<'_>,
     ) -> quench_runtime::snapshot::SnapshotResult<()> {
-        self.next_id = quench_runtime::snapshot::Snap::unsnap(reader)?;
+        self.entries.clear();
         Ok(())
     }
 }

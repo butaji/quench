@@ -235,8 +235,8 @@ fn release_handle(c: &mut Context<'_>, stream: RootId) -> Result<(), RootedError
         return Ok(());
     };
     let released = with_state(c, |state| {
-        let handle = state.streams.remove(&key)?;
-        if let Some(session) = state.sessions.get_mut(&handle.session) {
+        let handle = state.streams.remove(key)?;
+        if let Some(session) = state.sessions.get_mut(handle.session) {
             session.pending.retain(|pending| *pending != key);
             if let Some(id) = handle.id {
                 session.streams.remove(&id);

@@ -1,6 +1,6 @@
 //! Tests of the Cranelift emission of the staged operations.
 
-use crate::compiled::prelude::*;
+use crate::compiled_unit_tests::prelude::*;
 use crate::compiled::object_slots::*;
 use quench_emit::regions;
 use quench_runtime::staged::flow::FlowStage;

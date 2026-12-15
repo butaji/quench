@@ -3,7 +3,7 @@
 //! name/value list (alternating strings).
 use super::private_slots as slots;
 use crate::modules::event_target_shared_vm::{
-    Attrs, DataValue, Key, Member, Method, MethodData, WellKnown, install_members,
+    Attrs, DataValue, Key, LENGTH_ONE, Member, Method, MethodData, WellKnown, install_members,
 };
 use crate::modules::js::{Context, node_state};
 use quench_runtime::{RootId, RootedError};
@@ -35,8 +35,6 @@ const WHITESPACE: &[char] = &['\r', '\n', '\t', ' '];
 
 /// The `TYPE_MEMBERS` index of `essence`, the one getter derived from the stored type and subtype.
 const ESSENCE_FIELD: usize = 2;
-/// The constructor `length` of `MIMEType`.
-const LENGTH_ONE: [Member; 1] = [Member::Data(Key::Name("length"), DataValue::Number(1.0))];
 /// The constructor `length` of `MIMEParams`.
 const LENGTH_ZERO: [Member; 1] = [Member::Data(Key::Name("length"), DataValue::Number(0.0))];
 /// The list entries one parameter takes: its name and its value.

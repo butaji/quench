@@ -118,6 +118,3 @@ impl Region {
         }
     }
 }
-
-/// An effect holds one read and one write bit per region, so the regions fit its region bits.
-const _: () = assert!(Region::ALL.len() <= quench_rows::effects::REGION_SLOTS as usize);

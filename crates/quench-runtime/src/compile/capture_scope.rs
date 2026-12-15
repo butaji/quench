@@ -1,7 +1,7 @@
 //! The bindings of one enclosing function that a closure created inside it can capture.
 
 use crate::bytecode::Atom;
-use rustc_hash::FxHashMap;
+use crate::dense_map::FlatMap;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -9,19 +9,18 @@ use std::rc::Rc;
 /// it. Locals are only appended, so each binding carries the local count from which it is
 /// visible, and a position sees the bindings below its own count.
 #[derive(Default)]
-pub(super) struct BaseBindings(RefCell<FxHashMap<Atom, (u32, u16)>>);
+pub(super) struct BaseBindings(RefCell<FlatMap<Atom, (u32, u16)>>);
 
 impl BaseBindings {
     /// Binds `atom` from local count `from`, unless it is already bound: an earlier position
     /// keeps seeing what it saw.
     pub(super) fn bind(&self, atom: Atom, from: u32, slot: u16) -> bool {
-        match self.0.borrow_mut().entry(atom) {
-            std::collections::hash_map::Entry::Occupied(entry) => entry.get().1 == slot,
-            std::collections::hash_map::Entry::Vacant(entry) => {
-                entry.insert((from, slot));
-                true
-            }
+        let mut map = self.0.borrow_mut();
+        if let Some(&(_, existing)) = map.get(&atom) {
+            return existing == slot;
         }
+        map.insert(atom, (from, slot));
+        true
     }
 }
 
@@ -64,7 +63,7 @@ impl CaptureBase {
 /// One lexical scope's bindings over those around it: `Some` binds or rebinds a name, `None`
 /// hides one the scopes around it bind. A scope's layer depends on its own bindings alone, so
 /// every position inside it shares one.
-pub(super) type CaptureLayer = FxHashMap<Atom, Option<u16>>;
+pub(super) type CaptureLayer = FlatMap<Atom, Option<u16>>;
 
 /// A function's capturable bindings at one position: its base bindings under the layers of
 /// the lexical scopes in effect there, innermost last. The base and each layer are shared by
@@ -160,7 +159,7 @@ impl FromIterator<(Atom, u16)> for CaptureScope {
 
 /// The nearest bindings a function's compilation found in the scopes it closes over: each
 /// name it looked up that some scope binds, with that scope's depth and the slot.
-type ScopeMemo = FxHashMap<Atom, (u32, u16)>;
+type ScopeMemo = FlatMap<Atom, (u32, u16)>;
 
 /// The folds a function's compilation read (`ScopeChain::fold`), each once.
 type FoldMemo = Vec<(Atom, crate::bytecode::Constant)>;
@@ -213,11 +212,10 @@ impl ScopeChain {
                 folds,
                 ..
             } => {
-                let mut found: Vec<(Atom, u32, u16)> = std::mem::take(&mut *memo.borrow_mut())
+                let found: Vec<(Atom, u32, u16)> = std::mem::take(&mut *memo.borrow_mut())
                     .into_iter()
                     .map(|(atom, (depth, slot))| (atom, depth, slot))
                     .collect();
-                found.sort_unstable();
                 let mut read = folds
                     .map(|folds| std::mem::take(&mut *folds.borrow_mut()))
                     .unwrap_or_default();

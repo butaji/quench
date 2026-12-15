@@ -9,7 +9,7 @@ use crate::modules::host_members::define_data;
 use super::event_target_shared_vm::missing_args;
 
 use crate::modules::event_target_shared_vm::{
-    Accessor, AccessorName, Attr, Attrs, Key, Method, MethodData,
+    Accessor, AccessorName, Attr, Attrs, Key, Method, MethodData, Member, DataValue, install_members,
 };
 use crate::modules::js::node_state;
 use crate::modules::js::number_option;

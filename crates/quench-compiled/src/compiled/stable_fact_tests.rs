@@ -1,7 +1,7 @@
 //! Stable facts: what a lowering folds under code dependencies, and that changing one
 //! retires the code that folded it.
 
-use crate::compiled::prelude::*;
+use crate::compiled_unit_tests::prelude::*;
 use quench_runtime::staged::Stage as _;
 use quench_runtime::staged::machine::{
     MachineAccess as _, MachineFlow as _, MachineScalar as _, MachineStage,

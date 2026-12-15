@@ -376,3 +376,59 @@ fn flat_map_keeps_first_entry_and_sorted_order() {
     assert!(!map.contains_key(&extra));
 }
 
+#[test]
+fn flat_map_values_and_get_or_default() {
+    const KEY_A: u32 = 2;
+    const KEY_B: u32 = 5;
+    const INITIAL_B: usize = 10;
+
+    let mut map = FlatMap::new();
+    let slot_b = map.get_or_default(KEY_B);
+    *slot_b = INITIAL_B;
+    assert_eq!(map.get_or_default(KEY_A), &0);
+    assert_eq!(
+        map.values().copied().collect::<Vec<_>>(),
+        vec![0, INITIAL_B]
+    );
+    for (_, value) in map.iter_mut() {
+        *value += 1;
+    }
+    for value in map.values_mut() {
+        *value += 1;
+    }
+    assert_eq!(
+        map.into_values().collect::<Vec<_>>(),
+        vec![2, INITIAL_B + 2],
+    );
+}
+
+#[test]
+fn flat_map_from_iter_index_and_into_iter() {
+    const EXTRA_CAPACITY: usize = 4;
+
+    let mut map: FlatMap<u32, &'static str> = [(3, "a"), (1, "x"), (3, "b")].into_iter().collect();
+    assert_eq!(map[&1], "x");
+    assert_eq!(map[&3], "b");
+    assert!(map.try_reserve(EXTRA_CAPACITY).is_ok());
+    assert_eq!(map.into_iter().collect::<Vec<_>>(), vec![(1, "x"), (3, "b")]);
+}
+
+#[test]
+fn flat_map_snap_round_trip() {
+    use quench_runtime::snapshot::{Reader, Snap, Writer};
+
+    const FIRST_KEY: u64 = 7;
+    const SECOND_KEY: u64 = 3;
+
+    let mut map: FlatMap<u64, Vec<u32>> = FlatMap::new();
+    map.insert(FIRST_KEY, vec![10, 20]);
+    map.insert(SECOND_KEY, vec![30]);
+
+    let mut writer = Writer::new();
+    map.snap(&mut writer).unwrap();
+    let bytes = writer.finish();
+    let mut reader = Reader::new(&bytes, None).unwrap();
+    let restored: FlatMap<u64, Vec<u32>> = Snap::unsnap(&mut reader).unwrap();
+    assert_eq!(restored, map);
+}
+

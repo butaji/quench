@@ -1,4 +1,4 @@
-use crate::compiled::prelude::*;
+use crate::compiled_unit_tests::prelude::*;
 use quench_runtime::staged::machine::{Binary, Lane, MachineScalar, Relation, Unary};
 use quench_runtime::tier_surface::PlainPropertyStorage;
 use quench_runtime::vm::engine_types::NativeFieldLoad;

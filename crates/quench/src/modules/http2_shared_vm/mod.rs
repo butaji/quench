@@ -45,7 +45,8 @@ use js_objects::{
     proxy_handler, spread,
 };
 use quench_runtime::{RootId, RootedError};
-use rustc_hash::FxHashMap;
+use crate::handle_table::HandleTable;
+use quench_runtime::dense_map::FlatMap;
 use std::collections::VecDeque;
 
 /// Node's default SETTINGS_MAX_HEADER_LIST_SIZE (`getDefaultSettings().maxHeaderListSize`).
@@ -60,7 +61,7 @@ struct SessionHandle {
     socket: RootId,
     connection: Option<Connection>,
     /// Streams with an id, and pending streams (client requests before their id).
-    streams: FxHashMap<u32, u64>,
+    streams: FlatMap<u32, u64>,
     pending: Vec<u64>,
     /// Callbacks of SETTINGS and PING frames awaiting acknowledgement, in order.
     settings_callbacks: VecDeque<RootId>,
@@ -88,9 +89,8 @@ struct StreamHandle {
 
 #[derive(Default)]
 pub(crate) struct State {
-    next_handle: u64,
-    sessions: FxHashMap<u64, SessionHandle>,
-    streams: FxHashMap<u64, StreamHandle>,
+    sessions: HandleTable<SessionHandle>,
+    streams: HandleTable<StreamHandle>,
     intrinsics: Option<Intrinsics>,
     /// The compatibility API's one-time warnings, given once per process.
     status_message_warned: bool,
@@ -102,11 +102,6 @@ impl State {
         Self::default()
     }
 
-    fn allocate(&mut self) -> u64 {
-        self.next_handle += 1;
-        self.next_handle
-    }
-
     pub(crate) fn write_snapshot(
         &self,
         writer: &mut quench_runtime::snapshot::Writer<'_>,
@@ -114,7 +109,6 @@ impl State {
         use quench_runtime::snapshot::Snap;
         use crate::host::startup_snapshot::require_quiescent;
         let Self {
-            next_handle,
             sessions,
             streams,
             intrinsics,
@@ -125,7 +119,6 @@ impl State {
             sessions.is_empty() && streams.is_empty(),
             "an HTTP/2 session",
         )?;
-        next_handle.snap(writer)?;
         intrinsics.snap(writer)?;
         status_message_warned.snap(writer)?;
         connection_header_warned.snap(writer)
@@ -135,7 +128,6 @@ impl State {
         &mut self,
         reader: &mut quench_runtime::snapshot::Reader<'_>,
     ) -> quench_runtime::snapshot::SnapshotResult<()> {
-        self.next_handle = quench_runtime::snapshot::Snap::unsnap(reader)?;
         self.sessions.clear();
         self.streams.clear();
         self.intrinsics = quench_runtime::snapshot::Snap::unsnap(reader)?;

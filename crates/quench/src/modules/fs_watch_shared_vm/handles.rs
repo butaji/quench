@@ -8,10 +8,10 @@ pub(super) fn handle_id(
     handle: RootId,
 ) -> Result<u64, RootedError> {
     let state = node_state(context);
-    for (id, entry) in &state.borrow().modules.fs_watch.handles {
+    for (id, entry) in state.borrow().modules.fs_watch.handles.iter() {
         if let Some(candidate) = context.resolve_host_weak_root(entry.weak) {
             if context.strict_equal_rooted(candidate, handle)? {
-                return Ok(*id);
+                return Ok(id);
             }
         }
     }
@@ -19,7 +19,7 @@ pub(super) fn handle_id(
     Err(context.throw(error))
 }
 pub(super) fn stop(state: &mut State, id: u64) -> Option<RootId> {
-    let entry = state.handles.get_mut(&id)?;
+    let entry = state.handles.get_mut(id)?;
     let phase = std::mem::replace(&mut entry.phase, Phase::Stopped);
     let Phase::Watching(active) = phase else {
         entry.phase = phase;
@@ -67,7 +67,7 @@ pub(crate) fn handle_ref(
         .modules
         .fs_watch
         .handles
-        .get_mut(&id)
+        .get_mut(id)
         .expect("resolved handle")
         .referenced = RefState::from(refed);
     Ok(context.undefined())
@@ -84,7 +84,7 @@ pub(crate) fn handle_has_ref(
         .modules
         .fs_watch
         .handles
-        .get(&id)
+        .get(id)
         .expect("resolved handle")
         .referenced
         .has_ref();
@@ -103,7 +103,7 @@ pub(crate) fn handle_initialized(
             .modules
             .fs_watch
             .handles
-            .get(&id)
+            .get(id)
             .expect("resolved handle")
             .phase,
         Phase::Unstarted
@@ -131,7 +131,7 @@ pub(crate) fn close(
             .modules
             .fs_watch
             .handles
-            .get(&id)
+            .get(id)
             .expect("resolved handle")
             .phase,
         Phase::Unstarted

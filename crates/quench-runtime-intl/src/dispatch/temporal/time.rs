@@ -10,44 +10,6 @@ const PLAIN_TIME_NANOSECOND_FIELD: usize = 5;
 
 #[quench_macros::ext(TemporalTimeRoutes)]
 impl Vm {
-    fn temporal_duration_route(
-        &mut self,
-        p: &ResidualProgram,
-        call: DurationNative,
-        this: Value,
-        args: &[Value],
-    ) -> Result<Value, JsError> {
-        match call {
-            DurationNative::TemporalDuration
-            | DurationNative::TemporalDurationFrom
-            | DurationNative::TemporalDurationCompare
-            | DurationNative::TemporalDurationAdd
-            | DurationNative::TemporalDurationSubtract
-            | DurationNative::TemporalDurationWith
-            | DurationNative::TemporalDurationAbs
-            | DurationNative::TemporalDurationNegated
-            | DurationNative::TemporalDurationTotal
-            | DurationNative::TemporalDurationRound
-            | DurationNative::TemporalDurationToString
-            | DurationNative::TemporalDurationToJSON
-            | DurationNative::TemporalDurationValueOf
-            | DurationNative::TemporalDurationYearsGetter
-            | DurationNative::TemporalDurationMonthsGetter
-            | DurationNative::TemporalDurationWeeksGetter
-            | DurationNative::TemporalDurationDaysGetter
-            | DurationNative::TemporalDurationHoursGetter
-            | DurationNative::TemporalDurationMinutesGetter
-            | DurationNative::TemporalDurationSecondsGetter
-            | DurationNative::TemporalDurationMillisecondsGetter
-            | DurationNative::TemporalDurationMicrosecondsGetter
-            | DurationNative::TemporalDurationNanosecondsGetter
-            | DurationNative::TemporalDurationSignGetter
-            | DurationNative::TemporalDurationBlankGetter => {
-                self.temporal_duration_native(p, call, this, args)
-            }
-        }
-    }
-
     fn temporal_plain_time_route(
         &mut self,
         p: &ResidualProgram,

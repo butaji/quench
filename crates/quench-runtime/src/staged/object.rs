@@ -7,8 +7,11 @@ use super::stage::{Family, IdField, family_base, id_of_bits, id_of_index, load_i
 use super::{ArenaStage, Stage, Table};
 use crate::heap::{NATIVE_OBJECT_LAYOUT as OBJECT, PlainPropertyStorage};
 
+#[path = "object/layout.rs"]
 mod layout;
+#[path = "object/read.rs"]
 mod read;
+#[path = "object/walk.rs"]
 mod walk;
 
 pub use layout::arena_extras_layout;

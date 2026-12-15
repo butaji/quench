@@ -121,6 +121,17 @@ pub(super) fn parsing_global(
     }
 }
 
+fn bind_script_slot(
+    c: &mut Context<'_>,
+    receiver: RootId,
+    id: u64,
+) -> Result<HostWeakRoot, RootedError> {
+    let key = slot_key(c, slot::SCRIPT)?;
+    let id_value = c.number(id as f64);
+    define_data(c, receiver, &[(Key::Rooted(key), id_value)], Attrs::of(&[]))?;
+    c.host_weak_root(receiver)
+}
+
 /// Keeps `compiled` as a live script under a fresh id, which `receiver`'s private slot holds.
 pub(super) fn register_script(
     c: &mut Context<'_>,
@@ -128,11 +139,25 @@ pub(super) fn register_script(
     compiled: CompiledScript,
     source_hash: u64,
 ) -> Result<(), RootedError> {
-    let id = NEXT_SCRIPT.fetch_add(1, Ordering::Relaxed);
-    let key = slot_key(c, slot::SCRIPT)?;
-    let id_value = c.number(id as f64);
-    define_data(c, receiver, &[(Key::Rooted(key), id_value)], Attrs::of(&[]))?;
-    let identity = c.host_weak_root(receiver)?;
+    let id = node_state(c)
+        .borrow_mut()
+        .modules
+        .vm_scripts
+        .scripts
+        .reserve()
+        .ok_or_else(|| RootedError::host("vm script handle table exhausted"))?;
+    let identity = match bind_script_slot(c, receiver, id) {
+        Ok(identity) => identity,
+        Err(error) => {
+            node_state(c)
+                .borrow_mut()
+                .modules
+                .vm_scripts
+                .scripts
+                .cancel_reserved(id);
+            return Err(error);
+        }
+    };
     let script = Script {
         identity,
         compiled,
@@ -143,7 +168,7 @@ pub(super) fn register_script(
         .modules
         .vm_scripts
         .scripts
-        .insert(id, script);
+        .insert_reserved(id, script);
     Ok(())
 }
 
@@ -166,7 +191,7 @@ pub(super) fn registered_script(
             .modules
             .vm_scripts
             .scripts
-            .get(&(id as u64))
+            .get(id as u64)
             .map(|script| (script.compiled.clone(), script.source_hash))
     });
     script.ok_or_else(|| type_error(c, "Illegal invocation"))

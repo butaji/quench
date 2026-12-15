@@ -25,7 +25,7 @@ impl Connection {
                 Preface::Received
             },
             output: Vec::new(),
-            streams: FxHashMap::default(),
+            streams: FlatMap::default(),
             opened: Vec::new(),
             next_stream_id: match role {
                 Role::Client => CLIENT_FIRST_STREAM,

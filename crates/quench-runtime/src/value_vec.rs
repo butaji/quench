@@ -12,7 +12,8 @@ mod subscribe;
 pub use buffer::NATIVE_PROPERTY_BUFFER_LAYOUT;
 use buffer::PropertyBuffer;
 mod slot_words;
-use slot_words::{NARROW_VALUES_PER_WORD, narrow_slot, narrow_words};
+pub(crate) use slot_words::NARROW_VALUES_PER_WORD;
+use slot_words::{narrow_slot, narrow_words};
 
 // The storage-form and integrity bits are the shared object encoding (`staged::object_encoding`).
 pub use crate::staged::object_encoding::{

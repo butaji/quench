@@ -64,6 +64,11 @@ impl<W: Copy, F: Family> Id<W, F> {
         let base = family_base::<S, F>(stage);
         stage.add(base, offset)
     }
+
+    /// The index word, for a check against the family's own table (never an address).
+    pub(crate) fn index(self) -> W {
+        self.index
+    }
 }
 
 /// The base of family `F`'s table: zero where the heap has none, which a caller guards before a resolve.

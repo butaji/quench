@@ -8,9 +8,12 @@ use super::region::Region;
 pub(crate) use crate::value::Kind;
 use crate::value::ValueLayout;
 
+#[path = "value/truth_words.rs"]
 mod truth_words;
+#[path = "value/typeof_kind.rs"]
 mod typeof_kind;
 #[cfg(not(stencil_build))]
+#[path = "value/int32_columns.rs"]
 mod int32_columns;
 #[cfg(not(stencil_build))]
 pub use int32_columns::safe_int32;

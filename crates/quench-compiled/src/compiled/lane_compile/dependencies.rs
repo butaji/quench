@@ -52,7 +52,6 @@ impl LaneDependencies {
     }
 }
 
-
 /// The field cache sites the loads and the direct callees' bodies read, each once: a step of any of their shape sets
 /// retires the body (`LaneDependencies::record`).
 fn field_cache_owners(

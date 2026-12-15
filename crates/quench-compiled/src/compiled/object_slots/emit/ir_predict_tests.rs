@@ -13,7 +13,7 @@
 //! operand unchanged is the harness (prologue, store, return), whose path is subtracted. A call on the
 //! path counts as one instruction: the callee is not followed.
 
-use crate::compiled::prelude::*;
+use crate::compiled_unit_tests::prelude::*;
 use crate::compiled::object_slots::*;
 use quench_emit::regions;
 use quench_runtime::staged::emitted_words;

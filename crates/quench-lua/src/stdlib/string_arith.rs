@@ -37,30 +37,27 @@ impl NumberArithmeticStage<i64> for WrappingInt64 {
 }
 
 impl StrArithOp {
+    /// The metamethod hook and field name for this operator.
+    const fn meta(self) -> (MetaHook, &'static str) {
+        match self {
+            Self::Arith(NumberArithmetic::Add) => (MetaHook::Add, "__add"),
+            Self::Arith(NumberArithmetic::Subtract) => (MetaHook::Sub, "__sub"),
+            Self::Arith(NumberArithmetic::Multiply) => (MetaHook::Mul, "__mul"),
+            Self::Arith(NumberArithmetic::Divide) => (MetaHook::Div, "__div"),
+            Self::Idiv => (MetaHook::FloorDiv, "__idiv"),
+            Self::Mod => (MetaHook::Mod, "__mod"),
+            Self::Pow => (MetaHook::Pow, "__pow"),
+        }
+    }
+
     /// The metamethod hook this operator is looked up under on the other operand.
     const fn hook(self) -> MetaHook {
-        match self {
-            Self::Arith(NumberArithmetic::Add) => MetaHook::Add,
-            Self::Arith(NumberArithmetic::Subtract) => MetaHook::Sub,
-            Self::Arith(NumberArithmetic::Multiply) => MetaHook::Mul,
-            Self::Arith(NumberArithmetic::Divide) => MetaHook::Div,
-            Self::Idiv => MetaHook::FloorDiv,
-            Self::Mod => MetaHook::Mod,
-            Self::Pow => MetaHook::Pow,
-        }
+        self.meta().0
     }
 
     /// The metamethod field name, for argument errors.
     const fn meta_name(self) -> &'static str {
-        match self {
-            Self::Arith(NumberArithmetic::Add) => "__add",
-            Self::Arith(NumberArithmetic::Subtract) => "__sub",
-            Self::Arith(NumberArithmetic::Multiply) => "__mul",
-            Self::Arith(NumberArithmetic::Divide) => "__div",
-            Self::Idiv => "__idiv",
-            Self::Mod => "__mod",
-            Self::Pow => "__pow",
-        }
+        self.meta().1
     }
 }
 

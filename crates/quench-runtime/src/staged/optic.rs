@@ -14,7 +14,7 @@
 use super::Stage;
 use quench_facts::held::StoredValue;
 use super::region::Region;
-use super::sealed::{Held, Place};
+use super::sealed::{Held, Place, load, store};
 
 /// A part of a whole word, read and written on the stage `S` (the interface every access kind lowers through).
 pub trait Lens<S: Stage> {
@@ -98,29 +98,5 @@ impl<S: Stage> Lens<S> for CellLens {
         let record = self.record(stage, whole);
         self.place.field_lens().put(stage, record, part);
         whole
-    }
-}
-
-/// The one load of a lens's part: `place`'s word (or its narrower one) at `base` in `region`.
-#[inline(always)]
-fn load<S: Stage>(stage: &mut S, region: Region, base: S::Word, place: Place) -> S::Word {
-    let at = region.mutable().holding(place.property);
-    match place.held {
-        Held::Int32 => stage.load_i32(at, base, place.offset),
-        Held::Float64 => stage.load_f64(at, base, place.offset),
-        Held::Word | Held::Optional => stage.load_u64(at, base, place.offset),
-        Held::Byte => stage.load_u8(at, base, place.offset),
-    }
-}
-
-/// The one store of a lens's part: `value` written at `place` of `base` in `region`.
-#[inline(always)]
-fn store<S: Stage>(stage: &mut S, region: Region, base: S::Word, place: Place, value: S::Word) {
-    let at = region.mutable().holding(place.property);
-    match place.held {
-        Held::Int32 => stage.store_u32(at, base, place.offset, value),
-        Held::Float64 => stage.store_f64(at, base, place.offset, value),
-        Held::Word | Held::Optional => stage.store_u64(at, base, place.offset, value),
-        Held::Byte => stage.store_u8(at, base, place.offset, value),
     }
 }

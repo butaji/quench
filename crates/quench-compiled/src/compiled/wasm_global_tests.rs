@@ -2,7 +2,7 @@
 //! result and leaves the interpreter's global, for payloads in the tag space too, and its CLIF
 //! reads and writes the global's native slot with no callout.
 
-use crate::compiled::prelude::*;
+use crate::compiled_unit_tests::prelude::*;
 use quench_runtime::staged::Stage as _;
 use quench_runtime::staged::machine::{
     MachineAccess as _, MachineFlow as _, MachineScalar as _, MachineStage,

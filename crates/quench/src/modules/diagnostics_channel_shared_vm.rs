@@ -52,7 +52,7 @@ pub(crate) struct SharedDiagnosticsState {
     /// The subscribers of each channel named by a string, in subscription order.
     pub(crate) channels: HashMap<String, Vec<RootId>>,
     /// The subscribers of each channel named by another value, by the ordinal it carries.
-    identified: HashMap<u64, Vec<RootId>>,
+    identified: quench_runtime::dense_map::FlatMap<u64, Vec<RootId>>,
     next_ordinal: u64,
     api: Option<RootId>,
     pub(crate) module: Option<RootId>,
@@ -78,7 +78,7 @@ impl SharedDiagnosticsState {
     fn subscribers_mut(&mut self, key: ChannelKey<'_>) -> &mut Vec<RootId> {
         match key {
             ChannelKey::Name(name) => self.channels.entry(name.to_owned()).or_default(),
-            ChannelKey::Ordinal(ordinal) => self.identified.entry(ordinal).or_default(),
+            ChannelKey::Ordinal(ordinal) => self.identified.get_or_default(ordinal),
         }
     }
 

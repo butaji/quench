@@ -60,6 +60,15 @@ fn run_seq<S: Seq, const FAMILY: u8, const BACKWARD: bool>(head: &Head, ip: Ip) 
     S::run::<FAMILY, BACKWARD>(head, ip, 0)
 }
 
+/// The fused head has no key policy of its own. Project the protocol of the
+/// original store site only when the store needs it, just as an unfused leaf does.
+#[inline(always)]
+fn store_leaf<const L: u16>(head: &Head, ip: Ip, i: &LaneInstruction) -> Result<(), Handler> {
+    span_store::<L>(head.cx, head.r, ip, i, head.view, stored_kind(head, ip), || {
+        crate::dispatch_fast::quickening::field_site_at(head.cx, ip).typed()
+    })
+}
+
 /// Leaf `L` at the record `ip` as a value link (`value_leaf`): its flag is its family's (a window's at
 /// `FLAG_WINDOW`), its raw result the `raw` bit of the head's settings.
 #[inline(always)]
@@ -67,7 +76,7 @@ fn value_leaf<const L: u16, const FAMILY: u8>(head: &Head, ip: Ip, raw: u64) -> 
     // SAFETY: the record `ip` of the running view (the install checked the record count).
     let i = unsafe { &*ip };
     if const { quench_runtime::staged::element_write_family(LaneFields::<L>::OPCODE) } {
-        return span_store::<L, false>(head.cx, head.r, ip, i, head.view, stored_kind(head, ip));
+        return store_leaf::<L>(head, ip, i);
     }
     if LaneFields::<L>::FLAG_ROLE {
         if i.imm() != 0 {
@@ -129,7 +138,7 @@ impl<const L: u16> Seq for Last<L> {
         // SAFETY: as `value_leaf`.
         let i = unsafe { &*ip };
         if const { quench_runtime::staged::element_write_family(LaneFields::<L>::OPCODE) } {
-            return match span_store::<L, false>(head.cx, head.r, ip, i, head.view, stored_kind(head, ip)) {
+            return match store_leaf::<L>(head, ip, i) {
                 Ok(()) => SeqFlow::Next(following(ip), head.view),
                 Err(miss) => SeqFlow::Miss(miss, ip),
             };

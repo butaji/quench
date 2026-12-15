@@ -12,7 +12,7 @@ pub(crate) fn dispatch(
     };
     let (target, encoding) = {
         let state = state.borrow();
-        let Some(entry) = state.modules.fs_watch.handles.get(&delivery.owner) else {
+        let Some(entry) = state.modules.fs_watch.handles.get(delivery.owner) else {
             return Ok(context.undefined());
         };
         let Phase::Watching(active) = &entry.phase else {
@@ -157,14 +157,14 @@ pub(crate) fn prune(runtime: &mut Runtime<NodeHost>) {
         .fs_watch
         .handles
         .iter()
-        .filter_map(|(id, entry)| (!runtime.host_weak_root_is_live(entry.weak)).then_some(*id))
+        .filter_map(|(id, entry)| (!runtime.host_weak_root_is_live(entry.weak)).then_some(id))
         .collect::<Vec<_>>();
     for id in dead {
         let root = stop(&mut state.borrow_mut().modules.fs_watch, id);
         if let Some(root) = root {
             runtime.release_root(root);
         }
-        if let Some(entry) = state.borrow_mut().modules.fs_watch.handles.remove(&id) {
+        if let Some(entry) = state.borrow_mut().modules.fs_watch.handles.remove(id) {
             runtime.release_host_weak_root(entry.weak);
         }
     }

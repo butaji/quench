@@ -149,7 +149,7 @@ pub(super) struct FunctionFrame<'s> {
 pub(super) struct RegisterState {
     pub(super) next_reg: Register,
     pub(super) max_reg: Register,
-    pub(super) local_slots: Rc<FxHashMap<Atom, u16>>,
+    pub(super) local_slots: Rc<crate::dense_map::FlatMap<Atom, u16>>,
     pub(super) local_registers: Vec<Option<Register>>,
     /// Promoted locals written inside an expression (`x[++i]`): a read of one that an
     /// enclosing operation holds while evaluating later operands takes a copy, since those

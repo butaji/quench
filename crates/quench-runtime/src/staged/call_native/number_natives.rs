@@ -3,7 +3,7 @@
 //! `step_number_native_of`).
 
 use super::*;
-use crate::staged::builtins;
+use crate::staged::{Concrete, builtins};
 use crate::staged::concrete_projection::concrete_projection;
 
 /// A Math function of Number arguments: the one table of them (`vm::number::math_call`), from which
@@ -104,7 +104,7 @@ fn math_call_of(call: MathCall, args: &[Value]) -> Option<Value> {
 /// `math_call` of `call` on the interpreter's values, for the stage rows.
 #[inline(always)]
 fn concrete_row(call: MathCall, args: &[Value]) -> Option<Value> {
-    let stage = &mut crate::staged::Concrete::new();
+    let stage = &mut Concrete::new();
     match *args {
         [] => step_number_native_of(stage, NumberNative::Math(call), &[], ()),
         [only] => step_number_native_of(stage, NumberNative::Math(call), &[only.to_bits()], ()),

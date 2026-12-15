@@ -393,7 +393,7 @@ fn take_callback(
     let Some(key) = handle_of(c, session)? else {
         return Ok(None);
     };
-    let retained = with_state(c, |state| state.sessions.get_mut(&key).and_then(take));
+    let retained = with_state(c, |state| state.sessions.get_mut(key).and_then(take));
     Ok(retained.map(|retained| release_to_local(c, retained)))
 }
 

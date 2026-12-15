@@ -4,7 +4,7 @@
 //! A position-dependent executable is relocated at link time: its relocated read-only data
 //! stays clean, demand-paged file memory, and the loader reads no dynamic relocation table. On
 //! x86-64 Linux the functions a run executes are laid out in a trained order
-//! (`link/x86_64-linux*.order` of the including crate), named without crate hashes so a change of
+//! (`x86_64-linux*.order` of the selected directory), named without crate hashes so a change of
 //! dependencies cannot silently disable it; symbols the order names but a build lacks are ignored.
 
 use std::{
@@ -13,8 +13,8 @@ use std::{
 };
 
 /// The trained symbol orders, one per C runtime linkage, whose builds name symbols differently.
-const X86_64_LINUX_ORDER: &str = "link/x86_64-linux.order";
-const X86_64_LINUX_STATIC_ORDER: &str = "link/x86_64-linux-static.order";
+const X86_64_LINUX_ORDER: &str = "x86_64-linux.order";
+const X86_64_LINUX_STATIC_ORDER: &str = "x86_64-linux-static.order";
 
 /// The C runtime's frame registration hooks. A static C runtime's start code (`crtbeginT.o`)
 /// registers `.eh_frame` with the unwinder when these weak references resolve, which makes the
@@ -58,7 +58,7 @@ impl LinkLayout {
     }
 }
 
-pub fn link_binaries(ordered: bool) -> LinkLayout {
+pub fn link_binaries(order_dir: Option<&str>) -> LinkLayout {
     let mut layout = LinkLayout::default();
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("linux") {
         return layout;
@@ -73,13 +73,15 @@ pub fn link_binaries(ordered: bool) -> LinkLayout {
     } else {
         layout.flags.push("-no-pie".into());
     }
-    if ordered && env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("x86_64") {
+    if let Some(directory) = order_dir
+        && env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("x86_64")
+    {
         let order = if static_runtime {
             X86_64_LINUX_STATIC_ORDER
         } else {
             X86_64_LINUX_ORDER
         };
-        layout.order = order_functions(&mut layout.flags, order);
+        layout.order = order_functions(&mut layout.flags, &format!("{directory}/{order}"));
     }
     for argument in layout.arguments() {
         println!("cargo::rustc-link-arg-bins={argument}");

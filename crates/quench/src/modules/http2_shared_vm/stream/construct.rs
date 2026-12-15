@@ -37,18 +37,14 @@ pub(super) fn initialize(
 fn register_handle(c: &mut Context<'_>, this: RootId, session_key: u64) -> Result<(), RootedError> {
     let object = c.retain(this)?;
     let key = with_state(c, |state| {
-        let key = state.allocate();
-        state.streams.insert(
-            key,
-            StreamHandle {
-                object,
-                session: session_key,
-                id: None,
-                writes: Default::default(),
-                request: None,
-            },
-        );
-        if let Some(handle) = state.sessions.get_mut(&session_key) {
+        let key = state.streams.insert(StreamHandle {
+            object,
+            session: session_key,
+            id: None,
+            writes: Default::default(),
+            request: None,
+        });
+        if let Some(handle) = state.sessions.get_mut(session_key) {
             handle.pending.push(key);
         }
         key

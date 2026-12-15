@@ -112,9 +112,7 @@ fn register_handle(c: &mut Context<'_>, this: RootId, socket: RootId) -> Result<
     let object = c.retain(this)?;
     let retained_socket = c.retain(socket)?;
     let key = with_state(c, |state| {
-        let key = state.allocate();
         state.sessions.insert(
-            key,
             SessionHandle {
                 object,
                 socket: retained_socket,
@@ -128,8 +126,7 @@ fn register_handle(c: &mut Context<'_>, this: RootId, socket: RootId) -> Result<
                 deferred: Default::default(),
                 continuation: Latch::Clear,
             },
-        );
-        key
+        )
     });
     put_slot_number(c, this, Slot::Handle, key as f64)?;
     Ok(())
@@ -184,7 +181,7 @@ fn setup_handle(
         return Ok(());
     };
     with_state(c, |state| {
-        if let Some(handle) = state.sessions.get_mut(&key) {
+        if let Some(handle) = state.sessions.get_mut(key) {
             handle.connection = Some(connection);
         }
     });

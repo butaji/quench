@@ -15,6 +15,7 @@ use crate::vm::operations::equality_binary_operator;
 #[cfg(not(stencil_build))]
 use crate::vm::operations::equality_operator;
 
+#[path = "generic/predicate.rs"]
 mod predicate;
 pub use predicate::{decide, decide_value_equal, number_strict_equal};
 
