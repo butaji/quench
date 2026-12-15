@@ -8,75 +8,39 @@ use crate::modules::node_errors_shared_vm::{ErrorClass, throw_coded};
 
 /// The header mutators: `_storeHeader`, the `setHeader` family, `appendHeader`,
 /// `removeHeader`, `addTrailers`, `_renderHeaders` and `_implicitHeader`.
-pub(super) fn header_member(
+pub(super) fn header_set_member(
     c: &mut Context<'_>,
     this: RootId,
     args: &[RootId],
-    member: Member,
+    member: HeaderSet,
 ) -> Outcome {
     match member {
-        Member::RenderHeaders => render_headers(c, this),
-        Member::StoreHeader => store_header_member(c, this, args),
-        Member::SetHeader => {
+        HeaderSet::RenderHeaders => render_headers(c, this),
+        HeaderSet::StoreHeader => store_header_member(c, this, args),
+        HeaderSet::SetHeader => {
             let (name, value) = (arg(c, args, 0), arg(c, args, 1));
             set_header(c, this, name, value)?;
             Ok(this)
         }
-        Member::SetHeaders => {
+        HeaderSet::SetHeaders => {
             let headers = arg(c, args, 0);
             set_headers(c, this, headers)
         }
-        Member::AppendHeader => {
+        HeaderSet::AppendHeader => {
             let (name, value) = (arg(c, args, 0), arg(c, args, 1));
             append_header(c, this, name, value)
         }
-        Member::RemoveHeader => {
+        HeaderSet::RemoveHeader => {
             let name = arg(c, args, 0);
             remove_header(c, this, name)?;
             Ok(c.undefined())
         }
-        Member::AddTrailers => {
+        HeaderSet::AddTrailers => {
             let headers = arg(c, args, 0);
             add_trailers(c, this, headers)?;
             Ok(c.undefined())
         }
-        Member::ImplicitHeader => Err(implicit_header_unimplemented(c)),
-        Member::Construct
-        | Member::Errored
-        | Member::Closed
-        | Member::WritableFinished
-        | Member::WritableObjectMode
-        | Member::WritableLength
-        | Member::WritableHighWaterMark
-        | Member::WritableCorked
-        | Member::Connection
-        | Member::SetConnection
-        | Member::Cork
-        | Member::Uncork
-        | Member::SetTimeout
-        | Member::Destroy
-        | Member::Send
-        | Member::WriteRaw
-        | Member::GetHeader
-        | Member::GetHeaderNames
-        | Member::GetRawHeaderNames
-        | Member::GetHeaders
-        | Member::HasHeader
-        | Member::HeadersSent
-        | Member::WritableEnded
-        | Member::WritableNeedDrain
-        | Member::Write
-        | Member::End
-        | Member::Finish
-        | Member::Flush
-        | Member::FlushOutput
-        | Member::FlushHeaders
-        | Member::Pipe
-        | Member::OnFinish
-        | Member::EmitError
-        | Member::UncorkSocket
-        | Member::SocketSetTimeout
-        | Member::SocketDestroy => header_read_member(c, this, args, member),
+        HeaderSet::ImplicitHeader => Err(implicit_header_unimplemented(c)),
     }
 }
 
@@ -101,66 +65,27 @@ fn store_header_member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Ou
 
 /// The header readers: `getHeader`, `hasHeader`, `getHeaderNames`, `getRawHeaderNames` and
 /// `getHeaders`.
-fn header_read_member(
+pub(super) fn header_read_member(
     c: &mut Context<'_>,
     this: RootId,
     args: &[RootId],
-    member: Member,
+    member: HeaderRead,
 ) -> Outcome {
     match member {
-        Member::GetHeader => {
+        HeaderRead::GetHeader => {
             let name = arg(c, args, 0);
             let key = lower_name(c, name)?;
             get_header(c, this, &key)
         }
-        Member::HasHeader => {
+        HeaderRead::HasHeader => {
             let name = arg(c, args, 0);
             let key = lower_name(c, name)?;
             let value = get_header(c, this, &key)?;
             Ok(c.boolean(!is_undefined(c, value)))
         }
-        Member::GetHeaderNames => header_names(c, this),
-        Member::GetRawHeaderNames => raw_header_names(c, this),
-        Member::GetHeaders => headers_object(c, this),
-        Member::Construct
-        | Member::Errored
-        | Member::Closed
-        | Member::WritableFinished
-        | Member::WritableObjectMode
-        | Member::WritableLength
-        | Member::WritableHighWaterMark
-        | Member::WritableCorked
-        | Member::Connection
-        | Member::SetConnection
-        | Member::RenderHeaders
-        | Member::Cork
-        | Member::Uncork
-        | Member::SetTimeout
-        | Member::Destroy
-        | Member::Send
-        | Member::WriteRaw
-        | Member::StoreHeader
-        | Member::SetHeader
-        | Member::SetHeaders
-        | Member::AppendHeader
-        | Member::RemoveHeader
-        | Member::ImplicitHeader
-        | Member::HeadersSent
-        | Member::WritableEnded
-        | Member::WritableNeedDrain
-        | Member::Write
-        | Member::AddTrailers
-        | Member::End
-        | Member::Finish
-        | Member::Flush
-        | Member::FlushOutput
-        | Member::FlushHeaders
-        | Member::Pipe
-        | Member::OnFinish
-        | Member::EmitError
-        | Member::UncorkSocket
-        | Member::SocketSetTimeout
-        | Member::SocketDestroy => write_member(c, this, args, member),
+        HeaderRead::GetHeaderNames => header_names(c, this),
+        HeaderRead::GetRawHeaderNames => raw_header_names(c, this),
+        HeaderRead::GetHeaders => headers_object(c, this),
     }
 }
 

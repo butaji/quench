@@ -2,7 +2,7 @@
 //! sent to it, the output flush, and the writing members the `Member` dispatch routes here.
 
 use super::end::end;
-use super::flush::{flush_member, flush_output};
+use super::flush::flush_output;
 use super::*;
 use crate::modules::js::WRITE_CALLBACK_ARG;
 use crate::modules::keys::CRLF;
@@ -19,66 +19,26 @@ pub(super) fn write_arguments(c: &mut Context<'_>, args: &[RootId]) -> (RootId, 
     )
 }
 
-/// The writing members: `write`, `_send`, `_writeRaw` and `end`; the rest belong to flushing.
+/// The writing members: `write`, `_send`, `_writeRaw` and `end`.
 pub(super) fn write_member(
     c: &mut Context<'_>,
     this: RootId,
     args: &[RootId],
-    member: Member,
+    member: Writing,
 ) -> Outcome {
     match member {
-        Member::Write => write_method(c, this, args),
-        Member::Send => {
+        Writing::Write => write_method(c, this, args),
+        Writing::Send => {
             let (data, encoding, callback) = write_arguments(c, args);
             let written = send(c, this, data, encoding, callback)?;
             Ok(c.boolean(written))
         }
-        Member::WriteRaw => {
+        Writing::WriteRaw => {
             let (data, encoding, callback) = write_arguments(c, args);
             let written = write_raw(c, this, data, encoding, callback)?;
             Ok(c.boolean(written))
         }
-        Member::End => end(c, this, args),
-        Member::Construct
-        | Member::Errored
-        | Member::Closed
-        | Member::WritableFinished
-        | Member::WritableObjectMode
-        | Member::WritableLength
-        | Member::WritableHighWaterMark
-        | Member::WritableCorked
-        | Member::Connection
-        | Member::SetConnection
-        | Member::RenderHeaders
-        | Member::Cork
-        | Member::Uncork
-        | Member::SetTimeout
-        | Member::Destroy
-        | Member::StoreHeader
-        | Member::SetHeader
-        | Member::SetHeaders
-        | Member::AppendHeader
-        | Member::GetHeader
-        | Member::GetHeaderNames
-        | Member::GetRawHeaderNames
-        | Member::GetHeaders
-        | Member::HasHeader
-        | Member::RemoveHeader
-        | Member::ImplicitHeader
-        | Member::HeadersSent
-        | Member::WritableEnded
-        | Member::WritableNeedDrain
-        | Member::AddTrailers
-        | Member::Finish
-        | Member::Flush
-        | Member::FlushOutput
-        | Member::FlushHeaders
-        | Member::Pipe
-        | Member::OnFinish
-        | Member::EmitError
-        | Member::UncorkSocket
-        | Member::SocketSetTimeout
-        | Member::SocketDestroy => flush_member(c, this, args, member),
+        Writing::End => end(c, this, args),
     }
 }
 
