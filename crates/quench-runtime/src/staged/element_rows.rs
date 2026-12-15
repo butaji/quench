@@ -230,7 +230,7 @@ fn read<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
 /// `ElementRead`: the present element, else the VM's indexed read where the frame takes it
 /// (`ElementFrame::element_load`).
 #[inline(always)]
-fn read_step<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
+pub(super) fn read_step<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     fields: ElementReadFields,
@@ -258,7 +258,7 @@ fn load_operand_step<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
 /// it (`ElementFrame::element_store`).
 #[cfg_attr(not(stencil_build), inline)]
 #[cfg_attr(stencil_build, inline(always))]
-fn write_step<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
+pub(super) fn write_step<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     fields: ElementWriteFields,
