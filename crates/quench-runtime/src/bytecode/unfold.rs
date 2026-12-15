@@ -69,7 +69,7 @@ pub fn parameter_homes(function: &Function) -> Vec<(u16, Register)> {
     let home = |argument: u16| {
         function
             .parameter_registers
-            .map(|base| base + argument)
+            .map(|base| base.offset(argument))
             .or_else(|| function.promoted_register(argument))
     };
     (0..function.params)
@@ -82,30 +82,30 @@ pub fn parameter_homes(function: &Function) -> Vec<(u16, Register)> {
 /// Static read is the row's constant). `None` for any other instruction.
 pub fn constant_capture(instruction: WideInstruction, constant: u32) -> Option<WideInstruction> {
     (instruction.op().traits().has(super::Traits::CAPTURE_LOAD) && instruction.result_flags() == 0)
-        .then(|| WideInstruction::new(Op::LoadConst, instruction.result_register(), 0, 0, constant))
+        .then(|| WideInstruction::new(Op::LoadConst, instruction.result_register().raw(), 0, 0, constant))
 }
 
 /// The load of program constant `constant` into `register`: an unrolled iteration sets its counter with it, so each
 /// read of the counter in the iteration is a constant there.
 pub fn constant_load(register: Register, constant: u32) -> WideInstruction {
-    WideInstruction::new(Op::LoadConst, register, 0, 0, constant)
+    WideInstruction::new(Op::LoadConst, register.raw(), 0, 0, constant)
 }
 
 /// The array of the `count` program constants from `constant` on into `result`: a call the build folded to them.
 pub fn constant_array(result: Register, count: u16, constant: u32) -> WideInstruction {
-    WideInstruction::new(Op::MakeConstArray, result, count, 0, constant)
+    WideInstruction::new(Op::MakeConstArray, result.raw(), count, 0, constant)
 }
 
 /// The read of field `atom` of the object in register `base` into `result`: a keyed read whose key the caller proved
 /// to be that atom's name.
-pub fn named_read(result: Register, base: Register, atom: u32) -> WideInstruction {
-    WideInstruction::new(Op::GetField, result, FieldBase::register(base).0, 0, atom)
+pub fn named_read(result: Register, base: Register, atom: Atom) -> WideInstruction {
+    WideInstruction::new(Op::GetField, result.raw(), FieldBase::register(base).0, 0, atom.raw())
 }
 
 /// The store of register `value` into field `atom` of the object in register `object`: a keyed store whose key the
 /// caller proved to be that atom's name.
-pub fn named_store(value: Register, object: Register, atom: u32) -> WideInstruction {
-    WideInstruction::new(Op::SetField, value, object, 0, atom)
+pub fn named_store(value: Register, object: Register, atom: Atom) -> WideInstruction {
+    WideInstruction::new(Op::SetField, value.raw(), object.raw(), 0, atom.raw())
 }
 
 /// `instruction`, a closure's making, as the making of a closure of `function`: the same closure of a copy of its
@@ -139,7 +139,7 @@ pub fn unfold(callee: Body<'_>, site: Site) -> Result<Unfolded, Refused> {
     if homes.iter().any(|(argument, _)| *argument >= site.argc) {
         return Err(Refused::Arguments);
     }
-    u16::try_from(u32::from(site.base) + u32::from(callee.registers))
+    u16::try_from(u32::from(site.base.raw()) + u32::from(callee.registers))
         .ok()
         .filter(|top| *top <= super::REGISTER_MASK)
         .ok_or(Refused::Registers)?;
@@ -158,7 +158,10 @@ pub fn unfold(callee: Body<'_>, site: Site) -> Result<Unfolded, Refused> {
     for (argument, home) in &copied {
         out.push(
             None,
-            crate::staged::meaning::move_instruction(site.base + home, site.window + argument),
+            crate::staged::meaning::move_instruction(
+                site.base.offset(home.raw()),
+                site.window.offset(*argument),
+            ),
         );
     }
     let emitted = fold_code(
@@ -189,7 +192,7 @@ fn split_parameters<'h>(
         homes.iter().partition(|(_, home)| written.contains(home));
     let aliases: Vec<(Register, Register)> = aliased
         .iter()
-        .map(|(argument, home)| (*home, site.window + argument))
+        .map(|(argument, home)| (*home, site.window.offset(*argument)))
         .collect();
     (copied, aliases)
 }
@@ -278,7 +281,7 @@ impl Algebra for Starts<'_> {
 fn unwritten_after(merged: &BitSet, instruction: WideInstruction) -> BitSet {
     let mut out = merged.clone();
     for register in instruction.written_registers() {
-        out.remove(usize::from(register));
+        out.remove(register.index());
     }
     out
 }
@@ -329,7 +332,7 @@ impl Unfolding {
         self.aliases
             .iter()
             .find(|(home, _)| *home == register)
-            .map_or(self.base + register, |(_, argument)| *argument)
+            .map_or(self.base.offset(register.raw()), |(_, argument)| *argument)
     }
 
     /// Whether control reaches a callee instruction after `pc`.
@@ -344,7 +347,7 @@ impl Unfolding {
         let value = if a_is_register {
             instruction.register_a()
         } else {
-            instruction.a() & super::REGISTER_MASK
+            Register::from_raw(instruction.a() & super::REGISTER_MASK)
         };
         length(
             instruction,
@@ -376,13 +379,13 @@ impl Unfolding {
     ) -> Result<(), Refused> {
         let size = usize::from(registers);
         let entry = BitSet::from_fn(size, |register| {
-            !homes.iter().any(|(_, home)| usize::from(*home) == register)
+            !homes.iter().any(|(_, home)| home.index() == register)
         });
         let unwritten = super::solve(code, &Successors::plain(code), Unwritten { entry });
         let refused = code.iter().zip(&unwritten).any(|(instruction, merged)| {
             merged.as_ref().is_some_and(|merged| {
                 reads(*instruction).into_iter().any(|register| {
-                    let index = usize::from(register);
+                    let index = register.index();
                     index >= merged.len() || merged.contains(index)
                 })
             })
@@ -453,8 +456,8 @@ fn this_or_renamed(plain: WideInstruction, frame: &Frame<'_>) -> Option<WideInst
         op => match this_store(op) {
             Some(store) => Some(WideInstruction::new(
                 store,
-                (frame.register)(plain.register_a()),
-                frame.this,
+                (frame.register)(plain.register_a()).raw(),
+                frame.this.raw(),
                 plain.c(),
                 plain.imm(),
             )),
@@ -557,9 +560,9 @@ pub(crate) fn visit_reads(instruction: WideInstruction, visit: &mut dyn FnMut(Re
             visit(register);
         }
     });
-    let record = |register| {
+    let record = |register: Register| {
         read.borrow_mut()(register);
         register
     };
-    renamed(instruction, &record, 0, &|target| Some(target)).is_some()
+    renamed(instruction, &record, Register::from_raw(0), &|target| Some(target)).is_some()
 }

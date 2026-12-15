@@ -100,7 +100,7 @@ pub struct Function {
     pub undefined_register: Option<Register>,
     /// First register of the parameters when the body keeps its locals in
     /// registers; activation then writes arguments there, not into locals.
-    pub parameter_registers: Option<u16>,
+    pub parameter_registers: Option<Register>,
     /// The value every register holds when an activation starts.
     pub initial_register: InitialRegister,
     /// The parts few functions set (`FunctionRare`), behind one pointer: `None` for most.

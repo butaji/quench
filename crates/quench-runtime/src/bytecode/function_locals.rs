@@ -6,7 +6,7 @@ use super::*;
 fn atom_set(atoms: &[Atom]) -> crate::bitset::BitSet {
     let mut set = crate::bitset::BitSet::default();
     for atom in atoms {
-        set.insert_growing(*atom as usize);
+        set.insert_growing(atom.index());
     }
     set
 }
@@ -49,7 +49,7 @@ impl Function {
             .enumerate()
             .all(|(index, entry)| {
                 usize::from(entry.local) == index
-                    && usize::from(entry.register) == index
+                    && entry.register.index() == index
                     && entry.local < self.params
                     && !(self.rest && entry.local + 1 == self.params)
             });
@@ -205,9 +205,9 @@ impl Function {
                 .local_atoms
                 .iter()
                 .map(|atom| SlotDeclaration {
-                    global_var: global_var.contains(*atom as usize),
-                    global_lexical: global_lexical.contains(*atom as usize),
-                    global_immutable: global_immutable.contains(*atom as usize),
+                    global_var: global_var.contains(atom.index()),
+                    global_lexical: global_lexical.contains(atom.index()),
+                    global_immutable: global_immutable.contains(atom.index()),
                 })
                 .collect();
             Box::new(DeclaredAtomSets {
@@ -263,7 +263,7 @@ impl Function {
         if atoms.len() <= LOCAL_SLOT_SCAN {
             return atoms.contains(&atom);
         }
-        self.declared_atoms().global_lexical.contains(atom as usize)
+        self.declared_atoms().global_lexical.contains(atom.index())
     }
 
     /// Whether `atom` is among `global_var_atoms`.
@@ -273,7 +273,7 @@ impl Function {
         if atoms.len() <= LOCAL_SLOT_SCAN {
             return atoms.contains(&atom);
         }
-        self.declared_atoms().global_var.contains(atom as usize)
+        self.declared_atoms().global_var.contains(atom.index())
     }
 
     /// Whether `atom` is among `global_immutable_atoms`.
@@ -285,7 +285,7 @@ impl Function {
         }
         self.declared_atoms()
             .global_immutable
-            .contains(atom as usize)
+            .contains(atom.index())
     }
 
     /// Whether `atom` is among `environment_atoms`.
@@ -295,7 +295,7 @@ impl Function {
         if atoms.len() <= LOCAL_SLOT_SCAN {
             return atoms.contains(&atom);
         }
-        self.declared_atoms().environment.contains(atom as usize)
+        self.declared_atoms().environment.contains(atom.index())
     }
 
     /// Whether anything can read an activation's implicit `new.target` and lexical-this

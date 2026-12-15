@@ -48,7 +48,8 @@ impl ByNameAccess<'_> {
     fn note(&mut self, instruction: super::super::WideInstruction) {
         let resolves = instruction.op().traits().has(Traits::BY_NAME_ACCESS)
             && self.promoted.iter().any(|entry| {
-                self.function.local_atoms.get(usize::from(entry.local)) == Some(&instruction.imm())
+                self.function.local_atoms.get(usize::from(entry.local))
+                    == Some(&Atom::from_raw(instruction.imm()))
             });
         self.found |= resolves;
     }
@@ -145,8 +146,8 @@ pub(super) fn promoted_entry_valid(
     entry: &super::super::LocalRegister,
 ) -> bool {
     entry.local < function.locals
-        && entry.register == index as u16
-        && entry.register < function.registers
+        && entry.register.raw() == index as u16
+        && entry.register.raw() < function.registers
         && function
             .local_atoms
             .get(usize::from(entry.local))
@@ -167,8 +168,8 @@ pub(super) fn promoted_atom_valid(
     atom: &super::super::Atom,
 ) -> bool {
     !function.lexical_atoms.contains(atom)
-        && usize::try_from(*atom).is_ok_and(|atom| atom < atoms.len())
-        && &atoms[*atom as usize] != "arguments"
+        && atom.index() < atoms.len()
+        && &atoms[atom.index()] != "arguments"
         // A hidden argument slot is a parameter's own (`arguments_own_their_slots`).
         && (!atoms[*atom as usize].starts_with('\0')
             || entry.local < function.params

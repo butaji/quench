@@ -289,7 +289,7 @@ impl Function {
             && undefined_const_load(spare, constants)
             && construct.is_super_construct()
             && construct.result_flags() == 0
-            && construct.b() == parent.result_register()
+            && construct.register_b() == parent.result_register()
             && parameter_loads_forward(loads, window, count)
             && check.op().traits().has(Traits::SUPER_CALL_CHECK)
             && binds_this(binds, construct)

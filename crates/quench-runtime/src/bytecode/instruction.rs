@@ -1,5 +1,5 @@
 use super::{
-    ConstructArguments, Effects, FieldBase, FieldLayout, FieldLookup, ImmediateLayout,
+    Atom, ConstructArguments, Effects, FieldBase, FieldLayout, FieldLookup, ImmediateLayout,
     ImmediateRole, InstructionField, Op, Operand, REGISTER_MASK, RETURN_REGISTER, Register,
     RegisterWindow, ResultLayout, SET_THIS_REGISTER, Traits,
 };
@@ -33,7 +33,7 @@ const WORD_FIELD_C: u32 = 3;
 pub struct WrittenRegisters {
     single: [Option<Register>; WrittenRegisters::SINGLE],
     next: usize,
-    fill: core::ops::Range<Register>,
+    fill: core::ops::Range<u16>,
 }
 
 impl WrittenRegisters {
@@ -53,8 +53,13 @@ impl Iterator for WrittenRegisters {
                 return register;
             }
         }
-        self.fill.next()
+        self.fill.next().map(Register::from_raw)
     }
+}
+
+/// The raw register numbers `base` and the `len` after it, as a range. Saturates at the top of the register file.
+fn register_run(base: u16, len: u16) -> core::ops::Range<u16> {
+    base..base.saturating_add(len)
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -70,7 +75,7 @@ impl WideInstruction {
     /// Whether this is a `Return` of no values (`RETURN_NO_VALUES`).
     #[inline]
     pub fn returns_no_values(self) -> bool {
-        self.op().is_return() && self.b() == super::RETURN_NO_VALUES
+        self.op().is_return() && self.b() == super::RETURN_NO_VALUES.raw()
     }
 
     /// The local slot a field lookup reads its base from (`FieldBase::local`). Only
@@ -182,14 +187,14 @@ impl WideInstruction {
 
     pub(crate) fn set_returns_from_frame(&mut self) {
         debug_assert!(self.op().result_layout().allows_return());
-        self.a |= RETURN_REGISTER;
+        self.a |= RETURN_REGISTER.raw();
     }
 
     /// The instruction without its return flag where that is its only result flag (it completes its
     /// function with the value it would write to its result register, and does nothing else with it),
     /// and whether it had it; any other instruction as it is.
     pub fn split_return(self) -> (Self, bool) {
-        let returning = self.result_flags() == RETURN_REGISTER && self.returns_from_frame();
+        let returning = self.result_flags() == RETURN_REGISTER.raw() && self.returns_from_frame();
         (
             if returning {
                 self.without_return()
@@ -202,7 +207,7 @@ impl WideInstruction {
 
     /// The instruction without its return flag: the same operation, which writes its result register.
     pub const fn without_return(mut self) -> Self {
-        self.a &= !RETURN_REGISTER;
+        self.a &= !RETURN_REGISTER.raw();
         self
     }
 }
@@ -259,11 +264,11 @@ impl Instr {
 
     #[quench_macros::test_visible]
     #[inline(always)]
-    pub fn new(op: Op, a: Register, b: Register, c: Register, imm: u32) -> Self {
+    pub fn new(op: Op, a: u16, b: u16, c: u16, imm: u32) -> Self {
         Self::try_new(op, a, b, c, imm).expect("instruction exceeds packed domain")
     }
 
-    pub fn try_new(op: Op, a: Register, b: Register, c: Register, imm: u32) -> Option<Self> {
+    pub fn try_new(op: Op, a: u16, b: u16, c: u16, imm: u32) -> Option<Self> {
         let a = Self::pack_field(op, 0, a)?;
         let b = Self::pack_field(op, 1, b)?;
         let c = Self::pack_field(op, Self::C_POSITION, c)?;
@@ -370,7 +375,7 @@ impl Instr {
 
     pub(crate) fn set_returns_from_frame(&mut self) {
         debug_assert!(self.op().result_layout().allows_return());
-        self.set_a(self.a() | RETURN_REGISTER);
+        self.set_a(self.a() | RETURN_REGISTER.raw());
     }
 
     pub(crate) fn set_this_result(&mut self) {

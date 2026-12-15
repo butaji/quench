@@ -219,7 +219,7 @@ impl ResidualProgram {
         }
         if function
             .undefined_register
-            .is_some_and(|register| register >= function.registers)
+            .is_some_and(|register| register.raw() >= function.registers)
         {
             return Err(format!(
                 "function {index} undefined register is out of bounds"
@@ -247,7 +247,9 @@ impl ResidualProgram {
             }
             if handler.slot.is_some_and(|slot| match slot {
                 super::super::ThrownValueSlot::Local(slot) => slot >= function.locals,
-                super::super::ThrownValueSlot::Register(register) => register >= function.registers,
+                super::super::ThrownValueSlot::Register(register) => {
+                    register.raw() >= function.registers
+                }
             }) {
                 return Err(format!("function {index} handler slot is out of bounds"));
             }

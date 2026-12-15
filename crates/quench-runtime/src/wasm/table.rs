@@ -174,7 +174,7 @@ impl Lowering<'_> {
             ));
         };
         let depth = self.depth;
-        self.depth = target + 1;
+        self.depth = target.raw() + 1;
         let table = self.table_binding(table_index)?;
         self.emit_emission(wasm_emit::indirect_target(target, table, signature))?;
         self.depth = depth;
@@ -228,7 +228,7 @@ impl Lowering<'_> {
             let value = if write { Some(self.pop()?) } else { None };
             let index = self.pop()?;
             let depth = self.depth;
-            self.depth = index
+            self.depth = index.raw()
                 + if write {
                     TABLE_SET_OPERANDS
                 } else {
@@ -264,7 +264,7 @@ impl Lowering<'_> {
             let result = self.push()?;
             let depth = self.depth;
             if let Some((delta, _)) = operands {
-                self.depth = delta + 1;
+                self.depth = delta.raw() + 1;
             }
             let table = self.table_binding(table)?;
             let instruction = match operands {
@@ -289,7 +289,7 @@ impl Lowering<'_> {
             let input = self.pop()?;
             let output = self.pop()?;
             let depth = self.depth;
-            self.depth = length + 1;
+            self.depth = length.raw() + 1;
             let table = self.table_binding(table)?;
             let source = match source {
                 Some(index) => self.table_binding(index)?,

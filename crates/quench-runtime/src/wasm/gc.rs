@@ -284,9 +284,10 @@ impl Lowering<'_> {
         let base = self
             .depth
             .checked_sub(inputs)
-            .filter(|&base| base >= self.control_base())
+            .filter(|&base| base >= self.control_base().raw())
+            .map(Register::from_raw)
             .ok_or_else(|| Diagnostic::unsupported(self.name, "missing Wasm struct fields"))?;
-        self.depth = base;
+        self.depth = base.raw();
         let result = self.push()?;
         self.emit(
             GcStep::StructNew {

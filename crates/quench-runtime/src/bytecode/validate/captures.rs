@@ -10,12 +10,10 @@ pub(super) fn local_atoms_are_static(
 ) -> bool {
     function.local_atoms.len() == usize::from(function.locals)
         && function.local_atoms.iter().enumerate().all(|(slot, atom)| {
-            usize::try_from(*atom).is_ok_and(|atom| {
-                atom < atoms.len()
-                    && (!super::super::local_name_requires_environment(&atoms[atom])
-                        || u16::try_from(slot)
-                            .is_ok_and(|slot| captured.binary_search(&slot).is_ok()))
-            })
+            let atom = atom.index();
+            atom < atoms.len()
+                && (!super::super::local_name_requires_environment(&atoms[atom])
+                    || u16::try_from(slot).is_ok_and(|slot| captured.binary_search(&slot).is_ok()))
         })
 }
 
@@ -43,12 +41,7 @@ pub(super) fn activation_splits(
                 .all(|slot| captured.binary_search(&slot).is_ok())
     } else if let Some((plan, imports)) = module_body {
         function
-            .module_environment_slots(plan, imports, |atom| {
-                usize::try_from(atom)
-                    .ok()
-                    .filter(|atom| *atom < atoms.len())
-                    .map(|atom| &atoms[atom])
-            })
+            .module_environment_slots(plan, imports, |atom| atoms.get(atom.index()))
             .all(|slot| captured.binary_search(&slot).is_ok())
     } else {
         index != 0 && function.parent.is_some() && has_closure

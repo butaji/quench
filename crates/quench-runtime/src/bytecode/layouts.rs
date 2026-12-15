@@ -2,14 +2,14 @@
 
 use super::*;
 
-pub(crate) const NO_OPTIONAL_REGISTER: Register = 0;
-pub const OPTIONAL_REGISTER_BIAS: Register = 1;
+pub(crate) const NO_OPTIONAL_REGISTER: Register = Register::from_raw(0);
+pub const OPTIONAL_REGISTER_BIAS: Register = Register::from_raw(1);
 
 #[quench_macros::test_visible]
 /// The field encoding of an optional register operand.
 pub(crate) const fn encode_optional_register(register: Option<Register>) -> Register {
     match register {
-        Some(register) => register + OPTIONAL_REGISTER_BIAS,
+        Some(register) => register.offset(OPTIONAL_REGISTER_BIAS.raw()),
         None => NO_OPTIONAL_REGISTER,
     }
 }
@@ -17,11 +17,11 @@ pub(crate) const fn encode_optional_register(register: Option<Register>) -> Regi
 /// value is the `undefined` its register holds, and its value count zero
 /// (`Vm::settle_return_count`). No tier folds such a `Return` into another record
 /// (`WideInstruction::returns_no_values`).
-pub const RETURN_NO_VALUES: Register = 1;
+pub const RETURN_NO_VALUES: Register = Register::from_raw(1);
 /// Field B of a `Return` of its register's one value.
-pub const RETURN_ONE_VALUE: Register = 0;
+pub const RETURN_ONE_VALUE: Register = Register::from_raw(0);
 pub(crate) const SINGLE_ARGUMENT_CALL_ARGUMENT_COUNT: u16 = 1;
-pub(crate) const NUMERIC_LOCAL_DECREMENT_FLAG: Register = RETURN_REGISTER;
+pub(crate) const NUMERIC_LOCAL_DECREMENT_FLAG: u16 = RETURN_REGISTER.raw();
 pub(crate) const NUMERIC_LOCAL_INC_STORE: u16 = 1;
 pub(crate) const NO_NUMERIC_LOCAL_STORE_MARKER: u16 = 0;
 pub const NUMERIC_LOCAL_TARGET: u16 = SET_THIS_REGISTER;
@@ -29,7 +29,7 @@ pub(crate) const FUNCTION_NAME_PREFIX_NONE: u32 = 0;
 pub(crate) const FUNCTION_NAME_PREFIX_GETTER: u32 = 1;
 pub(crate) const FUNCTION_NAME_PREFIX_SETTER: u32 = 2;
 pub(crate) const ARRAY_INDEX_SENTINEL: u32 = u32::MAX;
-pub(super) const NO_RESULT_FLAGS: Register = 0;
+pub(super) const NO_RESULT_FLAGS: u16 = 0;
 #[derive(Clone, Debug)]
 pub enum Constant {
     Number(f64),

@@ -45,13 +45,13 @@ fn register_field_in_bounds(
     match layout {
         FieldLayout::ResultRegister => Some(result_register_in_bounds(instruction, bounds)),
         FieldLayout::Register | FieldLayout::WriteRegister | FieldLayout::ReadWriteRegister => {
-            Some(register_in_bounds(value, bounds.registers, 0))
+            Some(register_in_bounds(Register::from_raw(value), bounds.registers, 0))
         }
         FieldLayout::RegisterWindowBase => {
-            Some(register_window_base_in_bounds(instruction, value, bounds))
+            Some(register_window_base_in_bounds(instruction, Register::from_raw(value), bounds))
         }
         FieldLayout::LoopWindowBase => Some(register_window_in_bounds(
-            value,
+            Register::from_raw(value),
             u32::from(super::super::LOOP_WINDOW_LEN),
             bounds.registers,
         )),
@@ -391,7 +391,7 @@ pub(super) fn validate_source_positions(
 /// matches the count its instruction's operation takes.
 pub(super) fn register_window_base_in_bounds(
     instruction: super::super::WideInstruction,
-    value: u16,
+    value: Register,
     bounds: ValidationBounds,
 ) -> bool {
     let window = instruction.register_window();

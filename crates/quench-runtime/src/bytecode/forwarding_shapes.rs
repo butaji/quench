@@ -70,7 +70,7 @@ pub(super) fn rest_super_construct(
     construct.op().traits().has(Traits::CONSTRUCTION)
         && construct.is_super_construct()
         && construct.result_flags() == 0
-        && construct.b() == call.result_register()
+        && construct.register_b() == call.result_register()
         && matches!(
             construct.construct_arguments(),
             crate::bytecode::ConstructArguments::Array(spread) if spread == list.result_register()
@@ -80,7 +80,7 @@ pub(super) fn rest_super_construct(
 /// Whether `binds` binds `this` to the result of `construct`.
 #[inline]
 pub(super) fn binds_this(binds: &WideInstruction, construct: &WideInstruction) -> bool {
-    binds.op().traits().has(Traits::BINDS_THIS) && binds.a() == construct.result_register()
+    binds.op().traits().has(Traits::BINDS_THIS) && binds.register_a() == construct.result_register()
 }
 
 /// Whether `load` loads `undefined` from the constant pool, with no result flags.
@@ -120,7 +120,7 @@ pub(super) fn parameter_loads_forward(
             load.op().traits().has(Traits::PLAIN_LOCAL_LOAD)
                 && load.result_flags() == 0
                 && load.local_slot() == index
-                && usize::from(load.result_register()) == usize::from(window.base) + index
+                && load.result_register().index() == window.base.index() + index
         })
 }
 
@@ -138,8 +138,8 @@ pub(super) fn forwards_this_method(
     reads_method_and_apply(method, apply)
         && loads_this_and_arguments(this, arguments, call, arguments_slot)
         && call.op() == Op::CallForwardingArguments
-        && call.b() == apply.result_register()
-        && call.c() == method.result_register()
+        && call.register_b() == apply.result_register()
+        && call.register_c() == method.result_register()
         && ImmediateLayout::argument_count(call.imm()) == FORWARDED_APPLY_ARGUMENTS
         && has_plain_result(call)
 }
@@ -151,7 +151,7 @@ pub(super) fn reads_method_and_apply(method: &WideInstruction, apply: &WideInstr
         && method.b() == FieldBase::THIS.0
         && has_plain_result(method)
         && apply.op() == Op::GetField
-        && apply.b() == method.result_register()
+        && apply.register_b() == method.result_register()
         && has_plain_result(apply)
 }
 
@@ -169,7 +169,7 @@ pub(super) fn loads_this_and_arguments(
         && this.result_register() == window
         && arguments.op() == Op::LoadLocalPlain
         && has_plain_result(arguments)
-        && arguments.result_register() == window + 1
+        && arguments.result_register() == window.offset(1)
         && arguments.local_slot() == usize::from(arguments_slot)
 }
 

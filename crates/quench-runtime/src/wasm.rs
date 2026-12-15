@@ -407,7 +407,7 @@ struct Lowering<'a> {
     constants: ConstantPool,
     // The program's constants a settled `constants` indexes (empty while compiling).
     settled_constants: &'a [Constant],
-    depth: Register,
+    depth: u16,
     registers: u16,
     controls: Vec<Control>,
     path: Reachability,

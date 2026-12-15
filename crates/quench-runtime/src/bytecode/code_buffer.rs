@@ -57,7 +57,7 @@ impl CallResult {
     const fn field(self) -> Register {
         match self {
             Self::To(register) => register,
-            Self::Returned(register) => register | RETURN_REGISTER,
+            Self::Returned(register) => Register::from_raw(register.raw() | RETURN_REGISTER.raw()),
         }
     }
 }
@@ -73,7 +73,7 @@ impl CodeBuffer {
         (self.code, self.wide)
     }
 
-    fn spill(&mut self, op: Op, a: Register, b: Register, c: Register, imm: u32) -> Instr {
+    fn spill(&mut self, op: Op, a: u16, b: u16, c: u16, imm: u32) -> Instr {
         self.wide.push(WideInstruction::new(op, a, b, c, imm));
         Instr::wide(self.wide.len() - 1).expect("wide index fits")
     }
@@ -95,7 +95,7 @@ impl CodeBuffer {
 }
 
 impl Emit for CodeBuffer {
-    fn emit_op(&mut self, op: Op, a: Register, b: Register, c: Register, imm: u32) -> Pc {
+    fn emit_op(&mut self, op: Op, a: u16, b: u16, c: u16, imm: u32) -> Pc {
         let pc = self.pc();
         let instruction =
             Instr::try_new(op, a, b, c, imm).unwrap_or_else(|| self.spill(op, a, b, c, imm));
@@ -115,7 +115,7 @@ pub trait Operations: Emit {
     /// rule, a `JumpFalse`/`JumpTrue` flag) is `when`.
     fn jump_if(&mut self, condition: Register, truth: u16, when: bool, target: Pc) -> Pc {
         let op = if when { Op::JumpTrue } else { Op::JumpFalse };
-        self.emit_op(op, condition, truth, 0, usize::from(target) as u32)
+        self.emit_op(op, condition.raw(), truth, 0, usize::from(target) as u32)
     }
 
     /// A jump to `target` taken unless the comparison `operator` (a binary operator code) holds
@@ -127,14 +127,14 @@ pub trait Operations: Emit {
 
     /// A read of the field `name` of the object in `base`, through the cache site `site`.
     fn get_field(&mut self, result: Register, base: Register, site: u16, name: Atom) -> Pc {
-        self.emit_get_field(result, FieldBase::register(base).0, site, name)
+        self.emit_get_field(result, FieldBase::register(base).0, site, name.raw())
     }
 
     /// An object of the named fields of the object site `site`, their values in `count`
     /// registers from `values`.
     fn make_object(&mut self, result: Register, values: Register, count: u16, site: u32) -> Pc {
         if count == OBJECT_PAIR_FIELDS {
-            return self.emit_make_object2(result, values, values + 1, site);
+            return self.emit_make_object2(result, values, values.offset(1), site);
         }
         self.emit_make_object_literal(result, values, count, site)
     }

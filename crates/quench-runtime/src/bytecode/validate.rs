@@ -4,15 +4,16 @@ use super::control_flow::fold;
 use crate::bytecode::OperandRef;
 use super::{
     FieldBase, FieldLayout, ImmediateLayout, InstructionField, Operand, OperandKind, REGISTER_MASK,
-    Register, ResidualProgram, Traits,
+    Atom, Register, ResidualProgram, Traits,
 };
 use rustc_hash::FxHashSet;
 
 /// The length of the adjacent pairs a sortedness check compares.
 const ADJACENT_PAIR: usize = 2;
 
-fn register_in_bounds(register: u16, limit: u16, flags: u16) -> bool {
-    register & !(REGISTER_MASK | flags) == 0 && register & REGISTER_MASK < limit
+fn register_in_bounds(register: Register, limit: u16, flags: u16) -> bool {
+    let raw = register.raw();
+    raw & !(REGISTER_MASK | flags) == 0 && raw & REGISTER_MASK < limit
 }
 
 fn field_base_in_bounds(base: u16, limit: u16, locals: u16) -> bool {
@@ -22,7 +23,7 @@ fn field_base_in_bounds(base: u16, limit: u16, locals: u16) -> bool {
         || base.local_index().is_some_and(|local| local < locals)
         || base
             .register_index()
-            .is_some_and(|register| register < limit)
+            .is_some_and(|register| register.raw() < limit)
 }
 
 fn operand_in_bounds(
@@ -60,8 +61,8 @@ fn numeric_index_operand_in_bounds(operand: u16, bounds: ValidationBounds) -> bo
         )
 }
 
-fn atom_in_bounds(atom: u32, atoms: usize) -> bool {
-    (atom as usize) < atoms
+fn atom_in_bounds(atom: Atom, atoms: usize) -> bool {
+    atom.index() < atoms
 }
 
 fn eval_binding_is_valid(
@@ -142,8 +143,8 @@ fn cache_in_bounds(cache: u16, caches: u16) -> bool {
     cache < caches
 }
 
-fn register_window_in_bounds(base: u16, count: u32, registers: u16) -> bool {
-    u32::from(base)
+fn register_window_in_bounds(base: Register, count: u32, registers: u16) -> bool {
+    u32::from(base.raw())
         .checked_add(count)
         .is_some_and(|end| end <= u32::from(registers))
 }

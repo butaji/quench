@@ -18,12 +18,12 @@ mod writer;
 
 use super::rest_alias::{REST_ALIAS_BIT, UNALIASED_ARGUMENTS_BIT};
 use super::{
-    AtomTable, BindingSite, Constant, DeferredRecord, DispatchClass, EvalBinding,
+    Atom, AtomTable, BindingSite, Constant, DeferredRecord, DispatchClass, EvalBinding,
     EvalBindingDeclaration, EvalBindingLocation, FactTables, FieldBase, FieldSite, Function,
     FunctionSlot, Handler, InitialRegister, Instr, LexicalBindingKind, LiteralStep, LocalRegister,
     MethodSite, ModuleImportBinding, ModuleImportName, ModuleImportNameKind, ModuleLinkPlan,
     ModuleReexport, ModuleReexportKind, ModuleRequest, ModuleRequestPhase, ObjectSite, Op,
-    RegExpLiteralSite, SourceOffset, Superinstruction, WideInstruction,
+    Register, RegExpLiteralSite, SourceOffset, Superinstruction, WideInstruction,
 };
 use closure_tables::{read_closure_tables, write_closure_tables};
 use declared::{read_declared_types, write_declared_types};

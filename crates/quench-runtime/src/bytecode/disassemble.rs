@@ -463,7 +463,7 @@ impl fmt::Display for DisplayOperand {
     fn fmt(&self, output: &mut fmt::Formatter<'_>) -> fmt::Result {
         let operand = self.0;
         match operand.decode() {
-            Some(OperandRef::Register(register)) => write!(output, "r{register}"),
+            Some(OperandRef::Register(register)) => write!(output, "r{}", register.raw()),
             Some(OperandRef::Constant(index)) => write!(output, "constant:{index}"),
             Some(OperandRef::Field(index)) => write!(output, "field:{index}"),
             Some(OperandRef::Local(slot)) => write!(output, "local:{slot}"),

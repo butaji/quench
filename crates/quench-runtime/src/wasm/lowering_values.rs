@@ -16,11 +16,11 @@ impl Lowering<'_> {
     ) -> Result<(), Diagnostic> {
         let mut run: Option<(Register, u16, u32)> = None;
         for (index, ty) in locals.iter().copied().enumerate() {
-            let register = base + params + index as Register;
+            let register = base.offset(params + index as u16);
             let constant = self.local_default(ty, assigned_first.contains(index))?;
             match (run, constant) {
                 (Some((start, count, value)), Some(constant))
-                    if value == constant && start + count == register =>
+                    if value == constant && start.offset(count) == register =>
                 {
                     run = Some((start, count + 1, value));
                 }
@@ -101,9 +101,9 @@ impl Lowering<'_> {
             let index = self.push()?;
             for offset in 0..results {
                 self.load_scalar(index, WasmValue::I32(i32::from(offset)))?;
-                self.emit_emission(wasm_emit::get_index(base + offset, bundle, index))?;
+                self.emit_emission(wasm_emit::get_index(base.offset(offset), bundle, index))?;
             }
-            self.depth = base + results;
+            self.depth = base.raw() + results;
         }
         Ok(())
     }
@@ -124,10 +124,10 @@ impl Lowering<'_> {
             ));
         }
         let receiver = self.call_receiver(target)?;
-        self.depth = base;
+        self.depth = base.raw();
         let result = self.push()?;
         let destination = if tail {
-            result | crate::bytecode::RETURN_REGISTER
+            Register::from_raw(result.raw() | crate::bytecode::RETURN_REGISTER.raw())
         } else {
             result
         };
@@ -144,7 +144,7 @@ impl Lowering<'_> {
             self.make_dead();
             return Ok(());
         }
-        self.depth = base;
+        self.depth = base.raw();
         self.push_call_results(base, results, result)
     }
 
@@ -153,7 +153,8 @@ impl Lowering<'_> {
     fn call_base(&self, params: u16) -> Result<Register, Diagnostic> {
         self.depth
             .checked_sub(params)
-            .filter(|base| *base >= self.control_base())
+            .filter(|base| *base >= self.control_base().raw())
+            .map(Register::from_raw)
             .ok_or_else(|| Diagnostic::unsupported(self.name, "Wasm call argument stack underflow"))
     }
 
@@ -161,9 +162,9 @@ impl Lowering<'_> {
     /// zero for a known target.
     fn call_receiver(&mut self, target: WasmCallTarget) -> Result<Register, Diagnostic> {
         match target {
-            WasmCallTarget::Known(_) => Ok(0),
+            WasmCallTarget::Known(_) => Ok(Register::from_raw(0)),
             WasmCallTarget::Reference(reference) => {
-                self.depth = self.depth.max(reference + 1);
+                self.depth = self.depth.max(reference.raw() + 1);
                 let receiver = self.push()?;
                 self.emit_emission(wasm_emit::load_constant(receiver, VOID_RESULT_CONSTANT))?;
                 Ok(receiver)

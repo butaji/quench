@@ -256,7 +256,7 @@ fn read_frame(input: &mut BinaryReader<'_>) -> Result<Frame, String> {
     let local_registers = input.list(|input| {
         Ok(LocalRegister {
             local: input.u16()?,
-            register: input.u16()?,
+            register: Register::from_raw(input.u16()?),
         })
     })?;
     let environment_atoms = input.list(|input| input.atom())?;

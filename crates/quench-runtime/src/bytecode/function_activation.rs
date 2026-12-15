@@ -95,7 +95,7 @@ impl Function {
     pub(super) fn derive_reflects_live_parameters(&self, tables: &impl FactTables) -> bool {
         {
             let arguments_used = self.local_atoms.iter().enumerate().any(|(slot, &atom)| {
-                usize::try_from(atom).is_ok_and(|atom| tables.atom_name(atom) == Some("arguments"))
+                tables.atom_name(atom.index()) == Some("arguments")
                     && (self.local_slot_captured(slot)
                         || self
                             .instructions_of(|op| op.immediate_role() == ImmediateRole::LocalSlot)
@@ -138,12 +138,7 @@ impl Function {
     ) -> bool {
         self.local_atoms[..usize::from(self.params).min(self.local_atoms.len())]
             .iter()
-            .all(|atom| {
-                usize::try_from(*atom)
-                    .ok()
-                    .and_then(&name)
-                    .is_some_and(|name| !name.starts_with('\0'))
-            })
+            .all(|atom| name(atom.index()).is_some_and(|name| !name.starts_with('\0')))
     }
 
     /// Whether each parameter lives in its own named slot: a simple list, or a rest list that
@@ -171,10 +166,7 @@ impl Function {
                 && self.local_atoms[..usize::from(self.params).min(self.local_atoms.len())]
                     .iter()
                     .all(|atom| {
-                        usize::try_from(*atom)
-                            .ok()
-                            .and_then(&name)
-                            .is_some_and(|name| name.starts_with(HIDDEN_PARAMETER_PREFIX))
+                        name(atom.index()).is_some_and(|name| name.starts_with(HIDDEN_PARAMETER_PREFIX))
                     })
     }
 

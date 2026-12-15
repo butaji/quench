@@ -47,7 +47,7 @@ fn write_constant_fields(out: &mut BinaryWriter, fields: &[crate::bytecode::Cons
 }
 
 /// A list of atoms: their count, then each atom under the encoding's id.
-fn write_atoms(out: &mut BinaryWriter, atoms: &[u32]) {
+fn write_atoms(out: &mut BinaryWriter, atoms: &[Atom]) {
     out.u32(atoms.len() as u32);
     for atom in atoms {
         out.atom(*atom);
@@ -136,7 +136,7 @@ fn write_function_frame(out: &mut BinaryWriter, function: &Function) {
     out.u32(function.local_registers.len() as u32);
     for local_register in &function.local_registers {
         out.u16(local_register.local);
-        out.u16(local_register.register);
+        out.u16(local_register.register.raw());
     }
     write_atoms(out, &function.environment_atoms);
     // A packed record's bindings stay beside it, shared with its scope (`PackedUnlowered`).
@@ -188,12 +188,8 @@ fn write_function_registers(out: &mut BinaryWriter, function: &Function) {
         out.u8(function.dispatch as u8);
     }
     out.u8(u8::from(function.register_roots.covered()));
-    out.u16(function.undefined_register.unwrap_or(NO_UNDEFINED_REGISTER));
-    out.u16(
-        function
-            .parameter_registers
-            .unwrap_or(NO_PARAMETER_REGISTERS),
-    );
+    out.u16(function.undefined_register.map_or(NO_UNDEFINED_REGISTER, Register::raw));
+    out.u16(function.parameter_registers.map_or(NO_PARAMETER_REGISTERS, Register::raw));
     out.u8(function.initial_register as u8);
 }
 
@@ -236,7 +232,7 @@ fn write_handler(out: &mut BinaryWriter, handler: &Handler) {
         None => (THROWN_VALUE_DISCARDED, u16::MAX),
         Some(crate::bytecode::ThrownValueSlot::Local(slot)) => (THROWN_VALUE_IN_LOCAL, slot),
         Some(crate::bytecode::ThrownValueSlot::Register(register)) => {
-            (THROWN_VALUE_IN_REGISTER, register)
+            (THROWN_VALUE_IN_REGISTER, register.raw())
         }
     };
     out.u8(kind);
