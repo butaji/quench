@@ -16,6 +16,7 @@ use super::DecodeContext;
 use super::abstract_bindings::Stored;
 use super::abstract_flow::{Count, Solved};
 use super::abstract_frame::{AbstractFrame, Effect, Slot};
+use super::abstract_objects::records;
 use super::abstract_stage::Abstract;
 use super::edge_checks::EdgeCheck;
 use super::program_set::{ProgramSet, TextId};
@@ -26,6 +27,33 @@ pub use module_roots::solve_modules;
 use worklist::solve_worklist;
 
 use crate::typed_ir::Type;
+
+/// The closures `slot` names: the function of each site it names, where every site is a closure; `None` where any
+/// site makes no closure. An empty slot names no closure, so `Some(vec![])`.
+pub(super) fn closures(stage: &Abstract, slot: Slot) -> Option<Vec<u32>> {
+    stage
+        .sites(slot.value)
+        .iter()
+        .map(|&site| match stage.allocation(site) {
+            crate::staged::Allocation::Closure { function } => Some(function),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The global functions a call effect enters, as the solve names them: the source of the one body a `Direct` call
+/// enters, or the closures a `Callee` slot names when it is only records (`records`), since any other value may be
+/// code the solve does not see. `None` where the effect names no such set; a caller treats that as an escape.
+pub(super) fn callees_of(stage: &Abstract, solved: &[Option<Solved>], effect: Option<Effect>) -> Option<Vec<u32>> {
+    match effect? {
+        Effect::Direct(body) => Some(vec![solved.get(body as usize)?.as_ref()?.source]),
+        Effect::Callee(slot) => {
+            let functions = closures(stage, slot)?;
+            (!functions.is_empty() && records(stage, slot)).then_some(functions)
+        }
+        _ => None,
+    }
+}
 
 /// The one function a value names where the solve proves it a closure of one function alone: the build holds it
 /// whole (its environment is the program's own), so no word carries it.

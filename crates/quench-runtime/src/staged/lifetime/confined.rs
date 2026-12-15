@@ -17,6 +17,7 @@ use crate::bytecode::{Function, Register, WideInstruction, unfold};
 use crate::staged::abstract_flow::Solved;
 use crate::staged::abstract_frame::{Access, Effect, Slot, Snapshot};
 use crate::staged::abstract_objects::Position;
+use crate::staged::abstract_program::callees_of;
 use crate::staged::abstract_stage::{Abstract, Site};
 use crate::staged::program_set::ProgramSet;
 use crate::staged::{Invocation, Receiver};
@@ -58,9 +59,11 @@ impl Confined {
         confined(&self.bits, function, index)
     }
 
-    /// The evidence that a call of `function` confines parameter `index`, where it does.
-    pub fn evidence(&self, function: u32, index: usize) -> Option<Evidence> {
-        self.of(function, index).then_some(Evidence { _sealed: () })
+    /// The evidence that every function of `functions` confines parameter `index`: the meet over a call's callees.
+    /// Empty `functions` is no evidence.
+    pub fn evidence(&self, functions: &[u32], index: usize) -> Option<Evidence> {
+        let confined = !functions.is_empty() && functions.iter().all(|&function| self.of(function, index));
+        confined.then_some(Evidence { _sealed: () })
     }
 
     /// The sites an escape names: the containment fixpoint demotes each to `Heap`.
@@ -243,23 +246,24 @@ impl Escapes<'_> {
             _ => None,
         };
         match snapshot.effect {
-            Some(Effect::Direct(body)) => self.pass(snapshot, body, receiver, &arguments),
             Some(Effect::Line | Effect::Clock) => {}
-            _ => self.escape_registers(snapshot, receiver, &arguments),
+            effect => match callees_of(self.stage, self.solved, effect) {
+                Some(callees) => self.pass(snapshot, &callees, receiver, &arguments),
+                None => self.escape_registers(snapshot, receiver, &arguments),
+            },
         }
     }
 
-    /// A call of the body `body`: each value passed escapes unless the callee's parameter it binds is confined.
-    fn pass(&mut self, snapshot: &Snapshot, body: u32, receiver: Option<Register>, arguments: &[Register]) {
-        let callee = self.solved.get(body as usize).and_then(Option::as_ref).map(|solved| solved.source);
-        let Some(callee) = callee else {
-            return self.escape_registers(snapshot, receiver, arguments);
-        };
-        if let Some(register) = receiver {
-            self.pass_to(snapshot, register, (callee, 0));
-        }
-        for (position, &register) in arguments.iter().enumerate() {
-            self.pass_to(snapshot, register, (callee, position + 1));
+    /// A call of the closures `callees`: each value passed escapes unless, for some callee, the parameter it binds is
+    /// not confined. That is the meet over the set; a set of one is a direct call.
+    fn pass(&mut self, snapshot: &Snapshot, callees: &[u32], receiver: Option<Register>, arguments: &[Register]) {
+        for &callee in callees {
+            if let Some(register) = receiver {
+                self.pass_to(snapshot, register, (callee, 0));
+            }
+            for (position, &register) in arguments.iter().enumerate() {
+                self.pass_to(snapshot, register, (callee, position + 1));
+            }
         }
     }
 

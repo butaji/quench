@@ -51,7 +51,8 @@ impl Definer<'_, '_, '_> {
                 let record = self.allocate_array(elements).map_err(Missing::Storage)?;
                 self.complete_call(site, Some(record), None, before)
             }
-            Target::Ambiguous => Err(Missing::AmbiguousCallee),
+            // A finite set of closures is not one body the projection lowers: it refuses as before.
+            Target::Among(_) | Target::Ambiguous => Err(Missing::AmbiguousCallee),
             Target::Unresolved => Err(Missing::UnresolvedCallee),
         }
     }
