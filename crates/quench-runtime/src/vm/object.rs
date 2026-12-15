@@ -232,6 +232,11 @@ impl FieldCacheSet {
             overflow: None,
         }
     }
+    #[inline(always)]
+    pub(in crate::vm) fn lookup(&self, receiver: ShapeId, holder: Option<ShapeId>) -> Option<FieldCache> {
+        self.get(receiver.raw(), holder.map_or(NO_FIELD_HOLDER, ShapeId::raw))
+    }
+
     /// The inline entries recorded so far. A walk of `len` entries without a slice bound,
     /// which would add a panic call to every lane read that inlines it.
     #[inline(always)]

@@ -73,7 +73,7 @@ impl Vm {
     ) -> Option<(Value, PolymorphicHit)> {
         let shape = receiver.exact_shape();
         if set.holds_own
-            && let Some(entry) = set.get(shape, NO_FIELD_HOLDER)
+            && let Some(entry) = set.lookup(shape, None)
         {
             // SAFETY: as for `cached_field_hit`.
             let value = unsafe {
@@ -83,7 +83,7 @@ impl Vm {
             return Some((value, PolymorphicHit::own(receiver, entry.slot)));
         }
         let holder = self.heap.record_prototype(receiver)?;
-        let entry = set.get(shape, holder.exact_shape())?;
+        let entry = set.lookup(shape, Some(holder.exact_shape()))?;
         debug_assert!(cached_holder_matches(holder, &self.heap.extras_arena, entry.holder));
         // SAFETY: as for the inline holder entries below.
         let value = unsafe {
@@ -102,7 +102,7 @@ impl Vm {
     ) -> Option<(Value, PolymorphicHit)> {
         let shape = receiver.exact_shape();
         for entry in set.recorded() {
-            if entry.receiver != shape {
+            if entry.receiver_shape() != shape {
                 continue;
             }
             if entry.holder == NO_FIELD_HOLDER {
@@ -169,7 +169,7 @@ impl Vm {
     /// An own-data slot from a site's inline megamorphic entries; the hashed overflow is
     /// left to `cached_field_value`.
     #[inline(always)]
-    pub(super) fn inline_megamorphic_field_slot(&self, site: usize, receiver: u32) -> Option<SlotIndex> {
+    pub(super) fn inline_megamorphic_field_slot(&self, site: usize, receiver: quench_edge::ShapeId) -> Option<SlotIndex> {
         // SAFETY: compiler-produced sites index exactly-sized cache vectors;
         // every non-sentinel index was installed together with its table.
         let table_index = unsafe { self.field.megamorphic_indices.get_unchecked(site) };
@@ -182,7 +182,7 @@ impl Vm {
         }
         let slot = set
             .recorded()
-            .find(|entry| entry.receiver == receiver && entry.holder == NO_FIELD_HOLDER)?
+            .find(|entry| entry.receiver_shape() == receiver && entry.holder == NO_FIELD_HOLDER)?
             .slot;
         Some(slot)
     }
@@ -196,7 +196,7 @@ impl Vm {
     pub(super) fn hashed_megamorphic_own_field_slot(
         &self,
         site: usize,
-        receiver: u32,
+        receiver: quench_edge::ShapeId,
     ) -> Option<SlotIndex> {
         // SAFETY: as for `inline_megamorphic_field_slot`.
         let table_index = unsafe { self.field.megamorphic_indices.get_unchecked(site) };
@@ -205,7 +205,7 @@ impl Vm {
         }
         let set = unsafe { self.field.megamorphic.get_unchecked(table_index as usize) };
         set.overflow.as_ref()?;
-        set.get(receiver, NO_FIELD_HOLDER).map(|entry| entry.slot)
+        set.lookup(receiver, None).map(|entry| entry.slot)
     }
 
     /// `get_field_cached`'s miss path past `cached_field_hit`, which already probed the

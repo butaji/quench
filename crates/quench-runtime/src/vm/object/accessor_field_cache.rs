@@ -63,7 +63,7 @@ impl Vm {
         site: usize,
         object: Value,
         atom: Atom,
-        receiver: (u32, u32, Value),
+        receiver: (ShapeId, LayoutId, Value),
         holder: (Value, SlotIndex, u8),
         stores: bool,
     ) {
@@ -100,7 +100,7 @@ impl Vm {
     /// is named by `holder` (`OWN_ACCESSOR` for its own), with the slot's accessor and the entry's fact.
     /// Its getter is not read yet.
     fn accessor_entry(
-        receiver: (u32, u32, Value),
+        receiver: (ShapeId, LayoutId, Value),
         holder: Value,
         slot: SlotIndex,
         slot_accessor: super::super::SlotAccessor,
@@ -108,7 +108,7 @@ impl Vm {
     ) -> AccessorFieldCache {
         let (receiver_shape, layout, prototype) = receiver;
         AccessorFieldCache {
-            receiver: receiver_shape,
+            receiver: receiver_shape.raw(),
             layout,
             prototype,
             holder,
@@ -128,7 +128,7 @@ impl Vm {
         site: usize,
         object: Value,
         atom: Atom,
-        receiver: (u32, u32, Value),
+        receiver: (ShapeId, LayoutId, Value),
         slot: SlotIndex,
     ) {
         let (receiver_shape, receiver_layout, prototype) = receiver;
@@ -256,7 +256,7 @@ impl Vm {
                 _ => self.proof_holder(receiver, word.hops())?,
             }
         };
-        let slot = SlotIndex::from_word(word.slot());
+        let slot = SlotIndex::from_usize(word.slot());
         self.fact_accessor_answer(kind, holder, slot, setter)
     }
 
@@ -303,7 +303,7 @@ impl Vm {
     pub(in crate::vm) fn slot_accessor(
         &self,
         shape: ShapeId,
-        slot: usize,
+        slot: SlotIndex,
     ) -> super::super::SlotAccessor {
         match self.shape_slot_attributes(shape, slot) {
             _ if self.shape_is_dictionary(shape) => super::super::SlotAccessor::Attributes,
@@ -335,9 +335,9 @@ impl Vm {
 
     /// The newest accessor entry of `site` whose layout is `layout`: the place a just-recorded entry sits at, whichever
     /// way `record_mru_entry` recorded it.
-    fn accessor_index_of(&self, site: usize, layout: u32) -> Option<u32> {
+    fn accessor_index_of(&self, site: usize, layout: LayoutId) -> Option<u32> {
         let tables = self.field.tables.borrow();
-        mru_index_of(&tables.accessors, self.field.accessor_indices.get(site), u64::from(layout))
+        mru_index_of(&tables.accessors, self.field.accessor_indices.get(site), u64::from(layout.raw()))
     }
 
     /// What native accessor `getter` returns for `this` where its call is a read of the
