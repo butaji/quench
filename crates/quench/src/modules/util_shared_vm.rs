@@ -113,11 +113,11 @@ mod ranges;
 mod bindings;
 
 pub(crate) use arguments::{
-    Accepts, ArgName, Encoding, argument_type_description, argument_type_error,
+    Accepts, Encoding, argument_type_description, argument_type_error,
     argument_type_error_with_expected, argument_value_error, argument_value_error_inspected,
     invalid_type, invalid_value,
     require_new, require_string,
-    validate_abort_signal, validate_boolean, validate_function,
+    validate_abort_signal, validate_boolean, validate_function, validate_int32,
     validate_number, validate_object, validate_optional_boolean,
     validate_encoding, validate_string, validator_type_error,
 };

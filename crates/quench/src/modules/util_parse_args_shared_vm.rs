@@ -14,7 +14,8 @@ mod validation;
 
 use collect::collect_tokens;
 use tokens::tokenize;
-use validation::{validate_array, validate_boolean, validate_object, validate_options};
+use validation::{validate_array, validate_options};
+use crate::modules::util_shared_vm::{validate_boolean, validate_object};
 
 /// The characters of `--`, the prefix of a long option.
 const LONG_PREFIX_LENGTH: usize = 2;

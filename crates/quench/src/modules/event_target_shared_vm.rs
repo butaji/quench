@@ -27,6 +27,7 @@ mod target;
 
 pub(crate) use class::install;
 pub(super) use class::{
+    AttrUpdate, DescriptorSlots,
     Accessor, AccessorName, Attr, Attrs, DataValue, FunctionName, Key, Member, Method, MethodData,
     Shallow, WellKnown, custom_inspect, install_members, install_tag_and_inspect,
 };

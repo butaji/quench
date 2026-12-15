@@ -10,7 +10,7 @@ pub(crate) mod request;
 pub(crate) mod response;
 
 use crate::modules::host_members::define_data;
-use crate::modules::event_target_shared_vm::{Attrs, Attr, Key};
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::host_members::Members;
 use crate::modules::js::{Context, Outcome, get, node_state, put};
 use crate::modules::webstreams_shared_vm::{self as web, record};

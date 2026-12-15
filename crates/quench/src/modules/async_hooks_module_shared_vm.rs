@@ -1,7 +1,7 @@
 //! The `async_hooks` module's classes over the shared async context state
 //! (`async_hooks_shared_vm`, `async_hook_registry_shared_vm`): `AsyncLocalStorage`,
 //! `AsyncResource`, `createHook`'s `AsyncHook`, and the execution context queries.
-use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members, require_new};
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use crate::modules::js::{arg, get, is_nullish, is_undefined, Context, THIRD_ARGUMENT};
 use quench_runtime::{RootId, RootedError};
 
