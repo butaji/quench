@@ -47,7 +47,7 @@ pub(crate) fn view_in_lane<'a>(
         live,
         sites,
         crate::compiled::admission::record_plan(vm, kind),
-        vm.execution.proper_tail_calls,
+        vm.profile.proper_tail_calls,
         typed,
         vm.programs.tiers(),
         placement,

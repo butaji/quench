@@ -201,14 +201,14 @@ pub(crate) fn prune(runtime: &mut quench_runtime::Runtime<NodeHost>) {
 impl State {
     pub(crate) fn write_snapshot(
         &self,
-        _: &mut quench_runtime::SnapshotWriter<'_>,
-    ) -> Result<(), String> {
+        _: &mut quench_runtime::snapshot::Writer<'_>,
+    ) -> quench_runtime::snapshot::SnapshotResult<()> {
         crate::host::startup_snapshot::require_quiescent(self.scripts.is_empty(), "a vm.Script")
     }
     pub(crate) fn read_snapshot(
         &mut self,
-        _: &mut quench_runtime::SnapshotReader<'_, '_>,
-    ) -> Result<(), String> {
+        _: &mut quench_runtime::snapshot::Reader<'_>,
+    ) -> quench_runtime::snapshot::SnapshotResult<()> {
         Ok(())
     }
 }

@@ -9,7 +9,7 @@
 //! empty, as after the collection that invalidates them.
 
 use super::*;
-use crate::snapshot::{Reader, Snap, SnapshotError, SnapshotResult, Writer, read_list};
+use crate::snapshot::{Reader, Snap, SnapshotError, SnapshotResult, read_list};
 
 /// Every VM field that holds the active realm's or the VM's prototype of a builtin family.
 /// One list, so writing and reading cannot disagree about which fields or their order.
@@ -65,7 +65,7 @@ impl Vm {
         &mut self,
         bytes: crate::KeptBytes,
         entry: &ResidualProgram,
-        read_host: impl FnOnce(&mut dyn Host, &mut crate::SnapshotReader<'_, '_>) -> Result<(), String>,
+        read_host: impl FnOnce(&mut dyn Host, &mut Reader<'_>) -> SnapshotResult<()>,
     ) -> SnapshotResult<ResidualProgram> {
         self.restore_snapshot_state(bytes, None, read_host)?;
         let main = self.rebased_entry(entry)?;
@@ -77,7 +77,7 @@ impl Vm {
         &mut self,
         bytes: crate::KeptBytes,
         native: Option<&ResidualProgram>,
-        read_host: impl FnOnce(&mut dyn Host, &mut crate::SnapshotReader<'_, '_>) -> Result<(), String>,
+        read_host: impl FnOnce(&mut dyn Host, &mut Reader<'_>) -> SnapshotResult<()>,
     ) -> SnapshotResult<()> {
         let mut reader = Reader::new(
             (*bytes).as_ref(),
@@ -95,9 +95,7 @@ impl Vm {
         quench_alloc::align_dump_phase();
         self.read_function_values(&mut reader)?;
         self.read_module_functions(&mut reader)?;
-        self.read_host_state(&mut reader, read_host)?;
-        reader.finish()?;
-        Ok(())
+        self.read_host_state(reader, read_host)
     }
 
     /// Reads the realm, its runtime tables and then the programs, each after a dump-phase boundary.
@@ -205,12 +203,13 @@ impl Vm {
     /// the snapshot.
     fn read_host_state(
         &mut self,
-        reader: &mut Reader<'_>,
-        read_host: impl FnOnce(&mut dyn Host, &mut crate::SnapshotReader<'_, '_>) -> Result<(), String>,
+        mut reader: Reader<'_>,
+        read_host: impl FnOnce(&mut dyn Host, &mut Reader<'_>) -> SnapshotResult<()>,
     ) -> SnapshotResult<()> {
-        self.private.homes = Snap::unsnap(reader)?;
-        self.private.classes = Snap::unsnap(reader)?;
-        let [module, instance, memory, table, global, tag, js_tag] = <[Value; 7]>::unsnap(reader)?;
+        self.private.homes = Snap::unsnap(&mut reader)?;
+        self.private.classes = Snap::unsnap(&mut reader)?;
+        let [module, instance, memory, table, global, tag, js_tag] =
+            <[Value; 7]>::unsnap(&mut reader)?;
         self.module.wasm_js = wasm_js::WasmJsIntrinsics {
             module,
             instance,
@@ -223,15 +222,9 @@ impl Vm {
         let holder = reader.value()?;
         self.set_instanceof_has_instance_holder(holder);
         quench_alloc::align_dump_phase();
-        read_host(
-            &mut *self.host,
-            &mut crate::SnapshotReader {
-                reader: &mut *reader,
-                heap: &self.heap,
-            },
-        )
-        .map_err(SnapshotError)?;
-        Ok(())
+        let mut reader = reader.with_heap(&self.heap);
+        read_host(&mut *self.host, &mut reader)?;
+        reader.finish()
     }
 
     /// Reads the function cache: each key's functions, held weakly as the running VM holds them.

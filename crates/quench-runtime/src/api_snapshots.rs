@@ -9,8 +9,11 @@ impl<H: Host> Runtime<H> {
     pub fn build_snapshot(
         &mut self,
         program: &ResidualProgram,
-        write_host: impl FnOnce(&H, &mut crate::SnapshotWriter<'_>) -> Result<(), String>,
-    ) -> Result<Vec<u8>, String> {
+        write_host: impl FnOnce(
+            &H,
+            &mut crate::snapshot::Writer<'_>,
+        ) -> crate::snapshot::SnapshotResult<()>,
+    ) -> crate::snapshot::SnapshotResult<Vec<u8>> {
         program.validate_unless_proven()?;
         self.vm
             .initialize_for_snapshot(program)
@@ -21,7 +24,6 @@ impl<H: Host> Runtime<H> {
         self.vm.collect_now(program);
         self.vm
             .write_snapshot(|host, writer| write_host(crate::host::host_ref_as::<H>(host), writer))
-            .map_err(|error| error.0)
     }
 
     /// The running runtime as a snapshot, where nothing runs and nothing waits but host
@@ -30,8 +32,11 @@ impl<H: Host> Runtime<H> {
     pub fn snapshot_at_rest(
         &mut self,
         program: &ResidualProgram,
-        write_host: impl FnOnce(&H, &mut crate::SnapshotWriter<'_>) -> Result<(), String>,
-    ) -> Result<Vec<u8>, String> {
+        write_host: impl FnOnce(
+            &H,
+            &mut crate::snapshot::Writer<'_>,
+        ) -> crate::snapshot::SnapshotResult<()>,
+    ) -> crate::snapshot::SnapshotResult<Vec<u8>> {
         self.vm.forget_spare_await_state();
         self.vm
             .materialize_named_lazy_globals(program)
@@ -39,7 +44,6 @@ impl<H: Host> Runtime<H> {
         self.vm.collect_now(program);
         self.vm
             .write_snapshot(|host, writer| write_host(crate::host::host_ref_as::<H>(host), writer))
-            .map_err(|error| error.0)
     }
 
     /// The host operations the heap's host functions run, ascending, and apart, per set of
@@ -71,16 +75,16 @@ impl<H: Host> Runtime<H> {
         &mut self,
         snapshot: crate::KeptBytes,
         entry: &ResidualProgram,
-        read_host: impl FnOnce(&mut H, &mut crate::SnapshotReader<'_, '_>) -> Result<(), String>,
-    ) -> Result<ResidualProgram, String> {
+        read_host: impl FnOnce(
+            &mut H,
+            &mut crate::snapshot::Reader<'_>,
+        ) -> crate::snapshot::SnapshotResult<()>,
+    ) -> crate::snapshot::SnapshotResult<ResidualProgram> {
         entry.validate_unless_proven()?;
         let mode = self.execution_mode();
-        let restored = self
-            .vm
-            .restore_snapshot(snapshot, entry, |host, reader| {
-                read_host(crate::host::host_as::<H>(host), reader)
-            })
-            .map_err(|error| error.0)?;
+        let restored = self.vm.restore_snapshot(snapshot, entry, |host, reader| {
+            read_host(crate::host::host_as::<H>(host), reader)
+        })?;
         // A snapshot carries the realm, not the process's tier enrollment: the restored
         // program store starts from the store defaults, which enable no lane body. The mode
         // this runtime was put in is the process's, so it is adopted again here.
@@ -102,7 +106,10 @@ impl<H: Host> Runtime<H> {
         &mut self,
         snapshot: crate::KeptBytes,
         program: &crate::NativeJsProgram,
-        read_host: impl FnOnce(&mut H, &mut crate::SnapshotReader<'_, '_>) -> Result<(), String>,
+        read_host: impl FnOnce(
+            &mut H,
+            &mut crate::snapshot::Reader<'_>,
+        ) -> crate::snapshot::SnapshotResult<()>,
     ) -> Result<(), JsError> {
         self.vm
             .restore_native_snapshot(snapshot, program, |host, reader| {

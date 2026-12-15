@@ -1,9 +1,7 @@
 //! Shared filesystem-event lifecycle over Linux inotify and Darwin transports.
 use crate::host::NodeHost;
 use crate::modules::handle_state::RefState;
-use quench_runtime::{
-    BuiltinBrand, HostWeakRoot, NativeContext, RootId, RootedError, Runtime, Value,
-};
+use quench_runtime::{BuiltinBrand, HostWeakRoot, NativeContext, RootId, RootedError, Runtime, Value};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 
@@ -444,9 +442,10 @@ fn attach_signal(
 impl State {
     pub(crate) fn write_snapshot(
         &self,
-        writer: &mut quench_runtime::SnapshotWriter<'_>,
-    ) -> Result<(), String> {
-        use crate::host::startup_snapshot::{HostSnap, require_quiescent};
+        writer: &mut quench_runtime::snapshot::Writer<'_>,
+    ) -> quench_runtime::snapshot::SnapshotResult<()> {
+        use quench_runtime::snapshot::Snap;
+        use crate::host::startup_snapshot::require_quiescent;
         let Self {
             next_id,
             api,
@@ -463,18 +462,17 @@ impl State {
         )?;
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         require_quiescent(kernel.snapshot_quiescent(), "a filesystem-event transport")?;
-        next_id.write(writer)?;
-        api.write(writer)?;
-        dispatch.write(writer)
+        next_id.snap(writer)?;
+        api.snap(writer)?;
+        dispatch.snap(writer)
     }
     pub(crate) fn read_snapshot(
         &mut self,
-        reader: &mut quench_runtime::SnapshotReader<'_, '_>,
-    ) -> Result<(), String> {
-        use crate::host::startup_snapshot::HostSnap;
-        self.next_id = HostSnap::read(reader)?;
-        self.api = HostSnap::read(reader)?;
-        self.dispatch = HostSnap::read(reader)?;
+        reader: &mut quench_runtime::snapshot::Reader<'_>,
+    ) -> quench_runtime::snapshot::SnapshotResult<()> {
+        self.next_id = quench_runtime::snapshot::Snap::unsnap(reader)?;
+        self.api = quench_runtime::snapshot::Snap::unsnap(reader)?;
+        self.dispatch = quench_runtime::snapshot::Snap::unsnap(reader)?;
         Ok(())
     }
 }

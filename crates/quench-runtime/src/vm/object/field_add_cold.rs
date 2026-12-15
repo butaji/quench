@@ -13,7 +13,7 @@ impl Vm {
         atom: Atom,
         value: Value,
     ) -> Result<(), JsError> {
-        if self.own_property(object, atom).is_none() && self.host.nonextensible_applies_to_private()
+        if self.own_property(object, atom).is_none() && self.profile.nonextensible_applies_to_private
         {
             let extensible = self.object_is_extensible(p, &[object])?;
             if !self.truthy(extensible) {

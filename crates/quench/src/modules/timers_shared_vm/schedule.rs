@@ -270,7 +270,7 @@ fn emit_duration_warning(
     Ok(())
 }
 
-crate::host::startup_snapshot::host_snap_struct!(TimerDurationWarnings {
+quench_runtime::snap_struct!(TimerDurationWarnings {
     negative,
     not_number
 });

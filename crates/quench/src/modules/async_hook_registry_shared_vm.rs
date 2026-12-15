@@ -417,9 +417,10 @@ impl Registry {
     /// The hooks API a bootstrap built, with no hook installed.
     pub(super) fn write_snapshot(
         &self,
-        writer: &mut quench_runtime::SnapshotWriter<'_>,
-    ) -> Result<(), String> {
-        use crate::host::startup_snapshot::{HostSnap, require_quiescent};
+        writer: &mut quench_runtime::snapshot::Writer<'_>,
+    ) -> quench_runtime::snapshot::SnapshotResult<()> {
+        use quench_runtime::snapshot::Snap;
+        use crate::host::startup_snapshot::require_quiescent;
         let Self {
             api,
             counts,
@@ -434,13 +435,13 @@ impl Registry {
                 && !promise_hook,
             "an async hook",
         )?;
-        api.write(writer)
+        api.snap(writer)
     }
     pub(super) fn read_snapshot(
         &mut self,
-        reader: &mut quench_runtime::SnapshotReader<'_, '_>,
-    ) -> Result<(), String> {
-        self.api = crate::host::startup_snapshot::HostSnap::read(reader)?;
+        reader: &mut quench_runtime::snapshot::Reader<'_>,
+    ) -> quench_runtime::snapshot::SnapshotResult<()> {
+        self.api = quench_runtime::snapshot::Snap::unsnap(reader)?;
         Ok(())
     }
 }

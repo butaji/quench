@@ -459,7 +459,7 @@ pub(crate) fn mark_loop_exit(runtime: &mut Runtime<NodeHost>) -> Result<(), Stri
     Ok(())
 }
 
-crate::host::startup_snapshot::host_snap_state!(State {
+crate::host::startup_snapshot::snap_state!(State {
     counts,
     milestones,
     uv_metrics,

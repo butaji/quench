@@ -6,8 +6,7 @@ mod shared;
 mod tests;
 
 use super::*;
-use crate::host::startup_snapshot::{require_quiescent, HostSnap};
-use quench_runtime::{SnapshotReader, SnapshotWriter};
+use crate::host::startup_snapshot::require_quiescent;
 
 impl NodeHost {
     /// The host's part of a snapshot: of a startup snapshot, which the restoring host finishes
@@ -19,9 +18,9 @@ impl NodeHost {
     /// from `at_rest`.
     pub(crate) fn write_snapshot(
         &self,
-        writer: &mut SnapshotWriter<'_>,
+        writer: &mut quench_runtime::snapshot::Writer<'_>,
         at_rest: bool,
-    ) -> Result<(), String> {
+    ) -> quench_runtime::snapshot::SnapshotResult<()> {
         require_quiescent(
             self.net_pending_writes.is_empty()
                 && self.net_pending_ends.is_empty()
@@ -35,8 +34,8 @@ impl NodeHost {
 
     pub(crate) fn read_snapshot(
         &mut self,
-        reader: &mut SnapshotReader<'_, '_>,
-    ) -> Result<(), String> {
+        reader: &mut quench_runtime::snapshot::Reader<'_>,
+    ) -> quench_runtime::snapshot::SnapshotResult<()> {
         if reader.u64()? != crate::host::shared_vm::BOOTSTRAP_ABI {
             return Err("Node bootstrap ABI does not match runtime".into());
         }
@@ -45,8 +44,8 @@ impl NodeHost {
     }
 }
 
-impl HostSnap for CommonJsCache {
-    fn write(&self, writer: &mut SnapshotWriter<'_>) -> Result<(), String> {
+impl quench_runtime::snapshot::Snap for CommonJsCache {
+    fn snap(&self, writer: &mut quench_runtime::snapshot::Writer<'_>) -> quench_runtime::snapshot::SnapshotResult<()> {
         let (tag, root) = match *self {
             Self::Bootstrap(root) => (false, root),
             Self::Module(root) => (true, root),
@@ -54,7 +53,7 @@ impl HostSnap for CommonJsCache {
         writer.bool(tag);
         writer.root(root)
     }
-    fn read(reader: &mut SnapshotReader<'_, '_>) -> Result<Self, String> {
+    fn unsnap(reader: &mut quench_runtime::snapshot::Reader<'_>) -> quench_runtime::snapshot::SnapshotResult<Self> {
         Ok(if reader.bool()? {
             Self::Module(reader.root()?)
         } else {

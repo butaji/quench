@@ -254,9 +254,10 @@ pub(crate) fn prune(runtime: &mut Runtime<NodeHost>) {
 impl State {
     pub(crate) fn write_snapshot(
         &self,
-        writer: &mut quench_runtime::SnapshotWriter<'_>,
-    ) -> Result<(), String> {
-        use crate::host::startup_snapshot::{HostSnap, require_quiescent};
+        writer: &mut quench_runtime::snapshot::Writer<'_>,
+    ) -> quench_runtime::snapshot::SnapshotResult<()> {
+        use quench_runtime::snapshot::Snap;
+        use crate::host::startup_snapshot::require_quiescent;
         let Self {
             api,
             dispatch,
@@ -264,18 +265,17 @@ impl State {
             watchers,
         } = self;
         require_quiescent(watchers.is_empty(), "a stat watcher")?;
-        api.write(writer)?;
-        dispatch.write(writer)?;
-        cache.write(writer)
+        api.snap(writer)?;
+        dispatch.snap(writer)?;
+        cache.snap(writer)
     }
     pub(crate) fn read_snapshot(
         &mut self,
-        reader: &mut quench_runtime::SnapshotReader<'_, '_>,
-    ) -> Result<(), String> {
-        use crate::host::startup_snapshot::HostSnap;
-        self.api = HostSnap::read(reader)?;
-        self.dispatch = HostSnap::read(reader)?;
-        self.cache = HostSnap::read(reader)?;
+        reader: &mut quench_runtime::snapshot::Reader<'_>,
+    ) -> quench_runtime::snapshot::SnapshotResult<()> {
+        self.api = quench_runtime::snapshot::Snap::unsnap(reader)?;
+        self.dispatch = quench_runtime::snapshot::Snap::unsnap(reader)?;
+        self.cache = quench_runtime::snapshot::Snap::unsnap(reader)?;
         Ok(())
     }
 }

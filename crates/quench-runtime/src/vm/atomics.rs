@@ -239,7 +239,7 @@ impl Vm {
         operands: &AtomicOperands,
     ) -> Result<Value, JsError> {
         use crate::shared_backing::WaitResult;
-        if !self.host.can_block() {
+        if !self.profile.can_block {
             return Err(self.expected_error(p, Expected::AtomicsWaitCannotBlockInThisAgent));
         }
         let result = backing

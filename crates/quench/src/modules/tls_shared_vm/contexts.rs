@@ -282,9 +282,10 @@ fn protocol_version(
 impl State {
     pub(crate) fn write_snapshot(
         &self,
-        writer: &mut quench_runtime::SnapshotWriter<'_>,
-    ) -> Result<(), String> {
-        use crate::host::startup_snapshot::{HostSnap, require_quiescent};
+        writer: &mut quench_runtime::snapshot::Writer<'_>,
+    ) -> quench_runtime::snapshot::SnapshotResult<()> {
+        use quench_runtime::snapshot::Snap;
+        use crate::host::startup_snapshot::require_quiescent;
         let Self {
             api,
             ciphers,
@@ -301,16 +302,15 @@ impl State {
             default_ca_certificates.is_none(),
             "replaced default CA certificates",
         )?;
-        api.write(writer)?;
-        ciphers.write(writer)
+        api.snap(writer)?;
+        ciphers.snap(writer)
     }
     pub(crate) fn read_snapshot(
         &mut self,
-        reader: &mut quench_runtime::SnapshotReader<'_, '_>,
-    ) -> Result<(), String> {
-        use crate::host::startup_snapshot::HostSnap;
-        self.api = HostSnap::read(reader)?;
-        self.ciphers = HostSnap::read(reader)?;
+        reader: &mut quench_runtime::snapshot::Reader<'_>,
+    ) -> quench_runtime::snapshot::SnapshotResult<()> {
+        self.api = quench_runtime::snapshot::Snap::unsnap(reader)?;
+        self.ciphers = quench_runtime::snapshot::Snap::unsnap(reader)?;
         Ok(())
     }
 }

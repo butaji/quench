@@ -302,7 +302,7 @@ fn emit_error_uncaptured(
     result
 }
 
-crate::host::startup_snapshot::host_snap_struct!(EmitterKeys {
+quench_runtime::snap_struct!(EmitterKeys {
     capture,
     constructor
 });

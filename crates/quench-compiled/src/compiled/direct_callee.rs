@@ -104,7 +104,7 @@ pub fn direct_callees_in_lane(
     program: &quench_runtime::bytecode::ResidualProgram,
     body: &quench_runtime::bytecode::Function,
 ) -> Vec<crate::compiled::DirectCandidates> {
-    let tail_calls = vm.execution.proper_tail_calls && body.strict;
+    let tail_calls = vm.profile.proper_tail_calls && body.strict;
     body.code
         .iter()
         .enumerate()

@@ -21,7 +21,7 @@ crate::vm::layer_hooks::engine_hooks! {
         bytes: crate::KeptBytes,
         native: &NativeJsProgram,
         read_host: Box<
-            dyn FnOnce(&mut dyn Host, &mut crate::SnapshotReader<'_, '_>) -> Result<(), String>
+            dyn FnOnce(&mut dyn Host, &mut crate::snapshot::Reader<'_>) -> crate::snapshot::SnapshotResult<()>
                 + '_,
         >,
     ) -> Result<(), JsError>;

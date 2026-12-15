@@ -134,7 +134,7 @@ impl Vm {
         equal: bool,
         timeout: Option<f64>,
     ) -> Result<(), JsError> {
-        if equal && !self.host.can_block() {
+        if equal && !self.profile.can_block {
             return Err(self.expected_error(p, Expected::AtomicsWaitCannotBlockInThisAgent));
         }
         if equal && timeout.is_none_or(|value| !value.is_finite()) {

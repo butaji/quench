@@ -370,8 +370,8 @@ const ERROR_PRESENTATIONS: [ErrorPresentation; 2] = [
     ErrorPresentation::HiddenStackFrames,
 ];
 
-impl crate::host::startup_snapshot::HostSnap for NodeErrorApi {
-    fn write(&self, writer: &mut quench_runtime::SnapshotWriter<'_>) -> Result<(), String> {
+impl quench_runtime::snapshot::Snap for NodeErrorApi {
+    fn snap(&self, writer: &mut quench_runtime::snapshot::Writer<'_>) -> quench_runtime::snapshot::SnapshotResult<()> {
         let Self { brand, prototypes } = self;
         writer.root(*brand)?;
         writer.len(prototypes.len());
@@ -394,7 +394,7 @@ impl crate::host::startup_snapshot::HostSnap for NodeErrorApi {
         }
         Ok(())
     }
-    fn read(reader: &mut quench_runtime::SnapshotReader<'_, '_>) -> Result<Self, String> {
+    fn unsnap(reader: &mut quench_runtime::snapshot::Reader<'_>) -> quench_runtime::snapshot::SnapshotResult<Self> {
         let brand = reader.root()?;
         let mut prototypes = std::collections::HashMap::new();
         for _ in 0..reader.len()? {

@@ -337,12 +337,12 @@ pub(crate) fn release(runtime: &mut Runtime<crate::host::NodeHost>, timeline: Ti
     }
 }
 
-crate::host::startup_snapshot::host_snap_struct!(Observer {
+quench_runtime::snap_struct!(Observer {
     object,
     types,
     buffer
 });
-crate::host::startup_snapshot::host_snap_struct!(Timeline {
+quench_runtime::snap_struct!(Timeline {
     marks,
     measures,
     resources,

@@ -332,7 +332,7 @@ pub(crate) fn binding(context: &mut NativeContext<'_>) -> Result<RootId, RootedE
     Ok(timer_handle_api(context)?.binding)
 }
 
-crate::host::startup_snapshot::host_snap_struct!(TimerHandleApi {
+quench_runtime::snap_struct!(TimerHandleApi {
     refed_key,
     async_id_key,
     primitive_key,

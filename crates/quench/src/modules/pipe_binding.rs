@@ -211,9 +211,10 @@ pub(crate) fn cleanup(runtime: &mut Runtime<NodeHost>) {
 impl State {
     pub(crate) fn write_snapshot(
         &self,
-        writer: &mut quench_runtime::SnapshotWriter<'_>,
-    ) -> Result<(), String> {
-        use crate::host::startup_snapshot::{require_quiescent, HostSnap};
+        writer: &mut quench_runtime::snapshot::Writer<'_>,
+    ) -> quench_runtime::snapshot::SnapshotResult<()> {
+        use quench_runtime::snapshot::Snap;
+        use crate::host::startup_snapshot::require_quiescent;
         let Self {
             identities,
             entries,
@@ -224,13 +225,13 @@ impl State {
             identities.is_empty() && entries.is_empty() && reads.is_empty(),
             "a pipe",
         )?;
-        next_read.write(writer)
+        next_read.snap(writer)
     }
     pub(crate) fn read_snapshot(
         &mut self,
-        reader: &mut quench_runtime::SnapshotReader<'_, '_>,
-    ) -> Result<(), String> {
-        self.next_read = crate::host::startup_snapshot::HostSnap::read(reader)?;
+        reader: &mut quench_runtime::snapshot::Reader<'_>,
+    ) -> quench_runtime::snapshot::SnapshotResult<()> {
+        self.next_read = quench_runtime::snapshot::Snap::unsnap(reader)?;
         Ok(())
     }
 }
