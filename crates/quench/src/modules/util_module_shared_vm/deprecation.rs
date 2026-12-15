@@ -1,7 +1,8 @@
 //! Deprecation wrappers: `deprecate`, the deprecated exports and one warning per code.
 
+use crate::modules::host_members::define_data;
 use super::*;
-use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 
 /// `util._extend`'s and `util.log`'s deprecations.
 pub(super) const EXTEND_DEPRECATION: (&str, &str) = (
@@ -51,40 +52,19 @@ pub(crate) fn deprecated_wrapper(
     let state = c.null_object_rooted()?;
     for (name, value) in [("target", target), ("message", message), ("code", code)] {
         let install_key = c.string_rooted(name);
-        install_members(
-            c,
-            state,
-            &[Member::Data(
-                Key::Rooted(install_key),
-                DataValue::Capture(0),
-            )],
-            Attrs::ENUMERABLE,
-            &[value],
-        )?;
+        define_data(c, state, &[(Key::Rooted(install_key), value)], Attrs::ENUMERABLE)?;
     }
     let wrapper = c.host_constructor_named_with_data(
         crate::host::shared_vm::operation!("utilDeprecated"),
         "deprecated",
         state,
     )?;
-    install_members(
-        c,
-        state,
-        &[Member::Data(Key::Name("wrapper"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[wrapper],
-    )?;
+    define_data(c, state, &[(Key::Name("wrapper"), wrapper)], Attrs::ENUMERABLE)?;
     c.set_prototype_rooted(wrapper, target)?;
     let length = get(c, target, "length")?;
     if type_of(c, length) == ValueType::Number {
         let key = c.string_rooted("length");
-        install_members(
-            c,
-            wrapper,
-            &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
-            Attrs::CONFIGURABLE,
-            &[length],
-        )?;
+        define_data(c, wrapper, &[(Key::Rooted(key), length)], Attrs::CONFIGURABLE)?;
     }
     let prototype = get(c, target, "prototype")?;
     let key = c.string_rooted("prototype");
@@ -122,13 +102,7 @@ fn warn_deprecation(c: &mut Context<'_>, state: RootId) -> Result<(), RootedErro
         return Ok(());
     }
     let yes = c.boolean(true);
-    install_members(
-        c,
-        state,
-        &[Member::Data(Key::Name("warned"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[yes],
-    )?;
+    define_data(c, state, &[(Key::Name("warned"), yes)], Attrs::ENUMERABLE)?;
     let message = get(c, state, "message")?;
     let code = get(c, state, "code")?;
     let wrapper = get(c, state, "wrapper")?;

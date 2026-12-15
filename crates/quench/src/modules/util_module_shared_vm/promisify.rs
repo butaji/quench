@@ -1,7 +1,8 @@
 //! `util.promisify`: the promisified function, its settle callback and the close and disposal promises.
 
+use crate::modules::host_members::define_data;
 use super::*;
-use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
+use crate::modules::event_target_shared_vm::{install_members, Attrs, Key, Member};
 
 /// `util.promisify(original)`.
 pub(crate) fn promisify(
@@ -15,13 +16,7 @@ pub(crate) fn promisify(
     let custom = c.get_property_rooted(original, custom_key)?;
     if type_of(c, custom) != ValueType::Undefined {
         validate_function(c, custom, "util.promisify.custom")?;
-        install_members(
-            c,
-            custom,
-            &[Member::Data(Key::Rooted(custom_key), DataValue::Capture(0))],
-            Attrs::CONFIGURABLE,
-            &[custom],
-        )?;
+        define_data(c, custom, &[(Key::Rooted(custom_key), custom)], Attrs::CONFIGURABLE)?;
         return Ok(custom);
     }
     let names_key = inspect::primordial(c, "promisifyArgs")?;
@@ -34,13 +29,7 @@ pub(crate) fn promisify(
     )?;
     let prototype = c.prototype_rooted(original)?;
     c.set_prototype_rooted(promisified, prototype)?;
-    install_members(
-        c,
-        promisified,
-        &[Member::Data(Key::Rooted(custom_key), DataValue::Capture(0))],
-        Attrs::CONFIGURABLE,
-        &[promisified],
-    )?;
+    define_data(c, promisified, &[(Key::Rooted(custom_key), promisified)], Attrs::CONFIGURABLE)?;
     for key in c.own_keys_rooted(original)? {
         let copy = Member::Copy {
             from: 0,
