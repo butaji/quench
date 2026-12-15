@@ -86,7 +86,7 @@ fn number_result(state: &[AotSlot], number: NumberOperation, operands: &[AotSlot
         NumberOperation::Bitwise(BitwiseOperation { .. })
         | NumberOperation::Imul(ImulOperation { .. })
         | NumberOperation::BitwiseNot(BitwiseNotOperation { .. }) => AotSlot::of(Type::INT32),
-        NumberOperation::ToNumeric(ToNumericOperation { source, .. }) => state[usize::from(source)],
+        NumberOperation::ToNumeric(ToNumericOperation { source, .. }) => state[source.index()],
         _ => AotSlot::UNKNOWN,
     }
 }

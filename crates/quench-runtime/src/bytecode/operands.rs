@@ -177,9 +177,20 @@ pub struct RegisterWindow {
 }
 
 impl RegisterWindow {
+    /// The exclusive end can be wider than a register while validating a window.
+    #[inline]
+    pub const fn end(self) -> u32 {
+        self.base.raw() as u32 + self.count as u32
+    }
+
+    #[inline]
+    pub fn contains(self, register: Register) -> bool {
+        self.base <= register && u32::from(register.raw()) < self.end()
+    }
+
     /// Consecutive register identities, including the empty window.
     #[inline]
-    pub fn registers(self) -> impl ExactSizeIterator<Item = Register> {
+    pub fn registers(self) -> impl ExactSizeIterator<Item = Register> + DoubleEndedIterator + Clone {
         (self.base.raw()..self.base.offset(self.count).raw()).map(Register::from_raw)
     }
 

@@ -8,7 +8,7 @@
 use crate::bitset::BitSet;
 use crate::bytecode::{
     ConstructArguments, FieldBase, FieldLayout, ImmediateLayout, InstructionField, Register,
-    RegisterWindow, WideInstruction, for_each_instruction_successor,
+    WideInstruction, for_each_instruction_successor,
 };
 use crate::staged::numeric::ArithmeticOperation;
 use crate::staged::{NumberOperation, Operation};
@@ -115,12 +115,12 @@ fn field_layout_reads(instruction: WideInstruction, register: Register) -> bool 
             .iter()
             .any(|field| instruction.op().field_layout(*field) == layout)
     };
-    (has(FieldLayout::RegisterWindowBase) && holds(instruction.register_window(), register))
+    (has(FieldLayout::RegisterWindowBase) && instruction.register_window().contains(register))
         || (instruction.op().field_layout(InstructionField::B) == FieldLayout::FieldBase
             && FieldBase(instruction.b()).register_index() == Some(register))
         || (has(FieldLayout::ConstructArguments)
             && match instruction.construct_arguments() {
-                ConstructArguments::Registers(window) => holds(window, register),
+                ConstructArguments::Registers(window) => window.contains(register),
                 ConstructArguments::Array(list) => list == register,
             })
 }
@@ -133,7 +133,7 @@ fn immediate_reads(instruction: WideInstruction, register: Register) -> bool {
         ImmediateLayout::CallWindow
         | ImmediateLayout::CallWindowWithEvalFlags
         | ImmediateLayout::SingleArgumentCallWindowWithEvalFlags => {
-            holds(instruction.call_window(), register)
+            instruction.call_window().contains(register)
         }
         ImmediateLayout::RegisterPair => {
             let (first, second) = instruction.register_pair();
@@ -142,8 +142,4 @@ fn immediate_reads(instruction: WideInstruction, register: Register) -> bool {
         _ => false,
     };
     named || op.immediate_role().indexes_reads()
-}
-
-fn holds(window: RegisterWindow, register: Register) -> bool {
-    (window.base..window.base.saturating_add(window.count)).contains(&register)
 }

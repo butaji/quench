@@ -5,7 +5,7 @@ use super::*;
 #[test]
 fn a_frame_without_a_direct_entry_takes_the_vm_call() {
     let mut probe = invoke_frame(CallEntry::Helper);
-    assert_eq!(call(&mut probe, site(Receiver::Register(1))), Some(0));
+    assert_eq!(call(&mut probe, site(RECEIVER)), Some(0));
     assert_eq!(
         (probe.helper, probe.settled, probe.entered.len()),
         (Some(1), None, 0)
@@ -18,7 +18,7 @@ fn a_direct_call_admits_binds_fills_enters_and_settles_in_order() {
     let receiver = Value::UNDEFINED.to_bits();
     probe.registers[..5].copy_from_slice(&[IDENTITY, receiver, 10, 20, 0]);
     assert_eq!(
-        call(&mut probe, site(Receiver::Register(1))),
+        call(&mut probe, site(RECEIVER)),
         Some(GLOBAL),
         "a sloppy callee binds the global for undefined"
     );
@@ -45,7 +45,7 @@ fn a_construction_yields_the_receiver_its_plan_allocated() {
 fn a_callee_that_is_not_the_bound_one_takes_the_vm_call() {
     let mut probe = invoke_frame(plan(CalleeKind::Script, None));
     probe.registers[0] = IDENTITY + 1;
-    assert_eq!(call(&mut probe, site(Receiver::Register(1))), Some(0));
+    assert_eq!(call(&mut probe, site(RECEIVER)), Some(0));
     assert_eq!(
         (probe.helper, probe.entered.len()),
         (Some(1), 0),
@@ -57,7 +57,7 @@ fn a_callee_that_is_not_the_bound_one_takes_the_vm_call() {
 fn a_sloppy_callee_leaves_a_primitive_receiver_to_the_host() {
     let mut probe = invoke_frame(plan(CalleeKind::Script, Some(GLOBAL)));
     probe.registers[..2].copy_from_slice(&[IDENTITY, Value::integer(5).to_bits()]);
-    assert_eq!(call(&mut probe, site(Receiver::Register(1))), Some(0));
+    assert_eq!(call(&mut probe, site(RECEIVER)), Some(0));
     assert_eq!(probe.helper, Some(1));
 }
 
@@ -68,11 +68,11 @@ fn a_forwarding_or_returning_call_runs_the_rows_of_a_call() {
     for form in [
         Invocation {
             forwards: true,
-            ..site(Receiver::Register(1))
+            ..site(RECEIVER)
         },
         Invocation {
             returns: true,
-            ..site(Receiver::Register(1))
+            ..site(RECEIVER)
         },
     ] {
         let mut probe = invoke_frame(plan(CalleeKind::Script, None));
@@ -119,7 +119,7 @@ fn a_callee_folded_under_a_dependency_is_not_read_per_call() {
     let mut probe = invoke_frame(folded(None));
     probe.registers[..4].copy_from_slice(&[IDENTITY + 1, Value::integer(1).to_bits(), 10, 20]);
     assert_eq!(
-        call(&mut probe, site(Receiver::Register(1))),
+        call(&mut probe, site(RECEIVER)),
         Some(Value::integer(1).to_bits())
     );
     assert_eq!(
@@ -136,7 +136,7 @@ fn a_method_call_loads_its_method_from_the_receiver_and_passes_its_listed_regist
     probe.registers[..7].copy_from_slice(&[0, Value::integer(1).to_bits(), 0, 0, 0, 0, 30]);
     probe.registers[3] = 20;
     assert_eq!(
-        call(&mut probe, listed(Receiver::Register(1))),
+        call(&mut probe, listed(RECEIVER)),
         Some(Value::integer(1).to_bits()),
         "the receiver is this"
     );
@@ -153,12 +153,12 @@ fn a_method_that_is_not_the_planned_one_or_a_list_the_frame_lacks_takes_the_vm_c
     let mut probe = invoke_frame(plan(CalleeKind::Script, None));
     probe.hooks.method = Some(IDENTITY + 1);
     probe.hooks.call_records = Some(vec![9, 6, 3]);
-    assert_eq!(call(&mut probe, listed(Receiver::Register(1))), Some(0));
+    assert_eq!(call(&mut probe, listed(RECEIVER)), Some(0));
     assert_eq!((probe.helper, probe.entered.len()), (Some(1), 0));
     let mut bare = invoke_frame(plan(CalleeKind::Script, None));
     bare.hooks.method = Some(IDENTITY);
     assert_eq!(
-        call(&mut bare, listed(Receiver::Register(1))),
+        call(&mut bare, listed(RECEIVER)),
         Some(0),
         "no call records"
     );
@@ -180,7 +180,7 @@ fn a_this_method_call_binds_this_or_the_field_its_path_reads() {
         call(
             &mut probe,
             listed(Receiver::This {
-                path: Some((11, 6))
+                path: Some((Atom::from_raw(11), 6))
             })
         ),
         Some(77),
@@ -202,7 +202,7 @@ fn a_native_that_left_or_a_construction_of_one_takes_the_vm_call() {
     let mut probe = invoke_frame(native(false, None));
     probe.registers[..2].copy_from_slice(&[IDENTITY, Value::integer(1).to_bits()]);
     probe.hooks.native_status = Some(RETURNED + 1);
-    assert_eq!(call(&mut probe, site(Receiver::Register(1))), Some(0));
+    assert_eq!(call(&mut probe, site(RECEIVER)), Some(0));
     assert_eq!(
         (probe.settled, probe.helper),
         (None, Some(1)),
@@ -231,7 +231,7 @@ fn a_call_planned_inline_keeps_its_direct_entry_where_the_unit_did_not_splice_it
     let mut declined = invoke_frame(CallEntry::Inline(plan));
     declined.registers[..4].copy_from_slice(&[0, Value::integer(1).to_bits(), 10, 20]);
     assert_eq!(
-        call(&mut declined, site(Receiver::Register(1))),
+        call(&mut declined, site(RECEIVER)),
         Some(Value::integer(1).to_bits())
     );
     assert_eq!(declined.entered[..2], [10, 20]);

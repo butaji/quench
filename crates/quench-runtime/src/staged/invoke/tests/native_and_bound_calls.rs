@@ -9,7 +9,7 @@ fn a_native_is_entered_with_the_callers_window_after_the_lane_links_unless_it_ru
         let mut probe = invoke_frame(native(beside, None));
         probe.registers[..4].copy_from_slice(&[IDENTITY, Value::integer(1).to_bits(), 10, 20]);
         assert_eq!(
-            call(&mut probe, site(Receiver::Register(1))),
+            call(&mut probe, site(RECEIVER)),
             Some(Value::integer(55).to_bits()),
             "the native's value"
         );
@@ -41,7 +41,7 @@ fn a_natives_listed_arguments_and_bound_prefix_are_gathered_into_the_room() {
     let site = Invocation {
         callee: Callee::Method { atom: Atom::from_raw(8), site: 2 },
         arguments: Arguments::List(RegisterList { start: 1, count: 2 }),
-        ..site(Receiver::Register(1))
+        ..site(RECEIVER)
     };
     assert_eq!(call(&mut probe, site), Some(Value::integer(55).to_bits()));
     assert_eq!(
@@ -76,7 +76,7 @@ fn a_bound_function_enters_its_target_with_its_this_and_its_arguments_before_the
     probe.hooks.constants = vec![4, 5];
     probe.registers[..4].copy_from_slice(&[0, 0, 10, 20]);
     assert_eq!(
-        call(&mut probe, site(Receiver::Register(1))),
+        call(&mut probe, site(RECEIVER)),
         Some(GLOBAL),
         "the target is sloppy, so the bound undefined is the global"
     );

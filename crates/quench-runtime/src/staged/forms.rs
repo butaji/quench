@@ -10,18 +10,12 @@
 //!   records keep.
 
 #[cfg(not(stencil_build))]
-use crate::bytecode::Atom;
 use super::DecodeContext;
-use crate::bytecode::Register;
+use crate::bytecode::{Atom, Register, RegisterWindow};
 #[cfg(not(stencil_build))]
 use crate::bytecode::{
     ConstructArguments, ImmediateLayout, MethodReceiver, Op, RETURN_REGISTER, WideInstruction,
 };
-
-/// The row of a plain call: a call through a callee register, a receiver register and a window
-/// of arguments. `CallForm::of` reads its record as `CallForm::Plain` (the call arm), and
-/// `Invocation::operands` reads the same record's callee and receiver.
-#[cfg(not(stencil_build))]
 
 /// A function of the running program, by its index (`CallKnown`).
 pub type FunctionId = u16;
@@ -65,8 +59,8 @@ impl Arguments {
     /// The registers the arguments name: a window's consecutive ones, or the list's in `records`.
     pub fn registers(self, records: &[Register]) -> impl DoubleEndedIterator<Item = Register> + Clone + '_ {
         let (window, listed) = match self {
-            Self::Window { first, count } => ((first.raw()..first.raw() + count).map(Register::from_raw), &[][..]),
-            Self::List(list) => ((0..0).map(Register::from_raw), list.registers(records)),
+            Self::Window { first, count } => (RegisterWindow { base: first, count }.registers(), &[][..]),
+            Self::List(list) => (RegisterWindow { base: Register::from_raw(0), count: 0 }.registers(), list.registers(records)),
         };
         window.chain(listed.iter().copied())
     }
@@ -74,7 +68,7 @@ impl Arguments {
     /// The first register past a window; a list's registers are the call records' to name.
     pub(crate) const fn window_end(self) -> u32 {
         match self {
-            Self::Window { first, count } => first as u32 + count as u32,
+            Self::Window { first, count } => RegisterWindow { base: first, count }.end(),
             Self::List(_) => 0,
         }
     }
@@ -97,7 +91,7 @@ pub enum Receiver {
     Register(Register),
     /// The activation's `this`, or the field of it a path reads (an atom and its cache site).
     This {
-        path: Option<(u32, u16)>,
+        path: Option<(Atom, u16)>,
     },
     /// `undefined`: a known function is called with no receiver.
     Undefined,

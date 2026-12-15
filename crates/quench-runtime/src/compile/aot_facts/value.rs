@@ -8,13 +8,13 @@ use crate::typed_ir::{Rep, Type};
 /// A binding: a global name (by atom), or a slot of the environment or frame of `owner`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Key {
-    Global(u32),
+    Global(Atom),
     Slot {
         owner: u32,
         slot: u16,
     },
     /// The named property `atom` of any object: every store of that name, wherever it lands.
-    Member(u32),
+    Member(Atom),
     /// A method `atom` stored on class `class`'s static object (`instance: false`) or its prototype.
     MemberOn {
         class: u32,
@@ -24,7 +24,7 @@ pub(super) enum Key {
     /// The value function `0` returns: every return it makes (`types`).
     Return(u32),
     /// The elements of the arrays field `0` holds: every indexed store through a read of that field (`types`).
-    Element(u32),
+    Element(Atom),
 }
 
 /// Where a register's value was read from, which the census follows to the closure it names.
@@ -33,7 +33,7 @@ pub(super) enum Origin {
     /// The value the binding held when the register was loaded from it.
     Binding(Key),
     /// The value of a named property `atom` read off some object (a method read before its call).
-    Member(u32),
+    Member(Atom),
     /// A property-key constant, by the atom its text interns to.
     Atom(Atom),
     /// The `prototype` property of a function (`PrototypeBase`): the object its methods are stored
@@ -217,7 +217,7 @@ impl AotSlot {
     }
 
     /// The atom `self` is the property-key constant of, if it is one.
-    pub(super) fn atom_key(self) -> Option<u32> {
+    pub(super) fn atom_key(self) -> Option<Atom> {
         match self.origin? {
             Origin::Atom(atom) => Some(atom),
             _ => None,

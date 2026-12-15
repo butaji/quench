@@ -178,7 +178,7 @@ impl Types {
 
     /// The type a read of field `atom` takes: the join of its stores, `unseen` where none is seen.
     pub(super) fn field(&self, atom: Atom) -> Type {
-        self.fields.get(&atom).copied().unwrap_or(self.unseen)
+        self.fields.get(&atom.raw()).copied().unwrap_or(self.unseen)
     }
 
     /// The type the call at `pc` of `function` returns: any value where its callees are not known.
@@ -238,7 +238,7 @@ fn join_write_class(types: &mut Types, key: Key, stored: Class) {
 /// Joins the type a write stores into the field, return or binding `key` names; other keys store nothing.
 fn join_write_type(types: &mut Types, key: Key, stored: Type) {
     let joined = match key {
-        Key::Member(atom) => types.fields.get_or_insert_with(atom, || Type::NEVER),
+        Key::Member(atom) => types.fields.get_or_insert_with(atom.raw(), || Type::NEVER),
         Key::Return(function) => types.returns.get_or_insert_with(function, || Type::NEVER),
         Key::Global(_) | Key::Slot { .. } | Key::Element(_) => {
             types.bindings.entry(key).or_insert(Type::NEVER)

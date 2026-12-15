@@ -28,7 +28,7 @@ pub(super) struct Census {
     /// closed set of callees.
     members: DenseMap<Vec<u32>>,
     /// Per class and property (static or prototype), the one closure every store of it writes.
-    members_on: BTreeMap<(u32, bool, u32), Option<u32>>,
+    members_on: BTreeMap<(u32, bool, Atom), Option<u32>>,
 }
 
 impl Census {
@@ -62,7 +62,7 @@ impl Census {
                 // call's record guards the callee it does reach (`target`).
                 Key::Member(atom) => {
                     if let Some(closure) = stored {
-                        let closures = self.members.entry_or_default(atom);
+                        let closures = self.members.entry_or_default(atom.raw());
                         if let Err(at) = closures.binary_search(&closure) {
                             closures.insert(at, closure);
                         }
@@ -99,7 +99,7 @@ impl Census {
     /// reach, where it holds at least one and at most `MAX_CANDIDATES`.
     pub(super) fn method_closures(&self, atom: Atom) -> Option<&[u32]> {
         self.members
-            .get(&atom)
+            .get(&atom.raw())
             .map(Vec::as_slice)
             .filter(|set| (1..=MAX_CANDIDATES).contains(&set.len()))
     }
@@ -151,7 +151,7 @@ impl Census {
             // key, `member_wild`), so the proof only picks the callee its direct row tries first.
             Origin::Member(atom) => self
                 .members
-                .get(&atom)
+                .get(&atom.raw())
                 .filter(|set| set.len() == 1)
                 .and_then(|set| set.first().copied()),
             Origin::MemberOn {
@@ -179,7 +179,7 @@ impl Census {
             return None;
         };
         self.members
-            .get(&atom)
+            .get(&atom.raw())
             .map(Vec::as_slice)
             .filter(|set| (MIN_CANDIDATES..=MAX_CANDIDATES).contains(&set.len()))
     }

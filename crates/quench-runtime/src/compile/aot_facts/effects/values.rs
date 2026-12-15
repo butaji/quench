@@ -85,7 +85,7 @@ fn field_read_value(ctx: &Ctx<'_>, instruction: WideInstruction, state: &[AotSlo
 
 /// The fact of reading `atom` off `base`: `F.prototype` is the object the methods of a function `F` are
 /// stored on (`Origin::Prototype`); any other read takes the member's type and its owner's class.
-fn atom_read(ctx: &Ctx<'_>, atom: u32, base: FieldBase, state: &[AotSlot]) -> AotSlot {
+fn atom_read(ctx: &Ctx<'_>, atom: Atom, base: FieldBase, state: &[AotSlot]) -> AotSlot {
     let owner = base
         .register_index()
         .map(|register| state[register.index()]);
@@ -110,8 +110,8 @@ fn atom_read(ctx: &Ctx<'_>, atom: u32, base: FieldBase, state: &[AotSlot]) -> Ao
 fn site_read(
     ctx: &Ctx<'_>,
     base: FieldBase,
-    first: u32,
-    second: Option<u32>,
+    first: Atom,
+    second: Option<Atom>,
     state: &[AotSlot],
 ) -> AotSlot {
     let (ty, class) = member_type(ctx, base_fact(ctx, base, state), first);
@@ -201,7 +201,7 @@ fn operation_value(
             Operation::Move { source, .. }
             | Operation::StoreEnvLocal { source, .. }
             | Operation::StoreLocalPlain { source, .. },
-        ) => state[usize::from(source)],
+        ) => state[source.index()],
         Some(Operation::LoadEnvLocal { slot, .. } | Operation::LoadLocalPlain { slot, .. }) => {
             resolved(ctx, ctx.scope.binding(ctx.id, slot))
         }
@@ -245,7 +245,7 @@ fn computed_value(
         _ if ctx.types.is_some() && instruction.op() == crate::bytecode::Op::GetIndex => {
             element_value(ctx, operand_fact(ctx.scope, state, instruction.operand_b()))
         }
-        Some(Operation::ElementRead { base, .. }) => element_value(ctx, state[usize::from(base)]),
+        Some(Operation::ElementRead { base, .. }) => element_value(ctx, state[base.index()]),
         Some(Operation::Binary {
             left,
             right,
