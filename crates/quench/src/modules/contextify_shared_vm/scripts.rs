@@ -1,6 +1,7 @@
 //! Compiled scripts and functions: compiling guest source at a position, running it in a
 //! context, the cache facts V8 reports for it and the decoration of errors it throws.
 use super::*;
+use quench_runtime::fnv::{FNV_OFFSET_BASIS, fnv_bytes};
 
 /// What precedes a source to start it at a positive line or column offset, which a
 /// wrapper origin (a count of lines and columns discounted) cannot express.
@@ -8,8 +9,6 @@ const LINE_PADDING: &str = "\n";
 const COLUMN_PADDING: &str = " ";
 pub(super) const SOURCE_URL_DIRECTIVE: &str = "sourceURL";
 pub(super) const SOURCE_MAP_URL_DIRECTIVE: &str = "sourceMappingURL";
-const FNV64_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
-const FNV64_PRIME: u64 = 0x0000_0100_0000_01b3;
 
 /// The value of the last `//# name=value` directive in `source`, or undefined.
 pub(super) fn magic_comment(c: &mut Context<'_>, source: &str, name: &str) -> RootId {
@@ -20,9 +19,7 @@ pub(super) fn magic_comment(c: &mut Context<'_>, source: &str, name: &str) -> Ro
 }
 
 pub(super) fn source_hash(source: &str) -> u64 {
-    source.bytes().fold(FNV64_OFFSET, |hash, byte| {
-        (hash ^ u64::from(byte)).wrapping_mul(FNV64_PRIME)
-    })
+    fnv_bytes(FNV_OFFSET_BASIS, source.as_bytes())
 }
 
 /// The cached data for a source: the engine's cache tag, then the source's FNV-1a hash.
