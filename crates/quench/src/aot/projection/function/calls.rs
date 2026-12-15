@@ -309,9 +309,8 @@ impl Definer<'_, '_, '_> {
     /// The proof that the value register `register` of the row being defined may be passed to parameter `index` of the
     /// callee the row calls (index 0 is `this`): the solve's `Passable` for it, a refusal where it has none.
     fn passable_at(&self, index: usize, register: Register) -> Result<Passable, Missing> {
-        let held = self.proven(|proofs| proofs.lifetime_at(self.index, self.row, register));
         self.proven(|proofs| proofs.passable_at(self.index, self.row, index, register))
-            .ok_or(Missing::Escapes { via: "a call argument", held })
+            .map_err(|held| Missing::Escapes { via: "a call argument", held })
     }
 
     /// The arguments of a call, passed by the callee's signature: the constructed or receiver `this`, then each
