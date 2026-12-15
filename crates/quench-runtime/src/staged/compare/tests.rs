@@ -54,7 +54,7 @@ fn edge(comparison: Comparison, [left, right]: [Value; 2], negate: bool) -> Edge
 }
 
 /// The relation by the language's own operators over binary64, independent of the staged one.
-fn probe(relation: NumberRelation, left: f64, right: f64) -> bool {
+fn relation_holds(relation: NumberRelation, left: f64, right: f64) -> bool {
     match relation {
         NumberRelation::Equal => left == right,
         NumberRelation::NotEqual => left != right,

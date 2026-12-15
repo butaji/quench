@@ -36,7 +36,7 @@ fn a_relation_jump_takes_the_edge_the_language_decides_in_both_domains() {
             .iter()
             .flat_map(|left| numbers.iter().map(move |right| (*left, *right)))
         {
-            let holds = probe(relation, left, right);
+            let holds = relation_holds(relation, left, right);
             let values = [Value::number(left), Value::number(right)];
             let float = Comparison::Relation {
                 relation,
@@ -64,7 +64,7 @@ fn an_int32_relation_jump_compares_the_integers() {
             .iter()
             .flat_map(|left| integers.iter().map(move |right| (*left, *right)))
         {
-            let holds = probe(relation, f64::from(left), f64::from(right));
+            let holds = relation_holds(relation, f64::from(left), f64::from(right));
             let values = [Value::integer(left), Value::integer(right)];
             let int = Comparison::Relation {
                 relation,
