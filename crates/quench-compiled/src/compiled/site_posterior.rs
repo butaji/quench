@@ -3,6 +3,9 @@
 //! no exit) instead of guarding its shapes and leaving.
 
 use super::tier_policy::{SPECULATION, Tiers};
+use quench_rows::Ir;
+use quench_rows::admission::{Admission, CodeBudget, admit};
+use quench_rows::cost::{PER_MILLE, Runs};
 
 /// What a site's record holds, with no per-execution counter: its executions are bounded below
 /// by the entries its function made before planning (`LaneBodyTunables::warmup_entries`), its leaves are
@@ -38,14 +41,29 @@ impl SiteEvidence {
         mean - SPECULATION.lower_quantile_z * deviation
     }
 
-    /// Speculate (guard and exit) only where the lower quantile exceeds the break-even rate.
+    /// Speculate (guard and exit) only where the cost model admits the guard (`Self::admission`).
     pub fn speculates(&self) -> bool {
-        self.lower_quantile() > break_even()
+        admit(&self.admission(), &mut CodeBudget(0)).is_ok()
+    }
+
+    /// The guard as a plan for one execution (`tier_policy::Speculation`): at the lower quantile of the rate the fact
+    /// holds at, it saves the in-place read less the guard's read where the fact holds, and pays the exit's crossing
+    /// over the in-place read where it fails. Both are expected Ir per execution, held in per mille so they stay
+    /// whole. Admitted exactly where the rate exceeds the break-even `(exit - probe) / (exit - guard)`.
+    fn admission(&self) -> Admission {
+        let rate = self.lower_quantile().clamp(0.0, 1.0);
+        let hit = (SPECULATION.probe_read_ir - SPECULATION.guard_read_ir).get() as f64;
+        let miss = (SPECULATION.guard_exit_ir - SPECULATION.probe_read_ir).get() as f64;
+        let per_mille = PER_MILLE as f64;
+        Admission {
+            remaining: Runs::ONE,
+            saving: Ir::measured((rate * hit * per_mille).round() as u64),
+            compile: Ir::ZERO,
+            publish: Ir::ZERO,
+            entry: Ir::ZERO,
+            exit: Ir::measured(((1.0 - rate) * miss * per_mille).round() as u64),
+            invalidation: Ir::ZERO,
+            code: 0,
+        }
     }
 }
-
-/// The rate above which a guard and exit beat the in-place read (`tier_policy::Speculation`).
-pub fn break_even() -> f64 {
-    (SPECULATION.guard_exit_ir - SPECULATION.probe_read_ir).ratio(SPECULATION.guard_exit_ir - SPECULATION.guard_read_ir)
-}
-
