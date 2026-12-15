@@ -23,7 +23,7 @@ pub(crate) fn derive_lane_view<'live, 'p>(
     live: &dyn Fn() -> Option<&'live std::rc::Rc<quench_runtime::compile::liveness::RegisterMasks>>,
     sites: &[quench_runtime::bytecode::FieldSite],
     plan: crate::compiled::admission::RecordPlan,
-    diagnostics: bool,
+    diagnostics: quench_runtime::trace::Diagnostics,
     proper_tail_calls: bool,
     tiers: &'static Tiers,
     placed: &dyn Fn(u32) -> Option<&'p quench_runtime::staged::lifetime::Placed>,

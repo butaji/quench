@@ -367,7 +367,7 @@ impl Vm {
             return LaneBodyOutcome::Short;
         }
         // Recovery uses the exit word itself. Only the trace reads per-PC descriptions.
-        if self.programs.js_jit_diagnostics_enabled() {
+        if self.programs.js_jit_diagnostics_enabled().is_on() {
             method.exits = ExitTable::of_code(code);
         }
         bind_callees(method.calls.callees(), caller);

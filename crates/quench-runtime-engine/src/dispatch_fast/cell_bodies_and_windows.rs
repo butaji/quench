@@ -33,9 +33,13 @@ pub(super) fn enter_cell_body_in_lane(
     begin_cell_leaf_in_lane(cx, target, window, this);
     let receiver = entered_receiver_in_lane(cx, own.binds_this(), receiver);
     // Only a body that names direct callees reads whether the run may make them (`BodyRun::direct_calls`).
-    let direct_calls = method.calls.binds_frames() && direct_calls_in_lane(cx);
-    let materialized =
-        direct_calls && matches!(method.calls, quench_runtime::vm::engine_types::BodyCalls::Direct(_));
+    let direct_calls = if method.calls.binds_frames() {
+        direct_calls_in_lane(cx)
+    } else {
+        crate::compiled::region_lend::CalleeEntries::Lane
+    };
+    let materialized = direct_calls == crate::compiled::region_lend::CalleeEntries::Direct
+        && matches!(method.calls, quench_runtime::vm::engine_types::BodyCalls::Direct(_));
     if materialized {
         super::leaf_calls::materialize_running_leaf_in_lane(cx);
     }

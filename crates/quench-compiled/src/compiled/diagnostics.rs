@@ -2,39 +2,7 @@
 
 use super::*;
 
-/// Whether a compile records its diagnostics, as a value rather than a flag: `Off` makes every
-/// report and timing a no-op, so a compile that receives it never branches on a bool.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Diagnostics {
-    Off,
-    On,
-}
-
-impl Diagnostics {
-    /// Whether reports are recorded.
-    pub fn is_on(self) -> bool {
-        matches!(self, Self::On)
-    }
-
-    /// `Some(record())` when recorded, `None` when off (`bool::then`).
-    pub fn then<T>(self, record: impl FnOnce() -> T) -> Option<T> {
-        self.is_on().then(record)
-    }
-
-    /// Writes the line `line` names, when recorded.
-    pub fn report(self, line: impl FnOnce() -> String) {
-        if self.is_on() {
-            eprintln!("{}", line());
-        }
-    }
-}
-
-impl From<bool> for Diagnostics {
-    /// The capability a trace channel's on/off state selects, converted where it is read.
-    fn from(enabled: bool) -> Self {
-        if enabled { Self::On } else { Self::Off }
-    }
-}
+pub use quench_runtime::trace::Diagnostics;
 
 /// With `QUENCH_TRACE=perf-map`, names each function's code (`kind-index`) in `/tmp/perf-PID.map`
 /// and writes the code to `/tmp/quench-jit-PID-BASE.bin` for disassembly at `BASE` (diagnostics).

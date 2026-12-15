@@ -316,7 +316,7 @@ impl Vm {
         self.programs
             .record_js_jit_fallback_entry(program_id, function);
         if program.kind != quench_runtime::bytecode::ProgramKind::Wasm
-            && self.programs.js_jit_diagnostics_enabled()
+            && self.programs.js_jit_diagnostics_enabled().is_on()
             && self.frames[frame].js_jit_interpreter_started.is_none()
         {
             self.frames[frame].js_jit_interpreter_started = Some(quench_runtime::clock::host_instant());

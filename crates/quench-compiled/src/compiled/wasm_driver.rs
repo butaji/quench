@@ -54,7 +54,7 @@ impl Vm {
         self.compile_program_with_diagnostics(
             program,
             env,
-            Diagnostics::from(jit_diagnostics_enabled()),
+            jit_diagnostics_enabled(),
             unit,
         )
     }
@@ -235,7 +235,7 @@ impl Vm {
                     self.compile_program_with_diagnostics_and_root(
                         program,
                         env,
-                        Diagnostics::from(jit_diagnostics_enabled()),
+                        jit_diagnostics_enabled(),
                         Some(id as usize),
                         unit,
                     )
@@ -285,7 +285,7 @@ impl Vm {
         let marker = 0u8;
         let stack_pointer = std::hint::black_box(&marker as *const u8 as usize);
         let mut counts = OfferedCounts::default();
-        let diagnosed = compiled.diagnostics.is_some();
+        let diagnosed = Diagnostics::from(compiled.diagnostics.is_some());
         let mut context = self.offered_context(env, program, stack_pointer, &mut counts, diagnosed);
         // SAFETY: the record belongs to the environment the call runs in.
         context.enter(unsafe { &*record });
@@ -340,7 +340,7 @@ impl Vm {
         program: ProgramId,
         stack_pointer: usize,
         counts: &mut OfferedCounts,
-        diagnostics: bool,
+        diagnostics: Diagnostics,
     ) -> CallContext {
         let pointers = counts.pointers(diagnostics);
         let head = self.offered_head(env, program, stack_pointer, pointers);
@@ -423,8 +423,8 @@ struct OfferedCounts {
 impl OfferedCounts {
     /// Pointers to the counts for compiled code to bump, in the order of the call context's
     /// `import_callouts`, `known_callouts`, `reference_callouts` and `emscripten_memcpy_fast_path_hits`.
-    fn pointers(&mut self, diagnostics: bool) -> (*mut u64, *mut u64, *mut u64, *mut u64) {
-        if diagnostics {
+    fn pointers(&mut self, diagnostics: Diagnostics) -> (*mut u64, *mut u64, *mut u64, *mut u64) {
+        if diagnostics.is_on() {
             (
                 &mut self.import as *mut u64,
                 &mut self.known as *mut u64,

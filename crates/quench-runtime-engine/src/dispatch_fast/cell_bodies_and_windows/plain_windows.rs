@@ -43,7 +43,7 @@ pub(in crate::dispatch_fast) fn enter_plain_window(
     enter_plain_context(cx, vm, callee_registers, target, this, checked);
     // A proved call skips the tier entry count (`enter_window_of_in_lane`'s `COUNTED`) unless the
     // tier's diagnostics count entries: then this cold branch does, so they observe the same path.
-    if vm.programs.js_jit_diagnostics_enabled() {
+    if vm.programs.js_jit_diagnostics_enabled().is_on() {
         count_proved_entry_in_lane(vm, target);
     }
     (callee_registers, unsafe { (*target.view).start() })

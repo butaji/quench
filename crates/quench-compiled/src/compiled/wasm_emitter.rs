@@ -16,7 +16,7 @@ pub struct Emitter<'a, 'b> {
     /// Dense ids for the compiled artifact's actual indirect call sites.
     pub(super) reference_site_ids: &'a [(usize, usize)],
     /// Selects the diagnostics ABI at compile time; both ABIs carry site ids.
-    pub(super) diagnostics_enabled: bool,
+    pub(super) diagnostics: Diagnostics,
     pub(super) base: ir::Value,
     /// The memory's exact length for checked accesses and bulk operations.
     pub(super) length: Option<ir::Value>,

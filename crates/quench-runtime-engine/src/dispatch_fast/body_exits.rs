@@ -17,7 +17,7 @@ pub(super) fn leave_counts_in_lane(cx: *mut LaneContext, exit: crate::compiled::
 /// With diagnostics, counts a leave of `own`'s body into a warming callee, which
 /// `leave_counts_in_lane` keeps from its feedback, in the view's report.
 pub(super) fn note_warming_leave_in_lane(cx: *mut LaneContext, own: &LaneView) {
-    if unsafe { vm(cx) }.programs.js_jit_diagnostics_enabled() {
+    if unsafe { vm(cx) }.programs.js_jit_diagnostics_enabled().is_on() {
         own.tier()
             .body_stats
             .warming_leaves
@@ -33,7 +33,7 @@ pub(super) fn record_end_in_lane(
     method: &crate::compiled::LaneMethod,
     exit: crate::compiled::LaneExit,
 ) {
-    if unsafe { vm(cx) }.programs.js_jit_diagnostics_enabled() {
+    if unsafe { vm(cx) }.programs.js_jit_diagnostics_enabled().is_on() {
         own.tier().body_stats.ended(
             exit,
             &method.exits,
@@ -64,7 +64,7 @@ pub(super) fn note_body_end_in_lane(
 #[cold]
 pub(super) fn body_refused_in_lane(vm: &Vm, own: &LaneView) {
     vm.programs.tier_events().record(Event::Refused);
-    if vm.programs.js_jit_diagnostics_enabled() {
+    if vm.programs.js_jit_diagnostics_enabled().is_on() {
         own.tier()
             .body_stats
             .refused

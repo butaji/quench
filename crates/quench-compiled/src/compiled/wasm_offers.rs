@@ -261,7 +261,7 @@ impl Vm {
         env: Value,
         root_first: bool,
     ) -> Option<Rc<CompiledProgram>> {
-        let diagnose = Diagnostics::from(jit_diagnostics_enabled());
+        let diagnose = jit_diagnostics_enabled();
         let started = diagnose.then(quench_runtime::clock::host_instant);
         let root = jit_root_override().ok().flatten();
         let compiled = root
@@ -292,7 +292,7 @@ impl Vm {
         program: ProgramId,
         env: Value,
     ) -> Option<Rc<CompiledProgram>> {
-        let diagnose = jit_diagnostics_enabled()
+        let diagnose = jit_diagnostics_enabled().is_on()
             && self
                 .programs
                 .get(program)

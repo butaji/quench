@@ -56,8 +56,8 @@ impl ProgramStore {
     }
 
     #[inline]
-    pub fn js_jit_diagnostics_enabled(&self) -> bool {
-        self.js_jit_diagnostics.is_some()
+    pub fn js_jit_diagnostics_enabled(&self) -> crate::trace::Diagnostics {
+        crate::trace::Diagnostics::from(self.js_jit_diagnostics.is_some())
     }
 
     #[quench_macros::test_visible]

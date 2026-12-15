@@ -385,8 +385,8 @@ pub use quench_runtime::vm::engine_types::CompiledProgram;
 
 use quench_runtime::vm::engine_types::WasmJitDiagnostics;
 
-fn jit_diagnostics_enabled() -> bool {
-    quench_runtime::trace::Channel::WasmJit.on()
+fn jit_diagnostics_enabled() -> Diagnostics {
+    Diagnostics::from(quench_runtime::trace::Channel::WasmJit.on())
 }
 
 pub mod program_counts;

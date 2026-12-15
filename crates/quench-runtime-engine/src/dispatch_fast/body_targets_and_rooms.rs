@@ -149,14 +149,16 @@ pub(super) fn note_construct_site(
 
 /// Whether a lane body's run may call bodies by their compiled entries: the lane may make
 /// their activations should it leave inside one (`body_call_helper`'s own conditions).
-pub(crate) fn direct_calls_in_lane(cx: *mut LaneContext) -> bool {
+pub(crate) fn direct_calls_in_lane(cx: *mut LaneContext) -> crate::compiled::region_lend::CalleeEntries {
+    use crate::compiled::region_lend::CalleeEntries;
     let vm = unsafe { vm(cx) };
     let hosts_script_calls = vm.lane_stack.hosts_script_calls_allowed();
     // A direct callee's registers follow the caller's window, where an activation that keeps its
     // locals there (`context_locals_in_window_in_lane`) has them: such a run calls through the lane.
-    hosts_script_calls
+    let direct = hosts_script_calls
         && vm.call.construct_target.is_none()
-        && !unsafe { context_locals_in_window_in_lane(cx as usize) }
+        && !unsafe { context_locals_in_window_in_lane(cx as usize) };
+    if direct { CalleeEntries::Direct } else { CalleeEntries::Lane }
 }
 
 /// Whether a run of `own`'s specialized body may start: the one thing per run it cannot

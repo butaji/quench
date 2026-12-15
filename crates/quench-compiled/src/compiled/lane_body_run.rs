@@ -17,7 +17,7 @@ pub const CALLEE_ACTIVATION_PENDING: usize = 1;
 pub struct BodyRun<'a> {
     pub method: &'a LaneMethod,
     /// Whether the body may call bodies by their compiled entries (`direct_calls_in_lane`).
-    pub direct_calls: bool,
+    pub direct_calls: region_lend::CalleeEntries,
     pub program: ProgramId,
     pub residual: &'a ResidualProgram,
     /// The registers of the function the body runs.
@@ -114,7 +114,7 @@ pub struct EntrySite<'a> {
 #[derive(Clone, Copy)]
 pub struct EntryCall {
     /// The caller's direct-call policy (`direct_calls_in_lane`); a `Nested` entry makes direct calls regardless.
-    pub direct_calls: bool,
+    pub direct_calls: region_lend::CalleeEntries,
     /// Whether a `Cell` entry's leaf materialized its activation already (`materialize_running_leaf_in_lane`).
     pub materialized: bool,
 }
@@ -125,7 +125,11 @@ impl<'a> BodyRun<'a> {
         let rules = kind.rules();
         BodyRun {
             method: site.method,
-            direct_calls: rules.always_direct || call.direct_calls,
+            direct_calls: if rules.always_direct {
+                region_lend::CalleeEntries::Direct
+            } else {
+                call.direct_calls
+            },
             program: site.program,
             residual: site.residual,
             registers: site.registers,
@@ -220,7 +224,10 @@ unsafe fn restore_locals(frame: *mut BodyRunContext, locals: (*mut Value, usize,
 /// of its own (its call rows refuse to the helper row, which spills first), so it binds none: the
 /// plain frames stay where they are, and its entry pays no spill of them (~800 Ir a richards body entry).
 fn shadow_frames(run: &BodyRun) -> usize {
-    if run.direct_calls && run.pending == NO_PENDING_ACTIVATIONS && names_direct_callees(run) {
+    if run.direct_calls == region_lend::CalleeEntries::Direct
+        && run.pending == NO_PENDING_ACTIVATIONS
+        && names_direct_callees(run)
+    {
         SHADOW_FRAMES
     } else {
         0
@@ -368,7 +375,7 @@ impl Vm {
             // A run's direct calls push their callees' windows and frames onto the lane stack's own
             // tops, which the dispatch points at: the shadow frames of `shadow_frames`.
             let entry = crate::compiled::lane_interface::stack_entry_in_lane(self, shadow_frames(run));
-            (*frame).admits_frames = run.direct_calls && names_direct_callees(run);
+            (*frame).admits_frames = run.direct_calls == region_lend::CalleeEntries::Direct && names_direct_callees(run);
             // A body naming direct callees has direct call rows that push whether or not the run may make
             // them (`run.direct_calls` sizes only the shadow frames), so in a leaf's window they refuse to
             // the helper row. A body naming none has no such rows, so it skips the refusal.

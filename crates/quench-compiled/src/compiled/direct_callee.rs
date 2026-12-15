@@ -104,7 +104,11 @@ pub fn direct_callees_in_lane(
     program: &quench_runtime::bytecode::ResidualProgram,
     body: &quench_runtime::bytecode::Function,
 ) -> Vec<crate::compiled::DirectCandidates> {
-    let tail_calls = vm.execution.proper_tail_calls && body.strict;
+    let tail_calls = if vm.execution.proper_tail_calls && body.strict {
+        TailCalls::Proper
+    } else {
+        TailCalls::Plain
+    };
     body.code
         .iter()
         .enumerate()
@@ -123,7 +127,7 @@ fn callees_at(
     program: &quench_runtime::bytecode::ResidualProgram,
     pc: usize,
     instruction: WideInstruction,
-    tail_calls: bool,
+    tail_calls: TailCalls,
 ) -> crate::compiled::DirectCandidates {
     let direct = direct_call_row(instruction, tail_calls);
     let mut callees = crate::compiled::DirectCandidates::new();
@@ -156,13 +160,21 @@ fn callees_at(
     callees
 }
 
+/// Whether a strict body's calls are proper tail calls (`Proper`, under proper tail calls), which
+/// return from their frames, or plain calls (`Plain`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TailCalls {
+    Proper,
+    Plain,
+}
+
 /// Whether `instruction` is a call the direct row may bind: a call that is no direct or parameter `eval`, and, under
 /// proper tail calls, no tail call that returns from its frame.
-fn direct_call_row(instruction: WideInstruction, tail_calls: bool) -> bool {
+fn direct_call_row(instruction: WideInstruction, tail_calls: TailCalls) -> bool {
     quench_runtime::staged::calls(instruction.op())
         && !instruction.direct_eval()
         && !instruction.parameter_eval()
-        && !(tail_calls && instruction.returns_from_frame())
+        && !(tail_calls == TailCalls::Proper && instruction.returns_from_frame())
 }
 
 /// The arguments a call instruction passes its direct row: a method call's are its method site's count, which only the
@@ -260,7 +272,12 @@ fn admitted_callee(
 ) -> crate::compiled::DirectCallee {
     // SAFETY: a resolved target's view outlives its program.
     let view_of = unsafe { &*target.view };
-    let (method, body) = crate::compiled::lane_interface::lane_view_pinned_callee(view_of, target.function == function);
+    let ownership = if target.function == function {
+        crate::compiled::lane_interface::Ownership::Own
+    } else {
+        crate::compiled::lane_interface::Ownership::Other
+    };
+    let (method, body) = crate::compiled::lane_interface::lane_view_pinned_callee(view_of, ownership);
     // SAFETY: a live environment's slots never move (`ScriptCallTarget::capture`).
     let (capture_values, capture_len) =
         unsafe { EnvironmentRuns::native_storage_view(capture_reads(target.capture)) }

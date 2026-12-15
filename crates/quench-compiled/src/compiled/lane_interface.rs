@@ -43,6 +43,14 @@ unsafe extern "C" {
 }
 
 // The lane's Rust entries the compiled tiers call, defined in the lane under these symbols.
+/// Whether a callee is the function whose view asks for it (`Own`, a recursive call) or another
+/// function's body (`Other`): an own callee's published body is not pinned to the caller's view.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ownership {
+    Own,
+    Other,
+}
+
 unsafe extern "Rust" {
     #[link_name = "quench_lane_leaf_body_of"]
     pub safe fn leaf_body_of(
@@ -111,7 +119,7 @@ unsafe extern "Rust" {
     #[link_name = "quench_lane_lane_view_entry_cell"]
     pub safe fn lane_view_entry_cell(view: &LaneView) -> usize;
     #[link_name = "quench_lane_lane_view_pinned_callee"]
-    pub safe fn lane_view_pinned_callee(view: &LaneView, own: bool) -> (Option<Rc<PublishedLaneMethod>>, Option<Rc<LaneMethod>>);
+    pub safe fn lane_view_pinned_callee(view: &LaneView, ownership: Ownership) -> (Option<Rc<PublishedLaneMethod>>, Option<Rc<LaneMethod>>);
     #[link_name = "quench_lane_lane_view_own_field_hint"]
     pub safe fn lane_view_own_field_hint(view: &LaneView, pc: usize) -> Option<u32>;
     #[link_name = "quench_lane_loop_site_function"]

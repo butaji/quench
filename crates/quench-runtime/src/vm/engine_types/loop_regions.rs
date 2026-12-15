@@ -72,7 +72,7 @@ pub struct LoopSite {
     pub declines: [std::cell::Cell<u64>; RegionDecline::COUNT],
     pub skipped_entries: std::cell::Cell<u32>,
     /// Whether this VM requested OSR diagnostics when its lane view was derived.
-    pub diagnostics: bool,
+    pub diagnostics: crate::trace::Diagnostics,
     /// The counts the site keeps for the diagnostics report (`LoopSiteCounters`).
     pub counters: LoopSiteCounters,
     /// The thresholds its VM's tier controllers read.

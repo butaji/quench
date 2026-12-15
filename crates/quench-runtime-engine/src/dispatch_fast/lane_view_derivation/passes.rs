@@ -120,7 +120,7 @@ impl<'a, 'live> Lane<'a, 'live> {
         &mut self,
         function_id: u32,
         sites: &[quench_runtime::bytecode::FieldSite],
-        (diagnostics, tiers): (bool, &'static Tiers),
+        (diagnostics, tiers): (quench_runtime::trace::Diagnostics, &'static Tiers),
         specializations: &std::cell::RefCell<quench_runtime::vm::specializations::Specializations>,
     ) {
         specialize_returning_binaries(
@@ -157,7 +157,7 @@ impl<'a, 'live> Lane<'a, 'live> {
         &mut self,
         function_id: u32,
         sites: &[quench_runtime::bytecode::FieldSite],
-        (diagnostics, tiers): (bool, &'static Tiers),
+        (diagnostics, tiers): (quench_runtime::trace::Diagnostics, &'static Tiers),
         specializations: &std::cell::RefCell<quench_runtime::vm::specializations::Specializations>,
     ) -> Box<[LoopSite]> {
         if !self.native_sites() {

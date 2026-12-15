@@ -48,7 +48,7 @@ impl Vm {
             }
             direct_call(compiled, arguments, interrupt)
         };
-        if diagnostics {
+        if diagnostics.is_on() {
             programs.record_js_jit_entry(program_id, function_id, true, function.params);
             programs.record_js_jit_native_entry(program_id, function_id);
         }

@@ -58,7 +58,7 @@ struct SiteContext<'a> {
     constants: &'a [Value],
     sites: &'a [quench_runtime::bytecode::FieldSite],
     records: &'a [RecordDraft],
-    diagnostics: bool,
+    diagnostics: quench_runtime::trace::Diagnostics,
     tiers: &'static Tiers,
     specializations: &'a std::cell::RefCell<Specializations>,
 }
@@ -81,7 +81,7 @@ pub(super) fn install_loop_sites<'live>(
     constants: &[Value],
     sites: &[quench_runtime::bytecode::FieldSite],
     live: &dyn Fn() -> Option<&'live std::rc::Rc<quench_runtime::compile::liveness::RegisterMasks>>,
-    (diagnostics, tiers): (bool, &'static Tiers),
+    (diagnostics, tiers): (quench_runtime::trace::Diagnostics, &'static Tiers),
     specializations: &std::cell::RefCell<Specializations>,
     records: &mut [RecordDraft],
 ) -> Box<[LoopSite]> {
