@@ -1,12 +1,14 @@
 //! Stat polling owns its resource lifetime separately from the public path cache.
 use crate::host::NodeHost;
-use crate::modules::js::{remove_dead, weak_position};
+use crate::modules::js::weak_position;
+use crate::modules::weak_entries;
 use quench_runtime::{HostWeakRoot, NativeContext, RootId, RootedError, Runtime, Value};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
+use crate::host::shared_vm::operation;
 
 const DEFAULT_POLL_INTERVAL_MS: u32 = 5007; // Node retains libev's historical interval.
 const MIN_POLL_INTERVAL_MS: u32 = 1; // uv_fs_poll_start normalizes zero to one.
@@ -30,6 +32,7 @@ struct Watcher {
     max_references: usize,
     active: Option<Active>,
 }
+weak_entries::identified_by_field!(Watcher);
 #[derive(Default)]
 pub(crate) struct State {
     api: Option<RootId>,
@@ -58,7 +61,7 @@ pub(crate) fn function(context: &mut NativeContext<'_>, name: &str) -> Result<Ro
             let api = super::fs_watch_shared_vm::facade::stat_watch_api(context)?;
             let api = context.retain(api)?;
             let dispatcher =
-                context.host_function(crate::host::shared_vm::operation!("fsStatWatchDispatch"))?;
+                context.host_function(operation!("fsStatWatchDispatch"))?;
             let dispatcher = context.retain(dispatcher)?;
             let mut state = shared.borrow_mut();
             state.modules.fs_stat_watch.api = Some(api);
@@ -223,14 +226,12 @@ pub(crate) fn poll(
 
 pub(crate) fn cleanup(runtime: &mut Runtime<NodeHost>) {
     let shared = runtime.host_mut().shared_state();
-    let watchers = std::mem::take(&mut shared.borrow_mut().modules.fs_stat_watch.watchers);
-    let cache = std::mem::take(&mut shared.borrow_mut().modules.fs_stat_watch.cache);
-    for entry in watchers {
+    weak_entries::drain_with(&mut shared.borrow_mut().modules.fs_stat_watch.watchers, runtime, |runtime, entry| {
         if let Some(active) = entry.active {
             runtime.release_root(active.watcher);
         }
-        runtime.release_host_weak_root(entry.identity);
-    }
+    });
+    let cache = std::mem::take(&mut shared.borrow_mut().modules.fs_stat_watch.cache);
     for root in cache.into_values() {
         runtime.release_root(root);
     }
@@ -238,17 +239,16 @@ pub(crate) fn cleanup(runtime: &mut Runtime<NodeHost>) {
 
 pub(crate) fn prune(runtime: &mut Runtime<NodeHost>) {
     let shared = runtime.host_mut().shared_state();
-    let dead = remove_dead(
+    weak_entries::prune_with(
         &mut shared.borrow_mut().modules.fs_stat_watch.watchers,
-        |entry| runtime.host_weak_root_is_live(entry.identity),
+        runtime,
+        |_, entry| {
+            debug_assert!(
+                entry.active.is_none(),
+                "active stat watch retains its watcher"
+            );
+        },
     );
-    for entry in dead {
-        debug_assert!(
-            entry.active.is_none(),
-            "active stat watch retains its watcher"
-        );
-        runtime.release_host_weak_root(entry.identity);
-    }
 }
 
 crate::host::startup_snapshot::snap_fields!(State { api, dispatch, cache, watchers } quiescent(watchers.is_empty(), "a stat watcher") snapped(api, dispatch, cache));

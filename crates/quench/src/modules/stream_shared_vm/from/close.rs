@@ -3,6 +3,7 @@
 
 use super::super::next_tick;
 use super::*;
+use crate::host::shared_vm::operation;
 
 /// `readable._destroy(error, cb)`: close the iterator, then call back on the next tick.
 pub(crate) fn destroy(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
@@ -14,15 +15,10 @@ pub(crate) fn destroy(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcom
     put(c, settle, "promise", promise)?;
     put(c, settle, "error", error)?;
     close(c, settle)?;
-    let fulfilled = closure(
-        c,
-        crate::host::shared_vm::operation!("streamFromClosed"),
-        "",
-        &[callback, error],
-    )?;
+    let fulfilled = closure(c, operation!("streamFromClosed"), "", &[callback, error])?;
     let rejected = closure(
         c,
-        crate::host::shared_vm::operation!("streamFromCloseFailed"),
+        operation!("streamFromCloseFailed"),
         "",
         &[callback, error],
     )?;
@@ -59,18 +55,8 @@ fn close(c: &mut Context<'_>, settle: RootId) -> Result<(), RootedError> {
     if !is_nullish(c, error) && c.is_callable_rooted(throw)? {
         match super::super::attempt(c.call_rooted(throw, iterator, &[error]))? {
             Ok(result) => {
-                let fulfilled = closure(
-                    c,
-                    crate::host::shared_vm::operation!("streamFromThrown"),
-                    "",
-                    &[settle],
-                )?;
-                let rejected = closure(
-                    c,
-                    crate::host::shared_vm::operation!("streamFromCloseRejected"),
-                    "",
-                    &[settle],
-                )?;
+                let fulfilled = closure(c, operation!("streamFromThrown"), "", &[settle])?;
+                let rejected = closure(c, operation!("streamFromCloseRejected"), "", &[settle])?;
                 await_then(c, result, fulfilled, rejected)?;
             }
             Err(thrown) => c.reject_promise_rooted(promise, thrown)?,
@@ -91,18 +77,8 @@ fn close_return(c: &mut Context<'_>, settle: RootId) -> Result<(), RootedError> 
     }
     match super::super::attempt(c.call_rooted(method, iterator, &[]))? {
         Ok(result) => {
-            let fulfilled = closure(
-                c,
-                crate::host::shared_vm::operation!("streamFromReturned"),
-                "",
-                &[settle],
-            )?;
-            let rejected = closure(
-                c,
-                crate::host::shared_vm::operation!("streamFromCloseRejected"),
-                "",
-                &[settle],
-            )?;
+            let fulfilled = closure(c, operation!("streamFromReturned"), "", &[settle])?;
+            let rejected = closure(c, operation!("streamFromCloseRejected"), "", &[settle])?;
             await_then(c, result, fulfilled, rejected)
         }
         Err(thrown) => c.reject_promise_rooted(promise, thrown),
@@ -129,18 +105,8 @@ pub(crate) fn thrown(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome
             return Ok(c.undefined());
         }
     };
-    let fulfilled = closure(
-        c,
-        crate::host::shared_vm::operation!("streamFromThrownValue"),
-        "",
-        &[settle, done],
-    )?;
-    let rejected = closure(
-        c,
-        crate::host::shared_vm::operation!("streamFromCloseRejected"),
-        "",
-        &[settle],
-    )?;
+    let fulfilled = closure(c, operation!("streamFromThrownValue"), "", &[settle, done])?;
+    let rejected = closure(c, operation!("streamFromCloseRejected"), "", &[settle])?;
     await_then(c, value, fulfilled, rejected)?;
     Ok(c.undefined())
 }
@@ -169,18 +135,8 @@ pub(crate) fn returned(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outco
             return Ok(c.undefined());
         }
     };
-    let fulfilled = closure(
-        c,
-        crate::host::shared_vm::operation!("streamFromSettle"),
-        "",
-        &[promise],
-    )?;
-    let rejected = closure(
-        c,
-        crate::host::shared_vm::operation!("streamFromCloseRejected"),
-        "",
-        &[settle],
-    )?;
+    let fulfilled = closure(c, operation!("streamFromSettle"), "", &[promise])?;
+    let rejected = closure(c, operation!("streamFromCloseRejected"), "", &[settle])?;
     await_then(c, value, fulfilled, rejected)?;
     Ok(c.undefined())
 }

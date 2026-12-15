@@ -4,6 +4,7 @@
 use super::api::write;
 use super::header::Trigger;
 use super::*;
+use crate::host::shared_vm::operation;
 use crate::modules::js::{Context, arg, memo};
 use quench_runtime::{RootId, RootedError};
 
@@ -31,10 +32,7 @@ pub(super) fn validate_signal(context: &mut Context<'_>, name: &str) -> Result<(
 }
 
 fn build_signal_listener(context: &mut Context<'_>) -> Result<RootId, RootedError> {
-    context.host_function_named(
-        crate::host::shared_vm::operation!("reportSignal"),
-        "signalHandler",
-    )
+    context.host_function_named(operation!("reportSignal"), "signalHandler")
 }
 
 /// `addSignalHandler(sig)`: with `reportOnSignal`, listen for `sig`, or the configured signal.

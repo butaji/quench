@@ -1,6 +1,6 @@
 //! Authority information access (`infoAccess`, `infoaccess`) projected from a certificate.
 
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_value};
 use super::*;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 
@@ -126,8 +126,7 @@ fn define_access_fields(
             .map(|value| context.string_rooted(value))
             .collect::<Vec<_>>();
         let value = context.array_rooted(&values)?;
-        let key = context.string_rooted(&key);
-        define_data(context, info_access, &[(Key::Rooted(key), value)], Attrs::ENUMERABLE)?;
+        define_value(context, info_access, &key, value, Attrs::ENUMERABLE)?;
     }
     Ok(())
 }

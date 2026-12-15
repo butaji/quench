@@ -257,46 +257,11 @@ fn environment_tracing_records_real_spans_and_matching_lifetime_ids() {
 }
 
 #[cfg(target_os = "linux")]
-#[test]
-fn local_abstract_socket_uses_kernel_namespace_and_releases_on_close() {
-    const SOURCE: &str = r#"
-const net=require('net'),assert=require('assert');const path='\0quench-abstract-'+process.pid;
-const server=net.createServer(socket=>socket.end('abstract'));server.listen(path,()=>{assert.strictEqual(server.address(),path);const client=net.connect(path);let result='';client.setEncoding('utf8');client.on('data',chunk=>result+=chunk);client.on('end',()=>{assert.strictEqual(result,'abstract');client.end()});client.on('close',()=>server.close(()=>{const again=net.createServer();again.listen(path,()=>again.close(()=>console.log('kernel abstract close and rebind')))}));});
-"#;
-    compare_node_source_within(SOURCE, &[], Duration::from_secs(10));
-}
+regression!(local_abstract_socket_uses_kernel_namespace_and_releases_on_close);
+regression!(error_capture_stack_trace_primitive_targets_match_node);
 
-#[test]
-fn error_capture_stack_trace_primitive_targets_match_node() {
-    compare_node_stream_source(
-        r#"
-const out=[];for(const target of [undefined,null,1,'x',true,1n,Symbol('x')]){
- try{Error.captureStackTrace(target);out.push('accepted')}catch(error){out.push([error.name,error.message,Reflect.ownKeys(error).filter(k=>k!=='stack')])}
-}console.log(JSON.stringify(out));
-"#,
-    );
-}
+node_test! { tcp_default_listen_backlog_matches_node_when_syscall_tracing_is_available, "test-tcp-default-listen-backlog.js" }
 
-#[test]
-fn tcp_default_listen_backlog_matches_node_when_syscall_tracing_is_available() {
-    compare_node_source_with_args(
-        include_str!("../../node-tests/test-tcp-default-listen-backlog.js"),
-        &[],
-    );
-}
+node_test! { tcp_option_listen_backlog_matches_node_truthiness_and_int32_when_tracing_is_available, "test-tcp-option-listen-backlog.js" }
 
-#[test]
-fn tcp_option_listen_backlog_matches_node_truthiness_and_int32_when_tracing_is_available() {
-    compare_node_source_with_args(
-        include_str!("../../node-tests/test-tcp-option-listen-backlog.js"),
-        &[],
-    );
-}
-
-#[test]
-fn sdk_mock_tracker_preserves_call_records_restoration_and_virtual_timer_queue() {
-    compare_node_source_with_args(
-        include_str!("../../node-tests/test-sdk-mock-tracker.js"),
-        &["--no-warnings"],
-    );
-}
+node_test! { sdk_mock_tracker_preserves_call_records_restoration_and_virtual_timer_queue, "test-sdk-mock-tracker.js", &["--no-warnings"] }

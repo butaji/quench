@@ -56,14 +56,6 @@ tools_dir="$target_dir/$profile"
 
 # Seconds each profiled program may run under valgrind; a killed run writes no profile.
 profile_timeout=600
-# Node library modules the corpus compiles without running them: large modules whose parser,
-# analysis and code generation paths a short script's own compilation does not reach.
-COMPILE_ONLY_MODULES=(
-    path _http_server _http_outgoing repl buffer fs net internal/modules/esm/loader
-    internal/modules/cjs/loader internal/util/inspect internal/readline/interface
-    internal/dtls/dtls internal/http2/core internal/url internal/crypto/webcrypto
-    internal/crypto/keys
-)
 # The interpreter's dispatch stays whole: a program reaches whichever of its blocks its code
 # needs (the Linear command reference). The order keeps the lane dispatch whole; BOLT also keeps the general
 # frame loop's blocks together.
@@ -96,6 +88,7 @@ build() {
 }
 
 cd "$root_dir"
+source tools/lib/layout.sh
 CARGO_TARGET_DIR="$target_dir" cargo build --locked --profile "$profile" -p quench-symbols \
     --bin symbol-order --bin bolt-profile
 build
@@ -118,28 +111,7 @@ test262_field() {
 
 rm -rf "$corpus"
 mkdir -p "$corpus"
-# The repository's package.json declares ES modules; the corpus's scripts load as CommonJS, as a
-# script outside a package scope does, so their profiles take the CommonJS entry path, which
-# marks the entry's compilation (quench_entry_compiled) that splits the run-phase profiles.
-printf '{"type": "commonjs"}\n' >"$corpus/package.json"
-# The first start-up profile writes one line, as every program it lays out for does.
-printf 'console.log(1)\n' >"$corpus/000-print.cjs"
-cp quench-bench/deegen-curriculum/[0-9]*.js "$corpus/"
-# The micros' shared payload, run bare: it stops at its first statement with a ReferenceError,
-# so it trains the uncaught-error report.
-cp quench-bench/micros/payload.js "$corpus/micro-payload.js"
-for micro in quench-bench/micros/[0-9]*.js; do
-    cp "$micro" "$corpus/micro-$(basename "$micro")"
-done
-index=0
-for module in "${COMPILE_ONLY_MODULES[@]}"; do
-    index=$((index + 1))
-    {
-        printf '// compile-only corpus entry from tests/node/lib/%s.js\nfunction __compileOnly() {\n' "$module"
-        cat "tests/node/lib/$module.js"
-        printf '\n}\nconsole.log(typeof __compileOnly);\n'
-    } >"$corpus/$(printf 'c-compile-%02d.js' "$index")"
-done
+layout_copy_corpus "$corpus"
 test262=tests/test262
 index=0
 while IFS= read -r test; do
@@ -153,13 +125,8 @@ while IFS= read -r test; do
     } >"$corpus/$(printf 'z-t%04d.js' "$index")"
     index=$((index + 1))
 done <tools/layout-corpus/test262.list
-rm -rf "$package_dir"
-mkdir -p "$package_dir"
-cp tools/layout-corpus/package.json tools/layout-corpus/package-lock.json "$package_dir/"
-(cd "$package_dir" && npm ci --ignore-scripts --no-audit --no-fund --silent)
+layout_install_packages "$package_dir"
 export QUENCH_LAYOUT_NODE_MODULES="$package_dir/node_modules"
-cp tools/layout-corpus/npm-*.js "$corpus/"
-cp tools/layout-corpus/rt-*.js "$corpus/"
 
 # valgrind does not follow the static build's re-execution; give its allocator setting directly.
 export GLIBC_TUNABLES=glibc.malloc.tcache_count=0:glibc.malloc.top_pad=0

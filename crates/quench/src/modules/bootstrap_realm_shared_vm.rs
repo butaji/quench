@@ -1,6 +1,6 @@
 //! `internal/bootstrap/realm` under `--expose-internals`: Node's `BuiltinModule` queries
 //! over the public builtin list (`module_shared_vm::BUILTIN_MODULES`), and `internalBinding`.
-use crate::host::shared_vm::{marked_operation, MarkedOperation};
+use crate::host::shared_vm::{MarkedOperation, marked_operation, operation};
 use crate::modules::js::Context;
 use quench_runtime::{RootId, RootedError};
 
@@ -59,7 +59,7 @@ fn normalize(id: &str) -> Option<&str> {
 
 pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let class = c.host_constructor_named(
-        crate::host::shared_vm::operation!("processConstructor"),
+        operation!("processConstructor"),
         "BuiltinModule",
     )?;
     for (name, operation) in QUERIES {
@@ -69,7 +69,7 @@ pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let module = c.object_rooted()?;
     c.assign_named_property_rooted(module, "BuiltinModule", class)?;
     let binding = c.host_function_named(
-        crate::host::shared_vm::operation!("traceInternal"),
+        operation!("traceInternal"),
         "internalBinding",
     )?;
     c.assign_named_property_rooted(module, "internalBinding", binding)?;

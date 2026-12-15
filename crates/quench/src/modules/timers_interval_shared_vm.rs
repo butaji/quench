@@ -10,6 +10,7 @@ use crate::modules::node_errors_shared_vm::{ABORTED, AbortLayout, Cause, abort_e
 use crate::modules::event_target_shared_vm::{install_members, Attrs, FunctionName, Key, Member, Method, MethodData, plain_method_keyed};
 use crate::modules::js::{get, is_undefined, put, Context};
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::{marked_operation, operation};
 
 /// The generator's lifecycle: not yet run, waiting for ticks, or finished.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -91,17 +92,17 @@ fn interval_iterator(c: &mut Context<'_>, state: RootId) -> Result<RootId, Roote
     let methods = [
         Member::Method(Method::named(
             "next",
-            crate::host::shared_vm::marked_operation!("timersIntervalNext"),
+            marked_operation!("timersIntervalNext"),
             MethodData::Capture(0),
         )),
         Member::Method(Method::named(
             "return",
-            crate::host::shared_vm::marked_operation!("timersIntervalReturn"),
+            marked_operation!("timersIntervalReturn"),
             MethodData::Capture(0),
         )),
         Member::Method(Method::named(
             "throw",
-            crate::host::shared_vm::marked_operation!("timersIntervalThrow"),
+            marked_operation!("timersIntervalThrow"),
             MethodData::Capture(0),
         )),
     ];
@@ -111,7 +112,7 @@ fn interval_iterator(c: &mut Context<'_>, state: RootId) -> Result<RootId, Roote
     let key = get(c, symbol, "asyncIterator")?;
     let identity = [plain_method_keyed(
         Key::Rooted(key),
-        crate::host::shared_vm::marked_operation!("timersIntervalIterator"),
+        marked_operation!("timersIntervalIterator"),
         FunctionName::Exact("[Symbol.asyncIterator]"),
     )];
     install_members(c, iterator, &identity, Attrs::HIDDEN, &[])?;
@@ -209,7 +210,7 @@ fn arm_interval(
     referenced: bool,
 ) -> Result<(), RootedError> {
     let tick = c.host_function_with_data(
-        crate::host::shared_vm::operation!("timersIntervalTick"),
+        operation!("timersIntervalTick"),
         state,
     )?;
     let delay = get(c, state, DELAY)?;
@@ -224,7 +225,7 @@ fn arm_interval(
 /// Registers the interval's abort listener, once, on `signal`.
 fn listen_for_abort(c: &mut Context<'_>, state: RootId, signal: RootId) -> Result<(), RootedError> {
     let listener = c.host_function_with_data(
-        crate::host::shared_vm::operation!("timersIntervalAbort"),
+        operation!("timersIntervalAbort"),
         state,
     )?;
     put(c, state, LISTENER, listener)?;

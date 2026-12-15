@@ -1,6 +1,33 @@
 //! Residual programs as bytes: the encodings a program is written and read back from, in the
 //! compile cache, in snapshots and as a file. Each section of an encoding has its own module.
 
+/// A plain record's writer and reader, both generated from its fields in wire order. Each field's
+/// kind names the call both sides make: an integer, `bool`, `atom` or `atom_pair` as the writer and
+/// reader name it, `string` and `boxed` for a `String` and a `Box<str>` (both written as text), and
+/// `receiver` for a `ReceiverPath`, written as its optional pair.
+macro_rules! plain_record {
+    (@write $out:ident $value:ident $field:ident string) => { $out.string(&$value.$field) };
+    (@write $out:ident $value:ident $field:ident boxed) => { $out.string(&$value.$field) };
+    (@write $out:ident $value:ident $field:ident receiver) => { $out.optional_atom_pair($value.$field.get()) };
+    (@write $out:ident $value:ident $field:ident $kind:ident) => { $out.$kind($value.$field) };
+    (@read $input:ident string) => { $input.string()? };
+    (@read $input:ident boxed) => { $input.string()?.into_boxed_str() };
+    (@read $input:ident receiver) => { $input.optional_atom_pair()?.into() };
+    (@read $input:ident $kind:ident) => { $input.$kind()? };
+    (
+        $(#[$meta:meta])*
+        $write:ident, $read:ident => $record:path { $($field:ident: $kind:ident),* $(,)? }
+    ) => {
+        $(#[$meta])*
+        pub(super) fn $write(out: &mut BinaryWriter, value: &$record) {
+            $(plain_record!(@write out value $field $kind);)*
+        }
+        pub(super) fn $read(input: &mut BinaryReader<'_>) -> Result<$record, String> {
+            Ok($record { $($field: plain_record!(@read input $kind)),* })
+        }
+    };
+}
+
 mod abi;
 mod closure_tables;
 mod declared;
@@ -12,6 +39,7 @@ mod function_read;
 mod kind_flags;
 mod header;
 mod module;
+mod plain;
 mod reader;
 mod registers;
 mod record;
@@ -49,8 +77,8 @@ pub(super) use writer::BinaryWriter;
 use writer::{AtomEncoding, CompactAtoms};
 
 pub(crate) use record::{
-    LoadEncoding, LoadRecords, PackedUnlowered, decode_deferred_function, deferred_record_bytes,
-    pack_unlowered, packs_alike, unpack_unlowered,
+    LoadEncoding, LoadRecords, PackedUnlowered, decode_deferred_function, pack_unlowered,
+    packs_alike, unpack_unlowered,
 };
 
 /// The encoded kinds of `Handler::slot`: none, a frame local, or a register.

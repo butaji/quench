@@ -1,5 +1,6 @@
 //! Nonblocking child stdin owns each accepted byte until OS write completion.
 use crate::host::NodeHost;
+use crate::host::shared_vm::operation;
 use crate::modules::node_errors_shared_vm::{ErrorClass, plain_text_coded};
 use quench_runtime::{NativeContext, RootId, RootedError};
 use std::collections::VecDeque;
@@ -248,9 +249,7 @@ pub(crate) fn queue(
 ) -> Result<(), String> {
     for completion in callbacks {
         let callback = runtime
-            .host_function(crate::host::shared_vm::operation!(
-                "childProcessInputComplete",
-            ))
+            .host_function(operation!("childProcessInputComplete",))
             .map_err(|error| runtime.format_error(program, &error.error))?;
         let receiver = runtime.root(quench_runtime::Value::UNDEFINED);
         let errno = runtime.root(quench_runtime::Value::number(f64::from(

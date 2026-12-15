@@ -6,6 +6,7 @@ use crate::modules::event_target_shared_vm::{
 };
 use crate::modules::js::{get, Context, Outcome};
 use quench_runtime::{HostFunctionId, RootId, RootedError};
+use crate::host::shared_vm::marked_operation;
 
 /// A family of host functions sharing one operation, which dispatches on the member index
 /// its function data leads with; the data's other entries are the function's captures.
@@ -25,7 +26,7 @@ macro_rules! members {
         #[derive(Clone, Copy, PartialEq, Eq)]
         pub(crate) enum $name { $($(#[$meta])* $member),* }
         impl $crate::modules::host_members::Members for $name {
-            const OPERATION: $crate::host::shared_vm::MarkedOperation = $crate::host::shared_vm::marked_operation!($operation);
+            const OPERATION: $crate::host::shared_vm::MarkedOperation = $marked_operation!($operation);
             const ALL: &'static [Self] = &[$(Self::$member),*];
             fn index(self) -> usize { self as usize }
         }
@@ -180,7 +181,8 @@ pub(crate) fn method(
 }
 
 /// Defines each `(key, value)` entry on `holder` as a data member with `attrs`, in order. This is
-/// the one entry for data properties: a single property is a one-entry slice.
+/// the one entry for data properties: a single property is a one-entry slice, and a string-named
+/// one is `define_value`.
 pub(super) fn define_data(
     c: &mut Context<'_>,
     holder: RootId,
@@ -194,4 +196,30 @@ pub(super) fn define_data(
         .collect();
     let values: Vec<RootId> = entries.iter().map(|&(_, value)| value).collect();
     install_members(c, holder, &members, attrs, &values)
+}
+
+/// Defines `value` as the own data member `name` of `holder` with `attrs`.
+pub(super) fn define_value(
+    c: &mut Context<'_>,
+    holder: RootId,
+    name: &str,
+    value: RootId,
+    attrs: Attrs,
+) -> Result<(), RootedError> {
+    let key = c.string_rooted(name);
+    define_data(c, holder, &[(Key::Rooted(key), value)], attrs)
+}
+
+/// Defines each `(name, number)` row on `holder` as a number data member with `attrs`, in order.
+pub(super) fn define_table<N: Copy + Into<f64>>(
+    c: &mut Context<'_>,
+    holder: RootId,
+    rows: &[(&str, N)],
+    attrs: Attrs,
+) -> Result<(), RootedError> {
+    for &(name, value) in rows {
+        let value = c.number(value.into());
+        define_value(c, holder, name, value, attrs)?;
+    }
+    Ok(())
 }

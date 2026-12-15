@@ -1,7 +1,9 @@
 //! Public net reference requests project onto the owning transport endpoint.
+use crate::modules::node_errors_shared_vm::illegal_invocation;
 use crate::host::NodeHost;
 use crate::modules::js::{get, node_state, set};
 use quench_runtime::{NativeContext, RootId, RootedError};
+use crate::host::shared_vm::operation;
 
 #[path = "net_reference_shared_vm/handle_methods.rs"]
 mod handle_methods;
@@ -11,7 +13,7 @@ mod stream_handle;
 mod tcp_options;
 
 pub(crate) use stream_handle::{
-    close, close_complete, has_pending_read, onclose_symbol, read_start, read_stop,
+    close, close_complete, has_pending_read, read_start, read_stop, store_onclose,
 };
 pub(crate) use tcp_options::{
     get_peer_name, get_sock_name, get_type_of_service, set_keep_alive, set_no_delay,
@@ -215,8 +217,7 @@ fn owner(
     let data = context.host_function_data()?;
     let handle = get(context, data, "1")?;
     if !context.strict_equal_rooted(receiver, handle)? {
-        let error = context.type_error_rooted("Illegal invocation")?;
-        return Err(context.throw(error));
+                return Err(illegal_invocation(context));
     }
     let id = get(context, data, "0")?;
     let id = context
@@ -349,7 +350,7 @@ fn on_connection(context: &mut NativeContext<'_>) -> Result<RootId, RootedError>
         return Ok(callback);
     }
     let operation =
-        context.host_function(crate::host::shared_vm::operation!("netServerOnConnection"))?;
+        context.host_function(operation!("netServerOnConnection"))?;
     let callback = super::net_internal_shared_vm::method(context, operation, "onconnection")?;
     let retained = context.retain(callback)?;
     shared.borrow_mut().net.server_on_connection = Some(retained);
@@ -358,17 +359,9 @@ fn on_connection(context: &mut NativeContext<'_>) -> Result<RootId, RootedError>
 
 pub(crate) fn prune(runtime: &mut quench_runtime::Runtime<NodeHost>) {
     let shared = runtime.host_mut().shared_state();
-    let entries = std::mem::take(&mut shared.borrow_mut().net.handle_identities);
-    let mut live = Vec::with_capacity(entries.len());
+    let mut live = std::mem::take(&mut shared.borrow_mut().net.handle_identities);
     let mut dead = Vec::new();
-    for (identity, id) in entries {
-        if runtime.host_weak_root_is_live(identity) {
-            live.push((identity, id));
-        } else {
-            runtime.release_host_weak_root(identity);
-            dead.push(id);
-        }
-    }
+    crate::modules::weak_entries::prune_with(&mut live, runtime, |_, (_, id)| dead.push(id));
     for id in dead {
         if !live.iter().any(|(_, existing)| *existing == id) {
             super::net_shared_vm::native_tcp_close(&mut shared.borrow_mut().tcp, id);

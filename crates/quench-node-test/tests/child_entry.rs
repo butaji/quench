@@ -1,7 +1,12 @@
 use std::{process::Command, time::Duration};
 #[path = "support/node_pair.rs"]
 mod node_pair;
-use node_pair::{NodePair, compare_node_command};
+use node_pair::{
+    NodePair, assert_clean_run, assert_node_pair_matches, compare_node_command, observe_node_pair,
+};
+#[macro_use]
+#[path = "support/fixture.rs"]
+mod fixture;
 #[path = "child_entry/abort_signals.rs"]
 mod abort_signals;
 #[path = "child_entry/assertions_gc.rs"]
@@ -124,28 +129,45 @@ fn compare_node_source_within(source: &str, flags: &[&str], timeout: Duration) -
     )
 }
 
-/// Runs `source` with `-e` in a fresh temporary directory, under both runners.
-fn compare_node_source_in_tempdir(source: &str) -> NodePair {
-    let directory = tempfile::tempdir().unwrap();
+/// Runs a regression fixture with `-e` under both runners. Its leading `// flags:`,
+/// `// timeout:` and `// tempdir` lines set the flags, the timeout (default 15 seconds) and
+/// whether it runs in a fresh temporary directory.
+fn run_regression(source: &str) {
+    let mut flags = Vec::new();
+    let mut timeout = Duration::from_secs(15);
+    let mut directory = None;
+    for line in source.lines().take_while(|line| line.starts_with("// ")) {
+        if let Some(list) = line.strip_prefix("// flags:") {
+            flags = list.split_whitespace().collect();
+        } else if let Some(seconds) = line.strip_prefix("// timeout:") {
+            timeout = Duration::from_secs(seconds.trim().parse().unwrap());
+        } else if line == "// tempdir" {
+            directory = Some(tempfile::tempdir().unwrap());
+        }
+    }
     compare_node_command(
         |command| {
-            command.current_dir(directory.path()).args(["-e", source]);
+            if let Some(directory) = &directory {
+                command.current_dir(directory.path());
+            }
+            command.args(&flags).args(["-e", source]);
         },
-        Duration::from_secs(5),
-    )
+        timeout,
+    );
 }
 
 /// Runs the entry file under Node and under the shared worker: each run must exit 0, print
 /// `stdout` and leave stderr empty.
 fn assert_entry_prints(entry: &std::path::Path, timeout: Duration, stdout: &[u8]) {
-    for observation in compare_node_command(
+    let observations = compare_node_command(
         |command| {
             command.arg(entry);
         },
         timeout,
-    ) {
+    );
+    assert_node_pair_matches(&observations, |observation| {
         assert_eq!(observation.stdout, stdout);
-    }
+    });
 }
 
 fn tls_peer_first_line(

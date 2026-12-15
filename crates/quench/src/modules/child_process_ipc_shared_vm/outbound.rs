@@ -3,6 +3,7 @@
 use super::channel::IpcChannel;
 use super::handles::{close_transferred_socket_handle, duplicate_native_handle};
 use super::*;
+use crate::host::shared_vm::operation;
 use crate::modules::node_errors_shared_vm::ErrorClass;
 use crate::modules::node_errors_shared_vm::throw_plain_coded;
 use std::cell::RefCell;
@@ -51,7 +52,7 @@ fn report_closed(
         let undefined = context.undefined();
         crate::modules::shared_event_loop::queue_next_tick(context, callback, undefined, &[error])?;
     } else {
-        let emit = context.host_function(crate::host::shared_vm::operation!("ipcEmit"))?;
+        let emit = context.host_function(operation!("ipcEmit"))?;
         let event = context.string_rooted("error");
         let undefined = context.undefined();
         crate::modules::shared_event_loop::queue_next_tick(
@@ -261,7 +262,7 @@ fn queue_completions(
     callbacks: Vec<(RootId, bool)>,
 ) -> Result<(), RootedError> {
     for (callback, failed) in callbacks {
-        let complete = context.host_function(crate::host::shared_vm::operation!("ipcComplete"))?;
+        let complete = context.host_function(operation!("ipcComplete"))?;
         let undefined = context.undefined();
         let failed = context.boolean(failed);
         crate::modules::shared_event_loop::queue_next_tick(

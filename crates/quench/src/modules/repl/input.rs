@@ -4,6 +4,7 @@
 use super::errors::{get_recoverable_cause, is_recoverable, report_error};
 use super::prompt::display_prompt;
 use super::*;
+use crate::host::shared_vm::operation;
 use crate::modules::js::{Context, call_method, get, is_nullish, node_state, set};
 use quench_runtime::{RootId, RootedError};
 
@@ -104,12 +105,7 @@ pub(super) fn evaluate_input(
 fn finisher(c: &mut Context<'_>, server: RootId, line: &str) -> Result<RootId, RootedError> {
     let line = c.string_rooted(line);
     let data = c.array_rooted(&[server, line])?;
-    function(
-        c,
-        crate::host::shared_vm::operation!("replFinish"),
-        "finish",
-        data,
-    )
+    function(c, operation!("replFinish"), "finish", data)
 }
 
 /// The next `REPLn` resource name, numbered across every REPL of the process.

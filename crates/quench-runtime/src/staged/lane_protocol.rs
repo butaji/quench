@@ -1,5 +1,5 @@
 //! The lane call protocol's helper routing: what a helper call returns (`LaneCall`) and where each
-//! return sends the call row. Mounted by `quench_bjit::call_record` beside `call_outcome.rs`, which
+//! return sends the call row. Mounted by `quench_facts::call_record` beside `call_outcome.rs`, which
 //! owns every body and entry status (`CallOutcome`, `LaneStatus`) this file's leaves are.
 //!
 //! This file depends on nothing but `core` and its sibling `call_outcome`, so the host crate

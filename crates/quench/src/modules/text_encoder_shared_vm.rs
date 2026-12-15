@@ -7,6 +7,7 @@ use crate::modules::event_target_shared_vm::{
 };
 use crate::modules::js::Context;
 use quench_runtime::{BuiltinBrand, RootId, RootedError, ValueType};
+use crate::host::shared_vm::{marked_operation, operation};
 
 /// The constructor and its methods carry the same unforgeable instance key.
 pub(crate) fn constructor(c: &mut Context<'_>) -> Result<RootId, RootedError> {
@@ -14,7 +15,7 @@ pub(crate) fn constructor(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         c.with_startup_intrinsics(|c| {
             let brand = c.private_symbol_rooted(Some("TextEncoder"));
             let constructor = c.host_constructor_named_with_data(
-                crate::host::shared_vm::operation!("textEncoderConstruct"),
+                operation!("textEncoderConstruct"),
                 "TextEncoder",
                 brand,
             )?;
@@ -37,7 +38,7 @@ pub(crate) fn constructor(c: &mut Context<'_>) -> Result<RootId, RootedError> {
 const ENCODING_MEMBERS: [Member; 3] = [
     Member::Accessor(Accessor {
         key: Key::Name("encoding"),
-        getter: crate::host::shared_vm::marked_operation!("textEncoderEncoding"),
+        getter: marked_operation!("textEncoderEncoding"),
         setter: None,
         getter_data: MethodData::Capture(0),
         setter_data: MethodData::Plain,
@@ -45,12 +46,12 @@ const ENCODING_MEMBERS: [Member; 3] = [
     }),
     Member::Method(Method::named(
         "encode",
-        crate::host::shared_vm::marked_operation!("textEncoderEncode"),
+        marked_operation!("textEncoderEncode"),
         MethodData::Capture(0),
     )),
     Member::Method(Method::named(
         "encodeInto",
-        crate::host::shared_vm::marked_operation!("textEncoderEncodeInto"),
+        marked_operation!("textEncoderEncodeInto"),
         MethodData::Capture(0),
     )),
 ];
@@ -58,7 +59,7 @@ const ENCODING_MEMBERS: [Member; 3] = [
 /// The custom inspection, under Node's registry symbol.
 const INSPECT_MEMBERS: [Member; 1] = [Member::Method(Method::keyed(
     Key::Symbol(WellKnown::InspectCustom),
-    crate::host::shared_vm::marked_operation!("textEncoderInspect"),
+    marked_operation!("textEncoderInspect"),
     MethodData::Capture(0),
 ))];
 

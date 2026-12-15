@@ -2,6 +2,9 @@
 //! plain-date conversion, the span arithmetic and the difference, and the constructor from fields.
 use super::*;
 
+/// The day a PlainDate-like argument supplies.
+const DAY_FIELDS: BagSpec = &[(BagField::Day, BagConversion::Integer)];
+
 #[quench_macros::ext(TemporalPlainYearMonthHelpersVm)]
 impl Vm {
     /// Whether another PlainYearMonth names the same year, month, calendar and reference day.
@@ -57,12 +60,10 @@ impl Vm {
 
     /// The day an argument names, which must be present and positive.
     fn read_required_day(&mut self, p: &ResidualProgram, item: Value) -> Result<i32, JsError> {
-        let day_atom = self.intern_atom("day");
-        let day_value = self.get_property(p, item, day_atom)?;
-        if day_value.is_undefined() {
-            return Err(self.type_error(p, "Missing day".into()));
-        }
-        let day = self.plain_date_integer(p, day_value)?;
+        let fields = self.read_fields(p, item, CalendarId::Iso8601, DAY_FIELDS)?;
+        let day = fields
+            .int(BagField::Day)
+            .ok_or_else(|| self.type_error(p, "Missing day".into()))?;
         if day < 1 {
             return Err(self.range_error(p, "Invalid PlainDate".into()));
         }

@@ -24,19 +24,6 @@ pub fn replace_element<S: Stage>(
     write_counted(stage, values, address, value, removed);
 }
 
-/// Marks the backing at `values` as counting no others (`OTHERS_UNKNOWN`), so stores through a
-/// view of it need not keep the count (`replace_uncounted_element`).
-#[inline(always)]
-pub fn uncount_backing<S: Stage>(stage: &mut S, values: S::Word) {
-    let unknown = stage.constant(u64::from(crate::heap::OTHERS_UNKNOWN));
-    stage.store_u32(
-        Region::Elements.mutable(),
-        values,
-        from_values(ELEMENT_RUN_OTHERS_OFFSET),
-        unknown,
-    );
-}
-
 /// `replace_element` on a backing whose count is `OTHERS_UNKNOWN`: the count stays unknown
 /// (`recount`), so the write is the element's alone.
 #[inline(always)]

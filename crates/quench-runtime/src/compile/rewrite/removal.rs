@@ -5,60 +5,22 @@ use super::*;
 /// same producer and consumer coalescing as `apply` folds them away, one round of each, as
 /// `apply` makes its own: later rounds' code saved less run time than their compile cost.
 pub(in crate::compile) fn coalesce_promoted_moves(
-    function: &mut BcFunction,
-    methods: &(impl liveness::MethodArguments + ?Sized),
-    field_sites: &[FieldSite],
-    superinstructions: &[Superinstruction],
-    scratch: &mut CompileScratch,
+    cx: &mut RewriteCx<'_, '_, impl liveness::MethodArguments + ?Sized>,
 ) {
     // The `Nop`s the passes leave in place are dropped by the one compaction `lower_settled` ends with.
-    let mut liveness = None;
-    coalesce_distant_producer_moves(
-        function,
-        methods,
-        field_sites,
-        superinstructions,
-        &mut liveness,
-        scratch,
-    );
-    remove_superseded_moves(
-        function,
-        methods,
-        field_sites,
-        superinstructions,
-        &mut liveness,
-        scratch,
-    );
-    if let Some(facts) = liveness {
-        facts.recycle(scratch);
+    coalesce_distant_producer_moves(cx);
+    remove_superseded_moves(cx);
+    if let Some(facts) = cx.current.take() {
+        facts.recycle(cx.scratch);
     }
 }
 
 /// The copy forwarding and dead-move removal that follow the producer coalescing, sharing its liveness.
 pub(super) fn remove_superseded_moves(
-    function: &mut BcFunction,
-    methods: &(impl liveness::MethodArguments + ?Sized),
-    field_sites: &[FieldSite],
-    superinstructions: &[Superinstruction],
-    liveness: &mut Option<CodeFacts>,
-    scratch: &mut CompileScratch,
+    cx: &mut RewriteCx<'_, '_, impl liveness::MethodArguments + ?Sized>,
 ) {
-    forward_move_sources(
-        function,
-        methods,
-        field_sites,
-        superinstructions,
-        liveness,
-        scratch,
-    );
-    remove_dead_moves(
-        function,
-        methods,
-        field_sites,
-        superinstructions,
-        liveness,
-        scratch,
-    );
+    forward_move_sources(cx);
+    remove_dead_moves(cx);
 }
 
 /// Removes each `Move` or `LoadConst` whose destination no path reads before writing it again:
@@ -67,34 +29,13 @@ pub(super) fn remove_superseded_moves(
 /// real write. Both are pure and write only their result, so a dead one is unobservable. A
 /// parameter's register is kept, as legacy `f.arguments` reflection reads it.
 pub(super) fn remove_dead_moves(
-    function: &mut BcFunction,
-    methods: &(impl liveness::MethodArguments + ?Sized),
-    field_sites: &[FieldSite],
-    superinstructions: &[Superinstruction],
-    current: &mut Option<CodeFacts>,
-    scratch: &mut CompileScratch,
+    cx: &mut RewriteCx<'_, '_, impl liveness::MethodArguments + ?Sized>,
 ) -> bool {
-    let Some(analysis) = candidate_analysis(
-        function,
-        removable,
-        methods,
-        field_sites,
-        superinstructions,
-        current,
-        scratch,
-    ) else {
+    let Some(analysis) = candidate_analysis(cx, removable) else {
         return false;
     };
-    let changed = nop_unread_moves(function, &analysis);
-    hand_on(
-        analysis,
-        &changed,
-        function,
-        methods,
-        field_sites,
-        superinstructions,
-        current,
-    )
+    let changed = nop_unread_moves(cx.function, &analysis);
+    hand_on(analysis, &changed, cx)
 }
 
 /// Whether `i` is a pure instruction a dead move may be: removable when its result is unread.
@@ -104,29 +45,18 @@ pub(super) fn removable(i: Instr) -> bool {
 
 /// The liveness a pass reads, or `None` when `function` has no instruction `candidate` accepts.
 pub(super) fn candidate_analysis(
-    function: &BcFunction,
+    cx: &mut RewriteCx<'_, '_, impl liveness::MethodArguments + ?Sized>,
     candidate: impl Fn(Instr) -> bool,
-    methods: &(impl liveness::MethodArguments + ?Sized),
-    field_sites: &[FieldSite],
-    superinstructions: &[Superinstruction],
-    current: &mut Option<CodeFacts>,
-    scratch: &mut CompileScratch,
 ) -> Option<CodeLiveness> {
-    if !function
+    if !cx
+        .function
         .code
         .iter()
         .any(|&instruction| candidate(instruction))
     {
         return None;
     }
-    CodeLiveness::of(
-        current,
-        function,
-        methods,
-        field_sites,
-        superinstructions,
-        scratch,
-    )
+    CodeLiveness::of(cx)
 }
 
 /// Hands `analysis` on to the next pass after the instructions at `changed` were rewritten in
@@ -134,16 +64,12 @@ pub(super) fn candidate_analysis(
 pub(super) fn hand_on(
     analysis: CodeLiveness,
     changed: &[usize],
-    function: &BcFunction,
-    methods: &(impl liveness::MethodArguments + ?Sized),
-    field_sites: &[FieldSite],
-    superinstructions: &[Superinstruction],
-    current: &mut Option<CodeFacts>,
+    cx: &mut RewriteCx<'_, '_, impl liveness::MethodArguments + ?Sized>,
 ) -> bool {
-    *current = Some(if changed.is_empty() {
+    cx.current = Some(if changed.is_empty() {
         CodeFacts::Live(analysis)
     } else {
-        analysis.rewritten(changed, function, methods, field_sites, superinstructions)
+        analysis.rewritten(changed, cx)
     });
     !changed.is_empty()
 }

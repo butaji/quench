@@ -164,7 +164,7 @@ impl Planned {
 fn chained(
     parts: Vec<CallPart>,
     spills: usize,
-    owned: Vec<Pinned<quench_bjit::call_record::CallRecord>>,
+    owned: Vec<Pinned<quench_facts::call_record::CallRecord>>,
 ) -> Result<Planned, Refusal> {
     let mut parts = parts.into_iter().map(Planned::of_part);
     let before: Vec<Planned> = parts.by_ref().take(spills).collect();

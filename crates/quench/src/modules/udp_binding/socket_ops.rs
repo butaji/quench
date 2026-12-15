@@ -4,7 +4,7 @@
 use crate::modules::host_members::define_data;
 use super::*;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
-use crate::modules::handle_state::RefState;
+use crate::modules::handle_state::set_ref;
 
 fn connect(
     c: &mut Context<'_>,
@@ -25,7 +25,7 @@ fn connect(
         .get_mut(&id)
         .ok_or_else(|| std::io::Error::from_raw_os_error(libc::EBADF))
         .and_then(|s| s.io.connect(address));
-    Ok(status(c, result))
+    Ok(status(c, result, libc::EIO))
 }
 pub(crate) fn connect4(
     c: &mut Context<'_>,
@@ -68,7 +68,7 @@ fn name(
             define_data(c, out, &[(Key::Name("port"), port)], Attrs::ENUMERABLE)?;
             Ok(c.number(0.0))
         }
-        Err(e) => Ok(status(c, Err(e))),
+        Err(e) => Ok(status(c, Err(e), libc::EIO)),
     }
 }
 pub(crate) fn sock_name(
@@ -103,28 +103,26 @@ pub(crate) fn reference(
     referenced: bool,
 ) -> Result<RootId, RootedError> {
     let id = id(c, r)?;
-    let shared = node_state(c);
-    let mut state = shared.borrow_mut();
-    if let Some(socket) = state.modules.udp.endpoints.get_mut(&id) {
-        socket.io.referenced = RefState::from(referenced);
-    } else {
-        crate::modules::net_shared_vm::udp_close_reference(&mut state.tcp, id, referenced);
+    if !set_ref(c, referenced, |s| {
+        s.modules.udp.endpoints.get_mut(&id).map(|socket| &mut socket.io.referenced)
+    }) {
+        crate::modules::net_shared_vm::udp_close_reference(
+            &mut node_state(c).borrow_mut().tcp,
+            id,
+            referenced,
+        );
     }
     Ok(c.undefined())
 }
 pub(crate) fn has_ref(c: &mut Context<'_>, r: RootId) -> Result<RootId, RootedError> {
     let id = id(c, r)?;
-    let shared = node_state(c);
-    let state = shared.borrow();
-    let referenced = state
-        .modules
-        .udp
-        .endpoints
-        .get(&id)
-        .map(|s| s.io.referenced.has_ref())
-        .or_else(|| crate::modules::net_shared_vm::udp_close_has_ref(&state.tcp, id))
-        .unwrap_or(false);
-    Ok(c.boolean(referenced))
+    let referenced = crate::modules::handle_state::has_ref(c, |s| {
+        s.modules.udp.endpoints.get(&id).map(|socket| &socket.io.referenced)
+    })
+    .or_else(|| {
+        crate::modules::net_shared_vm::udp_close_has_ref(&node_state(c).borrow().tcp, id)
+    });
+    Ok(c.boolean(referenced.unwrap_or(false)))
 }
 pub(crate) fn recv_start(
     c: &mut Context<'_>,
@@ -152,7 +150,7 @@ pub(crate) fn recv_start(
             .expect("started native receive")
             .reader = Some(root);
     }
-    Ok(status(c, result))
+    Ok(status(c, result, libc::EIO))
 }
 pub(crate) fn recv_stop(
     c: &mut Context<'_>,
@@ -216,7 +214,7 @@ pub(crate) fn disconnect(
         .get(&id)
         .ok_or_else(|| std::io::Error::from_raw_os_error(libc::EBADF))
         .and_then(|socket| socket.io.disconnect());
-    Ok(status(c, result))
+    Ok(status(c, result, libc::EIO))
 }
 
 pub(crate) fn open(
@@ -231,7 +229,7 @@ pub(crate) fn open(
     let mut state = shared.borrow_mut();
     let result = open_endpoint(&mut state, id, fd);
     drop(state);
-    Ok(status(c, result))
+    Ok(status(c, result, libc::EIO))
 }
 
 /// Opens the endpoint `id` on `fd`: refused while another endpoint on `fd` is active, sharing the

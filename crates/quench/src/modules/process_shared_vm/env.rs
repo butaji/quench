@@ -1,10 +1,11 @@
 //! `process.env`: the environment object, its property traps and `process.loadEnvFile`.
 
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_value};
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::*;
 use crate::modules::js::{THIRD_ARGUMENT, node_state};
 use crate::modules::node_errors_shared_vm::throw_with_code;
+use crate::host::shared_vm::marked_operation;
 
 #[path = "env/dotenv.rs"]
 mod dotenv;
@@ -105,8 +106,7 @@ pub(crate) fn initialize_env(
     let env = context.object_rooted()?;
     copy_environment_entries(context, env)?;
     let env = install_env_proxy(context, env)?;
-    let key = context.string_rooted("env");
-    define_data(context, process, &[(Key::Rooted(key), env)], Attrs::ENUMERABLE)?;
+    define_value(context, process, "env", env, Attrs::ENUMERABLE)?;
     Ok(context.undefined())
 }
 
@@ -147,18 +147,9 @@ fn copy_environment_entries(
 fn install_env_proxy(context: &mut NativeContext<'_>, env: RootId) -> Result<RootId, RootedError> {
     let handler = context.null_object_rooted()?;
     for (trap, operation) in [
-        (
-            "set",
-            crate::host::shared_vm::marked_operation!("processEnvSet"),
-        ),
-        (
-            "defineProperty",
-            crate::host::shared_vm::marked_operation!("processEnvDefineProperty"),
-        ),
-        (
-            "deleteProperty",
-            crate::host::shared_vm::marked_operation!("processEnvDeleteProperty"),
-        ),
+        ("set", marked_operation!("processEnvSet")),
+        ("defineProperty", marked_operation!("processEnvDefineProperty")),
+        ("deleteProperty", marked_operation!("processEnvDeleteProperty")),
     ] {
         let function = context.host_function_named(operation.id(), trap)?;
         context.assign_named_property_rooted(handler, trap, function)?;

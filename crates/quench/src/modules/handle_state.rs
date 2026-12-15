@@ -4,6 +4,10 @@
 //! allows, so a handle cannot hold a combination such as "closed but not
 //! closing".
 
+use crate::host::SharedNodeState;
+use crate::modules::js::{Context, InNodeHost, node_state};
+use quench_runtime::RootId;
+
 /// Whether a handle still accepts work or is closing. A closed handle is removed from its
 /// table, so the closed state has no value of its own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -88,6 +92,27 @@ impl From<bool> for RefState {
     }
 }
 
+/// Sets the reference state `lookup` finds; false, changing nothing, when no handle matches.
+pub(crate) fn set_ref(
+    c: &mut impl InNodeHost,
+    value: bool,
+    lookup: impl FnOnce(&mut SharedNodeState) -> Option<&mut RefState>,
+) -> bool {
+    let shared = node_state(c);
+    let mut state = shared.borrow_mut();
+    lookup(&mut *state).map(|referenced| *referenced = RefState::from(value)).is_some()
+}
+
+/// The reference state `lookup` finds in the shared node state, or None when no handle matches.
+pub(crate) fn has_ref(
+    c: &mut impl InNodeHost,
+    lookup: impl FnOnce(&SharedNodeState) -> Option<&RefState>,
+) -> Option<bool> {
+    let shared = node_state(c);
+    let state = shared.borrow();
+    lookup(&*state).map(|referenced| referenced.has_ref())
+}
+
 /// Which directions of a stream have reached end-of-stream.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub(crate) enum Ends {
@@ -120,4 +145,14 @@ impl Ends {
             Self::ReadEnded | Self::Both => Self::Both,
         };
     }
+}
+
+/// The negated errno of a failed operation, `fallback` when the error carries none.
+pub(crate) fn errno_status(error: &std::io::Error, fallback: i32) -> i32 {
+    -error.raw_os_error().unwrap_or(fallback)
+}
+
+/// A completed operation as a JS status: zero on success, else its negated errno.
+pub(crate) fn status(c: &mut Context<'_>, result: std::io::Result<()>, fallback: i32) -> RootId {
+    c.number(result.err().map_or(0, |e| errno_status(&e, fallback)) as f64)
 }

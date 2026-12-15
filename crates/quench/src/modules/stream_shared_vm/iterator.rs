@@ -11,6 +11,7 @@ use crate::modules::js::{
     arg, call_method, captures, closure, get, is_null, is_undefined, put, Context, Outcome,
 };
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::{marked_operation, operation};
 
 /// How the generator stands between requests.
 const CREATED: f64 = 0.0;
@@ -56,7 +57,7 @@ fn create(c: &mut Context<'_>, stream: RootId, options: RootId) -> Outcome {
     let iterator = c.object_rooted()?;
     let members = [plain_method_keyed(
         MemberKey::Rooted(intrinsic(c, |i| i.slot(Slot::AsyncIterator))?),
-        crate::host::shared_vm::marked_operation!("streamIteratorSelf"),
+        marked_operation!("streamIteratorSelf"),
         FunctionName::Exact("[Symbol.asyncIterator]"),
     )];
     install_members(c, iterator, &members, Attrs::ENUMERABLE, &[])?;
@@ -85,18 +86,9 @@ fn define_request_methods(
     record: RootId,
 ) -> Result<(), RootedError> {
     for (name, operation) in [
-        (
-            "next",
-            crate::host::shared_vm::marked_operation!("streamIteratorNext"),
-        ),
-        (
-            "return",
-            crate::host::shared_vm::marked_operation!("streamIteratorReturn"),
-        ),
-        (
-            "throw",
-            crate::host::shared_vm::marked_operation!("streamIteratorThrow"),
-        ),
+        ("next", marked_operation!("streamIteratorNext")),
+        ("return", marked_operation!("streamIteratorReturn")),
+        ("throw", marked_operation!("streamIteratorThrow")),
     ] {
         let environment = c.array_rooted(&[record])?;
         let method = [Member::Method(Method::named(
@@ -167,7 +159,7 @@ fn drain(c: &mut Context<'_>, record: RootId) -> Result<(), RootedError> {
                 record,
                 promise,
                 value,
-                crate::host::shared_vm::operation!("streamIteratorReturned"),
+                operation!("streamIteratorReturned"),
             )?;
         } else if kind == THROW {
             call_method(c, queue, "shift", &[])?;
@@ -211,7 +203,7 @@ fn start(c: &mut Context<'_>, record: RootId) -> Result<(), RootedError> {
     let stream = get(c, record, "stream")?;
     let listener = closure(
         c,
-        crate::host::shared_vm::operation!("streamIteratorOnReadable"),
+        operation!("streamIteratorOnReadable"),
         "next",
         &[record],
     )?;
@@ -219,7 +211,7 @@ fn start(c: &mut Context<'_>, record: RootId) -> Result<(), RootedError> {
     on(c, stream, "readable", listener)?;
     let finished = closure(
         c,
-        crate::host::shared_vm::operation!("streamIteratorOnFinished"),
+        operation!("streamIteratorOnFinished"),
         "",
         &[record],
     )?;
@@ -263,7 +255,7 @@ pub(crate) fn resume(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Outcome {
     let [record] = captures(c)?;
     let continue_step = closure(
         c,
-        crate::host::shared_vm::operation!("streamIteratorContinue"),
+        operation!("streamIteratorContinue"),
         "",
         &[record],
     )?;
@@ -298,7 +290,7 @@ fn step(c: &mut Context<'_>, record: RootId) -> Result<(), RootedError> {
             record,
             promise,
             chunk,
-            crate::host::shared_vm::operation!("streamIteratorYielded"),
+            operation!("streamIteratorYielded"),
         );
     }
     settle_without_chunk(c, record, promise)
@@ -329,7 +321,7 @@ fn settle_without_chunk(
     set_status(c, record, AWAITING)?;
     let wake = closure(
         c,
-        crate::host::shared_vm::operation!("streamIteratorResume"),
+        operation!("streamIteratorResume"),
         "",
         &[record],
     )?;
@@ -349,7 +341,7 @@ fn await_at_yield(
     let fulfilled = closure(c, settled, "", &[record, promise])?;
     let rejected = closure(
         c,
-        crate::host::shared_vm::operation!("streamIteratorYieldFailed"),
+        operation!("streamIteratorYieldFailed"),
         "",
         &[record, promise],
     )?;

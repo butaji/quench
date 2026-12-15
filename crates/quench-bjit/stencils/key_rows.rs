@@ -14,7 +14,7 @@ use crate::staged::stencil_rows::{
     step_for_in_next_of, step_iterator_result_of, step_property_key_of, step_typeof_index_of,
     step_typeof_string_of, step_typeof_test_of,
 };
-use crate::staged::{Frame, Stage, Step, object, op_kind};
+use crate::staged::{Frame, Stage, Step, op_kind};
 use crate::words::{HOLE_A, HOLE_B, Out, S, hole64, word_at};
 
 /// `RequireIteratorResult`'s fast arm: the operand (hole 1) is a direct object or array record

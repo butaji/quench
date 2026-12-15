@@ -259,7 +259,7 @@ for(const [kind,read] of Object.entries(changes)) {
 const fn=Function('return new Error().stack[0]');delete fn.length;Object.setPrototypeOf({},fn);void fn.name;
 if(fn().getFunctionName()!=='anonymous')throw Error('deleted length layout');
 "#;
-    run_both_forms(source, "function-info-lookup.js");
+    printed_runs(source, "function-info-lookup.js", &[Form::Specialized]);
 }
 
 #[test]

@@ -1,20 +1,20 @@
 use crate::intl_prelude::*;
+use crate::temporal_date_time::TIME_LIMIT_BY_FIELD;
 mod annotations;
 use crate::temporal_date_parse::{ISO_DAY_DIGITS, ISO_MONTH_DIGITS, ISO_YEAR_DIGITS};
 pub(super) use annotations::validate_annotations;
 const MAX_ISO_TIME_ZONE_OFFSET_DIGITS: usize = 5;
 
 pub(super) const MIN_PLAIN_DATE_TIME_DATE: (i32, u32, u32) = (-271_821, 4, 19);
-pub(super) const TIME_FIELDS: [&str; 6] = [
-    "hour",
-    "microsecond",
-    "millisecond",
-    "minute",
-    "nanosecond",
-    "second",
+/// The fields a PlainTime-like property bag reads, in the order the spec reads them.
+const TIME_BAG_FIELDS: BagSpec = &[
+    (BagField::Hour, BagConversion::Integer),
+    (BagField::Microsecond, BagConversion::Integer),
+    (BagField::Millisecond, BagConversion::Integer),
+    (BagField::Minute, BagConversion::Integer),
+    (BagField::Nanosecond, BagConversion::Integer),
+    (BagField::Second, BagConversion::Integer),
 ];
-pub(super) const TIME_FIELDS_BEFORE_MONTH: usize = 4;
-pub(super) const TIME_LIMITS: [i32; 6] = [23, 999, 999, 59, 999, 59];
 const DEFAULT_DATE_PREFIX: &str = "1970-01-01T";
 const FRACTIONAL_SECOND_DIGITS: usize = 9;
 pub(crate) const TIME_FIELD_COUNT: usize = TIME_FIELDS.len();
@@ -157,14 +157,9 @@ fn read_time_bag(
     require_any: bool,
     options: Option<Value>,
 ) -> Result<[i32; TIME_FIELD_COUNT], JsError> {
-    let mut fields = [None; TIME_FIELD_COUNT];
-    for (index, name) in TIME_FIELDS.iter().enumerate() {
-        let key = vm.intern_atom(name);
-        let value = vm.get_property(p, bag, key)?;
-        if !value.is_undefined() {
-            fields[index] = Some(vm.plain_date_integer(p, value)?);
-        }
-    }
+    let fields = vm
+        .read_fields(p, bag, CalendarId::Iso8601, TIME_BAG_FIELDS)?
+        .time();
     if require_any && fields.iter().all(Option::is_none) {
         return Err(vm.type_error(p, "Missing hour".into()));
     }
@@ -172,7 +167,7 @@ fn read_time_bag(
         Some(options) => vm.plain_date_overflow(p, options)?,
         None => Overflow::Constrain,
     };
-    let time = clamp_time_fields(fields, overflow)?;
+    let time = clamp_time_fields(fields, overflow);
     if overflow == Overflow::Constrain {
         Ok(time)
     } else {
@@ -181,28 +176,20 @@ fn read_time_bag(
     }
 }
 
-/// The bag's time fields in `[hour, minute, second, ...]` order, clamped to their limits
-/// when `overflow` is set; an absent field reads as zero.
+/// The bag's time fields, clamped to their limits when `overflow` is set; an absent field reads
+/// as zero.
 fn clamp_time_fields(
     fields: [Option<i32>; TIME_FIELD_COUNT],
     overflow: Overflow,
-) -> Result<[i32; TIME_FIELD_COUNT], JsError> {
-    let bag_fields = fields
-        .into_iter()
-        .enumerate()
-        .map(|(index, value)| {
-            let value = value.unwrap_or_default();
-            if overflow == Overflow::Constrain {
-                value.clamp(0, TIME_LIMITS[index])
-            } else {
-                value
-            }
-        })
-        .collect::<Vec<_>>()
-        .try_into()
-        .map_err(|_| JsError("invalid time field width".into()))?;
-    let [hour, microsecond, millisecond, minute, nanosecond, second] = bag_fields;
-    Ok([hour, minute, second, millisecond, microsecond, nanosecond])
+) -> [i32; TIME_FIELD_COUNT] {
+    std::array::from_fn(|index| {
+        let value = fields[index].unwrap_or_default();
+        if overflow == Overflow::Constrain {
+            value.clamp(0, TIME_LIMIT_BY_FIELD[index])
+        } else {
+            value
+        }
+    })
 }
 
 pub(super) fn parse_time_string(

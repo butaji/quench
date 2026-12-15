@@ -20,7 +20,7 @@ fn option(
         .get(&id)
         .ok_or_else(|| std::io::Error::from_raw_os_error(libc::EBADF))
         .and_then(|socket| socket.io.set_option(kind, value));
-    Ok(status(c, result))
+    Ok(status(c, result, libc::EIO))
 }
 pub(crate) fn broadcast(
     c: &mut Context<'_>,
@@ -92,7 +92,7 @@ fn membership(
                 .io
                 .membership(&group, interface.as_deref(), source.as_deref(), action)
         });
-    Ok(status(c, result))
+    Ok(status(c, result, libc::EIO))
 }
 pub(crate) fn join_membership(
     c: &mut Context<'_>,
@@ -163,5 +163,5 @@ pub(crate) fn multicast_interface(
         .get(&id)
         .ok_or_else(|| std::io::Error::from_raw_os_error(libc::EBADF))
         .and_then(|socket| socket.io.multicast_interface(interface.as_deref()));
-    Ok(status(c, result))
+    Ok(status(c, result, libc::EIO))
 }

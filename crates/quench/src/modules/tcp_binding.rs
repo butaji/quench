@@ -1,11 +1,14 @@
 //! Native TCP binding over Transport's actual socket ownership.
 #[cfg(unix)]
 use crate::modules::event_target_shared_vm::{Attrs, Key};
-use crate::modules::host_members::define_data;
+use crate::modules::node_errors_shared_vm::illegal_invocation;
+use crate::modules::host_members::{define_data, define_table};
+use crate::modules::handle_state::status;
 use super::child_process_ipc_shared_vm::destroy_transferred_public_socket;
 use super::net_shared_vm as net;
 use crate::modules::js::{Context, THIRD_ARGUMENT, get, node_state};
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::operation;
 
 #[path = "tcp_binding/natives.rs"]
 mod natives;
@@ -16,19 +19,7 @@ const HANDLE_PROTOTYPE: &str = "\0native:HandleWrapPrototype";
 const SOCKET: u32 = 0;
 const SERVER: u32 = 1;
 fn id(c: &mut Context<'_>, o: RootId) -> Result<u64, RootedError> {
-    match super::net_reference_shared_vm::handle_id(c, o) {
-        Ok(id) => Ok(id),
-        Err(_) => {
-            let e = c.type_error_rooted("Illegal invocation")?;
-            Err(c.throw(e))
-        }
-    }
-}
-fn status(c: &mut Context<'_>, r: std::io::Result<()>) -> RootId {
-    c.number(
-        r.err()
-            .map_or(0, |e| -e.raw_os_error().unwrap_or(libc::EINVAL)) as f64,
-    )
+    super::net_reference_shared_vm::handle_id(c, o).map_err(|_| illegal_invocation(c))
 }
 /// `UV_TCP_IPV6ONLY`: the bind flag that restricts a server to IPv6.
 const UV_TCP_IPV6ONLY: u32 = 1;
@@ -43,7 +34,7 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
 fn build_binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let b = c.object_rooted()?;
     let tcp = c.host_constructor_named(
-        crate::host::shared_vm::operation!("nativeTcpConstruct"),
+        operation!("nativeTcpConstruct"),
         "TCP",
     )?;
     crate::modules::js::memo(c, "\0native:TCPConstructor", |_| {
@@ -53,7 +44,7 @@ fn build_binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     define_native_surface(c, tp, lp, hp)?;
     define_data(c, b, &[(Key::Name("TCP"), tcp)], Attrs::ENUMERABLE)?;
     let connect = c.host_constructor_named(
-        crate::host::shared_vm::operation!("nativeStreamConnectWrap"),
+        operation!("nativeStreamConnectWrap"),
         "TCPConnectWrap",
     )?;
     let connect_prototype = get(c, connect, "prototype")?;
@@ -61,16 +52,17 @@ fn build_binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     c.set_prototype_rooted(connect_prototype, async_prototype)?;
     define_data(c, b, &[(Key::Name("TCPConnectWrap"), connect)], Attrs::ENUMERABLE)?;
     let constants = c.object_rooted()?;
-    for (n, v) in [
-        ("SOCKET", SOCKET),
-        ("SERVER", SERVER),
-        ("UV_TCP_IPV6ONLY", UV_TCP_IPV6ONLY),
-        ("UV_TCP_REUSEPORT", UV_TCP_REUSEPORT),
-    ] {
-        let v = c.number(v as f64);
-        let install_key = c.string_rooted(n);
-        define_data(c, constants, &[(Key::Rooted(install_key), v)], Attrs::ENUMERABLE)?;
-    }
+    define_table(
+        c,
+        constants,
+        &[
+            ("SOCKET", SOCKET),
+            ("SERVER", SERVER),
+            ("UV_TCP_IPV6ONLY", UV_TCP_IPV6ONLY),
+            ("UV_TCP_REUSEPORT", UV_TCP_REUSEPORT),
+        ],
+        Attrs::ENUMERABLE,
+    )?;
     define_data(c, b, &[(Key::Name("constants"), constants)], Attrs::ENUMERABLE)?;
     Ok(b)
 }
@@ -151,7 +143,7 @@ fn bind(
         std::net::SocketAddr::new(ip, port),
         flags,
     );
-    Ok(status(c, result))
+    Ok(status(c, result, libc::EINVAL))
 }
 pub(crate) fn bind4(c: &mut Context<'_>, r: RootId, a: &[RootId]) -> Result<RootId, RootedError> {
     bind(c, r, a, false)
@@ -177,7 +169,7 @@ pub(crate) fn listen(
             .tcp_listeners
             .insert(endpoint, root);
     }
-    Ok(status(c, result))
+    Ok(status(c, result, libc::EINVAL))
 }
 pub(crate) fn name(
     c: &mut Context<'_>,
@@ -198,7 +190,7 @@ pub(crate) fn name(
             define_data(c, out, &[(Key::Name("port"), v)], Attrs::ENUMERABLE)?;
             Ok(c.number(0.0))
         }
-        Err(e) => Ok(status(c, Err(e))),
+        Err(e) => Ok(status(c, Err(e), libc::EINVAL)),
     }
 }
 pub(crate) fn queue(
@@ -230,12 +222,7 @@ pub(crate) fn close(
     if !net::native_tcp_is_open(&shared.borrow().tcp, endpoint) {
         return Ok(c.undefined());
     }
-    let key = super::net_reference_shared_vm::onclose_symbol(c)?;
-    if let Some(callback) = args.first() {
-        if c.is_callable_rooted(*callback)? {
-            c.set_property_rooted(receiver, key, *callback, receiver)?;
-        }
-    }
+    super::net_reference_shared_vm::store_onclose(c, receiver, args)?;
     let root = c.retain(receiver)?;
     shared
         .borrow_mut()

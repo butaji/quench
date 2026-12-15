@@ -5,6 +5,7 @@ use super::timers::timer_duration;
 use super::*;
 use crate::modules::host_members::leading;
 use crate::modules::node_errors_shared_vm::{ErrorClass, throw_coded};
+use crate::host::shared_vm::operation;
 
 /// The arguments a request takes: `input`, `options` and `callback`.
 const REQUEST_ARGUMENTS: usize = 3;
@@ -43,7 +44,7 @@ pub(super) fn request_options(
 fn url_string_options(c: &mut Context<'_>, input: RootId) -> Outcome {
     let global = c.global_root()?;
     // A lazy global read by name: its initializer is linked with this read.
-    let _ = crate::host::shared_vm::operation!("utilLazyPropertyInitialize");
+    let _ = operation!("utilLazyPropertyInitialize");
     let url_class = get(c, global, "URL")?;
     let url = c.construct_rooted(url_class, url_class, &[input])?;
     let undefined = c.undefined();

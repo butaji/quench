@@ -3,11 +3,8 @@
 use super::*;
 use crate::staged::{counted_loop::LoopPhase, register_frame::Row};
 
-fn frame(words: &[u64]) -> ConcreteFrame<'static> {
-    ConcreteFrame {
-        registers: words.to_vec(),
-        heap: None,
-    }
+fn frame(words: &[u64]) -> TestFrame<'static> {
+    concrete(words.to_vec(), None)
 }
 
 #[test]

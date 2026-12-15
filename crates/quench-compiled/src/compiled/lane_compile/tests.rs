@@ -1,14 +1,12 @@
 //! Lane-body compile decisions: exit words and dependency subscriptions.
 
-use crate::compiled_unit_tests::prelude::*;
-use crate::compiled::lane_method::{LaneMethodFacts, finish_lane_method};
+use crate::compiled::prelude::*;
 use crate::compiled::lane_compile::dependencies::LaneDependencies;
 use quench_runtime::staged::Stage as _;
 use quench_runtime::staged::machine::{
     MachineAccess as _, MachineFlow as _, MachineScalar as _, MachineStage,
 };
 use quench_runtime::vm::specializer::Specializer as _;
-use crate::compiled::object_slots::NativeFieldLoad;
 
 use quench_runtime::Value;
 use quench_runtime::code_dependencies::{DependentCode, PublishedCode, SlotDependency};
@@ -32,7 +30,7 @@ fn an_entry_leave_round_trips_and_resumes_at_the_first_record() {
 fn a_stub_entry_is_its_own_exit_kind_and_resumes_at_the_first_record() {
     use crate::compiled::entry_cell::EntryCell;
 use quench_runtime::vm::engine_types::{BodyEntry, LaneExit};
-    use quench_bjit::call_record::LANE_BODY_NOT_ENTERED;
+    use quench_facts::call_record::LANE_BODY_NOT_ENTERED;
     let stub: BodyEntry = unsafe { std::mem::transmute::<usize, BodyEntry>(EntryCell::stub()) };
     // SAFETY: the stub reads none of its arguments.
     let returned = unsafe { stub(std::ptr::null_mut(), 0, 0, std::ptr::null()) };

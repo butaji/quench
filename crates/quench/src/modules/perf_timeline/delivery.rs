@@ -3,6 +3,7 @@
 use super::buffers::{record_text, sorted};
 use super::observers::{connected_index, take_records};
 use super::*;
+use crate::host::shared_vm::operation;
 
 /// `enqueue(entry)`: `entry` buffered by each connected observer of its type, delivered on a
 /// later immediate.
@@ -34,8 +35,7 @@ fn deliver_at(c: &mut Context<'_>, index: usize, entry: RootId) -> Result<(), Ro
         !std::mem::replace(&mut timeline.dispatch_queued, true)
     });
     if schedule {
-        let dispatch =
-            c.host_function(crate::host::shared_vm::operation!("perfObserversDispatch"))?;
+        let dispatch = c.host_function(operation!("perfObserversDispatch"))?;
         let undefined = c.undefined();
         crate::modules::timers_shared_vm::set_immediate(c, undefined, &[dispatch])?;
     }

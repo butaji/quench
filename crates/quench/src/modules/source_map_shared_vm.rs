@@ -1,13 +1,13 @@
 //! Source map support (lib/internal/source_map): the support switches
 //! `--enable-source-maps`, `process.setSourceMapsEnabled` and `module.setSourceMapsSupport`
 //! set, the cache of the source maps loaded modules name, and `module.SourceMap`.
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_value};
 use crate::modules::event_target_shared_vm::{Accessor, AccessorName, MethodData};
 use crate::modules::event_target_shared_vm::{
     Attr, AttrUpdate, Attrs, DescriptorSlots, Key, Member, install_members,
 };
 use super::util_shared_vm::{validate_boolean, validate_object};
-use crate::host::shared_vm::{MarkedOperation, marked_operation};
+use crate::host::shared_vm::{MarkedOperation, marked_operation, operation};
 use crate::modules::js::{Context, arg, functions, get, is_undefined, methods, node_state};
 use quench_runtime::{RootId, RootedError};
 use std::cell::Cell;
@@ -98,8 +98,7 @@ pub(crate) fn get_support(
         ("generatedCode", support.generated_code),
     ] {
         let value = c.boolean(value);
-        let install_key = c.string_rooted(name);
-        define_data(c, object, &[(Key::Rooted(install_key), value)], Attrs::ENUMERABLE)?;
+        define_value(c, object, name, value, Attrs::ENUMERABLE)?;
     }
     c.prevent_extensions_rooted(object)?;
     let read_only = ["enabled", "nodeModules", "generatedCode"].map(|name| Member::Descriptor {
@@ -422,7 +421,7 @@ pub(crate) fn find_origin(
 pub(crate) fn source_map_class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     crate::modules::js::memo(c, "\0native:SourceMap", |c| {
         let class = c.host_constructor_named(
-            crate::host::shared_vm::operation!("sourceMapConstruct"),
+            operation!("sourceMapConstruct"),
             "SourceMap",
         )?;
         let prototype = get(c, class, "prototype")?;

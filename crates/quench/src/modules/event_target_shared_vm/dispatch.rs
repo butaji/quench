@@ -4,6 +4,7 @@
 use super::registry::{list_root, remove_record};
 use super::target::is_event_target;
 use super::*;
+use crate::host::shared_vm::operation;
 
 /// `dispatchEvent(event)`.
 pub(crate) fn dispatch_event(
@@ -140,8 +141,7 @@ fn report_rejection(c: &mut Context<'_>, result: RootId) -> Result<(), RootedErr
     }
     let then = get(c, result, "then")?;
     if c.is_callable_rooted(then)? {
-        let report =
-            c.host_function(crate::host::shared_vm::operation!("eventTargetQueueError"))?;
+        let report = c.host_function(operation!("eventTargetQueueError"))?;
         let undefined = c.undefined();
         c.call_rooted(then, result, &[undefined, report])?;
     }
@@ -153,11 +153,7 @@ pub(in crate::modules) fn queue_uncaught(
     c: &mut Context<'_>,
     reason: RootId,
 ) -> Result<(), RootedError> {
-    let callback = c.host_function_named_with_data(
-        crate::host::shared_vm::operation!("eventTargetRethrow"),
-        "",
-        reason,
-    )?;
+    let callback = c.host_function_named_with_data(operation!("eventTargetRethrow"), "", reason)?;
     let undefined = c.undefined();
     crate::modules::shared_event_loop::queue_next_tick(c, callback, undefined, &[])
 }

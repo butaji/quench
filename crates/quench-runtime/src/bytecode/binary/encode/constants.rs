@@ -4,10 +4,7 @@ use super::*;
 
 /// The program's constants, each as its tag and its value.
 pub(super) fn write_constants(out: &mut BinaryWriter, program: &crate::bytecode::ResidualProgram) {
-    out.u32(program.constants.len() as u32);
-    for value in &program.constants {
-        write_constant(out, value);
-    }
+    out.list(&program.constants, write_constant);
 }
 
 fn write_constant(out: &mut BinaryWriter, value: &Constant) {

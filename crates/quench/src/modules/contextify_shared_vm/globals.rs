@@ -1,6 +1,7 @@
 //! The sandbox's global forwarding: a context's realm global is kept in step with its
 //! sandbox before and after each evaluation, and its global prototype proxies the rest.
 use super::*;
+use crate::host::shared_vm::operation;
 
 /// Run `body` against the context `record` names, with the sandbox's state on its global
 /// before and the global's changes on the sandbox after.
@@ -45,18 +46,9 @@ pub(super) fn sandbox_scope(
     let target = c.call_rooted(create, object, &[prototype])?;
     let handler = c.null_object_rooted()?;
     for (trap, operation) in [
-        (
-            "get",
-            crate::host::shared_vm::operation!("contextifyScopeGet"),
-        ),
-        (
-            "set",
-            crate::host::shared_vm::operation!("contextifyScopeSet"),
-        ),
-        (
-            "has",
-            crate::host::shared_vm::operation!("contextifyScopeHas"),
-        ),
+        ("get", operation!("contextifyScopeGet")),
+        ("set", operation!("contextifyScopeSet")),
+        ("has", operation!("contextifyScopeHas")),
     ] {
         let function = c.host_function_named_with_data(operation, trap, record)?;
         c.assign_named_property_rooted(handler, trap, function)?;

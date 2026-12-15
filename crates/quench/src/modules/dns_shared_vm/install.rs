@@ -1,12 +1,13 @@
 //! The resolver half of `internalBinding('cares_wrap')`: the `QueryReqWrap` request class and
 //! the `ChannelWrap` class with its methods.
 
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_value};
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::answers::QUERIES;
 use crate::host::shared_vm::marked_operation;
 use crate::modules::js::{functions, Context};
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::operation;
 
 /// Add the resolver half to `cares_binding`'s `internalBinding('cares_wrap')`: the
 /// `QueryReqWrap` request class and the `ChannelWrap` class, whose instances carry their
@@ -25,12 +26,12 @@ pub(crate) fn install_channel(c: &mut Context<'_>, binding: RootId) -> Result<()
         ],
     )?;
     let request = c.host_constructor_named(
-        crate::host::shared_vm::operation!("dnsRequestConstruct"),
+        operation!("dnsRequestConstruct"),
         "QueryReqWrap",
     )?;
     define_data(c, binding, &[(Key::Name("QueryReqWrap"), request)], Attrs::ENUMERABLE)?;
     let channel = c.host_constructor_named(
-        crate::host::shared_vm::operation!("caresChannelConstruct"),
+        operation!("caresChannelConstruct"),
         "ChannelWrap",
     )?;
     let key = c.string_rooted("prototype");
@@ -64,18 +65,12 @@ fn install_query_methods(c: &mut Context<'_>, prototype: RootId) -> Result<(), R
     for (index, (name, _)) in QUERIES.iter().enumerate() {
         let kind = c.number(index as f64);
         let function = c.host_function_named_with_data(
-            crate::host::shared_vm::operation!("caresChannelQuery"),
+            operation!("caresChannelQuery"),
             name,
             kind,
         )?;
         {
-            let member_key = c.string_rooted(name);
-            define_data(
-                c,
-                prototype,
-                &[(Key::Rooted(member_key), function)],
-                Attrs::ENUMERABLE,
-            )?;
+            define_value(c, prototype, name, function, Attrs::ENUMERABLE)?;
         }
     }
     Ok(())

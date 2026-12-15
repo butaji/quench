@@ -1,10 +1,11 @@
 //! Native messaging primitives consumed by Node's `internal/worker` library.
 
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_value};
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::host::shared_vm::marked_operation;
 use crate::modules::js::{functions, Context};
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::operation;
 
 pub(crate) fn binding(context: &mut Context<'_>) -> Result<RootId, RootedError> {
     crate::modules::js::memo(context, "\0binding:messaging", build)
@@ -41,11 +42,16 @@ fn build(context: &mut Context<'_>) -> Result<RootId, RootedError> {
         ],
     )?;
     let setter = context.host_function_with_data(
-        crate::host::shared_vm::operation!("messagingSetDeserializer"),
+        operation!("messagingSetDeserializer"),
         binding,
     )?;
-    let key = context.string_rooted("setDeserializerCreateObjectFunction");
-    define_data(context, binding, &[(Key::Rooted(key), setter)], Attrs::ENUMERABLE)?;
+    define_value(
+        context,
+        binding,
+        "setDeserializerCreateObjectFunction",
+        setter,
+        Attrs::ENUMERABLE,
+    )?;
     Ok(binding)
 }
 

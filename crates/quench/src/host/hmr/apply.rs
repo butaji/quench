@@ -8,6 +8,7 @@ use super::hot::{dispose, set_active};
 use super::object::release;
 use super::watch::Update;
 use crate::host::NodeHost;
+use crate::host::shared_vm::operation;
 use crate::modules::js::{Context, node_host, node_state};
 use quench_runtime::{RootId, RootedError};
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -112,7 +113,7 @@ fn apply(
     path: &Path,
 ) -> Result<bool, String> {
     let operation = runtime
-        .host_function(crate::host::shared_vm::operation!("hmrApply"))
+        .host_function(operation!("hmrApply"))
         .map_err(|error| runtime.format_error(program, &error.error))?;
     let receiver = runtime.root(quench_runtime::Value::UNDEFINED);
     let path = runtime.string_rooted(&path.to_string_lossy());

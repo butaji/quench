@@ -2,9 +2,11 @@
 //! collector reclaims the object or the VM shuts down, and the receiver checks that reach it.
 
 use super::*;
+use crate::modules::node_errors_shared_vm::illegal_invocation;
 use crate::host::SharedNodeState;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::host_members::define_data;
+use crate::modules::weak_entries::WeakRoots;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -25,13 +27,13 @@ impl State {
         Some(handle.owner)
     }
 
-    fn dead(&self, is_live: impl Fn(HostWeakRoot) -> bool) -> Vec<usize> {
+    fn dead(&self, host: &impl WeakRoots) -> Vec<usize> {
         let entries = self.handles.iter().enumerate();
         entries
             .filter_map(|(index, handle)| {
                 handle
                     .as_ref()
-                    .filter(|handle| !is_live(handle.owner))
+                    .filter(|handle| !host.weak_is_live(handle.owner))
                     .map(|_| index)
             })
             .collect()
@@ -57,15 +59,11 @@ impl State {
 }
 
 /// Releases the handles `dead` names, handing each one's weak root to `release`.
-fn release_each(
-    shared: &Rc<RefCell<SharedNodeState>>,
-    dead: Vec<usize>,
-    mut release: impl FnMut(HostWeakRoot),
-) {
+fn release_each(shared: &Rc<RefCell<SharedNodeState>>, dead: Vec<usize>, host: &mut impl WeakRoots) {
     for index in dead {
         let owner = shared.borrow_mut().modules.crypto.release(index);
         if let Some(owner) = owner {
-            release(owner);
+            host.weak_release(owner);
         }
     }
 }
@@ -101,10 +99,8 @@ pub(crate) fn attach(
             .borrow()
             .modules
             .crypto
-            .dead(|owner| c.host_weak_root_is_live(owner));
-        release_each(&shared, dead, |owner| {
-            c.release_host_weak_root(owner);
-        });
+            .dead(&*c);
+        release_each(&shared, dead, c);
         let live = shared.borrow().modules.crypto.live();
         shared.borrow_mut().modules.crypto.live_after_sweep = live;
     }
@@ -144,7 +140,7 @@ pub(crate) fn with_variant<R>(
     let result = with_native(c, this, f)?;
     result
         .flatten()
-        .ok_or_else(|| errors::throw(c, CryptoError::PlainType("Illegal invocation")))
+        .ok_or_else(|| illegal_invocation(c))
 }
 
 /// Runs `f` over `object`'s native state; `None` when it has none.
@@ -185,9 +181,7 @@ impl crate::host::Teardown for State {
             .borrow()
             .modules
             .crypto
-            .dead(|owner| runtime.host_weak_root_is_live(owner));
-        release_each(&shared, dead, |owner| {
-            runtime.release_host_weak_root(owner);
-        });
+            .dead(&*runtime);
+        release_each(&shared, dead, runtime);
     }
 }

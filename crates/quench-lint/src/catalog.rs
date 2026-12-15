@@ -1,6 +1,6 @@
-//! The opcode catalog as the lint reads it: the rows of the `opcodes!` table (`bytecode/opcode_rows.rs`),
-//! each opcode with the columns it declares (`class`, `staged`, `step`, ...). The native-form
-//! measure reads the same rows, so a question about the catalog has one answer.
+//! The opcode catalog as a build reads it: the rows of the `opcodes!` table
+//! (`bytecode/opcode_rows.rs`), each opcode with the columns it declares (`class`, `staged`,
+//! `step`, ...). `quench-bjit`'s build script includes this file by path, so the table has one reader.
 
 use std::collections::BTreeMap;
 
@@ -15,9 +15,6 @@ pub const STAGED: &str = "staged";
 pub const STEP: &str = "step";
 /// The column naming an opcode's operation family.
 pub const CLASS: &str = "class";
-/// The staged decoders (`staged` column) whose rows the lane steps by their definitions: the
-/// register, window and capture rows (`lane_region/register_rows.rs` and kin).
-pub const LANE_DECODERS: [&str; 3] = ["Flow", "Value", "Local"];
 /// The column naming the JavaScript denotation a lowering consumes in place of a family name.
 pub const JS: &str = "js";
 /// The `step` value of a lane step whose result the lane writes back (a call-out row).

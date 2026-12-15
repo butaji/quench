@@ -1,10 +1,11 @@
 //! net.Server listen generations and DNS callbacks share the public Node lifecycle.
-use crate::modules::host_members::define_data;
 use super::net_shared_vm;
+use crate::modules::host_members::define_value;
 use crate::modules::event_target_shared_vm::{install_members, Attr, Attrs, Key, Member};
 use crate::modules::js::Context;
 use crate::modules::js::{get, node_state};
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::operation;
 
 #[path = "net_server_listen/bind.rs"]
 mod bind;
@@ -57,13 +58,7 @@ fn publish_listen_event(
         ("error", error),
     ] {
         if let Some(value) = value {
-            let key = context.string_rooted(name);
-            define_data(
-                context,
-                message,
-                &[(Key::Rooted(key), value)],
-                Attrs::ENUMERABLE,
-            )?;
+            define_value(context, message, name, value, Attrs::ENUMERABLE)?;
         }
     }
     crate::modules::diagnostics_channel_shared_vm::publish_named(
@@ -123,7 +118,7 @@ fn positional_backlog(context: &mut Context<'_>, args: &[RootId]) -> Result<Root
 
 pub(crate) fn install(context: &mut Context<'_>, prototype: RootId) -> Result<(), RootedError> {
     let getter = context.host_constructor_named(
-        crate::host::shared_vm::operation!("netServerListening"),
+        operation!("netServerListening"),
         "get",
     )?;
     let key = context.string_rooted("listening");

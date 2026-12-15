@@ -1,6 +1,7 @@
 //! execFile's output: stdout and stderr chunks counted against maxBuffer, the kill that a
 //! limit or timeout triggers, and the collected output a completion reports.
 use super::*;
+use crate::host::shared_vm::operation;
 use crate::modules::node_errors_shared_vm::ErrorClass;
 
 /// A stdout or stderr chunk. Past maxBuffer only the part that fits is kept, and the child is
@@ -137,8 +138,7 @@ pub(super) fn kill(context: &mut NativeContext<'_>, state: RootId) -> Result<(),
         set(context, state, "error", exception)?;
         let close = context.string_rooted("close");
         let data = context.array_rooted(&[state, close])?;
-        let finish = context
-            .host_function_with_data(crate::host::shared_vm::operation!("execFileEvent"), data)?;
+        let finish = context.host_function_with_data(operation!("execFileEvent"), data)?;
         let undefined = context.undefined();
         context.call_rooted(finish, undefined, &[])?;
     }

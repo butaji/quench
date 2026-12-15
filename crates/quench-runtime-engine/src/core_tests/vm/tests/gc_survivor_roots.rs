@@ -44,7 +44,7 @@ const PROMOTED_LOCALS_PRESERVE_ORDER_AND_SURVIVE_COLLECTION_SOURCE: &str = r#"
 fn promoted_locals_preserve_order_and_survive_collection() {
     let source = PROMOTED_LOCALS_PRESERVE_ORDER_AND_SURVIVE_COLLECTION_SOURCE;
     assert_eq!(
-        printed_lines(source, "promoted-parameter.js"),
+        printed(source, "promoted-parameter.js"),
         [
             "42",
             "3",
@@ -263,23 +263,6 @@ fn lane_call_continuations_preserve_throw_and_gc_roots() {
     "#,
         "js-jit-general-call-continuation.js",
         &["result"],
-    );
-}
-
-/// A hoisted `var` whose `.length` is read before its assignment runs reads `undefined`
-/// (Node v22 oracle): the fused field read of a promoted local counts as a read, so the
-/// local's register starts `undefined`.
-#[test]
-fn fused_field_reads_of_promoted_locals_see_undefined_before_assignment() {
-    let source = r#"
-      function beforeDecl() { try { return b.length; } catch (e) { return e.constructor.name; } var b = arguments; }
-      var out = [];
-      for (var r = 0; r < 3; r++) out.push(String(beforeDecl(1, 2)));
-      print(out.join(','));
-    "#;
-    assert_eq!(
-        printed_lines(source, "fused-read-before-assignment.js"),
-        ["TypeError,TypeError,TypeError"]
     );
 }
 

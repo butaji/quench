@@ -1,31 +1,7 @@
 //! Node child-process conformance tests: streams.
 
 use super::*;
-
-#[test]
-fn stream_defaults_match_node_mutation_descriptors_and_validation() {
-    let source = r#"
-const s = require('stream');
-function snapshot() {
-  console.log(JSON.stringify([s.getDefaultHighWaterMark(), s.getDefaultHighWaterMark(true),
-    new s.Readable({read(){}}).readableHighWaterMark,
-    new s.Writable({write(c,e,cb){cb()}}).writableHighWaterMark]));
-}
-snapshot();
-for (const [mode,value] of [[false,1024],[true,7],[false,0]]) {
-  s.setDefaultHighWaterMark(mode,value); snapshot();
-}
-for (const value of [undefined,null,'2',1.5,-1,Infinity,NaN]) {
-  try { s.setDefaultHighWaterMark(false,value); console.log('accepted'); }
-  catch (e) { console.log(JSON.stringify([e.name,e.code,e.message])); }
-}
-for (const name of ['getDefaultHighWaterMark','setDefaultHighWaterMark']) {
-  const f=s[name],d=Object.getOwnPropertyDescriptor(s,name);
-  console.log(JSON.stringify([f.name,f.length,!!f.prototype,d.writable,d.enumerable,d.configurable]));
-}
-"#;
-    compare_node_stream_source(source);
-}
+regression!(stream_defaults_match_node_mutation_descriptors_and_validation);
 
 const CONSOLE_WRITE_ERROR_POLICY_PRESERVES_IDENTITY_AND_GUARDS_STREAM_ERRORS_SOURCE: &str = r#"
 const {Console}=require('console'),EE=require('events');const result=[];
@@ -51,122 +27,13 @@ fn console_write_error_policy_preserves_identity_and_guards_stream_errors() {
         CONSOLE_WRITE_ERROR_POLICY_PRESERVES_IDENTITY_AND_GUARDS_STREAM_ERRORS_SOURCE;
     assert!(!compare_node_source_within(SOURCE, &[], Duration::from_secs(5))[0].stdout.is_empty());
 }
-
-#[test]
-fn stream_emit_close_option_suppresses_only_close_and_preserves_destroy_errors() {
-    const SOURCE: &str = r#"
-const stream=require('stream'),assert=require('assert'),result=[];
-(async()=>{
-for(const name of ['Readable','Writable','Duplex'])for(const emitClose of [true,false])await new Promise((resolve,reject)=>{
- const marker=new Error('destroy marker'),trace=[],value=new stream[name]({emitClose,read(){},write(chunk,encoding,callback){callback()}});
- value.on('error',error=>{assert.strictEqual(error,marker);trace.push('error')});value.on('close',()=>trace.push('close'));
- value.destroy(marker);trace.push('returned');setImmediate(()=>setImmediate(()=>{try{assert.deepStrictEqual(trace,emitClose?['returned','error','close']:['returned','error']);result.push([name,emitClose,trace,value.closed,value._readableState?.closeEmitted,value._writableState?.closeEmitted]);resolve()}catch(error){reject(error)}}));
-});
-console.log(JSON.stringify(result));
-})().catch(error=>{console.error(error);process.exitCode=1});
-"#;
-    compare_node_source_within(SOURCE, &[], Duration::from_secs(15));
-}
-
-#[test]
-fn native_socket_paused_accept_defers_actual_reads_until_resume() {
-    compare_node_stream_source(
-        r#"
-'use strict';
-const net=require('net'),assert=require('assert');const out=[];
-const server=net.createServer({pauseOnConnect:true},socket=>{
- socket.on('data',data=>{out.push(['data',data.toString()]);socket.end();});
- setTimeout(()=>{
-  out.push(['paused',socket.bytesRead,socket.readableFlowing,socket.isPaused()]);assert.strictEqual(socket.bytesRead,0);socket.resume();
- },20);
-}).listen(0,()=>{
- const client=net.connect(server.address().port,()=>client.write('payload'));
- client.on('close',()=>server.close(()=>console.log(JSON.stringify(out))));
-});
-"#,
-    );
-}
-
-#[test]
-fn stream_resume_preserves_readable_listener_buffer_ownership() {
-    compare_node_stream_source(
-        r#"
-'use strict';
-const {Readable}=require('node:stream');
-const out=[];
-const stream=new Readable({read(){}});
-stream.on('readable',()=>{});
-stream.on('data',chunk=>out.push(['data',chunk.toString()]));
-stream.resume();
-stream.push('retained');
-process.nextTick(()=>{
- out.push(['state',stream.readableFlowing,stream.isPaused(),stream.readableLength]);
- out.push(['read',stream.read()?.toString()]);
- console.log(JSON.stringify(out));
-});
-"#,
-    );
-}
-
-#[test]
-fn stream_explicit_flowing_false_prevents_automatic_data_resume() {
-    compare_node_stream_source(
-        r#"
-'use strict';
-const {Readable}=require('stream');const out=[];let reads=0;
-const stream=new Readable({read(){reads++;this.push('x');this.push(null);}});
-stream.readableFlowing=false;stream.on('data',data=>out.push(['data',data.toString()]));
-out.push(['initial',stream.isPaused(),stream.readableFlowing,reads]);
-process.nextTick(()=>{out.push(['tick',stream.isPaused(),stream.readableFlowing,reads]);stream.resume();});
-stream.on('end',()=>{out.push(['end',reads]);console.log(JSON.stringify(out));});
-"#,
-    );
-}
-
-#[test]
-fn native_stream_duplex_pair_preserves_metadata_demand_finish_and_peer_destruction() {
-    compare_node_stream_source(
-        r#"
-const {duplexPair,Duplex}=require('stream'),out=[],events=[];const f=duplexPair;out.push(['function',f.name,f.length,Object.hasOwn(f,'prototype'),Object.getOwnPropertyDescriptor(require('stream'),'duplexPair')]);
-const [a,b]=f({objectMode:true,highWaterMark:2});const proto=Object.getPrototypeOf(a);out.push(['side',a instanceof Duplex,b instanceof Duplex,a!==b,Object.getPrototypeOf(b)===proto,proto.constructor.name,Object.getOwnPropertyNames(proto),Object.getOwnPropertySymbols(proto).map(s=>[String(s),Object.getOwnPropertyDescriptor(proto,s).value.name]),Object.getOwnPropertySymbols(a).map(s=>[String(s),typeof a[s]])]);
-const item={id:1};a.write(item,()=>events.push('write-callback'));events.push(['queued',a.writableLength,b.readableLength]);const value=b.read();events.push(['read',value===item]);a.end(()=>events.push('finish-callback'));b.on('end',()=>events.push('peer-end'));b.resume();a.on('finish',()=>events.push('finish'));setImmediate(()=>{out.push(['flow',events]);const [c,d]=f();const error=new Error('marker'),closed=[];c.on('error',e=>closed.push(['error',e===error]));d.on('error',()=>closed.push('peer-error'));c.on('close',()=>closed.push('close'));d.on('close',()=>closed.push('peer-close'));c.destroy(error);setImmediate(()=>{out.push(['destroy',closed,c.destroyed,d.destroyed]);console.log(JSON.stringify(out));});});
-
-"#,
-    );
-}
-
-#[test]
-fn native_stream_emitters_preserve_capture_flags_limits_and_domain_owner() {
-    compare_node_stream_source(
-        r#"
-const {Readable,Writable,Duplex,PassThrough}=require('stream'),EE=require('events'),out=[];
-for(const Type of [Readable,Writable,Duplex,PassThrough]){const s=new Type({read(){},write(c,e,cb){cb()},captureRejections:true});const symbols=Object.getOwnPropertySymbols(s),shape=symbols.find(x=>String(x)==='Symbol(shapeMode)'),capture=symbols.find(x=>String(x)==='Symbol(kCapture)');s.setMaxListeners(7);out.push([Type.name,s[shape],s[capture],s._maxListeners,s.getMaxListeners(),Object.getOwnPropertyDescriptor(s,capture)]);s.destroy();}
-const domain=require('domain').create(),marker=new Error('marker');let stream;domain.on('error',e=>out.push(['domain-error',e===marker,e.domainEmitter===stream,e.domain===domain]));domain.run(()=>{stream=new PassThrough({autoDestroy:false});out.push(['domain',stream.domain===domain,domain.members.includes(stream),domain.members.length]);});try{stream.emit('error',marker)}catch(e){out.push(['thrown',e===marker])}setImmediate(()=>console.log(JSON.stringify(out)));
-
-"#,
-    );
-}
-
-#[test]
-fn canonical_web_streams_share_globals_and_preserve_byte_and_abort_algorithms() {
-    compare_node_stream_source(
-        r#"
-const web=require('stream/web');
-console.log(['ReadableStream','WritableStream','TransformStream','TextEncoderStream','TextDecoderStream'].every(name=>web[name]===globalThis[name]));
-(async()=>{
- const bytes=new web.ReadableStream({type:'bytes',start(c){c.enqueue(new Uint8Array([1,2,3]));c.close()}});
- const reader=bytes.getReader({mode:'byob'});const buffer=new Uint8Array(8);const first=await reader.read(buffer);
- console.log(first.done,JSON.stringify([...first.value]),buffer.byteLength);
- const final=await reader.read(new Uint8Array(2));console.log(final.done,final.value.byteLength);
- const reason={reason:42};await new web.ReadableStream({cancel(value){console.log('cancel',value===reason)}}).cancel(reason);
- const writable=new web.WritableStream({abort(value){console.log('abort',value===reason)}});await writable.abort(reason);
- const encoder=new web.TextEncoderStream(),r=encoder.readable.getReader(),w=encoder.writable.getWriter();
- const read=r.read();await w.write('\ud83d');await w.write('\ude00');console.log('encoded',JSON.stringify([...(await read).value]));
- await w.close();console.log('closed',(await r.read()).done);
-})().catch(error=>{console.error(error);process.exitCode=1});
-"#,
-    );
-}
+regression!(stream_emit_close_option_suppresses_only_close_and_preserves_destroy_errors);
+regression!(native_socket_paused_accept_defers_actual_reads_until_resume);
+regression!(stream_resume_preserves_readable_listener_buffer_ownership);
+regression!(stream_explicit_flowing_false_prevents_automatic_data_resume);
+regression!(native_stream_duplex_pair_preserves_metadata_demand_finish_and_peer_destruction);
+regression!(native_stream_emitters_preserve_capture_flags_limits_and_domain_owner);
+regression!(canonical_web_streams_share_globals_and_preserve_byte_and_abort_algorithms);
 
 #[test]
 fn stream_callable_duplex_transform_and_passthrough_initialize_supplied_receivers() {
@@ -202,10 +69,10 @@ console.log(JSON.stringify({complete:true,out}));
 })().catch(e=>{console.error(e.stack);process.exitCode=1});
 "#,
     );
-    for observation in observations {
+    assert_node_pair_matches(&observations, |observation| {
         let result: serde_json::Value = serde_json::from_slice(&observation.stdout).unwrap();
         assert_eq!(result["complete"], true);
-    }
+    });
 }
 
 #[test]
@@ -225,17 +92,7 @@ fn implemented_cli_option_snapshots_tokenization_and_stream_iterator_policy_matc
     }
 }
 
-#[test]
-fn stream_iterator_webidl_uses_genuine_original_abort_signal_brands() {
-    compare_node_source_with_args(
-        include_str!("../../node-tests/test-stream-iter-abort-brand.js"),
-        &[
-            "--no-warnings",
-            "--expose-internals",
-            "--experimental-stream-iter",
-        ],
-    );
-}
+node_test! { stream_iterator_webidl_uses_genuine_original_abort_signal_brands, "test-stream-iter-abort-brand.js", &["--no-warnings", "--expose-internals", "--experimental-stream-iter"] }
 
 #[test]
 fn native_tcp_constructor_bind_and_inherited_stream_prototypes_match_node() {

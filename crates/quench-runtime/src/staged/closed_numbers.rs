@@ -302,19 +302,7 @@ pub fn number_of<M: MachineScalar>(m: &mut M, word: M::Word, held: NumberHeld, r
     }
 }
 
-/// `word`, an object's address, `null`'s 0 or `undefined`'s `ValueLayout::UNDEFINED_WORD`, with `undefined` read as `null`: the one
-/// word a loose equality or a truthiness test reads both as. An object's address is word aligned (its low bit is 0),
-/// so clearing the low bit keeps it and makes `undefined` `null`: one instruction, no compare.
-pub fn absent_as_null<M: MachineScalar>(m: &mut M, word: M::Word) -> M::Word {
-    m.raw_binary_imm(Staged::WITNESS, Binary::And, word, !ValueLayout::UNDEFINED_WORD)
-}
-
 // ---- Arithmetic: the integer operations of int64 and int32 values ----
-
-/// The int32 `value` plus one.
-pub fn incremented<M: MachineScalar>(m: &mut M, value: M::Word) -> M::Word {
-    m.raw_binary_imm(Staged::WITNESS, Binary::Add, value, 1)
-}
 
 /// The int32 `int32` sign-extended to a word.
 pub fn sign_extended<M: MachineScalar>(m: &mut M, int32: M::Word) -> M::Word {
@@ -377,33 +365,10 @@ pub fn chosen<M: MachineScalar>(m: &mut M, index: M::Word, table: &[M::Word]) ->
     })
 }
 
-/// `value` where `test` is not zero, else `otherwise`.
-pub fn nonzero_or<M: MachineScalar>(m: &mut M, test: M::Word, value: M::Word, otherwise: M::Word) -> M::Word {
-    m.raw_select(Staged::WITNESS, test, value, otherwise)
-}
-
-/// Goes to `below` where the int32 `index` is less than the int32 `bound` (signed), else to `past`.
-#[cfg(not(stencil_build))]
-pub fn branch_below<M: MachineFlow>(m: &mut M, index: M::Word, bound: M::Word, below: M::Block, past: M::Block) {
-    let is_below = m.raw_compare(Staged::WITNESS, Relation::SignedLess, index, bound);
-    m.branch_if(Staged::WITNESS, is_below, (below, &[]), (past, &[]));
-}
-
 /// Goes to `block` with `arguments`.
 #[cfg(not(stencil_build))]
 pub fn jump<M: MachineFlow>(m: &mut M, block: M::Block, arguments: &[M::Word]) {
     m.goto(Staged::WITNESS, block, arguments);
-}
-
-/// Goes to `then` with `arguments` where `test` is not zero, else to `otherwise`: a loop's back edge.
-#[cfg(not(stencil_build))]
-pub fn branch_with<M: MachineFlow>(
-    m: &mut M,
-    test: M::Word,
-    (then, arguments): (M::Block, &[M::Word]),
-    otherwise: M::Block,
-) {
-    m.branch_if(Staged::WITNESS, test, (then, arguments), (otherwise, &[]));
 }
 
 /// Goes to `then` where `test` is not zero, else to `otherwise`.
@@ -416,12 +381,4 @@ pub fn branch<M: MachineFlow>(m: &mut M, test: M::Word, then: M::Block, otherwis
 #[cfg(not(stencil_build))]
 pub fn ret<M: MachineFlow>(m: &mut M, values: &[M::Word]) {
     m.leave(Staged::WITNESS, values);
-}
-
-/// Goes on to `holds` where the edge's answer `asked` (0 or not) is `answer`, else to `differs`.
-#[cfg(not(stencil_build))]
-pub fn branch_on_answer<M: MachineFlow>(m: &mut M, asked: M::Word, answer: bool, holds: M::Block, differs: M::Block) {
-    let code = if answer { Relation::Equal } else { Relation::NotEqual };
-    let wrong = m.raw_compare_imm(Staged::WITNESS, code, asked, 0);
-    m.branch_if(Staged::WITNESS, wrong, (differs, &[]), (holds, &[]));
 }

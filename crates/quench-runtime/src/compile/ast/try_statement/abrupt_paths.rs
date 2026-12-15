@@ -23,7 +23,7 @@ impl FunctionCompiler<'_, '_> {
                     *control == abrupt.control && *continue_edge == abrupt.continue_edge
                 })
             {
-                self.patch_to(abrupt.edge, *path);
+                self.patch_instruction(abrupt.edge, *path);
                 continue;
             }
             let path = self.code.len() as u32;
@@ -36,7 +36,7 @@ impl FunctionCompiler<'_, '_> {
                 path,
                 tail,
             ));
-            self.patch_to(abrupt.edge, path);
+            self.patch_instruction(abrupt.edge, path);
         }
         for (control, continue_edge, destination, _, tail) in paths {
             self.route_abrupt_tail(control, continue_edge, destination, tail, span);
@@ -73,7 +73,7 @@ impl FunctionCompiler<'_, '_> {
                     continue_edge,
                 });
         } else if let Some(target) = destination.get() {
-            self.patch_to(tail, target);
+            self.patch_instruction(tail, target);
         } else if let Some(control) = self.controls.get_mut(control) {
             if continue_edge {
                 control.continues.push(tail);

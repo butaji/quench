@@ -1,4 +1,5 @@
 //! ANSI color facts and native util.styleText policy.
+use crate::host::shared_vm::operation;
 use crate::modules::js::{THIRD_ARGUMENT, get, is_nullish, set};
 use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
 use quench_runtime::units::HEXADECIMAL_RADIX;
@@ -28,11 +29,7 @@ pub(crate) fn function(
 ) -> Result<RootId, RootedError> {
     let null = context.null();
     let data = context.array_rooted(&[inspect, null])?;
-    context.host_function_named_with_data(
-        crate::host::shared_vm::operation!("styleText"),
-        "styleText",
-        data,
-    )
+    context.host_function_named_with_data(operation!("styleText"), "styleText", data)
 }
 
 #[derive(Clone)]

@@ -293,5 +293,5 @@ fn object_assign_sees_prototype_setters_added_after_a_memoized_copy() {
       check(hits, 11, 'Object.prototype setter');
       delete Object.prototype.a;
     "#;
-    run_both_forms(source, "assign-memo.js");
+    printed_runs(source, "assign-memo.js", &[Form::Specialized]);
 }

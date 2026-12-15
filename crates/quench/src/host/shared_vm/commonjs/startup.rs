@@ -1,6 +1,7 @@
 //! Startup of the shared VM for a process: its globals, preloads, the entry module, and the cluster worker boundary.
 
 use super::*;
+use crate::host::shared_vm::operation;
 
 pub(in crate::host::shared_vm) fn initialize(context: &mut Context<'_>) -> Result<(), RootedError> {
     crate::modules::process_surface::initialize(context)?;
@@ -36,7 +37,7 @@ fn install_console_global(context: &mut Context<'_>, global: RootId) -> Result<(
     // The SDK console reads its primordial snapshot. It loads on the first read of
     // `console`, inside the startup intrinsics, so it sees the original globals whatever a
     // preload or the entry script has done; most of a run that never logs never loads it.
-    let initializer = context.host_function(crate::host::shared_vm::operation!(
+    let initializer = context.host_function(operation!(
         "consoleGlobalInitialize"
     ))?;
     context.define_lazy_data_properties_rooted(global, &["console"], false, initializer)?;
@@ -58,11 +59,11 @@ fn install_bootstrap_require(context: &mut Context<'_>, global: RootId) -> Resul
 /// the ESM WebAssembly instantiation.
 fn install_host_hooks(context: &mut Context<'_>, global: RootId) -> Result<(), RootedError> {
     let export_values =
-        context.host_function(crate::host::shared_vm::operation!("builtinExportValues"))?;
+        context.host_function(operation!("builtinExportValues"))?;
     let key = context.string_rooted(BUILTIN_EXPORT_VALUES);
     context.define_data_property_rooted(global, key, export_values, false, false, false)?;
     let instantiate_wasm =
-        context.host_function(crate::host::shared_vm::operation!("esmWasmInstantiate"))?;
+        context.host_function(operation!("esmWasmInstantiate"))?;
     let key = context.string_rooted(super::super::esm_wasm::INSTANTIATE);
     context.define_data_property_rooted(global, key, instantiate_wasm, false, false, false)?;
     Ok(())
@@ -72,7 +73,7 @@ fn install_host_hooks(context: &mut Context<'_>, global: RootId) -> Result<(), R
 /// never names crypto links `unlinked_operation` in its place, and no OpenSSL.
 #[cfg(quench_openssl_provider)]
 fn initialize_crypto_global(context: &mut Context<'_>) -> Result<(), RootedError> {
-    let initialize = crate::host::shared_vm::operation!("cryptoGlobalInitialize");
+    let initialize = operation!("cryptoGlobalInitialize");
     let _ = crate::host::shared_vm::call_linked(context, initialize, &[])?;
     Ok(())
 }
@@ -125,12 +126,12 @@ pub(super) fn define_process_members(context: &mut Context<'_>) -> Result<(), Ro
     let process = context.get_property_rooted(global, process_key)?;
     // `process.release` is its own group: Node's warning listener reads it, and it needs
     // none of the surface script.
-    let release = context.host_function(crate::host::shared_vm::operation!(
+    let release = context.host_function(operation!(
         "processReleaseInitialize"
     ))?;
     context.define_lazy_data_properties_rooted(process, &[PROCESS_RELEASE], true, release)?;
     context.release_root(release);
-    let initializer = context.host_function(crate::host::shared_vm::operation!(
+    let initializer = context.host_function(operation!(
         "processSurfaceInitialize"
     ))?;
     context.define_lazy_data_properties_rooted(

@@ -1,9 +1,10 @@
 //! The bindings that are not builders of the operation table: `constants`, the `tty_wrap`
 //! handle and the module protocol binding.
 
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_value};
 use super::*;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::host::shared_vm::operation;
 
 /// The `constants` binding.
 pub(crate) fn binding_constants(
@@ -58,10 +59,10 @@ pub(super) const UV_OK: f64 = 0.0;
 pub(super) fn tty_binding(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     let binding = context.object_rooted()?;
     let is_tty =
-        context.host_function_named(crate::host::shared_vm::operation!("ttyIsatty"), "isTTY")?;
+        context.host_function_named(operation!("ttyIsatty"), "isTTY")?;
     put(context, binding, "isTTY", is_tty)?;
     let class = context.host_constructor_named(
-        crate::host::shared_vm::operation!("ttyWrapConstructor"),
+        operation!("ttyWrapConstructor"),
         "TTY",
     )?;
     let prototype = get(context, class, "prototype")?;
@@ -74,13 +75,7 @@ pub(super) fn tty_binding(context: &mut NativeContext<'_>) -> Result<RootId, Roo
             &[(Key::Name("length"), length)],
             Attrs::CONFIGURABLE,
         )?;
-        let install_key = context.string_rooted(name);
-        define_data(
-            context,
-            prototype,
-            &[(Key::Rooted(install_key), function)],
-            Attrs::HIDDEN,
-        )?;
+        define_value(context, prototype, name, function, Attrs::HIDDEN)?;
     }
     put(context, binding, "TTY", class)?;
     Ok(binding)

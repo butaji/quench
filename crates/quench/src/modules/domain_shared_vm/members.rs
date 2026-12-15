@@ -3,6 +3,7 @@
 use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::*;
+use crate::host::shared_vm::operation;
 
 /// `new Domain()`.
 pub(crate) fn construct(
@@ -156,7 +157,7 @@ pub(crate) fn bind(
         c,
         this,
         args,
-        crate::host::shared_vm::operation!("domainRunBound"),
+        operation!("domainRunBound"),
         "runBound",
     )?;
     define_data(c, bound, &[(Key::Name(DOMAIN), this)], Attrs::HIDDEN)?;
@@ -181,7 +182,7 @@ pub(crate) fn intercept(
         c,
         this,
         args,
-        crate::host::shared_vm::operation!("domainRunIntercepted"),
+        operation!("domainRunIntercepted"),
         "runIntercepted",
     )
 }

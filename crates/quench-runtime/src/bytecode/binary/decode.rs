@@ -175,7 +175,7 @@ fn encoded_records(
 /// The tables after the function records: the sites, the closure tables and the table rooms.
 fn read_site_tables(input: &mut BinaryReader<'_>, functions: usize) -> Result<SiteTables, String> {
     let cache_sites = input.u16()?;
-    let method_sites = input.list(read_method_site)?;
+    let method_sites = input.list(plain::read_method_site)?;
     let method_arguments = input.registers()?;
     let field_sites = input.list(read_field_site)?;
     let object_sites = input.list(|input| {
@@ -183,7 +183,7 @@ fn read_site_tables(input: &mut BinaryReader<'_>, functions: usize) -> Result<Si
             atoms: input.list(|input| input.atom())?.into(),
         })
     })?;
-    let regexp_literal_sites = input.list(read_regexp_literal_site)?;
+    let regexp_literal_sites = input.list(plain::read_regexp_literal_site)?;
     let literal_templates = input.list(read_literal_template)?;
     let superinstructions = input.list(read_superinstruction)?;
     let (closure_reads, first_call_scopes) = read_closure_tables(input, functions)?;
@@ -209,16 +209,6 @@ fn read_site_tables(input: &mut BinaryReader<'_>, functions: usize) -> Result<Si
     })
 }
 
-fn read_method_site(input: &mut BinaryReader<'_>) -> Result<MethodSite, String> {
-    Ok(MethodSite {
-        atom: input.atom()?,
-        cache_site: input.u16()?,
-        argument_start: input.u32()?,
-        argument_count: input.u16()?,
-        receiver_path: input.optional_atom_pair()?.into(),
-    })
-}
-
 fn read_field_site(input: &mut BinaryReader<'_>) -> Result<FieldSite, String> {
     Ok(FieldSite {
         base: FieldBase(input.u16()?),
@@ -230,14 +220,6 @@ fn read_field_site(input: &mut BinaryReader<'_>) -> Result<FieldSite, String> {
             field_source_word(input)?,
             field_source_word(input)?,
         ],
-    })
-}
-
-fn read_regexp_literal_site(input: &mut BinaryReader<'_>) -> Result<RegExpLiteralSite, String> {
-    Ok(RegExpLiteralSite {
-        pattern_constant: input.u32()?,
-        flags_constant: input.u32()?,
-        receiver: input.bool()?,
     })
 }
 

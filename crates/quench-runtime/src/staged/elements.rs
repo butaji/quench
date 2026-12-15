@@ -20,7 +20,7 @@ use super::Stage;
 use crate::heap::ELEMENT_RUN_OTHERS_OFFSET;
 #[cfg(not(stencil_build))]
 #[allow(unused_imports)]
-pub use super::double_view::{double_view, reloaded_double_view};
+pub use super::double_view::{double_view};
 use super::region::Region;
 pub use backing::{
     Backing, CollectionLayout, array_backing, array_length, array_record,
@@ -34,13 +34,13 @@ pub(crate) use concrete::{
     concrete_recount,
 };
 #[cfg(not(stencil_build))]
-pub use concrete::{concrete_replace_elements, concrete_replace_run};
+pub use concrete::{concrete_replace_elements};
 #[cfg(not(stencil_build))]
 pub(super) use concrete::{FillRange, Immediate, immediate};
 pub use view::DenseView;
 pub(crate) use view::{prove_view, read_element, replace_present, replace_with};
 pub use write::{
-    append_element, store_added, replace_element, replace_uncounted_element, uncount_backing,
+    append_element, store_added, replace_element, replace_uncounted_element,
 };
 pub(super) use write::{admit_span_hole, append_at_end, other, recount};
 
@@ -98,36 +98,6 @@ pub fn present_element<S: Stage>(
     let present = stage.ne_imm(value, crate::Value::DELETED.to_bits());
     stage.guard(present, miss)?;
     Some((address, value))
-}
-
-/// Proves the dense backing at `values` counts no others (its others field zero): every value
-/// below its length is an int32 and none is a hole, so each element's word is an int32's and needs
-/// no tag test (`int_element`). Leaves at `miss` otherwise, as a count of others does.
-#[inline(always)]
-pub fn int_only_backing<S: Stage>(stage: &mut S, values: S::Word, miss: S::Miss) -> Option<()> {
-    let others = stage.load_u32(
-        Region::Elements.mutable(),
-        values,
-        from_values(ELEMENT_RUN_OTHERS_OFFSET),
-    );
-    let none = stage.eq_imm(others, 0u32);
-    stage.guard(none, miss)
-}
-
-/// Element `index` of an int-only backing (`int_only_backing`) of `length` values at `values`, as
-/// its word: no hole test, since none is present. An `index` the caller did not prove below `length`
-/// (`within` false) leaves at `miss` past it.
-#[inline(always)]
-pub fn int_element<S: Stage>(
-    stage: &mut S,
-    values: S::Word,
-    length: S::Word,
-    index: S::Word,
-    within: bool,
-    miss: S::Miss,
-) -> Option<S::Word> {
-    bounded(stage, within, length, index, miss)?;
-    Some(loaded_element(stage, values, index).1)
 }
 
 /// The address and bits of element `index` of the backing at `values`.

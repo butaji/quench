@@ -7,6 +7,7 @@ use crate::modules::http_shared_vm::server;
 use crate::modules::js::{Context, Outcome, call_method, get, is_nullish, is_undefined, put};
 use crate::modules::stream_shared_vm::{on, once, put_number};
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::operation;
 
 #[path = "https_shared_vm/agent_name.rs"]
 mod agent_name;
@@ -372,7 +373,7 @@ fn request(c: &mut Context<'_>, module: RootId, args: &[RootId]) -> Outcome {
             rest.next();
             let global = c.global_root()?;
             // A lazy global read by name: its initializer is linked with this read.
-            let _ = crate::host::shared_vm::operation!("utilLazyPropertyInitialize");
+            let _ = operation!("utilLazyPropertyInitialize");
             let url_class = get(c, global, "URL")?;
             let url = c.construct_rooted(url_class, url_class, &[first])?;
             let undefined = c.undefined();

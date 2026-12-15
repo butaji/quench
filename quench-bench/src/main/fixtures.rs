@@ -234,7 +234,6 @@ pub(crate) fn semantic_output(stdout: &str) -> String {
             !line.starts_with("Score: ")
                 && *line != "----"
                 && !line.starts_with("__quenchBenchResult: ")
-                && !line.starts_with("__quenchFixedWork:")
         })
         .collect::<Vec<_>>()
         .join("\n")

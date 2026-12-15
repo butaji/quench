@@ -1,11 +1,13 @@
 //! `net.SocketAddress`: the class, its record encoding, option validation and text parsing.
 
+use crate::modules::node_errors_shared_vm::illegal_invocation;
 use crate::modules::host_members::define_data;
 use super::*;
 use crate::host::shared_vm::marked_operation;
 use crate::modules::dgram_shared_vm::checked_port;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::js::{is_undefined, methods};
+use crate::host::shared_vm::operation;
 
 /// A SocketAddress record: family, address, port, flow label.
 const SOCKET_FAMILY: usize = 0;
@@ -75,7 +77,7 @@ pub(super) fn build_class(
     inspect: RootId,
 ) -> Result<(), RootedError> {
     let socket_address = c.host_constructor_named(
-        crate::host::shared_vm::operation!("netSocketAddressConstruct"),
+        operation!("netSocketAddressConstruct"),
         "SocketAddress",
     )?;
     let prototype = get(c, socket_address, "prototype")?;
@@ -211,13 +213,7 @@ pub(super) fn socket_record(
 }
 
 fn this_socket(c: &mut Context<'_>, this: RootId) -> Result<SocketAddress, RootedError> {
-    match socket_record(c, this)? {
-        Some(address) => Ok(address),
-        None => {
-            let error = c.type_error_rooted("Illegal invocation")?;
-            Err(c.throw(error))
-        }
-    }
+    socket_record(c, this)?.ok_or_else(|| illegal_invocation(c))
 }
 
 /// The options object that `convert` and `check` build from a text address and its family.

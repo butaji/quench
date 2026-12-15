@@ -3,6 +3,7 @@
 //! buffer views are host objects tagged by type (Node Buffers keep their class) and other
 //! host objects travel as shallow copies.
 
+use crate::host::shared_vm::marked_operation;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::host_members::define_data;
 use crate::modules::js::{Context, functions};
@@ -122,14 +123,8 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
             c,
             module,
             &[
-                (
-                    "serialize",
-                    crate::host::shared_vm::marked_operation!("ipcSerdesSerialize"),
-                ),
-                (
-                    "deserialize",
-                    crate::host::shared_vm::marked_operation!("ipcSerdesDeserialize"),
-                ),
+                ("serialize", marked_operation!("ipcSerdesSerialize")),
+                ("deserialize", marked_operation!("ipcSerdesDeserialize")),
             ],
         )?;
         Ok(module)

@@ -1,9 +1,10 @@
 //! Process identity and configuration: `process` itself, its identity fields, clocks, config, facts and versions.
 
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_value};
 use super::*;
 use crate::modules::event_target_shared_vm::{Attr, Attrs, Key};
 use crate::modules::js::node_state;
+use crate::host::shared_vm::operation;
 
 /// The installed `process`.
 pub(crate) fn process_root(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
@@ -113,25 +114,21 @@ pub(crate) fn refresh_identity(context: &mut NativeContext<'_>) -> Result<(), Ro
     Ok(())
 }
 
-/// `process.hrtime` with its `bigint`, and `process.__irMark` under `--ir-mark`.
+/// `process.hrtime` with its `bigint`.
 pub(super) fn install_clocks(
     context: &mut NativeContext<'_>,
     process: RootId,
 ) -> Result<(), RootedError> {
     let hrtime = context.host_function_named(
-        crate::host::shared_vm::operation!("processHrtime"),
+        operation!("processHrtime"),
         "hrtime",
     )?;
     let bigint = context.host_function_named(
-        crate::host::shared_vm::operation!("processHrtimeBigint"),
+        operation!("processHrtimeBigint"),
         "hrtimeBigInt",
     )?;
     install(context, hrtime, "bigint", bigint)?;
     install(context, process, "hrtime", hrtime)?;
-    if quench_runtime::experiments::get().ir_mark {
-        let mark = context.host_function(crate::host::shared_vm::operation!("processIrMark"))?;
-        install(context, process, "__irMark", mark)?;
-    }
     Ok(())
 }
 
@@ -178,12 +175,12 @@ pub(super) fn define_global_process(
     let slot = context.null_object_rooted()?;
     install(context, slot, GLOBAL_PROCESS_SLOT, process)?;
     let getter = context.host_function_named_with_data(
-        crate::host::shared_vm::operation!("processGlobalGet"),
+        operation!("processGlobalGet"),
         "get",
         slot,
     )?;
     let setter = context.host_function_named_with_data(
-        crate::host::shared_vm::operation!("processGlobalSet"),
+        operation!("processGlobalSet"),
         "set",
         slot,
     )?;
@@ -284,19 +281,19 @@ pub(super) fn install_versions(
             (*version).to_owned()
         };
         let value = context.string_rooted(&version);
-        let key = context.string_rooted(name);
-        define_data(
+        define_value(
             context,
             versions,
-            &[(Key::Rooted(key), value)],
+            name,
+            value,
             Attrs::of(&[Attr::Enumerable, Attr::Configurable]),
         )?;
     }
-    let key = context.string_rooted("versions");
-    define_data(
+    define_value(
         context,
         process,
-        &[(Key::Rooted(key), versions)],
+        "versions",
+        versions,
         Attrs::of(&[Attr::Enumerable, Attr::Configurable]),
     )?;
     Ok(())
@@ -326,24 +323,6 @@ pub(super) fn install(
             "cannot install process binding {name}"
         )))
     }
-}
-
-/// Profiling boundary for the per-primitive instruction budget: it does nothing, and callgrind
-/// started with `--dump-before=quench_ir_mark` writes the counts since the previous mark.
-#[unsafe(no_mangle)]
-#[inline(never)]
-pub extern "C" fn quench_ir_mark() {
-    std::hint::black_box(());
-}
-
-/// `process.__irMark()` (`--ir-mark`): one profiling boundary, `quench_ir_mark`.
-pub(crate) fn ir_mark(
-    context: &mut NativeContext<'_>,
-    _: RootId,
-    _: &[RootId],
-) -> Result<RootId, RootedError> {
-    quench_ir_mark();
-    Ok(context.undefined())
 }
 
 pub(crate) fn uptime(

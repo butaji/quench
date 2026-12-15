@@ -33,6 +33,12 @@ impl WasmValue {
     }
 }
 
+/// The member of `all` a wire tag selects, or `None` past its end.
+#[inline(always)]
+pub(super) const fn select_tag<T: Copy>(all: &'static [T], tag: u32) -> Option<T> {
+    if (tag as usize) < all.len() { Some(all[tag as usize]) } else { None }
+}
+
 // A family's selectors, in tag order: `ALL`, which the b-jit's codes and the count checks read,
 // and `from_wasm`. The `@decoded` arm adds `from_tag`, for the families a residual instruction's
 // immediate selects by tag. A family the lowering emits by its own opcode has no tag decoder.
@@ -41,7 +47,7 @@ macro_rules! selectors {
         selectors!($enum; $($name, $wasm;)+);
         impl $enum {
             #[inline(always)]
-            pub const fn from_tag(tag: u32) -> Option<Self> { if (tag as usize) < Self::ALL.len() { Some(Self::ALL[tag as usize]) } else { None } }
+            pub const fn from_tag(tag: u32) -> Option<Self> { crate::wasm::numeric::select_tag(Self::ALL, tag) }
         }
     };
     ($enum:ident; $($name:ident, $wasm:ident;)+) => {

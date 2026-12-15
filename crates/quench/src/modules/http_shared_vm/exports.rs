@@ -1,7 +1,7 @@
 //! The `http` module object and its `_http_*` internal modules: the classes `http` builds, the
 //! members it defines on the module, and what each internal module takes from it.
 
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::define_value;
 use crate::modules::event_target_shared_vm::{
     Accessor, AccessorName, Attrs, Key, Member, MethodData, install_members,
 };
@@ -88,8 +88,7 @@ fn define_exports(
         ("ServerResponse", exported.response),
     ];
     for (name, value) in exports {
-        let key = c.string_rooted(name);
-        define_data(c, module, &[(Key::Rooted(key), value)], Attrs::ENUMERABLE)?;
+        define_value(c, module, name, value, Attrs::ENUMERABLE)?;
     }
     Ok(())
 }
@@ -105,8 +104,7 @@ fn define_members(c: &mut Context<'_>, module: RootId) -> Result<(), RootedError
         ("setMaxIdleParsers", Module::SetMaxIdleParsers),
     ] {
         let value = function(c, member, name, &[])?;
-        let key = c.string_rooted(name);
-        define_data(c, module, &[(Key::Rooted(key), value)], Attrs::ENUMERABLE)?;
+        define_value(c, module, name, value, Attrs::ENUMERABLE)?;
     }
     Ok(())
 }

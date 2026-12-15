@@ -22,7 +22,7 @@ use crate::compiled::CONTEXT_MEMORY_LENGTH;
 use crate::compiled::wasm_gc_allocate::{allocating_reads, allocating_result, pack};
 use crate::compiled::wasm_gc_callout::GcCall;
 use crate::compiled::wasm_gc_stage::{field_registers, structure_access};
-use crate::compiled::wasm_gc_walk::GcSink;
+use crate::compiled::wasm_op_walk::GcSink;
 use crate::compiled::wasm_stitch::{HIGH_HALF_SHIFT, REQUEST_IMM_SHIFT};
 use quench_bjit::padded_holes;
 use quench_bjit::wasm as codes;
@@ -281,7 +281,7 @@ fn reference_eq_callout(instruction: WideInstruction, world: &World<'_>) -> Opti
 }
 
 /// The b-jit's GC rows: each operation's callout row, or `None` where it has none (a binding or
-/// operand a 32-bit hole cannot hold, or a vector field), the walk `wasm_gc_walk` makes.
+/// operand a 32-bit hole cannot hold, or a vector field), the walk `wasm_op_walk` makes.
 impl GcSink for Rows<'_, '_> {
     type Out = Option<Vec<Planned>>;
 

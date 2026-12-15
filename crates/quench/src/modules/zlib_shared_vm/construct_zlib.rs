@@ -2,7 +2,7 @@
 
 use crate::modules::js::{call_method, get, is_nullish, is_undefined, put, Context};
 use crate::modules::stream_shared_vm::put_number;
-use crate::modules::zlib_constants::{self as constants, Mode};
+use crate::modules::zlib_constants::{self as constants, Mode, ZlibMode};
 use quench_runtime::{BuiltinBrand, RootId, RootedError};
 
 use super::base::initialize_base;
@@ -21,10 +21,16 @@ pub(super) fn window_bits_option(
     let bits = get(c, options, "windowBits")?;
     let unset = is_nullish(c, bits)
         || c.rooted_value(bits).and_then(|value| value.as_number()) == Some(0.0);
-    if unset && matches!(mode, Mode::Inflate | Mode::Gunzip | Mode::Unzip) {
+    if unset
+        && matches!(
+            mode,
+            Mode::Zlib(ZlibMode::Inflate | ZlibMode::Gunzip | ZlibMode::Unzip)
+        )
+    {
         return Ok(0.0);
     }
-    let minimum = constants::Z_MIN_WINDOWBITS + if mode == Mode::Gzip { 1.0 } else { 0.0 };
+    let minimum =
+        constants::Z_MIN_WINDOWBITS + if mode == Mode::Zlib(ZlibMode::Gzip) { 1.0 } else { 0.0 };
     in_range_or(
         c,
         bits,
@@ -127,5 +133,5 @@ pub(super) fn initialize_zlib(
     initialize_base(c, this, options, handle, Family::Zlib)?;
     put_number(c, this, "_level", level)?;
     put_number(c, this, "_strategy", strategy)?;
-    put_number(c, this, "_mode", mode as i32 as f64)
+    put_number(c, this, "_mode", mode.number() as f64)
 }

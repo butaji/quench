@@ -1,12 +1,11 @@
 //! `Response` (undici's `lib/web/fetch/response.js`).
 
-use crate::modules::host_members::define_data;
-use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::event_target_shared_vm::Attrs;
 use super::body::{self, Consume};
 use super::headers::{self, Guard};
 use super::request::init_member;
 use super::{private_slot, type_error, usv_or_byte_string, Slot};
-use crate::modules::host_members::{current, members};
+use crate::modules::host_members::{current, members, define_value};
 use crate::modules::js::{arg, get, is_nullish, is_undefined, put, Context, Outcome};
 use crate::modules::webstreams_shared_vm::{
     self as web, custom_inspect, install, record, ClassMember,
@@ -83,17 +82,13 @@ pub(super) fn build(c: &mut Context<'_>) -> Outcome {
         ("redirect", Member::StaticRedirect, 1),
     ] {
         let function = web::method_function(c, member, name, length)?;
-        let key = c.string_rooted(name);
-        define_data(c, class, &[(Key::Rooted(key), function)], Attrs::ENUMERABLE)?;
+        define_value(c, class, name, function, Attrs::ENUMERABLE)?;
     }
     Ok(class)
 }
 
 pub(crate) fn slots(c: &mut Context<'_>, object: RootId) -> Outcome {
-    match private_slot::read(c, object, Slot::Response)? {
-        Some(state) => Ok(state),
-        None => Err(super::illegal_invocation(c)),
-    }
+    private_slot::read(c, object, Slot::Response)?.ok_or_else(|| super::illegal_invocation_coded(c))
 }
 
 /// The response URL: the last of its URL list, without a fragment.

@@ -3,7 +3,8 @@ use super::report::{EngineMedians, FixtureAnalysis, MetricAnalysis, PairAnalysis
 use super::rounds::{
     EngineSamples, check_exit, collect_rounds, engine_medians, fixture_sha256, peak_rss,
 };
-use super::stats::{derive_seed, median, median_log_ratio, paired_bootstrap_log_ratio_interval};
+use super::stats::{derive_seed, median_log_ratio, paired_bootstrap_log_ratio_interval};
+use crate::stats::median;
 use super::{BOOTSTRAP_REPLICATES, MINIMUM_SCORE_RATIO, QUENCH, maximum_rss_ratio};
 use crate::jetstream::SubScores;
 use crate::sub_scores::{PeerKind, classify};

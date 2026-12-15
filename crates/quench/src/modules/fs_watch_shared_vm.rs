@@ -1,5 +1,6 @@
 //! Shared filesystem-event lifecycle over Linux inotify and Darwin transports.
-use crate::handle_table::HandleTable;
+use crate::modules::host_members::{define_data, define_value};
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use crate::host::NodeHost;
 use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use crate::modules::host_members::define_data;
@@ -7,6 +8,7 @@ use crate::modules::handle_state::RefState;
 use quench_runtime::{BuiltinBrand, HostWeakRoot, NativeContext, RootId, RootedError, Runtime, Value};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
+use crate::host::shared_vm::operation;
 
 mod abort;
 mod events;
@@ -122,7 +124,7 @@ fn api(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
         &[exec, regexp],
     )?;
     let api = context.retain(api)?;
-    let dispatch = context.host_function(crate::host::shared_vm::operation!("fsWatchDispatch"))?;
+    let dispatch = context.host_function(operation!("fsWatchDispatch"))?;
     let dispatch = context.retain(dispatch)?;
     let state = node_state(context);
     let mut state = state.borrow_mut();
@@ -192,12 +194,11 @@ pub(crate) fn promise_watch_function(
 ) -> Result<RootId, RootedError> {
     api(context)?;
     let watch = context.host_function_named(
-        crate::host::shared_vm::operation!("fsRecursivePromiseWatch"),
+        operation!("fsRecursivePromiseWatch"),
         "_watch",
     )?;
-    let key = context.string_rooted("length");
     let length = context.number(1.0);
-    define_data(context, watch, &[(Key::Rooted(key), length)], Attrs::CONFIGURABLE)?;
+    define_value(context, watch, "length", length, Attrs::CONFIGURABLE)?;
     Ok(watch)
 }
 
@@ -318,13 +319,7 @@ fn default_watch_options(
         {
             let value = context.boolean(default);
             {
-                let member_key = context.string_rooted(name);
-                define_data(
-                    context,
-                    options,
-                    &[(Key::Rooted(member_key), value)],
-                    Attrs::ENUMERABLE,
-                )?;
+                define_value(context, options, name, value, Attrs::ENUMERABLE)?;
             }
         }
     }
@@ -393,6 +388,59 @@ pub(super) fn raw_watch(
     Ok(handle)
 }
 
+fn attach_signal(
+    context: &mut NativeContext<'_>,
+    watcher: RootId,
+    signal: RootId,
+) -> Result<(), RootedError> {
+    let undefined = context.undefined();
+    if !is_nullish(context, signal) && context.truthy_rooted(signal)? {
+        let aborted = get(context, signal, "aborted")?;
+        let abort = context
+            .host_function_with_data(operation!("fsWatchAbort"), watcher)?;
+        if context.truthy_rooted(aborted)? {
+            super::shared_event_loop::queue_next_tick(context, abort, undefined, &[])?;
+        } else {
+            let add = get(context, signal, "addEventListener")?;
+            let event = context.string_rooted("abort");
+            let state = node_state(context);
+            let events = state
+                .borrow()
+                .apis
+                .event_targets_api
+                .ok_or_else(|| RootedError::host("event API missing"))?;
+            let resist = get(context, events, "resistKey")?;
+            let options = context.null_object_rooted()?;
+            let yes = context.boolean(true);
+            define_data(
+                context,
+                options,
+                &[(Key::Rooted(resist), yes)],
+                Attrs::ENUMERABLE,
+            )?;
+            context.call_rooted(add, signal, &[event, abort, options])?;
+            let data = context.object_rooted()?;
+            install_members(
+                context,
+                data,
+                &[
+                    Member::Data(Key::Name("signal"), DataValue::Capture(0)),
+                    Member::Data(Key::Name("listener"), DataValue::Capture(1)),
+                ],
+                Attrs::ENUMERABLE,
+                &[signal, abort],
+            )?;
+            let detach = context.host_function_with_data(
+                operation!("fsWatchDetachAbort"),
+                data,
+            )?;
+            let once = get(context, watcher, "once")?;
+            let close = context.string_rooted("close");
+            context.call_rooted(once, watcher, &[close, detach])?;
+        }
+    }
+    Ok(())
+}
 
 impl State {
     pub(crate) fn write_snapshot(

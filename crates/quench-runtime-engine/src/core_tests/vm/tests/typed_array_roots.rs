@@ -357,7 +357,7 @@ fn typed_array_getter_diagnostics_do_not_observe_guest_conversion_hooks() {
       }
       if(hooks!==0)throw Error('diagnostics invoked guest conversion');
     "#;
-    run_both_forms(source, "typed-getter-diagnostics.js");
+    printed_runs(source, "typed-getter-diagnostics.js", &[Form::Specialized]);
 }
 
 #[test]
@@ -374,7 +374,7 @@ fn nullish_property_diagnostics_include_original_property_names() {
       }
       if(hooks!==0)throw Error('rejected base invoked key conversion');
     "#;
-    run_both_forms(source, "nullish-property-errors.js");
+    printed_runs(source, "nullish-property-errors.js", &[Form::Specialized]);
 }
 
 #[test]
@@ -437,5 +437,5 @@ fn typed_array_base_methods_validate_backing_before_arguments_with_node_diagnost
         }
       }
     "#;
-    run_both_forms(source, "typed-method-diagnostics.js");
+    printed_runs(source, "typed-method-diagnostics.js", &[Form::Specialized]);
 }

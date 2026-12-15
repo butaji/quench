@@ -8,6 +8,7 @@ use super::tables::{ORDERS, QUERIES};
 use crate::host::shared_vm::marked_operation;
 use crate::modules::js::{get, put, Context, Outcome};
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::operation;
 
 /// The module's fixed members.
 pub(super) struct Intrinsics {
@@ -51,7 +52,7 @@ fn build(c: &mut Context<'_>) -> Outcome {
 /// `ResolverBase`, with the methods every Resolver shares; returns the class and prototype.
 fn resolver_base_class(c: &mut Context<'_>) -> Result<(RootId, RootId), RootedError> {
     let base = c.host_constructor_named(
-        crate::host::shared_vm::operation!("dnsResolverBase"),
+        operation!("dnsResolverBase"),
         "ResolverBase",
     )?;
     let prototype = get(c, base, "prototype")?;
@@ -80,7 +81,7 @@ fn resolver_class(
 ) -> Result<(), RootedError> {
     let promise = c.boolean(delivery.tag());
     let resolver = c.host_constructor_named_with_data(
-        crate::host::shared_vm::operation!("dnsResolverConstruct"),
+        operation!("dnsResolverConstruct"),
         "Resolver",
         promise,
     )?;
@@ -94,7 +95,7 @@ fn resolver_class(
         resolver_prototype,
         key,
         "resolve",
-        crate::host::shared_vm::operation!("dnsResolverResolve"),
+        operation!("dnsResolverResolve"),
         Some(promise),
         Attrs::HIDDEN,
     )?;
@@ -123,7 +124,7 @@ fn define_queries(
             resolver_prototype,
             key,
             binding_name,
-            crate::host::shared_vm::operation!("dnsResolverQuery"),
+            operation!("dnsResolverQuery"),
             Some(data),
             Attrs::HIDDEN,
         )?;

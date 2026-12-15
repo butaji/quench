@@ -2,29 +2,19 @@
 //! coercions every socket method shares, the binding's wrapper constructors and the
 //! method table that installs them on the native prototype.
 
-use crate::modules::host_members::define_data;
+use crate::modules::node_errors_shared_vm::illegal_invocation;
+use crate::modules::host_members::{define_data, define_table};
 use super::*;
 use crate::modules::event_target_shared_vm::{Attr, Attrs, Key};
 use crate::modules::js::accessor;
+use crate::host::shared_vm::operation;
 
 pub(crate) fn identity(c: &mut Context<'_>, receiver: RootId) -> Result<Option<u64>, RootedError> {
     let entries = node_state(c).borrow().modules.udp.identities.clone();
     crate::modules::js::weak_id(c, entries, receiver)
 }
 pub(super) fn id(c: &mut Context<'_>, r: RootId) -> Result<u64, RootedError> {
-    if let Some(id) = identity(c, r)? {
-        Ok(id)
-    } else {
-        let error = c.type_error_rooted("Illegal invocation")?;
-        Err(c.throw(error))
-    }
-}
-pub(super) fn status(c: &mut Context<'_>, result: std::io::Result<()>) -> RootId {
-    c.number(
-        result
-            .err()
-            .map_or(0, |e| -e.raw_os_error().unwrap_or(libc::EIO)) as f64,
-    )
+    identity(c, r)?.ok_or_else(|| illegal_invocation(c))
 }
 // V8 Uint32Value used by UDPWrap::DoBind/DoConnect: truncation modulo
 // the uint32 domain, including NaN/infinity/function coercion to zero.
@@ -158,14 +148,14 @@ pub(super) fn install_fd_accessor(
     c: &mut Context<'_>,
     prototype: RootId,
 ) -> Result<(), RootedError> {
-    let getter = c.host_function(crate::host::shared_vm::operation!("udpFd"))?;
+    let getter = c.host_function(operation!("udpFd"))?;
     accessor(c, prototype, Key::Name("fd"), getter, None, Attrs::of(&[Attr::Enumerable]))
 }
 
 /// The `SendWrap` class, inheriting the native async wrap prototype.
 pub(super) fn install_send_wrap(c: &mut Context<'_>, binding: RootId) -> Result<(), RootedError> {
     let send = c.host_constructor_named(
-        crate::host::shared_vm::operation!("udpSendWrap"),
+        operation!("udpSendWrap"),
         "SendWrap",
     )?;
     let send_prototype = get(c, send, "prototype")?;
@@ -178,21 +168,22 @@ pub(super) fn install_send_wrap(c: &mut Context<'_>, binding: RootId) -> Result<
 /// The `UV_UDP_*` flags exported as `binding.constants`.
 pub(super) fn install_constants(c: &mut Context<'_>, binding: RootId) -> Result<(), RootedError> {
     let constants = c.object_rooted()?;
-    for (name, value) in [
-        ("UV_UDP_IPV6ONLY", crate::modules::udp_transport::IPV6_ONLY),
-        (
-            "UV_UDP_REUSEADDR",
-            crate::modules::udp_transport::REUSE_ADDR,
-        ),
-        (
-            "UV_UDP_REUSEPORT",
-            crate::modules::udp_transport::REUSE_PORT,
-        ),
-    ] {
-        let v = c.number(f64::from(value));
-        let install_key = c.string_rooted(name);
-        define_data(c, constants, &[(Key::Rooted(install_key), v)], Attrs::ENUMERABLE)?;
-    }
+    define_table(
+        c,
+        constants,
+        &[
+            ("UV_UDP_IPV6ONLY", crate::modules::udp_transport::IPV6_ONLY),
+            (
+                "UV_UDP_REUSEADDR",
+                crate::modules::udp_transport::REUSE_ADDR,
+            ),
+            (
+                "UV_UDP_REUSEPORT",
+                crate::modules::udp_transport::REUSE_PORT,
+            ),
+        ],
+        Attrs::ENUMERABLE,
+    )?;
     define_data(c, binding, &[(Key::Name("constants"), constants)], Attrs::ENUMERABLE)?;
     Ok(())
 }

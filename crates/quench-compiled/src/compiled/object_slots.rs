@@ -89,25 +89,6 @@ impl NativeFieldLoad {
         )
     }
 
-    /// Whether a miss of a site's `loads` asks the VM's caches before it leaves: a slot held
-    /// by the immediate prototype proves only that prototype, where a deeper holder's read
-    /// may answer, and a polymorphic site's other receivers may be cached. A monomorphic
-    /// site's inherited constant proves its value exactly; its miss leaves. An ahead image's
-    /// shape (`ic::SYMBOLIC_SHAPE`) is the closed world's guess, never an observation: its miss
-    /// asks the caches, so a wrong guess costs a compare, never a leave, unless the guess reads its
-    /// slot as one class (`closed_typed`), whose miss leaves so the value keeps the class.
-    pub fn probes_misses(loads: &[Self]) -> bool {
-        if loads
-            .iter()
-            .any(|load| load.guessed() && !load.closed_typed() && !load.image_layout())
-        {
-            return true;
-        }
-        match loads {
-            [load] => load.holder.is_some() && load.inherited.is_none(),
-            loads => loads.iter().any(|load| load.holder.is_some()),
-        }
-    }
     pub fn valid(&self) -> bool {
         self.shape().is_some_and(|shape| shape.raw() & quench_runtime::value_vec::DICTIONARY_STORAGE == 0)
             && usize::from(self.slot) < self.storage_len

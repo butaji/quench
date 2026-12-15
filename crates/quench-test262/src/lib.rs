@@ -15,13 +15,11 @@ pub use metadata::TestMetadata;
 pub use runner::Test262Runner;
 mod harness_cache;
 pub mod ratchet;
-pub mod bounded_run;
 pub mod reporting;
 mod runner_support;
 pub use runner_support::{
-    PoolFailure, WORK_BATCH, cached_harness as harness_sources, case_runner, negative as classify_test_outcome,
-    outcome as execution_outcome, parallel_map, required_timeout_ms, script_source, select_files,
-    test262_root, test262_root_or, worker_jobs,
+    PoolFailure, case_runner, parallel_map, required_timeout_ms, script_source, test262_root,
+    test262_root_or, worker_jobs,
 };
 pub mod runtime_host;
 mod stages;
@@ -32,13 +30,12 @@ pub use runtime_host::{LinkedCasePrograms, Test262RuntimeHost};
 quench_runtime::export_native_js_operations!(Test262RuntimeHost, native_sdk_semantics);
 pub use runtime_host::NativeCasePrograms;
 
-/// Whether the linked host omits source compilation and dynamic execution.
-pub const NATIVE_SUPPORT_IS_EXECUTION_ONLY: bool =
-    quench_runtime::NativeImageSupport::Static.is_available();
 /// A hybrid native image requires the shared interpreter and JIT.
 pub const NATIVE_SUPPORT_HAS_JIT: bool =
     quench_runtime::NativeImageSupport::DynamicSource.is_available();
-pub use stages::{ConformanceStage, ResolvedStage, list_stages, resolve_stages};
+pub use stages::{ResolvedStage, resolve_stages};
+pub mod args;
+pub use args::{flag, take_execution_mode, take_run_mode, value_of};
 
 use quench_runtime::{DepthCap, ExecutionMode, jit_mode};
 
@@ -46,35 +43,6 @@ use quench_runtime::{DepthCap, ExecutionMode, jit_mode};
 pub const NO_JIT_FLAG: &str = "--no-jit";
 pub const AOT_FLAG: &str = "--aot";
 pub const DYNAMIC_SOURCE_FLAG: &str = "--dynamic-source";
-pub const NATIVE_COMPILE_REPORT_FILENAME: &str = "compile-report.json";
-pub const NATIVE_COMPILE_REPORT_SCHEMA: u32 = 1;
-pub const EXPECTED_COMPILER_NEGATIVE: &str = "expected-compiler-negative";
-
-/// Dynamic source support is orthogonal to ahead-of-time object publication.
-pub fn take_dynamic_source<T: PartialEq<str>>(args: &mut Vec<T>) -> bool {
-    let requested = args.iter().any(|arg| arg == DYNAMIC_SOURCE_FLAG);
-    args.retain(|arg| arg != DYNAMIC_SOURCE_FLAG);
-    requested
-}
-
-/// Select native-only (`--aot`), the interpreter (`--no-jit`), one JIT tier alone (`--b-jit`,
-/// `--u-jit`, `--q-jit`) or, by default, every tier, and remove the mode switch. The tier choice is the
-/// process's (`jit_mode::set_process`), the one mapping `quench` uses.
-pub fn take_execution_mode<T: PartialEq<str>>(args: &mut Vec<T>) -> ExecutionMode {
-    let native = args.iter().any(|arg| arg == AOT_FLAG);
-    args.retain(|arg| arg != AOT_FLAG);
-    let jit = jit_mode::flags()
-        .find(|flag| args.iter().any(|arg| arg == *flag))
-        .and_then(jit_mode::from_flag)
-        .unwrap_or_default();
-    args.retain(|arg| !jit_mode::flags().any(|flag| arg == flag));
-    jit_mode::set_process(jit);
-    if native {
-        ExecutionMode::NativeOnly
-    } else {
-        jit_mode::execution_mode(jit)
-    }
-}
 
 /// The name reports and logs give `mode`: `no-jit`, the tier alone that runs (`b-jit`, `u-jit`, `q-jit`) or `jit`, or `aot`.
 pub fn execution_mode_name(mode: ExecutionMode) -> &'static str {
@@ -203,66 +171,29 @@ pub struct StageReport {
     pub failures: Vec<(std::path::PathBuf, String)>,
 }
 
-impl StageReport {
-    /// Whether this report accounts for every discovered path exactly once.
-    pub fn covers(&self, paths: &[std::path::PathBuf]) -> bool {
-        self.total == paths.len()
-            && self.passed + self.failed == self.total
-            && self.failures.iter().all(|(path, _)| paths.contains(path))
-    }
-
-    /// Build a per-path outcome map for a completed stage report. Paths that
-    /// are absent from the failure list are treated as passing; this matches
-    /// the runner's convention that only failed tests are recorded with a
-    /// reason. Used by determinism regression guards to compare batched
-    /// outcomes against individual runs.
-    pub fn outcomes(
-        report: &StageReport,
-        paths: &[std::path::PathBuf],
-    ) -> std::collections::HashMap<std::path::PathBuf, Verdict> {
-        let mut indexed = std::collections::HashMap::new();
-        for path in paths {
-            indexed.insert(path.clone(), Verdict::Pass);
-        }
-        for (path, _) in &report.failures {
-            indexed.insert(
-                path.clone(),
-                Verdict::Fail {
-                    reason: format!("reported failure for {}", path.display()),
-                },
-            );
-        }
-        indexed
-    }
-}
-
 /// Discover JavaScript test files recursively in deterministic path order.
+/// `*_FIXTURE.js` files are harness fixtures, not runnable tests, so they are skipped.
 pub fn discover_js_files<P: AsRef<Path>>(root: P) -> Result<Vec<std::path::PathBuf>, String> {
-    let mut files = Vec::new();
-    collect_js_files(root.as_ref(), &mut files)?;
-    files.sort();
-    Ok(files)
+    quench_harness::walk::files(root.as_ref(), &["js"], Some("_FIXTURE.js"), true)
+        .map_err(|error| format!("test262 directory read failed: {error}"))
 }
 
-fn collect_js_files(directory: &Path, files: &mut Vec<std::path::PathBuf>) -> Result<(), String> {
-    for entry in std::fs::read_dir(directory)
-        .map_err(|error| format!("test262 directory read failed: {error}"))?
-    {
-        let path = entry
-            .map_err(|error| format!("test262 directory entry failed: {error}"))?
-            .path();
-        if path.is_dir() {
-            collect_js_files(&path, files)?;
-        } else if path.extension().is_some_and(|extension| extension == "js")
-            && !path
-                .file_name()
-                .is_some_and(|name| name.to_string_lossy().ends_with("_FIXTURE.js"))
-        {
-            // `*_FIXTURE.js` files are harness fixtures, not runnable tests.
-            files.push(path);
-        }
+/// Runs one test process under `timeout`: `Ok` when it exits successfully, otherwise its failure
+/// report, where a process the deadline stopped is reported as timed out.
+pub fn run_test_process(
+    command: &mut std::process::Command,
+    timeout: std::time::Duration,
+) -> Result<(), String> {
+    let outcome = quench_harness::process::run_bounded(command, timeout)
+        .map_err(|error| format!("test process failed: {error}"))?;
+    if outcome.timed_out {
+        Err(format!("test timed out after {}ms", timeout.as_millis()))
+    } else if outcome.status.success() {
+        Ok(())
+    } else {
+        let stderr = String::from_utf8_lossy(&outcome.stderr).into_owned();
+        Err(reporting::process_failure(outcome.status, stderr))
     }
-    Ok(())
 }
 
 /// Project variant outcomes to the file outcome. Identical failures retain

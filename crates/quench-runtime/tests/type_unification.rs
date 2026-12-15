@@ -14,7 +14,7 @@ use quench_runtime::staged::string_layout::{KIND_ASCII, STRING_PAD_BYTES, String
 use quench_runtime::staged::value_encoding::Kind as StagedKind;
 use quench_runtime::staged::{
     Concrete, Effects, FactToken, Float64, Held, HeldLayouts, HeldShapes, HeldViews, Implies,
-    Int32, Linked, LoadCell, ProofTag, Proved,
+    Int32, Linked, LoadCell, ProofTag,
     Shaped, Stage, StoreCell, Viewed, tag,
 };
 use quench_runtime::tier_surface::Native;
@@ -29,14 +29,6 @@ const EXPECTED_FACT_SIZE: usize = 0;
 const SAMPLE_MEMORY_PATTERN: u64 = 0xfedc_ba98_7654_32f6;
 const ZERO_OFFSET: i32 = 0;
 const EXPECTED_INTL_SLOT_COUNT: usize = 21;
-
-fn _weaken_to_shaped<W: Copy, T: Implies<tag::Shaped>>(proved: Proved<W, T>) -> Shaped<W> {
-    proved.weaken()
-}
-
-fn _assert_linked_implies_shaped<W: Copy>(linked: Linked<W>) -> Shaped<W> {
-    _weaken_to_shaped(linked)
-}
 
 const fn _assert_tag_bound<T: ProofTag, U: ProofTag>()
 where

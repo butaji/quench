@@ -62,8 +62,7 @@ impl staged::Frame<Emit<'_, '_>> for EmitNumberFrame {
     fn jump(&mut self, _stage: &mut Emit<'_, '_>) -> Edge {
         unreachable!("a Number operation jumps nowhere")
     }
-    /// The tagged Boolean of `condition`, read by the static predictor's `RelationValue` row
-    /// (`ir_predict_tests.rs`); the agreement test runs no such row.
+    /// The tagged Boolean of `condition`.
     fn boolean(&mut self, stage: &mut Emit<'_, '_>, condition: ir::Value) -> (ir::Value, Domain) {
         let yes = stage.constant(quench_runtime::Value::TRUE.to_bits());
         let no = stage.constant(quench_runtime::Value::FALSE.to_bits());

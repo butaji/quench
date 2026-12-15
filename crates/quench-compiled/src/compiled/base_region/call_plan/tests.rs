@@ -16,7 +16,7 @@ use crate::compiled::base_region::call_plan::direct_rows::direct_part;
 use crate::compiled::base_region::call_plan::parts::{helper_part, part};
 use crate::compiled::base_region::call_plan::parts::{reload_part, spill_part};
 use quench_bjit::call::{self, CallRow, ThisRow};
-use quench_bjit::call_record::{CallRecord, DirectHole, HelperHole, PLACED_ARGUMENTS};
+use quench_facts::call_record::{CallRecord, DirectHole, HelperHole, PLACED_ARGUMENTS};
 use quench_facts::call_facts::MAX_DIRECT_ARGC;
 use quench_bjit::numeric::{self, Kind, Place};
 use quench_bjit::{HOLES, Stencil, padded_holes};
@@ -29,7 +29,7 @@ use crate::compiled::base_region::call_plan::shape::Method;
 use crate::compiled::base_region::call_plan::*;
 #[allow(unused_imports)]
 use crate::compiled_ext_traits::*;
-use quench_bjit::call_record as protocol;
+use quench_facts::call_record as protocol;
 
 const SHAPE: CallShape = CallShape {
     call_pc: 9,
@@ -337,7 +337,7 @@ fn a_dead_pinned_argument_is_passed_by_its_pin_and_spilled_before_the_call() {
     );
 }
 
-/// The call protocol the stencils are compiled with (`quench_bjit::call_record`,
+/// The call protocol the stencils are compiled with (`quench_facts::call_record`,
 /// `stencils/layout.rs`) is the runtime's own.
 #[test]
 fn call_protocol_matches_the_runtime() {

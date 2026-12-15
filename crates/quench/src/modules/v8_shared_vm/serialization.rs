@@ -4,6 +4,7 @@ use crate::modules::host_members;
 use crate::modules::event_target_shared_vm::Attrs;
 use crate::modules::js::{arg, call_method, get, put, Context};
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::operation;
 
 /// `class Sub extends Base`: the constructor and prototype chains.
 fn extend(c: &mut Context<'_>, class: RootId, base: RootId) -> Result<RootId, RootedError> {
@@ -118,7 +119,7 @@ fn mark_data_clone_error(c: &mut Context<'_>, serializer: RootId) -> Result<(), 
 fn define_read_raw_bytes(c: &mut Context<'_>, deserializer: RootId) -> Result<(), RootedError> {
     let prototype = get(c, deserializer, "prototype")?;
     let read = c.host_function_named(
-        crate::host::shared_vm::operation!("v8ReadRawBytes"),
+        operation!("v8ReadRawBytes"),
         "readRawBytes",
     )?;
     put(c, prototype, "readRawBytes", read)
@@ -135,17 +136,17 @@ pub(super) fn classes(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         for (name, operation, base, method, method_operation) in [
             (
                 "DefaultSerializer",
-                crate::host::shared_vm::operation!("v8DefaultSerializer"),
+                operation!("v8DefaultSerializer"),
                 serializer,
                 "_writeHostObject",
-                crate::host::shared_vm::operation!("v8WriteHostObject"),
+                operation!("v8WriteHostObject"),
             ),
             (
                 "DefaultDeserializer",
-                crate::host::shared_vm::operation!("v8DefaultDeserializer"),
+                operation!("v8DefaultDeserializer"),
                 deserializer,
                 "_readHostObject",
-                crate::host::shared_vm::operation!("v8ReadHostObject"),
+                operation!("v8ReadHostObject"),
             ),
         ] {
             let class = c.host_constructor_named(operation, name)?;

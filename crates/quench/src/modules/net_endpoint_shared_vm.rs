@@ -1,6 +1,6 @@
 //! Net endpoint overloads select TCP ports or local paths before OS effects.
-use crate::modules::host_members::define_data;
-use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::host_members::define_value;
+use crate::modules::event_target_shared_vm::Attrs;
 use crate::modules::js::{FOURTH_ARGUMENT, THIRD_ARGUMENT, get, is_nullish, is_undefined};
 use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
 use quench_runtime::{NativeContext, RootId, RootedError};
@@ -261,8 +261,7 @@ fn plan_object(
         ("callback", selection.callback),
         ("options", selection.options),
     ] {
-        let key = context.string_rooted(name);
-        define_data(context, plan, &[(Key::Rooted(key), value)], Attrs::ENUMERABLE)?;
+        define_value(context, plan, name, value, Attrs::ENUMERABLE)?;
     }
     Ok(plan)
 }
@@ -301,8 +300,7 @@ fn invalid_options(
         .is_some_and(|value| value.as_bool().is_some())
     {
         let normalized = context.object_rooted()?;
-        let key = context.string_rooted("port");
-        define_data(context, normalized, &[(Key::Rooted(key), options)], Attrs::ENUMERABLE)?;
+        define_value(context, normalized, "port", options, Attrs::ENUMERABLE)?;
         normalized
     } else {
         options

@@ -9,6 +9,8 @@ use crate::temporal_instant_format::{DECIMAL_RADIX, MAX_FRACTIONAL_SECOND_DIGITS
 use quench_temporal::{OptionEnum, RoundingMode, TemporalUnit};
 use quench_runtime::units::NANOSECONDS_PER_SECOND;
 
+pub(crate) mod bag_fields;
+pub(crate) mod calendar_getters;
 mod format;
 pub(crate) mod native;
 mod relative;

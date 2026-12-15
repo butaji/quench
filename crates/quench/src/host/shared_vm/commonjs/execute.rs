@@ -1,6 +1,7 @@
 //! Compiling and running one CommonJS module's file: its text, its wrapper, its native extension, and the module's exports.
 
 use super::*;
+use crate::host::shared_vm::operation;
 
 /// Read a module's original bytes through the selected module input provider.
 pub(super) fn module_file_bytes(
@@ -410,7 +411,7 @@ pub(crate) fn compile_public(
     let wrapper = evaluate_wrapper(context, WRAPPER_PREFIX, source, &name, false)?;
     let exports = get(context, module, "exports")?;
     let require =
-        context.host_function_with_data(crate::host::shared_vm::operation!("require"), module)?;
+        context.host_function_with_data(operation!("require"), module)?;
     install_resolve(context, require, module)?;
     let global = context.global_root()?;
     let process = get(context, global, "process")?;

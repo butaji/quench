@@ -2,43 +2,43 @@
 //! buffer-full handler, and `performance.toJSON()`.
 use super::timing::node_timing;
 use super::*;
-use crate::modules::event_target_shared_vm::{DataValue, Member, install_members};
+use crate::host::shared_vm::{marked_operation, operation};
 
 /// `Performance.prototype`'s web members in Node's order: the entry methods around
 /// `timeOrigin`, then `toJSON`. All are enumerable.
 const WEB_MEMBERS: [Member; 12] = [
-    method("clearMarks", crate::host::shared_vm::marked_operation!("perfClearMarks"), 0),
-    method("clearMeasures", crate::host::shared_vm::marked_operation!("perfClearMeasures"), 0),
+    method("clearMarks", marked_operation!("perfClearMarks"), 0),
+    method("clearMeasures", marked_operation!("perfClearMeasures"), 0),
     method(
         "clearResourceTimings",
-        crate::host::shared_vm::marked_operation!("perfClearResourceTimings"),
+        marked_operation!("perfClearResourceTimings"),
         0,
     ),
-    method("getEntries", crate::host::shared_vm::marked_operation!("perfGetEntries"), 0),
+    method("getEntries", marked_operation!("perfGetEntries"), 0),
     method(
         "getEntriesByName",
-        crate::host::shared_vm::marked_operation!("perfGetEntriesByName"),
+        marked_operation!("perfGetEntriesByName"),
         1,
     ),
     method(
         "getEntriesByType",
-        crate::host::shared_vm::marked_operation!("perfGetEntriesByType"),
+        marked_operation!("perfGetEntriesByType"),
         1,
     ),
-    method("mark", crate::host::shared_vm::marked_operation!("perfMark"), 1),
-    method("measure", crate::host::shared_vm::marked_operation!("perfMeasure"), 1),
-    method("now", crate::host::shared_vm::marked_operation!("perfNow"), 0),
+    method("mark", marked_operation!("perfMark"), 1),
+    method("measure", marked_operation!("perfMeasure"), 1),
+    method("now", marked_operation!("perfNow"), 0),
     method(
         "setResourceTimingBufferSize",
-        crate::host::shared_vm::marked_operation!("perfSetResourceTimingBufferSize"),
+        marked_operation!("perfSetResourceTimingBufferSize"),
         1,
     ),
     getter(
         "timeOrigin",
-        crate::host::shared_vm::marked_operation!("perfTimeOrigin"),
+        marked_operation!("perfTimeOrigin"),
         MethodData::Plain,
     ),
-    method("toJSON", crate::host::shared_vm::marked_operation!("perfToJson"), 0),
+    method("toJSON", marked_operation!("perfToJson"), 0),
 ];
 
 /// Node's extensions on `Performance.prototype`, not enumerable: `eventLoopUtilization`,
@@ -46,23 +46,23 @@ const WEB_MEMBERS: [Member; 12] = [
 const EXTENSIONS: [Member; 4] = [
     method(
         "eventLoopUtilization",
-        crate::host::shared_vm::marked_operation!("perfEventLoopUtilization"),
+        marked_operation!("perfEventLoopUtilization"),
         2,
     ),
     Member::Data(Key::Name("nodeTiming"), DataValue::Computed(node_timing)),
     method(
         "markResourceTiming",
-        crate::host::shared_vm::marked_operation!("perfMarkResourceTiming"),
+        marked_operation!("perfMarkResourceTiming"),
         7,
     ),
-    method("timerify", crate::host::shared_vm::marked_operation!("perfTimerify"), 1),
+    method("timerify", marked_operation!("perfTimerify"), 1),
 ];
 
 /// `onresourcetimingbufferfull`, an enumerable accessor pair with no data.
 const BUFFER_FULL_HANDLER_MEMBERS: [Member; 1] = [Member::Accessor(Accessor {
     key: Key::Name(BUFFER_FULL_HANDLER),
-    getter: crate::host::shared_vm::marked_operation!("perfGetBufferFullHandler"),
-    setter: Some(crate::host::shared_vm::marked_operation!("perfSetBufferFullHandler")),
+    getter: marked_operation!("perfGetBufferFullHandler"),
+    setter: Some(marked_operation!("perfSetBufferFullHandler")),
     getter_data: MethodData::Plain,
     setter_data: MethodData::Plain,
     naming: AccessorName::Keyed,
@@ -72,12 +72,12 @@ const BUFFER_FULL_HANDLER_MEMBERS: [Member; 1] = [Member::Accessor(Accessor {
 /// accessor, `nodeTiming` and the inspection hook, extending `EventTarget`.
 pub(super) fn performance_class(c: &mut Context<'_>, global: RootId) -> Outcome {
     // A lazy global read by name: its initializer is linked with this read.
-    let _ = crate::host::shared_vm::operation!("eventGlobalsInitialize");
+    let _ = operation!("eventGlobalsInitialize");
     let event_target = intrinsic(c, global, "EventTarget")?;
     let class = class(
         c,
         "Performance",
-        crate::host::shared_vm::marked_operation!("perfConstructor"),
+        marked_operation!("perfConstructor"),
         0.0,
         Some(event_target),
     )?;
@@ -89,7 +89,7 @@ pub(super) fn performance_class(c: &mut Context<'_>, global: RootId) -> Outcome 
     define_inspect(
         c,
         prototype,
-        crate::host::shared_vm::marked_operation!("perfInspect"),
+        marked_operation!("perfInspect"),
     )?;
     Ok(class)
 }
@@ -102,7 +102,7 @@ pub(super) fn create_performance(c: &mut Context<'_>, class: RootId) -> Outcome 
     c.set_prototype_rooted(performance, prototype)?;
     let global = c.global_root()?;
     // A lazy global read by name: its initializer is linked with this read.
-    let _ = crate::host::shared_vm::operation!("eventGlobalsInitialize");
+    let _ = operation!("eventGlobalsInitialize");
     let event_target = intrinsic(c, global, "EventTarget")?;
     let maximum = get(c, event_target, "defaultMaxListeners")?;
     crate::modules::event_target_shared_vm::initialize_target(c, performance, maximum)?;

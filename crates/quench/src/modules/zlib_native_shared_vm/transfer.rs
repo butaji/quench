@@ -4,6 +4,7 @@ use super::*;
 use crate::modules::zlib_native_codec::Step;
 use std::ops::Range;
 use std::sync::mpsc::{self, TryRecvError};
+use crate::host::shared_vm::operation;
 
 struct Write {
     flush: i32,
@@ -300,7 +301,7 @@ fn queue_write_poll(
 
 fn queue_poll(c: &mut Context<'_>, data: RootId) -> Result<(), RootedError> {
     let callback =
-        c.host_function_with_data(crate::host::shared_vm::operation!("zlibNativePoll"), data)?;
+        c.host_function_with_data(operation!("zlibNativePoll"), data)?;
     crate::modules::native_work::queue_worker_poll(c, callback)
 }
 

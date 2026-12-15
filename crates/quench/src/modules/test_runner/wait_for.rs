@@ -1,10 +1,11 @@
 //! `t.waitFor(condition[, { interval, timeout }])`: poll `condition` until it returns or
 //! fulfills, rejecting with `ERR_TEST_FAILURE` once `timeout` elapses.
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_value};
 use super::function;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::js::{get, Context};
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::operation;
 
 const DEFAULT_INTERVAL_MS: f64 = 50.0;
 const DEFAULT_TIMEOUT_MS: f64 = 1_000.0;
@@ -79,8 +80,7 @@ pub(crate) fn wait_for(
         ("promise", promise),
         ("poller", undefined),
     ] {
-        let install_key = c.string_rooted(name);
-        define_data(c, state, &[(Key::Rooted(install_key), value)], Attrs::ENUMERABLE)?;
+        define_value(c, state, name, value, Attrs::ENUMERABLE)?;
     }
     arm_timeout(c, state, timeout)?;
     poll(c, state)?;
@@ -91,7 +91,7 @@ pub(crate) fn wait_for(
 fn arm_timeout(c: &mut Context<'_>, state: RootId, timeout: RootId) -> Result<(), RootedError> {
     let expire = function(
         c,
-        crate::host::shared_vm::operation!("nodeTestWaitTimeout"),
+        operation!("nodeTestWaitTimeout"),
         "",
         state,
     )?;
@@ -104,13 +104,13 @@ fn poll(c: &mut Context<'_>, state: RootId) -> Result<(), RootedError> {
     let undefined = c.undefined();
     let fulfilled = function(
         c,
-        crate::host::shared_vm::operation!("nodeTestWaitFulfilled"),
+        operation!("nodeTestWaitFulfilled"),
         "",
         state,
     )?;
     let rejected = function(
         c,
-        crate::host::shared_vm::operation!("nodeTestWaitRejected"),
+        operation!("nodeTestWaitRejected"),
         "",
         state,
     )?;
@@ -182,7 +182,7 @@ pub(crate) fn rejected(
         let interval = get(c, state, "interval")?;
         let again = function(
             c,
-            crate::host::shared_vm::operation!("nodeTestWaitPoll"),
+            operation!("nodeTestWaitPoll"),
             "",
             state,
         )?;

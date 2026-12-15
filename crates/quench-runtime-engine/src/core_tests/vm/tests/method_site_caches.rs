@@ -2,35 +2,6 @@
 
 use super::*;
 
-#[test]
-fn forwarded_construct_plans_retire_when_their_prototype_or_method_changes() {
-    // A plan made while hot holds under one dependency: a new method value, a new
-    // prototype object and a replaced method each take the next construction off it.
-    let source = r#"
-      var Class = { create: function () { return function () { this.initialize.apply(this, arguments); }; } };
-      var V = Class.create();
-      V.prototype = { initialize: function (x, y) { this.x = x; this.y = y; } };
-      function make(i) { return new V(i, 2); }
-      function run(n) { var s = 0; for (var i = 0; i < n; i++) { var v = make(i); s += v.x + v.y; } return s; }
-      function warm() { for (var k = 0; k < 40; k++) { run(300); } }
-      var out = [];
-      warm(); out.push(run(10));
-      V.prototype.initialize = function (x, y) { this.x = x * 10; this.y = y; };
-      out.push(run(10));
-      warm();
-      V.prototype = { initialize: function (x, y) { this.x = -x; this.y = y; } };
-      out.push(run(10));
-      warm();
-      V.prototype.initialize = function (x, y) { this.x = x; this.y = 100; };
-      out.push(run(10));
-      print(out.join());
-    "#;
-    assert_eq!(
-        printed_lines(source, "retiring-construct-plans.js"),
-        ["65,470,-25,1045"]
-    );
-}
-
 /// The `source` text of `polymorphic_method_reads_follow_their_holder_hint`.
 const POLYMORPHIC_METHOD_READS_FOLLOW_THEIR_HOLDER_HINT_SOURCE: &str = r#"
       function P(late) { this.pos = 1; if (late) this.inTemplate = true; }

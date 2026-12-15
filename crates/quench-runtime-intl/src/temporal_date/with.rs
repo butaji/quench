@@ -1,22 +1,11 @@
 use super::*;
-use crate::option_read::{first_defined_option, read_option, read_overflow};
-use quench_temporal::Overflow;
+use crate::option_read::read_overflow;
 
 /// The date a `with` call starts from, in the receiver's calendar.
 struct WithBase {
     year: i32,
     month: i32,
     day: i32,
-}
-
-/// The calendar fields a `with` bag supplies, in the order they are read.
-struct WithChanges {
-    day: Option<i32>,
-    era: Option<String>,
-    era_year: Option<i32>,
-    month: Option<i32>,
-    month_code: Option<String>,
-    year: Option<i32>,
 }
 
 /// The date fields a `with` call starts from: the calendar's fields when it has them, else the ISO ones.
@@ -52,118 +41,30 @@ impl Vm {
             quench_intl::calendar_fields_from_iso(iso_year, iso_month, iso_day, calendar);
         let base = with_base(iso_year, iso_month, iso_day, &calendar_fields);
         let changes = args.first().copied().unwrap_or(Value::UNDEFINED);
-        self.validate_with_changes(p, changes)?;
-        let changes = self.read_with_changes(p, changes, calendar)?;
-        let year = self.with_year(p, &changes, calendar, base.year)?;
-        let mut month_code = changes.month_code;
-        if changes.month.is_none() && month_code.is_none() && year != base.year {
-            month_code = calendar_fields.map(|fields| fields.month_code);
+        self.validate_with_bag(p, changes)?;
+        let changes = self.read_fields(p, changes, calendar, DATE_WITH_FIELDS)?;
+        if changes.is_empty() {
+            return Err(self.type_error(p, "Invalid fields".into()));
         }
+        let base_month_code = calendar_fields
+            .as_ref()
+            .map(|fields| fields.month_code.as_str());
+        let (year, month_code) =
+            self.resolve_with(p, calendar, (base.year, base_month_code), &changes)?;
         let options = args.get(1).copied().unwrap_or(Value::UNDEFINED);
         let primitive_options = !options.is_undefined() && !self.is_object_like(options);
         let overflow = read_overflow(self, p, options, primitive_options)?;
-        let month_code = self.with_month_code(p, month_code, calendar, year, overflow)?;
+        let month_code = month_code
+            .map(|code| self.parse_plain_date_month_code(p, &code, calendar, year, overflow))
+            .transpose()?;
         let month = self
-            .agreed_month(p, changes.month, month_code)?
+            .agreed_month(p, changes.int(BagField::Month), month_code)?
             .unwrap_or(base.month);
-        let day = changes.day.unwrap_or(base.day);
+        let day = changes.int(BagField::Day).unwrap_or(base.day);
         let date = self.plain_date_from_calendar_fields(p, year, month, day, calendar, overflow)?;
         if primitive_options {
             return Err(self.type_error(p, "Invalid options".into()));
         }
         Ok(self.allocate_plain_date(date, calendar))
-    }
-
-    /// The month code a `with` call names, parsed in the target calendar.
-    fn with_month_code(
-        &mut self,
-        p: &ResidualProgram,
-        month_code: Option<String>,
-        calendar: CalendarId,
-        year: i32,
-        overflow: Overflow,
-    ) -> Result<Option<i32>, JsError> {
-        match month_code {
-            Some(text) => {
-                let value = self.allocate_string(text.into());
-                Ok(Some(self.plain_date_month_code(
-                    p, value, calendar, year, overflow,
-                )?))
-            }
-            None => Ok(None),
-        }
-    }
-
-    /// Rejects a `with` bag that is not a plain object, or that carries a calendar or time zone.
-    fn validate_with_changes(
-        &mut self,
-        p: &ResidualProgram,
-        changes: Value,
-    ) -> Result<(), JsError> {
-        self.reject_non_plain_with_bag(p, changes)?;
-        if first_defined_option(self, p, changes, &["calendar", "timeZone"])?.is_some() {
-            return Err(self.type_error(p, "Invalid fields".into()));
-        }
-        Ok(())
-    }
-
-    /// Reads the calendar fields of a `with` bag, failing when it supplies none of them.
-    fn read_with_changes(
-        &mut self,
-        p: &ResidualProgram,
-        changes: Value,
-        calendar: CalendarId,
-    ) -> Result<WithChanges, JsError> {
-        let day = read_option(self, p, changes, "day")?;
-        let day = self.plain_date_optional_integer(p, day)?;
-        let (era, era_year) = self.read_calendar_era_fields(p, changes, calendar)?;
-        let month = read_option(self, p, changes, "month")?;
-        let month = self.plain_date_optional_integer(p, month)?;
-        let month_code = read_option(self, p, changes, "monthCode")?;
-        let month_code = if month_code.is_undefined() {
-            None
-        } else {
-            Some(self.to_string(p, month_code)?)
-        };
-        let year = read_option(self, p, changes, "year")?;
-        let year = self.plain_date_optional_integer(p, year)?;
-        let supplies_nothing = day.is_none()
-            && month.is_none()
-            && month_code.is_none()
-            && year.is_none()
-            && era.is_none()
-            && era_year.is_none();
-        if supplies_nothing {
-            return Err(self.type_error(p, "Invalid fields".into()));
-        }
-        Ok(WithChanges {
-            day,
-            era,
-            era_year,
-            month,
-            month_code,
-            year,
-        })
-    }
-
-    /// The year a `with` call ends with: the supplied year, else the base year, else the era year.
-    fn with_year(
-        &mut self,
-        p: &ResidualProgram,
-        changes: &WithChanges,
-        calendar: CalendarId,
-        base_year: i32,
-    ) -> Result<i32, JsError> {
-        match changes.year {
-            Some(year) => Ok(year),
-            None if changes.era.is_none() && changes.era_year.is_none() => Ok(base_year),
-            None => self.resolve_calendar_year(
-                p,
-                calendar,
-                None,
-                changes.era.as_deref(),
-                changes.era_year,
-            ),
-        }
     }
 }

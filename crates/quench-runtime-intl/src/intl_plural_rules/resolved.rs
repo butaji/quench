@@ -1,4 +1,5 @@
 use super::*;
+use crate::intl_namespace::OptionValue;
 
 #[quench_macros::ext(IntlPluralRulesResolvedVm)]
 impl Vm {
@@ -8,7 +9,9 @@ impl Vm {
         this: Value,
     ) -> Result<Value, JsError> {
         let (locale, rule_type) = self.plural_rules_receiver(p, this)?;
-        let notation = crate::intl_number::hidden_option(self, this, PLURAL_RULES_NOTATION_SLOT).unwrap_or(PluralNotation::Standard);
+        let notation = crate::intl_number::hidden_option(self, this, PLURAL_RULES_NOTATION_SLOT)
+            .unwrap_or(PluralNotation::Standard);
+        let minimum_integer = self.plural_rules_slot_number(this, PLURAL_RULES_MIN_INTEGER_SLOT, 1);
         let minimum_fraction =
             self.plural_rules_slot_number(this, PLURAL_RULES_MIN_FRACTION_SLOT, 0);
         let maximum_fraction = self.plural_rules_slot_number(
@@ -16,111 +19,53 @@ impl Vm {
             PLURAL_RULES_MAX_FRACTION_SLOT,
             DEFAULT_MAXIMUM_FRACTION_DIGITS,
         );
-        let result = self.allocate_object(Self::empty_object(self.proto.object));
-        self.store_resolved_identity(result, &locale, rule_type.name(), notation.name())?;
-        self.store_resolved_digits(result, this, minimum_fraction, maximum_fraction)?;
-        self.store_resolved_categories(result, &locale, rule_type.name())?;
-        self.store_resolved_rounding(result, this)?;
-        if notation == PluralNotation::Compact {
-            self.store_resolved_compact_display(result, this)?;
-        }
-        Ok(result)
-    }
-
-    fn store_resolved_identity(
-        &mut self,
-        result: Value,
-        locale: &str,
-        rule_type: &str,
-        notation: &str,
-    ) -> Result<(), JsError> {
-        for (key, value) in [
-            ("locale", locale),
-            ("type", rule_type),
-            ("notation", notation),
-        ] {
-            let value = self.allocate_string(value.into());
-            self.set_hidden_value(result, key, value)?;
-        }
-        Ok(())
-    }
-
-    fn store_resolved_digits(
-        &mut self,
-        result: Value,
-        this: Value,
-        minimum_fraction: usize,
-        maximum_fraction: usize,
-    ) -> Result<(), JsError> {
-        let minimum_integer = self.plural_rules_slot_number(this, PLURAL_RULES_MIN_INTEGER_SLOT, 1);
-        for (key, value) in [
-            ("minimumIntegerDigits", minimum_integer),
-            ("minimumFractionDigits", minimum_fraction),
-            ("maximumFractionDigits", maximum_fraction),
-        ] {
-            self.set_hidden_value(result, key, Value::number(value as f64))?;
-        }
-        for (key, slot) in [
-            (
-                "minimumSignificantDigits",
-                PLURAL_RULES_MIN_SIGNIFICANT_SLOT,
-            ),
-            (
-                "maximumSignificantDigits",
-                PLURAL_RULES_MAX_SIGNIFICANT_SLOT,
-            ),
-        ] {
-            if let Some(value) = self.hidden_value(this, slot) {
-                self.set_hidden_value(result, key, value)?;
-            }
-        }
-        Ok(())
-    }
-
-    fn store_resolved_categories(
-        &mut self,
-        result: Value,
-        locale: &str,
-        rule_type: &str,
-    ) -> Result<(), JsError> {
-        let categories = quench_intl::plural_categories(locale, rule_type)
+        let increment =
+            self.plural_rules_slot_number(this, PLURAL_RULES_ROUNDING_INCREMENT_SLOT, 1);
+        let mode = crate::intl_number::hidden_option(self, this, PLURAL_RULES_ROUNDING_MODE_SLOT)
+            .unwrap_or(RoundingMode::HalfExpand);
+        let priority =
+            crate::intl_number::hidden_option(self, this, PLURAL_RULES_ROUNDING_PRIORITY_SLOT)
+                .unwrap_or(PluralRoundingPriority::Auto);
+        let trailing =
+            crate::intl_number::hidden_option(self, this, PLURAL_RULES_TRAILING_ZERO_SLOT)
+                .unwrap_or(PluralTrailingZeroDisplay::Auto);
+        let categories = quench_intl::plural_categories(&locale, rule_type.name())
             .unwrap_or_else(|| vec!["other"])
             .into_iter()
             .map(|category| self.allocate_string(category.into()))
             .collect::<Vec<_>>();
         let categories = self.allocate_array_of(self.proto.array, &categories);
-        self.set_hidden_value(result, "pluralCategories", categories)
-    }
-
-    fn store_resolved_rounding(&mut self, result: Value, this: Value) -> Result<(), JsError> {
-        let increment =
-            self.plural_rules_slot_number(this, PLURAL_RULES_ROUNDING_INCREMENT_SLOT, 1);
-        self.set_hidden_value(
-            result,
-            "roundingIncrement",
-            Value::number(increment as f64),
-        )?;
-        let mode = crate::intl_number::hidden_option(self, this, PLURAL_RULES_ROUNDING_MODE_SLOT).unwrap_or(RoundingMode::HalfExpand);
-        let priority = crate::intl_number::hidden_option(self, this, PLURAL_RULES_ROUNDING_PRIORITY_SLOT).unwrap_or(PluralRoundingPriority::Auto);
-        let trailing = crate::intl_number::hidden_option(self, this, PLURAL_RULES_TRAILING_ZERO_SLOT).unwrap_or(PluralTrailingZeroDisplay::Auto);
-        for (key, value) in [
-            ("roundingMode", mode.name()),
-            ("roundingPriority", priority.name()),
-            ("trailingZeroDisplay", trailing.name()),
+        let mut rows = vec![
+            ("locale", OptionValue::Str(locale)),
+            ("type", OptionValue::Str(rule_type.name().into())),
+            ("notation", OptionValue::Str(notation.name().into())),
+            ("minimumIntegerDigits", OptionValue::Num(minimum_integer as f64)),
+            ("minimumFractionDigits", OptionValue::Num(minimum_fraction as f64)),
+            ("maximumFractionDigits", OptionValue::Num(maximum_fraction as f64)),
+        ];
+        for (key, slot) in [
+            ("minimumSignificantDigits", PLURAL_RULES_MIN_SIGNIFICANT_SLOT),
+            ("maximumSignificantDigits", PLURAL_RULES_MAX_SIGNIFICANT_SLOT),
         ] {
-            let value = self.allocate_string(value.into());
-            self.set_hidden_value(result, key, value)?;
+            let value = self.hidden_value(this, slot).map_or(OptionValue::Absent, OptionValue::Val);
+            rows.push((key, value));
         }
-        Ok(())
-    }
-
-    fn store_resolved_compact_display(
-        &mut self,
-        result: Value,
-        this: Value,
-    ) -> Result<(), JsError> {
-        let display = crate::intl_number::hidden_option(self, this, PLURAL_RULES_COMPACT_DISPLAY_SLOT).unwrap_or(PluralCompactDisplay::Short);
-        let display = self.allocate_string(display.name().into());
-        self.set_hidden_value(result, "compactDisplay", display)
+        rows.extend([
+            ("pluralCategories", OptionValue::Val(categories)),
+            ("roundingIncrement", OptionValue::Num(increment as f64)),
+            ("roundingMode", OptionValue::Str(mode.name().into())),
+            ("roundingPriority", OptionValue::Str(priority.name().into())),
+            ("trailingZeroDisplay", OptionValue::Str(trailing.name().into())),
+        ]);
+        if notation == PluralNotation::Compact {
+            let display = crate::intl_number::hidden_option(
+                self,
+                this,
+                PLURAL_RULES_COMPACT_DISPLAY_SLOT,
+            )
+            .unwrap_or(PluralCompactDisplay::Short);
+            rows.push(("compactDisplay", OptionValue::Str(display.name().into())));
+        }
+        self.plain_object_from_rows(&rows)
     }
 }

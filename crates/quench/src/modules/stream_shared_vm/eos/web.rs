@@ -3,6 +3,7 @@
 use crate::modules::node_errors_shared_vm::{ABORTED, AbortLayout, Cause, abort_error};
 use super::*;
 use crate::modules::js::captures;
+use crate::host::shared_vm::operation;
 
 /// `eosWeb(stream, options, callback)`: settle when the web stream's closed promise does.
 pub(super) fn eos_web(
@@ -16,7 +17,7 @@ pub(super) fn eos_web(
             c,
             record,
             signal,
-            crate::host::shared_vm::operation!("streamEosWebAbort"),
+            operation!("streamEosWebAbort"),
         )?;
     }
     let key = utils::registered_symbol(c, "nodejs.webstream.isClosedPromise")?;
@@ -24,7 +25,7 @@ pub(super) fn eos_web(
     let promise = get(c, closed, "promise")?;
     let resolver = closure(
         c,
-        crate::host::shared_vm::operation!("streamEosWebSettled"),
+        operation!("streamEosWebSettled"),
         "",
         &[record],
     )?;
@@ -40,7 +41,7 @@ pub(crate) fn web_settled(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Ou
         let values = c.array_rooted(args)?;
         let deliver = closure(
             c,
-            crate::host::shared_vm::operation!("streamEosWebDeliver"),
+            operation!("streamEosWebDeliver"),
             "",
             &[record, values],
         )?;

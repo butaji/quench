@@ -4,8 +4,13 @@ use super::net_shared_vm as net;
 use crate::host::NodeHost;
 use crate::modules::js::{Context, THIRD_ARGUMENT, get, node_state, set};
 use quench_runtime::{HostWeakRoot, RootId, RootedError};
-use quench_runtime::dense_map::FlatMap;
-use std::{cell::Cell, collections::VecDeque, rc::Rc};
+use std::{
+    cell::Cell,
+    collections::{HashMap, VecDeque},
+    rc::Rc,
+};
+use crate::host::shared_vm::operation;
+use crate::modules::handle_state::{errno_status, status};
 #[path = "stream_binding/requests.rs"]
 mod requests;
 
@@ -41,6 +46,11 @@ struct RequestBrand {
     weak: HostWeakRoot,
     kind: RequestKind,
     lease: RequestLease,
+}
+impl crate::modules::weak_entries::HasIdentity for RequestBrand {
+    fn identity(&self) -> HostWeakRoot {
+        self.weak
+    }
 }
 pub(crate) struct PendingRequest {
     pub(crate) kind: RequestKind,
@@ -86,12 +96,12 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
             set(c, b, n, v)?;
         }
         let w = c.host_constructor_named(
-            crate::host::shared_vm::operation!("nativeStreamWriteWrap"),
+            operation!("nativeStreamWriteWrap"),
             "WriteWrap",
         )?;
         attach_wrap_class(c, b, "WriteWrap", w)?;
         let shutdown = c.host_constructor_named(
-            crate::host::shared_vm::operation!("nativeStreamShutdownWrap"),
+            operation!("nativeStreamShutdownWrap"),
             "ShutdownWrap",
         )?;
         attach_wrap_class(c, b, "ShutdownWrap", shutdown)?;
@@ -139,16 +149,9 @@ fn register_request(
     kind: RequestKind,
 ) -> Result<RootId, RootedError> {
     let shared = node_state(c);
-    let entries = std::mem::take(&mut shared.borrow_mut().native.stream.identities);
-    let mut live = Vec::with_capacity(entries.len() + 1);
-    for brand in entries {
-        if c.resolve_host_weak_root(brand.weak).is_some() {
-            live.push(brand);
-        } else {
-            c.release_host_weak_root(brand.weak);
-        }
-    }
-    shared.borrow_mut().native.stream.identities = live;
+    let mut identities = std::mem::take(&mut shared.borrow_mut().native.stream.identities);
+    crate::modules::weak_entries::prune(&mut identities, c);
+    shared.borrow_mut().native.stream.identities = identities;
     let identity = c.host_weak_root(receiver)?;
     node_state(c)
         .borrow_mut()
@@ -200,16 +203,13 @@ pub(crate) fn write_buffer(
     let admission = net::try_native_write(&mut shared.borrow_mut().tcp, socket, &bytes);
     let (asynchronous, error) = match admission {
         Ok(net::NativeWriteAdmission::Synchronous) => (false, 0),
-        Err(error) => (false, write_errno(&error)),
+        Err(error) => (false, errno_status(&error, libc::EIO)),
         Ok(net::NativeWriteAdmission::Queued { written }) => {
             queue_write(c, receiver, socket, request, &bytes[written..])?
         }
     };
     publish_write_result(c, bytes.len(), asynchronous, error)?;
     Ok(c.number(f64::from(error)))
-}
-fn write_errno(error: &std::io::Error) -> i32 {
-    -error.raw_os_error().unwrap_or(libc::EIO)
 }
 fn release_roots(c: &mut Context<'_>, request: RootId, handle: RootId) {
     c.release_root(request);
@@ -251,7 +251,7 @@ fn queue_write(
             let retired = retire_unqueued_request(c, lease);
             release_roots(c, request, handle);
             retired?;
-            Ok((false, write_errno(&error)))
+            Ok((false, errno_status(&error, libc::EIO)))
         }
     }
 }
@@ -287,10 +287,7 @@ pub(crate) fn read_start(
     if r.is_ok() {
         retain_reader(c, id, receiver)?;
     }
-    Ok(c.number(
-        r.err()
-            .map_or(0, |e| -e.raw_os_error().unwrap_or(libc::EINVAL)) as f64,
-    ))
+    Ok(status(c, r, libc::EINVAL))
 }
 pub(crate) fn read_stop(
     c: &mut Context<'_>,
@@ -420,7 +417,7 @@ pub(crate) fn detach_resource(
 /// Environment cancellation releases request/read roots without guest callbacks.
 pub(crate) fn cleanup_requests(runtime: &mut quench_runtime::Runtime<NodeHost>) {
     let shared = runtime.host_mut().shared_state();
-    let (brands, requests, readers) = {
+    let (mut brands, requests, readers) = {
         let mut state = shared.borrow_mut();
         (
             std::mem::take(&mut state.native.stream.identities),
@@ -428,12 +425,11 @@ pub(crate) fn cleanup_requests(runtime: &mut quench_runtime::Runtime<NodeHost>) 
             std::mem::take(&mut state.native.stream.readers),
         )
     };
-    for brand in brands {
-        runtime.release_host_weak_root(brand.weak);
+    crate::modules::weak_entries::drain_with(&mut brands, runtime, |runtime, brand| {
         if let Some(resource) = brand.lease.0.take() {
             super::async_hooks_shared_vm::clear_context(runtime, &shared, resource.id);
         }
-    }
+    });
     for (request, pending) in requests {
         runtime.release_root(request);
         runtime.release_root(pending.handle);

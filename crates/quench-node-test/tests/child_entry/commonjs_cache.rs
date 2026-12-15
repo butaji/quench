@@ -103,81 +103,21 @@ fn cli_print_evaluates_script_statements_and_language_completion_like_node() {
         "globalThis.eval=()=>99; 5",
         "const t=require('timers/promises'); t.setTimeout(1000,null,{ref:false}).then(()=>{throw Error('unreferenced timer fired')});",
     ] {
-        let observations = compare_node_command(
+        let observations = observe_node_pair(
             |command| {
                 command.args(["-pe", source]);
             },
             Duration::from_secs(5),
         );
-        for observation in &observations {
-            assert!(!observation.timed_out);
-            assert_eq!(
-                observation.exit_code,
-                Some(0),
-                "{}",
-                String::from_utf8_lossy(&observation.stderr)
-            );
-            assert!(observation.stderr.is_empty());
-        }
+        assert_node_pair_matches(&observations, assert_clean_run);
         if !source.contains("t.setTimeout") {
             assert_eq!(observations[0].stdout, observations[1].stdout);
         }
     }
 }
-
-#[test]
-fn cli_eval_builtin_globals_preserve_lazy_descriptors_cache_and_assignment() {
-    compare_node_stream_source(
-        r#"
-'use strict';
-const out=[];
-function descriptor(name){const d=Object.getOwnPropertyDescriptor(globalThis,name);return !d?null:[d.enumerable,d.configurable,typeof d.get,typeof d.set,d.get&&[d.get.name,d.get.length,Object.hasOwn(d.get,'prototype')],d.set&&[d.set.name,d.set.length,Object.hasOwn(d.set,'prototype')]]}
-for(const name of ['vm','fs','path','util','buffer','fs/promises','_http_agent'])out.push(['initial',name,descriptor(name)]);
-const before=Object.getOwnPropertyDescriptor(globalThis,'vm');
-try{const value=vm;const after=Object.getOwnPropertyDescriptor(globalThis,'vm');out.push(['load',value===require('vm'),descriptor('vm'),before.get===after.get,before.set===after.set])}catch(e){out.push(['load-error',e.name,e.message])}
-try{vm=123;out.push(['assign',vm,Object.getOwnPropertyDescriptor(globalThis,'vm')])}catch(e){out.push(['assign-error',e.name,e.message])}
-console.log(JSON.stringify(out));
-"#,
-    );
-}
-
-#[test]
-fn cli_eval_builtin_globals_use_original_module_identity_and_mutable_require_hook() {
-    compare_node_stream_source(
-        r#"
-'use strict';
-const M=require('module'),original=M.prototype.require,out=[];
-M.prototype.require=function(name){out.push(['require-hook',name,this.id,this.filename,this.loaded]);if(name==='vm')return {fromHook:1};return original.call(this,name)};
-try{const first=vm;M.prototype.require=function(){throw new Error('second require must not run')};out.push(['cached',first===vm,first.fromHook])}catch(e){out.push(['error',e.name,e.message])}
-M.prototype.require=original;
-console.log(JSON.stringify(out));
-"#,
-    );
-}
-
-#[test]
-fn cli_eval_builtin_accessors_preserve_blocked_cache_inherited_setters_and_errors() {
-    compare_node_stream_source(
-        r#"
-'use strict';
-const M=require('module'),original=M.prototype.require,out=[];
-let calls=0;
-M.prototype.require=function(name){if(name==='fs'){calls++;return {calls}}return original.call(this,name)};
-Object.defineProperty(globalThis,'fs',{configurable:false});
-const a=fs,b=fs;out.push(['blocked-cache',a.calls,b.calls,a===b]);
-try{fs=1}catch(e){out.push(['blocked-set',e.name,e.message])}
-M.prototype.require=original;
-let seen=[];
-Object.defineProperty(Object.getPrototypeOf(globalThis),'path',{set(v){seen.push([this===globalThis,v])},configurable:true});
-path=4;out.push(['inherited-setter',seen,Object.hasOwn(globalThis,'path')]);
-delete Object.getPrototypeOf(globalThis).path;
-const marker={};M.prototype.require=function(){throw marker};
-try{void vm}catch(e){out.push(['original-error',e===marker])}
-M.prototype.require=original;
-console.log(JSON.stringify(out));
-"#,
-    );
-}
+regression!(cli_eval_builtin_globals_preserve_lazy_descriptors_cache_and_assignment);
+regression!(cli_eval_builtin_globals_use_original_module_identity_and_mutable_require_hook);
+regression!(cli_eval_builtin_accessors_preserve_blocked_cache_inherited_setters_and_errors);
 
 const SYNCHRONOUS_ESM_REQUIRE_PRESERVES_NAMESPACES_LIVE_BINDINGS_ERRORS_AND_LATER_IMPORTS_SOURCE:
     &str = r#"
@@ -243,18 +183,10 @@ fn synchronous_esm_require_preserves_namespaces_live_bindings_errors_and_later_i
         },
         Duration::from_secs(20),
     );
-    for result in &observations {
-        assert!(!result.timed_out);
-        assert_eq!(
-            result.exit_code,
-            Some(0),
-            "{}",
-            String::from_utf8_lossy(&result.stderr)
-        );
-        assert!(result.stderr.is_empty());
+    assert_node_pair_matches(&observations, |result| {
         let value: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
         assert_eq!(value["complete"], true);
-    }
+    });
     assert_eq!(observations[0].stdout, observations[1].stdout);
 }
 
@@ -316,18 +248,10 @@ fn commonjs_cache_mutation_replacement_and_esm_reload_match_node() {
         },
         Duration::from_secs(20),
     );
-    for result in &observations {
-        assert!(!result.timed_out);
-        assert_eq!(
-            result.exit_code,
-            Some(0),
-            "{}",
-            String::from_utf8_lossy(&result.stderr)
-        );
-        assert!(result.stderr.is_empty());
+    assert_node_pair_matches(&observations, |result| {
         let value: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
         assert_eq!(value["complete"], true);
-    }
+    });
     assert_eq!(observations[0].stdout, observations[1].stdout);
 }
 
@@ -406,70 +330,17 @@ fn ambiguous_commonjs_sources_detect_esm_syntax_await_and_wrapper_bindings() {
         },
         Duration::from_secs(20),
     );
-    for result in &observations {
-        assert!(!result.timed_out);
-        assert_eq!(
-            result.exit_code,
-            Some(0),
-            "{}",
-            String::from_utf8_lossy(&result.stderr)
-        );
-        assert!(
-            result.stderr.is_empty(),
-            "{}",
-            String::from_utf8_lossy(&result.stderr)
-        );
+    assert_node_pair_matches(&observations, |result| {
         let value: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
         assert_eq!(value["complete"], true);
-    }
+    });
     assert_eq!(
         String::from_utf8_lossy(&observations[0].stdout),
         String::from_utf8_lossy(&observations[1].stdout)
     );
 }
 
-#[test]
-fn cli_version_aliases_use_the_configured_sdk_and_short_circuit_before_guest_execution() {
-    compare_node_source_with_args(
-        include_str!("../../node-tests/test-cli-version-order.js"),
-        &[],
-    );
-}
+node_test! { cli_version_aliases_use_the_configured_sdk_and_short_circuit_before_guest_execution, "test-cli-version-order.js" }
 
-#[test]
-fn module_cache_protocol_types_come_from_configured_sdk_and_preserve_native_descriptors() {
-    compare_node_source_with_args(
-        include_str!("../../node-tests/test-module-cache-protocol.js"),
-        &["--expose-internals", "--no-warnings"],
-    );
-}
-
-#[test]
-fn require_resolve_options_paths_resolve_paths_and_global_paths_match_node() {
-    compare_node_stream_source(
-        r#"
-const fs=require('fs'),path=require('path'),os=require('os');
-const root=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'resolve-paths-')));
-fs.mkdirSync(path.join(root,'node_modules','pkg'),{recursive:true});
-fs.writeFileSync(path.join(root,'node_modules','pkg','index.js'),'');
-fs.writeFileSync(path.join(root,'local.js'),'');
-const out=[],rel=p=>typeof p==='string'?p.replace(root,'<root>'):p;
-const t=f=>{try{out.push(f())}catch(e){out.push([e.name,e.code,e.message.split('\n')[0].replace(root,'<root>')])}};
-t(()=>rel(require.resolve('pkg',{paths:[root]})));
-t(()=>rel(require.resolve('./local.js',{paths:[root]})));
-t(()=>rel(require.resolve('pkg',{paths:[path.join(root,'missing'),root]})));
-t(()=>rel(require.resolve('pkg/index.js',{paths:[path.join(root,'node_modules','pkg')]})));
-t(()=>require.resolve('pkg',{paths:'x'}));
-t(()=>require.resolve('pkg',{paths:[1]}));
-t(()=>require.resolve('missing-pkg',{paths:[root]}));
-t(()=>require.resolve('fs',{paths:[]}));
-t(()=>require.resolve.paths('fs'));
-t(()=>require.resolve.paths('node:fs'));
-t(()=>[require.resolve.paths.name,require.resolve.paths.length,typeof require('module').createRequire(root+'/').resolve.paths]);
-t(()=>require.resolve.paths('..x').length);
-t(()=>require('module').globalPaths.slice(-1)[0].endsWith(path.join('lib','node')));
-fs.rmSync(root,{recursive:true,force:true});
-console.log(JSON.stringify(out));
-"#,
-    );
-}
+node_test! { module_cache_protocol_types_come_from_configured_sdk_and_preserve_native_descriptors, "test-module-cache-protocol.js", &["--expose-internals", "--no-warnings"] }
+regression!(require_resolve_options_paths_resolve_paths_and_global_paths_match_node);

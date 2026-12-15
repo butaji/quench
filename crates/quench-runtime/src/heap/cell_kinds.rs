@@ -1,9 +1,9 @@
-//! The cell kinds: one row per kind, generating CellKind, its count and its names.
+//! The cell kinds: one row per kind, generating CellKind and its count.
 
-/// Every cell kind, once, in discriminant order: `Variant = "name"` rows, each with its attributes.
-/// `CellKind`, its `COUNT` and its `NAMES` are generated from these rows.
+/// Every cell kind, once, in discriminant order. `CellKind` and its `COUNT` are generated from
+/// these rows.
 macro_rules! cell_kinds {
-    ($($(#[$meta:meta])* $kind:ident = $name:literal,)*) => {
+    ($($(#[$meta:meta])* $kind:ident,)*) => {
         #[repr(usize)]
         #[derive(Clone, Copy)]
         pub enum CellKind {
@@ -16,43 +16,43 @@ macro_rules! cell_kinds {
 }
 
 cell_kinds! {
-    Object = "object",
-    Array = "array",
-    Map = "map",
-    Set = "set",
-    Iterator = "iterator",
-    WeakMap = "weak_map",
-    WeakSet = "weak_set",
-    WeakRef = "weak_ref",
-    Function = "function",
-    Environment = "environment",
+    Object,
+    Array,
+    Map,
+    Set,
+    Iterator,
+    WeakMap,
+    WeakSet,
+    WeakRef,
+    Function,
+    Environment,
     /// String records; only the allocation profile counts them by kind.
-    String = "string",
-    BigInt = "bigint",
-    ExactInt64 = "exact_int64",
-    Symbol = "symbol",
-    Date = "date",
-    Error = "error",
-    RegExp = "regexp",
-    ArrayFromAsync = "array_from_async",
-    AwaitState = "await_state",
-    Coroutine = "coroutine",
-    TemporalDuration = "temporal_duration",
-    TemporalPlainDate = "temporal_plain_date",
-    TemporalPlainDateTime = "temporal_plain_date_time",
-    TemporalPlainMonthDay = "temporal_plain_month_day",
-    TemporalPlainYearMonth = "temporal_plain_year_month",
-    TemporalZonedDateTime = "temporal_zoned_date_time",
-    TemporalInstant = "temporal_instant",
-    WasmGlobal = "wasm_global",
-    WasmMemory = "wasm_memory",
-    WasmTable = "wasm_table",
-    WasmElements = "wasm_elements",
-    WasmBits64 = "wasm_bits64",
-    WasmHostFunction = "wasm_host_function",
-    WasmV128 = "wasm_v128",
-    WasmGc = "wasm_gc",
-    WasmExtern = "wasm_extern",
-    WasmTag = "wasm_tag",
-    WasmException = "wasm_exception",
+    String,
+    BigInt,
+    ExactInt64,
+    Symbol,
+    Date,
+    Error,
+    RegExp,
+    ArrayFromAsync,
+    AwaitState,
+    Coroutine,
+    TemporalDuration,
+    TemporalPlainDate,
+    TemporalPlainDateTime,
+    TemporalPlainMonthDay,
+    TemporalPlainYearMonth,
+    TemporalZonedDateTime,
+    TemporalInstant,
+    WasmGlobal,
+    WasmMemory,
+    WasmTable,
+    WasmElements,
+    WasmBits64,
+    WasmHostFunction,
+    WasmV128,
+    WasmGc,
+    WasmExtern,
+    WasmTag,
+    WasmException,
 }

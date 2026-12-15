@@ -25,9 +25,6 @@ pub(super) enum ReleasedSegment {
     /// whole mapping table, a line per compile-cache entry: 4.9% of the undici npm scenario's
     /// instructions (x86_64, 2026-10-22).
     LibraryData,
-    /// The executable's read-only data segment, which a run that maps its runtime holds until
-    /// its first native compile (`end_adopted_hold`).
-    ExecutableData,
     /// Every non-writable segment of the executable and every library, and each one's RELRO
     /// range, read-only once the loader has relocated it: the read-only file mappings
     /// `map_touched_pages_only` registers. Read from the mapping table, they had cost every
@@ -123,9 +120,9 @@ fn segment_is_released(
     let relro = header.p_type == libc::PT_GNU_RELRO;
     match kind {
         ReleasedSegment::Registered => read_only || relro,
-        ReleasedSegment::Clean
-        | ReleasedSegment::LibraryData
-        | ReleasedSegment::ExecutableData => read_only && role_admits(kind, executable, library, code),
+        ReleasedSegment::Clean | ReleasedSegment::LibraryData => {
+            read_only && role_admits(kind, executable, library, code)
+        }
     }
 }
 
@@ -136,7 +133,6 @@ fn role_admits(kind: ReleasedSegment, executable: bool, library: bool, code: boo
     match kind {
         ReleasedSegment::Clean => executable || code,
         ReleasedSegment::LibraryData => library && !code,
-        ReleasedSegment::ExecutableData => executable && !code,
         ReleasedSegment::Registered => false,
     }
 }

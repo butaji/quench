@@ -57,7 +57,7 @@ pub(super) const fn collection_arm(native: Native) -> u8 {
         MUTATION_ARM
     } else if matches!(native, Native::ArrayBufferIsView) {
         ARRAY_BUFFER_IS_VIEW_ARM
-    } else if quench_runtime::vm::data_view::data_view_element(native) {
+    } else if quench_runtime::vm::data_view::data_view_element_of(native).is_some() {
         DATA_VIEW_ARM
     } else if quench_runtime::vm::date::date_reads(native) {
         DATE_ARM

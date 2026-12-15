@@ -25,7 +25,7 @@ impl Vm {
         reference_year: i32,
     ) -> Result<Value, JsError> {
         let changes = args.first().copied().unwrap_or(Value::UNDEFINED);
-        self.validate_temporal_with_fields(p, changes)?;
+        self.validate_with_bag(p, changes)?;
         let original_calendar_fields = self.original_month_day_fields(
             p,
             (original_month, original_day),
@@ -76,7 +76,6 @@ impl Vm {
         .map(Some)
     }
 
-    /// Reads the fields a PlainMonthDay `with` argument changes, in the order the spec reads them.
     /// Reads the fields a PlainMonthDay `with` argument changes, in the order the spec reads them.
     fn read_month_day_changes(
         &mut self,

@@ -290,14 +290,13 @@ fn print_table(config: &Config, name: &str, report: &FixtureReport) {
 fn parse(args: &[String]) -> (Config, Options) {
     let (config, rest) = Config::extract(args);
     let options = parse_options_from(rest);
-    if options.fixed_work
-        || options.preflight_only
+    if options.preflight_only
         || options.checkpoint.is_some()
         || options.resume.is_some()
         || options.jit_mode != JitMode::Jit
     {
         usage(
-            "--tier-invariant selects its own modes; it cannot combine with --fixed-work, --preflight-only, --no-jit or checkpoints",
+            "--tier-invariant selects its own modes; it cannot combine with --preflight-only, --no-jit or checkpoints",
         );
     }
     reject_exec_trace();

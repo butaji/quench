@@ -7,7 +7,7 @@ use super::*;
 use quench_emit::Builder;
 
 pub use quench_runtime::staged::closed_numbers::{
-    branch, branch_below, branch_on_answer, branch_with, chosen, jump, nonzero_or, ret,
+    branch, chosen, dispatch, jump, ret,
 };
 pub use quench_runtime::staged::emitted_words::unreachable;
 

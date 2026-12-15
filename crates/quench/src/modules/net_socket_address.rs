@@ -1,4 +1,5 @@
 //! Public endpoint views follow original handle methods and Node's lazy caches.
+use crate::host::shared_vm::operation;
 use crate::modules::event_target_shared_vm::{Attr, Attrs, Key, Member, install_members};
 use crate::modules::js::{get, set};
 use quench_runtime::{NativeContext, RootId, RootedError};
@@ -93,14 +94,8 @@ pub(crate) fn install(
 ) -> Result<(), RootedError> {
     let prototype = get(context, constructor, "prototype")?;
     for (name, operation) in [
-        (
-            "_getpeername",
-            crate::host::shared_vm::operation!("netSocketPeerName"),
-        ),
-        (
-            "_getsockname",
-            crate::host::shared_vm::operation!("netSocketLocalName"),
-        ),
+        ("_getpeername", operation!("netSocketPeerName")),
+        ("_getsockname", operation!("netSocketLocalName")),
     ] {
         let native = context.host_function(operation)?;
         let method = super::net_internal_shared_vm::method(context, native, name)?;
@@ -133,10 +128,7 @@ fn define_endpoint_getter(
     set(context, data, "method", value)?;
     let value = context.string_rooted(field);
     set(context, data, "field", value)?;
-    let operation = context.host_function_with_data(
-        crate::host::shared_vm::operation!("netSocketEndpointView"),
-        data,
-    )?;
+    let operation = context.host_function_with_data(operation!("netSocketEndpointView"), data)?;
     let getter = super::net_internal_shared_vm::method(context, operation, name)?;
     let key = context.string_rooted(name);
     install_members(

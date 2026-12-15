@@ -14,7 +14,6 @@ use crate::places::{DEST, LEFT, Places, View, site_object};
 use crate::staged::ic::IcOp;
 use crate::staged::object::direct_object_record;
 use crate::staged::property::{self, Owner, PlanSource, PrototypeProof, ReadPlan, StorePlan};
-use crate::staged::region::Region;
 use crate::staged::slot_store::{own_flat_store, store_admitted};
 use crate::staged::{ArenaStage, Concrete, PropertyFrame, Stage, entry};
 use quench_edge::id::ShapeId;

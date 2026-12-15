@@ -2,7 +2,8 @@
 //! `CloseEvent` and `ErrorEvent`. Each is an `Event` with read-only fields from its init
 //! dictionary; one table describes every interface's fields and their Web IDL types.
 
-use crate::modules::host_members::define_data;
+use crate::modules::node_errors_shared_vm::illegal_invocation_coded;
+use crate::modules::host_members::{define_data, define_value};
 use crate::modules::event_target_shared_vm::{Attr, Attrs, Key, Member as TableMember, install_members};
 use crate::modules::host_members::{captured, current, function, members};
 use crate::modules::js::{Context, Outcome, arg, get, is_nullish, is_undefined, memo, put};
@@ -154,8 +155,7 @@ fn define_init_message_event(c: &mut Context<'_>, prototype: RootId) -> Result<(
         "initMessageEvent",
         INIT_MESSAGE_LENGTH,
     )?;
-    let key = c.string_rooted("initMessageEvent");
-    define_data(c, prototype, &[(Key::Rooted(key), method)], Attrs::ENUMERABLE)?;
+    define_value(c, prototype, "initMessageEvent", method, Attrs::ENUMERABLE)?;
     Ok(())
 }
 
@@ -197,8 +197,7 @@ pub(crate) fn class(c: &mut Context<'_>, event: Event) -> Outcome {
 /// Defines the `MessageEvent` global.
 pub(crate) fn define_globals(c: &mut Context<'_>, global: RootId) -> Result<(), RootedError> {
     let class = class(c, Event::Message)?;
-    let key = c.string_rooted(Event::Message.interface().name);
-    define_data(c, global, &[(Key::Rooted(key), class)], Attrs::HIDDEN)?;
+    define_value(c, global, Event::Message.interface().name, class, Attrs::HIDDEN)?;
     Ok(())
 }
 
@@ -364,13 +363,7 @@ fn slots(c: &mut Context<'_>, this: RootId, event: Event) -> Outcome {
             return Ok(state);
         }
     }
-    let error = c.type_error_rooted("Illegal invocation")?;
-    crate::modules::node_errors_shared_vm::decorate_type_error(
-        c,
-        error,
-        crate::modules::codes::INVALID_THIS,
-    )?;
-    Err(c.throw(error))
+        Err(illegal_invocation_coded(c))
 }
 
 fn construct(c: &mut Context<'_>, event: Event, args: &[RootId]) -> Outcome {

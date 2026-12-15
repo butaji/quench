@@ -137,7 +137,7 @@ impl Vm {
         }
     }
 
-    pub(super) fn temporal_timezone_id(
+    pub(crate) fn temporal_timezone_id(
         &mut self,
         p: &ResidualProgram,
         value: Value,

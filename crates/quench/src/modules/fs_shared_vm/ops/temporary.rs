@@ -3,6 +3,7 @@
 use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::*;
+use crate::host::shared_vm::operation;
 
 pub(super) fn mkdtemp(c: &mut Context<'_>, args: &[RootId]) -> Call {
     Ok(match make_temporary(c, args)? {
@@ -107,7 +108,7 @@ fn install_disposers(
 ) -> Result<(), RootedError> {
     let remove = closure(
         c,
-        crate::host::shared_vm::operation!("fsTemporaryRemove"),
+        operation!("fsTemporaryRemove"),
         "remove",
         &[absolute, settles],
     )?;
@@ -120,7 +121,7 @@ fn install_disposers(
     let key = super::super::classes::well_known_symbol(c, symbol, &format!("nodejs.{symbol}"))?;
     let dispose = closure(
         c,
-        crate::host::shared_vm::operation!("fsTemporaryRemove"),
+        operation!("fsTemporaryRemove"),
         name,
         &[absolute, settles],
     )?;

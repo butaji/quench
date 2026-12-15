@@ -1,7 +1,7 @@
 //! The `WebSocket` class over `EventTarget`: its constructor, prototype methods, accessors and
 //! ready-state constants, built once per realm and the `WebSocket` global's initializer.
 
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_value};
 use super::*;
 use crate::modules::event_target_shared_vm::{Attr, Attrs, Key};
 use crate::modules::host_members::function;
@@ -56,8 +56,7 @@ fn build_class(c: &mut Context<'_>) -> Outcome {
 fn install_methods(c: &mut Context<'_>, prototype: RootId) -> Result<(), RootedError> {
     for (name, member, length) in [("close", Member::Close, 0), ("send", Member::Send, 1)] {
         let method = web::method_function(c, member, name, length)?;
-        let key = c.string_rooted(name);
-        define_data(c, prototype, &[(Key::Rooted(key), method)], Attrs::ENUMERABLE)?;
+        define_value(c, prototype, name, method, Attrs::ENUMERABLE)?;
     }
     Ok(())
 }
@@ -88,13 +87,7 @@ fn install_ready_states(
     for holder in [prototype, constructor] {
         for (name, value) in READY_STATES {
             let value = c.number(value);
-            let install_key = c.string_rooted(name);
-            define_data(
-                c,
-                holder,
-                &[(Key::Rooted(install_key), value)],
-                Attrs::of(&[Attr::Enumerable]),
-            )?;
+            define_value(c, holder, name, value, Attrs::of(&[Attr::Enumerable]))?;
         }
     }
     Ok(())
@@ -104,7 +97,6 @@ fn install_ready_states(
 pub(crate) fn initialize_global(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Outcome {
     let class = class(c)?;
     let global = c.global_root()?;
-    let key = c.string_rooted(INTERFACE);
-    define_data(c, global, &[(Key::Rooted(key), class)], Attrs::HIDDEN)?;
+    define_value(c, global, INTERFACE, class, Attrs::HIDDEN)?;
     Ok(c.undefined())
 }

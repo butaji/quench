@@ -106,13 +106,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         match new_target {
             Some(new_target) => self.regexp_prototype_from_new_target(p, new_target),
-            None => Ok(self
-                .realm
-                .intrinsics
-                .regexp_intrinsics
-                .get(&self.realm.globals)
-                .expect("RegExp intrinsics are installed for the active realm")
-                .prototype),
+            None => Ok(self.expect_regexp_record().prototype),
         }
     }
 
@@ -162,13 +156,7 @@ impl Vm {
         pattern: Value,
         flags: Value,
     ) -> Result<Value, JsError> {
-        let prototype = self
-            .realm
-            .intrinsics
-            .regexp_intrinsics
-            .get(&self.realm.globals)
-            .expect("RegExp intrinsics are installed for the active realm")
-            .prototype;
+        let prototype = self.expect_regexp_record().prototype;
         let (source, flags) = self.regexp_initialization_strings(p, pattern, flags)?;
         self.regexp_from_source(
             prototype,

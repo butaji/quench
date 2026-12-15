@@ -3,6 +3,7 @@
 //! iterator when the body throws.
 
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::operation;
 
 use super::pump::{fail, succeed, wait};
 use crate::modules::js::{arg, call_method, captures, closure, get, is_nullish, Context, Outcome};
@@ -21,13 +22,13 @@ pub(super) fn next(c: &mut Context<'_>, pump: RootId) -> Result<(), RootedError>
     }
     let fulfilled = closure(
         c,
-        crate::host::shared_vm::operation!("streamPumpResult"),
+        operation!("streamPumpResult"),
         "",
         &[pump],
     )?;
     let rejected = closure(
         c,
-        crate::host::shared_vm::operation!("streamPumpFailed"),
+        operation!("streamPumpFailed"),
         "",
         &[pump],
     )?;
@@ -47,13 +48,13 @@ fn sync_step(c: &mut Context<'_>, pump: RootId, result: RootId) -> Result<(), Ro
             let done = c.boolean(done);
             let fulfilled = closure(
                 c,
-                crate::host::shared_vm::operation!("streamPumpSyncValue"),
+                operation!("streamPumpSyncValue"),
                 "",
                 &[pump, done],
             )?;
             let rejected = closure(
                 c,
-                crate::host::shared_vm::operation!("streamPumpFailed"),
+                operation!("streamPumpFailed"),
                 "",
                 &[pump],
             )?;
@@ -93,13 +94,13 @@ pub(crate) fn pump_sync_value(c: &mut Context<'_>, _: RootId, args: &[RootId]) -
     let result = iterator_result(c, value, done)?;
     let fulfilled = closure(
         c,
-        crate::host::shared_vm::operation!("streamPumpResult"),
+        operation!("streamPumpResult"),
         "",
         &[pump],
     )?;
     let rejected = closure(
         c,
-        crate::host::shared_vm::operation!("streamPumpFailed"),
+        operation!("streamPumpFailed"),
         "",
         &[pump],
     )?;
@@ -115,7 +116,7 @@ fn body(c: &mut Context<'_>, pump: RootId, chunk: RootId) -> Result<(), RootedEr
         Ok(_) => wait(
             c,
             pump,
-            crate::host::shared_vm::operation!("streamPumpNext"),
+            operation!("streamPumpNext"),
         ),
         Err(thrown) => body_failed_now(c, pump, thrown),
     }
@@ -141,7 +142,7 @@ fn body_failed_now(c: &mut Context<'_>, pump: RootId, error: RootId) -> Result<(
             if let Ok(result) = attempt(c.call_rooted(method, iterator, &[]))? {
                 let after = closure(
                     c,
-                    crate::host::shared_vm::operation!("streamPumpClosed"),
+                    operation!("streamPumpClosed"),
                     "",
                     &[pump, error],
                 )?;
@@ -166,6 +167,6 @@ fn after_loop(c: &mut Context<'_>, pump: RootId) -> Result<(), RootedError> {
     wait(
         c,
         pump,
-        crate::host::shared_vm::operation!("streamPumpEnded"),
+        operation!("streamPumpEnded"),
     )
 }

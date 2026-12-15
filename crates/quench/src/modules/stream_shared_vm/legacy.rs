@@ -1,11 +1,12 @@
 //! `internal/streams/legacy`: the `Stream` base class and its old-style `pipe`.
 
-use super::{emit, intrinsic, listener_count, on, put_bool, remove_listener, Class};
+use super::{emit, inherit, intrinsic, listener_count, on, put_bool, remove_listener, Class};
 use crate::modules::event_target_shared_vm::{install_members, plain_method, Attrs, FunctionName};
 use crate::modules::js::{
     arg, call_method, captures, closure, get, put, Context, Outcome, THIRD_ARGUMENT,
 };
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::{marked_operation, operation};
 
 /// `Stream(opts)`: `EventEmitter.call(this, opts)`.
 pub(crate) fn constructor(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
@@ -17,20 +18,17 @@ pub(crate) fn constructor(c: &mut Context<'_>, this: RootId, args: &[RootId]) ->
 
 pub(crate) fn build(c: &mut Context<'_>, emitter: RootId) -> Outcome {
     let constructor =
-        c.host_constructor_named(crate::host::shared_vm::operation!("streamLegacy"), "Stream")?;
-    let prototype = get(c, constructor, "prototype")?;
-    let emitter_prototype = get(c, emitter, "prototype")?;
-    c.set_prototype_rooted(prototype, emitter_prototype)?;
-    c.set_prototype_rooted(constructor, emitter)?;
+        c.host_constructor_named(operation!("streamLegacy"), "Stream")?;
+    let prototype = inherit(c, constructor, emitter)?;
     let members = [
         plain_method(
             "pipe",
-            crate::host::shared_vm::marked_operation!("streamLegacyPipe"),
+            marked_operation!("streamLegacyPipe"),
             FunctionName::Empty,
         ),
         plain_method(
             "eventNames",
-            crate::host::shared_vm::marked_operation!("streamLegacyEventNames"),
+            marked_operation!("streamLegacyEventNames"),
             FunctionName::Exact("eventNames"),
         ),
     ];
@@ -40,30 +38,12 @@ pub(crate) fn build(c: &mut Context<'_>, emitter: RootId) -> Outcome {
 
 /// The listeners one legacy `pipe` installs, by name and operation.
 const LISTENERS: &[(&str, crate::host::shared_vm::MarkedOperation)] = &[
-    (
-        "ondata",
-        crate::host::shared_vm::marked_operation!("streamLegacyOnData"),
-    ),
-    (
-        "ondrain",
-        crate::host::shared_vm::marked_operation!("streamLegacyOnDrain"),
-    ),
-    (
-        "onend",
-        crate::host::shared_vm::marked_operation!("streamLegacyOnEnd"),
-    ),
-    (
-        "onclose",
-        crate::host::shared_vm::marked_operation!("streamLegacyOnClose"),
-    ),
-    (
-        "onerror",
-        crate::host::shared_vm::marked_operation!("streamLegacyOnError"),
-    ),
-    (
-        "cleanup",
-        crate::host::shared_vm::marked_operation!("streamLegacyCleanup"),
-    ),
+    ("ondata", marked_operation!("streamLegacyOnData")),
+    ("ondrain", marked_operation!("streamLegacyOnDrain")),
+    ("onend", marked_operation!("streamLegacyOnEnd")),
+    ("onclose", marked_operation!("streamLegacyOnClose")),
+    ("onerror", marked_operation!("streamLegacyOnError")),
+    ("cleanup", marked_operation!("streamLegacyCleanup")),
 ];
 
 /// `Stream.prototype.pipe(dest, options)`.

@@ -3,6 +3,7 @@
 use crate::modules::host_members::define_data;
 use super::*;
 use crate::modules::event_target_shared_vm::{install_members, Attrs, Key, Member};
+use crate::host::shared_vm::operation;
 
 /// `util.promisify(original)`.
 pub(crate) fn promisify(
@@ -23,7 +24,7 @@ pub(crate) fn promisify(
     let names = c.get_property_rooted(original, names_key)?;
     let data = c.array_rooted(&[original, names])?;
     let promisified = c.host_function_named_with_data(
-        crate::host::shared_vm::operation!("utilPromisified"),
+        operation!("utilPromisified"),
         "fn",
         data,
     )?;
@@ -52,7 +53,7 @@ pub(crate) fn promisified(
     let promise = c.pending_promise_rooted()?;
     let settle_data = c.array_rooted(&[promise, names])?;
     let settle = c.host_function_with_data(
-        crate::host::shared_vm::operation!("utilPromisifySettle"),
+        operation!("utilPromisifySettle"),
         settle_data,
     )?;
     let mut arguments = args.to_vec();
@@ -103,7 +104,7 @@ pub(crate) fn close_promise(c: &mut Context<'_>, target: RootId) -> Result<RootI
     let undefined = c.undefined();
     let data = c.array_rooted(&[promise, undefined])?;
     let settle = c.host_function_with_data(
-        crate::host::shared_vm::operation!("utilPromisifySettle"),
+        operation!("utilPromisifySettle"),
         data,
     )?;
     let close = get(c, target, "close")?;

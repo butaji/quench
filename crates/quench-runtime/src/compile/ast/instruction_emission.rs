@@ -1,7 +1,7 @@
 //! Function compiler core: instruction emission.
 
 use super::*;
-use crate::bytecode::{Emit, Pc};
+use crate::bytecode::{Emit, Pc, pack_row, patch_at};
 
 /// The JS frontend states its instructions through the shared `Emit` constructors, so the
 /// `Operations` combinators (`get_field`, `jump_if`) apply to it as they do to the Lua frontend.
@@ -83,37 +83,16 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
         imm: u32,
     ) -> usize {
         let c = self.owner.emitted_cache_site(op, b.raw(), c.raw(), imm);
-        let instruction = Instr::try_new(op, a.raw(), b.raw(), c, imm)
-            .unwrap_or_else(|| self.wide_instruction(op, a, b, c, imm));
+        let row = WideInstruction::new(op, a.raw(), b.raw(), c, imm);
+        let instruction = pack_row(&mut self.wide, row).unwrap_or_else(|()| {
+            self.reject_packed_domain("wide instruction index exceeds its encoded domain");
+            Instr::new(Op::Nop, 0, 0, 0, 0)
+        });
         self.code.push(instruction);
         let at = self.code.len() - 1;
         self.record_source_position(op, at);
         self.record_emitted_sites(op, at, imm);
         at
-    }
-
-    /// The instruction for a field too wide to pack: a wide entry, or a `Nop` once the wide
-    /// index is exhausted too.
-    #[cold]
-    pub(super) fn wide_instruction(
-        &mut self,
-        op: Op,
-        a: Register,
-        b: Register,
-        c: u16,
-        imm: u32,
-    ) -> Instr {
-        self.store_wide_instruction(WideInstruction::new(op, a.raw(), b.raw(), c, imm))
-            .unwrap_or_else(|| {
-                self.reject_packed_domain("wide instruction index exceeds its encoded domain");
-                Instr::new(
-                    Op::Nop,
-                    0,
-                    0,
-                    0,
-                    0,
-                )
-            })
     }
 
     /// Records the current source offset at `at`, unless the last entry already holds it.
@@ -167,36 +146,9 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
     }
 
     pub(in crate::compile) fn patch_instruction(&mut self, at: usize, target: u32) {
-        let instruction = self.code[at];
-        if instruction.is_wide() {
-            if let Some(wide) = self.wide.get_mut(instruction.wide_index()) {
-                wide.set_jump_target(target);
-            } else {
-                self.reject_packed_domain("wide instruction target is missing");
-            }
-            return;
-        }
-        let mut patched = instruction;
-        if patched.try_set_jump_target(target) {
-            self.code[at] = patched;
-        } else if let Some(wide) = self.store_wide_instruction({
-            let mut wide = patched.as_wide();
-            wide.set_jump_target(target);
-            wide
-        }) {
-            self.code[at] = wide;
-        } else {
+        if patch_at(&mut self.code, &mut self.wide, at, target).is_err() {
             self.reject_packed_domain("jump target exceeds its encoded domain");
         }
-    }
-
-    pub(super) fn store_wide_instruction(&mut self, instruction: WideInstruction) -> Option<Instr> {
-        let index = self.wide.len();
-        self.wide.push(instruction);
-        Instr::wide(index).or_else(|| {
-            self.wide.pop();
-            None
-        })
     }
 
     pub(super) fn reject_packed_domain(&mut self, reason: &str) {

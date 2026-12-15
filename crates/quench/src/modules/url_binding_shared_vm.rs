@@ -1,12 +1,13 @@
 //! `internalBinding('url')` (src/node_url.cc): WHATWG URL parsing and setters for Node's
 //! lib/internal/url.js. The `url` crate stands in for ada; both implement the WHATWG URL
 //! Standard, and ada's component offsets are derived from the crate's.
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_value};
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::js::{Context, THIRD_ARGUMENT, arg};
 use crate::modules::node_errors_shared_vm::{ErrorClass, plain_coded};
 use quench_runtime::{RootId, RootedError};
 use url::Url;
+use crate::host::shared_vm::marked_operation;
 
 /// `kURLComponentsLength`: the slots of `urlComponents`.
 mod file_url;
@@ -133,38 +134,14 @@ fn components(url: &Url) -> [u32; COMPONENTS] {
 }
 
 const NATIVES: &[(&str, crate::host::shared_vm::MarkedOperation)] = &[
-    (
-        "domainToASCII",
-        crate::host::shared_vm::marked_operation!("urlBindingDomainToAscii"),
-    ),
-    (
-        "domainToUnicode",
-        crate::host::shared_vm::marked_operation!("urlBindingDomainToUnicode"),
-    ),
-    (
-        "format",
-        crate::host::shared_vm::marked_operation!("urlBindingFormat"),
-    ),
-    (
-        "getOrigin",
-        crate::host::shared_vm::marked_operation!("urlBindingGetOrigin"),
-    ),
-    (
-        "parse",
-        crate::host::shared_vm::marked_operation!("urlBindingParse"),
-    ),
-    (
-        "pathToFileURL",
-        crate::host::shared_vm::marked_operation!("urlBindingPathToFileUrl"),
-    ),
-    (
-        "update",
-        crate::host::shared_vm::marked_operation!("urlBindingUpdate"),
-    ),
-    (
-        "canParse",
-        crate::host::shared_vm::marked_operation!("urlBindingCanParse"),
-    ),
+    ("domainToASCII", marked_operation!("urlBindingDomainToAscii")),
+    ("domainToUnicode", marked_operation!("urlBindingDomainToUnicode")),
+    ("format", marked_operation!("urlBindingFormat")),
+    ("getOrigin", marked_operation!("urlBindingGetOrigin")),
+    ("parse", marked_operation!("urlBindingParse")),
+    ("pathToFileURL", marked_operation!("urlBindingPathToFileUrl")),
+    ("update", marked_operation!("urlBindingUpdate")),
+    ("canParse", marked_operation!("urlBindingCanParse")),
 ];
 
 pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
@@ -184,13 +161,7 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
             for &(name, operation) in NATIVES {
                 let operation = operation.id();
                 let function = c.host_function_named_with_data(operation, name, components)?;
-                let install_key = c.string_rooted(name);
-                define_data(
-                    c,
-                    binding,
-                    &[(Key::Rooted(install_key), function)],
-                    Attrs::ENUMERABLE,
-                )?;
+                define_value(c, binding, name, function, Attrs::ENUMERABLE)?;
             }
             Ok(binding)
         })
@@ -242,13 +213,7 @@ fn invalid_url(c: &mut Context<'_>, input: Option<&str>, base: Option<&str>) -> 
         for (name, value) in [("input", input), ("base", base)] {
             if let Some(value) = value {
                 let value = c.string_rooted(value);
-                let install_key = c.string_rooted(name);
-                define_data(
-                    c,
-                    error,
-                    &[(Key::Rooted(install_key), value)],
-                    Attrs::ENUMERABLE,
-                )?;
+                define_value(c, error, name, value, Attrs::ENUMERABLE)?;
             }
         }
         Ok(c.throw(error))

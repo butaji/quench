@@ -2,6 +2,7 @@
 
 use super::worker_thread::*;
 use super::*;
+use crate::host::shared_vm::operation;
 use crate::modules::node_errors_shared_vm::{ErrorClass, throw_coded};
 
 /// `setEnvironmentData(key, value)`: undefined removes the key.
@@ -85,13 +86,13 @@ pub(crate) fn module(c: &mut Context<'_>, facts: ThreadFacts) -> Result<RootId, 
         c,
         module,
         "setEnvironmentData",
-        crate::host::shared_vm::operation!("workerEnvironmentSet"),
+        operation!("workerEnvironmentSet"),
     )?;
     module_function(
         c,
         module,
         "getEnvironmentData",
-        crate::host::shared_vm::operation!("workerEnvironmentGet"),
+        operation!("workerEnvironmentGet"),
     )?;
     Ok(module)
 }
@@ -134,13 +135,13 @@ pub(super) fn put_message_exports(c: &mut Context<'_>, module: RootId) -> Result
         c,
         module,
         "moveMessagePortToContext",
-        crate::host::shared_vm::operation!("workerMoveMessagePortToContext"),
+        operation!("workerMoveMessagePortToContext"),
     )?;
     module_function(
         c,
         module,
         "receiveMessageOnPort",
-        crate::host::shared_vm::operation!("messagingReceiveMessageOnPort"),
+        operation!("messagingReceiveMessageOnPort"),
     )?;
     let limits = c.object_rooted()?;
     put(c, module, "resourceLimits", limits)?;
@@ -148,7 +149,7 @@ pub(super) fn put_message_exports(c: &mut Context<'_>, module: RootId) -> Result
         c,
         module,
         "postMessageToThread",
-        crate::host::shared_vm::operation!("workerPostMessageToThread"),
+        operation!("workerPostMessageToThread"),
     )
 }
 

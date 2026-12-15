@@ -11,7 +11,7 @@ use quench_emit::call_signature::typed_signature;
 use quench_emit::jit_backend::CompileLevel;
 use quench_layers::engine::closed::{Global, Storage};
 use quench_layers::engine::closed_code as code;
-use quench_layers::engine::closed_code::frontend::{Builder, FunctionBuilderContext};
+use quench_layers::engine::closed_code::{Builder, FunctionBuilderContext};
 use quench_layers::engine::closed_code::ir::{self, types};
 use quench_layers::engine::{NATIVE_FUNCTION_NAMESPACE, NativeFunction, Temperature, emit_native_module_with_sites};
 use quench_runtime::ResidualProgram;

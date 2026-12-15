@@ -9,7 +9,6 @@ use crate::codes::{
     CALLEE_CAPTURE_ROW, CAPTURE_ROW, CAPTURE_SET_ROW, ENV_ROW, ENV_SET_ROW, GLOBAL_READ_ROW,
     GLOBAL_STORE_ROW, LEXICAL_READ_ROW, LEXICAL_WRITE_ROW,
 };
-use crate::layout::{JS_STEP_PROPERTY_BUFFER, PROPERTY_BUFFER_BASE};
 use crate::places::deliver;
 use crate::places::{DEST, LEFT, Places, settle, tagged_place};
 use crate::places_property::lexical_frame;

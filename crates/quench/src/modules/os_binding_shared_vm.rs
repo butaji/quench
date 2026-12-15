@@ -2,21 +2,20 @@
 //!
 //! Every operation mirrors the source libuv reads for Node on the host
 //! platform, so the projected values keep Node's identities and units.
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_value};
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::js::{arg, Context};
 use quench_runtime::{RootId, RootedError};
 use std::ffi::CStr;
+use crate::host::shared_vm::operation;
 
 fn text(c: &mut Context<'_>, object: RootId, name: &str, value: &str) -> Result<(), RootedError> {
     let value = c.string_rooted(value);
-    let install_key = c.string_rooted(name);
-    define_data(c, object, &[(Key::Rooted(install_key), value)], Attrs::ENUMERABLE)
+    define_value(c, object, name, value, Attrs::ENUMERABLE)
 }
 fn number(c: &mut Context<'_>, object: RootId, name: &str, value: f64) -> Result<(), RootedError> {
     let value = c.number(value);
-    let install_key = c.string_rooted(name);
-    define_data(c, object, &[(Key::Rooted(install_key), value)], Attrs::ENUMERABLE)
+    define_value(c, object, name, value, Attrs::ENUMERABLE)
 }
 fn binding(
     c: &mut Context<'_>,
@@ -33,8 +32,7 @@ fn define_functions(
 ) -> Result<(), RootedError> {
     for &(name, operation) in functions {
         let function = c.host_function_named(operation, "")?;
-        let install_key = c.string_rooted(name);
-        define_data(c, object, &[(Key::Rooted(install_key), function)], Attrs::ENUMERABLE)?;
+        define_value(c, object, name, function, Attrs::ENUMERABLE)?;
     }
     Ok(())
 }
@@ -65,63 +63,24 @@ fn build_os_binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
 /// The `os` binding's host-facts functions, in Node's binding order.
 fn os_host_functions() -> [(&'static str, quench_runtime::HostFunctionId); 7] {
     [
-        (
-            "getAvailableParallelism",
-            crate::host::shared_vm::operation!("osAvailableParallelism"),
-        ),
-        (
-            "getCPUs",
-            crate::host::shared_vm::operation!("osBindingCpus"),
-        ),
-        (
-            "getFreeMem",
-            crate::host::shared_vm::operation!("osFreemem"),
-        ),
-        (
-            "getHomeDirectory",
-            crate::host::shared_vm::operation!("osBindingHome"),
-        ),
-        (
-            "getHostname",
-            crate::host::shared_vm::operation!("osBindingHostname"),
-        ),
-        (
-            "getInterfaceAddresses",
-            crate::host::shared_vm::operation!("osBindingInterfaces"),
-        ),
-        (
-            "getLoadAvg",
-            crate::host::shared_vm::operation!("osBindingLoadavg"),
-        ),
+        ("getAvailableParallelism", operation!("osAvailableParallelism")),
+        ("getCPUs", operation!("osBindingCpus")),
+        ("getFreeMem", operation!("osFreemem")),
+        ("getHomeDirectory", operation!("osBindingHome")),
+        ("getHostname", operation!("osBindingHostname")),
+        ("getInterfaceAddresses", operation!("osBindingInterfaces")),
+        ("getLoadAvg", operation!("osBindingLoadavg")),
     ]
 }
 /// The `os` binding's system-information and priority functions, after the host facts.
 fn os_system_functions() -> [(&'static str, quench_runtime::HostFunctionId); 6] {
     [
-        (
-            "getPriority",
-            crate::host::shared_vm::operation!("osBindingGetPriority"),
-        ),
-        (
-            "getOSInformation",
-            crate::host::shared_vm::operation!("osBindingInformation"),
-        ),
-        (
-            "getTotalMem",
-            crate::host::shared_vm::operation!("osTotalmem"),
-        ),
-        (
-            "getUserInfo",
-            crate::host::shared_vm::operation!("osBindingUserInfo"),
-        ),
-        (
-            "getUptime",
-            crate::host::shared_vm::operation!("osBindingUptime"),
-        ),
-        (
-            "setPriority",
-            crate::host::shared_vm::operation!("osBindingSetPriority"),
-        ),
+        ("getPriority", operation!("osBindingGetPriority")),
+        ("getOSInformation", operation!("osBindingInformation")),
+        ("getTotalMem", operation!("osTotalmem")),
+        ("getUserInfo", operation!("osBindingUserInfo")),
+        ("getUptime", operation!("osBindingUptime")),
+        ("setPriority", operation!("osBindingSetPriority")),
     ]
 }
 fn build_credentials_binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
@@ -129,7 +88,7 @@ fn build_credentials_binding(c: &mut Context<'_>) -> Result<RootId, RootedError>
         c,
         &[(
             "getTempDir",
-            crate::host::shared_vm::operation!("osBindingTempdir"),
+            operation!("osBindingTempdir"),
         )],
     )?;
     let supported = c.boolean(cfg!(unix));
@@ -398,8 +357,7 @@ define_os_fn!(user_info, c, args, {
             let units = super::buffer_codec::decode_units(&bytes, encoding);
             c.string_units_rooted(&units)
         };
-        let install_key = c.string_rooted(key);
-        define_data(c, result, &[(Key::Rooted(install_key), value)], Attrs::ENUMERABLE)?;
+        define_value(c, result, key, value, Attrs::ENUMERABLE)?;
     }
     Ok(result)
 });

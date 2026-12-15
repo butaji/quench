@@ -1,6 +1,6 @@
 /*
  * C twins of quench-bench/primitives/ops.js (the per-primitive instruction budget
- * in crates/quench-tier-corpus/ir_budget.txt quotes their Ir per iteration).
+ * quotes their Ir per iteration).
  *
  * Typing rule (JS number -> C type, decided per variable from its assignments):
  *   int32_t : loop counters, and variables whose every assignment is a

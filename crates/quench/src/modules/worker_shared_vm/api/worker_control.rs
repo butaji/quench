@@ -4,6 +4,7 @@
 use super::channels::*;
 use super::worker_thread::*;
 use super::*;
+use crate::host::shared_vm::operation;
 
 pub(crate) fn worker_resource_has_ref(
     c: &mut Context<'_>,
@@ -80,11 +81,8 @@ pub(crate) fn worker_terminate(
             let undefined = c.undefined();
             c.resolve_promise_rooted(promise, undefined)?;
         } else {
-            let resolve = c.host_function_named_with_data(
-                crate::host::shared_vm::operation!("workerResolveExit"),
-                "",
-                promise,
-            )?;
+            let resolve =
+                c.host_function_named_with_data(operation!("workerResolveExit"), "", promise)?;
             crate::modules::stream_shared_vm::once(c, receiver, "exit", resolve)?;
         }
         promise
@@ -94,11 +92,8 @@ pub(crate) fn worker_terminate(
     super::super::terminate_worker(c, receiver)?;
     let callback = arg(c, args, 0);
     if c.is_callable_rooted(callback)? {
-        let report = c.host_function_named_with_data(
-            crate::host::shared_vm::operation!("workerTerminateCallback"),
-            "",
-            callback,
-        )?;
+        let report =
+            c.host_function_named_with_data(operation!("workerTerminateCallback"), "", callback)?;
         call_method(c, exit, "then", &[report])?;
     }
     Ok(exit)

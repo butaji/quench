@@ -1,4 +1,5 @@
 use super::*;
+use crate::intl_namespace::OptionValue;
 
 #[quench_macros::ext(IntlDatetimeResolvedVm)]
 impl Vm {
@@ -10,64 +11,44 @@ impl Vm {
         let locale = self
             .date_time_locale(this)
             .ok_or_else(|| self.type_error(p, "incompatible DateTimeFormat receiver".into()))?;
-        let result = self.allocate_object(Self::empty_object(self.proto.object));
         let resolved = self
             .date_time_slot(this, DATE_TIME_FORMAT_RESOLVED_SLOT)
             .unwrap_or(Value::UNDEFINED);
-        self.resolved_identity_fields(result, locale, resolved)?;
-        self.resolved_hour_fields(result, resolved)?;
-        self.resolved_component_fields(result, resolved)?;
-        Ok(result)
+        let rows = self.date_time_resolved_rows(locale, resolved);
+        self.plain_object_from_rows(&rows)
     }
 
-    /// The locale, calendar, numbering system and time zone of a resolved formatter.
-    fn resolved_identity_fields(
-        &mut self,
-        result: Value,
+    /// The locale, calendar, numbering system and time zone of a resolved formatter, then the hour
+    /// cycle and hour12 of one that shows an hour, then the style and component options it set.
+    fn date_time_resolved_rows(
+        &self,
         locale: String,
         resolved: Value,
-    ) -> Result<(), JsError> {
-        let locale = self.allocate_string(locale.into());
-        let calendar = self
-            .date_time_option(resolved, "calendar")
-            .unwrap_or_else(|| self.allocate_string(CalendarId::Gregory.name().into()));
-        let numbering_system = self
-            .date_time_option(resolved, "numberingSystem")
-            .unwrap_or_else(|| self.allocate_string("latn".into()));
-        let time_zone = self
-            .date_time_option(resolved, "timeZone")
-            .unwrap_or_else(|| self.allocate_string(DEFAULT_TIME_ZONE.into()));
-        self.set_hidden_value(result, "locale", locale)?;
-        self.set_hidden_value(result, "calendar", calendar)?;
-        self.set_hidden_value(result, "numberingSystem", numbering_system)?;
-        self.set_hidden_value(result, "timeZone", time_zone)
-    }
-
-    /// The hour cycle and hour12 of a formatter that shows an hour.
-    fn resolved_hour_fields(&mut self, result: Value, resolved: Value) -> Result<(), JsError> {
-        let has_hour = self.has_option(resolved, "hour") || self.has_option(resolved, "timeStyle");
-        if !has_hour {
-            return Ok(());
+    ) -> Vec<(&'static str, OptionValue)> {
+        let option = |name: &str| {
+            self.date_time_option(resolved, name)
+                .map_or(OptionValue::Absent, OptionValue::Val)
+        };
+        let or_default = |name: &str, fallback: &str| {
+            self.date_time_option(resolved, name)
+                .map_or_else(|| OptionValue::Str(fallback.into()), OptionValue::Val)
+        };
+        let mut rows = vec![
+            ("locale", OptionValue::Str(locale)),
+            ("calendar", or_default("calendar", CalendarId::Gregory.name())),
+            ("numberingSystem", or_default("numberingSystem", "latn")),
+            ("timeZone", or_default("timeZone", DEFAULT_TIME_ZONE)),
+        ];
+        if self.has_option(resolved, "hour") || self.has_option(resolved, "timeStyle") {
+            rows.push(("hourCycle", option("hourCycle")));
+            rows.push(("hour12", option("hour12")));
         }
-        if let Some(value) = self.date_time_option(resolved, "hourCycle") {
-            self.set_hidden_value(result, "hourCycle", value)?;
-        }
-        if let Some(value) = self.date_time_option(resolved, "hour12") {
-            self.set_hidden_value(result, "hour12", value)?;
-        }
-        Ok(())
-    }
-
-    /// The style and component options a formatter set, copied as they were resolved.
-    fn resolved_component_fields(&mut self, result: Value, resolved: Value) -> Result<(), JsError> {
         for &name in ["dateStyle", "timeStyle"]
             .iter()
             .chain(super::options::DATE_TIME_COMPONENT_OPTIONS)
         {
-            if let Some(value) = self.date_time_option(resolved, name) {
-                self.set_hidden_value(result, name, value)?;
-            }
+            rows.push((name, option(name)));
         }
-        Ok(())
+        rows
     }
 }

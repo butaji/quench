@@ -89,12 +89,7 @@ impl Vm {
         if let Some(method) = self.recorded_symbol_method(symbol, realm, proto, receiver_shape) {
             return method;
         }
-        let prototype = self
-            .realm
-            .intrinsics
-            .regexp_intrinsics
-            .get(&realm)?
-            .prototype;
+        let prototype = self.regexp_record_in(realm)?.prototype;
         if proto != prototype {
             return None;
         }
@@ -185,12 +180,7 @@ impl Vm {
         }) {
             return Some((proto, layout.slot));
         }
-        let prototype = self
-            .realm
-            .intrinsics
-            .regexp_intrinsics
-            .get(&realm)?
-            .prototype;
+        let prototype = self.regexp_record_in(realm)?.prototype;
         if proto != prototype {
             return None;
         }
@@ -326,12 +316,7 @@ impl Vm {
     /// The realm's recorded exec result layout (`RegExpResultTemplate`): the shape its
     /// arrays take and where each of `index`, `input` and `groups` sits.
     pub(super) fn regexp_result_layout(&self) -> Option<(ShapeId, RegExpResultSlots)> {
-        let template = self
-            .realm
-            .intrinsics
-            .regexp_intrinsics
-            .get(&self.realm.globals)?
-            .result_template?;
+        let template = self.regexp_record()?.result_template?;
         let shape = self.object_data(template.anchor)?.shape();
         Some((shape, template.slots))
     }

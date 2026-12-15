@@ -16,7 +16,7 @@ use quench_compiled::compiled::base_region::throws::{self, Bound};
 use quench_emit::EXCEPTION_PAYLOADS;
 use quench_facts::thrown::Binding;
 use quench_layers::engine::closed::{self, Rep};
-use quench_layers::engine::closed_code::frontend::Builder;
+use quench_layers::engine::closed_code::Builder;
 use quench_layers::engine::closed_code::{self as code, ir, ir::types};
 use quench_runtime::bytecode::{Handler, Register, ThrownValueSlot};
 use quench_runtime::staged::proofs::Proofs;

@@ -3,13 +3,14 @@
 use super::*;
 use crate::modules::js::node_state;
 use crate::modules::shared_event_loop::ExitEventOrigin;
+use crate::host::shared_vm::operation;
 
 pub(super) fn install_exit_code(
     context: &mut NativeContext<'_>,
     process: RootId,
 ) -> Result<(), RootedError> {
-    let getter = context.host_function(crate::host::shared_vm::operation!("processExitCodeGet"))?;
-    let setter = context.host_function(crate::host::shared_vm::operation!("processExitCodeSet"))?;
+    let getter = context.host_function(operation!("processExitCodeGet"))?;
+    let setter = context.host_function(operation!("processExitCodeSet"))?;
     let descriptor = context.object_rooted()?;
     install(context, descriptor, "get", getter)?;
     install(context, descriptor, "set", setter)?;
@@ -365,7 +366,7 @@ fn emit_exit_inner(
     }
     super::super::performance_binding_shared_vm::mark_loop_exit(runtime)?;
     let function = runtime
-        .host_function(crate::host::shared_vm::operation!("processEmitExitEvent"))
+        .host_function(operation!("processEmitExitEvent"))
         .map_err(|error| rooted_error_message(runtime, program, error))?;
     let value = runtime.root(Value::number(code as f64));
     let result = runtime.call_rooted(function, function, &[value]);

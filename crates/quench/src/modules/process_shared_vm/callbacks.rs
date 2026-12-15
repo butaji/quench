@@ -3,6 +3,7 @@
 use super::super::async_hook_registry_shared_vm::{HookKind, emit_runtime};
 use super::super::domain_trampoline::LEGACY_CALLBACK_ASYNC_ID;
 use super::*;
+use crate::host::shared_vm::operation;
 use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
 
 /// What resolving a shared callback's optional slot decided: the call is finished, or it
@@ -62,9 +63,7 @@ fn resolve_callback_target(
         return Ok(CallbackTarget::Call(None));
     };
     let resolver = runtime
-        .host_function(crate::host::shared_vm::operation!(
-            "nativeOptionalCallbackSlot",
-        ))
+        .host_function(operation!("nativeOptionalCallbackSlot",))
         .map_err(|e| e.to_string())?;
     let result = runtime.call_rooted(resolver, callback.receiver, &[key]);
     runtime.release_root(resolver);
@@ -113,8 +112,7 @@ fn invoke_callback(
     if !legacy {
         return runtime.call_rooted(actual_callback, callback.receiver, &callback.args);
     }
-    let dispatch =
-        runtime.host_function(crate::host::shared_vm::operation!("domainTrampolineCall"))?;
+    let dispatch = runtime.host_function(operation!("domainTrampolineCall"))?;
     let mut arguments = Vec::with_capacity(callback.args.len() + 1);
     arguments.push(actual_callback);
     arguments.extend_from_slice(&callback.args);
@@ -266,7 +264,7 @@ fn prune_promise_resources(
         return Ok(());
     }
     let prune = runtime
-        .host_function(crate::host::shared_vm::operation!("asyncPromisePrune"))
+        .host_function(operation!("asyncPromisePrune"))
         .map_err(|error| rooted_error_message(runtime, program, error))?;
     let result = runtime.call_rooted(prune, prune, &[]);
     runtime.release_root(prune);

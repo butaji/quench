@@ -7,8 +7,7 @@ fn regression_parser_exhaustion_is_catchable_across_dynamic_entry_points() {
     std::thread::Builder::new()
         .stack_size(quench_runtime::WORKER_STACK_SIZE)
         .spawn(|| {
-            assert_output_in_execution_modes(
-                r#"
+            assert_output_in_execution_modes(r#"
                     var intrinsicRangeError = RangeError;
                     RangeError = function() { throw 'replaced'; };
                     var parserStressDepth = 20000;
@@ -25,11 +24,9 @@ fn regression_parser_exhaustion_is_catchable_across_dynamic_entry_points() {
                         }
                         print(eval('1 + 2'));
                     }
-                    "#,
-                &["true", quench_runtime::stack::STACK_EXHAUSTED_MESSAGE, "3",
+                    "#, &["true", quench_runtime::stack::STACK_EXHAUSTED_MESSAGE, "3",
                   "true", quench_runtime::stack::STACK_EXHAUSTED_MESSAGE, "3",
-                  "true", quench_runtime::stack::STACK_EXHAUSTED_MESSAGE, "3"],
-            );
+                  "true", quench_runtime::stack::STACK_EXHAUSTED_MESSAGE, "3"]);
         })
         .unwrap()
         .join()

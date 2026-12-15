@@ -2,7 +2,8 @@
 //! function, or an object of properties. `expectedException` and `hasMatchingError` check it.
 use super::comparison::regexp_matches;
 use super::error_object::{assertion_error, fail_with};
-use super::{Invocation, is_object_like};
+use super::{Invocation, cache, cached, is_object_like};
+use crate::host::shared_vm::operation;
 use crate::modules::console_format_shared_vm::{self as format, Options};
 use crate::modules::js::{Context, get, is_undefined, memo, put};
 use crate::modules::util_comparisons_shared_vm::{self as comparisons, Mode};
@@ -349,12 +350,12 @@ fn comparison(
 /// The `Comparison` constructor, built once.
 fn comparison_class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let class_key = "\0builtin:assert/Comparison";
-    memo(c, class_key, |c| {
-        c.host_constructor_named(
-            crate::host::shared_vm::operation!("consoleNoop"),
-            "Comparison",
-        )
-    })
+    if let Some(class) = cached(c, class_key) {
+        return Ok(class);
+    }
+    let class = c.host_constructor_named(operation!("consoleNoop"), "Comparison")?;
+    cache(c, class_key, class)?;
+    Ok(class)
 }
 
 /// The actual string property when `value`, a regular expression, matches it; else `value`.

@@ -15,6 +15,7 @@ use crate::modules::shared_event_loop::{CallbackExecution, SharedCallback};
 use quench_runtime::{RootId, Runtime, Value};
 use std::cell::RefCell;
 use std::rc::Rc;
+use crate::host::shared_vm::operation;
 
 /// Delivers one transport event, reporting whether it queued a callback.
 pub(super) fn deliver_event(
@@ -284,7 +285,7 @@ fn queue_native_close_callback(
         return Ok(false);
     };
     let callback = runtime
-        .host_function(crate::host::shared_vm::operation!("netHandleCloseComplete"))
+        .host_function(operation!("netHandleCloseComplete"))
         .map_err(|error| error.to_string())?;
     let execution = native_close_execution(runtime, shared_state, socket, handle)?;
     shared_state

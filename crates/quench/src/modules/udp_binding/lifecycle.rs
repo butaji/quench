@@ -2,6 +2,8 @@
 //! bookkeeping shared by every queued operation.
 
 use super::*;
+use crate::host::shared_vm::operation;
+use crate::modules::weak_entries;
 
 pub(crate) fn close(
     c: &mut Context<'_>,
@@ -13,12 +15,7 @@ pub(crate) fn close(
     if !shared.borrow().modules.udp.endpoints.contains_key(&id) {
         return Ok(c.undefined());
     }
-    let key = crate::modules::net_reference_shared_vm::onclose_symbol(c)?;
-    if let Some(callback) = args.first() {
-        if c.is_callable_rooted(*callback)? {
-            c.set_property_rooted(receiver, key, *callback, receiver)?;
-        }
-    }
+    crate::modules::net_reference_shared_vm::store_onclose(c, receiver, args)?;
     let mut socket = shared
         .borrow_mut()
         .modules
@@ -62,36 +59,30 @@ pub(super) fn retire_dead_identities(
     runtime: &mut Runtime<NodeHost>,
     shared: &Rc<RefCell<SharedNodeState>>,
 ) {
-    let identities = std::mem::take(&mut shared.borrow_mut().modules.udp.identities);
-    let mut live = Vec::new();
-    for (weak, id) in identities {
-        if runtime.host_weak_root_is_live(weak) {
-            live.push((weak, id));
-        } else {
-            runtime.release_host_weak_root(weak);
-            let socket = shared.borrow_mut().modules.udp.endpoints.remove(&id);
-            if let Some(mut socket) = socket {
-                debug_assert!(
-                    socket.reader.is_none() && socket.io.pending.is_empty(),
-                    "active UDP ownership must retain its guest wrapper"
-                );
-                let referenced = socket.io.referenced.has_ref();
-                shared.borrow_mut().modules.udp.closed.insert(
-                    id,
-                    Closed::WaitingNativeClose {
-                        handle: None,
-                        pending: std::mem::take(&mut socket.io.pending),
-                    },
-                );
-                crate::modules::net_shared_vm::request_udp_close(
-                    &mut shared.borrow_mut().tcp,
-                    id,
-                    referenced,
-                );
-            }
+    let mut identities = std::mem::take(&mut shared.borrow_mut().modules.udp.identities);
+    weak_entries::prune_with(&mut identities, runtime, |_, (_, id)| {
+        let socket = shared.borrow_mut().modules.udp.endpoints.remove(&id);
+        if let Some(mut socket) = socket {
+            debug_assert!(
+                socket.reader.is_none() && socket.io.pending.is_empty(),
+                "active UDP ownership must retain its guest wrapper"
+            );
+            let referenced = socket.io.referenced.has_ref();
+            shared.borrow_mut().modules.udp.closed.insert(
+                id,
+                Closed::WaitingNativeClose {
+                    handle: None,
+                    pending: std::mem::take(&mut socket.io.pending),
+                },
+            );
+            crate::modules::net_shared_vm::request_udp_close(
+                &mut shared.borrow_mut().tcp,
+                id,
+                referenced,
+            );
         }
-    }
-    shared.borrow_mut().modules.udp.identities = live;
+    });
+    shared.borrow_mut().modules.udp.identities = identities;
 }
 
 /// Drops the SendWrap brands whose guest objects the collector released.
@@ -99,16 +90,9 @@ pub(super) fn retire_dead_brands(
     runtime: &mut Runtime<NodeHost>,
     shared: &Rc<RefCell<SharedNodeState>>,
 ) {
-    let brands = std::mem::take(&mut shared.borrow_mut().modules.udp.send_brands);
-    let mut live = Vec::new();
-    for brand in brands {
-        if runtime.host_weak_root_is_live(brand.weak) {
-            live.push(brand);
-        } else {
-            runtime.release_host_weak_root(brand.weak);
-        }
-    }
-    shared.borrow_mut().modules.udp.send_brands = live;
+    let mut brands = std::mem::take(&mut shared.borrow_mut().modules.udp.send_brands);
+    weak_entries::prune(&mut brands, runtime);
+    shared.borrow_mut().modules.udp.send_brands = brands;
 }
 
 /// Delivers one observed native read: a message to `onmessage`, or the error that stopped it.
@@ -122,7 +106,7 @@ pub(super) fn deliver_read(
     let receiver = copy_root(runtime, handle)?;
     let resource = copy_root(runtime, handle)?;
     let callback = runtime
-        .host_function(crate::host::shared_vm::operation!("udpDeliverMessage"))
+        .host_function(operation!("udpDeliverMessage"))
         .map_err(|e| e.to_string())?;
     let args = match result {
         Ok((bytes, address)) => vec![

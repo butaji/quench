@@ -2,12 +2,9 @@ use super::*;
 use crate::Value;
 use crate::heap::Heap;
 use crate::staged::Concrete;
+use crate::staged::tests::bare_stage as stage;
 use crate::staged::value::length_value;
 use crate::vm::wtf16::{JsString, SHORT_ASCII_CAPACITY, Units};
-
-fn stage() -> Concrete {
-    Concrete::new()
-}
 
 /// The string rows of `value` on the heap's own records at `index`, as words.
 fn read(heap: &Heap, value: Value, index: Value) -> Option<(Option<u64>, Option<u64>)> {

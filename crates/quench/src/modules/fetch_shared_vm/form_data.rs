@@ -99,10 +99,7 @@ pub(super) fn build(c: &mut Context<'_>, table: RootId) -> Outcome {
 }
 
 fn slots(c: &mut Context<'_>, object: RootId) -> Outcome {
-    match private_slot::read(c, object, Slot::FormData)? {
-        Some(state) => Ok(state),
-        None => Err(super::illegal_invocation(c)),
-    }
+    private_slot::read(c, object, Slot::FormData)?.ok_or_else(|| super::illegal_invocation_coded(c))
 }
 
 fn entries(c: &mut Context<'_>, state: RootId) -> Result<Vec<(RootId, RootId)>, RootedError> {

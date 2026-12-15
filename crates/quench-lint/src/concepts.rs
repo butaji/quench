@@ -1,15 +1,13 @@
 //! One concept, one definition (AGENTS.md redundancy laws): each engine concept outside opcode
-//! meaning (value word tests, number conversions, string order, typeof, decoders) has one home,
-//! and every tier calls it. Two measures join the shrink-only list in `oversized.txt`:
+//! meaning has one home, and every tier calls it. Two measures join the shrink-only list in
+//! `oversized.txt`:
 //! - `concept_twin <concept>`: definitions of the concept outside its homes, found by the names
-//!   its definitions take or by the code that spells it out (whitespace-free token text). The
-//!   stencil crate's copies, which cannot import the runtime and are held to it by layout tests,
-//!   are homes.
+//!   they act under (`names_act`) or by the code that spells it out (whitespace-free token text).
 //! - `concept_runs <analysis>`: production call sites that run a program analysis from scratch
 //!   (a liveness solve, a successor table, a back-edge scan). Each is a recomputation of a fact
 //!   that should be derived once per function and read everywhere else.
 //!
-//! - The projection layers (`call-row`, `inliner`, `specializer`, `hand-clif`, `hand-stencil`, `stitch`):
+//! - The projection layers (`call-row`, `inliner`, `specializer`, `hand-clif`, `hand-stencil`):
 //!   the interpreter defines WHAT, b-jit (rustc/LLVM) and u-jit (Cranelift) define HOW and share
 //!   every layer but the last, so a second call path, inliner or specializer, or semantics
 //!   lowered by hand for one backend, is a twin.
@@ -34,11 +32,6 @@ use crate::token_text;
 
 /// How a definition of a concept is recognized.
 enum Mark {
-    /// A function item of this name.
-    Function(&'static str),
-    /// A function item of this name with a parameter of this type: a name too common to mark a
-    /// concept alone (`widened` of a packed `Instr`, not of a range or a lane exit).
-    Taking(&'static str, &'static str),
     /// This token text (whitespace removed) in a production item.
     Spelled(&'static str),
     /// A function item whose name holds one of these parts naming the act (`names_act`).
@@ -52,104 +45,12 @@ struct Concept {
     marks: &'static [Mark],
 }
 
-/// The stencil sources, which compile without the runtime and so keep checked copies.
-const STENCILS: &str = "quench-bjit/stencils/";
 /// The staged interface: the traits declared here are the semantics every stage projects.
 const STAGED: &str = "quench-runtime/src/staged/";
 /// This lint's own sources, which spell every mark as data.
 const LINT_SOURCES: &str = "quench-lint/src/";
 
 const CONCEPTS: &[Concept] = &[
-    Concept {
-        name: "value-tag-test",
-        homes: &[
-            "quench-runtime/src/value.rs",
-            "quench-runtime/src/staged/value.rs",
-            STENCILS,
-        ],
-        marks: &[
-            Mark::Spelled("ValueLayout::INT_TAG"),
-            Mark::Spelled("ValueLayout::TAG_MASK"),
-            Mark::Spelled("ValueLayout::HEAP_TAG"),
-        ],
-    },
-    Concept {
-        name: "to-int32",
-        homes: &[
-            "quench-runtime/src/value/number_conversion.rs",
-            "quench-runtime/src/lib.rs",
-            // The numeric stage: its module root and the files it splits into.
-            "quench-runtime/src/staged/numeric",
-            "quench-compiled/src/compiled/object_slots/emit.rs",
-            STENCILS,
-        ],
-        marks: &[
-            Mark::Function("to_int32"),
-            Mark::Function("to_uint32"),
-            Mark::Function("number_to_u32"),
-            Mark::Function("number_to_i32"),
-            Mark::Function("value_to_int32"),
-        ],
-    },
-    Concept {
-        name: "to-uint8-clamp",
-        homes: &[
-            "quench-runtime/src/value/number_conversion.rs",
-            "quench-runtime/src/staged/",
-            "quench-compiled/src/compiled/object_slots/emit/stage.rs",
-            STENCILS,
-        ],
-        marks: &[
-            Mark::Function("clamp_u8"),
-            Mark::Function("uint8_clamped_from_value"),
-            Mark::Function("number_to_uint8_clamp"),
-            Mark::Spelled("round_ties_even()asu8"),
-        ],
-    },
-    Concept {
-        name: "string-order",
-        homes: &["quench-runtime/src/vm/wtf16"],
-        marks: &[Mark::Spelled(".units().cmp(")],
-    },
-    Concept {
-        name: "typeof-classifier",
-        homes: &[
-            "quench-runtime/src/staged/value.rs",
-            "quench-runtime/src/bytecode/typeof_names.rs",
-            STENCILS,
-        ],
-        marks: &[
-            Mark::Spelled("Value::TRUE.to_bits()&ValueLayout::TAG_MASK"),
-            Mark::Function("typeof_name_index"),
-        ],
-    },
-    Concept {
-        name: "length-int32-guard",
-        homes: &["quench-runtime/src/staged/value.rs"],
-        marks: &[Mark::Function("length_value")],
-    },
-    Concept {
-        name: "math-imul",
-        homes: &["quench-runtime/src/staged/int_math.rs"],
-        marks: &[
-            Mark::Function("int_multiply"),
-            Mark::Spelled("asi32).wrapping_mul("),
-        ],
-    },
-    Concept {
-        name: "packed-instruction-decode",
-        homes: &[
-            "quench-runtime/src/bytecode/control_flow.rs",
-            "quench-runtime/src/bytecode/function_activation.rs",
-            "quench-runtime/src/bytecode.rs",
-        ],
-        marks: &[
-            Mark::Function("decoded_instruction"),
-            Mark::Function("instruction_at"),
-            Mark::Taking("widened", "Instr"),
-            Mark::Spelled(".wide_index()]"),
-        ],
-    },
     // The projection design (Linear "Projection design: interpreter → b-jit (rustc/LLVM) → u-jit
     // (Cranelift)"): the interpreter's staged rows define WHAT, the JITs define HOW, and both JITs
     // share every layer but the last. Each concept below is a layer that must have one home; every
@@ -226,19 +127,6 @@ const CONCEPTS: &[Concept] = &[
             "quench-bjit/stencils/entry",
         ],
         marks: &[Mark::Spelled("extern\"rust-preserve-none\"fn")],
-    },
-    Concept {
-        // One stitcher places every b-jit family's rows (JS, Wasm, RegExp): a family that copies
-        // and patches stencils itself places them a second way.
-        name: "stitch",
-        homes: &[
-            "quench-compiled/src/compiled/stitcher.rs",
-            "quench-bjit/src/",
-        ],
-        marks: &[
-            Mark::Spelled("copy_patch("),
-            Mark::Spelled("patch_successor("),
-        ],
     },
 ];
 
@@ -353,41 +241,25 @@ fn names_act(name: &str, part: &str) -> bool {
 /// implementation of a staged trait (`staged_traits`) are projections, not definitions.
 #[derive(Default)]
 struct Items<'a> {
-    /// Each function name with the last path segment of each parameter type.
-    functions: Vec<(String, Vec<String>)>,
+    functions: Vec<String>,
     text: String,
     staged_traits: &'a [String],
 }
 
 impl Items<'_> {
     fn count(&self, mark: &Mark) -> usize {
-        let functions = self.functions.iter();
         match mark {
-            Mark::Function(name) => functions.filter(|(function, _)| function == name).count(),
-            Mark::Taking(name, ty) => functions
-                .filter(|(function, types)| function == name && types.iter().any(|t| t == ty))
-                .count(),
             Mark::Spelled(text) => self.text.matches(text).count(),
-            Mark::Named(parts) => functions
-                .filter(|(function, _)| parts.iter().any(|part| names_act(function, part)))
+            Mark::Named(parts) => self
+                .functions
+                .iter()
+                .filter(|function| parts.iter().any(|part| names_act(function, part)))
                 .count(),
         }
     }
 
     fn define(&mut self, signature: &syn::Signature) {
-        let name = signature.ident.to_string();
-        let types = signature
-            .inputs
-            .iter()
-            .filter_map(|input| match input {
-                syn::FnArg::Typed(typed) => match &*typed.ty {
-                    syn::Type::Path(path) => path.path.segments.last().map(|s| s.ident.to_string()),
-                    _ => None,
-                },
-                syn::FnArg::Receiver(_) => None,
-            })
-            .collect();
-        self.functions.push((name, types));
+        self.functions.push(signature.ident.to_string());
     }
 
     fn take(&mut self, tokens: impl ToTokens) {
@@ -477,18 +349,6 @@ mod tests {
             },
             &traits,
         );
-        assert_eq!(items.count(&Mark::Function("to_int32")), 1);
-    }
-
-    #[test]
-    fn taking_marks_the_parameter_type() {
-        let items = items_of(
-            syn::parse_quote! {
-                fn widened(packed: Instr) {}
-                fn widened(a: IntRange, b: IntRange) {}
-            },
-            &[],
-        );
-        assert_eq!(items.count(&Mark::Taking("widened", "Instr")), 1);
+        assert_eq!(items.count(&Mark::Named(&["to_int32"])), 1);
     }
 }

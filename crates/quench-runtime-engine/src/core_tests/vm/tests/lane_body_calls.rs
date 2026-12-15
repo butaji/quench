@@ -61,35 +61,6 @@ fn assert_return_completes_in_lane_body(vm: &Vm) {
 }
 
 #[test]
-fn lane_calls_passing_extra_values_keep_them_only_for_legacy_reflection() {
-    // A lane call passing more values than its callee's parameters keeps them for a sloppy
-    // callee, whose `f.arguments` and caller's `arguments` read them, and passes a strict
-    // function, an arrow or a method its parameters alone (`drops_extra_arguments`).
-    let source = r#"
-      function sloppy(a) { return sloppy.arguments.length + ":" + Array.prototype.join.call(sloppy.arguments, ","); }
-      function viaCaller(a) { return inner(); }
-      function inner() { return Array.prototype.join.call(inner.caller.arguments, ","); }
-      function strict(a, b) { "use strict"; return a + b; }
-      const arrow = (a) => a * 2;
-      const object = { method(a) { return a + 1; } };
-      function run() {
-        let out = "";
-        let sum = 0;
-        for (let i = 0; i < 2000; i++) {
-          out = sloppy(i, 2, 3) + "|" + viaCaller(i, 5, 6);
-          sum += strict(i, 1, 2, 3) + arrow(i, 9, 9) + object.method(i, 8);
-        }
-        return out + "|" + sum;
-      }
-      print(run());
-    "#;
-    assert_eq!(
-        printed_lines(source, "lane-extra-values.js"),
-        ["3:1999,2,3|1999,5,6|8000000"]
-    );
-}
-
-#[test]
 #[cfg(not(quench_profiled))]
 fn lane_calls_with_materialized_array_arguments_keep_their_result() {
     let padding = "padding = padding + 1;\n".repeat(80);

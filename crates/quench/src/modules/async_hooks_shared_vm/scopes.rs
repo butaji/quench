@@ -1,6 +1,7 @@
 //! `AsyncResource#runInAsyncScope` entry and exit, and resource destruction.
 
 use super::*;
+use crate::host::shared_vm::operation;
 
 /// The async context `AsyncResource#runInAsyncScope` replaced, which its exit restores
 /// (`exit_async_scope`), and the resource it entered, retained while the scope lasts.
@@ -116,8 +117,7 @@ pub(super) fn queue_destroy(context: &mut NativeContext<'_>, id: u64) -> Result<
         return Ok(());
     }
     let data = context.number(id as f64);
-    let callback =
-        context.host_function(crate::host::shared_vm::operation!("asyncDestroyDispatch"))?;
+    let callback = context.host_function(operation!("asyncDestroyDispatch"))?;
     let callback = context.retain(callback)?;
     let undefined = context.undefined();
     let receiver = context.retain(undefined)?;

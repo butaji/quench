@@ -1,9 +1,7 @@
 //! The stream: its state and locking, its queued requests, `cancel`, `close` and `error`, and
 //! its constructor, `getReader` and inspection.
 
-use crate::modules::host_members::define_data;
 use super::*;
-use crate::modules::event_target_shared_vm::{Attrs, Key};
 
 pub(crate) fn state(c: &mut Context<'_>, stream: RootId) -> Result<State, RootedError> {
     Ok(State::from(num(c, stream, STATE)?))
@@ -19,22 +17,12 @@ pub(super) fn initialize_stream(c: &mut Context<'_>, object: RootId) -> Outcome 
     set_state(c, state, State::Readable)?;
     put_flag(c, state, DISTURBED, false)?;
     attach(c, object, Brand::ReadableStream, state)?;
-    // `stream[kIsClosedPromise]`, which the stream utilities' `finished` reads.
-    let holder = literal(c, &[PROMISE], &[closed])?;
-    let key = intrinsic(c, key::IS_CLOSED)?;
-    define_data(c, object, &[(Key::Rooted(key), holder)], Attrs::ENUMERABLE)?;
+    expose_closed_promise(c, object, closed)?;
     Ok(state)
 }
 
-pub(super) fn set_error_function(c: &mut Context<'_>, object: RootId, function: RootId) -> Done {
-    let key = intrinsic(c, key::ERROR_FUNCTION)?;
-    define_data(c, object, &[(Key::Rooted(key), function)], Attrs::ENUMERABLE)?;
-    Ok(())
-}
-
 pub(crate) fn is_locked(c: &mut Context<'_>, stream: RootId) -> Result<bool, RootedError> {
-    let reader = get(c, stream, READER)?;
-    Ok(!is_undefined(c, reader))
+    present(c, stream, READER)
 }
 
 /// The reader's internal slots when the stream has a reader of `brand`.

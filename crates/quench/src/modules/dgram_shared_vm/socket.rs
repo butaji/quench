@@ -1,6 +1,7 @@
 //! Socket construction: the UDP handle of a socket type, the constructor options and `createSocket`.
 
 use super::*;
+use crate::host::shared_vm::operation;
 use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 
 pub(crate) fn create_socket(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
@@ -20,7 +21,7 @@ fn new_handle(c: &mut Context<'_>, kind: RootId, lookup: RootId) -> Outcome {
     let loopback = c.string_rooted(family.loopback());
     let resolve = closure(
         c,
-        crate::host::shared_vm::operation!("dgramHandleLookup"),
+        operation!("dgramHandleLookup"),
         &[lookup, family_number, loopback],
     )?;
     put(c, handle, "lookup", resolve)?;
@@ -174,11 +175,7 @@ fn close_on_signal(c: &mut Context<'_>, this: RootId, options: RootId) -> Result
         return Ok(());
     }
     crate::modules::util_shared_vm::validate_abort_signal(c, signal, "options.signal")?;
-    let close = closure(
-        c,
-        crate::host::shared_vm::operation!("dgramCloseOnAbort"),
-        &[this],
-    )?;
+    let close = closure(c, operation!("dgramCloseOnAbort"), &[this])?;
     let aborted = get(c, signal, "aborted")?;
     if c.truthy_rooted(aborted)? {
         next_tick(c, close, &[])?;

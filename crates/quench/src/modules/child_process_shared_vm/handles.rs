@@ -1,9 +1,12 @@
 //! The guest's handle to a child: its `_handle` methods and `hasRef`, which reference or
 //! unreference the child's process record, and the disposal of the child.
+use crate::modules::node_errors_shared_vm::illegal_invocation;
 use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::*;
-use crate::modules::handle_state::RefState;
+use crate::host::node_host::{ChildHandlePhase, SharedChildProcess};
+use crate::modules::handle_state::{has_ref, set_ref};
+use crate::host::shared_vm::operation;
 
 /// Node's generic disposable observes public killed/kill hooks and returns
 /// undefined, retaining the original thrown value from either hook.
@@ -32,7 +35,7 @@ fn install_reference_methods(
         let reference = context.boolean(reference);
         let data = context.array_rooted(&[id_root, handle, reference])?;
         let method = context.host_function_with_data(
-            crate::host::shared_vm::operation!("childProcessHandleReference"),
+            operation!("childProcessHandleReference"),
             data,
         )?;
         let key = context.string_rooted("name");
@@ -53,7 +56,7 @@ pub(super) fn install_process_handle(
     install_reference_methods(context, handle, id_root)?;
     let data = context.array_rooted(&[id_root, handle])?;
     let has_ref = context.host_function_with_data(
-        crate::host::shared_vm::operation!("childProcessHandleHasRef"),
+        operation!("childProcessHandleHasRef"),
         data,
     )?;
     let key = context.string_rooted("name");
@@ -88,6 +91,11 @@ pub(crate) fn reference_child(
     Ok(undefined)
 }
 
+/// Whether the child's handle has settled, so its reference no longer follows the process.
+fn is_closed(process: &SharedChildProcess) -> bool {
+    matches!(process.handle_phase, ChildHandlePhase::Closed(_))
+}
+
 fn handle_owner(
     context: &mut NativeContext<'_>,
     receiver: RootId,
@@ -95,8 +103,7 @@ fn handle_owner(
     let data = context.host_function_data()?;
     let handle = property(context, data, "1")?;
     if !context.strict_equal_rooted(receiver, handle)? {
-        let error = context.type_error_rooted("Illegal invocation")?;
-        return Err(context.throw(error));
+                return Err(illegal_invocation(context));
     }
     let id = property(context, data, "0")?;
     let id = context
@@ -114,15 +121,12 @@ pub(crate) fn reference_handle(
     let (id, data) = handle_owner(context, receiver)?;
     let reference = property(context, data, "2")?;
     let reference = context.truthy_rooted(reference)?;
-    if let Some(process) = node_state(context)
-        .borrow_mut()
-        .child_processes
-        .get_mut(&id)
-    {
-        if !matches!(process.handle_phase, crate::host::node_host::ChildHandlePhase::Closed(_)) {
-            process.referenced = RefState::from(reference);
-        }
-    }
+    set_ref(context, reference, |s| {
+        s.child_processes
+            .get_mut(&id)
+            .filter(|process| !is_closed(process))
+            .map(|process| &mut process.referenced)
+    });
     Ok(context.undefined())
 }
 
@@ -132,12 +136,12 @@ pub(crate) fn handle_has_ref(
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
     let (id, _) = handle_owner(context, receiver)?;
-    let reference = node_state(context)
-        .borrow()
-        .child_processes
-        .get(&id)
-        .filter(|process| !matches!(process.handle_phase, crate::host::node_host::ChildHandlePhase::Closed(_)))
-        .map(|process| process.referenced.has_ref());
+    let reference = has_ref(context, |s| {
+        s.child_processes
+            .get(&id)
+            .filter(|process| !is_closed(process))
+            .map(|process| &process.referenced)
+    });
     Ok(match reference {
         Some(reference) => context.boolean(reference),
         None => context.undefined(),

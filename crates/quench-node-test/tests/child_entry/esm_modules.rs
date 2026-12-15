@@ -131,39 +131,8 @@ console.log(null,undefined);
         b"null undefined 42\nanswer:42:{\"value\":null}\nnull undefined\n",
     );
 }
-
-#[test]
-fn json_import_attributes_parse_the_original_payload() {
-    compare_node_stream_source(
-        r#"
-const fs=require('fs'),path=require('path'),os=require('os'),assert=require('assert');
-const dir=fs.mkdtempSync(path.join(os.tmpdir(),'quench-json-module-'));
-const file=path.join(dir,'value.json');fs.writeFileSync(file,'{"value":[1,null,"hello"]}');
-(async()=>{const ns=await import(file,{with:{type:'json'}});assert.deepStrictEqual(ns.default,{value:[1,null,'hello']});console.log(Object.keys(ns).join(','));
-fs.writeFileSync(path.join(dir,'bad.json'),']');try{await import(path.join(dir,'bad.json'),{with:{type:'json'}});assert.fail('invalid JSON accepted')}catch(e){console.log(e.name)}
-fs.rmSync(dir,{recursive:true,force:true});})();
-"#,
-    );
-}
-
-#[test]
-fn esm_import_meta_filename_and_dirname_match_node() {
-    compare_node_stream_source(
-        r#"
-const assert=require('node:assert'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),{pathToFileURL}=require('node:url');
-(async()=>{
- const directory=fs.mkdtempSync(path.join(os.tmpdir(),'quench-import-meta-'));
- const filename=path.join(directory,'fixture.mjs');
- try {
-  fs.writeFileSync(filename,'export const values=[import.meta.url,import.meta.filename,import.meta.dirname];');
-  const {values}=await import(pathToFileURL(filename).href);
-  assert.deepStrictEqual(values,[pathToFileURL(filename).href,filename,directory]);
-  console.log(JSON.stringify(values));
- } finally {fs.rmSync(directory,{recursive:true,force:true});}
-})().catch(error=>{console.error(error);process.exitCode=1});
-"#,
-    );
-}
+regression!(json_import_attributes_parse_the_original_payload);
+regression!(esm_import_meta_filename_and_dirname_match_node);
 
 #[test]
 fn wasm_files_are_es_modules_as_in_node() {

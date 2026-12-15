@@ -1,9 +1,10 @@
 //! Native async-hook subscriptions and snapshots across nested hook emission.
 
-use crate::modules::host_members::define_data;
-use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::host_members::define_value;
+use crate::modules::event_target_shared_vm::Attrs;
 use crate::host::NodeHost;
 use crate::modules::js::{get, node_state};
+use crate::host::shared_vm::operation;
 
 use quench_runtime::{BuiltinData, NativeContext, RootId, RootedError};
 
@@ -99,23 +100,17 @@ pub(crate) fn initialize(context: &mut NativeContext<'_>) -> Result<RootId, Root
 
 fn install_host_functions(context: &mut NativeContext<'_>, api: RootId) -> Result<(), RootedError> {
     let fatal_error = context.host_function_named(
-        crate::host::shared_vm::operation!("asyncHookFatalError"),
+        operation!("asyncHookFatalError"),
         "asyncHookFatalError",
     )?;
-    let fatal_error_key = context.string_rooted("fatalError");
-    define_data(context, api, &[(Key::Rooted(fatal_error_key), fatal_error)], Attrs::HIDDEN)?;
+    define_value(context, api, "fatalError", fatal_error, Attrs::HIDDEN)?;
     let operations = node_state(context)
         .borrow()
         .apis
         .event_targets_api
         .ok_or_else(|| RootedError::host("async hook assignment API missing"))?;
     let assign = get(context, operations, "assign")?;
-    let assign_key = context.string_rooted("assign");
-    define_data(context, api, &[(Key::Rooted(assign_key), assign)], Attrs::HIDDEN)
-}
-
-/// Installs the `hooks` set and its `add`, `delete` and `has` methods on the registry API.
-fn install_hook_set(context: &mut NativeContext<'_>, api: RootId) -> Result<(), RootedError> {
+    define_value(context, api, "assign", assign, Attrs::HIDDEN)?;
     let global = context.global_root()?;
     let constructor = get(context, global, "Set")?;
     let prototype = get(context, constructor, "prototype")?;
@@ -240,7 +235,7 @@ pub(super) fn emit_runtime(
         return Ok(());
     }
     let function =
-        runtime.host_function(crate::host::shared_vm::operation!("asyncHookDispatch"))?;
+        runtime.host_function(operation!("asyncHookDispatch"))?;
     let kind = runtime.root(quench_runtime::Value::number(kind.index() as f64));
     let id = runtime.root(quench_runtime::Value::number(id as f64));
     let result = runtime.call_rooted(function, function, &[kind, id]);

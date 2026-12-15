@@ -1,7 +1,10 @@
 //! Watch handle identity, reference counting and the FSWatcher close protocol.
+use crate::modules::node_errors_shared_vm::illegal_invocation;
 use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::*;
+use crate::modules::handle_state::{has_ref, set_ref};
+use crate::host::shared_vm::operation;
 
 pub(super) fn handle_id(
     context: &mut NativeContext<'_>,
@@ -15,8 +18,7 @@ pub(super) fn handle_id(
             }
         }
     }
-    let error = context.type_error_rooted("Illegal invocation")?;
-    Err(context.throw(error))
+        Err(illegal_invocation(context))
 }
 pub(super) fn stop(state: &mut State, id: u64) -> Option<RootId> {
     let entry = state.handles.get_mut(id)?;
@@ -62,14 +64,9 @@ pub(crate) fn handle_ref(
         .map(|value| context.truthy_rooted(value))
         .transpose()?
         .unwrap_or(false);
-    node_state(context)
-        .borrow_mut()
-        .modules
-        .fs_watch
-        .handles
-        .get_mut(id)
-        .expect("resolved handle")
-        .referenced = RefState::from(refed);
+    set_ref(context, refed, |s| {
+        Some(&mut s.modules.fs_watch.handles.get_mut(&id).expect("resolved handle").referenced)
+    });
     Ok(context.undefined())
 }
 pub(crate) fn handle_has_ref(
@@ -79,16 +76,10 @@ pub(crate) fn handle_has_ref(
 ) -> Result<RootId, RootedError> {
     let handle = args.first().copied().unwrap_or_else(|| context.undefined());
     let id = handle_id(context, handle)?;
-    let referenced = node_state(context)
-        .borrow()
-        .modules
-        .fs_watch
-        .handles
-        .get(id)
-        .expect("resolved handle")
-        .referenced
-        .has_ref();
-    Ok(context.boolean(referenced))
+    let referenced = has_ref(context, |s| {
+        Some(&s.modules.fs_watch.handles.get(&id).expect("resolved handle").referenced)
+    });
+    Ok(context.boolean(referenced.unwrap_or(false)))
 }
 pub(crate) fn handle_initialized(
     context: &mut NativeContext<'_>,
@@ -141,7 +132,7 @@ pub(crate) fn close(
     handle_close(context, handle, &[handle])?;
     let null = context.null();
     define_data(context, watcher, &[(Key::Name("_handle"), null)], Attrs::ENUMERABLE)?;
-    let callback = context.host_function(crate::host::shared_vm::operation!("fsWatchCloseNT"))?;
+    let callback = context.host_function(operation!("fsWatchCloseNT"))?;
     let undefined = context.undefined();
     super::super::shared_event_loop::queue_next_tick(context, callback, undefined, &[watcher])?;
     Ok(undefined)

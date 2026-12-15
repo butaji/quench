@@ -1,7 +1,7 @@
 //! Spawn failure and success as the guest observes them: the error and close of a child that
 //! never started, and the `spawn` event of one that did, each delivered on the next tick.
 use super::*;
-use crate::modules::js::is_undefined;
+use crate::host::shared_vm::operation;
 
 /// The argument position of a failed spawn's tail arguments, after the child and the started
 /// record.
@@ -29,10 +29,8 @@ pub(crate) fn spawn_failed(
     let remaining = watch_failed_streams(context, child, data)?;
     let remaining = context.number(remaining as f64);
     set_checked(context, data, "remaining", remaining, CHILD_RESULT_OWNER)?;
-    let callback = context.host_function_with_data(
-        crate::host::shared_vm::operation!("childProcessSpawnFailedRun"),
-        data,
-    )?;
+    let callback =
+        context.host_function_with_data(operation!("childProcessSpawnFailedRun"), data)?;
     defer_next_tick(context, callback)?;
     Ok(context.undefined())
 }
@@ -62,10 +60,8 @@ fn watch_failed_streams(
         set_checked(context, data, name, stream, CHILD_RESULT_OWNER)?;
         if context.is_object_rooted(stream)? {
             remaining += 1;
-            let closed = context.host_function_with_data(
-                crate::host::shared_vm::operation!("childProcessSpawnFailedClosed"),
-                data,
-            )?;
+            let closed = context
+                .host_function_with_data(operation!("childProcessSpawnFailedClosed"), data)?;
             let once = property(context, stream, "once")?;
             let event = context.string_rooted("close");
             context.call_rooted(once, stream, &[event, closed])?;
@@ -159,10 +155,8 @@ fn queue_failed_flush(
     context: &mut NativeContext<'_>,
     data: RootId,
 ) -> Result<RootId, RootedError> {
-    let callback = context.host_function_with_data(
-        crate::host::shared_vm::operation!("childProcessSpawnFailedFlush"),
-        data,
-    )?;
+    let callback =
+        context.host_function_with_data(operation!("childProcessSpawnFailedFlush"), data)?;
     let shared = node_state(context);
     let id = shared
         .borrow_mut()
@@ -245,10 +239,8 @@ pub(crate) fn spawn_succeeded(
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
     let child = args[0];
-    let callback = context.host_function_with_data(
-        crate::host::shared_vm::operation!("childProcessSpawnSucceededRun"),
-        child,
-    )?;
+    let callback =
+        context.host_function_with_data(operation!("childProcessSpawnSucceededRun"), child)?;
     defer_next_tick(context, callback)?;
     Ok(context.undefined())
 }

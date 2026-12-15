@@ -10,6 +10,7 @@ use super::tables::{SERVICE_LOOKUP_ARGS, THIRD_ARG};
 use crate::modules::js::{arg, call_method, get, is_undefined, put, Context, Outcome};
 use crate::modules::util_shared_vm::validate_function;
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::operation;
 
 pub(crate) fn lookup_service_callback(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
     lookup_service(c, Delivery::Callback, args)
@@ -100,7 +101,7 @@ fn service_request(
     let port = c.number(port_number);
     put(c, request, "port", port)?;
     let complete = c.host_function_named(
-        crate::host::shared_vm::operation!("dnsOnLookupService"),
+        operation!("dnsOnLookupService"),
         "onlookupservice",
     )?;
     put(c, request, "oncomplete", complete)?;

@@ -1,8 +1,12 @@
 //! Teardown, pruning and the startup snapshot of crypto job state.
 use super::*;
 use crate::host::NodeHost;
-use crate::modules::js::remove_dead;
+use crate::modules::weak_entries::{self, identified_by_field};
 use quench_runtime::Runtime;
+
+identified_by_field!(Running, Resource);
+#[cfg(quench_openssl_provider)]
+identified_by_field!(Configured);
 
 type SharedRef = std::rc::Rc<std::cell::RefCell<crate::host::SharedNodeState>>;
 
@@ -11,23 +15,18 @@ impl crate::host::Teardown for State {
         let shared = runtime.host_mut().shared_state();
         #[cfg(quench_openssl_provider)]
         {
-            let hashes =
-                std::mem::take(&mut shared.borrow_mut().modules.crypto_secret_jobs.configured);
-            for job in hashes {
-                runtime.release_host_weak_root(job.identity);
-            }
+            weak_entries::drain(
+                &mut shared.borrow_mut().modules.crypto_secret_jobs.configured,
+                runtime,
+            );
             shared.borrow_mut().modules.crypto_secret_jobs.digests = Default::default();
         }
-        let entries = std::mem::take(&mut shared.borrow_mut().modules.crypto_secret_jobs.running);
-        for entry in entries {
-            runtime.release_host_weak_root(entry.identity);
-        }
-        let resources =
+        weak_entries::drain(&mut shared.borrow_mut().modules.crypto_secret_jobs.running, runtime);
+        let mut resources =
             std::mem::take(&mut shared.borrow_mut().modules.crypto_secret_jobs.resources);
-        for resource in resources {
-            runtime.release_host_weak_root(resource.identity);
+        weak_entries::drain_with(&mut resources, runtime, |runtime, resource| {
             super::super::async_hooks_shared_vm::clear_context(runtime, &shared, resource.id);
-        }
+        });
         // Dropping receivers causes late worker results to be dropped and cleansed.
     }
 
@@ -44,32 +43,19 @@ impl crate::host::Teardown for State {
 
 #[cfg(quench_openssl_provider)]
 fn prune_configured(runtime: &mut Runtime<NodeHost>, shared: &SharedRef) {
-    let dead = remove_dead(
-        &mut shared.borrow_mut().modules.crypto_secret_jobs.configured,
-        |job| runtime.host_weak_root_is_live(job.identity),
-    );
-    for job in dead {
-        runtime.release_host_weak_root(job.identity);
-    }
+    weak_entries::prune(&mut shared.borrow_mut().modules.crypto_secret_jobs.configured, runtime);
 }
 fn prune_resources(runtime: &mut Runtime<NodeHost>, shared: &SharedRef) {
-    let dead = remove_dead(
+    let dead = weak_entries::take_dead(
         &mut shared.borrow_mut().modules.crypto_secret_jobs.resources,
-        |resource| runtime.host_weak_root_is_live(resource.identity),
+        &*runtime,
     );
-    for resource in dead {
-        runtime.release_host_weak_root(resource.identity);
+    weak_entries::retire(dead, runtime, |runtime, resource| {
         super::super::async_hooks_shared_vm::complete_runtime_context(runtime, resource.id);
-    }
+    });
 }
 fn prune_running(runtime: &mut Runtime<NodeHost>, shared: &SharedRef) {
-    let dead = remove_dead(
-        &mut shared.borrow_mut().modules.crypto_secret_jobs.running,
-        |entry| runtime.host_weak_root_is_live(entry.identity),
-    );
-    for entry in dead {
-        runtime.release_host_weak_root(entry.identity);
-    }
+    weak_entries::prune(&mut shared.borrow_mut().modules.crypto_secret_jobs.running, runtime);
 }
 
 impl State {

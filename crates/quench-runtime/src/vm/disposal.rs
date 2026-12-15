@@ -46,33 +46,10 @@ enum DisposalReceiver {
     Open,
 }
 
-/// The `length` of `DisposableStack.prototype.adopt` and its async form: the value and its
-/// disposal callback.
-const ADOPT_LENGTH: f64 = 2.0;
-
-pub(super) const fn disposal_native_length(native: Native) -> Option<f64> {
+/// The receiver checks a disposal native runs, in order, before its operation; `None` for a
+/// native that is not one of the disposal natives.
+const fn disposal_receiver_requirements(native: Native) -> Option<&'static [DisposalReceiver]> {
     Some(match native {
-        Native::DisposableStack | Native::AsyncDisposableStack => 0.0,
-        Native::DisposableStackUse | Native::DisposableStackDefer => 1.0,
-        Native::DisposableStackAdopt => ADOPT_LENGTH,
-        Native::DisposableStackMove
-        | Native::DisposableStackDispose
-        | Native::DisposableStackDisposed
-        | Native::AsyncDisposableStackMove
-        | Native::AsyncDisposableStackDisposeAsync
-        | Native::AsyncDisposableStackDisposed => 0.0,
-        Native::AsyncDisposableStackUse
-        | Native::AsyncDisposableStackDefer
-        | Native::DisposableStackUseAsync => 1.0,
-        Native::AsyncDisposableStackAdopt => ADOPT_LENGTH,
-        Native::DisposableStackDisposeAsync => 0.0,
-        _ => return None,
-    })
-}
-
-/// The receiver checks a disposal native runs, in order, before its operation.
-const fn disposal_receiver_requirements(native: Native) -> &'static [DisposalReceiver] {
-    match native {
         Native::DisposableStack
         | Native::AsyncDisposableStack
         | Native::AsyncDisposableStackDisposeAsync
@@ -95,8 +72,9 @@ const fn disposal_receiver_requirements(native: Native) -> &'static [DisposalRec
         Native::AsyncDisposableStackUse
         | Native::AsyncDisposableStackAdopt
         | Native::AsyncDisposableStackDefer => &[DisposalReceiver::Async, DisposalReceiver::Open],
-        _ => &[DisposalReceiver::Open],
-    }
+        Native::DisposableStackUseAsync => &[DisposalReceiver::Open],
+        _ => return None,
+    })
 }
 
 fn is_nullish(value: Value) -> bool {
@@ -105,31 +83,7 @@ fn is_nullish(value: Value) -> bool {
 
 impl Vm {
     pub(super) fn is_disposal_native(native: Native) -> bool {
-        matches!(
-            native,
-            Native::DisposableStack
-                | Native::AsyncDisposableStack
-                | Native::AsyncDisposableStackUse
-                | Native::AsyncDisposableStackAdopt
-                | Native::AsyncDisposableStackDefer
-                | Native::AsyncDisposableStackMove
-                | Native::AsyncDisposableStackDisposeAsync
-                | Native::AsyncDisposableStackDisposed
-                | Native::DisposableStackMove
-                | Native::DisposableStackDisposed
-                | Native::DisposableStackUse
-                | Native::DisposableStackAdopt
-                | Native::DisposableStackDefer
-                | Native::DisposableStackDispose
-                | Native::DisposableStackUseAsync
-                | Native::DisposableStackDisposeAsync
-                | Native::DisposableStackDisposeWithCompletion
-                | Native::DisposableStackDisposeAsyncWithCompletion
-                | Native::DisposableStackAsyncDisposalFulfilled
-                | Native::DisposableStackAsyncDisposalRejected
-                | Native::AsyncIteratorDispose
-                | Native::AsyncIteratorDisposeFulfilled
-        )
+        disposal_receiver_requirements(native).is_some()
     }
 
     /// DisposableStack and AsyncDisposableStack for the realm of `global`, whose
@@ -240,7 +194,10 @@ impl Vm {
         native: Native,
         this: Value,
     ) -> Result<(), JsError> {
-        for receiver in disposal_receiver_requirements(native) {
+        let Some(requirements) = disposal_receiver_requirements(native) else {
+            return Err(JsError("invalid disposal native".into()));
+        };
+        for receiver in requirements {
             self.require_receiver(p, this, *receiver)?;
         }
         Ok(())

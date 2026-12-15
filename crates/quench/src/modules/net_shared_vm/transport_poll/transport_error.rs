@@ -1,6 +1,7 @@
 //! Transport errors: a raw stream's error fails its native requests, and a `net` socket's error
 //! is delivered as the argument of its `destroy`, or as a TLS stack's transport error.
 use super::native::{cancel_native_requests, queue_native_read};
+use crate::modules::handle_state::errno_status;
 use super::net_queue::{
     live_net_socket_root, net_socket_error_with_code, queue_net_method, set_number, set_text,
     tls_socket_path,
@@ -101,7 +102,7 @@ fn deliver_raw_error(
     error: &std::io::Error,
     syscall: &str,
 ) -> Result<(), String> {
-    let status = -error.raw_os_error().unwrap_or(libc::EIO);
+    let status = errno_status(error, libc::EIO);
     cancel_native_requests(runtime, program, shared_state, socket, status)?;
     if syscall == "read" {
         queue_native_read(runtime, shared_state, socket, None, status)?;

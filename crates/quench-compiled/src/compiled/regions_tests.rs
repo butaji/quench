@@ -1,9 +1,9 @@
 use crate::compiled_ext_traits::*;
-use quench_emit::codegen::ir::{self, types};
-use quench_emit::{Builder, FunctionBuilderContext, Variable};
+use quench_emit::codegen::ir::{self};
+use quench_emit::{FunctionBuilderContext};
 use std::rc::Rc;
 use quench_emit::codegen::ir::{AliasRegion, AliasRegionData, MemFlagsData};
-use quench_runtime::staged::region::{Access, Mutability, Region};
+use quench_runtime::staged::region::{Region};
 
 use quench_emit::regions::*;
 

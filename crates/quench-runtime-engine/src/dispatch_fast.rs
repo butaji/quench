@@ -100,7 +100,6 @@ use construct_plan::{
     planned_construction_in_lane, planned_inline_quick_in_lane, record_forwarded_resolution,
     return_constructed_in_lane, watch_construct_plan,
 };
-pub(crate) mod lane_capture_store;
 pub(crate) mod list_calls;
 pub(crate) mod loop_runs;
 pub(crate) mod unary_values;

@@ -1,6 +1,4 @@
 //! Compiled runtime tests: entries: static semantic entries.
-use crate::engine_prelude::engine_types::{JIT_NATIVE_ENTRY_SAMPLE_INTERVAL, JsStepDispatch};
-use crate::compiled::CallContext;
 
 use super::*;
 
@@ -103,7 +101,7 @@ fn static_semantic_entry_checks_termination_before_guest_effects() {
     );
     assert_eq!(
         status,
-        i64::from(quench_bjit::call_record::TERMINATED_STATUS),
+        i64::from(quench_facts::call_record::TERMINATED_STATUS),
         "terminated entry must stop"
     );
     assert!(outcome.is_none());

@@ -1,6 +1,7 @@
 //! Launching child processes: `spawn`, `spawnSync`, `execSync`, `execFileSync` and `fork`,
 //! over the host's spawn operations, and the shell form of a command.
 use super::*;
+use crate::host::shared_vm::operation;
 
 /// The `options` argument of `spawn`, `spawnSync`, `execFileSync` and `fork`.
 const LAUNCH_OPTIONS_ARG: usize = 2;
@@ -84,11 +85,7 @@ fn through_shell(
     for word in &words {
         parts.push(c.to_string(*word)?);
     }
-    invoke(
-        c,
-        crate::host::shared_vm::operation!("childProcessShellArgsWarning"),
-        &[args],
-    )?;
+    invoke(c, operation!("childProcessShellArgsWarning"), &[args])?;
     let windows = is_windows_command_shell(c, &shell)?;
     let arguments = if windows {
         windows_shell_arguments(c, options, &file, &parts)?
@@ -135,21 +132,13 @@ fn posix_shell_arguments(file: String, parts: Vec<String>) -> Vec<String> {
 pub(crate) fn spawn(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
     let native = c.host_function_data()?;
     let file = arg(c, args, 0);
-    let file = invoke(
-        c,
-        crate::host::shared_vm::operation!("childProcessValidateFile"),
-        &[file],
-    )?;
+    let file = invoke(c, operation!("childProcessValidateFile"), &[file])?;
     let (arguments, options) = {
         let (list, options) = (arg(c, args, 1), arg(c, args, LAUNCH_OPTIONS_ARG));
         arguments_and_options(c, list, options, true)?
     };
     let no = c.boolean(false);
-    let options = invoke(
-        c,
-        crate::host::shared_vm::operation!("childProcessPrepareOptions"),
-        &[options, no],
-    )?;
+    let options = invoke(c, operation!("childProcessPrepareOptions"), &[options, no])?;
     let undefined = c.undefined();
     if c.is_object_rooted(options)? && {
         let shell = get(c, options, "shell")?;
@@ -165,11 +154,7 @@ pub(crate) fn spawn(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome 
 pub(crate) fn spawn_sync(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
     let native = c.host_function_data()?;
     let command = arg(c, args, 0);
-    let command = invoke(
-        c,
-        crate::host::shared_vm::operation!("childProcessValidateFile"),
-        &[command],
-    )?;
+    let command = invoke(c, operation!("childProcessValidateFile"), &[command])?;
     let (arguments, options) = {
         let (list, options) = (arg(c, args, 1), arg(c, args, LAUNCH_OPTIONS_ARG));
         arguments_and_options(c, list, options, false)?
@@ -208,11 +193,7 @@ fn check_null_free_arguments(c: &mut Context<'_>, arguments: RootId) -> Done {
 /// `windowsHide` and `windowsVerbatimArguments` defaults filled in.
 fn sync_options(c: &mut Context<'_>, options: RootId) -> Outcome {
     let yes = c.boolean(true);
-    let options = invoke(
-        c,
-        crate::host::shared_vm::operation!("childProcessPrepareOptions"),
-        &[options, yes],
-    )?;
+    let options = invoke(c, operation!("childProcessPrepareOptions"), &[options, yes])?;
     let options = if is_undefined(c, options) {
         c.null_object_rooted()?
     } else {
@@ -240,7 +221,7 @@ fn synchronous(
     let use_shell = c.boolean(shell);
     let options = invoke(
         c,
-        crate::host::shared_vm::operation!("childProcessSyncOptions"),
+        operation!("childProcessSyncOptions"),
         &[options, use_shell],
     )?;
     let undefined = c.undefined();

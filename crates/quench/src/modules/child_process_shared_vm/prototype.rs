@@ -1,6 +1,6 @@
 //! Spawning through the prototype: the child's options are validated and linked to the backend,
 //! the spawn is started, and its lifecycle and diagnostics are reported.
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_value};
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::*;
 use crate::modules::child_process_stdio_shared_vm::Specification;
@@ -347,8 +347,7 @@ fn publish_spawn_diagnostic(
         ("error", error),
     ] {
         if let Some(value) = value {
-            let key = context.string_rooted(name);
-            define_data(context, message, &[(Key::Rooted(key), value)], Attrs::ENUMERABLE)?;
+            define_value(context, message, name, value, Attrs::ENUMERABLE)?;
         }
     }
     crate::modules::diagnostics_channel_shared_vm::publish_named(

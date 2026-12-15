@@ -8,7 +8,6 @@
 use super::abstract_half::AbstractHalf;
 use super::abstract_frame::{AbstractFrame, Slot};
 use super::abstract_stage::{Abstract, AbstractValue};
-use super::concrete::Concrete;
 use super::effects::Effects;
 use super::op_summary::{cost_of_op, effects_of_op};
 use super::register_frame::{Frame, Step};
@@ -92,7 +91,7 @@ fn sound<C, D>(concrete: &Step<u64, C>, abstracted: &Step<AbstractValue, D>) -> 
 
 /// The concrete run of `op` over `words`, and the abstract run from `alpha(words)` are sound.
 fn sound_on(op: Op, words: &[u64]) -> bool {
-    let mut interpreter = Concrete::new(std::ptr::null());
+    let mut interpreter = super::tests::stage();
     let concrete_outcome = run_op(row::<u64>(op), &mut interpreter, &mut concrete(words.to_vec(), None));
     let mut stage = Abstract::default();
     let mut frame = seeded(&mut stage, words);

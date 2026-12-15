@@ -23,6 +23,7 @@ pub(crate) use pump::{pump_closed, pump_ended, pump_failed, pump_next, pump_resu
 pub(crate) use stage::{
     remove_error_listener, stage_closed, stage_destroy, stage_settled, value, value_failed,
 };
+use crate::host::shared_vm::operation;
 
 use link::{pipe, PIPE_FINISHES};
 use pump::pump;
@@ -101,14 +102,14 @@ fn new_record(c: &mut Context<'_>, callback: RootId, outer_signal: RootId) -> Ou
     put(c, record, "outerSignal", outer_signal)?;
     let finish = closure(
         c,
-        crate::host::shared_vm::operation!("streamPipelineFinish"),
+        operation!("streamPipelineFinish"),
         "finish",
         &[record],
     )?;
     put(c, record, "finish", finish)?;
     let finish_only = closure(
         c,
-        crate::host::shared_vm::operation!("streamPipelineFinishOnlyHandleError"),
+        operation!("streamPipelineFinishOnlyHandleError"),
         "finishOnlyHandleError",
         &[record],
     )?;
@@ -126,7 +127,7 @@ fn listen_outer_signal(
     if c.truthy_rooted(outer_signal)? {
         let abort = closure(
             c,
-            crate::host::shared_vm::operation!("streamPipelineAbort"),
+            operation!("streamPipelineAbort"),
             "abort",
             &[record],
         )?;
@@ -189,7 +190,7 @@ fn watch_stage(
     }
     let on_error = closure(
         c,
-        crate::host::shared_vm::operation!("streamPipelineOnError"),
+        operation!("streamPipelineOnError"),
         "onError",
         &[record],
     )?;
@@ -197,7 +198,7 @@ fn watch_stage(
     if last && utils::is_readable(c, stream)? == Some(true) {
         let remove = closure(
             c,
-            crate::host::shared_vm::operation!("streamPipelineRemoveErrorListener"),
+            operation!("streamPipelineRemoveErrorListener"),
             "",
             &[stream, on_error],
         )?;
@@ -216,7 +217,7 @@ fn abort_if_aborted(
     if is_aborted(c, signal)? || is_aborted(c, outer_signal)? {
         let abort = closure(
             c,
-            crate::host::shared_vm::operation!("streamPipelineAbort"),
+            operation!("streamPipelineAbort"),
             "abort",
             &[record],
         )?;
@@ -252,7 +253,7 @@ fn stage_options(c: &mut Context<'_>, record: RootId) -> Outcome {
     if is_nullish(c, signal) {
         let global = c.global_root()?;
         // A lazy global read by name: its initializer is linked with this read.
-        let _ = crate::host::shared_vm::operation!("eventGlobalsInitialize");
+        let _ = operation!("eventGlobalsInitialize");
         let class = get(c, global, "AbortController")?;
         let controller = c.construct_rooted(class, class, &[])?;
         put(c, record, "controller", controller)?;
@@ -418,13 +419,13 @@ fn settle_promise(
     let end_flag = c.boolean(end);
     let fulfilled = closure(
         c,
-        crate::host::shared_vm::operation!("streamPipelineValue"),
+        operation!("streamPipelineValue"),
         "",
         &[record, destination, end_flag],
     )?;
     let rejected = closure(
         c,
-        crate::host::shared_vm::operation!("streamPipelineValueFailed"),
+        operation!("streamPipelineValueFailed"),
         "",
         &[record, destination],
     )?;

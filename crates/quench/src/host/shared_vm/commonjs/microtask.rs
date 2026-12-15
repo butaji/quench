@@ -1,6 +1,7 @@
 //! `queueMicrotask`: the raw host queue, the Node-facing callback and the AsyncResource scope around each microtask.
 
 use super::*;
+use crate::host::shared_vm::operation;
 
 /// Routes the global `queueMicrotask` to the host scheduler's raw queue, which Node's task queues
 /// wrap, and binds the global to the raw one.
@@ -23,7 +24,7 @@ pub(super) fn route_queue_microtask(
     )?;
     let require = get(context, global, BOOTSTRAP_REQUIRE)?;
     // Required by name, so its builder is marked here (`link_with_reached_operations`).
-    let _ = crate::host::shared_vm::operation!("builtin:internal/process/task_queues");
+    let _ = operation!("builtin:internal/process/task_queues");
     let task_queues_name = context.string_rooted("internal/process/task_queues");
     let undefined = context.undefined();
     let task_queues = context.call_rooted(require, undefined, &[task_queues_name])?;
@@ -51,10 +52,7 @@ pub(crate) fn queue_microtask(
     }
     let enqueue = get(context, state, "enqueue")?;
     let resource = microtask_resource(context, state, callback)?;
-    let job = context.host_function_with_data(
-        crate::host::shared_vm::operation!("taskQueueMicrotaskJob"),
-        resource,
-    )?;
+    let job = context.host_function_with_data(operation!("taskQueueMicrotaskJob"), resource)?;
     context.call_rooted(enqueue, undefined, &[job])
 }
 
@@ -93,10 +91,7 @@ pub(crate) fn queue_microtask_job(
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
     let resource = context.host_function_data()?;
-    let run = context.host_function_with_data(
-        crate::host::shared_vm::operation!("taskQueueMicrotaskRun"),
-        resource,
-    )?;
+    let run = context.host_function_with_data(operation!("taskQueueMicrotaskRun"), resource)?;
     let scope = get(context, resource, "runInAsyncScope")?;
     context.call_rooted(scope, resource, &[run])
 }

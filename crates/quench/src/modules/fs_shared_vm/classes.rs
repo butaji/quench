@@ -7,6 +7,7 @@ use crate::modules::event_target_shared_vm::{
 use crate::modules::js::{Context, Outcome, get, node_state, put};
 use crate::modules::stream_shared_vm::inherit;
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::{marked_operation, operation};
 
 /// A root `fs` keeps for the VM's lifetime.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -165,7 +166,7 @@ fn stats_classes(
 ) -> Result<(), RootedError> {
     let (base, base_prototype) = constructor(
         c,
-        crate::host::shared_vm::marked_operation!("fsStatsBase"),
+        marked_operation!("fsStatsBase"),
         "StatsBase",
         None,
     )?;
@@ -173,14 +174,14 @@ fn stats_classes(
     let stats = stat_class(
         c,
         base,
-        crate::host::shared_vm::marked_operation!("fsStatsConstruct"),
+        marked_operation!("fsStatsConstruct"),
         "Stats",
         false,
     )?;
     let bigint = stat_class(
         c,
         base,
-        crate::host::shared_vm::marked_operation!("fsBigIntStatsConstruct"),
+        marked_operation!("fsBigIntStatsConstruct"),
         "BigIntStats",
         true,
     )?;
@@ -191,7 +192,7 @@ fn stats_classes(
     values[Root::DeprecatedStats as usize] = Some((deprecated, stats.1));
     values[Root::StatFs as usize] = Some(constructor(
         c,
-        crate::host::shared_vm::marked_operation!("fsStatFsConstruct"),
+        marked_operation!("fsStatFsConstruct"),
         "StatFs",
         None,
     )?);
@@ -203,7 +204,7 @@ fn type_predicates(c: &mut Context<'_>, prototype: RootId) -> Result<(), RootedE
     for (name, mode, _) in super::stats::TYPE_PREDICATES {
         let data = c.number(f64::from(mode));
         let function = c.host_function_named_with_data(
-            crate::host::shared_vm::operation!("fsStatsIsType"),
+            operation!("fsStatsIsType"),
             "",
             data,
         )?;
@@ -224,12 +225,12 @@ fn stat_class(
     for (index, field) in super::stats::TIME_FIELDS.into_iter().enumerate() {
         let data = c.number(index as f64);
         let getter = c.host_function_named_with_data(
-            crate::host::shared_vm::operation!("fsStatsTimeGet"),
+            operation!("fsStatsTimeGet"),
             "get",
             data,
         )?;
         let setter = c.host_function_named_with_data(
-            crate::host::shared_vm::operation!("fsStatsTimeSet"),
+            operation!("fsStatsTimeSet"),
             "set",
             data,
         )?;
@@ -237,7 +238,7 @@ fn stat_class(
     }
     let data = c.boolean(bigint);
     let check = c.host_function_named_with_data(
-        crate::host::shared_vm::operation!("fsStatsCheckMode"),
+        operation!("fsStatsCheckMode"),
         "",
         data,
     )?;
@@ -249,7 +250,7 @@ fn stat_class(
 /// from `Stats`.
 fn deprecated_stats(c: &mut Context<'_>, stats: (RootId, RootId)) -> Result<RootId, RootedError> {
     let deprecated = c.host_constructor_named(
-        crate::host::shared_vm::operation!("fsStatsDeprecated"),
+        operation!("fsStatsDeprecated"),
         "deprecated",
     )?;
     let key = c.string_rooted("prototype");
@@ -283,7 +284,7 @@ fn build(c: &mut Context<'_>) -> Result<Roots, RootedError> {
     let emitter = get(c, global, "__nodeEventEmitter")?;
     let (handle, handle_prototype) = constructor(
         c,
-        crate::host::shared_vm::marked_operation!("fsFileHandleConstruct"),
+        marked_operation!("fsFileHandleConstruct"),
         "FileHandle",
         Some(emitter),
     )?;

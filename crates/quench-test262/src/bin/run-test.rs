@@ -7,7 +7,8 @@ use std::{
 
 use quench_test262::{
     AOT_FLAG, HarnessCache, NO_JIT_FLAG, Test262Runner, Test262RuntimeHost, TestVariant, Verdict,
-    VariantOutcome, case_runner, take_dynamic_source, take_execution_mode, test262_root,
+    VariantOutcome, case_runner, flag, take_execution_mode, test262_root, value_of,
+    DYNAMIC_SOURCE_FLAG,
 };
 
 fn main() -> ExitCode {
@@ -29,7 +30,7 @@ fn run() -> ExitCode {
         return ExitCode::from(2);
     }
     let mut args = env::args_os().skip(1).collect::<Vec<_>>();
-    let dynamic_source = take_dynamic_source(&mut args);
+    let dynamic_source = flag(&mut args, DYNAMIC_SOURCE_FLAG);
     let mode = take_execution_mode(&mut args);
     let selected = match take_variant(&mut args) {
         Ok(selected) => selected,
@@ -78,17 +79,13 @@ fn timeout_configured() -> bool {
 
 /// Takes the `--variant NAME` pair out of `args`, when there is one, as the variant it names.
 fn take_variant(args: &mut Vec<OsString>) -> Result<Option<TestVariant>, String> {
-    let Some(index) = args.iter().position(|arg| arg == "--variant") else {
-        return Ok(None);
-    };
-    args.remove(index);
-    if index >= args.len() {
-        return Err("--variant requires a declared variant name".into());
-    }
-    let value = args.remove(index);
-    match value.to_str().and_then(TestVariant::from_name) {
-        Some(variant) => Ok(Some(variant)),
-        None => Err("unknown variant name".into()),
+    match value_of(args, "--variant") {
+        None => Ok(None),
+        Some(None) => Err("--variant requires a declared variant name".into()),
+        Some(Some(value)) => match value.to_str().and_then(TestVariant::from_name) {
+            Some(variant) => Ok(Some(variant)),
+            None => Err("unknown variant name".into()),
+        },
     }
 }
 

@@ -1,6 +1,6 @@
 //! The report document: the report object and its members, the JavaScript stack and heap
 //! of the error it describes, and the environment and resource members.
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_value};
 use super::header::{header, Trigger};
 use super::resources::{
     cpu_usage, environment, resource_usage, rusage, shared_objects, user_limits,
@@ -65,13 +65,7 @@ fn define_resource_members(context: &mut Context<'_>, report: RootId) -> Result<
     )?;
     for name in ["libuv", "workers"] {
         let empty = context.array_rooted(&[])?;
-        let install_key = context.string_rooted(name);
-        define_data(
-            context,
-            report,
-            &[(Key::Rooted(install_key), empty)],
-            Attrs::ENUMERABLE,
-        )?;
+        define_value(context, report, name, empty, Attrs::ENUMERABLE)?;
     }
     Ok(())
 }
@@ -209,8 +203,7 @@ fn define_heap_statistics(
 ) -> Result<(), RootedError> {
     for (member, statistic) in HEAP_MEMBERS {
         let value = context.get_named_property_rooted(statistics, statistic)?;
-        let install_key = context.string_rooted(member);
-        define_data(context, heap, &[(Key::Rooted(install_key), value)], Attrs::ENUMERABLE)?;
+        define_value(context, heap, member, value, Attrs::ENUMERABLE)?;
     }
     Ok(())
 }
@@ -222,13 +215,7 @@ fn heap_spaces(context: &mut Context<'_>, spaces: RootId) -> Result<RootId, Root
         let record = heap_space_record(context, space)?;
         let name = context.get_named_property_rooted(space, "space_name")?;
         let name = context.to_string(name)?;
-        let install_key = context.string_rooted(&name);
-        define_data(
-            context,
-            report_spaces,
-            &[(Key::Rooted(install_key), record)],
-            Attrs::ENUMERABLE,
-        )?;
+        define_value(context, report_spaces, &name, record, Attrs::ENUMERABLE)?;
     }
     Ok(report_spaces)
 }

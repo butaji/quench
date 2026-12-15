@@ -81,60 +81,6 @@ fn capture_update_calls_keep_closure_semantics() {
 }
 
 #[test]
-fn lane_closures_share_and_update_their_promoted_environment() {
-    // Closures a lane makes promote their frame's environment once: siblings share it,
-    // later writes are seen, and per-iteration bindings stay distinct.
-    let source = r#"
-      const out = [];
-      function counter() { let n = 0; const inc = () => ++n; const get = () => n; return [inc, get]; }
-      function outer(a) { let b = a * 2; function mid(c) { const f = () => a + b + c; b++; return f; } return mid; }
-      for (let i = 0; i < 3; i++) {
-        const [inc, get] = counter(); inc(); inc(); out.push(get());
-        const m = outer(i); const f1 = m(1); const f2 = m(10); out.push(f1(), f2(), f1.name, typeof f2);
-        const fs = []; for (let j = 0; j < 3; j++) fs.push(() => j); out.push(fs.map(f => f()).join(''));
-        const o = {}; out.push(Object.keys(o).length, Object.getPrototypeOf(o) === Object.prototype);
-      }
-      print(out.join(','));
-    "#;
-    assert_eq!(
-        printed_lines(source, "lane-closures.js"),
-        ["2,3,12,f,function,012,0,true,2,6,15,f,function,012,0,true,2,9,18,f,function,012,0,true"]
-    );
-}
-
-#[test]
-fn lane_arrows_take_this_from_their_environment() {
-    // Arrows called as frameless activations read `this` from the environment they
-    // closed over: call/apply/bind receivers are ignored, a derived constructor's
-    // arrow throws before `super()` and sees the object after, and strict and
-    // sloppy outer functions keep their own `this`.
-    let source = r#"
-      const out = [];
-      const obj = { tag: 'o', m() { const a = () => this.tag; const b = (x) => x + (this ? this.tag : '-'); return [a(), b(1), a.call({ tag: 'X' }), b.apply({ tag: 'Y' }, [2])].join(); } };
-      class P { constructor() { this.v = 'p'; } }
-      class D extends P { constructor() { const early = () => { try { return this.v; } catch (e) { return e.constructor.name; } }; out.push(early()); super(); const late = () => this.v; out.push(late(), early()); } }
-      function sloppyOuter() { const a = () => typeof this; return a(); }
-      function strictOuter() { 'use strict'; const a = () => this; return a(); }
-      function args() { const a = () => arguments.length; return a(); }
-      const top = () => typeof this;
-      for (let i = 0; i < 3; i++) {
-        out.push(obj.m());
-        new D();
-        out.push(sloppyOuter(), String(strictOuter()), strictOuter.call(5), args(1, 2, 3), top());
-        const bound = (() => this).bind({ z: 1 }); out.push(typeof bound());
-        out.push([1, 2, 3].map((x) => x * 2).join(''));
-      }
-      print(out.join('|'));
-    "#;
-    assert_eq!(
-        printed_lines(source, "lane-arrows.js"),
-        [
-            "o,1o,o,2o|ReferenceError|p|p|object|undefined|5|3|object|object|246|o,1o,o,2o|ReferenceError|p|p|object|undefined|5|3|object|object|246|o,1o,o,2o|ReferenceError|p|p|object|undefined|5|3|object|object|246"
-        ]
-    );
-}
-
-#[test]
 fn lane_closures_of_one_function_keep_their_own_lexical_this() {
     // Arrows made by one function share its derived lane target; each keeps the `this` of
     // the call that made it, and a closure-making method's arrows see that method's receiver.

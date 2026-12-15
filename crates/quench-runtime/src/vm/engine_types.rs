@@ -35,8 +35,8 @@ use crate::staged::wasm_instance::Storage;
 use crate::typed_ir::Type;
 use crate::wasm::integer::I32BinaryOperator;
 use crate::wasm::simd::SimdKernel;
-use quench_bjit::call_record::CallRecord;
-use quench_bjit::call_record::LANE_BODY_NOT_ENTERED;
+use quench_facts::call_record::CallRecord;
+use quench_facts::call_record::LANE_BODY_NOT_ENTERED;
 use smallvec::SmallVec;
 use std::cell::{RefCell, UnsafeCell};
 use std::ops::{Deref, DerefMut};
@@ -44,7 +44,7 @@ use std::ops::{Deref, DerefMut};
 use super::tier_policy::Tiers;
 use crate::compile::aot_facts::AotFacts;
 
-pub use super::fact_edge::{ExitFact, FactMissing};
+pub use super::fact_edge::{ExitFact};
 
 mod activations;
 pub use activations::*;

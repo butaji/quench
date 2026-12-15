@@ -303,40 +303,6 @@ pub(super) enum ClassField<'a> {
     },
 }
 
-/// A constant's identity for deduplication, borrowed from it: numbers by their bits, so
-/// `-0` and each NaN payload stay distinct.
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub(super) enum ConstantKey<'a> {
-    Number(u64),
-    ExactInt64(i64),
-    Float64(u64),
-    WasmBits64(u64),
-    WasmV128(&'a [u8; crate::wasm::V128_BYTES]),
-    String(&'a str),
-    StringUnits(&'a [u16]),
-    BigInt(&'a num_bigint::BigInt),
-    Boolean(bool),
-    /// `null` (true) or `undefined` (false).
-    Nullish(bool),
-}
-
-impl<'a> From<&'a Constant> for ConstantKey<'a> {
-    fn from(value: &'a Constant) -> Self {
-        match value {
-            Constant::Number(value) => Self::Number(value.to_bits()),
-            Constant::ExactInt64(value) => Self::ExactInt64(*value),
-            Constant::Float64(value) => Self::Float64(value.to_bits()),
-            Constant::WasmBits64(bits) => Self::WasmBits64(*bits),
-            Constant::WasmV128(bits) => Self::WasmV128(bits),
-            Constant::String(value) => Self::String(value),
-            Constant::StringUnits(value) => Self::StringUnits(value),
-            Constant::BigInt(value) => Self::BigInt(value),
-            Constant::Boolean(value) => Self::Boolean(*value),
-            Constant::Null | Constant::Undefined => Self::Nullish(matches!(value, Constant::Null)),
-        }
-    }
-}
-
 /// A set of source starts (byte offsets of functions), kept sorted: membership is a binary
 /// search, and iteration is ascending.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

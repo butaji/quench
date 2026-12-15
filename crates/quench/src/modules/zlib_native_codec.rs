@@ -1,7 +1,7 @@
 //! Shared owned streaming ABI behind `internalBinding('zlib')`; policy stays in Node's
 //! lib/zlib.js. Each engine follows its node_zlib.cc context.
 use crate::modules::node_errors_shared_vm::codes::Code;
-use crate::modules::zlib_constants::Mode;
+use crate::modules::zlib_constants::{Mode, ZlibMode};
 #[path = "zlib_native_brotli_rust.rs"]
 mod brotli;
 #[path = "zlib_native_codec_zlib.rs"]
@@ -59,7 +59,7 @@ pub(crate) enum Codec {
 }
 impl Codec {
     pub(in crate::modules) fn new(
-        mode: Mode,
+        mode: ZlibMode,
         bits: i32,
         level: i32,
         memory: i32,

@@ -1,5 +1,15 @@
 use super::*;
+use crate::option_read::read_option;
 use quench_temporal::Overflow;
+
+/// The fields a PlainYearMonth property bag reads, in the order the spec reads them.
+const YEAR_MONTH_BAG_FIELDS: BagSpec = &[
+    (BagField::Era, BagConversion::Text),
+    (BagField::EraYear, BagConversion::Integer),
+    (BagField::Month, BagConversion::Integer),
+    (BagField::MonthCode, BagConversion::MonthCode),
+    (BagField::Year, BagConversion::Integer),
+];
 
 #[quench_macros::ext(TemporalPlainYearMonthFromVm)]
 impl Vm {
@@ -72,23 +82,22 @@ impl Vm {
         if !self.is_object_like(bag) {
             return Err(self.type_error(p, "Invalid PlainYearMonth".into()));
         }
-        let calendar_atom = self.intern_atom("calendar");
-        let calendar_value = self.get_property(p, bag, calendar_atom)?;
+        let calendar_value = read_option(self, p, bag, "calendar")?;
         let calendar = self.temporal_calendar_property(p, calendar_value)?;
-        let (era, era_year) = self.read_calendar_era_fields(p, bag, calendar)?;
-        let month_atom = self.intern_atom("month");
-        let month_value = self.get_property(p, bag, month_atom)?;
-        let month = self.plain_date_optional_integer(p, month_value)?;
-        let month_code_atom = self.intern_atom("monthCode");
-        let month_code_value = self.get_property(p, bag, month_code_atom)?;
-        let month_code = self.plain_date_time_month_code_from_value(p, month_code_value)?;
-        let year_atom = self.intern_atom("year");
-        let year_value = self.get_property(p, bag, year_atom)?;
-        let year = self.plain_date_optional_integer(p, year_value)?;
+        let fields = self.read_fields(p, bag, calendar, YEAR_MONTH_BAG_FIELDS)?;
         let overflow = self.plain_date_overflow(p, options)?;
-        let year = self.resolve_calendar_year(p, calendar, year, era.as_deref(), era_year)?;
-        let month =
-            self.bag_year_month_month(p, (month, month_code), (calendar, year, overflow))?;
+        let year = self.resolve_calendar_year(
+            p,
+            calendar,
+            fields.int(BagField::Year),
+            fields.text(BagField::Era),
+            fields.int(BagField::EraYear),
+        )?;
+        let month = self.bag_year_month_month(
+            p,
+            (fields.int(BagField::Month), fields.code(BagField::MonthCode)),
+            (calendar, year, overflow),
+        )?;
         let iso =
             quench_intl::calendar_year_month_reference_date(year, month as u32, calendar, overflow)
                 .ok_or_else(|| self.range_error(p, "Invalid PlainYearMonth".into()))?;

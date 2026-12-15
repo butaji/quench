@@ -1,8 +1,9 @@
 //! `process.allowedNodeEnvironmentFlags`: the frozen flag set that answers for Node's flags, its
 //! read-only overrides, and the accessor that first replaces itself with the set.
-use crate::modules::host_members::{self, define_data};
+use crate::modules::host_members::{self, define_data, define_value};
 use super::*;
 use crate::modules::event_target_shared_vm::{install_members, Attrs, Key, Member};
+use crate::host::shared_vm::operation;
 
 /// `process.allowedNodeEnvironmentFlags`'s class prototype methods, each with its operation.
 const FLAG_SET_MEMBERS: &[(&str, MarkedOperation)] = &[
@@ -26,8 +27,7 @@ pub(crate) fn allowed_flags_get(
     let flags =
         crate::modules::js::memo(c, FLAG_SET_CACHE, flag_set)?;
     let process = process(c)?;
-    let key = c.string_rooted(ALLOWED_FLAGS);
-    define_data(c, process, &[(Key::Rooted(key), flags)], Attrs::ENUMERABLE)?;
+    define_value(c, process, ALLOWED_FLAGS, flags, Attrs::ENUMERABLE)?;
     Ok(flags)
 }
 
@@ -38,8 +38,7 @@ pub(crate) fn allowed_flags_set(
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
     let value = arg(c, args, 0);
-    let key = c.string_rooted(ALLOWED_FLAGS);
-    define_data(c, this, &[(Key::Rooted(key), value)], Attrs::ENUMERABLE)?;
+    define_value(c, this, ALLOWED_FLAGS, value, Attrs::ENUMERABLE)?;
     Ok(c.undefined())
 }
 
@@ -50,7 +49,7 @@ fn flag_set(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let set_prototype = get(c, set, "prototype")?;
     let inner = inner_flag_set(c, set)?;
     let class = c.host_constructor_named(
-        crate::host::shared_vm::operation!("processConstructor"),
+        operation!("processConstructor"),
         FLAG_SET_CLASS,
     )?;
     c.set_prototype_rooted(class, set)?;
@@ -93,7 +92,7 @@ fn define_flag_set_size_and_iterators(
     inner: RootId,
 ) -> Result<(), RootedError> {
     let size = c.host_function_named(
-        crate::host::shared_vm::operation!("processFlagsSize"),
+        operation!("processFlagsSize"),
         "get size",
     )?;
     let key = c.string_rooted("size");
@@ -110,7 +109,7 @@ fn define_flag_set_size_and_iterators(
         &[size, undefined],
     )?;
     let values = c.host_function_named_with_data(
-        crate::host::shared_vm::operation!("processFlagsValues"),
+        operation!("processFlagsValues"),
         "values",
         inner,
     )?;

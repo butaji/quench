@@ -1,9 +1,10 @@
 //! DNS lookup of a named listen host, and the completion that binds the chosen address.
-use crate::modules::host_members::define_data;
 use super::bind::{queue_tcp_listen_error, record_connection_key};
 use super::*;
-use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::host_members::define_value;
+use crate::modules::event_target_shared_vm::Attrs;
 use std::net::{IpAddr, SocketAddr, ToSocketAddrs};
+use crate::host::shared_vm::operation;
 
 /// Starts Node's `dns.lookup(host, { all: true })`; its completion binds the server.
 pub(super) fn start_host_lookup(
@@ -24,20 +25,18 @@ pub(super) fn start_host_lookup(
         ("port", port),
         ("reusePort", reuse_port),
     ] {
-        let key = context.string_rooted(name);
-        define_data(context, data, &[(Key::Rooted(key), value)], Attrs::ENUMERABLE)?;
+        define_value(context, data, name, value, Attrs::ENUMERABLE)?;
     }
     let callback = context.host_function_named_with_data(
-        crate::host::shared_vm::operation!("netServerLookupCompleted"),
+        operation!("netServerLookupCompleted"),
         "",
         data,
     )?;
     let dns = crate::host::shared_vm::commonjs::dns_module(context)?;
     let lookup = get(context, dns, "lookup")?;
     let options = context.object_rooted()?;
-    let key = context.string_rooted("all");
     let yes = context.boolean(true);
-    define_data(context, options, &[(Key::Rooted(key), yes)], Attrs::ENUMERABLE)?;
+    define_value(context, options, "all", yes, Attrs::ENUMERABLE)?;
     context.call_rooted(lookup, dns, &[host, options, callback])?;
     publish_listen_event(context, "end", server, Some(settings.options), None)
 }

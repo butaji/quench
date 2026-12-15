@@ -1,8 +1,10 @@
 //! Pipe writes: the `writeUtf8String` and `writeBuffer` entries, the immediate attempt, the
 //! request queued behind the pipe's writes, and the completions queued for the handle.
-use super::{err, error_status, id, WriteRequest};
+use super::{id, WriteRequest};
+use crate::modules::handle_state::errno_status;
 use crate::host::SharedNodeState;
-use crate::modules::js::{get, node_state, Context};
+use crate::modules::js::{get, node_state, type_error, Context};
+use crate::host::shared_vm::operation;
 use crate::modules::native_async_wrap::Resource;
 use quench_runtime::{RootId, RootedError};
 use std::{cell::RefCell, io, os::fd::OwnedFd, rc::Rc};
@@ -52,7 +54,7 @@ fn check_write_request(c: &mut Context<'_>, request: RootId) -> Result<(), Roote
     )? {
         return Ok(());
     }
-    Err(err(c, "Invalid WriteWrap request")?)
+    Err(type_error(c, "Invalid WriteWrap request"))
 }
 
 /// The bytes of `input`: its UTF-8 for a string, or its `ArrayBufferView` bytes.
@@ -96,7 +98,7 @@ fn send_now(
             bytes.drain(..sent);
             Ok(Some(bytes))
         }
-        Err(error) => Err(error_status(&error)),
+        Err(error) => Err(errno_status(&error, libc::EIO)),
     }
 }
 
@@ -145,7 +147,7 @@ fn queue_request(
         Err((token, error)) => {
             c.release_root(token.root);
             crate::modules::stream_binding::retire_unqueued_request(c, token.lease)?;
-            publish_write(c, size, error_status(&error))
+            publish_write(c, size, errno_status(&error, libc::EIO))
         }
     }
 }
@@ -216,15 +218,19 @@ pub(super) fn queue_write_context(
     status: i32,
 ) -> Result<(), RootedError> {
     let status = c.number(status as f64);
-    let callback = c.host_function(crate::host::shared_vm::operation!(
-        "nativePipeWriteComplete"
-    ))?;
+    let callback = c.host_function(operation!("nativePipeWriteComplete"))?;
     let resource = request
         .lease
         .resource()
         .ok_or_else(|| RootedError::host("queued Pipe request detached"))?;
     let callback = crate::modules::shared_event_loop::SharedCallback {
-        execution: Some(crate::modules::shared_event_loop::CallbackExecution::operation(None, resource.id, c.retain(request.root)?)),
+        execution: Some(
+            crate::modules::shared_event_loop::CallbackExecution::operation(
+                None,
+                resource.id,
+                c.retain(request.root)?,
+            ),
+        ),
         callback: c.retain(callback)?,
         receiver: c.retain(handle)?,
         args: vec![request.root, c.retain(status)?],

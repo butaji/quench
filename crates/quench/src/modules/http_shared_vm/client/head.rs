@@ -2,6 +2,7 @@
 //! (`headers` as given, else the defaults `Host`, `Authorization` and `Expect` produce).
 
 use super::*;
+use crate::host::shared_vm::operation;
 use crate::modules::node_errors_shared_vm::{ErrorClass, throw_coded};
 
 /// The methods whose requests carry no body by default.
@@ -143,7 +144,7 @@ fn set_default_authorization(
     if c.truthy_rooted(auth)? && !c.truthy_rooted(authorization)? {
         let global = c.global_root()?;
         // A lazy global read by name: its getter is linked with this read.
-        let _ = crate::host::shared_vm::operation!("bufferGlobalGet");
+        let _ = operation!("bufferGlobalGet");
         let buffer = get(c, global, "Buffer")?;
         let bytes = call_method(c, buffer, "from", &[auth])?;
         let base64 = c.string_rooted("base64");

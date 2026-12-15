@@ -56,7 +56,7 @@ fn finish_submission(
         c.release_root(request);
         c.release_root(handle);
         retired?;
-        -error.raw_os_error().unwrap_or(libc::EIO)
+        errno_status(&error, libc::EIO)
     } else {
         node_state(c)
             .borrow_mut()

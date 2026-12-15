@@ -43,6 +43,8 @@ pub use ids::{Atom, Register};
 mod slot_records;
 pub(crate) use slot_records::{DeferredRecord, ReceiverPath};
 pub(crate) mod append_vec;
+mod constant_pool;
+pub(crate) use constant_pool::{ConstantKey, ConstantPool, constant_key_hash};
 mod atoms;
 mod control_flow;
 mod fold;
@@ -368,12 +370,6 @@ pub(crate) fn widen(packed: Instr, wide: &[WideInstruction]) -> WideInstruction 
     }
 }
 
-/// The wide-table entry that the wide packed instruction `packed` names, for a writer of the entry.
-#[inline]
-pub(crate) fn wide_entry_mut(wide: &mut [WideInstruction], packed: Instr) -> &mut WideInstruction {
-    &mut wide[packed.wide_index()]
-}
-
 mod activation_shapes;
 pub(crate) use activation_shapes::*;
 
@@ -415,7 +411,7 @@ pub use residual_program::*;
 
 mod code_buffer;
 mod conditions;
-pub(crate) use code_buffer::locals_to_environment;
+pub(crate) use code_buffer::{locals_to_environment, pack_row, patch_at};
 pub use code_buffer::{CallResult, CodeBuffer, Operations, Pc, Window};
 pub use conditions::{ConditionCompiler, ConditionExits, Test};
 mod program_builder;

@@ -12,9 +12,8 @@ use quench_test262::reporting::{classify_outcome, normalize_failure};
 use quench_test262::waivers::Waivers;
 
 use super::cases::run_case_process;
-use super::ratchet::update_ratchet_at;
 use super::report::{collect_report, metadata_test_basename};
-use super::{RatchetResult, RatchetVerdict};
+use quench_test262::ratchet::{RatchetResult, RatchetVerdict, update_ratchet_at};
 
 /// A per-case timeout no fixture in these tests comes near.
 const TEST_TIMEOUT: Duration = Duration::from_millis(900_000);

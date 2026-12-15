@@ -11,6 +11,7 @@ use super::tables::{QUERIES, THIRD_ARG};
 use crate::modules::js::{arg, call_method, get, is_undefined, put, Context, Outcome};
 use crate::modules::util_shared_vm::validate_function;
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::operation;
 
 /// Settle a promise-delivered request with `outcome`.
 fn settle(
@@ -165,7 +166,7 @@ fn query_request(
     put(c, request, "bindingName", binding_name)?;
     put(c, request, "hostname", name)?;
     let complete = c.host_function_named(
-        crate::host::shared_vm::operation!("dnsOnResolve"),
+        operation!("dnsOnResolve"),
         "onresolve",
     )?;
     put(c, request, "oncomplete", complete)?;

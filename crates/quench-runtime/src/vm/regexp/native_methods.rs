@@ -22,10 +22,7 @@ impl Vm {
             }
             (Native::RegExpSource, _)
                 if self
-                    .realm
-                    .intrinsics
-                    .regexp_intrinsics
-                    .get(&self.realm.globals)
+                    .regexp_record()
                     .is_some_and(|intrinsics| intrinsics.prototype == this) =>
             {
                 Ok(self.heap.alloc_string("(?:)".into()))
@@ -43,10 +40,7 @@ impl Vm {
         let flags = match self.heap.get(this) {
             Some(Cell::RegExp { meta, .. }) => meta.flags,
             _ if self
-                .realm
-                .intrinsics
-                .regexp_intrinsics
-                .get(&self.realm.globals)
+                .regexp_record()
                 .is_some_and(|intrinsics| intrinsics.prototype == this) =>
             {
                 return Ok(Value::UNDEFINED);

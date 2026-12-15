@@ -2,6 +2,7 @@
 //! the refusal reported when a connection is refused before the transport runs.
 
 use super::*;
+use crate::host::shared_vm::operation;
 
 /// The `callback` argument of `socket.connect(port, host, callback)`.
 const CALLBACK_ARGUMENT: usize = 2;
@@ -10,11 +11,7 @@ const CALLBACK_ARGUMENT: usize = 2;
 fn refuse_connect(c: &mut Context<'_>, socket: RootId, error: RootId) -> Result<(), RootedError> {
     put_bool(c, socket, "connecting", false)?;
     let data = c.array_rooted(&[socket, error])?;
-    let report = c.host_function_named_with_data(
-        crate::host::shared_vm::operation!("netSocketReportError"),
-        "",
-        data,
-    )?;
+    let report = c.host_function_named_with_data(operation!("netSocketReportError"), "", data)?;
     c.queue_microtask_rooted(report, &[])
 }
 

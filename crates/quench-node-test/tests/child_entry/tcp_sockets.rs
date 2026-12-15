@@ -59,8 +59,7 @@ fn spawn_linger_reset_peer(listener: std::net::TcpListener) -> std::thread::Join
 #[test]
 fn tcp_peer_reset_preserves_os_errno_syscall_and_error_message() {
     use std::net::TcpListener;
-    let mut observations = Vec::new();
-    for executable in ["node", env!("CARGO_BIN_EXE_run-parallel")] {
+    let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();
         let port = listener.local_addr().unwrap().port();
@@ -68,54 +67,24 @@ fn tcp_peer_reset_preserves_os_errno_syscall_and_error_message() {
         let source = peer_reset_source(port);
         let mut command = runner_command(executable);
         command.args(["-e", &source]);
-        observations.push(
+        let observation =
             quench_node_test::case_process::observe_command(command, Duration::from_secs(5))
-                .unwrap(),
-        );
+                .unwrap();
         peer.join().unwrap();
-    }
-    for observation in &observations {
-        assert!(!observation.timed_out);
-        assert_eq!(
-            observation.exit_code,
-            Some(0),
-            "{}",
-            String::from_utf8_lossy(&observation.stderr)
-        );
-        assert!(observation.stderr.is_empty());
+        observation
+    });
+    assert_node_pair_matches(&observations, |observation| {
+        assert_clean_run(observation);
         assert!(!observation.stdout.is_empty());
-    }
-    assert_eq!(
-        String::from_utf8_lossy(&observations[0].stdout),
-        String::from_utf8_lossy(&observations[1].stdout)
-    );
+    });
+    assert_eq!(observations[0].stdout, observations[1].stdout);
 }
 
 #[cfg(unix)]
-#[test]
-fn local_socket_path_overloads_and_os_connection_errors_are_observable() {
-    const SOURCE: &str = r#"
-const net=require('net'),assert=require('assert'),fs=require('fs');const path='/tmp/quench-local-errors-'+process.pid+'.sock';
-const missing=net.connect(path);missing.on('error',error=>{assert.strictEqual(error.code,'ENOENT');assert.strictEqual(error.errno,-2);assert.strictEqual(error.syscall,'connect');assert.strictEqual(error.address,path);});missing.on('close',()=>{
- const server=net.createServer(socket=>socket.end('ok'));server.listen({path},()=>{assert.strictEqual(server.address(),path);const socket=net.connect({path},()=>{assert.strictEqual(socket.connecting,false)});let output='';socket.setEncoding('utf8');socket.on('data',data=>output+=data);socket.on('end',()=>{assert.strictEqual(output,'ok');socket.end()});socket.on('close',()=>server.close(()=>{assert.strictEqual(fs.existsSync(path),false);console.log('local overload and actual ENOENT')}));});
-});
-"#;
-    compare_node_source_within(SOURCE, &[], Duration::from_secs(10));
-}
+regression!(local_socket_path_overloads_and_os_connection_errors_are_observable);
 
 #[cfg(unix)]
-#[test]
-fn local_socket_bind_errors_are_async_and_long_paths_preserve_os_errno() {
-    const SOURCE: &str = r#"
-const net=require('net'),assert=require('assert');const path='/tmp/quench-local-boundary-'+process.pid+'.sock';
-const first=net.createServer();first.listen(path,()=>{
- const second=net.createServer();let returned=false;second.on('error',error=>{assert.strictEqual(returned,true);assert.strictEqual(error.code,'EADDRINUSE');assert.strictEqual(error.syscall,'listen');assert.strictEqual(error.address,path);assert.strictEqual(error.port,-1);first.close(()=>{
-  const long='/tmp/'+ 'x'.repeat(10000);const server=net.createServer();server.on('error',error=>{assert.strictEqual(error.code,'EINVAL');net.connect(long).on('error',error=>{assert.strictEqual(error.code,'EINVAL');console.log('actual bind conflict and path boundary')})});server.listen(long);
- });});second.listen(path);returned=true;
-});
-"#;
-    compare_node_source_within(SOURCE, &[], Duration::from_secs(10));
-}
+regression!(local_socket_bind_errors_are_async_and_long_paths_preserve_os_errno);
 
 #[test]
 fn tcp_connect_failures_preserve_os_fields_property_order_and_intrinsic_error() {

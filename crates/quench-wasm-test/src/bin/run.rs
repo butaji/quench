@@ -4,11 +4,12 @@ use std::{
     collections::HashSet,
     env, fs,
     path::{Path, PathBuf},
-    process::{Child, Command, ExitCode, ExitStatus, Stdio},
+    process::{Command, ExitCode},
     thread,
-    time::{Duration, Instant},
+    time::Duration,
 };
 
+use quench_harness::process::{Outcome, run_bounded};
 use quench_wasm_test::TestSuite;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -29,8 +30,6 @@ fn main() -> ExitCode {
     }
 }
 
-const WORKER_POLL_INTERVAL: Duration = Duration::from_millis(10);
-
 /// What one run of the supervisor executes and writes.
 struct RunSettings {
     report_path: PathBuf,
@@ -46,32 +45,11 @@ struct Ledger {
     file_errors: Vec<Value>,
 }
 
-/// The files one worker process writes beside the report.
-struct WorkerArtifacts {
-    report: PathBuf,
-    stdout: PathBuf,
-    stderr: PathBuf,
-}
-
-impl WorkerArtifacts {
-    fn new(report_path: &Path, worker_index: usize) -> Self {
-        let base =
-            report_path.with_extension(format!("{}.{worker_index}.worker", std::process::id()));
-        Self {
-            report: base.with_extension("json"),
-            stdout: base.with_extension("stdout"),
-            stderr: base.with_extension("stderr"),
-        }
-    }
-
-    fn remove(&self) -> Result<(), String> {
-        for artifact in [&self.report, &self.stdout, &self.stderr] {
-            if artifact.exists() {
-                fs::remove_file(artifact).map_err(|error| error.to_string())?;
-            }
-        }
-        Ok(())
-    }
+/// The report one worker process writes beside the report.
+fn worker_report(report_path: &Path, worker_index: usize) -> PathBuf {
+    report_path
+        .with_extension(format!("{}.{worker_index}.worker", std::process::id()))
+        .with_extension("json")
 }
 
 fn run() -> Result<bool, String> {
@@ -180,13 +158,10 @@ fn parse_arguments(
 /// Adds the `.wast` files under `path` (a file or a directory tree) to `files`.
 fn expand_input(path: PathBuf, files: &mut Vec<PathBuf>) -> Result<(), String> {
     if path.is_dir() {
-        for entry in walkdir::WalkDir::new(&path) {
-            let entry = entry.map_err(|error| error.to_string())?;
-            if entry.file_type().is_file() && entry.path().extension().is_some_and(|e| e == "wast")
-            {
-                files.push(entry.into_path());
-            }
-        }
+        files.extend(
+            quench_harness::walk::files(&path, &["wast"], None, true)
+                .map_err(|error| error.to_string())?,
+        );
         Ok(())
     } else if path.is_file() && path.extension().is_some_and(|e| e == "wast") {
         files.push(path);
@@ -225,72 +200,36 @@ fn run_file(ledger: &mut Ledger, settings: &RunSettings, file: PathBuf) -> Resul
         .inputs
         .push(json!({"path": file, "sha256": format!("{:x}", Sha256::digest(&bytes))}));
     let worker_index = ledger.inputs.len() - 1;
-    let artifacts = WorkerArtifacts::new(&settings.report_path, worker_index);
-    let (status, timed_out) = supervise_worker(&file, settings, &artifacts)?;
-    let raw_stdout = fs::read_to_string(&artifacts.stdout).map_err(|error| error.to_string())?;
-    let raw_stderr = fs::read_to_string(&artifacts.stderr).map_err(|error| error.to_string())?;
-    ledger.inputs[worker_index]["execution"] = json!({"status": status.code(), "status_text": status.to_string(), "timed_out": timed_out, "stdout": raw_stdout, "stderr": raw_stderr});
-    if timed_out || !status.success() {
-        ledger.file_errors.push(json!({"path": file, "error": if timed_out { "timed_out" } else { "worker failed" }, "status": status.code()}));
+    let report = worker_report(&settings.report_path, worker_index);
+    let run = supervise_worker(&file, settings, &report)?;
+    let raw_stdout = String::from_utf8(run.stdout).map_err(|error| error.to_string())?;
+    let raw_stderr = String::from_utf8(run.stderr).map_err(|error| error.to_string())?;
+    ledger.inputs[worker_index]["execution"] = json!({"status": run.status.code(), "status_text": run.status.to_string(), "timed_out": run.timed_out, "stdout": raw_stdout, "stderr": raw_stderr});
+    if run.timed_out || !run.status.success() {
+        ledger.file_errors.push(json!({"path": file, "error": if run.timed_out { "timed_out" } else { "worker failed" }, "status": run.status.code()}));
     } else {
-        collect_worker_outcomes(ledger, &file, &artifacts.report)?;
+        collect_worker_outcomes(ledger, &file, &report)?;
     }
-    artifacts.remove()
+    if report.exists() {
+        fs::remove_file(&report).map_err(|error| error.to_string())?;
+    }
+    Ok(())
 }
 
-/// Runs one worker process on `file` under the file deadline, returning its status and
-/// whether the deadline stopped it.
-fn supervise_worker(
-    file: &Path,
-    settings: &RunSettings,
-    artifacts: &WorkerArtifacts,
-) -> Result<(ExitStatus, bool), String> {
-    if let Some(parent) = artifacts
-        .report
-        .parent()
-        .filter(|p| !p.as_os_str().is_empty())
-    {
+/// Runs one worker process on `file` under the file deadline, returning how it ended.
+fn supervise_worker(file: &Path, settings: &RunSettings, report: &Path) -> Result<Outcome, String> {
+    if let Some(parent) = report.parent().filter(|p| !p.as_os_str().is_empty()) {
         fs::create_dir_all(parent).map_err(|error| error.to_string())?;
     }
-    let stdout = fs::File::create(&artifacts.stdout).map_err(|error| error.to_string())?;
-    let stderr = fs::File::create(&artifacts.stderr).map_err(|error| error.to_string())?;
-    let started = Instant::now();
-    let mut child = Command::new(env::current_exe().map_err(|error| error.to_string())?)
-        .env(quench_wasm_test::EXECUTION_MODE_VARIABLE, &settings.mode)
-        .arg("--worker")
-        .arg(file)
-        .arg(&artifacts.report)
-        .stdin(Stdio::null())
-        .stdout(Stdio::from(stdout))
-        .stderr(Stdio::from(stderr))
-        .spawn()
-        .map_err(|error| error.to_string())?;
-    await_worker(&mut child, started, settings.timeout_ms)
-}
-
-/// Waits for `child` until it exits or `timeout_ms` has passed since `started`.
-fn await_worker(
-    child: &mut Child,
-    started: Instant,
-    timeout_ms: u64,
-) -> Result<(ExitStatus, bool), String> {
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) => return Ok((status, false)),
-            Ok(None) => {}
-            Err(error) => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err(error.to_string());
-            }
-        }
-        if started.elapsed() >= Duration::from_millis(timeout_ms) {
-            let _ = child.kill();
-            let status = child.wait().map_err(|error| error.to_string())?;
-            return Ok((status, true));
-        }
-        thread::sleep(WORKER_POLL_INTERVAL);
-    }
+    run_bounded(
+        Command::new(env::current_exe().map_err(|error| error.to_string())?)
+            .env(quench_wasm_test::EXECUTION_MODE_VARIABLE, &settings.mode)
+            .arg("--worker")
+            .arg(file)
+            .arg(report),
+        Duration::from_millis(settings.timeout_ms),
+    )
+    .map_err(|error| error.to_string())
 }
 
 /// Records the directive outcomes a successful worker wrote to `worker_report`.

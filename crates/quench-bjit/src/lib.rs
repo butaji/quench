@@ -14,7 +14,6 @@ mod row_catalog;
 /// The C twin of each catalog row (`row_catalog.rs`): the benchmark kernel it is measured against.
 pub mod c_twin;
 pub mod call;
-pub mod call_record;
 mod call_name;
 use quench_facts::call_facts::DirectArgs;
 pub mod class;

@@ -1,6 +1,7 @@
 //! `Certificate`'s SPKAC helpers: `verifySpkac`, `exportPublicKey` and `exportChallenge`.
 
 use super::*;
+use crate::host::shared_vm::marked_operation;
 use crate::modules::crypto_node::{binary_like, buffer, construct_if_called};
 
 /// `NETSCAPE_SPKI` and `NETSCAPE_SPKAC`'s leading members, from openssl/x509.h.
@@ -118,17 +119,14 @@ pub(super) fn define_members(
     prototype: RootId,
 ) -> Result<(), RootedError> {
     let spkac = [
-        (
-            "verifySpkac",
-            crate::host::shared_vm::marked_operation!("cryptoSpkacVerify"),
-        ),
+        ("verifySpkac", marked_operation!("cryptoSpkacVerify")),
         (
             "exportPublicKey",
-            crate::host::shared_vm::marked_operation!("cryptoSpkacExportPublicKey"),
+            marked_operation!("cryptoSpkacExportPublicKey"),
         ),
         (
             "exportChallenge",
-            crate::host::shared_vm::marked_operation!("cryptoSpkacExportChallenge"),
+            marked_operation!("cryptoSpkacExportChallenge"),
         ),
     ];
     define_methods(c, prototype, &spkac, Members::Assigned)?;

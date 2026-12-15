@@ -1,8 +1,9 @@
 use crate::modules::event_target_shared_vm::{Attrs, Key, Member, install_members};
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_value};
 use crate::modules::js::{call_method, get, node_state, set_checked};
 use quench_runtime::{NativeContext, RootId, RootedError};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use crate::host::shared_vm::operation;
 
 #[path = "module_shared_vm/builtins.rs"]
 mod builtins;
@@ -47,7 +48,7 @@ pub(crate) fn module(context: &mut NativeContext<'_>) -> Result<RootId, RootedEr
     let weak_map = get(context, global, "WeakMap")?;
     let parents = context.construct_rooted(weak_map, weak_map, &[])?;
     let module = context.host_constructor_with_data(
-        crate::host::shared_vm::operation!("moduleConstruct"),
+        operation!("moduleConstruct"),
         parents,
     )?;
     name_function(context, module, "Module")?;
@@ -80,7 +81,7 @@ fn install_resolution_functions(
     module: RootId,
 ) -> Result<(), RootedError> {
     let resolve_filename =
-        context.host_function(crate::host::shared_vm::operation!("_resolveFilename"))?;
+        context.host_function(operation!("_resolveFilename"))?;
     set_checked(
         context,
         module,
@@ -89,7 +90,7 @@ fn install_resolution_functions(
         "install module.",
     )?;
     let find_package_json =
-        context.host_function(crate::host::shared_vm::operation!("findPackageJSON"))?;
+        context.host_function(operation!("findPackageJSON"))?;
     set_checked(
         context,
         module,
@@ -154,13 +155,7 @@ pub(crate) fn construct(
     set_checked(context, receiver, "path", path, "install module.")?;
     let exports = context.object_rooted()?;
     // Exports is an own data property even when a derived prototype defines a setter.
-    let key = context.string_rooted("exports");
-    define_data(
-        context,
-        receiver,
-        &[(Key::Rooted(key), exports)],
-        Attrs::ENUMERABLE,
-    )?;
+    define_value(context, receiver, "exports", exports, Attrs::ENUMERABLE)?;
     let parent = args.get(1).copied().unwrap_or_else(|| context.undefined());
     let parents = context.host_function_data()?;
     call_method(context, parents, "set", &[receiver, parent])?;

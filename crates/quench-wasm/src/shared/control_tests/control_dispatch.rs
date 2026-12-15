@@ -4,12 +4,12 @@ use super::*;
 
 #[test]
 fn return_and_trap_keep_unreachable_stacks_polymorphic() {
-    let function = lower(
+    let function = lower_i32(
         r#"(module (func (export "f") (param i32) (result i32)
         local.get 0 if i32.const 77 return else unreachable end
         unreachable i32.add drop))"#,
     );
-    let mut runtime = Runtime::new(TestHost);
+    let mut runtime = Runtime::new(TestHost::default());
     assert_eq!(runtime.execute_wasm_i32(&function, &[1]).unwrap(), Some(77));
     assert_eq!(
         runtime
@@ -28,11 +28,11 @@ fn return_and_trap_keep_unreachable_stacks_polymorphic() {
 #[test]
 fn large_if_patches_jumps_through_shared_wide_encoding() {
     let body = "i32.const 1 drop ".repeat(20_000);
-    let function = lower(&format!(
+    let function = lower_i32(&format!(
         r#"(module (func (export "f") (param i32) (result i32)
         local.get 0 if (result i32) {body} i32.const 7 else i32.const 9 end))"#
     ));
-    let mut runtime = Runtime::new(TestHost);
+    let mut runtime = Runtime::new(TestHost::default());
     assert_eq!(runtime.execute_wasm_i32(&function, &[0]).unwrap(), Some(9));
     assert_eq!(runtime.execute_wasm_i32(&function, &[1]).unwrap(), Some(7));
     runtime.collect(function.residual()).unwrap();
@@ -134,7 +134,7 @@ fn runaway_call_indirect_exhausts_the_stack_in_both_modes() {
                 quench_runtime::ExecutionMode::Compiled,
             ] {
                 let module = engine.lower_shared_module_for(mode).unwrap();
-                let mut runtime = Runtime::new(TestHost);
+                let mut runtime = Runtime::new(TestHost::default());
                 runtime.set_execution_mode(mode);
                 let instance = runtime.instantiate_wasm_module(&module).unwrap();
                 let trap = runtime

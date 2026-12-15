@@ -6,14 +6,13 @@
 
 use super::object_encoding::{
     ARRAY_RECORD_CAPACITY, DICTIONARY_STORAGE, EXOTIC_ACCESS, EXTRAS_FORM, EXTRAS_TAG,
-    EXTRAS_TAG_MASK, HEADER_CAPACITY_MASK, INDEXED_DESCRIPTORS_FACT, INLINE_FORM,
+    EXTRAS_TAG_MASK, HEADER_CAPACITY_MASK, INLINE_FORM,
     INLINE_PROPERTY_COUNT, META_OFFSET, NARROW_FORM, NARROW_RUN_TAG, OBJECT_ARRAY,
     OBJECT_INLINE_STORAGE, OBJECT_RECORD_CAPACITY, OCCUPANCY_WORD_BITS, PROTO_ARRAY_RECORD_BASE,
-    OBSERVED_VALUES_FACT, PROTO_INDEX_BITS, PROTO_OBJECT_RECORD_BASE, PROTOTYPE_FACT, RECORDS_PER_BLOCK,
+    OBSERVED_VALUES_FACT, PROTO_INDEX_BITS, PROTO_OBJECT_RECORD_BASE, RECORDS_PER_BLOCK,
     RecordBlock,
     START_MASK, VALUE_VEC_FROZEN, VALUE_VEC_INTEGRITY_BITS, WASM_GC_RECORD_CAPACITY,
 };
-use quench_facts::collection::ArenaEntries;
 use super::object_extras::{
     RECORD_ARENA_START_OFFSET, RECORD_ELEMENT_FACTS_OFFSET, RECORD_ELEMENTS_OFFSET,
     RECORD_INLINE_PROPERTIES_OFFSET, RECORD_SIZE,
@@ -283,8 +282,3 @@ pub struct CollectionLayout {
     pub record_size: usize,
     pub object_offset: usize,
 }
-
-pub const NATIVE_COLLECTION_LAYOUT: CollectionLayout = CollectionLayout {
-    record_size: size_of::<super::record_heads::CollectionHead<super::record_heads::ObjectHead, ArenaEntries>>(),
-    object_offset: core::mem::offset_of!(super::record_heads::CollectionHead<super::record_heads::ObjectHead, ArenaEntries>, object),
-};

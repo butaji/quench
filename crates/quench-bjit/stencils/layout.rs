@@ -56,8 +56,8 @@ mod native_record_layouts;
 mod offsets;
 pub(crate) use offsets::*;
 
-/// The lane-call protocol, shared with the host (`quench_bjit::call_record`).
-#[path = "../src/call_record.rs"]
+/// The lane-call protocol, shared with the host (`quench_facts::call_record`).
+#[path = "../../quench-facts/src/call_record.rs"]
 pub mod call_record;
 /// The words shared with the host (`quench_bjit::shared_words`).
 #[path = "../src/shared_words.rs"]

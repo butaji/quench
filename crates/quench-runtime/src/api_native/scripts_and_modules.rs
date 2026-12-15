@@ -202,24 +202,6 @@ impl<'a> NativeContext<'a> {
         self.completion(result)
     }
 
-    /// Compile host-wrapped source with an explicit original-source origin.
-    /// The offsets remove wrapper lines and its first-line UTF-16 columns from
-    /// compiler-owned locations and diagnostic excerpts, not executable code.
-    pub fn evaluate_specialized_script_with_origin_rooted(
-        &mut self,
-        source: &str,
-        name: &str,
-        line_offset: u32,
-        column_offset: u32,
-    ) -> Result<RootId, RootedError> {
-        let result = self.vm.evaluate_embedding_specialized_script_with_origin(
-            source,
-            name,
-            Some((line_offset, column_offset)),
-        );
-        self.completion(result)
-    }
-
     /// Compile and evaluate a host wrapper `prefix + body + suffix` whose body is static
     /// host text (an embedded library module): the program retains the body instead of a
     /// copy of the wrapped source, and positions start at the wrapper origin.

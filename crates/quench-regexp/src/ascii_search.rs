@@ -45,7 +45,7 @@ impl Regex {
     /// match), in one run of the matcher's workspace.
     pub fn find_all_ranges_ascii(&self, bytes: &[u8], mut found: impl FnMut(Range<usize>)) {
         let complete = self.complete();
-        if let Some(finder) = complete.literal_run.finder(&complete.required_literal) {
+        if let Some(finder) = self.literal_run_finder() {
             // Every match is the run's own bytes, none overlapping the one before.
             let length = finder.needle().len();
             finder
@@ -73,11 +73,7 @@ impl Regex {
         captures: bool,
     ) -> Option<backtrack::Found> {
         let complete = self.complete();
-        if let Some(finder) = complete
-            .literal_run
-            .finder(&complete.required_literal)
-            .filter(|_| !sticky)
-        {
+        if let Some(finder) = self.literal_run_finder().filter(|_| !sticky) {
             let at = finder.find(bytes.get(start..)?)?;
             return Some(backtrack::Found {
                 start: start + at,

@@ -1,6 +1,7 @@
 //! Traced calls: `traceSync`, `tracePromise` and `traceCallback` publish their events around the call.
 
 use super::*;
+use crate::host::shared_vm::operation;
 
 /// `traceCallback`'s `context`: the third argument.
 const CALLBACK_CONTEXT_ARGUMENT: usize = 2;
@@ -112,11 +113,7 @@ pub(crate) fn trace_sync(c: &mut Context<'_>, receiver: RootId, args: &[RootId])
     }
     let context = arg(c, args, 1);
     let frame = trace_frame(c, receiver, function, context, this, rest)?;
-    run_traced(
-        c,
-        frame,
-        crate::host::shared_vm::operation!("diagnosticsTraceSyncBody"),
-    )
+    run_traced(c, frame, operation!("diagnosticsTraceSyncBody"))
 }
 
 /// `traceSync`'s body: the call, its result stored as `context.result`.
@@ -140,11 +137,7 @@ pub(crate) fn trace_promise(c: &mut Context<'_>, receiver: RootId, args: &[RootI
     }
     let context = arg(c, args, 1);
     let frame = trace_frame(c, receiver, function, context, this, rest)?;
-    run_traced(
-        c,
-        frame,
-        crate::host::shared_vm::operation!("diagnosticsTracePromiseBody"),
-    )
+    run_traced(c, frame, operation!("diagnosticsTracePromiseBody"))
 }
 
 /// `tracePromise`'s body: the call's result as a native promise, settled through the
@@ -159,15 +152,12 @@ pub(crate) fn trace_promise_body(c: &mut Context<'_>, _: RootId, _: &[RootId]) -
             promise = c.call_rooted(resolve, constructor, &[promise])?;
         }
         let fulfilled = c.host_function_named_with_data(
-            crate::host::shared_vm::operation!("diagnosticsTraceResolve"),
+            operation!("diagnosticsTraceResolve"),
             "resolve",
             frame,
         )?;
-        let rejected = c.host_function_named_with_data(
-            crate::host::shared_vm::operation!("diagnosticsTraceReject"),
-            "reject",
-            frame,
-        )?;
+        let rejected =
+            c.host_function_named_with_data(operation!("diagnosticsTraceReject"), "reject", frame)?;
         let then = api_member(c, api::PROMISE_THEN)?;
         c.call_rooted(then, promise, &[fulfilled, rejected])
     })
@@ -227,17 +217,13 @@ pub(crate) fn trace_callback(c: &mut Context<'_>, receiver: RootId, args: &[Root
     let frame = trace_frame(c, receiver, function, context, this, &[])?;
     let wrapper_data = c.record_rooted(false, &WRAPPED_CALLBACK, &[frame, callback])?;
     rest[index] = c.host_function_named_with_data(
-        crate::host::shared_vm::operation!("diagnosticsTraceWrappedCallback"),
+        operation!("diagnosticsTraceWrappedCallback"),
         "wrappedCallback",
         wrapper_data,
     )?;
     let rest = c.array_rooted(&rest)?;
     put(c, frame, "arguments", rest)?;
-    run_traced(
-        c,
-        frame,
-        crate::host::shared_vm::operation!("diagnosticsTraceCallbackBody"),
-    )
+    run_traced(c, frame, operation!("diagnosticsTraceCallbackBody"))
 }
 
 /// The index among `length` arguments of the callback `position` names: negative positions
@@ -295,11 +281,8 @@ pub(crate) fn trace_wrapped_callback(
         &CALLBACK_CALL,
         &[frame, callback, receiver, arguments],
     )?;
-    let body = c.host_function_named_with_data(
-        crate::host::shared_vm::operation!("diagnosticsTraceCallbackContinue"),
-        "",
-        call,
-    )?;
+    let body =
+        c.host_function_named_with_data(operation!("diagnosticsTraceCallbackContinue"), "", call)?;
     let async_start = get(c, frame, "asyncStart")?;
     let context = get(c, frame, "context")?;
     call_method(c, async_start, "runStores", &[context, body])?;

@@ -2,6 +2,7 @@
 //! entry each fetch buffers, and the buffer's overflow when it is full.
 use super::entries::{create_entry, entry_record};
 use super::*;
+use crate::host::shared_vm::operation;
 
 fn resource_record(c: &mut Context<'_>, receiver: RootId) -> Outcome {
     entry_record(c, receiver, "PerformanceResourceTiming")
@@ -114,7 +115,7 @@ fn buffer_resource(c: &mut Context<'_>, entry: RootId) -> Result<(), RootedError
     });
     if schedule {
         let callback =
-            c.host_function(crate::host::shared_vm::operation!("perfResourceBufferFull"))?;
+            c.host_function(operation!("perfResourceBufferFull"))?;
         let undefined = c.undefined();
         crate::modules::timers_shared_vm::set_immediate(c, undefined, &[callback])?;
     }
@@ -129,7 +130,7 @@ pub(crate) fn resource_buffer_full(c: &mut Context<'_>, _: RootId, _: &[RootId])
         let performance = api_member(c, api::PERFORMANCE)?;
         let global = c.global_root()?;
         // A lazy global read by name: its initializer is linked with this read.
-        let _ = crate::host::shared_vm::operation!("eventGlobalsInitialize");
+        let _ = operation!("eventGlobalsInitialize");
         let event = crate::modules::perf_hooks::intrinsic(c, global, "Event")?;
         let kind = c.string_rooted(crate::modules::perf_hooks::BUFFER_FULL_EVENT);
         let event = c.construct_rooted(event, event, &[kind])?;

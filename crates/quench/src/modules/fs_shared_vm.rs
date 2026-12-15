@@ -1,10 +1,11 @@
 //! The `fs` module and `fs/promises`: every operation is one Rust implementation (`ops`)
 //! presented through the sync, callback and promise APIs (`api`).
 
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_value};
 use crate::modules::event_target_shared_vm::{Attrs, Attr, Key};
 use crate::modules::js::{Context, Outcome, arg, get, memo, node_state, put};
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::operation;
 
 pub(crate) mod api;
 pub(crate) mod args;
@@ -246,8 +247,7 @@ fn functions(
         match *member {
             Call(name, length, op, flavor) => {
                 let function = api::function(c, op, flavor, name, length)?;
-                let key = c.string_rooted(name);
-                define_data(c, target, &[(Key::Rooted(key), function)], Attrs::ENUMERABLE)?;
+                define_value(c, target, name, function, Attrs::ENUMERABLE)?;
             }
             Other(name) => other(c, name)?,
         }
@@ -301,7 +301,21 @@ fn module_member(
     match name {
         "constants" => {
             let constants = fs_constants(c)?;
-            define_enumerable(c, module, name, constants)
+            let key = c.string_rooted(name);
+            define_data(
+                c,
+                module,
+                &[(Key::Rooted(key), constants)],
+                Attrs::of(&[Attr::Enumerable]),
+            )
+        }
+        "promises" => {
+            let getter = c.host_function_named_with_data(
+                operation!("fsPromisesGet"),
+                "get promises",
+                promises,
+            )?;
+            classes::accessor(c, module, name, getter, None)
         }
         "promises" => promises_accessor(c, module, promises, name),
         _ => {
@@ -338,12 +352,12 @@ fn stream_accessor(
 ) -> Result<(), RootedError> {
     let data = c.number(index as f64);
     let getter = c.host_function_named_with_data(
-        crate::host::shared_vm::operation!("fsStreamClassGet"),
+        operation!("fsStreamClassGet"),
         "get",
         data,
     )?;
     let setter = c.host_function_named_with_data(
-        crate::host::shared_vm::operation!("fsStreamClassSet"),
+        operation!("fsStreamClassSet"),
         "set",
         data,
     )?;
@@ -357,7 +371,7 @@ fn builtin_member(c: &mut Context<'_>, name: &str) -> Outcome {
             let (_, index) = STREAM_ACCESSORS[usize::from(name == "createWriteStream")];
             let index = c.number(index as f64);
             c.host_function_named_with_data(
-                crate::host::shared_vm::operation!("fsCreateStream"),
+                operation!("fsCreateStream"),
                 name,
                 index,
             )
@@ -369,7 +383,7 @@ fn builtin_member(c: &mut Context<'_>, name: &str) -> Outcome {
         "Stats" => classes::root(c, classes::Root::DeprecatedStats),
         "Dir" => classes::root(c, classes::Root::Dir),
         "_toUnixTimestamp" => c.host_function_named(
-            crate::host::shared_vm::operation!("fsToUnixTimestamp"),
+            operation!("fsToUnixTimestamp"),
             "toUnixTimestamp",
         ),
         _ => Err(RootedError::host(format!(
@@ -385,12 +399,11 @@ fn promises_module(c: &mut Context<'_>) -> Outcome {
             "watch" => super::fs_watch_shared_vm::promise_watch_function(c)?,
             "glob" => {
                 let glob = c.host_function_named(
-                    crate::host::shared_vm::operation!("fsPromisesGlob"),
+                    operation!("fsPromisesGlob"),
                     "glob",
                 )?;
-                let key = c.string_rooted("length");
                 let length = c.number(PROMISES_GLOB_LENGTH);
-                define_data(c, glob, &[(Key::Rooted(key), length)], Attrs::CONFIGURABLE)?;
+                define_value(c, glob, "length", length, Attrs::CONFIGURABLE)?;
                 glob
             }
             _ => fs_constants(c)?,

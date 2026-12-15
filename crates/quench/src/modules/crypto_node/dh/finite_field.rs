@@ -1,6 +1,6 @@
 //! Finite-field Diffie-Hellman: the `DiffieHellman` and `DiffieHellmanGroup` parties, their
 //! parameters and their prototype methods.
-
+use crate::modules::host_members::define_value;
 use crate::modules::crypto_node::errors::OpenSslResult;
 use super::*;
 use crate::host::shared_vm::marked_operation;
@@ -9,8 +9,8 @@ use crate::modules::crypto_node::{
     string_bytes, with_variant,
 };
 use crate::modules::event_target_shared_vm::{Attrs, Key};
-use crate::modules::host_members::define_data;
 use crate::modules::js::is_string;
+use crate::host::shared_vm::operation;
 
 /// A DiffieHellman party: the group, and its key once generated or set.
 pub(crate) struct DiffieHellman {
@@ -103,8 +103,7 @@ pub(super) fn install_diffie_hellman(
 ) -> Outcome {
     let verify_error = c.number(f64::from(state.verify_error));
     attach(c, this, Native::DiffieHellman(state))?;
-    let key = c.string_rooted("verifyError");
-    define_data(c, this, &[(Key::Rooted(key), verify_error)], Attrs::ENUMERABLE)?;
+    define_value(c, this, "verifyError", verify_error, Attrs::ENUMERABLE)?;
     Ok(c.undefined())
 }
 
@@ -314,7 +313,7 @@ pub(super) fn build_diffie_hellman(
     shared: &[(&str, MarkedOperation, &str)],
 ) -> Result<RootId, RootedError> {
     let diffie_hellman = c.host_constructor_named(
-        crate::host::shared_vm::operation!("cryptoDiffieHellmanConstructor"),
+        operation!("cryptoDiffieHellmanConstructor"),
         "DiffieHellman",
     )?;
     let prototype = get(c, diffie_hellman, "prototype")?;
@@ -323,14 +322,8 @@ pub(super) fn build_diffie_hellman(
         c,
         prototype,
         &[
-            (
-                "setPublicKey",
-                crate::host::shared_vm::marked_operation!("cryptoDhSetPublicKey"),
-            ),
-            (
-                "setPrivateKey",
-                crate::host::shared_vm::marked_operation!("cryptoDhSetPrivateKey"),
-            ),
+            ("setPublicKey", marked_operation!("cryptoDhSetPublicKey")),
+            ("setPrivateKey", marked_operation!("cryptoDhSetPrivateKey")),
         ],
         Members::Assigned,
     )?;
@@ -343,7 +336,7 @@ pub(super) fn build_diffie_hellman_group(
     shared: &[(&str, MarkedOperation, &str)],
 ) -> Result<RootId, RootedError> {
     let group = c.host_constructor_named(
-        crate::host::shared_vm::operation!("cryptoDiffieHellmanGroupConstructor"),
+        operation!("cryptoDiffieHellmanGroupConstructor"),
         "DiffieHellmanGroup",
     )?;
     let prototype = get(c, group, "prototype")?;

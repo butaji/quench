@@ -6,6 +6,7 @@ use crate::modules::js::{
 use crate::modules::stream_shared_vm::{eos, next_tick, number};
 use crate::modules::zlib_constants as constants;
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::operation;
 
 use super::buffers::empty_buffer;
 use super::families::max_flush;
@@ -161,7 +162,7 @@ pub(crate) fn params(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
     {
         let after = closure(
             c,
-            crate::host::shared_vm::operation!("zlibParamsAfterFlush"),
+            operation!("zlibParamsAfterFlush"),
             "bound paramsAfterFlushCallback",
             &[this, level, strategy, callback],
         )?;

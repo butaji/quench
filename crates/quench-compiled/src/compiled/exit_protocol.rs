@@ -33,7 +33,7 @@ impl ExitKind {
 }
 
 // The b-jit's callee leave word is this protocol's: one encoding, two crates.
-const _: () = assert!(ExitKind::Callee.word(0) == quench_bjit::call_record::CALLEE_EXIT);
+const _: () = assert!(ExitKind::Callee.word(0) == quench_facts::call_record::CALLEE_EXIT);
 
 #[quench_macros::ext(LaneExitOps2)]
 impl LaneExit {
@@ -212,7 +212,7 @@ pub use quench_runtime::vm::engine_types::ExitSite;
 
 pub use quench_runtime::vm::engine_types::ExitTable;
 
-pub use quench_runtime::vm::engine_types::{ExitFact, FactMissing};
+pub use quench_runtime::vm::engine_types::{ExitFact};
 
 /// The frame facts a leave at `pc` holds: those `leaves` names there, none where it names no leave.
 fn leaf_facts(leaves: &[(u32, FrameFacts)], pc: u32) -> FrameFacts {

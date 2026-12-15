@@ -49,15 +49,16 @@ fn forwarded_in(
     function.code = code;
     function.registers = registers;
     function.handlers = handlers.into();
-    forward_move_sources(
+    let mut cx = RewriteCx {
         function,
-        &[] as &[MethodSiteSpec],
-        &[],
-        &[],
-        &mut None,
-        &mut CompileScratch::default(),
-    );
-    std::mem::take(&mut function.code)
+        methods: &[] as &[MethodSiteSpec],
+        field_sites: &mut SiteTable::default(),
+        superinstructions: &mut SiteTable::default(),
+        current: None,
+        scratch: &mut CompileScratch::default(),
+    };
+    forward_move_sources(&mut cx);
+    std::mem::take(&mut cx.function.code)
 }
 
 fn forwarded(code: Vec<Instr>, registers: u16) -> Vec<Instr> {
@@ -75,14 +76,15 @@ fn coalesced_in(
     function.code = code;
     function.registers = registers;
     function.handlers = handlers.into();
-    while coalesce_distant_producer_moves(
-        function,
-        &[] as &[MethodSiteSpec],
-        &[],
-        &[],
-        &mut None,
-        &mut CompileScratch::default(),
-    ) {}
+    // Each round starts from fresh liveness, as the pass's callers' rounds do.
+    while coalesce_distant_producer_moves(&mut RewriteCx {
+        function: &mut *function,
+        methods: &[] as &[MethodSiteSpec],
+        field_sites: &mut SiteTable::default(),
+        superinstructions: &mut SiteTable::default(),
+        current: None,
+        scratch: &mut CompileScratch::default(),
+    }) {}
     std::mem::take(&mut function.code)
 }
 

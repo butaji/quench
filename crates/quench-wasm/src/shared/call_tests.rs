@@ -1,17 +1,10 @@
 use super::*;
+use super::tests::lower_i32;
 use quench_runtime::{Runtime, SystemHost, WasmTrap};
-
-fn lower(wat: &str) -> WasmI32Function {
-    crate::Engine::new()
-        .compile_wat(wat)
-        .unwrap()
-        .lower_shared_i32("f")
-        .unwrap()
-}
 
 #[test]
 fn traps_cross_call_frames_and_runtime_recovers() {
-    let function = lower(
+    let function = lower_i32(
         r#"(module
       (func $divide (param i32) (result i32) i32.const 42 local.get 0 i32.div_s)
       (func $middle (param i32) (result i32) local.get 0 call $divide)
@@ -35,8 +28,8 @@ fn ordinary_recursive_call_exhausts_instead_of_becoming_a_tail_call() {
         .name("wasm-recursion".into())
         .stack_size(quench_runtime::WORKER_STACK_SIZE)
         .spawn(|| {
-            let recursive = lower(r#"(module (func $loop (export "f") (result i32) call $loop))"#);
-            let recovery = lower(r#"(module (func (export "f") (result i32) i32.const 42))"#);
+            let recursive = lower_i32(r#"(module (func $loop (export "f") (result i32) call $loop))"#);
+            let recovery = lower_i32(r#"(module (func (export "f") (result i32) i32.const 42))"#);
             let mut runtime = Runtime::new(SystemHost);
             assert_eq!(
                 runtime
@@ -60,7 +53,7 @@ fn wide_call_windows_preserve_all_arguments() {
     let arguments = (0..count)
         .map(|i| format!("i32.const {i} "))
         .collect::<String>();
-    let function = lower(&format!(
+    let function = lower_i32(&format!(
         r#"(module
       (func $difference (param {params}) (result i32) local.get 0 local.get {last} i32.sub)
       (func (export "f") (result i32) {arguments} call $difference))"#,

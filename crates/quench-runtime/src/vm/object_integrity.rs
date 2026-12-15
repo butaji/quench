@@ -255,10 +255,7 @@ impl Vm {
         freeze: bool,
     ) -> Result<Value, JsError> {
         let source = args.first().copied().unwrap_or(Value::UNDEFINED);
-        if matches!(
-            self.heap.get(source),
-            Some(Cell::Proxy { .. } | Cell::TypedArray { .. })
-        ) || self.heap.wasm_gc(source).is_some()
+        if self.is_proxy_or_typed_array(source) || self.heap.wasm_gc(source).is_some()
             || self
                 .object_data(source)
                 .is_some_and(|object| object.is_module_namespace(self.heap.extras_arena()))
@@ -314,10 +311,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let source = args.first().copied().unwrap_or(Value::UNDEFINED);
         if self.heap.is_function_value(source)
-            || matches!(
-                self.heap.get(source),
-                Some(Cell::Proxy { .. } | Cell::TypedArray { .. })
-            )
+            || self.is_proxy_or_typed_array(source)
             || self
                 .object_data(source)
                 .is_some_and(|object| object.is_module_namespace(self.heap.extras_arena()))

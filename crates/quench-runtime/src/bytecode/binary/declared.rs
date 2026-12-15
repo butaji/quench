@@ -17,23 +17,21 @@ pub(super) fn write_declared_types(
     write_declared_entries(out, declared);
     write_declared_members(out, declared);
     write_declared_parameters(out, declared);
-    write_declared_docs(out, &declared.docs);
+    out.list(&declared.docs, plain::write_declared_doc);
     write_declared_layouts(out, declared);
     write_type_names(out, declared.type_names.as_deref());
 }
 
 /// The declarations and enum constants of a declared environment.
 fn write_declared_entries(out: &mut BinaryWriter, declared: &crate::bytecode::DeclaredTypes) {
-    out.u32(declared.declared.len() as u32);
-    for entry in &declared.declared {
+    out.list(&declared.declared, |out, entry| {
         out.u8(entry.kind.binary_tag());
         out.string(entry.name.as_deref().unwrap_or(""));
         out.bool(entry.name.is_some());
         out.u32(entry.start);
         out.u32(entry.end);
-    }
-    out.u32(declared.enum_constants.len() as u32);
-    for (enumeration, member, value) in &declared.enum_constants {
+    });
+    out.list(&declared.enum_constants, |out, (enumeration, member, value)| {
         out.string(enumeration);
         out.string(member);
         match value {
@@ -46,75 +44,36 @@ fn write_declared_entries(out: &mut BinaryWriter, declared: &crate::bytecode::De
                 out.string(text);
             }
         }
-    }
+    });
 }
 
 /// The class fields, signatures, locals and parameter members of a declared environment.
 fn write_declared_members(out: &mut BinaryWriter, declared: &crate::bytecode::DeclaredTypes) {
-    out.u32(declared.fields.len() as u32);
-    for field in &declared.fields {
+    out.list(&declared.fields, |out, field| {
         out.u32(field.class_start);
         out.string(&field.name);
         out.u16(field.languages);
         out.u16(field.elements);
         out.u8(u8::from(field.is_static));
-    }
-    out.u32(declared.signatures.len() as u32);
-    for signature in &declared.signatures {
-        out.u32(signature.start);
-        out.u16(signature.returns);
-        out.u16(signature.rest);
-        out.u16(signature.this);
-    }
-    out.u32(declared.locals.len() as u32);
-    for local in &declared.locals {
-        out.u32(local.function);
-        out.string(&local.name);
-        out.u16(local.languages);
-        out.u16(local.elements);
-    }
-    out.u32(declared.members.len() as u32);
-    for member in &declared.members {
-        out.u32(member.function);
-        out.u16(member.parameter);
-        out.string(&member.name);
-        out.u16(member.languages);
-    }
+    });
+    out.list(&declared.signatures, plain::write_declared_signature);
+    out.list(&declared.locals, plain::write_declared_local);
+    out.list(&declared.members, plain::write_declared_member);
 }
 
 /// The parameter classes and parameter language sets of a declared environment.
 fn write_declared_parameters(out: &mut BinaryWriter, declared: &crate::bytecode::DeclaredTypes) {
-    out.u32(declared.parameter_classes.len() as u32);
-    for parameter in &declared.parameter_classes {
-        out.u32(parameter.function);
-        out.u16(parameter.parameter);
-        out.u32(parameter.class);
-    }
-    out.u32(declared.parameters.len() as u32);
-    for parameter in &declared.parameters {
-        out.u32(parameter.function);
-        out.u16(parameter.parameter);
-        out.u16(parameter.languages);
-    }
+    out.list(&declared.parameter_classes, plain::write_declared_parameter_class);
+    out.list(&declared.parameters, plain::write_declared_parameter);
 }
 
 /// The receiver layouts and local members of a declared environment.
 fn write_declared_layouts(out: &mut BinaryWriter, declared: &crate::bytecode::DeclaredTypes) {
-    out.u32(declared.layouts.len() as u32);
-    for layout in &declared.layouts {
+    out.list(&declared.layouts, |out, layout| {
         out.u32(layout.class_start);
-        out.u32(layout.names.len() as u32);
-        for name in &layout.names {
-            out.string(name);
-        }
-    }
-    out.u32(declared.local_members.len() as u32);
-    for member in &declared.local_members {
-        out.u32(member.function);
-        out.string(&member.local);
-        out.string(&member.member);
-        out.u16(member.languages);
-    }
+        out.list(&layout.names, |out, name| out.string(name));
+    });
+    out.list(&declared.local_members, plain::write_declared_local_member);
 }
 
 /// The declared type names, or none (0) when the environment has none (1 otherwise).
@@ -126,8 +85,7 @@ fn write_type_names(
         None => out.u8(0),
         Some(names) => {
             out.u8(1);
-            out.u32(names.len() as u32);
-            for name in names.iter() {
+            out.list(names, |out, name| {
                 out.string(&name.name);
                 out.u16(name.languages);
                 out.bool(name.alias);
@@ -135,13 +93,12 @@ fn write_type_names(
                 out.u32(name.class.unwrap_or(0));
                 out.bool(name.members.is_some());
                 if let Some(members) = &name.members {
-                    out.u32(members.len() as u32);
-                    for (member, languages) in members.iter() {
+                    out.list(members, |out, (member, languages)| {
                         out.string(member);
                         out.u16(*languages);
-                    }
+                    });
                 }
-            }
+            });
         }
     }
 }
@@ -156,7 +113,7 @@ pub(super) fn read_declared_types(
     read_declared_entries(input, &mut declared)?;
     read_declared_members(input, &mut declared)?;
     read_declared_parameters(input, &mut declared)?;
-    declared.docs = read_declared_docs(input)?;
+    declared.docs = input.list(plain::read_declared_doc)?;
     read_declared_layouts(input, &mut declared)?;
     declared.type_names = read_type_names(input)?;
     Ok(Some(Box::new(declared)))
@@ -197,9 +154,9 @@ fn read_declared_members(
     declared: &mut crate::bytecode::DeclaredTypes,
 ) -> Result<(), String> {
     declared.fields = input.list(read_declared_field)?;
-    declared.signatures = input.list(read_declared_signature)?;
-    declared.locals = input.list(read_declared_local)?;
-    declared.members = input.list(read_declared_member)?;
+    declared.signatures = input.list(plain::read_declared_signature)?;
+    declared.locals = input.list(plain::read_declared_local)?;
+    declared.members = input.list(plain::read_declared_member)?;
     Ok(())
 }
 
@@ -225,61 +182,13 @@ fn read_declared_field(
     })
 }
 
-/// One signature's positions and language sets, as `write_declared_members` wrote them.
-fn read_declared_signature(
-    input: &mut BinaryReader<'_>,
-) -> Result<crate::bytecode::DeclaredSignature, String> {
-    Ok(crate::bytecode::DeclaredSignature {
-        start: input.u32()?,
-        returns: input.u16()?,
-        rest: input.u16()?,
-        this: input.u16()?,
-    })
-}
-
-/// One declared local, as `write_declared_members` wrote it.
-fn read_declared_local(
-    input: &mut BinaryReader<'_>,
-) -> Result<crate::bytecode::DeclaredLocal, String> {
-    Ok(crate::bytecode::DeclaredLocal {
-        function: input.u32()?,
-        name: input.string()?.into_boxed_str(),
-        languages: input.u16()?,
-        elements: input.u16()?,
-    })
-}
-
-/// One property a parameter's type literal declares, as `write_declared_members` wrote it.
-fn read_declared_member(
-    input: &mut BinaryReader<'_>,
-) -> Result<crate::bytecode::DeclaredMember, String> {
-    Ok(crate::bytecode::DeclaredMember {
-        function: input.u32()?,
-        parameter: input.u16()?,
-        name: input.string()?.into_boxed_str(),
-        languages: input.u16()?,
-    })
-}
-
 /// The parameter classes and parameter language sets (`write_declared_parameters`).
 fn read_declared_parameters(
     input: &mut BinaryReader<'_>,
     declared: &mut crate::bytecode::DeclaredTypes,
 ) -> Result<(), String> {
-    declared.parameter_classes = input.list(|input| {
-        Ok(crate::bytecode::DeclaredParameterClass {
-            function: input.u32()?,
-            parameter: input.u16()?,
-            class: input.u32()?,
-        })
-    })?;
-    declared.parameters = input.list(|input| {
-        Ok(crate::bytecode::DeclaredParameter {
-            function: input.u32()?,
-            parameter: input.u16()?,
-            languages: input.u16()?,
-        })
-    })?;
+    declared.parameter_classes = input.list(plain::read_declared_parameter_class)?;
+    declared.parameters = input.list(plain::read_declared_parameter)?;
     Ok(())
 }
 
@@ -296,14 +205,7 @@ fn read_declared_layouts(
             names: names.into_boxed_slice(),
         })
     })?;
-    declared.local_members = input.list(|input| {
-        Ok(crate::bytecode::DeclaredLocalMember {
-            function: input.u32()?,
-            local: input.string()?.into_boxed_str(),
-            member: input.string()?.into_boxed_str(),
-            languages: input.u16()?,
-        })
-    })?;
+    declared.local_members = input.list(plain::read_declared_local_member)?;
     Ok(())
 }
 
@@ -341,29 +243,4 @@ fn read_type_names(
         }
         _ => Err("invalid saved type names tag".to_string()),
     }
-}
-
-/// The JSDoc comments that type functions from outside their text (`DeclaredDoc`).
-fn write_declared_docs(
-    out: &mut BinaryWriter,
-    docs: &[crate::bytecode::declared_types::DeclaredDoc],
-) {
-    out.u32(docs.len() as u32);
-    for doc in docs {
-        out.u32(doc.function);
-        out.u32(doc.start);
-        out.u32(doc.end);
-    }
-}
-
-fn read_declared_docs(
-    input: &mut BinaryReader<'_>,
-) -> Result<Vec<crate::bytecode::declared_types::DeclaredDoc>, String> {
-    input.list(|input| {
-        Ok(crate::bytecode::declared_types::DeclaredDoc {
-            function: input.u32()?,
-            start: input.u32()?,
-            end: input.u32()?,
-        })
-    })
 }

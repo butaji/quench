@@ -4,6 +4,7 @@ use super::object_with_methods;
 use crate::modules::js::{arg, get, is_undefined, put, Context};
 use crate::modules::util_shared_vm::validate_function;
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::{marked_operation, operation};
 
 /// The promise hook kinds, in `promiseHooks`' order: `(kind, register function, hook argument)`.
 const PROMISE_HOOKS: [(&str, &str, &str); 4] = [
@@ -22,7 +23,7 @@ fn promise_hook_registry(c: &mut Context<'_>) -> Result<RootId, RootedError> {
             put(c, registry, kind, hooks)?;
         }
         let emit = c.host_function_named_with_data(
-            crate::host::shared_vm::operation!("v8PromiseHooksEmit"),
+            operation!("v8PromiseHooksEmit"),
             "emit",
             registry,
         )?;
@@ -57,7 +58,7 @@ pub(crate) fn add_promise_hook(
     let kind = c.number(kind as f64);
     let data = c.array_rooted(&[kind, hook])?;
     c.host_function_named_with_data(
-        crate::host::shared_vm::operation!("v8PromiseHookStop"),
+        operation!("v8PromiseHookStop"),
         "stop",
         data,
     )
@@ -137,7 +138,7 @@ pub(crate) fn create_promise_hook(
         if c.truthy_rooted(hook)? {
             let kind = c.number(kind as f64);
             let add = c.host_function_named_with_data(
-                crate::host::shared_vm::operation!("v8AddPromiseHook"),
+                operation!("v8AddPromiseHook"),
                 name,
                 kind,
             )?;
@@ -146,7 +147,7 @@ pub(crate) fn create_promise_hook(
     }
     let stops = c.array_rooted(&stops)?;
     c.host_function_named_with_data(
-        crate::host::shared_vm::operation!("v8PromiseHooksStopAll"),
+        operation!("v8PromiseHooksStopAll"),
         "",
         stops,
     )
@@ -170,13 +171,13 @@ pub(super) fn promise_hooks(c: &mut Context<'_>) -> Result<RootId, RootedError> 
         c,
         &[(
             "createHook",
-            crate::host::shared_vm::marked_operation!("v8CreatePromiseHook"),
+            marked_operation!("v8CreatePromiseHook"),
         )],
     )?;
     for (kind, (_, name, _)) in PROMISE_HOOKS.iter().enumerate() {
         let kind = c.number(kind as f64);
         let function = c.host_function_named_with_data(
-            crate::host::shared_vm::operation!("v8AddPromiseHook"),
+            operation!("v8AddPromiseHook"),
             name,
             kind,
         )?;

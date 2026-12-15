@@ -1,6 +1,22 @@
 use super::*;
-use crate::option_read::{first_defined_option, read_option, read_overflow};
+use crate::option_read::{first_defined_option, read_overflow};
 use quench_temporal::Overflow;
+
+/// The fields a PlainDateTime `with` call may replace, in the order the spec reads them.
+const DATE_TIME_WITH_FIELDS: BagSpec = &[
+    (BagField::Day, BagConversion::PositiveInteger),
+    (BagField::Era, BagConversion::Text),
+    (BagField::EraYear, BagConversion::Integer),
+    (BagField::Hour, BagConversion::Integer),
+    (BagField::Microsecond, BagConversion::Integer),
+    (BagField::Millisecond, BagConversion::Integer),
+    (BagField::Minute, BagConversion::Integer),
+    (BagField::Month, BagConversion::PositiveInteger),
+    (BagField::MonthCode, BagConversion::Text),
+    (BagField::Nanosecond, BagConversion::Integer),
+    (BagField::Second, BagConversion::Integer),
+    (BagField::Year, BagConversion::Integer),
+];
 
 /// The calendar and time fields a `with` call starts from and replaces.
 struct DateTimeWith {
@@ -31,9 +47,9 @@ impl Vm {
         self.validate_date_time_with_changes(p, changes)?;
         let calendar_fields =
             quench_intl::calendar_fields_from_iso(date.year, date.month, date.day, calendar);
-        let mut with = date_time_with_base(date, time, &calendar_fields);
+        let fields = self.read_fields(p, changes, calendar, DATE_TIME_WITH_FIELDS)?;
+        let mut with = date_time_with_base(date, time, &calendar_fields, &fields);
         let base_year = with.year;
-        self.read_date_time_with_fields(p, changes, calendar, &mut with)?;
         self.resolve_date_time_with_year(p, calendar, &mut with, base_year, &calendar_fields)?;
         if !with.recognized {
             return Err(self.type_error(p, "Insufficient date-time data".into()));
@@ -195,76 +211,6 @@ impl Vm {
         Ok(())
     }
 
-    /// Reads the fields a `with` bag supplies, in the order the spec reads them.
-    fn read_date_time_with_fields(
-        &mut self,
-        p: &ResidualProgram,
-        changes: Value,
-        calendar: CalendarId,
-        with: &mut DateTimeWith,
-    ) -> Result<(), JsError> {
-        let names = [
-            "day",
-            "era",
-            "eraYear",
-            "hour",
-            "microsecond",
-            "millisecond",
-            "minute",
-            "month",
-            "monthCode",
-            "nanosecond",
-            "second",
-            "year",
-        ];
-        for name in names.iter().filter(|name| {
-            !matches!(**name, "era" | "eraYear") || quench_intl::calendar_uses_eras(calendar)
-        }) {
-            let value = read_option(self, p, changes, name)?;
-            if value.is_undefined() {
-                continue;
-            }
-            with.recognized = true;
-            self.read_date_time_with_field(p, name, value, with)?;
-        }
-        Ok(())
-    }
-
-    fn read_date_time_with_field(
-        &mut self,
-        p: &ResidualProgram,
-        name: &str,
-        value: Value,
-        with: &mut DateTimeWith,
-    ) -> Result<(), JsError> {
-        if let Some(index) = date_time_time_field_index(name) {
-            with.time[index] = self.plain_date_integer(p, value)?;
-            return Ok(());
-        }
-        match name {
-            "day" => with.day = self.plain_date_positive_integer(p, value)?,
-            "month" => {
-                with.month = self.plain_date_positive_integer(p, value)?;
-                with.month_provided = true;
-            }
-            "monthCode" => with.month_code = Some(self.temporal_month_code_to_string(p, value)?),
-            "year" => {
-                with.year = self.plain_date_integer(p, value)?;
-                with.year_provided = true;
-            }
-            "era" => {
-                with.era_provided = true;
-                with.era = Some(self.to_string(p, value)?);
-            }
-            "eraYear" => {
-                with.era_year_provided = true;
-                with.era_year = Some(self.plain_date_integer(p, value)?);
-            }
-            _ => unreachable!("not a PlainDateTime with field"),
-        }
-        Ok(())
-    }
-
     /// The month a `with` call ends with, merging `month` and `monthCode`.
     fn date_time_with_month(
         &mut self,
@@ -325,43 +271,36 @@ fn with_iso_date(
         .ok_or_else(|| vm.range_error(p, "Invalid PlainDateTime".into()))
 }
 
-/// The `with` state before any bag field is read: the receiver's fields in its calendar.
+/// The `with` state: the receiver's fields in its calendar, with each field the bag supplies replaced.
 fn date_time_with_base(
     date: IsoDate,
     time: [u32; TIME_COMPONENT_COUNT],
     calendar_fields: &Option<quench_intl::CalendarDate>,
+    fields: &BagFields,
 ) -> DateTimeWith {
+    let base_year = calendar_fields
+        .as_ref()
+        .map_or(date.year, |fields| fields.year);
+    let base_month = calendar_fields
+        .as_ref()
+        .map_or(date.month as i32, |fields| fields.month as i32);
+    let base_day = calendar_fields
+        .as_ref()
+        .map_or(date.day as i32, |fields| fields.day as i32);
+    let base_time = time.map(|value| value as i32);
+    let supplied_time = fields.time();
     DateTimeWith {
-        year: calendar_fields
-            .as_ref()
-            .map_or(date.year, |fields| fields.year),
-        month: calendar_fields
-            .as_ref()
-            .map_or(date.month as i32, |fields| fields.month as i32),
-        day: calendar_fields
-            .as_ref()
-            .map_or(date.day as i32, |fields| fields.day as i32),
-        time: time.map(|value| value as i32),
-        month_code: None,
-        era: None,
-        era_year: None,
-        month_provided: false,
-        year_provided: false,
-        era_provided: false,
-        era_year_provided: false,
-        recognized: false,
-    }
-}
-
-/// The index in the time fields of a `with` bag's time field, or `None` for other names.
-fn date_time_time_field_index(name: &str) -> Option<usize> {
-    match name {
-        "hour" => Some(0),
-        "minute" => Some(1),
-        "second" => Some(SECOND_FIELD),
-        "millisecond" => Some(MILLISECOND_FIELD),
-        "microsecond" => Some(MICROSECOND_FIELD),
-        "nanosecond" => Some(NANOSECOND_FIELD),
-        _ => None,
+        year: fields.int(BagField::Year).unwrap_or(base_year),
+        month: fields.int(BagField::Month).unwrap_or(base_month),
+        day: fields.int(BagField::Day).unwrap_or(base_day),
+        time: std::array::from_fn(|index| supplied_time[index].unwrap_or(base_time[index])),
+        month_code: fields.text(BagField::MonthCode).map(str::to_owned),
+        era: fields.text(BagField::Era).map(str::to_owned),
+        era_year: fields.int(BagField::EraYear),
+        month_provided: fields.int(BagField::Month).is_some(),
+        year_provided: fields.int(BagField::Year).is_some(),
+        era_provided: fields.text(BagField::Era).is_some(),
+        era_year_provided: fields.int(BagField::EraYear).is_some(),
+        recognized: !fields.is_empty(),
     }
 }

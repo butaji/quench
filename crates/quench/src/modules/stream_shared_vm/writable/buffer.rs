@@ -3,6 +3,7 @@
 
 use super::finish::call_finished_callbacks;
 use super::*;
+use crate::host::shared_vm::operation;
 
 /// Consumed buffered writes a state keeps before compacting its front.
 const BUFFER_COMPACTION_INDEX: f64 = 256.0;
@@ -187,7 +188,7 @@ fn write_buffered_vectored(
         let first_root = c.number(first);
         closure(
             c,
-            crate::host::shared_vm::operation!("streamWritevCallback"),
+            operation!("streamWritevCallback"),
             "",
             &[buffered, first_root],
         )?

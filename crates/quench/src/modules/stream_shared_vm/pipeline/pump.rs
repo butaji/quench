@@ -2,6 +2,7 @@
 //! callbacks, and the single finish that concludes the pump. The loop itself is in `iterate`.
 
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::operation;
 
 use super::iterate::next;
 use crate::modules::js::{
@@ -36,7 +37,7 @@ pub(super) fn pump(
         return wait(
             c,
             pump,
-            crate::host::shared_vm::operation!("streamPumpNext"),
+            operation!("streamPumpNext"),
         );
     }
     next(c, pump)
@@ -53,7 +54,7 @@ fn pump_record(c: &mut Context<'_>, writable: RootId, finish: RootId, end: bool)
     put(c, pump, "error", undefined)?;
     let resume = closure(
         c,
-        crate::host::shared_vm::operation!("streamPumpResume"),
+        operation!("streamPumpResume"),
         "resume",
         &[pump],
     )?;
@@ -100,7 +101,7 @@ pub(super) fn wait(
     let fulfilled = closure(c, operation, "", &[pump])?;
     let rejected = closure(
         c,
-        crate::host::shared_vm::operation!("streamPumpBodyFailed"),
+        operation!("streamPumpBodyFailed"),
         "",
         &[pump],
     )?;

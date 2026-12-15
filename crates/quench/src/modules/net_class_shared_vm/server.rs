@@ -5,6 +5,7 @@ use crate::modules::host_members::define_data;
 use super::*;
 use crate::host::shared_vm::marked_operation;
 use crate::modules::event_target_shared_vm::{install_members, Attrs as TableAttrs, FunctionName, Key as TableKey, plain_method_keyed};
+use crate::host::shared_vm::operation;
 
 /// The `Server` class as the net table's member.
 const EXPORTED_SERVER: [Member; 1] = [Member::Data(Key::Name("Server"), DataValue::Capture(0))];
@@ -41,7 +42,7 @@ fn define_rejection_handler(
     let rejection_member = [Member::Method(
         Method::keyed(
             Key::Rooted(rejection),
-            crate::host::shared_vm::marked_operation!("netServerRejection"),
+            marked_operation!("netServerRejection"),
             MethodData::Capture(0),
         )
         .with_function_name(FunctionName::Empty),
@@ -57,7 +58,7 @@ pub(super) fn build_class(
     operations: &Operations,
 ) -> Result<RootId, RootedError> {
     let server = c.host_constructor_named_with_data(
-        crate::host::shared_vm::operation!("netServerConstruct"),
+        operation!("netServerConstruct"),
         "Server",
         table,
     )?;
@@ -75,7 +76,7 @@ pub(super) fn build_class(
     )?;
     let dispose = [plain_method_keyed(
         Key::Rooted(key),
-        crate::host::shared_vm::marked_operation!("netServerAsyncDispose"),
+        marked_operation!("netServerAsyncDispose"),
         FunctionName::Exact("[Symbol.asyncDispose]"),
     )];
     install_members(c, prototype, &dispose, Attrs::HIDDEN, &[])?;
@@ -96,7 +97,7 @@ fn close_on_abort(c: &mut Context<'_>, server: RootId, signal: RootId) -> Result
     let close = get(c, server, "close")?;
     let data = c.array_rooted(&[close, server])?;
     let on_abort = c.host_function_named_with_data(
-        crate::host::shared_vm::operation!("netServerAbortClose"),
+        operation!("netServerAbortClose"),
         "",
         data,
     )?;
@@ -131,7 +132,7 @@ fn listen_for_abort(
     call_method(c, signal, "addEventListener", &[event, on_abort, once])?;
     let detach_data = c.array_rooted(&[signal, on_abort])?;
     let detach = c.host_function_named_with_data(
-        crate::host::shared_vm::operation!("netServerAbortDetach"),
+        operation!("netServerAbortDetach"),
         "",
         detach_data,
     )?;
@@ -256,7 +257,7 @@ pub(crate) fn server_emit_close_if_drained(
     let yes = c.boolean(true);
     define_data(c, this, &[(TableKey::Name(CLOSE_SCHEDULED), yes)], TableAttrs::HIDDEN)?;
     let announce = c.host_function_named_with_data(
-        crate::host::shared_vm::operation!("netServerAnnounceClose"),
+        operation!("netServerAnnounceClose"),
         "",
         this,
     )?;

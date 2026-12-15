@@ -1,10 +1,10 @@
 //! The `crypto` module object: its functions, classes and properties, built on first use.
 use super::{Class, Intrinsics, cipher, dh, keys, sign, state, web, x509};
-use crate::host::shared_vm::{MarkedOperation, marked_operation};
+use crate::host::shared_vm::{MarkedOperation, marked_operation, operation};
+use crate::modules::host_members::define_value;
 use crate::modules::event_target_shared_vm::{
     Accessor, AccessorName, Attr, Attrs, Key, Member, MethodData, install_members,
 };
-use crate::modules::host_members::define_data;
 use crate::modules::js::{Context, Outcome, call_method, get, put};
 use quench_runtime::{RootId, RootedError};
 
@@ -237,7 +237,7 @@ pub(crate) fn module(c: &mut Context<'_>) -> Outcome {
     }
     // The keys this module makes travel through `structuredClone` by this operation, which
     // the clone names without marking it (`shared_vm::call_linked`).
-    let _ = crate::host::shared_vm::operation!("cryptoStructuredClone");
+    let _ = operation!("cryptoStructuredClone");
     let undefined = c.undefined();
     let handle = c.private_symbol_rooted(Some("kHandle"));
     let handle = c.retain(handle)?;
@@ -334,7 +334,7 @@ fn export_classes(
 /// `randomBytes` aliases.
 fn install_properties(c: &mut Context<'_>, module: RootId) -> Result<(), RootedError> {
     let secure_heap_used = c.host_function_named(
-        crate::host::shared_vm::operation!("cryptoSecureHeapUsed"),
+        operation!("cryptoSecureHeapUsed"),
         "secureHeapUsed",
     )?;
     put(c, module, "secureHeapUsed", secure_heap_used)?;
@@ -352,8 +352,7 @@ fn install_properties(c: &mut Context<'_>, module: RootId) -> Result<(), RootedE
         &[get_fips, set_fips],
     )?;
     let constants = crate::modules::crypto_constants::binding(c)?;
-    let key = c.string_rooted("constants");
-    define_data(c, module, &[(Key::Rooted(key), constants)], Attrs::of(&[Attr::Enumerable]))?;
+    define_value(c, module, "constants", constants, Attrs::of(&[Attr::Enumerable]))?;
     install_getters(c, module)?;
     install_random_bytes_aliases(c, module)
 }

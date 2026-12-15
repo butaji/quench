@@ -4,6 +4,7 @@ use super::throws::{expects_error, expects_no_error};
 use super::{Assertion, Invocation};
 use crate::modules::js::{Context, arg, get};
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::operation;
 
 /// `checkIsPromise`: a promise, or an object with `then` and `catch` methods.
 fn is_promise_like(c: &mut Context<'_>, value: RootId) -> Result<bool, RootedError> {
@@ -91,9 +92,9 @@ pub(super) fn awaiting(
     let code = c.number(call.assertion.code());
     let state = c.array_rooted(&[promise, rest, code, call.diff])?;
     let fulfilled =
-        c.host_function_with_data(crate::host::shared_vm::operation!("assertSettled"), state)?;
+        c.host_function_with_data(operation!("assertSettled"), state)?;
     let rejected =
-        c.host_function_with_data(crate::host::shared_vm::operation!("assertRejected"), state)?;
+        c.host_function_with_data(operation!("assertRejected"), state)?;
     let then = get(c, target, "then")?;
     c.call_rooted(then, target, &[fulfilled, rejected])?;
     Ok(promise)

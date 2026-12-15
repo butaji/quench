@@ -10,8 +10,9 @@ use quench_runtime::vm::operations::{
     BINARY_OP_FLOAT_DIV, BINARY_OP_FLOOR_DIVIDE, BINARY_OP_FLOOR_REMAINDER, BINARY_OP_INT64_SHL,
     BINARY_OP_INT64_SHR, BINARY_OP_VALUE_EQUAL,
 };
+use quench_runtime::test_host::TestHost;
 use quench_runtime::{
-    ExecutionMode, Host, HostFunction, NativeContext, RootId, RootedError, Runtime, ValueType,
+    ExecutionMode, HostFunction, NativeContext, RootId, RootedError, Runtime, ValueType,
 };
 
 const EXACT_53_SHIFT: u32 = 53;
@@ -37,22 +38,14 @@ const ARG_REG_BASE: u16 = 2;
 const OP_COUNT: usize = 6;
 const RUNNER_REGS: u16 = 8;
 
-struct ExactIntHost;
-
-impl Host for ExactIntHost {
-    fn write_line(&mut self, _text: &str) {}
-    fn clock_millis(&mut self) -> f64 {
-        0.0
-    }
-    fn functions(&self) -> &[HostFunction] {
-        const FNS: &[HostFunction] = &[HostFunction {
-            name: "run_exact",
-            length: 0,
-            global: Some("run_exact"),
-            call: host_run_exact,
-        }];
-        FNS
-    }
+fn exact_host() -> TestHost {
+    const FNS: &[HostFunction] = &[HostFunction {
+        name: "run_exact",
+        length: 0,
+        global: Some("run_exact"),
+        call: host_run_exact,
+    }];
+    TestHost::default().with_natives(FNS)
 }
 
 fn add_bin_fn(b: &mut ProgramBuilder, op: u32) -> u32 {
@@ -234,7 +227,7 @@ fn host_run_exact(
 #[test]
 fn exact_int64_runtime_binary_ops_end_to_end() {
     let program = build_exact_int_program();
-    let mut rt = Runtime::new_bare(ExactIntHost);
+    let mut rt = Runtime::new_bare(exact_host());
     rt.set_execution_mode(ExecutionMode::Interpreted);
     rt.execute_bare(&program)
         .expect("exact_int runtime suite failed");

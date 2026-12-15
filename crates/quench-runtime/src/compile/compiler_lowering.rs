@@ -354,13 +354,14 @@ impl<'a> Compiler<'a> {
                 Some(program) => program,
                 None => &self.sites.method_sites,
             };
-            rewrite::apply(
+            rewrite::apply(&mut rewrite::RewriteCx {
                 function,
                 methods,
-                &mut self.sites.field_sites,
-                &mut self.sites.superinstructions,
-                &mut self.scratch,
-            );
+                field_sites: &mut self.sites.field_sites,
+                superinstructions: &mut self.sites.superinstructions,
+                current: None,
+                scratch: &mut self.scratch,
+            });
         }
     }
 

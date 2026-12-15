@@ -4,7 +4,7 @@
 use super::entries::array_index;
 use super::options::Stylize;
 use super::*;
-use quench_runtime::{BuiltinBrand, BuiltinData};
+use quench_runtime::{BoxedBrand, BuiltinBrand, BuiltinData};
 
 /// The typed array constructors `Symbol.toStringTag` names, by brand. Other brands are
 /// `Uint8Array`.
@@ -168,14 +168,14 @@ impl Inspector {
         tag: &str,
     ) -> Result<String, RootedError> {
         let Some(BuiltinData::Primitive {
-            brand,
+            brand: BuiltinBrand::Boxed(brand),
             value: primitive,
         }) = c.builtin_data_rooted(value)?
         else {
             return Ok(String::new());
         };
-        let kind = boxed_kind(&brand);
-        if brand == BuiltinBrand::StringObject {
+        let kind = brand.class_name();
+        if brand == BoxedBrand::String {
             drop_string_indices(c, primitive, keys)?;
         }
         let mut base = format!("[{kind}");
@@ -194,17 +194,6 @@ impl Inspector {
             return Ok(base);
         }
         self.stylize(c, &base, &kind.to_lowercase())
-    }
-}
-
-/// The name of a boxed primitive's constructor. Every other brand reads as a symbol box.
-fn boxed_kind(brand: &BuiltinBrand) -> &'static str {
-    match brand {
-        BuiltinBrand::NumberObject => "Number",
-        BuiltinBrand::StringObject => "String",
-        BuiltinBrand::BooleanObject => "Boolean",
-        BuiltinBrand::BigIntObject => "BigInt",
-        _ => "Symbol",
     }
 }
 

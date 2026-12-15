@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
+use crate::host::shared_vm::operation;
 
 pub(crate) fn internal_binding(
     context: &mut NativeContext<'_>,
@@ -430,19 +431,10 @@ pub(crate) fn binding_trace_events(
 ) -> Result<RootId, RootedError> {
     let binding = context.object_rooted()?;
     for (name, operation) in [
-        (
-            "getCategoryEnabledBuffer",
-            crate::host::shared_vm::operation!("traceCategoryBuffer"),
-        ),
-        ("trace", crate::host::shared_vm::operation!("traceRecord")),
-        (
-            "isTraceCategoryEnabled",
-            crate::host::shared_vm::operation!("traceCategoryEnabled"),
-        ),
-        (
-            "getEnabledCategories",
-            crate::host::shared_vm::operation!("traceGetEnabledCategories"),
-        ),
+        ("getCategoryEnabledBuffer", operation!("traceCategoryBuffer")),
+        ("trace", operation!("traceRecord")),
+        ("isTraceCategoryEnabled", operation!("traceCategoryEnabled")),
+        ("getEnabledCategories", operation!("traceGetEnabledCategories")),
     ] {
         let function = context.host_function(operation)?;
         put(context, binding, name, function)?;

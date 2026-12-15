@@ -61,6 +61,3 @@ cranelift-frontend = { version = "=0.137.1", default-features = false, features 
 cranelift-object = { version = "=0.137.1", default-features = false }
 cranelift-module = { version = "=0.137.1", default-features = false, features = ["std"] }
 cranelift-native = { version = "=0.137.1", default-features = false }
-# The static Ir predictor (`emit/ir_predict_tests.rs`, S1.12) decodes each row's compiled code to count its fast
-# path; the version and features quench-bjit locks, so Cargo.lock already has it.
-iced-x86 = { version = "1.22", default-features = false, features = ["std", "decoder", "instr_info"] }

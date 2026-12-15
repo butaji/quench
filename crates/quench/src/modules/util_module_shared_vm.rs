@@ -1,11 +1,12 @@
 //! `node:util` in Rust (lib/util.js): the module's exports over the native inspector
 //! (`util_inspect_shared_vm`), predicates, comparisons and policies.
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_value};
 use crate::modules::event_target_shared_vm::{Attr, Attrs, Key};
 use crate::modules::js::{arg, functions, get, node_state, Context};
 use crate::modules::util_inspect_shared_vm::{self as inspect, DefaultOption};
 use crate::modules::util_shared_vm::validate_function;
-use quench_runtime::{BuiltinBrand, RootId, RootedError, ValueType};
+use quench_runtime::{BoxedBrand, BuiltinBrand, RootId, RootedError, ValueType};
+use crate::host::shared_vm::operation;
 
 #[path = "util_module_shared_vm/abort.rs"]
 mod abort;
@@ -105,19 +106,13 @@ fn export_support(c: &mut Context<'_>, module: RootId) -> Result<(), RootedError
         c,
         module,
         &[
-            (
-                "_errnoException",
-                crate::host::shared_vm::operation!("utilErrnoException"),
-            ),
-            (
-                "_exceptionWithHostPort",
-                crate::host::shared_vm::operation!("utilExceptionWithHostPort"),
-            ),
+            ("_errnoException", operation!("utilErrnoException")),
+            ("_exceptionWithHostPort", operation!("utilExceptionWithHostPort")),
         ],
     )?;
     let extend = function(
         c,
-        crate::host::shared_vm::operation!("utilExtend"),
+        operation!("utilExtend"),
         "_extend",
     )?;
     let extend = deprecated_export(c, extend, EXTEND_DEPRECATION)?;
@@ -126,7 +121,7 @@ fn export_support(c: &mut Context<'_>, module: RootId) -> Result<(), RootedError
     define_data(c, module, &[(Key::Name("callbackify"), callbackify)], Attrs::ENUMERABLE)?;
     let debuglog = function(
         c,
-        crate::host::shared_vm::operation!("utilDebuglog"),
+        operation!("utilDebuglog"),
         "debuglog",
     )?;
     define_data(c, module, &[(Key::Name("debug"), debuglog)], Attrs::ENUMERABLE)?;
@@ -143,11 +138,8 @@ fn export_formatting(
         c,
         module,
         &[
-            (
-                "deprecate",
-                crate::host::shared_vm::operation!("utilDeprecate"),
-            ),
-            ("format", crate::host::shared_vm::operation!("utilFormat")),
+            ("deprecate", operation!("utilDeprecate")),
+            ("format", operation!("utilFormat")),
         ],
     )?;
     let style = super::util_style_shared_vm::function(c, inspect_function)?;
@@ -157,7 +149,7 @@ fn export_formatting(
         module,
         &[(
             "formatWithOptions",
-            crate::host::shared_vm::operation!("utilFormatWithOptions"),
+            operation!("utilFormatWithOptions"),
         )],
     )
 }
@@ -166,7 +158,7 @@ fn export_formatting(
 fn export_introspection(c: &mut Context<'_>, module: RootId) -> Result<(), RootedError> {
     let get_call_site = function(
         c,
-        crate::host::shared_vm::operation!("utilGetCallSite"),
+        operation!("utilGetCallSite"),
         "deprecated",
     )?;
     define_data(c, module, &[(Key::Name("getCallSite"), get_call_site)], Attrs::ENUMERABLE)?;
@@ -174,26 +166,11 @@ fn export_introspection(c: &mut Context<'_>, module: RootId) -> Result<(), Roote
         c,
         module,
         &[
-            (
-                "getCallSites",
-                crate::host::shared_vm::operation!("utilGetCallSitesPublic"),
-            ),
-            (
-                "getSystemErrorMap",
-                crate::host::shared_vm::operation!("utilGetSystemErrorMap"),
-            ),
-            (
-                "getSystemErrorName",
-                crate::host::shared_vm::operation!("utilGetSystemErrorName"),
-            ),
-            (
-                "getSystemErrorMessage",
-                crate::host::shared_vm::operation!("utilGetSystemErrorMessage"),
-            ),
-            (
-                "inherits",
-                crate::host::shared_vm::operation!("utilInherits"),
-            ),
+            ("getCallSites", operation!("utilGetCallSitesPublic")),
+            ("getSystemErrorMap", operation!("utilGetSystemErrorMap")),
+            ("getSystemErrorName", operation!("utilGetSystemErrorName")),
+            ("getSystemErrorMessage", operation!("utilGetSystemErrorMessage")),
+            ("inherits", operation!("utilInherits")),
         ],
     )
 }
@@ -204,12 +181,12 @@ fn export_log_and_promisify(
     module: RootId,
     primordials: RootId,
 ) -> Result<(), RootedError> {
-    let log = function(c, crate::host::shared_vm::operation!("utilLog"), "log")?;
+    let log = function(c, operation!("utilLog"), "log")?;
     let log = deprecated_export(c, log, LOG_DEPRECATION)?;
     define_data(c, module, &[(Key::Name("log"), log)], Attrs::ENUMERABLE)?;
     let promisify = function(
         c,
-        crate::host::shared_vm::operation!("utilPromisify"),
+        operation!("utilPromisify"),
         "promisify",
     )?;
     let custom = get(c, primordials, "promisifyCustom")?;
@@ -223,23 +200,11 @@ fn export_text_and_abort(c: &mut Context<'_>, module: RootId) -> Result<(), Root
         c,
         module,
         &[
-            (
-                "stripVTControlCharacters",
-                crate::host::shared_vm::operation!("utilStripVTControlCharacters"),
-            ),
-            (
-                "toUSVString",
-                crate::host::shared_vm::operation!("utilToUSVString"),
-            ),
-            (
-                "transferableAbortSignal",
-                crate::host::shared_vm::operation!("utilTransferableAbortSignal"),
-            ),
-            (
-                "transferableAbortController",
-                crate::host::shared_vm::operation!("utilTransferableAbortController"),
-            ),
-            ("aborted", crate::host::shared_vm::operation!("utilAborted")),
+            ("stripVTControlCharacters", operation!("utilStripVTControlCharacters")),
+            ("toUSVString", operation!("utilToUSVString")),
+            ("transferableAbortSignal", operation!("utilTransferableAbortSignal")),
+            ("transferableAbortController", operation!("utilTransferableAbortController")),
+            ("aborted", operation!("utilAborted")),
         ],
     )
 }
@@ -250,13 +215,7 @@ fn formatter_identities(c: &mut Context<'_>, module: RootId) -> Result<RootId, R
     let formatters = c.null_object_rooted()?;
     for name in ["format", "formatWithOptions"] {
         let value = get(c, module, name)?;
-        let key = c.string_rooted(name);
-        define_data(
-            c,
-            formatters,
-            &[(Key::Rooted(key), value)],
-            Attrs::of(&[Attr::Enumerable]),
-        )?;
+        define_value(c, formatters, name, value, Attrs::of(&[Attr::Enumerable]))?;
     }
     super::console_shared_vm::note_inspect_loaded(c)?;
     Ok(formatters)
@@ -278,7 +237,7 @@ fn export_late(c: &mut Context<'_>, module: RootId) -> Result<(), RootedError> {
     export_functions(
         c,
         module,
-        &[("parseEnv", crate::host::shared_vm::operation!("parseEnv"))],
+        &[("parseEnv", operation!("parseEnv"))],
     )?;
     let parse_args = super::util_parse_args_shared_vm::function(c)?;
     define_data(c, module, &[(Key::Name("parseArgs"), parse_args)], Attrs::ENUMERABLE)?;
@@ -287,7 +246,7 @@ fn export_late(c: &mut Context<'_>, module: RootId) -> Result<(), RootedError> {
         let data = c.record_rooted(false, &["module", "name"], &[module, name_value])?;
         let initializer = function_with(
             c,
-            crate::host::shared_vm::operation!("utilGlobalExport"),
+            operation!("utilGlobalExport"),
             "",
             data,
         )?;
@@ -300,11 +259,8 @@ fn export_late(c: &mut Context<'_>, module: RootId) -> Result<(), RootedError> {
         c,
         module,
         &[
-            ("diff", crate::host::shared_vm::operation!("utilDiff")),
-            (
-                "setTraceSigInt",
-                crate::host::shared_vm::operation!("utilSetTraceSigInt"),
-            ),
+            ("diff", operation!("utilDiff")),
+            ("setTraceSigInt", operation!("utilSetTraceSigInt")),
         ],
     )
 }
@@ -345,8 +301,7 @@ pub(crate) fn inherits(
             "object",
         )?);
     }
-    let key = c.string_rooted("super_");
-    define_data(c, constructor, &[(Key::Rooted(key), parent)], Attrs::HIDDEN)?;
+    define_value(c, constructor, "super_", parent, Attrs::HIDDEN)?;
     let prototype = get(c, constructor, "prototype")?;
     c.set_prototype_rooted(prototype, parent_prototype)?;
     Ok(c.undefined())
@@ -427,8 +382,7 @@ pub(crate) fn global_export(
         let global = c.global_root()?;
         get(c, global, &name)?
     };
-    let install_key = c.string_rooted(&name);
-    define_data(c, module, &[(Key::Rooted(install_key), value)], Attrs::ENUMERABLE)?;
+    define_value(c, module, &name, value, Attrs::ENUMERABLE)?;
     Ok(c.undefined())
 }
 
@@ -448,7 +402,7 @@ pub(crate) fn log(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<Roo
     let line = c.string_units_rooted(&line);
     let global = c.global_root()?;
     // A lazy global read by name: its initializer is linked with this read.
-    let _ = crate::host::shared_vm::operation!("consoleGlobalInitialize");
+    let _ = operation!("consoleGlobalInitialize");
     let console = get(c, global, "console")?;
     let log = get(c, console, "log")?;
     c.call_rooted(log, console, &[line])?;

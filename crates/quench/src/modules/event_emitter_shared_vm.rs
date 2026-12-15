@@ -5,6 +5,7 @@ use crate::modules::event_target_shared_vm::{
 };
 use crate::modules::js::{FOURTH_ARGUMENT, THIRD_ARGUMENT, arg, get, is_undefined, node_state};
 use quench_runtime::{NativeContext, RootId, RootedError};
+use crate::host::shared_vm::operation;
 
 #[path = "event_emitter_shared_vm/dispatch.rs"]
 mod dispatch;
@@ -392,14 +393,14 @@ pub(crate) fn install_class(
     data: RootId,
 ) -> Result<RootId, RootedError> {
     let emitter = c.host_constructor_named_with_data(
-        crate::host::shared_vm::operation!("emitterConstructor"),
+        operation!("emitterConstructor"),
         "EventEmitter",
         data,
     )?;
     c.assign_named_property_rooted(data, "emitter", emitter)?;
     // Node assigns `init` an anonymous function.
     let init = c.host_function_named_with_data(
-        crate::host::shared_vm::operation!("emitterInit"),
+        operation!("emitterInit"),
         "",
         data,
     )?;

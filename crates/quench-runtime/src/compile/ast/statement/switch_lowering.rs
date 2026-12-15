@@ -131,7 +131,7 @@ impl FunctionCompiler<'_, '_> {
         let end = self.code.len() as u32;
         for (edge, target) in case_edges.into_iter().zip(&targets) {
             if let Some(edge) = edge {
-                self.patch_to(edge, *target);
+                self.patch_instruction(edge, *target);
             }
         }
         self.patch_switch_fallbacks(item, &targets, no_match, dense_edges, end);
@@ -194,9 +194,9 @@ impl FunctionCompiler<'_, '_> {
             .iter()
             .position(|case| case.test.is_none())
             .map_or(end, |index| targets[index]);
-        self.patch_to(no_match, fallback);
+        self.patch_instruction(no_match, fallback);
         for (edge, case) in dense_edges {
-            self.patch_to(edge, case.map_or(fallback, |case| targets[case]));
+            self.patch_instruction(edge, case.map_or(fallback, |case| targets[case]));
         }
     }
 

@@ -238,20 +238,8 @@ impl WireInput {
     /// `ReadVarintLoop`: bits beyond the target width are dropped, and reading stops
     /// once the width is exhausted.
     fn read_varint(&mut self, width_bits: u32) -> Option<u64> {
-        let mut value = 0u64;
-        let mut shift = 0;
-        loop {
-            let byte = *self.bytes.get(self.position)?;
-            if shift >= width_bits {
-                return Some(value);
-            }
-            value |= u64::from(byte & leb128::PAYLOAD_MASK) << shift;
-            shift += leb128::PAYLOAD_BITS;
-            self.position += 1;
-            if byte & leb128::CONTINUATION == 0 {
-                return Some(value);
-            }
-        }
+        let (value, ended) = leb128::get_uleb(&self.bytes, &mut self.position, width_bits);
+        (ended || self.position < self.bytes.len()).then_some(value)
     }
 
     pub fn read_uint32(&mut self) -> Option<u32> {

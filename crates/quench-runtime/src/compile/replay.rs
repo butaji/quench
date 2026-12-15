@@ -10,7 +10,7 @@
 mod recompile;
 mod wrappers;
 pub(crate) use super::settled::Settled;
-use crate::bytecode::Atom;
+use crate::bytecode::{Atom, ConstantKey, constant_key_hash};
 use crate::compile::StartSet;
 #[cfg(feature = "source")]
 pub(crate) use recompile::recompile_source;
@@ -272,11 +272,6 @@ impl Default for ConstantIndex<'_> {
     }
 }
 
-fn constant_key_hash(key: super::ConstantKey<'_>) -> u64 {
-    use std::hash::BuildHasher as _;
-    rustc_hash::FxBuildHasher.hash_one(key)
-}
-
 /// The first index in `hashes` of a constant of `hash` that `matches`.
 fn find_hashed(
     hashes: &[(u64, u32)],
@@ -310,12 +305,12 @@ impl<'a> ConstantIndex<'a> {
     /// compiler added, which an owned index names.
     pub(super) fn get(
         &self,
-        key: super::ConstantKey<'_>,
+        key: ConstantKey<'_>,
         added: &SiteTable<'_, crate::bytecode::Constant>,
     ) -> Option<u32> {
         let hash = constant_key_hash(key);
         let matches =
-            |constant: &crate::bytecode::Constant| super::ConstantKey::from(constant) == key;
+            |constant: &crate::bytecode::Constant| ConstantKey::from(constant) == key;
         let own = |index: &Candidates| {
             index
                 .get(&hash)?
@@ -335,7 +330,7 @@ impl<'a> ConstantIndex<'a> {
     }
 
     /// Records the first index of `key`. A replay adds no constant.
-    pub(super) fn insert(&mut self, key: super::ConstantKey<'_>, index: u32) {
+    pub(super) fn insert(&mut self, key: ConstantKey<'_>, index: u32) {
         match self {
             Self::Owned(entries) | Self::Delta { added: entries, .. } => entries
                 .entry(constant_key_hash(key))
@@ -355,7 +350,7 @@ pub(super) fn constant_hashes(constants: &[crate::bytecode::Constant]) -> Vec<(u
         .enumerate()
         .map(|(index, constant)| {
             (
-                constant_key_hash(super::ConstantKey::from(constant)),
+                constant_key_hash(ConstantKey::from(constant)),
                 index as u32,
             )
         })

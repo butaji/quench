@@ -1,6 +1,7 @@
 //! Contexts as realms: a context's record, its console, and the code generation a context
 //! may forbid.
 use super::*;
+use crate::host::shared_vm::operation;
 
 /// The record of the context `sandbox` stands for, or ERR_INVALID_ARG_TYPE.
 pub(crate) fn context_record(c: &mut Context<'_>, sandbox: RootId) -> Result<RootId, RootedError> {
@@ -73,18 +74,14 @@ pub(super) fn install_console(c: &mut Context<'_>, global: RootId) -> Result<(),
     let object = get(c, global, "Object")?;
     let console = c.construct_rooted(object, object, &[])?;
     for name in CONSOLE_METHODS {
-        let method = c.host_function_named(
-            crate::host::shared_vm::operation!("contextifyConsoleMethod"),
-            name,
-        )?;
+        let method = c.host_function_named(operation!("contextifyConsoleMethod"), name)?;
         c.assign_named_property_rooted(console, name, method)?;
     }
     let symbol = get(c, global, "Symbol")?;
     let tag = get(c, symbol, "toStringTag")?;
     let name = c.string_rooted("console");
     define_data(c, console, &[(Key::Rooted(tag), name)], Attrs::CONFIGURABLE)?;
-    let key = c.string_rooted("console");
-    define_data(c, global, &[(Key::Rooted(key), console)], Attrs::HIDDEN)?;
+    define_value(c, global, "console", console, Attrs::HIDDEN)?;
     Ok(())
 }
 
@@ -102,7 +99,7 @@ pub(super) fn disallow_code_generation(
     global: RootId,
 ) -> Result<(), RootedError> {
     let eval_error = get(c, global, "EvalError")?;
-    let operation = crate::host::shared_vm::operation!("contextifyRejectCodeGeneration");
+    let operation = operation!("contextifyRejectCodeGeneration");
     let eval = c.host_function_named_with_data(operation, "eval", eval_error)?;
     let function = c.host_constructor_named_with_data(operation, "Function", eval_error)?;
     define_data(

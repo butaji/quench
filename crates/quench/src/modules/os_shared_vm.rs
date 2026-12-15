@@ -8,6 +8,7 @@ use crate::modules::event_target_shared_vm::{
 };
 use crate::modules::js::{node_state, set_checked, set_checked_string};
 use quench_runtime::{NativeContext, RootId, RootedError};
+use crate::host::shared_vm::{marked_operation, operation};
 
 #[cfg(unix)]
 #[path = "os_shared_vm/exports.rs"]
@@ -62,7 +63,7 @@ fn define_host_strings(context: &mut NativeContext<'_>, module: RootId) -> Resul
     ] {
         let data = context.string_rooted(name);
         let function = context
-            .host_function_with_data(crate::host::shared_vm::operation!("osString"), data)?;
+            .host_function_with_data(operation!("osString"), data)?;
         set_checked(context, module, name, function, OS_INSTALL_OWNER)?;
     }
     Ok(())
@@ -75,18 +76,9 @@ fn define_host_operations(
     module: RootId,
 ) -> Result<(), RootedError> {
     for (name, operation) in [
-        (
-            "totalmem",
-            crate::host::shared_vm::marked_operation!("osTotalmem"),
-        ),
-        (
-            "uptime",
-            crate::host::shared_vm::marked_operation!("osUptime"),
-        ),
-        (
-            "networkInterfaces",
-            crate::host::shared_vm::marked_operation!("osNetworkInterfaces"),
-        ),
+        ("totalmem", marked_operation!("osTotalmem")),
+        ("uptime", marked_operation!("osUptime")),
+        ("networkInterfaces", marked_operation!("osNetworkInterfaces")),
     ] {
         let function = context.host_function(operation.id())?;
         set_checked(context, module, name, function, OS_INSTALL_OWNER)?;
@@ -243,13 +235,13 @@ fn export_function(
             name, primitive, ..
         } => {
             let data = context.number(index as f64);
-            let operation = crate::host::shared_vm::operation!("osFact");
+            let operation = operation!("osFact");
             let function = context.host_function_named_with_data(operation, name, data)?;
             if primitive {
                 let converter = Member::Method(
                     Method::keyed(
                         Key::Rooted(to_primitive),
-                        crate::host::shared_vm::marked_operation!("osFact"),
+                        marked_operation!("osFact"),
                         MethodData::Index(index as f64),
                     )
                     .with_function_name(FunctionName::Empty),

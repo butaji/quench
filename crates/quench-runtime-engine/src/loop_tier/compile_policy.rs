@@ -60,13 +60,6 @@ pub(crate) fn loop_compile_in_lane(
     count_compilation(tier);
     // SAFETY: the lane's VM is live, and nothing borrows it across the call.
     let machine = unsafe { vm(cx) };
-    let _mark = quench_runtime::trace::CompileMark::begin(
-        "b-jit",
-        "region",
-        site.function(),
-        region.header,
-        || site.span() as usize,
-    );
     machine.host.before_native_compilation();
     let observation = region_facts(cx, machine, r, region, site.function());
     let started = start_region(cx, machine, site, region, tier, &observation);

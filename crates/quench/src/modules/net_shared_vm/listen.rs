@@ -1,8 +1,9 @@
 //! Listener binds, connect paths and listen errors of the shared TCP projection.
 use super::*;
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_value};
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::handle_state::RefState;
+use crate::host::shared_vm::operation;
 
 mod bind;
 use crate::modules::node_errors_shared_vm::ErrorClass;
@@ -214,8 +215,7 @@ pub(crate) fn connect_operation(
         .copied()
         .ok_or_else(|| RootedError::host("net.connect requires a socket"))?;
     let message = context.object_rooted()?;
-    let socket_key = context.string_rooted("socket");
-    define_data(context, message, &[(Key::Rooted(socket_key), socket)], Attrs::ENUMERABLE)?;
+    define_value(context, message, "socket", socket, Attrs::ENUMERABLE)?;
     crate::modules::diagnostics_channel_shared_vm::publish_named(
         context,
         "net.client.socket",
@@ -397,7 +397,7 @@ pub(super) fn queue_listen_error(
         &format!("listen {code}: {reason} {path}"),
     )?;
     define_pipe_error_fields(context, error, errno, path)?;
-    let callback = context.host_function(crate::host::shared_vm::operation!("netListenError"))?;
+    let callback = context.host_function(operation!("netListenError"))?;
     let receiver = context.undefined();
     crate::modules::shared_event_loop::queue_next_tick(
         context,
@@ -425,13 +425,11 @@ fn define_pipe_error_fields(
         define_data(context, error, &[(Key::Rooted(key), value)], Attrs::ENUMERABLE)?;
     }
     if let Some(errno) = errno {
-        let key = context.string_rooted("errno");
         let value = context.number(errno);
-        define_data(context, error, &[(Key::Rooted(key), value)], Attrs::ENUMERABLE)?;
+        define_value(context, error, "errno", value, Attrs::ENUMERABLE)?;
     }
-    let key = context.string_rooted("port");
     let pipe_port = context.number(PIPE_PORT);
-    define_data(context, error, &[(Key::Rooted(key), pipe_port)], Attrs::ENUMERABLE)?;
+    define_value(context, error, "port", pipe_port, Attrs::ENUMERABLE)?;
     Ok(())
 }
 

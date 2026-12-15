@@ -15,6 +15,7 @@ use crate::modules::stream_shared_vm::{
     next_tick, number, on, once, put_bool, put_number, truthy_member, Class,
 };
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::operation;
 
 /// The arguments of `InterfaceConstructor`: input, output, completer and terminal.
 pub(super) const INTERFACE_ARGUMENTS: usize = 4;
@@ -75,7 +76,7 @@ fn initialize(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<(), 
     let terminal = store_settings(c, this, &settings, empty)?;
     let on_error = closure(
         c,
-        crate::host::shared_vm::operation!("readlineInputError"),
+        operation!("readlineInputError"),
         "onerror",
         &[this],
     )?;
@@ -269,19 +270,19 @@ fn store_settings(
 fn terminal_closures(c: &mut Context<'_>, this: RootId) -> Result<[RootId; 3], RootedError> {
     let on_keypress = closure(
         c,
-        crate::host::shared_vm::operation!("readlineInputKeypress"),
+        operation!("readlineInputKeypress"),
         "onkeypress",
         &[this],
     )?;
     let on_end = closure(
         c,
-        crate::host::shared_vm::operation!("readlineInputTermEnd"),
+        operation!("readlineInputTermEnd"),
         "ontermend",
         &[this],
     )?;
     let on_resize = closure(
         c,
-        crate::host::shared_vm::operation!("readlineOutputResize"),
+        operation!("readlineOutputResize"),
         "onresize",
         &[this],
     )?;
@@ -315,7 +316,7 @@ fn attach_terminal(
     }
     let detach = closure(
         c,
-        crate::host::shared_vm::operation!("readlineDetach"),
+        operation!("readlineDetach"),
         "onSelfCloseWithTerminal",
         &[
             settings.input,
@@ -338,13 +339,13 @@ fn attach_plain(
 ) -> Result<(), RootedError> {
     let on_data = closure(
         c,
-        crate::host::shared_vm::operation!("readlineInputData"),
+        operation!("readlineInputData"),
         "ondata",
         &[this],
     )?;
     let on_end = closure(
         c,
-        crate::host::shared_vm::operation!("readlineInputEnd"),
+        operation!("readlineInputEnd"),
         "onend",
         &[this],
     )?;
@@ -353,7 +354,7 @@ fn attach_plain(
     let undefined = c.undefined();
     let detach = closure(
         c,
-        crate::host::shared_vm::operation!("readlineDetach"),
+        operation!("readlineDetach"),
         "onSelfCloseWithoutTerminal",
         &[settings.input, undefined, on_data, on_error, on_end],
     )?;
@@ -370,7 +371,7 @@ fn attach_signal(c: &mut Context<'_>, this: RootId, signal: RootId) -> Result<()
     }
     let aborted = closure(
         c,
-        crate::host::shared_vm::operation!("readlineAborted"),
+        operation!("readlineAborted"),
         "onAborted",
         &[this],
     )?;
@@ -383,7 +384,7 @@ fn attach_signal(c: &mut Context<'_>, this: RootId, signal: RootId) -> Result<()
         call_method(c, signal, "addEventListener", &[abort, aborted, options])?;
         let unlisten = closure(
             c,
-            crate::host::shared_vm::operation!("readlineUnlistenAbort"),
+            operation!("readlineUnlistenAbort"),
             "",
             &[signal, aborted],
         )?;
@@ -439,7 +440,7 @@ fn is_legacy_completer(c: &mut Context<'_>, completer: RootId) -> Result<bool, R
 fn adapter_closure(c: &mut Context<'_>, completer: RootId) -> Outcome {
     closure(
         c,
-        crate::host::shared_vm::operation!("readlineCompleterAdapter"),
+        operation!("readlineCompleterAdapter"),
         "",
         &[completer],
     )

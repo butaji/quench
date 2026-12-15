@@ -1,5 +1,6 @@
 //! `node:v8` GC profiler: its lifecycle state and the profile it reports.
 
+use crate::modules::node_errors_shared_vm::illegal_invocation;
 use crate::modules::host_members::define_data;
 use super::put_number;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
@@ -31,8 +32,7 @@ fn profiler_state(c: &mut Context<'_>, receiver: RootId) -> Result<RootId, Roote
         c.undefined()
     };
     if is_undefined(c, state) {
-        let error = c.type_error_rooted("Illegal invocation")?;
-        return Err(c.throw(error));
+                return Err(illegal_invocation(c));
     }
     Ok(state)
 }

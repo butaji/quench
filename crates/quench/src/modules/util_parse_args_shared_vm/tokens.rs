@@ -2,6 +2,7 @@
 use crate::modules::host_members::define_data;
 use super::*;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::host::shared_vm::operation;
 
 /// The walk over the arguments: the operations, the token list being built, the arguments not
 /// yet read and the options the parse knows.
@@ -99,7 +100,7 @@ fn push_terminator(c: &mut Context<'_>, walk: Walk, position: RootId) -> Result<
     let state = c.null_object_rooted()?;
     define_data(c, state, &[(Key::Name("index"), position)], Attrs::ENUMERABLE)?;
     let callback = c.host_function_with_data(
-        crate::host::shared_vm::operation!("utilParseArgsPositional"),
+        operation!("utilParseArgsPositional"),
         state,
     )?;
     let positionals = walk.op.call(c, "arrayMap", walk.remaining, &[callback])?;

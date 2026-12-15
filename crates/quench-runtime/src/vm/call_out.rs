@@ -3,6 +3,97 @@
 //! same row on that frame over its own registers (`Vm::call_out_row`), so every tier shares the one
 //! definition.
 
+/// The VM's own checks and naming, which both VM frames answer in their `Frame` impls the same way: the
+/// frame's `vm()` and `program` answer them, and a raise is stashed in its `raised`.
+macro_rules! vm_frame_checks {
+    () => {
+        /// `RequireIteratorResult`'s object test: the VM's own check, which raises the iterator-result TypeError.
+        #[inline(always)]
+        fn object_like(&mut self, _stage: &mut Concrete<Arenas>, word: u64) -> Option<()> {
+            let program = self.program;
+            let result = self
+                .vm()
+                .require_iterator_result(program, Value::from_bits(word));
+            crate::vm::call_out::stash_raise(&mut self.raised, result)
+        }
+
+        /// `RequireObjectCoercible`'s miss: the VM's own check, which raises for a `null` or `undefined` word.
+        #[inline(always)]
+        fn object_coercion_failed(&mut self, _stage: &mut Concrete<Arenas>, word: u64) {
+            let program = self.program;
+            let result = self
+                .vm()
+                .require_object_coercible(program, Value::from_bits(word));
+            crate::vm::call_out::stash_raise(&mut self.raised, result);
+        }
+
+        /// `SetFunctionName` of `function` to the program atom `name` at cache `site`: the VM's naming.
+        #[inline(always)]
+        fn set_function_name(
+            &mut self,
+            _stage: &mut Concrete<Arenas>,
+            function: u64,
+            name: Atom,
+            site: u16,
+        ) -> Option<()> {
+            let program = self.program;
+            let result = self
+                .vm()
+                .set_function_name(program, Value::from_bits(function), (name, site));
+            crate::vm::call_out::stash_raise(&mut self.raised, result)
+        }
+    };
+}
+
+/// The host steps both VM frames make by the VM's own definitions at their site: each reads its operands
+/// through the frame's `read`, makes the step at `step_site`, and answers through the frame's `answer`.
+macro_rules! vm_host_steps {
+    () => {
+        /// The VM's step over the running activation's locals, made for the owner the step names. A raise is
+        /// stashed for the runner.
+        fn local_step(
+            &mut self,
+            stage: &mut Concrete<Arenas>,
+            step: LocalStep,
+            operand: Option<Register>,
+        ) -> Option<(u64, Self::Fact)> {
+            let value = operand.map(|register| Value::from_bits(self.read(stage, register)));
+            let site = self.step_site(step.names_activation());
+            let program = self.program;
+            let value = self.vm().local_step(program, site, step, value);
+            self.answer(value)
+        }
+
+        /// The VM's next for-in key of the state in register `state`. A raise is stashed for the runner.
+        #[inline(always)]
+        fn for_in_next(
+            &mut self,
+            stage: &mut Concrete<Arenas>,
+            state: Register,
+        ) -> Option<(u64, Self::Fact)> {
+            let state = Value::from_bits(self.read(stage, state));
+            let program = self.program;
+            let key = self.vm().for_in_next(program, state);
+            self.answer(key.map(|key| Some(key.unwrap_or(Value::DELETED))))
+        }
+
+        /// The VM's ToPropertyKey of the register `source`. A raise is stashed for the runner.
+        #[inline(always)]
+        fn property_key(
+            &mut self,
+            stage: &mut Concrete<Arenas>,
+            source: Register,
+        ) -> Option<(u64, Self::Fact)> {
+            let value = Value::from_bits(self.read(stage, source));
+            let program = self.program;
+            let key = self.vm().to_property_key(program, value);
+            self.answer(key.map(Some))
+        }
+    };
+}
+pub(in crate::vm) use vm_frame_checks;
+pub(in crate::vm) use vm_host_steps;
+
 mod access_steps;
 mod binding_steps;
 mod getter_reads;

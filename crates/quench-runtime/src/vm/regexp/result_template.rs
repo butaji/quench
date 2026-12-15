@@ -14,12 +14,8 @@ impl Vm {
         input: Value,
         groups: Value,
     ) -> Result<(), JsError> {
-        let globals = self.realm.globals;
         let template = self
-            .realm
-            .intrinsics
-            .regexp_intrinsics
-            .get(&globals)
+            .regexp_record()
             .and_then(|intrinsics| intrinsics.result_template);
         if let Some(template) = template {
             self.initialize_result_from_template(result, template, [index, input, groups]);
@@ -86,7 +82,6 @@ impl Vm {
     /// Makes an anchor object of `result`'s prototype and `shape`, and records it with the
     /// `index`, `input` and `groups` slots as the realm's result template.
     fn record_result_template(&mut self, result: Value, shape: ShapeId, slots: RegExpResultSlots) {
-        let globals = self.realm.globals;
         let proto = self
             .object_data(result)
             .expect("RegExp result is an array")
@@ -96,7 +91,7 @@ impl Vm {
             shape,
             &[Value::UNDEFINED; REGEXP_RESULT_PROPERTY_COUNT],
         );
-        if let Some(intrinsics) = self.realm.intrinsics.regexp_intrinsics.get_mut(&globals) {
+        if let Some(intrinsics) = self.regexp_record_mut() {
             intrinsics.result_template = Some(RegExpResultTemplate { anchor, slots });
         }
     }

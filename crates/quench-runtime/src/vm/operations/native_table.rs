@@ -4,10 +4,7 @@
 use super::*;
 
 mod function_error;
-mod intl_temporal;
 mod object_array;
-
-use intl_temporal::is_intl_temporal_native;
 
 /// What a route answers: `None` where the route does not list the native.
 pub(in crate::vm) type Routed = Option<Result<Value, JsError>>;
@@ -124,7 +121,8 @@ impl Vm {
         this: Value,
         args: &[Value],
     ) -> Routed {
-        is_intl_temporal_native(native)
+        native
+            .is_intl_temporal()
             .then(|| crate::vm::layer_hooks::intl_temporal_call(self, p, native, this, args))
     }
 

@@ -1,7 +1,5 @@
 #[path = "run-all/cases.rs"]
 mod cases;
-#[path = "run-all/ratchet.rs"]
-mod ratchet;
 #[path = "run-all/report.rs"]
 mod report;
 #[cfg(test)]
@@ -18,45 +16,16 @@ use std::{
 
 use cases::{run_case_entry, run_parallel_cases};
 use quench_runtime::ExecutionMode;
-use quench_test262::ratchet::relative_test_path as report_path;
+use quench_test262::ratchet::{
+    RatchetResult, RatchetVerdict, freeze_expected_pass_set, relative_test_path as report_path,
+    update_ratchet,
+};
 use quench_test262::waivers::Waivers;
 use quench_test262::{
     AOT_FLAG, NO_JIT_FLAG, ResolvedStage, StageReport, discover_js_files, execution_mode_name,
-    required_timeout_ms, resolve_stages, take_dynamic_source, take_execution_mode, test262_root,
+    required_timeout_ms, resolve_stages, take_run_mode, test262_root,
 };
-use ratchet::{freeze_expected_pass_set, update_ratchet};
 use report::{collect_report, write_report};
-
-struct RatchetResult {
-    verdict: RatchetVerdict,
-    regressions: Vec<String>,
-}
-
-/// The state this run left the expected pass set in; `name` is its spelling in the report.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum RatchetVerdict {
-    NativeBaselineNotFrozen,
-    SkippedPartial,
-    Regressed,
-    Clean,
-    BaselineCreated,
-    Incomplete,
-    AwaitingBaseline,
-}
-
-impl RatchetVerdict {
-    fn name(self) -> &'static str {
-        match self {
-            Self::NativeBaselineNotFrozen => "native-baseline-not-frozen",
-            Self::SkippedPartial => "skipped_partial",
-            Self::Regressed => "regressed",
-            Self::Clean => "clean",
-            Self::BaselineCreated => "baseline_created",
-            Self::Incomplete => "incomplete",
-            Self::AwaitingBaseline => "awaiting_baseline",
-        }
-    }
-}
 
 /// The switches `run` accepts once the execution-mode flags are removed.
 struct RunOptions {
@@ -118,11 +87,7 @@ fn parse_run_options(args: &mut Vec<String>) -> Result<RunOptions, String> {
     if args.iter().any(|arg| arg == AOT_FLAG) && args.iter().any(|arg| arg == NO_JIT_FLAG) {
         return Err("choose one execution mode".into());
     }
-    let dynamic_source = take_dynamic_source(args);
-    let mode = take_execution_mode(args);
-    if dynamic_source && mode != ExecutionMode::NativeOnly {
-        return Err("--dynamic-source requires --aot".into());
-    }
+    let (mode, dynamic_source) = take_run_mode(args)?;
     let freeze_expected = match args.as_slice() {
         [] => false,
         [option] if option == "--freeze-expected-pass-set" => true,

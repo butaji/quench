@@ -1,7 +1,6 @@
 //! Copy propagation over the bytecode: a read of a `Move`'s destination takes its source.
 use super::*;
 use crate::bytecode::WideInstruction;
-use crate::compile::CompileScratch;
 use reads::forward_read;
 
 mod reads;
@@ -25,42 +24,13 @@ mod tests;
 /// copied before evaluating its other operands (`o.v = o.v + 1`) then reads the binding: each
 /// tier sees one value, not a copy.
 pub(super) fn forward_move_sources(
-    function: &mut BcFunction,
-    methods: &(impl liveness::MethodArguments + ?Sized),
-    field_sites: &[FieldSite],
-    superinstructions: &[Superinstruction],
-    current: &mut Option<CodeFacts>,
-    scratch: &mut CompileScratch,
+    cx: &mut RewriteCx<'_, '_, impl liveness::MethodArguments + ?Sized>,
 ) -> bool {
-    let Some(mut analysis) = candidate_analysis(
-        function,
-        |instruction| instruction.op() == MOVE,
-        methods,
-        field_sites,
-        superinstructions,
-        current,
-        scratch,
-    ) else {
+    let Some(mut analysis) = candidate_analysis(cx, |instruction| instruction.op() == MOVE) else {
         return false;
     };
-    let changed = forward_scanned_moves(
-        function,
-        &mut analysis,
-        methods,
-        field_sites,
-        superinstructions,
-        scratch,
-    );
-    finish_forwarded_moves(
-        analysis,
-        changed,
-        function,
-        methods,
-        field_sites,
-        superinstructions,
-        current,
-        scratch,
-    )
+    let changed = forward_scanned_moves(cx, &mut analysis);
+    finish_forwarded_moves(analysis, changed, cx)
 }
 
 /// Hands the forwarded positions on to the code liveness the rest of the pass uses, sorted and
@@ -68,120 +38,76 @@ pub(super) fn forward_move_sources(
 fn finish_forwarded_moves(
     analysis: CodeLiveness,
     mut changed: Vec<usize>,
-    function: &mut BcFunction,
-    methods: &(impl liveness::MethodArguments + ?Sized),
-    field_sites: &[FieldSite],
-    superinstructions: &[Superinstruction],
-    current: &mut Option<CodeFacts>,
-    scratch: &mut CompileScratch,
+    cx: &mut RewriteCx<'_, '_, impl liveness::MethodArguments + ?Sized>,
 ) -> bool {
     changed.sort_unstable();
     changed.dedup();
-    let rewrote = hand_on(
-        analysis,
-        &changed,
-        function,
-        methods,
-        field_sites,
-        superinstructions,
-        current,
-    );
-    scratch.changed = changed;
+    let rewrote = hand_on(analysis, &changed, cx);
+    cx.scratch.changed = changed;
     rewrote
 }
 
 /// Forwards each move of `function` that `scan_move` finds a forwarding for, returning the
 /// positions it changed, unsorted; the scratch's readers are given back to `scratch`.
 fn forward_scanned_moves(
-    function: &mut BcFunction,
+    cx: &mut RewriteCx<'_, '_, impl liveness::MethodArguments + ?Sized>,
     analysis: &mut CodeLiveness,
-    methods: &(impl liveness::MethodArguments + ?Sized),
-    field_sites: &[FieldSite],
-    superinstructions: &[Superinstruction],
-    scratch: &mut CompileScratch,
 ) -> Vec<usize> {
-    let scope = Scope::of(function);
+    let scope = Scope::of(cx.function);
     // The changed pcs, the readers of one move, and the readers already forwarded, all taken
     // from `scratch` and given back below.
-    let mut changed = std::mem::take(&mut scratch.changed);
-    let mut readers = std::mem::take(&mut scratch.readers);
-    let mut rewritten_readers = std::mem::take(&mut scratch.rewritten_readers);
+    let mut changed = std::mem::take(&mut cx.scratch.changed);
+    let mut readers = std::mem::take(&mut cx.scratch.readers);
+    let mut rewritten_readers = std::mem::take(&mut cx.scratch.rewritten_readers);
     changed.clear();
-    rewritten_readers.reset(function.code.len());
+    rewritten_readers.reset(cx.function.code.len());
     forward_each_move(
-        function,
+        cx,
         analysis,
         &scope,
-        methods,
-        field_sites,
-        superinstructions,
         &mut readers,
         &mut rewritten_readers,
         &mut changed,
     );
-    scratch.readers = readers;
-    scratch.rewritten_readers = rewritten_readers;
+    cx.scratch.readers = readers;
+    cx.scratch.rewritten_readers = rewritten_readers;
     changed
 }
 
 /// Forwards the reads of each move of `function` in code order, `scan_move` finding each one's
 /// readers, which are rewritten as `apply_forwarding` does.
 fn forward_each_move(
-    function: &mut BcFunction,
+    cx: &mut RewriteCx<'_, '_, impl liveness::MethodArguments + ?Sized>,
     analysis: &mut CodeLiveness,
     scope: &Scope,
-    methods: &(impl liveness::MethodArguments + ?Sized),
-    field_sites: &[FieldSite],
-    superinstructions: &[Superinstruction],
     readers: &mut Vec<(usize, Instr)>,
     rewritten_readers: &mut crate::bitset::BitSet,
     changed: &mut Vec<usize>,
 ) {
-    for pc in 0..function.code.len() {
+    for pc in 0..cx.function.code.len() {
         if rewritten_readers.contains(pc) {
             continue;
         }
-        forward_at(
-            function,
-            analysis,
-            scope,
-            pc,
-            (methods, field_sites, superinstructions),
-            readers,
-            rewritten_readers,
-            changed,
-        );
+        forward_at(cx, analysis, scope, pc, readers, rewritten_readers, changed);
     }
 }
 
 /// Forwards the move at `pc`, if `scan_move` finds a forwarding for it: its readers are
 /// rewritten and the positions changed recorded, as `apply_forwarding` does.
 fn forward_at(
-    function: &mut BcFunction,
+    cx: &mut RewriteCx<'_, '_, impl liveness::MethodArguments + ?Sized>,
     analysis: &mut CodeLiveness,
     scope: &Scope,
     pc: usize,
-    (methods, field_sites, superinstructions): (
-        &(impl liveness::MethodArguments + ?Sized),
-        &[FieldSite],
-        &[Superinstruction],
-    ),
     readers: &mut Vec<(usize, Instr)>,
     rewritten_readers: &mut crate::bitset::BitSet,
     changed: &mut Vec<usize>,
 ) {
-    let Some(forwarding) = scan_forwarding_at(
-        function,
-        analysis,
-        scope,
-        pc,
-        (methods, field_sites, superinstructions),
-        readers,
-    ) else {
+    let Some(forwarding) = scan_forwarding_at(cx, analysis, scope, pc, readers) else {
         return;
     };
     apply_forwarding(
-        function,
+        cx.function,
         analysis,
         pc,
         &forwarding,
@@ -194,24 +120,16 @@ fn forward_at(
 /// The forwarding `scan_move` finds for the move at `pc`, with the uses and definitions of its
 /// instructions as `liveness` reads them.
 fn scan_forwarding_at(
-    function: &BcFunction,
+    cx: &RewriteCx<'_, '_, impl liveness::MethodArguments + ?Sized>,
     analysis: &CodeLiveness,
     scope: &Scope,
     pc: usize,
-    (methods, field_sites, superinstructions): (
-        &(impl liveness::MethodArguments + ?Sized),
-        &[FieldSite],
-        &[Superinstruction],
-    ),
     readers: &mut Vec<(usize, Instr)>,
 ) -> Option<Forwarding> {
-    let uses = |instruction: WideInstruction| {
-        liveness::uses(instruction, methods, field_sites, superinstructions)
-    };
-    let definitions =
-        |instruction: WideInstruction| liveness::definitions(instruction, superinstructions);
+    let uses = |instruction: WideInstruction| cx.uses(instruction);
+    let definitions = |instruction: WideInstruction| cx.definitions(instruction);
     scan_move(
-        function,
+        cx.function,
         analysis,
         scope,
         pc,

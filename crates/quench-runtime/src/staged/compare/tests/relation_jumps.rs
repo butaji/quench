@@ -16,14 +16,14 @@ fn a_completed_relation_observes_only_the_path_that_left_int32() {
         (less, Value::TRUE, Some(GeneralComparison)),
         (equal, Value::TRUE, Some(GeneralComparison)),
     ] {
-        let mut frame = Probe::of(&[left, Value::integer(2)]);
-        frame.general = true;
-        frame.answer = Some(true);
+        let mut frame = probe(&[left, Value::integer(2)]);
+        frame.hooks.general = true;
+        frame.hooks.answer = Some(true);
         assert!(matches!(run(&mut frame, comparison, false), Step::Control(_)));
         assert_eq!(frame.observations, expected.as_slice());
         assert!(frame.observed_pairs.iter().all(|pair| *pair == [Operand::register(0), Operand::register(1)]));
     }
-    let mut miss = Probe::of(&[Value::TRUE, Value::integer(2)]);
+    let mut miss = probe(&[Value::TRUE, Value::integer(2)]);
     assert!(matches!(run(&mut miss, less, true), Step::Unresolved));
     assert!(miss.observations.is_empty());
 }
@@ -36,7 +36,7 @@ fn a_relation_jump_takes_the_edge_the_language_decides_in_both_domains() {
             .iter()
             .flat_map(|left| numbers.iter().map(move |right| (*left, *right)))
         {
-            let holds = probe(relation, left, right);
+            let holds = relation_holds(relation, left, right);
             let values = [Value::number(left), Value::number(right)];
             let float = Comparison::Relation {
                 relation,
@@ -64,7 +64,7 @@ fn an_int32_relation_jump_compares_the_integers() {
             .iter()
             .flat_map(|left| integers.iter().map(move |right| (*left, *right)))
         {
-            let holds = probe(relation, f64::from(left), f64::from(right));
+            let holds = relation_holds(relation, f64::from(left), f64::from(right));
             let values = [Value::integer(left), Value::integer(right)];
             let int = Comparison::Relation {
                 relation,
@@ -81,7 +81,7 @@ fn an_int32_relation_jump_compares_the_integers() {
 
 #[test]
 fn an_operator_no_relation_names_is_left_to_the_tier() {
-    let mut frame = Probe::of(&[Value::UNDEFINED, Value::UNDEFINED]);
+    let mut frame = probe(&[Value::UNDEFINED, Value::UNDEFINED]);
     assert!(matches!(
         run(
             &mut frame,
@@ -90,7 +90,7 @@ fn an_operator_no_relation_names_is_left_to_the_tier() {
         ),
         Step::Unresolved
     ));
-    assert!(frame.calls.is_empty());
+    assert!(frame.binaries.is_empty());
 }
 
 /// The bitwise operators decode to their test; the shifts too, and `Comparison::operator` names no
@@ -125,14 +125,14 @@ fn a_bitwise_operator_decodes_to_the_bits_test() {
 /// is asked for `operator`'s decision of the two registers.
 fn assert_jump_is_the_vms_decision_of_registers(comparison: Comparison, operator: u32) {
     for answer in [true, false] {
-        let mut frame = Probe::of(&[Value::UNDEFINED, Value::NULL]);
-        frame.answer = Some(answer);
+        let mut frame = probe(&[Value::UNDEFINED, Value::NULL]);
+        frame.hooks.answer = Some(answer);
         let step = run(&mut frame, comparison, true);
         assert!(
             matches!(step, Step::Control(edge) if edge == if answer { Edge::Following } else { Edge::Target })
         );
         assert_eq!(
-            frame.calls,
+            frame.binaries,
             [registers_decision(operator)]
         );
     }
@@ -152,7 +152,7 @@ fn an_instanceof_jump_is_the_vms_decision() {
 /// A frame with no VM leaves the `instanceof` row, and a constant operand is no register the VM can read.
 #[test]
 fn an_instanceof_jump_without_a_vm_or_registers_leaves_the_row() {
-    let mut frame = Probe::of(&[Value::UNDEFINED, Value::NULL]);
+    let mut frame = probe(&[Value::UNDEFINED, Value::NULL]);
     assert!(
         matches!(
             run(&mut frame, Comparison::Instanceof, true),
@@ -168,14 +168,14 @@ fn an_instanceof_jump_without_a_vm_or_registers_leaves_the_row() {
         right: Operand::constant(0).expect("a constant operand"),
         negate: true,
     };
-    frame.answer = Some(true);
-    frame.calls.clear();
+    frame.hooks.answer = Some(true);
+    frame.binaries.clear();
     assert!(matches!(
         crate::staged::step(&mut stage, &mut frame, operation),
         Step::Unresolved
     ));
     assert!(
-        frame.calls.is_empty(),
+        frame.binaries.is_empty(),
         "a constant operand is no register the VM can read"
     );
 }
@@ -239,7 +239,7 @@ fn a_membership_jump_is_the_vms_decision() {
 /// A frame with no VM leaves the `in` row, and a constant operand is no register the call-out can carry.
 #[test]
 fn a_membership_jump_without_a_vm_or_registers_leaves_the_row() {
-    let mut frame = Probe::of(&[Value::UNDEFINED, Value::NULL]);
+    let mut frame = probe(&[Value::UNDEFINED, Value::NULL]);
     assert!(
         matches!(
             run(&mut frame, Comparison::Membership, true),
@@ -249,8 +249,8 @@ fn a_membership_jump_without_a_vm_or_registers_leaves_the_row() {
     );
     let heap = crate::heap::Heap::new();
     let mut stage = Concrete::reading(&heap);
-    frame.answer = Some(true);
-    frame.calls.clear();
+    frame.hooks.answer = Some(true);
+    frame.binaries.clear();
     let operation = Operation::CompareJump {
         comparison: Comparison::Membership,
         left: Operand::constant(0).expect("a constant operand"),
@@ -262,7 +262,7 @@ fn a_membership_jump_without_a_vm_or_registers_leaves_the_row() {
         Step::Unresolved
     ));
     assert!(
-        frame.calls.is_empty(),
+        frame.binaries.is_empty(),
         "a constant operand is no register the call-out can carry"
     );
 }

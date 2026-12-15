@@ -71,11 +71,10 @@ impl Bits {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::staged::Concrete;
 
     #[test]
     fn one_based_offsets_preserve_neighbors_and_both_initial_values() {
-        let mut stage = Concrete::new(core::ptr::null());
+        let mut stage = crate::staged::tests::stage();
         for initial in [true, false] {
             let bits = Bits::new(initial);
             let mut bytes = [0u8; 625];

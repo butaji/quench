@@ -80,12 +80,6 @@ impl Abstract {
         single_atom(&self.string_keys(key)?)
     }
 
-    /// Read the possible named cells, elements, or any property for an unknown key.
-    #[cold]
-    pub fn keyed_load(&mut self, base: Slot, key: Slot) -> Slot {
-        self.read_key(base, key, &[]).0
-    }
-
     #[cold]
     pub(super) fn read_key(
         &mut self,

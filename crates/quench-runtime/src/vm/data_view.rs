@@ -156,43 +156,50 @@ impl Vm {
     }
 }
 
-/// Whether `native` is a DataView element `get` or `set` method.
-#[inline(always)]
-pub const fn data_view_element(native: Native) -> bool {
-    data_view_setter(native)
-        || matches!(
-            native,
-            Native::DataViewGetUint8
-                | Native::DataViewGetInt8
-                | Native::DataViewGetUint16
-                | Native::DataViewGetInt16
-                | Native::DataViewGetUint32
-                | Native::DataViewGetInt32
-                | Native::DataViewGetFloat16
-                | Native::DataViewGetFloat32
-                | Native::DataViewGetFloat64
-                | Native::DataViewGetBigInt64
-                | Native::DataViewGetBigUint64
-        )
+/// A DataView element `get` or `set`: whether it sets, the bytes it takes, and the typed array
+/// kind whose element the staged access reads and writes (`staged::typed_view`).
+#[derive(Clone, Copy)]
+pub struct DataViewElement {
+    setter: bool,
+    width: usize,
+    kind: TypedArrayKind,
 }
 
-/// Whether `native` is a DataView `set` method.
+/// Each DataView element, as the `get` and `set` natives, the bytes it takes and its typed array
+/// kind: the one table `data_view_element_of` reads.
+macro_rules! data_view_elements {
+    ($(($get:ident, $set:ident, $width:ident, $kind:ident)),* $(,)?) => {
+        /// The DataView element `native` gets or sets; `None` for any other native.
+        pub const fn data_view_element_of(native: Native) -> Option<DataViewElement> {
+            match native {
+                $(
+                    Native::$get => Some(DataViewElement { setter: false, width: $width, kind: TypedArrayKind::$kind }),
+                    Native::$set => Some(DataViewElement { setter: true, width: $width, kind: TypedArrayKind::$kind }),
+                )*
+                _ => None,
+            }
+        }
+    };
+}
+
+data_view_elements! {
+    (DataViewGetUint8, DataViewSetUint8, DATA_VIEW_BYTE_WIDTH, Uint8),
+    (DataViewGetInt8, DataViewSetInt8, DATA_VIEW_BYTE_WIDTH, Int8),
+    (DataViewGetUint16, DataViewSetUint16, DATA_VIEW_SHORT_WIDTH, Uint16),
+    (DataViewGetInt16, DataViewSetInt16, DATA_VIEW_SHORT_WIDTH, Int16),
+    (DataViewGetUint32, DataViewSetUint32, DATA_VIEW_WORD_WIDTH, Uint32),
+    (DataViewGetInt32, DataViewSetInt32, DATA_VIEW_WORD_WIDTH, Int32),
+    (DataViewGetFloat16, DataViewSetFloat16, DATA_VIEW_SHORT_WIDTH, Float16),
+    (DataViewGetFloat32, DataViewSetFloat32, DATA_VIEW_WORD_WIDTH, Float32),
+    (DataViewGetFloat64, DataViewSetFloat64, DATA_VIEW_DOUBLE_WIDTH, Float64),
+    (DataViewGetBigInt64, DataViewSetBigInt64, DATA_VIEW_DOUBLE_WIDTH, BigInt64),
+    (DataViewGetBigUint64, DataViewSetBigUint64, DATA_VIEW_DOUBLE_WIDTH, BigUint64),
+}
+
+/// Whether `native` is a DataView element `set` method.
 #[inline(always)]
-const fn data_view_setter(native: Native) -> bool {
-    matches!(
-        native,
-        Native::DataViewSetUint8
-            | Native::DataViewSetInt8
-            | Native::DataViewSetUint16
-            | Native::DataViewSetInt16
-            | Native::DataViewSetUint32
-            | Native::DataViewSetInt32
-            | Native::DataViewSetFloat16
-            | Native::DataViewSetFloat32
-            | Native::DataViewSetFloat64
-            | Native::DataViewSetBigInt64
-            | Native::DataViewSetBigUint64
-    )
+fn data_view_setter(native: Native) -> bool {
+    data_view_element_of(native).is_some_and(|element| element.setter)
 }
 
 /// The argument that carries a DataView element's byte order: a set's follows its value.
@@ -208,51 +215,10 @@ const fn data_view_endian_argument(setter: bool) -> usize {
 /// The bytes the DataView element `native` gets or sets.
 #[inline(always)]
 fn data_view_width(native: Native) -> usize {
-    match native {
-        Native::DataViewGetUint16
-        | Native::DataViewSetUint16
-        | Native::DataViewGetInt16
-        | Native::DataViewSetInt16
-        | Native::DataViewGetFloat16
-        | Native::DataViewSetFloat16 => DATA_VIEW_SHORT_WIDTH,
-        Native::DataViewGetUint32
-        | Native::DataViewSetUint32
-        | Native::DataViewGetInt32
-        | Native::DataViewSetInt32
-        | Native::DataViewGetFloat32
-        | Native::DataViewSetFloat32 => DATA_VIEW_WORD_WIDTH,
-        Native::DataViewGetFloat64
-        | Native::DataViewSetFloat64
-        | Native::DataViewGetBigInt64
-        | Native::DataViewSetBigInt64
-        | Native::DataViewGetBigUint64
-        | Native::DataViewSetBigUint64 => DATA_VIEW_DOUBLE_WIDTH,
-        _ => DATA_VIEW_BYTE_WIDTH,
-    }
+    data_view_element_of(native).map_or(DATA_VIEW_BYTE_WIDTH, |element| element.width)
 }
 
-/// The element type a DataView element `native` gets or sets, as the typed array kind whose
-/// element the staged access reads and writes (`staged::typed_view`).
+/// The element type a DataView element `native` gets or sets.
 fn data_view_kind(native: Native) -> TypedArrayKind {
-    match native {
-        Native::DataViewGetUint8 | Native::DataViewSetUint8 => TypedArrayKind::Uint8,
-        Native::DataViewGetInt8 | Native::DataViewSetInt8 => TypedArrayKind::Int8,
-        Native::DataViewGetUint16 | Native::DataViewSetUint16 => TypedArrayKind::Uint16,
-        Native::DataViewGetInt16 | Native::DataViewSetInt16 => TypedArrayKind::Int16,
-        Native::DataViewGetUint32 | Native::DataViewSetUint32 => TypedArrayKind::Uint32,
-        Native::DataViewGetInt32 | Native::DataViewSetInt32 => TypedArrayKind::Int32,
-        _ => data_view_float_kind(native),
-    }
-}
-
-/// `data_view_kind` for the float and BigInt element types.
-fn data_view_float_kind(native: Native) -> TypedArrayKind {
-    match native {
-        Native::DataViewGetFloat16 | Native::DataViewSetFloat16 => TypedArrayKind::Float16,
-        Native::DataViewGetFloat32 | Native::DataViewSetFloat32 => TypedArrayKind::Float32,
-        Native::DataViewGetFloat64 | Native::DataViewSetFloat64 => TypedArrayKind::Float64,
-        Native::DataViewGetBigInt64 | Native::DataViewSetBigInt64 => TypedArrayKind::BigInt64,
-        Native::DataViewGetBigUint64 | Native::DataViewSetBigUint64 => TypedArrayKind::BigUint64,
-        _ => unreachable!("a DataView element"),
-    }
+    data_view_element_of(native).map_or(TypedArrayKind::Uint8, |element| element.kind)
 }

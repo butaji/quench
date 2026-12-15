@@ -4,10 +4,6 @@ use icu_plurals::{
     PluralRulesPreferences, PluralRulesWithRanges,
 };
 
-pub fn plural_category(locale: &str, rule_type: &str, number: f64) -> Option<&'static str> {
-    plural_category_decimal(locale, rule_type, &number.to_string())
-}
-
 pub fn plural_category_decimal(
     locale: &str,
     rule_type: &str,
@@ -28,15 +24,6 @@ pub fn plural_category_compact(
     let rules = plural_rules(locale, rule_type)?;
     let decimal = CompactDecimal::try_from_str(&format!("{significand}c{exponent}")).ok()?;
     Some(category_name(rules.category_for(&decimal)))
-}
-
-pub fn plural_category_range(
-    locale: &str,
-    rule_type: &str,
-    start: f64,
-    end: f64,
-) -> Option<&'static str> {
-    plural_category_range_decimal(locale, rule_type, &start.to_string(), &end.to_string())
 }
 
 pub fn plural_category_range_decimal(

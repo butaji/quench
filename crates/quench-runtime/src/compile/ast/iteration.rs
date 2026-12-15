@@ -145,7 +145,7 @@ impl FunctionCompiler<'_, '_> {
             head,
         );
         let end = self.code.len() as u32;
-        self.patch_to(end_edge, end);
+        self.patch_instruction(end_edge, end);
         self.patch_edges(&control.breaks, end);
         self.resolve_control_destinations(&control, end, Some(update));
     }
@@ -395,7 +395,7 @@ impl FunctionCompiler<'_, '_> {
             self.emit(Op::Await, awaited, ignored, Register::from_raw(0), 0);
         }
         let end = self.code.len() as u32;
-        self.patch_to(step.end_edge, end);
+        self.patch_instruction(step.end_edge, end);
     }
 }
 

@@ -5,7 +5,7 @@
 //! spilling to a wide record where a field does not fit the packed one.
 use super::{
     Atom, Emit, FieldBase, ImmediateLayout, Instr, Op, Operand, RETURN_REGISTER, Register,
-    WideInstruction, env_local_twin, wide_entry_mut,
+    WideInstruction, env_local_twin,
 };
 use crate::vm::operations::{BINARY_OP_VALUE_EQUAL, BINARY_OP_VALUE_NOT_EQUAL, binary_operator};
 
@@ -74,59 +74,45 @@ impl CodeBuffer {
         (self.code, self.wide)
     }
 
-    fn spill(&mut self, op: Op, a: u16, b: u16, c: u16, imm: u32) -> Instr {
-        self.wide.push(WideInstruction::new(op, a, b, c, imm));
-        Instr::wide(self.wide.len() - 1).expect("wide index fits")
-    }
-
-    /// A jump on the temporary `condition`, taken where its truth under `truth` is `when`. When the
-    /// comparison that wrote `condition` is the instruction before it, the pair fuses into one
-    /// comparison jump (`take_comparison`). The caller states that nothing reads `condition` after
-    /// this jump and that no label was taken between the two instructions.
-    pub fn jump_on_temp(&mut self, condition: Register, truth: u16, when: bool, target: Pc) -> Pc {
-        let Some((operator, left, right)) = self.take_comparison(condition) else {
-            return self.jump_if(condition, truth, when, target);
-        };
-        if !when {
-            return self.jump_unless(operator, left, right, target);
-        }
-        // A comparison jumps only on failure, so a taken branch skips over an unconditional jump.
-        let skip = self.jump_unless(operator, left, right, Pc::UNPATCHED);
-        let taken = self.jump(target);
-        let end = self.pc();
-        self.patch_jump(skip, end);
-        taken
-    }
-
-    /// Removes the comparison that is the last instruction and writes `condition`, returning its
-    /// operator and operands. A spilled comparison stays as it is.
-    fn take_comparison(&mut self, condition: Register) -> Option<(u32, Operand, Operand)> {
-        let last = *self.code.last()?;
-        if last.is_wide()
-            || last.op() != Op::Binary
-            || last.result_register() != condition
-            || !is_comparison(last.binary_operator())
-        {
-            return None;
-        }
-        self.code.pop();
-        Some((last.binary_operator(), last.operand_b(), last.operand_c()))
-    }
-
     /// Points the jump at `jump` to `target`: its immediate, every jump's target field.
     pub fn patch_jump(&mut self, jump: Pc, target: Pc) {
-        let target = usize::from(target) as u32;
-        let packed = self.code[usize::from(jump)];
-        if packed.is_wide() {
-            let record = wide_entry_mut(&mut self.wide, packed);
-            *record = WideInstruction::new(record.op(), record.a(), record.b(), record.c(), target);
-            return;
-        }
-        let old = packed.as_wide();
-        let (op, a, b, c) = (old.op(), old.a(), old.b(), old.c());
-        self.code[usize::from(jump)] =
-            Instr::try_new(op, a, b, c, target).unwrap_or_else(|| self.spill(op, a, b, c, target));
+        patch_at(&mut self.code, &mut self.wide, usize::from(jump), usize::from(target) as u32)
+            .expect("wide index fits");
     }
+}
+
+/// `row` as an instruction: packed when its fields fit, else spilled to `wide` as a marker. `Err`
+/// when the spilled index is past the marker's domain; nothing is spilled then.
+pub(crate) fn pack_row(wide: &mut Vec<WideInstruction>, row: WideInstruction) -> Result<Instr, ()> {
+    if let Some(instruction) = Instr::try_new(row.op(), row.a(), row.b(), row.c(), row.imm()) {
+        return Ok(instruction);
+    }
+    let marker = Instr::wide(wide.len()).ok_or(())?;
+    wide.push(row);
+    Ok(marker)
+}
+
+/// Points the instruction at `at` to the jump `target`: its immediate when it packs, else its wide
+/// record. `Err` when the spilled record is past the marker's domain; the code is unchanged then.
+pub(crate) fn patch_at(
+    code: &mut [Instr],
+    wide: &mut Vec<WideInstruction>,
+    at: usize,
+    target: u32,
+) -> Result<(), ()> {
+    let mut packed = code[at];
+    if packed.is_wide() {
+        wide.get_mut(packed.wide_index()).ok_or(())?.set_jump_target(target);
+        return Ok(());
+    }
+    if packed.try_set_jump_target(target) {
+        code[at] = packed;
+        return Ok(());
+    }
+    let mut row = packed.as_wide();
+    row.set_jump_target(target);
+    code[at] = pack_row(wide, row)?;
+    Ok(())
 }
 
 /// Whether a binary operator code is a comparison, whose Boolean a fused jump tests without it: the
@@ -138,11 +124,9 @@ fn is_comparison(operator: u32) -> bool {
 
 impl Emit for CodeBuffer {
     fn emit_op(&mut self, op: Op, a: Register, b: Register, c: Register, imm: u32) -> Pc {
-        let (a, b, c) = (a.raw(), b.raw(), c.raw());
+        let row = WideInstruction::new(op, a.raw(), b.raw(), c.raw(), imm);
         let pc = self.pc();
-        let instruction =
-            Instr::try_new(op, a, b, c, imm).unwrap_or_else(|| self.spill(op, a, b, c, imm));
-        self.code.push(instruction);
+        self.code.push(pack_row(&mut self.wide, row).expect("wide index fits"));
         pc
     }
 }

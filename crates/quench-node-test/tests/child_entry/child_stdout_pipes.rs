@@ -1,33 +1,7 @@
 //! Node child-process conformance tests: child stdout pipes.
 
 use super::*;
-
-#[test]
-fn tcp_write_completion_retains_buffers_and_applies_backpressure() {
-    let source = r#"const net=require('net'); const result=[];
-let sent=0,writes=0,callbacks=0,synchronous=true,pressure=false;
-const server=net.createServer(socket=>{let received=0;
- socket.on('data',chunk=>received+=chunk.length);
- socket.on('end',()=>result.push(['received',received===sent]));
- socket.resume();server.close();
-}).listen(0,()=>{
- const socket=net.connect(server.address().port,()=>{
-  let queued=true;
-  for(let index=0;index<64&&queued;index++) {
-   writes++;sent+=262144;
-   queued=socket.write(Buffer.alloc(262144,7),()=>{
-    callbacks++;if(synchronous)result.push(['unexpected-sync']);
-    if(callbacks===writes){result.push(['callbacks',true]);socket.end();}
-   });
-  }
-  pressure=!queued; result.push(['pressure',pressure]);
-  synchronous=false;gc();
- });
-});
-process.on('exit',()=>console.log(JSON.stringify(result.map(value=>JSON.stringify(value)).sort())));
-"#;
-    compare_node_source_within(source, &["--expose-gc"], Duration::from_secs(10));
-}
+regression!(tcp_write_completion_retains_buffers_and_applies_backpressure);
 
 #[test]
 #[cfg(unix)]
@@ -124,66 +98,9 @@ fn child_stdio_stream_forwarding_matches_node_pipe_ownership() {
         }
     }
 }
-
-#[test]
-fn legacy_pipe_close_and_throwing_completion_match_node_without_destroying_readables() {
-    const SOURCE: &str = r#"
-const {Stream,Readable}=require('stream');
-const observations=[];
-for(const modern of [false,true])for(const event of ['end','close']){
- const source=modern?new Readable({read(){}}):new Stream();source.readable=true;
- const destination=new Stream();destination.writable=true;destination.write=()=>true;
- const calls=[];destination.end=()=>calls.push('end');destination.destroy=()=>calls.push('destroy');
- source.pipe(destination);const before=[source.listeners('end').length,source.listeners('close').length];
- source.emit(event);source.emit('close');
- observations.push([modern,event,calls,before,source.listeners('end').length,source.listeners('close').length]);
-}
-for(const event of ['end','close']){
- const source=new Stream(),destination=new Stream(),marker={event};let calls=0;
- source.readable=true;destination.writable=true;destination.write=()=>true;
- destination.end=destination.destroy=()=>{calls++;throw marker};source.pipe(destination);
- let same=false;try{source.emit(event)}catch(error){same=error===marker}
- source.emit('close');observations.push([event,same,calls,source.listeners('close').length]);
-}
-let gets=0;const source=new Stream(),destination=new Stream();source.readable=true;destination.writable=true;
- destination._isStdio=true;destination.write=()=>true;destination.end=destination.destroy=()=>{throw Error('stdio completion')};
- source.pipe(destination,{get end(){gets++;return true}});source.emit('end');source.emit('close');
-observations.push([gets,process.stdout._isStdio,process.stderr._isStdio]);
-console.log(JSON.stringify(observations));
-"#;
-    compare_node_source_within(SOURCE, &[], Duration::from_secs(5));
-}
-
-#[test]
-fn native_net_delivery_gates_preserve_connection_before_bytes_and_write_completion() {
-    compare_node_stream_source(
-        r#"
-const net=require('net');const log=[];let connected=false,accepted=false,writeAfterConnect=false,readAfterAccept=false;
-const server=net.createServer(socket=>{accepted=true;socket.on('data',chunk=>{readAfterAccept=accepted;socket.end(chunk)});});
-server.listen(0,'127.0.0.1',()=>{const socket=net.connect(server.address().port,'127.0.0.1');let text='';socket.on('connect',()=>{connected=true});socket.write('queued-before-connect',()=>{writeAfterConnect=connected});socket.on('data',chunk=>text+=chunk);socket.on('close',()=>server.close(()=>console.log(JSON.stringify([text,writeAfterConnect,readAfterAccept]))));});
-"#,
-    );
-}
-
-#[test]
-fn stream_once_readable_pipe_preserves_original_resume_calls_and_completion() {
-    compare_node_stream_source(
-        r#"
-'use strict';
-const {Readable,Writable}=require('stream'),out=[];
-for(const placement of ['before','after']){
- const result={placement,readable:0,finish:0,data:'',resumes:0};out.push(result);
- const source=new Readable({read(){}}),destination=new Writable({write(chunk,encoding,callback){result.data+=chunk;callback();}});
- const resume=source.resume;source.resume=function(...args){result.resumes++;return resume.apply(this,args);};
- if(placement==='before')source.once('readable',()=>result.readable++);
- source.pipe(destination);for(const chunk of ['foo','bar','baz',null])source.push(chunk);
- if(placement==='after')source.once('readable',()=>result.readable++);
- destination.on('finish',()=>result.finish++);
-}
-process.on('exit',()=>console.log(JSON.stringify(out)));
-"#,
-    );
-}
+regression!(legacy_pipe_close_and_throwing_completion_match_node_without_destroying_readables);
+regression!(native_net_delivery_gates_preserve_connection_before_bytes_and_write_completion);
+regression!(stream_once_readable_pipe_preserves_original_resume_calls_and_completion);
 
 #[cfg(unix)]
 #[test]
@@ -244,14 +161,4 @@ console.log(JSON.stringify(out));
     compare_node_stream_source(&source);
 }
 
-#[test]
-fn native_zlib_streaming_counts_bytes_pending_close_and_iterable_pipelines_match_node() {
-    compare_node_source_with_args(
-        include_str!("../../node-tests/test-native-zlib-streaming.js"),
-        &[
-            "--no-warnings",
-            "--expose-internals",
-            "--experimental-stream-iter",
-        ],
-    );
-}
+node_test! { native_zlib_streaming_counts_bytes_pending_close_and_iterable_pipelines_match_node, "test-native-zlib-streaming.js", &["--no-warnings", "--expose-internals", "--experimental-stream-iter"] }

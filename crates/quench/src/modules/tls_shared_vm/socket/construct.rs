@@ -1,5 +1,6 @@
 //! The TLS socket constructor: the net.Socket base, the TLS session, and wrapped transports.
 use super::*;
+use crate::host::shared_vm::operation;
 use crate::modules::js::{FOURTH_ARGUMENT, THIRD_ARGUMENT};
 
 pub(crate) fn construct(
@@ -269,10 +270,10 @@ fn attach_listeners(
         call_method(context, socket, "setTimeout", &[timeout, handler])?;
     }
     let secure = context.string_rooted("secure");
-    let callback = context.host_function(crate::host::shared_vm::operation!("tlsSocketSecure"))?;
+    let callback = context.host_function(operation!("tlsSocketSecure"))?;
     call_method(context, socket, "on", &[secure, callback])?;
     let connect = context.string_rooted("connect");
-    let callback = context.host_function(crate::host::shared_vm::operation!("tlsSocketUpgrade"))?;
+    let callback = context.host_function(operation!("tlsSocketUpgrade"))?;
     call_method(context, socket, "once", &[connect, callback])?;
     Ok(())
 }
@@ -298,7 +299,7 @@ fn schedule_init_read(
 ) -> Result<(), RootedError> {
     let global = context.global_root()?;
     let process = get(context, global, "process")?;
-    let init = context.host_function(crate::host::shared_vm::operation!("tlsSocketInitRead"))?;
+    let init = context.host_function(operation!("tlsSocketInitRead"))?;
     call_method(context, process, "nextTick", &[init, socket, wrapped])?;
     Ok(())
 }

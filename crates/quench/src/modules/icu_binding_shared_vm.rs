@@ -1,14 +1,16 @@
 //! Native ICU handles consumed by Node's canonical encoding policy.
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_value};
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::text_decoder_icu::Converter;
 use crate::host::NodeHost;
 use crate::modules::js::weak_position;
 use crate::modules::js::{
-    Context, FOURTH_ARGUMENT, THIRD_ARGUMENT, memo, node_state, remove_dead,
+    Context, FOURTH_ARGUMENT, THIRD_ARGUMENT, memo, node_state,
 };
+use crate::modules::weak_entries;
 use crate::modules::node_errors_shared_vm::codes::Code;
 use quench_runtime::{BuiltinData, HostFunctionId, HostWeakRoot, RootId, RootedError, Runtime};
+use crate::host::shared_vm::operation;
 const FLUSH: u32 = 1;
 const FATAL: u32 = 2;
 const IGNORE_BOM: u32 = 4;
@@ -20,6 +22,7 @@ struct Entry {
     identity: HostWeakRoot,
     converter: Converter,
 }
+weak_entries::identified_by_field!(Entry);
 
 /// Defines the binding's host function `op` on `target` as `name`, with a `length` of zero.
 fn define_host_function(
@@ -35,8 +38,7 @@ fn define_host_function(
     let key = c.string_rooted("length");
     let zero = c.number(0.0);
     define_data(c, f, &[(Key::Rooted(key), zero)], Attrs::CONFIGURABLE)?;
-    let key = c.string_rooted(name);
-    define_data(c, target, &[(Key::Rooted(key), f)], Attrs::ENUMERABLE)?;
+    define_value(c, target, name, f, Attrs::ENUMERABLE)?;
     Ok(())
 }
 
@@ -47,23 +49,11 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
 fn build_binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let result = c.object_rooted()?;
     for (name, op) in [
-        (
-            "getConverter",
-            crate::host::shared_vm::operation!("icuGetConverter"),
-        ),
-        ("decode", crate::host::shared_vm::operation!("icuDecode")),
-        (
-            "getStringWidth",
-            crate::host::shared_vm::operation!("icuStringWidth"),
-        ),
-        (
-            "transcode",
-            crate::host::shared_vm::operation!("icuTranscode"),
-        ),
-        (
-            "icuErrName",
-            crate::host::shared_vm::operation!("icuErrorName"),
-        ),
+        ("getConverter", operation!("icuGetConverter")),
+        ("decode", operation!("icuDecode")),
+        ("getStringWidth", operation!("icuStringWidth")),
+        ("transcode", operation!("icuTranscode")),
+        ("icuErrName", operation!("icuErrorName")),
     ] {
         define_host_function(c, result, name, op)?;
     }
@@ -71,31 +61,16 @@ fn build_binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
 }
 pub(crate) fn prune(runtime: &mut Runtime<NodeHost>) {
     let shared = runtime.host_mut().shared_state();
-    let dead = remove_dead(
-        &mut shared.borrow_mut().modules.icu_converters.entries,
-        |e| runtime.host_weak_root_is_live(e.identity),
-    );
-    for entry in dead {
-        runtime.release_host_weak_root(entry.identity);
-    }
+    weak_entries::prune(&mut shared.borrow_mut().modules.icu_converters.entries, runtime);
 }
 pub(crate) fn cleanup(runtime: &mut Runtime<NodeHost>) {
     let shared = runtime.host_mut().shared_state();
-    let entries = std::mem::take(&mut shared.borrow_mut().modules.icu_converters.entries);
-    for entry in entries {
-        runtime.release_host_weak_root(entry.identity);
-    }
+    weak_entries::drain(&mut shared.borrow_mut().modules.icu_converters.entries, runtime);
 }
 /// Drops the converter entries whose JavaScript objects have been collected.
 fn prune_converters(c: &mut Context<'_>) {
     let shared = node_state(c);
-    let dead = remove_dead(
-        &mut shared.borrow_mut().modules.icu_converters.entries,
-        |e| c.host_weak_root_is_live(e.identity),
-    );
-    for e in dead {
-        c.release_host_weak_root(e.identity);
-    }
+    weak_entries::prune(&mut shared.borrow_mut().modules.icu_converters.entries, c);
 }
 pub(crate) fn get_converter(
     c: &mut Context<'_>,

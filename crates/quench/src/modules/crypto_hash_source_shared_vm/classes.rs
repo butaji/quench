@@ -1,7 +1,7 @@
 //! The public classes and factories: their constructors, prototype methods and deprecation exports.
 use super::super::{crypto_hash_shared_vm, util_module_shared_vm};
 use super::*;
-use crate::host::shared_vm::{marked_operation, MarkedOperation};
+use crate::host::shared_vm::{MarkedOperation, marked_operation, operation};
 
 /// Where a prototype's method comes from: its own operation, or Hash's prototype.
 #[derive(Clone, Copy)]
@@ -85,7 +85,7 @@ pub(crate) fn install(
 ) -> Result<(RootId, RootId), RootedError> {
     let data = policy_data(c, public, lazy)?;
     let one_shot = c.host_function_named_with_data(
-        crate::host::shared_vm::operation!("cryptoPublicOneShot"),
+        operation!("cryptoPublicOneShot"),
         "hash",
         data,
     )?;

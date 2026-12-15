@@ -1,6 +1,5 @@
-//! When the read-only pages leave: the hold that keeps them, the
-//! release pace on the engine's work clock, and the once-per-interval releases at compile
-//! boundaries.
+//! When the read-only pages leave: the release pace on the engine's work clock, and the
+//! once-per-interval releases at compile boundaries.
 
 /// A release and the refaults of the code a run touches again after it cost about 1.2 ms
 /// (about 730 pages at 1.7 µs, the lodash npm scenario, x86_64 VM, 2026-10-19). Releases after
@@ -19,40 +18,6 @@
 /// releases at the same points on every run and host.
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub(super) const LOAD_RELEASE_INTERVAL: u64 = 100_000_000;
-
-/// The engine work (`quench_runtime::clock::now_work`) before which this process releases no
-/// read-only pages.
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-static HELD_UNTIL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
-/// Ends a run's finite hold, and reports whether one was in force: a
-/// run that maps its runtime holds its start's pages, which its entry's compile from source and
-/// its first native compile leave behind (the parser, compiler, lowering and code generator
-/// fault their own code in). Held across a cold entry's compile, the compiler's code stayed
-/// resident for the run's life (P1 int_loop no-JIT, empty compile cache, x86_64, experiment
-/// build, 2026-11-29: max RSS 7.3 -> 4.2 MB, P0 5.6 -> 3.8, P2 7.8 -> 4.9; a warm cache's start
-/// decodes, keeps its hold and maps as before). A dumping run's hold, for
-/// its life, stays. Released then, the start's read-only data no longer peaks beside the code
-/// generator's (P1 int_loop, x86_64, experiment build, 2026-11-29, max RSS min of 20: default
-/// 10.2 -> 7.1 MB, u-jit 9.3 -> 7.0, b-jit 7.3 -> 7.1; P2 default 12.2 -> 10.3; wall q25 of 60
-/// +1.3 ms, minor faults 2,070 -> 3,830; releasing every read-only segment cost no less, and
-/// releasing after the first compile instead lowered the peak 0.8 MB for 4,900 more faults).
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-pub(super) fn end_adopted_hold() -> bool {
-    use std::sync::atomic::Ordering::Relaxed;
-    let until = HELD_UNTIL.load(Relaxed);
-    until != u64::MAX
-        && quench_runtime::clock::now_work() < until
-        && HELD_UNTIL
-            .compare_exchange(until, 0, Relaxed, Relaxed)
-            .is_ok()
-}
-
-/// Whether the read-only pages stay.
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-pub(super) fn held() -> bool {
-    quench_runtime::clock::now_work() < HELD_UNTIL.load(std::sync::atomic::Ordering::Relaxed)
-}
 
 /// The default policy's pace for releasing the run's code at collection boundaries. Code a run
 /// touched once (start-up, compilation, warm-up paths, the first collection's) otherwise stays

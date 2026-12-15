@@ -1,6 +1,6 @@
 //! Recursive watch policy composes the canonical public per-path watcher.
 //! Private class data owns the tree in the VM heap, so callback cycles are GC-visible.
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_value};
 use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use super::boolean_option;
 use crate::modules::js::{THIRD_ARGUMENT, get, is_nullish};
@@ -134,7 +134,19 @@ pub(crate) fn initialize(
 /// watcher's constructor does.
 fn saved_options(context: &mut NativeContext<'_>, options: RootId) -> Result<RootId, RootedError> {
     let saved = context.object_rooted()?;
-    copy_watch_options(context, options, saved)?;
+    for name in [
+        "persistent",
+        "recursive",
+        "signal",
+        "encoding",
+        "ignore",
+        "throwIfNoEntry",
+    ] {
+        let value = get(context, options, name)?;
+        {
+            define_value(context, saved, name, value, Attrs::ENUMERABLE)?;
+        }
+    }
     for name in ["recursive", "persistent"] {
         let value = get(context, saved, name)?;
         boolean_option(context, value, &format!("options.{name}"), true)?;

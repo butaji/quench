@@ -21,7 +21,6 @@ use loop_shapes::*;
 pub use pending::PendingOsrRegionOps1;
 
 pub mod calls;
-pub mod inlined_unit;
 use super::DirectCallee;
 pub use calls::{CallCode, RegionCalls};
 use quench_runtime::bytecode::{FieldLookup, Function, ResidualProgram};

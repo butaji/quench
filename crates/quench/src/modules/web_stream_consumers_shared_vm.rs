@@ -5,9 +5,12 @@
 
 use crate::modules::host_members::{captured, current, members};
 use crate::modules::js::{arg, get, is_nullish, put, Context, Outcome};
+use crate::modules::fetch_shared_vm::body::{self, Consume};
 use crate::modules::js::resolved;
+use crate::modules::blob_shared_vm;
 use crate::modules::webstreams_shared_vm::{deferred, literal, record, upon};
 use quench_runtime::{RootId, RootedError, ValueType};
+use crate::host::shared_vm::operation;
 
 members!(
     Member,
@@ -22,18 +25,17 @@ members!(
         Stepped,
         SyncValue,
         Failed,
-        Packaged,
     ]
 );
 
 /// What a consumer makes, in the module's export order.
-const CONSUMERS: [(&str, Member); 6] = [
-    ("arrayBuffer", Member::ArrayBuffer),
-    ("blob", Member::Blob),
-    ("buffer", Member::Buffer),
-    ("bytes", Member::Bytes),
-    ("text", Member::Text),
-    ("json", Member::Json),
+const CONSUMERS: [(&str, Member, Consume); 6] = [
+    ("arrayBuffer", Member::ArrayBuffer, Consume::ArrayBuffer),
+    ("blob", Member::Blob, Consume::Blob),
+    ("buffer", Member::Buffer, Consume::Buffer),
+    ("bytes", Member::Bytes, Consume::Bytes),
+    ("text", Member::Text, Consume::Text),
+    ("json", Member::Json, Consume::Json),
 ];
 
 const NOT_ASYNC_ITERABLE: &str = "stream is not async iterable";
@@ -53,7 +55,7 @@ use field::*;
 
 pub(crate) fn module(c: &mut Context<'_>) -> Outcome {
     let module = c.object_rooted()?;
-    for (name, member) in CONSUMERS {
+    for (name, member, _) in CONSUMERS {
         let function = crate::modules::webstreams_shared_vm::method_function(c, member, name, 1)?;
         put(c, module, name, function)?;
     }
@@ -63,13 +65,14 @@ pub(crate) fn module(c: &mut Context<'_>) -> Outcome {
 fn kind_index(member: Member) -> f64 {
     CONSUMERS
         .iter()
-        .position(|(_, candidate)| *candidate == member)
+        .position(|(_, candidate, _)| *candidate == member)
         .unwrap_or(0) as f64
 }
 
-fn kind_of(c: &mut Context<'_>, state: RootId) -> Result<Member, RootedError> {
+fn kind_of(c: &mut Context<'_>, state: RootId) -> Result<(Member, Consume), RootedError> {
     let index = crate::modules::webstreams_shared_vm::num(c, state, KIND)? as usize;
-    Ok(CONSUMERS[index].1)
+    let (_, member, consume) = CONSUMERS[index];
+    Ok((member, consume))
 }
 
 fn symbol(c: &mut Context<'_>, name: &str) -> Outcome {
@@ -164,7 +167,7 @@ fn new_state(
 fn attach_decoder(c: &mut Context<'_>, state: RootId) -> Result<(), RootedError> {
     let global = c.global_root()?;
     // A lazy global read by name: its initializer is linked with this read.
-    let _ = crate::host::shared_vm::operation!("textDecoderInitialize");
+    let _ = operation!("textDecoderInitialize");
     let decoder = get(c, global, "TextDecoder")?;
     let decoder = c.construct_rooted(decoder, decoder, &[])?;
     put(c, state, DECODER, decoder)
@@ -239,7 +242,7 @@ fn decodes_text(member: Member) -> bool {
 }
 
 fn accept_chunk(c: &mut Context<'_>, state: RootId, value: RootId) -> Result<(), RootedError> {
-    if decodes_text(kind_of(c, state)?) {
+    if decodes_text(kind_of(c, state)?.0) {
         append_text(c, state, value)
     } else {
         append_chunk(c, state, value)
@@ -280,16 +283,16 @@ fn decode_chunk(c: &mut Context<'_>, state: RootId, value: RootId) -> Outcome {
 /// The loop ended: package what it gathered.
 fn done(c: &mut Context<'_>, state: RootId) -> Result<(), RootedError> {
     let promise = get(c, state, PROMISE)?;
-    match kind_of(c, state)? {
-        Member::Text => {
+    match kind_of(c, state)?.1 {
+        Consume::Text => {
             let text = decoded_text(c, state)?;
             c.resolve_promise_rooted(promise, text)
         }
-        Member::Json => {
+        Consume::Json => {
             let text = decoded_text(c, state)?;
             parse_json(c, promise, text)
         }
-        kind => package_bytes(c, state, promise, kind),
+        consume => package_bytes(c, state, promise, consume),
     }
 }
 
@@ -315,15 +318,15 @@ fn parse_json(c: &mut Context<'_>, promise: RootId, text: RootId) -> Result<(), 
     }
 }
 
-/// Blob, ArrayBuffer or Buffer: the gathered chunks as a Blob, then as what was asked.
+/// The gathered chunks, as a Blob would hold them, packaged as `consume` reads them.
 fn package_bytes(
     c: &mut Context<'_>,
     state: RootId,
     promise: RootId,
-    kind: Member,
+    consume: Consume,
 ) -> Result<(), RootedError> {
     let chunks = get(c, state, CHUNKS)?;
-    let (blob_class, _) = crate::modules::blob_shared_vm::classes(c)?;
+    let (blob_class, _) = blob_shared_vm::classes(c)?;
     let blob = match crate::modules::webstreams_shared_vm::attempt(c.construct_rooted(
         blob_class,
         blob_class,
@@ -332,16 +335,11 @@ fn package_bytes(
         Ok(blob) => blob,
         Err(error) => return c.reject_promise_rooted(promise, error),
     };
-    if kind == Member::Blob {
-        return c.resolve_promise_rooted(promise, blob);
+    let bytes = blob_shared_vm::chunks(c, blob)?.concat();
+    match crate::modules::webstreams_shared_vm::attempt(body::package(c, bytes, consume, ""))? {
+        Ok(value) => c.resolve_promise_rooted(promise, value),
+        Err(error) => c.reject_promise_rooted(promise, error),
     }
-    let array_buffer = get(c, blob, "arrayBuffer")?;
-    let buffer = c.call_rooted(array_buffer, blob, &[])?;
-    if kind == Member::ArrayBuffer {
-        return c.resolve_promise_rooted(promise, buffer);
-    }
-    let packaged = upon(c, buffer, Some(Member::Packaged), None, &[state])?;
-    c.resolve_promise_rooted(promise, packaged)
 }
 
 pub(crate) fn member(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
@@ -361,7 +359,6 @@ pub(crate) fn member(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome
             fail(c, state, value)?;
             Ok(c.undefined())
         }
-        Member::Packaged => packaged(c, value),
     }
 }
 
@@ -395,16 +392,3 @@ fn sync_value(c: &mut Context<'_>, value: RootId) -> Outcome {
     Ok(c.undefined())
 }
 
-/// The bytes a Buffer consumption hands out: a view over the ArrayBuffer, as a Buffer.
-fn packaged(c: &mut Context<'_>, value: RootId) -> Outcome {
-    let [state] = captured(c)?;
-    let is_buffer = kind_of(c, state)? == Member::Buffer;
-    let length = crate::modules::webstreams_shared_vm::buffer_length(c, value);
-    let view = crate::modules::webstreams_shared_vm::uint8_view(c, value, 0, length)?;
-    if is_buffer {
-        let fast = crate::modules::buffer_shared_vm::fast_buffer(c)?;
-        let prototype = get(c, fast, "prototype")?;
-        c.set_prototype_rooted(view, prototype)?;
-    }
-    Ok(view)
-}

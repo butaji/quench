@@ -3,9 +3,6 @@ use crate::Engine;
 #[test]
 fn a_replay_short_of_reserved_site_room_runs_unrewritten_code_and_later_replays_agree() {
     use crate::bytecode::append_vec::AppendVec;
-    use crate::test_host::TestHost;
-    use crate::vm::Vm;
-    use std::{cell::RefCell, rc::Rc};
     let source = "function sum(o) { let t = 0; for (let i = 0; i < 4; i++) { t += o.a + o.b; o.a = o.b; } return t; }\n\
                   print(sum({ a: 1, b: 2 }) + ',' + sum({ a: 3, b: 4 }));";
     let normal = Engine::specialize(source, "short-room.js").unwrap();
@@ -21,13 +18,10 @@ fn a_replay_short_of_reserved_site_room_runs_unrewritten_code_and_later_replays_
         .expect("a released function") as u32;
     assert!(normal.functions[id as usize].is_released());
     assert_short_replays_skip_and_agree(&short, id);
-    let run = |program: &crate::bytecode::ResidualProgram| {
-        let output = Rc::new(RefCell::new(Vec::new()));
-        let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-        vm.execute(program).unwrap();
-        output.take()
-    };
-    assert_eq!(run(&short), run(&normal));
+    assert_eq!(
+        crate::test_host::printed_program(&short),
+        crate::test_host::printed_program(&normal)
+    );
 }
 
 /// Recompiling released function `id` twice over a short program records the skip, adds no site,

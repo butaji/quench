@@ -2,6 +2,7 @@
 use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::*;
+use crate::host::shared_vm::operation;
 
 pub(super) fn ignore_matcher(
     context: &mut NativeContext<'_>,
@@ -23,7 +24,7 @@ pub(super) fn ignore_matcher(
     }
     let array = context.array_rooted(&compiled)?;
     let native = context
-        .host_function_with_data(crate::host::shared_vm::operation!("fsWatchIgnore"), array)?;
+        .host_function_with_data(operation!("fsWatchIgnore"), array)?;
     Ok(native)
 }
 
@@ -59,7 +60,7 @@ fn compile_ignore_entry(
     }
     if context.has_builtin_brand_rooted(value, BuiltinBrand::RegExp)? {
         return context.host_function_with_data(
-            crate::host::shared_vm::operation!("fsWatchIgnoreRegExp"),
+            operation!("fsWatchIgnoreRegExp"),
             value,
         );
     }
@@ -106,7 +107,7 @@ fn compile_ignore_pattern(
     let dot = context.boolean(pattern.starts_with('.'));
     define_data(context, data, &[(Key::Name("dot"), dot)], Attrs::ENUMERABLE)?;
     context.host_function_with_data(
-        crate::host::shared_vm::operation!("fsWatchIgnorePattern"),
+        operation!("fsWatchIgnorePattern"),
         data,
     )
 }

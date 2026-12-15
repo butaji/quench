@@ -31,12 +31,13 @@ mod promises;
 #[path = "validation.rs"]
 mod validation;
 
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_value};
 pub(crate) use buffers::*;
 pub(crate) use class_build::*;
 pub(crate) use errors::*;
 pub(crate) use promises::*;
 pub(crate) use validation::*;
+use crate::host::shared_vm::operation;
 
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::js::{
@@ -263,6 +264,33 @@ pub(crate) fn intrinsic(c: &mut Context<'_>, name: &str) -> Outcome {
     get(c, intrinsics, name)
 }
 
+/// The `[kControllerErrorFunction]` a stream keeps: its controller's `error`, or a no-op.
+pub(crate) fn set_error_function(c: &mut Context<'_>, object: RootId, function: RootId) -> Done {
+    let key = intrinsic(c, key::ERROR_FUNCTION)?;
+    define_data(c, object, &[(Key::Rooted(key), function)], Attrs::ENUMERABLE)?;
+    Ok(())
+}
+
+/// `stream[kIsClosedPromise]`, which the stream utilities' `finished` reads.
+pub(crate) fn expose_closed_promise(c: &mut Context<'_>, object: RootId, closed: RootId) -> Done {
+    let holder = literal(c, &[crate::modules::keys::PROMISE], &[closed])?;
+    let key = intrinsic(c, key::IS_CLOSED)?;
+    define_data(c, object, &[(Key::Rooted(key), holder)], Attrs::ENUMERABLE)?;
+    Ok(())
+}
+
+/// Whether `object[name]` holds a value rather than `undefined`.
+pub(crate) fn present(c: &mut Context<'_>, object: RootId, name: &str) -> Result<bool, RootedError> {
+    let value = get(c, object, name)?;
+    Ok(!is_undefined(c, value))
+}
+
+/// Sets `object[name]` to `undefined`.
+pub(crate) fn clear(c: &mut Context<'_>, object: RootId, name: &str) -> Done {
+    let undefined = c.undefined();
+    put(c, object, name, undefined)
+}
+
 fn build_intrinsics(c: &mut Context<'_>) -> Outcome {
     let state = c.private_symbol_rooted(Some("kState"));
     let table = record(c, &[key::STATE], &[state])?;
@@ -307,7 +335,7 @@ fn copy_globals(c: &mut Context<'_>, table: RootId, global: RootId) -> Done {
         put(c, table, name, value)?;
     }
     // A lazy global read by name: its getter is linked with this read.
-    let _ = crate::host::shared_vm::operation!("bufferGlobalGet");
+    let _ = operation!("bufferGlobalGet");
     let buffer = get(c, global, key::BUFFER)?;
     put(c, table, key::BUFFER, buffer)
 }
@@ -319,8 +347,7 @@ fn build_async_iterator(c: &mut Context<'_>) -> Outcome {
     c.set_prototype_rooted(async_iterator, prototype)?;
     let undefined = c.undefined();
     for name in ["next", "return"] {
-        let key = c.string_rooted(name);
-        define_data(c, async_iterator, &[(Key::Rooted(key), undefined)], Attrs::ENUMERABLE)?;
+        define_value(c, async_iterator, name, undefined, Attrs::ENUMERABLE)?;
     }
     Ok(async_iterator)
 }
@@ -419,8 +446,7 @@ pub(crate) fn module(c: &mut Context<'_>) -> Outcome {
     let module = c.object_rooted()?;
     for brand in EXPORTS {
         let class = get(c, classes, brand.name())?;
-        let key = c.string_rooted(brand.name());
-        define_data(c, module, &[(Key::Rooted(key), class)], Attrs::ENUMERABLE)?;
+        define_value(c, module, brand.name(), class, Attrs::ENUMERABLE)?;
     }
     Ok(module)
 }
@@ -431,8 +457,7 @@ pub(crate) fn initialize_globals(c: &mut Context<'_>, _: RootId, _: &[RootId]) -
     let global = c.global_root()?;
     for brand in Brand::ALL {
         let class = get(c, classes, brand.name())?;
-        let key = c.string_rooted(brand.name());
-        define_data(c, global, &[(Key::Rooted(key), class)], Attrs::HIDDEN)?;
+        define_value(c, global, brand.name(), class, Attrs::HIDDEN)?;
     }
     Ok(c.undefined())
 }

@@ -4,9 +4,10 @@ use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::host_members::define_data;
 use crate::modules::js::get;
 use quench_runtime::{HostClosure, NativeContext, RootId, RootedError};
+use crate::host::shared_vm::operation;
 
 fn lazy_initializer() -> HostClosure<5> {
-    HostClosure::new(crate::host::shared_vm::operation!("utilLazyPropertyInitialize"))
+    HostClosure::new(operation!("utilLazyPropertyInitialize"))
 }
 
 /// Node's native SetLazyDataProperty protocol, using Core's genuine lazy data slots.

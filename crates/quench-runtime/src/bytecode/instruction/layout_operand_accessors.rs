@@ -286,23 +286,6 @@ macro_rules! layout_operand_accessors {
 
             #[allow(dead_code)]
             #[inline]
-            pub(crate) fn set_field_lookup_site(&mut self, site: usize) {
-                debug_assert_eq!(self.op().immediate_role(), ImmediateRole::FieldLookup);
-                debug_assert_eq!(
-                    self.op().field_layout(InstructionField::B),
-                    FieldLayout::FieldBase
-                );
-                debug_assert_eq!(
-                    self.op().field_layout(InstructionField::C),
-                    FieldLayout::FieldLookupCacheSiteIndex
-                );
-                self.set_b(FieldBase::NESTED);
-                self.set_c(0);
-                self.set_imm(site as u32);
-            }
-
-            #[allow(dead_code)]
-            #[inline]
             pub(crate) fn environment_clone_index(self) -> usize {
                 debug_assert_eq!(
                     self.op().immediate_role(),

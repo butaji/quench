@@ -88,16 +88,6 @@ impl Effects {
         Effects(1 << (READ_REGION_BASE + region))
     }
 
-    /// The effect of reading region `region`: `reads_region` under the name the trace layer uses.
-    pub const fn read_region(region: u32) -> Self {
-        Self::reads_region(region)
-    }
-
-    /// The effect of writing region `region`: `writes_region` under the name the trace layer uses.
-    pub const fn write_region(region: u32) -> Self {
-        Self::writes_region(region)
-    }
-
     /// Writes memory region `region` (a region number below `REGION_SLOTS`).
     pub const fn writes_region(region: u32) -> Self {
         Effects(1 << (WRITE_REGION_BASE + region))

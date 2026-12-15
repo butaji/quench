@@ -12,6 +12,7 @@ use crate::modules::js::{arg, is_undefined};
 use crate::modules::node_errors_shared_vm::codes::Code;
 use crate::modules::node_errors_shared_vm::plain_coded;
 use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
+use crate::host::shared_vm::operation;
 
 pub(crate) fn promises_module(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     let module = context.object_rooted()?;
@@ -74,7 +75,7 @@ fn define_scheduler_constructor(
     let object_key = context.string_rooted("Object");
     let object = context.get_property_rooted(global, object_key)?;
     let handler = context.object_rooted()?;
-    let illegal_constructor = context.host_function(crate::host::shared_vm::operation!(
+    let illegal_constructor = context.host_function(operation!(
         "timersPromiseSchedulerConstructor",
     ))?;
     define_data(
@@ -193,7 +194,7 @@ pub(super) fn promise_timer(
     define_data(context, operation, &[(Key::Name(PROMISE_VALUE), value)], Attrs::ENUMERABLE)?;
     define_data(context, operation, &[(Key::Name(PROMISE_OPTIONS), options)], Attrs::ENUMERABLE)?;
     let executor = context.host_function_with_data(
-        crate::host::shared_vm::operation!("timersPromiseSchedule"),
+        operation!("timersPromiseSchedule"),
         operation,
     )?;
     let global = context.global_root()?;
@@ -271,7 +272,7 @@ fn attach_abort_listener(
     add_listener: RootId,
 ) -> Result<(), RootedError> {
     let listener = context.host_function_with_data(
-        crate::host::shared_vm::operation!("timersPromiseAbort"),
+        operation!("timersPromiseAbort"),
         operation,
     )?;
     define_data(
@@ -298,7 +299,7 @@ fn schedule_promise_operation(
 ) -> Result<RootId, RootedError> {
     let kind = property_text(context, operation, PROMISE_KIND)?;
     let callback = context.host_function_with_data(
-        crate::host::shared_vm::operation!("timersPromiseComplete"),
+        operation!("timersPromiseComplete"),
         operation,
     )?;
     let handle = if kind == PROMISE_IMMEDIATE {

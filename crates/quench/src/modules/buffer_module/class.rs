@@ -3,12 +3,13 @@
 use crate::modules::event_target_shared_vm::{
     Accessor, AccessorName, Attrs, Key, Member, MethodData, install_members,
 };
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_value};
 use super::accessors::ACCESSORS;
 use super::query::is_buffer_value;
 use super::*;
 use crate::host::shared_vm::marked_operation;
 use crate::modules::js::node_state;
+use crate::host::shared_vm::operation;
 
 /// `Buffer.from`, `Buffer.alloc` and the other allocators.
 const ALLOCATORS: [Member; 5] = [
@@ -227,7 +228,7 @@ const ENCODING_METHODS: [Member; 14] = [
 /// its prototype.
 pub(crate) fn build_class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let buffer = c.host_constructor_named(
-        crate::host::shared_vm::operation!("bufferClassConstructor"),
+        operation!("bufferClassConstructor"),
         "Buffer",
     )?;
     let prototype = get(c, buffer, "prototype")?;
@@ -295,8 +296,13 @@ fn define_numeric_accessors(c: &mut Context<'_>, prototype: RootId) -> Result<()
     // Node aliases each `UInt` accessor as `Uint`: the same function under a second name.
     for accessor in ACCESSORS.iter().filter(|accessor| accessor.name.contains("UInt")) {
         let function = get(c, prototype, accessor.name)?;
-        let alias = c.string_rooted(&accessor.name.replace("UInt", "Uint"));
-        define_data(c, prototype, &[(Key::Rooted(alias), function)], Attrs::ENUMERABLE)?;
+        define_value(
+            c,
+            prototype,
+            &accessor.name.replace("UInt", "Uint"),
+            function,
+            Attrs::ENUMERABLE,
+        )?;
     }
     Ok(())
 }
@@ -311,7 +317,7 @@ fn define_inspect_symbol(
     let custom = c.string_rooted("nodejs.util.inspect.custom");
     let custom = c.call_rooted(registry, util, &[custom])?;
     let inspect = c.host_function_named(
-        crate::host::shared_vm::operation!("bufferInspect"),
+        operation!("bufferInspect"),
         "inspect",
     )?;
     define_data(c, prototype, &[(Key::Rooted(custom), inspect)], Attrs::ENUMERABLE)?;
@@ -328,7 +334,7 @@ fn define_species(
     util: RootId,
 ) -> Result<(), RootedError> {
     let fast = c.host_constructor_named(
-        crate::host::shared_vm::operation!("bufferFastConstructor"),
+        operation!("bufferFastConstructor"),
         "FastBuffer",
     )?;
     let retained = c.retain(fast)?;
@@ -430,7 +436,7 @@ pub(crate) fn exports(c: &mut Context<'_>, buffer: RootId) -> Result<RootId, Roo
     let module = c.object_rooted()?;
     c.assign_named_property_rooted(module, "Buffer", buffer)?;
     let slow = c.host_function_named(
-        crate::host::shared_vm::operation!("bufferSlowBuffer"),
+        operation!("bufferSlowBuffer"),
         "SlowBuffer",
     )?;
     c.assign_named_property_rooted(module, "SlowBuffer", slow)?;

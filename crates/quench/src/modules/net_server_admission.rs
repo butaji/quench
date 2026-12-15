@@ -1,9 +1,10 @@
 //! Admission and connection counts follow the original net.Server callback.
-use crate::modules::host_members::define_data;
-use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::host_members::define_value;
+use crate::modules::event_target_shared_vm::Attrs;
 use crate::modules::js::{get, node_state, set, THIRD_ARGUMENT};
 use crate::modules::node_errors_shared_vm::{plain_text_coded, ErrorClass};
 use quench_runtime::{NativeContext, RootId, RootedError};
+use crate::host::shared_vm::operation;
 fn emit(
     context: &mut NativeContext<'_>,
     server: RootId,
@@ -83,8 +84,7 @@ pub(crate) fn on_connection(
     let socket = adopt_socket(context, server, handle, owner_key)?;
     emit(context, server, "connection", &[socket])?;
     let message = context.object_rooted()?;
-    let key = context.string_rooted("socket");
-    define_data(context, message, &[(Key::Rooted(key), socket)], Attrs::ENUMERABLE)?;
+    define_value(context, message, "socket", socket, Attrs::ENUMERABLE)?;
     super::diagnostics_channel_shared_vm::publish_named(context, "net.server.socket", message)?;
     Ok(context.undefined())
 }
@@ -247,7 +247,7 @@ pub(crate) fn get_connections(
     let server = args[0];
     let count = get(context, server, "_connections")?;
     let callback = context.host_function_with_data(
-        crate::host::shared_vm::operation!("netServerConnectionsResult"),
+        operation!("netServerConnectionsResult"),
         args[1],
     )?;
     let null = context.null();

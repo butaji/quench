@@ -5,6 +5,7 @@ use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, inst
 use super::{closed, method, operation};
 use crate::modules::js::{get, is_nullish, node_state};
 use quench_runtime::{NativeContext, RootId, RootedError};
+use crate::host::shared_vm::operation;
 
 fn done(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     let result = context.null_object_rooted()?;
@@ -42,7 +43,7 @@ pub(crate) fn next(
         &[owner, state],
     )?;
     let executor = context.host_function_with_data(
-        crate::host::shared_vm::operation!("fsRecursiveIteratorExecutor"),
+        operation!("fsRecursiveIteratorExecutor"),
         data,
     )?;
     let global = context.global_root()?;
@@ -86,7 +87,7 @@ pub(crate) fn executor(
         }
     }
     let callback = context.host_function_with_data(
-        crate::host::shared_vm::operation!("fsRecursiveIteratorChange"),
+        operation!("fsRecursiveIteratorChange"),
         data,
     )?;
     let once = get(context, owner, "once")?;
@@ -102,7 +103,7 @@ fn watch_abort(
 ) -> Result<Option<RootId>, RootedError> {
     define_data(context, data, &[(Key::Name("signal"), signal)], Attrs::ENUMERABLE)?;
     let abort = context.host_function_with_data(
-        crate::host::shared_vm::operation!("fsRecursiveIteratorAbort"),
+        operation!("fsRecursiveIteratorAbort"),
         data,
     )?;
     define_data(context, data, &[(Key::Name("abort"), abort)], Attrs::ENUMERABLE)?;

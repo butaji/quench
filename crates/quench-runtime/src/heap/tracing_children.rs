@@ -167,44 +167,6 @@ impl Heap {
         }
     }
 
-    /// The kind each cell is counted as, exhaustive over `Cell`.
-    #[rustfmt::skip]
-    pub(super) fn cell_kind(cell: &Cell) -> CellKind {
-        match cell {
-            Cell::WasmObject { .. } | Cell::ArrayBuffer { .. } | Cell::TypedArray { .. } | Cell::DataView { .. } | Cell::ShadowRealm { .. } | Cell::Proxy { .. } | Cell::PromiseResolvingState { .. } | Cell::Promise(_) => CellKind::Object,
-            Cell::WeakMap { .. } => CellKind::WeakMap,
-            Cell::WeakSet { .. } => CellKind::WeakSet,
-            Cell::WeakRef { .. } | Cell::FinalizationRegistry { .. } => CellKind::WeakRef,
-            Cell::BindingReference { .. } => CellKind::Environment,
-            Cell::BigInt(_) => CellKind::BigInt,
-            Cell::WasmElements(_) | Cell::WasmInstance(_) => CellKind::WasmElements,
-            Cell::WasmGlobal { .. } => CellKind::WasmGlobal,
-            Cell::WasmMemory { .. } => CellKind::WasmMemory,
-            Cell::ExactInt64(_) => CellKind::ExactInt64,
-            Cell::WasmTable { .. } => CellKind::WasmTable,
-            Cell::WasmBits64(_) => CellKind::WasmBits64,
-            Cell::WasmV128(_) => CellKind::WasmV128,
-            Cell::WasmExtern(_) => CellKind::WasmExtern,
-            Cell::AccessorPair { .. } => CellKind::Function,
-            Cell::WasmTag { .. } => CellKind::WasmTag,
-            Cell::WasmException { .. } => CellKind::WasmException,
-            Cell::WasmHostFunction { .. } => CellKind::WasmHostFunction,
-            Cell::Date { .. } => CellKind::Date,
-            Cell::Error(_) => CellKind::Error,
-            Cell::RegExp { .. } => CellKind::RegExp,
-            Cell::ArrayFromAsyncState(_) => CellKind::ArrayFromAsync,
-            Cell::AwaitState(_) => CellKind::AwaitState,
-            Cell::Coroutine(_) => CellKind::Coroutine,
-            Cell::TemporalDuration { .. } => CellKind::TemporalDuration,
-            Cell::TemporalPlainDate { .. } => CellKind::TemporalPlainDate,
-            Cell::TemporalPlainDateTime { .. } => CellKind::TemporalPlainDateTime,
-            Cell::TemporalPlainMonthDay { .. } => CellKind::TemporalPlainMonthDay,
-            Cell::TemporalPlainYearMonth { .. } => CellKind::TemporalPlainYearMonth,
-            Cell::TemporalZonedDateTime { .. } => CellKind::TemporalZonedDateTime,
-            Cell::TemporalInstant { .. } => CellKind::TemporalInstant,
-        }
-    }
-
     /// The bytes a cell owns beyond its inline record: its object's extras, and its payload.
     #[rustfmt::skip]
     pub(super) fn cell_payload_bytes(

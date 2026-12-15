@@ -11,6 +11,7 @@ use super::lifecycle::{Finalizer, collected, finalize};
 use super::threadsafe::{ThreadsafeFunction, run_threadsafe};
 use super::{Context, ENVS, Env, NULL_VALUE, NapiValue, Status, api, enter, js_api, out};
 use crate::host::NodeHost;
+use crate::host::shared_vm::operation;
 use quench_runtime::{RootId, RootedError};
 use std::cell::RefCell;
 use std::collections::VecDeque;
@@ -462,9 +463,5 @@ pub(crate) fn poll(
     if ENVS.with(|envs| envs.borrow().is_empty()) {
         return Ok(false);
     }
-    crate::modules::process_shared_vm::deliver_each(
-        runtime,
-        program,
-        crate::host::shared_vm::operation!("napiDrain"),
-    )
+    crate::modules::process_shared_vm::deliver_each(runtime, program, operation!("napiDrain"))
 }
