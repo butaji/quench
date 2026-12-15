@@ -306,23 +306,13 @@ fn write_root_record(
 /// regexp literal sites, literal templates and superinstructions.
 fn write_site_tables(out: &mut BinaryWriter, program: &crate::bytecode::ResidualProgram) {
     out.u16(program.cache_sites.get());
-    write_method_sites(out, program);
+    out.list(&program.method_sites, plain::write_method_site);
     out.registers(&program.method_arguments);
     write_field_sites(out, program);
     write_object_sites(out, program);
-    write_regexp_literal_sites(out, program);
+    out.list(&program.regexp_literal_sites, plain::write_regexp_literal_site);
     write_literal_templates(out, program);
     write_superinstructions(out, program);
-}
-
-fn write_method_sites(out: &mut BinaryWriter, program: &crate::bytecode::ResidualProgram) {
-    out.list(&program.method_sites, |out, site| {
-        out.atom(site.atom);
-        out.u16(site.cache_site);
-        out.u32(site.argument_start);
-        out.u16(site.argument_count);
-        out.optional_atom_pair(site.receiver_path.get());
-    });
 }
 
 fn write_field_sites(out: &mut BinaryWriter, program: &crate::bytecode::ResidualProgram) {
@@ -344,13 +334,6 @@ fn write_object_sites(out: &mut BinaryWriter, program: &crate::bytecode::Residua
     out.list(&program.object_sites, |out, site| out.list(&site.atoms, |out, atom| out.atom(*atom)));
 }
 
-fn write_regexp_literal_sites(out: &mut BinaryWriter, program: &crate::bytecode::ResidualProgram) {
-    out.list(&program.regexp_literal_sites, |out, site| {
-        out.u32(site.pattern_constant);
-        out.u32(site.flags_constant);
-        out.bool(site.receiver);
-    });
-}
 
 /// The literal templates, each a list of steps: a tag and its operand.
 fn write_literal_templates(out: &mut BinaryWriter, program: &crate::bytecode::ResidualProgram) {
