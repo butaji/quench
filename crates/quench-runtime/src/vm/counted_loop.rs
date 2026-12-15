@@ -94,7 +94,7 @@ impl Vm {
         step: i64,
     ) -> Result<bool, JsError> {
         if step == 0 {
-            return Err(self.type_error(p, "'for' step is zero".into()));
+            return Err(self.expected_error(p, Expected::ForStepIsZero));
         }
         let Some(bound) = self.for_limit(p, limit, step)? else {
             return Ok(true);
@@ -154,7 +154,7 @@ impl Vm {
         let step = self.loop_number(p, step, "step")?.float();
         let init = self.loop_number(p, init, "initial value")?.float();
         if step == 0.0 {
-            return Err(self.type_error(p, "'for' step is zero".into()));
+            return Err(self.expected_error(p, Expected::ForStepIsZero));
         }
         let skip = if step > 0.0 { limit < init } else { init < limit };
         if skip {

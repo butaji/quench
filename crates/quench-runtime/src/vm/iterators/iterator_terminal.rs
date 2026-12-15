@@ -13,12 +13,12 @@ impl Vm {
             return self.iterator_zip(p, native == Native::IteratorZipKeyed, args);
         }
         if native != Native::IteratorConcat {
-            return Err(self.type_error(p, "unsupported Iterator static method".into()));
+            return Err(self.expected_error(p, Expected::UnsupportedIteratorStaticMethod));
         }
         let iterator_symbol = self
             .well_known_symbols
             .get(WellKnownSymbol::Iterator)
-            .ok_or_else(|| self.type_error(p, "Symbol.iterator is unavailable".into()))?;
+            .ok_or_else(|| self.expected_error(p, Expected::SymbolIteratorIsUnavailable))?;
         let (items, methods) = self.concat_items(p, args, iterator_symbol)?;
         let opened = vec![None; items.len()];
         self.iterator_helper(
@@ -46,13 +46,11 @@ impl Vm {
         let mut items = Vec::with_capacity(args.len());
         let mut methods = Vec::with_capacity(args.len());
         for iterable in args {
-            if !self.is_object_like(*iterable) {
-                return Err(self.type_error(p, "Iterator.concat requires an object".into()));
-            }
+            self.require_object(p, *iterable, Expected::IteratorConcatRequiresAnObject)?;
             let method = self.get_index(p, *iterable, iterator_symbol)?;
             if !self.is_function(method) {
                 return Err(
-                    self.type_error(p, "Iterator.concat iterator method is not callable".into())
+                    self.expected_error(p, Expected::IteratorConcatIteratorMethodIsNotCallable)
                 );
             }
             items.push(*iterable);
@@ -244,7 +242,7 @@ impl Vm {
             IteratorConsumer::Reduce => accumulator
                 .and_then(|root| self.heap.root_value(root))
                 .ok_or_else(|| {
-                    self.type_error(p, "reduce of empty iterator with no initial value".into())
+                    self.expected_error(p, Expected::ReduceOfEmptyIteratorWithNoInitialValue)
                 }),
             IteratorConsumer::ToArray => {
                 let array = self.array_create(p, values.len())?;
@@ -289,7 +287,7 @@ impl Vm {
         receiver: Value,
     ) -> Result<Value, JsError> {
         if receiver.is_null() || receiver.is_undefined() {
-            return Err(self.type_error(p, "Iterator.prototype[Symbol.dispose]".into()));
+            return Err(self.expected_error(p, Expected::IteratorPrototypeSymbolDispose));
         }
         let return_atom = self.atom.runtime.iterator_return;
         let method = self.get_property(p, receiver, return_atom)?;
@@ -297,7 +295,7 @@ impl Vm {
             return Ok(Value::UNDEFINED);
         }
         if !self.is_function(method) {
-            return Err(self.type_error(p, "iterator return method is not callable".into()));
+            return Err(self.expected_error(p, Expected::IteratorReturnMethodIsNotCallable));
         }
         self.call_value(p, method, receiver, &[])?;
         Ok(Value::UNDEFINED)

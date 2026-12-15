@@ -53,7 +53,7 @@ impl Vm {
             return self.complete_generator_return(p, generator, value);
         }
         if !self.is_function(method) {
-            let error = self.type_error(p, "iterator return method is not callable".into());
+            let error = self.expected_error(p, Expected::IteratorReturnMethodIsNotCallable);
             return self.resume_generator(p, generator, &[], Some(error));
         }
         let result = match self.call_value(p, method, iterator, &[value]) {
@@ -61,7 +61,7 @@ impl Vm {
             Err(error) => return self.resume_generator(p, generator, &[], Some(error)),
         };
         if !self.is_object_like(result) {
-            let error = self.type_error(p, "iterator return result is not an object".into());
+            let error = self.expected_error(p, Expected::IteratorReturnResultIsNotAnObject);
             return self.resume_generator(p, generator, &[], Some(error));
         }
         self.finish_yield_star_return(p, generator, result)
@@ -89,7 +89,7 @@ impl Vm {
             return Ok(promise);
         }
         if !self.is_function(method) {
-            let error = self.type_error(p, "iterator return method is not callable".into());
+            let error = self.expected_error(p, Expected::IteratorReturnMethodIsNotCallable);
             return self.fail_return_delegate(p, generator, promise, error);
         }
         let result = match self.call_value(p, method, iterator, &[value]) {
@@ -99,7 +99,7 @@ impl Vm {
             }
         };
         if !self.is_object_like(result) {
-            let error = self.type_error(p, "iterator return result is not an object".into());
+            let error = self.expected_error(p, Expected::IteratorReturnResultIsNotAnObject);
             return self.fail_return_delegate(p, generator, promise, error);
         }
         let unwrapped = self.async_from_sync_result(p, adapter, result, false)?;
@@ -223,7 +223,7 @@ impl Vm {
             return self.throw_into_outer_generator(p, generator, value);
         }
         if !self.is_function(method) {
-            let error = self.type_error(p, "iterator throw method is not callable".into());
+            let error = self.expected_error(p, Expected::IteratorThrowMethodIsNotCallable);
             return self.resume_generator(p, generator, &[], Some(error));
         }
         let result = match self.call_value(p, method, iterator, &[value]) {
@@ -231,7 +231,7 @@ impl Vm {
             Err(error) => return self.resume_generator(p, generator, &[], Some(error)),
         };
         if !self.is_object_like(result) {
-            let error = self.type_error(p, "iterator throw result is not an object".into());
+            let error = self.expected_error(p, Expected::IteratorThrowResultIsNotAnObject);
             return self.resume_generator(p, generator, &[], Some(error));
         }
         let done_atom = self.atom.runtime.done;
@@ -295,7 +295,7 @@ impl Vm {
         };
         if !method.is_undefined() && !method.is_null() {
             if !self.is_function(method) {
-                let error = self.type_error(p, "iterator return method is not callable".into());
+                let error = self.expected_error(p, Expected::IteratorReturnMethodIsNotCallable);
                 return self.resume_generator(p, generator, &[], Some(error));
             }
             let result = match self.call_value(p, method, iterator, &[]) {
@@ -303,11 +303,11 @@ impl Vm {
                 Err(error) => return self.resume_generator(p, generator, &[], Some(error)),
             };
             if !self.is_object_like(result) {
-                let error = self.type_error(p, "iterator return result is not an object".into());
+                let error = self.expected_error(p, Expected::IteratorReturnResultIsNotAnObject);
                 return self.resume_generator(p, generator, &[], Some(error));
             }
         }
-        let error = self.type_error(p, "delegated iterator has no throw method".into());
+        let error = self.expected_error(p, Expected::DelegatedIteratorHasNoThrowMethod);
         self.resume_generator(p, generator, &[], Some(error))
     }
 }

@@ -17,7 +17,7 @@ impl Vm {
         {
             Ok(())
         } else {
-            Err(self.type_error(p, "cannot define array literal element".into()))
+            Err(self.expected_error(p, Expected::CannotDefineArrayLiteralElement))
         }
     }
 

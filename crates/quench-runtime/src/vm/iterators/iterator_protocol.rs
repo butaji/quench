@@ -84,12 +84,10 @@ impl Vm {
                 return Ok(Value::UNDEFINED);
             }
             if !vm.is_function(method) {
-                return Err(vm.type_error(p, "iterator return method is not callable".into()));
+                return Err(vm.expected_error(p, Expected::IteratorReturnMethodIsNotCallable));
             }
             let result = vm.call_value(p, method, iterator, &[])?;
-            if !vm.is_object_like(result) {
-                return Err(vm.type_error(p, "iterator return result is not an object".into()));
-            }
+            vm.require_object(p, result, Expected::IteratorReturnResultIsNotAnObject)?;
             Ok(result)
         })
     }
@@ -101,7 +99,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let source = match self.heap.iterator(wrapper) {
             Some(record) if record.kind() == IteratorKind::Protocol => record.source,
-            _ => return Err(self.type_error(p, "iterator wrapper receiver is invalid".into())),
+            _ => return Err(self.expected_error(p, Expected::IteratorWrapperReceiverIsInvalid)),
         };
         let atom = self.atom.runtime.iterator_return;
         let method = self.get_property(p, source, atom)?;
@@ -109,12 +107,10 @@ impl Vm {
             return self.iterator_result(Value::UNDEFINED, true);
         }
         if !self.is_function(method) {
-            return Err(self.type_error(p, "iterator return method is not callable".into()));
+            return Err(self.expected_error(p, Expected::IteratorReturnMethodIsNotCallable));
         }
         let result = self.call_value(p, method, source, &[])?;
-        if !self.is_object_like(result) {
-            return Err(self.type_error(p, "iterator return result is not an object".into()));
-        }
+        self.require_object(p, result, Expected::IteratorReturnResultIsNotAnObject)?;
         Ok(result)
     }
 
@@ -146,15 +142,13 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let method = self.get_index(p, source, symbol)?;
         if method.is_undefined() || method.is_null() {
-            return Err(self.type_error(p, "value is not iterable".into()));
+            return Err(self.expected_error(p, Expected::ValueIsNotIterable));
         }
         if !self.is_function(method) {
-            return Err(self.type_error(p, "iterator method is not callable".into()));
+            return Err(self.expected_error(p, Expected::IteratorMethodIsNotCallable));
         }
         let iterator = self.call_value(p, method, source, &[])?;
-        if !self.is_object_like(iterator) {
-            return Err(self.type_error(p, "iterator method did not return an object".into()));
-        }
+        self.require_object(p, iterator, Expected::IteratorMethodDidNotReturnAnObject)?;
         Ok(iterator)
     }
 
@@ -176,7 +170,7 @@ impl Vm {
         } else if self.heap.is_set(source) {
             IteratorKind::SetValues
         } else {
-            return Err(self.type_error(p, "value is not iterable".into()));
+            return Err(self.expected_error(p, Expected::ValueIsNotIterable));
         };
         Ok(self.heap.alloc_iterator(IteratorRecord::new(
             Self::empty_object(self.proto.iterator),
@@ -223,10 +217,7 @@ impl Vm {
             && !(matches!(primitives, IteratorPrimitiveHandling::IterateStrings)
                 && self.heap.is_string(value))
         {
-            return Err(self.type_error(
-                p,
-                "iterator input must be an object or an allowed string".into(),
-            ));
+            return Err(self.expected_error(p, Expected::IteratorInputMustBeAnObjectOrAnAllowedString));
         }
         self.with_call_roots([value], |vm| {
             let Some(symbol) = vm.well_known_symbols.get(WellKnownSymbol::Iterator) else {
@@ -237,13 +228,11 @@ impl Vm {
                 value
             } else {
                 if !vm.is_function(method) {
-                    return Err(vm.type_error(p, "iterator method is not callable".into()));
+                    return Err(vm.expected_error(p, Expected::IteratorMethodIsNotCallable));
                 }
                 vm.call_value(p, method, value, &[])?
             };
-            if !vm.is_object_like(iterator) {
-                return Err(vm.type_error(p, "iterator method did not return an object".into()));
-            }
+            vm.require_object(p, iterator, Expected::IteratorMethodDidNotReturnAnObject)?;
             Ok(iterator)
         })
     }
@@ -287,11 +276,9 @@ impl Vm {
         name: &str,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        if !self.is_object_like(receiver) {
-            return Err(self.type_error(p, "Iterator prototype setter requires an object".into()));
-        }
+        self.require_object(p, receiver, Expected::IteratorPrototypeSetterRequiresAnObject)?;
         if receiver == self.proto.iterator {
-            return Err(self.type_error(p, "Cannot assign to Iterator.prototype intrinsic".into()));
+            return Err(self.expected_error(p, Expected::CannotAssignToIteratorPrototypeIntrinsic));
         }
         let value = args.first().copied().unwrap_or(Value::UNDEFINED);
         self.with_call_roots([receiver, value], |vm| {

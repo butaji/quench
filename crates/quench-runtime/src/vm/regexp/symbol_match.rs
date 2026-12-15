@@ -13,11 +13,7 @@ impl Vm {
         self.with_call_roots(
             std::iter::once(receiver).chain(args.iter().copied()),
             |vm| {
-                if !vm.is_object_like(receiver) {
-                    return Err(
-                        vm.type_error(p, "RegExp.prototype[@@search] called on non-object".into())
-                    );
-                }
+                vm.require_object(p, receiver, Expected::RegExpPrototypeSearchCalledOnNonObject)?;
                 let argument = args.first().copied().unwrap_or(Value::UNDEFINED);
                 let input = vm.coerce_js_string(p, argument)?;
                 let atom = vm.atom.runtime.last_index;
@@ -73,12 +69,7 @@ impl Vm {
         self.with_call_roots(
             std::iter::once(receiver).chain(args.iter().copied()),
             |vm| {
-                if !vm.is_object_like(receiver) {
-                    return Err(vm.type_error(
-                        p,
-                        "RegExp.prototype[@@matchAll] receiver is not an object".into(),
-                    ));
-                }
+                vm.require_object(p, receiver, Expected::RegExpPrototypeMatchAllReceiverIsNotAnObject)?;
                 let argument = args.first().copied().unwrap_or(Value::UNDEFINED);
                 let text = vm.coerce_js_string(p, argument)?;
                 // Each step matches this value, made once, rather than a copy of its text.
@@ -177,7 +168,7 @@ impl Vm {
         let symbol = self
             .well_known_symbols
             .get(WellKnownSymbol::Match)
-            .ok_or_else(|| self.type_error(p, "RegExp match symbol is unavailable".into()))?;
+            .ok_or_else(|| self.expected_error(p, Expected::RegExpMatchSymbolIsUnavailable))?;
         let matcher = self.get_index(p, value, symbol)?;
         if !matcher.is_undefined() {
             return Ok(self.truthy(matcher));
@@ -195,11 +186,7 @@ impl Vm {
         self.with_call_roots(
             std::iter::once(receiver).chain(args.iter().copied()),
             |vm| {
-                if !vm.is_object_like(receiver) {
-                    return Err(
-                        vm.type_error(p, "RegExp.prototype[@@match] called on non-object".into())
-                    );
-                }
+                vm.require_object(p, receiver, Expected::RegExpPrototypeMatchCalledOnNonObject)?;
                 let input =
                     vm.coerce_js_string(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
                 let argument = args.first().copied().unwrap_or(Value::UNDEFINED);
@@ -381,13 +368,13 @@ impl Vm {
                 return if result.is_null() || vm.is_object_like(result) {
                     Ok(result)
                 } else {
-                    Err(vm.type_error(p, "RegExp exec result is not an object".into()))
+                    Err(vm.expected_error(p, Expected::RegExpExecResultIsNotAnObject))
                 };
             }
             if matches!(vm.heap.get(receiver), Some(Cell::RegExp { .. })) {
                 return vm.regexp_builtin_exec(p, receiver, &[input]);
             }
-            Err(vm.type_error(p, "RegExp exec is not callable".into()))
+            Err(vm.expected_error(p, Expected::RegExpExecIsNotCallable))
         })
     }
 }

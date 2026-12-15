@@ -108,12 +108,7 @@ impl Vm {
         self.with_call_roots(
             std::iter::once(receiver).chain(args.iter().copied()),
             |vm| {
-                if !vm.is_object_like(receiver) {
-                    return Err(vm.type_error(
-                        p,
-                        "RegExp.prototype[@@split] receiver is not an object".into(),
-                    ));
-                }
+                vm.require_object(p, receiver, Expected::RegExpPrototypeSplitReceiverIsNotAnObject)?;
                 let input =
                     vm.coerce_js_string(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
                 // An object limit's conversion runs guest code, which may change what the
@@ -426,16 +421,14 @@ impl Vm {
             if constructor.is_undefined() {
                 return Ok(vm.regexp_intrinsic_constructor());
             }
-            if !vm.is_object_like(constructor) {
-                return Err(vm.type_error(p, "RegExp constructor is not an object".into()));
-            }
+            vm.require_object(p, constructor, Expected::RegExpConstructorIsNotAnObject)?;
             vm.with_call_roots([constructor], |vm| {
                 let species = vm.species_of(p, constructor)?;
                 if species.is_undefined() || species.is_null() {
                     return Ok(vm.regexp_intrinsic_constructor());
                 }
                 if !vm.is_constructable(species) {
-                    return Err(vm.type_error(p, "RegExp species is not a constructor".into()));
+                    return Err(vm.expected_error(p, Expected::RegExpSpeciesIsNotAConstructor));
                 }
                 Ok(species)
             })

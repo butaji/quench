@@ -218,7 +218,7 @@ impl Vm {
     ) -> Result<bool, JsError> {
         if atom.is_some_and(|atom| self.is_self_binding(atom)) {
             if strict {
-                return Err(self.type_error(p, "assignment to function name binding".into()));
+                return Err(self.expected_error(p, Expected::AssignmentToFunctionNameBinding));
             }
             return Ok(true);
         }
@@ -228,7 +228,7 @@ impl Vm {
                 .global_immutable_atoms()
                 .contains(&atom)
         }) {
-            return Err(self.type_error(p, "Assignment to constant variable.".into()));
+            return Err(self.expected_error(p, Expected::AssignmentToConstantVariable));
         }
         Ok(false)
     }
@@ -373,12 +373,12 @@ impl Vm {
                 .contains(&atom)
                 && !initializing
             {
-                return Err(self.type_error(p, "Assignment to constant variable.".into()));
+                return Err(self.expected_error(p, Expected::AssignmentToConstantVariable));
             }
             let binding = p.function(function as usize).local_atoms[slot];
             if self.is_self_binding(binding) {
                 if p.function(function as usize).strict {
-                    return Err(self.type_error(p, "assignment to function name binding".into()));
+                    return Err(self.expected_error(p, Expected::AssignmentToFunctionNameBinding));
                 }
                 return Ok(true);
             }

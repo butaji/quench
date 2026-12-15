@@ -122,7 +122,7 @@ impl Vm {
                 self.module_namespace_default(value)
             }
             "javascript" => self.evaluate_javascript_module(p, module),
-            _ => Err(self.type_error(p, "unsupported dynamic import type".into())),
+            _ => Err(self.expected_error(p, Expected::UnsupportedDynamicImportType)),
         }
     }
 
@@ -148,10 +148,7 @@ impl Vm {
                     reason,
                     "synthetic module evaluation failed".into(),
                 )),
-                ModuleOutcome::Pending(_) => Err(self.type_error(
-                    p,
-                    "synthetic module is not ready for synchronous evaluation".into(),
-                )),
+                ModuleOutcome::Pending(_) => Err(self.expected_error(p, Expected::SyntheticModuleIsNotReadyForSynchronousEvaluation)),
             };
         }
         let namespace = self.evaluate_dynamic_module(
@@ -179,7 +176,7 @@ impl Vm {
         };
         let waiters = record
             .retry_instantiation()
-            .ok_or_else(|| self.type_error(p, "module was not being instantiated".into()))?;
+            .ok_or_else(|| self.expected_error(p, Expected::ModuleWasNotBeingInstantiated))?;
         // Queued imports own their promises outside the module record. Return
         // the transient error to that job instead of leaving it waiting on an
         // unlinked record that deliberately does not cache the error.

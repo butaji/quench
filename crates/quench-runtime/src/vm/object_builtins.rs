@@ -54,9 +54,7 @@ impl Vm {
         keys: &mut Vec<crate::heap::RootId>,
         definitions: &mut Vec<(crate::heap::RootId, DescriptorFields<RootId>)>,
     ) -> Result<Value, JsError> {
-        if !self.is_object_like(self.heap.root_value(target).unwrap()) {
-            return Err(self.type_error(p, "defineProperties target is not an object".into()));
-        }
+        self.require_object(p, self.heap.root_value(target).unwrap(), Expected::DefinePropertiesTargetIsNotAnObject)?;
         let descriptors = self.heap.root_value(input).unwrap();
         let descriptors = self.box_object_or_type_error(p, descriptors)?;
         let descriptors = self.heap.root(descriptors);

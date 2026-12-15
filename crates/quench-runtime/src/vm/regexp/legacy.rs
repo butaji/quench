@@ -150,7 +150,7 @@ impl Vm {
             as Atom;
         match self.regexp_legacy_text(selector) {
             Some(value) => Ok(self.heap.alloc_string(value)),
-            None => Err(self.type_error(p, "RegExp legacy match state is unavailable".into())),
+            None => Err(self.expected_error(p, Expected::RegExpLegacyMatchStateIsUnavailable)),
         }
     }
 

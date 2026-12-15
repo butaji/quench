@@ -13,7 +13,7 @@ impl Vm {
         }
         match self.heap.get(value) {
             Some(Cell::Proxy { handler, .. }) if handler.is_null() => {
-                Err(self.type_error(p, "revoked proxy".into()))
+                Err(self.expected_error(p, Expected::RevokedProxy))
             }
             Some(Cell::Proxy { target, .. }) => self.is_array(p, *target),
             _ => Ok(false),

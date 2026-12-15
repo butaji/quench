@@ -125,7 +125,7 @@ impl Vm {
             let n = self.to_bigint(p, value)?;
             let stored = self.heap.alloc(Cell::bigint(n.clone()));
             let bits = u64::try_from(self.normalize_atomic_bigint(n))
-                .map_err(|_| self.type_error(p, "Invalid atomic BigInt".into()))?;
+                .map_err(|_| self.expected_error(p, Expected::InvalidAtomicBigInt))?;
             Ok((bits, stored))
         } else {
             let n = self.to_number(p, value)?;

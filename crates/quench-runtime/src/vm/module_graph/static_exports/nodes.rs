@@ -45,13 +45,13 @@ impl Vm {
         let residual = self
             .programs
             .get(program)
-            .ok_or_else(|| self.type_error(p, "module program is unavailable".into()))?;
+            .ok_or_else(|| self.expected_error(p, Expected::ModuleProgramIsUnavailable))?;
         let Some(plan) = &residual.module_link_plan else {
             return Ok(false);
         };
         let mut locals = self
             .module_local_exports(program, plan.locals.clone())
-            .ok_or_else(|| self.type_error(p, "module export binding is unavailable".into()))?;
+            .ok_or_else(|| self.expected_error(p, Expected::ModuleExportBindingIsUnavailable))?;
         self.rebind_source_imports(p, module, &residual, &plan.locals, &mut locals)?;
         nodes.insert(
             identity,
@@ -79,7 +79,7 @@ impl Vm {
             };
             let dependency = self
                 .static_module_dependency(p, &module.name, &import.source)?
-                .ok_or_else(|| self.type_error(p, "module import was not resolved".into()))?;
+                .ok_or_else(|| self.expected_error(p, Expected::ModuleImportWasNotResolved))?;
             *value = StaticModuleValue::ModuleSource(self.module_source_value(p, &dependency)?);
         }
         Ok(())

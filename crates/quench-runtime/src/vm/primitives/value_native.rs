@@ -26,7 +26,7 @@ impl Vm {
             self.boxed_primitive_value(this)
                 .filter(|value| self.heap.is_string(*value))
                 .ok_or_else(|| {
-                    self.type_error(p, "String method called on incompatible receiver".into())
+                    self.expected_error(p, Expected::StringMethodCalledOnIncompatibleReceiver)
                 })
         }
     }
@@ -38,29 +38,20 @@ impl Vm {
             self.boxed_primitive_value(this)
                 .filter(|value| value.as_number().is_some())
                 .ok_or_else(|| {
-                    self.type_error(
-                        p,
-                        "Number.prototype.valueOf called on incompatible receiver".into(),
-                    )
+                    self.expected_error(p, Expected::NumberPrototypeValueOfCalledOnIncompatibleReceiver)
                 })
         }
     }
 
     fn boolean_value_of(&mut self, p: &ResidualProgram, this: Value) -> Result<Value, JsError> {
         self.boolean_prototype_value(this).ok_or_else(|| {
-            self.type_error(
-                p,
-                "Boolean.prototype.valueOf called on incompatible receiver".into(),
-            )
+            self.expected_error(p, Expected::BooleanPrototypeValueOfCalledOnIncompatibleReceiver)
         })
     }
 
     fn boolean_to_string(&mut self, p: &ResidualProgram, this: Value) -> Result<Value, JsError> {
         let value = self.boolean_prototype_value(this).ok_or_else(|| {
-            self.type_error(
-                p,
-                "Boolean.prototype.toString called on incompatible receiver".into(),
-            )
+            self.expected_error(p, Expected::BooleanPrototypeToStringCalledOnIncompatibleReceiver)
         })?;
         let text = if value == Value::TRUE {
             "true"

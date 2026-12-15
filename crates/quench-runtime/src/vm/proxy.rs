@@ -48,7 +48,7 @@ impl Vm {
     /// `TypeError: cannot access a revoked proxy`, the error of every operation on a proxy whose
     /// handler `Proxy.revocable` has cleared.
     pub(in crate::vm) fn revoked_proxy_error(&mut self, p: &ResidualProgram) -> JsError {
-        self.type_error(p, "cannot access a revoked proxy".into())
+        self.expected_error(p, Expected::CannotAccessARevokedProxy)
     }
 
     /// `Ok` while `handler` is a live proxy's handler, else the revoked-proxy error.
@@ -118,7 +118,7 @@ impl Vm {
                 let trap = vm.get_property(p, handler, trap_atom)?;
                 if !trap.is_undefined() && !trap.is_null() {
                     if !vm.is_function(trap) {
-                        return Err(vm.type_error(p, "proxy apply trap is not callable".into()));
+                        return Err(vm.expected_error(p, Expected::ProxyApplyTrapIsNotCallable));
                     }
                     let arguments = vm.heap.alloc_array_of(vm.proto.array, args);
                     return vm.call_value(p, trap, handler, &[target, this, arguments]);
@@ -140,13 +140,11 @@ impl Vm {
         new_target: Value,
     ) -> Result<Value, JsError> {
         if !self.is_function(trap) {
-            return Err(self.type_error(p, "proxy construct trap is not callable".into()));
+            return Err(self.expected_error(p, Expected::ProxyConstructTrapIsNotCallable));
         }
         let arguments = self.heap.alloc_array_of(self.proto.array, args);
         let result = self.call_value(p, trap, handler, &[target, arguments, new_target])?;
-        if !self.is_object_like(result) {
-            return Err(self.type_error(p, "proxy construct trap must return an object".into()));
-        }
+        self.require_object(p, result, Expected::ProxyConstructTrapMustReturnAnObject)?;
         Ok(result)
     }
 
@@ -169,10 +167,10 @@ impl Vm {
                 .chain(args.iter().copied()),
             |vm| {
                 if !vm.is_constructable(target) {
-                    return Err(vm.type_error(p, "proxy target is not a constructor".into()));
+                    return Err(vm.expected_error(p, Expected::ProxyTargetIsNotAConstructor));
                 }
                 if !vm.is_constructable(new_target) {
-                    return Err(vm.type_error(p, "newTarget is not a constructor".into()));
+                    return Err(vm.expected_error(p, Expected::NewTargetIsNotAConstructor));
                 }
                 let trap_atom = vm.trap_atom(ProxyTrap::Construct);
                 let trap = vm.get_property(p, handler, trap_atom)?;

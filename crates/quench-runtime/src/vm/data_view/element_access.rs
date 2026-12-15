@@ -16,11 +16,11 @@ impl Vm {
     ) -> Result<ElementAccess, JsError> {
         let setter = data_view_setter(native);
         if setter && self.buffer_is_immutable(buffer) {
-            return Err(self.type_error(p, "Cannot write to an immutable ArrayBuffer".into()));
+            return Err(self.expected_error(p, Expected::CannotWriteToAnImmutableArrayBuffer));
         }
         let index = self.data_view_index(p, args.first().copied())?;
         if !setter && self.array_buffer_out_of_bounds(buffer, offset, length) {
-            return Err(self.type_error(p, "Detached DataView".into()));
+            return Err(self.expected_error(p, Expected::DetachedDataView));
         }
         let width = data_view_width(native);
         let endian = args.get(data_view_endian_argument(setter));

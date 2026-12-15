@@ -98,7 +98,7 @@ impl Vm {
     fn agent_start(&mut self, p: &ResidualProgram, args: &[Value]) -> Result<Value, JsError> {
         let source = args.first().copied().unwrap_or(Value::UNDEFINED);
         if !self.heap.is_string(source) {
-            return Err(self.type_error(p, "agent.start expects a string".into()));
+            return Err(self.expected_error(p, Expected::AgentStartExpectsAString));
         }
         self.begin_agent_callback();
         // The agent native's environment is its method-dispatch state, not a
@@ -116,7 +116,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let callback = args.first().copied().unwrap_or(Value::UNDEFINED);
         if !self.is_function(callback) {
-            return Err(self.type_error(p, "agent.receiveBroadcast expects a callback".into()));
+            return Err(self.expected_error(p, Expected::AgentReceiveBroadcastExpectsACallback));
         }
         self.job.test262_agent.callbacks.push(callback);
         Ok(Value::UNDEFINED)
@@ -206,7 +206,7 @@ impl Vm {
     fn agent_set_timeout(&mut self, p: &ResidualProgram, args: &[Value]) -> Result<Value, JsError> {
         let callback = args.first().copied().unwrap_or(Value::UNDEFINED);
         if !self.is_function(callback) {
-            return Err(self.type_error(p, "agent.setTimeout expects a callback".into()));
+            return Err(self.expected_error(p, Expected::AgentSetTimeoutExpectsACallback));
         }
         let delay = self.to_number(p, args.get(1).copied().unwrap_or(Value::UNDEFINED))?;
         let delay = if delay.is_finite() && delay > 0.0 {

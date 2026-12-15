@@ -21,10 +21,10 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         let Some(Cell::TypedArray { buffer, .. }) = self.heap.get(this) else {
-            return Err(self.type_error(p, "typed array lastIndexOf receiver is invalid".into()));
+            return Err(self.expected_error(p, Expected::TypedArrayLastIndexOfReceiverIsInvalid));
         };
         if self.typed_array_out_of_bounds(this) || self.array_buffer_detached(*buffer) {
-            return Err(self.type_error(p, "typed array lastIndexOf receiver is invalid".into()));
+            return Err(self.expected_error(p, Expected::TypedArrayLastIndexOfReceiverIsInvalid));
         }
         let length = self.typed_array_length(this).unwrap_or(0);
         self.array_last_index_of_with_length(p, this, args, length)

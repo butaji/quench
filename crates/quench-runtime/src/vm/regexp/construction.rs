@@ -33,10 +33,7 @@ impl Vm {
         if self.same_value(receiver, self.regexp_intrinsic_constructor()) {
             Ok(())
         } else {
-            Err(self.type_error(
-                p,
-                "RegExp legacy accessor called on incompatible receiver".into(),
-            ))
+            Err(self.expected_error(p, Expected::RegExpLegacyAccessorCalledOnIncompatibleReceiver))
         }
     }
 
@@ -295,16 +292,10 @@ impl Vm {
             std::iter::once(receiver).chain(args.iter().copied()),
             |vm| {
                 let Some(Cell::RegExp { .. }) = vm.heap.get(receiver) else {
-                    return Err(vm.type_error(
-                        p,
-                        "RegExp.prototype.compile called on incompatible receiver".into(),
-                    ));
+                    return Err(vm.expected_error(p, Expected::RegExpPrototypeCompileCalledOnIncompatibleReceiver));
                 };
                 if !vm.regexp_compile_enabled(receiver) {
-                    return Err(vm.type_error(
-                        p,
-                        "RegExp.prototype.compile called on incompatible receiver".into(),
-                    ));
+                    return Err(vm.expected_error(p, Expected::RegExpPrototypeCompileCalledOnIncompatibleReceiver));
                 }
                 let pattern = args.first().copied().unwrap_or(Value::UNDEFINED);
                 let flags = args.get(1).copied().unwrap_or(Value::UNDEFINED);
@@ -338,10 +329,7 @@ impl Vm {
     ) -> Result<(JsString, String), JsError> {
         if let Some(Cell::RegExp { meta, .. }) = self.heap.get(pattern) {
             if !flags.is_undefined() {
-                return Err(self.type_error(
-                    p,
-                    "flags cannot be supplied when pattern is a RegExp".into(),
-                ));
+                return Err(self.expected_error(p, Expected::FlagsCannotBeSuppliedWhenPatternIsARegExp));
             }
             return Ok((meta.source.clone(), meta.flags.text()));
         }

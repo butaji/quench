@@ -80,7 +80,7 @@ impl Vm {
             Some(formatter) => Some(formatter),
             None => match self.host.error_stack_formatter() {
                 Some(root) => Some(self.heap.root_value(root).ok_or_else(|| {
-                    self.type_error(program, "Host stack formatter root expired".into())
+                    self.expected_error(program, Expected::HostStackFormatterRootExpired)
                 })?),
                 None => None,
             },
@@ -164,18 +164,13 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         let target = args.first().copied().unwrap_or(Value::UNDEFINED);
-        if !self.is_object_like(target) {
-            return Err(self.type_error(program, "invalid_argument".into()));
-        }
+        self.require_object(program, target, Expected::InvalidArgument)?;
         let data = self.captured_stack_data(args.get(1).copied().unwrap_or(Value::UNDEFINED));
         let target_root = self.heap.root(target);
         let result = (|| {
             let target = self.heap.root_value(target_root).unwrap();
             if self.object_data(target).is_none() {
-                return Err(self.type_error(
-                    program,
-                    "Error.captureStackTrace target must be an object".into(),
-                ));
+                return Err(self.expected_error(program, Expected::ErrorCaptureStackTraceTargetMustBeAnObject));
             }
             self.install_error_stack(program, target, data)?;
             Ok(Value::UNDEFINED)

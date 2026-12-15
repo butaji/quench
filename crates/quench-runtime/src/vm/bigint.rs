@@ -121,10 +121,7 @@ impl Vm {
         if matches!(self.heap.get(value), Some(Cell::BigInt(_))) {
             Ok(value)
         } else {
-            Err(self.type_error(
-                p,
-                "BigInt.prototype.valueOf called on incompatible receiver".into(),
-            ))
+            Err(self.expected_error(p, Expected::BigIntPrototypeValueOfCalledOnIncompatibleReceiver))
         }
     }
 
@@ -146,7 +143,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let bigint = self.bigint_value_of(p, this)?;
         if !matches!(self.heap.get(bigint), Some(Cell::BigInt(_))) {
-            return Err(self.type_error(p, "invalid BigInt receiver".into()));
+            return Err(self.expected_error(p, Expected::InvalidBigIntReceiver));
         }
         let radix = args
             .first()
@@ -235,7 +232,7 @@ impl Vm {
         p: &ResidualProgram,
         value: Option<Value>,
     ) -> Result<usize, JsError> {
-        let value = value.ok_or_else(|| self.type_error(p, "BigInt.asN requires bits".into()))?;
+        let value = value.ok_or_else(|| self.expected_error(p, Expected::BigIntAsNRequiresBits))?;
         let number = self.to_number(p, value)?;
         if number.is_infinite() {
             return Err(self.range_error(p, "invalid BigInt width".into()));

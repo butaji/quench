@@ -23,7 +23,7 @@ impl Vm {
             Some(Cell::Date { milliseconds, .. }) => *milliseconds,
             _ => {
                 return Err(
-                    self.type_error(p, "Date method called on incompatible receiver".into())
+                    self.expected_error(p, Expected::DateMethodCalledOnIncompatibleReceiver)
                 );
             }
         };

@@ -103,7 +103,7 @@ impl Vm {
             ));
         };
         if is_running {
-            return Err(self.type_error(p, "Generator is already executing".into()));
+            return Err(self.expected_error(p, Expected::GeneratorIsAlreadyExecuting));
         }
         match native {
             Native::GeneratorNext => self.generator_next(p, receiver, args),

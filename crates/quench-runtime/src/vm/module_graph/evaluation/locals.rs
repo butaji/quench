@@ -50,7 +50,7 @@ impl Vm {
             )
         })?;
         let Some(program_id) = self.store_module_program(residual) else {
-            return Err(self.type_error(p, "module program store is full".into()));
+            return Err(self.expected_error(p, Expected::ModuleProgramStoreIsFull));
         };
         Ok(program_id)
     }
@@ -87,7 +87,7 @@ impl Vm {
             .atoms
             .iter()
             .position(|name| name == import.local)
-            .ok_or_else(|| self.type_error(p, "source import binding is unavailable".into()))?
+            .ok_or_else(|| self.expected_error(p, Expected::SourceImportBindingIsUnavailable))?
             as u32;
         let slot = residual
             .function(0)
@@ -95,7 +95,7 @@ impl Vm {
             .iter()
             .position(|candidate| *candidate == atom)
             .and_then(|slot| u16::try_from(slot).ok())
-            .ok_or_else(|| self.type_error(p, "source import slot is unavailable".into()))?;
+            .ok_or_else(|| self.expected_error(p, Expected::SourceImportSlotIsUnavailable))?;
         imports
             .iter()
             .find_map(
@@ -105,7 +105,7 @@ impl Vm {
                     (false, _) => None,
                 },
             )
-            .ok_or_else(|| self.type_error(p, "source import value is unavailable".into()))
+            .ok_or_else(|| self.expected_error(p, Expected::SourceImportValueIsUnavailable))
     }
 
     /// A module body with top-level await: its evaluation promise is awaited, or tracked
@@ -122,7 +122,7 @@ impl Vm {
             .is_some_and(|record| record.state() == PromiseState::Pending);
         self.track_or_drain_module_evaluation(p, module, residual, evaluation, pending)?;
         let Some((state, result)) = self.promise_settlement(evaluation) else {
-            return Err(self.type_error(p, "module evaluation promise is unavailable".into()));
+            return Err(self.expected_error(p, Expected::ModuleEvaluationPromiseIsUnavailable));
         };
         match state {
             PromiseState::Fulfilled => {}
@@ -134,10 +134,7 @@ impl Vm {
             }
             PromiseState::Pending if self.module.deferred_dependency_batch => {}
             PromiseState::Pending => {
-                return Err(self.type_error(
-                    p,
-                    "top-level await did not complete during module evaluation".into(),
-                ));
+                return Err(self.expected_error(p, Expected::TopLevelAwaitDidNotCompleteDuringModuleEvaluation));
             }
         }
         Ok(())
@@ -156,10 +153,7 @@ impl Vm {
         if pending && self.module.deferred_dependency_batch {
             let key = module_cache_key(&module.name, "javascript");
             let Some(module_record) = self.realm.promise.modules.get_mut(&key) else {
-                return Err(self.type_error(
-                    p,
-                    "module record disappeared during asynchronous evaluation".into(),
-                ));
+                return Err(self.expected_error(p, Expected::ModuleRecordDisappearedDuringAsynchronousEvaluation));
             };
             module_record.track_evaluation_promise(evaluation);
             self.watch_module_evaluation(evaluation);
@@ -183,7 +177,7 @@ impl Vm {
             .atoms
             .iter()
             .position(|name| name == local)
-            .ok_or_else(|| self.type_error(p, "module export binding is unavailable".into()))?
+            .ok_or_else(|| self.expected_error(p, Expected::ModuleExportBindingIsUnavailable))?
             as u32;
         let hoisted_function = self.hoisted_export_function(program_id, residual, &local);
         let slot = residual
@@ -192,7 +186,7 @@ impl Vm {
             .iter()
             .position(|candidate| *candidate == atom)
             .and_then(|slot| u16::try_from(slot).ok())
-            .ok_or_else(|| self.type_error(p, "module export slot is unavailable".into()))?;
+            .ok_or_else(|| self.expected_error(p, Expected::ModuleExportSlotIsUnavailable))?;
         let value = self.export_slot_value(p, program_id, slot, hoisted_function)?;
         let binding = match source_import_values.get(&local) {
             Some(value) => StaticModuleValue::ModuleSource(*value),
@@ -242,11 +236,11 @@ impl Vm {
                     self.programs
                         .module_environment(program_id)
                         .ok_or_else(|| {
-                            self.type_error(p, "module environment is unavailable".into())
+                            self.expected_error(p, Expected::ModuleEnvironmentIsUnavailable)
                         })?;
                 self.heap
                     .environment_slot(environment, slot as usize)
-                    .ok_or_else(|| self.type_error(p, "module export slot is unavailable".into()))
+                    .ok_or_else(|| self.expected_error(p, Expected::ModuleExportSlotIsUnavailable))
             }
         }
     }
@@ -262,7 +256,7 @@ impl Vm {
         let residual = self
             .programs
             .get(program_id)
-            .ok_or_else(|| self.type_error(p, "module program is unavailable".into()))?;
+            .ok_or_else(|| self.expected_error(p, Expected::ModuleProgramIsUnavailable))?;
         let imports = self.resolve_module_import_values(
             p,
             &residual,
