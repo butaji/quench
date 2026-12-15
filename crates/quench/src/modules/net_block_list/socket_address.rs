@@ -285,7 +285,7 @@ pub(crate) fn socket_address_construct(
     this: RootId,
     args: &[RootId],
 ) -> Outcome {
-    require_new(c, "SocketAddress")?;
+    crate::modules::util_shared_vm::require_new(c, "SocketAddress", None)?;
     let options = args
         .first()
         .copied()

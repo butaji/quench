@@ -316,7 +316,7 @@ pub(super) fn controller_member(
 ) -> Outcome {
     match member {
         Member::ControllerConstruct => {
-            super::super::require_new(c, Brand::WritableController.name())?;
+            crate::modules::util_shared_vm::require_new(c, Brand::WritableController.name(), None)?;
             Err(throw(c, WebError::IllegalConstructor))
         }
         Member::ControllerSignal => controller_signal(c, this),

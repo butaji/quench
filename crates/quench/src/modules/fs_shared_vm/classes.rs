@@ -80,7 +80,7 @@ pub(crate) fn instance(c: &mut Context<'_>, class: Root) -> Outcome {
     Ok(object)
 }
 
-pub(crate) use crate::modules::js::require_new;
+pub(crate) use crate::modules::util_shared_vm::require_new;
 
 /// A constructor whose prototype inherits `parent`'s, and which inherits `parent` itself.
 fn constructor(

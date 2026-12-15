@@ -287,9 +287,7 @@ fn exit_code_range_error(
         "an integer".to_owned()
     };
     let value = context.number(number);
-    Err(super::super::util_shared_vm::out_of_range_error(
-        context, "code", &range, value,
-    )?)
+    Err(crate::modules::util_shared_vm::out_of_range(context, "code", &range, value, crate::modules::util_shared_vm::Decoration::Shown))
 }
 
 pub(super) fn cleanup_environment(

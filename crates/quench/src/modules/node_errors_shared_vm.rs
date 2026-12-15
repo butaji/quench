@@ -1,8 +1,6 @@
 //! Node's coded error prototypes and shared private brand.
 
 pub(crate) mod codes;
-mod range;
-pub(super) use range::out_of_range_error;
 
 use crate::modules::js::{get, node_state};
 use codes::Code;

@@ -106,7 +106,7 @@ pub(crate) fn construct(
     this: RootId,
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
-    crate::modules::js::require_new(c, "TextEncoder")?;
+    crate::modules::util_shared_vm::require_new(c, "TextEncoder", None)?;
     let brand = c.host_function_data()?;
     let yes = c.boolean(true);
     c.define_data_property_rooted(this, brand, yes, false, false, false)?;

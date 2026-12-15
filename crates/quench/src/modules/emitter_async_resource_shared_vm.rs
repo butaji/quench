@@ -188,7 +188,7 @@ pub(crate) fn initialize(
     receiver: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    require_new(c, CLASS)?;
+    crate::modules::util_shared_vm::require_new(c, CLASS, None)?;
     let options = arg(c, args, 0);
     let (options, name) = resource_options_and_name(c, options)?;
     let data = api(c)?;

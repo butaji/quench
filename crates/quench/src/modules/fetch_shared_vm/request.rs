@@ -310,7 +310,7 @@ fn state_member(c: &mut Context<'_>, this: RootId, member: Member) -> Outcome {
 }
 
 fn construct_member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
-    crate::modules::webstreams_shared_vm::require_new(c, "Request")?;
+    crate::modules::util_shared_vm::require_new(c, "Request", None)?;
     required(c, args, 1, "Request constructor")?;
     let (input, init) = (arg(c, args, 0), arg(c, args, 1));
     construct(c, this, input, init)?;

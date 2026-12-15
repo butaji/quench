@@ -76,27 +76,6 @@ pub(in crate::modules) fn illegal_constructor(c: &mut Context<'_>) -> RootedErro
     )
 }
 
-/// `ERR_OUT_OF_RANGE`: `The value of "<name>" is out of range. It must be <requirement>.`
-pub(in crate::modules) fn out_of_range(
-    c: &mut Context<'_>,
-    name: &str,
-    requirement: &str,
-    value: RootId,
-) -> RootedError {
-    let received = match crate::modules::util_shared_vm::range_error_received(c, value) {
-        Ok(received) => received,
-        Err(error) => return error,
-    };
-    let message = format!(
-        "The value of \"{name}\" is out of range. It must be {requirement}. Received {received}"
-    );
-    throw_coded(
-        c,
-        ErrorClass::RangeError,
-        crate::modules::codes::OUT_OF_RANGE,
-        &message,
-    )
-}
 
 pub(in crate::modules) fn type_error_arg(
     c: &mut Context<'_>,

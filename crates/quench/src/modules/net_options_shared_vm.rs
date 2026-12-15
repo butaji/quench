@@ -150,8 +150,7 @@ fn validate_fd(context: &mut NativeContext<'_>, options: RootId) -> Result<(), R
             "The value of \"options.fd\" is out of range. It must be >= 0 && <= {}. Received {received}",
             i32::MAX,
         );
-        let error = super::node_errors_shared_vm::out_of_range_error(context, &message)?;
-        return Err(context.throw(error));
+        return Err(crate::modules::util_shared_vm::out_of_range_message(context, &message, crate::modules::util_shared_vm::Decoration::Hidden));
     }
     Ok(())
 }
@@ -345,7 +344,13 @@ pub(super) fn attempt_timeout(
         )?);
     };
     if let Some(range) = attempt_timeout_range(number) {
-        return Err(attempt_timeout_out_of_range(context, value, name, &range)?);
+        return Err(crate::modules::util_shared_vm::out_of_range(
+            context,
+            name,
+            &range,
+            value,
+            crate::modules::util_shared_vm::Decoration::Hidden,
+        ));
     }
     Ok(super::net_config::normalize_auto_select_family_attempt_timeout(number as u64))
 }
@@ -359,20 +364,6 @@ fn attempt_timeout_range(number: f64) -> Option<String> {
     } else {
         None
     }
-}
-
-/// Node's `ERR_OUT_OF_RANGE` for the timeout `name` holding `value`, which must be `range`.
-fn attempt_timeout_out_of_range(
-    context: &mut NativeContext<'_>,
-    value: RootId,
-    name: &str,
-    range: &str,
-) -> Result<RootedError, RootedError> {
-    let received = super::util_shared_vm::range_error_received(context, value)?;
-    let message =
-        format!("The value of \"{name}\" is out of range. It must be {range}. Received {received}");
-    let error = super::node_errors_shared_vm::out_of_range_error(context, &message)?;
-    Ok(context.throw(error))
 }
 
 /// Read the invocation settings once, in Node's destructuring order, before lookup.

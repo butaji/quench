@@ -12,7 +12,7 @@ pub(crate) fn resource(
     this: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    new_only(c, "AsyncResource")?;
+    crate::modules::util_shared_vm::require_new(c, "AsyncResource", None)?;
     initialize_resource(c, this, args)?;
     let manual = get(c, this, MANUAL_DESTROY)?;
     if !c.truthy_rooted(manual)? {

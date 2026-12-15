@@ -8,7 +8,7 @@ pub(crate) fn construct(
     this: RootId,
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
-    crate::modules::js::require_new(c, "Domain")?;
+    crate::modules::util_shared_vm::require_new(c, "Domain", None)?;
     let state = state(c)?;
     let emitter = crate::host::shared_vm::commonjs::events_module(c)?;
     let init = get(c, emitter, "init")?;

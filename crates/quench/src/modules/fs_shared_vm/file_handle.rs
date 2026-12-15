@@ -109,7 +109,7 @@ pub(crate) fn create(c: &mut Context<'_>, fd: i32) -> Outcome {
 
 /// `FileHandle` is not constructible by scripts: Node's takes an internal handle.
 pub(crate) fn construct(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Outcome {
-    classes::require_new(c, "FileHandle")?;
+    crate::modules::util_shared_vm::require_new(c, "FileHandle", None)?;
     let error = c.type_error_rooted("Illegal constructor")?;
     Err(c.throw(error))
 }

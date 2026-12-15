@@ -69,8 +69,6 @@ pub(crate) enum CryptoError<'a> {
     MissingOptionMessage(String),
     MissingArgsMessage(String),
     InvalidArgValueMessage(String),
-    /// `ERR_OUT_OF_RANGE` with its formatted message.
-    OutOfRange(String),
     /// A codeless `Error`, as the native layer throws it.
     Plain(&'a str),
     /// A codeless `TypeError`.
@@ -152,7 +150,6 @@ impl CryptoError<'_> {
             Self::UnknownEncoding(_) => codes::UNKNOWN_ENCODING,
             Self::InvalidArgTypeMessage(_) => codes::INVALID_ARG_TYPE,
             Self::IncompatibleOptionPair(_) => codes::INCOMPATIBLE_OPTION_PAIR,
-            Self::OutOfRange(_) => codes::OUT_OF_RANGE,
             Self::InvalidArgValueMessage(_) => codes::INVALID_ARG_VALUE,
             _ => return None,
         })
@@ -184,8 +181,7 @@ impl CryptoError<'_> {
             | Self::InvalidAuthTag(_)
             | Self::InvalidMessageLength
             | Self::TimingSafeEqualLength
-            | Self::InvalidScryptParams(_)
-            | Self::OutOfRange(_) => ErrorClass::RangeError,
+            | Self::InvalidScryptParams(_) => ErrorClass::RangeError,
             _ => ErrorClass::Error,
         }
     }
@@ -233,8 +229,7 @@ impl CryptoError<'_> {
             | Self::IncompatibleOptionPair(message)
             | Self::MissingOptionMessage(message)
             | Self::MissingArgsMessage(message)
-            | Self::InvalidArgValueMessage(message)
-            | Self::OutOfRange(message) => message.clone(),
+            | Self::InvalidArgValueMessage(message) => message.clone(),
             Self::InvalidStateMessage(message)
             | Self::InvalidKeyLengthMessage(message)
             | Self::InvalidKeyType(message)
@@ -310,21 +305,6 @@ pub(crate) fn throw(c: &mut Context<'_>, error: CryptoError<'_>) -> RootedError 
 
 pub(crate) use crate::modules::util_shared_vm::{invalid_type, invalid_value};
 
-/// `ERR_OUT_OF_RANGE`: `The value of "name" is out of range. It must be range. Received value`.
-pub(crate) fn out_of_range(
-    c: &mut Context<'_>,
-    name: &str,
-    range: &str,
-    value: RootId,
-) -> RootedError {
-    let received = match util_shared_vm::range_error_received(c, value) {
-        Ok(received) => received,
-        Err(error) => return error,
-    };
-    let message =
-        format!("The value of \"{name}\" is out of range. It must be {range}. Received {received}");
-    throw(c, CryptoError::OutOfRange(message))
-}
 
 /// The OpenSSL error queue as Node decorates it (`library`, `reason`, `code`).
 pub(crate) fn openssl(c: &mut Context<'_>, stack: openssl::error::ErrorStack) -> RootedError {

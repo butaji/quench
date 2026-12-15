@@ -201,7 +201,7 @@ pub(crate) fn worker_constructor(
     receiver: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    events::require_new(c, member::WORKER)?;
+    crate::modules::util_shared_vm::require_new(c, member::WORKER, None)?;
     let emitter = crate::host::shared_vm::commonjs::events_module(c)?;
     c.call_rooted(emitter, receiver, &[])?;
     // Node reads the options' members without validating the options themselves.

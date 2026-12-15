@@ -188,7 +188,7 @@ pub(crate) fn set_private(
     c.define_data_property_rooted(object, key, value, true, false, false)?;
     Ok(())
 }
-pub(crate) use crate::modules::js::require_new as new_only;
+pub(crate) use crate::modules::util_shared_vm::require_new as new_only;
 pub(crate) fn validate_function(
     c: &mut Context<'_>,
     value: RootId,
@@ -355,7 +355,7 @@ pub(crate) fn hook(
     this: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    new_only(c, "AsyncHook")?;
+    crate::modules::util_shared_vm::require_new(c, "AsyncHook", None)?;
     let options = arg(c, args, 0);
     let mut values = vec![this];
     for name in [

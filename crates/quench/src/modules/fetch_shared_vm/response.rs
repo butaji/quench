@@ -369,7 +369,7 @@ fn apply_body(
 
 /// `new Response(body, init)` on `this`.
 fn construct_member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
-    web::require_new(c, "Response")?;
+    crate::modules::util_shared_vm::require_new(c, "Response", None)?;
     let (body_init, init) = (arg(c, args, 0), arg(c, args, 1));
     let null = c.null();
     let state = initialize(

@@ -27,7 +27,7 @@ pub(crate) fn event_target_constructor(
     receiver: RootId,
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
-    require_new(c, "EventTarget")?;
+    crate::modules::util_shared_vm::require_new(c, "EventTarget", None)?;
     let data = api(c)?;
     let maximum = get(c, data, "defaultMaxListeners")?;
     initialize_target(c, receiver, maximum)?;

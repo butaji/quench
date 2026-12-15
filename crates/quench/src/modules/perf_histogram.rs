@@ -9,7 +9,7 @@ use super::hdr_histogram::{buffer_len, Histogram, FIGURES};
 use super::node_errors_shared_vm::{throw_coded, ErrorClass};
 use super::perf_hooks::{
     api, api_member, attach_slot, class, define_getter, define_inspect, define_methods,
-    illegal_constructor, inspect_as, invalid_this, out_of_range, plain_object, slot,
+    illegal_constructor, inspect_as, invalid_this, plain_object, slot,
     type_error_arg, validate_number, Method,
 };
 use crate::modules::js::{arg, get, is_undefined, node_state, put, Context, Outcome};

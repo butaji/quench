@@ -125,8 +125,7 @@ fn interval(context: &mut NativeContext<'_>, value: RootId) -> Result<u32, Roote
         let message = format!(
             "The value of \"interval\" is out of range. It must be {requirement}. Received {detail}"
         );
-        let error = super::node_errors_shared_vm::out_of_range_error(context, &message)?;
-        return Err(context.throw(error));
+        return Err(crate::modules::util_shared_vm::out_of_range_message(context, &message, crate::modules::util_shared_vm::Decoration::Hidden));
     }
     Ok((number as u32).max(MIN_POLL_INTERVAL_MS))
 }

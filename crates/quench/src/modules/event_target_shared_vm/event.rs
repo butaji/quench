@@ -106,7 +106,7 @@ pub(crate) fn event_constructor(
     receiver: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    require_new(c, "Event")?;
+    crate::modules::util_shared_vm::require_new(c, "Event", None)?;
     if args.is_empty() {
         return Err(missing_args(c, &["type"]));
     }
@@ -318,7 +318,7 @@ pub(crate) fn custom_event_constructor(
     receiver: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    require_new(c, "CustomEvent")?;
+    crate::modules::util_shared_vm::require_new(c, "CustomEvent", None)?;
     if args.is_empty() {
         return Err(missing_args(c, &["type"]));
     }

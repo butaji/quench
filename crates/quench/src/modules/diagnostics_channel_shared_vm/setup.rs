@@ -333,6 +333,6 @@ fn define_functions(c: &mut Context<'_>, module: RootId) -> Result<(), RootedErr
 }
 
 pub(crate) fn inert_constructor(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Outcome {
-    require_new(c, "ActiveChannel")?;
+    crate::modules::util_shared_vm::require_new(c, "ActiveChannel", None)?;
     Ok(c.undefined())
 }

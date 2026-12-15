@@ -173,7 +173,7 @@ pub(crate) fn construct(
     this: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    crate::modules::js::require_new(c, "URL")?;
+    crate::modules::util_shared_vm::require_new(c, "URL", None)?;
     if args.is_empty() {
         return Err(missing_args(c, &["url"])?);
     }

@@ -75,17 +75,17 @@ fn constructor_member(
 ) -> Outcome {
     match member {
         Member::Construct => {
-            require_new(c, Brand::ReadableStream.name())?;
+            crate::modules::util_shared_vm::require_new(c, Brand::ReadableStream.name(), None)?;
             construct(c, this, args)
         }
         Member::ReaderConstruct => {
-            require_new(c, Brand::DefaultReader.name())?;
+            crate::modules::util_shared_vm::require_new(c, Brand::DefaultReader.name(), None)?;
             let stream = arg(c, args, 0);
             initialize_reader(c, this, Brand::DefaultReader, stream)?;
             Ok(c.undefined())
         }
         Member::ControllerConstruct => {
-            require_new(c, Brand::DefaultController.name())?;
+            crate::modules::util_shared_vm::require_new(c, Brand::DefaultController.name(), None)?;
             Err(throw(c, WebError::IllegalConstructor))
         }
         _ => unreachable!("routed to the constructors"),

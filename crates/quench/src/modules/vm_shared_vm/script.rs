@@ -102,7 +102,7 @@ pub(crate) fn script(
     receiver: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    crate::modules::js::require_new(c, "Script")?;
+    crate::modules::util_shared_vm::require_new(c, "Script", None)?;
     let code = arg(c, args, 0);
     let code = script_code(c, code)?;
     let options = arg(c, args, 1);

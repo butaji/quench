@@ -385,7 +385,7 @@ pub(crate) fn this_state(c: &mut Context<'_>, this: RootId, brand: Brand) -> Out
     }
 }
 
-pub(crate) use crate::modules::js::require_new;
+pub(crate) use crate::modules::util_shared_vm::require_new;
 
 /// The internal slots of an object the module made as an instance of `brand`.
 pub(crate) fn slots(c: &mut Context<'_>, object: RootId) -> Outcome {

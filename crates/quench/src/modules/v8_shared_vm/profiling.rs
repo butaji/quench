@@ -41,7 +41,7 @@ pub(crate) fn gc_profiler(
     receiver: RootId,
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
-    crate::modules::js::require_new(c, "GCProfiler")?;
+    crate::modules::util_shared_vm::require_new(c, "GCProfiler", None)?;
     let key = profiler_key(c)?;
     let state = c.null_object_rooted()?;
     put_number(c, state, profiler::STATE, profiler::INITIALIZED)?;

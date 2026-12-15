@@ -1,42 +1,9 @@
 //! The validation `parseArgs` makes of its arguments and option configs, with Node's messages.
 use super::*;
-
-fn type_error(
-    c: &mut Context<'_>,
-    value: RootId,
-    name: &[u16],
-    expected: &str,
-) -> Result<RootedError, RootedError> {
-    let error =
-        crate::modules::util_shared_vm::argument_type_error_units(c, value, name, expected)?;
-    crate::modules::net_options_shared_vm::validator_error(
-        c,
-        error,
-        crate::modules::codes::INVALID_ARG_TYPE,
-    )
-}
-
-pub(super) fn validate_object(
-    c: &mut Context<'_>,
-    value: RootId,
-    name: &[u16],
-) -> Result<(), RootedError> {
-    if is_nullish(c, value) || !c.is_object_rooted(value)? || c.is_array_rooted(value)? {
-        return Err(type_error(c, value, name, "object")?);
-    }
-    Ok(())
-}
-
-pub(super) fn validate_boolean(
-    c: &mut Context<'_>,
-    value: RootId,
-    name: &[u16],
-) -> Result<bool, RootedError> {
-    match c.rooted_value(value).and_then(|v| v.as_bool()) {
-        Some(value) => Ok(value),
-        None => Err(type_error(c, value, name, "boolean")?),
-    }
-}
+use crate::modules::util_shared_vm::{
+    argument_type_error_with_expected, argument_value_error, validate_boolean, validate_object,
+    validator_type_error,
+};
 
 pub(super) fn validate_array(
     c: &mut Context<'_>,
@@ -44,7 +11,7 @@ pub(super) fn validate_array(
     name: &[u16],
 ) -> Result<(), RootedError> {
     if !c.is_array_rooted(value)? {
-        return Err(type_error(c, value, name, "Array")?);
+        return Err(validator_type_error(c, value, name, "Array")?);
     }
     Ok(())
 }
@@ -57,7 +24,7 @@ fn validate_element(
 ) -> Result<(), RootedError> {
     if string {
         if c.string_code_units(value)?.is_none() {
-            return Err(type_error(c, value, name, "string")?);
+            return Err(validator_type_error(c, value, name, "string")?);
         }
     } else {
         validate_boolean(c, value, name)?;
@@ -113,7 +80,7 @@ fn validate_kind(
     let kind = op.named(c, config, "type")?;
     let string = text_is(c, kind, "string")?;
     if !string && !text_is(c, kind, "boolean")? {
-        let error = crate::modules::util_shared_vm::argument_type_error_with_expected_units(
+        let error = argument_type_error_with_expected(
             c,
             kind,
             &validation_field(label, ".type"),
@@ -141,7 +108,7 @@ fn validate_short(
     }
     let short = get(c, config, "short")?;
     let Some(units) = c.string_code_units(short)? else {
-        return Err(type_error(
+        return Err(validator_type_error(
             c,
             short,
             &validation_field(label, ".short"),
@@ -149,7 +116,7 @@ fn validate_short(
         )?);
     };
     if units.len() != 1 {
-        return Err(crate::modules::util_shared_vm::argument_value_error_units(
+        return Err(argument_value_error(
             c,
             short,
             &validation_field(label, ".short"),

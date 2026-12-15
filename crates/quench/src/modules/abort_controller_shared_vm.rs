@@ -270,7 +270,7 @@ pub(crate) fn signal_constructor(
     _: RootId,
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
-    require_new(c, "AbortSignal")?;
+    crate::modules::util_shared_vm::require_new(c, "AbortSignal", None)?;
     let error = c.type_error_rooted("Illegal constructor")?;
     super::node_errors_shared_vm::decorate_type_error(
         c,
@@ -398,7 +398,7 @@ pub(crate) fn controller_constructor(
     receiver: RootId,
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
-    require_new(c, "AbortController")?;
+    crate::modules::util_shared_vm::require_new(c, "AbortController", None)?;
     let signal = create_signal(c, None, false)?;
     attach_slot(c, receiver, CONTROLLER_SLOT, signal)?;
     Ok(c.undefined())

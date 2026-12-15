@@ -55,7 +55,7 @@ fn cloned_detail(c: &mut Context<'_>, detail: RootId) -> Outcome {
 
 /// `new PerformanceMark(name, options)`: a mark whose start the mark timings keep.
 pub(crate) fn mark_constructor(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Outcome {
-    crate::modules::event_target_shared_vm::require_new(c, "PerformanceMark")?;
+    crate::modules::util_shared_vm::require_new(c, "PerformanceMark", None)?;
     let Some(&name) = args.first() else {
         return Err(missing_args(c, &["name"]));
     };

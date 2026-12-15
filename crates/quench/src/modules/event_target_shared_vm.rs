@@ -213,7 +213,7 @@ pub(super) fn missing_args(c: &mut Context<'_>, names: &[&str]) -> RootedError {
     }
 }
 
-pub(super) use crate::modules::js::require_new;
+pub(super) use crate::modules::util_shared_vm::require_new;
 
 /// `${value}`: ToString, a Symbol throwing.
 pub(super) fn to_dom_string(c: &mut Context<'_>, value: RootId) -> Result<RootId, RootedError> {

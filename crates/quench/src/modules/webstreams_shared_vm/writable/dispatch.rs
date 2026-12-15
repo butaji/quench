@@ -49,7 +49,7 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
 fn stream_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: Member) -> Outcome {
     match member {
         Member::Construct => {
-            super::super::require_new(c, Brand::WritableStream.name())?;
+            crate::modules::util_shared_vm::require_new(c, Brand::WritableStream.name(), None)?;
             construct(c, this, args)
         }
         Member::Locked => {

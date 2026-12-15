@@ -160,7 +160,7 @@ fn insert(c: &mut Context<'_>, this: RootId, rule: Rule) -> Result<(), RootedErr
 }
 
 pub(crate) fn block_list_construct(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Outcome {
-    require_new(c, "BlockList")?;
+    crate::modules::util_shared_vm::require_new(c, "BlockList", None)?;
     let slot = intrinsics(c)?.rules_slot;
     let table = c.uint8_array_rooted(&[])?;
     c.define_data_property_rooted(this, slot, table, true, false, true)?;

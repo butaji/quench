@@ -36,7 +36,7 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
 fn class_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: Member) -> Outcome {
     match member {
         Member::Construct => {
-            require_new(c, Brand::TransformStream.name())?;
+            crate::modules::util_shared_vm::require_new(c, Brand::TransformStream.name(), None)?;
             construct(c, this, args)
         }
         Member::Readable | Member::Writable => {
@@ -56,7 +56,7 @@ fn class_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: Memb
             custom_inspect(c, this, Brand::TransformStream.name(), data, args)
         }
         Member::ControllerConstruct => {
-            require_new(c, Brand::TransformController.name())?;
+            crate::modules::util_shared_vm::require_new(c, Brand::TransformController.name(), None)?;
             Err(throw(c, WebError::IllegalConstructor))
         }
         _ => unreachable!("routed to the class members"),

@@ -3,7 +3,7 @@
 use super::*;
 
 pub(super) fn construct(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
-    crate::modules::webstreams_shared_vm::require_new(c, "Headers")?;
+    crate::modules::util_shared_vm::require_new(c, "Headers", None)?;
     let state = initialize(c, this, Guard::None)?;
     let init = arg(c, args, 0);
     if c.rooted_value(init).is_some_and(|value| value.is_null()) {
