@@ -1,5 +1,5 @@
 //! The call protocol's shared facts: the status words a call returns, the per-site record the
-//! direct-call rows read, and the largest argument count a direct row exists for. One home:
+//! direct-call rows read. One home:
 //! `stencils/call_rows.rs` (compiled by rustc, no_std) includes this file by path, and the
 //! runtime's planner (`quench-runtime/src/vm/compiled/base_region/call_plan.rs`) reads it as
 //! `quench_bjit::call_record`; the runtime's own constants for these words are checked equal
@@ -22,10 +22,6 @@ pub use lane_protocol::{
     LANE_CALL_MISSED, LANE_CALL_RAISED, LANE_CALL_TERMINATED, LaneCall, Leave, Outcome,
     helper_outcome,
 };
-
-/// The most arguments a direct-call row passes (`call_direct_a0` .. `call_direct_a6`); a call
-/// with more takes the helper row.
-pub const MAX_DIRECT_ARGC: usize = 6;
 
 /// The leading arguments a direct-call row may take from a pinned register rather than the caller's
 /// window slot (`CallRecord::argument_places`); the rest are always read from the window.

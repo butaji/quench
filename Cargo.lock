@@ -2175,6 +2175,7 @@ name = "quench-bjit"
 version = "0.1.0"
 dependencies = [
  "iced-x86",
+ "quench-facts",
  "quench-stencils",
 ]
 
@@ -2191,6 +2192,7 @@ dependencies = [
  "quench-bjit",
  "quench-edge",
  "quench-emit",
+ "quench-facts",
  "quench-macros",
  "quench-regexp",
  "quench-rows",
@@ -2327,8 +2329,8 @@ dependencies = [
 name = "quench-rows"
 version = "0.1.0"
 dependencies = [
- "quench-bjit",
  "quench-edge",
+ "quench-facts",
  "quench-stack",
 ]
 

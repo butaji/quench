@@ -3,7 +3,9 @@
 //! variant keyed by these facts drops those rows; a caller whose facts change retires its own link and re-plans it, so no
 //! run-time check is added. The key is data both the runtime (`DirectCallee`) and the compiled tier name, so it lives here.
 
-use quench_bjit::call_record::MAX_DIRECT_ARGC;
+/// The most arguments a direct-call row passes (`call_direct_a0` .. `call_direct_a6` in quench-bjit); a call with more
+/// takes the helper row. The one definition: the planner, the rows and the facts all read it from here.
+pub const MAX_DIRECT_ARGC: usize = 6;
 
 /// Every language bit set: an argument of any value (`typed_ir::lattice::ANY_LANGUAGES`).
 pub const UNKNOWN_LANGUAGES: u16 = u16::MAX;

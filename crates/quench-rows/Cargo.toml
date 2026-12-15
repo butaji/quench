@@ -11,7 +11,7 @@ doctest = true
 [dependencies]
 quench-edge = { path = "../quench-edge" }
 quench-stack = { path = "../quench-stack" }
-quench-bjit = { path = "../quench-bjit" }
+quench-facts = { path = "../quench-facts" }
 
 [lints]
 workspace = true

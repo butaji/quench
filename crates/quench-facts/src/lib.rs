@@ -3,4 +3,5 @@
 //! This crate depends on no other quench crate. Its imperative edge (`fact_edge`) is where a fact is tested, and only
 //! an edge event may open it.
 
+pub mod call_facts;
 pub mod fact_edge;

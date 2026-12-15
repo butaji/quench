@@ -3,7 +3,7 @@
 //! its entry, so the entry drops the tests the key guarantees and nothing at run time checks the key.
 
 use super::*;
-use quench_rows::call_facts::ArgFacts;
+use quench_facts::call_facts::ArgFacts;
 
 /// A body compiled for one key, with its own entry cell published through the tier machine as the generic body's is.
 /// Its entry drops the argument tests the key guarantees (`link::entry`).
