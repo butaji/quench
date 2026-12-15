@@ -73,7 +73,7 @@ fn package_scope_reads_nearest_type_and_stops_at_node_modules() {
             },
             Duration::from_secs(10),
         );
-        for result in &observations {
+        assert_node_pair_matches(&observations, |result| {
             assert_eq!(
                 result.exit_code,
                 Some(0),
@@ -82,7 +82,7 @@ fn package_scope_reads_nearest_type_and_stops_at_node_modules() {
             );
             assert_eq!(result.stdout, expected.as_bytes(), "{name}");
             assert!(result.stderr.is_empty(), "{name}");
-        }
+        });
     }
 }
 
@@ -229,10 +229,10 @@ fn node_modules_bounds_package_scope_without_hiding_local_package_types() {
             },
             Duration::from_secs(10),
         );
-        for result in &observations {
+        assert_node_pair_matches(&observations, |result| {
             assert_eq!(result.exit_code, Some(0), "{:?}", result.stderr);
             assert_eq!(result.stdout, expected.as_bytes());
-        }
+        });
         if manifest.exists() {
             std::fs::remove_file(manifest).unwrap();
         }

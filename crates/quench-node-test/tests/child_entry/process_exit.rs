@@ -7,18 +7,17 @@ fn fatal_source_excerpts_use_compiler_snapshots_and_commonjs_origins() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("rewritten.cjs");
     let source = "require('fs').writeFileSync(__filename,'rewritten after compilation');\nthrow new Error('source snapshot');\n";
-    let observations = compare_node_command(
+    let observations = observe_node_pair(
         |command| {
             std::fs::write(&path, source).unwrap();
             command.arg(&path);
         },
         Duration::from_secs(5),
     );
-    for observation in &observations {
-        assert!(!observation.timed_out);
+    assert_node_pair_matches(&observations, |observation| {
         assert_eq!(observation.exit_code, Some(1));
         assert!(observation.stdout.is_empty());
-    }
+    });
     let diagnostics =
         observations.map(|observation| String::from_utf8(observation.stderr).unwrap());
     assert_eq!(
@@ -39,17 +38,6 @@ fn fatal_source_excerpts_use_compiler_snapshots_and_commonjs_origins() {
     assert_eq!(positions[0], positions[1]);
 }
 
-fn assert_observations_agree(
-    observations: &[quench_node_test::case_process::CaseObservation; 2],
-    value: &str,
-) {
-    assert_eq!(
-        observations[0].exit_code, observations[1].exit_code,
-        "{value}"
-    );
-    assert_eq!(observations[0].stdout, observations[1].stdout, "{value}");
-}
-
 #[test]
 fn really_exit_coerces_int32_and_skips_guest_exit_handlers() {
     for value in [
@@ -66,22 +54,25 @@ fn really_exit_coerces_int32_and_skips_guest_exit_handlers() {
         let source = format!(
             "process.on('exit',()=>console.log('must-not-emit'));console.log('before');process.reallyExit({value});console.log('must-not-return');"
         );
-        let observations = compare_node_command(
+        let observations = observe_node_pair(
             |command| {
                 command.args(["-e", &source]);
             },
             Duration::from_secs(15),
         );
-        for observation in &observations {
-            assert!(!observation.timed_out);
+        assert_node_pair_matches(&observations, |observation| {
             assert!(observation.signal.is_none());
             assert!(
                 observation.stderr.is_empty(),
                 "{}",
                 String::from_utf8_lossy(&observation.stderr)
             );
-        }
-        assert_observations_agree(&observations, value);
+        });
+        assert_eq!(
+            observations[0].exit_code, observations[1].exit_code,
+            "{value}"
+        );
+        assert_eq!(observations[0].stdout, observations[1].stdout, "{value}");
     }
 }
 
@@ -240,17 +231,16 @@ fn fatal_source_excerpts_follow_javascript_line_terminators_and_original_file_li
     let path = directory.path().join("source-lines.cjs");
     for separator in ["\n", "\r\n", "\r", "\u{2028}", "\u{2029}"] {
         std::fs::write(&path, format!("void 0;{separator}  missing();")).unwrap();
-        let observations = compare_node_command(
+        let observations = observe_node_pair(
             |command| {
                 command.arg(&path);
             },
             Duration::from_secs(15),
         );
-        for observation in &observations {
-            assert!(!observation.timed_out);
+        assert_node_pair_matches(&observations, |observation| {
             assert_eq!(observation.exit_code, Some(1));
             assert!(observation.stdout.is_empty());
-        }
+        });
         let excerpts = observations.each_ref().map(|observation| {
             String::from_utf8_lossy(&observation.stderr)
                 .lines()

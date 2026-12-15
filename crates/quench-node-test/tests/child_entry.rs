@@ -1,7 +1,9 @@
 use std::{process::Command, time::Duration};
 #[path = "support/node_pair.rs"]
 mod node_pair;
-use node_pair::{NodePair, compare_node_command};
+use node_pair::{
+    NodePair, assert_clean_run, assert_node_pair_matches, compare_node_command, observe_node_pair,
+};
 #[path = "child_entry/abort_signals.rs"]
 mod abort_signals;
 #[path = "child_entry/assertions_gc.rs"]
@@ -138,14 +140,15 @@ fn compare_node_source_in_tempdir(source: &str) -> NodePair {
 /// Runs the entry file under Node and under the shared worker: each run must exit 0, print
 /// `stdout` and leave stderr empty.
 fn assert_entry_prints(entry: &std::path::Path, timeout: Duration, stdout: &[u8]) {
-    for observation in compare_node_command(
+    let observations = compare_node_command(
         |command| {
             command.arg(entry);
         },
         timeout,
-    ) {
+    );
+    assert_node_pair_matches(&observations, |observation| {
         assert_eq!(observation.stdout, stdout);
-    }
+    });
 }
 
 fn tls_peer_first_line(
