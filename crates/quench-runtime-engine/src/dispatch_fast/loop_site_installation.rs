@@ -283,18 +283,7 @@ fn new_loop_site(
         body_seen: std::cell::Cell::new(0),
         body_wait: std::cell::Cell::new(0),
         body_offered: std::cell::Cell::new(false),
-        refusal: no_refusal(),
         enclosed: std::cell::Cell::new(true),
-    }
-}
-
-/// The refusal of a site no compile has refused: the epoch none is, and no view or wait.
-fn no_refusal() -> LoopRefusal {
-    LoopRefusal {
-        epoch: std::cell::Cell::new(loop_runs::NO_REFUSAL),
-        view: std::cell::Cell::new(std::ptr::null()),
-        wait: std::cell::Cell::new(0),
-        span: std::cell::Cell::new(0),
     }
 }
 

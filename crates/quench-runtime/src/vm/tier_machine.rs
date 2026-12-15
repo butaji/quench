@@ -14,7 +14,7 @@
 //! (`CapFor`) is the mode half: it admits a depth or it does not, so no mode check is made here.
 
 use super::engine_types::{EntryCell, LaneMemo, LaneResidual};
-use super::memo_entry::{Compiling, DepthState, Residual};
+use super::memo_entry::{DepthState, Residual};
 use crate::trace::Channel;
 use quench_rows::cost::{CostTable, Prices, Unit, entry_saving, threshold};
 use quench_rows::depth::Depth;
@@ -26,12 +26,13 @@ use quench_rows::depth_state::CapFor;
 pub fn decide(slot: &mut LaneMemo, table: &CostTable, prices: &Prices, unit: Unit, runs: u64, cap: CapFor) {
     let memo = std::mem::replace(slot, LaneMemo::start());
     let was_optimizing = optimizing(&memo);
-    let memo = match cap {
+    let decided = match cap {
         CapFor::NoJit(cap) => memo.decide(table, prices, unit, runs, cap),
         CapFor::BJit(cap) => memo.decide(table, prices, unit, runs, cap),
         CapFor::UJit(cap) => memo.decide(table, prices, unit, runs, cap),
         CapFor::Compile(cap) => memo.decide(table, prices, unit, runs, cap),
     };
+    let memo = decided.started();
     if !was_optimizing && optimizing(&memo) {
         report_install(table, prices, unit, runs);
     }
@@ -59,8 +60,7 @@ fn report_install(table: &CostTable, prices: &Prices, unit: Unit, runs: u64) {
 pub fn install(slot: &mut LaneMemo, residual: LaneResidual, cap: CapFor) -> Result<(), LaneResidual> {
     let memo = std::mem::replace(slot, LaneMemo::start());
     let compiling = match memo.state() {
-        DepthState::Compiling(Compiling::Stencil(_)) => Some(false),
-        DepthState::Compiling(Compiling::Full(..)) => Some(true),
+        DepthState::Compiling(compiling) => Some(compiling.is_full()),
         _ => None,
     };
     let installed = match (cap, compiling) {
@@ -122,5 +122,5 @@ pub fn compiling(memo: &LaneMemo) -> bool {
 
 /// Whether the memo decided the optimizing compile of an installed stencil: a full residual over the stencil it keeps.
 pub fn optimizing(memo: &LaneMemo) -> bool {
-    matches!(memo.state(), DepthState::Compiling(Compiling::Full(..)))
+    matches!(memo.state(), DepthState::Compiling(compiling) if compiling.is_full())
 }

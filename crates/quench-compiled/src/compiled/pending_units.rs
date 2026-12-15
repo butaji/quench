@@ -2,7 +2,7 @@
 
 use super::*;
 
-/// The loop region compile a core record holds type-erased (`LoopTier::pending`).
+/// The loop region compile a core record holds type-erased (`LoopPending`, the work of a loop's memo).
 #[inline]
 pub fn pending_osr(pending: Box<dyn std::any::Any>) -> Box<PendingOsrRegion> {
     pending

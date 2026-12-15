@@ -225,13 +225,6 @@ pub const PERCENT: u64 = 100;
 /// The rows code compiled for no particular VM is compiled under (`VmFacts::STATIC`).
 pub const STATIC_ROWS: &Tiers = &MEASURED;
 
-/// Whether a general loop may enter a JS tier. A parameter-initialization run (`stops`)
-/// observes every PC up to its stop, and a tier would run past it.
-#[inline(always)]
-pub(crate) const fn tiers_enter(stops: bool) -> bool {
-    crate::DYNAMIC_EXECUTION_ENABLED && !stops
-}
-
 /// What a memory policy lets the tiers compile.
 pub struct PolicyTiers {
     /// The Cranelift opt level loop regions compile at, or `None` where no loop region

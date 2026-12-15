@@ -89,11 +89,10 @@ fn loop_tier_ready_in_lane(
         if !tier.may_run(site.tiers, unsafe { vm(cx) }.heap_reads().memory_policy()) {
             return Err(site.declined(RegionDecline::NoCompile));
         }
-        tier.decide(site);
-        if !tier.compiling() {
+        let Some(promotion) = tier.decide(site) else {
             return Err(site.declined(RegionDecline::NoCompile));
-        }
-        loop_compile_in_lane(cx, r, site, region, tier);
+        };
+        loop_compile_in_lane(cx, r, site, region, tier, promotion);
         if !tier.is_published() {
             site.count_decline(RegionDecline::Compiling);
             return Err(LoopContinuation::Compiling);

@@ -55,7 +55,6 @@ pub trait EngineVm {
         executing: &mut crate::vm::dispatch_frame::ExecutingProgram,
         inline_calls: bool,
     ) -> usize;
-    fn js_tier_frame_entry(&mut self, program: &ResidualProgram, frame: usize) -> Option<usize>;
     fn trap_result_error(
         &mut self,
         p: &ResidualProgram,

@@ -174,16 +174,6 @@ unsafe fn quench_engine_vm_run_fast_lane(
 const _: quench_runtime::vm::engine_calls::signatures::quench_engine_vm_run_fast_lane =
     quench_engine_vm_run_fast_lane;
 #[unsafe(no_mangle)]
-fn quench_engine_vm_js_tier_frame_entry(
-    this: &mut Vm,
-    program: &ResidualProgram,
-    frame: usize,
-) -> Option<usize> {
-    <Vm as CompiledJsTierVm>::js_tier_frame_entry(this, program, frame)
-}
-const _: quench_runtime::vm::engine_calls::signatures::quench_engine_vm_js_tier_frame_entry =
-    quench_engine_vm_js_tier_frame_entry;
-#[unsafe(no_mangle)]
 fn quench_engine_vm_trap_result_error(
     this: &mut Vm,
     p: &ResidualProgram,

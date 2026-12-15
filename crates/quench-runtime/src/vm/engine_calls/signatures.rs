@@ -68,9 +68,6 @@ pub type quench_engine_vm_run_fast_lane = unsafe fn(
     bool,
 ) -> usize;
 #[allow(non_camel_case_types)]
-pub type quench_engine_vm_js_tier_frame_entry =
-    fn(&mut Vm, &ResidualProgram, usize) -> Option<usize>;
-#[allow(non_camel_case_types)]
 pub type quench_engine_vm_trap_result_error =
     fn(&mut Vm, &ResidualProgram, &PendingGeneralCall, usize, Value) -> Option<(u32, JsError)>;
 #[allow(non_camel_case_types)]
@@ -223,7 +220,6 @@ const _: signatures::quench_engine_vm_tier_may_run = quench_engine_vm_tier_may_r
 const _: signatures::quench_engine_vm_view_any_in_lane = quench_engine_vm_view_any_in_lane;
 const _: signatures::quench_engine_vm_runs_in_lane = quench_engine_vm_runs_in_lane;
 const _: signatures::quench_engine_vm_run_fast_lane = quench_engine_vm_run_fast_lane;
-const _: signatures::quench_engine_vm_js_tier_frame_entry = quench_engine_vm_js_tier_frame_entry;
 const _: signatures::quench_engine_vm_trap_result_error = quench_engine_vm_trap_result_error;
 const _: signatures::quench_engine_vm_completed_call_value = quench_engine_vm_completed_call_value;
 const _: signatures::quench_engine_vm_record_native_execution_rejection =

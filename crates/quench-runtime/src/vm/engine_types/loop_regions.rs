@@ -89,8 +89,6 @@ pub struct LoopSite {
     pub body_wait: std::cell::Cell<u64>,
     /// Whether a call boundary no region runs made the loop a body's (`loop_body::offer_body`).
     pub body_offered: std::cell::Cell<bool>,
-    /// The compile this site was last refused under (`LoopSite::refuse_warming`).
-    pub refusal: LoopRefusal,
     /// Whether an enclosing admitted loop still enters (`LoopSite::inside_admitted_loop`); false once none does.
     pub enclosed: std::cell::Cell<bool>,
 }
@@ -110,16 +108,6 @@ pub struct LoopSiteCounters {
     pub widenings: std::cell::Cell<u64>,
     pub compile_attempts: std::cell::Cell<u64>,
     pub compile_successes: std::cell::Cell<u64>,
-}
-
-/// The body epoch (`LaneView::body_epoch`) a refused compile was refused under, the back edges
-/// still plain under it, and the wait that last refusal set.
-pub struct LoopRefusal {
-    pub epoch: std::cell::Cell<u32>,
-    /// The view that refused it: the site lies in that view, so its epoch is read through this pointer.
-    pub view: std::cell::Cell<*const LaneView>,
-    pub wait: std::cell::Cell<u32>,
-    pub span: std::cell::Cell<u32>,
 }
 
 /// A loop's admissible region and the facts its entry needs.
@@ -201,23 +189,22 @@ pub enum LoopBody {
 /// The published code of a loop region: the residual a loop's memo installs.
 pub type LoopResidual = Rc<crate::code_dependencies::PublishedCode<CompiledOsrRegion>>;
 
-/// A loop's memo: no code (`Zero`), a compile decided (`Compiling`), or the region's code installed (`Stencil`). A
-/// loop's region runs at stencil depth only, so no full residual exists.
-pub type LoopMemo = MemoEntry<LoopResidual, Infallible>;
-
 /// A loop region's compile under way: its handle, and the entries left before the next look for its code
-/// (`Tiers::lane_body`'s `compile_poll_interval`). Held exactly while the memo is `Compiling`.
+/// (`Tiers::lane_body`'s `compile_poll_interval`). It is the work its memo's `Compiling` state holds.
 pub struct LoopPending {
     pub pending: Box<dyn std::any::Any>,
     pub wait: u16,
 }
 
-/// A loop site's compilations: its memo (`LoopMemo`), the compile under way, the element views both assume (those the
-/// latest entry found), and the values earlier code found were no `i32`, which the next compilation holds as `f64`s.
+/// A loop's memo: no code (`Zero`), a compile decided and in flight (`Compiling`, under its `LoopPending`), or the
+/// region's code installed (`Stencil`). A loop's region runs at stencil depth only, so no full residual exists.
+pub type LoopMemo = MemoEntry<LoopResidual, Infallible, LoopPending>;
+
+/// A loop site's compilations: its memo (`LoopMemo`, which holds the compile under way), the element views both assume
+/// (those the latest entry found), and the values earlier code found were no `i32`, which the next compilation holds as `f64`s.
 pub struct LoopTier { // AUDIT(TOD-2542 #64) open work order (do it, then delete this comment; never delete it unfixed): fold this struct into LoopSite's variants.
     pub views: ElementViews,
     pub memo: LoopMemo,
-    pub compile: Option<LoopPending>,
     pub compilations: u32,
     /// Native runs of the region and the iterations they took: the loop's mean trip count.
     pub runs: u32,
@@ -287,7 +274,6 @@ impl LoopTier {
         Self {
             views: ElementViews::default(),
             memo: LoopMemo::start(),
-            compile: None,
             compilations: 0,
             runs: 0,
             iterations: 0,

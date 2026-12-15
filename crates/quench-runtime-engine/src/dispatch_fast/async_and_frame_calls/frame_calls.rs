@@ -291,10 +291,6 @@ fn enter_pushed_frame_in_lane(cx: *mut LaneContext, vm: &mut Vm, caller: usize) 
     vm.lane_stack.refresh_activation_limit();
     // A native result continues at the `Return` that completes the frame.
     let callee_frame = caller + 1;
-    // SAFETY: the context's program, now the callee's, outlives the lane run.
-    if let Some(return_pc) = vm.js_tier_frame_entry(unsafe { &*(*cx).code }, callee_frame) {
-        vm.frames[callee_frame].pc = return_pc;
-    }
     enter_script_frame_in_lane(cx, callee_frame)
 }
 

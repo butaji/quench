@@ -33,19 +33,6 @@ pub struct CompiledProgram {
     pub reference_cache_sites: Vec<(usize, usize, u32)>,
 }
 
-/// A guarded JavaScript numeric function compiled from a narrow residual
-/// bytecode subset. It owns one W^X executable mapping and has no heap roots.
-pub struct CompiledJsFunction {
-    pub _code: CodeMemory,
-    pub entry: BodyEntry,
-    pub result: NativeNumberResult,
-    pub params: usize,
-    pub mapped_bytes: usize,
-    /// Test counter, kept in every build: quench-runtime's `test-support` feature unifies on in a
-    /// workspace check while the engine crate that builds this struct is not `cfg(test)`.
-    pub native_entries: std::cell::Cell<u64>,
-}
-
 /// What a frame holds beyond its 8-word header (one-frame-one-call.md F4): one entry of
 /// `LaneStack::sides` per frame that has one, innermost last, tagged by its header's flags
 /// (`frame::SIDE_FLAGS`, `staged::call_complete::side_flags`), or, for a record, by its
@@ -165,13 +152,6 @@ pub struct CompiledFunction {
     /// workspace check while the engine crate that builds this struct is not `cfg(test)`.
     pub native_entries: std::cell::Cell<u64>,
     pub direct_reference_entries: std::cell::Cell<u64>,
-}
-
-impl CompiledJsFunction {
-    #[inline]
-    pub fn mapped_bytes(&self) -> usize {
-        self.mapped_bytes
-    }
 }
 
 impl CompiledProgram {

@@ -130,10 +130,6 @@ impl EngineVm for Vm {
         }
     }
     #[inline(always)]
-    fn js_tier_frame_entry(&mut self, program: &ResidualProgram, frame: usize) -> Option<usize> {
-        quench_engine_vm_js_tier_frame_entry(self, program, frame)
-    }
-    #[inline(always)]
     fn trap_result_error(
         &mut self,
         p: &ResidualProgram,

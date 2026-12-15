@@ -139,7 +139,6 @@ pub mod compiled_ext_traits {
     pub use crate::aot_image::bound::BoundCallsOps1 as _;
     pub use crate::aot_image::live::LinkedTableOps1 as _;
     pub use crate::compiled::CallContextOps1 as _;
-    pub use crate::compiled::CompiledJsFunctionOps1 as _;
     pub use crate::compiled::CompiledJsTierInline as _;
     pub use crate::compiled::CompiledJsTierVm as _;
     pub use crate::compiled::CompiledOsrRegionOps1 as _;

@@ -109,11 +109,6 @@ crate::vm::layer_hooks::engine_hooks! {
         executing: &mut crate::vm::dispatch_frame::ExecutingProgram,
         inline_calls: bool,
     ) -> usize;
-    safe fn quench_engine_vm_js_tier_frame_entry(
-        this: &mut Vm,
-        program: &ResidualProgram,
-        frame: usize,
-    ) -> Option<usize>;
     safe fn quench_engine_vm_trap_result_error(
         this: &mut Vm,
         p: &ResidualProgram,

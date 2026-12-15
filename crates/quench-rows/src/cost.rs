@@ -386,32 +386,56 @@ pub fn threshold(table: &CostTable, prices: &Prices, unit: Unit, from: Depth, to
 /// (`2 R*_{0->1} >= R*_{0->2}`) and `Full` is allowed, so the function goes straight to full facts.
 const SKIP_FACTOR: u64 = 2;
 
-/// Whether the promotion of `from` to `Stencil` is skipped under `cap`: see `SKIP_FACTOR`.
-fn stencil_skipped(table: &CostTable, prices: &Prices, unit: Unit, from: Depth, cap: DepthCap) -> bool {
-    from == Depth::Zero
-        && cap.allows(Depth::Full)
-        && threshold(table, prices, unit, from, Depth::Stencil).saturating_mul(SKIP_FACTOR)
-            >= threshold(table, prices, unit, from, Depth::Full)
+/// The thresholds of one unit under one set of prices: the entries each promotion step needs (`threshold`). A pure
+/// function of `(table, prices, unit)`; a memo caches it and recomputes it when the unit or the prices change (the
+/// table is the process's calibration, fixed for the process), so an entry's decision compares its count against
+/// these numbers and computes nothing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Gate {
+    zero_to_stencil: u64,
+    zero_to_full: u64,
+    stencil_to_full: u64,
 }
 
-/// The depth a `unit` at `at` moves to with `runs` entries, at most `cap`: the deepest of its deeper targets
-/// (`Stencil`, then `Full`) whose `threshold` the runs reach, skipping `Stencil` where `stencil_skipped`.
-/// `at` where none is reached.
-pub fn next_depth(
-    table: &CostTable,
-    prices: &Prices,
-    unit: Unit,
-    at: Depth,
-    runs: u64,
-    cap: DepthCap,
-) -> Depth {
-    [Depth::Stencil, Depth::Full]
-        .into_iter()
-        .filter(|&to| to > at && cap.allows(to))
-        .filter(|&to| !(to == Depth::Stencil && stencil_skipped(table, prices, unit, at, cap)))
-        .filter(|&to| runs >= threshold(table, prices, unit, at, to))
-        .last()
-        .unwrap_or(at)
+impl Gate {
+    /// The thresholds of `unit` at `prices` under `table`.
+    pub fn of(table: &CostTable, prices: &Prices, unit: Unit) -> Self {
+        Self {
+            zero_to_stencil: threshold(table, prices, unit, Depth::Zero, Depth::Stencil),
+            zero_to_full: threshold(table, prices, unit, Depth::Zero, Depth::Full),
+            stencil_to_full: threshold(table, prices, unit, Depth::Stencil, Depth::Full),
+        }
+    }
+
+    /// The entries from `from` to `to`; `u64::MAX` for a step the gate does not price.
+    fn step(&self, from: Depth, to: Depth) -> u64 {
+        match (from, to) {
+            (Depth::Zero, Depth::Stencil) => self.zero_to_stencil,
+            (Depth::Zero, Depth::Full) => self.zero_to_full,
+            (Depth::Stencil, Depth::Full) => self.stencil_to_full,
+            _ => u64::MAX,
+        }
+    }
+
+    /// Whether the promotion of `from` to `Stencil` is skipped under `cap`: see `SKIP_FACTOR`.
+    fn skips_stencil(&self, from: Depth, cap: DepthCap) -> bool {
+        from == Depth::Zero
+            && cap.allows(Depth::Full)
+            && self.step(from, Depth::Stencil).saturating_mul(SKIP_FACTOR) >= self.step(from, Depth::Full)
+    }
+
+    /// The depth a unit at `at` moves to with `runs` entries, at most `cap`: the deepest of its deeper targets
+    /// (`Stencil`, then `Full`) whose threshold the runs reach, skipping `Stencil` where `skips_stencil`. `at` where
+    /// none is reached.
+    pub fn next(&self, at: Depth, runs: u64, cap: DepthCap) -> Depth {
+        [Depth::Stencil, Depth::Full]
+            .into_iter()
+            .filter(|&to| to > at && cap.allows(to))
+            .filter(|&to| !(to == Depth::Stencil && self.skips_stencil(at, cap)))
+            .filter(|&to| runs >= self.step(at, to))
+            .last()
+            .unwrap_or(at)
+    }
 }
 
 /// The index of the first bench that breaks the tier order, if any.

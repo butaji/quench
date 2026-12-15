@@ -257,8 +257,8 @@ pub(super) fn loop_retire_in_lane(cx: *mut LaneContext, ip: Ip, site: &LoopSite)
 
 /// Retires a hot loop no region runs, when its function is worth a body past the entry warm-up: its calls have run,
 /// so their sites have linked, and its next entry runs the loop natively. A body still warming after the loop's
-/// trips asked for it is refused under the body's epoch (`LoopSite::refuse_warming`): its back edges are plain jumps
-/// until the epoch moves or the wait runs out, so a function whose entries do not advance costs no per-edge checks.
+/// trips asked for it is refused (`LoopSite::refuse_warming`, the memo's `Pays::No`): its back edges are plain jumps,
+/// so a function whose entries do not advance costs no per-edge checks.
 /// `true` where the site refused them.
 fn refuse_warming_loop(cx: *mut LaneContext, site: &LoopSite) -> bool {
     // SAFETY: the program's views outlive the lane run.
@@ -282,7 +282,7 @@ fn refuse_warming_loop(cx: *mut LaneContext, site: &LoopSite) -> bool {
     // A body the model priced with the loop's work and found unpaid gains nothing from the loop asking
     // again: the loop retires to its plain jump, which costs no countdown per back edge (TOD-2062).
     if own.warming() && !own.body_unpaid() {
-        site.refuse_warming(own, site.tiers.loops.warmup_taken);
+        site.refuse_warming();
         return true;
     }
     false

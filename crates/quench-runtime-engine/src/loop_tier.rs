@@ -6,7 +6,7 @@ use super::*;
 use crate::compiled::loop_model;
 use crate::compiled::{ElementViews, LoopEntry, LoopRegion};
 use quench_runtime::vm::engine_types::{LoopMemo, LoopPending, LoopResidual};
-use quench_runtime::vm::memo_entry::{DepthState, Residual};
+use quench_runtime::vm::memo_entry::{Decided, Promotion, Residual};
 
 #[path = "loop_tier/arrays.rs"]
 mod arrays;
@@ -122,11 +122,11 @@ impl LoopTier {
     pub(crate) fn awaits_code(&mut self, vm: &mut Vm, site: &LoopSite) -> bool {
         // A site with published code, or none under way, has nothing to wait for. A look still
         // counting down is one decrement here; only the look itself leaves the inline path.
-        let Some(compile) = self.compile.as_mut() else {
+        let Some(work) = self.memo.work_mut() else {
             return false;
         };
-        if compile.wait > 0 {
-            compile.wait -= 1;
+        if work.wait > 0 {
+            work.wait -= 1;
             return true;
         }
         self.poll_pending(vm, site)
@@ -135,28 +135,33 @@ impl LoopTier {
     /// The entries left before the next look, which the caller runs untried (`LoopSite::skips_entry`):
     /// the next entry looks.
     pub(crate) fn take_wait(&mut self) -> u32 {
-        self.compile
-            .as_mut()
-            .map_or(0, |compile| u32::from(std::mem::take(&mut compile.wait)))
+        self.memo
+            .work_mut()
+            .map_or(0, |work| u32::from(std::mem::take(&mut work.wait)))
     }
 
     #[cold]
     fn poll_pending(&mut self, vm: &mut Vm, site: &LoopSite) -> bool {
-        let Some(LoopPending { pending, .. }) = self.compile.take() else {
-            return false;
+        let memo = std::mem::replace(&mut self.memo, LoopMemo::start());
+        let (LoopPending { pending, .. }, promotion) = match memo.detach() {
+            Ok(split) => split,
+            Err(memo) => {
+                self.memo = memo;
+                return false;
+            }
         };
         use crate::compiled::OsrCompile;
         match crate::compiled::pending_osr(pending).poll(vm) {
             Err(pending) => {
                 let wait = site.tiers.lane_body.compile_poll_interval;
-                self.compile = Some(LoopPending { pending, wait });
+                self.memo = promotion.begin(LoopPending { pending, wait });
                 return true;
             }
-            Ok(OsrCompile::Done(region)) => self.publish(vm, *region),
-            Ok(OsrCompile::Stale) => self.abandon(),
+            Ok(OsrCompile::Done(region)) => self.publish(vm, promotion, *region),
+            Ok(OsrCompile::Stale) => self.memo = promotion.abandon(),
             Ok(OsrCompile::Failed(why)) => {
                 crate::compiled::base_region::note_refusal(why);
-                self.abandon();
+                self.memo = promotion.abandon();
                 self.retire_compiles(site);
             }
         }
@@ -168,51 +173,56 @@ impl LoopTier {
         false
     }
 
-    /// Holds the compile `started`, while the facts its code names hold, and looks for its
-    /// code at once.
+    /// Begins the compile `promotion` decided, with `started` its region's compile: the memo is `Compiling` under the
+    /// handle while the facts its code names hold, and gives the promotion up otherwise. Looks for the code at once.
     fn start(
         &mut self,
+        promotion: Promotion<LoopResidual>,
         started: Result<crate::compiled::PendingOsrRegion, crate::compiled::Refusal>,
         vm: &mut Vm,
         site: &LoopSite,
     ) {
-        self.compile = None;
-        match started {
+        let watched = match started {
             Ok(pending) => {
                 let (mut facts, programs) = vm.fact_watch();
-                if pending.watch(&mut facts, programs) {
-                    let pending = Box::new(pending) as Box<dyn std::any::Any>;
-                    self.compile = Some(LoopPending { pending, wait: 0 });
-                }
+                pending.watch(&mut facts, programs).then(|| Box::new(pending) as Box<dyn std::any::Any>)
             }
-            Err(why) => crate::compiled::base_region::note_refusal(why),
-        }
-        if self.compile.is_none() {
-            self.abandon();
-            self.retire_compiles(site);
+            Err(why) => {
+                crate::compiled::base_region::note_refusal(why);
+                None
+            }
+        };
+        match watched {
+            Some(pending) => self.memo = promotion.begin(LoopPending { pending, wait: 0 }),
+            None => {
+                self.memo = promotion.abandon();
+                self.retire_compiles(site);
+            }
         }
         self.awaits_code(vm, site);
     }
 
-    /// Moves the memo by the loop's cost decision after its entries (`loop_model::decide`). Installed code that its
-    /// dependencies retired is withdrawn first, so a compile decided from there starts at zero facts.
-    pub(crate) fn decide(&mut self, site: &LoopSite) {
+    /// Moves the memo by the loop's cost decision after its entries (`loop_model::decide`), and returns the compile it
+    /// decided, which the caller begins (`start`) or gives up. Installed code that its dependencies retired is
+    /// withdrawn first, so a compile decided from there starts at zero facts.
+    pub(crate) fn decide(&mut self, site: &LoopSite) -> Option<Promotion<LoopResidual>> {
         if self.code().is_some_and(|code| !code.is_published()) {
             self.retire_code();
         }
         let memo = std::mem::replace(&mut self.memo, LoopMemo::start());
-        self.memo = loop_model::decide(site.tiers, memo, site.span(), self.entries(), self.mean_trip());
+        match loop_model::decide(site.tiers, memo, site.span(), self.entries(), self.mean_trip()) {
+            Decided::Settled(memo) => {
+                self.memo = memo;
+                None
+            }
+            Decided::Compile(promotion) => Some(promotion),
+        }
     }
 
-    /// Whether the memo decided a compile that has not run (`Compiling`).
-    pub(crate) fn compiling(&self) -> bool {
-        matches!(self.memo.state(), DepthState::Compiling(_))
-    }
-
-    /// Gives up the compile under way, which the memo leaves at zero facts (`MemoEntry::abandon`).
-    pub(crate) fn abandon(&mut self) {
+    /// Refuses the loop's compiles: its memo's cost fact says they never pay (`MemoEntry::refuse`).
+    pub(crate) fn refuse(&mut self) {
         let memo = std::mem::replace(&mut self.memo, LoopMemo::start());
-        self.memo = memo.abandon();
+        self.memo = memo.refuse();
     }
 
     /// Retires the installed code, if any, through its dependency; the memo leaves at zero facts (`MemoEntry::retire`).
@@ -238,20 +248,13 @@ impl LoopTier {
     }
 
     /// Publishes `region` while the facts its code names hold (`ProgramStore::publish_region`), as the stencil the
-    /// memo's compile decided. A residual the memo does not take is retired at once.
-    fn publish(&mut self, vm: &mut Vm, region: crate::compiled::CompiledOsrRegion) {
+    /// compile `promotion` decided (`loop_model::install`).
+    fn publish(&mut self, vm: &mut Vm, promotion: Promotion<LoopResidual>, region: crate::compiled::CompiledOsrRegion) {
         let code: LoopResidual = {
             let (mut facts, programs) = vm.fact_watch();
             programs.publish_region(region, &mut facts)
         };
-        let memo = std::mem::replace(&mut self.memo, LoopMemo::start());
-        self.memo = match loop_model::install(memo, code) {
-            Ok(memo) => memo,
-            Err((memo, code)) => {
-                code.retire();
-                memo
-            }
-        };
+        self.memo = loop_model::install(promotion, code);
     }
 }
 
