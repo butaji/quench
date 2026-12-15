@@ -229,13 +229,16 @@ impl Flow<'_> {
         }
     }
 
-    /// Joins `thrown` into what this function throws out of itself, unless a handler of `block` catches it.
+    /// Joins `thrown` into what this function throws out of itself, unless a handler of `block` catches it, in which
+    /// case it joins what the block's handlers bind (`Flow::caught`).
     fn escape(&mut self, block: usize, thrown: Slot) {
         let caught = self.blocks.targets[block]
             .iter()
             .zip(&self.blocks.kinds[block])
             .any(|(_, kind)| *kind == ControlEdge::Handler);
-        if !caught {
+        if caught {
+            self.caught[block] = self.caught[block].join(self.stage.get_mut(), thrown);
+        } else {
             self.thrown = self.thrown.join(self.stage.get_mut(), thrown);
         }
     }

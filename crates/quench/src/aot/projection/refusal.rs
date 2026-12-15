@@ -38,9 +38,16 @@ pub enum Missing {
     NoReturnValue,
     /// A throw of a value no throw edge prints (`Thrown::Other`), or a call of a callee that throws one.
     ThrowOf(Thrown),
-    /// A throw, or a call of a callee that may throw out of itself (`Exit::Throws`), inside a try: the handler's
-    /// resumption is exception flow the image does not lower.
-    InTry,
+    /// A throw of a Number, or a call of a callee that may throw one, inside a try: the catch would bind the number's
+    /// bits as a word, and no catch tells the two apart.
+    NumberInTry,
+    /// A handler a `finally` resumes (`return_target`) or one that unwinds `with` scopes (`with_depth`): exception flow
+    /// the image does not lower.
+    Finally,
+    /// A catch whose binding the solve does not prove a word where the handler enters, or that binds a frame local.
+    CatchBinding,
+    /// A catch whose target no block starts, though the solve reaches it.
+    CatchTarget,
     /// A branch table: multi-way control flow the image does not lower.
     BranchTable,
     /// A call whose argument the closed solve tests against a declared parameter type (`EdgeCheck`) in a test the closed
@@ -102,7 +109,10 @@ impl fmt::Display for Missing {
             Self::Unread => f.write_str("a construction whose result no instruction reads"),
             Self::NoReturnValue => f.write_str("a fused return without a normal result"),
             Self::ThrowOf(kind) => write!(f, "a throw of a {kind:?}, which no throw edge prints"),
-            Self::InTry => f.write_str("a throw, or a call that throws, inside a try"),
+            Self::NumberInTry => f.write_str("a throw of a Number, or a call that may throw one, inside a try"),
+            Self::Finally => f.write_str("a handler a finally resumes, or one that unwinds with scopes"),
+            Self::CatchBinding => f.write_str("a catch binding the solve does not prove a word at its handler"),
+            Self::CatchTarget => f.write_str("a catch whose target no block starts"),
             Self::BranchTable => f.write_str("a branch table"),
             Self::UntestedEdge { argument } => {
                 write!(f, "argument {argument} of a call tested against its declared type by no closed test")

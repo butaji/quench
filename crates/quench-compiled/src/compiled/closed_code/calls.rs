@@ -15,6 +15,18 @@ pub fn call(
     quench_runtime::staged::closed_access::call(builder, callee, &passed)
 }
 
+/// Calls `callee` with `arguments` under `handler`, which takes the thrown word: a call that may throw, so its return
+/// address is the unwinder's site (`Builder::call_protected`). Its results.
+pub fn call_protected(
+    builder: &mut Builder<'_>,
+    callee: ir::FuncRef,
+    arguments: &[ir::Value],
+    handler: ir::Block,
+) -> Vec<ir::Value> {
+    let passed = passed(builder, callee, arguments);
+    builder.call_protected(callee, &passed, handler)
+}
+
 /// What a call of `callee` passes for `arguments`: themselves, or, where `callee` keeps every register (`preserve_all`,
 /// a rare path's row through its trampoline), the address of a frame record of them, its one parameter. Such a call
 /// clobbers nothing and fixes one register, so a value live across it keeps its register on the paths that skip it.

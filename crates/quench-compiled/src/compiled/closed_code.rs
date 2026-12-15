@@ -26,7 +26,7 @@ pub use control::{
 mod arithmetic;
 pub use arithmetic::sign_extended;
 mod calls;
-pub use calls::call;
+pub use calls::{call, call_protected};
 mod memory;
 pub use memory::{data_address, record_slot, slot_address};
 /// The field access of a sealed record: the one load and store the closed rows make (`closed::field_read`, `field_write`).
