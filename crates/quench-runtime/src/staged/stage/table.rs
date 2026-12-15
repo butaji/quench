@@ -15,6 +15,9 @@ pub enum Table {
     /// The environment arena's runs, where an environment run is `base + id * ENVIRONMENT_RUN_STRIDE`
     /// (`staged::environment::run_header`). The base is fixed for the heap's life.
     EnvironmentRuns,
+    /// The function arena's records, where a function's naming record is `base + id * FUNCTION.record_size`
+    /// (`staged::naming::FunctionRecords`). The base is fixed for the heap's life.
+    FunctionRecords,
     /// The object layout table (`heap::layouts`): a record's header words at its layout id
     /// times eight. Entries never change once written.
     Layouts,

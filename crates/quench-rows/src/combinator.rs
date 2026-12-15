@@ -94,13 +94,6 @@ impl Combinator {
         }
     }
 
-    /// Build a block directly in execution order, without one tree node per instruction.
-    pub fn sequence(mut rows: impl Iterator<Item = RowRef>) -> Self {
-        let Some(first) = rows.next() else { return Self::Id };
-        let Some(second) = rows.next() else { return Self::Leaf(first) };
-        Self::Run([first, second].into_iter().chain(rows).collect())
-    }
-
     pub const fn call(function: FunctionId) -> Self {
         Combinator::Call(function)
     }
@@ -161,6 +154,14 @@ impl Combinator {
     }
 }
 
+/// A block is the `seq` of its parts, in order: the one way a straight-line run is built (`seq` keeps adjacent
+/// leaves in one `Run`, so a block of any length stays flat).
+impl FromIterator<Combinator> for Combinator {
+    fn from_iter<I: IntoIterator<Item = Combinator>>(parts: I) -> Self {
+        parts.into_iter().fold(Self::Id, Self::seq)
+    }
+}
+
 /// `first`, then `then`: the algebra's composition, the one `Combinator::seq` defines.
 pub fn compose(first: Combinator, then: Combinator) -> Combinator {
     Combinator::seq(first, then)
@@ -192,7 +193,7 @@ mod tests {
         for end in 0..=rows.len() {
             let prefix = rows[..end].iter().copied();
             let expected = prefix.clone().map(Combinator::leaf).fold(Combinator::id(), Combinator::seq);
-            let sequence = Combinator::sequence(prefix);
+            let sequence: Combinator = prefix.map(Combinator::leaf).collect();
             assert_eq!(sequence, expected);
             assert_eq!(sequence.linear_rows(), Some(&rows[..end]));
         }
@@ -218,7 +219,7 @@ mod tests {
     #[test]
     fn long_blocks_have_bounded_traversal_depth() {
         let rows = (0..=u16::MAX).map(|form| RowRef::new(3, form));
-        let block = Combinator::sequence(rows.clone());
+        let block: Combinator = rows.clone().map(Combinator::leaf).collect();
         assert_eq!(block.cost(&Table), Cost::ir(3 * 65536));
         assert_eq!(block.effects(&Table), Effects::WRITES_HEAP);
         let mut out = Vec::new();

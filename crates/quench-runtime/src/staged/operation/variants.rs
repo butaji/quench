@@ -106,7 +106,6 @@ pub enum Operation<W, P> {
     /// A function's inferred name `name` written to the empty name slot of function word `function`, through a site's
     /// naming edge (`naming::site_name`, the `(edge, empty)` pair). Leaves at the miss edge where the naming declines.
     NamingSite {
-        records: W,
         function: W,
         naming: (add::Edge<W>, W),
         form: Form,

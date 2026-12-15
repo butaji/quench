@@ -13,9 +13,20 @@
 use super::add::{Edge, admitted};
 use super::entry::plain_value;
 use super::object::Form;
-use super::{ArenaStage, StagedRecordSpace};
+use super::stage::{Family, id_of_bits};
+use super::{ArenaStage, StagedRecordSpace, Table};
 use crate::heap::{NATIVE_FUNCTION_LAYOUT as FUNCTION, NATIVE_OBJECT_LAYOUT as OBJECT};
 use crate::typed_ir::Type;
+
+/// The function arena's records: a function's naming record is its id times the record size, from the
+/// function records base (`Table::FunctionRecords`).
+#[derive(Clone, Copy)]
+pub(crate) struct FunctionRecords;
+
+impl Family for FunctionRecords {
+    const TABLE: Table = Table::FunctionRecords;
+    const STRIDE: u64 = FUNCTION.record_size as u64;
+}
 
 /// The storage form the name slot is in: a slot below the inline count is packed or an arena run
 /// as the record says at run time; any other is an arena run. The slot already holds a value, so
@@ -61,27 +72,26 @@ pub(crate) fn set_function_name<S: ArenaStage>(
     super::add::write_added(stage, record, payload, edge, (form, fact), name, miss)
 }
 
-/// `set_function_name` for the function word `function` of the function record table at `records`,
+/// `set_function_name` for the function word `function` of the function record table (`FunctionRecords`),
 /// the way a compiled site holds it: a reserved table, and the word names a direct function (else
 /// `None`, leaving at `miss`).
 #[inline(always)]
 pub fn site_name<S: ArenaStage>(
     stage: &mut S,
-    records: S::Word,
     function: S::Word,
     naming: (Edge<S::Word>, S::Word),
     form: Form,
     name: S::Word,
     miss: S::Miss,
 ) -> Option<()> {
-    let present = stage.ne_imm(records, 0u32);
+    let base = super::stage::family_base::<S, FunctionRecords>(stage);
+    let present = stage.ne_imm(base, 0u32);
     stage.guard(present, miss)?;
     let direct = super::value::is_kind(stage, function, super::value::Kind::DirectFunction);
     stage.guard(direct, miss)?;
-    let id = stage.and_imm(function, u64::from(u32::MAX));
-    let offset = stage.mul_imm(id, FUNCTION.record_size as u64);
-    let record = stage.add(records, offset);
+    let id = id_of_bits::<S, FunctionRecords>(stage, function);
+    let record = id.resolve(stage);
     let object = stage.add_imm(record, FUNCTION.object_offset as u64);
     // A row holds no slot type (its edge is words): the stencil's fact is `Type::ANY`.
-    set_function_name(stage, object, id, naming, (form, Type::ANY), name, miss)
+    set_function_name(stage, object, id.index(), naming, (form, Type::ANY), name, miss)
 }

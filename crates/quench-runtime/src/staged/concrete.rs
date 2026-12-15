@@ -26,25 +26,28 @@ const LOW_BYTE_MASK: u64 = 0xff;
 const BYTE_REPEAT: u64 = 0x0101_0101_0101_0101;
 
 /// The arena bases the reads of an arena id resolve against, in `Table` order: the property values,
-/// extras records, element runs and environment runs.
+/// extras records, element runs, environment runs and function records.
 #[derive(Clone, Copy)]
-pub struct Arenas([u64; 4]);
+pub struct Arenas([u64; 5]);
 
 impl Arenas {
-    /// The four bases of the arenas an id resolves against, each read as `Heap::reading` reads it: the
-    /// property values, extras records, element runs and environment runs.
+    /// The five bases of the arenas an id resolves against, each read as `Heap::reading` reads it: the
+    /// property values, extras records, element runs, environment runs and function records (zero
+    /// where the heap has none).
     #[inline(always)]
     pub(crate) fn of(
         values: &crate::value_vec::ValueArena,
         extras: &crate::heap::extras_arena::ExtrasArena,
         elements: &crate::heap::ElementArena,
         environment: &crate::heap::EnvironmentRuns,
+        functions: u64,
     ) -> Self {
         Self([
             values.values_base() as u64,
             extras.records_base() as u64,
             elements.runs_base() as u64,
             environment.base() as u64,
+            functions,
         ])
     }
 }
@@ -113,6 +116,7 @@ impl Concrete<Arenas> {
             &heap.extras_arena,
             &heap.element_arena,
             &heap.environment_runs,
+            heap.function_record_base().map_or(0, |base| base as u64),
         ))
     }
 
@@ -168,6 +172,7 @@ impl ArenaStage for Concrete<Arenas> {
             Table::ExtrasRecords => self.arenas.0[1],
             Table::ElementRuns => self.arenas.0[2],
             Table::EnvironmentRuns => self.arenas.0[3],
+            Table::FunctionRecords => self.arenas.0[4],
             // A static's address: no field to load.
             Table::Layouts => crate::heap::layouts::table_base() as u64,
         }

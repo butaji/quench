@@ -75,11 +75,10 @@ fn name_row(s: S, payload: usize, form: Form) -> Out {
         slot,
     };
     let function = word_at(frame.s.frame, (site >> NAME_FUNCTION_AT) as usize);
-    let records = frame.function_records();
     let naming = (edge, frame.empty_string());
     let name = hole64::<HOLE_A>();
     let done = step_naming_site_of::<{ op_kind::NAMING_SITE }, _, _>(
-        &mut stage, &mut frame, records, function, naming, form, name,
+        &mut stage, &mut frame, function, naming, form, name,
     );
     finish_fast(frame, done)
 }

@@ -64,18 +64,11 @@ fn naming_site_step_of<const KIND: u16, S: NumericStage + ArenaStage, F: Numeric
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
-    let Operation::NamingSite {
-        records,
-        function,
-        naming,
-        form,
-        name,
-    } = operation
-    else {
+    let Operation::NamingSite { function, naming, form, name } = operation else {
         unreachable!()
     };
     if const { op_kind::admits(KIND, &[op_kind::NAMING_SITE]) } {
-        let done = naming::site_name(stage, records, function, naming, form, name, frame.miss());
+        let done = naming::site_name(stage, function, naming, form, name, frame.miss());
         defined_step(name, done)
     } else {
         unreachable!()

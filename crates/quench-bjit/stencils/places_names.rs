@@ -5,9 +5,7 @@
 //! `Frame<Concrete> for Places` is one impl in `places.rs`, so that impl forwards to these methods:
 //! `for_in_next` to `listed_next_key`, `typeof_string` to `typeof_entry` (the lead adds the forwarders).
 
-use crate::layout::{
-    JS_STEP_EMPTY_STRING, JS_STEP_FUNCTION_RECORD_BASE, JS_STEP_OBJECT_RECORD_BASE,
-};
+use crate::layout::{JS_STEP_EMPTY_STRING, JS_STEP_OBJECT_RECORD_BASE};
 use crate::places::Places;
 use crate::staged::region::Region;
 use crate::staged::{Concrete, Frame, Register, Stage, iteration};
@@ -19,12 +17,6 @@ impl Places {
     #[inline(always)]
     pub(crate) fn object_records(&self) -> u64 {
         word_at(payload(&self.s), JS_STEP_OBJECT_RECORD_BASE)
-    }
-
-    /// The function record table the naming site reads (`JS_STEP_FUNCTION_RECORD_BASE`).
-    #[inline(always)]
-    pub(crate) fn function_records(&self) -> u64 {
-        word_at(payload(&self.s), JS_STEP_FUNCTION_RECORD_BASE)
     }
 
     /// The empty string the naming site writes where a function has no name (`JS_STEP_EMPTY_STRING`).

@@ -62,9 +62,10 @@ pub fn relabel(rows: &Combinator) -> Combinator {
     match rows {
         Combinator::Id => Combinator::id(),
         Combinator::Leaf(row) => Combinator::leaf(RowRef::new(row.op.wrapping_add(1), row.form)),
-        Combinator::Run(rows) => Combinator::sequence(
-            rows.iter().map(|row| RowRef::new(row.op.wrapping_add(1), row.form)),
-        ),
+        Combinator::Run(rows) => rows
+            .iter()
+            .map(|row| Combinator::leaf(RowRef::new(row.op.wrapping_add(1), row.form)))
+            .collect(),
         Combinator::Seq(a, b) => Combinator::seq(relabel(a), relabel(b)),
         Combinator::Guard { fact, row } => Combinator::guard(*fact, relabel(row)),
         Combinator::Kernel { trip, trips, body } => Combinator::kernel(*trip, *trips, relabel(body)),
