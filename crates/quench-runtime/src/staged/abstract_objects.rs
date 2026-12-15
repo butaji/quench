@@ -311,20 +311,7 @@ impl Abstract {
     pub fn constructed(&mut self, at: (u32, u32), callee: Slot) -> Slot {
         let site = self.site_at(Position::Construction(at.0, at.1), Allocation::Empty);
         let link = self.named_load(callee, self.objects.prototype);
-        let old = self
-            .objects
-            .links
-            .get(&site)
-            .copied()
-            .unwrap_or(Slot::UNSET);
-        let new = old.join(self, link);
-        if new != old {
-            self.objects.links.insert(site, new);
-            self.changed(Location::Object(site));
-            if self.objects.released.contains(site as usize) {
-                self.release([link]);
-            }
-        }
+        self.inherit_link(site, link);
         let value = self.record_of(site, super::abstract_word::AbstractWord::TOP);
         Slot {
             value,

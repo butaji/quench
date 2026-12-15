@@ -166,6 +166,12 @@ impl Abstract {
         if self.objects.descriptors.insert_growing(descriptor as usize) {
             self.changed(Location::Object(descriptor));
         }
+        self.inherit_link(site, parent);
+    }
+
+    /// All prototype writes grow the same link. Replacing it with ANY would
+    /// discard known targets that construction adds back on the next solve.
+    pub(in crate::staged) fn inherit_link(&mut self, site: Site, parent: Slot) {
         let old = self
             .objects
             .links
@@ -176,6 +182,9 @@ impl Abstract {
         if new != old || !self.objects.links.contains_key(&site) {
             self.objects.links.insert(site, new);
             self.changed(Location::Object(site));
+            if self.objects.released.contains(site as usize) {
+                self.release([parent]);
+            }
         }
     }
 
@@ -183,9 +192,7 @@ impl Abstract {
     /// solve does not model: their links read any value from here on.
     pub(super) fn redirected(&mut self, base: Slot) {
         for site in self.sites(base.value).to_vec() {
-            if self.objects.links.insert(site, Slot::ANY) != Some(Slot::ANY) {
-                self.changed(Location::Object(site));
-            }
+            self.inherit_link(site, Slot::ANY);
         }
     }
 
