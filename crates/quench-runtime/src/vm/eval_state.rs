@@ -5,7 +5,6 @@ use super::*;
 /// Direct and parameter eval state.
 #[derive(Default)]
 #[quench_macros::test_visible]
-#[derive(Default)]
 pub struct EvalState {
     pub direct: bool,
     /// The direct evals running above lane activations (`var_owner::EvalCaller`), innermost last.
