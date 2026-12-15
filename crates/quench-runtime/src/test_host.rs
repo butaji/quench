@@ -12,7 +12,7 @@ use std::any::Any;
 use std::cell::{Ref, RefCell};
 use std::rc::Rc;
 
-use crate::host::{Host, HostGlobal, ModuleLoadError, ModuleSource};
+use crate::host::{Host, HostGlobal, HostProfile, ModuleLoadError, ModuleSource};
 use crate::{CapabilityId, HostFunction, NativeContext, RootedError};
 
 /// A test host's install step (`Host::initialize`).
@@ -38,6 +38,7 @@ const TEST262_GLOBALS: &[HostGlobal] = &[
 #[derive(Clone)]
 pub struct TestHost {
     lines: Rc<RefCell<Vec<String>>>,
+    profile: HostProfile,
     globals: &'static [HostGlobal],
     functions: &'static [HostFunction],
     install: Option<Install>,
@@ -57,6 +58,7 @@ impl Default for TestHost {
     fn default() -> Self {
         Self {
             lines: Rc::default(),
+            profile: HostProfile::standard(),
             globals: &[],
             functions: &[],
             install: None,
@@ -105,6 +107,14 @@ impl TestHost {
     pub fn without_globals(self) -> Self {
         Self {
             globals: &[],
+            ..self
+        }
+    }
+
+    /// Run no lane bodies: the host exercises none (`HostProfile::without_lane`).
+    pub fn without_lane(self) -> Self {
+        Self {
+            profile: HostProfile::without_lane(),
             ..self
         }
     }
@@ -170,6 +180,9 @@ impl TestHost {
 }
 
 impl Host for TestHost {
+    fn profile(&self) -> HostProfile {
+        self.profile
+    }
     fn validate_wasm(&mut self, bytes: &[u8], mode: crate::ExecutionMode) -> bool {
         self.wasm_validation
             .is_some_and(|validate| validate(self, bytes, mode))
@@ -241,9 +254,13 @@ pub fn on_worker_stack<R: Send>(run: impl FnOnce() -> R + Send) -> R {
 
 /// The lines `source` prints, run to completion under a host that writes them.
 pub fn printed(source: &str, file: &str) -> Vec<String> {
+    printed_program(&crate::Engine::specialize(source, file).unwrap())
+}
+
+/// The lines `program` prints, run to completion in a fresh VM under a host that writes them.
+pub fn printed_program(program: &crate::ResidualProgram) -> Vec<String> {
     let lines = Rc::new(RefCell::new(Vec::new()));
     let mut vm = crate::vm::Vm::new(TestHost::writing_to(lines.clone()));
-    let program = crate::Engine::specialize(source, file).unwrap();
-    vm.execute(&program).unwrap();
+    vm.execute(program).unwrap();
     lines.take()
 }

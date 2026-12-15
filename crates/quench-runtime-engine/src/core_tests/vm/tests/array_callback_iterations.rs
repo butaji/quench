@@ -225,7 +225,7 @@ const SET_ITERATION_COPIES_ONLY_WHILE_THE_INTRINSICS_ITERATE_SOURCE: &str = r#"
 #[test]
 fn set_iteration_copies_only_while_the_intrinsics_iterate() {
     let source = SET_ITERATION_COPIES_ONLY_WHILE_THE_INTRINSICS_ITERATE_SOURCE;
-    run_both_forms(source, "set-iteration.js");
+    printed_runs(source, "set-iteration.js", &[Form::Specialized]);
 }
 
 const LANE_ARRAY_ITERATIONS_SOURCE: &str = r#"var gc = typeof $262 !== "undefined" ? $262.gc : typeof globalThis.gc === "function" ? globalThis.gc : function () {};

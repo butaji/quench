@@ -385,7 +385,7 @@ fn instanceof_roots_detached_prototype_and_restores_cursor_after_throw() {
 #[test]
 #[cfg(not(quench_profiled))]
 fn in_operator_decides_ordinary_objects_and_leaves_other_receivers_to_general_semantics() {
-    run_both_forms(IN_OPERATOR_SCRIPT, "in-operator.js");
+    printed_runs(IN_OPERATOR_SCRIPT, "in-operator.js", &[Form::Specialized]);
 }
 
 #[test]

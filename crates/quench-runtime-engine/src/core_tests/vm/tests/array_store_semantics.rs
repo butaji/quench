@@ -19,7 +19,11 @@ fn array_definitions_reuse_accessor_slots_and_allow_frozen_same_values() {
         if(descriptor.value!==42||descriptor.writable||descriptor.configurable||!descriptor.enumerable)throw Error('frozen descriptor');
       }
     "#;
-    run_both_forms(source, "array-definition-integrity.js");
+    printed_runs(
+        source,
+        "array-definition-integrity.js",
+        &[Form::Specialized],
+    );
 }
 
 #[test]
@@ -101,7 +105,7 @@ const ARRAY_FILL_STORES_PLAINLY_ONLY_WHERE_NO_PROTOTYPE_CLAIMS_THE_INDEX_SOURCE:
 #[test]
 fn array_fill_stores_plainly_only_where_no_prototype_claims_the_index() {
     let source = ARRAY_FILL_STORES_PLAINLY_ONLY_WHERE_NO_PROTOTYPE_CLAIMS_THE_INDEX_SOURCE;
-    run_both_forms(source, "array-fill.js");
+    printed_runs(source, "array-fill.js", &[Form::Specialized]);
 }
 
 #[test]

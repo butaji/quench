@@ -44,7 +44,7 @@ const PROMOTED_LOCALS_PRESERVE_ORDER_AND_SURVIVE_COLLECTION_SOURCE: &str = r#"
 fn promoted_locals_preserve_order_and_survive_collection() {
     let source = PROMOTED_LOCALS_PRESERVE_ORDER_AND_SURVIVE_COLLECTION_SOURCE;
     assert_eq!(
-        printed_lines(source, "promoted-parameter.js"),
+        printed(source, "promoted-parameter.js"),
         [
             "42",
             "3",

@@ -172,7 +172,7 @@ fn lane_fused_loop_records_fall_back_to_each_step() {
     // own record, with Node's results.
     let source = LANE_FUSED_LOOP_RECORDS_FALL_BACK_TO_EACH_STEP_SOURCE;
     assert_eq!(
-        printed_lines(source, "lane-fused-loop-records.js"),
+        printed(source, "lane-fused-loop-records.js"),
         [
             "6,3,20,4294967296,3,NaN,9,4,2.25,Infinity,0,2.5,Infinity,NaN,11,1|11|3,21,1|21|3,1.5,0|0|1.5,6,1|2|3,8,4,4,-Infinity,15,3,20,4294967296,3,NaN,9,4,2.25,Infinity,0,2.5,Infinity,NaN,11,1|11|3,21,1|21|3,1.5,0|0|1.5,6,1|2|3,8,4,4,-Infinity,0,3,20,4294967296,3,NaN,9,4,2.25,Infinity,0,2.5,Infinity,NaN,11,1|11|3,21,1|21|3,1.5,0|0|1.5,6,1|2|3,8,4,4,-Infinity"
         ]

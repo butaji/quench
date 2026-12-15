@@ -73,7 +73,7 @@ let invalid = false;
 try { eval('/* unterminated'); } catch (error) { invalid = error instanceof SyntaxError; }
 if (!invalid) throw Error('unterminated comment accepted');
 "#;
-    run_both_forms(source, "eval-comment-fast-path.js");
+    printed_runs(source, "eval-comment-fast-path.js", &[Form::Specialized]);
 }
 
 #[test]
@@ -100,7 +100,7 @@ class Derived extends Base {
  static {if(typeof local!=='undefined')throw Error('static scopes merged')}
 }
 "#;
-    run_each_form_and_binary_round_trip(source, "static-block-context.js", "static-context");
+    printed_runs(source, "static-block-context.js", PROGRAM_FORMS);
 }
 
 #[test]

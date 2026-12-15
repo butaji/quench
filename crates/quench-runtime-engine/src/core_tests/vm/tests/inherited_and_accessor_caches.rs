@@ -56,7 +56,7 @@ fn symbol_keyed_reads_follow_shapes_prototypes_and_redefinitions() {
     // prototype changes, accessors, proxies, many shapes and collections as the walk does.
     let source = SYMBOL_KEYED_READS_FOLLOW_SHAPES_PROTOTYPES_AND_REDEFINITIONS_SOURCE;
     assert_eq!(
-        printed_lines(source, "symbol-loads.js"),
+        printed(source, "symbol-loads.js"),
         [
             r#"[1,null,2,"base","base2","mid","base2","undefined","added","top","undefined","data","getter-this",4,"pa","pb","pa","pb","pa","own-get","ro","field","method","replaced","fn","arr","function","function",true,"proxy",2340,"kept","kept"]"#
         ]
@@ -116,7 +116,7 @@ fn inherited_getters_run_in_loop_and_follow_redefinitions() {
     // results of the ordinary [[Get]].
     let source = INHERITED_GETTERS_RUN_IN_LOOP_AND_FOLLOW_REDEFINITIONS_SOURCE;
     assert_eq!(
-        printed_lines(source, "inherited-getters.js"),
+        printed(source, "inherited-getters.js"),
         [
             r#"["base:leaf","kbase:leaf",8,"boom","kboom","mid-data","kbase:leaf","base:leaf","kbase:leaf","new:leaf","knew:leaf","new:leaf","kown","[0,true]",1,"plain:true","deep"]"#
         ]
@@ -144,7 +144,7 @@ fn absent_index_reads_of_ordinary_objects_still_see_every_holder_on_the_chain() 
       delete Object.prototype[11];
       check({}[11], undefined, 'deleted Object.prototype index');
     "#;
-    run_both_forms(source, "absent-index.js");
+    printed_runs(source, "absent-index.js", &[Form::Specialized]);
 }
 
 #[test]

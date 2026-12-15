@@ -3,9 +3,6 @@
 //! (`Vm::inline_super_construct_target`): each case constructs often enough for the lane and
 //! the general loop to take the in-place path, and prints what Node prints for it.
 use super::*;
-use crate::Engine;
-use crate::test_host::TestHost;
-use std::{cell::RefCell, rc::Rc};
 
 const PRELUDE: &str = r#"
 function rep(f, n = 2000) { let r; for (let i = 0; i < n; i++) r = f(i); return r; }
@@ -13,11 +10,7 @@ function thrown(f) { try { f(); return "none"; } catch (e) { return e.constructo
 "#;
 
 fn printed(source: &str, file: &str) -> Vec<String> {
-    let output = Rc::new(RefCell::new(Vec::new()));
-    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    let program = Engine::specialize(&format!("{PRELUDE}{source}"), file).unwrap();
-    vm.execute(&program).unwrap();
-    output.take()
+    crate::test_host::printed(&format!("{PRELUDE}{source}"), file)
 }
 
 /// Code before and after `super(...)`, a three-class chain, `this` bound only by `super`,

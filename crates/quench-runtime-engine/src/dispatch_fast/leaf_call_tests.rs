@@ -1,5 +1,11 @@
 use super::*;
 use crate::dispatch_fast::proof::Why;
+use crate::dispatch_fast::rewrite;
+use crate::dispatch_fast::rewrite;
+use crate::dispatch_fast::rewrite;
+use crate::dispatch_fast::rewrite;
+use crate::dispatch_fast::rewrite;
+use crate::test_oracle::{Form, assert_output};
 use quench_runtime::test_host::TestHost;
 use std::{cell::RefCell, rc::Rc};
 use crate::dispatch_fast::rewrite;
@@ -147,7 +153,12 @@ fn a_polymorphic_forwarder_observes_method_and_prototype_changes() {
         Object.setPrototypeOf(b, {get() { throw 'changed'; }});
         try { via(h, 2); } catch (e) { print(e); }
     "#;
-    assert_interpreter_output(source, &["10000", "26", "13", "1", "changed"]);
+    assert_output(
+        source,
+        "forward.js",
+        &["10000", "26", "13", "1", "changed"],
+        &[Form::NoJit],
+    );
 }
 
 #[test]
@@ -172,7 +183,7 @@ fn returning_calls_preserve_captures_receivers_and_exceptions() {
         print(sum);
         try { forward(() => { throw "ok"; }, 1); } catch (e) { print(e); }
     "#;
-    assert_interpreter_output(source, &["400610000", "ok"]);
+    assert_output(source, "forward.js", &["400610000", "ok"], &[Form::NoJit]);
 }
 
 #[test]
@@ -204,7 +215,12 @@ fn prototype_reads_survive_full_hint_slots_and_replacement() {
         print(round());
         print(reads);
     "#;
-    assert_interpreter_output(source, &["22500", "48600", "70200", "300"]);
+    assert_output(
+        source,
+        "forward.js",
+        &["22500", "48600", "70200", "300"],
+        &[Form::NoJit],
+    );
 }
 
 #[test]
@@ -235,16 +251,10 @@ fn own_reads_follow_changes_to_a_watched_prototype() {
         print(sum(inherited));
         print(hits);
     "#;
-    assert_interpreter_output(source, &["3500", "5500", "2500", "1000", "1500", "1000"]);
-}
-
-fn assert_interpreter_output(source: &str, expected: &[&str]) {
-    let output = Rc::new(RefCell::new(Vec::new()));
-    let mut vm = quench_runtime::test_support::vm(TestHost::writing_to(output.clone()));
-    let program = quench_runtime::Engine::specialize(source, "forward.js").unwrap();
-    quench_runtime::jit_mode::with_mode(quench_runtime::DepthCap::NO_JIT, || {
-        quench_runtime::test_support::execute(&mut vm, &program)
-    })
-    .unwrap();
-    assert_eq!(output.borrow().as_slice(), expected);
+    assert_output(
+        source,
+        "forward.js",
+        &["3500", "5500", "2500", "1000", "1500", "1000"],
+        &[Form::NoJit],
+    );
 }

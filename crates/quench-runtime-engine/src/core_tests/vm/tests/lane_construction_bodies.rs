@@ -40,7 +40,7 @@ fn lane_super_forwarding_constructions_keep_construct_semantics() {
     // their semantics.
     let source = LANE_SUPER_FORWARDING_CONSTRUCTIONS_KEEP_CONSTRUCT_SEMANTICS_SOURCE;
     assert_eq!(
-        printed_lines(source, "lane-super-forwarding.js"),
+        printed(source, "lane-super-forwarding.js"),
         [
             "4501500 t2999 true true posendkindidparent Tok true 4501500 Any true other set1 set3 {\"swapped\":7} true  {\"a\":2999,\"b\":0,\"d\":null,\"e\":true} true"
         ]

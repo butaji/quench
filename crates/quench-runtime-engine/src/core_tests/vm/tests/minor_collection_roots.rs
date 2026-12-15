@@ -145,7 +145,7 @@ fn object_method_home_survives_collection_with_precise_register_roots() {
       while (i < 5000) { var temporary = {}; i = i + 1; }
       print(receiver.answer());
     "#;
-    assert_printed_in_both_forms(source, "object-home-gc.js", &["42"]);
+    assert_output(source, "object-home-gc.js", &["42"], BOTH_FORMS);
 }
 
 #[cfg(not(quench_profiled))]

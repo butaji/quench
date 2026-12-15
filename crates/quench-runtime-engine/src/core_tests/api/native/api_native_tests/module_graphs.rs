@@ -242,30 +242,11 @@ fn assert_identity_script_objects(
     assert_compiled_class_instances_are_fresh(context, left, again)
 }
 
-/// Collects printed lines.
-pub(super) struct EntryHost {
-    lines: Rc<RefCell<Vec<String>>>,
-}
-
-impl Host for EntryHost {
-    fn profile(&self) -> quench_runtime::HostProfile {
-        quench_runtime::HostProfile::without_lane()
-    }
-    fn write_line(&mut self, line: &str) {
-        self.lines.borrow_mut().push(line.to_owned());
-    }
-    fn clock_millis(&mut self) -> f64 {
-        0.0
-    }
-}
-
 #[test]
 fn compiled_entry_is_proven_valid_and_runs() {
     let source = "function outer(n){const inner=k=>k*n;return [1,2,3].map(inner).join()}\nprint(`${outer(2)} ${typeof outer} ${outer.toString().length}`);";
     let lines = Rc::new(RefCell::new(Vec::new()));
-    let mut runtime = Runtime::new(EntryHost {
-        lines: lines.clone(),
-    });
+    let mut runtime = Runtime::new(TestHost::writing_to(lines.clone()).without_lane());
     let program = runtime
         .compile_entry(quench_runtime::ExecutionRequest {
             source,

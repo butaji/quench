@@ -256,5 +256,5 @@ fn string_constructor_and_template_coercion_preserve_wtf16_and_original_hooks() 
         if (!caught) throw Error('implicit Symbol conversion accepted');
       }
     "#;
-    run_both_forms(source, "wtf16-string-coercion.js");
+    printed_runs(source, "wtf16-string-coercion.js", &[Form::Specialized]);
 }

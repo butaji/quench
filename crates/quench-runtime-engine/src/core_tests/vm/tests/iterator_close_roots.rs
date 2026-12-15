@@ -361,7 +361,7 @@ fn lane_in_place_steps_keep_iterator_closing_and_throws() {
     // iterators, next() throws and non-object results raise, destructuring and spread stay exact.
     let source = LANE_IN_PLACE_STEPS_KEEP_ITERATOR_CLOSING_AND_THROWS_SOURCE;
     assert_eq!(
-        printed_lines(source, "lane-iterators.js"),
+        printed(source, "lane-iterators.js"),
         [
             "1,u0,ret,ret,x,t0,next1,b0,TypeError,ret,2,0,1,2+3,ret,0,3,1,5,1,2,g1,fin,TypeError,0|1,u0,ret,ret,x,t0,next1,b0,TypeError,ret,2,0,1,2+3,ret,0,3,1,5,1,2,g1,fin,TypeError,2|1,u0,ret,ret,x,t0,next1,b0,TypeError,ret,2,0,1,2+3,ret,0,3,1,5,1,2,g1,fin,TypeError,4"
         ]

@@ -3,6 +3,7 @@
 use super::*;
 use crate::ext_traits::*;
 
+use crate::test_oracle::{BOTH_FORMS, Form, PROGRAM_FORMS, assert_output, binary_round_trip};
 use quench_runtime::test_host::TestHost;
 
 #[path = "api_tests/class_eval.rs"]
@@ -58,24 +59,9 @@ fn a_restored_runtime_adopts_the_process_tier_enrollment_again() {
     );
 }
 
+/// Runs `source` as `regression.js` in both compile forms, each interpreted: it must print `expected`.
 fn assert_output_in_execution_modes(source: &str, expected: &[&str]) {
-    for (mode, compile) in [
-        ("specialized", Engine::specialize as fn(&str, &str) -> _),
-        ("unspecialized", Engine::specialize_unspecialized),
-    ] {
-        let host = TestHost::default().with_test262();
-        let view = host.clone();
-        let mut runtime = Runtime::new(host);
-        let program = compile(source, "regression.js").unwrap();
-        if let Err(error) = runtime.execute(&program) {
-            panic!(
-                "{mode}: {} (output: {:?})",
-                runtime.format_error(&program, &error),
-                view.lines().as_slice(),
-            );
-        }
-        assert_eq!(view.lines().as_slice(), expected, "{mode}");
-    }
+    assert_output(source, "regression.js", expected, BOTH_FORMS);
 }
 
 /// Checks every `fixtures/output/*.js` file: its JS source must print its expected lines. A
@@ -95,8 +81,8 @@ fn output_fixtures_print_their_expected_lines() {
         let (source, expected) = split_output_fixture(&text);
         let form = text.lines().next().unwrap_or_default();
         let passed = std::panic::catch_unwind(|| match form {
-            "// form: program" => assert_output_in_program_forms(&source, &name, &expected),
-            "// form: vm" => assert_output_in_vm(&source, &name, &expected),
+            "// form: program" => assert_output(&source, &name, &expected, PROGRAM_FORMS),
+            "// form: vm" => assert_output(&source, &name, &expected, &[Form::Specialized]),
             _ => assert_output_in_execution_modes(&source, &expected),
         })
         .is_ok();
@@ -105,16 +91,6 @@ fn output_fixtures_print_their_expected_lines() {
         }
     }
     assert!(failures.is_empty(), "failing fixtures: {failures:?}");
-}
-
-/// Runs `source` in a fresh VM under the default mode: it must print `expected`.
-fn assert_output_in_vm(source: &str, name: &str, expected: &[&str]) {
-    let output = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
-    let program = Engine::specialize(source, name).unwrap();
-    quench_runtime::vm::Vm::new(TestHost::writing_to(output.clone()))
-        .execute(&program)
-        .unwrap();
-    assert_eq!(output.take(), expected);
 }
 
 /// Splits a fixture into its JS source (the text before the `// expect:` and `// repeat: N`
@@ -149,28 +125,6 @@ fn assert_prints(program: &ResidualProgram, expected: &[&str]) {
     let view = host.clone();
     Runtime::new(host).execute(program).unwrap();
     assert_eq!(view.lines().as_slice(), expected);
-}
-
-/// Writes `program` to a temp file, reads it back, and removes the file.
-fn binary_round_trip(program: &ResidualProgram, name: &str) -> ResidualProgram {
-    let path = std::env::temp_dir().join(format!("quench-{name}-{}", std::process::id()));
-    program.write_binary(&path).unwrap();
-    let decoded = ResidualProgram::read_binary(&path).unwrap();
-    std::fs::remove_file(path).unwrap();
-    decoded
-}
-
-/// Checks `source` prints `expected` in both engine modes, and again after a binary round trip.
-fn assert_output_in_program_forms(source: &str, name: &str, expected: &[&str]) {
-    for compile in [
-        Engine::specialize as fn(&str, &str) -> _,
-        Engine::specialize_unspecialized,
-    ] {
-        let program = compile(source, name).unwrap();
-        let decoded = binary_round_trip(&program, name);
-        assert_prints(&program, expected);
-        assert_prints(&decoded, expected);
-    }
 }
 
 #[test]

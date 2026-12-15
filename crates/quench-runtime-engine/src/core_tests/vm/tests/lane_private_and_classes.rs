@@ -62,11 +62,7 @@ if(Stamp.has(Stamp.prototype))throw Error('prototype already stamped');
 new Stamp(Stamp.prototype);
 if(!Stamp.has(Stamp.prototype)||Stamp.read(Stamp.prototype)!==7)throw Error('prototype stamp missing');
 "#;
-    run_each_form_and_binary_round_trip(
-        source,
-        "private-brand-initialization.js",
-        "private-brands",
-    );
+    printed_runs(source, "private-brand-initialization.js", PROGRAM_FORMS);
 }
 
 /// The `source` text of `function_field_initializers_keep_their_scope_and_activation`.
@@ -109,7 +105,7 @@ fn function_field_initializers_keep_their_scope_and_activation() {
     // they read (their own parameters aside), or they read `new.target` or call `eval`.
     let source = FUNCTION_FIELD_INITIALIZERS_KEEP_THEIR_SCOPE_AND_ACTIVATION_SOURCE;
     assert_eq!(
-        printed_lines(source, "class-field-functions.js"),
+        printed(source, "class-field-functions.js"),
         [
             "0|10|outer|undefined|string|base-hello|object|number|named|get|true|outer|true|ctor-param|shadow,self,p|2|2|arg2|outer-x!|ctor-e|1|11|outer|undefined|string|base-hello|object|number|named|get|true|outer|true|ctor-param|shadow,self,p|2|2|arg2|outer-x!|ctor-e|2|12|outer|undefined|string|base-hello|object|number|named|get|true|outer|true|ctor-param|shadow,self,p|2|2|arg2|outer-x!|ctor-e"
         ]
@@ -164,7 +160,7 @@ fn lane_private_class_factories_keep_other_classes_sites() {
     // another evaluation's objects. Eval code that sees a name shares that name alone.
     let source = PRIVATE_FACTORIES_SOURCE;
     assert_eq!(
-        printed_lines(source, "lane-private-class-factories.js"),
+        printed(source, "lane-private-class-factories.js"),
         ["4543500|TypeError|TypeError|TypeError|TypeError|TypeError|5|5|TypeError|16000"]
     );
     assert!(private_name_unique(&vm, "solo"));
