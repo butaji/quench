@@ -41,7 +41,8 @@ pub fn fill_by_rows<S: Stage + ?Sized>(
     fill_undefined(stage, top, undefined, next, registers);
 }
 
-#[inline]
+#[cfg_attr(not(stencil_build), inline)]
+#[cfg_attr(stencil_build, inline(always))]
 fn store_register<S: Stage + ?Sized>(stage: &mut S, top: S::Word, register: u16, value: S::Word) {
     stage.store_u64(
         Region::Frame.mutable(),
@@ -52,7 +53,8 @@ fn store_register<S: Stage + ?Sized>(stage: &mut S, top: S::Word, register: u16,
 }
 
 /// Stores the prefix words into the first registers, returning the next free register.
-#[inline]
+#[cfg_attr(not(stencil_build), inline)]
+#[cfg_attr(stencil_build, inline(always))]
 fn fill_prefix<S: Stage + ?Sized>(
     stage: &mut S,
     top: S::Word,
@@ -69,7 +71,8 @@ fn fill_prefix<S: Stage + ?Sized>(
 }
 
 /// Stores the passed arguments that the window has room for, returning the next free register.
-#[inline]
+#[cfg_attr(not(stencil_build), inline)]
+#[cfg_attr(stencil_build, inline(always))]
 fn fill_passed<S: Stage + ?Sized>(
     stage: &mut S,
     top: S::Word,
@@ -95,7 +98,8 @@ fn fill_passed<S: Stage + ?Sized>(
 }
 
 /// Stores `undefined` into every register from `from` to the window's end.
-#[inline]
+#[cfg_attr(not(stencil_build), inline)]
+#[cfg_attr(stencil_build, inline(always))]
 fn fill_undefined<S: Stage + ?Sized>(
     stage: &mut S,
     top: S::Word,

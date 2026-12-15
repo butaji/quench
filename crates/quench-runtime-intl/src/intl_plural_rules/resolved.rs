@@ -17,7 +17,7 @@ impl Vm {
             ("type", OptionValue::Str(rule_type.name().into())),
             ("notation", OptionValue::Str(notation.name().into())),
         ];
-        rows.extend(self.resolved_digit_rows(this));
+        rows.extend(self.plural_digit_rows(this));
         rows.push(("pluralCategories", OptionValue::Val(categories)));
         rows.extend(self.resolved_rounding_rows(this));
         if notation == PluralNotation::Compact {
@@ -43,7 +43,7 @@ impl Vm {
     }
 
     /// The integer, fraction and significant digit rows of the resolved options.
-    fn resolved_digit_rows(&self, this: Value) -> Vec<(&'static str, OptionValue)> {
+    fn plural_digit_rows(&self, this: Value) -> Vec<(&'static str, OptionValue)> {
         let minimum_integer = self.plural_rules_slot_number(this, PLURAL_RULES_MIN_INTEGER_SLOT, 1);
         let minimum_fraction =
             self.plural_rules_slot_number(this, PLURAL_RULES_MIN_FRACTION_SLOT, 0);

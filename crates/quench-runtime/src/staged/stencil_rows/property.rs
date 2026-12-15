@@ -170,8 +170,8 @@ pub(crate) fn step_known_store_of<const INT: bool, const FLAT: bool, S: super::s
 
 /// The known store into a receiver whose exact shape is not proved flat: it compares the shape
 /// (`proved_known_store`) and stores the Number there.
-#[cold]
-#[cfg_attr(not(stencil_build), inline(never))]
+#[cfg_attr(not(stencil_build), cold, inline(never))]
+#[cfg_attr(stencil_build, inline(always))]
 fn known_shape_store<S: super::super::Stage + crate::staged::ArenaStage>(
     stage: &mut S,
     record: S::Word,

@@ -77,8 +77,8 @@ pub(in crate::staged) fn read_with<S: ArenaStage, F: PropertyFrame<S>>(
 }
 
 /// The reads of every plan other than the inline arms: the out-of-line fallback of `read_with`.
-#[cold]
-#[cfg_attr(not(stencil_build), inline(never))]
+#[cfg_attr(not(stencil_build), cold, inline(never))]
+#[cfg_attr(stencil_build, inline(always))]
 fn read_other_plan<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,

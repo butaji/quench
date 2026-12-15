@@ -4,7 +4,7 @@ use std::fmt::{self, Write};
 
 /// Writes the immediate of a scalar layout by its role: an index into a table of the program, a
 /// site, an operator, a flag or a Wasm tag. A role with no text of its own writes nothing.
-fn write_scalar_immediate(output: &mut String, instruction: WideInstruction) -> fmt::Result {
+pub(super) fn write_scalar_immediate(output: &mut String, instruction: WideInstruction) -> fmt::Result {
     let role = instruction.op().immediate_role();
     let writers: [ImmediateWriter; 8] = [
         program_immediate,

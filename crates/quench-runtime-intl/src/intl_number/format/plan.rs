@@ -71,6 +71,7 @@ pub(super) fn digit_plan(scaled: f64, style: NumberStyle, settings: &FormatSetti
     let fraction_maximum = fraction_maximum(scaled, style, settings);
     let significant_maximum = settings.digits.maximum_significant_digits.or_else(|| {
         settings
+            .digits
             .minimum_significant_digits
             .map(|_| NUMBER_FORMAT_MAX_SIGNIFICANT_DIGITS as usize)
     });

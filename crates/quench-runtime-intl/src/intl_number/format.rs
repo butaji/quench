@@ -345,6 +345,7 @@ impl Vm {
             settings.digits.minimum_integer_digits,
             settings.digits.minimum_fraction_digits,
             settings
+                .digits
                 .maximum_fraction_digits
                 .unwrap_or(DECIMAL_DEFAULT_FRACTION_DIGITS),
             settings.digits.rounding_mode,

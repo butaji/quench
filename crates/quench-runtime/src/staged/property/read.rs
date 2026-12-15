@@ -131,6 +131,7 @@ pub(super) fn record_read<S: ArenaStage, F: PropertyFrame<S>>(
 /// The record-held plans that are not a plain ops read: a prototype's constants, a hinted read,
 /// or a plan that reads elsewhere. Out of line, so `record_read` keeps only its hit test and load.
 #[cfg_attr(not(stencil_build), cold, inline(never))]
+#[cfg_attr(stencil_build, inline(always))]
 fn record_read_other<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,

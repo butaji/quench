@@ -73,6 +73,15 @@ impl<M: RegexpMachine> Emit<'_, M> {
             .raw_binary_imm(Staged::WITNESS, Binary::Add, target, FRAME_BYTES);
         self.b.define_variable(Staged::WITNESS, to, target);
     }
+
+    /// Moves the scan cursor `from` past the entry it reads.
+    fn advance_past_entry(&mut self, from: M::Variable) {
+        let source = self.b.read_variable(Staged::WITNESS, from);
+        let source = self
+            .b
+            .raw_binary_imm(Staged::WITNESS, Binary::Add, source, FRAME_BYTES);
+        self.b.define_variable(Staged::WITNESS, from, source);
+    }
 }
 
 impl<M: RegexpMachine> LookStage for Emit<'_, M> {
@@ -113,15 +122,6 @@ impl<M: RegexpMachine> LookStage for Emit<'_, M> {
         self.b.goto(Staged::WITNESS, pop, &[]);
         self.b.enter_open(Staged::WITNESS, done);
         self.b.define_variable(Staged::WITNESS, self.top, mark);
-    }
-
-    /// Moves the scan cursor `from` past the entry it reads.
-    fn advance_past_entry(&mut self, from: M::Variable) {
-        let source = self.b.read_variable(Staged::WITNESS, from);
-        let source = self
-            .b
-            .raw_binary_imm(Staged::WITNESS, Binary::Add, source, FRAME_BYTES);
-        self.b.define_variable(Staged::WITNESS, from, source);
     }
 
     /// Moves the restore entries above `mark` down over it, in order, and drops the rest.

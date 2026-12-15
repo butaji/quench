@@ -6,7 +6,7 @@ use super::*;
 impl<'a> Proofs<'a> {
     /// The join of the placements of `sites`: the lifetime a value naming them may hold. A site with no placement is
     /// `Mixed`, which no escape or home accepts.
-    fn sites_lifetime(&self, sites: &[Site]) -> HeldLifetime {
+    pub(super) fn sites_lifetime(&self, sites: &[Site]) -> HeldLifetime {
         sites.iter().fold(HeldLifetime::Unallocated, |held, &site| {
             held.join(self.plans.get(site as usize).map_or(HeldLifetime::Mixed, held_of))
         })
