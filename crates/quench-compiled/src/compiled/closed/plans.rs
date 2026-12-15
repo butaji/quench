@@ -2,7 +2,8 @@
 //! they name: field, store, element, slot and environment plans, and the operand facts an operator reads by (`Absence`).
 use super::*;
 use quench_runtime::staged::demand::WrapProof;
-use quench_runtime::staged::lifetime::{ProofTable, StoredProof, Ticket};
+use quench_runtime::staged::lifetime::{ProofTable, StoredProof, StoredValue, Ticket};
+use quench_runtime::staged::proofs::MessageSource;
 
 /// A store proof a plan names by ticket (`ClosedProofs::stored`), minted fresh by each query.
 pub type StoredTicket = Ticket<StoredProof>;
@@ -196,6 +197,31 @@ pub struct StepAt {
     pub non_negative: bool,
 }
 
+/// The message an Error record's construction holds, planned with its row (`ClosedPlans::error_message`): the place the
+/// record keeps its message at, where the message's word comes from (`MessageSource`), and the proof its word carries.
+#[derive(Debug, Clone, Copy)]
+pub struct ErrorMessagePlan {
+    pub place: staged::sealed::Place,
+    pub source: MessageSource,
+    pub store: StoredTicket,
+}
+
+/// The message write of the running construction, its proof minted fresh (`ClosedPlans::message_write`). Linear: the write
+/// spends the proof, so the driver writes it once, after the record it names is allocated.
+pub struct MessageWrite {
+    pub place: staged::sealed::Place,
+    pub source: MessageSource,
+    pub proof: StoredProof,
+}
+
+impl MessageWrite {
+    /// Writes `word`, the message's word (its `source`'s), into `record`, the Error record a construction made: the one
+    /// store the plan names (`sealed::write`).
+    pub fn write(self, builder: &mut Builder<'_>, record: ir::Value, word: ir::Value) {
+        field_write(builder, record, self.place, StoredValue::with(word, self.proof));
+    }
+}
+
 /// The plans of the running instruction, which the caller reads off its layout facts: at most one
 /// field read and one store (`staged::PlanSource`), since a step is one instruction, and whether the
 /// caller realizes the call the instruction names (`call`: a closed function or a host edge it knows), and
@@ -277,6 +303,8 @@ pub struct ClosedPlans {
     /// The blocks of the running instruction's ordinary successors, in `instruction_successors` order (a conditional
     /// jump's fall-through, then its taken target), where a flow row realizes its jump or branch itself (`step`).
     pub successors: [Option<ir::Block>; 2],
+    /// The message an Error record's construction (`Target::Allocated`, `Target::SuperError`) holds, planned with the row.
+    pub error_message: Option<ErrorMessagePlan>,
     /// The proofs the plans name by ticket: each query mints the proof it reads (`ClosedProofs`).
     pub proofs: ClosedProofs,
 }
@@ -329,6 +357,12 @@ impl staged::property::PlanSource for ClosedPlans {
 }
 
 impl ClosedPlans {
+    /// The message write the running construction makes (`error_message`), its proof minted fresh, or none.
+    pub fn message_write(&self) -> Option<MessageWrite> {
+        let plan = self.error_message?;
+        Some(MessageWrite { place: plan.place, source: plan.source, proof: self.proofs.stored.mint(plan.store) })
+    }
+
     /// The value and representation a field read defines, where this plan reads one (a step's word
     /// that the row did not define itself).
     pub(super) fn defined(&self, word: ir::Value) -> Option<(ir::Value, Rep)> {

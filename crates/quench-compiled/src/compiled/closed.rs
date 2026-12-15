@@ -42,8 +42,8 @@ mod step;
 
 pub use numeric::number;
 pub use plans::{
-    Absence, Absent, AllocatedRecord, CellWrite, ClosedPlans, ClosedProofs, ElementAt, ElementStore, ElementWrite, FieldAt,
-    SlotAt, StepAt, StoreAt, StoredTicket,
+    Absence, Absent, AllocatedRecord, CellWrite, ClosedPlans, ClosedProofs, ElementAt, ElementStore, ElementWrite, ErrorMessagePlan,
+    FieldAt, MessageWrite, SlotAt, StepAt, StoreAt, StoredTicket,
 };
 pub use sealed::{
     cell_bump, cell_next, element, element_read, element_write, field_read, field_write, record_or,

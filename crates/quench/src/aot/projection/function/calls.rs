@@ -5,6 +5,7 @@
 use super::super::module::Edge;
 use super::super::refusal::Missing;
 use super::allocated::Emitted;
+use quench_layers::engine::closed::MessageWrite;
 use super::Definer;
 use super::Signature;
 use quench_layers::engine::closed::{AllocatedRecord, Rep};
@@ -14,9 +15,9 @@ use quench_runtime::staged::edge_checks::EdgeTest;
 use quench_runtime::staged::closed_numbers::Absent;
 use quench_runtime::staged::error_class::CLASS_WORD;
 use quench_runtime::staged::sealed::{Held, Place};
-use quench_runtime::staged::lifetime::{Passable, Placed, Proven, StoredValue};
+use quench_runtime::staged::lifetime::{Passable, Proven};
 use quench_runtime::staged::proofs::RowFacts;
-use quench_runtime::staged::proofs::{Exit, RepResult, Site, Target};
+use quench_runtime::staged::proofs::{Exit, RepResult, Target};
 use quench_runtime::staged::thrown::Thrown;
 use quench_runtime::staged::{Invocation, Receiver};
 
@@ -61,6 +62,7 @@ impl Definer<'_, '_, '_> {
         &mut self,
         pc: usize,
         site: Invocation,
+        message: Option<MessageWrite>,
         before: &RowFacts,
     ) -> Result<bool, Missing> {
         if site.forwards {
@@ -70,14 +72,16 @@ impl Definer<'_, '_, '_> {
         let arguments = site.arguments.registers(&program.method_arguments);
         match self.proven(|proofs| proofs.target_at(self.index, pc)) {
             Target::Direct(body) => self.direct(pc, site, body, arguments, before),
-            // An `Array` construction with a dense length, or an Error record: its record is the storage's.
+            // An `Array` construction with a dense length, or an Error record: its record is the storage's, and an Error
+            // record's message is the row's write (`write_message`).
             Target::Allocated(made) => {
-                let record = self.allocate_made(made, arguments, before)?;
+                let record = self.allocate_made(made)?;
+                self.write_message(message, record.record().word(), before)?;
                 self.complete_call(site, Some(record), None, before)
             }
             // A `super(...)` of a known parent runs the parent's body with `this`; of an Error base it tags `this`.
             Target::Super(body) => self.super_direct(pc, site, body, arguments, before),
-            Target::SuperError(record) => self.super_error(record, site, arguments, before),
+            Target::SuperError(_) => self.super_error(site, message, before),
             // A finite set of closures is not one body the projection lowers: it refuses as before.
             Target::Among(_) | Target::Ambiguous => Err(Missing::AmbiguousCallee),
             // A line or a clock read is the closed frame's (`ClosedPlans::line`, `ClosedPlans::clock`), never a call here.
@@ -246,34 +250,16 @@ impl Definer<'_, '_, '_> {
         Ok(true)
     }
 
-    /// The `super(...)` of an Error base: the derived `this`, the one record `record` names, is tagged an Error record
-    /// holding the call's message (its first argument, or the empty string where it passes none). The message word is the
-    /// storage's `MESSAGE_WORD`, written as a fresh Error record's is (`allocate_made`); the construction answers `this`.
+    /// The `super(...)` of an Error base: the derived `this` is tagged an Error record, its message written by the row's
+    /// write (`write_message`); the construction answers `this`.
     fn super_error(
         &mut self,
-        record: Site,
         site: Invocation,
-        mut arguments: impl Iterator<Item = Register>,
+        message: Option<MessageWrite>,
         before: &RowFacts,
     ) -> Result<bool, Missing> {
         let this = self.this.ok_or(Missing::NoThis)?;
-        // A record kept in registers has no memory for its message word.
-        if matches!(self.proof_of(record), Placed::Register(_)) {
-            return Err(Missing::Storage("an Error record kept in registers".into()));
-        }
-        let message = arguments.next().filter(|&register| !self.undefined_message(register));
-        if let Some(register) = message {
-            // The message is held by the record, so it must outlive the activation the record is built in.
-            self.returnable_at(register)?.spend();
-        }
-        let place = self
-            .module
-            .storage
-            .error_message(record)
-            .ok_or_else(|| Missing::Storage("an Error record with no message place".into()))?;
-        let stored = self.message_proof(message, record)?;
-        let word = self.message_word(message, before)?;
-        code::field_write(self.builder, this, place, StoredValue::with(word, stored));
+        self.write_message(message, this, before)?;
         self.write(site.result, this, Rep::Word, before)?;
         Ok(true)
     }
