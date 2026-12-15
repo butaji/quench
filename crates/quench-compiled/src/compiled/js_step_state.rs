@@ -170,6 +170,7 @@ fn idle_head() -> JsStepHead<Value> {
         array_chain_index_free_address: quench_runtime::tier_surface::index_free_chain_link_address(
         ),
         pop_observed_header: pop_observed_header_in_lane as *const () as usize,
+        for_in_flags: quench_runtime::tier_surface::for_in_valid_base(),
         ..unbound
     }
 }

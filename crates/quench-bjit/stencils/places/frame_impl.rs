@@ -196,7 +196,7 @@ impl Frame<Concrete> for Places {
             word_at(payload, JS_STEP_ARRAY_RECORD_BASE),
             word_at(payload, JS_STEP_OBJECT_RECORD_BASE),
         );
-        (arrays != 0 && objects != 0).then(|| (arrays, objects, word_at(payload, JS_STEP_EPOCH)))
+        (arrays != 0 && objects != 0).then(|| (arrays, objects, word_at(payload, JS_STEP_FOR_IN_FLAGS)))
     }
 
     #[inline(always)]
