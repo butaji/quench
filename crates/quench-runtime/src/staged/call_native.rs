@@ -252,6 +252,7 @@ fn math_of_two<S: NumericStage>(
 
 /// `math_of_operands` of one operand word: the unary rows, and `Math.max` or `Math.min` folded from
 /// their start.
+#[inline(always)]
 fn math_of_one<S: NumericStage>(
     stage: &mut S,
     call: MathCall,

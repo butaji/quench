@@ -346,6 +346,7 @@ pub(super) fn equality_instance<S: NumericStage, F: ArithFrame<S>, const STRICT:
 
 /// The canonical boolean of `words` under `equality_instance`'s flags, written to `destination`;
 /// the VM's equality where the words do not decide it.
+#[inline(always)]
 fn equality_words<S: NumericStage, F: ArithFrame<S>, const STRICT: bool, const NEGATED: bool>(
     stage: &mut S,
     frame: &mut F,
