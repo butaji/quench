@@ -29,6 +29,51 @@ enum Route {
     Other,
 }
 
+/// The rows of each route, one macro per route: `route` classifies by them, and each route's step function
+/// names every other route's rows as its unreachable complement, so each match covers every variant without a
+/// wildcard arm. A variant added to `Operation` must be listed in one of these or in `other_rows!`.
+macro_rules! environment_rows {
+    () => {
+        Operation::LoadEnvLocal { .. } | Operation::StoreEnvLocal { .. } | Operation::ArgumentsLength { .. } |
+        Operation::ArgumentGet { .. }
+    };
+}
+macro_rules! global_rows {
+    () => {
+        Operation::GlobalTypeof { .. } | Operation::SetFunctionName { .. } | Operation::GlobalWrite { .. }
+    };
+}
+macro_rules! lexical_rows {
+    () => {
+        Operation::GlobalLexicalLoad { .. } | Operation::GlobalLexicalStore { .. } | Operation::LoadName { .. }
+    };
+}
+macro_rules! protocol_rows {
+    () => {
+        Operation::Protocol { .. } | Operation::CloneEnv { .. }
+    };
+}
+macro_rules! iteration_rows {
+    () => {
+        Operation::ForInNext { .. } | Operation::EnumeratedGet { .. }
+    };
+}
+macro_rules! cleanup_rows {
+    () => {
+        Operation::IteratorCleanupPush { .. } | Operation::IteratorCleanupPop { .. }
+    };
+}
+macro_rules! spread_rows {
+    () => {
+        Operation::SpreadCall { .. } | Operation::SuperCall { .. }
+    };
+}
+macro_rules! capture_rows {
+    () => {
+        Operation::LoadCapture { .. } | Operation::StoreCapture { .. }
+    };
+}
+
 /// Every `Operation` variant that no route above names: `route` sends them to `Route::Other`.
 macro_rules! other_rows {
     () => {
@@ -59,19 +104,18 @@ macro_rules! other_rows {
     };
 }
 
-/// The route of `operation`: one arm per row a route names, and the rest in `other_rows!`.
+/// The route of `operation`: each route's rows, and the rest in `other_rows!`.
 #[inline(always)]
 fn route<W, P>(operation: &Operation<W, P>) -> Route {
     match *operation {
-        Operation::LoadEnvLocal { .. } | Operation::StoreEnvLocal { .. } | Operation::ArgumentsLength { .. } |
-        Operation::ArgumentGet { .. } => Route::Environment,
-        Operation::GlobalTypeof { .. } | Operation::SetFunctionName { .. } | Operation::GlobalWrite { .. } => Route::Global,
-        Operation::GlobalLexicalLoad { .. } | Operation::GlobalLexicalStore { .. } | Operation::LoadName { .. } => Route::Lexical,
-        Operation::Protocol { .. } | Operation::CloneEnv { .. } => Route::Protocol,
-        Operation::ForInNext { .. } | Operation::EnumeratedGet { .. } => Route::Iteration,
-        Operation::IteratorCleanupPush { .. } | Operation::IteratorCleanupPop { .. } => Route::Cleanup,
-        Operation::SpreadCall { .. } | Operation::SuperCall { .. } => Route::Spread,
-        Operation::LoadCapture { .. } | Operation::StoreCapture { .. } => Route::Capture,
+        environment_rows!() => Route::Environment,
+        global_rows!() => Route::Global,
+        lexical_rows!() => Route::Lexical,
+        protocol_rows!() => Route::Protocol,
+        iteration_rows!() => Route::Iteration,
+        cleanup_rows!() => Route::Cleanup,
+        spread_rows!() => Route::Spread,
+        capture_rows!() => Route::Capture,
         other_rows!() => Route::Other,
     }
 }
@@ -121,7 +165,8 @@ fn environment_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
             admitted::<KIND, { op_kind::ARGUMENT_GET }>();
             argument_get(stage, frame, destination, index, slot)
         }
-        _ => unreachable!("`route` sends only the environment rows here"),
+        global_rows!() | lexical_rows!() | protocol_rows!() | iteration_rows!() | cleanup_rows!() |
+        spread_rows!() | capture_rows!() | other_rows!() => unreachable!("`route` sends only the environment rows here"),
     }
 }
 
@@ -145,7 +190,8 @@ fn global_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
             admitted::<KIND, { op_kind::GLOBAL_WRITE }>();
             global_write(stage, frame, source, (atom, site, initialize))
         }
-        _ => unreachable!("`route` sends only the global-name rows here"),
+        environment_rows!() | lexical_rows!() | protocol_rows!() | iteration_rows!() | cleanup_rows!() |
+        spread_rows!() | capture_rows!() | other_rows!() => unreachable!("`route` sends only the global-name rows here"),
     }
 }
 
@@ -169,7 +215,8 @@ fn lexical_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
             admitted::<KIND, { op_kind::LOAD_NAME }>();
             load_name(stage, frame, (destination, receiver), (atom, site), proof)
         }
-        _ => unreachable!("`route` sends only the lexical rows here"),
+        environment_rows!() | global_rows!() | protocol_rows!() | iteration_rows!() | cleanup_rows!() |
+        spread_rows!() | capture_rows!() | other_rows!() => unreachable!("`route` sends only the lexical rows here"),
     }
 }
 
@@ -206,7 +253,8 @@ fn protocol_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
             admitted::<KIND, { op_kind::CLONE_ENV }>();
             by_host(stage, frame, LocalStep::Clone { plan }, (None, None))
         }
-        _ => unreachable!("`route` sends only the protocol rows here"),
+        environment_rows!() | global_rows!() | lexical_rows!() | iteration_rows!() | cleanup_rows!() |
+        spread_rows!() | capture_rows!() | other_rows!() => unreachable!("`route` sends only the protocol rows here"),
     }
 }
 
@@ -226,7 +274,8 @@ fn iteration_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
             admitted::<KIND, { op_kind::ENUMERATED_GET }>();
             enumerated_get(stage, frame, destination, [state, base, key])
         }
-        _ => unreachable!("`route` sends only the iteration rows here"),
+        environment_rows!() | global_rows!() | lexical_rows!() | protocol_rows!() | cleanup_rows!() |
+        spread_rows!() | capture_rows!() | other_rows!() => unreachable!("`route` sends only the iteration rows here"),
     }
 }
 
@@ -246,7 +295,8 @@ fn cleanup_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
             admitted::<KIND, { op_kind::ITERATOR_CLEANUP_POP }>();
             iterator_cleanup_pop(stage, frame)
         }
-        _ => unreachable!("`route` sends only the cleanup rows here"),
+        environment_rows!() | global_rows!() | lexical_rows!() | protocol_rows!() | iteration_rows!() |
+        spread_rows!() | capture_rows!() | other_rows!() => unreachable!("`route` sends only the cleanup rows here"),
     }
 }
 
