@@ -58,7 +58,7 @@ impl Vm {
                     year,
                     month,
                     day,
-                    &calendar,
+                    calendar,
                     args.first().copied().unwrap_or(Value::UNDEFINED),
                 )?;
                 Ok(self.allocate_string(text.into()))

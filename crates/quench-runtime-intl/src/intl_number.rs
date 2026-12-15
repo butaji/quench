@@ -1,5 +1,6 @@
 use crate::intl_prelude::*;
-use quench_temporal::{OptionEnum, RoundingMode};
+use quench_intl::{LocaleMatcher, NumberStyle};
+use quench_temporal::{OptionEnum, RoundingMode, option_enum};
 
 mod affixes;
 mod digits;
@@ -52,8 +53,81 @@ const CURRENCY_DEFAULT_FRACTION_DIGITS: usize = 2;
 /// The significant digits compact notation shows when the options leave them unset.
 const COMPACT_DEFAULT_SIGNIFICANT_DIGITS: f64 = 2.0;
 
+option_enum! {
+    /// The `currencyDisplay` option: how a currency is written.
+    pub(crate) enum CurrencyDisplay {
+        Code = ["code"],
+        Symbol = ["symbol"],
+        NarrowSymbol = ["narrowSymbol"],
+        Name = ["name"],
+    }
+}
+
+option_enum! {
+    /// The `currencySign` option: whether a negative currency amount uses parentheses.
+    pub(crate) enum CurrencySign {
+        Standard = ["standard"],
+        Accounting = ["accounting"],
+    }
+}
+
+option_enum! {
+    /// The `notation` option: how a number's magnitude is written.
+    pub(crate) enum Notation {
+        Standard = ["standard"],
+        Scientific = ["scientific"],
+        Engineering = ["engineering"],
+        Compact = ["compact"],
+    }
+}
+
+option_enum! {
+    /// The `compactDisplay` option: short or long compact suffixes.
+    pub(crate) enum CompactDisplay {
+        Short = ["short"],
+        Long = ["long"],
+    }
+}
+
+option_enum! {
+    /// The `unitDisplay` option: the long, short or narrow unit label.
+    pub(crate) enum UnitDisplay {
+        Long = ["long"],
+        Short = ["short"],
+        Narrow = ["narrow"],
+    }
+}
+
+option_enum! {
+    /// The `signDisplay` option: which numbers show a sign.
+    pub(crate) enum SignDisplay {
+        Auto = ["auto"],
+        Never = ["never"],
+        Always = ["always"],
+        ExceptZero = ["exceptZero"],
+        Negative = ["negative"],
+    }
+}
+
+option_enum! {
+    /// The `roundingPriority` option: which of the digit bounds wins when they conflict.
+    pub(crate) enum RoundingPriority {
+        Auto = ["auto"],
+        MorePrecision = ["morePrecision"],
+        LessPrecision = ["lessPrecision"],
+    }
+}
+
+option_enum! {
+    /// The `trailingZeroDisplay` option: whether an integer shows its zero fraction.
+    pub(crate) enum TrailingZeroDisplay {
+        Auto = ["auto"],
+        StripIfInteger = ["stripIfInteger"],
+    }
+}
+
 struct NumberFormatOptions {
-    style: String,
+    style: NumberStyle,
     currency: Option<String>,
     numbering_system: Option<String>,
     minimum_fraction_digits: usize,
@@ -61,19 +135,24 @@ struct NumberFormatOptions {
     minimum_significant_digits: Option<usize>,
     maximum_significant_digits: Option<usize>,
     unit: Option<String>,
-    unit_display: String,
+    unit_display: UnitDisplay,
     grouping_mode: String,
     grouping_boolean: Option<bool>,
     minimum_integer_digits: usize,
-    sign_display: String,
-    currency_display: String,
-    currency_sign: String,
-    notation: String,
-    compact_display: String,
+    sign_display: SignDisplay,
+    currency_display: CurrencyDisplay,
+    currency_sign: CurrencySign,
+    notation: Notation,
+    compact_display: CompactDisplay,
     rounding_mode: RoundingMode,
     rounding_increment: usize,
-    rounding_priority: String,
-    trailing_zero_display: String,
+    rounding_priority: RoundingPriority,
+    trailing_zero_display: TrailingZeroDisplay,
+}
+
+/// The option variant a formatter's hidden slot stores, if the slot holds one of its spellings.
+pub(crate) fn hidden_option<T: OptionEnum>(vm: &Vm, object: Value, key: &str) -> Option<T> {
+    T::from_spelling(&vm.hidden_string(object, key)?)
 }
 
 #[quench_macros::ext(IntlNumberVm)]
@@ -137,7 +216,7 @@ impl Vm {
         options: &NumberFormatOptions,
     ) -> Result<(), JsError> {
         self.set_hidden_string(formatter, NUMBER_FORMAT_LOCALE_SLOT, locale)?;
-        self.set_hidden_string(formatter, NUMBER_FORMAT_STYLE_SLOT, &options.style)?;
+        self.set_hidden_string(formatter, NUMBER_FORMAT_STYLE_SLOT, options.style.name())?;
         let currency = options.currency.as_deref().unwrap_or("");
         self.set_hidden_string(formatter, NUMBER_FORMAT_CURRENCY_SLOT, currency)?;
         self.set_hidden_string(
@@ -150,7 +229,7 @@ impl Vm {
         self.set_hidden_string(
             formatter,
             NUMBER_FORMAT_UNIT_DISPLAY_SLOT,
-            &options.unit_display,
+            options.unit_display.name(),
         )?;
         Ok(())
     }
@@ -164,7 +243,7 @@ impl Vm {
         self.set_hidden_string(
             formatter,
             NUMBER_FORMAT_SIGN_DISPLAY_SLOT,
-            &options.sign_display,
+            options.sign_display.name(),
         )?;
         self.set_hidden_string(
             formatter,
@@ -183,16 +262,16 @@ impl Vm {
         for (slot, value) in [
             (
                 NUMBER_FORMAT_CURRENCY_DISPLAY_SLOT,
-                options.currency_display.as_str(),
+                options.currency_display.name(),
             ),
             (
                 NUMBER_FORMAT_CURRENCY_SIGN_SLOT,
-                options.currency_sign.as_str(),
+                options.currency_sign.name(),
             ),
-            (NUMBER_FORMAT_NOTATION_SLOT, options.notation.as_str()),
+            (NUMBER_FORMAT_NOTATION_SLOT, options.notation.name()),
             (
                 NUMBER_FORMAT_COMPACT_DISPLAY_SLOT,
-                options.compact_display.as_str(),
+                options.compact_display.name(),
             ),
             (
                 NUMBER_FORMAT_GROUPING_MODE_SLOT,
@@ -200,11 +279,11 @@ impl Vm {
             ),
             (
                 NUMBER_FORMAT_ROUNDING_PRIORITY_SLOT,
-                options.rounding_priority.as_str(),
+                options.rounding_priority.name(),
             ),
             (
                 NUMBER_FORMAT_TRAILING_ZERO_SLOT,
-                options.trailing_zero_display.as_str(),
+                options.trailing_zero_display.name(),
             ),
         ] {
             self.set_hidden_string(formatter, slot, value)?;
@@ -416,7 +495,9 @@ impl Vm {
 
     pub(super) fn hidden_string(&self, object: Value, key: &str) -> Option<String> {
         let value = self.hidden_value(object, key)?;
-        self.heap_reads().string(value).map(|string| string.to_string())
+        self.heap_reads()
+            .string(value)
+            .map(|string| string.to_string())
     }
 }
 

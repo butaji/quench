@@ -1,5 +1,45 @@
 use crate::intl_prelude::*;
+use crate::option_read::get_option;
+use quench_intl::LocaleMatcher;
+use quench_temporal::{OptionEnum, option_enum};
 use std::ops::RangeInclusive;
+
+option_enum! {
+    /// The `type` option: the kind of code `of` names.
+    pub(crate) enum DisplayNamesType {
+        Language = ["language"],
+        Region = ["region"],
+        Script = ["script"],
+        Currency = ["currency"],
+        Calendar = ["calendar"],
+        DateTimeField = ["dateTimeField"],
+    }
+}
+
+option_enum! {
+    /// The `style` option: the full, short or narrow display names.
+    pub(crate) enum DisplayNamesStyle {
+        Long = ["long"],
+        Short = ["short"],
+        Narrow = ["narrow"],
+    }
+}
+
+option_enum! {
+    /// The `fallback` option: what `of` returns for a code without a name.
+    pub(crate) enum DisplayNamesFallback {
+        Code = ["code"],
+        NoFallback = ["none"],
+    }
+}
+
+option_enum! {
+    /// The `languageDisplay` option: dialect names or standard names.
+    pub(crate) enum LanguageDisplay {
+        Dialect = ["dialect"],
+        Standard = ["standard"],
+    }
+}
 
 pub(crate) use quench_intl::{REGION_DIGIT_LENGTH, SHORT_LANGUAGE_LENGTHS};
 
@@ -28,17 +68,6 @@ const DISPLAY_NAMES_TYPE_SLOT: &str = "\0quench:intl-display-names-type";
 const DISPLAY_NAMES_STYLE_SLOT: &str = "\0quench:intl-display-names-style";
 const DISPLAY_NAMES_FALLBACK_SLOT: &str = "\0quench:intl-display-names-fallback";
 const DISPLAY_NAMES_LANGUAGE_DISPLAY_SLOT: &str = "\0quench:intl-display-names-language-display";
-const DISPLAY_NAMES_OPTIONS: &[(&str, &str, &str)] = &[
-    ("localeMatcher", "best fit", "lookup|best fit"),
-    ("style", "long", "long|short|narrow"),
-    (
-        "type",
-        "",
-        "language|region|script|currency|calendar|dateTimeField",
-    ),
-    ("fallback", "code", "code|none"),
-    ("languageDisplay", "dialect", "dialect|standard"),
-];
 const DATE_TIME_FIELDS: &[&str] = &[
     "era",
     "year",
@@ -127,16 +156,16 @@ impl Vm {
                 let options = vm.display_names_options(p, args.get(1).copied())?;
                 let instance = vm.allocate_object(Self::empty_object(prototype));
                 for (slot, value) in [
-                    (DISPLAY_NAMES_LOCALE_SLOT, locale),
-                    (DISPLAY_NAMES_TYPE_SLOT, options.display_type),
-                    (DISPLAY_NAMES_STYLE_SLOT, options.style),
-                    (DISPLAY_NAMES_FALLBACK_SLOT, options.fallback),
+                    (DISPLAY_NAMES_LOCALE_SLOT, locale.as_str()),
+                    (DISPLAY_NAMES_TYPE_SLOT, options.display_type.name()),
+                    (DISPLAY_NAMES_STYLE_SLOT, options.style.name()),
+                    (DISPLAY_NAMES_FALLBACK_SLOT, options.fallback.name()),
                     (
                         DISPLAY_NAMES_LANGUAGE_DISPLAY_SLOT,
-                        options.language_display,
+                        options.language_display.name(),
                     ),
                 ] {
-                    vm.set_hidden_string(instance, slot, &value)?;
+                    vm.set_hidden_string(instance, slot, value)?;
                 }
                 Ok(instance)
             })
@@ -149,24 +178,20 @@ impl Vm {
         value: Option<Value>,
     ) -> Result<DisplayNamesOptions, JsError> {
         let options = self.get_options_object(p, value)?;
-        let mut parsed = DisplayNamesOptions::default();
-        for (name, default, allowed) in DISPLAY_NAMES_OPTIONS {
-            let atom = self.intern_atom(name);
-            let value = self.get_property(p, options, atom)?;
-            if value.is_undefined() {
-                if default.is_empty() {
-                    return Err(self.type_error(p, "options.type is required".into()));
-                }
-                parsed.set(name, (*default).into());
-                continue;
-            }
-            let value = self.to_string(p, value)?;
-            if !allowed.split('|').any(|candidate| candidate == value) {
-                return Err(self.range_error(p, format!("invalid {name}")));
-            }
-            parsed.set(name, value);
-        }
-        Ok(parsed)
+        get_option::<LocaleMatcher>(self, p, options, "localeMatcher")?;
+        let style = get_option(self, p, options, "style")?.unwrap_or(DisplayNamesStyle::Long);
+        let display_type = get_option::<DisplayNamesType>(self, p, options, "type")?
+            .ok_or_else(|| self.type_error(p, "options.type is required".into()))?;
+        let fallback =
+            get_option(self, p, options, "fallback")?.unwrap_or(DisplayNamesFallback::Code);
+        let language_display =
+            get_option(self, p, options, "languageDisplay")?.unwrap_or(LanguageDisplay::Dialect);
+        Ok(DisplayNamesOptions {
+            display_type,
+            style,
+            fallback,
+            language_display,
+        })
     }
 
     pub(super) fn intl_display_names_native(
@@ -192,12 +217,18 @@ impl Vm {
         locale: &str,
     ) -> Result<Value, JsError> {
         let code = self.to_string(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
-        let kind = self.display_names_slot(p, this, DISPLAY_NAMES_TYPE_SLOT)?;
-        if !valid_display_name_code(&code, &kind) {
+        let kind =
+            display_names_option::<DisplayNamesType>(self, p, this, DISPLAY_NAMES_TYPE_SLOT)?;
+        if !valid_display_name_code(&code, kind) {
             return Err(self.range_error(p, "invalid code".into()));
         }
-        let fallback = self.display_names_slot(p, this, DISPLAY_NAMES_FALLBACK_SLOT)?;
-        Ok(display_name_value(&code, &kind, locale, &fallback)
+        let fallback = display_names_option::<DisplayNamesFallback>(
+            self,
+            p,
+            this,
+            DISPLAY_NAMES_FALLBACK_SLOT,
+        )?;
+        Ok(display_name_value(&code, kind, locale, fallback)
             .map_or(Value::UNDEFINED, |name| self.allocate_string(name.into())))
     }
 
@@ -206,20 +237,35 @@ impl Vm {
         p: &ResidualProgram,
         this: Value,
     ) -> Result<Value, JsError> {
+        let locale = self.display_names_slot(p, this, DISPLAY_NAMES_LOCALE_SLOT)?;
+        let style =
+            display_names_option::<DisplayNamesStyle>(self, p, this, DISPLAY_NAMES_STYLE_SLOT)?;
+        let display_type =
+            display_names_option::<DisplayNamesType>(self, p, this, DISPLAY_NAMES_TYPE_SLOT)?;
+        let fallback = display_names_option::<DisplayNamesFallback>(
+            self,
+            p,
+            this,
+            DISPLAY_NAMES_FALLBACK_SLOT,
+        )?;
+        let language_display = display_names_option::<LanguageDisplay>(
+            self,
+            p,
+            this,
+            DISPLAY_NAMES_LANGUAGE_DISPLAY_SLOT,
+        )?;
         let result = self.object();
-        for (key, slot) in [
-            ("locale", DISPLAY_NAMES_LOCALE_SLOT),
-            ("style", DISPLAY_NAMES_STYLE_SLOT),
-            ("type", DISPLAY_NAMES_TYPE_SLOT),
-            ("fallback", DISPLAY_NAMES_FALLBACK_SLOT),
-            ("languageDisplay", DISPLAY_NAMES_LANGUAGE_DISPLAY_SLOT),
+        for (key, value) in [
+            ("locale", locale.as_str()),
+            ("style", style.name()),
+            ("type", display_type.name()),
+            ("fallback", fallback.name()),
+            ("languageDisplay", language_display.name()),
         ] {
-            let value = self.display_names_slot(p, this, slot)?;
             let atom = self.intern_atom(key);
             let value = self.allocate_string(value.into());
             self.set_property(result, atom, value)?;
         }
-        let _ = p;
         Ok(result)
     }
 
@@ -234,16 +280,25 @@ impl Vm {
     }
 }
 
+/// The option variant a DisplayNames slot stores, or a TypeError when the object has no such slot.
+fn display_names_option<T: OptionEnum>(
+    vm: &mut Vm,
+    p: &ResidualProgram,
+    object: Value,
+    slot: &str,
+) -> Result<T, JsError> {
+    crate::intl_number::hidden_option(vm, object, slot)
+        .ok_or_else(|| vm.type_error(p, "not a DisplayNames object".into()))
+}
 
-fn valid_display_name_code(code: &str, kind: &str) -> bool {
+fn valid_display_name_code(code: &str, kind: DisplayNamesType) -> bool {
     match kind {
-        "language" => valid_language_code(code),
-        "region" => valid_region_code(code),
-        "script" => valid_alpha_code(code, SCRIPT_CODE_LENGTH),
-        "currency" => valid_alpha_code(code, CURRENCY_CODE_LENGTH),
-        "calendar" => valid_calendar_code(code),
-        "dateTimeField" => DATE_TIME_FIELDS.contains(&code),
-        _ => false,
+        DisplayNamesType::Language => valid_language_code(code),
+        DisplayNamesType::Region => valid_region_code(code),
+        DisplayNamesType::Script => valid_alpha_code(code, SCRIPT_CODE_LENGTH),
+        DisplayNamesType::Currency => valid_alpha_code(code, CURRENCY_CODE_LENGTH),
+        DisplayNamesType::Calendar => valid_calendar_code(code),
+        DisplayNamesType::DateTimeField => DATE_TIME_FIELDS.contains(&code),
     }
 }
 
@@ -335,36 +390,28 @@ fn is_variant_subtag(part: &str) -> bool {
         || digit_led
 }
 
-#[derive(Default)]
 struct DisplayNamesOptions {
-    display_type: String,
-    style: String,
-    fallback: String,
-    language_display: String,
+    display_type: DisplayNamesType,
+    style: DisplayNamesStyle,
+    fallback: DisplayNamesFallback,
+    language_display: LanguageDisplay,
 }
 
-impl DisplayNamesOptions {
-    fn set(&mut self, key: &str, value: String) {
-        match key {
-            "type" => self.display_type = value,
-            "style" => self.style = value,
-            "fallback" => self.fallback = value,
-            "languageDisplay" => self.language_display = value,
-            _ => {}
-        }
-    }
-}
-
-fn display_name_value(code: &str, kind: &str, locale: &str, fallback: &str) -> Option<String> {
+fn display_name_value(
+    code: &str,
+    kind: DisplayNamesType,
+    locale: &str,
+    fallback: DisplayNamesFallback,
+) -> Option<String> {
     let language = code.split('-').next().unwrap_or(code);
-    let name = if kind == "language" && locale.starts_with("en") {
+    let name = if kind == DisplayNamesType::Language && locale.starts_with("en") {
         english_language_name(language)
     } else {
         None
     };
     name.map(str::to_owned)
         .or_else(|| known_code_name(kind, code))
-        .or_else(|| (fallback == "code").then(|| code.to_owned()))
+        .or_else(|| (fallback == DisplayNamesFallback::Code).then(|| code.to_owned()))
 }
 
 fn english_language_name(language: &str) -> Option<&'static str> {
@@ -374,10 +421,17 @@ fn english_language_name(language: &str) -> Option<&'static str> {
         .map(|entry| entry.1)
 }
 
-fn known_code_name(kind: &str, code: &str) -> Option<String> {
+fn known_code_name(kind: DisplayNamesType, code: &str) -> Option<String> {
     match kind {
-        "currency" if quench_intl::CURRENCIES.contains(&code) => Some(code.to_owned()),
-        "calendar" if quench_intl::CALENDARS.contains(&code) => Some(code.to_owned()),
-        _ => None,
+        DisplayNamesType::Currency => quench_intl::CURRENCIES
+            .contains(&code)
+            .then(|| code.to_owned()),
+        DisplayNamesType::Calendar => {
+            quench_intl::CalendarId::from_spelling(code).map(|_| code.to_owned())
+        }
+        DisplayNamesType::Language
+        | DisplayNamesType::Region
+        | DisplayNamesType::Script
+        | DisplayNamesType::DateTimeField => None,
     }
 }

@@ -106,7 +106,7 @@ impl Vm {
         let text = crate::temporal_instant_format::format_temporal_datetime(
             total,
             &options,
-            Some(&calendar),
+            Some(calendar),
             "",
         )
         .ok_or_else(|| self.range_error(p, "Invalid PlainDateTime".into()))?;

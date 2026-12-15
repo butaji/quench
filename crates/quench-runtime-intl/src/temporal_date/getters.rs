@@ -9,9 +9,11 @@ impl Vm {
         this: Value,
     ) -> Result<Value, JsError> {
         let (year, month, day, calendar) = self.temporal_plain_date_slots(p, this)?;
-        let fields = quench_intl::calendar_fields_from_iso(year, month, day, &calendar);
+        let fields = quench_intl::calendar_fields_from_iso(year, month, day, calendar);
         Ok(match native {
-            Native::TemporalPlainDateCalendarIdGetter => self.allocate_string(calendar.into()),
+            Native::TemporalPlainDateCalendarIdGetter => {
+                self.allocate_string(calendar.name().into())
+            }
             Native::TemporalPlainDateMonthCodeGetter => self.allocate_string(
                 fields
                     .map_or_else(
@@ -27,7 +29,7 @@ impl Vm {
             | Native::TemporalPlainDateWeekOfYearGetter
             | Native::TemporalPlainDateYearOfWeekGetter
             | Native::TemporalPlainDateDaysInWeekGetter => {
-                iso_week_getter(native, IsoDate { year, month, day }, &calendar)
+                iso_week_getter(native, IsoDate { year, month, day }, calendar)
             }
             _ => calendar_number_getter(native, IsoDate { year, month, day }, fields),
         })
@@ -35,7 +37,7 @@ impl Vm {
 }
 
 /// Getters that are computed from the ISO week calendar rules.
-fn iso_week_getter(native: Native, date: IsoDate, calendar: &str) -> Value {
+fn iso_week_getter(native: Native, date: IsoDate, calendar: CalendarId) -> Value {
     match native {
         Native::TemporalPlainDateDayOfWeekGetter => Value::number(f64::from(iso_day_of_week(date))),
         Native::TemporalPlainDateWeekOfYearGetter => temporal_iso_week(date, calendar)

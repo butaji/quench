@@ -196,9 +196,13 @@ impl Vm {
         }
     }
 
-    fn calendar_argument(&mut self, p: &ResidualProgram, value: Value) -> Result<String, JsError> {
+    fn calendar_argument(
+        &mut self,
+        p: &ResidualProgram,
+        value: Value,
+    ) -> Result<CalendarId, JsError> {
         if value.is_undefined() {
-            return Ok("iso8601".to_owned());
+            return Ok(CalendarId::Iso8601);
         }
         if !self.heap_reads().is_string(value) {
             return Err(self.type_error(p, "Invalid calendar".into()));
@@ -268,7 +272,7 @@ impl Vm {
                 p,
                 native,
                 args,
-                (*month, *day, calendar.to_string(), *reference_iso_year),
+                (*month, *day, *calendar, *reference_iso_year),
             )),
             Some(Cell::TemporalPlainYearMonth {
                 year,
@@ -281,7 +285,7 @@ impl Vm {
                     p,
                     native,
                     args,
-                    (*year, *month, calendar.to_string(), *reference_iso_day),
+                    (*year, *month, *calendar, *reference_iso_day),
                 ))
             }
             _ => None,
@@ -418,9 +422,9 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         value: Value,
-    ) -> Result<String, JsError> {
+    ) -> Result<CalendarId, JsError> {
         match self.heap_reads().get(value) {
-            None if value.is_undefined() => Ok("iso8601".into()),
+            None if value.is_undefined() => Ok(CalendarId::Iso8601),
             _ if self.heap_reads().is_string(value) => {
                 let text = self.to_string(p, value)?;
                 temporal_date_parse::calendar_identifier_from_string(&text)
@@ -430,7 +434,7 @@ impl Vm {
             | Some(Cell::TemporalPlainDateTime { calendar, .. })
             | Some(Cell::TemporalPlainMonthDay { calendar, .. })
             | Some(Cell::TemporalPlainYearMonth { calendar, .. })
-            | Some(Cell::TemporalZonedDateTime { calendar, .. }) => Ok(calendar.to_string()),
+            | Some(Cell::TemporalZonedDateTime { calendar, .. }) => Ok(*calendar),
             _ => Err(self.type_error(p, "Invalid calendar".into())),
         }
     }

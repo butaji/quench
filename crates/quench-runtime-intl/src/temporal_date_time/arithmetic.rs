@@ -1,7 +1,7 @@
 use super::*;
 use crate::temporal_date_arithmetic::DURATION_RECORD_FIELDS;
-use quench_temporal::Overflow;
 use crate::temporal_difference_options::DEFAULT_ROUND_MODE;
+use quench_temporal::Overflow;
 
 #[quench_macros::ext(TemporalDateTimeArithmeticVm)]
 impl Vm {
@@ -22,7 +22,7 @@ impl Vm {
             self.plain_date_overflow(p, args.get(1).copied().unwrap_or(Value::UNDEFINED))?;
         let (date, time, calendar) = self.temporal_plain_date_time_slots(p, this)?;
         let (days, remainder) = self.date_time_duration_carry(p, time, &duration)?;
-        let date = self.add_date_time_duration(p, date, &duration, days, &calendar, overflow)?;
+        let date = self.add_date_time_duration(p, date, &duration, days, calendar, overflow)?;
         let time = self.date_time_time_from_nanoseconds(p, remainder)?;
         let constructor = self.temporal_plain_date_time_constructor(p)?;
         self.make_plain_date_time(
@@ -122,7 +122,7 @@ impl Vm {
         date: IsoDate,
         duration: &[f64; DURATION_RECORD_FIELDS],
         days: i64,
-        calendar: &str,
+        calendar: CalendarId,
         overflow: Overflow,
     ) -> Result<IsoDate, JsError> {
         quench_intl::calendar_date_add(

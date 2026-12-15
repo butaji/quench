@@ -3,10 +3,10 @@ use super::*;
 /// The hidden slots a formatted string's parts depend on.
 struct PartsStyle {
     locale: String,
-    style: String,
+    style: NumberStyle,
     unit: String,
     currency: String,
-    currency_display: String,
+    currency_display: CurrencyDisplay,
 }
 
 /// The prefix label a unit style writes ahead of its number in some locales, and the text it
@@ -98,18 +98,16 @@ impl Vm {
             locale: self
                 .hidden_string(formatter, NUMBER_FORMAT_LOCALE_SLOT)
                 .unwrap_or_default(),
-            style: self
-                .hidden_string(formatter, NUMBER_FORMAT_STYLE_SLOT)
-                .unwrap_or_default(),
+            style: hidden_option(self, formatter, NUMBER_FORMAT_STYLE_SLOT)
+                .unwrap_or(NumberStyle::Decimal),
             unit: self
                 .hidden_string(formatter, NUMBER_FORMAT_UNIT_SLOT)
                 .unwrap_or_default(),
             currency: self
                 .hidden_string(formatter, NUMBER_FORMAT_CURRENCY_SLOT)
                 .unwrap_or_default(),
-            currency_display: self
-                .hidden_string(formatter, NUMBER_FORMAT_CURRENCY_DISPLAY_SLOT)
-                .unwrap_or_else(|| "symbol".into()),
+            currency_display: hidden_option(self, formatter, NUMBER_FORMAT_CURRENCY_DISPLAY_SLOT)
+                .unwrap_or(CurrencyDisplay::Symbol),
         }
     }
 
@@ -231,7 +229,7 @@ impl Vm {
             parts.push(self.number_format_part("literal", "(", None)?);
             rest = &rest[1..];
         }
-        if style.style == "unit"
+        if style.style == NumberStyle::Unit
             && let Some((label, consumed)) = unit_prefix_label(&style.locale, rest)
         {
             parts.push(self.number_format_part("unit", label, Some(style.unit.as_str()))?);
@@ -247,7 +245,7 @@ impl Vm {
             parts.push(self.number_format_part(kind, sign, None)?);
             rest = &rest[1..];
         }
-        if style.style == "currency" && !rest.is_empty() {
+        if style.style == NumberStyle::Currency && !rest.is_empty() {
             self.currency_prefix_parts(style, rest, &mut parts)?;
         }
         Ok(parts)
@@ -260,8 +258,7 @@ impl Vm {
         rest: &str,
         parts: &mut Vec<Value>,
     ) -> Result<(), JsError> {
-        let symbol =
-            number_currency_symbol(&style.currency, &style.currency_display, &style.locale);
+        let symbol = number_currency_symbol(&style.currency, style.currency_display, &style.locale);
         let Some(index) = rest.find(&symbol) else {
             parts.push(self.number_format_part("currency", rest.trim(), None)?);
             return Ok(());
@@ -285,11 +282,11 @@ impl Vm {
     ) -> Result<(), JsError> {
         let body = suffix.trim_end_matches(')');
         let closes = suffix.ends_with(')');
-        if style.style == "percent" && body.starts_with('%') {
+        if style.style == NumberStyle::Percent && body.starts_with('%') {
             parts.push(self.number_format_part("percentSign", "%", None)?);
-        } else if style.style == "currency" {
+        } else if style.style == NumberStyle::Currency {
             self.currency_suffix_parts(style, body, parts)?;
-        } else if style.style == "unit" && !body.is_empty() {
+        } else if style.style == NumberStyle::Unit && !body.is_empty() {
             if style.unit == "percent" {
                 parts.push(self.number_format_part("unit", "%", Some(style.unit.as_str()))?);
                 if closes {
@@ -325,8 +322,7 @@ impl Vm {
         body: &str,
         parts: &mut Vec<Value>,
     ) -> Result<(), JsError> {
-        let symbol =
-            number_currency_symbol(&style.currency, &style.currency_display, &style.locale);
+        let symbol = number_currency_symbol(&style.currency, style.currency_display, &style.locale);
         if let Some(index) = body.find(&symbol) {
             if index > 0 {
                 parts.push(self.number_format_part("literal", &body[..index], None)?);

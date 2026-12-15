@@ -34,7 +34,7 @@ struct MonthAnchor {
 pub fn calendar_reference_date_from_code(
     code: &str,
     day: u32,
-    calendar: &str,
+    calendar: CalendarId,
     overflow: Overflow,
 ) -> Option<(i32, u32, u32)> {
     if let Some(year) = lunisolar_reference_year(code, day, calendar) {
@@ -57,7 +57,7 @@ pub fn calendar_reference_date_from_code(
 fn constrained_reference(
     code: &str,
     day: u32,
-    calendar: &str,
+    calendar: CalendarId,
     overflow: Overflow,
 ) -> Option<(i32, u32, u32)> {
     let Some(anchor) = month_anchor(code, calendar) else {
@@ -65,7 +65,7 @@ fn constrained_reference(
     };
     if day >= THIRTY_DAY_MONTH_LENGTH
         && anchor.days_in_month < THIRTY_DAY_MONTH_LENGTH
-        && matches!(calendar, "chinese" | "dangi")
+        && matches!(calendar, CalendarId::Chinese | CalendarId::Dangi)
         && code.ends_with('L')
     {
         return constrained_regular_month_reference(code, day, calendar, overflow);
@@ -81,7 +81,7 @@ fn constrained_reference(
 }
 
 /// The reference-window month with the most days, latest calendar year on ties.
-fn month_anchor(code: &str, calendar: &str) -> Option<MonthAnchor> {
+fn month_anchor(code: &str, calendar: CalendarId) -> Option<MonthAnchor> {
     (REFERENCE_YEAR_START..=REFERENCE_YEAR_END)
         .flat_map(|year| {
             (FIRST_MONTH_OF_YEAR..=ISO_MONTHS_PER_YEAR)
@@ -94,7 +94,7 @@ fn first_day_anchor(
     iso_year: i32,
     iso_month: u32,
     code: &str,
-    calendar: &str,
+    calendar: CalendarId,
 ) -> Option<MonthAnchor> {
     (FIRST_DAY_OF_MONTH_VALUE..=REFERENCE_MONTH_DAY_LIMIT).find_map(|iso_day| {
         let fields = calendar_fields_from_iso(iso_year, iso_month, iso_day, calendar)?;
@@ -147,7 +147,7 @@ fn year_dates(year: i32) -> impl Iterator<Item = (i32, u32, u32)> {
 
 fn find_iso_date(
     mut dates: impl Iterator<Item = (i32, u32, u32)>,
-    calendar: &str,
+    calendar: CalendarId,
     mut matches: impl FnMut(&CalendarDate) -> bool,
 ) -> Option<(i32, u32, u32)> {
     dates.find(|&(year, month, iso_day)| {
@@ -160,15 +160,15 @@ fn calendar_iso_date_for_code(
     year: i32,
     code: &str,
     day: u32,
-    calendar: &str,
+    calendar: CalendarId,
 ) -> Option<(i32, u32, u32)> {
     find_iso_date(year_dates(year), calendar, |fields| {
         fields.month_code == code && fields.day == day
     })
 }
 
-fn lunisolar_reference_year(code: &str, day: u32, calendar: &str) -> Option<i32> {
-    matches!(calendar, "chinese" | "dangi")
+fn lunisolar_reference_year(code: &str, day: u32, calendar: CalendarId) -> Option<i32> {
+    matches!(calendar, CalendarId::Chinese | CalendarId::Dangi)
         .then(|| {
             LUNISOLAR_REFERENCE_YEARS
                 .iter()
@@ -182,17 +182,22 @@ fn lunisolar_reference_year(code: &str, day: u32, calendar: &str) -> Option<i32>
 fn constrained_regular_month_reference(
     code: &str,
     day: u32,
-    calendar: &str,
+    calendar: CalendarId,
     overflow: Overflow,
 ) -> Option<(i32, u32, u32)> {
-    (overflow == Overflow::Constrain && matches!(calendar, "chinese" | "dangi"))
+    (overflow == Overflow::Constrain && matches!(calendar, CalendarId::Chinese | CalendarId::Dangi))
         .then(|| code.strip_suffix('L'))
         .flatten()
-        .and_then(|regular| calendar_reference_date_from_code(regular, day, calendar, Overflow::Constrain))
+        .and_then(|regular| {
+            calendar_reference_date_from_code(regular, day, calendar, Overflow::Constrain)
+        })
 }
 
-fn fixed_month_length(calendar: &str, code: &str) -> Option<u32> {
+fn fixed_month_length(calendar: CalendarId, code: &str) -> Option<u32> {
     let month = code.strip_prefix('M')?.parse::<u32>().ok()?;
-    (matches!(calendar, "coptic" | "ethiopic" | "ethioaa") && month <= FIXED_THIRTY_DAY_MONTHS)
+    (matches!(
+        calendar,
+        CalendarId::Coptic | CalendarId::Ethiopic | CalendarId::EthiopicAmeteAlem
+    ) && month <= FIXED_THIRTY_DAY_MONTHS)
         .then_some(THIRTY_DAY_MONTH_LENGTH)
 }

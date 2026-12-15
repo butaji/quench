@@ -120,7 +120,7 @@ fn locale_text_property(native: Native, locale: &str, fields: &LocaleFields) -> 
 /// The list getters, each with the keyword it reads and the value used when the tag has none.
 fn locale_list_keyword(native: Native) -> Option<(&'static str, &'static str)> {
     match native {
-        Native::IntlLocaleGetCalendars => Some(("ca", "gregory")),
+        Native::IntlLocaleGetCalendars => Some(("ca", CalendarId::Gregory.name())),
         Native::IntlLocaleGetCollations => Some(("co", "default")),
         Native::IntlLocaleGetHourCycles => Some(("hc", "h12")),
         Native::IntlLocaleGetNumberingSystems => Some(("nu", "latn")),

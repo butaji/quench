@@ -1,23 +1,66 @@
 use super::*;
 
+use crate::option_read::{get_option, read_option, read_string_option};
+use quench_intl::LocaleMatcher;
+
 #[quench_macros::ext(IntlDurationFormatOptionsVm)]
 impl Vm {
-    pub(super) fn resolve_duration_format_options(
+    /// Reads every duration option in `resolvedOptions` order, then resolves the defaults.
+    pub(super) fn duration_format_options(
         &mut self,
         p: &ResidualProgram,
-        raw: FxHashMap<&'static str, String>,
+        value: Option<Value>,
         requested_locale: &str,
     ) -> Result<DurationFormatOptions, JsError> {
-        if let Some(matcher) = raw.get("localeMatcher")
-            && !matches!(matcher.as_str(), "lookup" | "best fit")
-        {
-            return Err(self.range_error(p, "invalid localeMatcher".into()));
+        let options = self.get_options_object(p, value)?;
+        get_option::<LocaleMatcher>(self, p, options, "localeMatcher")?;
+        let requested_numbering = read_string_option(self, p, options, "numberingSystem")?;
+        let style = get_option(self, p, options, "style")?.unwrap_or(DurationStyle::Short);
+        let mut explicit_units = [None; 10];
+        let mut explicit_displays = [None; 10];
+        for (index, unit) in DURATION_FIELDS.iter().enumerate() {
+            explicit_units[index] = get_option(self, p, options, unit)?;
+            explicit_displays[index] = get_option(self, p, options, display_option_name(unit))?;
         }
-        let style = raw.get("style").cloned().unwrap_or_else(|| "short".into());
-        if !matches!(style.as_str(), "long" | "short" | "narrow" | "digital") {
-            return Err(self.range_error(p, "invalid style".into()));
-        }
-        let requested_numbering = raw.get("numberingSystem").cloned();
+        let value = read_option(self, p, options, "fractionalDigits")?;
+        let fractional_digits = if value.is_undefined() {
+            None
+        } else {
+            let number = self.to_number(p, value)?;
+            if !number.is_finite()
+                || number.fract() != 0.0
+                || !(0.0..=FRACTIONAL_DIGITS_MAX).contains(&number)
+            {
+                return Err(self.range_error(p, "invalid fractionalDigits".into()));
+            }
+            Some(number as usize)
+        };
+        self.resolve_duration_format_options(
+            p,
+            DurationRequest {
+                numbering: requested_numbering,
+                style,
+                explicit_units,
+                explicit_displays,
+                fractional_digits,
+            },
+            requested_locale,
+        )
+    }
+
+    fn resolve_duration_format_options(
+        &mut self,
+        p: &ResidualProgram,
+        request: DurationRequest,
+        requested_locale: &str,
+    ) -> Result<DurationFormatOptions, JsError> {
+        let DurationRequest {
+            numbering: requested_numbering,
+            style,
+            explicit_units,
+            explicit_displays,
+            fractional_digits,
+        } = request;
         if let Some(numbering) = requested_numbering.as_deref()
             && !quench_intl::valid_unicode_type(numbering)
         {
@@ -25,10 +68,8 @@ impl Vm {
         }
         let (numbering_system, locale) =
             resolve_duration_numbering(requested_locale, requested_numbering);
-        let (units, displays) = self.resolve_duration_units(p, &raw, &style)?;
-        let fractional_digits = raw
-            .get("fractionalDigits")
-            .and_then(|value| value.parse::<usize>().ok());
+        let (units, displays) =
+            self.resolve_duration_units(p, style, &explicit_units, &explicit_displays)?;
         Ok(DurationFormatOptions {
             locale,
             numbering_system,
@@ -42,37 +83,41 @@ impl Vm {
     fn resolve_duration_units(
         &mut self,
         p: &ResidualProgram,
-        raw: &FxHashMap<&'static str, String>,
-        style: &str,
-    ) -> Result<(Vec<String>, Vec<String>), JsError> {
-        let mut units = Vec::with_capacity(DURATION_FIELDS.len());
-        let mut displays = Vec::with_capacity(DURATION_FIELDS.len());
+        style: DurationStyle,
+        explicit_units: &[Option<DurationUnitStyle>],
+        explicit_displays: &[Option<DurationDisplay>],
+    ) -> Result<(Vec<DurationUnitStyle>, Vec<DurationDisplay>), JsError> {
+        let mut units = Vec::with_capacity(10);
+        let mut displays = Vec::with_capacity(10);
         let mut previous_numeric = false;
         for (index, unit) in DURATION_FIELDS.iter().enumerate() {
-            let explicit = raw.get(unit).cloned();
-            let value = explicit.clone().unwrap_or_else(|| {
+            let explicit = explicit_units[index];
+            let value = explicit.unwrap_or_else(|| {
                 default_duration_unit_style(unit, index, previous_numeric, style)
             });
-            if !valid_duration_unit_style(index, &value)
-                || (previous_numeric
-                    && explicit.is_some()
-                    && !matches!(value.as_str(), "numeric" | "2-digit"))
+            if !valid_duration_unit_style(index, value)
+                || (previous_numeric && explicit.is_some() && !value.is_numeric())
             {
                 return Err(self.range_error(p, "invalid unit style".into()));
             }
-            previous_numeric = matches!(value.as_str(), "numeric" | "2-digit");
-            let display_key = display_option_name(unit);
-            let display = raw.get(display_key).cloned().unwrap_or_else(|| {
-                default_duration_display(explicit.is_some(), &value, style, unit)
+            previous_numeric = value.is_numeric();
+            let display = explicit_displays[index].unwrap_or_else(|| {
+                default_duration_display(explicit.is_some(), value, style, unit)
             });
-            if !matches!(display.as_str(), "auto" | "always") {
-                return Err(self.range_error(p, "invalid display".into()));
-            }
             units.push(value);
             displays.push(display);
         }
         Ok((units, displays))
     }
+}
+
+/// The duration options as read, before the defaults of the unset ones are resolved.
+pub(super) struct DurationRequest {
+    numbering: Option<String>,
+    style: DurationStyle,
+    explicit_units: [Option<DurationUnitStyle>; 10],
+    explicit_displays: [Option<DurationDisplay>; 10],
+    fractional_digits: Option<usize>,
 }
 
 fn resolve_duration_numbering(
@@ -132,44 +177,44 @@ fn default_duration_unit_style(
     unit: &str,
     index: usize,
     previous_numeric: bool,
-    style: &str,
-) -> String {
-    if style == "digital" {
+    style: DurationStyle,
+) -> DurationUnitStyle {
+    if style == DurationStyle::Digital {
         return match unit {
-            "hours" => "numeric",
-            "minutes" | "seconds" => "2-digit",
-            _ if index > DAYS_INDEX => "numeric",
-            _ => "short",
-        }
-        .into();
+            "hours" => DurationUnitStyle::Numeric,
+            "minutes" | "seconds" => DurationUnitStyle::TwoDigit,
+            _ if index > DAYS_INDEX => DurationUnitStyle::Numeric,
+            _ => DurationUnitStyle::Short,
+        };
     }
     if !previous_numeric {
-        return "short".into();
+        return DurationUnitStyle::Short;
     }
     match unit {
-        "minutes" | "seconds" => "2-digit".into(),
-        _ => "numeric".into(),
+        "minutes" | "seconds" => DurationUnitStyle::TwoDigit,
+        _ => DurationUnitStyle::Numeric,
     }
 }
 
-fn valid_duration_unit_style(index: usize, style: &str) -> bool {
-    if index < HOURS_INDEX {
-        matches!(style, "long" | "short" | "narrow")
-    } else {
-        matches!(style, "long" | "short" | "narrow" | "numeric" | "2-digit")
-    }
+/// Whether a unit at `index` may take `style`: the date fields take only the text styles.
+fn valid_duration_unit_style(index: usize, style: DurationUnitStyle) -> bool {
+    index >= HOURS_INDEX || !style.is_numeric()
 }
 
-fn default_duration_display(explicit: bool, unit_style: &str, style: &str, unit: &str) -> String {
-    if (explicit && !matches!(unit_style, "numeric" | "2-digit"))
-        || (style == "digital" || matches!(unit_style, "numeric" | "2-digit"))
+fn default_duration_display(
+    explicit: bool,
+    unit_style: DurationUnitStyle,
+    style: DurationStyle,
+    unit: &str,
+) -> DurationDisplay {
+    if (explicit && !unit_style.is_numeric())
+        || (style == DurationStyle::Digital || unit_style.is_numeric())
             && matches!(unit, "hours" | "minutes" | "seconds")
     {
-        "always"
+        DurationDisplay::Always
     } else {
-        "auto"
+        DurationDisplay::Auto
     }
-    .into()
 }
 
 fn locale_numbering_system(locale: &str) -> String {

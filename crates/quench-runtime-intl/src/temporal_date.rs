@@ -1,7 +1,7 @@
 use crate::intl_prelude::*;
+use crate::option_read::get_option;
 use crate::temporal_date_projection::TemporalDateProjectionVm;
 use quench_temporal::Overflow;
-use crate::option_read::get_option;
 
 pub(crate) mod fields;
 pub(crate) mod from;
@@ -80,14 +80,14 @@ impl Vm {
             .copied()
             .unwrap_or(Value::UNDEFINED)
         {
-            value if value.is_undefined() => "iso8601".to_owned(),
-            value if self.heap_reads().is_string(value) => self.to_string(p, value)?,
+            value if value.is_undefined() => CalendarId::Iso8601,
+            value if self.heap_reads().is_string(value) => {
+                let text = self.to_string(p, value)?;
+                quench_intl::calendar_id(&text)
+                    .ok_or_else(|| self.range_error(p, "Invalid calendar".into()))?
+            }
             _ => return Err(self.type_error(p, "Invalid calendar".into())),
         };
-        let calendar = quench_intl::calendar_alias(&calendar);
-        if !quench_intl::valid_calendar(&calendar) {
-            return Err(self.range_error(p, "Invalid calendar".into()));
-        }
         let date = date.ok_or_else(|| self.range_error(p, "Invalid PlainDate".into()))?;
         self.make_temporal_plain_date(p, date, calendar, new_target)
     }
@@ -102,7 +102,8 @@ impl Vm {
     ) -> Result<Option<IsoDate>, JsError> {
         let mut fields = [0; ISO_DATE_ARGUMENTS];
         for (index, field) in fields.iter_mut().enumerate() {
-            *field = self.plain_date_integer(p, args.get(index).copied().unwrap_or(Value::UNDEFINED))?;
+            *field =
+                self.plain_date_integer(p, args.get(index).copied().unwrap_or(Value::UNDEFINED))?;
         }
         let [year, month, day] = fields;
         Ok(checked_iso_date(year, month, day))
@@ -139,7 +140,7 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         date: IsoDate,
-        calendar: String,
+        calendar: CalendarId,
         new_target: Value,
     ) -> Result<Value, JsError> {
         let prototype = self.constructor_prototype(p, new_target, self.proto.object)?;
@@ -148,7 +149,7 @@ impl Vm {
             year: date.year,
             month: date.month,
             day: date.day,
-            calendar: Box::new(calendar),
+            calendar,
         }))
     }
 
@@ -191,8 +192,8 @@ impl Vm {
             Some(Cell::TemporalPlainDate { calendar, .. })
             | Some(Cell::TemporalPlainDateTime { calendar, .. })
             | Some(Cell::TemporalPlainMonthDay { calendar, .. })
-            | Some(Cell::TemporalPlainYearMonth { calendar, .. }) => calendar.to_string(),
-            Some(Cell::TemporalZonedDateTime { calendar, .. }) => calendar.to_string(),
+            | Some(Cell::TemporalPlainYearMonth { calendar, .. }) => *calendar,
+            Some(Cell::TemporalZonedDateTime { calendar, .. }) => *calendar,
             _ => return Err(self.type_error(p, "Invalid calendar".into())),
         };
         let date = checked_iso_date(year, month as i32, day as i32)
@@ -220,7 +221,7 @@ impl Vm {
         year: i32,
         month: u32,
         day: u32,
-        calendar: &str,
+        calendar: CalendarId,
         options: Value,
     ) -> Result<String, JsError> {
         let calendar_name = if options.is_undefined() {
@@ -246,12 +247,12 @@ impl Vm {
         let date = format_iso_date(year, month, day);
         let include_calendar = calendar_name == "always"
             || calendar_name == "critical"
-            || calendar_name == "auto" && calendar != "iso8601";
+            || calendar_name == "auto" && calendar != CalendarId::Iso8601;
         if !include_calendar {
             return Ok(date);
         }
         let critical_marker = if calendar_name == "critical" { "!" } else { "" };
-        Ok(format!("{date}[{critical_marker}u-ca={calendar}]"))
+        Ok(format!("{date}[{critical_marker}u-ca={}]", calendar.name()))
     }
 
     fn plain_date_property(
@@ -264,13 +265,13 @@ impl Vm {
         self.get_property(p, object, atom)
     }
 
-    fn allocate_plain_date(&mut self, date: IsoDate, calendar: String) -> Value {
+    fn allocate_plain_date(&mut self, date: IsoDate, calendar: CalendarId) -> Value {
         self.allocate_cell(Cell::TemporalPlainDate {
             object: Box::new(Self::empty_object(self.proto.temporal_plain_date)),
             year: date.year,
             month: date.month,
             day: date.day,
-            calendar: Box::new(calendar),
+            calendar,
         })
     }
 
@@ -289,20 +290,23 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         value: Value,
-    ) -> Result<(i32, u32, u32, String), JsError> {
-        match self.heap_reads().get(value) {
+    ) -> Result<(i32, u32, u32, CalendarId), JsError> {
+        let (year, month, day, calendar) = match self.heap_reads().get(value) {
             Some(Cell::TemporalPlainDate {
                 year,
                 month,
                 day,
                 calendar,
                 ..
-            }) => Ok((*year, *month, *day, calendar.to_string())),
-            _ => Err(self.type_error(
-                p,
-                "Temporal.PlainDate method called on incompatible receiver".into(),
-            )),
-        }
+            }) => (*year, *month, *day, *calendar),
+            _ => {
+                return Err(self.type_error(
+                    p,
+                    "Temporal.PlainDate method called on incompatible receiver".into(),
+                ));
+            }
+        };
+        Ok((year, month, day, calendar))
     }
 }
 
@@ -343,8 +347,8 @@ fn iso_weeks_in_year(year: i32) -> i64 {
     }
 }
 
-pub(super) fn temporal_iso_week(date: IsoDate, calendar: &str) -> Option<(i32, i32)> {
-    if calendar != "iso8601" {
+pub(super) fn temporal_iso_week(date: IsoDate, calendar: CalendarId) -> Option<(i32, i32)> {
+    if calendar != CalendarId::Iso8601 {
         return None;
     }
     let week = (i64::from(iso_day_of_year(date)) - i64::from(iso_day_of_week(date))

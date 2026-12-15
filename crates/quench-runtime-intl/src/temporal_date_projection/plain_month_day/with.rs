@@ -21,7 +21,7 @@ impl Vm {
         args: &[Value],
         original_month: u32,
         original_day: u32,
-        calendar: String,
+        calendar: CalendarId,
         reference_year: i32,
     ) -> Result<Value, JsError> {
         let changes = args.first().copied().unwrap_or(Value::UNDEFINED);
@@ -30,13 +30,13 @@ impl Vm {
             p,
             (original_month, original_day),
             reference_year,
-            &calendar,
+            calendar,
         )?;
         let fields = self.read_month_day_changes(
             p,
             changes,
             args.get(1).copied().unwrap_or(Value::UNDEFINED),
-            &calendar,
+            calendar,
             (original_day, reference_year),
             original_calendar_fields.as_ref(),
         )?;
@@ -61,9 +61,9 @@ impl Vm {
         p: &ResidualProgram,
         (original_month, original_day): (u32, u32),
         reference_year: i32,
-        calendar: &str,
+        calendar: CalendarId,
     ) -> Result<Option<quench_intl::CalendarDate>, JsError> {
-        if calendar == "iso8601" {
+        if calendar == CalendarId::Iso8601 {
             return Ok(None);
         }
         quench_intl::calendar_fields_from_iso(
@@ -83,7 +83,7 @@ impl Vm {
         p: &ResidualProgram,
         changes: Value,
         options: Value,
-        calendar: &str,
+        calendar: CalendarId,
         (original_day, reference_year): (u32, i32),
         original_fields: Option<&quench_intl::CalendarDate>,
     ) -> Result<MonthDayChanges, JsError> {
@@ -122,7 +122,7 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         changes: Value,
-        calendar: &str,
+        calendar: CalendarId,
     ) -> Result<(Option<i32>, Value, Option<String>), JsError> {
         let month_atom = self.intern_atom("month");
         let month_value = self.get_property(p, changes, month_atom)?;
@@ -134,7 +134,7 @@ impl Vm {
         } else {
             Some(self.to_string(p, month_code_value)?)
         };
-        if calendar != "iso8601" && month.is_some() && month_code_text.is_none() {
+        if calendar != CalendarId::Iso8601 && month.is_some() && month_code_text.is_none() {
             return Err(self.type_error(p, "Missing monthCode".into()));
         }
         Ok((month, month_code_value, month_code_text))
@@ -167,7 +167,7 @@ impl Vm {
         p: &ResidualProgram,
         changes: MonthDayChanges,
         original_fields: quench_intl::CalendarDate,
-        calendar: String,
+        calendar: CalendarId,
     ) -> Result<Value, JsError> {
         let month_code = if changes.month_code_value.is_undefined() {
             original_fields.month_code
@@ -179,7 +179,7 @@ impl Vm {
         } else {
             changes.year
         };
-        let ordinal = quench_intl::calendar_month_from_code(calendar_year, &month_code, &calendar)
+        let ordinal = quench_intl::calendar_month_from_code(calendar_year, &month_code, calendar)
             .ok_or_else(|| self.range_error(p, "Invalid monthCode".into()))?;
         if changes.month.is_some_and(|month| month != ordinal as i32) {
             return Err(self.range_error(p, "Conflicting month fields".into()));
@@ -197,13 +197,13 @@ impl Vm {
         p: &ResidualProgram,
         changes: MonthDayChanges,
         ordinal: u32,
-        calendar: String,
+        calendar: CalendarId,
     ) -> Result<Value, JsError> {
         let date = quench_intl::calendar_date_to_iso_with_overflow(
             changes.year,
             ordinal,
             changes.day as u32,
-            &calendar,
+            calendar,
             changes.overflow,
         )
         .ok_or_else(|| self.range_error(p, "Invalid PlainMonthDay".into()))?;
@@ -217,12 +217,12 @@ impl Vm {
         p: &ResidualProgram,
         changes: MonthDayChanges,
         month_code: &str,
-        calendar: String,
+        calendar: CalendarId,
     ) -> Result<Value, JsError> {
         let reference = quench_intl::calendar_reference_date_from_code(
             month_code,
             changes.day as u32,
-            &calendar,
+            calendar,
             changes.overflow,
         )
         .ok_or_else(|| self.range_error(p, "Invalid PlainMonthDay".into()))?;
@@ -244,7 +244,7 @@ impl Vm {
         p: &ResidualProgram,
         changes: MonthDayChanges,
         original_month: u32,
-        calendar: String,
+        calendar: CalendarId,
         reference_year: i32,
     ) -> Result<Value, JsError> {
         let month = self.iso_month_for_change(p, &changes, original_month)?;
@@ -259,7 +259,7 @@ impl Vm {
             changes.day
         };
         let constructor = self.native_value(Native::TemporalPlainMonthDay);
-        let calendar = self.allocate_string(calendar.into());
+        let calendar = self.allocate_string(calendar.name().into());
         let args = [
             Value::number(f64::from(month)),
             Value::number(f64::from(day)),

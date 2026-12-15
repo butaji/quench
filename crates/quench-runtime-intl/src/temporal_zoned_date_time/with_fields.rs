@@ -1,6 +1,6 @@
 use super::*;
-use quench_temporal::Overflow;
 use crate::option_read::get_option;
+use quench_temporal::Overflow;
 
 #[quench_macros::ext(TemporalZonedDateTimeWithFieldsVm)]
 impl Vm {
@@ -9,7 +9,7 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         partial: Value,
-        calendar: &str,
+        calendar: CalendarId,
     ) -> Result<Vec<(&'static str, ZonedFieldValue)>, JsError> {
         self.check_with_partial_object(p, partial)?;
         let mut supplied = Vec::with_capacity(ZONED_WITH_FIELD_NAMES.len());
@@ -148,7 +148,7 @@ impl Vm {
         p: &ResidualProgram,
         supplied: &[(&str, ZonedFieldValue)],
         (year, month, day): (i32, i32, i32),
-        calendar: &str,
+        calendar: CalendarId,
         overflow: Overflow,
     ) -> Result<Value, JsError> {
         let base_date = self.allocate_cell(Cell::TemporalPlainDate {
@@ -156,7 +156,7 @@ impl Vm {
             year,
             month: month as u32,
             day: day as u32,
-            calendar: Box::new(calendar.to_owned()),
+            calendar,
         });
         let changes = self.set_date_changes(supplied)?;
         let internal_options = self.object();

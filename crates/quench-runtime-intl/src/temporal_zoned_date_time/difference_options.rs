@@ -126,7 +126,7 @@ impl Vm {
             Value::number(f64::from(fields[ZONED_FIELD_MILLISECOND])),
             Value::number(f64::from(fields[ZONED_FIELD_MICROSECOND])),
             Value::number(f64::from(fields[ZONED_FIELD_NANOSECOND])),
-            self.allocate_string(value.calendar.clone().into()),
+            self.allocate_string(value.calendar.name().into()),
         ];
         self.temporal_plain_date_time_construct(p, &args, constructor)
     }
@@ -148,11 +148,9 @@ impl Vm {
         let quantum = zoned_date_time_unit_nanoseconds(options.smallest)
             .ok_or_else(|| self.range_error(p, "Invalid smallestUnit".into()))?
             * options.increment;
-        let rounded = quench_temporal::round_temporal_nanoseconds(
-            difference,
-            quantum,
-            options.rounding_mode,
-        ) * quantum;
+        let rounded =
+            quench_temporal::round_temporal_nanoseconds(difference, quantum, options.rounding_mode)
+                * quantum;
         let mut time = time_units_from_nanoseconds(rounded.unsigned_abs() as i128);
         let first_unit = zoned_date_time_unit_rank(options.largest)
             .saturating_sub(zoned_date_time_unit_rank("hour"));

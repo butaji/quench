@@ -1,5 +1,7 @@
 use super::*;
 
+use crate::option_read::read_option;
+
 mod locale;
 mod normalize;
 
@@ -101,12 +103,7 @@ impl Vm {
                 Value::TRUE,
             )?;
         }
-        self.finalize_resolved_locale(
-            resolved,
-            locale,
-            &locale_calendar,
-            &locale_numbering_system,
-        )?;
+        self.finalize_resolved_locale(resolved, locale, locale_calendar, &locale_numbering_system)?;
         self.validate_style_options(p, resolved, defaults)?;
         Ok((flags.has_date, flags.has_time, resolved))
     }
@@ -133,15 +130,14 @@ impl Vm {
         &mut self,
         resolved: Value,
         locale: &str,
-    ) -> Result<(String, String), JsError> {
+    ) -> Result<(CalendarId, String), JsError> {
         let locale_calendar = locale_unicode_value(locale, "ca")
-            .map(|calendar| quench_intl::calendar_alias(&calendar))
-            .filter(|calendar| quench_intl::valid_calendar(calendar))
-            .unwrap_or_else(|| "gregory".into());
+            .and_then(|calendar| quench_intl::calendar_id(&calendar))
+            .unwrap_or(CalendarId::Gregory);
         let locale_numbering_system = locale_unicode_value(locale, "nu")
             .filter(|system| quench_intl::valid_numbering_system(system))
             .unwrap_or_else(|| quench_intl::default_numbering_system(locale).into());
-        let calendar_value = self.allocate_string(locale_calendar.clone().into());
+        let calendar_value = self.allocate_string(locale_calendar.name().into());
         self.set_date_time_property(resolved, "calendar", calendar_value)?;
         let numbering_value = self.allocate_string(locale_numbering_system.clone().into());
         self.set_date_time_property(resolved, "numberingSystem", numbering_value)?;
@@ -157,17 +153,16 @@ impl Vm {
         resolved: Value,
         flags: &mut OptionFlags,
     ) -> Result<(), JsError> {
-        for (key, allowed) in DATE_TIME_OPTIONS {
+        for key in DATE_TIME_OPTION_KEYS {
             if temporal_zoned && *key == "timeZone" {
                 continue;
             }
-            let atom = self.intern_atom(key);
-            let value = self.get_property(p, options, atom)?;
+            let value = read_option(self, p, options, key)?;
             if value.is_undefined() {
                 continue;
             }
             flags.any = true;
-            let normalized = self.normalize_date_time_option(p, key, allowed, value, flags)?;
+            let normalized = self.normalize_date_time_option(p, key, value, flags)?;
             if let Some(normalized) = normalized {
                 let atom = self.intern_atom(key);
                 self.set_property(resolved, atom, normalized)?;
@@ -182,11 +177,7 @@ impl Vm {
         p: &ResidualProgram,
         options: Value,
     ) -> Result<(), JsError> {
-        let time_zone_atom = self.intern_atom("timeZone");
-        if !self
-            .get_property(p, options, time_zone_atom)?
-            .is_undefined()
-        {
+        if !read_option(self, p, options, "timeZone")?.is_undefined() {
             return Err(self.type_error(p, "timeZone option is not allowed".into()));
         }
         Ok(())
@@ -288,13 +279,14 @@ impl Vm {
         &mut self,
         resolved: Value,
         locale: String,
-        locale_calendar: &str,
+        locale_calendar: CalendarId,
         locale_numbering_system: &str,
     ) -> Result<(), JsError> {
         let mut resolved_locale = locale;
         if self
             .date_time_option(resolved, "calendar")
             .and_then(|value| self.string_value(value))
+            .and_then(|name| quench_intl::calendar_id(&name))
             .is_some_and(|calendar| calendar != locale_calendar)
         {
             resolved_locale = remove_locale_unicode_key(&resolved_locale, "ca");

@@ -47,37 +47,28 @@ const TIME_ZONE_COMPACT_DIGITS: usize = TIME_ZONE_HOUR_DIGITS + TIME_ZONE_MINUTE
 const TIME_ZONE_COLON_DIGITS: usize = TIME_ZONE_COMPACT_DIGITS + 1;
 const MAX_TIME_ZONE_HOUR: i32 = 23;
 const MAX_TIME_ZONE_MINUTE: i32 = 59;
-const DATE_TIME_OPTIONS: &[(&str, &[&str])] = &[
-    ("localeMatcher", &["lookup", "best fit"]),
-    ("calendar", &[]),
-    ("numberingSystem", &[]),
-    ("hour12", &[]),
-    ("hourCycle", &["h11", "h12", "h23", "h24"]),
-    ("timeZone", &[]),
-    ("weekday", &["narrow", "short", "long"]),
-    ("era", &["narrow", "short", "long"]),
-    ("year", &["numeric", "2-digit"]),
-    ("month", &["numeric", "2-digit", "narrow", "short", "long"]),
-    ("day", &["numeric", "2-digit"]),
-    ("dayPeriod", &["narrow", "short", "long"]),
-    ("hour", &["numeric", "2-digit"]),
-    ("minute", &["numeric", "2-digit"]),
-    ("second", &["numeric", "2-digit"]),
-    ("fractionalSecondDigits", &[]),
-    (
-        "timeZoneName",
-        &[
-            "short",
-            "long",
-            "shortOffset",
-            "longOffset",
-            "shortGeneric",
-            "longGeneric",
-        ],
-    ),
-    ("formatMatcher", &["basic", "best fit"]),
-    ("dateStyle", &["full", "long", "medium", "short"]),
-    ("timeStyle", &["full", "long", "medium", "short"]),
+/// The options a DateTimeFormat reads, in the order it reads them.
+const DATE_TIME_OPTION_KEYS: &[&str] = &[
+    "localeMatcher",
+    "calendar",
+    "numberingSystem",
+    "hour12",
+    "hourCycle",
+    "timeZone",
+    "weekday",
+    "era",
+    "year",
+    "month",
+    "day",
+    "dayPeriod",
+    "hour",
+    "minute",
+    "second",
+    "fractionalSecondDigits",
+    "timeZoneName",
+    "formatMatcher",
+    "dateStyle",
+    "timeStyle",
 ];
 
 #[derive(Clone, Copy)]
@@ -300,10 +291,16 @@ impl Vm {
 
     fn date_time_locale(&self, object: Value) -> Option<String> {
         self.date_time_slot(object, DATE_TIME_FORMAT_OPTIONS_SLOT)
-            .and_then(|value| self.heap_reads().string(value).map(|string| string.to_string()))
+            .and_then(|value| {
+                self.heap_reads()
+                    .string(value)
+                    .map(|string| string.to_string())
+            })
     }
 
     fn string_value(&self, value: Value) -> Option<String> {
-        self.heap_reads().string(value).map(|string| string.to_string())
+        self.heap_reads()
+            .string(value)
+            .map(|string| string.to_string())
     }
 }

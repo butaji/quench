@@ -1,5 +1,6 @@
 //! Runtime-independent calendrical algorithms shared by both Quench engines.
 
+mod calendar_id;
 mod duration;
 mod duration_total;
 mod offset;
@@ -28,13 +29,14 @@ pub mod units {
     pub const ROUNDING_TIE_FACTOR: i128 = 2;
 }
 
+pub use calendar_id::CalendarId;
 pub use duration::parse_duration;
 pub use duration_total::{relative_duration_nanoseconds, total_duration};
-pub use option::{OptionEnum, Overflow, RoundingMode, StringUnit, TemporalUnit};
 pub use offset::{
     offset_minutes, offset_seconds, offset_sign, valid_date_time_offset, valid_string_offset,
     valid_timezone_offset,
 };
+pub use option::{OptionEnum, Overflow, RoundingMode, StringUnit, TemporalUnit};
 pub use rounding::round_temporal_nanoseconds;
 use timezone_aliases::TIMEZONE_ALIASES;
 

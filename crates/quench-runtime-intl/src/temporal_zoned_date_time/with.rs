@@ -4,7 +4,7 @@ use super::*;
 type ZonedWithLocal = (
     crate::temporal_date::IsoDate,
     [i32; ZONED_TIME_FIELD_COUNT],
-    String,
+    CalendarId,
 );
 
 #[quench_macros::ext(TemporalZonedDateTimeWithVm)]
@@ -33,15 +33,18 @@ impl Vm {
             Some(Cell::TemporalPlainDate { calendar, .. })
             | Some(Cell::TemporalPlainDateTime { calendar, .. })
             | Some(Cell::TemporalPlainMonthDay { calendar, .. })
-            | Some(Cell::TemporalPlainYearMonth { calendar, .. }) => calendar.to_string(),
-            Some(Cell::TemporalZonedDateTime { .. }) => "iso8601".to_owned(),
+            | Some(Cell::TemporalPlainYearMonth { calendar, .. }) => *calendar,
+            Some(Cell::TemporalZonedDateTime { .. }) => CalendarId::Iso8601,
             _ => return Err(self.type_error(p, "Invalid calendar".into())),
         };
-        self.make_intrinsic_zoned_date_time(p, ZonedDateTimeRecord {
-            epoch_nanoseconds: record_epoch,
-            time_zone: record_time_zone,
-            calendar,
-        })
+        self.make_intrinsic_zoned_date_time(
+            p,
+            ZonedDateTimeRecord {
+                epoch_nanoseconds: record_epoch,
+                time_zone: record_time_zone,
+                calendar,
+            },
+        )
     }
 
     fn temporal_zoned_date_time_with_plain_time(
@@ -61,11 +64,14 @@ impl Vm {
         if epoch.unsigned_abs() > MAX_EPOCH_NANOSECONDS as u128 {
             return Err(self.range_error(p, "Invalid epochNanoseconds".into()));
         }
-        self.make_intrinsic_zoned_date_time(p, ZonedDateTimeRecord {
-            epoch_nanoseconds: epoch,
-            time_zone: receiver.time_zone,
-            calendar: receiver.calendar,
-        })
+        self.make_intrinsic_zoned_date_time(
+            p,
+            ZonedDateTimeRecord {
+                epoch_nanoseconds: epoch,
+                time_zone: receiver.time_zone,
+                calendar: receiver.calendar,
+            },
+        )
     }
 
     /// The epoch nanoseconds of a ZonedDateTime whose time is replaced by a PlainTime or a time
@@ -98,7 +104,7 @@ impl Vm {
                 day: fields[ZONED_FIELD_DAY] as u32,
             },
             time.map(|field| field as u32),
-            receiver.calendar.clone(),
+            receiver.calendar,
             receiver.time_zone.clone(),
             "compatible",
         )?;
@@ -117,17 +123,20 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let receiver = self.zoned_receiver(p, this)?;
         let partial = args.first().copied().unwrap_or(Value::UNDEFINED);
-        let supplied = self.zoned_with_partial_fields(p, partial, &receiver.calendar)?;
+        let supplied = self.zoned_with_partial_fields(p, partial, receiver.calendar)?;
         let options =
             self.zoned_with_options(p, args.get(1).copied().unwrap_or(Value::UNDEFINED))?;
         self.check_zoned_with_fields(p, &supplied)?;
         let (epoch_nanoseconds, calendar) =
             self.zoned_with_resolved(p, &receiver, &supplied, &options)?;
-        self.make_intrinsic_zoned_date_time(p, ZonedDateTimeRecord {
-            epoch_nanoseconds,
-            time_zone: receiver.time_zone,
-            calendar,
-        })
+        self.make_intrinsic_zoned_date_time(
+            p,
+            ZonedDateTimeRecord {
+                epoch_nanoseconds,
+                time_zone: receiver.time_zone,
+                calendar,
+            },
+        )
     }
 
     /// Rejects a ZonedDateTime.with object that supplies no field, or an invalid offset.
@@ -159,7 +168,7 @@ impl Vm {
         receiver: &ZonedDateTimeRecord,
         supplied: &[(&str, ZonedFieldValue)],
         options: &ZonedWithOptions,
-    ) -> Result<(i128, String), JsError> {
+    ) -> Result<(i128, CalendarId), JsError> {
         let (date, time, calendar) =
             self.zoned_with_local_fields(p, receiver, supplied, options)?;
         if options.primitive {
@@ -192,7 +201,7 @@ impl Vm {
             p,
             supplied,
             (year, month, day),
-            &receiver.calendar,
+            receiver.calendar,
             options.overflow,
         )?;
         let (year, month, day, calendar) = self.temporal_plain_date_slots(p, date)?;

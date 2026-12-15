@@ -13,9 +13,11 @@ impl Vm {
             return Ok(Value::number(f64::from(time[index])));
         }
         let fields =
-            quench_intl::calendar_fields_from_iso(date.year, date.month, date.day, &calendar);
+            quench_intl::calendar_fields_from_iso(date.year, date.month, date.day, calendar);
         Ok(match native {
-            Native::TemporalPlainDateTimeCalendarIdGetter => self.allocate_string(calendar.into()),
+            Native::TemporalPlainDateTimeCalendarIdGetter => {
+                self.allocate_string(calendar.name().into())
+            }
             Native::TemporalPlainDateTimeMonthCodeGetter => self.allocate_string(
                 fields
                     .map_or_else(
@@ -27,7 +29,7 @@ impl Vm {
             Native::TemporalPlainDateTimeEraGetter => fields
                 .and_then(|fields| fields.era)
                 .map_or(Value::UNDEFINED, |era| self.allocate_string(era.into())),
-            _ => date_time_calendar_getter(native, date, &calendar, fields),
+            _ => date_time_calendar_getter(native, date, calendar, fields),
         })
     }
 }
@@ -49,7 +51,7 @@ fn time_getter_index(native: Native) -> Option<usize> {
 fn date_time_calendar_getter(
     native: Native,
     date: IsoDate,
-    calendar: &str,
+    calendar: CalendarId,
     fields: Option<quench_intl::CalendarDate>,
 ) -> Value {
     match native {
@@ -78,7 +80,7 @@ fn date_time_calendar_getter(
 fn date_time_span_getter(
     native: Native,
     date: IsoDate,
-    calendar: &str,
+    calendar: CalendarId,
     fields: Option<quench_intl::CalendarDate>,
 ) -> Value {
     match native {
@@ -115,7 +117,7 @@ fn date_time_span_getter(
 }
 
 /// Getters computed from the ISO week calendar rules.
-fn date_time_week_getter(native: Native, date: IsoDate, calendar: &str) -> Value {
+fn date_time_week_getter(native: Native, date: IsoDate, calendar: CalendarId) -> Value {
     match native {
         Native::TemporalPlainDateTimeDayOfWeekGetter => {
             Value::number(f64::from(iso_day_of_week(date)))

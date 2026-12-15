@@ -102,7 +102,8 @@ impl Vm {
         left: &ZonedDateTimeRecord,
         right: &ZonedDateTimeRecord,
     ) -> bool {
-        let supports_iso_endpoints = matches!(left.calendar.as_str(), "iso8601" | "gregory");
+        let supports_iso_endpoints =
+            matches!(left.calendar, CalendarId::Iso8601 | CalendarId::Gregory);
         let uses_variable_offset = !left.time_zone.starts_with(['+', '-'])
             && quench_temporal::timezone_primary_name(&left.time_zone) != "UTC";
         let within_plain_date_time_range = [left.epoch_nanoseconds, right.epoch_nanoseconds]
@@ -244,7 +245,7 @@ impl Vm {
             "year" | "month" => quench_intl::calendar_date_difference(
                 (start_date.year, start_date.month, start_date.day),
                 (intermediate.year, intermediate.month, intermediate.day),
-                &start.calendar,
+                start.calendar,
                 if options.largest == "year" {
                     quench_intl::CalendarDifferenceUnit::Years
                 } else {

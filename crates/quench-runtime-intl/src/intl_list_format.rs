@@ -1,4 +1,25 @@
 use crate::intl_prelude::*;
+use crate::option_read::get_option;
+use quench_intl::LocaleMatcher;
+use quench_temporal::{OptionEnum, option_enum};
+
+option_enum! {
+    /// The `type` option: how the items are joined.
+    pub(crate) enum ListType {
+        Conjunction = ["conjunction"],
+        Disjunction = ["disjunction"],
+        Unit = ["unit"],
+    }
+}
+
+option_enum! {
+    /// The `style` option: the full, short or narrow joining words.
+    pub(crate) enum ListStyle {
+        Long = ["long"],
+        Short = ["short"],
+        Narrow = ["narrow"],
+    }
+}
 
 const LIST_FORMAT_LOCALE_SLOT: &str = "\0quench:intl-list-format-locale";
 const LIST_FORMAT_TYPE_SLOT: &str = "\0quench:intl-list-format-type";
@@ -80,8 +101,8 @@ impl Vm {
 
                 let instance = vm.allocate_object(Self::empty_object(prototype));
                 vm.set_hidden_string(instance, LIST_FORMAT_LOCALE_SLOT, &locale)?;
-                vm.set_hidden_string(instance, LIST_FORMAT_STYLE_SLOT, &style)?;
-                vm.set_hidden_string(instance, LIST_FORMAT_TYPE_SLOT, &kind)?;
+                vm.set_hidden_string(instance, LIST_FORMAT_STYLE_SLOT, style.name())?;
+                vm.set_hidden_string(instance, LIST_FORMAT_TYPE_SLOT, kind.name())?;
                 Ok(instance)
             })
         })
@@ -91,30 +112,11 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         options: Option<Value>,
-    ) -> Result<(String, String), JsError> {
+    ) -> Result<(ListStyle, ListType), JsError> {
         let options = self.get_options_object(p, options)?;
-        let mut style = "long".to_owned();
-        let mut kind = "conjunction".to_owned();
-        for (key, allowed) in [
-            ("localeMatcher", &["lookup", "best fit"][..]),
-            ("type", &["conjunction", "disjunction", "unit"][..]),
-            ("style", &["long", "short", "narrow"][..]),
-        ] {
-            let atom = self.intern_atom(key);
-            let value = self.get_property(p, options, atom)?;
-            if value.is_undefined() {
-                continue;
-            }
-            let value = self.to_string(p, value)?;
-            if !allowed.contains(&value.as_str()) {
-                return Err(self.range_error(p, format!("invalid {key}")));
-            }
-            match key {
-                "style" => style = value,
-                "type" => kind = value,
-                _ => {}
-            }
-        }
+        get_option::<LocaleMatcher>(self, p, options, "localeMatcher")?;
+        let kind = get_option(self, p, options, "type")?.unwrap_or(ListType::Conjunction);
+        let style = get_option(self, p, options, "style")?.unwrap_or(ListStyle::Long);
         Ok((style, kind))
     }
 
@@ -153,12 +155,12 @@ impl Vm {
         this: Value,
     ) -> Result<Value, JsError> {
         let locale = self.list_format_slot(p, this, LIST_FORMAT_LOCALE_SLOT)?;
-        let kind = self.list_format_slot(p, this, LIST_FORMAT_TYPE_SLOT)?;
-        let style = self.list_format_slot(p, this, LIST_FORMAT_STYLE_SLOT)?;
+        let kind = list_format_option::<ListType>(self, p, this, LIST_FORMAT_TYPE_SLOT)?;
+        let style = list_format_option::<ListStyle>(self, p, this, LIST_FORMAT_STYLE_SLOT)?;
         let result = self.object();
         self.set_intl_string_property(result, "locale", &locale)?;
-        self.set_intl_string_property(result, "type", &kind)?;
-        self.set_intl_string_property(result, "style", &style)?;
+        self.set_intl_string_property(result, "type", kind.name())?;
+        self.set_intl_string_property(result, "style", style.name())?;
         Ok(result)
     }
 
@@ -202,8 +204,8 @@ impl Vm {
                     Ok(())
                 })?;
             }
-            let kind = vm.list_format_slot(p, formatter, LIST_FORMAT_TYPE_SLOT)?;
-            let style = vm.list_format_slot(p, formatter, LIST_FORMAT_STYLE_SLOT)?;
+            let kind = list_format_option::<ListType>(vm, p, formatter, LIST_FORMAT_TYPE_SLOT)?;
+            let style = list_format_option::<ListStyle>(vm, p, formatter, LIST_FORMAT_STYLE_SLOT)?;
             let locale = vm.list_format_slot(p, formatter, LIST_FORMAT_LOCALE_SLOT)?;
             Ok(join_list_parts(&items, &locale, &kind, &style))
         })
@@ -220,7 +222,23 @@ impl Vm {
     }
 }
 
-fn join_list_parts(items: &[JsString], locale: &str, kind: &str, style: &str) -> Vec<ListPart> {
+/// The option variant a ListFormat slot stores, or a TypeError when the object has no such slot.
+fn list_format_option<T: OptionEnum>(
+    vm: &mut Vm,
+    p: &ResidualProgram,
+    object: Value,
+    slot: &str,
+) -> Result<T, JsError> {
+    crate::intl_number::hidden_option(vm, object, slot)
+        .ok_or_else(|| vm.type_error(p, "not a ListFormat object".into()))
+}
+
+fn join_list_parts(
+    items: &[JsString],
+    locale: &str,
+    kind: ListType,
+    style: ListStyle,
+) -> Vec<ListPart> {
     let mut parts = Vec::new();
     for (index, item) in items.iter().enumerate() {
         if index > 0 {
@@ -238,18 +256,18 @@ fn join_list_parts(items: &[JsString], locale: &str, kind: &str, style: &str) ->
     parts
 }
 
-pub(super) fn list_separator(
+pub(crate) fn list_separator(
     index: usize,
     length: usize,
     locale: &str,
-    kind: &str,
-    style: &str,
+    kind: ListType,
+    style: ListStyle,
 ) -> &'static str {
-    if style == "narrow" {
+    if style == ListStyle::Narrow {
         return narrow_list_separator(kind);
     }
     let spanish = locale.starts_with("es");
-    if kind == "unit" && !spanish {
+    if kind == ListType::Unit && !spanish {
         return ", ";
     }
     let word = list_word(kind, style, spanish);
@@ -262,14 +280,14 @@ pub(super) fn list_separator(
     final_list_separator(kind, style, spanish, word)
 }
 
-fn narrow_list_separator(kind: &str) -> &'static str {
-    if kind == "unit" { " " } else { ", " }
+fn narrow_list_separator(kind: ListType) -> &'static str {
+    if kind == ListType::Unit { " " } else { ", " }
 }
 
-fn list_word(kind: &str, style: &str, spanish: bool) -> &'static str {
-    if style == "short" && !spanish && kind == "conjunction" {
+fn list_word(kind: ListType, style: ListStyle, spanish: bool) -> &'static str {
+    if style == ListStyle::Short && !spanish && kind == ListType::Conjunction {
         " & "
-    } else if kind == "disjunction" {
+    } else if kind == ListType::Disjunction {
         if spanish { " o " } else { " or " }
     } else if spanish {
         " y "
@@ -279,28 +297,30 @@ fn list_word(kind: &str, style: &str, spanish: bool) -> &'static str {
 }
 
 fn final_list_separator(
-    kind: &str,
-    style: &str,
+    kind: ListType,
+    style: ListStyle,
     spanish: bool,
     word: &'static str,
 ) -> &'static str {
-    if kind == "unit" && spanish && style == "short" {
+    if kind == ListType::Unit && spanish && style == ListStyle::Short {
         return ", ";
     }
     if spanish {
         word
-    } else if style == "short" {
-        if kind == "disjunction" {
+    } else if style == ListStyle::Short {
+        if kind == ListType::Disjunction {
             ", or "
         } else {
             ", & "
         }
     } else {
         match (kind, style) {
-            ("disjunction", "short") => ", or ",
-            (_, "short") => ", & ",
-            ("disjunction", _) => ", or ",
-            _ => ", and ",
+            (ListType::Disjunction, ListStyle::Short) => ", or ",
+            (ListType::Conjunction | ListType::Unit, ListStyle::Short) => ", & ",
+            (ListType::Disjunction, ListStyle::Long | ListStyle::Narrow) => ", or ",
+            (ListType::Conjunction | ListType::Unit, ListStyle::Long | ListStyle::Narrow) => {
+                ", and "
+            }
         }
     }
 }

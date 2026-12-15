@@ -86,7 +86,8 @@ impl Vm {
             .checked_mul(quantum)
             .and_then(|base| base.checked_add(actual - toward_ns))
             .ok_or_else(|| self.range_error(p, "Duration is out of range".into()))?;
-        let rounded_days = quench_temporal::round_temporal_nanoseconds(scaled, quantum, mode) * increment;
+        let rounded_days =
+            quench_temporal::round_temporal_nanoseconds(scaled, quantum, mode) * increment;
         self.make_temporal_duration(p, day_field_duration(rounded_days))
     }
 
@@ -183,7 +184,7 @@ impl Vm {
                 epoch_nanoseconds: zoned.epoch_nanoseconds,
                 time_zone: zoned.time_zone.clone(),
             }),
-            calendar: Box::new(zoned.calendar.clone()),
+            calendar: zoned.calendar,
         })
     }
 
@@ -218,7 +219,7 @@ impl Vm {
         Ok(crate::temporal_zoned_date_time::ZonedDateTimeRecord {
             epoch_nanoseconds: instant.epoch_nanoseconds,
             time_zone: instant.time_zone.clone(),
-            calendar: calendar.to_string(),
+            calendar: *calendar,
         })
     }
 

@@ -1,10 +1,11 @@
 use super::*;
+use quench_intl::CalendarId;
 
 /// The instant and zone of a zoned Temporal value, carried into its formatter.
 pub(crate) struct ZonedLocaleParts {
     epoch_nanoseconds: i128,
     time_zone: String,
-    calendar: String,
+    calendar: CalendarId,
 }
 
 #[quench_macros::ext(IntlDatetimeTemporalVm)]
@@ -37,7 +38,7 @@ impl Vm {
                 let zoned = ZonedLocaleParts {
                     epoch_nanoseconds: instant.epoch_nanoseconds,
                     time_zone: instant.time_zone.clone(),
-                    calendar: calendar.to_string(),
+                    calendar: *calendar,
                 };
                 Ok((
                     DateTimeDefaults::TemporalZonedDateTime(ZONED_DATE_TIME_DEFAULTS),
@@ -62,10 +63,9 @@ impl Vm {
         let formatter_calendar = self
             .date_time_option(resolved, "calendar")
             .and_then(|value| self.string_value(value))
-            .unwrap_or_else(|| "gregory".into());
-        let calendar = quench_intl::calendar_alias(&zoned.calendar);
-        let formatter_calendar = quench_intl::calendar_alias(&formatter_calendar);
-        if calendar != "iso8601" && calendar != formatter_calendar {
+            .and_then(|name| quench_intl::calendar_id(&name))
+            .unwrap_or(CalendarId::Gregory);
+        if zoned.calendar != CalendarId::Iso8601 && zoned.calendar != formatter_calendar {
             return Err(self.range_error(
                 p,
                 "Temporal calendar does not match formatter calendar".into(),

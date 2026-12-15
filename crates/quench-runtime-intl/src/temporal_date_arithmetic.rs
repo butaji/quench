@@ -72,7 +72,7 @@ impl Vm {
                 duration[DURATION_WEEKS_FIELD] as i64,
                 days,
             ),
-            &calendar,
+            calendar,
             overflow,
         )
         .ok_or_else(|| self.range_error(p, "Invalid PlainDate".into()))?;

@@ -443,7 +443,7 @@ fn construct(
     year: i32,
     month: u32,
     day: u32,
-    calendar: String,
+    calendar: CalendarId,
     time: [i32; TIME_FIELD_COUNT],
 ) -> Result<Value, JsError> {
     let temporal_atom = vm.intern_atom("Temporal");
@@ -460,6 +460,6 @@ fn construct(
     {
         *argument = Value::number(f64::from(part));
     }
-    args[CALENDAR_ARGUMENT_INDEX] = vm.allocate_string(calendar.into());
+    args[CALENDAR_ARGUMENT_INDEX] = vm.allocate_string(calendar.name().into());
     vm.temporal_plain_date_time_construct(p, &args, constructor)
 }

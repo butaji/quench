@@ -30,18 +30,18 @@ struct FormatSettings {
     maximum_significant_digits: Option<usize>,
     minimum_significant_digits: Option<usize>,
     rounding_increment: usize,
-    notation: String,
-    compact_display: String,
+    notation: Notation,
+    compact_display: CompactDisplay,
     numbering_system: String,
     grouping_mode: String,
     minimum_integer_digits: usize,
     unit: Option<String>,
-    unit_display: String,
+    unit_display: UnitDisplay,
     currency: Option<String>,
-    currency_display: String,
-    currency_sign: String,
-    rounding_priority: String,
-    sign_display: String,
+    currency_display: CurrencyDisplay,
+    currency_sign: CurrencySign,
+    rounding_priority: RoundingPriority,
+    sign_display: SignDisplay,
 }
 
 /// The text a non-finite or NaN number formats to, if it is one.
@@ -64,13 +64,13 @@ fn special_number_text(number: f64, locale: &str) -> Option<String> {
 }
 
 /// The fraction digits a number keeps at most: the option, or the notation's default.
-fn fraction_maximum(scaled: f64, style: &str, settings: &FormatSettings) -> usize {
+fn fraction_maximum(scaled: f64, style: NumberStyle, settings: &FormatSettings) -> usize {
     settings.maximum_fraction_digits.unwrap_or_else(|| {
-        if settings.notation == "compact" && settings.maximum_significant_digits.is_none() {
+        if settings.notation == Notation::Compact && settings.maximum_significant_digits.is_none() {
             compact_fraction_digits(scaled)
-        } else if style == "currency" {
+        } else if style == NumberStyle::Currency {
             CURRENCY_DEFAULT_FRACTION_DIGITS
-        } else if style == "percent" {
+        } else if style == NumberStyle::Percent {
             0
         } else {
             DECIMAL_DEFAULT_FRACTION_DIGITS
@@ -101,7 +101,7 @@ fn significant_fractions(scaled: f64, settings: &FormatSettings, digits: usize) 
 }
 
 /// The digit bounds of a scaled number under the formatter's significant and fraction settings.
-fn digit_plan(scaled: f64, style: &str, settings: &FormatSettings) -> DigitPlan {
+fn digit_plan(scaled: f64, style: NumberStyle, settings: &FormatSettings) -> DigitPlan {
     let fraction_maximum = fraction_maximum(scaled, style, settings);
     let significant_maximum = settings.maximum_significant_digits.or_else(|| {
         settings
@@ -110,12 +110,15 @@ fn digit_plan(scaled: f64, style: &str, settings: &FormatSettings) -> DigitPlan 
     });
     let significant =
         significant_maximum.map(|digits| significant_fractions(scaled, settings, digits));
-    let use_significant = match (settings.rounding_priority.as_str(), significant) {
+    let use_significant = match (settings.rounding_priority, significant) {
         (_, None) => false,
-        ("auto", Some(_)) => true,
-        ("morePrecision", Some((significant, _))) => significant > fraction_maximum as i32,
-        ("lessPrecision", Some((significant, _))) => significant < fraction_maximum as i32,
-        _ => false,
+        (RoundingPriority::Auto, Some(_)) => true,
+        (RoundingPriority::MorePrecision, Some((significant, _))) => {
+            significant > fraction_maximum as i32
+        }
+        (RoundingPriority::LessPrecision, Some((significant, _))) => {
+            significant < fraction_maximum as i32
+        }
     };
     let (precision, minimum, increment) = match significant {
         Some((maximum, minimum)) if use_significant => (maximum, minimum, 1),
@@ -153,29 +156,26 @@ fn fit_fraction_digits(text: String, minimum: usize) -> String {
 /// The unit, currency and percent decorations a number's text takes for its style.
 fn decorate_number_text(
     text: String,
-    style: &str,
+    style: NumberStyle,
     locale: &str,
     settings: &FormatSettings,
 ) -> String {
-    if style == "percent" {
-        format!("{text}%")
-    } else if style == "unit" {
-        format_number_unit_locale(
+    match style {
+        NumberStyle::Percent => format!("{text}%"),
+        NumberStyle::Unit => format_number_unit_locale(
             &text,
             settings.unit.as_deref().unwrap_or("unit"),
-            &settings.unit_display,
+            settings.unit_display,
             locale,
-        )
-    } else if style == "currency" {
-        format_number_currency(
+        ),
+        NumberStyle::Currency => format_number_currency(
             &text,
             settings.currency.as_deref(),
-            &settings.currency_display,
+            settings.currency_display,
             locale,
-            &settings.currency_sign,
-        )
-    } else {
-        text
+            settings.currency_sign,
+        ),
+        NumberStyle::Decimal => text,
     }
 }
 
@@ -185,7 +185,7 @@ fn notation_text(
     exponent: Option<i32>,
     compact_scale: i32,
     locale: &str,
-    compact_display: &str,
+    compact_display: CompactDisplay,
 ) -> String {
     match exponent {
         Some(exponent) => exponent_text(text, exponent, locale),
@@ -199,11 +199,11 @@ fn notation_text(
     }
 }
 
-fn scientific_notation_exponent(notation: &str, absolute: f64) -> Option<i32> {
+fn scientific_notation_exponent(notation: Notation, absolute: f64) -> Option<i32> {
     match notation {
-        "scientific" => Some(scientific_exponent(absolute, false)),
-        "engineering" => Some(scientific_exponent(absolute, true)),
-        _ => None,
+        Notation::Scientific => Some(scientific_exponent(absolute, false)),
+        Notation::Engineering => Some(scientific_exponent(absolute, true)),
+        Notation::Standard | Notation::Compact => None,
     }
 }
 
@@ -253,11 +253,11 @@ fn group_integer_for_notation(
     locale: &str,
     settings: &FormatSettings,
 ) -> String {
-    let compact_german_unscaled = settings.notation == "compact"
+    let compact_german_unscaled = settings.notation == Notation::Compact
         && locale.starts_with("de")
         && compact_scale == 0
         && absolute >= GERMAN_UNSCALED_COMPACT_THRESHOLD;
-    if (settings.notation == "standard" || compact_german_unscaled)
+    if (settings.notation == Notation::Standard || compact_german_unscaled)
         && should_group_integer(&integer, &settings.grouping_mode)
     {
         group_decimal_integer_locale(&integer, locale)
@@ -302,7 +302,8 @@ impl Vm {
             let Some(locale) = vm.hidden_string(this, NUMBER_FORMAT_LOCALE_SLOT) else {
                 return Err(vm.type_error(p, "incompatible NumberFormat receiver".into()));
             };
-            let Some(style) = vm.hidden_string(this, NUMBER_FORMAT_STYLE_SLOT) else {
+            let Some(style) = hidden_option::<NumberStyle>(vm, this, NUMBER_FORMAT_STYLE_SLOT)
+            else {
                 return Err(vm.type_error(p, "incompatible NumberFormat receiver".into()));
             };
             let settings = vm.format_settings(this);
@@ -311,8 +312,8 @@ impl Vm {
                 args.first().copied().unwrap_or(Value::UNDEFINED),
                 "number",
             )?;
-            let formatted = vm.format_numeric_value(p, value, &locale, &style, &settings)?;
-            let formatted = apply_sign_display(formatted, &settings.sign_display);
+            let formatted = vm.format_numeric_value(p, value, &locale, style, &settings)?;
+            let formatted = apply_sign_display(formatted, settings.sign_display);
             Ok(vm.allocate_string(formatted.into()))
         })
     }
@@ -336,22 +337,29 @@ impl Vm {
             rounding_increment: self
                 .slot_number(this, NUMBER_FORMAT_ROUNDING_INCREMENT_SLOT)
                 .unwrap_or(1.0) as usize,
-            notation: self.slot_text(this, NUMBER_FORMAT_NOTATION_SLOT, "standard"),
-            compact_display: self.slot_text(this, NUMBER_FORMAT_COMPACT_DISPLAY_SLOT, "short"),
+            notation: hidden_option(self, this, NUMBER_FORMAT_NOTATION_SLOT)
+                .unwrap_or(Notation::Standard),
+            compact_display: hidden_option(self, this, NUMBER_FORMAT_COMPACT_DISPLAY_SLOT)
+                .unwrap_or(CompactDisplay::Short),
             numbering_system: self.slot_text(this, NUMBER_FORMAT_NUMBERING_SYSTEM_SLOT, "latn"),
             grouping_mode: self.slot_text(this, NUMBER_FORMAT_GROUPING_MODE_SLOT, "auto"),
             minimum_integer_digits: self
                 .slot_number(this, NUMBER_FORMAT_MIN_INTEGER_SLOT)
                 .unwrap_or(1.0) as usize,
             unit: self.hidden_string(this, NUMBER_FORMAT_UNIT_SLOT),
-            unit_display: self.slot_text(this, NUMBER_FORMAT_UNIT_DISPLAY_SLOT, "short"),
+            unit_display: hidden_option(self, this, NUMBER_FORMAT_UNIT_DISPLAY_SLOT)
+                .unwrap_or(UnitDisplay::Short),
             currency: self
                 .hidden_string(this, NUMBER_FORMAT_CURRENCY_SLOT)
                 .filter(|currency| !currency.is_empty()),
-            currency_display: self.slot_text(this, NUMBER_FORMAT_CURRENCY_DISPLAY_SLOT, "symbol"),
-            currency_sign: self.slot_text(this, NUMBER_FORMAT_CURRENCY_SIGN_SLOT, "standard"),
-            rounding_priority: self.slot_text(this, NUMBER_FORMAT_ROUNDING_PRIORITY_SLOT, "auto"),
-            sign_display: self.slot_text(this, NUMBER_FORMAT_SIGN_DISPLAY_SLOT, "auto"),
+            currency_display: hidden_option(self, this, NUMBER_FORMAT_CURRENCY_DISPLAY_SLOT)
+                .unwrap_or(CurrencyDisplay::Symbol),
+            currency_sign: hidden_option(self, this, NUMBER_FORMAT_CURRENCY_SIGN_SLOT)
+                .unwrap_or(CurrencySign::Standard),
+            rounding_priority: hidden_option(self, this, NUMBER_FORMAT_ROUNDING_PRIORITY_SLOT)
+                .unwrap_or(RoundingPriority::Auto),
+            sign_display: hidden_option(self, this, NUMBER_FORMAT_SIGN_DISPLAY_SLOT)
+                .unwrap_or(SignDisplay::Auto),
         }
     }
 
@@ -363,8 +371,7 @@ impl Vm {
 
     /// The rounding mode the formatter stored, `HalfExpand` when the slot is missing.
     fn rounding_mode_slot(&self, this: Value) -> RoundingMode {
-        self.hidden_string(this, NUMBER_FORMAT_ROUNDING_MODE_SLOT)
-            .and_then(|text| RoundingMode::from_spelling(&text))
+        hidden_option(self, this, NUMBER_FORMAT_ROUNDING_MODE_SLOT)
             .unwrap_or(RoundingMode::HalfExpand)
     }
 
@@ -380,7 +387,7 @@ impl Vm {
         p: &ResidualProgram,
         value: Value,
         locale: &str,
-        style: &str,
+        style: NumberStyle,
         settings: &FormatSettings,
     ) -> Result<String, JsError> {
         if let Some(Cell::BigInt(value)) = self.heap_reads().get(value) {
@@ -406,11 +413,11 @@ impl Vm {
         &self,
         value: Value,
         locale: &str,
-        style: &str,
+        style: NumberStyle,
         settings: &FormatSettings,
     ) -> Option<String> {
-        if style != "decimal"
-            || settings.notation != "standard"
+        if style != NumberStyle::Decimal
+            || settings.notation != Notation::Standard
             || settings.minimum_significant_digits.is_some()
             || settings.maximum_significant_digits.is_some()
             || settings.rounding_increment != 1
@@ -435,11 +442,11 @@ impl Vm {
     fn format_number_value(
         &self,
         value: f64,
-        style: &str,
+        style: NumberStyle,
         locale: &str,
         settings: &FormatSettings,
     ) -> String {
-        let number = if style == "percent" {
+        let number = if style == NumberStyle::Percent {
             value * PERCENT_SCALE
         } else {
             value
@@ -447,15 +454,14 @@ impl Vm {
         if let Some(text) = special_number_text(number, locale) {
             return text;
         }
-        let notation = settings.notation.as_str();
         let negative = number.is_sign_negative();
         let absolute = number.abs();
-        let compact_scale = if notation == "compact" {
-            compact_scale(absolute, locale, &settings.compact_display)
+        let compact_scale = if settings.notation == Notation::Compact {
+            compact_scale(absolute, locale, settings.compact_display)
         } else {
             0
         };
-        let exponent = scientific_notation_exponent(notation, absolute);
+        let exponent = scientific_notation_exponent(settings.notation, absolute);
         let scaled = scaled_magnitude(absolute, exponent, compact_scale);
         let plan = digit_plan(scaled, style, settings);
         let rounded = rounded_text(scaled, &plan, settings, negative);
@@ -467,7 +473,7 @@ impl Vm {
             exponent,
             compact_scale,
             locale,
-            &settings.compact_display,
+            settings.compact_display,
         );
         let text = decorate_number_text(text, style, locale, settings);
         quench_intl::localize_digits(text, &settings.numbering_system)

@@ -3,8 +3,7 @@ use super::*;
 mod fields;
 mod rules;
 
-use crate::option_read::parse_option_value;
-use fields::enum_option_field;
+use crate::option_read::{parse_option_value, read_option};
 use rules::IntlNumberOptionsRulesVm;
 
 /// The largest `minimumIntegerDigits` and the largest `maximumSignificantDigits` ECMA-402 allows
@@ -20,31 +19,17 @@ const ROUNDING_INCREMENTS: &[usize] = &[
 const ISO_CURRENCY_CODE_LENGTH: usize = 3;
 /// The maximum fraction digits of a currency whose notation is not `standard`.
 const NON_STANDARD_CURRENCY_MAX_FRACTION: usize = 3;
-/// The values each string option accepts, by option name.
-const ENUM_OPTION_VALUES: &[(&str, &[&str])] = &[
-    ("localeMatcher", &["lookup", "best fit"]),
-    ("style", &["decimal", "percent", "currency", "unit"]),
-    (
-        "currencyDisplay",
-        &["code", "symbol", "narrowSymbol", "name"],
-    ),
-    ("currencySign", &["standard", "accounting"]),
-    (
-        "notation",
-        &["standard", "scientific", "engineering", "compact"],
-    ),
-    ("compactDisplay", &["short", "long"]),
-    ("unitDisplay", &["long", "short", "narrow"]),
-    (
-        "signDisplay",
-        &["auto", "never", "always", "exceptZero", "negative"],
-    ),
-    (
-        "roundingPriority",
-        &["auto", "morePrecision", "lessPrecision"],
-    ),
-    ("trailingZeroDisplay", &["auto", "stripIfInteger"]),
-];
+/// Parses `value` as the option variant `key` names and stores it in `slot`.
+fn store_option_value<T: OptionEnum>(
+    vm: &mut Vm,
+    p: &ResidualProgram,
+    value: Value,
+    key: &str,
+    slot: &mut T,
+) -> Result<(), JsError> {
+    *slot = parse_option_value(vm, p, value, key)?;
+    Ok(())
+}
 
 /// The options as they are read, with the two flags the defaulting rules consult.
 struct NumberOptionsDraft {
@@ -74,8 +59,7 @@ impl Vm {
                 minimum_fraction_set: false,
             };
             for key in quench_intl::NUMBER_FORMAT_OPTION_KEYS {
-                let atom = vm.intern_atom(key);
-                let value = vm.get_property(p, options, atom)?;
+                let value = read_option(vm, p, options, key)?;
                 if value.is_undefined() {
                     continue;
                 }
@@ -94,42 +78,31 @@ impl Vm {
         value: Value,
         draft: &mut NumberOptionsDraft,
     ) -> Result<(), JsError> {
+        let options = &mut draft.options;
         match key {
-            "localeMatcher"
-            | "style"
-            | "currencyDisplay"
-            | "currencySign"
-            | "notation"
-            | "compactDisplay"
-            | "unitDisplay"
-            | "signDisplay"
-            | "roundingPriority"
-            | "trailingZeroDisplay" => self.read_enum_option(p, key, value, draft),
+            "localeMatcher" => parse_option_value::<LocaleMatcher>(self, p, value, key).map(|_| ()),
+            "style" => store_option_value(self, p, value, key, &mut options.style),
+            "currencyDisplay" => {
+                store_option_value(self, p, value, key, &mut options.currency_display)
+            }
+            "currencySign" => store_option_value(self, p, value, key, &mut options.currency_sign),
+            "notation" => store_option_value(self, p, value, key, &mut options.notation),
+            "compactDisplay" => {
+                store_option_value(self, p, value, key, &mut options.compact_display)
+            }
+            "unitDisplay" => store_option_value(self, p, value, key, &mut options.unit_display),
+            "signDisplay" => store_option_value(self, p, value, key, &mut options.sign_display),
+            "roundingPriority" => {
+                store_option_value(self, p, value, key, &mut options.rounding_priority)
+            }
+            "trailingZeroDisplay" => {
+                store_option_value(self, p, value, key, &mut options.trailing_zero_display)
+            }
             "roundingMode" => self.read_rounding_mode_option(p, value, draft),
             "currency" | "numberingSystem" | "unit" => self.read_code_option(p, key, value, draft),
             "useGrouping" => self.read_grouping_option(p, value, draft),
             _ => self.read_digit_option(p, key, value, draft),
         }
-    }
-
-    fn read_enum_option(
-        &mut self,
-        p: &ResidualProgram,
-        key: &str,
-        value: Value,
-        draft: &mut NumberOptionsDraft,
-    ) -> Result<(), JsError> {
-        let Some((_, allowed)) = ENUM_OPTION_VALUES.iter().find(|(name, _)| *name == key) else {
-            return Ok(());
-        };
-        let text = self.to_string(p, value)?;
-        if !allowed.contains(&text.as_str()) {
-            return Err(self.range_error(p, format!("invalid {key}")));
-        }
-        if let Some(field) = enum_option_field(&mut draft.options, key) {
-            *field = text;
-        }
-        Ok(())
     }
 
     fn read_rounding_mode_option(

@@ -1,7 +1,10 @@
 use crate::intl_prelude::*;
-use crate::temporal_date::{self, IsoDate};
-use crate::temporal_difference_options::{DEFAULT_ROUNDING_INCREMENT, DEFAULT_ROUNDING_MODE, DIFFERENCE_UNITS, DifferenceOptions, strip_unit_plural};
 use crate::option_read::{get_option, read_number_option, read_string_option};
+use crate::temporal_date::{self, IsoDate};
+use crate::temporal_difference_options::{
+    DEFAULT_ROUNDING_INCREMENT, DEFAULT_ROUNDING_MODE, DIFFERENCE_UNITS, DifferenceOptions,
+    strip_unit_plural,
+};
 use quench_temporal::RoundingMode;
 
 pub(super) const MAX_CALENDAR_DIFFERENCE_ROUNDING_INCREMENT: i128 = 100_000_000;
@@ -44,7 +47,7 @@ impl Vm {
         let (left, right, calendar) = self.plain_date_time_pair(p, this, args)?;
         let options =
             self.difference_options(p, args.get(1).copied().unwrap_or(Value::UNDEFINED))?;
-        if !matches!(calendar.as_str(), "iso8601" | "gregory")
+        if !matches!(calendar, CalendarId::Iso8601 | CalendarId::Gregory)
             && matches!(options.largest, "year" | "month")
             && left.1 == right.1
             && options.smallest == "nanosecond"
@@ -55,7 +58,7 @@ impl Vm {
                 p,
                 native,
                 (left, right),
-                &calendar,
+                calendar,
                 options.largest,
             );
         }
@@ -104,7 +107,7 @@ impl Vm {
         p: &ResidualProgram,
         this: Value,
         args: &[Value],
-    ) -> Result<(DateTime, DateTime, String), JsError> {
+    ) -> Result<(DateTime, DateTime, CalendarId), JsError> {
         let constructor = self.temporal_plain_date_time_constructor(p)?;
         let other = self.temporal_plain_date_time_from(
             p,
@@ -130,7 +133,7 @@ impl Vm {
         p: &ResidualProgram,
         native: Native,
         (left, right): (DateTime, DateTime),
-        calendar: &str,
+        calendar: CalendarId,
         largest: &str,
     ) -> Result<Value, JsError> {
         let largest_unit = if largest == "year" {

@@ -29,12 +29,12 @@ pub(super) fn format_zoned_time(
     }
 }
 
-pub(super) fn format_calendar_annotation(calendar: &str, calendar_name: &str) -> String {
+pub(super) fn format_calendar_annotation(calendar: CalendarId, calendar_name: &str) -> String {
     match calendar_name {
         "never" => String::new(),
-        "auto" if calendar == "iso8601" => String::new(),
-        "critical" => format!("[!u-ca={calendar}]"),
-        _ => format!("[u-ca={calendar}]"),
+        "auto" if calendar == CalendarId::Iso8601 => String::new(),
+        "critical" => format!("[!u-ca={}]", calendar.name()),
+        _ => format!("[u-ca={}]", calendar.name()),
     }
 }
 

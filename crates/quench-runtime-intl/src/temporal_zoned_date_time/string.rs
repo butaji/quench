@@ -23,7 +23,7 @@ impl Vm {
             + fields[ZONED_FIELD_MICROSECOND] * NANOSECONDS_PER_MICROSECOND as i32
             + fields[ZONED_FIELD_NANOSECOND];
         let fraction = zoned_fraction_text(fractional, &options);
-        let calendar_annotation = format_calendar_annotation(&calendar, &options.calendar_name);
+        let calendar_annotation = format_calendar_annotation(calendar, &options.calendar_name);
         let zone_annotation = format_time_zone_annotation(&time_zone, &options.time_zone_name);
         let time = format_zoned_time(&fields, &fraction, options.smallest_unit);
         let offset = if options.offset == "never" {
@@ -56,7 +56,8 @@ impl Vm {
         let fractional_is_number = fractional_value.as_number().is_some();
         let fractional_text = string_value(self, p, fractional_value)?;
         let offset = read_string_option(self, p, value, "offset")?;
-        let rounding_mode = get_option(self, p, value, "roundingMode")?.unwrap_or(RoundingMode::Trunc);
+        let rounding_mode =
+            get_option(self, p, value, "roundingMode")?.unwrap_or(RoundingMode::Trunc);
         let smallest_unit: Option<StringUnit> = get_option(self, p, value, "smallestUnit")?;
         let time_zone_name = read_string_option(self, p, value, "timeZoneName")?;
         let fractional = self.parse_fractional_second_digits(

@@ -1,11 +1,23 @@
+use quench_temporal::option_enum;
+
 const DECIMAL_GROUP_SIZE: usize = 3;
 const PERCENT_SCALE_SUFFIX: &str = "00";
 const PERCENT_SIGN: &str = "%";
 const GERMAN_PERCENT_SIGN: &str = "\u{a0}%";
 
+option_enum! {
+    /// The `style` option: what a number is formatted as.
+    pub enum NumberStyle {
+        Decimal = ["decimal"],
+        Percent = ["percent"],
+        Currency = ["currency"],
+        Unit = ["unit"],
+    }
+}
+
 pub struct BigIntFormatOptions<'a> {
     pub locale: &'a str,
-    pub style: &'a str,
+    pub style: NumberStyle,
     pub minimum_fraction_digits: usize,
     pub maximum_significant_digits: Option<usize>,
 }
@@ -14,7 +26,7 @@ pub fn format_bigint(value: &str, options: &BigIntFormatOptions<'_>) -> String {
     let (sign, digits) = value
         .strip_prefix('-')
         .map_or(("", value), |digits| ("-", digits));
-    let scaled = if options.style == "percent" {
+    let scaled = if options.style == NumberStyle::Percent {
         format!("{digits}{PERCENT_SCALE_SUFFIX}")
     } else {
         digits.to_owned()
@@ -41,7 +53,7 @@ fn group_integer(sign: &str, digits: &str, locale: &str) -> String {
 }
 
 fn add_fraction_and_style(mut formatted: String, options: &BigIntFormatOptions<'_>) -> String {
-    if options.style == "percent" {
+    if options.style == NumberStyle::Percent {
         return formatted
             + if options.locale.starts_with("de") {
                 GERMAN_PERCENT_SIGN

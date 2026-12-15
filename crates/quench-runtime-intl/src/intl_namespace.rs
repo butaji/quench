@@ -89,10 +89,7 @@ impl Vm {
             .intrinsics
             .intl_number_format_prototypes
             .insert(global, prototype);
-        let fallback_symbol =
-            self.allocate_symbol(Some(
-                "IntlLegacyConstructedSymbol",
-            ));
+        let fallback_symbol = self.allocate_symbol(Some("IntlLegacyConstructedSymbol"));
         self.realm
             .intrinsics
             .intl_number_format_fallback_symbols
@@ -370,8 +367,14 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         let key = self.to_string(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
+        if key == "calendar" {
+            let values = quench_intl::calendar_names()
+                .into_iter()
+                .map(String::from)
+                .collect();
+            return Ok(self.string_array(values));
+        }
         let values: &[&str] = match key.as_str() {
-            "calendar" => quench_intl::CALENDARS,
             "collation" => quench_intl::COLLATIONS,
             "currency" => quench_intl::CURRENCIES,
             "numberingSystem" => quench_intl::NUMBERING_SYSTEMS,

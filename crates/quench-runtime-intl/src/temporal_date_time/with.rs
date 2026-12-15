@@ -1,6 +1,6 @@
 use super::*;
-use quench_temporal::Overflow;
 use crate::option_read::get_option;
+use quench_temporal::Overflow;
 
 /// The calendar and time fields a `with` call starts from and replaces.
 struct DateTimeWith {
@@ -30,18 +30,18 @@ impl Vm {
         let changes = args.first().copied().unwrap_or(Value::UNDEFINED);
         self.validate_date_time_with_changes(p, changes)?;
         let calendar_fields =
-            quench_intl::calendar_fields_from_iso(date.year, date.month, date.day, &calendar);
+            quench_intl::calendar_fields_from_iso(date.year, date.month, date.day, calendar);
         let mut with = date_time_with_base(date, time, &calendar_fields);
         let base_year = with.year;
-        self.read_date_time_with_fields(p, changes, &calendar, &mut with)?;
-        self.resolve_date_time_with_year(p, &calendar, &mut with, base_year, &calendar_fields)?;
+        self.read_date_time_with_fields(p, changes, calendar, &mut with)?;
+        self.resolve_date_time_with_year(p, calendar, &mut with, base_year, &calendar_fields)?;
         if !with.recognized {
             return Err(self.type_error(p, "Insufficient date-time data".into()));
         }
         let options = args.get(1).copied().unwrap_or(Value::UNDEFINED);
         let options_primitive = !options.is_undefined() && !self.is_object_like(options);
         let overflow = self.read_date_time_with_overflow(p, options, options_primitive)?;
-        let month = self.date_time_with_month(p, &with, &calendar, overflow, &calendar_fields)?;
+        let month = self.date_time_with_month(p, &with, calendar, overflow, &calendar_fields)?;
         self.finish_date_time_with(p, &with, month, calendar, overflow, options_primitive)
     }
 
@@ -49,7 +49,7 @@ impl Vm {
     fn resolve_date_time_with_year(
         &mut self,
         p: &ResidualProgram,
-        calendar: &str,
+        calendar: CalendarId,
         with: &mut DateTimeWith,
         base_year: i32,
         calendar_fields: &Option<quench_intl::CalendarDate>,
@@ -72,11 +72,11 @@ impl Vm {
         p: &ResidualProgram,
         with: &DateTimeWith,
         month: i32,
-        calendar: String,
+        calendar: CalendarId,
         overflow: Overflow,
         options_primitive: bool,
     ) -> Result<Value, JsError> {
-        let date = with_iso_date(p, self, with, month, &calendar, overflow)?;
+        let date = with_iso_date(p, self, with, month, calendar, overflow)?;
         let mut time = with.time;
         if overflow == Overflow::Constrain {
             for (value, limit) in time.iter_mut().zip(TIME_LIMIT_BY_FIELD) {
@@ -124,7 +124,7 @@ impl Vm {
                 | Cell::TemporalPlainMonthDay { calendar, .. }
                 | Cell::TemporalPlainYearMonth { calendar, .. }
                 | Cell::TemporalZonedDateTime { calendar, .. },
-            ) => calendar.to_string(),
+            ) => *calendar,
             _ => return Err(self.type_error(p, "Invalid calendar".into())),
         };
         let constructor = self.temporal_plain_date_time_constructor(p)?;
@@ -202,7 +202,7 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         changes: Value,
-        calendar: &str,
+        calendar: CalendarId,
         with: &mut DateTimeWith,
     ) -> Result<(), JsError> {
         let names = [
@@ -284,7 +284,7 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         with: &DateTimeWith,
-        calendar: &str,
+        calendar: CalendarId,
         overflow: Overflow,
         calendar_fields: &Option<quench_intl::CalendarDate>,
     ) -> Result<i32, JsError> {
@@ -324,7 +324,7 @@ fn with_iso_date(
     vm: &mut Vm,
     with: &DateTimeWith,
     month: i32,
-    calendar: &str,
+    calendar: CalendarId,
     overflow: Overflow,
 ) -> Result<IsoDate, JsError> {
     let iso = quench_intl::calendar_date_to_iso_with_overflow(

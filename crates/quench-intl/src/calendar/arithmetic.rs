@@ -12,10 +12,10 @@ use super::*;
 pub fn calendar_date_add(
     date: (i32, u32, u32),
     duration: (i64, i64, i64, i64),
-    calendar: &str,
+    calendar: CalendarId,
     overflow: Overflow,
 ) -> Option<(i32, u32, u32)> {
-    if matches!(calendar, "iso8601" | "gregory") {
+    if matches!(calendar, CalendarId::Iso8601 | CalendarId::Gregory) {
         let result = quench_temporal::add_iso_date(
             quench_temporal::IsoDate {
                 year: date.0,
@@ -68,11 +68,11 @@ fn icu_date_duration(values: [i64; 4]) -> Option<DateDuration> {
 pub fn calendar_date_difference(
     start: (i32, u32, u32),
     end: (i32, u32, u32),
-    calendar: &str,
+    calendar: CalendarId,
     largest_unit: CalendarDifferenceUnit,
     direction: CalendarDifferenceDirection,
 ) -> Option<(i64, i64, i64, i64)> {
-    let kind = if calendar == "iso8601" {
+    let kind = if calendar == CalendarId::Iso8601 {
         AnyCalendarKind::Iso
     } else {
         calendar_kind(calendar)?
@@ -127,13 +127,13 @@ pub fn calendar_date_to_iso_with_overflow(
     year: i32,
     month: u32,
     day: u32,
-    calendar: &str,
+    calendar: CalendarId,
     overflow: Overflow,
 ) -> Option<(i32, u32, u32)> {
     if let Some(iso) = temporal_endpoint_iso(year, month, day, calendar) {
         return Some(iso);
     }
-    if matches!(calendar, "iso8601" | "gregory") {
+    if matches!(calendar, CalendarId::Iso8601 | CalendarId::Gregory) {
         return iso_overflow_date(year, month, day, overflow);
     }
     let kind = calendar_kind(calendar)?;
@@ -154,7 +154,12 @@ pub fn calendar_date_to_iso_with_overflow(
     icu_date_with_overflow(year, month, day, overflow, kind)
 }
 
-fn iso_overflow_date(year: i32, month: u32, day: u32, overflow: Overflow) -> Option<(i32, u32, u32)> {
+fn iso_overflow_date(
+    year: i32,
+    month: u32,
+    day: u32,
+    overflow: Overflow,
+) -> Option<(i32, u32, u32)> {
     let month = if overflow == Overflow::Constrain {
         month.clamp(FIRST_MONTH_OF_YEAR, ISO_MONTHS_PER_YEAR)
     } else {
@@ -220,9 +225,9 @@ fn unprojected_lunisolar_date(
     month: u32,
     day: u32,
     overflow: Overflow,
-    calendar: &str,
+    calendar: CalendarId,
 ) -> Option<(i32, u32, u32)> {
-    if !matches!(calendar, "chinese" | "dangi") {
+    if !matches!(calendar, CalendarId::Chinese | CalendarId::Dangi) {
         return None;
     }
     let month = if overflow == Overflow::Constrain {

@@ -1,13 +1,13 @@
 use crate::intl_prelude::*;
 
+use crate::option_read::{get_option, read_option, read_string_option};
 use crate::temporal_instant_difference::NANOSECONDS_PER_HOUR;
 use crate::temporal_instant_difference::NANOSECONDS_PER_MICROSECOND;
 use crate::temporal_instant_difference::NANOSECONDS_PER_MINUTE;
-use crate::option_read::{get_option, read_option, read_string_option};
-use quench_temporal::{RoundingMode, StringUnit};
 use quench_runtime::units::NANOSECONDS_PER_DAY;
 use quench_runtime::units::NANOSECONDS_PER_MILLISECOND;
 use quench_runtime::units::NANOSECONDS_PER_SECOND;
+use quench_temporal::{RoundingMode, StringUnit};
 const SUBSECOND_COMPONENTS_PER_UNIT: u32 = 1_000;
 pub(crate) const MAX_FRACTIONAL_SECOND_DIGITS: usize = 9;
 pub(crate) const DECIMAL_RADIX: i128 = 10;
@@ -24,12 +24,10 @@ pub(super) struct TemporalStringOptions {
 
 impl TemporalStringOptions {
     fn quantum(&self) -> Option<i128> {
-        self.smallest_unit
-            .map(StringUnit::nanoseconds)
-            .or_else(|| {
-                self.fractional_second_digits
-                    .map(|digits| DECIMAL_RADIX.pow((MAX_FRACTIONAL_SECOND_DIGITS - digits) as u32))
-            })
+        self.smallest_unit.map(StringUnit::nanoseconds).or_else(|| {
+            self.fractional_second_digits
+                .map(|digits| DECIMAL_RADIX.pow((MAX_FRACTIONAL_SECOND_DIGITS - digits) as u32))
+        })
     }
 
     fn output_digits(&self) -> Option<usize> {
@@ -124,7 +122,11 @@ fn read_time_zone_option(
         .transpose()
 }
 
-fn validate_string_options(vm: &mut Vm, p: &ResidualProgram, calendar_name: &str) -> Result<(), JsError> {
+fn validate_string_options(
+    vm: &mut Vm,
+    p: &ResidualProgram,
+    calendar_name: &str,
+) -> Result<(), JsError> {
     if !CALENDAR_NAME_OPTIONS.contains(&calendar_name) {
         return Err(vm.range_error(p, "Invalid calendarName".into()));
     }
@@ -134,7 +136,7 @@ fn validate_string_options(vm: &mut Vm, p: &ResidualProgram, calendar_name: &str
 pub(super) fn format_temporal_datetime(
     total_nanoseconds: i128,
     options: &TemporalStringOptions,
-    calendar: Option<&str>,
+    calendar: Option<CalendarId>,
     suffix: &str,
 ) -> Option<String> {
     let (day_number, time) = rounded_day_and_time(total_nanoseconds, options)?;
@@ -208,11 +210,12 @@ fn clock_text(
     format!("{hour:02}:{minute:02}:{second:02}{fraction}")
 }
 
-fn calendar_annotation(options: &TemporalStringOptions, calendar: Option<&str>) -> String {
+fn calendar_annotation(options: &TemporalStringOptions, calendar: Option<CalendarId>) -> String {
     let calendar = calendar.filter(|_| {
         options.calendar_name == "always"
             || options.calendar_name == "critical"
-            || options.calendar_name == "auto" && calendar.is_some_and(|id| id != "iso8601")
+            || options.calendar_name == "auto"
+                && calendar.is_some_and(|id| id != CalendarId::Iso8601)
     });
     calendar.map_or_else(String::new, |calendar| {
         let critical = if options.calendar_name == "critical" {
@@ -220,7 +223,7 @@ fn calendar_annotation(options: &TemporalStringOptions, calendar: Option<&str>) 
         } else {
             ""
         };
-        format!("[{critical}u-ca={calendar}]")
+        format!("[{critical}u-ca={}]", calendar.name())
     })
 }
 

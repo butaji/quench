@@ -1,6 +1,6 @@
 use super::*;
-use quench_temporal::Overflow;
 use crate::option_read::get_option;
+use quench_temporal::Overflow;
 
 /// The date a `with` call starts from, in the receiver's calendar.
 struct WithBase {
@@ -49,12 +49,12 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let (iso_year, iso_month, iso_day, calendar) = self.temporal_plain_date_slots(p, this)?;
         let calendar_fields =
-            quench_intl::calendar_fields_from_iso(iso_year, iso_month, iso_day, &calendar);
+            quench_intl::calendar_fields_from_iso(iso_year, iso_month, iso_day, calendar);
         let base = with_base(iso_year, iso_month, iso_day, &calendar_fields);
         let changes = args.first().copied().unwrap_or(Value::UNDEFINED);
         self.validate_with_changes(p, changes)?;
-        let changes = self.read_with_changes(p, changes, &calendar)?;
-        let year = self.with_year(p, &changes, &calendar, base.year)?;
+        let changes = self.read_with_changes(p, changes, calendar)?;
+        let year = self.with_year(p, &changes, calendar, base.year)?;
         let mut month_code = changes.month_code;
         if changes.month.is_none() && month_code.is_none() && year != base.year {
             month_code = calendar_fields.map(|fields| fields.month_code);
@@ -62,13 +62,12 @@ impl Vm {
         let options = args.get(1).copied().unwrap_or(Value::UNDEFINED);
         let primitive_options = !options.is_undefined() && !self.is_object_like(options);
         let overflow = self.read_with_overflow(p, options, primitive_options)?;
-        let month_code = self.with_month_code(p, month_code, &calendar, year, overflow)?;
+        let month_code = self.with_month_code(p, month_code, calendar, year, overflow)?;
         let month = self
             .agreed_month(p, changes.month, month_code)?
             .unwrap_or(base.month);
         let day = changes.day.unwrap_or(base.day);
-        let date =
-            self.plain_date_from_calendar_fields(p, year, month, day, &calendar, overflow)?;
+        let date = self.plain_date_from_calendar_fields(p, year, month, day, calendar, overflow)?;
         if primitive_options {
             return Err(self.type_error(p, "Invalid options".into()));
         }
@@ -80,7 +79,7 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         month_code: Option<String>,
-        calendar: &str,
+        calendar: CalendarId,
         year: i32,
         overflow: Overflow,
     ) -> Result<Option<i32>, JsError> {
@@ -115,7 +114,7 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         changes: Value,
-        calendar: &str,
+        calendar: CalendarId,
     ) -> Result<WithChanges, JsError> {
         let day = self.plain_date_property(p, changes, "day")?;
         let day = self.plain_date_optional_integer(p, day)?;
@@ -154,7 +153,7 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         changes: &WithChanges,
-        calendar: &str,
+        calendar: CalendarId,
         base_year: i32,
     ) -> Result<i32, JsError> {
         match changes.year {

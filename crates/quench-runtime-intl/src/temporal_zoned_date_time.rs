@@ -49,11 +49,11 @@ const ZONED_DATE_TIME_ROUND_UNITS: [(&str, i128, i128); 7] = [
     ("nanosecond", NANOSECOND, MAX_SUBSECOND_ROUNDING_INCREMENT),
 ];
 pub(super) const NANOSECONDS_PER_DAY: i128 = HOURS_PER_DAY * NANOSECONDS_PER_HOUR;
-use crate::temporal_difference_options::{DEFAULT_ROUNDING_MODE, DifferenceOptions};
 use crate::option_read::{get_option, read_option, read_string_option};
-use quench_temporal::{OptionEnum, Overflow, RoundingMode, StringUnit};
+use crate::temporal_difference_options::{DEFAULT_ROUNDING_MODE, DifferenceOptions};
 use crate::temporal_instant_difference::TEMPORAL_DURATION_FIELDS;
 use crate::temporal_instant_format::CALENDAR_NAME_OPTIONS;
+use quench_temporal::{OptionEnum, Overflow, RoundingMode, StringUnit};
 const OFFSET_DISPLAY_OPTIONS: [&str; 2] = ["auto", "never"];
 const TIME_ZONE_NAME_OPTIONS: [&str; 3] = ["auto", "never", "critical"];
 use quench_runtime::units::DECIMAL_RADIX;
@@ -281,7 +281,7 @@ pub(crate) use zone::*;
 pub(super) struct ZonedDateTimeRecord {
     pub(super) epoch_nanoseconds: i128,
     pub(super) time_zone: String,
-    pub(super) calendar: String,
+    pub(super) calendar: CalendarId,
 }
 
 #[derive(Clone, Copy)]
@@ -298,6 +298,6 @@ struct IsoZonedDateTimeBase {
 
 struct ParsedZonedDateTimeString {
     time_zone: String,
-    calendar: String,
+    calendar: CalendarId,
     local: IsoZonedDateTimeBase,
 }

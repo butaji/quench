@@ -38,7 +38,7 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         fields: [i32; 9],
-        calendar: String,
+        calendar: CalendarId,
     ) -> Result<Value, JsError> {
         let [year, month, day, ..] = fields;
         let constructor = self.temporal_plain_date_constructor(p)?;
@@ -75,7 +75,7 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         fields: [i32; 9],
-        calendar: String,
+        calendar: CalendarId,
     ) -> Result<Value, JsError> {
         let [
             year,
@@ -99,7 +99,7 @@ impl Vm {
             Value::number(f64::from(millisecond)),
             Value::number(f64::from(microsecond)),
             Value::number(f64::from(nanosecond)),
-            self.allocate_string(calendar.into()),
+            self.allocate_string(calendar.name().into()),
         ];
         self.temporal_plain_date_time_construct(p, &args, constructor)
     }
@@ -137,9 +137,9 @@ impl Vm {
             }
             Native::TemporalZonedDateTimeTimeZoneIdGetter => Ok(self.allocate_string(zone.into())),
             Native::TemporalZonedDateTimeCalendarIdGetter => {
-                Ok(self.allocate_string(calendar.into()))
+                Ok(self.allocate_string(calendar.name().into()))
             }
-            _ => self.zoned_calendar_getter(p, native, epoch, &zone, &calendar),
+            _ => self.zoned_calendar_getter(p, native, epoch, &zone, calendar),
         }
     }
 
@@ -166,7 +166,7 @@ impl Vm {
         native: Native,
         epoch: i128,
         zone: &str,
-        calendar: &str,
+        calendar: CalendarId,
     ) -> Result<Value, JsError> {
         let fields = zoned_date_time_fields(epoch, zone)
             .ok_or_else(|| self.range_error(p, "Invalid epochNanoseconds".into()))?;
@@ -194,7 +194,7 @@ impl Vm {
         p: &ResidualProgram,
         native: Native,
         (year, month, iso): (i32, i32, crate::temporal_date::IsoDate),
-        calendar: &str,
+        calendar: CalendarId,
         calendar_fields: Option<quench_intl::CalendarDate>,
     ) -> Result<Value, JsError> {
         let value = match native {
@@ -234,7 +234,7 @@ impl Vm {
         p: &ResidualProgram,
         native: Native,
         iso: crate::temporal_date::IsoDate,
-        calendar: &str,
+        calendar: CalendarId,
         calendar_fields: Option<quench_intl::CalendarDate>,
     ) -> Result<Value, JsError> {
         match native {

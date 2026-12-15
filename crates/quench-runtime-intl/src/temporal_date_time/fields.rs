@@ -12,7 +12,7 @@ impl Vm {
         let calendar = self.plain_date_property(p, bag, "calendar")?;
         let calendar = self.temporal_calendar_property(p, calendar)?;
         let day = self.plain_date_field(p, bag, "day")?;
-        let (era, era_year) = self.read_calendar_era_fields(p, bag, &calendar)?;
+        let (era, era_year) = self.read_calendar_era_fields(p, bag, calendar)?;
         let mut time = self.read_leading_time_fields(p, bag)?;
         let month = self.plain_date_field(p, bag, "month")?;
         let month_code = self.plain_date_time_month_code_field(p, bag)?;
@@ -145,10 +145,10 @@ impl Vm {
         fields: PlainDateTimeFromFields,
         overflow: Overflow,
         validate_time_bounds: bool,
-    ) -> Result<(i32, u32, u32, String, [i32; TIME_COMPONENT_COUNT]), JsError> {
+    ) -> Result<(i32, u32, u32, CalendarId, [i32; TIME_COMPONENT_COUNT]), JsError> {
         let year = self.resolve_calendar_year(
             p,
-            &fields.calendar,
+            fields.calendar,
             fields.year,
             fields.era.as_deref(),
             fields.era_year,
@@ -158,11 +158,11 @@ impl Vm {
             .ok_or_else(|| self.type_error(p, "Missing day".into()))?;
         let month_code = fields
             .month_code
-            .map(|month| self.calendarized_month_code(p, month, &fields.calendar, year, overflow))
+            .map(|month| self.calendarized_month_code(p, month, fields.calendar, year, overflow))
             .transpose()?;
         let month = self.temporal_month(p, fields.month, month_code)?;
         let date =
-            self.resolved_plain_date_time_date(p, year, month, day, &fields.calendar, overflow)?;
+            self.resolved_plain_date_time_date(p, year, month, day, fields.calendar, overflow)?;
         let time = self.resolve_plain_date_time_time(p, fields.time, overflow)?;
         if validate_time_bounds {
             crate::temporal_plain_date_time_conversion::validate_bounds(
@@ -179,7 +179,7 @@ impl Vm {
         year: i32,
         month: i32,
         day: i32,
-        calendar: &str,
+        calendar: CalendarId,
         overflow: Overflow,
     ) -> Result<IsoDate, JsError> {
         if month < 1 || day < 1 {

@@ -43,7 +43,7 @@ impl Vm {
                 epoch_nanoseconds: relative.epoch_nanoseconds,
                 time_zone: relative.time_zone.clone(),
             }),
-            calendar: Box::new(relative.calendar.clone()),
+            calendar: relative.calendar,
         });
         let mut fields = [Value::number(0.0); TEMPORAL_DURATION_FIELDS];
         fields[DURATION_DAYS_FIELD] = Value::number(1.0);
@@ -224,7 +224,7 @@ impl Vm {
                 relative.iso_date.day,
             ),
             (target_year, target_month as u32, target_day as u32),
-            &zoned.calendar,
+            zoned.calendar,
             quench_intl::CalendarDifferenceUnit::Months,
             quench_intl::CalendarDifferenceDirection::Until,
         )
@@ -305,7 +305,7 @@ impl Vm {
             }) => Some(crate::temporal_zoned_date_time::ZonedDateTimeRecord {
                 epoch_nanoseconds: instant.epoch_nanoseconds,
                 time_zone: instant.time_zone.clone(),
-                calendar: calendar.to_string(),
+                calendar: *calendar,
             }),
             _ => None,
         };
@@ -407,7 +407,7 @@ impl Vm {
         time: [i32; 6],
         offset: Option<&str>,
         time_zone: String,
-        calendar: String,
+        calendar: CalendarId,
     ) -> Result<crate::temporal_zoned_date_time::ZonedDateTimeRecord, JsError> {
         let epoch_nanoseconds = if let Some(offset) = offset {
             crate::temporal_zoned_date_time::relative_offset_epoch(date, time, &time_zone, offset)

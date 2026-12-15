@@ -1,4 +1,5 @@
 use super::digits::uses_comma_decimal;
+use super::{CompactDisplay, CurrencyDisplay, CurrencySign, UnitDisplay};
 
 /// The power of ten a thousand is.
 const THOUSAND_MAGNITUDE: i32 = 3;
@@ -35,7 +36,7 @@ pub(crate) fn valid_number_unit(unit: &str) -> bool {
         && denominator.is_none_or(|value| quench_intl::UNITS.contains(&value))
 }
 
-fn compact_scales(locale: &str, display: &str) -> &'static [i32] {
+fn compact_scales(locale: &str, display: CompactDisplay) -> &'static [i32] {
     if locale.starts_with("en-IN") {
         INDIAN_COMPACT_SCALES
     } else if locale.starts_with("ja") || locale.starts_with("zh") {
@@ -43,7 +44,7 @@ fn compact_scales(locale: &str, display: &str) -> &'static [i32] {
     } else if locale.starts_with("ko") {
         KOREAN_COMPACT_SCALES
     } else if locale.starts_with("de") {
-        if display == "long" {
+        if display == CompactDisplay::Long {
             GERMAN_LONG_COMPACT_SCALES
         } else {
             GERMAN_COMPACT_SCALES
@@ -53,7 +54,7 @@ fn compact_scales(locale: &str, display: &str) -> &'static [i32] {
     }
 }
 
-pub(crate) fn compact_scale(value: f64, locale: &str, display: &str) -> i32 {
+pub(crate) fn compact_scale(value: f64, locale: &str, display: CompactDisplay) -> i32 {
     if value == 0.0 || !value.is_finite() {
         return 0;
     }
@@ -65,7 +66,11 @@ pub(crate) fn compact_scale(value: f64, locale: &str, display: &str) -> i32 {
         .unwrap_or(0)
 }
 
-pub(crate) fn compact_suffix(magnitude: i32, locale: &str, display: &str) -> &'static str {
+pub(crate) fn compact_suffix(
+    magnitude: i32,
+    locale: &str,
+    display: CompactDisplay,
+) -> &'static str {
     if locale.starts_with("ja") || locale.starts_with("zh") {
         return east_asian_compact_suffix(magnitude, locale.starts_with("zh-TW"));
     }
@@ -96,30 +101,34 @@ fn korean_compact_suffix(magnitude: i32) -> &'static str {
     }
 }
 
-fn german_compact_suffix(magnitude: i32, display: &str) -> &'static str {
+fn german_compact_suffix(magnitude: i32, display: CompactDisplay) -> &'static str {
     match (magnitude, display) {
-        (MILLION_MAGNITUDE, "long") => " Millionen",
-        (THOUSAND_MAGNITUDE, "long") => " Tausend",
-        (MILLION_MAGNITUDE, _) => " Mio.",
+        (MILLION_MAGNITUDE, CompactDisplay::Long) => " Millionen",
+        (THOUSAND_MAGNITUDE, CompactDisplay::Long) => " Tausend",
+        (MILLION_MAGNITUDE, CompactDisplay::Short) => " Mio.",
         _ => "",
     }
 }
 
-fn english_compact_suffix(magnitude: i32, display: &str, indian: bool) -> &'static str {
+fn english_compact_suffix(magnitude: i32, display: CompactDisplay, indian: bool) -> &'static str {
     match (magnitude, display, indian) {
-        (BILLION_MAGNITUDE, "long", _) => " billion",
-        (MILLION_MAGNITUDE, "long", _) => " million",
-        (THOUSAND_MAGNITUDE, "long", _) => " thousand",
-        (BILLION_MAGNITUDE, _, _) => "B",
-        (MILLION_MAGNITUDE, _, _) => "M",
-        (LAKH_MAGNITUDE, _, true) => "L",
-        (THOUSAND_MAGNITUDE, _, _) => "K",
+        (BILLION_MAGNITUDE, CompactDisplay::Long, _) => " billion",
+        (MILLION_MAGNITUDE, CompactDisplay::Long, _) => " million",
+        (THOUSAND_MAGNITUDE, CompactDisplay::Long, _) => " thousand",
+        (LAKH_MAGNITUDE, CompactDisplay::Long | CompactDisplay::Short, true) => "L",
+        (BILLION_MAGNITUDE, CompactDisplay::Short, _) => "B",
+        (MILLION_MAGNITUDE, CompactDisplay::Short, _) => "M",
+        (THOUSAND_MAGNITUDE, CompactDisplay::Short, _) => "K",
         _ => "",
     }
 }
 
-pub(crate) fn number_currency_symbol(currency: &str, display: &str, locale: &str) -> String {
-    if display == "code" || display == "name" {
+pub(crate) fn number_currency_symbol(
+    currency: &str,
+    display: CurrencyDisplay,
+    locale: &str,
+) -> String {
+    if matches!(display, CurrencyDisplay::Code | CurrencyDisplay::Name) {
         return currency.to_owned();
     }
     if (locale.starts_with("ko") || locale.starts_with("zh")) && currency == "USD" {
@@ -172,9 +181,9 @@ pub(crate) fn shared_currency_suffix(first: &str, second: &str, currency: &str) 
 pub(crate) fn format_number_currency(
     text: &str,
     currency: Option<&str>,
-    display: &str,
+    display: CurrencyDisplay,
     locale: &str,
-    currency_sign: &str,
+    currency_sign: CurrencySign,
 ) -> String {
     let (sign, value) = text.strip_prefix('-').map_or_else(
         || {
@@ -191,7 +200,7 @@ pub(crate) fn format_number_currency(
     } else {
         format!("{symbol}{value}")
     };
-    if sign == "-" && currency_sign == "accounting" && !locale.starts_with("de") {
+    if sign == "-" && currency_sign == CurrencySign::Accounting && !locale.starts_with("de") {
         format!("({formatted})")
     } else {
         format!("{sign}{formatted}")
@@ -278,17 +287,17 @@ pub(crate) const UNIT_LABELS: &[UnitLabel] = &[
 ];
 
 /// The English label of `unit` in `display` style, if the unit has one.
-pub(crate) fn unit_label(unit: &str, display: &str, singular: bool) -> Option<&'static str> {
+pub(crate) fn unit_label(unit: &str, display: UnitDisplay, singular: bool) -> Option<&'static str> {
     let label = UNIT_LABELS.iter().find(|label| label.unit == unit)?;
     let number = usize::from(!singular);
     Some(match display {
-        "long" => label.long[number],
-        "narrow" => label.narrow,
-        _ => label.short[number],
+        UnitDisplay::Long => label.long[number],
+        UnitDisplay::Narrow => label.narrow,
+        UnitDisplay::Short => label.short[number],
     })
 }
 
-fn format_number_unit(unit: &str, display: &str, value: f64) -> String {
+fn format_number_unit(unit: &str, display: UnitDisplay, value: f64) -> String {
     unit_label(unit, display, value.abs() == 1.0)
         .unwrap_or(unit)
         .into()
@@ -297,7 +306,7 @@ fn format_number_unit(unit: &str, display: &str, value: f64) -> String {
 pub(crate) fn format_number_unit_locale(
     text: &str,
     unit: &str,
-    display: &str,
+    display: UnitDisplay,
     locale: &str,
 ) -> String {
     if unit == "percent" {
@@ -314,7 +323,7 @@ pub(crate) fn format_number_unit_locale(
         });
     let value = number.parse::<f64>().unwrap_or_default();
     let label = format_number_unit(unit, display, value);
-    if display == "narrow" {
+    if display == UnitDisplay::Narrow {
         format!("{text}{label}")
     } else {
         format!("{text} {label}")
@@ -322,34 +331,34 @@ pub(crate) fn format_number_unit_locale(
 }
 
 /// The prefix and suffix a kilometers-per-hour figure takes in `locale` and `display`.
-fn kilometer_per_hour_affixes(display: &str, locale: &str) -> (&'static str, &'static str) {
+fn kilometer_per_hour_affixes(display: UnitDisplay, locale: &str) -> (&'static str, &'static str) {
     kilometer_per_hour_localized(display, locale)
         .unwrap_or_else(|| kilometer_per_hour_english(display))
 }
 
 fn kilometer_per_hour_localized(
-    display: &str,
+    display: UnitDisplay,
     locale: &str,
 ) -> Option<(&'static str, &'static str)> {
-    if locale.starts_with("ja") && display == "long" {
+    if locale.starts_with("ja") && display == UnitDisplay::Long {
         return Some(("時速 ", " キロメートル"));
     }
     if locale.starts_with("zh-TW") {
         return Some(match display {
-            "long" => ("每小時 ", " 公里"),
-            "narrow" => ("", "公里/小時"),
-            _ => ("", " 公里/小時"),
+            UnitDisplay::Long => ("每小時 ", " 公里"),
+            UnitDisplay::Narrow => ("", "公里/小時"),
+            UnitDisplay::Short => ("", " 公里/小時"),
         });
     }
     if locale.starts_with("ko") {
-        return Some(if display == "long" {
+        return Some(if display == UnitDisplay::Long {
             ("시속 ", "킬로미터")
         } else {
             ("", "km/h")
         });
     }
     if locale.starts_with("de") {
-        return Some(if display == "long" {
+        return Some(if display == UnitDisplay::Long {
             ("", " Kilometer pro Stunde")
         } else {
             ("", " km/h")
@@ -358,10 +367,10 @@ fn kilometer_per_hour_localized(
     None
 }
 
-fn kilometer_per_hour_english(display: &str) -> (&'static str, &'static str) {
+fn kilometer_per_hour_english(display: UnitDisplay) -> (&'static str, &'static str) {
     match display {
-        "long" => ("", " kilometers per hour"),
-        "narrow" => ("", "km/h"),
-        _ => ("", " km/h"),
+        UnitDisplay::Long => ("", " kilometers per hour"),
+        UnitDisplay::Narrow => ("", "km/h"),
+        UnitDisplay::Short => ("", " km/h"),
     }
 }

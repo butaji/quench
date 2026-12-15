@@ -46,10 +46,9 @@ fn month_day_string(
         ..
     }) = vm.heap_reads().get(this)
     {
-        let (month, day, calendar, year) =
-            (*month, *day, calendar.to_string(), *reference_iso_year);
-        let text = vm.temporal_plain_date_to_string(p, year, month, day, &calendar, options)?;
-        if calendar == "iso8601" && !text.contains('[') {
+        let (month, day, calendar, year) = (*month, *day, *calendar, *reference_iso_year);
+        let text = vm.temporal_plain_date_to_string(p, year, month, day, calendar, options)?;
+        if calendar == CalendarId::Iso8601 && !text.contains('[') {
             return Ok(Some(format!("{month:02}-{day:02}")));
         }
         return Ok(Some(text));
@@ -71,17 +70,16 @@ fn year_month_string(
         ..
     }) = vm.heap_reads().get(this)
     {
-        let (year, month, calendar, day) =
-            (*year, *month, calendar.to_string(), *reference_iso_day);
-        let text = vm.temporal_plain_date_to_string(p, year, month, day, &calendar, options)?;
-        return Ok(Some(year_month_text(&text, &calendar)));
+        let (year, month, calendar, day) = (*year, *month, *calendar, *reference_iso_day);
+        let text = vm.temporal_plain_date_to_string(p, year, month, day, calendar, options)?;
+        return Ok(Some(year_month_text(&text, calendar)));
     }
     Ok(None)
 }
 
-fn year_month_text(text: &str, calendar: &str) -> String {
+fn year_month_text(text: &str, calendar: CalendarId) -> String {
     let (date, annotation) = text.split_once('[').unwrap_or((text, ""));
-    let month_end = if annotation.is_empty() && calendar == "iso8601" {
+    let month_end = if annotation.is_empty() && calendar == CalendarId::Iso8601 {
         date.rfind('-').unwrap_or(date.len())
     } else {
         date.len()
