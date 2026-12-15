@@ -28,6 +28,7 @@
 //! the value the member had, as Node's snapshot does.
 
 use super::*;
+use super::property_definition::DefinitionKey;
 use crate::api::DescriptorFields;
 
 mod definition;
@@ -76,7 +77,7 @@ impl MemberSlot {
 /// property materialization leaves in its place.
 #[derive(Clone, Copy)]
 pub(crate) struct LazyMember {
-    pub(crate) key: Value,
+    pub(super) key: DefinitionKey,
     pub(crate) enumerable: bool,
     pub(crate) redefined: bool,
 }
@@ -105,9 +106,8 @@ impl GroupState {
 }
 
 impl Vm {
-    /// Prepare host and builtin names in definition order. Interning and
-    /// string allocation run no guest code. Before a definition can reenter,
-    /// keep all keys on the call root stack, including later members.
+    /// Intern in definition order before any definition can reenter. Atom ids
+    /// live for the realm, so later names need neither heap strings nor roots.
     pub(super) fn define_lazy_names<'a>(
         &mut self,
         program: &ResidualProgram,
@@ -119,11 +119,10 @@ impl Vm {
         let members: smallvec::SmallVec<[LazyMember; 1]> = names
             .map(|(name, enumerable)| {
                 let atom = self.intern_atom(name);
-                LazyMember { key: self.atom_string(atom), enumerable, redefined: false }
+                LazyMember { key: DefinitionKey::Name(atom), enumerable, redefined: false }
             })
             .collect();
-        let roots = [holder, initializer].into_iter().chain(members.iter().map(|m| m.key));
-        self.with_call_roots(roots, |vm| {
+        self.with_call_roots([holder, initializer], |vm| {
             vm.define_lazy_data_properties(program, holder, &members, completes_keys, initializer)
         })
     }
@@ -167,7 +166,7 @@ impl Vm {
     ) -> Result<(), JsError> {
         let mut slots = [Value::UNDEFINED; MemberSlot::COUNT];
         slots[MemberSlot::Group as usize] = group;
-        slots[MemberSlot::Key as usize] = member.key;
+        slots[MemberSlot::Key as usize] = member.key.slot();
         slots[MemberSlot::Redefined as usize] = Value::boolean(member.redefined);
         let environment = self.native_environment(&slots);
         let accessor = self.native_with_env(Native::LazyDataProperty, environment);
@@ -179,7 +178,7 @@ impl Vm {
             get: Some(accessor),
             set: Some(accessor),
         };
-        if !self.define_own_property_record(p, holder, member.key, record)? {
+        if !self.define_key_record(p, holder, member.key, record)? {
             return Err(self.expected_error(p, Expected::CannotDefineLazyDataProperty));
         }
         Ok(())
@@ -218,7 +217,7 @@ impl Vm {
             .active_native_env()
             .ok_or_else(|| JsError("lazy data property requires its environment".into()))?;
         let group = self.member_slot(member, MemberSlot::Group);
-        let key = self.definition_key(self.member_slot(member, MemberSlot::Key))?;
+        let key = self.lazy_member_key(member)?;
         let holder = self.group_slot(group, GroupSlot::Holder);
         let still_lazy = |vm: &Self| vm.lazy_data_group(holder, key) == Some(group);
         let watched = self.watched_lazy_member(holder, key);

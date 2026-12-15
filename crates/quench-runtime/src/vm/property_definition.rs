@@ -3,6 +3,25 @@ use super::property_key::PropertyKey;
 use super::*;
 use crate::api::DescriptorFields;
 
+/// Preserve an interned name until an observable operation needs a guest string.
+/// A guest key may still need validation and must reach a proxy without interning.
+#[derive(Clone, Copy)]
+pub(super) enum DefinitionKey {
+    Name(Atom),
+    Guest(Value),
+}
+
+impl DefinitionKey {
+    /// Native environment slots trace guest keys. Atom ids are realm-local u32s,
+    /// exactly representable as numbers and disjoint from valid guest keys.
+    pub(super) fn slot(self) -> Value {
+        match self {
+            Self::Name(atom) => Value::number(f64::from(atom.raw())),
+            Self::Guest(value) => value,
+        }
+    }
+}
+
 /// The positions of `Object.defineProperty`'s target, key and descriptor arguments.
 const DEFINE_PROPERTY_ARGUMENTS: [usize; 3] = [0, 1, 2];
 
@@ -113,19 +132,24 @@ impl Vm {
         key: Value,
         record: DescriptorFields<Value>,
     ) -> Result<bool, JsError> {
+        self.define_key_record(p, target, DefinitionKey::Guest(key), record)
+    }
+
+    pub(super) fn define_key_record(
+        &mut self,
+        p: &ResidualProgram,
+        target: Value,
+        key: DefinitionKey,
+        record: DescriptorFields<Value>,
+    ) -> Result<bool, JsError> {
         let _stack = self.enter_stack()?;
         if self.is_wasm_gc_object(target) {
             return Err(self.wasm_gc_opaque_error(p));
         }
         if matches!(self.heap.get(target), Some(Cell::Proxy { .. })) {
-            // The trap sees the guest key. Interning a fresh string here would
-            // retain it even when the trap never creates a property.
-            if !self.heap.is_string(key) && !self.heap.is_symbol(key) {
-                return Err(Self::invalid_definition_key());
-            }
-            if self.is_host_private_symbol(key) {
+            let Some(key) = self.proxy_definition_key(key)? else {
                 return Ok(false);
-            }
+            };
             // A trap runs guest code, and the definition is read back through these roots.
             let target = self.heap.root(target);
             let key = self.heap.root(key);
@@ -136,12 +160,29 @@ impl Vm {
             self.heap.release_root(target);
             return outcome;
         }
-        let property = self.definition_key(key)?;
+        let property = match key {
+            DefinitionKey::Name(atom) => PropertyKey::string(atom),
+            DefinitionKey::Guest(value) => self.definition_key(value)?,
+        };
         if let Some(slot) = self.vacant_property(target, property) {
             slot.define(record);
             return Ok(true);
         }
-        self.define_rooted_property(p, target, key, property, record)
+        self.define_rooted_property(p, target, key.slot(), property, record)
+    }
+
+    /// Only the proxy trap observes the key as a value. A guest string can
+    /// reach it without adding a permanent entry to the atom table.
+    fn proxy_definition_key(&mut self, key: DefinitionKey) -> Result<Option<Value>, JsError> {
+        match key {
+            DefinitionKey::Name(atom) => Ok(Some(self.atom_string(atom))),
+            DefinitionKey::Guest(value) => {
+                if !self.heap.is_string(value) && !self.heap.is_symbol(value) {
+                    return Err(Self::invalid_definition_key());
+                }
+                Ok((!self.is_host_private_symbol(value)).then_some(value))
+            }
+        }
     }
 
     fn define_rooted_property(
