@@ -15,7 +15,75 @@ struct FmtSpec {
     zero: bool,
     width: Option<usize>,
     prec: Option<usize>,
-    conv: u8,
+    /// `None` for a byte that names no conversion: rejected once an argument is in hand.
+    conv: Option<Conversion>,
+}
+
+/// A conversion specifier's meaning, decided once by `conversion` at parse time.
+#[derive(Clone, Copy)]
+enum Conversion {
+    Signed,
+    Unsigned(Radix),
+    Float(FloatStyle),
+    Char,
+    Str,
+    Quoted,
+    Pointer,
+}
+
+#[derive(Clone, Copy)]
+enum Radix {
+    Decimal,
+    Octal,
+    LowerHex,
+    UpperHex,
+}
+
+#[derive(Clone, Copy)]
+enum FloatStyle {
+    Fixed,
+    Exp { upper: bool },
+    General { upper: bool },
+}
+
+fn conversion(byte: u8) -> Option<Conversion> {
+    Some(match byte {
+        b'd' | b'i' => Conversion::Signed,
+        b'u' => Conversion::Unsigned(Radix::Decimal),
+        b'o' => Conversion::Unsigned(Radix::Octal),
+        b'x' => Conversion::Unsigned(Radix::LowerHex),
+        b'X' => Conversion::Unsigned(Radix::UpperHex),
+        b'f' => Conversion::Float(FloatStyle::Fixed),
+        b'e' => Conversion::Float(FloatStyle::Exp { upper: false }),
+        b'E' => Conversion::Float(FloatStyle::Exp { upper: true }),
+        b'g' => Conversion::Float(FloatStyle::General { upper: false }),
+        b'G' => Conversion::Float(FloatStyle::General { upper: true }),
+        b'c' => Conversion::Char,
+        b's' => Conversion::Str,
+        b'q' => Conversion::Quoted,
+        b'p' => Conversion::Pointer,
+        _ => return None,
+    })
+}
+
+impl Radix {
+    fn digits(self, v: u64) -> Vec<u8> {
+        match self {
+            Self::Decimal => format!("{v}").into_bytes(),
+            Self::Octal => format!("{v:o}").into_bytes(),
+            Self::LowerHex => format!("{v:x}").into_bytes(),
+            Self::UpperHex => format!("{v:X}").into_bytes(),
+        }
+    }
+
+    fn alt_prefix(self) -> &'static [u8] {
+        match self {
+            Self::Decimal => b"",
+            Self::Octal => b"0",
+            Self::LowerHex => b"0x",
+            Self::UpperHex => b"0X",
+        }
+    }
 }
 
 const FMT_BUF_SLACK: usize = 16;
@@ -62,7 +130,7 @@ fn parse_spec(fmt: &[u8], mut i: usize) -> Option<(FmtSpec, usize)> {
         zero: false,
         width: None,
         prec: None,
-        conv: 0,
+        conv: None,
     };
     while let Some(&b) = fmt.get(i) {
         match b {
@@ -80,7 +148,7 @@ fn parse_spec(fmt: &[u8], mut i: usize) -> Option<(FmtSpec, usize)> {
         i += 1;
         spec.prec = Some(parse_dec_opt(fmt, &mut i).unwrap_or(0));
     }
-    spec.conv = *fmt.get(i)?;
+    spec.conv = conversion(*fmt.get(i)?);
     Some((spec, i + 1))
 }
 
@@ -102,18 +170,20 @@ fn apply_spec(
     arg_pos: usize,
     out: &mut Vec<u8>,
 ) -> Result<(), RootedError> {
-    match spec.conv {
-        b'd' | b'i' => fmt_signed_int(cx, numbers, spec, arg, arg_pos, out),
-        b'u' | b'o' | b'x' | b'X' => fmt_unsigned_int(cx, numbers, spec, arg, arg_pos, out),
-        b'f' | b'e' | b'E' | b'g' | b'G' => fmt_float(cx, numbers, spec, arg, arg_pos, out),
-        b'c' => fmt_char_spec(cx, numbers, spec, arg, arg_pos, out),
-        b's' => fmt_str_spec(cx, spec, arg, out),
-        b'q' => fmt_quoted(cx, arg, arg_pos, out),
-        b'p' => {
+    let Some(conv) = spec.conv else {
+        return Err(bad_arg(cx, "format", arg_pos, "invalid conversion specifier"));
+    };
+    match conv {
+        Conversion::Signed => fmt_signed_int(cx, numbers, spec, arg, arg_pos, out),
+        Conversion::Unsigned(radix) => fmt_unsigned_int(cx, numbers, spec, radix, arg, arg_pos, out),
+        Conversion::Float(style) => fmt_float(cx, numbers, spec, style, arg, arg_pos, out),
+        Conversion::Char => fmt_char_spec(cx, numbers, spec, arg, arg_pos, out),
+        Conversion::Str => fmt_str_spec(cx, spec, arg, out),
+        Conversion::Quoted => fmt_quoted(cx, arg, arg_pos, out),
+        Conversion::Pointer => {
             fmt_ptr_spec(cx, spec, arg, out);
             Ok(())
         }
-        _ => Err(bad_arg(cx, "format", arg_pos, "invalid conversion specifier")),
     }
 }
 
@@ -126,7 +196,7 @@ fn fmt_char_spec(
     out: &mut Vec<u8>,
 ) -> Result<(), RootedError> {
     let v = req_int_for_fmt(cx, numbers, arg, arg_pos)?;
-    pad_bytes(&[(v & LOW_BYTE_MASK) as u8], spec, out);
+    emit_padded(None, b"", &[(v & LOW_BYTE_MASK) as u8], spec, false, out);
     Ok(())
 }
 
@@ -142,7 +212,7 @@ fn fmt_str_spec(
     {
         s.truncate(p);
     }
-    pad_bytes(&s, spec, out);
+    emit_padded(None, b"", &s, spec, false, out);
     Ok(())
 }
 
@@ -154,7 +224,7 @@ fn fmt_ptr_spec(cx: &NativeContext<'_>, spec: &FmtSpec, arg: RootId, out: &mut V
             None => "(null)".to_owned(),
         },
     };
-    pad_bytes(s.as_bytes(), spec, out);
+    emit_padded(None, b"", s.as_bytes(), spec, false, out);
 }
 
 fn req_int_for_fmt(cx: &mut NativeContext<'_>, numbers: &NumberParser, arg: RootId, pos: usize) -> Result<i64, RootedError> {
@@ -189,47 +259,28 @@ fn fmt_signed_int(cx: &mut NativeContext<'_>, numbers: &NumberParser, spec: &Fmt
     } else {
         None
     };
-    emit_numeric_padded(sign, b"", &digits, spec, out);
+    emit_padded(sign, b"", &digits, spec, true, out);
     Ok(())
 }
 
-fn fmt_unsigned_int(cx: &mut NativeContext<'_>, numbers: &NumberParser, spec: &FmtSpec, arg: RootId, pos: usize, out: &mut Vec<u8>) -> Result<(), RootedError> {
+fn fmt_unsigned_int(cx: &mut NativeContext<'_>, numbers: &NumberParser, spec: &FmtSpec, radix: Radix, arg: RootId, pos: usize, out: &mut Vec<u8>) -> Result<(), RootedError> {
     let v = req_int_for_fmt(cx, numbers, arg, pos)? as u64;
     let mut digits = if spec.prec == Some(0) && v == 0 {
         Vec::new()
     } else {
-        format_unsigned_digits(v, spec.conv)
+        radix.digits(v)
     };
     if let Some(p) = spec.prec {
         while digits.len() < p {
             digits.insert(0, b'0');
         }
     }
-    let prefix = if spec.alt && v != 0 { unsigned_alt_prefix(spec.conv) } else { b"" };
-    emit_numeric_padded(None, prefix, &digits, spec, out);
+    let prefix = if spec.alt && v != 0 { radix.alt_prefix() } else { b"" };
+    emit_padded(None, prefix, &digits, spec, true, out);
     Ok(())
 }
 
-fn format_unsigned_digits(v: u64, conv: u8) -> Vec<u8> {
-    match conv {
-        b'u' => format!("{v}").into_bytes(),
-        b'o' => format!("{v:o}").into_bytes(),
-        b'x' => format!("{v:x}").into_bytes(),
-        b'X' => format!("{v:X}").into_bytes(),
-        _ => unreachable!(),
-    }
-}
-
-fn unsigned_alt_prefix(conv: u8) -> &'static [u8] {
-    match conv {
-        b'o' => b"0",
-        b'x' => b"0x",
-        b'X' => b"0X",
-        _ => b"",
-    }
-}
-
-fn fmt_float(cx: &mut NativeContext<'_>, numbers: &NumberParser, spec: &FmtSpec, arg: RootId, pos: usize, out: &mut Vec<u8>) -> Result<(), RootedError> {
+fn fmt_float(cx: &mut NativeContext<'_>, numbers: &NumberParser, spec: &FmtSpec, style: FloatStyle, arg: RootId, pos: usize, out: &mut Vec<u8>) -> Result<(), RootedError> {
     let num = opt_lua_num(cx, arg, numbers)?.ok_or_else(|| bad_arg(cx, "format", pos, "number expected"))?;
     let val = match num {
         LuaNum::Int(i) => i as f64,
@@ -239,22 +290,19 @@ fn fmt_float(cx: &mut NativeContext<'_>, numbers: &NumberParser, spec: &FmtSpec,
     let neg = val.is_sign_negative() && !val.is_nan();
     let abs = val.abs();
     let sign = if neg { Some(b'-') } else if spec.plus { Some(b'+') } else if spec.space { Some(b' ') } else { None };
-    let body = format_float_body(abs, prec, spec.conv);
-    emit_numeric_padded(sign, b"", body.as_bytes(), spec, out);
+    let body = format_float_body(abs, prec, style);
+    emit_padded(sign, b"", body.as_bytes(), spec, true, out);
     Ok(())
 }
 
-fn format_float_body(abs: f64, prec: usize, conv: u8) -> String {
+fn format_float_body(abs: f64, prec: usize, style: FloatStyle) -> String {
     if !abs.is_finite() {
         return if abs.is_nan() { "nan" } else { "inf" }.to_owned();
     }
-    match conv {
-        b'f' => format!("{abs:.prec$}"),
-        b'e' => format_sci(abs, prec, b'e'),
-        b'E' => format_sci(abs, prec, b'E'),
-        b'g' => format_g(abs, prec, false),
-        b'G' => format_g(abs, prec, true),
-        _ => unreachable!(),
+    match style {
+        FloatStyle::Fixed => format!("{abs:.prec$}"),
+        FloatStyle::Exp { upper } => format_sci(abs, prec, if upper { b'E' } else { b'e' }),
+        FloatStyle::General { upper } => format_g(abs, prec, upper),
     }
 }
 
@@ -330,11 +378,13 @@ fn push_quoted_bytes(bytes: &[u8], out: &mut Vec<u8>) {
     out.push(b'"');
 }
 
-fn emit_numeric_padded(sign: Option<u8>, prefix: &[u8], digits: &[u8], spec: &FmtSpec, out: &mut Vec<u8>) {
+/// Pads a conversion's sign, prefix and digits to the field width. Only numeric conversions
+/// (`zero_fill`) take zero padding; the others pad with spaces alone.
+fn emit_padded(sign: Option<u8>, prefix: &[u8], digits: &[u8], spec: &FmtSpec, zero_fill: bool, out: &mut Vec<u8>) {
     let total = usize::from(sign.is_some()) + prefix.len() + digits.len();
     let width = spec.width.unwrap_or(0);
     let pad = width.saturating_sub(total);
-    let zero_pad = spec.zero && !spec.left && spec.prec.is_none();
+    let zero_pad = zero_fill && spec.zero && !spec.left && spec.prec.is_none();
     if !spec.left && !zero_pad {
         out.resize(out.len() + pad, b' ');
     }
@@ -351,13 +401,3 @@ fn emit_numeric_padded(sign: Option<u8>, prefix: &[u8], digits: &[u8], spec: &Fm
     }
 }
 
-fn pad_bytes(s: &[u8], spec: &FmtSpec, out: &mut Vec<u8>) {
-    let pad = spec.width.unwrap_or(0).saturating_sub(s.len());
-    if !spec.left {
-        out.resize(out.len() + pad, b' ');
-    }
-    out.extend_from_slice(s);
-    if spec.left {
-        out.resize(out.len() + pad, b' ');
-    }
-}

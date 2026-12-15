@@ -221,10 +221,6 @@ impl WasmGcRecord {
         self.sync_head();
     }
 
-    pub(crate) fn allocated_bytes(&self) -> usize {
-        self.fields.allocated_bytes()
-    }
-
     /// Pushes each reference word the object holds, which the collector follows.
     pub(crate) fn trace_children(&self, work: &mut Vec<Value>) {
         if let Some(layout) = self.layout() {

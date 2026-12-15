@@ -1,12 +1,11 @@
+use crate::test_support::lcg_next;
+
 #[test]
 fn radix_offset_order_matches_comparison_sort() {
     let mut state = 0x2545_f491_u64;
     let mut offsets: Vec<usize> = (0..5000)
         .map(|_| {
-            state = state
-                .wrapping_mul(6364136223846793005)
-                .wrapping_add(1442695040888963407);
-            (state >> 33) as usize
+            (lcg_next(&mut state) >> 33) as usize
         })
         .collect();
     offsets.sort_unstable();

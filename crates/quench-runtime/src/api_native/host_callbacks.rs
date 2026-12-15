@@ -1,6 +1,7 @@
 //! Native context API: host callbacks.
 
 use super::*;
+use crate::vm::host_function::HostShape;
 
 /// A host operation with a fixed private capture layout. Captures live in
 /// the traced callback environment and never need a guest object or array.
@@ -50,7 +51,7 @@ impl<'a> NativeContext<'a> {
         id: HostFunctionId,
         data: RootId,
     ) -> Result<RootId, RootedError> {
-        HostClosure::new(id).bind(self, [data])
+        self.host_callable(id, HostShape::Function, None, Some(data))
     }
 
     pub fn host_function_data(&mut self) -> Result<RootId, RootedError> {
@@ -108,9 +109,22 @@ impl<'a> NativeContext<'a> {
         }
     }
 
-    pub fn host_function(&mut self, id: HostFunctionId) -> Result<RootId, RootedError> {
-        let result = self.vm.create_host_function(id);
+    /// The one path every host callback takes: a function or an ordinary constructor,
+    /// optionally named and optionally holding one traced private value.
+    fn host_callable(
+        &mut self,
+        id: HostFunctionId,
+        shape: HostShape,
+        name: Option<&str>,
+        data: Option<RootId>,
+    ) -> Result<RootId, RootedError> {
+        let data = data.map(|root| self.vm.embedding_value(root)).transpose();
+        let result = data.and_then(|data| self.vm.create_host_function(id, shape, name, data));
         self.completion(result)
+    }
+
+    pub fn host_function(&mut self, id: HostFunctionId) -> Result<RootId, RootedError> {
+        self.host_callable(id, HostShape::Function, None, None)
     }
 
     /// Create a callback with an intrinsic JavaScript name independent of its
@@ -120,8 +134,7 @@ impl<'a> NativeContext<'a> {
         id: HostFunctionId,
         name: &str,
     ) -> Result<RootId, RootedError> {
-        let result = self.vm.create_named_host_function(id, name);
-        self.completion(result)
+        self.host_callable(id, HostShape::Function, Some(name), None)
     }
 
     /// Create a named callback with private traced environment data.
@@ -131,18 +144,13 @@ impl<'a> NativeContext<'a> {
         name: &str,
         data: RootId,
     ) -> Result<RootId, RootedError> {
-        let result = self.vm.embedding_value(data).and_then(|value| {
-            self.vm
-                .create_named_host_function_with_data(id, name, value)
-        });
-        self.completion(result)
+        self.host_callable(id, HostShape::Function, Some(name), Some(data))
     }
 
     /// Create a native-backed ordinary constructor. Primitive completions return
     /// the allocated receiver; object completions replace it, like JavaScript functions.
     pub fn host_constructor(&mut self, id: HostFunctionId) -> Result<RootId, RootedError> {
-        let result = self.vm.create_host_constructor(id);
-        self.completion(result)
+        self.host_callable(id, HostShape::Constructor, None, None)
     }
 
     /// Create an ordinary constructor with its immutable JavaScript creation name.
@@ -151,8 +159,7 @@ impl<'a> NativeContext<'a> {
         id: HostFunctionId,
         name: &str,
     ) -> Result<RootId, RootedError> {
-        let result = self.vm.create_named_host_constructor(id, name);
-        self.completion(result)
+        self.host_callable(id, HostShape::Constructor, Some(name), None)
     }
 
     /// Retain traced private data on a named ordinary constructor.
@@ -162,11 +169,7 @@ impl<'a> NativeContext<'a> {
         name: &str,
         data: RootId,
     ) -> Result<RootId, RootedError> {
-        let result = self.vm.embedding_value(data).and_then(|value| {
-            self.vm
-                .create_named_host_constructor_with_data(id, name, value)
-        });
-        self.completion(result)
+        self.host_callable(id, HostShape::Constructor, Some(name), Some(data))
     }
 
     pub fn host_constructor_with_data(
@@ -174,11 +177,7 @@ impl<'a> NativeContext<'a> {
         id: HostFunctionId,
         data: RootId,
     ) -> Result<RootId, RootedError> {
-        let result = self
-            .vm
-            .embedding_value(data)
-            .and_then(|value| self.vm.create_host_constructor_with_data(id, value));
-        self.completion(result)
+        self.host_callable(id, HostShape::Constructor, None, Some(data))
     }
 
     /// Global object of the active realm as a scoped root.

@@ -303,6 +303,7 @@ fn lay_out(digits: &[u8], point: i32, out: &mut impl Output) {
 
 #[cfg(test)]
 mod tests {
+    use crate::test_support::lcg_next;
     use super::format;
 
     /// The layout core's float formatting gives, which this module replaced: its digits are
@@ -383,12 +384,7 @@ mod tests {
         let mut bits: u64 = 0x9E37_79B9_7F4A_7C15;
         let powers =
             (-330..=310).map(|exponent: i32| format!("1e{exponent}").parse::<f64>().unwrap());
-        let walk = std::iter::repeat_with(|| {
-            bits = bits
-                .wrapping_mul(6_364_136_223_846_793_005)
-                .wrapping_add(1_442_695_040_888_963_407);
-            f64::from_bits(bits)
-        });
+        let walk = std::iter::repeat_with(|| f64::from_bits(lcg_next(&mut bits)));
         for value in walk.take(200_000).chain(powers) {
             let (text, previous) = (format(value), reference(value));
             if value.is_finite() {
@@ -411,9 +407,7 @@ mod tests {
     fn image_digits_match_ryu() {
         let mut bits: u64 = 0x9E37_79B9_7F4A_7C15;
         for round in 0..400_000u64 {
-            bits = bits
-                .wrapping_mul(6_364_136_223_846_793_005)
-                .wrapping_add(1_442_695_040_888_963_407);
+            lcg_next(&mut bits);
             let pattern = match round % 4 {
                 0 => bits,
                 1 => bits & 0x000F_FFFF_FFFF_FFFF,
@@ -441,9 +435,7 @@ mod tests {
         // neighbouring doubles, which need the longest digits.
         let mut bits: u64 = 0x2545_F491_4F6C_DD1D;
         for _ in 0..300_000 {
-            bits = bits
-                .wrapping_mul(6_364_136_223_846_793_005)
-                .wrapping_add(1_442_695_040_888_963_407);
+            lcg_next(&mut bits);
             let digits = (bits >> 11) % 10u64.pow((bits % 17) as u32 + 1);
             let scale = 10f64.powi(((bits >> 5) % 24) as i32 - 8);
             let value = digits as f64 / scale;
