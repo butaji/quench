@@ -3,11 +3,6 @@
 use super::operands::{ATOMIC_REPLACEMENT_ARGUMENT, ATOMIC_VALUE_ARGUMENT};
 use super::*;
 
-/// The argument at `index`, or undefined when the call has fewer arguments.
-fn atomic_argument(args: &[Value], index: usize) -> Value {
-    args.get(index).copied().unwrap_or(Value::UNDEFINED)
-}
-
 impl Vm {
     pub(super) fn atomic_number(
         &mut self,
@@ -21,9 +16,9 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let old_number = old.as_number().unwrap_or(0.0);
         let (next, store_result) = if native == Native::AtomicsCompareExchange {
-            let expected = self.to_number(p, atomic_argument(args, ATOMIC_VALUE_ARGUMENT))?;
+            let expected = self.to_number(p, argument_or_undefined(args, ATOMIC_VALUE_ARGUMENT))?;
             let replacement =
-                self.to_number(p, atomic_argument(args, ATOMIC_REPLACEMENT_ARGUMENT))?;
+                self.to_number(p, argument_or_undefined(args, ATOMIC_REPLACEMENT_ARGUMENT))?;
             let expected = self.atomic_number_value(kind, expected);
             let matches = self.atomic_number_value(kind, old_number) == expected;
             if !matches && self.job.host_agent.active_callback && self.agent_spin_escape() {
@@ -57,7 +52,7 @@ impl Vm {
         old_number: f64,
         args: &[Value],
     ) -> Result<(Option<f64>, Option<f64>), JsError> {
-        let raw_input = self.to_number(p, atomic_argument(args, ATOMIC_VALUE_ARGUMENT))?;
+        let raw_input = self.to_number(p, argument_or_undefined(args, ATOMIC_VALUE_ARGUMENT))?;
         let input = self.atomic_number_value(kind, raw_input);
         let result = match native {
             Native::AtomicsStore => Some(if raw_input.is_nan() || raw_input == 0.0 {
@@ -195,9 +190,9 @@ impl Vm {
         native: Native,
         args: &[Value],
     ) -> Result<(num_bigint::BigInt, num_bigint::BigInt), JsError> {
-        let first = self.to_bigint(p, atomic_argument(args, ATOMIC_VALUE_ARGUMENT))?;
+        let first = self.to_bigint(p, argument_or_undefined(args, ATOMIC_VALUE_ARGUMENT))?;
         let replacement = if native == Native::AtomicsCompareExchange {
-            self.to_bigint(p, atomic_argument(args, ATOMIC_REPLACEMENT_ARGUMENT))?
+            self.to_bigint(p, argument_or_undefined(args, ATOMIC_REPLACEMENT_ARGUMENT))?
         } else {
             first.clone()
         };
