@@ -4,6 +4,7 @@
 use super::*;
 use crate::bytecode::Register;
 use crate::heap::ArrayObject;
+use crate::heap::mutation::WideView;
 
 /// More heap writes a tier makes, each the heap's own tracked mutation.
 impl Vm {
@@ -54,11 +55,17 @@ impl Vm {
     pub fn allocate_array(&mut self, object: ArrayObject) -> Value {
         self.heap.alloc_array(object)
     }
-    /// The writable wide view of the record array `value`'s own backing, for the loop tier's
-    /// stores: its first value, its length and its capacity. `None`, which changes nothing, where
-    /// the backing is shared with another owner (`ArrayElements::owner_count` is not one).
-    pub fn record_array_wide_view(&mut self, value: Value) -> Option<(*mut Value, usize, usize)> {
-        self.heap.array_mutation(value)?.exclusive_wide_view()
+    /// Runs `visit` on the writable wide view of the record array `value`'s own backing, for the
+    /// loop tier's stores. `None`, which changes nothing, where the backing is shared with another
+    /// owner (`ArrayElements::owner_count` is not one). The view cannot outlive `visit`.
+    pub fn record_array_wide_view<R>(
+        &mut self,
+        value: Value,
+        visit: impl FnOnce(WideView<'_>) -> R,
+    ) -> Option<R> {
+        let mut edge = self.heap.array_mutation(value)?;
+        let view = edge.exclusive_wide_view()?;
+        Some(visit(view))
     }
 
     /// Reserves room for one more element of the dense array `array`'s own backing, a double

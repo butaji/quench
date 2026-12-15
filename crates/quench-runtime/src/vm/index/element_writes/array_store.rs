@@ -210,8 +210,10 @@ impl Vm {
     }
 
     fn store_in_dense_range(&mut self, object: Value, index: usize, slot: usize, stored: Value) {
-        if let Some(array_object) = self.heap.array_store_mut(object, stored)
-            && array_object.try_store_inline(slot, stored)
+        if self
+            .heap
+            .array_store_mutation(object, stored)
+            .is_some_and(|mut edge| edge.store_inline(slot, stored))
         {
             return;
         }
@@ -239,8 +241,10 @@ impl Vm {
             if let Some(array_object) = self.heap.array(object)
                 && array_object.is_inline_elements()
                 && slot < crate::staged::object_encoding::INLINE_PROPERTY_COUNT
-                && let Some(array_object) = self.heap.array_store_mut(object, value)
-                && array_object.try_store_inline(slot, value)
+                && self
+                    .heap
+                    .array_store_mutation(object, value)
+                    .is_some_and(|mut edge| edge.store_inline(slot, value))
             {
                 return;
             }

@@ -37,7 +37,9 @@ impl Heap {
         for record_id in std::mem::take(&mut swept.lists.young_arrays) {
             // SAFETY: the sweep listed these from the records it kept.
             let array = unsafe { self.array_records.get_live_mut_unbarriered(record_id) };
-            array.survive_nursery(&mut self.extras_arena, &mut self.element_arena);
+            array
+                .mutation(&mut self.extras_arena, &mut self.element_arena)
+                .survive_nursery();
         }
         self.narrow_swept_arrays(std::mem::take(&mut swept.lists.narrowable_arrays));
     }
@@ -47,7 +49,8 @@ impl Heap {
         for record_id in narrowable_arrays {
             // SAFETY: the sweep listed these from the records it kept.
             let saved = unsafe { self.array_records.get_live_mut_unbarriered(record_id) }
-                .narrow_elements(&mut self.extras_arena, &mut self.element_arena);
+                .mutation(&mut self.extras_arena, &mut self.element_arena)
+                .narrow_elements();
             self.payload_bytes = self.payload_bytes.saturating_sub(saved);
         }
     }

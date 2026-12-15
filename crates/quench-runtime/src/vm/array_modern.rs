@@ -83,7 +83,7 @@ impl Vm {
     /// `store_fresh_array_element` of a map's result (`fresh_array_iteration`), which
     /// `hole_array` made with the receiver's length, below that length: the value written into
     /// the array record's own wide backing in place where the write barrier logs nothing
-    /// (`record_array_store_mut_unlogged`), with no barrier call, copy or growth. Any other
+    /// (`unlogged_array_mutation`), with no barrier call, copy or growth. Any other
     /// store (a slot array, a logging store, a backing a collection encoded) takes
     /// `store_fresh_array_element`, which ends the same.
     #[inline(always)]

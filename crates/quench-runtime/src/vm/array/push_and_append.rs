@@ -88,7 +88,7 @@ impl Vm {
         value: Value,
         room: usize,
     ) -> Option<Value> {
-        self.heap.record_array_store_mut_unlogged(array, value)?;
+        self.heap.unlogged_array_mutation(array, value)?;
         crate::staged::builtins::concrete_array_push(&self.heap, array, room, value)
     }
 
@@ -177,8 +177,10 @@ impl Vm {
     fn append_at_dense_slot(&mut self, this: Value, slot: usize, value: Value) -> bool {
         if self.heap.array(this).is_some_and(|a| a.is_inline_elements())
             && slot < crate::staged::object_encoding::INLINE_PROPERTY_COUNT
-            && let Some(object) = self.heap.array_store_mut(this, value)
-            && object.try_store_inline(slot, value)
+            && self
+                .heap
+                .array_store_mutation(this, value)
+                .is_some_and(|mut edge| edge.store_inline(slot, value))
         {
             return true;
         }
@@ -223,8 +225,10 @@ impl Vm {
         if !object.is_inline_elements() {
             return None;
         }
-        if let Some(object) = self.heap.array_store_mut(array, stored)
-            && object.try_store_inline(index, stored)
+        if self
+            .heap
+            .array_store_mutation(array, stored)
+            .is_some_and(|mut edge| edge.store_inline(index, stored))
         {
             return Some(true);
         }

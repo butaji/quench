@@ -207,30 +207,10 @@ impl ArrayObject {
         }
     }
 
-    #[inline]
-    pub(crate) fn try_store_inline(&mut self, slot: usize, value: Value) -> bool {
-        self.object.try_store_inline_element(slot, value)
-    }
-
-    #[inline]
-    pub(crate) fn materialize_inline_elements(&mut self, arena: &mut ElementArena) {
-        self.object.materialize_inline_array_elements(arena);
-    }
-
     #[inline(always)]
     pub fn elements<'a>(&'a self, extras: &'a impl ExtrasRead) -> &'a super::ArrayElements {
         debug_assert!(!self.is_inline_elements());
         self.object.elements_where(true, extras)
-    }
-
-    /// The elements for a change no proof observes (`elements_mut` announces one first).
-    #[inline(always)]
-    pub(super) fn elements_raw_mut<'a>(
-        &'a mut self,
-        extras: &'a mut ExtrasArena,
-        arena: &mut ElementArena,
-    ) -> &'a mut super::ArrayElements {
-        self.object.elements_raw_mut_where(true, extras, arena)
     }
 
     /// `Object::announce_shrinking` of this array's object.
@@ -260,22 +240,6 @@ impl ArrayObject {
                 let backing = super::ArrayElements::from_raw(self.object.payload);
                 backing.release(arena);
             }
-        }
-    }
-
-    /// `ArrayElements::survive_nursery`: the same values, so no proof or dependent retires.
-    pub(crate) fn survive_nursery(&mut self, extras: &mut ExtrasArena, arena: &mut ElementArena) {
-        if !self.is_inline_elements() {
-            self.elements_raw_mut(extras, arena).survive_nursery(arena);
-        }
-    }
-
-    /// `ArrayElements::narrow_in_place`: the same values, so no proof or dependent retires.
-    pub(crate) fn narrow_elements(&mut self, extras: &mut ExtrasArena, arena: &mut ElementArena) -> usize {
-        if self.is_inline_elements() {
-            0
-        } else {
-            self.elements_raw_mut(extras, arena).narrow_in_place(arena)
         }
     }
 
@@ -410,7 +374,7 @@ impl Object {
 
     /// Converts an inline-elements `ArrayObject` (`OBJECT_ARRAY | OBJECT_INLINE_STORAGE`) into
     /// a heap `ArrayElements` backing before extras or property storage displace `self.payload`.
-    pub(super) fn materialize_inline_array_elements(&mut self, arena: &mut ElementArena) {
+    pub(in crate::heap) fn materialize_inline_array_elements(&mut self, arena: &mut ElementArena) {
         if self.meta() & (OBJECT_ARRAY | OBJECT_INLINE_STORAGE)
             != (OBJECT_ARRAY | OBJECT_INLINE_STORAGE)
         {

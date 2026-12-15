@@ -4,9 +4,59 @@
 //! proofs and the prototype readers), then writes. The raw backing is never handed out.
 
 use super::Mutation;
+use crate::heap::array_proofs::retire_array_storage_proofs;
 use crate::heap::{ArrayElements, ElementArena, UniqueElements};
 use crate::value::Value;
+use std::marker::PhantomData;
 use std::ops::Range;
+
+/// The writable view a loop tier holds of an exclusive backing: its first value, its length and
+/// its capacity. It borrows the edge that made it, so it cannot outlive that edge.
+pub struct WideView<'m> {
+    first: *mut Value,
+    len: usize,
+    capacity: usize,
+    edge: PhantomData<&'m mut ()>,
+}
+
+impl WideView<'_> {
+    /// The number of values the view covers.
+    pub fn len(&self) -> usize {
+        self.len
+    }
+
+    /// The capacity of the backing the view covers.
+    pub fn capacity(&self) -> usize {
+        self.capacity
+    }
+
+    /// The value at `index`, when the view covers it.
+    pub fn get(&self, index: usize) -> Option<Value> {
+        // SAFETY: an index below `len` names an initialized value of the exclusive backing.
+        (index < self.len).then(|| unsafe { *self.first.add(index) })
+    }
+
+    /// Overwrites the value at `index`, when the view covers it; `false` changes nothing.
+    pub fn set(&mut self, index: usize, value: Value) -> bool {
+        if index >= self.len {
+            return false;
+        }
+        // SAFETY: an index below `len` names an initialized value of the exclusive backing, which
+        // the edge's borrow keeps unique.
+        unsafe { self.first.add(index).write(value) };
+        true
+    }
+
+    /// The base of the view, for the loop tier's code-emission edge: the one escape of the view.
+    ///
+    /// # Safety
+    /// The pointer is valid for `len` values only while the edge that made this view is alive, and
+    /// only until the next change that retires the array storage proofs. The caller holds it across
+    /// no other write to the array's elements.
+    pub unsafe fn base(&self) -> *mut Value {
+        self.first
+    }
+}
 
 /// The capacity `write` grew `unique` by, in values.
 fn capacity_grown(
@@ -142,26 +192,81 @@ impl Mutation<'_> {
         Some((before, backing.capacity(&*arena)))
     }
 
-    /// The first value, length and capacity of an exclusive backing, for a loop tier's stores;
-    /// `None` where the backing is shared.
-    pub(crate) fn exclusive_wide_view(&mut self) -> Option<(*mut Value, usize, usize)> {
+    /// A writable view of an exclusive backing, for a loop tier's stores; `None` where the backing
+    /// is shared. The view's creation announces the change, which retires the array storage proofs.
+    pub(crate) fn exclusive_wide_view(&mut self) -> Option<WideView<'_>> {
         let (backing, arena) = self.elements_for_change();
         if backing.owner_count(&*arena) != 1 {
             return None;
         }
         let unique = backing.make_mut(arena);
-        Some((unique.as_mut_ptr(arena), unique.len(arena), unique.capacity(arena)))
+        Some(WideView {
+            first: unique.as_mut_ptr(arena),
+            len: unique.len(arena),
+            capacity: unique.capacity(arena),
+            edge: PhantomData,
+        })
     }
 
-    /// The first value and length of the elements for an in-place store by a loop region: the
-    /// elements must be ordinary, with no prototype's dependents reading them, and an exclusive backing.
-    pub(crate) fn ordinary_wide_view(&mut self) -> Option<(*mut Value, usize)> {
+    /// A view of the elements for an in-place store by a loop region: the elements must be
+    /// ordinary, with no prototype's dependents reading them, and an exclusive backing.
+    pub(crate) fn ordinary_wide_view(&mut self) -> Option<WideView<'_>> {
         if !self.object.holds_ordinary_elements(self.extras)
             || self.object.was_used_as_prototype(self.extras)
         {
             return None;
         }
-        self.exclusive_wide_view().map(|(first, len, _)| (first, len))
+        self.exclusive_wide_view()
+    }
+
+    /// Stores `value` inline at `index` when the inline payload takes it (`ArrayObject::try_store_inline`);
+    /// `false` changes nothing. The write barrier is applied by the edge's mint (`array_store_mutation`).
+    pub(crate) fn store_inline(&mut self, index: usize, value: Value) -> bool {
+        self.object.try_store_inline_element(index, value)
+    }
+
+    /// Moves the inline elements of this array into an element run. The storage changes, so the
+    /// array storage proofs retire first.
+    pub(crate) fn materialize_inline(&mut self) {
+        if self.object.is_inline_array_elements() {
+            retire_array_storage_proofs();
+            self.object.materialize_inline_array_elements(self.elements);
+        }
+    }
+
+    /// Moves this array's young elements out of the nursery (`ArrayElements::survive_nursery`). The
+    /// values stay the same, so no proof or dependent retires.
+    pub(crate) fn survive_nursery(&mut self) {
+        if !self.object.is_inline_array_elements() {
+            self.object
+                .elements_raw_mut_where(true, self.extras, self.elements)
+                .survive_nursery(self.elements);
+        }
+    }
+
+    /// Narrows this array's backing in place, answering the bytes saved (`ArrayElements::narrow_in_place`).
+    /// The values stay the same, so no proof or dependent retires.
+    pub(crate) fn narrow_elements(&mut self) -> usize {
+        if self.object.is_inline_array_elements() {
+            return 0;
+        }
+        self.object
+            .elements_raw_mut_where(true, self.extras, self.elements)
+            .narrow_in_place(self.elements)
+    }
+
+    /// Widens the encoded backing of the indexed store (`ArrayElements::widen`), retiring the array
+    /// storage proofs first. An inline array and a backing that is already wide are left as they are.
+    pub(crate) fn widen_elements(&mut self, array: bool) {
+        if (array && self.object.is_inline_array_elements())
+            || !self.object.elements_where(array, self.extras).is_encoded(self.elements)
+        {
+            return;
+        }
+        retire_array_storage_proofs();
+        self.object
+            .elements_raw_mut_where(array, self.extras, self.elements)
+            .widen(self.elements);
     }
 
     /// Takes the backing away, leaving the shared empty run; the taken one keeps its owner.

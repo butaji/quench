@@ -20,7 +20,7 @@ impl Heap {
 
     /// `record_array_mut` for a store of `stored` into the array's elements.
     #[inline(always)]
-    pub(crate) fn record_array_store_mut(
+    pub(in crate::heap) fn record_array_store_mut(
         &mut self,
         value: Value,
         stored: Value,
@@ -30,25 +30,8 @@ impl Heap {
         Some(unsafe { self.array_records.get_live_mut_storing(record_id, stored) })
     }
 
-    /// `record_array_store_mut` for a store the write barrier passes without logging, else
-    /// `None`: the caller takes the logging store elsewhere, so its own path makes no call.
-    #[inline(always)]
-    pub fn record_array_store_mut_unlogged(
-        &mut self,
-        value: Value,
-        stored: Value,
-    ) -> Option<&mut ArrayObject> {
-        let record_id = value.direct_array_index()?;
-        if self.array_records.store_logs(record_id, stored) {
-            return None;
-        }
-        // SAFETY: direct-array Values name live records; `&mut self` is exclusive; the store
-        // logs nothing.
-        Some(unsafe { self.array_records.get_live_mut_unbarriered(record_id) })
-    }
-
     /// `ArrayObject::replace_in_place` of the direct array `value` at `index`, for a value the
-    /// write barrier passes unlogged (`record_array_store_mut_unlogged`); `false` otherwise.
+    /// write barrier passes unlogged (`unlogged_array_mutation`); `false` otherwise.
     #[inline(always)]
     pub(crate) fn replace_record_element_unlogged(
         &mut self,
@@ -62,7 +45,7 @@ impl Heap {
 
     /// `array_mut` for a store of `stored` into the array's elements.
     #[inline(always)]
-    pub(crate) fn array_store_mut(
+    pub(in crate::heap) fn array_store_mut(
         &mut self,
         value: Value,
         stored: Value,
@@ -187,7 +170,7 @@ impl Heap {
     }
 
     /// The array `value` for a store of `stored` the write barrier passes without logging
-    /// (`record_array_store_mut_unlogged`), with the arenas its elements change in.
+    /// (`unlogged_array_mutation`), with the arenas its elements change in.
     fn unlogged_array_mut(
         &mut self,
         value: Value,
@@ -225,17 +208,9 @@ impl Heap {
         true
     }
 
-    /// Moves the inline elements of the array `value` into an element run (`materialize_inline_elements`).
+    /// Moves the inline elements of the array `value` into an element run (`Mutation::materialize_inline`).
     pub(crate) fn materialize_inline_array_elements(&mut self, value: Value) -> Option<()> {
-        let record_id = value.direct_array_index()?;
-        let Self {
-            array_records,
-            element_arena,
-            ..
-        } = self;
-        // SAFETY: direct-array Values name live records; `&mut self` is exclusive.
-        let array = unsafe { array_records.get_live_mut(record_id) };
-        array.materialize_inline_elements(element_arena);
+        self.array_mutation(value)?.materialize_inline();
         Some(())
     }
 
@@ -311,14 +286,14 @@ impl Heap {
 
     /// `record_array`, mutably.
     #[inline(always)]
-    pub(crate) fn record_array_mut(&mut self, value: Value) -> Option<&mut ArrayObject> {
+    pub(in crate::heap) fn record_array_mut(&mut self, value: Value) -> Option<&mut ArrayObject> {
         let record_id = value.direct_array_index()?;
         // SAFETY: direct-array Values name live records; `&mut self` is exclusive.
         Some(unsafe { self.array_records.get_live_mut(record_id) })
     }
 
     /// An array, mutably, in its array record.
-    pub(crate) fn array_mut(&mut self, value: Value) -> Option<&mut ArrayObject> {
+    pub(in crate::heap) fn array_mut(&mut self, value: Value) -> Option<&mut ArrayObject> {
         self.record_array_mut(value)
     }
 }

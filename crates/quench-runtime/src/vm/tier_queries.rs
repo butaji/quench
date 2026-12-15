@@ -9,6 +9,7 @@ use super::Vm;
 use crate::Value;
 use crate::code_dependencies::{DependentCode, PrototypeChain, PublishedCode, SlotDependency};
 use crate::heap::{EnvironmentRecord, Cell, FunctionRecord, Heap, Object, RootId, TableWords};
+use crate::heap::mutation::WideView;
 use crate::vm::engine_types::InstanceRecord;
 use crate::vm::wtf16::JsString;
 use std::rc::Rc;
@@ -239,34 +240,45 @@ impl Vm {
         self.heap.admit_slot_writes(shape, slot, writes)
     }
 
-    /// The indexed store of the record object `value` (no array) as a loop region's view holds
-    /// it, its first value and length: read in place where `!written` (an encoded backing that is
-    /// not double widens first); where `written`, only a store whose replacements below its length
-    /// replace an own data element and nothing else: its elements ordinary
-    /// (`Object::holds_ordinary_elements`), no prototype's dependents, its backing owned alone and
-    /// no prototype claiming an index. `None` for any other value or an empty store.
-    pub fn object_elements_view(
+    /// The indexed store of the record object `value` (no array) as a loop region reads it in
+    /// place: its first value and length. An encoded backing widens first; a double or empty store,
+    /// or a non-object, has no such view.
+    pub fn object_elements_view(&mut self, value: Value) -> Option<(*mut Value, usize)> {
+        self.object_elements_admitted(value, false)?;
+        self.heap.widen_array_elements(value);
+        let elements = self.heap.object(value)?.elements(self.heap.extras_arena());
+        let wide = elements.wide_values(self.heap.element_arena())?;
+        Some((wide.as_ptr().cast_mut(), wide.len()))
+    }
+
+    /// The indexed store of the record object `value` as a loop region writes it, through the
+    /// `WideView` of its edge (`visit` receives it, and it cannot outlive the call). Writes are
+    /// admitted only where the replacements below its length replace an own data element and
+    /// nothing else: its elements ordinary (`Object::holds_ordinary_elements`), no prototype's
+    /// dependents, its backing owned alone and no prototype claiming an index.
+    pub fn object_elements_store_view<R>(
         &mut self,
         value: Value,
-        written: bool,
-    ) -> Option<(*mut Value, usize)> {
+        visit: impl FnOnce(WideView<'_>) -> R,
+    ) -> Option<R> {
+        self.object_elements_admitted(value, true)?;
+        self.heap.widen_array_elements(value);
+        // A Number store logs nothing.
+        let mut edge = self.heap.object_store_mutation(value, Value::integer(0))?;
+        let view = edge.ordinary_wide_view()?;
+        Some(visit(view))
+    }
+
+    /// Whether the record object `value` has a non-empty, non-double indexed store that a read
+    /// (or, when `written`, a store) may view in place.
+    fn object_elements_admitted(&mut self, value: Value, written: bool) -> Option<()> {
         value.direct_object_index()?;
         if written && !self.prototypes_hold_no_index(value) {
             return None;
         }
         let elements = self.heap.object(value)?.elements(self.heap.extras_arena());
-        if elements.is_empty(self.heap.element_arena()) || elements.is_double(self.heap.element_arena()) {
-            return None;
-        }
-        self.heap.widen_array_elements(value);
-        if !written {
-            let wide = self.heap.object(value)?.elements(self.heap.extras_arena()).wide_values(self.heap.element_arena())?;
-            return Some((wide.as_ptr().cast_mut(), wide.len()));
-        }
-        // A Number store logs nothing.
-        self.heap
-            .object_store_mutation(value, Value::integer(0))?
-            .ordinary_wide_view()
+        let arena = self.heap.element_arena();
+        (!elements.is_empty(arena) && !elements.is_double(arena)).then_some(())
     }
 
     /// The extras and element arenas, to build an object's header (`Heap::arenas_mut`).

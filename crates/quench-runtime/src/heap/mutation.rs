@@ -11,6 +11,8 @@ mod part2;
 mod part3;
 mod part4;
 
+pub use part4::WideView;
+
 use super::array_proofs::retire_array_storage_proofs;
 use super::cell::Object;
 use super::element_arena::ElementArena;
