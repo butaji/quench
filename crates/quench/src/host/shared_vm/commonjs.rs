@@ -54,8 +54,8 @@ pub(crate) use builtin_modules::{
 };
 pub(super) use builtins::refresh_module_paths;
 pub(crate) use builtins::{
-    binding_operations, builtin, builtin_operation_of, builtin_require, cached_native_binding,
-    is_builtin_specifier, keyed_builtin, named_operation, operation_name,
+    binding_operations, builtin, builtin_operation_of, builtin_require, is_builtin_specifier,
+    keyed_builtin, named_operation, operation_name,
 };
 pub(crate) use execute::{compile_public, execute_user_module, native_commonjs_source};
 pub(super) use globals::initialize_process_release;

@@ -116,10 +116,3 @@ pub(crate) fn close_promise(c: &mut Context<'_>, target: RootId) -> Result<RootI
     Ok(promise)
 }
 
-/// The `[Symbol.asyncDispose]()` of a resource already released: a promise of undefined.
-pub(crate) fn disposed_promise(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    let promise = c.pending_promise_rooted()?;
-    let undefined = c.undefined();
-    c.resolve_promise_rooted(promise, undefined)?;
-    Ok(promise)
-}

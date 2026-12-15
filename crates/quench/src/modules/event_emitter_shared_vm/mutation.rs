@@ -144,11 +144,10 @@ pub(crate) fn add_listener(
     _: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let missing = context.undefined();
-    let target = args.first().copied().unwrap_or(missing);
-    let event = args.get(1).copied().unwrap_or(missing);
-    let listener = args.get(THIRD_ARGUMENT).copied().unwrap_or(missing);
-    let prepend = args.get(FOURTH_ARGUMENT).copied().unwrap_or(missing);
+    let target = arg(context, args, 0);
+    let event = arg(context, args, 1);
+    let listener = arg(context, args, THIRD_ARGUMENT);
+    let prepend = arg(context, args, FOURTH_ARGUMENT);
     let prepend = context.truthy_rooted(prepend)?;
     validate_listener(context, listener)?;
     let data = context.host_function_data()?;
@@ -187,11 +186,10 @@ pub(crate) fn once(
     _: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let missing = context.undefined();
-    let target = args.first().copied().unwrap_or(missing);
-    let event = args.get(1).copied().unwrap_or(missing);
-    let listener = args.get(THIRD_ARGUMENT).copied().unwrap_or(missing);
-    let prepend = args.get(FOURTH_ARGUMENT).copied().unwrap_or(missing);
+    let target = arg(context, args, 0);
+    let event = arg(context, args, 1);
+    let listener = arg(context, args, THIRD_ARGUMENT);
+    let prepend = arg(context, args, FOURTH_ARGUMENT);
     let prepend = context.truthy_rooted(prepend)?;
     validate_listener(context, listener)?;
     let data = context.host_function_data()?;

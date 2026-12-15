@@ -45,6 +45,29 @@ fn exact_unary(cx: &mut NativeContext<'_>, args: &[RootId], name: &str, op: Exac
     }
 }
 
+/// Declares the one-argument `math` functions that apply one `f64` method to their float argument.
+macro_rules! float_unary {
+    ($($host:ident => $name:literal, $method:ident;)*) => {
+        $(
+            pub(crate) fn $host(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+                let v = req_float(cx, args, $name, 1)?.$method();
+                Ok(cx.float64(v))
+            }
+        )*
+    };
+}
+
+float_unary! {
+    host_math_sin => "sin", sin;
+    host_math_cos => "cos", cos;
+    host_math_tan => "tan", tan;
+    host_math_asin => "asin", asin;
+    host_math_acos => "acos", acos;
+    host_math_exp => "exp", exp;
+    host_math_deg => "deg", to_degrees;
+    host_math_rad => "rad", to_radians;
+}
+
 pub(crate) fn host_math_abs(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     exact_unary(cx, args, "abs", ExactUnary::Abs)
 }
@@ -61,31 +84,6 @@ pub(crate) fn host_math_sqrt(cx: &mut NativeContext<'_>, _this: RootId, args: &[
     exact_unary(cx, args, "sqrt", ExactUnary::Sqrt)
 }
 
-pub(crate) fn host_math_sin(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let v = req_float(cx, args, "sin", 1)?.sin();
-    Ok(cx.float64(v))
-}
-
-pub(crate) fn host_math_cos(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let v = req_float(cx, args, "cos", 1)?.cos();
-    Ok(cx.float64(v))
-}
-
-pub(crate) fn host_math_tan(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let v = req_float(cx, args, "tan", 1)?.tan();
-    Ok(cx.float64(v))
-}
-
-pub(crate) fn host_math_asin(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let v = req_float(cx, args, "asin", 1)?.asin();
-    Ok(cx.float64(v))
-}
-
-pub(crate) fn host_math_acos(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let v = req_float(cx, args, "acos", 1)?.acos();
-    Ok(cx.float64(v))
-}
-
 pub(crate) fn host_math_atan(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let y = req_float(cx, args, "atan", 1)?;
     if args.len() >= ARG_2 && !matches!(cx.value_type_rooted(args[1]), None | Some(ValueType::Undefined | ValueType::Null)) {
@@ -95,11 +93,6 @@ pub(crate) fn host_math_atan(cx: &mut NativeContext<'_>, _this: RootId, args: &[
     Ok(cx.float64(y.atan()))
 }
 
-pub(crate) fn host_math_exp(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let v = req_float(cx, args, "exp", 1)?.exp();
-    Ok(cx.float64(v))
-}
-
 pub(crate) fn host_math_log(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let x = req_float(cx, args, "log", 1)?;
     if args.len() >= ARG_2 && !matches!(cx.value_type_rooted(args[1]), None | Some(ValueType::Undefined | ValueType::Null)) {
@@ -107,16 +100,6 @@ pub(crate) fn host_math_log(cx: &mut NativeContext<'_>, _this: RootId, args: &[R
         return Ok(cx.float64(x.ln() / base.ln()));
     }
     Ok(cx.float64(x.ln()))
-}
-
-pub(crate) fn host_math_deg(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let v = req_float(cx, args, "deg", 1)?.to_degrees();
-    Ok(cx.float64(v))
-}
-
-pub(crate) fn host_math_rad(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let v = req_float(cx, args, "rad", 1)?.to_radians();
-    Ok(cx.float64(v))
 }
 
 pub(crate) fn host_math_fmod(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {

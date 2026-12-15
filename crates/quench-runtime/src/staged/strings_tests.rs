@@ -47,19 +47,25 @@ fn rows_read_every_flat_form_through_the_record() {
         ),
     ];
     for (value, units) in forms {
-        for (at, unit) in units.iter().enumerate() {
-            let read = read(&heap, value, Value::integer(at as i32)).unwrap();
-            assert_eq!(read.0, Some(Value::integer(i32::from(*unit)).to_bits()));
-            assert_eq!(read.1, Some(Value::integer(units.len() as i32).to_bits()));
-        }
-        let outside = read(&heap, value, Value::integer(units.len() as i32)).unwrap();
-        assert_eq!(outside.0, Some(Value::NAN.to_bits()), "outside the string");
-        assert_eq!(
-            read(&heap, value, Value::number(0.5)).unwrap().0,
-            None,
-            "a double index leaves"
-        );
+        assert_form_reads(&heap, value, &units);
     }
+}
+
+/// Every unit of `value` reads back as its code, with the string's length, and an index past the
+/// end or a double index leaves the record.
+fn assert_form_reads(heap: &Heap, value: Value, units: &[u16]) {
+    for (at, unit) in units.iter().enumerate() {
+        let read = read(heap, value, Value::integer(at as i32)).unwrap();
+        assert_eq!(read.0, Some(Value::integer(i32::from(*unit)).to_bits()));
+        assert_eq!(read.1, Some(Value::integer(units.len() as i32).to_bits()));
+    }
+    let outside = read(heap, value, Value::integer(units.len() as i32)).unwrap();
+    assert_eq!(outside.0, Some(Value::NAN.to_bits()), "outside the string");
+    assert_eq!(
+        read(heap, value, Value::number(0.5)).unwrap().0,
+        None,
+        "a double index leaves"
+    );
 }
 
 #[test]

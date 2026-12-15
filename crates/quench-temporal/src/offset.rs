@@ -53,7 +53,7 @@ pub fn valid_date_time_offset(value: &str) -> bool {
 }
 
 pub fn offset_seconds(value: &str) -> i32 {
-    let sign = if value.starts_with('-') { -1 } else { 1 };
+    let sign = offset_sign(value).unwrap_or(1);
     let digits = value.get(1..).unwrap_or_default().replace(':', "");
     let hour = digits
         .get(..OFFSET_HOUR_DIGITS)

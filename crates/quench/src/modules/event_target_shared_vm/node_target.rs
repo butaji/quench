@@ -101,7 +101,7 @@ impl NodeMethod {
 /// EventEmitter-style methods, whose Node-style listeners receive an event's value rather
 /// than the event. Built once.
 pub(crate) fn node_event_target(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    crate::host::shared_vm::commonjs::cached_native_binding(c, "\0builtin:NodeEventTarget", |c| {
+    crate::modules::js::memo(c, "\0builtin:NodeEventTarget", |c| {
         let data = crate::modules::events_shared_vm::event_family(c)?;
         let base = get(c, data, "eventTargetCtor")?;
         let class = c.host_constructor_named(

@@ -4,16 +4,16 @@ use crate::modules::cli_options::CliOptions;
 use crate::modules::event_target_shared_vm::{
     Attrs, DataValue, Key, Member, install_members,
 };
-use crate::modules::js::{functions, node_state};
+use crate::modules::js::{functions, memo, node_state};
 use quench_runtime::{NativeContext, RootId, RootedError};
 pub(crate) mod internal;
 mod schema;
 const CACHE_KEY: &str = "\0native:options";
 pub(crate) fn binding(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
-    let shared = node_state(context);
-    if let Some(root) = shared.borrow().apis.builtin_cache.get(CACHE_KEY).copied() {
-        return Ok(root);
-    }
+    memo(context, CACHE_KEY, build_binding)
+}
+
+fn build_binding(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     let module = context.object_rooted()?;
     functions(
         context,
@@ -32,12 +32,6 @@ pub(crate) fn binding(context: &mut NativeContext<'_>) -> Result<RootId, RootedE
             ),
         ],
     )?;
-    let root = context.retain(module)?;
-    shared
-        .borrow_mut()
-        .apis
-        .builtin_cache
-        .insert(CACHE_KEY.into(), root);
     Ok(module)
 }
 /// `getCLIOptionsInfo()`: `{ options, aliases }`, Maps from each option to its

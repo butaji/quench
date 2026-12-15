@@ -67,17 +67,23 @@ fn watch_options(
     } else {
         listener = supplied;
     }
-    if !context.is_callable_rooted(listener)? {
-        let error = crate::modules::util_shared_vm::argument_type_error(
-            context, listener, "listener", "function",
-        )?;
-        return Err(crate::modules::net_options_shared_vm::validator_error(
-            context,
-            error,
-            crate::modules::codes::INVALID_ARG_TYPE,
-        )?);
-    }
+    require_listener(context, listener)?;
     Ok((options, listener))
+}
+
+/// The listener must be callable: `ERR_INVALID_ARG_TYPE` otherwise.
+fn require_listener(context: &mut NativeContext<'_>, listener: RootId) -> Result<(), RootedError> {
+    if context.is_callable_rooted(listener)? {
+        return Ok(());
+    }
+    let error = crate::modules::util_shared_vm::argument_type_error(
+        context, listener, "listener", "function",
+    )?;
+    Err(crate::modules::net_options_shared_vm::validator_error(
+        context,
+        error,
+        crate::modules::codes::INVALID_ARG_TYPE,
+    )?)
 }
 
 fn reuse_watcher(context: &mut NativeContext<'_>, watcher: RootId) -> Result<RootId, RootedError> {

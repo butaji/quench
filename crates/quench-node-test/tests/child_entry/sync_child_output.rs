@@ -17,26 +17,7 @@ const combined=spawnSync(process.execPath,['-e','process.stdout.write("a".repeat
 console.log(combined.error.code,combined.stdout.length+combined.stderr.length>24);
 for(const maxBuffer of [-1,NaN,'2',null])try{spawnSync(process.execPath,[],{maxBuffer})}catch(error){console.log(error.name,error.code,error.message)}
 "#;
-    let observations = compare_node_command(
-        |command| {
-            command.args(["-e", source]);
-        },
-        Duration::from_secs(5),
-    );
-    for observation in &observations {
-        assert!(!observation.timed_out);
-        assert_eq!(
-            observation.exit_code,
-            Some(0),
-            "{}",
-            String::from_utf8_lossy(&observation.stderr)
-        );
-        assert!(observation.stderr.is_empty());
-    }
-    assert_eq!(
-        String::from_utf8_lossy(&observations[0].stdout),
-        String::from_utf8_lossy(&observations[1].stdout)
-    );
+    compare_node_source_within(source, &[], Duration::from_secs(5));
 }
 
 #[test]
@@ -56,12 +37,7 @@ const toString=Buffer.prototype.toString,trace=[];Buffer.prototype.toString=func
 try{const child=cp.spawnSync(process.execPath,['-e','process.stdout.write("a");process.stderr.write("b")'],{encoding:'hex'});assert.strictEqual(child.stdout,'61');assert.strictEqual(child.stderr,'62');}finally{Buffer.prototype.toString=toString;}
 result.push(trace);assert.strictEqual(cp.execFileSync(process.execPath,['-e','process.stdout.write("a")'],{encoding:'hex'}),'61');console.log(JSON.stringify(result));
 "#;
-    compare_node_command(
-        |command| {
-            command.args(["-e", SOURCE]);
-        },
-        Duration::from_secs(10),
-    );
+    compare_node_source_within(SOURCE, &[], Duration::from_secs(10));
 }
 
 #[test]
@@ -74,12 +50,7 @@ for(const stream of [process.stdout,process.stderr]){
 }
 console.log(JSON.stringify(result));
 "#;
-    let observations = compare_node_command(
-        |command| {
-            command.args(["-e", SOURCE]);
-        },
-        Duration::from_secs(5),
-    );
+    let observations = compare_node_source_within(SOURCE, &[], Duration::from_secs(5));
     assert_eq!(observations[0].stderr, observations[1].stderr);
 }
 
@@ -100,12 +71,7 @@ const ignored=cp.spawnSync(process.execPath,['-e','process.stdout.write("ok");pr
 for(const options of [{input:3},{stdio:['ipc','ipc','ipc']}])try{cp.spawnSync('cat',[],options);assert.fail('expected input/IPC error')}catch(error){result.push([error.name,error.code,error.message]);}
 console.log(JSON.stringify(result));
 "#;
-    let observations = compare_node_command(
-        |command| {
-            command.args(["-e", SOURCE]);
-        },
-        Duration::from_secs(10),
-    );
+    let observations = compare_node_source_within(SOURCE, &[], Duration::from_secs(10));
     assert_eq!(observations[0].stderr, observations[1].stderr);
 }
 
@@ -124,12 +90,7 @@ const inherited=cp.spawnSync('sleep',['5'],{timeout:50,stdio:'ignore',killSignal
 for(const options of [{timeout:-1},{timeout:1.2},{timeout:'1'},{killSignal:true},{killSignal:0},{killSignal:'SIG_NO_SUCH_SIGNAL'}])try{cp.spawnSync('true',options);assert.fail('expected option validation error')}catch(error){result.push([error.name,error.code,error.message]);}
 console.log(JSON.stringify(result));
 "#;
-    compare_node_command(
-        |command| {
-            command.args(["-e", SOURCE]);
-        },
-        Duration::from_secs(10),
-    );
+    compare_node_source_within(SOURCE, &[], Duration::from_secs(10));
 }
 
 #[cfg(target_os = "linux")]
@@ -142,10 +103,5 @@ const child=cp.spawnSync(process.execPath,['-e',source],{timeout:500});
 const pid=Number(child.stdout.toString().trim());assert(pid>0);try{process.kill(pid,'SIGKILL')}catch(error){if(error.code!=='ESRCH')throw error;}
 assert.strictEqual(child.error.code,'ETIMEDOUT');assert.strictEqual(child.status,0);assert.strictEqual(child.signal,null);console.log(JSON.stringify([child.error.code,child.status,child.signal]));
 "#;
-    compare_node_command(
-        |command| {
-            command.args(["-e", SOURCE]);
-        },
-        Duration::from_secs(10),
-    );
+    compare_node_source_within(SOURCE, &[], Duration::from_secs(10));
 }

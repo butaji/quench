@@ -66,12 +66,8 @@ fn closure_names_keep_their_shapes_across_collections() {
       }
       print(out.join("|"));
     "#;
-    let output = Rc::new(RefCell::new(Vec::new()));
-    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.execute(&Engine::specialize(source, "closure-names.js").unwrap())
-        .unwrap();
     assert_eq!(
-        output.borrow().as_slice(),
+        printed_lines(source, "closure-names.js"),
         [
             "named/inner/meth/|length,name|{\"value\":\"inner\",\"writable\":false,\"enumerable\":false,\"configurable\":true}|named/inner/meth/|true|renamed|named|named/inner/meth/|length,name|{\"value\":\"inner\",\"writable\":false,\"enumerable\":false,\"configurable\":true}|named/inner/meth/|true|renamed|named|named/inner/meth/|length,name|{\"value\":\"inner\",\"writable\":false,\"enumerable\":false,\"configurable\":true}|named/inner/meth/|true|renamed|named"
         ]
@@ -119,12 +115,8 @@ const CALL_ONLY_CLOSURES_MAKE_THEIR_PROTOTYPE_WHEN_CALLER_REACHES_THEM_SOURCE: &
 #[test]
 fn call_only_closures_make_their_prototype_when_caller_reaches_them() {
     let source = CALL_ONLY_CLOSURES_MAKE_THEIR_PROTOTYPE_WHEN_CALLER_REACHES_THEM_SOURCE;
-    let output = Rc::new(RefCell::new(Vec::new()));
-    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    let program = Engine::specialize(source, "call-only-prototype.js").unwrap();
-    vm.execute(&program).unwrap();
     assert_eq!(
-        output.borrow().as_slice(),
+        printed_lines(source, "call-only-prototype.js"),
         [
             r#"[6,"object|true|object","object",["length,name,prototype|object|true|false|false|true|constructor|true",true]]"#
         ]

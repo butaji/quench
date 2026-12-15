@@ -1,4 +1,5 @@
 //! One pending next() owns its listener, resolver, and optional abort subscription.
+use crate::modules::node_errors_shared_vm::{ABORTED, AbortLayout, Cause, abort_error};
 use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use super::{closed, method, operation};
@@ -163,7 +164,8 @@ pub(crate) fn abort(
     let owner = get(context, data, "owner")?;
     method(context, owner, "close")?;
     let signal = get(context, data, "signal")?;
-    let error = super::super::promise::abort_error(context, signal)?;
+    let prototype = super::super::promise::abort_prototype(context)?;
+    let error = abort_error(context, ABORTED, AbortLayout::CauseFirst, Some(Cause::Reason(signal)), Some(prototype))?;
     let reject = get(context, data, "reject")?;
     let undefined = context.undefined();
     context.call_rooted(reject, undefined, &[error])

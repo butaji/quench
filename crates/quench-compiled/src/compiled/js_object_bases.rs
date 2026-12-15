@@ -64,12 +64,11 @@ impl JsStepDispatch {
 
     /// The empty object's and array's templates, which are dropped with the bases, and their cursors.
     fn reread_templates(&mut self, vm: &Vm) {
-        // The empty object's template is dropped with the bases: the next empty allocation's helper
-        // makes an object again, which captures the template anew (`capture_empty_object`).
+        // The empty object's template is dropped with the bases.
         self.empty_object_proto = vm.realm_object_prototype(vm.realm.globals).to_bits();
         (self.empty_object_layout, self.empty_object_payload) = (0, 0);
         self.object_cursor = vm.heap_reads().native_object_cursor();
-        // The empty array's template is dropped with the bases, as the object's is (`capture_empty_array`).
+        // The empty array's template is dropped with the bases, as the object's is.
         self.empty_array_proto = vm.array_prototype_for_realm(vm.realm.globals).to_bits();
         (self.empty_array_layout, self.empty_array_payload) = (0, 0);
         self.array_cursor = vm.heap_reads().native_array_cursor();

@@ -30,12 +30,8 @@ fn lane_generator_iteration_steps_keep_generator_semantics() {
       const done = range(2); for (const x of done) {} out.push(JSON.stringify(done.next()));
       print(out.join(" "));
     "#;
-    let output = Rc::new(RefCell::new(Vec::new()));
-    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    let program = Engine::specialize(source, "lane-generator-steps.js").unwrap();
-    vm.execute(&program).unwrap();
     assert_eq!(
-        output.borrow().as_slice(),
+        printed_lines(source, "lane-generator-steps.js"),
         ["499500 abr 10000 t1 boom f1 fin rest1 rest2 TypeError patched patched {\"done\":true}"]
     );
 }

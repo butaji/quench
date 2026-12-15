@@ -137,12 +137,6 @@ impl InitializerScan {
             .filter(|register| self.temporaries.value(*register).is_none())
     }
 
-    /// The private-name home's register while it still holds the home: nothing wrote it since.
-    fn home_register(&self) -> Option<(Register, u32)> {
-        self.home
-            .filter(|(register, _)| self.temporaries.value(*register).is_none())
-    }
-
     /// A base class constructor's load of its private names' home from its closure, after its
     /// receiver's, which its private field defines name (`private_field_define`). A capture load
     /// a nested construction reads through takes that step first (`temporary_writes`); the home's
@@ -170,7 +164,10 @@ impl InitializerScan {
         {
             return None;
         }
-        let (home, capture) = self.home_register()?;
+        // The private-name home's register while it still holds the home: nothing wrote it since.
+        let (home, capture) = self
+            .home
+            .filter(|(register, _)| self.temporaries.value(*register).is_none())?;
         if define.register_in(InstructionField::C) != Some(home)
             || self
                 .stores

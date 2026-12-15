@@ -9,9 +9,6 @@ use crate::ir::entities::{DynamicStackSlot, DynamicType};
 use core::fmt;
 use core::str::FromStr;
 
-#[cfg(feature = "enable-serde")]
-use serde_derive::{Deserialize, Serialize};
-
 /// The size of an object on the stack, or the size of a stack frame.
 ///
 /// We don't use `usize` to represent object sizes on the target platform because Cranelift supports
@@ -21,7 +18,6 @@ pub type StackSize = u32;
 
 /// The kind of a stack slot.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(feature = "enable-serde", derive(Serialize, Deserialize))]
 pub enum StackSlotKind {
     /// An explicit stack slot. This is a chunk of stack memory for use by the
     /// `stack_addr` instruction.
@@ -56,7 +52,6 @@ impl fmt::Display for StackSlotKind {
 
 /// Contents of a stack slot.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(feature = "enable-serde", derive(Serialize, Deserialize))]
 pub struct StackSlotData {
     /// The kind of stack slot.
     pub kind: StackSlotKind,
@@ -84,7 +79,6 @@ pub struct StackSlotData {
 
 /// An opaque key uniquely identifying a stack slot.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(feature = "enable-serde", derive(Serialize, Deserialize))]
 pub struct StackSlotKey(u64);
 impl StackSlotKey {
     /// Construct a [`StackSlotKey`] from raw bits.
@@ -148,7 +142,6 @@ impl fmt::Display for StackSlotData {
 
 /// Contents of a dynamic stack slot.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(feature = "enable-serde", derive(Serialize, Deserialize))]
 pub struct DynamicStackSlotData {
     /// The kind of stack slot.
     pub kind: StackSlotKind,

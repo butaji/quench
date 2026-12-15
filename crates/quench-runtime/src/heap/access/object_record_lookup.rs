@@ -434,11 +434,4 @@ impl Heap {
         unsafe { self.object_records.get_live(record_id) }
     }
 
-    #[quench_macros::test_visible]
-    #[cfg(any(test, feature = "test-support"))]
-    pub(crate) fn object_record_mut(&mut self, value: Value) -> Option<&mut Object> {
-        let record_id = value.direct_object_index()?;
-        // SAFETY: direct-object Values name live records and `&mut self` is exclusive.
-        Some(unsafe { self.object_records.get_live_mut(record_id) })
-    }
 }

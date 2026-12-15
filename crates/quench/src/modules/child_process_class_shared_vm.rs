@@ -127,6 +127,12 @@ fn child_process_class(c: &mut Context<'_>, emitter: RootId, dispose_key: RootId
     c.set_prototype_rooted(prototype, emitter_prototype)?;
     c.set_prototype_rooted(child_process, emitter)?;
     define_spawn_method(c, prototype)?;
+    define_child_methods(c, prototype, dispose_key)?;
+    Ok(child_process)
+}
+
+/// The prototype's `kill`, `ref`, `unref` and internal dispatch methods, and its disposer.
+fn define_child_methods(c: &mut Context<'_>, prototype: RootId, dispose_key: RootId) -> Done {
     methods(
         c,
         prototype,
@@ -150,8 +156,7 @@ fn child_process_class(c: &mut Context<'_>, emitter: RootId, dispose_key: RootId
         crate::host::shared_vm::operation!("childProcessDisposeMethod"),
         "[Symbol.dispose]",
     )?;
-    define_data(c, prototype, &[(Key::Rooted(dispose_key), dispose)], Attrs::HIDDEN)?;
-    Ok(child_process)
+    define_data(c, prototype, &[(Key::Rooted(dispose_key), dispose)], Attrs::HIDDEN)
 }
 
 /// The prototype's `spawn`, which starts the child through the initializer.
@@ -265,34 +270,57 @@ pub(crate) fn initialize(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> 
     attach_pid(c, this, started)?;
     let id = get(c, started, "id")?;
     define_data(c, this, &[(Key::Name(CHILD_ID), id)], Attrs::HIDDEN)?;
-    let [stdin, stdout, stderr] = attach_streams(c, this, id, started)?;
+    let streams = attach_streams(c, this, id, started)?;
     let error_code = get(c, started, "errorCode")?;
     let failed = c.truthy_rooted(error_code)?;
+    report_spawn(c, SpawnReport { this, started, spawn_args, id, streams, failed })?;
+    if !c.is_object_rooted(options)? {
+        return Ok(c.undefined());
+    }
+    subscribe_options(c, this, options, failed)?;
+    Ok(c.undefined())
+}
+
+/// What the host learns of a spawn attempt: the child, its start record and its streams.
+struct SpawnReport {
+    this: RootId,
+    started: RootId,
+    spawn_args: RootId,
+    id: RootId,
+    streams: [RootId; 3],
+    failed: bool,
+}
+
+/// Reports a failed spawn to the host, or registers a started child with its streams.
+fn report_spawn(c: &mut Context<'_>, report: SpawnReport) -> Done {
+    let SpawnReport { this, started, spawn_args, id, streams: [stdin, stdout, stderr], failed } =
+        report;
     if failed {
         invoke(
             c,
             crate::host::shared_vm::operation!("childProcessSpawnFailed"),
             &[this, started, spawn_args],
         )?;
-    } else {
-        invoke(
-            c,
-            crate::host::shared_vm::operation!("childProcessRegister"),
-            &[id, this, stdout, stderr, stdin],
-        )?;
-        invoke(
-            c,
-            crate::host::shared_vm::operation!("childProcessSpawnSucceeded"),
-            &[this],
-        )?;
+        return Ok(());
     }
-    if !c.is_object_rooted(options)? {
-        return Ok(c.undefined());
-    }
+    invoke(
+        c,
+        crate::host::shared_vm::operation!("childProcessRegister"),
+        &[id, this, stdout, stderr, stdin],
+    )?;
+    invoke(
+        c,
+        crate::host::shared_vm::operation!("childProcessSpawnSucceeded"),
+        &[this],
+    )?;
+    Ok(())
+}
+
+/// Subscribes the child to the abort signal and timeout named by its spawn `options`.
+fn subscribe_options(c: &mut Context<'_>, this: RootId, options: RootId, failed: bool) -> Done {
     let kill_signal = kill_signal_option(c, options)?;
     subscribe_abort(c, this, options, kill_signal)?;
-    subscribe_timeout(c, this, options, kill_signal, failed)?;
-    Ok(c.undefined())
+    subscribe_timeout(c, this, options, kill_signal, failed)
 }
 
 /// The child's `pid`, which is undefined when the host reports none.

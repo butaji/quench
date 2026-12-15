@@ -8,22 +8,7 @@ impl Vm {
         program: &ResidualProgram,
     ) -> Result<(), JsError> {
         let atomics = self.object();
-        for (name, native) in [
-            ("load", Native::AtomicsLoad),
-            ("store", Native::AtomicsStore),
-            ("add", Native::AtomicsAdd),
-            ("sub", Native::AtomicsSub),
-            ("and", Native::AtomicsAnd),
-            ("or", Native::AtomicsOr),
-            ("xor", Native::AtomicsXor),
-            ("exchange", Native::AtomicsExchange),
-            ("compareExchange", Native::AtomicsCompareExchange),
-            ("isLockFree", Native::AtomicsIsLockFree),
-            ("notify", Native::AtomicsNotify),
-            ("wait", Native::AtomicsWait),
-            ("waitAsync", Native::AtomicsWaitAsync),
-            ("pause", Native::AtomicsPause),
-        ] {
+        for &(name, native) in ATOMICS_METHODS {
             self.set_builtin_named(program, atomics, name, native)?;
         }
         self.install_builtin_to_string_tag(atomics, "Atomics")?;

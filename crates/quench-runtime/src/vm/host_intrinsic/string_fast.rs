@@ -7,6 +7,8 @@ use crate::vm::wtf16::Units;
 
 /// `string.byte(s [, i [, j]])` takes at most the string and two bounds.
 const BYTE_MAX_ARGS: usize = 3;
+/// The argument position of `string.byte`'s `j` bound, after the string and `i`.
+const BYTE_END_ARG: usize = 2;
 /// The most codes a `string.byte` fast path returns; a longer range is the host's.
 const BYTE_FAST_MAX_RESULTS: i64 = 16;
 /// The highest ASCII code: the most `string.char` and the fast paths write as one byte.
@@ -41,7 +43,7 @@ impl Vm {
             return None;
         }
         let i_raw = self.concat_bound(args.get(1).copied(), FIRST_ONE_BASED)?;
-        let j_raw = self.concat_bound(args.get(2).copied(), i_raw)?;
+        let j_raw = self.concat_bound(args.get(BYTE_END_ARG).copied(), i_raw)?;
         let codes = self
             .with_flat_ascii(args[0], |bytes| byte_codes(bytes, i_raw, j_raw))
             .flatten()?;

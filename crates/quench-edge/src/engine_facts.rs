@@ -39,19 +39,6 @@ impl Holds for UnsharedArrayProof {
     }
 }
 
-/// An allocation record in its placed form: the subject is whether its kind is the first form's kind.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct PlacedAllocation;
-impl Sealed for PlacedAllocation {}
-impl Fact for PlacedAllocation {
-    type Subject = bool;
-}
-impl Holds for PlacedAllocation {
-    fn holds(&self, first_kind: &bool) -> bool {
-        *first_kind
-    }
-}
-
 /// The linked callee's entry is the environment entry: the subject is that comparison.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EnvironmentEntry;
@@ -136,10 +123,6 @@ pub fn prove_constant_return(shape: ReturnShape) -> Option<Proven<ConstantReturn
 
 pub fn prove_unshared_array(sharers: usize) -> Option<Proven<UnsharedArrayProof>> {
     check(UnsharedArrayProof, sharers)
-}
-
-pub fn prove_placed_allocation(first_kind: bool) -> Option<Proven<PlacedAllocation>> {
-    check(PlacedAllocation, first_kind)
 }
 
 pub fn prove_environment_entry(is_environment: bool) -> Option<Proven<EnvironmentEntry>> {

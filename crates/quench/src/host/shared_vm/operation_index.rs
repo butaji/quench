@@ -2,33 +2,27 @@
 
 use super::catalog::OPERATION_DESCRIPTORS;
 use quench_runtime::HostFunctionId;
+use quench_runtime::fnv::{FNV_OFFSET_BASIS, FNV_PRIME, fnv_bytes};
 
-const ABI_HASH_OFFSET: u64 = 0xcbf29ce484222325;
-const ABI_HASH_PRIME: u64 = 0x100000001b3;
 const ABI_FIELD_END: u8 = u8::MAX;
 
 pub(super) const fn operation_abi(scope: &str, name: &str, length: u64, callback: &str) -> u64 {
-    let mut hash = ABI_HASH_OFFSET;
+    let mut hash = FNV_OFFSET_BASIS;
     let fields = [scope, name, callback];
     let mut field = 0;
     while field < fields.len() {
-        let bytes = fields[field].as_bytes();
-        let mut byte = 0;
-        while byte < bytes.len() {
-            hash = (hash ^ bytes[byte] as u64).wrapping_mul(ABI_HASH_PRIME);
-            byte += 1;
-        }
-        hash = (hash ^ ABI_FIELD_END as u64).wrapping_mul(ABI_HASH_PRIME);
+        hash = fnv_bytes(hash, fields[field].as_bytes());
+        hash = (hash ^ ABI_FIELD_END as u64).wrapping_mul(FNV_PRIME);
         field += 1;
     }
-    (hash ^ length).wrapping_mul(ABI_HASH_PRIME)
+    (hash ^ length).wrapping_mul(FNV_PRIME)
 }
 
 pub(super) const fn bootstrap_abi(words: &[u64]) -> u64 {
-    let mut hash = ABI_HASH_OFFSET;
+    let mut hash = FNV_OFFSET_BASIS;
     let mut word = 0;
     while word < words.len() {
-        hash = (hash ^ words[word]).wrapping_mul(ABI_HASH_PRIME);
+        hash = (hash ^ words[word]).wrapping_mul(FNV_PRIME);
         word += 1;
     }
     hash

@@ -29,15 +29,9 @@ fn shared_osr_appends_and_fills_holes_in_place() {
     let program = Engine::specialize(source, "osr-append.js").unwrap();
     let function_id = function_named(&program, "grow");
     for policy in quench_runtime::MemoryPolicy::ALL {
-        let output = Rc::new(RefCell::new(Vec::new()));
-        let mut compiled = Vm::new(TestHost::writing_to(output.clone()));
-        compiled.set_memory_policy(policy);
-        compiled.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-        compiled.programs.enable_js_jit_diagnostics();
-        compiled.execute(&program).unwrap();
-
+        let (printed, compiled) = printed_run(&program, quench_runtime::ExecutionMode::Compiled, policy);
         assert_eq!(
-            output.borrow().as_slice(),
+            printed,
             ["6003994 2000 2000 | 6003934 2000 2000 22"],
             "{policy:?}"
         );
@@ -97,20 +91,11 @@ fn shared_osr_wavefront_pairs_keep_stencil_sweep_results() {
     let source = WAVEFRONT_SOURCE;
     let expected = ["2081041934 -575006534 -311107584 -869203481 2081041934 -1370797326 2"];
     let program = Engine::specialize(source, "osr-wavefront.js").unwrap();
-    let interpreted = Rc::new(RefCell::new(Vec::new()));
-    Vm::new(TestHost::writing_to(interpreted.clone()))
-        .execute(&program)
-        .unwrap();
-    assert_eq!(interpreted.borrow().as_slice(), expected);
+    assert_eq!(printed_program(&program), expected);
     let function_id = function_named(&program, "sweep");
     for policy in quench_runtime::MemoryPolicy::ALL {
-        let output = Rc::new(RefCell::new(Vec::new()));
-        let mut compiled = Vm::new(TestHost::writing_to(output.clone()));
-        compiled.set_memory_policy(policy);
-        compiled.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-        compiled.programs.enable_js_jit_diagnostics();
-        compiled.execute(&program).unwrap();
-        assert_eq!(output.borrow().as_slice(), expected, "{policy:?}");
+        let (printed, compiled) = printed_run(&program, quench_runtime::ExecutionMode::Compiled, policy);
+        assert_eq!(printed, expected, "{policy:?}");
         if !crate::compiled::loop_tier_compiles(policy) {
             continue;
         }
@@ -146,20 +131,11 @@ fn shared_osr_appends_past_a_full_backing_keep_the_region_native() {
     // values leaving the subset.
     let source = FULL_BACKING_SOURCE;
     let program = Engine::specialize(source, "osr-append-grow.js").unwrap();
-    let interpreted = Rc::new(RefCell::new(Vec::new()));
-    Vm::new(TestHost::writing_to(interpreted.clone()))
-        .execute(&program)
-        .unwrap();
-    let expected = interpreted.borrow().clone();
+    let expected = printed_program(&program);
     let function_id = function_named(&program, "fill");
     for policy in quench_runtime::MemoryPolicy::ALL {
-        let output = Rc::new(RefCell::new(Vec::new()));
-        let mut compiled = Vm::new(TestHost::writing_to(output.clone()));
-        compiled.set_memory_policy(policy);
-        compiled.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-        compiled.programs.enable_js_jit_diagnostics();
-        compiled.execute(&program).unwrap();
-        assert_eq!(*output.borrow(), expected, "{policy:?}");
+        let (printed, compiled) = printed_run(&program, quench_runtime::ExecutionMode::Compiled, policy);
+        assert_eq!(printed, expected, "{policy:?}");
         if !crate::compiled::loop_tier_compiles(policy) {
             continue;
         }

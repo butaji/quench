@@ -42,23 +42,7 @@ var o=JSON.parse('{"__proto__":47}');print(Object.getPrototypeOf(o)===Object.pro
 for(var source of ['({__proto__(){return 53;},__proto__:null})','({__proto__:null,*__proto__(){yield 59;}})']){var o=eval(source),f=Function('return '+source)();print(Object.getPrototypeOf(o)===null && Object.getPrototypeOf(f)===null && Object.hasOwn(o,'__proto__') && Object.hasOwn(f,'__proto__'));}
 try{Function('return {__proto__:null,"__proto__":null}');print(false);}catch(e){print(e instanceof SyntaxError);}
 "#;
-    for compile in [
-        Engine::specialize as fn(&str, &str) -> _,
-        Engine::specialize_unspecialized,
-    ] {
-        let program = compile(source, "object-proto.js").unwrap();
-        let path = std::env::temp_dir().join(format!("quench-object-proto-{}", std::process::id()));
-        program.write_binary(&path).unwrap();
-        let decoded = ResidualProgram::read_binary(&path).unwrap();
-        std::fs::remove_file(path).unwrap();
-        for program in [program, decoded] {
-            let host = TestHost::default().with_test262();
-            let output = host.clone();
-            let mut runtime = Runtime::new(host);
-            runtime.execute(&program).unwrap();
-            assert_eq!(output.lines().as_slice(), &["true"; 39]);
-        }
-    }
+    assert_output_in_program_forms(source, "object-proto.js", &["true"; 39]);
 }
 
 #[test]

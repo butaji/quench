@@ -39,12 +39,8 @@ fn lane_super_forwarding_constructions_keep_construct_semantics() {
     // path names it; a changed parent, a setter, a returned object and constant stores keep
     // their semantics.
     let source = LANE_SUPER_FORWARDING_CONSTRUCTIONS_KEEP_CONSTRUCT_SEMANTICS_SOURCE;
-    let output = Rc::new(RefCell::new(Vec::new()));
-    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    let program = Engine::specialize(source, "lane-super-forwarding.js").unwrap();
-    vm.execute(&program).unwrap();
     assert_eq!(
-        output.borrow().as_slice(),
+        printed_lines(source, "lane-super-forwarding.js"),
         [
             "4501500 t2999 true true posendkindidparent Tok true 4501500 Any true other set1 set3 {\"swapped\":7} true  {\"a\":2999,\"b\":0,\"d\":null,\"e\":true} true"
         ]
@@ -118,11 +114,10 @@ fn hot_bodies_construct_through_forwarded_initializers_that_do_more_than_store()
       out.push(run(10));
       print(out.join());
     "#;
-    let output = Rc::new(RefCell::new(Vec::new()));
-    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    let program = Engine::specialize(source, "hot-forwarded-initializer.js").unwrap();
-    vm.execute(&program).unwrap();
-    assert_eq!(output.borrow().as_slice(), ["165,45"]);
+    assert_eq!(
+        printed_lines(source, "hot-forwarded-initializer.js"),
+        ["165,45"]
+    );
 }
 
 #[test]

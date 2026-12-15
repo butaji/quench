@@ -1,6 +1,7 @@
 use super::*;
 use crate::intl_datetime_parts::{DateTimeFields, TemporalKind};
 use quench_intl::CalendarId;
+use quench_runtime::units::NANOSECONDS_PER_MILLISECOND;
 
 /// The year a Temporal value without one is formatted in.
 const TEMPORAL_REFERENCE_YEAR: i32 = 1970;
@@ -271,7 +272,7 @@ impl Vm {
                 Some(Cell::Date { milliseconds, .. }) => *milliseconds,
                 Some(Cell::TemporalInstant {
                     epoch_nanoseconds, ..
-                }) => (**epoch_nanoseconds as f64) / NANOSECONDS_PER_MILLISECOND,
+                }) => (**epoch_nanoseconds as f64) / NANOSECONDS_PER_MILLISECOND as f64,
                 _ => self.to_number(p, value)?,
             }
         };

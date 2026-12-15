@@ -3,6 +3,7 @@ use crate::intl_prelude::*;
 use crate::temporal_difference_options::DEFAULT_ROUND_MODE;
 use crate::temporal_date_arithmetic::{
     DURATION_DAYS_FIELD, DURATION_HOURS_FIELD, NANOS_PER_DAY, TIME_UNIT_NANOSECOND_SCALES,
+    join_time_nanos, split_time_nanos,
 };
 
 mod difference;
@@ -143,8 +144,8 @@ impl Vm {
                 .sum::<i128>();
         let time = crate::temporal_plain_date_time_conversion::to_time(self, p, this)?;
         let total =
-            (time_of_day_nanos(time) + duration_nanoseconds * direction).rem_euclid(NANOS_PER_DAY);
-        self.temporal_plain_time_object(plain_time_fields_from_nanoseconds(total))
+            (join_time_nanos(time) + duration_nanoseconds * direction).rem_euclid(NANOS_PER_DAY);
+        self.temporal_plain_time_object(split_time_nanos(total).map(|value| value as i32))
     }
 
     pub(super) fn temporal_plain_time_equals(
@@ -190,10 +191,10 @@ impl Vm {
         let time = crate::temporal_plain_date_time_conversion::to_time(self, p, this)?;
         let quantum = scale * increment;
         let rounded =
-            (quench_temporal::round_temporal_nanoseconds(time_of_day_nanos(time), quantum, mode)
+            (quench_temporal::round_temporal_nanoseconds(join_time_nanos(time), quantum, mode)
                 * quantum)
                 .rem_euclid(NANOS_PER_DAY);
-        self.temporal_plain_time_object(plain_time_fields_from_nanoseconds(rounded))
+        self.temporal_plain_time_object(split_time_nanos(rounded).map(|value| value as i32))
     }
 
     /// PlainTime.from: a PlainTime from a time string, a PlainTime, or a property bag.
@@ -250,21 +251,3 @@ fn argument_at(args: &[Value], index: usize) -> Value {
     args.get(index).copied().unwrap_or(Value::UNDEFINED)
 }
 
-/// The time of day in nanoseconds since midnight.
-fn time_of_day_nanos(time: [i32; PLAIN_TIME_FIELD_COUNT]) -> i128 {
-    time.iter()
-        .zip(TIME_UNIT_NANOSECOND_SCALES)
-        .map(|(value, scale)| i128::from(*value) * scale)
-        .sum::<i128>()
-}
-
-/// The time-of-day fields of nanoseconds since midnight, from the largest unit down.
-fn plain_time_fields_from_nanoseconds(nanoseconds: i128) -> [i32; PLAIN_TIME_FIELD_COUNT] {
-    let mut time = [0_i32; PLAIN_TIME_FIELD_COUNT];
-    let mut remainder = nanoseconds;
-    for (index, scale) in TIME_UNIT_NANOSECOND_SCALES.into_iter().enumerate() {
-        time[index] = (remainder / scale) as i32;
-        remainder %= scale;
-    }
-    time
-}

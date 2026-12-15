@@ -291,7 +291,7 @@ pub(super) fn call_native_admitted_in_lane(
     // moves or writes while the frame is parked at the call: the native reads it in place.
     if in_window && !vm.lane_stack.has_frames() && registers_are_frames(vm, cx) {
         return call_from_frame_in_lane(cx, ip, |vm, code| {
-            vm.call_native_from_lane_arguments_held(code, native, receiver, args, callee)
+            vm.call_native_activated::<true, false>(code, native, receiver, args, callee)
         });
     }
     // With activations the innermost one's frame holds the window once they become frames.
@@ -330,7 +330,7 @@ fn call_native_copied_out(
 }
 
 /// The native's call out of the lane with the copied `arguments`, which the parked frame holds
-/// when `held`, else the lane's activations (`call_native_from_lane`).
+/// when `held`, else the lane's activations (`call_native_activated`).
 fn call_native_with_arguments(
     vm: &mut Vm,
     code: &ResidualProgram,
@@ -341,7 +341,7 @@ fn call_native_with_arguments(
     held: bool,
 ) -> Result<Value, JsError> {
     if held {
-        vm.call_native_from_lane_arguments_held(
+        vm.call_native_activated::<true, false>(
             code,
             native,
             receiver,
@@ -349,7 +349,13 @@ fn call_native_with_arguments(
             callee,
         )
     } else {
-        vm.call_native_from_lane(code, native, receiver, arguments.as_slice(), callee)
+        vm.call_native_activated::<true, true>(
+            code,
+            native,
+            receiver,
+            arguments.as_slice(),
+            callee,
+        )
     }
 }
 

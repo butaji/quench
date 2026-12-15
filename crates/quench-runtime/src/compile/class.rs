@@ -5,7 +5,6 @@ mod lower;
 mod method_name;
 mod methods;
 mod source_span;
-use crate::bytecode::Emit as _;
 use keys::*;
 pub(super) use method_name::class_method_function_name;
 pub(super) use source_span::class_method_source_span;
@@ -120,11 +119,6 @@ impl FunctionCompiler<'_, '_> {
             .map(|span| self.owner.private_name_atom(*span))
             .filter(|atom| installed_private_names.insert(*atom))
             .collect()
-    }
-
-    fn initialize_class_binding(&mut self, binding: Atom, value: Register) {
-        let slot = self.regs.local_slots[&binding];
-        self.emit_store_local(value, None, true, u32::from(slot));
     }
 
     fn define_class_method(

@@ -34,9 +34,9 @@ impl Span {
     /// The receiver's time of day less the target's, in the difference's direction.
     fn time_gap(self) -> i128 {
         if self.receiver_is_end {
-            time_nanos(self.receiver.1) - time_nanos(self.target.1)
+            join_time_nanos(self.receiver.1) - join_time_nanos(self.target.1)
         } else {
-            time_nanos(self.target.1) - time_nanos(self.receiver.1)
+            join_time_nanos(self.target.1) - join_time_nanos(self.receiver.1)
         }
     }
 
@@ -235,7 +235,7 @@ impl Vm {
         sign: i128,
         parts: CalendarParts,
     ) -> Result<CalendarParts, JsError> {
-        let subday = time_nanos(span.end.1) - time_nanos(span.start.1);
+        let subday = join_time_nanos(span.end.1) - join_time_nanos(span.start.1);
         let anchor = shift_months_clamped(span.start.0, parts.years * MONTHS_PER_YEAR)
             .ok_or_else(|| self.range_error(p, "Invalid PlainDateTime".into()))?;
         let year_days = i128::from(temporal_date::iso_days_in_year(anchor.year));
@@ -302,7 +302,7 @@ fn week_unit_nanos(span: Span, parts: CalendarParts) -> Option<(i128, i128)> {
     if parts.days == 0 && parts.time == 0 {
         return None;
     }
-    let subday = time_nanos(span.end.1) - time_nanos(span.start.1);
+    let subday = join_time_nanos(span.end.1) - join_time_nanos(span.start.1);
     Some((
         (parts.weeks * DAYS_PER_WEEK + i128::from(parts.days)) * NANOS_PER_DAY + subday,
         DAYS_PER_WEEK * NANOS_PER_DAY,
@@ -315,13 +315,13 @@ fn overshoots_month(span: Span, anchor: IsoDate, anchor_from_receiver: bool) -> 
         anchor.year,
         anchor.month,
         span.receiver.0.day,
-        time_nanos(span.receiver.1),
+        join_time_nanos(span.receiver.1),
     );
     let target_calendar = (
         span.target.0.year,
         span.target.0.month,
         span.target.0.day,
-        time_nanos(span.target.1),
+        join_time_nanos(span.target.1),
     );
     (anchor_from_receiver && span.receiver_is_end && anchor_calendar < target_calendar)
         || (anchor_from_receiver && !span.receiver_is_end && anchor_calendar > target_calendar)
@@ -359,10 +359,8 @@ fn write_calendar_fields(
     fields[DURATION_MONTHS_FIELD] = (parts.months * sign) as f64;
     fields[DURATION_WEEKS_FIELD] = (parts.weeks * sign) as f64;
     fields[DURATION_DAYS_FIELD] = (i128::from(parts.days) * sign) as f64;
-    let mut remainder = parts.time;
-    for (index, scale) in TIME_UNIT_NANOSECOND_SCALES.into_iter().enumerate() {
-        fields[DURATION_HOURS_FIELD + index] = (remainder / scale * sign) as f64;
-        remainder %= scale;
+    for (index, value) in split_time_nanos(parts.time).into_iter().enumerate() {
+        fields[DURATION_HOURS_FIELD + index] = (value * sign) as f64;
     }
 }
 

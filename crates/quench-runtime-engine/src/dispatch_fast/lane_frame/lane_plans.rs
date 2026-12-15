@@ -31,7 +31,6 @@ impl RecordPlan {
             nested: Some((hops, base)),
             host: None,
             entry: None,
-            own: None,
         }
     }
 
@@ -70,7 +69,6 @@ impl RecordPlan {
             nested: Some((hops, base)),
             host: None,
             entry: None,
-            own: None,
         }
     }
 
@@ -89,7 +87,6 @@ impl RecordPlan {
             nested: None,
             host: Some(plan),
             entry: None,
-            own: None,
         }
     }
 }
@@ -102,7 +99,6 @@ pub(crate) struct LanePlans {
     pub(super) nested: Option<[(quench_runtime::staged::ic::IcOp<'static>, u16, Form); 2]>,
     pub(super) host: Option<quench_runtime::staged::property::FieldPlan<'static>>,
     pub(super) entry: Option<quench_runtime::staged::property::EntryLookup>,
-    pub(super) own: Option<(LayoutId, u16, Option<u32>)>,
 }
 
 impl quench_runtime::staged::property::PlanSource for LanePlans {
@@ -117,9 +113,6 @@ impl quench_runtime::staged::property::PlanSource for LanePlans {
             return Some(host);
         }
         use quench_runtime::staged::property::FieldPlan;
-        if let Some((layout, slot, form)) = self.own {
-            return Some(FieldPlan::Own { layout, slot, form });
-        }
         match (self.read.as_ref(), self.entry) {
             (Some((ops, len)), Some(entry)) if *len > 0 => Some(FieldPlan::Hinted {
                 ops: &ops[..*len],

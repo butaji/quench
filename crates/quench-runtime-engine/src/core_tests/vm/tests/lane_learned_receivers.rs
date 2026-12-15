@@ -87,11 +87,7 @@ fn a_construction_that_ends_a_branch_builds_the_receiver_its_join_reads() {
       for (var k = 0; k < 3000; k++) total += sum(ra(list(7)));
       print(total);
     "#;
-    let output = Rc::new(RefCell::new(Vec::new()));
-    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    let program = Engine::specialize(source, "branch-construct.js").unwrap();
-    vm.execute(&program).unwrap();
-    assert_eq!(output.borrow().as_slice(), ["84000"]);
+    assert_eq!(printed_lines(source, "branch-construct.js"), ["84000"]);
 }
 
 const LEARNED_RECEIVERS_SOURCE: &str = r#"

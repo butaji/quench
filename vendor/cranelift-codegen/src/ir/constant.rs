@@ -17,16 +17,12 @@ use core::slice::Iter;
 use core::str::{FromStr, from_utf8};
 use cranelift_entity::EntityRef;
 
-#[cfg(feature = "enable-serde")]
-use serde_derive::{Deserialize, Serialize};
-
 /// This type describes the actual constant data. Note that the bytes stored in this structure are
 /// expected to be in little-endian order; this is due to ease-of-use when interacting with
 /// WebAssembly values, which are [little-endian by design].
 ///
 /// [little-endian by design]: https://github.com/WebAssembly/design/blob/master/Portability.md
 #[derive(Clone, Hash, Eq, PartialEq, Debug, Default, PartialOrd, Ord)]
-#[cfg_attr(feature = "enable-serde", derive(Serialize, Deserialize))]
 pub struct ConstantData(Vec<u8>);
 
 impl FromIterator<u8> for ConstantData {
@@ -181,7 +177,6 @@ impl FromStr for ConstantData {
 /// Maintains the mapping between a constant handle (i.e.  [`Constant`]) and
 /// its constant data (i.e.  [`ConstantData`]).
 #[derive(Clone, PartialEq, Hash)]
-#[cfg_attr(feature = "enable-serde", derive(Serialize, Deserialize))]
 pub struct ConstantPool {
     /// This mapping maintains the insertion order as long as Constants are created with
     /// sequentially increasing integers.

@@ -108,7 +108,7 @@ fn initialize<'a>(
     file: &'a Path,
     name: Option<&str>,
     graph: &'a DependencyGraph,
-    assets: &ModuleAssets,
+    assets: &'a ModuleAssets,
     walk: &mut Walk<'a>,
 ) -> Result<Id<ImageFile>, Gap> {
     if let Some(&id) = walk.completed.get(file) {
@@ -129,26 +129,44 @@ fn initialize<'a>(
         if request.phase != ModuleRequestPhase::Evaluation || is_builtin_specifier(source) {
             continue;
         }
-        // The ES loader can choose a different package export than require for the same spelling.
-        let (target, resolved) = name
-            .and_then(|name| assets.imports.get(&(name.to_owned(), source.clone())))
-            .and_then(|resolved| evaluation_file(graph, resolved).map(|path| (path, resolved)))
-            .ok_or_else(|| Gap::UnresolvedEvaluation {
-                from: file.to_owned(),
-                specifier: source.clone(),
-            })?;
+        let (target, resolved) = evaluation_target(graph, assets, file, name, source)?;
         let id = initialize(target, Some(resolved), graph, assets, walk)?;
         spec.targets.insert(source.clone(), id);
     }
     walk.in_progress.pop();
+    let id = next_file_id(walk)?;
+    walk.completed.insert(file, id);
+    walk.order.push(spec);
+    Ok(id)
+}
+
+/// The file that a module's evaluation request for `source` loads, with the resolved specifier
+/// that names it. The ES loader can choose a different package export than require for the same
+/// spelling, so the request resolves through the module's own imports.
+fn evaluation_target<'a>(
+    graph: &'a DependencyGraph,
+    assets: &'a ModuleAssets,
+    file: &Path,
+    name: Option<&str>,
+    source: &str,
+) -> Result<(&'a Path, &'a str), Gap> {
+    name.and_then(|name| assets.imports.get(&(name.to_owned(), source.to_owned())))
+        .and_then(|resolved| {
+            evaluation_file(graph, resolved).map(|path| (path, resolved.as_str()))
+        })
+        .ok_or_else(|| Gap::UnresolvedEvaluation {
+            from: file.to_owned(),
+            specifier: source.to_owned(),
+        })
+}
+
+/// The id of the next file in the walk's order.
+fn next_file_id(walk: &Walk<'_>) -> Result<Id<ImageFile>, Gap> {
     let index = u32::try_from(walk.order.len()).map_err(|_| Gap::TooManyFiles)?;
     if index == u32::MAX {
         return Err(Gap::TooManyFiles);
     }
-    let id = Id::from_raw(index);
-    walk.completed.insert(file, id);
-    walk.order.push(spec);
-    Ok(id)
+    Ok(Id::from_raw(index))
 }
 
 /// A path-only image cannot distinguish multiple URL instances of the same file.

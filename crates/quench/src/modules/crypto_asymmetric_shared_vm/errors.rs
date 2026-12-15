@@ -26,58 +26,52 @@ pub(super) fn native_error(c: &mut Context<'_>, error: KeyError) -> RootedError 
                 &message,
             )
         }
-        // Node distinguishes a cipher name that cannot be resolved from
-        // incompatible options for a cipher it did resolve. Keep the provider
-        // lookup error intact through key serialization.
-        KeyError::Unsupported("unknown cipher") => throw_plain_coded(
+        KeyError::Unsupported(text) => unsupported_error(c, text),
+        fixed => fixed_coded_error(c, fixed),
+    }
+}
+
+/// An option or cipher the provider does not support. Node distinguishes a cipher name that
+/// cannot be resolved from incompatible options for a cipher it did resolve. Keep the provider
+/// lookup error intact through key serialization.
+fn unsupported_error(c: &mut Context<'_>, text: &str) -> RootedError {
+    if text == "unknown cipher" {
+        throw_plain_coded(
             c,
             ErrorClass::TypeError,
             codes::CRYPTO_UNKNOWN_CIPHER,
             "Unknown cipher",
-        ),
-        KeyError::Unsupported(text) => throw_plain_coded(
+        )
+    } else {
+        throw_plain_coded(
             c,
             ErrorClass::TypeError,
             codes::CRYPTO_INCOMPATIBLE_KEY_OPTIONS,
             text,
-        ),
-        KeyError::InvalidRawKey => throw_plain_coded(
-            c,
-            ErrorClass::TypeError,
-            codes::INVALID_ARG_VALUE,
-            "Invalid key data",
-        ),
-        KeyError::MissingPassphrase => throw_plain_coded(
-            c,
-            ErrorClass::TypeError,
-            codes::MISSING_PASSPHRASE,
-            "Passphrase required for encrypted key",
-        ),
-        KeyError::UnsupportedJwkKeyType => throw_plain_coded(
-            c,
-            ErrorClass::Error,
-            codes::CRYPTO_JWK_UNSUPPORTED_KEY_TYPE,
-            "Unsupported JWK Key Type.",
-        ),
-        KeyError::UnsupportedJwkAlgorithm => throw_plain_coded(
-            c,
+        )
+    }
+}
+
+/// The key errors whose message and code are fixed.
+fn fixed_coded_error(c: &mut Context<'_>, error: KeyError) -> RootedError {
+    let (class, code, message) = match error {
+        KeyError::InvalidRawKey => (ErrorClass::TypeError, codes::INVALID_ARG_VALUE, "Invalid key data"),
+        KeyError::MissingPassphrase => (ErrorClass::TypeError, codes::MISSING_PASSPHRASE, "Passphrase required for encrypted key"),
+        KeyError::UnsupportedJwkKeyType => (ErrorClass::Error, codes::CRYPTO_JWK_UNSUPPORTED_KEY_TYPE, "Unsupported JWK Key Type."),
+        KeyError::UnsupportedJwkAlgorithm => (
             ErrorClass::Error,
             codes::CRYPTO_INVALID_JWK,
             "Unsupported JWK AKP \"alg\"",
         ),
-        KeyError::MissingKeySeed => throw_plain_coded(
-            c,
-            ErrorClass::Error,
-            codes::CRYPTO_OPERATION_FAILED,
-            "key does not have an available seed",
-        ),
-        KeyError::InvalidJwk => throw_plain_coded(
-            c,
-            ErrorClass::TypeError,
-            codes::CRYPTO_INVALID_JWK,
-            "Invalid JWK key",
-        ),
-    }
+        KeyError::MissingKeySeed => (ErrorClass::Error, codes::CRYPTO_OPERATION_FAILED, "key does not have an available seed"),
+        KeyError::InvalidJwk => (ErrorClass::TypeError, codes::CRYPTO_INVALID_JWK, "Invalid JWK key"),
+        KeyError::OpenSsl(_)
+        | KeyError::UnsupportedPrivatePkcs1
+        | KeyError::InvalidCurve(_)
+        | KeyError::UnsupportedJwkCurve(_)
+        | KeyError::Unsupported(_) => unreachable!("dispatched by native_error"),
+    };
+    throw_plain_coded(c, class, code, message)
 }
 
 /// The error for OpenSSL's decoder rejecting an unsupported PKCS#1 key.

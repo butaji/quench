@@ -1,7 +1,7 @@
 //! The API object and its classes: `MessagePort`, `MessageChannel`, `MessageEvent`,
 //! `BroadcastChannel` and `Worker`, with their prototypes, accessors and inspection hooks.
 
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{self, define_data};
 use crate::modules::event_target_shared_vm::{Accessor, AccessorName, MethodData};
 use super::*;
 use crate::modules::event_target_shared_vm::{install_members, Attrs, Key, Member};
@@ -221,10 +221,16 @@ pub(super) fn install_worker(c: &mut Context<'_>, api: RootId) -> Result<(), Roo
         "cpuUsage",
         "startCpuProfile",
     ] {
-        let function =
-            c.host_function_named(crate::host::shared_vm::operation!("workerNotRunning"), name)?;
         let key = c.string_rooted(name);
-        define_data(c, prototype, &[(Key::Rooted(key), function)], Attrs::HIDDEN)?;
+        host_members::method(
+            c,
+            prototype,
+            key,
+            name,
+            crate::host::shared_vm::operation!("workerNotRunning"),
+            None,
+            Attrs::HIDDEN,
+        )?;
     }
     put(c, api, member::WORKER, worker_class)
 }

@@ -18,6 +18,7 @@ pub(crate) use completion::{after_write_tick_info, on_write};
 pub(crate) use finish::{finish_if_needed_tick, finish_tick, on_final};
 pub(crate) use prototype::build;
 
+use crate::modules::node_errors_shared_vm::{ABORTED, AbortLayout, abort_error};
 use self::accept::{write_chunk, Written};
 use self::buffer::clear_buffer;
 use self::completion::{after_write, on_write_error};
@@ -271,7 +272,7 @@ pub(crate) fn async_dispose(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> 
         error = if c.truthy_rooted(finished)? {
             c.null()
         } else {
-            errors::abort_error(c, None)?
+            abort_error(c, ABORTED, AbortLayout::CodeName, None, None)?
         };
         call_method(c, this, "destroy", &[error])?;
     }

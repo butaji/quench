@@ -1,4 +1,4 @@
-//! When the read-only pages leave: the hold that keeps them (`hold_read_only_pages`), the
+//! When the read-only pages leave: the hold that keeps them, the
 //! release pace on the engine's work clock, and the once-per-interval releases at compile
 //! boundaries.
 
@@ -21,30 +21,11 @@
 pub(super) const LOAD_RELEASE_INTERVAL: u64 = 100_000_000;
 
 /// The engine work (`quench_runtime::clock::now_work`) before which this process releases no
-/// read-only pages (`hold_read_only_pages`).
+/// read-only pages.
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 static HELD_UNTIL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
-/// Keeps every read-only page this process maps until the run has done `work` more engine
-/// work (`u64::MAX`: for its life). A process that dumps its runtime
-/// holds them for its life: finding the segments to release runs the loader's callback
-/// (`loaded_segments`), whose frame leaves the loader's addresses in stack slots that a later
-/// value copied whole (padding included) carries into the dump. A run that maps its runtime
-/// (`NodeHost::adopt_process`) holds them for one release pace (`LOAD_RELEASE_INTERVAL`): the
-/// start-up releases drop the bootstrap's code, which such a run never touches, so they would
-/// only refault the pages its own start touched (P0 hello, x86_64, best of 60, 2026-11-29:
-/// 5.3 -> 4.1 ms, minor faults 2,300 -> 1,256, max RSS 3.4 -> 4.8 MB).
-pub fn hold_read_only_pages(work: u64) {
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    HELD_UNTIL.store(
-        quench_runtime::clock::now_work().saturating_add(work),
-        std::sync::atomic::Ordering::Relaxed,
-    );
-    #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
-    let _ = work;
-}
-
-/// Ends a run's finite hold (`hold_read_only_pages`), and reports whether one was in force: a
+/// Ends a run's finite hold, and reports whether one was in force: a
 /// run that maps its runtime holds its start's pages, which its entry's compile from source and
 /// its first native compile leave behind (the parser, compiler, lowering and code generator
 /// fault their own code in). Held across a cold entry's compile, the compiler's code stayed
@@ -67,17 +48,11 @@ pub(super) fn end_adopted_hold() -> bool {
             .is_ok()
 }
 
-/// Whether the read-only pages stay (`hold_read_only_pages`).
+/// Whether the read-only pages stay.
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub(super) fn held() -> bool {
     quench_runtime::clock::now_work() < HELD_UNTIL.load(std::sync::atomic::Ordering::Relaxed)
 }
-
-/// `hold_read_only_pages`'s span for a run that maps its runtime.
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-pub const ADOPTED_HOLD_WORK: u64 = LOAD_RELEASE_INTERVAL;
-#[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
-pub const ADOPTED_HOLD_WORK: u64 = 0;
 
 /// The default policy's pace for releasing the run's code at collection boundaries. Code a run
 /// touched once (start-up, compilation, warm-up paths, the first collection's) otherwise stays

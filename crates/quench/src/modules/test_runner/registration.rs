@@ -340,12 +340,7 @@ fn settle_registration(
     completion: RootId,
 ) -> Result<RootId, RootedError> {
     match parent_kind {
-        Kind::Suite => {
-            let undefined = c.undefined();
-            let resolved = c.pending_promise_rooted()?;
-            c.resolve_promise_rooted(resolved, undefined)?;
-            Ok(resolved)
-        }
+        Kind::Suite => crate::modules::js::resolved_undefined(c),
         Kind::Root => {
             run::schedule(c, ROOT)?;
             Ok(completion)

@@ -14,7 +14,7 @@ pub(crate) use super::crypto_key_material_shared_vm::{
     asymmetric as key, register_asymmetric as register,
 };
 use super::{
-    crypto_asymmetric::{Encoding, Format, KeyError, KeyKind, OwnedKey},
+    crypto_asymmetric::{Details, Encoding, Format, KeyError, KeyKind, OwnedKey},
     crypto_secret_material::Material,
 };
 use crate::modules::codes;
@@ -31,7 +31,7 @@ use raw::{import_raw, raw_format};
 use std::sync::Arc;
 use store::import_store_uri;
 
-fn number(c: &mut Context<'_>, value: RootId) -> Result<u32, RootedError> {
+pub(crate) fn number(c: &mut Context<'_>, value: RootId) -> Result<u32, RootedError> {
     Ok(c.to_number(value)? as u32)
 }
 
@@ -276,43 +276,50 @@ fn define_key_details(
     key: &OwnedKey,
 ) -> Result<(), RootedError> {
     let details = key.details().map_err(|e| native_error(c, e))?;
+    define_key_sizes(c, target, &details)?;
+    define_key_names(c, target, &details)
+}
+
+/// The modulus and divisor lengths and the public exponent a key reports.
+fn define_key_sizes(c: &mut Context<'_>, target: RootId, details: &Details) -> Result<(), RootedError> {
     for (name, value) in [
         ("modulusLength", details.modulus_length),
         ("divisorLength", details.divisor_length),
     ] {
         if let Some(value) = value {
             let value = c.number(f64::from(value));
-            {
-                let member_key = c.string_rooted(name);
-                define_data(
-                    c,
-                    target,
-                    &[(Key::Rooted(member_key), value)],
-                    Attrs::ENUMERABLE,
-                )?
-            }
+            let member_key = c.string_rooted(name);
+            define_data(
+                c,
+                target,
+                &[(Key::Rooted(member_key), value)],
+                Attrs::ENUMERABLE,
+            )?;
         }
     }
-    if let Some(bytes) = details.public_exponent {
-        let value = super::crypto_secret_job_shared_vm::encode_bytes(c, &bytes)?;
+    if let Some(bytes) = &details.public_exponent {
+        let value = super::crypto_secret_job_shared_vm::encode_bytes(c, bytes)?;
         define_data(c, target, &[(Key::Name("publicExponent"), value)], Attrs::ENUMERABLE)?
     }
+    Ok(())
+}
+
+/// The curve, digest names and salt length a key reports.
+fn define_key_names(c: &mut Context<'_>, target: RootId, details: &Details) -> Result<(), RootedError> {
     for (name, value) in [
-        ("namedCurve", details.named_curve),
-        ("hashAlgorithm", details.hash_algorithm),
-        ("mgf1HashAlgorithm", details.mgf1_hash_algorithm),
+        ("namedCurve", &details.named_curve),
+        ("hashAlgorithm", &details.hash_algorithm),
+        ("mgf1HashAlgorithm", &details.mgf1_hash_algorithm),
     ] {
         if let Some(value) = value {
-            let value = c.string_rooted(&value);
-            {
-                let member_key = c.string_rooted(name);
-                define_data(
-                    c,
-                    target,
-                    &[(Key::Rooted(member_key), value)],
-                    Attrs::ENUMERABLE,
-                )?
-            }
+            let value = c.string_rooted(value);
+            let member_key = c.string_rooted(name);
+            define_data(
+                c,
+                target,
+                &[(Key::Rooted(member_key), value)],
+                Attrs::ENUMERABLE,
+            )?;
         }
     }
     if let Some(value) = details.salt_length {

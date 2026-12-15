@@ -15,7 +15,7 @@ use super::zlib_constants::Mode;
 use super::zlib_native_codec::{Codec as Engine, Failure};
 use crate::host::NodeHost;
 use crate::modules::js::weak_position;
-use crate::modules::js::{Context, get, memo, node_state, remove_dead};
+use crate::modules::js::{Context, get, memo, node_state, remove_dead, type_error};
 use quench_runtime::{HostWeakRoot, RootId, RootedError, Runtime};
 use std::sync::mpsc::Receiver;
 const CACHE: &str = "\0binding:zlib/native";
@@ -48,6 +48,7 @@ fn fail(c: &mut Context<'_>, message: &str) -> RootedError {
         Err(e) => e,
     }
 }
+
 fn number(c: &mut Context<'_>, args: &[RootId], index: usize) -> Result<usize, RootedError> {
     let v = args
         .get(index)
@@ -57,7 +58,7 @@ fn number(c: &mut Context<'_>, args: &[RootId], index: usize) -> Result<usize, R
     if n.is_finite() && n >= 0.0 && n.fract() == 0.0 && n <= usize::MAX as f64 {
         Ok(n as usize)
     } else {
-        Err(fail(c, "Invalid compression buffer range"))
+        Err(type_error(c, "Invalid compression buffer range"))
     }
 }
 fn find_index(c: &mut Context<'_>, handle: RootId) -> Result<Option<usize>, RootedError> {
@@ -73,7 +74,7 @@ fn find_index(c: &mut Context<'_>, handle: RootId) -> Result<Option<usize>, Root
     weak_position(c, keys, handle)
 }
 fn index(c: &mut Context<'_>, handle: RootId) -> Result<usize, RootedError> {
-    find_index(c, handle)?.ok_or_else(|| fail(c, "Invalid or closed compression handle"))
+    find_index(c, handle)?.ok_or_else(|| type_error(c, "Invalid or closed compression handle"))
 }
 
 fn payload(c: &mut Context<'_>, api: RootId, handle: RootId) -> Result<RootId, RootedError> {
@@ -96,7 +97,7 @@ pub(crate) fn create(
     let mode = Mode::ZLIB
         .into_iter()
         .find(|mode| *mode as i32 as f64 == value)
-        .ok_or_else(|| fail(c, "Invalid zlib mode"))?;
+        .ok_or_else(|| type_error(c, "Invalid zlib mode"))?;
     create_handle(c, handle, mode)
 }
 pub(crate) fn create_brotli_encoder(
@@ -145,7 +146,7 @@ fn create_handle(c: &mut Context<'_>, handle: RootId, mode: Mode) -> Result<Root
 fn close_handle(c: &mut Context<'_>, api: RootId, handle: RootId) -> Result<(), RootedError> {
     let data = payload(c, api, handle)?;
     if !c.is_object_rooted(data)? {
-        return Err(fail(c, "Invalid compression handle"));
+        return Err(type_error(c, "Invalid compression handle"));
     }
     let Some(i) = find_index(c, handle)? else {
         return Ok(());
@@ -258,7 +259,7 @@ pub(crate) fn crc32(
         Some(text) => text.into_bytes(),
         None => c
             .view_bytes_rooted(data)
-            .ok_or_else(|| fail(c, "crc32 data must be a string or a buffer view"))?,
+            .ok_or_else(|| type_error(c, "crc32 data must be a string or a buffer view"))?,
     };
     let value = match args.get(1) {
         Some(value) => c.to_number(*value)? as u32,

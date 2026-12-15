@@ -4,6 +4,7 @@
 use quench_rows::ShapeId;
 
 use super::super::Vm;
+use super::printed_run;
 use crate::ext_traits::*;
 use quench_runtime::test_host::TestHost;
 use quench_runtime::{Engine, Value};
@@ -106,22 +107,6 @@ const REMAINDER_SOURCE: &str = r#"
       for (var round = 0; round < 20; round++) out.push(frems([5.5, -7.25, NaN, Infinity, -0, 0.5, -3, 8], [3, -2.5, 0, Infinity], 500));
       print(out.join(",") + table(doubles, divisors) + table(ints, doubles));
 "#;
-
-/// What `program` prints run in `mode` under `policy`, with its VM.
-fn printed_run(
-    program: &quench_runtime::bytecode::ResidualProgram,
-    mode: quench_runtime::ExecutionMode,
-    policy: quench_runtime::MemoryPolicy,
-) -> (Vec<String>, Vm) {
-    let output = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
-    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.set_memory_policy(policy);
-    vm.set_execution_mode(mode);
-    vm.programs.enable_js_jit_diagnostics();
-    vm.execute(program).unwrap();
-    let printed = output.borrow().clone();
-    (printed, vm)
-}
 
 /// Runs `source` interpreted, then compiled under every memory policy: each prints what the
 /// interpreter prints, and each loop of `native` (one per function) runs natively wherever

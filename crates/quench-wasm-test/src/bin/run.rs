@@ -128,6 +128,24 @@ fn sha256_of(path: &Path) -> Result<String, String> {
     Ok(format!("{:x}", Sha256::digest(bytes)))
 }
 
+/// The name of the mode a `-name` flag selects, if `arg` is one.
+fn mode_flag(arg: &std::ffi::OsStr) -> Option<&str> {
+    let text = arg.to_str()?;
+    if !text.starts_with('-') {
+        return None;
+    }
+    let name = text.trim_start_matches('-');
+    quench_wasm_test::mode_named(name).is_some().then_some(name)
+}
+
+/// The usage line of the runner, listing the JIT modes it accepts.
+fn usage() -> String {
+    let jit_flags = quench_runtime::jit_mode::flags()
+        .collect::<Vec<_>>()
+        .join("|");
+    format!("usage: run [{jit_flags}|--aot] [--report FILE] WAST_FILE_OR_DIRECTORY ...")
+}
+
 /// The runner's settings and the input paths named on the command line.
 fn parse_arguments(
     mut args: impl Iterator<Item = std::ffi::OsString>,
@@ -137,14 +155,7 @@ fn parse_arguments(
     let mut paths = Vec::new();
     let mut mode = String::from("default");
     while let Some(arg) = args.next() {
-        if let Some(name) = arg
-            .to_str()
-            .map(|arg| arg.trim_start_matches('-'))
-            .filter(|name| {
-                arg.to_str().is_some_and(|arg| arg.starts_with('-'))
-                    && quench_wasm_test::mode_named(name).is_some()
-            })
-        {
+        if let Some(name) = mode_flag(&arg) {
             mode = name.to_string();
         } else if arg == "--report" {
             report_path = args
@@ -156,12 +167,7 @@ fn parse_arguments(
         }
     }
     if paths.is_empty() {
-        let jit_flags = quench_runtime::jit_mode::flags()
-            .collect::<Vec<_>>()
-            .join("|");
-        return Err(format!(
-            "usage: run [{jit_flags}|--aot] [--report FILE] WAST_FILE_OR_DIRECTORY ..."
-        ));
+        return Err(usage());
     }
     let settings = RunSettings {
         report_path,

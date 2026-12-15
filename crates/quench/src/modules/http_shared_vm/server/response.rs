@@ -180,9 +180,7 @@ pub(super) fn write_early_hints(
     let (hints, callback) = (arg(c, args, 0), arg(c, args, 1));
     if !c.is_object_rooted(hints)? || c.is_array_rooted(hints)? {
         return Err(
-            match crate::modules::util_shared_vm::argument_type_error(c, hints, "hints", "Object") {
-                Ok(error) | Err(error) => error,
-            },
+            crate::modules::util_shared_vm::argument_type_error(c, hints, "hints", "Object").unwrap_or_else(|error| error),
         );
     }
     match early_hints_head(c, hints)? {
@@ -324,14 +322,12 @@ fn set_header_pairs(c: &mut Context<'_>, this: RootId, headers: RootId) -> Resul
     let items = c.array_like_values_rooted(headers)?;
     if items.len() % HEADER_LINES_PER_PAIR != 0 {
         return Err(
-            match crate::modules::util_shared_vm::argument_value_error(
+            crate::modules::util_shared_vm::argument_value_error(
                 c,
                 headers,
                 "headers",
                 "is invalid",
-            ) {
-                Ok(error) | Err(error) => error,
-            },
+            ).unwrap_or_else(|error| error),
         );
     }
     for pair in items.chunks(HEADER_LINES_PER_PAIR) {

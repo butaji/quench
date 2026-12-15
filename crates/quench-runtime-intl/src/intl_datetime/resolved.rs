@@ -37,10 +37,10 @@ impl Vm {
         let time_zone = self
             .date_time_option(resolved, "timeZone")
             .unwrap_or_else(|| self.allocate_string(DEFAULT_TIME_ZONE.into()));
-        self.set_date_time_property(result, "locale", locale)?;
-        self.set_date_time_property(result, "calendar", calendar)?;
-        self.set_date_time_property(result, "numberingSystem", numbering_system)?;
-        self.set_date_time_property(result, "timeZone", time_zone)
+        self.set_hidden_value(result, "locale", locale)?;
+        self.set_hidden_value(result, "calendar", calendar)?;
+        self.set_hidden_value(result, "numberingSystem", numbering_system)?;
+        self.set_hidden_value(result, "timeZone", time_zone)
     }
 
     /// The hour cycle and hour12 of a formatter that shows an hour.
@@ -50,10 +50,10 @@ impl Vm {
             return Ok(());
         }
         if let Some(value) = self.date_time_option(resolved, "hourCycle") {
-            self.set_date_time_property(result, "hourCycle", value)?;
+            self.set_hidden_value(result, "hourCycle", value)?;
         }
         if let Some(value) = self.date_time_option(resolved, "hour12") {
-            self.set_date_time_property(result, "hour12", value)?;
+            self.set_hidden_value(result, "hour12", value)?;
         }
         Ok(())
     }
@@ -65,7 +65,7 @@ impl Vm {
             .chain(super::options::DATE_TIME_COMPONENT_OPTIONS)
         {
             if let Some(value) = self.date_time_option(resolved, name) {
-                self.set_date_time_property(result, name, value)?;
+                self.set_hidden_value(result, name, value)?;
             }
         }
         Ok(())

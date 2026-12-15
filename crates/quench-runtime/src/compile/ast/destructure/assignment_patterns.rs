@@ -416,10 +416,7 @@ impl FunctionCompiler<'_, '_> {
             Register::from_raw(0),
             0,
         );
-        let elements = self.read_pattern_elements(value, targets);
-        for (atom, element) in elements {
-            self.store_atom_with_initialization(atom, element, initializing);
-        }
+        self.store_pattern_elements(value, targets, initializing);
         let done = self.emit(
             Op::Jump,
             Register::from_raw(0),
@@ -429,6 +426,20 @@ impl FunctionCompiler<'_, '_> {
         );
         self.patch(protocol);
         done
+    }
+
+    /// Reads every element of `value` the pattern names, then stores each into its target, so
+    /// no store overwrites an element that is still unread.
+    fn store_pattern_elements(
+        &mut self,
+        value: Register,
+        targets: &[Option<Atom>],
+        initializing: bool,
+    ) {
+        let elements = self.read_pattern_elements(value, targets);
+        for (atom, element) in elements {
+            self.store_atom_with_initialization(atom, element, initializing);
+        }
     }
 
     /// Reads each named element of the array in `value` into its own register, by index, in order.

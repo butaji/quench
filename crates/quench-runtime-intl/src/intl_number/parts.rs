@@ -53,7 +53,7 @@ impl Vm {
         (0..length)
             .map(|index| {
                 let part = self.get_index(p, array, Value::number(index as f64))?;
-                self.set_intl_string_property(part, "source", source)?;
+                self.set_hidden_string(part, "source", source)?;
                 Ok(part)
             })
             .collect()
@@ -84,10 +84,10 @@ impl Vm {
         let object = self.allocate_object(Self::empty_object(
             self.realm_object_prototype(self.realm.globals),
         ));
-        self.set_intl_string_property(object, "type", kind)?;
-        self.set_intl_string_property(object, "value", value)?;
+        self.set_hidden_string(object, "type", kind)?;
+        self.set_hidden_string(object, "value", value)?;
         if let Some(unit) = unit {
-            self.set_intl_string_property(object, "unit", unit)?;
+            self.set_hidden_string(object, "unit", unit)?;
         }
         Ok(object)
     }

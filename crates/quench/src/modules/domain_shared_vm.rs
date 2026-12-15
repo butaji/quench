@@ -361,27 +361,30 @@ fn define_state_machinery(c: &mut Context<'_>, state: RootId) -> Result<(), Root
         ),
     ] {
         let function = c.host_function_named(operation_name, function_name)?;
-        {
-            let member_key = c.string_rooted(name);
-            define_data(
-                c,
-                state,
-                &[(Key::Rooted(member_key), function)],
-                Attrs::ENUMERABLE,
-            )?;
-        }
+        let member_key = c.string_rooted(name);
+        define_data(
+            c,
+            state,
+            &[(Key::Rooted(member_key), function)],
+            Attrs::ENUMERABLE,
+        )?;
     }
-    let map = c.with_startup_intrinsics(|c| {
-        let global = c.global_root()?;
-        get(c, global, "Map")
-    })?;
-    let pairing = c.construct_rooted(map, map, &[])?;
-    define_data(c, state, &[(Key::Name(STATE_PAIRING), pairing)], Attrs::ENUMERABLE)?;
+    define_pairing(c, state)?;
     let hooks = c.object_rooted()?;
     functions(c, hooks, &HOOK_CALLBACKS)?;
     let async_hooks = super::async_hooks_shared_vm::module(c)?;
     let hook = call_method(c, async_hooks, "createHook", &[hooks])?;
     define_data(c, state, &[(Key::Name(STATE_HOOK), hook)], Attrs::ENUMERABLE)
+}
+
+/// Defines the state's pairing `Map`, constructed from the startup `Map` intrinsic.
+fn define_pairing(c: &mut Context<'_>, state: RootId) -> Result<(), RootedError> {
+    let map = c.with_startup_intrinsics(|c| {
+        let global = c.global_root()?;
+        get(c, global, "Map")
+    })?;
+    let pairing = c.construct_rooted(map, map, &[])?;
+    define_data(c, state, &[(Key::Name(STATE_PAIRING), pairing)], Attrs::ENUMERABLE)
 }
 
 /// Subscribes to `process`'s `'newListener'` and `'removeListener'` to keep the clearer first.

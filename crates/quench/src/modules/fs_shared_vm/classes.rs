@@ -1,7 +1,6 @@
 //! The constructors `fs` defines (`Stats`, `Dirent`, `Dir`, `FileHandle`, ...) and the
 //! intrinsics their instances use, built once per VM.
 
-use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{
     Attr, AttrUpdate, Attrs, DescriptorSlots, Key, Member, install_members,
 };
@@ -97,23 +96,6 @@ fn constructor(
         None => get(c, constructor, "prototype")?,
     };
     Ok((constructor, prototype))
-}
-
-/// A method as a class body defines it: writable, configurable, not enumerable.
-pub(crate) fn method(
-    c: &mut Context<'_>,
-    target: RootId,
-    key: RootId,
-    op: crate::host::shared_vm::MarkedOperation,
-    name: &str,
-    data: Option<RootId>,
-) -> Result<RootId, RootedError> {
-    let function = match data {
-        Some(data) => c.host_function_named_with_data(op.id(), name, data)?,
-        None => c.host_function_named(op.id(), name)?,
-    };
-    define_data(c, target, &[(Key::Rooted(key), function)], Attrs::HIDDEN)?;
-    Ok(function)
 }
 
 /// An enumerable, configurable accessor `{ get, set }`; a missing setter is `undefined`.

@@ -6,183 +6,48 @@ use crate::modules::http2_shared_vm::faults::Fault;
 use crate::modules::http2_shared_vm::{closure, number_text, throw};
 use crate::modules::stream_shared_vm::on;
 
-/// The group of this domain that answers `member`, or `None` when another domain does.
-pub(super) fn route(
-    c: &mut Context<'_>,
-    this: RootId,
-    args: &[RootId],
-    member: Member,
-) -> Option<Outcome> {
-    match member {
-        Member::ResponseConstruct
-        | Member::Header
-        | Member::HeadersSent
-        | Member::WritableEnded
-        | Member::ResponseSocket
-        | Member::SendDate
-        | Member::SetSendDate
-        | Member::StatusCode
-        | Member::SetStatusCode
-        | Member::WritableCorked
-        | Member::WritableHighWaterMark
-        | Member::WritableFinished
-        | Member::WritableLength
-        | Member::WritableObjectMode
-        | Member::WritableNeedDrain => Some(response_state(c, this, args, member)),
-        Member::RequestConstruct
-        | Member::RequestAborted
-        | Member::RequestComplete
-        | Member::RequestStream
-        | Member::RequestHeaders
-        | Member::RequestRawHeaders
-        | Member::RequestTrailers
-        | Member::RequestRawTrailers
-        | Member::HttpVersionMajor
-        | Member::HttpVersionMinor
-        | Member::HttpVersion
-        | Member::RequestSocket
-        | Member::RequestRead
-        | Member::Method
-        | Member::SetMethod
-        | Member::Authority
-        | Member::Scheme
-        | Member::Url
-        | Member::SetUrl
-        | Member::RequestSetTimeout
-        | Member::ResponseStream
-        | Member::StatusMessage
-        | Member::SetStatusMessage
-        | Member::SetTrailer
-        | Member::AddTrailers
-        | Member::GetHeader
-        | Member::GetHeaderNames
-        | Member::GetHeaders
-        | Member::HasHeader
-        | Member::RemoveHeader
-        | Member::SetHeader
-        | Member::AppendHeader
-        | Member::FlushHeaders
-        | Member::WriteHead
-        | Member::Cork
-        | Member::Uncork
-        | Member::Write
-        | Member::End
-        | Member::Destroy
-        | Member::ResponseSetTimeout
-        | Member::CreatePushResponse
-        | Member::WriteContinue
-        | Member::WriteInformation
-        | Member::WriteEarlyHints
-        | Member::StreamData
-        | Member::StreamTrailers
-        | Member::StreamEnd
-        | Member::StreamError
-        | Member::StreamAbortedRequest
-        | Member::StreamCloseRequest
-        | Member::StreamTimeout
-        | Member::RequestPause
-        | Member::RequestResume
-        | Member::ResumeStream
-        | Member::StreamDrain
-        | Member::StreamCloseResponse
-        | Member::StreamTrailersReady
-        | Member::PushResponse
-        | Member::SocketHas
-        | Member::SocketGet
-        | Member::SocketSet
-        | Member::SocketPrototype => None,
-    }
-}
-
-/// The response members that answer its state, its status and the stream properties it
-/// forwards.
+/// The response members that answer its state, its status, its socket and the stream
+/// properties it forwards.
 pub(super) fn response_state(
     c: &mut Context<'_>,
     this: RootId,
     args: &[RootId],
-    member: Member,
+    member: ResponseState,
+) -> Outcome {
+    match member {
+        ResponseState::Header | ResponseState::HeadersSent => forward(c, this, "headersSent"),
+        ResponseState::WritableCorked => forward(c, this, "writableCorked"),
+        ResponseState::WritableHighWaterMark => forward(c, this, "writableHighWaterMark"),
+        ResponseState::WritableFinished => forward(c, this, "writableFinished"),
+        ResponseState::WritableLength => forward(c, this, "writableLength"),
+        ResponseState::WritableObjectMode => forward(c, this, "writableObjectMode"),
+        ResponseState::WritableNeedDrain => forward(c, this, "writableNeedDrain"),
+        _ => response_record(c, this, args, member),
+    }
+}
+
+/// The response's own state: its construction, status, send date, socket and ending.
+fn response_record(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+    member: ResponseState,
 ) -> Outcome {
     let undefined = c.undefined();
     let at = |index: usize| args.get(index).copied().unwrap_or(undefined);
     match member {
-        Member::ResponseConstruct => {
+        ResponseState::ResponseConstruct => {
             undefined_on_ok(construct_response(c, this, at(0), at(1)), undefined)
         }
-        Member::Header | Member::HeadersSent => forward(c, this, "headersSent"),
-        Member::WritableEnded => state_read(c, this, "ending"),
-        Member::SendDate => state_read(c, this, "sendDate"),
-        Member::SetSendDate => undefined_on_ok(set_send_date(c, this, at(0)), undefined),
-        Member::StatusCode => state_read(c, this, "statusCode"),
-        Member::SetStatusCode => undefined_on_ok(set_status_code(c, this, at(0)), undefined),
-        Member::ResponseSocket => response_socket(c, this),
-        Member::RequestConstruct
-        | Member::RequestAborted
-        | Member::RequestComplete
-        | Member::RequestStream
-        | Member::RequestHeaders
-        | Member::RequestRawHeaders
-        | Member::RequestTrailers
-        | Member::RequestRawTrailers
-        | Member::HttpVersionMajor
-        | Member::HttpVersionMinor
-        | Member::HttpVersion
-        | Member::RequestSocket
-        | Member::RequestRead
-        | Member::Method
-        | Member::SetMethod
-        | Member::Authority
-        | Member::Scheme
-        | Member::Url
-        | Member::SetUrl
-        | Member::RequestSetTimeout
-        | Member::ResponseStream
-        | Member::WritableCorked
-        | Member::WritableHighWaterMark
-        | Member::WritableFinished
-        | Member::WritableLength
-        | Member::WritableObjectMode
-        | Member::WritableNeedDrain
-        | Member::StatusMessage
-        | Member::SetStatusMessage
-        | Member::SetTrailer
-        | Member::AddTrailers
-        | Member::GetHeader
-        | Member::GetHeaderNames
-        | Member::GetHeaders
-        | Member::HasHeader
-        | Member::RemoveHeader
-        | Member::SetHeader
-        | Member::AppendHeader
-        | Member::FlushHeaders
-        | Member::WriteHead
-        | Member::Cork
-        | Member::Uncork
-        | Member::Write
-        | Member::End
-        | Member::Destroy
-        | Member::ResponseSetTimeout
-        | Member::CreatePushResponse
-        | Member::WriteContinue
-        | Member::WriteInformation
-        | Member::WriteEarlyHints
-        | Member::StreamData
-        | Member::StreamTrailers
-        | Member::StreamEnd
-        | Member::StreamError
-        | Member::StreamAbortedRequest
-        | Member::StreamCloseRequest
-        | Member::StreamTimeout
-        | Member::RequestPause
-        | Member::RequestResume
-        | Member::ResumeStream
-        | Member::StreamDrain
-        | Member::StreamCloseResponse
-        | Member::StreamTrailersReady
-        | Member::PushResponse
-        | Member::SocketHas
-        | Member::SocketGet
-        | Member::SocketSet
-        | Member::SocketPrototype => forward(c, this, forwarded_property(member)),
+        ResponseState::WritableEnded => state_read(c, this, "ending"),
+        ResponseState::SendDate => state_read(c, this, "sendDate"),
+        ResponseState::SetSendDate => undefined_on_ok(set_send_date(c, this, at(0)), undefined),
+        ResponseState::StatusCode => state_read(c, this, "statusCode"),
+        ResponseState::SetStatusCode => {
+            undefined_on_ok(set_status_code(c, this, at(0)), undefined)
+        }
+        ResponseState::ResponseSocket => response_socket(c, this),
+        _ => unreachable!("response_state forwards the stream properties"),
     }
 }
 
@@ -190,89 +55,6 @@ pub(super) fn response_state(
 fn forward(c: &mut Context<'_>, response: RootId, name: &str) -> Outcome {
     let stream = stream(c, response)?;
     get(c, stream, name)
-}
-
-/// The stream property a forwarded `res.writable*` member reads.
-fn forwarded_property(member: Member) -> &'static str {
-    match member {
-        Member::WritableCorked => "writableCorked",
-        Member::WritableHighWaterMark => "writableHighWaterMark",
-        Member::WritableFinished => "writableFinished",
-        Member::WritableLength => "writableLength",
-        Member::WritableObjectMode => "writableObjectMode",
-        Member::RequestConstruct
-        | Member::RequestAborted
-        | Member::RequestComplete
-        | Member::RequestStream
-        | Member::RequestHeaders
-        | Member::RequestRawHeaders
-        | Member::RequestTrailers
-        | Member::RequestRawTrailers
-        | Member::HttpVersionMajor
-        | Member::HttpVersionMinor
-        | Member::HttpVersion
-        | Member::RequestSocket
-        | Member::RequestRead
-        | Member::Method
-        | Member::SetMethod
-        | Member::Authority
-        | Member::Scheme
-        | Member::Url
-        | Member::SetUrl
-        | Member::RequestSetTimeout
-        | Member::ResponseConstruct
-        | Member::Header
-        | Member::WritableEnded
-        | Member::ResponseSocket
-        | Member::ResponseStream
-        | Member::HeadersSent
-        | Member::SendDate
-        | Member::SetSendDate
-        | Member::StatusCode
-        | Member::SetStatusCode
-        | Member::WritableNeedDrain
-        | Member::StatusMessage
-        | Member::SetStatusMessage
-        | Member::SetTrailer
-        | Member::AddTrailers
-        | Member::GetHeader
-        | Member::GetHeaderNames
-        | Member::GetHeaders
-        | Member::HasHeader
-        | Member::RemoveHeader
-        | Member::SetHeader
-        | Member::AppendHeader
-        | Member::FlushHeaders
-        | Member::WriteHead
-        | Member::Cork
-        | Member::Uncork
-        | Member::Write
-        | Member::End
-        | Member::Destroy
-        | Member::ResponseSetTimeout
-        | Member::CreatePushResponse
-        | Member::WriteContinue
-        | Member::WriteInformation
-        | Member::WriteEarlyHints
-        | Member::StreamData
-        | Member::StreamTrailers
-        | Member::StreamEnd
-        | Member::StreamError
-        | Member::StreamAbortedRequest
-        | Member::StreamCloseRequest
-        | Member::StreamTimeout
-        | Member::RequestPause
-        | Member::RequestResume
-        | Member::ResumeStream
-        | Member::StreamDrain
-        | Member::StreamCloseResponse
-        | Member::StreamTrailersReady
-        | Member::PushResponse
-        | Member::SocketHas
-        | Member::SocketGet
-        | Member::SocketSet
-        | Member::SocketPrototype => "writableNeedDrain",
-    }
 }
 
 /// A property of the response's state.

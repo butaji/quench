@@ -211,26 +211,10 @@ macro_rules! return_handler {
 /// Every generated own-field read: `$each!(site)` for each site, `this` and register alike.
 macro_rules! own_sites {
     ($each:ident) => {
-        [
-            $each!(own_site(true, 0)),
-            $each!(own_site(false, 0)),
-            $each!(own_site(true, 1)),
-            $each!(own_site(false, 1)),
-            $each!(own_site(true, 2)),
-            $each!(own_site(false, 2)),
-            $each!(own_site(true, 3)),
-            $each!(own_site(false, 3)),
-            $each!(own_site(true, 4)),
-            $each!(own_site(false, 4)),
-            $each!(own_site(true, 5)),
-            $each!(own_site(false, 5)),
-            $each!(own_site(true, 6)),
-            $each!(own_site(false, 6)),
-            $each!(own_site(true, 7)),
-            $each!(own_site(false, 7)),
-            $each!(own_site(true, 8)),
-            $each!(own_site(false, 8)),
-        ]
+        own_sites!(@rows $each; 0 1 2 3 4 5 6 7 8)
+    };
+    (@rows $each:ident; $($n:literal)*) => {
+        [$($each!(own_site(true, $n)), $each!(own_site(false, $n)),)*]
     };
 }
 

@@ -2,7 +2,6 @@
 //! row's registers, operators and slots, and the classifications (`HeapRow`, ...) a tier
 //! dispatches on.
 
-use super::meaning::operation_variants;
 use super::{NumberOperation, Operation, Protocol};
 use crate::bytecode::Register;
 

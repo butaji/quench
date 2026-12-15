@@ -108,23 +108,7 @@ var reason={};try{Math.atanh({valueOf(){throw reason;}});print(false);}catch(e){
 for(var value of [1n,Symbol('value')]){try{Math.atanh(value);print(false);}catch(e){print(e instanceof TypeError);}}
 var d=Object.getOwnPropertyDescriptor(Math,'atanh');print(Math.atanh.length===1 && Math.atanh.name==='atanh' && d.writable && !d.enumerable && d.configurable);
 "#;
-    for compile in [
-        Engine::specialize as fn(&str, &str) -> _,
-        Engine::specialize_unspecialized,
-    ] {
-        let program = compile(source, "atanh.js").unwrap();
-        let path = std::env::temp_dir().join(format!("quench-atanh-{}", std::process::id()));
-        program.write_binary(&path).unwrap();
-        let decoded = ResidualProgram::read_binary(&path).unwrap();
-        std::fs::remove_file(path).unwrap();
-        for program in [program, decoded] {
-            let host = TestHost::default().with_test262();
-            let output = host.clone();
-            let mut runtime = Runtime::new(host);
-            runtime.execute(&program).unwrap();
-            assert_eq!(output.lines().as_slice(), &["true"; 35]);
-        }
-    }
+    assert_output_in_program_forms(source, "atanh.js", &["true"; 35]);
 }
 
 #[test]

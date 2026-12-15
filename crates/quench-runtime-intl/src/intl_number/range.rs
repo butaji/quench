@@ -85,13 +85,13 @@ impl Vm {
                     let second_text = vm.number_format_parts_text(p, second)?;
                     if first_text == second_text {
                         let approximate = vm.number_format_part("approximatelySign", "~", None)?;
-                        vm.set_intl_string_property(approximate, "source", "shared")?;
+                        vm.set_hidden_string(approximate, "source", "shared")?;
                         parts.push(approximate);
                         parts.extend(vm.number_format_tag_parts(p, first, "shared")?);
                     } else {
                         parts.extend(vm.number_format_tag_parts(p, first, "startRange")?);
                         let literal = vm.number_format_part("literal", " – ", None)?;
-                        vm.set_intl_string_property(literal, "source", "shared")?;
+                        vm.set_hidden_string(literal, "source", "shared")?;
                         parts.push(literal);
                         parts.extend(vm.number_format_tag_parts(p, second, "endRange")?);
                     }

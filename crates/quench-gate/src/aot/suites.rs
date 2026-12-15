@@ -5,12 +5,12 @@
 use std::{fs, path::Path};
 
 use super::fresh;
-use crate::COMMENT;
 use crate::conformance::{
     TEST262_RATCHET_VARIABLE, TEST262_REPORT_VARIABLE, TEST262_ROOT, TEST262_ROOT_VARIABLE,
     TEST262_TIMEOUT_MS, TEST262_TIMEOUT_VARIABLE, WASM_ROOT, WASM_TIMEOUT_MS,
     WASM_TIMEOUT_VARIABLE, report_path,
 };
+use crate::ratchet::COMMENT;
 use crate::{
     build::{TEST262_SUITE, WASM_SUITE},
     config::Config,

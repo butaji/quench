@@ -119,14 +119,12 @@ fn store_upgrade_callback(
         should_upgrade
     } else {
         return Err(
-            match crate::modules::util_shared_vm::argument_type_error(
+            crate::modules::util_shared_vm::argument_type_error(
                 c,
                 should_upgrade,
                 "options.shouldUpgradeCallback",
                 "function",
-            ) {
-                Ok(error) | Err(error) => error,
-            },
+            ).unwrap_or_else(|error| error),
         );
     };
     put(c, server, "shouldUpgradeCallback", should_upgrade)
@@ -179,11 +177,9 @@ pub(crate) fn server_options(
     }
     if !c.is_object_rooted(options)? || c.is_array_rooted(options)? {
         return Err(
-            match crate::modules::util_shared_vm::argument_type_error(
+            crate::modules::util_shared_vm::argument_type_error(
                 c, options, "options", "Object",
-            ) {
-                Ok(error) | Err(error) => error,
-            },
+            ).unwrap_or_else(|error| error),
         );
     }
     Ok((options, listener))

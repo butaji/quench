@@ -1,8 +1,10 @@
 //! `events.on`'s async iterator: the queue of event argument lists, the waiting `next()`
 //! promises, and the error, abort and close paths that end the iteration.
+use crate::modules::node_errors_shared_vm::{ABORTED, AbortLayout, Cause, abort_error};
 use super::*;
 use crate::modules::stream_shared_vm::iterator_result;
-use crate::modules::event_target_shared_vm::{Attrs, FunctionName, Key, Member, Method, MethodData, install_members};
+use crate::modules::event_target_shared_vm::{Attrs, FunctionName, Key, Member, Method, MethodData, install_members, plain_method_keyed};
+use crate::modules::js::{new_resolved, rejected};
 
 /// `on`'s default low water mark.
 const DEFAULT_LOW_WATER_MARK: f64 = 1.0;
@@ -38,12 +40,6 @@ fn water_mark(
     )
 }
 
-fn resolved(c: &mut Context<'_>, value: RootId) -> Result<RootId, RootedError> {
-    let promise = c.pending_promise_rooted()?;
-    c.resolve_promise_rooted(promise, value)?;
-    Ok(promise)
-}
-
 /// `on(emitter, event, options)`: an async iterator of the event's argument lists. Events
 /// queue until read, pausing the emitter past the high water mark; an EventEmitter's
 /// `error`, the signal's abort, or one of `options.close`'s events ends it.
@@ -53,7 +49,7 @@ pub(crate) fn on(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<Root
     let options = arg(c, args, EMITTER_OPTIONS_ARG);
     let signal = options_signal(c, options)?;
     if signal_aborted(c, signal)? {
-        let error = abort_error(c, signal)?;
+        let error = abort_error(c, ABORTED, AbortLayout::NameCode, Some(Cause::EnumerableReason(signal)), None)?;
         return Err(c.throw(error));
     }
     let state = on_state(c, emitter, options)?;
@@ -122,13 +118,10 @@ fn iterator_object(c: &mut Context<'_>, state: RootId) -> Result<RootId, RootedE
             crate::host::shared_vm::marked_operation!("eventsOnThrow"),
             MethodData::Capture(0),
         )),
-        Member::Method(
-            Method::keyed(
-                Key::Rooted(key),
-                crate::host::shared_vm::marked_operation!("timersIntervalIterator"),
-                MethodData::Plain,
-            )
-            .with_function_name(FunctionName::Exact("[Symbol.asyncIterator]")),
+        plain_method_keyed(
+            Key::Rooted(key),
+            crate::host::shared_vm::marked_operation!("timersIntervalIterator"),
+            FunctionName::Exact("[Symbol.asyncIterator]"),
         ),
     ];
     install_members(c, iterator, &members, Attrs::ENUMERABLE, &[state])?;
@@ -234,14 +227,12 @@ pub(crate) fn on_next(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<Ro
             put_flag(c, state, field::PAUSED, false)?;
         }
         let result = iterator_result(c, value, false)?;
-        return resolved(c, result);
+        return new_resolved(c, result);
     }
     if flag(c, state, field::HAS_ERROR)? {
         put_flag(c, state, field::HAS_ERROR, false)?;
         let error = get(c, state, field::ERROR)?;
-        let promise = c.pending_promise_rooted()?;
-        c.reject_promise_rooted(promise, error)?;
-        return Ok(promise);
+        return rejected(c, error);
     }
     if flag(c, state, field::FINISHED)? {
         return close(c, state);
@@ -326,7 +317,7 @@ pub(crate) fn on_abort(
 ) -> Result<RootId, RootedError> {
     let state = c.host_function_data()?;
     let signal = get(c, state, field::SIGNAL)?;
-    let error = abort_error(c, signal)?;
+    let error = abort_error(c, ABORTED, AbortLayout::NameCode, Some(Cause::EnumerableReason(signal)), None)?;
     fail(c, state, error)?;
     Ok(c.undefined())
 }
@@ -380,5 +371,5 @@ fn close(c: &mut Context<'_>, state: RootId) -> Result<RootId, RootedError> {
         c.resolve_promise_rooted(waiter, done)?;
     }
     let done = iterator_result(c, undefined, true)?;
-    resolved(c, done)
+    new_resolved(c, done)
 }

@@ -4,11 +4,6 @@ use super::descriptors_tables_globals::TableReceiver;
 use super::*;
 use crate::vm::native_family::native_family;
 
-/// The `index`th of the arguments `args`, or `undefined` past its end.
-fn wasm_js_argument(args: &[Value], index: usize) -> Value {
-    args.get(index).copied().unwrap_or(Value::UNDEFINED)
-}
-
 native_family! {
     /// The `WebAssembly` namespace's functions and the module object's accessors and descriptors.
     NamespaceNative {
@@ -154,7 +149,7 @@ impl Vm {
         native: NamespaceNative,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        let arg = |index: usize| wasm_js_argument(args, index);
+        let arg = |index: usize| argument_or_undefined(args, index);
         match native {
             NamespaceNative::Validate => {
                 let mode = self.execution.mode();
@@ -217,7 +212,7 @@ impl Vm {
         self.wasm_memory_receiver(p, this)?;
         match native {
             MemoryNative::Grow => {
-                let delta = self.wasm_descriptor_u32(p, wasm_js_argument(args, 0), "delta")?;
+                let delta = self.wasm_descriptor_u32(p, argument_or_undefined(args, 0), "delta")?;
                 match self.wasm_memory_grow(this, u64::from(delta))? {
                     Some(previous) => Ok(Value::number(previous as f64)),
                     None => Err(self.range_error(
@@ -244,7 +239,7 @@ impl Vm {
         match native {
             TableNative::LengthGetter => Ok(Value::number(table.length as f64)),
             TableNative::Get => {
-                let index = self.wasm_js_table_index(p, wasm_js_argument(args, 0), table.length)?;
+                let index = self.wasm_js_table_index(p, argument_or_undefined(args, 0), table.length)?;
                 let value = self.wasm_table_get(this, index as u64)?;
                 self.wasm_to_js(p, value, table.element_type, Some(&table.declarations))
             }
@@ -261,7 +256,7 @@ impl Vm {
         table: &TableReceiver,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        let index = self.wasm_js_table_index(p, wasm_js_argument(args, 0), table.length)?;
+        let index = self.wasm_js_table_index(p, argument_or_undefined(args, 0), table.length)?;
         let value = match args.get(1) {
             Some(value) => {
                 self.js_to_wasm(p, *value, table.element_type, Some(&table.declarations))?
@@ -285,7 +280,7 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         let length = table.length;
-        let delta = self.wasm_descriptor_u32(p, wasm_js_argument(args, 0), "delta")?;
+        let delta = self.wasm_descriptor_u32(p, argument_or_undefined(args, 0), "delta")?;
         let value = match args.get(1) {
             Some(value) => {
                 self.js_to_wasm(p, *value, table.element_type, Some(&table.declarations))?
@@ -339,7 +334,7 @@ impl Vm {
                 }
                 let declarations = self.wasm_global_declarations(this);
                 let value =
-                    self.js_to_wasm(p, wasm_js_argument(args, 0), ty, declarations.as_ref())?;
+                    self.js_to_wasm(p, argument_or_undefined(args, 0), ty, declarations.as_ref())?;
                 let word = self.wasm_global_bits(ty, value);
                 if let Some(Cell::WasmGlobal { bits, .. }) = self.heap.get_mut(this) {
                     *bits = word;
@@ -355,7 +350,7 @@ impl Vm {
         constructor: ConstructorNative,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        let arg = |index: usize| wasm_js_argument(args, index);
+        let arg = |index: usize| argument_or_undefined(args, index);
         match constructor {
             ConstructorNative::Module => self.wasm_compile_module(
                 p,
@@ -413,7 +408,7 @@ impl Vm {
         p: &ResidualProgram,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        let descriptor = self.wasm_descriptor_object(p, wasm_js_argument(args, 0))?;
+        let descriptor = self.wasm_descriptor_object(p, argument_or_undefined(args, 0))?;
         let element = self.wasm_descriptor_member(p, descriptor, "element")?;
         let element = self.to_string(p, element)?;
         let Some(element_type) = descriptor_reference_type(&element) else {

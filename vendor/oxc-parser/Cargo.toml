@@ -20,7 +20,6 @@ authors = [
 ]
 build = false
 include = [
-    "/examples",
     "/src",
 ]
 publish = true
@@ -47,30 +46,12 @@ license = "MIT"
 repository = "https://github.com/oxc-project/oxc"
 
 [features]
-benchmarking = []
 default = ["regular_expression"]
-mutate_tokens = []
 regular_expression = ["dep:oxc_regular_expression"]
 
 [lib]
 name = "oxc_parser"
 path = "src/lib.rs"
-
-[[example]]
-name = "parser"
-path = "examples/parser.rs"
-
-[[example]]
-name = "parser_tsx"
-path = "examples/parser_tsx.rs"
-
-[[example]]
-name = "regular_expression"
-path = "examples/regular_expression.rs"
-
-[[example]]
-name = "visitor"
-path = "examples/visitor.rs"
 
 [dependencies.bitflags]
 version = "2.13.0"
@@ -129,17 +110,6 @@ version = "2"
 
 [dependencies.seq-macro]
 version = "0.3.6"
-
-[dev-dependencies.oxc_ast]
-version = "0.153.0"
-features = ["serialize"]
-
-[dev-dependencies.oxc_ast_visit]
-version = "0.153.0"
-features = ["serialize"]
-
-[dev-dependencies.pico-args]
-version = "0.5.0"
 
 [lints.clippy]
 allow_attributes = "warn"

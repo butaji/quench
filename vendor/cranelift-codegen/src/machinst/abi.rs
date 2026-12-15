@@ -2324,9 +2324,7 @@ impl<M: ABIMachineSpec> Callee<M> {
         // call. Since this happens after frame setup, the current function's
         // setup area needs to be accounted for in the caller's stack limit
         // check, but we need to account for any setup area that our callees
-        // might need. Note that s390x may also use the outgoing args area for
-        // backtrace support even in leaf functions, so that should be accounted
-        // for unconditionally.
+        // might need.
         let total_stacksize = (frame_layout.tail_args_size - frame_layout.incoming_args_size)
             + frame_layout.clobber_size
             + frame_layout.fixed_frame_storage_size

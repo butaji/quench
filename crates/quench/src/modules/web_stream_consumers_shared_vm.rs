@@ -5,7 +5,8 @@
 
 use crate::modules::host_members::{captured, current, members};
 use crate::modules::js::{arg, get, is_nullish, put, Context, Outcome};
-use crate::modules::webstreams_shared_vm::{deferred, literal, record, resolved, upon};
+use crate::modules::js::resolved;
+use crate::modules::webstreams_shared_vm::{deferred, literal, record, upon};
 use quench_runtime::{RootId, RootedError, ValueType};
 
 members!(
@@ -209,7 +210,7 @@ fn step_sync(c: &mut Context<'_>, state: RootId, result: RootId) -> Result<(), R
 
 fn fail(c: &mut Context<'_>, state: RootId, error: RootId) -> Result<(), RootedError> {
     let promise = get(c, state, PROMISE)?;
-    crate::modules::webstreams_shared_vm::fail(c, promise, error)
+    crate::modules::js::fail(c, promise, error)
 }
 
 /// The loop body for one chunk; a failure closes the iterator and rejects.

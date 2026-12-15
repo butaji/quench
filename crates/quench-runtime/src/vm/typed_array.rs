@@ -493,7 +493,4 @@ impl Vm {
         value.map_or(Ok(0), |value| self.coerce_relative_index(p, *value, length))
     }
 
-    pub(super) fn uint32_from_value(number: f64) -> u32 {
-        crate::value::number_to_u32(number)
-    }
 }

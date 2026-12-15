@@ -83,11 +83,11 @@ impl State {
 }
 
 pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    crate::host::shared_vm::commonjs::cached_native_binding(c, "\0binding:udp_wrap", |c| {
+    crate::modules::js::memo(c, "\0binding:udp_wrap", |c| {
         let b = c.object_rooted()?;
         let constructor =
             c.host_constructor_named(crate::host::shared_vm::operation!("udpConstruct"), "UDP")?;
-        crate::host::shared_vm::commonjs::cached_native_binding(
+        crate::modules::js::memo(
             c,
             "\0native:UDPConstructor",
             |_| Ok(constructor),
@@ -272,14 +272,16 @@ pub(crate) fn deliver_message(
         let bytes = units.iter().map(|x| *x as u8).collect::<Vec<_>>();
         let buffer = super::buffer_shared_vm::from_bytes(c, &bytes)?;
         let address = c.object_rooted()?;
+        const ADDRESS_FIELDS: [&str; 3] = ["address", "port", "family"];
+        let members: Vec<Member> = ADDRESS_FIELDS
+            .iter()
+            .enumerate()
+            .map(|(slot, &name)| Member::Data(Key::Name(name), DataValue::Capture(slot)))
+            .collect();
         install_members(
             c,
             address,
-            &[
-                Member::Data(Key::Name("address"), DataValue::Capture(0)),
-                Member::Data(Key::Name("port"), DataValue::Capture(1)),
-                Member::Data(Key::Name("family"), DataValue::Capture(2)),
-            ],
+            &members,
             Attrs::ENUMERABLE,
             &[
                 args[MESSAGE_ADDRESS_ARGUMENT],
@@ -326,12 +328,7 @@ fn queued_send(
     let args = send_args(runtime, status, size);
     shared.borrow_mut().scheduler.queue_shared_next_tick(
         super::shared_event_loop::SharedCallback {
-            execution: Some(super::shared_event_loop::CallbackExecution {
-                id,
-                resource,
-                lifetime: super::shared_event_loop::CallbackLifetime::Operation,
-                optional_callback: None,
-            }),
+            execution: Some(super::shared_event_loop::CallbackExecution::operation(None, id, resource)),
             callback,
             receiver: token.request,
             args,
@@ -426,12 +423,7 @@ fn queue_handle_close(
     let callback = runtime.root(Value::UNDEFINED);
     shared.borrow_mut().scheduler.queue_shared_next_tick(
         super::shared_event_loop::SharedCallback {
-            execution: Some(super::shared_event_loop::CallbackExecution {
-                id,
-                resource,
-                lifetime: super::shared_event_loop::CallbackLifetime::Operation,
-                optional_callback,
-            }),
+            execution: Some(super::shared_event_loop::CallbackExecution::operation(optional_callback, id, resource)),
             callback,
             receiver,
             args: vec![],

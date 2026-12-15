@@ -1,3 +1,4 @@
+use crate::intl_number::{intl_slot_option, intl_slot_string};
 use crate::intl_prelude::*;
 use crate::option_read::get_option;
 use quench_intl::LocaleMatcher;
@@ -116,7 +117,7 @@ impl Vm {
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        self.list_format_slot(p, this, LIST_FORMAT_LOCALE_SLOT)?;
+        intl_slot_string(self, p, this, LIST_FORMAT_LOCALE_SLOT, "ListFormat")?;
         let parts = self.list_format_parts(p, this, args.first().copied())?;
         let text = parts
             .iter()
@@ -131,9 +132,9 @@ impl Vm {
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        self.list_format_slot(p, this, LIST_FORMAT_LOCALE_SLOT)?;
+        intl_slot_string(self, p, this, LIST_FORMAT_LOCALE_SLOT, "ListFormat")?;
         let parts = self.list_format_parts(p, this, args.first().copied())?;
-        self.list_format_parts_array(parts)
+        self.format_parts_array(parts.into_iter().map(|part| (part.kind, part.value, None)))
     }
 
     pub(super) fn list_format_resolved_options(
@@ -141,30 +142,16 @@ impl Vm {
         p: &ResidualProgram,
         this: Value,
     ) -> Result<Value, JsError> {
-        let locale = self.list_format_slot(p, this, LIST_FORMAT_LOCALE_SLOT)?;
-        let kind = list_format_option::<ListType>(self, p, this, LIST_FORMAT_TYPE_SLOT)?;
-        let style = list_format_option::<ListStyle>(self, p, this, LIST_FORMAT_STYLE_SLOT)?;
+        let locale = intl_slot_string(self, p, this, LIST_FORMAT_LOCALE_SLOT, "ListFormat")?;
+        let kind =
+            intl_slot_option::<ListType>(self, p, this, LIST_FORMAT_TYPE_SLOT, "ListFormat")?;
+        let style =
+            intl_slot_option::<ListStyle>(self, p, this, LIST_FORMAT_STYLE_SLOT, "ListFormat")?;
         let result = self.object();
-        self.set_intl_string_property(result, "locale", &locale)?;
-        self.set_intl_string_property(result, "type", kind.name())?;
-        self.set_intl_string_property(result, "style", style.name())?;
+        self.set_hidden_string(result, "locale", &locale)?;
+        self.set_hidden_string(result, "type", kind.name())?;
+        self.set_hidden_string(result, "style", style.name())?;
         Ok(result)
-    }
-
-    fn list_format_parts_array(&mut self, parts: Vec<ListPart>) -> Result<Value, JsError> {
-        let mut values = Vec::with_capacity(parts.len());
-        for part in parts {
-            let object = self.allocate_object(Self::empty_object(
-                self.realm_object_prototype(self.realm.globals),
-            ));
-            self.set_intl_string_property(object, "type", part.kind)?;
-            let atom = self.atom.runtime.value;
-            let value = self.allocate_string(part.value);
-            self.set_property(object, atom, value)?;
-            values.push(object);
-        }
-        let prototype = self.array_prototype_for_realm(self.realm.globals);
-        Ok(self.allocate_array_of(prototype, &values))
     }
 
     fn list_format_parts(
@@ -191,33 +178,24 @@ impl Vm {
                     Ok(())
                 })?;
             }
-            let kind = list_format_option::<ListType>(vm, p, formatter, LIST_FORMAT_TYPE_SLOT)?;
-            let style = list_format_option::<ListStyle>(vm, p, formatter, LIST_FORMAT_STYLE_SLOT)?;
-            let locale = vm.list_format_slot(p, formatter, LIST_FORMAT_LOCALE_SLOT)?;
+            let kind = intl_slot_option::<ListType>(
+                vm,
+                p,
+                formatter,
+                LIST_FORMAT_TYPE_SLOT,
+                "ListFormat",
+            )?;
+            let style = intl_slot_option::<ListStyle>(
+                vm,
+                p,
+                formatter,
+                LIST_FORMAT_STYLE_SLOT,
+                "ListFormat",
+            )?;
+            let locale = intl_slot_string(vm, p, formatter, LIST_FORMAT_LOCALE_SLOT, "ListFormat")?;
             Ok(join_list_parts(&items, &locale, kind, style))
         })
     }
-
-    fn list_format_slot(
-        &mut self,
-        p: &ResidualProgram,
-        object: Value,
-        slot: &str,
-    ) -> Result<String, JsError> {
-        self.hidden_string(object, slot)
-            .ok_or_else(|| self.type_error(p, "not a ListFormat object".into()))
-    }
-}
-
-/// The option variant a ListFormat slot stores, or a TypeError when the object has no such slot.
-fn list_format_option<T: OptionEnum>(
-    vm: &mut Vm,
-    p: &ResidualProgram,
-    object: Value,
-    slot: &str,
-) -> Result<T, JsError> {
-    crate::intl_number::hidden_option(vm, object, slot)
-        .ok_or_else(|| vm.type_error(p, "not a ListFormat object".into()))
 }
 
 fn join_list_parts(

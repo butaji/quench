@@ -1,6 +1,11 @@
 //! The closed option values Temporal and Intl read from JavaScript strings. Each enum has one
 //! spelling table; parsing and naming both read it.
 
+/// Fractional-second digits a time string shows at millisecond, microsecond and nanosecond precision.
+const MILLISECOND_DIGITS: usize = 3;
+const MICROSECOND_DIGITS: usize = 6;
+const NANOSECOND_DIGITS: usize = 9;
+
 /// A closed set of option values, each selected by one or more spellings.
 ///
 /// The first spelling of a variant is its canonical name; later spellings are aliases.
@@ -86,12 +91,15 @@ option_enum! {
 impl StringUnit {
     /// The length of the unit in nanoseconds.
     pub fn nanoseconds(self) -> i128 {
-        use crate::units::{NANOSECONDS_PER_MILLISECOND, NANOSECONDS_PER_SECOND};
+        use crate::units::{
+            NANOSECONDS_PER_MICROSECOND, NANOSECONDS_PER_MILLISECOND, NANOSECONDS_PER_MINUTE,
+            NANOSECONDS_PER_SECOND,
+        };
         match self {
-            Self::Minute => 60 * NANOSECONDS_PER_SECOND,
+            Self::Minute => NANOSECONDS_PER_MINUTE,
             Self::Second => NANOSECONDS_PER_SECOND,
             Self::Millisecond => NANOSECONDS_PER_MILLISECOND,
-            Self::Microsecond => 1_000,
+            Self::Microsecond => NANOSECONDS_PER_MICROSECOND,
             Self::Nanosecond => 1,
         }
     }
@@ -100,9 +108,9 @@ impl StringUnit {
     pub fn fraction_digits(self) -> usize {
         match self {
             Self::Minute | Self::Second => 0,
-            Self::Millisecond => 3,
-            Self::Microsecond => 6,
-            Self::Nanosecond => 9,
+            Self::Millisecond => MILLISECOND_DIGITS,
+            Self::Microsecond => MICROSECOND_DIGITS,
+            Self::Nanosecond => NANOSECOND_DIGITS,
         }
     }
 }
@@ -127,17 +135,18 @@ impl TemporalUnit {
     /// The length of a fixed-length unit in nanoseconds, or `None` for calendar units.
     pub fn nanoseconds(self) -> Option<i128> {
         use crate::units::{
-            NANOSECONDS_PER_DAY, NANOSECONDS_PER_MILLISECOND, NANOSECONDS_PER_SECOND,
+            DAYS_PER_WEEK, NANOSECONDS_PER_DAY, NANOSECONDS_PER_HOUR, NANOSECONDS_PER_MICROSECOND,
+            NANOSECONDS_PER_MILLISECOND, NANOSECONDS_PER_MINUTE, NANOSECONDS_PER_SECOND,
         };
         Some(match self {
             Self::Year | Self::Month => return None,
-            Self::Week => 7 * NANOSECONDS_PER_DAY,
+            Self::Week => DAYS_PER_WEEK * NANOSECONDS_PER_DAY,
             Self::Day => NANOSECONDS_PER_DAY,
-            Self::Hour => 3_600 * NANOSECONDS_PER_SECOND,
-            Self::Minute => 60 * NANOSECONDS_PER_SECOND,
+            Self::Hour => NANOSECONDS_PER_HOUR,
+            Self::Minute => NANOSECONDS_PER_MINUTE,
             Self::Second => NANOSECONDS_PER_SECOND,
             Self::Millisecond => NANOSECONDS_PER_MILLISECOND,
-            Self::Microsecond => 1_000,
+            Self::Microsecond => NANOSECONDS_PER_MICROSECOND,
             Self::Nanosecond => 1,
         })
     }

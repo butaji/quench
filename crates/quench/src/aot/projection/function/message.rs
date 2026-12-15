@@ -32,14 +32,7 @@ impl Definer<'_, '_, '_> {
         if self.module.storage.error_class(site).is_none() {
             return Ok(None);
         }
-        let first = self.first_argument(instruction)?;
-        let source = self
-            .proven(|proofs| proofs.message_at(self.index, pc, first))
-            .ok_or_else(|| Missing::Storage("an Error record whose message the solve does not decide".into()))?;
-        // The message is held by the record, so it must outlive the activation the record is built in.
-        if let MessageSource::Register(register) = source {
-            self.returnable_at(register)?.spend();
-        }
+        let source = self.error_message_source(pc, instruction)?;
         // A record kept in registers has no memory for its message word.
         if matches!(self.proof_of(site), Placed::Register(_)) {
             return Err(Missing::Storage("an Error record kept in registers".into()));
@@ -55,6 +48,25 @@ impl Definer<'_, '_, '_> {
             MessageSource::Register(_) => None,
         };
         Ok(Some(ErrorMessagePlan { place, source, store: tickets.push(store), empty }))
+    }
+
+    /// Where the message of the Error record that the call at `pc` builds comes from. A message held
+    /// in a register must outlive the activation the record is built in.
+    fn error_message_source(
+        &mut self,
+        pc: usize,
+        instruction: WideInstruction,
+    ) -> Result<MessageSource, Missing> {
+        let first = self.first_argument(instruction)?;
+        let source = self
+            .proven(|proofs| proofs.message_at(self.index, pc, first))
+            .ok_or_else(|| {
+                Missing::Storage("an Error record whose message the solve does not decide".into())
+            })?;
+        if let MessageSource::Register(register) = source {
+            self.returnable_at(register)?.spend();
+        }
+        Ok(source)
     }
 
     /// The first argument register of the call `instruction` decodes, where it passes one.

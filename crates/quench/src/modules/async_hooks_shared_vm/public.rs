@@ -288,6 +288,16 @@ fn install_class(
         let export = TableMember::Data(Key::Name(class.name), DataValue::Capture(0));
         install_members(c, module, &[export], Attrs::ENUMERABLE, &[constructor])?;
     }
+    install_class_members(c, prototype, data, class)
+}
+
+/// Installs a class's prototype methods and its `name` getter.
+fn install_class_members(
+    c: &mut Context<'_>,
+    prototype: RootId,
+    data: RootId,
+    class: &Class,
+) -> Result<(), RootedError> {
     for &(name, member) in class.members {
         match member {
             Member::Method(op) => method(c, prototype, name, op, data)?,

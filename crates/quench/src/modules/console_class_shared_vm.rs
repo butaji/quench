@@ -11,6 +11,10 @@ use quench_runtime::{RootId, RootedError};
 
 #[path = "console_class_shared_vm/methods.rs"]
 mod methods;
+mod construct;
+mod context_members;
+pub(crate) use construct::constructor;
+pub(crate) use context_members::context;
 use methods::{Method, PROTOTYPE_KEYS, run};
 
 /// The cache key of the private symbol naming a console's slot.
@@ -27,6 +31,9 @@ const DEFAULT_GROUP_INDENTATION: f64 = 2.0;
 /// The positions of `new Console(stdout, stderr, ignoreErrors)`'s arguments.
 const STDERR_ARGUMENT: usize = 1;
 const IGNORE_ERRORS_ARGUMENT: usize = 2;
+/// The capture slots of an instance's `_ignoreErrors` and `_times` members.
+const INSTANCE_IGNORE_ERRORS_CAPTURE: usize = 2;
+const INSTANCE_TIMES_CAPTURE: usize = 3;
 
 fn slot_key(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     memo(c, SLOT_KEY, |c| Ok(c.private_symbol_rooted(Some("kConsoleState"))))
@@ -327,128 +334,6 @@ fn noop_named(c: &mut Context<'_>, name: &str) -> Result<RootId, RootedError> {
     c.host_function_named(crate::host::shared_vm::operation!("consoleNoop"), name)
 }
 
-/// The members of an inspector console context, which write only to an inspector session. Each is
-/// a no-op named after its key.
-const CONTEXT_MEMBERS: [Member; 22] = [
-    Member::method(
-        "dir",
-        crate::host::shared_vm::marked_operation!("consoleNoop"),
-        MethodData::Plain,
-    ),
-    Member::method(
-        "dirXml",
-        crate::host::shared_vm::marked_operation!("consoleNoop"),
-        MethodData::Plain,
-    ),
-    Member::method(
-        "table",
-        crate::host::shared_vm::marked_operation!("consoleNoop"),
-        MethodData::Plain,
-    ),
-    Member::method(
-        "groupEnd",
-        crate::host::shared_vm::marked_operation!("consoleNoop"),
-        MethodData::Plain,
-    ),
-    Member::method(
-        "clear",
-        crate::host::shared_vm::marked_operation!("consoleNoop"),
-        MethodData::Plain,
-    ),
-    Member::method(
-        "count",
-        crate::host::shared_vm::marked_operation!("consoleNoop"),
-        MethodData::Plain,
-    ),
-    Member::method(
-        "countReset",
-        crate::host::shared_vm::marked_operation!("consoleNoop"),
-        MethodData::Plain,
-    ),
-    Member::method(
-        "profile",
-        crate::host::shared_vm::marked_operation!("consoleNoop"),
-        MethodData::Plain,
-    ),
-    Member::method(
-        "profileEnd",
-        crate::host::shared_vm::marked_operation!("consoleNoop"),
-        MethodData::Plain,
-    ),
-    Member::method(
-        "timeLog",
-        crate::host::shared_vm::marked_operation!("consoleNoop"),
-        MethodData::Plain,
-    ),
-    Member::method(
-        "debug",
-        crate::host::shared_vm::marked_operation!("consoleNoop"),
-        MethodData::Plain,
-    ),
-    Member::method(
-        "error",
-        crate::host::shared_vm::marked_operation!("consoleNoop"),
-        MethodData::Plain,
-    ),
-    Member::method(
-        "info",
-        crate::host::shared_vm::marked_operation!("consoleNoop"),
-        MethodData::Plain,
-    ),
-    Member::method(
-        "log",
-        crate::host::shared_vm::marked_operation!("consoleNoop"),
-        MethodData::Plain,
-    ),
-    Member::method(
-        "warn",
-        crate::host::shared_vm::marked_operation!("consoleNoop"),
-        MethodData::Plain,
-    ),
-    Member::method(
-        "trace",
-        crate::host::shared_vm::marked_operation!("consoleNoop"),
-        MethodData::Plain,
-    ),
-    Member::method(
-        "group",
-        crate::host::shared_vm::marked_operation!("consoleNoop"),
-        MethodData::Plain,
-    ),
-    Member::method(
-        "groupCollapsed",
-        crate::host::shared_vm::marked_operation!("consoleNoop"),
-        MethodData::Plain,
-    ),
-    Member::method(
-        "assert",
-        crate::host::shared_vm::marked_operation!("consoleNoop"),
-        MethodData::Plain,
-    ),
-    Member::method(
-        "time",
-        crate::host::shared_vm::marked_operation!("consoleNoop"),
-        MethodData::Plain,
-    ),
-    Member::method(
-        "timeEnd",
-        crate::host::shared_vm::marked_operation!("consoleNoop"),
-        MethodData::Plain,
-    ),
-    Member::method(
-        "timeStamp",
-        crate::host::shared_vm::marked_operation!("consoleNoop"),
-        MethodData::Plain,
-    ),
-];
-
-/// `console.context(name)`: a console of no-op methods.
-pub(crate) fn context(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
-    let context = c.object_rooted()?;
-    install_members(c, context, &CONTEXT_MEMBERS, Attrs::ENUMERABLE, &[])?;
-    Ok(context)
-}
-
 /// `console.createTask(name)`'s task: its `run`, which calls its argument.
 const TASK_MEMBERS: [Member; 1] = [Member::method(
     "run",
@@ -496,107 +381,6 @@ fn build_class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     Ok(class)
 }
 
-fn writable(c: &mut Context<'_>, stream: RootId) -> Result<bool, RootedError> {
-    if !c.is_object_rooted(stream)? {
-        return Ok(false);
-    }
-    let write = get(c, stream, "write")?;
-    c.is_callable_rooted(write)
-}
-
-fn writable_stream_error(c: &mut Context<'_>, name: &str) -> RootedError {
-    match c.type_error_rooted(&format!(
-        "Console expects a writable stream instance for {name}"
-    )) {
-        Ok(error) => match super::node_errors_shared_vm::decorate_type_error(
-            c,
-            error,
-            crate::modules::codes::CONSOLE_WRITABLE_STREAM,
-        ) {
-            Ok(()) => c.throw(error),
-            Err(error) => error,
-        },
-        Err(error) => error,
-    }
-}
-
-/// `new Console(stdout, stderr, ignoreErrors)` or `new Console({ stdout, stderr,
-/// ignoreErrors, groupIndentation })`; without `new`, constructs.
-pub(crate) fn constructor(
-    c: &mut Context<'_>,
-    receiver: RootId,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
-    if c.new_target_rooted().is_none() {
-        let class = class(c)?;
-        return c.construct_rooted(class, class, args);
-    }
-    let options = arg(c, args, 0);
-    let by_position = !c.truthy_rooted(options)? || writable(c, options)?;
-    let (stdout, stderr, ignore, indentation) = constructor_streams(c, args, options, by_position)?;
-    if !writable(c, stdout)? {
-        return Err(writable_stream_error(c, "stdout"));
-    }
-    if !writable(c, stderr)? {
-        return Err(writable_stream_error(c, "stderr"));
-    }
-    let indentation = group_indentation(c, indentation)?;
-    let ignore_errors = c
-        .rooted_value(ignore)
-        .is_none_or(|value| value.is_undefined())
-        || c.truthy_rooted(ignore)?;
-    let ignore = c.boolean(ignore_errors);
-    let times = new_map(c)?;
-    install_instance_members(c, receiver, [stdout, stderr, ignore, times])?;
-    attach_state(c, receiver, ignore_errors, indentation)?;
-    Ok(c.undefined())
-}
-
-/// The streams, error flag and group indentation `new Console` was given, by position or in an
-/// options object; `stderr` defaults to `stdout`.
-fn constructor_streams(
-    c: &mut Context<'_>,
-    args: &[RootId],
-    options: RootId,
-    by_position: bool,
-) -> Result<(RootId, RootId, RootId, RootId), RootedError> {
-    let (stdout, stderr, ignore, indentation) = if by_position {
-        (
-            options,
-            arg(c, args, STDERR_ARGUMENT),
-            arg(c, args, IGNORE_ERRORS_ARGUMENT),
-            c.undefined(),
-        )
-    } else {
-        let stdout = get(c, options, "stdout")?;
-        let stderr = get(c, options, "stderr")?;
-        let ignore = get(c, options, "ignoreErrors")?;
-        let indentation = get(c, options, "groupIndentation")?;
-        (stdout, stderr, ignore, indentation)
-    };
-    let stderr = if c
-        .rooted_value(stderr)
-        .is_some_and(|value| value.is_undefined())
-    {
-        stdout
-    } else {
-        stderr
-    };
-    Ok((stdout, stderr, ignore, indentation))
-}
-
-/// The group indentation `new Console` takes: the default when undefined, else an integer up to
-/// `MAX_GROUP_INDENTATION`.
-fn group_indentation(c: &mut Context<'_>, indentation: RootId) -> Result<f64, RootedError> {
-    if c.rooted_value(indentation)
-        .is_some_and(|value| value.is_undefined())
-    {
-        return Ok(DEFAULT_GROUP_INDENTATION);
-    }
-    let maximum = c.number(MAX_GROUP_INDENTATION);
-    super::util_shared_vm::validate_integer(c, indentation, "groupIndentation", 0.0, maximum)
-}
-
 /// A `new Console`'s own members: its methods bound to it, then its streams, their error
 /// handlers, `_ignoreErrors` and `_times`. `values` are the stdout, stderr, the error-ignoring
 /// flag and the `_times` map, in that order.
@@ -629,8 +413,8 @@ fn install_instance_members(
             )
             .with_function_name(FunctionName::Empty),
         ),
-        Member::Data(Key::Name("_ignoreErrors"), DataValue::Capture(2)),
-        Member::Data(Key::Name("_times"), DataValue::Capture(3)),
+        Member::Data(Key::Name("_ignoreErrors"), DataValue::Capture(INSTANCE_IGNORE_ERRORS_CAPTURE)),
+        Member::Data(Key::Name("_times"), DataValue::Capture(INSTANCE_TIMES_CAPTURE)),
     ];
     install_members(c, receiver, &members, Attrs::HIDDEN, &values)
 }

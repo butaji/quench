@@ -1,8 +1,8 @@
 //! `util.debuglog` (lib/internal/util/debuglog.js): loggers a `NODE_DEBUG` pattern enables.
 use crate::modules::host_members::define_data;
 use super::util_module_shared_vm::{process, type_of};
-use crate::modules::event_target_shared_vm::{install_members, Attr, Attrs, Key, Member};
-use crate::modules::js::{arg, get, Context};
+use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::js::{ENUMERABLE_CONFIGURABLE, Context, accessor, arg, get};
 use crate::modules::util_inspect_shared_vm as inspect;
 use quench_runtime::{RootId, RootedError, ValueType};
 
@@ -27,17 +27,7 @@ pub(crate) fn debuglog(
         "get",
         state,
     )?;
-    install_members(
-        c,
-        logger,
-        &[Member::AccessorValues {
-            key: Key::Name("enabled"),
-            get: Some(0),
-            set: None,
-        }],
-        Attrs::of(&[Attr::Enumerable, Attr::Configurable]),
-        &[getter],
-    )?;
+    accessor(c, logger, Key::Name("enabled"), getter, None, ENUMERABLE_CONFIGURABLE)?;
     Ok(logger)
 }
 
@@ -90,24 +80,47 @@ pub(crate) fn debug_logger(
     let implementations = inspect::primordial(c, "debugImpls")?;
     let mut implementation = get(c, implementations, &set)?;
     if type_of(c, implementation) == ValueType::Undefined {
-        let set_root = c.string_rooted(&set);
-        implementation = if debug_enabled(&set) {
-            c.host_function_named_with_data(
-                crate::host::shared_vm::operation!("utilDebugWrite"),
-                "debug",
-                set_root,
-            )?
-        } else {
-            c.host_function_named(crate::host::shared_vm::operation!("utilNoop"), "noop")?
-        };
-        let install_key = c.string_rooted(&set);
-        define_data(
-            c,
-            implementations,
-            &[(Key::Rooted(install_key), implementation)],
-            Attrs::ENUMERABLE,
-        )?;
+        implementation = install_implementation(c, implementations, &set)?;
     }
+    announce_initialized(c, state, implementation)?;
+    let undefined = c.undefined();
+    c.call_rooted(implementation, undefined, args)
+}
+
+/// Creates the set's implementation, a writer when the set is enabled and a no-op otherwise,
+/// and records it in `implementations`.
+fn install_implementation(
+    c: &mut Context<'_>,
+    implementations: RootId,
+    set: &str,
+) -> Result<RootId, RootedError> {
+    let implementation = if debug_enabled(set) {
+        let set_root = c.string_rooted(set);
+        c.host_function_named_with_data(
+            crate::host::shared_vm::operation!("utilDebugWrite"),
+            "debug",
+            set_root,
+        )?
+    } else {
+        c.host_function_named(crate::host::shared_vm::operation!("utilNoop"), "noop")?
+    };
+    let install_key = c.string_rooted(set);
+    define_data(
+        c,
+        implementations,
+        &[(Key::Rooted(install_key), implementation)],
+        Attrs::ENUMERABLE,
+    )?;
+    Ok(implementation)
+}
+
+/// On the first call, marks the logger initialized and passes `implementation` to its
+/// `callback`, if one is callable.
+fn announce_initialized(
+    c: &mut Context<'_>,
+    state: RootId,
+    implementation: RootId,
+) -> Result<(), RootedError> {
     let initialized = get(c, state, "initialized")?;
     if !c.truthy_rooted(initialized)? {
         let yes = c.boolean(true);
@@ -118,8 +131,7 @@ pub(crate) fn debug_logger(
             c.call_rooted(callback, undefined, &[implementation])?;
         }
     }
-    let undefined = c.undefined();
-    c.call_rooted(implementation, undefined, args)
+    Ok(())
 }
 
 pub(crate) fn noop(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {

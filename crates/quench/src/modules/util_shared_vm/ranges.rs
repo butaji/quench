@@ -26,9 +26,7 @@ pub(crate) fn out_of_range_message(
         }
         Ok(context.throw(error))
     })();
-    match built {
-        Ok(error) | Err(error) => error,
-    }
+    built.unwrap_or_else(|error| error)
 }
 
 /// `ERR_OUT_OF_RANGE`: `The value of "name" is out of range. It must be range. Received value`,

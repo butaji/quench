@@ -14,36 +14,31 @@ use quench_runtime::{RootId, RootedError};
 members!(
     Member,
     "fetchRequest",
-    [
-        Construct,
-        Method,
-        Url,
-        Headers,
-        Destination,
-        Referrer,
-        ReferrerPolicy,
-        Mode,
-        Credentials,
-        Cache,
-        Redirect,
-        Integrity,
-        Keepalive,
-        IsReloadNavigation,
-        IsHistoryNavigation,
-        Signal,
-        Body,
-        BodyUsed,
-        Duplex,
-        Clone,
-        Blob,
-        ArrayBuffer,
-        Text,
-        Json,
-        FormData,
-        Bytes,
-        Inspect,
-        FollowAbort,
-    ]
+    Route,
+    {
+        Getter(Getter) [
+            Method,
+            Url,
+            Headers,
+            Destination,
+            Referrer,
+            ReferrerPolicy,
+            Mode,
+            Credentials,
+            Cache,
+            Redirect,
+            Integrity,
+            Keepalive,
+            IsReloadNavigation,
+            IsHistoryNavigation,
+            Signal,
+            Body,
+            BodyUsed,
+            Duplex,
+        ],
+        Read(Read) [Blob, ArrayBuffer, Text, Json, FormData, Bytes],
+        Call(Call) [Construct, Clone, Inspect, FollowAbort],
+    }
 );
 
 /// A request's fields.
@@ -233,87 +228,59 @@ fn clone(c: &mut Context<'_>, this: RootId) -> Outcome {
     Ok(object)
 }
 
-/// The stored field each member reads, for the getters that read a field verbatim.
-const FIELD_GETTERS: [(Member, &str); 12] = [
-    (Member::Method, METHOD),
-    (Member::Url, URL),
-    (Member::Headers, HEADERS),
-    (Member::ReferrerPolicy, REFERRER_POLICY),
-    (Member::Mode, MODE),
-    (Member::Credentials, CREDENTIALS),
-    (Member::Cache, CACHE),
-    (Member::Redirect, REDIRECT),
-    (Member::Integrity, INTEGRITY),
-    (Member::Keepalive, KEEPALIVE),
-    (Member::Signal, SIGNAL),
-    (Member::Duplex, DUPLEX),
-];
-
-fn field_getter(member: Member) -> Option<&'static str> {
-    FIELD_GETTERS
-        .iter()
-        .find(|(entry, _)| *entry == member)
-        .map(|(_, name)| *name)
-}
-
-/// The `referrer` getter: `no-referrer` reads as the empty string.
-fn referrer(c: &mut Context<'_>, state: RootId) -> Outcome {
-    let value = get(c, state, REFERRER)?;
-    Ok(value)
-}
-
-/// The getters that read the request's own state rather than a stored field.
-fn state_member(c: &mut Context<'_>, this: RootId, member: Member) -> Outcome {
+/// The value of the getter `member` on a request with `state`.
+fn getter(c: &mut Context<'_>, state: RootId, member: Getter) -> Outcome {
     match member {
-        Member::Destination => {
-            slots(c, this)?;
-            Ok(c.string_rooted(""))
-        }
-        Member::Referrer => {
-            let state = slots(c, this)?;
-            referrer(c, state)
-        }
-        Member::IsReloadNavigation | Member::IsHistoryNavigation => {
-            slots(c, this)?;
-            Ok(c.boolean(false))
-        }
-        Member::Body => {
-            let state = slots(c, this)?;
+        Getter::Body => {
             let body = get(c, state, BODY)?;
             if is_nullish(c, body) {
                 return Ok(c.null());
             }
             get(c, body, body::field::STREAM)
         }
-        Member::BodyUsed => {
-            let state = slots(c, this)?;
+        Getter::BodyUsed => {
             let body = get(c, state, BODY)?;
             let used = body::used(c, body)?;
             Ok(c.boolean(used))
         }
-        Member::Construct
-        | Member::Method
-        | Member::Url
-        | Member::Headers
-        | Member::ReferrerPolicy
-        | Member::Mode
-        | Member::Credentials
-        | Member::Cache
-        | Member::Redirect
-        | Member::Integrity
-        | Member::Keepalive
-        | Member::Signal
-        | Member::Duplex
-        | Member::Clone
-        | Member::Blob
-        | Member::ArrayBuffer
-        | Member::Text
-        | Member::Json
-        | Member::FormData
-        | Member::Bytes
-        | Member::Inspect
-        | Member::FollowAbort => Ok(c.undefined()),
+        Getter::Destination => Ok(c.string_rooted("")),
+        Getter::IsReloadNavigation | Getter::IsHistoryNavigation => Ok(c.boolean(false)),
+        stored => get(c, state, stored_key(stored)),
     }
+}
+
+/// The request field a stored getter reads: each getter's key is named by a `field` constant.
+fn stored_key(member: Getter) -> &'static str {
+    request_key(member)
+        .or_else(|| init_key(member))
+        .expect("every stored request getter names its field")
+}
+
+/// The keys of the getters for the request's method, URL, headers and fetch options.
+fn request_key(member: Getter) -> Option<&'static str> {
+    Some(match member {
+        Getter::Method => METHOD,
+        Getter::Url => URL,
+        Getter::Headers => HEADERS,
+        Getter::ReferrerPolicy => REFERRER_POLICY,
+        Getter::Mode => MODE,
+        Getter::Credentials => CREDENTIALS,
+        Getter::Cache => CACHE,
+        _ => return None,
+    })
+}
+
+/// The keys of the getters for the request's redirect, integrity, signal and referrer fields.
+fn init_key(member: Getter) -> Option<&'static str> {
+    Some(match member {
+        Getter::Redirect => REDIRECT,
+        Getter::Integrity => INTEGRITY,
+        Getter::Keepalive => KEEPALIVE,
+        Getter::Signal => SIGNAL,
+        Getter::Duplex => DUPLEX,
+        Getter::Referrer => REFERRER,
+        _ => return None,
+    })
 }
 
 fn construct_member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
@@ -331,36 +298,10 @@ fn inspect(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
         let ClassMember::Getter(name, member) = *entry else {
             continue;
         };
-        let value = match member {
-            Member::Destination => c.string_rooted(""),
-            Member::IsReloadNavigation | Member::IsHistoryNavigation => c.boolean(false),
-            Member::Referrer => referrer(c, state)?,
-            Member::Construct
-            | Member::Method
-            | Member::Url
-            | Member::Headers
-            | Member::ReferrerPolicy
-            | Member::Mode
-            | Member::Credentials
-            | Member::Cache
-            | Member::Redirect
-            | Member::Integrity
-            | Member::Keepalive
-            | Member::Signal
-            | Member::Body
-            | Member::BodyUsed
-            | Member::Duplex
-            | Member::Clone
-            | Member::Blob
-            | Member::ArrayBuffer
-            | Member::Text
-            | Member::Json
-            | Member::FormData
-            | Member::Bytes
-            | Member::Inspect
-            | Member::FollowAbort => get(c, state, field_getter(member).unwrap_or(name))?,
+        let Route::Getter(member) = member.route() else {
+            continue;
         };
-        fields.push((name, value));
+        fields.push((name, getter(c, state, member)?));
     }
     let data = super::literal_fields(c, &fields)?;
     custom_inspect(c, this, "Request", data, args)
@@ -374,75 +315,30 @@ fn follow_abort(c: &mut Context<'_>) -> Outcome {
     Ok(c.undefined())
 }
 
-/// The members that are not body readers: construction, state getters, clone, inspection and the
-/// abort follower.
-fn object_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: Member) -> Outcome {
-    match member {
-        Member::Construct => construct_member(c, this, args),
-        Member::Destination
-        | Member::Referrer
-        | Member::IsReloadNavigation
-        | Member::IsHistoryNavigation
-        | Member::Body
-        | Member::BodyUsed => state_member(c, this, member),
-        Member::Clone => clone(c, this),
-        Member::Inspect => inspect(c, this, args),
-        Member::FollowAbort => follow_abort(c),
-        Member::Method
-        | Member::Url
-        | Member::Headers
-        | Member::ReferrerPolicy
-        | Member::Mode
-        | Member::Credentials
-        | Member::Cache
-        | Member::Redirect
-        | Member::Integrity
-        | Member::Keepalive
-        | Member::Signal
-        | Member::Duplex
-        | Member::Blob
-        | Member::ArrayBuffer
-        | Member::Text
-        | Member::Json
-        | Member::FormData
-        | Member::Bytes => Ok(c.undefined()),
+/// The body reader a `Read` member reads with.
+fn consume(read: Read) -> Consume {
+    match read {
+        Read::Blob => Consume::Blob,
+        Read::ArrayBuffer => Consume::ArrayBuffer,
+        Read::Text => Consume::Text,
+        Read::Json => Consume::Json,
+        Read::FormData => Consume::FormData,
+        Read::Bytes => Consume::Bytes,
     }
 }
 
 pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
-    let member: Member = current(c)?;
-    if let Some(name) = field_getter(member) {
-        let state = slots(c, this)?;
-        return get(c, state, name);
-    }
-    match member {
-        Member::Blob => body::consume_slot(c, this, Slot::Request, Consume::Blob),
-        Member::ArrayBuffer => body::consume_slot(c, this, Slot::Request, Consume::ArrayBuffer),
-        Member::Text => body::consume_slot(c, this, Slot::Request, Consume::Text),
-        Member::Json => body::consume_slot(c, this, Slot::Request, Consume::Json),
-        Member::FormData => body::consume_slot(c, this, Slot::Request, Consume::FormData),
-        Member::Bytes => body::consume_slot(c, this, Slot::Request, Consume::Bytes),
-        Member::Construct
-        | Member::Method
-        | Member::Url
-        | Member::Headers
-        | Member::Destination
-        | Member::Referrer
-        | Member::ReferrerPolicy
-        | Member::Mode
-        | Member::Credentials
-        | Member::Cache
-        | Member::Redirect
-        | Member::Integrity
-        | Member::Keepalive
-        | Member::IsReloadNavigation
-        | Member::IsHistoryNavigation
-        | Member::Signal
-        | Member::Body
-        | Member::BodyUsed
-        | Member::Duplex
-        | Member::Clone
-        | Member::Inspect
-        | Member::FollowAbort => object_member(c, this, args, member),
+    match current::<Member>(c)?.route() {
+        Route::Getter(getter_member) => {
+            let state = slots(c, this)?;
+            getter(c, state, getter_member)
+        }
+        Route::Read(read) => body::consume_slot(c, this, Slot::Request, consume(read)),
+        Route::Call(call) => match call {
+            Call::Construct => construct_member(c, this, args),
+            Call::Clone => clone(c, this),
+            Call::Inspect => inspect(c, this, args),
+            Call::FollowAbort => follow_abort(c),
+        },
     }
 }

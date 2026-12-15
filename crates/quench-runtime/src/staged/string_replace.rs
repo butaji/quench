@@ -12,10 +12,6 @@ use std::ops::Range;
 
 use crate::vm::wtf16::{JsString, MAX_STRING_UNITS, Units};
 
-/// The inline capacity of a replace's match offsets: a typical search's matches stay off the heap.
-const REPLACE_INLINE_MATCHES: usize = 8;
-/// The start offsets of the matches of a replace, in order.
-type MatchOffsets = smallvec::SmallVec<[usize; REPLACE_INLINE_MATCHES]>;
 /// The longest piece `put` writes byte by byte: two machine words, as a copy call costs more than
 /// a few bytes.
 const INLINE_PIECE_BYTES: usize = 2 * size_of::<usize>();
@@ -79,7 +75,8 @@ pub(crate) enum ReplacePlan {
 
 /// The plan of a replace over the flat ASCII `text`, `needle` and `with`, all read in place. `None`
 /// when the replace needs the general path: a `$` in the replacement (its GetSubstitution), or a
-/// length past the longest string.
+/// length past the longest string. Each pass rescans the input for its matches, so the plan
+/// allocates nothing: the match scan is cheaper than a heap list of its offsets.
 pub(crate) fn ascii_plan(
     text: &[u8],
     needle: &[u8],
@@ -89,11 +86,14 @@ pub(crate) fn ascii_plan(
     if with.contains(&b'$') {
         return None;
     }
-    let mut starts = match_starts(Units::Ascii(text), Units::Ascii(needle), replace_all).peekable();
-    if starts.peek().is_none() {
+    let matches = || {
+        match_starts(Units::Ascii(text), Units::Ascii(needle), replace_all)
+            .map(|index| index..index + needle.len())
+    };
+    if matches().next().is_none() {
         return Some(ReplacePlan::Unchanged);
     }
-    // With fixed output size, feed the fill directly. An empty needle has
+    // With fixed output size, the fill counts the matches without a scan. An empty needle has
     // one match per boundary, including the end of the input.
     if !replace_all || needle.len() == with.len() || needle.is_empty() {
         let count = if replace_all && needle.is_empty() {
@@ -102,16 +102,19 @@ pub(crate) fn ascii_plan(
             1
         };
         let length = replaced_length(text.len(), repeat_n(0..needle.len(), count), with.len())?;
-        let ranges = starts.map(|index| index..index + needle.len());
         return Some(ReplacePlan::Derived(replaced_ascii(
-            text, with, ranges, length,
+            text,
+            with,
+            matches(),
+            length,
         )));
     }
-    let offsets: MatchOffsets = starts.collect();
-    let ranges = offsets.iter().map(|&index| index..index + needle.len());
-    let length = replaced_length(text.len(), ranges.clone(), with.len())?;
+    let length = replaced_length(text.len(), matches(), with.len())?;
     Some(ReplacePlan::Derived(replaced_ascii(
-        text, with, ranges, length,
+        text,
+        with,
+        matches(),
+        length,
     )))
 }
 

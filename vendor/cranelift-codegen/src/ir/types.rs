@@ -2,8 +2,6 @@
 
 use core::fmt::{self, Debug, Display, Formatter};
 use cranelift_codegen_shared::constants;
-#[cfg(feature = "enable-serde")]
-use serde_derive::{Deserialize, Serialize};
 use target_lexicon::{PointerWidth, Triple};
 
 /// The type of an SSA value.
@@ -22,7 +20,6 @@ use target_lexicon::{PointerWidth, Triple};
 /// but allows only 14 bits to be used due to some bitpacking tricks
 /// in the CLIF data structures.
 #[derive(Copy, Clone, PartialEq, Eq, Hash)]
-#[cfg_attr(feature = "enable-serde", derive(Serialize, Deserialize))]
 pub struct Type(u16);
 
 /// Not a valid type. Can't be loaded or stored. Can't be part of a SIMD vector.

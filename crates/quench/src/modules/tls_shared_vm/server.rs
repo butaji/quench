@@ -10,7 +10,7 @@ const DEFAULT_HANDSHAKE_TIMEOUT: f64 = 120_000.0;
 
 /// The private slot holding a server's effective handshake timeout (`kHandshakeTimeout`).
 fn handshake_timeout_slot(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
-    crate::host::shared_vm::commonjs::cached_native_binding(
+    crate::modules::js::memo(
         context,
         "\0tls:handshakeTimeout",
         |context| Ok(context.private_symbol_rooted(Some("kHandshakeTimeout"))),

@@ -1,7 +1,7 @@
 //! The operands of jumps, suspensions and returns: the registers a control row tests, yields or returns.
 
 use crate::bytecode::{Register, WideInstruction};
-use crate::staged::meaning::{Meaning, means, operation_variants, performed};
+use crate::staged::meaning::{Meaning, means};
 use crate::staged::{Operation, Suspension};
 
 /// The record a `Jump` continues at, where `instruction` is one.
@@ -16,21 +16,6 @@ pub fn compare_jump_target(instruction: WideInstruction) -> Option<usize> {
 
 fn jump_target_of(instruction: WideInstruction, meaning: Meaning) -> Option<usize> {
     means(instruction, meaning).then(|| instruction.jump_target() as usize)
-}
-
-/// The record a `ForInNext` continues at once no key is left, where `instruction` is one.
-pub fn for_in_exit_target(instruction: WideInstruction) -> Option<usize> {
-    matches!(performed(instruction), Some(Operation::ForInNext { .. }))
-        .then(|| instruction.jump_target() as usize)
-}
-
-/// The register a truth jump (`JumpTrue`, `JumpFalse`) tests, where `operation` is one.
-#[allow(unreachable_patterns)]
-pub fn jump_tested_register<W, P>(operation: Option<&Operation<W, P>>) -> Option<Register> {
-    match operation {
-        Some(Operation::JumpIf { register, .. }) => Some(*register),
-        None | Some(Operation::CountedLoop(_) | operation_variants!()) => None,
-    }
 }
 
 /// The register an `await` reads its value from, where `operation` is one.

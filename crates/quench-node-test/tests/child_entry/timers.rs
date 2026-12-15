@@ -14,12 +14,7 @@ c.time('a');c.time('a');c.timeLog('a','extra');c.timeEnd('a');c.timeLog('a');c.t
 const trace=[],label={toString(){trace.push('label');return 'b'}};c.time(label);c.timeEnd(label);result.push(trace);
 console.log(JSON.stringify(result));
 "#;
-    compare_node_command(
-        |command| {
-            command.args(["--no-warnings", "-e", SOURCE]);
-        },
-        Duration::from_secs(5),
-    );
+    compare_node_source_within(SOURCE, &["--no-warnings"], Duration::from_secs(5));
 }
 
 #[test]
@@ -152,10 +147,9 @@ const d=Object.getOwnPropertyDescriptor(binding,'getLibuvNow');out.push(binding=
 for(const receiver of [undefined,{},binding]){try{const value=fn.call(receiver);out.push(['value',Number.isInteger(value),value>=0,value<0x3ffffff]);}catch(error){out.push([error.name,error.code||null,error.message]);}}
 process.uptime=()=>99999999;const begin=binding.getLibuvNow();while(binding.getLibuvNow()-begin<2){}out.push(binding.getLibuvNow()-begin>=2);console.log(JSON.stringify(out));
 "#;
-    compare_node_command(
-        |command| {
-            command.args(["--expose-internals", "--no-warnings", "-e", source]);
-        },
+    compare_node_source_within(
+        source,
+        &["--expose-internals", "--no-warnings"],
         Duration::from_secs(5),
     );
 }

@@ -1,7 +1,7 @@
 //! Object spread of a plain source into an empty literal: the target adopts the source's shape.
 use super::object_symbols::PLAIN_COPY_INLINE_PROPERTIES;
 use super::property_key::PropertyKey;
-use super::shape_memo::CopySite;
+use super::shape_memo::{CopySite, PlainAssignShape};
 use super::enumerable_key_memo::EnumerableSlots;
 use super::*;
 use quench_edge::ShapeId;
@@ -215,12 +215,25 @@ impl Vm {
         if !self.adopt_source_shape(target, source, Value::UNDEFINED) {
             return false;
         }
-        // An empty copy leaves the target's root untouched. All other adoptions install the source shape.
-        let shape = if slots.is_empty() { site.target } else { site.source };
-        if previous.is_none_or(|entry| entry.shape != shape || entry.words != Some(self.heap.slot_encoding_epoch())) {
-            self.record_assign_shape_proof(site, shape, &slots);
-        }
+        self.record_set_copy_proof(site, previous, &slots);
         true
+    }
+
+    /// Records the proof that a set copy of `slots` may adopt the shape at `site`, unless
+    /// `previous` already holds it. An empty copy leaves the target's root untouched, so its proof
+    /// names the target's shape; every other adoption installs the source shape.
+    fn record_set_copy_proof(
+        &mut self,
+        site: CopySite,
+        previous: Option<PlainAssignShape>,
+        slots: &EnumerableSlots,
+    ) {
+        let shape = if slots.is_empty() { site.target } else { site.source };
+        if previous.is_none_or(|entry| {
+            entry.shape != shape || entry.words != Some(self.heap.slot_encoding_epoch())
+        }) {
+            self.record_assign_shape_proof(site, shape, slots);
+        }
     }
 
     /// Check each enumerable key for an interception by the target's prototype chain.

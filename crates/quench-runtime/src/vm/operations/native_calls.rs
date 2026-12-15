@@ -21,25 +21,13 @@ impl Vm {
         self.call_native_rooting::<true>(p, native, this, args)
     }
 
-    /// `call_native` whose caller keeps every value of `args` reachable for the native's whole
-    /// run, so only the receiver is rooted here: a frame parked at the call (`pc_is_resume`),
-    /// which the collector scans at the call's own liveness (`Frame::source_instruction_pc`),
-    /// holding them in its argument registers, or a caller that roots them itself
-    /// (`call_value`, `spread_call`, a job's roots). The receiver stays rooted: a method
-    /// site's receiver may be a value its path loaded (`CallThisMethod`), held by no register.
+    /// `call_native` with `ROOT_ARGUMENTS` set. Unset, the caller keeps every value of `args`
+    /// reachable for the native's whole run (a frame parked at the call, which the collector scans
+    /// at the call's own liveness, holds them in its argument registers, or a caller roots them
+    /// itself), so only the receiver is rooted. The receiver stays rooted: a method site's
+    /// receiver may be a value its path loaded (`CallThisMethod`), held by no register.
     #[inline(always)]
-    pub(in crate::vm) fn call_native_arguments_held(
-        &mut self,
-        p: &ResidualProgram,
-        native: Native,
-        this: Value,
-        args: &[Value],
-    ) -> Result<Value, JsError> {
-        self.call_native_rooting::<false>(p, native, this, args)
-    }
-
-    #[inline(always)]
-    pub(super) fn call_native_rooting<const ROOT_ARGUMENTS: bool>(
+    pub(in crate::vm) fn call_native_rooting<const ROOT_ARGUMENTS: bool>(
         &mut self,
         p: &ResidualProgram,
         native: Native,
@@ -81,7 +69,7 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         // The receiver, and the arguments unless the caller holds them
-        // (`call_native_arguments_held`), are rooted for the native's run: the values may
+        // (`ROOT_ARGUMENTS` false), are rooted for the native's run: the values may
         // be a copy only this call holds. Pushed as a slice: the chained iterator's extend
         // cost each call a callback per value (`call_value_with_target`).
         let start = self.active.call_roots.len();

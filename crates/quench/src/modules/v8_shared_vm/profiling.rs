@@ -18,7 +18,7 @@ mod profiler {
 }
 
 fn profiler_key(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    crate::host::shared_vm::commonjs::cached_native_binding(c, "\0builtin:v8-gc-profiler", |c| {
+    crate::modules::js::memo(c, "\0builtin:v8-gc-profiler", |c| {
         Ok(c.private_symbol_rooted(Some("GCProfiler state")))
     })
 }

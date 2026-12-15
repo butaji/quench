@@ -80,48 +80,16 @@ pub(super) fn other_leaf_form<const ARGC: u16>(entry: CallEntry) -> LaneRow {
 /// The protocol row of a leaf call of the literal form `$form` at argument count `$argc` for
 /// `leaf_arm`: its `LEAF_CALL` miss is `script_call_leaf_prove_miss` of the same form and count.
 macro_rules! leaf_row_of_form {
-    ($form:ident, $argc:expr) => {
+    ($form:ident, $argc:expr; $($n:literal)*) => {
         match $argc {
-            0 => protocol_handler::<
+            $($n => protocol_handler::<
                 { quench_runtime::bytecode::index::CALL as u16 },
                 ACC_NONE,
                 {
                     protocol_family::LEAF_CALL
-                        | protocol_misses::leaf_call::leaf_parameters($form, 0) as u16
+                        | protocol_misses::leaf_call::leaf_parameters($form, $n) as u16
                 },
-            >(),
-            1 => protocol_handler::<
-                { quench_runtime::bytecode::index::CALL as u16 },
-                ACC_NONE,
-                {
-                    protocol_family::LEAF_CALL
-                        | protocol_misses::leaf_call::leaf_parameters($form, 1) as u16
-                },
-            >(),
-            2 => protocol_handler::<
-                { quench_runtime::bytecode::index::CALL as u16 },
-                ACC_NONE,
-                {
-                    protocol_family::LEAF_CALL
-                        | protocol_misses::leaf_call::leaf_parameters($form, 2) as u16
-                },
-            >(),
-            3 => protocol_handler::<
-                { quench_runtime::bytecode::index::CALL as u16 },
-                ACC_NONE,
-                {
-                    protocol_family::LEAF_CALL
-                        | protocol_misses::leaf_call::leaf_parameters($form, 3) as u16
-                },
-            >(),
-            4 => protocol_handler::<
-                { quench_runtime::bytecode::index::CALL as u16 },
-                ACC_NONE,
-                {
-                    protocol_family::LEAF_CALL
-                        | protocol_misses::leaf_call::leaf_parameters($form, 4) as u16
-                },
-            >(),
+            >(),)*
             _ => call_row::<
                 { protocol_family::SCRIPT_CALL | protocol_misses::script_call::FULL as u16 },
             >(),
@@ -135,10 +103,10 @@ macro_rules! leaf_row_of_form {
 pub(super) fn leaf_arm(leaf: LeafForm, argc: u16) -> LaneRow {
     const _: () = assert!(FIXED_ARGUMENT_COPIES == 4);
     match leaf {
-        PLAIN_LEAF => leaf_row_of_form!(PLAIN_LEAF, argc),
-        CAPTURE_LEAF => leaf_row_of_form!(CAPTURE_LEAF, argc),
-        CONTEXT_LEAF => leaf_row_of_form!(CONTEXT_LEAF, argc),
-        THIS_LEAF => leaf_row_of_form!(THIS_LEAF, argc),
+        PLAIN_LEAF => leaf_row_of_form!(PLAIN_LEAF, argc; 0 1 2 3 4),
+        CAPTURE_LEAF => leaf_row_of_form!(CAPTURE_LEAF, argc; 0 1 2 3 4),
+        CONTEXT_LEAF => leaf_row_of_form!(CONTEXT_LEAF, argc; 0 1 2 3 4),
+        THIS_LEAF => leaf_row_of_form!(THIS_LEAF, argc; 0 1 2 3 4),
         _ => {
             call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::FULL as u16 }>(
             )

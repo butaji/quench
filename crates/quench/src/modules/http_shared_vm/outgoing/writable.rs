@@ -4,57 +4,16 @@
 use super::*;
 
 /// The writable-state members: each reads the message's own state, or its socket's.
-pub(super) fn writable_member(
-    c: &mut Context<'_>,
-    this: RootId,
-    args: &[RootId],
-    member: Member,
-) -> Outcome {
+pub(super) fn writable_member(c: &mut Context<'_>, this: RootId, member: WritableState) -> Outcome {
     match member {
-        Member::WritableFinished => writable_finished(c, this),
-        Member::WritableObjectMode => Ok(c.boolean(false)),
-        Member::WritableLength => writable_length(c, this),
-        Member::WritableHighWaterMark => writable_high_water_mark(c, this),
-        Member::WritableCorked => writable_corked(c, this),
-        Member::HeadersSent => headers_sent(c, this),
-        Member::WritableEnded => get(c, this, "finished"),
-        Member::WritableNeedDrain => writable_need_drain(c, this),
-        Member::Construct
-        | Member::Errored
-        | Member::Closed
-        | Member::Connection
-        | Member::SetConnection
-        | Member::RenderHeaders
-        | Member::Cork
-        | Member::Uncork
-        | Member::SetTimeout
-        | Member::Destroy
-        | Member::Send
-        | Member::WriteRaw
-        | Member::StoreHeader
-        | Member::SetHeader
-        | Member::SetHeaders
-        | Member::AppendHeader
-        | Member::GetHeader
-        | Member::GetHeaderNames
-        | Member::GetRawHeaderNames
-        | Member::GetHeaders
-        | Member::HasHeader
-        | Member::RemoveHeader
-        | Member::ImplicitHeader
-        | Member::Write
-        | Member::AddTrailers
-        | Member::End
-        | Member::Finish
-        | Member::Flush
-        | Member::FlushOutput
-        | Member::FlushHeaders
-        | Member::Pipe
-        | Member::OnFinish
-        | Member::EmitError
-        | Member::UncorkSocket
-        | Member::SocketSetTimeout
-        | Member::SocketDestroy => header_member(c, this, args, member),
+        WritableState::WritableFinished => writable_finished(c, this),
+        WritableState::WritableObjectMode => Ok(c.boolean(false)),
+        WritableState::WritableLength => writable_length(c, this),
+        WritableState::WritableHighWaterMark => writable_high_water_mark(c, this),
+        WritableState::WritableCorked => writable_corked(c, this),
+        WritableState::HeadersSent => headers_sent(c, this),
+        WritableState::WritableEnded => get(c, this, "finished"),
+        WritableState::WritableNeedDrain => writable_need_drain(c, this),
     }
 }
 

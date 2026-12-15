@@ -21,6 +21,38 @@ const fn operator_miss(operator: u8, leaf: u8) -> LaneRow {
     protocol_miss(operator_return_code(operator, leaf))
 }
 
+/// The number a returning `Binary` of `operator` makes of `left` and `right`: a relation to an int32 constant
+/// compares int32s (`int32`), and any other left operand leaves at the miss.
+#[inline]
+fn binary_number_of(
+    int32: bool,
+    operator: u8,
+    destination: quench_runtime::bytecode::Register,
+    left: Operand,
+    right: Operand,
+) -> Option<NumberOperation> {
+    if int32 {
+        match quench_runtime::staged::numeric::int32_binary_operation(operator as u32, destination, left, right) {
+            Some(NumberOperation::RelationValue(relation)) => Some(NumberOperation::RelationValue(RelationValueOperation {
+                domain: quench_runtime::staged::Domain::Int32, ..relation })),
+            other => other,
+        }
+    } else {
+        quench_runtime::staged::numeric::binary_operation(operator as u32, destination, left, right)
+    }
+}
+
+/// The value a returning `Binary` of `operator` completes with: an int32 row's result is an integer already, and a
+/// Float64 one is made as its canonical Value (`Value::number`), so an integral result is the integer it is.
+#[inline]
+fn canonical_result(int32: bool, operator: u8, value: Value) -> Value {
+    if int32 || operator as u32 >= quench_runtime::vm::operations::BINARY_OP_EXACT_ADD {
+        value
+    } else {
+        value.as_number().map_or(value, Value::number)
+    }
+}
+
 script_handler! {
     /// The lane handler of a returning `Binary` of arithmetic operator `OPERATOR` (a `BinaryOperator`'s
     /// value) on a register and a constant, at leaf form `LEAF` (`operator_leaf_key`), whose RETURN
@@ -41,16 +73,7 @@ script_handler! {
         // stated as such, so the step decodes neither operand's kind.
         let left = Operand::register(Register::from_raw(i.b & Operand::PAYLOAD_MASK));
         let right = Operand::constant(0).expect("constant index 0 fits an operand");
-        let number = if INT32 {
-            // A relation to an int32 constant compares int32s: any other left operand leaves at the miss.
-            match quench_runtime::staged::numeric::int32_binary_operation(OPERATOR as u32, destination, left, right) {
-                Some(NumberOperation::RelationValue(relation)) => Some(NumberOperation::RelationValue(RelationValueOperation {
-                    domain: quench_runtime::staged::Domain::Int32, ..relation })),
-                other => other,
-            }
-        } else {
-            quench_runtime::staged::numeric::binary_operation(OPERATOR as u32, destination, left, right)
-        };
+        let number = binary_number_of(INT32, OPERATOR, destination, left, right);
         let Some(number) = number else {
             sibling!(const { operator_miss(OPERATOR, LEAF) }.dispatch(), r, ip, view)
         };
@@ -61,14 +84,7 @@ script_handler! {
             Step::Value(value) => {
                 // An int32 row's result is an integer already; a Float64 one is made as its canonical Value
                 // (`Value::number`), so an integral result is the integer it is.
-                let value = Value::from_bits(value);
-                let value = if INT32
-                    || OPERATOR as u32 >= quench_runtime::vm::operations::BINARY_OP_EXACT_ADD
-                {
-                    value
-                } else {
-                    value.as_number().map_or(value, Value::number)
-                };
+                let value = canonical_result(INT32, OPERATOR, Value::from_bits(value));
                 resume!(cx, returned_in_lane::<LEAF>(cx, ip, value))
             }
             Step::Control(_) | Step::Unresolved => sibling!(const { operator_miss(OPERATOR, LEAF) }.dispatch(), r, ip, view),

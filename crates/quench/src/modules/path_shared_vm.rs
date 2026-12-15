@@ -106,20 +106,35 @@ impl Method {
         METHODS[self as usize].1
     }
 
+    /// The method this one answers by computing a string from its path arguments, if any.
+    fn string_method(self) -> Option<StringMethod> {
+        Some(match self {
+            Self::Join => StringMethod::Join,
+            Self::Relative => StringMethod::Relative,
+            Self::Basename => StringMethod::Basename,
+            Self::Dirname => StringMethod::Dirname,
+            Self::Extname => StringMethod::Extname,
+            Self::Normalize => StringMethod::Normalize,
+            _ => return None,
+        })
+    }
+
     fn route(self) -> Route {
+        match self.string_method() {
+            Some(method) => Route::Algorithm(method),
+            None => self.direct_route(),
+        }
+    }
+
+    fn direct_route(self) -> Route {
         match self {
-            Self::Join => Route::Algorithm(StringMethod::Join),
-            Self::Relative => Route::Algorithm(StringMethod::Relative),
-            Self::Basename => Route::Algorithm(StringMethod::Basename),
-            Self::Dirname => Route::Algorithm(StringMethod::Dirname),
-            Self::Extname => Route::Algorithm(StringMethod::Extname),
-            Self::Normalize => Route::Algorithm(StringMethod::Normalize),
             Self::Resolve => Route::Resolve,
             Self::IsAbsolute => Route::IsAbsolute,
             Self::ToNamespacedPath => Route::ToNamespacedPath,
             Self::Parse => Route::Parse,
             Self::Format => Route::Format,
             Self::MatchesGlob => Route::MatchesGlob,
+            _ => unreachable!("string methods route through their algorithm"),
         }
     }
 }
@@ -188,34 +203,9 @@ pub(crate) fn module(context: &mut NativeContext<'_>) -> Result<RootId, RootedEr
     if let Some(module) = node_state(context).borrow().apis.path_module {
         return Ok(module);
     }
-
     let mut namespaces = Vec::with_capacity(Flavor::ALL.len());
     for flavor in Flavor::ALL {
-        let namespace = context.object_rooted()?;
-        for method in Method::ALL {
-            let data = context.string_rooted(flavor.name());
-            let operation = method.operation_name().id();
-            let function = context.host_function_with_data(operation, data)?;
-            set_checked(
-                context,
-                namespace,
-                method.name(),
-                function,
-                "install Path property ",
-            )?;
-            if matches!(method, Method::ToNamespacedPath) {
-                set_checked(
-                    context,
-                    namespace,
-                    "_makeLong",
-                    function,
-                    "install Path property ",
-                )?;
-            }
-        }
-        set_text(context, namespace, "sep", flavor.separator())?;
-        set_text(context, namespace, "delimiter", flavor.delimiter())?;
-        namespaces.push(namespace);
+        namespaces.push(flavor_namespace(context, flavor)?);
     }
     let [posix, win32] = namespaces.as_slice() else {
         return Err(RootedError::host("invalid Path namespace table"));
@@ -229,6 +219,47 @@ pub(crate) fn module(context: &mut NativeContext<'_>) -> Result<RootId, RootedEr
     let retained = context.retain(platform)?;
     node_state(context).borrow_mut().apis.path_module = Some(retained);
     Ok(platform)
+}
+
+/// One flavor's namespace: its methods, `_makeLong`, `sep` and `delimiter`.
+fn flavor_namespace(context: &mut NativeContext<'_>, flavor: Flavor) -> Result<RootId, RootedError> {
+    let namespace = context.object_rooted()?;
+    for method in Method::ALL {
+        let data = context.string_rooted(flavor.name());
+        let operation = method.operation_name().id();
+        let function = context.host_function_with_data(operation, data)?;
+        set_checked(
+            context,
+            namespace,
+            method.name(),
+            function,
+            "install Path property ",
+        )?;
+        if matches!(method, Method::ToNamespacedPath) {
+            set_checked(
+                context,
+                namespace,
+                "_makeLong",
+                function,
+                "install Path property ",
+            )?;
+        }
+    }
+    set_checked_string(
+        context,
+        namespace,
+        "sep",
+        flavor.separator(),
+        "install Path property ",
+    )?;
+    set_checked_string(
+        context,
+        namespace,
+        "delimiter",
+        flavor.delimiter(),
+        "install Path property ",
+    )?;
+    Ok(namespace)
 }
 
 fn namespace(context: &mut NativeContext<'_>, flavor: Flavor) -> Result<RootId, RootedError> {
@@ -436,14 +467,4 @@ fn path_type_error(
     ))
 }
 
-fn set_text(
-    context: &mut NativeContext<'_>,
-    object: RootId,
-    name: &str,
-    value: &str,
-) -> Result<(), RootedError> {
-    let value = context.string_rooted(value);
-    set_checked(context, object, name, value, "install Path property ")
-}
-
-use crate::modules::js::{get, node_state, set_checked};
+use crate::modules::js::{get, node_state, set_checked, set_checked_string};

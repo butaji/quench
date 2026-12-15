@@ -148,23 +148,51 @@ impl WasmOperation {
     #[inline(always)]
     const fn of_class(class: Class, tag: u32) -> Option<Self> {
         match class {
+            Class::WasmFloatBinary32
+            | Class::WasmFloatBinary64
+            | Class::WasmFloatBinary64Raw
+            | Class::WasmFloatUnary32
+            | Class::WasmFloatUnary64
+            | Class::WasmFloatUnary64Raw => Self::float_of_class(class, tag),
+            Class::WasmScalarConvert => Self::convert(tag),
+            Class::WasmI64Binary
+            | Class::WasmI64BinaryRaw
+            | Class::WasmI64BinaryImmediate
+            | Class::WasmI64BinaryImmediateRaw
+            | Class::WasmI64Unary
+            | Class::WasmI64UnaryRaw
+            | Class::WasmI32Unary => Self::integer_of_class(class, tag),
+            Class::WasmI32ShiftRightUnsignedAnd => Some(Self::BitField),
+            Class::WasmI32AddJump => Some(Self::AddBranch),
+            Class::WasmJumpI32NonZero => Some(Self::Test { nonzero: true }),
+            Class::WasmJumpI32Zero => Some(Self::Test { nonzero: false }),
+            Class::IteratorCall | Class::CloseScope | Class::CountedLoop | inert_classes!() => None,
+        }
+    }
+
+    /// The float operation of a float class; `of_class` routes only the float classes here.
+    const fn float_of_class(class: Class, tag: u32) -> Option<Self> {
+        match class {
             Class::WasmFloatBinary32 => Self::float_binary_32(tag),
             Class::WasmFloatBinary64 | Class::WasmFloatBinary64Raw => Self::float_binary_64(tag),
             Class::WasmFloatUnary32 => Self::float_unary_32(tag),
             Class::WasmFloatUnary64 | Class::WasmFloatUnary64Raw => Self::float_unary_64(tag),
-            Class::WasmScalarConvert => Self::convert(tag),
-            Class::WasmI64Binary | Class::WasmI64BinaryRaw => Self::selected_binary(Form::Register, tag),
+            _ => None,
+        }
+    }
+
+    /// The integer operation of an integer class; `of_class` routes only those classes here.
+    const fn integer_of_class(class: Class, tag: u32) -> Option<Self> {
+        match class {
+            Class::WasmI64Binary | Class::WasmI64BinaryRaw => {
+                Self::selected_binary(Form::Register, tag)
+            }
             Class::WasmI64BinaryImmediate | Class::WasmI64BinaryImmediateRaw => {
                 Self::selected_binary(Form::Short, tag)
             }
             Class::WasmI64Unary | Class::WasmI64UnaryRaw => Self::unary_64(tag),
             Class::WasmI32Unary => Self::unary_32(tag),
-            Class::WasmI32ShiftRightUnsignedAnd => Some(Self::BitField),
-            Class::WasmI32AddJump => Some(Self::AddBranch),
-            Class::WasmJumpI32NonZero => Some(Self::Test { nonzero: true }),
-            Class::WasmJumpI32Zero => Some(Self::Test { nonzero: false }),
-            Class::IteratorCall | Class::CloseScope | Class::CountedLoop
-                | inert_classes!() => None,
+            _ => None,
         }
     }
 

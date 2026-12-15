@@ -4,7 +4,7 @@ use super::string_decoder_codec::{DecoderState, ENCODINGS, Layout, StringTooLong
 use crate::modules::event_target_shared_vm::{
     Accessor, AccessorName, Attrs, Key, LENGTH_ONE, Member, Method, MethodData, install_members,
 };
-use crate::modules::js::{Context, memo, node_state};
+use crate::modules::js::{Context, memo};
 use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
 use quench_runtime::{RootId, RootedError};
 pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
@@ -139,24 +139,7 @@ const STATE_SYMBOL_KEY: &str = "\0node/string_decoder/kNativeDecoder";
 
 /// `kNativeDecoder`: the private-by-convention key of a decoder's native state buffer.
 fn state_symbol(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    let shared = node_state(c);
-    if let Some(symbol) = shared
-        .borrow()
-        .apis
-        .builtin_cache
-        .get(STATE_SYMBOL_KEY)
-        .copied()
-    {
-        return Ok(symbol);
-    }
-    let symbol = c.symbol_rooted(Some("kNativeDecoder"));
-    let symbol = c.retain(symbol)?;
-    shared
-        .borrow_mut()
-        .apis
-        .builtin_cache
-        .insert(STATE_SYMBOL_KEY.to_owned(), symbol);
-    Ok(symbol)
+    memo(c, STATE_SYMBOL_KEY, |c| Ok(c.symbol_rooted(Some("kNativeDecoder"))))
 }
 
 /// The `length` of `decoder.text(buf, offset)`: its two parameters.

@@ -7,6 +7,9 @@ use std::collections::{BTreeMap, HashMap, VecDeque};
 
 #[path = "shared_event_loop/timers.rs"]
 mod timers;
+mod immediate_ref;
+
+use immediate_ref::{ImmediateLatch, ImmediateRefState};
 
 /// Callback queues and scheduler state for the shared Node host.
 pub struct SharedEventLoop {
@@ -24,6 +27,18 @@ pub struct CallbackExecution {
     pub optional_callback: Option<RootId>,
     pub id: u64,
     pub resource: RootId,
+}
+
+impl CallbackExecution {
+    /// The execution of operation `id`, whose resource lives until its callback has run.
+    pub fn operation(optional_callback: Option<RootId>, id: u64, resource: RootId) -> Self {
+        Self {
+            lifetime: CallbackLifetime::Operation,
+            optional_callback,
+            id,
+            resource,
+        }
+    }
 }
 
 /// Retained invocation view; resource-owned mutable slots remain canonical.
@@ -52,12 +67,7 @@ pub(crate) fn queue_next_tick(
     let resource = context.record_rooted(false, &TICK_OBJECT_FIELDS, &[callback, values])?;
     let id = super::async_hooks_shared_vm::create_context(&node_state(context));
     super::async_hooks_shared_vm::emit_init(context, resource, "TickObject", id)?;
-    let execution = Some(CallbackExecution {
-        lifetime: crate::modules::shared_event_loop::CallbackLifetime::Operation,
-        optional_callback: None,
-        id,
-        resource: context.retain(resource)?,
-    });
+    let execution = Some(CallbackExecution::operation(None, id, context.retain(resource)?));
     let invocation = tick_invocation(context, receiver)?;
     let callback = context.retain(invocation)?;
     let receiver = context.retain(resource)?;
@@ -212,51 +222,6 @@ pub struct SharedTimer {
     pub callback: SharedCallback,
 }
 
-/// The latch that holds Node's host Immediate reference. Node toggles it only when the
-/// count leaves or returns to zero.
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
-enum ImmediateLatch {
-    #[default]
-    Released,
-    Held,
-}
-
-/// Node's Immediate reference count (`kRefCount`, an aliased Uint32 that follows ref/unref
-/// transitions, not the reflectable per-handle Symbol slot) and the latch its zero crossings
-/// toggle. Wrapping can leave the count at zero with the latch held, so the latch is its own
-/// state rather than a function of the count.
-#[derive(Clone, Copy, Default)]
-struct ImmediateRefState {
-    count: u32,
-    latch: ImmediateLatch,
-}
-
-impl ImmediateRefState {
-    /// Node's `incRefCount`: the count leaving zero holds the latch.
-    fn ref_up(self) -> Self {
-        let latch = if self.count == 0 {
-            ImmediateLatch::Held
-        } else {
-            self.latch
-        };
-        Self {
-            count: self.count.wrapping_add(1),
-            latch,
-        }
-    }
-
-    /// Node's `decRefCount`: the count reaching zero releases the latch.
-    fn ref_down(self) -> Self {
-        let count = self.count.wrapping_sub(1);
-        let latch = if count == 0 {
-            ImmediateLatch::Released
-        } else {
-            self.latch
-        };
-        Self { count, latch }
-    }
-}
-
 const FIRST_SHARED_IMMEDIATE_ID: u64 = 1;
 
 impl Default for SharedCallbacks {
@@ -388,9 +353,7 @@ impl SharedEventLoop {
     }
 
     pub fn take_all_shared_immediates(&mut self) -> Vec<SharedImmediate> {
-        std::mem::take(&mut self.shared.immediates)
-            .into_iter()
-            .collect()
+        std::mem::take(&mut self.shared.immediates).into()
     }
 
     pub fn cancel_shared_guest_immediate(&mut self, id: u64) -> Option<SharedImmediate> {

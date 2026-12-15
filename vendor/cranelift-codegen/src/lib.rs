@@ -4,26 +4,13 @@
 // Display feature requirements in the documentation when building on docs.rs
 #![cfg_attr(docsrs, feature(doc_cfg))]
 #![no_std]
-// Various bits and pieces of this crate might only be used for one platform or
-// another, but it's not really too useful to learn about that all the time. On
-// CI we build at least one version of this crate with `--features all-arch`
-// which means we'll always detect truly dead code, otherwise if this is only
-// built for one platform we don't have to worry too much about trimming
-// everything down.
-#![cfg_attr(
-    not(feature = "all-arch"),
-    allow(dead_code, reason = "see comment above")
-)]
 
-#[cfg_attr(not(feature = "std"), macro_use)]
 extern crate alloc;
 
 #[cfg(feature = "std")]
 #[macro_use]
 extern crate std;
 
-#[cfg(not(feature = "std"))]
-use hashbrown::{HashMap, HashSet, hash_map};
 #[cfg(feature = "std")]
 use std::collections::{HashMap, HashSet, hash_map};
 
@@ -111,21 +98,15 @@ mod take_and_replace;
 mod unreachable_code;
 mod value_label;
 
-#[cfg(feature = "souper-harvest")]
-mod souper_harvest;
-
 pub use crate::result::{CodegenError, CodegenResult, CompileError};
 pub use crate::take_and_replace::TakeAndReplace;
-
-#[cfg(feature = "incremental-cache")]
-pub mod incremental_cache;
 
 /// Even when trace logging is disabled, the trace macro has a significant performance cost so we
 /// disable it by default.
 #[macro_export]
 macro_rules! trace {
     ($($tt:tt)*) => {
-        if cfg!(any(feature = "trace-log", debug_assertions)) {
+        if cfg!(debug_assertions) {
             ::log::trace!($($tt)*);
         }
     };
@@ -135,8 +116,7 @@ macro_rules! trace {
 #[macro_export]
 macro_rules! trace_log_enabled {
     () => {
-        cfg!(any(feature = "trace-log", debug_assertions))
-            && ::log::log_enabled!(::log::Level::Trace)
+        cfg!(debug_assertions) && ::log::log_enabled!(::log::Level::Trace)
     };
 }
 

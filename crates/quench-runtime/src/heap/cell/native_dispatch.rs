@@ -113,13 +113,8 @@ impl Native {
                 | Self::TypedArrayWith
                 | Self::TypedArrayToLocaleString
                 | Self::ArrayBufferIsView
-                | Self::Uint8ArrayFromBase64
-                | Self::Uint8ArrayFromHex
-                | Self::Uint8ArraySetFromBase64
-                | Self::Uint8ArraySetFromHex
-                | Self::Uint8ArrayToBase64
-                | Self::Uint8ArrayToHex
         )
+        || self.is_uint8_array_base64_method()
     }
     pub(crate) fn is_uint8_array_base64_method(self) -> bool {
         matches!(
@@ -142,64 +137,17 @@ impl Native {
         )
     }
     pub(crate) fn is_atomics_native(self) -> bool {
-        matches!(
-            self,
-            Self::AtomicsLoad
-                | Self::AtomicsStore
-                | Self::AtomicsAdd
-                | Self::AtomicsSub
-                | Self::AtomicsAnd
-                | Self::AtomicsOr
-                | Self::AtomicsXor
-                | Self::AtomicsExchange
-                | Self::AtomicsCompareExchange
-                | Self::AtomicsIsLockFree
-                | Self::AtomicsNotify
-                | Self::AtomicsWait
-                | Self::AtomicsWaitAsync
-                | Self::AtomicsPause
-        )
+        crate::vm::atomics::ATOMICS_METHODS
+            .iter()
+            .any(|&(_, method)| method == self)
     }
 
-    pub(crate) fn is_bigint_native(self) -> bool {
-        matches!(
-            self,
-            Self::BigIntValueOf
-                | Self::BigIntToString
-                | Self::BigIntToLocaleString
-                | Self::BigIntAsIntN
-                | Self::BigIntAsUintN
-        )
-    }
     pub(crate) fn is_data_view_native(self) -> bool {
-        matches!(
-            self,
-            Self::DataViewGetUint8
-                | Self::DataViewSetUint8
-                | Self::DataViewGetInt8
-                | Self::DataViewSetInt8
-                | Self::DataViewGetUint16
-                | Self::DataViewSetUint16
-                | Self::DataViewGetInt16
-                | Self::DataViewSetInt16
-                | Self::DataViewGetUint32
-                | Self::DataViewSetUint32
-                | Self::DataViewGetInt32
-                | Self::DataViewSetInt32
-                | Self::DataViewGetFloat32
-                | Self::DataViewSetFloat32
-                | Self::DataViewGetFloat64
-                | Self::DataViewSetFloat64
-                | Self::DataViewGetFloat16
-                | Self::DataViewSetFloat16
-                | Self::DataViewGetBigInt64
-                | Self::DataViewSetBigInt64
-                | Self::DataViewGetBigUint64
-                | Self::DataViewSetBigUint64
-                | Self::DataViewBufferGetter
-                | Self::DataViewByteLengthGetter
-                | Self::DataViewByteOffsetGetter
-        )
+        crate::vm::data_view::data_view_element(self)
+            || matches!(
+                self,
+                Self::DataViewBufferGetter | Self::DataViewByteLengthGetter | Self::DataViewByteOffsetGetter
+            )
     }
 
     pub(crate) fn is_promise_native(self) -> bool {

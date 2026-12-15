@@ -169,7 +169,7 @@ fn revoke_twice(
         let result = match entry {
             "direct" => vm.proxy_revoke(revoke),
             "call" => vm.call_value(program, revoke, Value::TRUE, &[Value::FALSE]),
-            _ => vm.call_native_guarded(
+            _ => vm.call_native_activated::<false, true>(
                 program,
                 Native::ProxyRevoke,
                 Value::TRUE,

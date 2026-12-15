@@ -147,7 +147,8 @@ impl Vm {
         let rounded =
             quench_temporal::round_temporal_nanoseconds(difference, quantum, options.rounding_mode)
                 * quantum;
-        let mut time = time_units_from_nanoseconds(rounded.unsigned_abs() as i128);
+        let mut time =
+            crate::temporal_date_arithmetic::split_time_nanos(rounded.unsigned_abs() as i128);
         let first_unit = zoned_date_time_unit_rank(options.largest)
             .saturating_sub(zoned_date_time_unit_rank("hour"));
         fold_largest_time_units(&mut time, first_unit);
@@ -164,20 +165,6 @@ fn default_largest_unit(smallest: &str) -> String {
     } else {
         "hour".to_owned()
     }
-}
-
-/// The hour, minute, second, and sub-second units of a nanosecond count, largest first.
-fn time_units_from_nanoseconds(nanoseconds: i128) -> [i128; ZONED_TIME_FIELD_COUNT] {
-    let mut time = [0_i128; ZONED_TIME_FIELD_COUNT];
-    let mut remainder = nanoseconds;
-    for (index, scale) in crate::temporal_date_arithmetic::TIME_UNIT_NANOSECOND_SCALES
-        .into_iter()
-        .enumerate()
-    {
-        time[index] = remainder / scale;
-        remainder %= scale;
-    }
-    time
 }
 
 /// Folds the units smaller than the largest unit into that unit, so that the largest unit

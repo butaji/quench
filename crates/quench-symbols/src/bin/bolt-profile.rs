@@ -35,7 +35,7 @@ use std::{
     process::{Command, ExitCode, Stdio},
 };
 
-use quench_symbols::{CodeTable, HEX_RADIX, RUST_SYMBOL_PREFIX, USAGE_EXIT, write_lines};
+use quench_symbols::{CodeTable, RUST_SYMBOL_PREFIX, USAGE_EXIT, hex, write_lines};
 
 #[path = "bolt-profile/counts.rs"]
 mod counts;
@@ -73,10 +73,7 @@ fn code_symbols(binary: &str) -> Result<Vec<Symbol>, String> {
         } else {
             name.to_owned()
         };
-        let (Ok(address), Ok(size)) = (
-            u64::from_str_radix(symbol.address, HEX_RADIX),
-            u64::from_str_radix(size, HEX_RADIX),
-        ) else {
+        let (Some(address), Some(size)) = (hex(symbol.address), hex(size)) else {
             continue;
         };
         symbols.push(Symbol {
@@ -92,8 +89,8 @@ fn code_symbols(binary: &str) -> Result<Vec<Symbol>, String> {
 /// A callgrind position: absolute (`0x...`), relative to `address` (`+n`, `-n`) or the same
 /// (`*`); `None` for anything else.
 fn position(spec: &str, address: u64) -> Option<u64> {
-    if let Some(hex) = spec.strip_prefix("0x") {
-        u64::from_str_radix(hex, HEX_RADIX).ok()
+    if let Some(digits) = spec.strip_prefix("0x") {
+        hex(digits)
     } else if let Some(delta) = spec.strip_prefix('+') {
         Some(address + delta.parse::<u64>().ok()?)
     } else if let Some(delta) = spec.strip_prefix('-') {
@@ -151,9 +148,7 @@ fn instructions(binary: &str, mut visit: impl FnMut(u64)) -> Result<(), String> 
     for line in BufReader::new(stdout).lines() {
         let line = line.map_err(|error| format!("objdump: {error}"))?;
         let address = line.trim_start().split_once(":\t");
-        if let Some(Ok(address)) =
-            address.map(|(address, _)| u64::from_str_radix(address, HEX_RADIX))
-        {
+        if let Some(address) = address.and_then(|(address, _)| hex(address)) {
             visit(address);
         }
     }

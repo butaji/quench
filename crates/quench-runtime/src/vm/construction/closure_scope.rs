@@ -300,16 +300,26 @@ impl Vm {
                 length: parts.length_value,
                 name: parts.name_value,
                 kind: FunctionKind::User(self.active.program, parts.id),
-                prototype: constructor.map(|constructor| {
-                    crate::heap::InlineObjectHeader::of(
-                        self.realm_object_prototype(parts.realm),
-                        constructor,
-                    )
-                }),
+                prototype: self.closure_prototype_header(parts, constructor),
                 maker_reads: Self::closure_maker_reads(p, plan, parts.id),
                 call_only: plan.prototype_unobservable,
                 outer_environment: None,
             });
+    }
+
+    /// The header of the prototype object the closures of `parts` get, under the `constructor`
+    /// shape their prototype's `constructor` gives; `None` when there is no constructor.
+    fn closure_prototype_header(
+        &self,
+        parts: &ClosureParts,
+        constructor: Option<ShapeId>,
+    ) -> Option<crate::heap::InlineObjectHeader> {
+        constructor.map(|constructor| {
+            crate::heap::InlineObjectHeader::of(
+                self.realm_object_prototype(parts.realm),
+                constructor,
+            )
+        })
     }
 
     /// What the closures of function `id` read of the activation making them (`MakerReads`). A

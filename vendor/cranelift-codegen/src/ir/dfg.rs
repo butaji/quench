@@ -18,13 +18,10 @@ use core::mem;
 use core::ops::{Index, IndexMut};
 
 use alloc::collections::BTreeMap;
-#[cfg(feature = "enable-serde")]
-use serde_derive::{Deserialize, Serialize};
 use smallvec::SmallVec;
 
 /// Storage for instructions within the DFG.
 #[derive(Clone, PartialEq, Hash)]
-#[cfg_attr(feature = "enable-serde", derive(Serialize, Deserialize))]
 pub struct Insts(PrimaryMap<Inst, InstructionData>);
 
 /// Allow immutable access to instructions via indexing.
@@ -45,7 +42,6 @@ impl IndexMut<Inst> for Insts {
 
 /// Storage for basic blocks within the DFG.
 #[derive(Clone, PartialEq, Hash)]
-#[cfg_attr(feature = "enable-serde", derive(Serialize, Deserialize))]
 pub struct Blocks(PrimaryMap<Block, BlockData>);
 
 impl Blocks {
@@ -104,7 +100,6 @@ impl IndexMut<Block> for Blocks {
 /// `Layout` data structure which forms the other half of the function representation.
 ///
 #[derive(Clone, PartialEq, Hash)]
-#[cfg_attr(feature = "enable-serde", derive(Serialize, Deserialize))]
 pub struct DataFlowGraph {
     /// Data about all of the instructions in the function, including opcodes and operands.
     /// The instructions in this map are not in program order. That is tracked by `Layout`, along
@@ -689,7 +684,6 @@ impl ValueDef {
 
 /// Internal table storage for extended values.
 #[derive(Clone, Debug, PartialEq, Hash)]
-#[cfg_attr(feature = "enable-serde", derive(Serialize, Deserialize))]
 enum ValueData {
     /// Value is defined by an instruction.
     Inst { ty: Type, num: u16, inst: Inst },
@@ -721,7 +715,6 @@ enum ValueData {
 /// Union      11     ty               first value     second value
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Hash)]
-#[cfg_attr(feature = "enable-serde", derive(Serialize, Deserialize))]
 #[repr(Rust, packed)]
 struct ValueDataPacked {
     x: u32,
@@ -1408,7 +1401,6 @@ impl DataFlowGraph {
 /// branches to this block must provide matching arguments, and the arguments to the entry block must
 /// match the function arguments.
 #[derive(Clone, PartialEq, Hash)]
-#[cfg_attr(feature = "enable-serde", derive(Serialize, Deserialize))]
 pub struct BlockData {
     /// List of parameters to this block.
     params: ValueList,

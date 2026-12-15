@@ -1,4 +1,5 @@
 //! Promise consumers own a private FIFO; the shared event handle owns kernel work.
+use crate::modules::node_errors_shared_vm::{ABORTED, AbortLayout, Cause, abort_error};
 use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use crate::modules::js::{THIRD_ARGUMENT, get, is_nullish, node_state};
@@ -6,6 +7,10 @@ use crate::modules::node_errors_shared_vm::{ErrorClass, plain_coded};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
 const DEFAULT_MAX_QUEUE: f64 = 2048.0;
+/// The captured-value slots of a promise consumer's record: its queue, options and matcher.
+const QUEUE_SLOT: usize = 0;
+const OPTIONS_SLOT: usize = 1;
+const MATCHER_SLOT: usize = 2;
 use crate::modules::util_shared_vm::MAX_SAFE_INTEGER;
 fn api(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     super::sub_api(context, "promise")
@@ -18,31 +23,11 @@ fn call(
 ) -> Result<RootId, RootedError> {
     super::call_sub_api(context, "promise", name, receiver, args)
 }
-pub(super) fn abort_error(
-    context: &mut NativeContext<'_>,
-    signal: RootId,
-) -> Result<RootId, RootedError> {
-    let error = context.error_rooted("The operation was aborted")?;
+/// `AbortError.prototype`, the prototype an abort error from the promise API takes.
+pub(super) fn abort_prototype(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     let api = api(context)?;
     let constructor = get(context, api, "AbortError")?;
-    let prototype = get(context, constructor, "prototype")?;
-    context.set_prototype_rooted(error, prototype)?;
-    let cause = get(context, signal, "reason")?;
-    let key = context.string_rooted("cause");
-    define_data(context, error, &[(Key::Rooted(key), cause)], Attrs::HIDDEN)?;
-    let code = context.string_rooted("ABORT_ERR");
-    let name = context.string_rooted("AbortError");
-    install_members(
-        context,
-        error,
-        &[
-            Member::Data(Key::Name("code"), DataValue::Capture(0)),
-            Member::Data(Key::Name("name"), DataValue::Capture(1)),
-        ],
-        Attrs::ENUMERABLE,
-        &[code, name],
-    )?;
-    Ok(error)
+    get(context, constructor, "prototype")
 }
 /// The range rule a `maxQueue` value violates, when it does.
 fn max_queue_rule(number: f64) -> Option<String> {
@@ -196,7 +181,8 @@ fn reject_if_aborted(context: &mut NativeContext<'_>, signal: RootId) -> Result<
     }
     let aborted = get(context, signal, "aborted")?;
     if context.truthy_rooted(aborted)? {
-        let error = abort_error(context, signal)?;
+        let prototype = abort_prototype(context)?;
+        let error = abort_error(context, ABORTED, AbortLayout::CauseFirst, Some(Cause::Reason(signal)), Some(prototype))?;
         return Err(context.throw(error));
     }
     Ok(())
@@ -214,9 +200,9 @@ fn watch_data(
         context,
         data,
         &[
-            Member::Data(Key::Name("queue"), DataValue::Capture(0)),
-            Member::Data(Key::Name("options"), DataValue::Capture(1)),
-            Member::Data(Key::Name("matcher"), DataValue::Capture(2)),
+            Member::Data(Key::Name("queue"), DataValue::Capture(QUEUE_SLOT)),
+            Member::Data(Key::Name("options"), DataValue::Capture(OPTIONS_SLOT)),
+            Member::Data(Key::Name("matcher"), DataValue::Capture(MATCHER_SLOT)),
         ],
         Attrs::ENUMERABLE,
         &[queue, saved, matcher],
@@ -310,7 +296,8 @@ fn settle(context: &mut NativeContext<'_>, data: RootId) -> Result<(), RootedErr
         if !is_nullish(context, signal) {
             let aborted = get(context, signal, "aborted")?;
             if context.truthy_rooted(aborted)? {
-                Some((true, abort_error(context, signal)?))
+                let prototype = abort_prototype(context)?;
+                Some((true, abort_error(context, ABORTED, AbortLayout::CauseFirst, Some(Cause::Reason(signal)), Some(prototype))?))
             } else {
                 None
             }

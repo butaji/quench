@@ -23,19 +23,7 @@ impl Heap {
         self.ensure_collections_settled()?;
         self.ensure_promises_snapshottable()?;
         writer.u64s(&layouts::snapshot_rows());
-        let images = [
-            (ArenaKind::StringRecords, self.string_records.image_bytes()),
-            (ArenaKind::ObjectRecords, self.object_records.image_bytes()),
-            (ArenaKind::ArrayRecords, self.array_records.image_bytes()),
-            (ArenaKind::FunctionRecords, self.function_records.image_bytes()),
-            (ArenaKind::CollectionRecords, self.collection_records.image_bytes()),
-            (ArenaKind::PromiseRecords, self.promise_records.image_bytes()),
-            (ArenaKind::IteratorRecords, self.iterator_records.image_bytes()),
-            (ArenaKind::SymbolRecords, self.symbol_records.image_bytes()),
-            (ArenaKind::EnvironmentRecords, self.environment_records.image_bytes()),
-            (ArenaKind::SmallStringRecords, self.small_strings.image_bytes()),
-        ];
-        writer.arena_sections(self.side_arenas(), &images);
+        self.write_arena_sections(writer);
         write_rare_table(writer, &self.extras_arena)?;
         write_slab(writer, &self.promise_rare, write_promise_rare)?;
         writer.len(self.slots.len());
@@ -55,6 +43,23 @@ impl Heap {
         self.properties.write_snapshot(writer);
         self.roots.write_snapshot(writer);
         Ok(())
+    }
+
+    /// The record arenas' images, each under its kind, then the side arenas.
+    fn write_arena_sections(&self, writer: &mut Writer) {
+        let images = [
+            (ArenaKind::StringRecords, self.string_records.image_bytes()),
+            (ArenaKind::ObjectRecords, self.object_records.image_bytes()),
+            (ArenaKind::ArrayRecords, self.array_records.image_bytes()),
+            (ArenaKind::FunctionRecords, self.function_records.image_bytes()),
+            (ArenaKind::CollectionRecords, self.collection_records.image_bytes()),
+            (ArenaKind::PromiseRecords, self.promise_records.image_bytes()),
+            (ArenaKind::IteratorRecords, self.iterator_records.image_bytes()),
+            (ArenaKind::SymbolRecords, self.symbol_records.image_bytes()),
+            (ArenaKind::EnvironmentRecords, self.environment_records.image_bytes()),
+            (ArenaKind::SmallStringRecords, self.small_strings.image_bytes()),
+        ];
+        writer.arena_sections(self.side_arenas(), &images);
     }
 
     /// Refuses a snapshot while a Map or Set is being walked: its entries are not at rest.

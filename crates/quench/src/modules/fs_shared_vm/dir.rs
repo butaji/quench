@@ -5,6 +5,8 @@ use super::api::{Reply, PAIR_CAPTURES};
 use super::args::{self, Encoding, UTF8};
 use super::classes::{self, Root};
 use super::failure::{self, Syscall};
+use crate::modules::event_target_shared_vm::Attrs;
+use crate::modules::host_members;
 use crate::modules::js::{arg, get, is_undefined, put, Context, Outcome, THIRD_ARGUMENT};
 use quench_runtime::{RootId, RootedError};
 use std::os::unix::ffi::OsStrExt;
@@ -90,13 +92,14 @@ pub(crate) fn dirent_class(c: &mut Context<'_>) -> Result<(RootId, RootId), Root
     for (name, _, kind) in super::stats::TYPE_PREDICATES {
         let key = c.string_rooted(name);
         let data = c.number(f64::from(kind));
-        classes::method(
+        host_members::method(
             c,
             prototype,
             key,
-            crate::host::shared_vm::marked_operation!("fsDirentIs"),
             name,
+            crate::host::shared_vm::marked_operation!("fsDirentIs"),
             Some(data),
+            Attrs::HIDDEN,
         )?;
     }
     Ok((constructor, prototype))
@@ -126,6 +129,29 @@ const DIR_METHODS: [(&str, crate::host::shared_vm::MarkedOperation); 5] = [
     ),
 ];
 
+/// The symbol-keyed members of `Dir.prototype`: the symbol's name and description, then the
+/// operation and function name.
+const DIR_SYMBOL_METHODS: [(&str, &str, crate::host::shared_vm::MarkedOperation, &str); 3] = [
+    (
+        "dispose",
+        "nodejs.dispose",
+        crate::host::shared_vm::marked_operation!("fsDirDispose"),
+        "[nodejs.dispose]",
+    ),
+    (
+        "asyncDispose",
+        "nodejs.asyncDispose",
+        crate::host::shared_vm::marked_operation!("fsDirAsyncDispose"),
+        "[nodejs.asyncDispose]",
+    ),
+    (
+        "asyncIterator",
+        "Symbol.asyncIterator",
+        crate::host::shared_vm::marked_operation!("fsDirEntries"),
+        "entries",
+    ),
+];
+
 pub(crate) fn dir_class(c: &mut Context<'_>) -> Result<(RootId, RootId), RootedError> {
     let constructor =
         c.host_constructor_named(crate::host::shared_vm::operation!("fsDirConstruct"), "Dir")?;
@@ -135,35 +161,12 @@ pub(crate) fn dir_class(c: &mut Context<'_>) -> Result<(RootId, RootId), RootedE
     classes::hidden_accessor(c, prototype, "path", getter, None)?;
     for (name, operation) in DIR_METHODS {
         let key = c.string_rooted(name);
-        classes::method(c, prototype, key, operation, name, None)?;
+        host_members::method(c, prototype, key, name, operation, None, Attrs::HIDDEN)?;
     }
-    let dispose = classes::well_known_symbol(c, "dispose", "nodejs.dispose")?;
-    classes::method(
-        c,
-        prototype,
-        dispose,
-        crate::host::shared_vm::marked_operation!("fsDirDispose"),
-        "[nodejs.dispose]",
-        None,
-    )?;
-    let async_dispose = classes::well_known_symbol(c, "asyncDispose", "nodejs.asyncDispose")?;
-    classes::method(
-        c,
-        prototype,
-        async_dispose,
-        crate::host::shared_vm::marked_operation!("fsDirAsyncDispose"),
-        "[nodejs.asyncDispose]",
-        None,
-    )?;
-    let iterator = classes::well_known_symbol(c, "asyncIterator", "Symbol.asyncIterator")?;
-    classes::method(
-        c,
-        prototype,
-        iterator,
-        crate::host::shared_vm::marked_operation!("fsDirEntries"),
-        "entries",
-        None,
-    )?;
+    for (symbol, description, operation, name) in DIR_SYMBOL_METHODS {
+        let key = classes::well_known_symbol(c, symbol, description)?;
+        host_members::method(c, prototype, key, name, operation, None, Attrs::HIDDEN)?;
+    }
     Ok((constructor, prototype))
 }
 
@@ -232,9 +235,7 @@ fn reword_opendir(c: &mut Context<'_>, exception: RootId) -> RootedError {
             Syscall::bare("opendir"),
         ))
     })();
-    match rebuilt {
-        Ok(error) | Err(error) => error,
-    }
+    rebuilt.unwrap_or_else(|error| error)
 }
 
 fn entries(c: &mut Context<'_>, io: &Path, shown: &str, encoding: Encoding) -> Outcome {

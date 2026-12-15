@@ -395,6 +395,21 @@ fn remainder_operator(mode: ArithmeticMode) -> u32 {
 #[cold]
 #[inline(never)]
 fn binary_parts(operation: &NumberOperation) -> Option<(Register, Operand, Operand, u32)> {
+    match *operation {
+        NumberOperation::RelationValue(RelationValueOperation {
+            destination,
+            left,
+            right,
+            relation,
+            ..
+        }) if !relation.is_equality() => Some((destination, left, right, relation.code())),
+        _ => operator_parts(operation),
+    }
+}
+
+/// The parts of an operation that selects an operator: arithmetic, remainder and bitwise.
+#[cfg(not(stencil_build))]
+fn operator_parts(operation: &NumberOperation) -> Option<(Register, Operand, Operand, u32)> {
     Some(match *operation {
         NumberOperation::Arithmetic(ArithmeticOperation {
             destination,
@@ -418,18 +433,7 @@ fn binary_parts(operation: &NumberOperation) -> Option<(Register, Operand, Opera
             operation,
             mode,
         }) => (destination, left, right, mode.bitwise_operator(operation)),
-        NumberOperation::RelationValue(RelationValueOperation {
-            destination,
-            left,
-            right,
-            relation,
-            ..
-        }) if !relation.is_equality() => (destination, left, right, relation.code()),
-        NumberOperation::Relation { .. } | NumberOperation::RelationValue { .. } |
-        NumberOperation::IncDec { .. } | NumberOperation::Unary { .. } |
-        NumberOperation::BitwiseNot { .. } | NumberOperation::ToNumeric { .. } |
-        NumberOperation::Math { .. } | NumberOperation::Extreme { .. } |
-        NumberOperation::Imul { .. } | NumberOperation::IntCase { .. } => return None,
+        _ => return None,
     })
 }
 

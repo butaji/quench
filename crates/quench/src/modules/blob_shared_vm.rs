@@ -9,14 +9,13 @@ use crate::modules::blob_binding_shared_vm as binding;
 use crate::modules::event_target_shared_vm::{
     Attrs, DataValue, Key, Member as TableMember, install_members,
 };
-use crate::modules::js::{Context, Outcome, THIRD_ARGUMENT, arg, call_method, get, is_nullish, is_undefined, put};
+use crate::modules::js::{Context, Outcome, THIRD_ARGUMENT, arg, call_method, get, is_nullish, is_undefined, memo, put};
 use crate::modules::webstreams_shared_vm::{
     self as web, Brand, ClassMember, WebError, custom_inspect, deferred, install, literal, record,
     rejected_with, throw,
 };
 use crate::{
     modules::host_members::{captured, current, function, members},
-    modules::js::node_state,
 };
 use quench_runtime::units::HEX_DIGITS_PER_BYTE;
 use quench_runtime::{RootId, RootedError};
@@ -118,25 +117,7 @@ const FILE_MEMBERS: [ClassMember<Member>; 2] = [
 
 /// `[Blob, File]`, built once.
 pub(crate) fn classes(c: &mut Context<'_>) -> Result<(RootId, RootId), RootedError> {
-    let cached = node_state(c)
-        .borrow()
-        .apis
-        .builtin_cache
-        .get(CLASSES)
-        .copied();
-    let table = match cached {
-        Some(table) => table,
-        None => {
-            let table = c.with_startup_intrinsics(build)?;
-            let retained = c.retain(table)?;
-            node_state(c)
-                .borrow_mut()
-                .apis
-                .builtin_cache
-                .insert(CLASSES.to_owned(), retained);
-            table
-        }
-    };
+    let table = memo(c, CLASSES, |c| c.with_startup_intrinsics(build))?;
     Ok((get(c, table, BLOB)?, get(c, table, FILE)?))
 }
 
@@ -165,6 +146,17 @@ fn class(c: &mut Context<'_>, member: Member, name: &str, length: u32, inspect: 
     let tag = get(c, symbol, "toStringTag")?;
     let value = c.string_rooted(name);
     define_data(c, prototype, &[(Key::Rooted(tag), value)], Attrs::CONFIGURABLE)?;
+    install_inspect_custom(c, prototype, symbol, inspect)?;
+    Ok(constructor)
+}
+
+/// Defines `prototype[Symbol.for('nodejs.util.inspect.custom')]` as the `inspect` method.
+fn install_inspect_custom(
+    c: &mut Context<'_>,
+    prototype: RootId,
+    symbol: RootId,
+    inspect: Member,
+) -> Result<(), RootedError> {
     let registry = get(c, symbol, "for")?;
     let description = c.string_rooted("nodejs.util.inspect.custom");
     let key = c.call_rooted(registry, symbol, &[description])?;
@@ -174,8 +166,7 @@ fn class(c: &mut Context<'_>, member: Member, name: &str, length: u32, inspect: 
         "[nodejs.util.inspect.custom]",
         INSPECT_CUSTOM_LENGTH,
     )?;
-    define_data(c, prototype, &[(Key::Rooted(key), function)], Attrs::HIDDEN)?;
-    Ok(constructor)
+    define_data(c, prototype, &[(Key::Rooted(key), function)], Attrs::HIDDEN)
 }
 
 use crate::modules::keys::SLOT;

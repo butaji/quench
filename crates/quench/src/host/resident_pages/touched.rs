@@ -70,19 +70,6 @@ fn open_touched_pages_only() -> Option<OwnedFd> {
     }
 }
 
-/// Registers the mapping at `start` for write protection, which turns off fault-around in it
-/// (`map_touched_pages_only`); nothing when no descriptor is open. The kernel registers whole
-/// pages only, and a mapping spans its last partial page, so `length` is rounded up to it: a
-/// compile-cache entry is mapped at its file's length, and with that length every
-/// registration had failed, so reading one record faulted in the whole entry (V8-v7 RegExp's
-/// 266 KiB, while its heap was at its peak).
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-pub(super) fn register_touched_pages_only(start: usize, length: usize) {
-    if let Some(fd) = registration() {
-        register(fd, start, length);
-    }
-}
-
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 fn register(fd: &OwnedFd, start: usize, length: usize) {
     let length = length.next_multiple_of(page_size());

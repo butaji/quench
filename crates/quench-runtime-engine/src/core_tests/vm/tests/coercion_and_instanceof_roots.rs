@@ -385,17 +385,7 @@ fn instanceof_roots_detached_prototype_and_restores_cursor_after_throw() {
 #[test]
 #[cfg(not(quench_profiled))]
 fn in_operator_decides_ordinary_objects_and_leaves_other_receivers_to_general_semantics() {
-    for program in [
-        Engine::compile(quench_runtime::ExecutionRequest {
-            source: IN_OPERATOR_SCRIPT,
-            name: "in-operator.js",
-            kind: quench_runtime::SourceKind::Script,
-        })
-        .unwrap(),
-        Engine::specialize(IN_OPERATOR_SCRIPT, "in-operator.js").unwrap(),
-    ] {
-        Vm::new(TestHost::default()).execute(&program).unwrap();
-    }
+    run_both_forms(IN_OPERATOR_SCRIPT, "in-operator.js");
 }
 
 #[test]

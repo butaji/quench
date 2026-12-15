@@ -114,7 +114,7 @@ pub(crate) fn binding_modules(
     _: RootId,
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
-    crate::host::shared_vm::commonjs::cached_native_binding(
+    crate::modules::js::memo(
         context,
         "\0binding:modules",
         module_protocol_binding,

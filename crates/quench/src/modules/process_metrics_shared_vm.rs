@@ -14,7 +14,7 @@ mod execve_validation;
 pub(crate) use execve_validation::*;
 
 pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    crate::host::shared_vm::commonjs::cached_native_binding(
+    crate::modules::js::memo(
         c,
         "\0binding:process_methods",
         create_binding,

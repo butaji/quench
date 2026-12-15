@@ -3,7 +3,7 @@
 use crate::modules::host_members::define_data;
 use super::*;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
-use crate::modules::js::node_state;
+use crate::modules::js::memo;
 
 /// The `Url` class, made once.
 const URL_CLASS: &str = "\0node/url/Url";
@@ -11,15 +11,10 @@ const URL_CLASS: &str = "\0node/url/Url";
 const PARSE_LENGTH: f64 = 3.0;
 
 pub(crate) fn class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    if let Some(class) = node_state(c)
-        .borrow()
-        .apis
-        .builtin_cache
-        .get(URL_CLASS)
-        .copied()
-    {
-        return Ok(class);
-    }
+    memo(c, URL_CLASS, build_class)
+}
+
+fn build_class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let class = c.host_constructor_named(
         crate::host::shared_vm::operation!("urlLegacyConstruct"),
         "Url",
@@ -29,12 +24,6 @@ pub(crate) fn class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     define_data(c, class, &[(Key::Rooted(key), zero)], Attrs::CONFIGURABLE)?;
     let prototype = get(c, class, "prototype")?;
     define_prototype_methods(c, prototype)?;
-    let class = c.retain(class)?;
-    node_state(c)
-        .borrow_mut()
-        .apis
-        .builtin_cache
-        .insert(URL_CLASS.to_owned(), class);
     Ok(class)
 }
 

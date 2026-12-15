@@ -3,14 +3,11 @@
 use core::fmt::{self, Display, Formatter};
 use core::num::NonZeroU8;
 use core::str::FromStr;
-#[cfg(feature = "enable-serde")]
-use serde_derive::{Deserialize, Serialize};
 
 /// A trap code describing the reason for a trap.
 ///
 /// All trap instructions have an explicit trap code.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
-#[cfg_attr(feature = "enable-serde", derive(Serialize, Deserialize))]
 pub struct TrapCode(NonZeroU8);
 
 impl TrapCode {

@@ -158,7 +158,7 @@ fn fail(c: &mut Context<'_>, state: RootId, error: RootId) -> Result<(), RootedE
     }
     finish(c, state)?;
     let promise = get(c, state, PROMISE)?;
-    web::fail(c, promise, error)
+    crate::modules::js::fail(c, promise, error)
 }
 
 fn finish(c: &mut Context<'_>, state: RootId) -> Result<(), RootedError> {
@@ -409,7 +409,7 @@ fn source_member(c: &mut Context<'_>, member: SourceMember, state: RootId, value
         SourceMember::Pull => {
             let source = get(c, state, SOURCE)?;
             call_method(c, source, "resume", &[])?;
-            return web::resolved_undefined(c);
+            return crate::modules::js::resolved_undefined(c);
         }
         SourceMember::Cancel => {
             let message = get(c, state, MESSAGE)?;
@@ -417,7 +417,7 @@ fn source_member(c: &mut Context<'_>, member: SourceMember, state: RootId, value
                 call_method(c, message, "destroy", &[])?;
             }
             finish_listening(c, state)?;
-            return web::resolved_undefined(c);
+            return crate::modules::js::resolved_undefined(c);
         }
     }
     Ok(c.undefined())

@@ -64,13 +64,6 @@ impl Drop for Codec {
         }
     }
 }
-fn initialization(message: &str, code: Code) -> Failure {
-    Failure {
-        errno: -1,
-        code: FailureCode::Node(code),
-        message: message.into(),
-    }
-}
 fn error(result: usize) -> Option<Failure> {
     if unsafe { sys::ZSTD_isError(result) } == 0 {
         None
@@ -86,7 +79,7 @@ fn error(result: usize) -> Option<Failure> {
 /// The codec's own setup step, failing with the caller-visible initialization code.
 fn check(result: usize, message: &str, code: Code) -> Result<(), Failure> {
     if error(result).is_some() {
-        Err(initialization(message, code))
+        Err(Failure::node(message, code))
     } else {
         Ok(())
     }
@@ -122,7 +115,7 @@ fn create_state(mode: Mode) -> Result<State, Failure> {
         }
     };
     state.ok_or_else(|| {
-        initialization(
+        Failure::node(
             "Could not initialize zstd instance",
             crate::modules::codes::ZLIB_INITIALIZATION_FAILED,
         )
@@ -382,7 +375,7 @@ impl Codec {
             });
         }
         if self.reject_trailing {
-            return Err(initialization(
+            return Err(Failure::node(
                 "Trailing junk found after the end of the compressed stream",
                 crate::modules::codes::TRAILING_JUNK_AFTER_STREAM_END,
             ));

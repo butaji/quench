@@ -117,12 +117,7 @@ pub(super) fn complete_native_request(
     let prepared = prepare_native_completion(runtime, request, status_root, connect);
     let undefined = runtime.root(Value::UNDEFINED);
     let mut callback = SharedCallback {
-        execution: Some(CallbackExecution {
-            lifetime: CallbackLifetime::Operation,
-            optional_callback: None,
-            id: admitted.id,
-            resource,
-        }),
+        execution: Some(CallbackExecution::operation(None, admitted.id, resource)),
         callback: undefined,
         receiver: request,
         args: vec![status_root, pending.handle],

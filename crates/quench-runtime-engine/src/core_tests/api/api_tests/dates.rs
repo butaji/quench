@@ -81,22 +81,7 @@ for(var pair of cases){var expected=Array.isArray(pair[1])?new Date(...pair[1]).
 var calls=0,hint,source={ [Symbol.toPrimitive](h){calls++;hint=h;$262.gc();return "1997-03-08 1:1:1.01";}};print(Date.parse(source)===Date.parse(cases[0][0]) && calls===1 && hint==="string");print(new Date(source).getTime()===Date.parse(cases[0][0]) && calls===2 && hint==="default");
 var reason={};try{Date.parse({toString(){throw reason;}});print(false);}catch(e){print(e===reason);}
 "#;
-    for compile in [
-        Engine::specialize as fn(&str, &str) -> _,
-        Engine::specialize_unspecialized,
-    ] {
-        let program = compile(source, "date-parse.js").unwrap();
-        let path = std::env::temp_dir().join(format!("quench-date-parse-{}", std::process::id()));
-        program.write_binary(&path).unwrap();
-        let decoded = ResidualProgram::read_binary(&path).unwrap();
-        std::fs::remove_file(path).unwrap();
-        for program in [program, decoded] {
-            let host = TestHost::default().with_test262();
-            let output = host.clone();
-            Runtime::new(host).execute(&program).unwrap();
-            assert_eq!(output.lines().as_slice(), &["true"; 109]);
-        }
-    }
+    assert_output_in_program_forms(source, "date-parse.js", &["true"; 109]);
 }
 
 const DATE_PRIMITIVE_CONVERSION_SOURCE: &str = r#"var hook=Date.prototype[Symbol.toPrimitive], d=new Date(123), seen=[];
@@ -124,24 +109,11 @@ try{0+date;print(false);}catch(e){print(e===reason && log.join('|')==='hook');}
 
 #[test]
 fn regression_date_primitive_conversion_uses_method_hint_and_ordinary_fallback() {
-    for compile in [
-        Engine::specialize as fn(&str, &str) -> _,
-        Engine::specialize_unspecialized,
-    ] {
-        let program = compile(DATE_PRIMITIVE_CONVERSION_SOURCE, "date-primitive.js").unwrap();
-        let path =
-            std::env::temp_dir().join(format!("quench-date-primitive-{}", std::process::id()));
-        program.write_binary(&path).unwrap();
-        let decoded = ResidualProgram::read_binary(&path).unwrap();
-        std::fs::remove_file(path).unwrap();
-        for program in [program, decoded] {
-            let host = TestHost::default().with_test262();
-            let output = host.clone();
-            let mut runtime = Runtime::new(host);
-            runtime.execute(&program).unwrap();
-            assert_eq!(output.lines().as_slice(), &["true"; 32]);
-        }
-    }
+    assert_output_in_program_forms(
+        DATE_PRIMITIVE_CONVERSION_SOURCE,
+        "date-primitive.js",
+        &["true"; 32],
+    );
 }
 
 const DESTRUCTURING_ITERATOR_STEPS_SOURCE: &str = r#"var cases=[['array-spread',v=>[...v]],['call-spread',v=>(()=>{})(...v)],['for-of',v=>{for(var x of v){}}],['destructure',v=>{var [a]=v;}],['rest',v=>{var [...a]=v;}],['array-from',v=>Array.from(v)],['map',v=>new Map(v)],['set',v=>new Set(v)],['weak-map',v=>new WeakMap(v)],['weak-set',v=>new WeakSet(v)],['typed-array',v=>new Int8Array(v)],['typed-from',v=>Int8Array.from(v)],['yield-star',v=>{var g=(function*(){yield* v;})();g.next();}]];
@@ -248,33 +220,11 @@ const DESTRUCTURING_ITERATOR_STEPS_OUTPUT: &[&str] = &[
 
 #[test]
 fn regression_destructuring_iterator_steps_validate_results_and_mark_abrupt_completion() {
-    for compile in [
-        Engine::specialize as fn(&str, &str) -> _,
-        Engine::specialize_unspecialized,
-    ] {
-        let program = compile(
-            DESTRUCTURING_ITERATOR_STEPS_SOURCE,
-            "destructuring-completion.js",
-        )
-        .unwrap();
-        let path = std::env::temp_dir().join(format!(
-            "quench-destructuring-completion-{}",
-            std::process::id()
-        ));
-        program.write_binary(&path).unwrap();
-        let decoded = ResidualProgram::read_binary(&path).unwrap();
-        std::fs::remove_file(path).unwrap();
-        for program in [program, decoded] {
-            let host = TestHost::default().with_test262();
-            let output = host.clone();
-            let mut runtime = Runtime::new(host);
-            runtime.execute(&program).unwrap();
-            assert_eq!(
-                output.lines().as_slice(),
-                DESTRUCTURING_ITERATOR_STEPS_OUTPUT
-            );
-        }
-    }
+    assert_output_in_program_forms(
+        DESTRUCTURING_ITERATOR_STEPS_SOURCE,
+        "destructuring-completion.js",
+        DESTRUCTURING_ITERATOR_STEPS_OUTPUT,
+    );
 }
 
 const COMPUTED_METHOD_UPDATES_SOURCE: &str = r#"var i=0;var first={["m"+ ++i](){return 1;}};print(first.m1());print(i);

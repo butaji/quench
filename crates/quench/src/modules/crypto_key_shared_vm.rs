@@ -2,7 +2,7 @@
 use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::crypto_secret_material::Material;
-use crate::modules::js::{Context, get, node_state};
+use crate::modules::js::{Context, get, memo};
 use quench_runtime::{RootId, RootedError};
 use std::sync::Arc;
 
@@ -60,15 +60,10 @@ fn function(
 }
 
 fn state(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    if let Some(value) = node_state(c)
-        .borrow()
-        .apis
-        .builtin_cache
-        .get(CACHE)
-        .copied()
-    {
-        return Ok(value);
-    }
+    memo(c, CACHE, build_state)
+}
+
+fn build_state(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let state = c.null_object_rooted()?;
     let global = c.global_root()?;
     let wm = match c.startup_data_property_rooted(global, "WeakMap") {
@@ -89,12 +84,6 @@ fn state(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         None => get(c, map, "set")?,
     };
     define_data(c, state, &[(Key::Name("set"), setter)], Attrs::ENUMERABLE)?;
-    let root = c.retain(state)?;
-    node_state(c)
-        .borrow_mut()
-        .apis
-        .builtin_cache
-        .insert(CACHE.into(), root);
     Ok(state)
 }
 fn store(

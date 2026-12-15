@@ -4,6 +4,15 @@ use quench_rows::SlotIndex;
 use super::*;
 use quench_edge::ShapeId;
 
+/// The slot a literal element stores: `undefined` is a hole, so the slot is deleted.
+fn defined_or_deleted(value: Value) -> Value {
+    if value.is_undefined() {
+        Value::DELETED
+    } else {
+        value
+    }
+}
+
 impl Vm {
     /// A fresh array of the active realm holding `length` holes: `MakeArray`'s result.
     /// Its holes are defined next (`define_literal_element`), so no young run holds them.
@@ -73,46 +82,44 @@ impl Vm {
         &mut self,
         length: usize,
         one_based: bool,
-        mut element: impl FnMut(usize) -> Value,
+        element: impl FnMut(usize) -> Value,
     ) -> Value {
         if one_based {
-            const INLINE_CAP: usize = crate::staged::object_encoding::INLINE_PROPERTY_COUNT;
-            if length <= INLINE_CAP {
-                let mut slots = [Value::DELETED; INLINE_CAP];
-                for (index, slot) in slots.iter_mut().take(length).enumerate() {
-                    let value = element(index);
-                    *slot = if value.is_undefined() {
-                        Value::DELETED
-                    } else {
-                        value
-                    };
-                }
-                if let Some(array) = self.heap.alloc_fresh_inline_array(Value::NULL, slots, true) {
-                    return array;
-                }
-                let elements = crate::heap::ArrayElements::from_fn_one_based(
-                    &mut self.heap.element_arena,
-                    length,
-                    |index| slots[index],
-                );
-                return self.heap.alloc_fresh_array(Value::NULL, elements);
+            return self.one_based_literal_array(length, element);
+        }
+        let prototype = self.array_prototype_for_realm(self.realm.globals);
+        self.heap.alloc_literal_array(prototype, length, element)
+    }
+
+    /// A one-based literal array: inline slots when `length` fits them, else a backing built
+    /// from the same elements. An `undefined` element is a hole.
+    fn one_based_literal_array(
+        &mut self,
+        length: usize,
+        mut element: impl FnMut(usize) -> Value,
+    ) -> Value {
+        const INLINE_CAP: usize = crate::staged::object_encoding::INLINE_PROPERTY_COUNT;
+        if length <= INLINE_CAP {
+            let mut slots = [Value::DELETED; INLINE_CAP];
+            for (index, slot) in slots.iter_mut().take(length).enumerate() {
+                *slot = defined_or_deleted(element(index));
+            }
+            if let Some(array) = self.heap.alloc_fresh_inline_array(Value::NULL, slots, true) {
+                return array;
             }
             let elements = crate::heap::ArrayElements::from_fn_one_based(
                 &mut self.heap.element_arena,
                 length,
-                |index| {
-                    let value = element(index);
-                    if value.is_undefined() {
-                        Value::DELETED
-                    } else {
-                        value
-                    }
-                },
+                |index| slots[index],
             );
             return self.heap.alloc_fresh_array(Value::NULL, elements);
         }
-        let prototype = self.array_prototype_for_realm(self.realm.globals);
-        self.heap.alloc_literal_array(prototype, length, element)
+        let elements = crate::heap::ArrayElements::from_fn_one_based(
+            &mut self.heap.element_arena,
+            length,
+            |index| defined_or_deleted(element(index)),
+        );
+        self.heap.alloc_fresh_array(Value::NULL, elements)
     }
 
     #[inline(always)]

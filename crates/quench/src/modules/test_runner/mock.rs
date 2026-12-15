@@ -4,7 +4,7 @@ use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::{NodeId, accessor, function, with_state};
 use crate::host::shared_vm::{MarkedOperation, marked_operation};
-use crate::modules::js::{Context, get, node_state};
+use crate::modules::js::{Context, get, memo};
 use crate::modules::private_slots;
 use quench_runtime::{RootId, RootedError};
 
@@ -100,26 +100,13 @@ pub(super) fn test_tracker(c: &mut Context<'_>, id: NodeId) -> Result<RootId, Ro
 
 fn context_prototype(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     const CACHE: &str = "\0quench:test:mockContextPrototype";
-    if let Some(prototype) = node_state(c)
-        .borrow()
-        .apis
-        .builtin_cache
-        .get(CACHE)
-        .copied()
-    {
-        return Ok(prototype);
-    }
-    let prototype = prototype(
-        c,
-        &CONTEXT_METHODS,
-        Some(("calls", marked_operation!("nodeTestMockCalls"))),
-    )?;
-    node_state(c)
-        .borrow_mut()
-        .apis
-        .builtin_cache
-        .insert(CACHE.to_owned(), prototype);
-    Ok(prototype)
+    memo(c, CACHE, |c| {
+        prototype(
+            c,
+            &CONTEXT_METHODS,
+            Some(("calls", marked_operation!("nodeTestMockCalls"))),
+        )
+    })
 }
 
 /// A mock function over `original` running `implementation`, tracked by `tracker`.

@@ -62,17 +62,22 @@ fn stream_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: Str
             let value = flag(c, stream, DISTURBED)?;
             Ok(c.boolean(value))
         }
-        StreamMember::IsErrored => {
-            let stream = slots(c, this)?;
-            let value = state(c, stream)? == State::Errored;
-            Ok(c.boolean(value))
-        }
-        StreamMember::IsReadable => {
-            let stream = slots(c, this)?;
-            let value = state(c, stream)? == State::Readable;
-            Ok(c.boolean(value))
+        StreamMember::IsErrored | StreamMember::IsReadable => {
+            stream_state_is(c, this, member)
         }
     }
+}
+
+/// `isErrored` and `isReadable`: whether the stream's state is the one `member` names.
+fn stream_state_is(c: &mut Context<'_>, this: RootId, member: StreamMember) -> Outcome {
+    let wanted = if member == StreamMember::IsErrored {
+        State::Errored
+    } else {
+        State::Readable
+    };
+    let stream = slots(c, this)?;
+    let value = state(c, stream)? == wanted;
+    Ok(c.boolean(value))
 }
 
 /// `ReadableStream.prototype.cancel(reason)`: a locked stream rejects.
@@ -188,7 +193,7 @@ fn iterator_member(
             let [state] = captured(c)?;
             put_flag(c, state, iteration::STARTED, true)?;
             let value = arg(c, args, 0);
-            chain_step(c, state, Member::IteratorReturnSteps, value)
+            chain_step(c, state, ChainStep::Return, value)
         }
         IteratorMember::IteratorSelf => Ok(this),
         IteratorMember::IteratorNextSteps => {
@@ -221,7 +226,7 @@ fn iterator_next_method(c: &mut Context<'_>, state: RootId) -> Outcome {
         put_flag(c, state, iteration::STARTED, true)?;
     }
     let undefined = c.undefined();
-    chain_step(c, state, Member::IteratorNextSteps, undefined)
+    chain_step(c, state, ChainStep::Next, undefined)
 }
 
 fn tee_member(c: &mut Context<'_>, args: &[RootId], member: TeeMember) -> Outcome {

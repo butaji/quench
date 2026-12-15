@@ -31,13 +31,13 @@ pub(super) fn next_rows(rows: &[Decoded], span: &Span, from: usize) -> Vec<usize
 /// Whether a proven store follows `from` before the next row that may rewrite the stores word: the re-read at `from`
 /// then admits it too, so the re-read is worth its test.
 pub(super) fn admits_after(rows: &[Decoded], span: &Span, before: &[Option<Proved>], from: usize) -> bool {
-    let mut seen = Bits::default();
+    let mut seen = BitSet::default();
     let mut pending = next_rows(rows, span, from);
     while let Some(k) = pending.pop() {
         if seen.contains(k) {
             continue;
         }
-        seen.insert(k);
+        seen.insert_growing(k);
         let Some(held) = before[k].as_ref() else {
             continue;
         };

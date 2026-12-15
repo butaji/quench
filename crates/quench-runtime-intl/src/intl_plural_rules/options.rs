@@ -192,7 +192,7 @@ impl Vm {
         let rounding_increment = reads
             .rounding_increment
             .unwrap_or(DEFAULT_ROUNDING_INCREMENT);
-        if !VALID_ROUNDING_INCREMENTS.contains(&rounding_increment) {
+        if !crate::intl_number::ROUNDING_INCREMENTS.contains(&rounding_increment) {
             return Err(self.range_error(p, "invalid roundingIncrement".into()));
         }
         let compact_display = (reads.notation == PluralNotation::Compact)

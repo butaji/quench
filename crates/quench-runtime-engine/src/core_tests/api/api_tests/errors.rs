@@ -107,40 +107,11 @@ var cause={}, E=Error;Error=function(){throw 'replaced';};try{null.x;}catch(e){p
 
 #[test]
 fn regression_error_constructors_resolve_prototype_before_message_and_cause() {
-    let source = ERROR_CONSTRUCTORS_RESOLVE_PROTOTYPE_BEFORE_MESSAGE_AND_CAUSE_PROGRAM;
-    for compile in [
-        Engine::specialize as fn(&str, &str) -> _,
-        Engine::specialize_unspecialized,
-    ] {
-        let program = compile(source, "error-construction-order.js").unwrap();
-        let path = std::env::temp_dir().join(format!(
-            "quench-error-construction-order-{}",
-            std::process::id()
-        ));
-        program.write_binary(&path).unwrap();
-        let decoded = ResidualProgram::read_binary(&path).unwrap();
-        std::fs::remove_file(path).unwrap();
-        for program in [program, decoded] {
-            let host = TestHost::default().with_test262();
-            let output = host.clone();
-            let mut runtime = Runtime::new(host);
-            runtime.execute(&program).unwrap();
-            assert_eq!(
-                output.lines().as_slice(),
-                &[
-                    "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
-                    "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
-                    "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
-                    "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
-                    "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
-                    "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
-                    "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
-                    "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
-                    "true", "true", "true", "true", "true"
-                ]
-            );
-        }
-    }
+    assert_output_in_program_forms(
+        ERROR_CONSTRUCTORS_RESOLVE_PROTOTYPE_BEFORE_MESSAGE_AND_CAUSE_PROGRAM,
+        "error-construction-order.js",
+        &["true"; 85],
+    );
 }
 
 const ERROR_BRAND_IS_NOT_A_GUEST_PROPERTY_PROGRAM: &str = r#"

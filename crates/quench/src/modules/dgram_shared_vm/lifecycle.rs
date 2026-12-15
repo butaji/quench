@@ -58,7 +58,7 @@ pub(crate) fn async_dispose(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> 
     let state = state(c, this)?;
     let handle = handle(c, state)?;
     if is_nullish(c, handle) {
-        return crate::modules::util_module_shared_vm::disposed_promise(c);
+        return crate::modules::js::resolved_undefined(c);
     }
     crate::modules::util_module_shared_vm::close_promise(c, this)
 }

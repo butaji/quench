@@ -37,9 +37,6 @@ const MAX_ALIGN: usize = 1 << MIN_SHIFT;
 /// Address space reserved for the arena, faulted by first touch: a compile's scratch peaked
 /// near 100 MB on the largest bodies; past this the system allocator serves the rest.
 const ARENA_BYTES: usize = 1 << 30;
-/// Free blocks of at least this class (64 KiB) are returned one by one while another thread
-/// still holds a live block (a reset is impossible then); smaller ones stay, a few pages each.
-const PARTIAL_RELEASE_SHIFT: u32 = 16;
 /// log2 of the system page: `release_phase` returns the free blocks of a page or more.
 const PAGE_SHIFT: u32 = 12;
 /// Bits in one word of the free bitmaps.
@@ -276,13 +273,8 @@ pub(crate) fn free(block: *mut u8, layout: Layout) {
 }
 
 /// Returns the arena's pages to the system. With no live block the arena resets and its used
-/// span goes in one call; otherwise only the free blocks of the largest classes go.
-pub fn release() {
-    release_from(PARTIAL_RELEASE_SHIFT);
-}
-
-/// `release`, returning every free block of a page or more while blocks stay live: a phase
-/// that ends (`leave`) with a few of its blocks kept returns the rest of its pages.
+/// span goes in one call; otherwise every free block of a page or more goes, while blocks stay
+/// live: a phase that ends (`leave`) with a few of its blocks kept returns the rest of its pages.
 pub fn release_phase() {
     release_from(PAGE_SHIFT);
 }

@@ -68,6 +68,30 @@ impl Mutation<'_> {
         elements.make_mut(self.elements).set(self.elements, index, value);
     }
 
+    /// The backing slot and stored value of an element store at `index`: a one-based array
+    /// stores `index - 1`, and an undefined value there stores the deleted marker. `None` when
+    /// a one-based array has no slot for `index`.
+    fn element_store_slot<const ARRAY: bool>(
+        &mut self,
+        index: usize,
+        value: Value,
+    ) -> Option<(usize, Value)> {
+        let extras = &mut *self.extras;
+        let elements = &mut *self.elements;
+        let data = &mut *self.object;
+        if ARRAY && data.is_one_based_array(extras, elements) {
+            let slot = index.checked_sub(1)?;
+            let stored = if value.is_undefined() {
+                Value::DELETED
+            } else {
+                value
+            };
+            Some((slot, stored))
+        } else {
+            Some((index, value))
+        }
+    }
+
     /// Overwrites the present, non-deleted dense element `index` when the object's element
     /// facts allow an in-place store; `false` leaves the store to the general path.
     pub fn replace_present_element<const ARRAY: bool>(
@@ -75,6 +99,9 @@ impl Mutation<'_> {
         index: usize,
         value: Value,
     ) -> bool {
+        let Some((slot, stored)) = self.element_store_slot::<ARRAY>(index, value) else {
+            return false;
+        };
         let extras = &mut *self.extras;
         let elements = &mut *self.elements;
         let data = &mut *self.object;
@@ -84,19 +111,6 @@ impl Mutation<'_> {
         {
             return false;
         }
-        let (slot, stored) = if ARRAY && data.is_one_based_array(extras, elements) {
-            let Some(slot) = index.checked_sub(1) else {
-                return false;
-            };
-            let stored = if value.is_undefined() {
-                Value::DELETED
-            } else {
-                value
-            };
-            (slot, stored)
-        } else {
-            (index, value)
-        };
         if !data
             .element_at_where(ARRAY, slot, extras, elements)
             .is_some_and(|present| !present.is_deleted())

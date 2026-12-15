@@ -24,10 +24,6 @@ impl Tier0 {
     pub(super) fn record(&self) -> &Function {
         &self.record
     }
-
-    fn into_record(self) -> Rc<Function> {
-        self.record
-    }
 }
 
 /// A slot's `Tier0`, set once like a `OnceCell`, which a full collection also empties once
@@ -88,7 +84,7 @@ impl FunctionSlot {
         if self.record.get().is_none()
             && let Some(tier0) = self.tier0.take()
         {
-            let _ = self.record.set(tier0.into_record());
+            let _ = self.record.set(tier0.record);
         }
     }
 }

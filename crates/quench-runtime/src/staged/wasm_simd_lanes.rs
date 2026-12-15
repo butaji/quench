@@ -359,7 +359,7 @@ pub(crate) fn shuffle(left: u128, right: u128, indices: [u8; crate::wasm::V128_B
     let mut index = 0;
     while index < crate::wasm::V128_BYTES {
         let at = (indices[index] & SHUFFLE_INDEX_MASK) as usize;
-        bytes[index] = sources[at >> 4][at & 15];
+        bytes[index] = sources[at / crate::wasm::V128_BYTES][at % crate::wasm::V128_BYTES];
         index += 1;
     }
     u128::from_le_bytes(bytes)

@@ -43,8 +43,6 @@ pub const LEAF_FORM_BITS: u32 = u64::BITS - LEAF_FORM_SHIFT;
 pub const PAIR_SETTINGS_BITS: u32 = u64::BITS - PAIR_SETTINGS_SHIFT;
 /// The bits a chain's settings hold.
 pub const CHAIN_SETTINGS_BITS: u32 = u64::BITS - CHAIN_SETTINGS_SHIFT;
-/// The bits a named row's digest holds.
-pub const NAMED_BITS: u32 = u64::BITS - BODY_SHIFT;
 
 /// The shape of a row: which combinator its record is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

@@ -17,7 +17,7 @@ const DEFAULT_FILENAME: &str = "evalmachine.<anonymous>";
 const NO_TIMEOUT: f64 = -1.0;
 
 pub(super) fn script_class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    crate::host::shared_vm::commonjs::cached_native_binding(c, "\0builtin:vm-script", |c| {
+    crate::modules::js::memo(c, "\0builtin:vm-script", |c| {
         let base = contextify::script_class(c)?;
         let base_prototype = get(c, base, "prototype")?;
         let class =

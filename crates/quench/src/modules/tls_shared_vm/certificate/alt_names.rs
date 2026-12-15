@@ -23,28 +23,31 @@ pub(super) fn subject_alt_name_property(
             };
             values.push(value);
         }
-        let value = context.string_rooted(&values.join(", "));
-        define_data(
-            context,
-            object,
-            &[(Key::Name("subjectaltname"), value)],
-            Attrs::ENUMERABLE,
-        )?;
+        define_subject_alt_name(context, object, &values.join(", "))?;
     } else if unsafe {
         openssl_sys::X509_get_ext_by_NID(cert.as_ptr(), openssl_sys::NID_subject_alt_name, -1) >= 0
     } {
         // Keep a malformed but present SAN from falling back to the subject
         // common name. Node's legacy projection uses this nonmatching sentinel
         // when OpenSSL cannot decode the extension's GeneralName choices.
-        let value = context.string_rooted("DNS:");
-        define_data(
-            context,
-            object,
-            &[(Key::Name("subjectaltname"), value)],
-            Attrs::ENUMERABLE,
-        )?;
+        define_subject_alt_name(context, object, "DNS:")?;
     }
     Ok(())
+}
+
+/// Defines `subjectaltname` on `object` as `text`.
+fn define_subject_alt_name(
+    context: &mut NativeContext<'_>,
+    object: RootId,
+    text: &str,
+) -> Result<(), RootedError> {
+    let value = context.string_rooted(text);
+    define_data(
+        context,
+        object,
+        &[(Key::Name("subjectaltname"), value)],
+        Attrs::ENUMERABLE,
+    )
 }
 
 /// The text of one `subjectaltname` entry, or `None` for a choice that cannot be rendered.

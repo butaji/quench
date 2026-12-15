@@ -69,9 +69,14 @@ impl ProgramStore {
     /// Clears every lane view's global-object hints of its by-name loads
     /// (`LaneView::clear_name_hints`): the global lexical names they read past changed.
     pub(in crate::vm) fn clear_global_name_hints(&self) {
+        self.each_lane_view(|view| view.clear_name_hints());
+    }
+
+    /// Calls `visit` on every lane view of every program.
+    fn each_lane_view(&self, mut visit: impl FnMut(&crate::vm::engine_types::LaneView)) {
         for entry in self.programs.iter().flatten() {
             for view in entry.views_in_lane.arena.borrow().iter().flatten() {
-                view.clear_name_hints();
+                visit(view);
             }
         }
     }
@@ -104,11 +109,7 @@ impl ProgramStore {
     /// Gives every lane view's operator records that read a speculative int32 register their
     /// checked forms (`LaneView::retire_int_speculation`): an update of one overflowed.
     pub(in crate::vm) fn retire_int_speculation(&self) {
-        for entry in self.programs.iter().flatten() {
-            for view in entry.views_in_lane.arena.borrow().iter().flatten() {
-                view.retire_int_speculation();
-            }
-        }
+        self.each_lane_view(|view| view.retire_int_speculation());
     }
 
     /// `LaneView::rewrite_rows` on every lane view of every program.
@@ -117,11 +118,7 @@ impl ProgramStore {
         map: &impl Fn(crate::vm::engine_types::RowKind) -> Option<crate::vm::engine_types::LaneRow>,
         assumed: quench_rows::guard::Assumes<R::Needs>,
     ) {
-        for entry in self.programs.iter().flatten() {
-            for view in entry.views_in_lane.arena.borrow().iter().flatten() {
-                view.rewrite_rows::<R>(map, assumed);
-            }
-        }
+        self.each_lane_view(|view| view.rewrite_rows::<R>(map, assumed));
     }
 
     /// A program's lane views by function, derived on first use.
@@ -256,15 +253,7 @@ impl ProgramStore {
     )> {
         let entry = self.entry_in_lane(id)?;
         let code = entry.residual.function_get(function as usize)?;
-        let live = || entry.residual.shared_register_root_masks(function);
-        let fresh = derive(
-            code,
-            &entry.constants,
-            entry.residual.kind,
-            entry.residual.key_rule == crate::bytecode::KeyRule::TypedValue,
-            &live,
-            &entry.residual.field_sites,
-        );
+        let fresh = entry.derive_lane_view(function, code, derive);
         Some((fresh, entry.views_in_lane.derived(function)))
     }
 

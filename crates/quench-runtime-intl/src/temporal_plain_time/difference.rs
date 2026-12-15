@@ -1,7 +1,7 @@
 use quench_temporal::DifferenceDirection;
 use super::*;
 use crate::temporal_date_arithmetic::{
-    DURATION_HOURS_FIELD, DURATION_RECORD_FIELDS, TIME_UNIT_NANOSECOND_SCALES,
+    DURATION_HOURS_FIELD, DURATION_RECORD_FIELDS, TIME_UNIT_NANOSECOND_SCALES, join_time_nanos,
 };
 use crate::temporal_difference_options::{DEFAULT_ROUNDING_MODE, DifferenceOptionValues, read_difference_option_values, strip_unit_plural};
 
@@ -20,7 +20,7 @@ impl Vm {
         }
         let receiver_time = crate::temporal_plain_date_time_conversion::to_time(self, p, this)?;
         let other_time = crate::temporal_plain_date_time_conversion::to_time(self, p, other)?;
-        let delta = (time_of_day_nanos(other_time) - time_of_day_nanos(receiver_time))
+        let delta = (join_time_nanos(other_time) - join_time_nanos(receiver_time))
             * direction.sign();
         let options = read_difference_option_values(self, p, argument_at(args, 1))?;
         let (largest_unit, largest_scale) =

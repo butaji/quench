@@ -2,6 +2,7 @@
 //! tell a replaced handler from Node's own, and the dispatch of a file to its handler.
 
 use super::*;
+use std::path::Path;
 
 /// `Module._extensions`' key in the builtin cache; each default handler is cached under the
 /// key with its extension appended.

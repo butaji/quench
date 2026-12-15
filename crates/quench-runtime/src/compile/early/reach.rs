@@ -48,15 +48,7 @@ impl<'a> Visit<'a> for Reach<'_> {
         self.reaches |= is_direct_eval_call(call);
         walk::walk_call_expression(self, call);
     }
-    fn visit_function(&mut self, _: &Function<'a>, _: ScopeFlags) {
-        self.reaches = true;
-    }
-    fn visit_arrow_function_expression(&mut self, _: &ArrowFunctionExpression<'a>) {
-        self.reaches = true;
-    }
-    fn visit_class(&mut self, _: &oxc_ast::ast::Class<'a>) {
-        self.reaches = true;
-    }
+    stop_at_nested_scopes!(reaches = true);
 }
 
 /// Whether a parameter list's patterns and defaults evaluate without reaching its parameter
@@ -81,15 +73,7 @@ pub(in crate::compile) fn parameters_reach_no_scope(
 pub(in crate::compile) fn expression_makes_function(expression: &Expression<'_>) -> bool {
     struct Makes(bool);
     impl<'a> Visit<'a> for Makes {
-        fn visit_function(&mut self, _: &Function<'a>, _: ScopeFlags) {
-            self.0 = true;
-        }
-        fn visit_arrow_function_expression(&mut self, _: &ArrowFunctionExpression<'a>) {
-            self.0 = true;
-        }
-        fn visit_class(&mut self, _: &oxc_ast::ast::Class<'a>) {
-            self.0 = true;
-        }
+        stop_at_nested_scopes!(0 = true);
     }
     let mut makes = Makes(false);
     makes.visit_expression(expression);

@@ -11,9 +11,8 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete<Arenas>> for 
         LanePlans {
             read: self
                 .plan
-                .filter(|plan| plan.host.is_none() && plan.own.is_none())
+                .filter(|plan| plan.host.is_none())
                 .map(|plan| (plan.ops, plan.len)),
-            own: self.plan.and_then(|plan| plan.own),
             store: self.plan.and_then(|plan| plan.store),
             nested: self.plan.and_then(|plan| plan.nested.map(|(hops, _)| hops)),
             host: self.plan.and_then(|plan| plan.host),

@@ -23,7 +23,6 @@ use quench_runtime::{NativeContext, RootId, RootedError};
 use quench_wasm::ExternKind;
 use serde_json::json;
 
-use super::commonjs;
 
 /// The hidden global the facades call.
 pub(crate) const INSTANTIATE: &str = "\0quench:wasmInstantiate";
@@ -235,7 +234,7 @@ pub(crate) fn instantiate(
     let (path, own_namespace, imports) = (argument(0), argument(1), argument(THIRD_ARGUMENT));
     let (global_imports, exports) = (argument(FOURTH_ARGUMENT), argument(FIFTH_ARGUMENT));
     let link_error = argument(SIXTH_ARGUMENT);
-    let binding = commonjs::cached_native_binding(context, BINDING, binding_array)?;
+    let binding = crate::modules::js::memo(context, BINDING, binding_array)?;
     let [instances, module, instance, link_error_class, set_instance] =
         binding_members(context, binding)?;
     let path_text = context.to_string(path)?;
@@ -325,7 +324,7 @@ fn compile(
 fn warn_once(context: &mut NativeContext<'_>) -> Result<(), RootedError> {
     if cached(context, WARNED).is_none() {
         let warned = context.boolean(true);
-        commonjs::cached_native_binding(context, WARNED, |_| Ok(warned))?;
+        crate::modules::js::memo(context, WARNED, |_| Ok(warned))?;
         let process = node_state(context)
             .borrow()
             .process

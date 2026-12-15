@@ -1,7 +1,7 @@
 //! `node:v8` serialization: the default serializer and deserializer classes and host objects.
 
-use crate::modules::host_members::define_data;
-use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::host_members;
+use crate::modules::event_target_shared_vm::Attrs;
 use crate::modules::js::{arg, call_method, get, put, Context};
 use quench_runtime::{RootId, RootedError};
 
@@ -126,7 +126,7 @@ fn define_read_raw_bytes(c: &mut Context<'_>, deserializer: RootId) -> Result<()
 
 /// The `classes` binding: the default serializer and deserializer, built on the stock ones.
 pub(super) fn classes(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    crate::host::shared_vm::commonjs::cached_native_binding(c, "\0builtin:v8-classes", |c| {
+    crate::modules::js::memo(c, "\0builtin:v8-classes", |c| {
         let classes = c.null_object_rooted()?;
         let serializer = serdes_class(c, "Serializer")?;
         mark_data_clone_error(c, serializer)?;
@@ -150,9 +150,8 @@ pub(super) fn classes(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         ] {
             let class = c.host_constructor_named(operation, name)?;
             let prototype = extend(c, class, base)?;
-            let function = c.host_function_named(method_operation, method)?;
             let key = c.string_rooted(method);
-            define_data(c, prototype, &[(Key::Rooted(key), function)], Attrs::HIDDEN)?;
+            host_members::method(c, prototype, key, method, method_operation, None, Attrs::HIDDEN)?;
             put(c, classes, name, class)?;
         }
         put(c, classes, "Serializer", serializer)?;

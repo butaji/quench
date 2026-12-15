@@ -88,9 +88,7 @@ pub(crate) fn invalid_type<N: ArgName>(
     name: N,
     expected: &str,
 ) -> RootedError {
-    match argument_type_error_with_expected(context, value, name, expected) {
-        Ok(error) | Err(error) => error,
-    }
+    argument_type_error_with_expected(context, value, name, expected).unwrap_or_else(|error| error)
 }
 
 /// `ERR_INVALID_ARG_VALUE`: `The argument 'name' reason. Received <inspected>`, as a thrown
@@ -101,9 +99,7 @@ pub(crate) fn invalid_value<N: ArgName>(
     name: N,
     reason: &str,
 ) -> RootedError {
-    match argument_value_error(context, value, name, reason) {
-        Ok(error) | Err(error) => error,
-    }
+    argument_value_error(context, value, name, reason).unwrap_or_else(|error| error)
 }
 
 /// Node's `validateBoolean(value, name)`: the flag, or `ERR_INVALID_ARG_TYPE`.

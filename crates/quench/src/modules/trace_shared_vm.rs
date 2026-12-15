@@ -3,11 +3,12 @@
 //! A `Tracing` keeps its handle, categories and category snapshot in a private slot; the
 //! process retains each enabled one (`TraceState::enabled`).
 use crate::modules::host_members::define_data;
-use crate::modules::event_target_shared_vm::{Attrs, Key, Member, install_members};
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::trace_state::EnabledTracing;
 use crate::host::shared_vm::{MarkedOperation, marked_operation};
 use crate::modules::js::{
-    FIFTH_ARGUMENT, FOURTH_ARGUMENT, THIRD_ARGUMENT, call_method, get, is_undefined, node_state,
+    FIFTH_ARGUMENT, FOURTH_ARGUMENT, THIRD_ARGUMENT, accessor, call_method, get, is_undefined,
+    node_state,
 };
 use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
 use quench_runtime::{NativeContext, RootId, RootedError};
@@ -179,18 +180,7 @@ fn define_tracing_prototype(
     for (name, operation) in TRACING_GETTERS {
         let getter =
             context.host_function_named_with_data(operation.id(), &format!("get {name}"), api)?;
-        let key = context.string_rooted(name);
-        install_members(
-            context,
-            prototype,
-            &[Member::AccessorValues {
-                key: Key::Rooted(key),
-                get: Some(0),
-                set: None,
-            }],
-            Attrs::CONFIGURABLE,
-            &[getter],
-        )?;
+        accessor(context, prototype, Key::Name(name), getter, None, Attrs::CONFIGURABLE)?;
     }
     define_inspect(context, global, prototype, api)
 }

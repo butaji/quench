@@ -103,10 +103,6 @@ pub(crate) type UserStackMapEntryVec = SmallVec<[UserStackMapEntry; 4]>;
 /// instruction must be a safepoint. The GC-managed value must be stored in the
 /// described location across this entry's instruction.
 #[derive(Clone, Debug, PartialEq, Hash)]
-#[cfg_attr(
-    feature = "enable-serde",
-    derive(serde_derive::Serialize, serde_derive::Deserialize)
-)]
 pub struct UserStackMapEntry {
     /// The type of the value stored in this stack map entry.
     pub ty: ir::Type,
@@ -123,10 +119,6 @@ pub struct UserStackMapEntry {
 /// A stack map is associated with a particular instruction, and that
 /// instruction is a safepoint.
 #[derive(Clone, Debug, PartialEq)]
-#[cfg_attr(
-    feature = "enable-serde",
-    derive(serde_derive::Deserialize, serde_derive::Serialize)
-)]
 pub struct UserStackMap {
     // Offsets into the frame's sized stack slots that are GC references, by type.
     by_type: SmallVec<[(ir::Type, CompoundBitSet); 1]>,

@@ -242,32 +242,16 @@ pub struct CalleeLeave {
 }
 
 impl CallerView for WindowScope {
-    fn program(&self) -> ProgramId {
-        self.program
-    }
-
-    fn function(&self) -> u32 {
-        self.function
-    }
-
-    fn this(&self) -> Value {
-        self.this
-    }
-
-    fn environment(&self) -> Value {
-        self.env
-    }
-
-    fn owns_environment(&self) -> bool {
-        self.captured
-    }
-
-    fn binding_site(&self) -> Option<u32> {
-        self.site
-    }
-
-    fn held_bindings(&self) -> &[(Atom, Value)] {
-        self.record_bindings().unwrap_or(&[])
+    fn fields(&self) -> CallerFields<'_> {
+        CallerFields {
+            program: self.program,
+            function: self.function,
+            this: self.this,
+            environment: self.env,
+            owns_environment: self.captured,
+            binding_site: self.site,
+            held_bindings: self.record_bindings().unwrap_or(&[]),
+        }
     }
 
     fn scope_chain<'a>(&'a self, _entered: &'a [Value]) -> &'a [Value] {

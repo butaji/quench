@@ -37,27 +37,13 @@ fn compiled_wasm_selective_tiering_promotes_a_function_by_its_loop_work() {
 
 /// A root that sums `iterations` down to 1 in one loop, with local 0 counting down.
 fn accumulating_loop_root(iterations: i32) -> Vec<Operator<'static>> {
-    vec![
-        Operator::I32Const { value: iterations },
-        Operator::LocalSet { local_index: 0 },
-        Operator::I32Const { value: 0 },
-        Operator::LocalSet { local_index: 1 },
-        Operator::Loop {
-            blockty: wasmparser::BlockType::Empty,
-        },
-        Operator::LocalGet { local_index: 1 },
-        Operator::LocalGet { local_index: 0 },
-        Operator::I32Add,
-        Operator::LocalSet { local_index: 1 },
-        Operator::LocalGet { local_index: 0 },
-        Operator::I32Const { value: -1 },
-        Operator::I32Add,
-        Operator::LocalTee { local_index: 0 },
-        Operator::BrIf { relative_depth: 0 },
-        Operator::End,
-        Operator::LocalGet { local_index: 1 },
-        Operator::End,
-    ]
+    counted_sum_loop(
+        iterations,
+        [
+            Operator::LocalGet { local_index: 1 },
+            Operator::LocalGet { local_index: 0 },
+        ],
+    )
 }
 
 fn lower_promotion_module(root: Vec<Operator<'static>>) -> quench_runtime::WasmI32Function {
@@ -232,27 +218,13 @@ fn assert_loop_root_calls_known_callee_one(module: &quench_runtime::WasmI32Funct
 }
 
 fn root_hot_loop_operators() -> Vec<Operator<'static>> {
-    vec![
-        Operator::I32Const { value: 40 },
-        Operator::LocalSet { local_index: 0 },
-        Operator::I32Const { value: 0 },
-        Operator::LocalSet { local_index: 1 },
-        Operator::Loop {
-            blockty: wasmparser::BlockType::Empty,
-        },
-        Operator::LocalGet { local_index: 1 },
-        Operator::Call { function_index: 1 },
-        Operator::I32Add,
-        Operator::LocalSet { local_index: 1 },
-        Operator::LocalGet { local_index: 0 },
-        Operator::I32Const { value: -1 },
-        Operator::I32Add,
-        Operator::LocalTee { local_index: 0 },
-        Operator::BrIf { relative_depth: 0 },
-        Operator::End,
-        Operator::LocalGet { local_index: 1 },
-        Operator::End,
-    ]
+    counted_sum_loop(
+        40,
+        [
+            Operator::LocalGet { local_index: 1 },
+            Operator::Call { function_index: 1 },
+        ],
+    )
 }
 
 fn lower_fast_call_known_module(root: Vec<Operator<'static>>) -> quench_runtime::WasmI32Function {

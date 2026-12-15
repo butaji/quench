@@ -31,7 +31,7 @@ pub(crate) use immediates::{clear_immediate, set_immediate};
 pub(crate) use invocation::{invoke_timeout, refresh, repeat_delay};
 use promises::{PromiseTimerSpec, promise_timer};
 pub(crate) use promises::{
-    abort_error, abort_promise_operation, complete_promise_operation, promise_set_immediate,
+    abort_promise_operation, complete_promise_operation, promise_set_immediate,
     promises_module, schedule_promise_timeout, scheduler_constructor, scheduler_wait,
     scheduler_yield,
 };

@@ -11,7 +11,7 @@
 //! - a row's own result (`pub(crate)` constructors), and a constant the row folds (`constant`).
 
 
-use super::machine::{Machine, Staged};
+use super::machine::Machine;
 use super::{NumericStage, Stage};
 use quench_facts::fact_edge::FactEdge;
 use quench_edge as edge;
@@ -202,15 +202,6 @@ impl<W: Copy> Float64<W> {
     #[inline]
     pub fn of_int<S: NumericStage<Word = W>>(stage: &mut S, int: Int32<W>) -> Self {
         Proved::new_proved(stage.i32_to_f64(int.0))
-    }
-    /// The binary64 a signed 64-bit integer word converts to (every such word is a Number).
-    #[inline]
-    pub fn of_long<S: super::machine::MachineScalar<Word = W>>(stage: &mut S, word: W) -> Self {
-        Proved::new_proved(stage.raw_unary(
-            Staged::WITNESS,
-            super::machine::Unary::FromSigned(super::machine::Lane::F64),
-            word,
-        ))
     }
 }
 
