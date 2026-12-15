@@ -8,9 +8,7 @@ use crate::modules::js::{Context, memo};
 use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
 use quench_runtime::{RootId, RootedError};
 use crate::host::shared_vm::{marked_operation, operation};
-pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    memo(c, "\0binding:string_decoder", build_binding)
-}
+crate::modules::js::memo_binding!(Context, "\0binding:string_decoder", build_binding);
 
 fn build_binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let binding = c.object_rooted()?;

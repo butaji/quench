@@ -15,7 +15,7 @@ use super::zlib_constants::{Mode, ZlibMode};
 use super::zlib_native_codec::{Codec as Engine, Failure};
 use crate::host::NodeHost;
 use crate::modules::js::weak_position;
-use crate::modules::js::{Context, get, memo, node_state, type_error};
+use crate::modules::js::{Context, get, node_state, type_error};
 use crate::modules::weak_entries;
 use quench_runtime::{HostWeakRoot, RootId, RootedError, Runtime};
 use std::sync::mpsc::Receiver;
@@ -76,9 +76,7 @@ fn payload(c: &mut Context<'_>, api: RootId, handle: RootId) -> Result<RootId, R
     let map = get(c, api, "handles")?;
     c.weak_map_get_rooted(map, handle)
 }
-pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    memo(c, CACHE, |c| c.with_startup_intrinsics(binding_objects::build))
-}
+crate::modules::js::memo_binding!(Context, CACHE, |c| c.with_startup_intrinsics(binding_objects::build));
 pub(crate) fn create(
     c: &mut Context<'_>,
     handle: RootId,

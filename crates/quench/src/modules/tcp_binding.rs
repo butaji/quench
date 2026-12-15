@@ -26,9 +26,7 @@ const UV_TCP_IPV6ONLY: u32 = 1;
 /// `UV_TCP_REUSEPORT`: the bind flag that shares a port between sockets.
 const UV_TCP_REUSEPORT: u32 = 2;
 
-pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    crate::modules::js::memo(c, "\0binding:tcp_wrap", build_binding)
-}
+crate::modules::js::memo_binding!(Context, "\0binding:tcp_wrap", build_binding);
 
 /// The `tcp_wrap` binding: the `TCP` and `TCPConnectWrap` classes and the socket constants.
 fn build_binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {

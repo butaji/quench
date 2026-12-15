@@ -43,9 +43,7 @@ fn typed_array(c: &mut Context<'_>, name: &str, length: usize) -> Result<RootId,
         c.construct_rooted(constructor, constructor, &[length])
     })
 }
-pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    crate::modules::js::memo(c, "\0binding:performance", build)
-}
+crate::modules::js::memo_binding!(Context, "\0binding:performance", build);
 /// The libuv metrics field of the events still waiting.
 const UV_EVENTS_WAITING_FIELD: usize = 2;
 /// The length of the libuv metrics buffers: the loop count, the events and the events waiting.

@@ -347,13 +347,7 @@ pub(crate) fn source_positions(
     Ok(result)
 }
 
-pub(crate) fn binding(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
-    crate::modules::js::memo(
-        context,
-        "\0binding:errors",
-        build_binding,
-    )
-}
+crate::modules::js::memo_binding!(NativeContext, "\0binding:errors", build_binding);
 
 fn build_binding(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     use crate::host::shared_vm::operation as op;
