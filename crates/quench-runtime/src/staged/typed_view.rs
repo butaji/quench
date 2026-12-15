@@ -8,6 +8,7 @@
 
 #[cfg(not(stencil_build))]
 use super::Concrete;
+use super::concrete_projection::concrete_projection;
 use super::proof::Viewed;
 use super::region::Region;
 use super::typed_elements::{NativeKind, TypedView, ViewKind};
@@ -180,12 +181,23 @@ pub(crate) fn concrete_typed_view(
     concrete_typed_access(directory, base, ViewAccess::READ)
 }
 
-/// The interpreter's view of the typed array `base` proved for `access` (a kind the site observed,
-/// and whether it stores), among the record pages of `directory`: the element row's proof without
-/// a frame, a store's `unshared` test included.
+concrete_projection!(
+    /// The interpreter's view of the typed array `base` proved for `access` (a kind the site observed,
+    /// and whether it stores), among the record pages of `directory_pages`: the element row's proof
+    /// without a frame, a store's `unshared` test included.
+    #[cfg(not(stencil_build))]
+    #[inline(always)]
+    pub fn concrete_typed_access(
+        directory_pages: (*const usize, usize),
+        base: crate::Value,
+        access: ViewAccess,
+    ) -> Option<TypedView<u64>> => typed_access_of, direct
+);
+
+/// `concrete_typed_access`'s view on `Concrete`, over the record pages of `directory_pages`.
 #[cfg(not(stencil_build))]
 #[inline(always)]
-pub fn concrete_typed_access(
+fn typed_access_of(
     (directory, pages): (*const usize, usize),
     base: crate::Value,
     access: ViewAccess,
@@ -196,13 +208,7 @@ pub fn concrete_typed_access(
         pages: pages as u64,
         relocations: relocations.addr() as u64,
     };
-    prove_typed_view(
-        &mut Concrete::new(),
-        records,
-        base.to_bits(),
-        access,
-        (),
-    )
+    prove_typed_view(&mut Concrete::new(), records, base.to_bits(), access, ())
 }
 
 /// The interpreter's Number (an `f64`'s bits) at element `index` of `view`: the element row

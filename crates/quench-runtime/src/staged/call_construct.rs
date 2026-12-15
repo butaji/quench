@@ -66,17 +66,19 @@ pub(crate) fn guard_unpending<S: Stage>(
     stage.guard(idle, miss)
 }
 
-/// The admission of a lane construction (`ConstructGate`): the run constructs in place and no
+/// The admission of a lane construction (`ConstructGate`'s words): the run constructs in place and no
 /// construction is pending. One miss for both; a tier that tells them apart runs
 /// `admit_construct_run` and `guard_unpending` itself.
 #[inline(always)]
 pub(crate) fn admit_construct<S: Stage>(
     stage: &mut S,
-    gate: ConstructGate<S::Word>,
+    calls: S::Word,
+    constructs: S::Word,
+    pending: S::Word,
     miss: S::Miss,
 ) -> Option<()> {
-    admit_construct_run(stage, gate.calls, gate.constructs, miss)?;
-    guard_unpending(stage, gate.pending, miss)
+    admit_construct_run(stage, calls, constructs, miss)?;
+    guard_unpending(stage, pending, miss)
 }
 
 /// The host work of a planned construction (`step_planned_construct_of`): the run's admission words,
@@ -100,7 +102,7 @@ pub fn step_planned_construct_of<S: Stage, P: PlannedConstruct<S>>(
     miss: S::Miss,
 ) -> Result<P::Out, Option<P::Declined>> {
     if let Some(gate) = call.gate(stage)
-        && admit_construct(stage, gate, miss).is_none()
+        && admit_construct(stage, gate.calls, gate.constructs, gate.pending, miss).is_none()
     {
         return Err(None);
     }
@@ -108,39 +110,30 @@ pub fn step_planned_construct_of<S: Stage, P: PlannedConstruct<S>>(
     Ok(call.finish(stage, this))
 }
 
-/// `admit_construct` on machine words, for the interpreter's construct handlers.
-#[inline(always)]
-pub fn concrete_admits_construct(calls: bool, constructs: bool, pending: bool) -> bool {
-    let gate = ConstructGate {
-        calls: u64::from(calls),
-        constructs: u64::from(constructs),
-        pending: u64::from(pending),
-    };
-    admit_construct(&mut super::Concrete::new(), gate, ()).is_some()
-}
+concrete_projection!(
+    /// `admit_construct` on machine words, for the interpreter's construct handlers.
+    #[inline(always)]
+    pub fn concrete_admits_construct(
+        calls: bool as u64::from(calls),
+        constructs: bool as u64::from(constructs),
+        pending: bool as u64::from(pending),
+    ) -> bool => admit_construct, admitted
+);
 
-/// `admit_construct_run` on machine words.
-#[inline(always)]
-pub fn concrete_admits_construct_run(calls: bool, constructs: bool) -> bool {
-    admit_construct_run(
-        &mut super::Concrete::new(),
-        u64::from(calls),
-        u64::from(constructs),
-        (),
-    )
-    .is_some()
-}
+concrete_projection!(
+    /// `admit_construct_run` on machine words.
+    #[inline(always)]
+    pub fn concrete_admits_construct_run(
+        calls: bool as u64::from(calls),
+        constructs: bool as u64::from(constructs),
+    ) -> bool => admit_construct_run, admitted
+);
 
-/// `guard_unpending` on machine words.
-#[inline(always)]
-pub fn concrete_unpending(pending: bool) -> bool {
-    guard_unpending(
-        &mut super::Concrete::new(),
-        u64::from(pending),
-        (),
-    )
-    .is_some()
-}
+concrete_projection!(
+    /// `guard_unpending` on machine words.
+    #[inline(always)]
+    pub fn concrete_unpending(pending: bool as u64::from(pending)) -> bool => guard_unpending, admitted
+);
 
 /// [[Construct]]'s value of a constructor that returned `value`: `value` where `object` (it is
 /// an object), else `receiver`. Pure.

@@ -5,6 +5,7 @@
 //! the row does not prove leaves at `miss` for the general step, which also takes the step past the
 //! end (it marks the iterator done, once per loop) and any hole.
 
+use super::concrete_projection::concrete_projection;
 use super::region::Region;
 use super::stage::{Family, family_base, id_of_bits};
 use super::{Concrete, Stage, Table, elements};
@@ -95,10 +96,19 @@ pub(crate) fn array_values_next<S: ArenaStage>(
     Some(element)
 }
 
-/// The interpreter's reading of `array_values_next` over the iterator and array records of `heap`;
-/// `None` leaves the step to the general one.
+concrete_projection!(
+    /// The interpreter's reading of `array_values_next` over the iterator and array records of `heap`;
+    /// `None` leaves the step to the general one.
+    #[inline(always)]
+    pub fn concrete_array_values_next(
+        heap: &crate::heap::Heap,
+        values: (crate::Value, crate::Value, crate::Value),
+    ) -> Option<crate::Value> => array_values_next_of, direct
+);
+
+/// `array_values_next` on the interpreter's `Concrete` reading of `heap`'s records.
 #[inline(always)]
-pub fn concrete_array_values_next(
+fn array_values_next_of(
     heap: &crate::heap::Heap,
     (iterator, method, next): (crate::Value, crate::Value, crate::Value),
 ) -> Option<crate::Value> {
