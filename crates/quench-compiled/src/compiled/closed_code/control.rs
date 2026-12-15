@@ -7,16 +7,6 @@ use quench_emit::Builder;
 use quench_runtime::staged::closed_numbers as staged;
 use quench_runtime::staged::emitted_words;
 
-/// Goes to `absent` where the pointer `word` is `null` (0) or `undefined` (`ValueLayout::UNDEFINED_WORD`), else to `present`.
-pub fn branch_on_nullish(
-    builder: &mut Builder<'_>,
-    word: ir::Value,
-    present: ir::Block,
-    absent: ir::Block,
-) {
-    staged::branch_on_nullish(builder, word, present, absent);
-}
-
 /// The value of `table` at the word `index` (in its bounds), selected without a branch.
 pub fn chosen(
     builder: &mut Builder<'_>,
@@ -87,17 +77,6 @@ pub fn cold_block(builder: &mut Builder<'_>) -> ir::Block {
     let block = builder.create_block();
     builder.set_cold_block(block);
     block
-}
-
-/// Dispatches on the class word `word` of a sealed class set: to each case's block where the word is its
-/// class, else to `last` (the set is exact, so the last class needs no test).
-pub fn dispatch(
-    builder: &mut Builder<'_>,
-    word: ir::Value,
-    cases: &[(u32, ir::Block)],
-    last: ir::Block,
-) {
-    staged::dispatch(builder, word, cases, last);
 }
 
 /// Goes on to `holds` where the edge's answer `asked` (0 or not) is `answer`, else to `differs`.
