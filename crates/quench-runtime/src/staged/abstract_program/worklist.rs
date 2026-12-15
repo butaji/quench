@@ -29,7 +29,7 @@ pub(super) fn solve_worklist(
             let body = Box::new(Body::new(
                 function,
                 set.context(source),
-                set.instructions(source).to_vec().into(),
+                set.instructions(source).into(),
             ));
             body.thresholds(stage, set.context(source));
             body

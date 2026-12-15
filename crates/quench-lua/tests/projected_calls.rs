@@ -4,7 +4,7 @@ use quench_runtime::staged::abstract_flow::{Count, Solved};
 use quench_runtime::staged::abstract_frame::{AbstractFrame, Effect, Slot};
 use quench_runtime::staged::abstract_stage::Abstract;
 use quench_runtime::staged::{self, DecodeContext, abstract_program};
-use quench_runtime::{ValueType, typed_ir::Type};
+use quench_runtime::{ValueType, typed_ir::{Lattice, Type}};
 
 const NIL: Type = Type::language(ValueType::Undefined);
 
@@ -415,7 +415,7 @@ fn a_fused_return_observes_the_destination_after_the_call() {
         .filter(|&i| before.slots[i] != after.slots[i])
         .collect::<Vec<_>>();
     assert_eq!(changed.len(), 1);
-    assert_eq!(after.slots[changed[0]], before.slots[usize::from(source)]);
+    assert_eq!(after.slots[changed[0]], before.slots[source.index()]);
     assert_eq!(after.slots[changed[0]], body.returned);
 }
 
@@ -431,14 +431,14 @@ mod sequences;
 #[test]
 fn unknown_calls_can_retain_arguments_and_receivers() {
     use staged::int32_facts::Demand;
-    use staged::lifetime::Placement::{ActivationFrame, Collector};
+    use staged::lifetime::Placed;
     use staged::region_facts::RegionFacts;
 
     for (body, expected) in [
-        ("return f(a, {n=2})", vec![Collector, Collector]),
-        ("f(a) return 1", vec![Collector]),
-        ("return a:method()", vec![Collector]),
-        ("return 1", vec![ActivationFrame]),
+        ("return f(a, {n=2})", vec![true, true]),
+        ("f(a) return 1", vec![true]),
+        ("return a:method()", vec![true]),
+        ("return 1", vec![false]),
     ] {
         let source = format!("return function(f) local a={{n=1}} {body} end");
         let program = compiler::compile_chunk(source.as_bytes(), "escape.lua").unwrap();
@@ -448,11 +448,15 @@ fn unknown_calls_can_retain_arguments_and_receivers() {
             let (_, columns) = RegionFacts::solve_open(
                 (function, 1), DecodeContext::EMPTY, &code, false, demand,
             );
-            let places = code.iter().enumerate()
+            let collected = code.iter().enumerate()
                 .filter(|(_, ins)| ins.op() == quench_runtime::bytecode::OBJECT_LITERAL_ROW)
-                .map(|(pc, _)| columns.at(1, pc as u32))
+                .map(|(pc, _)| match columns.at(1, pc as u32) {
+                    None | Some(Placed::Heap(_)) => true,
+                    Some(Placed::Region(_)) => false,
+                    other => panic!("unexpected placement {other:?}"),
+                })
                 .collect::<Vec<_>>();
-            assert_eq!(places, expected, "{source}");
+            assert_eq!(collected, expected, "{source}");
         }
     }
 }
