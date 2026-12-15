@@ -272,34 +272,7 @@ impl Vm {
             | IteratorNative::IteratorSome => {
                 self.iterator_terminal_method(p, native, receiver, args)
             }
-            IteratorNative::IteratorNext |
-            IteratorNative::StringIteratorNext |
-            IteratorNative::RegExpStringIteratorNext |
-            IteratorNative::IteratorProtocolNext |
-            IteratorNative::IteratorProtocolReturn |
-            IteratorNative::IteratorFrom |
-            IteratorNative::IteratorDispose |
-            IteratorNative::IteratorHelperNext |
-            IteratorNative::IteratorHelperReturn |
-            IteratorNative::IteratorConcat |
-            IteratorNative::IteratorZip |
-            IteratorNative::IteratorZipKeyed |
-            IteratorNative::IteratorPrototypeConstructorGetter |
-            IteratorNative::IteratorPrototypeToStringTagGetter |
-            IteratorNative::IteratorPrototypeConstructorSetter |
-            IteratorNative::IteratorPrototypeToStringTagSetter |
-            IteratorNative::ArrayIteratorNext |
-            IteratorNative::IteratorClose |
-            IteratorNative::IteratorSelf |
-            IteratorNative::AsyncIteratorSelf |
-            IteratorNative::IteratorReturn |
-            IteratorNative::IteratorThrow |
-            IteratorNative::GeneratorNext |
-            IteratorNative::GeneratorReturn |
-            IteratorNative::GeneratorThrow |
-            IteratorNative::AsyncGeneratorNext |
-            IteratorNative::AsyncGeneratorReturn |
-            IteratorNative::AsyncGeneratorThrow => Err(JsError("invalid Iterator.prototype native".into())),
+            _ => Err(JsError("invalid Iterator.prototype native".into())),
         }
     }
 
@@ -334,40 +307,7 @@ impl Vm {
             IteratorNative::IteratorTake | IteratorNative::IteratorDrop => {
                 self.lazy_limit_helper(p, receiver, native, args)?
             }
-            IteratorNative::IteratorNext |
-            IteratorNative::StringIteratorNext |
-            IteratorNative::RegExpStringIteratorNext |
-            IteratorNative::IteratorProtocolNext |
-            IteratorNative::IteratorProtocolReturn |
-            IteratorNative::IteratorFrom |
-            IteratorNative::IteratorDispose |
-            IteratorNative::IteratorHelperNext |
-            IteratorNative::IteratorHelperReturn |
-            IteratorNative::IteratorReduce |
-            IteratorNative::IteratorToArray |
-            IteratorNative::IteratorForEach |
-            IteratorNative::IteratorEvery |
-            IteratorNative::IteratorFind |
-            IteratorNative::IteratorSome |
-            IteratorNative::IteratorConcat |
-            IteratorNative::IteratorZip |
-            IteratorNative::IteratorZipKeyed |
-            IteratorNative::IteratorPrototypeConstructorGetter |
-            IteratorNative::IteratorPrototypeToStringTagGetter |
-            IteratorNative::IteratorPrototypeConstructorSetter |
-            IteratorNative::IteratorPrototypeToStringTagSetter |
-            IteratorNative::ArrayIteratorNext |
-            IteratorNative::IteratorClose |
-            IteratorNative::IteratorSelf |
-            IteratorNative::AsyncIteratorSelf |
-            IteratorNative::IteratorReturn |
-            IteratorNative::IteratorThrow |
-            IteratorNative::GeneratorNext |
-            IteratorNative::GeneratorReturn |
-            IteratorNative::GeneratorThrow |
-            IteratorNative::AsyncGeneratorNext |
-            IteratorNative::AsyncGeneratorReturn |
-            IteratorNative::AsyncGeneratorThrow => unreachable!("not a lazy iterator helper"),
+            _ => unreachable!("not a lazy iterator helper"),
         };
         let source = self.iterator_get_direct(p, receiver)?;
         self.iterator_helper(p, source, kind, helper)
