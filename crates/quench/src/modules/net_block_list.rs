@@ -3,9 +3,11 @@
 //! spellings of the same host. Each object keeps its native state as a byte record under a
 //! private slot: a SocketAddress one record, a BlockList its rules newest first.
 
+use crate::modules::event_target_shared_vm::{Accessor, AccessorName, MethodData};
 use crate::host::shared_vm::MarkedOperation;
-use crate::modules::js::{arg, define_method, get, Context, Outcome};
-use quench_runtime::{DescriptorFields, RootId, RootedError};
+use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
+use crate::modules::js::{arg, get, Context, Outcome};
+use quench_runtime::{RootId, RootedError};
 use std::net::{Ipv4Addr, Ipv6Addr};
 
 #[path = "net_block_list/block_list.rs"]
@@ -152,16 +154,21 @@ fn getters(
     members: &[(&str, MarkedOperation)],
 ) -> Result<(), RootedError> {
     for &(name, operation) in members {
-        let getter = c.host_function_named(operation.id(), &format!("get {name}"))?;
         let key = c.string_rooted(name);
-        let fields = DescriptorFields {
-            get: Some(getter),
-            set: Some(c.undefined()),
-            enumerable: Some(false),
-            configurable: Some(true),
-            ..DescriptorFields::default()
-        };
-        c.define_property_fields_rooted(target, key, fields)?;
+        install_members(
+            c,
+            target,
+            &[Member::Accessor(Accessor {
+                key: Key::Rooted(key),
+                getter: operation,
+                setter: None,
+                getter_data: MethodData::Plain,
+                setter_data: MethodData::Plain,
+                naming: AccessorName::Keyed,
+            })],
+            Attrs::CONFIGURABLE,
+            &[],
+        )?;
     }
     Ok(())
 }
@@ -174,16 +181,34 @@ fn define_inspect(
     operation: MarkedOperation,
 ) -> Result<(), RootedError> {
     let custom = c.host_function_named(operation.id(), "[nodejs.util.inspect.custom]")?;
-    c.define_data_property_rooted(prototype, inspect, custom, true, false, true)?;
+    install_members(
+        c,
+        prototype,
+        &[Member::Data(Key::Rooted(inspect), DataValue::Capture(0))],
+        Attrs::HIDDEN,
+        &[custom],
+    )?;
     Ok(())
 }
 
 fn build(c: &mut Context<'_>) -> Outcome {
     let holder = c.null_object_rooted()?;
     let socket_slot = c.private_symbol_rooted(Some("kHandle"));
-    define_method(c, holder, "socketSlot", socket_slot)?;
+    install_members(
+        c,
+        holder,
+        &[Member::Data(Key::Name("socketSlot"), DataValue::Capture(0))],
+        Attrs::HIDDEN,
+        &[socket_slot],
+    )?;
     let rules_slot = c.private_symbol_rooted(Some("kHandle"));
-    define_method(c, holder, "rulesSlot", rules_slot)?;
+    install_members(
+        c,
+        holder,
+        &[Member::Data(Key::Name("rulesSlot"), DataValue::Capture(0))],
+        Attrs::HIDDEN,
+        &[rules_slot],
+    )?;
     let inspect = registered_symbol(c, "nodejs.util.inspect.custom")?;
     socket_address::build_class(c, holder, inspect)?;
     block_list::build_class(c, holder, inspect)?;

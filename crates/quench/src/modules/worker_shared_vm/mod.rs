@@ -24,6 +24,7 @@ mod workers;
 pub(crate) const NATIVE_ENTRY_UNAVAILABLE: &str =
     "native worker entry is not linked into this image";
 
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use crate::modules::handle_state::{Liveness, RefState};
 use crate::host::NodeHost;
 use crate::modules::js::{Context, node_state};
@@ -159,7 +160,13 @@ pub(crate) fn initialize_globals(
     for name in crate::modules::events_shared_vm::MESSAGING_GLOBALS {
         let class = api::global_class(c, name)?;
         let key = c.string_rooted(name);
-        c.define_data_property_rooted(global, key, class, true, false, true)?;
+        install_members(
+            c,
+            global,
+            &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+            Attrs::HIDDEN,
+            &[class],
+        )?;
     }
     Ok(c.undefined())
 }

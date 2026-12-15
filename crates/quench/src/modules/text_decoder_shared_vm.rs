@@ -1,5 +1,6 @@
 //! Shared-VM TextDecoder facade over the Node-owned decoder semantics.
 
+use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
 pub(crate) const GLOBAL_NAMES: &[&str] = &["TextDecoder"];
@@ -52,7 +53,16 @@ pub(crate) fn initialize(
     }
     to_string_tag(context, decoder_prototype, "TextDecoder")?;
     let global = context.global_root()?;
-    context.define_named_data_property_rooted(global, "TextDecoder", decoder, true, false, true)?;
+    install_members(
+        context,
+        global,
+        &[Member::Data(
+            Key::Name("TextDecoder"),
+            DataValue::Capture(0),
+        )],
+        Attrs::HIDDEN,
+        &[decoder],
+    )?;
     Ok(context.undefined())
 }
 
@@ -95,7 +105,13 @@ fn method(
 ) -> Result<(), RootedError> {
     let function = context.host_function_named(operation, name)?;
     let key = context.string_rooted(name);
-    context.define_data_property_rooted(prototype, key, function, true, true, true)?;
+    install_members(
+        context,
+        prototype,
+        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[function],
+    )?;
     Ok(())
 }
 

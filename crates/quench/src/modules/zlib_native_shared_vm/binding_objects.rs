@@ -13,17 +13,41 @@ pub(super) fn build(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let set = get(c, proto, "set")?;
     let map = c.construct_rooted(weak, weak, &[])?;
     let api = c.null_object_rooted()?;
-    define(c, api, "handles", map)?;
-    define(c, api, "set", set)?;
+    install_members(
+        c,
+        api,
+        &[Member::Data(Key::Name("handles"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[map],
+    )?;
+    install_members(
+        c,
+        api,
+        &[Member::Data(Key::Name("set"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[set],
+    )?;
     let result = c.object_rooted()?;
     define_constructors(c, api, result)?;
     let crc32 = c.host_function_named(
         crate::host::shared_vm::operation!("zlibNativeCrc32"),
         "crc32",
     )?;
-    define(c, result, "crc32", crc32)?;
+    install_members(
+        c,
+        result,
+        &[Member::Data(Key::Name("crc32"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[crc32],
+    )?;
     let version = c.string_rooted(&super::super::zlib_native_codec::version());
-    define(c, result, "ZLIB_VERSION", version)?;
+    install_members(
+        c,
+        result,
+        &[Member::Data(Key::Name("ZLIB_VERSION"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[version],
+    )?;
     Ok(result)
 }
 

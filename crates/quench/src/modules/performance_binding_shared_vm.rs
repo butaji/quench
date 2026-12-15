@@ -1,8 +1,9 @@
 //! `internalBinding('performance')`: the milestones, observer counts and loop metrics, and
 //! the `perf_hooks` group's host state (its shared data and timeline).
+use crate::modules::event_target_shared_vm::{Attrs, Attr, DataValue, Key, Member, install_members};
 use super::perf_hooks::UNREACHED_MILESTONE;
 use crate::host::NodeHost;
-use crate::modules::js::{Context, define, functions, node_state};
+use crate::modules::js::{Context, functions, node_state};
 use quench_runtime::units::NANOSECONDS_PER_SECOND_F64;
 use quench_runtime::{RootId, RootedError, Runtime, Value};
 include!("performance_constants.rs");
@@ -52,10 +53,22 @@ fn build(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let module = c.object_rooted()?;
     define_constants(c, module)?;
     let counts = typed_array(c, "Uint32Array", ENTRIES.len())?;
-    define(c, module, "observerCounts", counts)?;
+    install_members(
+        c,
+        module,
+        &[Member::Data(Key::Name("observerCounts"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[counts],
+    )?;
     let uv_metrics = define_uv_metrics(c, module)?;
     let milestones = milestone_buffer(c)?;
-    define(c, module, "milestones", milestones)?;
+    install_members(
+        c,
+        module,
+        &[Member::Data(Key::Name("milestones"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[milestones],
+    )?;
     retain_buffers(c, counts, milestones, uv_metrics)?;
     define_functions(c, module)?;
     Ok(module)
@@ -67,10 +80,27 @@ fn define_constants(c: &mut Context<'_>, module: RootId) -> Result<(), RootedErr
     for &(name, value, enumerable) in CONSTANTS {
         let key = c.string_rooted(name);
         let value = c.number(value as f64);
-        c.define_data_property_rooted(constants, key, value, false, enumerable, false)?;
+        let attrs = if enumerable {
+            Attrs::of(&[Attr::Enumerable])
+        } else {
+            Attrs::of(&[])
+        };
+        install_members(
+            c,
+            constants,
+            &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+            attrs,
+            &[value],
+        )?;
     }
     let key = c.string_rooted("constants");
-    c.define_data_property_rooted(module, key, constants, false, true, false)?;
+    install_members(
+        c,
+        module,
+        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+        Attrs::of(&[Attr::Enumerable]),
+        &[constants],
+    )?;
     Ok(())
 }
 
@@ -79,9 +109,21 @@ fn define_constants(c: &mut Context<'_>, module: RootId) -> Result<(), RootedErr
 /// safe for number and bigint readers. Returns the number and bigint buffers.
 fn define_uv_metrics(c: &mut Context<'_>, module: RootId) -> Result<(RootId, RootId), RootedError> {
     let uv_metrics = typed_array(c, "Float64Array", UV_METRICS_FIELDS)?;
-    define(c, module, "uvMetricsBuffer", uv_metrics)?;
+    install_members(
+        c,
+        module,
+        &[Member::Data(Key::Name("uvMetricsBuffer"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[uv_metrics],
+    )?;
     let uv_metrics_bigint = typed_array(c, "BigUint64Array", UV_METRICS_FIELDS)?;
-    define(c, module, "uvMetricsBigIntBuffer", uv_metrics_bigint)?;
+    install_members(
+        c,
+        module,
+        &[Member::Data(Key::Name("uvMetricsBigIntBuffer"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[uv_metrics_bigint],
+    )?;
     Ok((uv_metrics, uv_metrics_bigint))
 }
 
@@ -293,7 +335,14 @@ pub(crate) fn notify_forced_gc(c: &mut Context<'_>, duration_ms: f64) -> Result<
         ("flags", "NODE_PERFORMANCE_GC_FLAGS_FORCED"),
     ] {
         let value = c.number(f64::from(constant_value(constant)));
-        c.define_named_data_property_rooted(detail, field, value, true, true, true)?;
+        let install_key = c.string_rooted(field);
+        install_members(
+            c,
+            detail,
+            &[Member::Data(Key::Rooted(install_key), DataValue::Capture(0))],
+            Attrs::ENUMERABLE,
+            &[value],
+        )?;
     }
     super::perf_timeline::observe_node_entry(
         c,

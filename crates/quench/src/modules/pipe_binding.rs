@@ -1,13 +1,14 @@
 //! Genuine PipeWrap over the single owned Unix IPC transport: the endpoint table and its
 //! binding. The operations live in `pipe_binding/`: handles, writes, lifecycle, reads and the
 //! event-loop progress.
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use super::{
     ipc_pipe::Pipe,
     native_async_wrap::{Resource, View},
 };
 use crate::host::NodeHost;
 use crate::modules::handle_state::{Liveness, RefState};
-use crate::modules::js::{define, functions, get, node_state, Context};
+use crate::modules::js::{functions, get, node_state, Context};
 use quench_runtime::{HostWeakRoot, RootId, RootedError, Runtime};
 use std::{collections::HashMap, os::unix::net::UnixListener, path::PathBuf};
 
@@ -99,7 +100,13 @@ fn build_binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     c.set_prototype_rooted(p, parent)?;
     functions(c, p, &PIPE_METHODS)?;
     define_handle_getters(c, p)?;
-    define(c, b, "Pipe", ctor)?;
+    install_members(
+        c,
+        b,
+        &[Member::Data(Key::Name("Pipe"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[ctor],
+    )?;
     define_pipe_constants(c, b)?;
     Ok(b)
 }
@@ -162,10 +169,28 @@ fn define_handle_getters(c: &mut Context<'_>, p: RootId) -> Result<(), RootedErr
     ] {
         let f = c.host_function(op.id())?;
         let d = c.object_rooted()?;
-        define(c, d, "get", f)?;
+        install_members(
+            c,
+            d,
+            &[Member::Data(Key::Name("get"), DataValue::Capture(0))],
+            Attrs::ENUMERABLE,
+            &[f],
+        )?;
         let yes = c.boolean(true);
-        define(c, d, "enumerable", yes)?;
-        define(c, d, "configurable", yes)?;
+        install_members(
+            c,
+            d,
+            &[Member::Data(Key::Name("enumerable"), DataValue::Capture(0))],
+            Attrs::ENUMERABLE,
+            &[yes],
+        )?;
+        install_members(
+            c,
+            d,
+            &[Member::Data(Key::Name("configurable"), DataValue::Capture(0))],
+            Attrs::ENUMERABLE,
+            &[yes],
+        )?;
         let k = c.string_rooted(name);
         c.define_property_descriptor_rooted(p, k, d)?;
     }
@@ -179,9 +204,22 @@ fn define_pipe_constants(c: &mut Context<'_>, b: RootId) -> Result<(), RootedErr
     let constants = c.object_rooted()?;
     for (name, value) in PIPE_TYPES {
         let value = c.number(value);
-        define(c, constants, name, value)?;
+        let install_key = c.string_rooted(name);
+        install_members(
+            c,
+            constants,
+            &[Member::Data(Key::Rooted(install_key), DataValue::Capture(0))],
+            Attrs::ENUMERABLE,
+            &[value],
+        )?;
     }
-    define(c, b, "constants", constants)?;
+    install_members(
+        c,
+        b,
+        &[Member::Data(Key::Name("constants"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[constants],
+    )?;
     Ok(())
 }
 

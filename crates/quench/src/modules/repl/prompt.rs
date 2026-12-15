@@ -3,7 +3,8 @@
 //! `setupHistory`, `complete`, `clearBufferedCommand` and `setPrompt`.
 use super::input::{buffered, set_buffered};
 use super::*;
-use crate::modules::js::{call_method, define_method, get, Context};
+use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
+use crate::modules::js::{call_method, get, Context};
 use quench_runtime::{RootId, RootedError};
 
 /// The prompt while lines are buffered (Node's `...` with its trailing space).
@@ -35,7 +36,16 @@ pub(crate) fn set_prompt(
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
     let prompt = args.first().copied().unwrap_or_else(|| c.undefined());
-    define_method(c, this, INITIAL_PROMPT, prompt)?;
+    install_members(
+        c,
+        this,
+        &[Member::Data(
+            Key::Name(INITIAL_PROMPT),
+            DataValue::Capture(0),
+        )],
+        Attrs::HIDDEN,
+        &[prompt],
+    )?;
     let interface = interface_constructor(c)?;
     let prototype = get(c, interface, "prototype")?;
     let set_prompt = get(c, prototype, "setPrompt")?;

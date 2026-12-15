@@ -2,6 +2,9 @@
 //! its constructor, `getReader` and inspection.
 
 use super::*;
+use crate::modules::event_target_shared_vm::{
+    install_members, Attrs, DataValue, Key, Member as TableMember,
+};
 
 pub(crate) fn state(c: &mut Context<'_>, stream: RootId) -> Result<State, RootedError> {
     Ok(State::from(num(c, stream, STATE)?))
@@ -20,13 +23,25 @@ pub(super) fn initialize_stream(c: &mut Context<'_>, object: RootId) -> Outcome 
     // `stream[kIsClosedPromise]`, which the stream utilities' `finished` reads.
     let holder = literal(c, &[PROMISE], &[closed])?;
     let key = intrinsic(c, key::IS_CLOSED)?;
-    c.define_data_property_rooted(object, key, holder, true, true, true)?;
+    install_members(
+        c,
+        object,
+        &[TableMember::Data(Key::Rooted(key), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[holder],
+    )?;
     Ok(state)
 }
 
 pub(super) fn set_error_function(c: &mut Context<'_>, object: RootId, function: RootId) -> Done {
     let key = intrinsic(c, key::ERROR_FUNCTION)?;
-    c.define_data_property_rooted(object, key, function, true, true, true)?;
+    install_members(
+        c,
+        object,
+        &[TableMember::Data(Key::Rooted(key), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[function],
+    )?;
     Ok(())
 }
 

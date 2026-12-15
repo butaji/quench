@@ -1,9 +1,10 @@
 //! Pipe endpoints: the `Pipe` constructor, adopting and opening descriptors, binding a socket
 //! path, the read state and reference, and the descriptor and queue queries.
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use crate::modules::handle_state::{Liveness, RefState};
 use super::{err, id, Entry};
 use crate::modules::ipc_pipe::Pipe;
-use crate::modules::js::{define, node_state, Context};
+use crate::modules::js::{node_state, Context};
 use crate::modules::native_async_wrap::{Provider, Resource};
 use quench_runtime::{RootId, RootedError, Value};
 use std::{
@@ -22,9 +23,21 @@ pub(crate) fn construct(
     check_pipe_kind(c, args)?;
     let id = register_endpoint(c, receiver)?;
     let no = c.boolean(false);
-    define(c, receiver, "reading", no)?;
+    install_members(
+        c,
+        receiver,
+        &[Member::Data(Key::Name("reading"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[no],
+    )?;
     let null = c.null();
-    define(c, receiver, "pendingHandle", null)?;
+    install_members(
+        c,
+        receiver,
+        &[Member::Data(Key::Name("pendingHandle"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[null],
+    )?;
     crate::modules::async_hooks_shared_vm::emit_init(c, receiver, "PIPEWRAP", id)?;
     Ok(receiver)
 }
@@ -179,7 +192,13 @@ fn change_read(c: &mut Context<'_>, receiver: RootId, start: bool) -> Result<Roo
     };
     if result.is_ok() {
         let v = c.boolean(start);
-        define(c, receiver, "reading", v)?;
+        install_members(
+            c,
+            receiver,
+            &[Member::Data(Key::Name("reading"), DataValue::Capture(0))],
+            Attrs::ENUMERABLE,
+            &[v],
+        )?;
     }
     Ok(c.number(
         result

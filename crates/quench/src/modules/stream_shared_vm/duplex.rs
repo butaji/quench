@@ -128,11 +128,11 @@ pub(crate) fn build_duplex(c: &mut Context<'_>, readable: RootId, writable: Root
     let destroy = get(c, writable_prototype, "destroy")?;
     put(c, prototype, "destroy", destroy)?;
     for name in SHARED_WRITABLE_ACCESSORS {
-        let key = c.string_rooted(name);
-        let fields = c
-            .own_property_fields_rooted(writable_prototype, key)?
-            .ok_or_else(|| RootedError::host("Writable accessor missing"))?;
-        c.define_property_fields_rooted(prototype, key, fields)?;
+        let copy = Member::Copy {
+            from: 0,
+            key: MemberKey::Name(*name),
+        };
+        install_members(c, prototype, &[copy], Attrs::of(&[]), &[writable_prototype])?;
     }
     super::utils::define_stream_accessors(c, prototype, super::utils::DUPLEX_ACCESSORS)?;
     Ok(constructor)

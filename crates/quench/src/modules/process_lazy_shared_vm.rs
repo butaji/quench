@@ -2,7 +2,8 @@
 //! lib/internal/process/per_thread.js and lib/internal/process/finalization.js), defined
 //! together on the first read of any of them (`process_surface::LAZY_MEMBERS`).
 use crate::host::shared_vm::{marked_operation, MarkedOperation};
-use crate::modules::js::{arg, define, functions, get, node_state, Context};
+use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
+use crate::modules::js::{arg, functions, get, node_state, Context};
 use quench_runtime::{DescriptorFields, RootId, RootedError};
 
 #[path = "process_lazy_shared_vm/allowed_flags.rs"]
@@ -100,7 +101,13 @@ pub(crate) fn initialize(
     super::process_metrics_shared_vm::define_methods(c, process)?;
     define_source_maps_enabled(c, process)?;
     let port = c.number(DEFAULT_DEBUG_PORT);
-    define(c, process, "debugPort", port)?;
+    install_members(
+        c,
+        process,
+        &[Member::Data(Key::Name("debugPort"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[port],
+    )?;
     define_allowed_flags(c, process)?;
     define_finalization(c, process)?;
     super::process_permission_shared_vm::define(c, process)?;

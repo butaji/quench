@@ -3,6 +3,9 @@
 
 use super::controller::*;
 use super::*;
+use crate::modules::event_target_shared_vm::{
+    install_members, Attrs, DataValue, Key, Member as TableMember,
+};
 
 /// `createWritableStreamState()` on `object`.
 pub(super) fn initialize_stream(c: &mut Context<'_>, object: RootId) -> Outcome {
@@ -18,13 +21,31 @@ pub(super) fn initialize_stream(c: &mut Context<'_>, object: RootId) -> Outcome 
     attach(c, object, Brand::WritableStream, stream)?;
     let holder = literal(c, &[PROMISE], &[closed])?;
     let symbol = intrinsic(c, key::IS_CLOSED)?;
-    c.define_data_property_rooted(object, symbol, holder, true, true, true)?;
+    install_members(
+        c,
+        object,
+        &[TableMember::Data(
+            Key::Rooted(symbol),
+            DataValue::Capture(0),
+        )],
+        Attrs::ENUMERABLE,
+        &[holder],
+    )?;
     Ok(stream)
 }
 
 pub(super) fn set_error_function(c: &mut Context<'_>, object: RootId, function: RootId) -> Done {
     let symbol = intrinsic(c, key::ERROR_FUNCTION)?;
-    c.define_data_property_rooted(object, symbol, function, true, true, true)?;
+    install_members(
+        c,
+        object,
+        &[TableMember::Data(
+            Key::Rooted(symbol),
+            DataValue::Capture(0),
+        )],
+        Attrs::ENUMERABLE,
+        &[function],
+    )?;
     Ok(())
 }
 

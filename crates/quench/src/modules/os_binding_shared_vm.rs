@@ -2,17 +2,38 @@
 //!
 //! Every operation mirrors the source libuv reads for Node on the host
 //! platform, so the projected values keep Node's identities and units.
-use crate::modules::js::{arg, define, Context};
+use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
+use crate::modules::js::{arg, Context};
 use quench_runtime::{RootId, RootedError};
 use std::ffi::CStr;
 
 fn text(c: &mut Context<'_>, object: RootId, name: &str, value: &str) -> Result<(), RootedError> {
     let value = c.string_rooted(value);
-    define(c, object, name, value)
+    let install_key = c.string_rooted(name);
+    install_members(
+        c,
+        object,
+        &[Member::Data(
+            Key::Rooted(install_key),
+            DataValue::Capture(0),
+        )],
+        Attrs::ENUMERABLE,
+        &[value],
+    )
 }
 fn number(c: &mut Context<'_>, object: RootId, name: &str, value: f64) -> Result<(), RootedError> {
     let value = c.number(value);
-    define(c, object, name, value)
+    let install_key = c.string_rooted(name);
+    install_members(
+        c,
+        object,
+        &[Member::Data(
+            Key::Rooted(install_key),
+            DataValue::Capture(0),
+        )],
+        Attrs::ENUMERABLE,
+        &[value],
+    )
 }
 fn binding(
     c: &mut Context<'_>,
@@ -29,7 +50,17 @@ fn define_functions(
 ) -> Result<(), RootedError> {
     for &(name, operation) in functions {
         let function = c.host_function_named(operation, "")?;
-        define(c, object, name, function)?;
+        let install_key = c.string_rooted(name);
+        install_members(
+            c,
+            object,
+            &[Member::Data(
+                Key::Rooted(install_key),
+                DataValue::Capture(0),
+            )],
+            Attrs::ENUMERABLE,
+            &[function],
+        )?;
     }
     Ok(())
 }
@@ -54,7 +85,16 @@ fn build_os_binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let result = binding(c, &os_host_functions())?;
     define_functions(c, result, &os_system_functions())?;
     let endian = c.boolean(cfg!(target_endian = "big"));
-    define(c, result, "isBigEndian", endian)?;
+    install_members(
+        c,
+        result,
+        &[Member::Data(
+            Key::Name("isBigEndian"),
+            DataValue::Capture(0),
+        )],
+        Attrs::ENUMERABLE,
+        &[endian],
+    )?;
     Ok(result)
 }
 /// The `os` binding's host-facts functions, in Node's binding order.
@@ -128,7 +168,16 @@ fn build_credentials_binding(c: &mut Context<'_>) -> Result<RootId, RootedError>
         )],
     )?;
     let supported = c.boolean(cfg!(unix));
-    define(c, binding, "implementsPosixCredentials", supported)?;
+    install_members(
+        c,
+        binding,
+        &[Member::Data(
+            Key::Name("implementsPosixCredentials"),
+            DataValue::Capture(0),
+        )],
+        Attrs::ENUMERABLE,
+        &[supported],
+    )?;
     Ok(binding)
 }
 fn system_error(
@@ -388,7 +437,17 @@ define_os_fn!(user_info, c, args, {
             let units = super::buffer_codec::decode_units(&bytes, encoding);
             c.string_units_rooted(&units)
         };
-        define(c, result, key, value)?;
+        let install_key = c.string_rooted(key);
+        install_members(
+            c,
+            result,
+            &[Member::Data(
+                Key::Rooted(install_key),
+                DataValue::Capture(0),
+            )],
+            Attrs::ENUMERABLE,
+            &[value],
+        )?;
     }
     Ok(result)
 });

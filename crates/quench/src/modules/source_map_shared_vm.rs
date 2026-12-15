@@ -1,9 +1,11 @@
 //! Source map support (lib/internal/source_map): the support switches
 //! `--enable-source-maps`, `process.setSourceMapsEnabled` and `module.setSourceMapsSupport`
 //! set, the cache of the source maps loaded modules name, and `module.SourceMap`.
+use crate::modules::event_target_shared_vm::{Accessor, AccessorName, MethodData};
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use super::util_shared_vm::{validate_boolean, validate_object};
 use crate::host::shared_vm::{MarkedOperation, commonjs, marked_operation};
-use crate::modules::js::{Context, arg, define, functions, get, is_undefined, methods, node_state};
+use crate::modules::js::{Context, arg, functions, get, is_undefined, methods, node_state};
 use quench_runtime::{DescriptorFields, RootId, RootedError};
 use std::cell::Cell;
 
@@ -93,7 +95,14 @@ pub(crate) fn get_support(
         ("generatedCode", support.generated_code),
     ] {
         let value = c.boolean(value);
-        define(c, object, name, value)?;
+        let install_key = c.string_rooted(name);
+        install_members(
+            c,
+            object,
+            &[Member::Data(Key::Rooted(install_key), DataValue::Capture(0))],
+            Attrs::ENUMERABLE,
+            &[value],
+        )?;
     }
     c.prevent_extensions_rooted(object)?;
     for name in ["enabled", "nodeModules", "generatedCode"] {
@@ -105,7 +114,13 @@ pub(crate) fn get_support(
         };
         c.define_property_fields_rooted(object, key, fields)?;
     }
-    define(c, cell, "0", object)?;
+    install_members(
+        c,
+        cell,
+        &[Member::Data(Key::Name("0"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[object],
+    )?;
     Ok(object)
 }
 
@@ -183,7 +198,13 @@ pub(crate) fn class_export(
     let data = c.host_function_data()?;
     let target = get(c, data, "target")?;
     let class = source_map_class(c)?;
-    define(c, target, "SourceMap", class)?;
+    install_members(
+        c,
+        target,
+        &[Member::Data(Key::Name("SourceMap"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[class],
+    )?;
     Ok(c.undefined())
 }
 
@@ -319,14 +340,33 @@ pub(crate) fn maybe_cache(
         .map(|length| c.number(length))
         .collect::<Vec<_>>();
     let lengths = c.array_rooted(&lengths)?;
-    define(c, entry, "lineLengths", lengths)?;
+    install_members(
+        c,
+        entry,
+        &[Member::Data(Key::Name("lineLengths"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[lengths],
+    )?;
     let data = match source_map_data(&module_url, map_url) {
         Some(json) => c.parse_json_rooted(&json)?,
         None => c.null(),
     };
-    define(c, entry, "data", data)?;
+    install_members(
+        c,
+        entry,
+        &[Member::Data(Key::Name("data"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[data],
+    )?;
     let cache = commonjs::cached_native_binding(c, MODULE_CACHE, |c| c.null_object_rooted())?;
-    define(c, cache, module_url.as_str(), entry)
+    let install_key = c.string_rooted(module_url.as_str());
+    install_members(
+        c,
+        cache,
+        &[Member::Data(Key::Rooted(install_key), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[entry],
+    )
 }
 
 /// `module.findSourceMap(path)`: the `SourceMap` of the loaded module at `path` (a path or
@@ -381,10 +421,22 @@ fn entry_source_map(
     }
     let options = c.null_object_rooted()?;
     let lengths = get(c, entry, "lineLengths")?;
-    define(c, options, "lineLengths", lengths)?;
+    install_members(
+        c,
+        options,
+        &[Member::Data(Key::Name("lineLengths"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[lengths],
+    )?;
     let constructor = source_map_class(c)?;
     let made = c.construct_rooted(constructor, constructor, &[data, options])?;
-    define(c, entry, "sourceMap", made)?;
+    install_members(
+        c,
+        entry,
+        &[Member::Data(Key::Name("sourceMap"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[made],
+    )?;
     Ok(made)
 }
 
@@ -403,12 +455,36 @@ pub(crate) fn find_origin(
     let Some(origin) = origin_at(c, this, line - 1.0, column - 1.0)? else {
         return Ok(result);
     };
-    define(c, result, "name", origin.name)?;
-    define(c, result, "fileName", origin.source)?;
+    install_members(
+        c,
+        result,
+        &[Member::Data(Key::Name("name"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[origin.name],
+    )?;
+    install_members(
+        c,
+        result,
+        &[Member::Data(Key::Name("fileName"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[origin.source],
+    )?;
     let line = c.number(origin.original[0] + (line - origin.generated[0]));
-    define(c, result, "lineNumber", line)?;
+    install_members(
+        c,
+        result,
+        &[Member::Data(Key::Name("lineNumber"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[line],
+    )?;
     let column = c.number(origin.original[1] + (column - origin.generated[1]));
-    define(c, result, "columnNumber", column)?;
+    install_members(
+        c,
+        result,
+        &[Member::Data(Key::Name("columnNumber"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[column],
+    )?;
     Ok(result)
 }
 
@@ -424,17 +500,21 @@ pub(crate) fn source_map_class(c: &mut Context<'_>) -> Result<RootId, RootedErro
             ("payload", marked_operation!("sourceMapPayload")),
             ("lineLengths", marked_operation!("sourceMapLineLengths")),
         ] {
-            let getter = c.host_function_named(operation.id(), &format!("get {name}"))?;
             let key = c.string_rooted(name);
-            let undefined = c.undefined();
-            let fields = DescriptorFields {
-                get: Some(getter),
-                set: Some(undefined),
-                enumerable: Some(false),
-                configurable: Some(true),
-                ..DescriptorFields::default()
-            };
-            c.define_property_fields_rooted(prototype, key, fields)?;
+            install_members(
+                c,
+                prototype,
+                &[Member::Accessor(Accessor {
+                    key: Key::Rooted(key),
+                    getter: operation,
+                    setter: None,
+                    getter_data: MethodData::Plain,
+                    setter_data: MethodData::Plain,
+                    naming: AccessorName::Keyed,
+                })],
+                Attrs::CONFIGURABLE,
+                &[],
+            )?;
         }
         methods(
             c,
@@ -458,7 +538,13 @@ fn clone_payload(c: &mut Context<'_>, payload: RootId) -> Result<RootId, RootedE
             let values = c.array_like_values_rooted(value)?;
             value = c.array_rooted(&values)?;
         }
-        c.define_data_property_rooted(clone, key, value, true, true, true)?;
+        install_members(
+            c,
+            clone,
+            &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+            Attrs::ENUMERABLE,
+            &[value],
+        )?;
     }
     Ok(clone)
 }

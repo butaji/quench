@@ -1,6 +1,7 @@
 //! `process.finalization`: `register`, `unregister` and the per-event listeners that run the
 //! registered callbacks on `exit` and `beforeExit`.
 use super::*;
+use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
 
 /// The events `process.finalization` runs its callbacks on, with their listener names.
 const FINALIZATION_EVENTS: [(&str, &str); 2] = [("exit", "onExit"), ("beforeExit", "onBeforeExit")];
@@ -44,7 +45,17 @@ pub(crate) fn finalization_get(
     let state = c.null_object_rooted()?;
     for (event, listener) in FINALIZATION_EVENTS {
         let entries = c.array_rooted(&[])?;
-        define(c, state, event, entries)?;
+        let install_key = c.string_rooted(event);
+        install_members(
+            c,
+            state,
+            &[Member::Data(
+                Key::Rooted(install_key),
+                DataValue::Capture(0),
+            )],
+            Attrs::ENUMERABLE,
+            &[entries],
+        )?;
         let name = c.string_rooted(event);
         let data = c.array_rooted(&[state, name])?;
         let function = c.host_function_named_with_data(
@@ -52,14 +63,40 @@ pub(crate) fn finalization_get(
             listener,
             data,
         )?;
-        define(c, state, &format!("{event}{LISTENER_SUFFIX}"), function)?;
+        let install_key = c.string_rooted(&format!("{event}{LISTENER_SUFFIX}"));
+        install_members(
+            c,
+            state,
+            &[Member::Data(
+                Key::Rooted(install_key),
+                DataValue::Capture(0),
+            )],
+            Attrs::ENUMERABLE,
+            &[function],
+        )?;
     }
     let api = c.object_rooted()?;
     for (name, operation_name, _) in FINALIZATION_FUNCTIONS {
         let function = c.host_function_named_with_data(operation_name.id(), name, state)?;
-        define(c, api, name, function)?;
+        let install_key = c.string_rooted(name);
+        install_members(
+            c,
+            api,
+            &[Member::Data(
+                Key::Rooted(install_key),
+                DataValue::Capture(0),
+            )],
+            Attrs::ENUMERABLE,
+            &[function],
+        )?;
     }
-    define(c, cell, "0", api)?;
+    install_members(
+        c,
+        cell,
+        &[Member::Data(Key::Name("0"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[api],
+    )?;
     Ok(api)
 }
 
@@ -70,7 +107,13 @@ pub(crate) fn finalization_set(
 ) -> Result<RootId, RootedError> {
     let cell = c.host_function_data()?;
     let value = arg(c, args, 0);
-    define(c, cell, "0", value)?;
+    install_members(
+        c,
+        cell,
+        &[Member::Data(Key::Name("0"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[value],
+    )?;
     Ok(c.undefined())
 }
 
@@ -104,7 +147,17 @@ fn register(
     let entry = c.array_rooted(&[reference, callback])?;
     values.push(entry);
     let entries = c.array_rooted(&values)?;
-    define(c, state, event, entries)?;
+    let install_key = c.string_rooted(event);
+    install_members(
+        c,
+        state,
+        &[Member::Data(
+            Key::Rooted(install_key),
+            DataValue::Capture(0),
+        )],
+        Attrs::ENUMERABLE,
+        &[entries],
+    )?;
     Ok(c.undefined())
 }
 
@@ -165,7 +218,17 @@ pub(crate) fn finalization_unregister(
             c.call_rooted(remove, process, &[name, listener])?;
         }
         let kept = c.array_rooted(&kept)?;
-        define(c, state, event, kept)?;
+        let install_key = c.string_rooted(event);
+        install_members(
+            c,
+            state,
+            &[Member::Data(
+                Key::Rooted(install_key),
+                DataValue::Capture(0),
+            )],
+            Attrs::ENUMERABLE,
+            &[kept],
+        )?;
     }
     Ok(c.undefined())
 }

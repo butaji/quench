@@ -2,6 +2,7 @@
 //! `test:summary`.
 use super::super::report::{self, Counters, Directive, TestReport};
 use super::*;
+use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
 
 /// The `test:pass`/`test:fail` events of a report and its subtree, children first.
 pub(in crate::modules::test_runner) fn events(
@@ -20,8 +21,20 @@ pub(in crate::modules::test_runner) fn events(
     } else {
         "test:fail"
     });
-    define(c, event, "type", kind)?;
-    define(c, event, "data", data)?;
+    install_members(
+        c,
+        event,
+        &[Member::Data(Key::Name("type"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[kind],
+    )?;
+    install_members(
+        c,
+        event,
+        &[Member::Data(Key::Name("data"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[data],
+    )?;
     events.push(event);
     Ok(())
 }
@@ -30,15 +43,45 @@ pub(in crate::modules::test_runner) fn events(
 fn test_data(c: &mut Context<'_>, test: &TestReport, file: &str) -> Result<RootId, RootedError> {
     let data = c.object_rooted()?;
     let name = c.string_rooted(&test.name);
-    define(c, data, "name", name)?;
+    install_members(
+        c,
+        data,
+        &[Member::Data(Key::Name("name"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[name],
+    )?;
     let nesting = c.number(test.nesting as f64);
-    define(c, data, "nesting", nesting)?;
+    install_members(
+        c,
+        data,
+        &[Member::Data(Key::Name("nesting"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[nesting],
+    )?;
     let number = c.number(test.number as f64);
-    define(c, data, "testNumber", number)?;
+    install_members(
+        c,
+        data,
+        &[Member::Data(Key::Name("testNumber"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[number],
+    )?;
     let details = test_details(c, test)?;
-    define(c, data, "details", details)?;
+    install_members(
+        c,
+        data,
+        &[Member::Data(Key::Name("details"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[details],
+    )?;
     let path = c.string_rooted(file);
-    define(c, data, "file", path)?;
+    install_members(
+        c,
+        data,
+        &[Member::Data(Key::Name("file"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[path],
+    )?;
     directive_field(c, data, test.directive.as_ref())?;
     Ok(data)
 }
@@ -47,13 +90,28 @@ fn test_data(c: &mut Context<'_>, test: &TestReport, file: &str) -> Result<RootI
 fn test_details(c: &mut Context<'_>, test: &TestReport) -> Result<RootId, RootedError> {
     let details = c.object_rooted()?;
     let duration = c.number(test.duration_ms);
-    define(c, details, "duration_ms", duration)?;
+    install_members(
+        c,
+        details,
+        &[Member::Data(
+            Key::Name("duration_ms"),
+            DataValue::Capture(0),
+        )],
+        Attrs::ENUMERABLE,
+        &[duration],
+    )?;
     let kind = c.string_rooted(if test.kind == report::Kind::Suite {
         "suite"
     } else {
         "test"
     });
-    define(c, details, "type", kind)?;
+    install_members(
+        c,
+        details,
+        &[Member::Data(Key::Name("type"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[kind],
+    )?;
     Ok(details)
 }
 
@@ -73,7 +131,17 @@ fn directive_field(
     } else {
         c.string_rooted(message)
     };
-    define(c, data, field, value)
+    let install_key = c.string_rooted(field);
+    install_members(
+        c,
+        data,
+        &[Member::Data(
+            Key::Rooted(install_key),
+            DataValue::Capture(0),
+        )],
+        Attrs::ENUMERABLE,
+        &[value],
+    )
 }
 
 pub(in crate::modules::test_runner) fn summary_event(
@@ -92,15 +160,49 @@ pub(in crate::modules::test_runner) fn summary_event(
         ("topLevel", counters.top_level),
     ] {
         let value = c.number(value as f64);
-        define(c, totals, name, value)?;
+        let install_key = c.string_rooted(name);
+        install_members(
+            c,
+            totals,
+            &[Member::Data(
+                Key::Rooted(install_key),
+                DataValue::Capture(0),
+            )],
+            Attrs::ENUMERABLE,
+            &[value],
+        )?;
     }
     let data = c.object_rooted()?;
-    define(c, data, "counts", totals)?;
+    install_members(
+        c,
+        data,
+        &[Member::Data(Key::Name("counts"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[totals],
+    )?;
     let success = c.boolean(counters.success());
-    define(c, data, "success", success)?;
+    install_members(
+        c,
+        data,
+        &[Member::Data(Key::Name("success"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[success],
+    )?;
     let event = c.object_rooted()?;
     let kind = c.string_rooted("test:summary");
-    define(c, event, "type", kind)?;
-    define(c, event, "data", data)?;
+    install_members(
+        c,
+        event,
+        &[Member::Data(Key::Name("type"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[kind],
+    )?;
+    install_members(
+        c,
+        event,
+        &[Member::Data(Key::Name("data"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[data],
+    )?;
     Ok(event)
 }

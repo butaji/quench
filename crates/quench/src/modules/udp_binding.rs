@@ -1,4 +1,5 @@
 //! UDPWrap native objects own genuine sockets and actual async identities.
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use super::udp_transport::{Endpoint, Pending, SendMode, Submission};
 use crate::host::shared_vm::marked_operation;
 use crate::host::{NodeHost, SharedNodeState};
@@ -95,7 +96,13 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         wrap::install_socket_methods(c, prototype)?;
         wrap::install_datagram_methods(c, prototype)?;
         wrap::install_fd_accessor(c, prototype)?;
-        define(c, b, "UDP", constructor)?;
+        install_members(
+            c,
+            b,
+            &[Member::Data(Key::Name("UDP"), DataValue::Capture(0))],
+            Attrs::ENUMERABLE,
+            &[constructor],
+        )?;
         wrap::install_send_wrap(c, b)?;
         wrap::install_constants(c, b)?;
         Ok(b)
@@ -269,9 +276,21 @@ pub(crate) fn deliver_message(
         let bytes = units.iter().map(|x| *x as u8).collect::<Vec<_>>();
         let buffer = super::buffer_shared_vm::from_bytes(c, &bytes)?;
         let address = c.object_rooted()?;
-        define(c, address, "address", args[MESSAGE_ADDRESS_ARGUMENT])?;
-        define(c, address, "port", args[MESSAGE_PORT_ARGUMENT])?;
-        define(c, address, "family", args[MESSAGE_FAMILY_ARGUMENT])?;
+        install_members(
+            c,
+            address,
+            &[
+                Member::Data(Key::Name("address"), DataValue::Capture(0)),
+                Member::Data(Key::Name("port"), DataValue::Capture(1)),
+                Member::Data(Key::Name("family"), DataValue::Capture(2)),
+            ],
+            Attrs::ENUMERABLE,
+            &[
+                args[MESSAGE_ADDRESS_ARGUMENT],
+                args[MESSAGE_PORT_ARGUMENT],
+                args[MESSAGE_FAMILY_ARGUMENT],
+            ],
+        )?;
         (buffer, address)
     };
     let callback = get(c, receiver, "onmessage")?;
@@ -469,19 +488,43 @@ fn report_buffer_size_error(
 ) -> Result<RootId, RootedError> {
     let errno = -error.raw_os_error().unwrap_or(libc::EIO);
     let number = c.number(errno as f64);
-    define(c, ctx, "errno", number)?;
+    install_members(
+        c,
+        ctx,
+        &[Member::Data(Key::Name("errno"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[number],
+    )?;
     let code = c.string_rooted(&super::util_system_error_shared_vm::system_error_name(
         errno as f64,
     ));
-    define(c, ctx, "code", code)?;
+    install_members(
+        c,
+        ctx,
+        &[Member::Data(Key::Name("code"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[code],
+    )?;
     let message = super::util_system_error_shared_vm::error_message(c, missing, &[number])?;
-    define(c, ctx, "message", message)?;
+    install_members(
+        c,
+        ctx,
+        &[Member::Data(Key::Name("message"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[message],
+    )?;
     let syscall = c.string_rooted(if recv {
         "uv_recv_buffer_size"
     } else {
         "uv_send_buffer_size"
     });
-    define(c, ctx, "syscall", syscall)?;
+    install_members(
+        c,
+        ctx,
+        &[Member::Data(Key::Name("syscall"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[syscall],
+    )?;
     Ok(c.undefined())
 }
 

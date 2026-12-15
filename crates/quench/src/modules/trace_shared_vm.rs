@@ -2,6 +2,7 @@
 //!
 //! A `Tracing` keeps its handle, categories and category snapshot in a private slot; the
 //! process retains each enabled one (`TraceState::enabled`).
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use super::trace_state::EnabledTracing;
 use crate::host::shared_vm::{MarkedOperation, marked_operation};
 use crate::modules::js::{
@@ -34,13 +35,14 @@ fn put(
     value: RootId,
 ) -> Result<(), RootedError> {
     let key = context.string_rooted(name);
-    if context.define_data_property_rooted(object, key, value, true, true, true)? {
-        Ok(())
-    } else {
-        Err(RootedError::host(format!(
-            "cannot define native state {name}"
-        )))
-    }
+    install_members(
+        context,
+        object,
+        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[value],
+    )
+    .map_err(|_| RootedError::host(format!("cannot define native state {name}")))
 }
 fn brand(
     context: &mut NativeContext<'_>,
@@ -171,7 +173,14 @@ fn define_tracing_prototype(
 ) -> Result<(), RootedError> {
     for (name, operation) in TRACING_METHODS {
         let function = context.host_function_named_with_data(operation.id(), name, api)?;
-        context.define_named_data_property_rooted(prototype, name, function, true, false, true)?;
+        let install_key = context.string_rooted(name);
+        install_members(
+            context,
+            prototype,
+            &[Member::Data(Key::Rooted(install_key), DataValue::Capture(0))],
+            Attrs::HIDDEN,
+            &[function],
+        )?;
     }
     for (name, operation) in TRACING_GETTERS {
         let getter =
@@ -206,7 +215,13 @@ fn define_inspect(
         "[nodejs.util.inspect.custom]",
         api,
     )?;
-    context.define_data_property_rooted(prototype, inspect_symbol, inspect, true, false, true)?;
+    install_members(
+        context,
+        prototype,
+        &[Member::Data(Key::Rooted(inspect_symbol), DataValue::Capture(0))],
+        Attrs::HIDDEN,
+        &[inspect],
+    )?;
     Ok(())
 }
 

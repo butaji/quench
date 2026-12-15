@@ -6,6 +6,7 @@ use super::socket_address::{
 };
 use super::*;
 use crate::host::shared_vm::marked_operation;
+use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
 use crate::modules::js::methods;
 use crate::modules::{node_errors_shared_vm, stream_shared_vm, util_shared_vm};
 
@@ -113,7 +114,13 @@ pub(super) fn build_class(
         marked_operation!("netBlockListInspect"),
     )?;
     methods(c, block_list, BLOCK_LIST_STATICS)?;
-    define_method(c, holder, "BlockList", block_list)?;
+    install_members(
+        c,
+        holder,
+        &[Member::Data(Key::Name("BlockList"), DataValue::Capture(0))],
+        Attrs::HIDDEN,
+        &[block_list],
+    )?;
     Ok(())
 }
 
@@ -155,7 +162,13 @@ fn insert(c: &mut Context<'_>, this: RootId, rule: Rule) -> Result<(), RootedErr
     c.with_view_bytes_rooted(root, |existing| bytes.extend_from_slice(existing));
     let slot = intrinsics(c)?.rules_slot;
     let table = c.uint8_array_from_rooted(bytes)?;
-    c.define_data_property_rooted(this, slot, table, true, false, true)?;
+    install_members(
+        c,
+        this,
+        &[Member::Data(Key::Rooted(slot), DataValue::Capture(0))],
+        Attrs::HIDDEN,
+        &[table],
+    )?;
     Ok(())
 }
 
@@ -163,7 +176,13 @@ pub(crate) fn block_list_construct(c: &mut Context<'_>, this: RootId, _: &[RootI
     crate::modules::util_shared_vm::require_new(c, "BlockList", None)?;
     let slot = intrinsics(c)?.rules_slot;
     let table = c.uint8_array_rooted(&[])?;
-    c.define_data_property_rooted(this, slot, table, true, false, true)?;
+    install_members(
+        c,
+        this,
+        &[Member::Data(Key::Rooted(slot), DataValue::Capture(0))],
+        Attrs::HIDDEN,
+        &[table],
+    )?;
     Ok(this)
 }
 

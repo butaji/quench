@@ -5,6 +5,7 @@ pub(crate) mod database;
 pub(crate) mod statement;
 pub(crate) mod values;
 
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use crate::modules::host_members::{accessors, function, Members};
 use crate::modules::js::{get, node_state, put, Context, Outcome};
 use crate::modules::node_errors_shared_vm::codes::Code;
@@ -105,7 +106,13 @@ pub(crate) fn define_methods<M: Members>(
     for &(name, member) in methods {
         let value = function(c, member, name, captures)?;
         let key = c.string_rooted(name);
-        c.define_data_property_rooted(target, key, value, true, false, true)?;
+        install_members(
+            c,
+            target,
+            &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+            Attrs::HIDDEN,
+            &[value],
+        )?;
     }
     Ok(())
 }

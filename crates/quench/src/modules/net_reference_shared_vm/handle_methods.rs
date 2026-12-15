@@ -1,5 +1,6 @@
 //! Native methods that net endpoint handles expose to JavaScript.
 use super::*;
+use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
 use quench_runtime::HostFunctionId;
 
 /// Defines a native method named `name` on `handle`, routed to `operation` with `data`.
@@ -13,7 +14,13 @@ pub(super) fn define_method(
     let method = context.host_function_with_data(operation, data)?;
     let key = context.string_rooted("name");
     let name_root = context.string_rooted(name);
-    context.define_data_property_rooted(method, key, name_root, false, false, true)?;
+    install_members(
+        context,
+        method,
+        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+        Attrs::CONFIGURABLE,
+        &[name_root],
+    )?;
     set(context, handle, name, method)
 }
 

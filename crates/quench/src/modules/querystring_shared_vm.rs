@@ -1,5 +1,6 @@
 //! `node:querystring` in Rust (lib/querystring.js and internal/querystring.js), over
 //! UTF-16 code units as the JavaScript implementation reads them.
+use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
 use crate::modules::js::{arg, Context};
 use quench_runtime::units::HEXADECIMAL_RADIX;
 use quench_runtime::{RootId, RootedError, ValueType};
@@ -113,13 +114,25 @@ pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
                 let function = c.host_function_named_with_data(operation_name, name, data)?;
                 let key = c.string_rooted("length");
                 let length = c.number(length);
-                c.define_data_property_rooted(function, key, length, false, false, true)?;
+                install_members(
+                    c,
+                    function,
+                    &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+                    Attrs::CONFIGURABLE,
+                    &[length],
+                )?;
                 created.push((operation_name, function));
                 function
             }
         };
         let key = c.string_rooted(export);
-        c.define_data_property_rooted(module, key, function, true, true, true)?;
+        install_members(
+            c,
+            module,
+            &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+            Attrs::ENUMERABLE,
+            &[function],
+        )?;
     }
     for (slot, export) in [(DATA_ESCAPE, "escape"), (DATA_UNESCAPE, "unescape")] {
         let function = c.get_named_property_rooted(module, export)?;

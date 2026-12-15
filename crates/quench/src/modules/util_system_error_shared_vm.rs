@@ -1,4 +1,7 @@
 //! Target libuv protocol facts shared by Node utility and host I/O errors.
+use crate::modules::event_target_shared_vm::{
+    install_members, Attr, Attrs, DataValue, Key, Member,
+};
 use crate::modules::js::{get, node_state, Context};
 use crate::modules::node_errors_shared_vm::codes::Code;
 use quench_runtime::{HostFunctionId, RootId, RootedError};
@@ -32,11 +35,23 @@ pub(crate) fn uv_binding(context: &mut Context<'_>) -> Result<RootId, RootedErro
             warning_state,
         )?;
         let key = context.string_rooted("errname");
-        context.define_data_property_rooted(binding, key, errname, true, true, true)?;
+        install_members(
+            context,
+            binding,
+            &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+            Attrs::ENUMERABLE,
+            &[errname],
+        )?;
         for &(code, name, _) in UV_ERRORS {
             let key = context.string_rooted(&format!("UV_{name}"));
             let value = context.number(f64::from(code));
-            context.define_data_property_rooted(binding, key, value, false, true, false)?;
+            install_members(
+                context,
+                binding,
+                &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+                Attrs::of(&[Attr::Enumerable]),
+                &[value],
+            )?;
         }
         method(
             context,
@@ -61,7 +76,13 @@ fn method(
 ) -> Result<(), RootedError> {
     let function = c.host_function_named(operation, name)?;
     let key = c.string_rooted(name);
-    c.define_data_property_rooted(binding, key, function, true, true, true)?;
+    install_members(
+        c,
+        binding,
+        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[function],
+    )?;
     Ok(())
 }
 fn number(c: &mut Context<'_>, args: &[RootId]) -> Result<f64, RootedError> {
@@ -127,7 +148,13 @@ fn pending_errname_warning(c: &mut Context<'_>) -> Result<(), RootedError> {
     }
     let key = c.string_rooted("warned");
     let yes = c.boolean(true);
-    c.define_data_property_rooted(data, key, yes, true, false, false)?;
+    install_members(
+        c,
+        data,
+        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+        Attrs::of(&[Attr::Writable]),
+        &[yes],
+    )?;
     let process = state
         .borrow()
         .process
@@ -177,11 +204,32 @@ pub(crate) fn coded_system_error(
     c.assign_named_property_rooted(error, "code", code)?;
     let name = c.string_rooted("SystemError");
     let key = c.string_rooted("name");
-    c.define_data_property_rooted(error, key, name, true, false, true)?;
+    install_members(
+        c,
+        error,
+        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+        Attrs::HIDDEN,
+        &[name],
+    )?;
     let message = c.string_rooted(&message);
-    c.define_data_property_rooted(error, message_key, message, true, false, true)?;
+    install_members(
+        c,
+        error,
+        &[Member::Data(
+            Key::Rooted(message_key),
+            DataValue::Capture(0),
+        )],
+        Attrs::HIDDEN,
+        &[message],
+    )?;
     let key = c.string_rooted("info");
-    c.define_data_property_rooted(error, key, ctx, false, true, true)?;
+    install_members(
+        c,
+        error,
+        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+        Attrs::of(&[Attr::Enumerable, Attr::Configurable]),
+        &[ctx],
+    )?;
     for name in ["errno", "syscall"].into_iter().chain(extras) {
         define_field_accessor(c, error, ctx, name)?;
     }
@@ -231,7 +279,13 @@ fn name_stack(c: &mut Context<'_>, error: RootId, code: Code) -> Result<(), Root
             1,
         ));
         let key = c.string_rooted("stack");
-        c.define_data_property_rooted(error, key, stack, true, false, true)?;
+        install_members(
+            c,
+            error,
+            &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+            Attrs::HIDDEN,
+            &[stack],
+        )?;
     }
     Ok(())
 }
@@ -286,7 +340,13 @@ fn system_error_prototype(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         code,
     )?;
     let key = c.string_rooted("toString");
-    c.define_data_property_rooted(prototype, key, to_string, true, false, true)?;
+    install_members(
+        c,
+        prototype,
+        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+        Attrs::HIDDEN,
+        &[to_string],
+    )?;
     let prototype = c.retain(prototype)?;
     state
         .borrow_mut()

@@ -1,6 +1,7 @@
 //! `util.promisify`: the promisified function, its settle callback and the close and disposal promises.
 
 use super::*;
+use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
 
 /// `util.promisify(original)`.
 pub(crate) fn promisify(
@@ -14,8 +15,13 @@ pub(crate) fn promisify(
     let custom = c.get_property_rooted(original, custom_key)?;
     if type_of(c, custom) != ValueType::Undefined {
         validate_function(c, custom, "util.promisify.custom")?;
-        let descriptor = custom_descriptor(c, custom)?;
-        c.define_property_descriptor_rooted(custom, custom_key, descriptor)?;
+        install_members(
+            c,
+            custom,
+            &[Member::Data(Key::Rooted(custom_key), DataValue::Capture(0))],
+            Attrs::CONFIGURABLE,
+            &[custom],
+        )?;
         return Ok(custom);
     }
     let names_key = inspect::primordial(c, "promisifyArgs")?;
@@ -28,26 +34,21 @@ pub(crate) fn promisify(
     )?;
     let prototype = c.prototype_rooted(original)?;
     c.set_prototype_rooted(promisified, prototype)?;
-    let descriptor = custom_descriptor(c, promisified)?;
-    c.define_property_descriptor_rooted(promisified, custom_key, descriptor)?;
-    let null = c.null();
+    install_members(
+        c,
+        promisified,
+        &[Member::Data(Key::Rooted(custom_key), DataValue::Capture(0))],
+        Attrs::CONFIGURABLE,
+        &[promisified],
+    )?;
     for key in c.own_keys_rooted(original)? {
-        let descriptor = c.own_property_descriptor_rooted(original, key)?;
-        c.set_prototype_rooted(descriptor, null)?;
-        c.define_property_descriptor_rooted(promisified, key, descriptor)?;
+        let copy = Member::Copy {
+            from: 0,
+            key: Key::Rooted(key),
+        };
+        install_members(c, promisified, &[copy], Attrs::of(&[]), &[original])?;
     }
     Ok(promisified)
-}
-
-fn custom_descriptor(c: &mut Context<'_>, value: RootId) -> Result<RootId, RootedError> {
-    let descriptor = c.null_object_rooted()?;
-    define(c, descriptor, "value", value)?;
-    let no = c.boolean(false);
-    let yes = c.boolean(true);
-    define(c, descriptor, "enumerable", no)?;
-    define(c, descriptor, "writable", no)?;
-    define(c, descriptor, "configurable", yes)?;
-    Ok(descriptor)
 }
 
 /// The promisified function: calls the original with a settling callback appended.

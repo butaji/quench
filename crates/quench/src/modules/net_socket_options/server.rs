@@ -1,5 +1,6 @@
 //! Listening-server options: the server-side copy of the listen options and their checks.
 use super::*;
+use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
 
 pub(crate) fn initialize_server(
     context: &mut NativeContext<'_>,
@@ -52,7 +53,13 @@ fn copy_server_options(
     {
         for key in context.enumerable_own_keys_rooted(original, true, true)? {
             let value = context.get_property_rooted(original, key)?;
-            context.define_data_property_rooted(options, key, value, true, true, true)?;
+            install_members(
+                context,
+                options,
+                &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+                Attrs::ENUMERABLE,
+                &[value],
+            )?;
         }
     }
     Ok(options)

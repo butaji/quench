@@ -9,11 +9,12 @@ mod transfer;
 pub(crate) use init::initialize;
 pub(crate) use transfer::{poll, write, write_sync};
 
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use super::zlib_constants::Mode;
 use super::zlib_native_codec::{Codec as Engine, Failure};
 use crate::host::NodeHost;
 use crate::modules::js::weak_position;
-use crate::modules::js::{Context, define, get, node_state, remove_dead};
+use crate::modules::js::{Context, get, node_state, remove_dead};
 use quench_runtime::{HostWeakRoot, RootId, RootedError, Runtime};
 use std::sync::mpsc::Receiver;
 const CACHE: &str = "\0binding:zlib/native";
@@ -167,8 +168,20 @@ fn close_handle(c: &mut Context<'_>, api: RootId, handle: RootId) -> Result<(), 
     let entry = shared.borrow_mut().native.zlib.entries.remove(i);
     c.release_host_weak_root(entry.identity);
     let undefined = c.undefined();
-    define(c, data, "state", undefined)?;
-    define(c, data, "callback", undefined)?;
+    install_members(
+        c,
+        data,
+        &[Member::Data(Key::Name("state"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[undefined],
+    )?;
+    install_members(
+        c,
+        data,
+        &[Member::Data(Key::Name("callback"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[undefined],
+    )?;
     Ok(())
 }
 pub(crate) fn close(

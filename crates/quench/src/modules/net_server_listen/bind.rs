@@ -1,5 +1,6 @@
 //! Wildcard TCP binds for net.Server listen, the connection key they record, and listen errors.
 use super::*;
+use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
 use crate::modules::node_errors_shared_vm::{plain_text_coded, Plain};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 
@@ -139,15 +140,33 @@ fn define_error_fields(
     for (name, text) in [("syscall", "listen"), ("address", address)] {
         let key = context.string_rooted(name);
         let value = context.string_rooted(text);
-        context.define_data_property_rooted(object, key, value, true, true, true)?;
+        install_members(
+            context,
+            object,
+            &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+            Attrs::ENUMERABLE,
+            &[value],
+        )?;
     }
     if let Some(errno) = errno {
         let key = context.string_rooted("errno");
         let value = context.number(errno);
-        context.define_data_property_rooted(object, key, value, true, true, true)?;
+        install_members(
+            context,
+            object,
+            &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+            Attrs::ENUMERABLE,
+            &[value],
+        )?;
     }
     let key = context.string_rooted("port");
     let port = context.number(f64::from(port));
-    context.define_data_property_rooted(object, key, port, true, true, true)?;
+    install_members(
+        context,
+        object,
+        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[port],
+    )?;
     Ok(())
 }
