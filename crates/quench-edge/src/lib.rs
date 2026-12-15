@@ -17,6 +17,7 @@ mod prove;
 mod read;
 mod reads;
 mod site;
+mod slot;
 mod world;
 
 #[allow(dead_code)]
@@ -39,4 +40,5 @@ pub use prove::{
 pub use read::{as_bool, is_double};
 pub use reads::*;
 pub use site::{Observed, SiteFact};
+pub use slot::{SlotClass, class as slot_class, class_of, prove_slot_class};
 pub use world::ClosedWorld;

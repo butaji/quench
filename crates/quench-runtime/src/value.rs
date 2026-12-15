@@ -15,6 +15,7 @@ pub use crate::vm::operations::WORD32_SHIFT_MASK;
 #[cfg_attr(feature = "test-support", quench_macros::test_visible)]
 pub(crate) use number_conversion::EXACT_I64_TRUNCATION_LIMIT;
 use number_conversion::truncate_to_i32;
+use quench_edge::{Proven, SlotClass, slot_class};
 pub(crate) use number_conversion::{exact_int32, exact_uint32};
 pub use number_conversion::{number_to_i32, number_to_u32, number_to_uint8_clamp};
 
@@ -51,6 +52,16 @@ impl Value {
         let code = base + ((self.0 & HEAP_FAMILY_BITS) >> HEAP_FAMILY_SHIFT) as usize;
         (NARROW_UPPER_WORDS[code] == upper && lower >> NARROW_INDEX_BITS == 0)
             .then_some(lower << NARROW_INDEX_SHIFT | (code as u32) << NARROW_CODE_SHIFT)
+    }
+
+    /// `to_narrow` where the value's exact class `class` is proved (`class_of`): an int32 narrows
+    /// from its payload word alone, with no tag test.
+    #[inline(always)]
+    pub(crate) fn to_narrow_of(self, class: &Proven<SlotClass>) -> Option<u32> {
+        if class.fact().0 == slot_class::INT32 {
+            return Self::narrow_integer(self.0 as u32 as i32);
+        }
+        self.to_narrow()
     }
 
     /// The narrow form of the integer `integer`, when it has one (`to_narrow`).
