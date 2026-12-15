@@ -95,7 +95,7 @@ const TAG_KEY_SHIFT: u32 = 32;
 impl FactEntry {
     #[inline(always)]
     fn tag(layout: LayoutId, key32: u32) -> u64 {
-        u64::from(layout) | u64::from(key32) << TAG_KEY_SHIFT
+        u64::from(layout.raw()) | u64::from(key32) << TAG_KEY_SHIFT
     }
 
     fn encode(answer: SymbolLoadAnswer) -> Option<u64> {

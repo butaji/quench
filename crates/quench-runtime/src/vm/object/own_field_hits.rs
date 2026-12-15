@@ -88,7 +88,7 @@ impl Vm {
         // SAFETY: as for `cached_field_hit`; the exact match rules out a dictionary.
         unsafe {
             self.heap
-                .own_field_hit(receiver, quench_edge::ShapeId::from_raw(cache.receiver), cache.staged_slot())
+                .own_field_hit(receiver, cache.receiver_shape(), cache.staged_slot())
         }
     }
 
@@ -115,7 +115,7 @@ impl Vm {
     pub fn form_hint(&self, entry: FieldCache, object: Value) -> FieldCache {
         match self.heap.record_object_value(object) {
             Some(receiver)
-                if entry.holder == NO_FIELD_HOLDER && receiver.exact_shape().raw() == entry.receiver =>
+                if entry.holder == NO_FIELD_HOLDER && receiver.exact_shape() == entry.receiver_shape() =>
             {
                 FieldCache {
                     receiver: receiver.hint_layout().raw(),
@@ -137,7 +137,7 @@ impl Vm {
         else {
             return entry;
         };
-        if receiver.exact_shape().raw() != entry.receiver {
+        if receiver.exact_shape() != entry.receiver_shape() {
             return entry;
         }
         if entry.holder == NO_FIELD_HOLDER {
@@ -187,7 +187,7 @@ impl Vm {
         let holder = self
             .heap
             .object_record_by_id(receiver.proto_link().object_record_id()?);
-        if cache.receiver != receiver.hint_layout().raw() || holder.hint_layout().raw() != cache.holder {
+        if cache.receiver_layout() != receiver.hint_layout() || holder.hint_layout().raw() != cache.holder {
             return None;
         }
         // SAFETY: as for `record_field_entry_hit`: the holder's exact shape holds the slot.

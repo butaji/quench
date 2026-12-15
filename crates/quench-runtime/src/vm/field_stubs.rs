@@ -70,7 +70,7 @@ impl FieldStubs {
         // An empty table has no entry at any index, so the probe needs no test of its own.
         let stub = self
             .entries
-            .get(shape_key_index(shape, atom, FIELD_STUB_BITS))?;
+            .get(shape_key_index(shape, atom.raw(), FIELD_STUB_BITS))?;
         (stub.entry.receiver == shape.raw() && stub.atom == atom).then_some(stub.entry)
     }
 
@@ -84,7 +84,7 @@ impl FieldStubs {
         }
         // The entry's receiver word is its exact shape's raw id (`FieldCache::own`).
         let shape = ShapeId::from_raw(entry.receiver);
-        let slot = shape_key_index(shape, atom, FIELD_STUB_BITS) as u32;
+        let slot = shape_key_index(shape, atom.raw(), FIELD_STUB_BITS) as u32;
         self.evict(registry, slot);
         let dependency = Dep::shape(shape);
         let stamp = Stamp { dependency, generation: registry.generation(dependency) };
@@ -211,7 +211,7 @@ impl Vm {
             return Some((value, PolymorphicHit::own(receiver, entry.slot)));
         }
         let holder = self.heap.record_prototype(receiver)?;
-        if holder.exact_shape() != entry.holder {
+        if Some(holder.exact_shape()) != entry.holder_shape() {
             return None;
         }
         // SAFETY: as for a site's prototype entry (`polymorphic_field_entries_hit`): the

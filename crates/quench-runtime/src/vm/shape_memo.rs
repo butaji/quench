@@ -169,7 +169,7 @@ impl<T: Copy, const ENTRIES: usize> DirectMappedTable<T, ENTRIES> {
 
 /// One question kind about shapes: `K` names what is asked of a shape, `V` is the answer.
 pub(super) struct ShapeMemo<K: Copy + Eq + Hash, V: Copy> {
-    entries: DirectMappedTable<(u32, K, V), SHAPE_MEMO_ENTRIES>,
+    entries: DirectMappedTable<(ShapeId, K, V), SHAPE_MEMO_ENTRIES>,
 }
 
 /// The slot a property key has in a shape, or `None` for its absence.
@@ -200,7 +200,7 @@ pub(super) type PlainAssignShapeMemo = HeldShapeMemo<(u32, super::Value), PlainA
 /// A direct-mapped memo whose entries rest on facts: each holds its value in a `HeldCache`, which a retirement of
 /// the fact empties at the write, so a hit reads the entry and tests no fact.
 pub(super) struct HeldShapeMemo<K: Copy + Eq + Hash, V: Copy + 'static> {
-    entries: std::cell::RefCell<Vec<Option<(u32, K, crate::vm::cache_dependents::HeldCache<V>)>>>,
+    entries: std::cell::RefCell<Vec<Option<(ShapeId, K, crate::vm::cache_dependents::HeldCache<V>)>>>,
 }
 
 impl<K: Copy + Eq + Hash, V: Copy + 'static> Default for HeldShapeMemo<K, V> {
@@ -284,7 +284,7 @@ pub fn direct_mapped_index_by_shift(key: impl Hash, shift: u32) -> usize {
 /// `bits` bits (Fibonacci hashing: one multiply, every input bit reaches the top bits). Every
 /// table keyed by a shape and an atom shares this index, so each site chooses only its size.
 #[inline(always)]
-pub(crate) const fn shape_key_index(shape: ShapeId, key: u32, bits: u32) -> usize {
+pub(crate) const fn shape_key_index<F: quench_edge::IdFamily>(shape: quench_edge::Id<F>, key: u32, bits: u32) -> usize {
     debug_assert!(bits > 0 && bits < u64::BITS);
     (((shape.raw() as u64) << u32::BITS | key as u64).wrapping_mul(SHAPE_KEY_MULTIPLIER)
         >> (u64::BITS - bits)) as usize

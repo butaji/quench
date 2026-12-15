@@ -189,9 +189,9 @@ impl Vm {
         site: usize,
     ) -> bool {
         let cache = self.field.caches.get(site);
-        let cache = if cache.receiver == shape.raw() && cache.holder == NO_FIELD_HOLDER {
+        let cache = if cache.receiver_shape() == shape && cache.holder == NO_FIELD_HOLDER {
             cache
-        } else if let Some(cache) = self.megamorphic_field_cache(site, shape.raw(), NO_FIELD_HOLDER) {
+        } else if let Some(cache) = self.megamorphic_field_cache(site, shape, None) {
             cache
         } else {
             return false;

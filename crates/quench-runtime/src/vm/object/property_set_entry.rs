@@ -196,8 +196,8 @@ impl Vm {
     pub(in crate::vm) fn megamorphic_field_cache(
         &self,
         site: usize,
-        receiver: u32,
-        holder: u32,
+        receiver: quench_edge::ShapeId,
+        holder: Option<quench_edge::ShapeId>,
     ) -> Option<FieldCache> {
         // SAFETY: compiler-produced sites index exactly-sized cache vectors;
         // every non-sentinel index was installed together with its table.
@@ -209,7 +209,7 @@ impl Vm {
             self.field
                 .megamorphic
                 .get_unchecked(table_index as usize)
-                .get(receiver, holder)
+                .lookup(receiver, holder)
         }
     }
 }

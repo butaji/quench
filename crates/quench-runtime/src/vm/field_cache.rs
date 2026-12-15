@@ -277,7 +277,7 @@ impl Vm {
         let entry = self.megamorphic_field_cache(
             self.field_cache_index(site),
             receiver.exact_shape(),
-            holder.exact_shape(),
+            Some(holder.exact_shape()),
         )?;
         (entry.holder != NO_FIELD_HOLDER)
             .then(|| self.heap.property_get(holder, entry.slot.index()))?

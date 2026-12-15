@@ -76,10 +76,10 @@ impl Vm {
 
     /// The slot an own store of site index `index` writes for a receiver of `shape`: the site's
     /// primary entry when it names the shape, else the megamorphic own slot, inline or hashed.
-    fn own_store_slot(&self, index: usize, shape: ShapeId) -> Option<u16> {
+    fn own_store_slot(&self, index: usize, shape: ShapeId) -> Option<SlotIndex> {
         // SAFETY: the active program's layout reserves every compiler-emitted site.
         let cache = unsafe { self.field.caches.get_unchecked(index) };
-        if cache.receiver == shape && cache.holder == NO_FIELD_HOLDER {
+        if cache.receiver_shape() == shape && cache.holder == NO_FIELD_HOLDER {
             Some(cache.slot)
         } else {
             self.inline_megamorphic_field_slot(index, shape)
@@ -173,7 +173,7 @@ impl Vm {
             return None;
         }
         let cache = self.field_cache_entry(site);
-        if cache.holder != NO_FIELD_HOLDER || cache.receiver != data.exact_shape() {
+        if cache.holder != NO_FIELD_HOLDER || cache.receiver_shape() != data.exact_shape() {
             return None;
         }
         let slot = cache.slot;
@@ -187,7 +187,7 @@ impl Vm {
     /// is writable. Integrity changes can update descriptor attributes without changing the
     /// receiver's shape, so `cached_own_writable_slot` rechecks the current own descriptor before
     /// bypassing the ordinary SetField path, which must observe read-only and accessor semantics.
-    fn own_slot_writable_now(&self, object: Value, shape: ShapeId, atom: Atom, slot: usize) -> bool {
+    fn own_slot_writable_now(&self, object: Value, shape: ShapeId, atom: Atom, slot: SlotIndex) -> bool {
         self.property_shape_slot(shape, PropertyKey::string(atom)) == Some(slot)
             && self
                 .property_attributes(object, PropertyKey::string(atom))
