@@ -1,7 +1,8 @@
 //! `MessagePort` and `MessageChannel` operations: the port id slot, transfer lists, posting,
 //! receipt, and reference and listener state.
 
-use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::handle_state::RefState;
 use super::broadcast_channel::*;
 use super::*;
@@ -41,13 +42,7 @@ pub(crate) fn create_port(c: &mut Context<'_>, id: u64) -> Result<RootId, Rooted
     let hook = member(c, member::PORT_HOOK)?;
     let data = events_api(c)?;
     let key = get(c, data, events::LISTENER_HOOK_SLOT)?;
-    install_members(
-        c,
-        object,
-        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
-        Attrs::HIDDEN,
-        &[hook],
-    )?;
+    define_data(c, object, &[(Key::Rooted(key), hook)], Attrs::HIDDEN)?;
     emit_init(c, object, PORT_RESOURCE)?;
     Ok(object)
 }
@@ -243,13 +238,7 @@ pub(crate) fn channel_constructor(
     let (first, second) = super::super::channel(c)?;
     for (name, port) in [("port1", first), ("port2", second)] {
         let key = c.string_rooted(name);
-        install_members(
-            c,
-            receiver,
-            &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
-            Attrs::ENUMERABLE,
-            &[port],
-        )?;
+        define_data(c, receiver, &[(Key::Rooted(key), port)], Attrs::ENUMERABLE)?;
     }
     Ok(receiver)
 }

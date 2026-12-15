@@ -1,6 +1,7 @@
 //! `BroadcastChannel` operations: its name record, subscription, posting and references.
 
-use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::handle_state::RefState;
 use super::*;
 
@@ -26,13 +27,7 @@ pub(crate) fn broadcast_constructor(
     let hook = member(c, member::PORT_HOOK)?;
     let data = events_api(c)?;
     let key = get(c, data, events::LISTENER_HOOK_SLOT)?;
-    install_members(
-        c,
-        receiver,
-        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
-        Attrs::HIDDEN,
-        &[hook],
-    )?;
+    define_data(c, receiver, &[(Key::Rooted(key), hook)], Attrs::HIDDEN)?;
     Ok(receiver)
 }
 

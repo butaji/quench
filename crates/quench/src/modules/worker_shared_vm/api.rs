@@ -7,6 +7,7 @@
 //! `EventEmitter` whose private slot holds its record: thread id, parent-side port and
 //! stdio streams.
 
+use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Accessor, AccessorName, MethodData, Attr};
 use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use super::state;
@@ -215,13 +216,7 @@ fn extend(c: &mut Context<'_>, class: RootId, base: RootId) -> Result<RootId, Ro
     let prototype = get(c, class, "prototype")?;
     let base_prototype = get(c, base, "prototype")?;
     c.set_prototype_rooted(prototype, base_prototype)?;
-    install_members(
-        c,
-        class,
-        &[Member::Data(Key::Name("prototype"), DataValue::Capture(0))],
-        Attrs::of(&[]),
-        &[prototype],
-    )?;
+    define_data(c, class, &[(Key::Name("prototype"), prototype)], Attrs::of(&[]))?;
     Ok(prototype)
 }
 
@@ -249,13 +244,7 @@ fn slot(c: &mut Context<'_>, object: RootId) -> Result<Option<RootId>, RootedErr
 
 fn set_slot(c: &mut Context<'_>, object: RootId, value: RootId) -> Result<(), RootedError> {
     let key = member(c, member::SLOT)?;
-    install_members(
-        c,
-        object,
-        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
-        Attrs::of(&[]),
-        &[value],
-    )?;
+    define_data(c, object, &[(Key::Rooted(key), value)], Attrs::of(&[]))?;
     Ok(())
 }
 
