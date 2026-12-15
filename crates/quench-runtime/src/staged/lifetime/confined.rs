@@ -20,8 +20,10 @@ use crate::staged::abstract_objects::Position;
 use crate::staged::abstract_program::callees_of;
 use crate::staged::abstract_stage::{Abstract, Site};
 use crate::staged::program_set::ProgramSet;
-use crate::staged::solved_fold::{RowAlgebra, RowAt, fold_body};
+use crate::staged::solved_fold::{RowAt, fold_body};
 use crate::staged::{Invocation, Receiver};
+use quench_rows::RowRef;
+use quench_rows::interpret::{M, Semantics};
 
 /// Per global function, per parameter index (`0` is `this`): whether the parameter is confined. `escaped` holds every
 /// site an escape names.
@@ -117,20 +119,20 @@ fn walk_all(
 
 /// One body's walk: the indexes of its function's parameters an escape reaches, and the sites its escapes name. A body
 /// whose rows the walk cannot name (`Found::unknown`, or code that does not match its solve) escapes everything.
-fn walk_body(
+fn walk_body<'s>(
     set: &ProgramSet<'_>,
-    stage: &Abstract,
-    solved: &[Option<Solved>],
-    body: &Solved,
-    bits: &[Vec<bool>],
+    stage: &'s Abstract,
+    solved: &'s [Option<Solved>],
+    body: &'s Solved,
+    bits: &'s [Vec<bool>],
 ) -> (Vec<usize>, Vec<Site>) {
     let record = set.record(body.source);
     if record.wide.len() != body.before.len() {
         return unknown_body(record, stage, body);
     }
     let start = Found { sites: stage.sites(body.returned.value).to_vec(), unknown: false };
-    let mut escapes = Escapes { set, stage, solved, bits };
-    let found = fold_body(set, body, &mut escapes, start);
+    let escapes = Escapes { set, stage, solved, bits };
+    let found = fold_body(set, body, &escapes, start);
     if found.unknown {
         return unknown_body(record, stage, body);
     }
@@ -185,7 +187,7 @@ struct Found {
     unknown: bool,
 }
 
-/// The escape rules as an algebra over the fold's rows: each row adds the escapes its effect and its call make.
+/// The escape rules as a semantics over the fold's rows: each row adds the escapes its effect and its call make.
 struct Escapes<'a, 's> {
     set: &'s ProgramSet<'a>,
     stage: &'s Abstract,
@@ -193,12 +195,13 @@ struct Escapes<'a, 's> {
     bits: &'s [Vec<bool>],
 }
 
-impl RowAlgebra for Escapes<'_, '_> {
-    type Acc = Found;
+impl<'a, 's> Semantics for Escapes<'a, 's> {
+    type State = Found;
+    type Event = RowAt<'s>;
 
-    fn row(&mut self, at: RowAt<'_>, mut found: Found) -> Found {
+    fn step(&self, _: RowRef, mut found: Found, at: RowAt<'s>) -> M<Found> {
         self.escapes(&at, &mut found);
-        found
+        M::pure(found)
     }
 }
 

@@ -73,7 +73,8 @@ pub mod closed_world;
 /// The storage each field, cell and element of a closed program keeps, as the solve proves it (`StorageFacts`).
 #[cfg(not(stencil_build))]
 pub mod storage_facts;
-/// The one fold over a closed solve's reached rows: post-solve analyses are `RowAlgebra`s plugged into it.
+/// The one fold over a closed solve's reached rows: post-solve analyses are `Semantics` (`quench_rows::interpret`)
+/// plugged into it.
 #[cfg(not(stencil_build))]
 pub mod solved_fold;
 /// The lifetime each allocation site's records have, proven from the solve (`plans`).
