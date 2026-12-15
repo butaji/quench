@@ -4,6 +4,7 @@
 //! by `quench-bjit`, so it imports nothing beyond the `typed_ir` items the stencils provide (`IntRange`, `Type`).
 
 use super::{IntRange, Type};
+use crate::lattice::TryJoin;
 
 /// How a value is held in machine form. It is also how the word of an arena slot encodes its value: a static
 /// projection of the slot owner's type (`SlotType::rep`), not a fact stored apart from it. A specializer that proved
@@ -64,6 +65,15 @@ impl Rep {
     /// absorbs them all. No conversion is invented.
     pub fn join(a: Self, b: Self) -> Self {
         if b.numeric_rank() > a.numeric_rank() { b } else { a }
+    }
+}
+
+impl TryJoin for Rep {
+    type Refusal = core::convert::Infallible;
+
+    /// The one join of two representations, which is total: `Rep::join`.
+    fn try_join(self, other: Self) -> Result<Self, core::convert::Infallible> {
+        Ok(Rep::join(self, other))
     }
 }
 

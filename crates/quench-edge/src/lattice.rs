@@ -23,3 +23,21 @@ pub trait Lattice: Clone + Eq {
         self.join(other.clone()) == other
     }
 }
+
+/// A join that may refuse: the least upper bound of two values where one holds both, and a refusal where no one value
+/// does. Every `Lattice` joins totally, so the blanket impl refuses nothing.
+pub trait TryJoin: Clone + PartialEq {
+    /// Why two values name no one value.
+    type Refusal;
+
+    /// The join of `self` and `other`, or the refusal where no one value holds both.
+    fn try_join(self, other: Self) -> Result<Self, Self::Refusal>;
+}
+
+impl<T: Lattice> TryJoin for T {
+    type Refusal = core::convert::Infallible;
+
+    fn try_join(self, other: Self) -> Result<Self, core::convert::Infallible> {
+        Ok(self.join(other))
+    }
+}
