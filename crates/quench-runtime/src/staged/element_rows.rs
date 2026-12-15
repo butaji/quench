@@ -17,6 +17,7 @@ use super::property::Owner;
 use super::typed_elements::{
     TypedView, typed_read, typed_read_value, typed_write, typed_write_int,
 };
+use super::op_kind::kind_types::{ElementReadFields, ElementReadOperandFields, ElementWriteFields};
 use super::{Concrete, ElementFrame, NumericStage, Operation, ArenaStage, Stage, Step};
 #[cfg(not(stencil_build))]
 use crate::bytecode::{Op, WideInstruction};
@@ -222,59 +223,43 @@ fn read<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
 /// `ElementRead`: the present element, else the VM's indexed read where the frame takes it
 /// (`ElementFrame::element_load`).
 #[inline(always)]
-fn read_step<const KIND: u16, S: NumericStage + ArenaStage, F: ElementFrame<S>>(
+fn read_step<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
     stage: &mut S,
     frame: &mut F,
-    base: Register,
-    key: Operand,
-    destination: Register,
+    fields: ElementReadFields,
 ) -> Step<S::Word, F::Control> {
-    if const { super::op_kind::admits(KIND, &[super::op_kind::ELEMENT_READ]) } {
-        match read(stage, frame, base, key) {
-            Some(word) => Step::Value(word),
-            None => load_element(stage, frame, (Operand::register(base), key), destination),
-        }
-    } else {
-        unreachable!()
+    let ElementReadFields { base, key, destination } = fields;
+    match read(stage, frame, base, key) {
+        Some(word) => Step::Value(word),
+        None => load_element(stage, frame, (Operand::register(base), key), destination),
     }
 }
 
 /// `ElementReadOperand`: the VM's indexed read of an operand base.
 #[cfg_attr(not(stencil_build), inline)]
 #[cfg_attr(stencil_build, inline(always))]
-fn load_operand_step<const KIND: u16, S: NumericStage, F: ElementFrame<S>>(
+fn load_operand_step<S: NumericStage, F: ElementFrame<S>>(
     stage: &mut S,
     frame: &mut F,
-    destination: Register,
-    base: Operand,
-    key: Operand,
+    fields: ElementReadOperandFields,
 ) -> Step<S::Word, F::Control> {
-    if const { super::op_kind::admits(KIND, &[super::op_kind::ELEMENT_READ_OPERAND]) } {
-        load_element(stage, frame, (base, key), destination)
-    } else {
-        unreachable!()
-    }
+    let ElementReadOperandFields { destination, base, key } = fields;
+    load_element(stage, frame, (base, key), destination)
 }
 
 /// `ElementWrite`: the present element replaced, else the VM's keyed store where the frame takes
 /// it (`ElementFrame::element_store`).
 #[cfg_attr(not(stencil_build), inline)]
 #[cfg_attr(stencil_build, inline(always))]
-fn write_step<const KIND: u16, S: NumericStage + ArenaStage, F: ElementFrame<S>>(
+fn write_step<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
     stage: &mut S,
     frame: &mut F,
-    value: Register,
-    base: Register,
-    key: Register,
-    strict: bool,
+    fields: ElementWriteFields,
 ) -> Step<S::Word, F::Control> {
-    if const { super::op_kind::admits(KIND, &[super::op_kind::ELEMENT_WRITE]) } {
-        match write(stage, frame, (value, base, key)) {
-            Some(word) => Step::Value(word),
-            None => store_element(stage, frame, (base, key, value), strict),
-        }
-    } else {
-        unreachable!()
+    let ElementWriteFields { value, base, key, strict } = fields;
+    match write(stage, frame, (value, base, key)) {
+        Some(word) => Step::Value(word),
+        None => store_element(stage, frame, (base, key, value), strict),
     }
 }
 
@@ -379,18 +364,18 @@ pub(super) fn step_of<const KIND: u16, S: NumericStage + ArenaStage, F: ElementF
             base,
             key,
             destination,
-        } => read_step::<KIND, S, F>(stage, frame, base, key, destination),
+        } => read_step(stage, frame, ElementReadFields { base, key, destination }),
         Operation::ElementReadOperand {
             destination,
             base,
             key,
-        } => load_operand_step::<KIND, S, F>(stage, frame, destination, base, key),
+        } => load_operand_step(stage, frame, ElementReadOperandFields { destination, base, key }),
         Operation::ElementWrite {
             value,
             base,
             key,
             strict,
-        } => write_step::<KIND, S, F>(stage, frame, value, base, key, strict),
+        } => write_step(stage, frame, ElementWriteFields { value, base, key, strict }),
         _ => unlisted_step::<KIND, S, F>(),
     }
 }
