@@ -37,8 +37,13 @@ pub fn step(
     let Some(operation) = decoded_operation(&plans, instruction, context, homes.row()) else {
         return Ok(None);
     };
-    // A projected no-op has no residual access requiring a plan.
-    if !matches!(operation, staged::Operation::Nop) && !admitted(&plans, instruction.op().staged()) {
+    // A discharged access needs only the projected register transfer's plan.
+    let family = if staged::meaning_facts::is_move_operation(Some(&operation)) {
+        Some(Decoder::Flow)
+    } else {
+        instruction.op().staged()
+    };
+    if !matches!(operation, staged::Operation::Nop) && !admitted(&plans, family) {
         return Ok(None);
     }
     // A caller's trap block may be reached: no instruction since counts as a residue (`has_predecessor`).

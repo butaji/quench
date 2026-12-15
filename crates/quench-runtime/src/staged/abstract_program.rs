@@ -13,6 +13,7 @@ use prepared::Solution;
 mod closed;
 mod limits;
 mod scalarize;
+mod payload;
 mod sequences;
 mod views;
 pub use closed::{Kernel, Reduction};
@@ -370,6 +371,7 @@ pub fn project_with<R: Reduction>(
         initial
     };
     scalarize::unobserved(stage, program, context, &mut solution);
+    payload::replace(stage, &set, &mut solution);
     let Solution {
         mut solved, bodies, ..
     } = solution;

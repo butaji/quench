@@ -173,7 +173,7 @@ impl Abstract {
     /// The literal's sole field lives in the abstract link. Its identity can
     /// still be observed, so it keeps an address. A runtime read without a
     /// folded answer cannot obtain a sealed place for the omitted field.
-    pub(super) fn static_descriptor(&mut self, site: Site) -> bool {
+    pub(in crate::staged) fn static_descriptor(&mut self, site: Site) -> bool {
         if !matches!(self.allocation(site), Allocation::ObjectLiteral { .. }) {
             return false;
         }
