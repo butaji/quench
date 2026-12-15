@@ -108,7 +108,7 @@ fn require_hrtime_tuple(
         return Err(throw_with_code(
             context,
             error,
-            crate::modules::codes::OUT_OF_RANGE,
+            crate::modules::codes::OUT_OF_RANGE.as_str(),
         ));
     }
     Ok(())
@@ -240,7 +240,7 @@ fn parse_umask_mask(
             Err(throw_with_code(
                 context,
                 error,
-                crate::modules::codes::INVALID_ARG_VALUE,
+                crate::modules::codes::INVALID_ARG_VALUE.as_str(),
             ))
         }
     }

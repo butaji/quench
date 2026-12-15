@@ -86,7 +86,6 @@ fn certificate(c: &mut Context<'_>, this: RootId) -> Result<X509, RootedError> {
         | Native::Key(..)
         | Native::Ecdh(..)
         | Native::DiffieHellman(..)
-        | Native::Certificate(..)
         | Native::CryptoKey(..) => None,
     })?;
     found

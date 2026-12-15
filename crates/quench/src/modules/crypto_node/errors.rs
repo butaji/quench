@@ -3,7 +3,6 @@
 use crate::modules::codes;
 use crate::modules::js::{Context, Outcome};
 use crate::modules::node_errors_shared_vm as node_errors;
-use crate::modules::util_shared_vm;
 use quench_runtime::{RootId, RootedError};
 
 /// A crypto error, by its Node code. `Plain` errors carry no code (the native layer's).

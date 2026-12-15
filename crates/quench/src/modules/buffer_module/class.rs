@@ -1,7 +1,7 @@
 //! The `Buffer` class and the module's exports: its constructor and prototype, the
 //! `util.inspect` and species wiring, and the `buffer` module object.
 use crate::modules::event_target_shared_vm::{
-    Accessor, AccessorName, Attr, Attrs, Key, Member, MethodData, install_members,
+    Accessor, AccessorName, Attrs, Key, Member, MethodData, install_members,
 };
 use crate::modules::host_members::define_data;
 use super::accessors::ACCESSORS;
@@ -338,11 +338,6 @@ fn define_species(
     );
     c.set_prototype_rooted(fast, uint8)?;
     define_data(c, fast, &[(Key::Name("prototype"), prototype)], Attrs::of(&[]))?;
-    let species_getter = c.host_function_named_with_data(
-        crate::host::shared_vm::operation!("streamConstant"),
-        "get",
-        fast,
-    )?;
     let species = get(c, util, "species")?;
     let getter = Member::Accessor(Accessor {
         key: Key::Rooted(species),

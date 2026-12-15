@@ -1,6 +1,6 @@
 //! `events.EventEmitterAsyncResource`: an EventEmitter whose emits run in the scope of its own
 //! `AsyncResource`, an `EventEmitterReferencingAsyncResource` that names it back.
-use crate::modules::event_target_shared_vm::{Accessor, AccessorName, Attrs, DataValue, Key, Member, Method, MethodData, install_members, api, attach_slot, receiver_slot, require_new};
+use crate::modules::event_target_shared_vm::{Accessor, AccessorName, Attrs, DataValue, Key, Member, Method, MethodData, install_members, api, attach_slot, receiver_slot};
 use crate::host::shared_vm::{MarkedOperation, marked_operation};
 use crate::modules::js::{arg, get, is_nullish, put, Context};
 use quench_runtime::{RootId, RootedError};

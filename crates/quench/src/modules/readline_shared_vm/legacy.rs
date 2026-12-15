@@ -103,7 +103,8 @@ fn alias_accessors(c: &mut Context<'_>, prototype: RootId) -> Result<(), RootedE
             key: Key::Rooted(slot(c, which)?),
             getter: crate::host::shared_vm::marked_operation!("readlineAliasGet"),
             setter: None,
-            data: MethodData::Text(which.description()),
+            getter_data: MethodData::Text(which.description()),
+            setter_data: MethodData::Text(which.description()),
             naming: AccessorName::Bare,
         }));
     }
@@ -125,7 +126,8 @@ fn field_accessors(c: &mut Context<'_>, prototype: RootId) -> Result<(), RootedE
                 key: Key::Name(which.description()),
                 getter: crate::host::shared_vm::marked_operation!("readlineFieldGet"),
                 setter: Some(crate::host::shared_vm::marked_operation!("readlineFieldSet")),
-                data: MethodData::Capture(index),
+                getter_data: MethodData::Capture(index),
+                setter_data: MethodData::Capture(index),
                 naming: AccessorName::Bare,
             })
         })

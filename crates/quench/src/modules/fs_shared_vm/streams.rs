@@ -94,7 +94,7 @@ fn thrown(c: &mut Context<'_>, built: Outcome) -> RootedError {
     }
 }
 
-use crate::modules::util_shared_vm::validate_function;
+use crate::modules::util_shared_vm::invalid_type;
 
 /// `validateInteger(value, name, 0)`.
 fn non_negative_integer(

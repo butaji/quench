@@ -4,10 +4,9 @@
 use super::*;
 use crate::host::shared_vm::marked_operation;
 use crate::modules::event_target_shared_vm::{
-    install_members, Attrs as TableAttrs, DataValue as TableDataValue, Key as TableKey,
-    Member as TableMember,
+    install_members, Attrs as TableAttrs, DataValue as TableDataValue, FunctionName,
+    Key as TableKey, Member as TableMember,
 };
-use crate::modules::js;
 
 /// The `Server` class as the net table's member.
 const EXPORTED_SERVER: [Member; 1] = [Member::Data(Key::Name("Server"), DataValue::Capture(0))];

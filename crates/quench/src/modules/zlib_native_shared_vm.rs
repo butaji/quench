@@ -202,7 +202,7 @@ fn emit_error(c: &mut Context<'_>, handle: RootId, error: &Failure) -> Result<()
     }
     let message = c.string_rooted(&error.message);
     let errno = c.number(error.errno as f64);
-    let code = c.string_rooted(&error.code);
+    let code = c.string_rooted(error.code.as_str());
     c.call_rooted(callback, handle, &[message, errno, code])?;
     Ok(())
 }

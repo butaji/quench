@@ -286,7 +286,7 @@ fn invalid_env_descriptor(
     Ok(throw_with_code(
         context,
         error,
-        crate::modules::codes::INVALID_OBJECT_DEFINE_PROPERTY,
+        crate::modules::codes::INVALID_OBJECT_DEFINE_PROPERTY.as_str(),
     ))
 }
 

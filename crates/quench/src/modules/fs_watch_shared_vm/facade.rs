@@ -238,13 +238,12 @@ fn handle_initialized(c: &mut Context<'_>, prototype: RootId) -> Result<(), Root
         "get initialized",
         environment,
     )?;
-    crate::modules::fs_shared_vm::classes::accessor(
+    crate::modules::fs_shared_vm::classes::hidden_accessor(
         c,
         prototype,
         "initialized",
         getter,
         None,
-        false,
     )
 }
 

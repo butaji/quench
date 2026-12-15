@@ -62,7 +62,8 @@ const BUFFER_FULL_HANDLER_MEMBERS: [Member; 1] = [Member::Accessor(Accessor {
     key: Key::Name(BUFFER_FULL_HANDLER),
     getter: crate::host::shared_vm::marked_operation!("perfGetBufferFullHandler"),
     setter: Some(crate::host::shared_vm::marked_operation!("perfSetBufferFullHandler")),
-    data: MethodData::Plain,
+    getter_data: MethodData::Plain,
+    setter_data: MethodData::Plain,
     naming: AccessorName::Keyed,
 })];
 

@@ -245,7 +245,7 @@ fn unknown_signal_error(
     Ok(throw_with_code(
         context,
         error,
-        crate::modules::codes::UNKNOWN_SIGNAL,
+        crate::modules::codes::UNKNOWN_SIGNAL.as_str(),
     ))
 }
 

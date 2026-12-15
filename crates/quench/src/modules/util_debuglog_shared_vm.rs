@@ -38,11 +38,6 @@ pub(crate) fn debuglog(
         "get",
         state,
     )?;
-    let getter = c.host_function_named_with_data(
-        crate::host::shared_vm::operation!("utilDebugEnabled"),
-        "get",
-        state,
-    )?;
     install_members(
         c,
         logger,

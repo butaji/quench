@@ -54,7 +54,12 @@ impl quench_runtime::snapshot::Snap for CommonJsCache {
         writer.root(root)
     }
     fn unsnap(reader: &mut quench_runtime::snapshot::Reader<'_>) -> quench_runtime::snapshot::SnapshotResult<Self> {
-        Ok(if reader.bool()? {
+        let module = match reader.u8()? {
+            0 => false,
+            1 => true,
+            _ => return Err("invalid snapshot flag".into()),
+        };
+        Ok(if module {
             Self::Module(reader.root()?)
         } else {
             Self::Bootstrap(reader.root()?)

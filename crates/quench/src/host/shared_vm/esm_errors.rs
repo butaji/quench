@@ -16,7 +16,7 @@ use crate::modules::keys::NODE_MODULES;
 pub(super) fn unknown_builtin(specifier: &str) -> ModuleLoadError {
     ModuleLoadError::new(
         Kind::Error,
-        crate::modules::codes::UNKNOWN_BUILTIN_MODULE,
+        crate::modules::codes::UNKNOWN_BUILTIN_MODULE.as_str(),
         format!("No such built-in module: {specifier}"),
     )
 }
@@ -33,7 +33,7 @@ pub(super) fn unsupported_scheme(specifier: &str) -> Option<ModuleLoadError> {
     }
     Some(ModuleLoadError::new(
         Kind::Error,
-        crate::modules::codes::UNSUPPORTED_ESM_URL_SCHEME,
+        crate::modules::codes::UNSUPPORTED_ESM_URL_SCHEME.as_str(),
         format!(
             "Only URLs with a scheme in: file and data are supported by the default ESM loader. Received protocol '{}:'",
             url.scheme()
@@ -45,7 +45,7 @@ pub(super) fn unsupported_scheme(specifier: &str) -> Option<ModuleLoadError> {
 pub(super) fn module_not_found(path: &Path, referrer: &Path) -> ModuleLoadError {
     let error = ModuleLoadError::new(
         Kind::Error,
-        crate::modules::codes::MODULE_NOT_FOUND,
+        crate::modules::codes::MODULE_NOT_FOUND.as_str(),
         format!(
             "Cannot find module '{}' imported from {}",
             path.display(),
@@ -263,7 +263,7 @@ fn missing_package_error<Fs: FileSystem>(
         ) => module_not_found(&file, referrer),
         Some(MissingPackageFile::LegacyMain(main)) => ModuleLoadError::new(
             Kind::Error,
-            crate::modules::codes::MODULE_NOT_FOUND,
+            crate::modules::codes::MODULE_NOT_FOUND.as_str(),
             format!(
                 "Cannot find package '{}' imported from {from}",
                 main.display()
@@ -271,7 +271,7 @@ fn missing_package_error<Fs: FileSystem>(
         ),
         None => ModuleLoadError::new(
             Kind::Error,
-            crate::modules::codes::MODULE_NOT_FOUND,
+            crate::modules::codes::MODULE_NOT_FOUND.as_str(),
             format!(
                 "Cannot find package '{}' imported from {from}",
                 package_name(specifier)
@@ -301,7 +301,7 @@ pub(super) fn unloadable(
     }
     Some(ModuleLoadError::new(
         Kind::TypeError,
-        crate::modules::codes::UNKNOWN_FILE_EXTENSION,
+        crate::modules::codes::UNKNOWN_FILE_EXTENSION.as_str(),
         format!(
             "Unknown file extension \".{extension}\" for {}",
             path.display()
@@ -331,13 +331,13 @@ pub(super) fn validate_type(url: &str, requested: &str) -> Result<(), ModuleLoad
     Err(if requested == JAVASCRIPT_TYPE {
         ModuleLoadError::new(
             Kind::TypeError,
-            crate::modules::codes::IMPORT_ATTRIBUTE_MISSING,
+            crate::modules::codes::IMPORT_ATTRIBUTE_MISSING.as_str(),
             format!("Module \"{url}\" needs an import attribute of \"type: {actual}\""),
         )
     } else {
         ModuleLoadError::new(
             Kind::TypeError,
-            crate::modules::codes::IMPORT_ATTRIBUTE_TYPE_INCOMPATIBLE,
+            crate::modules::codes::IMPORT_ATTRIBUTE_TYPE_INCOMPATIBLE.as_str(),
             format!("Module \"{url}\" is not of type \"{requested}\""),
         )
     })
@@ -355,7 +355,7 @@ pub(super) fn node_modules_typescript(path: &Path) -> bool {
 pub(super) fn type_stripping_unsupported(location: &str) -> ModuleLoadError {
     ModuleLoadError::new(
         Kind::Error,
-        crate::modules::codes::UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING,
+        crate::modules::codes::UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING.as_str(),
         format!(
             "Stripping types is currently unsupported for files under node_modules, for \"{location}\""
         ),
@@ -372,7 +372,7 @@ pub(super) fn require_unresolved(error: &oxc_resolver::ResolveError) -> Option<M
             ..
         } if subpath == "." => ModuleLoadError::new(
             Kind::Error,
-            crate::modules::codes::PACKAGE_PATH_NOT_EXPORTED,
+            crate::modules::codes::PACKAGE_PATH_NOT_EXPORTED.as_str(),
             format!("No \"exports\" main defined in {}", package_json.display()),
         ),
         R::PackagePathNotExported {
@@ -381,7 +381,7 @@ pub(super) fn require_unresolved(error: &oxc_resolver::ResolveError) -> Option<M
             ..
         } => ModuleLoadError::new(
             Kind::Error,
-            crate::modules::codes::PACKAGE_PATH_NOT_EXPORTED,
+            crate::modules::codes::PACKAGE_PATH_NOT_EXPORTED.as_str(),
             format!(
                 "Package subpath '{subpath}' is not defined by \"exports\" in {}",
                 package_json.display()
@@ -389,7 +389,7 @@ pub(super) fn require_unresolved(error: &oxc_resolver::ResolveError) -> Option<M
         ),
         R::PackageImportNotDefined(import, package_json) => ModuleLoadError::new(
             Kind::TypeError,
-            crate::modules::codes::PACKAGE_IMPORT_NOT_DEFINED,
+            crate::modules::codes::PACKAGE_IMPORT_NOT_DEFINED.as_str(),
             format!(
                 "Package import specifier \"{import}\" is not defined in package {}",
                 package_json.display()

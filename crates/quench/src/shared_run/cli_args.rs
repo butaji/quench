@@ -68,7 +68,7 @@ fn check_watch_kill_signal(args: &[String]) -> Option<ExitCode> {
     }
     eprintln!(
         "TypeError [{}]: Unknown signal: {signal}",
-        crate::modules::codes::UNKNOWN_SIGNAL
+        crate::modules::codes::UNKNOWN_SIGNAL.as_str()
     );
     Some(ExitCode::FAILURE)
 }
@@ -195,7 +195,7 @@ pub(super) fn validate_permission_cli_args(args: &[String]) -> Option<ExitCode> 
     (requires_permission && !has_permission).then(|| {
         eprintln!(
             "TypeError [{}]: --permission is required",
-            crate::modules::codes::MISSING_OPTION
+            crate::modules::codes::MISSING_OPTION.as_str()
         );
         ExitCode::FAILURE
     })

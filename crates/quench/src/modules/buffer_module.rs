@@ -87,7 +87,7 @@ fn out_of_bounds(c: &mut Context<'_>, name: Option<&str>) -> Result<RootedError,
     Ok(throw_with_code(
         c,
         error,
-        crate::modules::codes::BUFFER_OUT_OF_BOUNDS,
+        crate::modules::codes::BUFFER_OUT_OF_BOUNDS.as_str(),
     ))
 }
 
@@ -97,7 +97,7 @@ fn unknown_encoding(c: &mut Context<'_>, encoding: RootId) -> Result<RootedError
     Ok(throw_with_code(
         c,
         error,
-        crate::modules::codes::UNKNOWN_ENCODING,
+        crate::modules::codes::UNKNOWN_ENCODING.as_str(),
     ))
 }
 

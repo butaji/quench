@@ -84,8 +84,6 @@ pub(crate) fn instance(c: &mut Context<'_>, class: Root) -> Outcome {
     Ok(object)
 }
 
-pub(crate) use crate::modules::util_shared_vm::require_new;
-
 /// A constructor whose prototype inherits `parent`'s, and which inherits `parent` itself.
 fn constructor(
     c: &mut Context<'_>,
@@ -126,6 +124,29 @@ pub(crate) fn accessor(
     getter: RootId,
     setter: Option<RootId>,
 ) -> Result<(), RootedError> {
+    define_accessor(c, target, name, getter, setter, Attrs::of(&[Attr::Enumerable, Attr::Configurable]))
+}
+
+/// A non-enumerable, configurable accessor `{ get, set }`; a missing setter is `undefined`.
+pub(crate) fn hidden_accessor(
+    c: &mut Context<'_>,
+    target: RootId,
+    name: &str,
+    getter: RootId,
+    setter: Option<RootId>,
+) -> Result<(), RootedError> {
+    define_accessor(c, target, name, getter, setter, Attrs::CONFIGURABLE)
+}
+
+/// An accessor `{ get, set }` with `attrs`; a missing setter is `undefined`.
+fn define_accessor(
+    c: &mut Context<'_>,
+    target: RootId,
+    name: &str,
+    getter: RootId,
+    setter: Option<RootId>,
+    attrs: Attrs,
+) -> Result<(), RootedError> {
     let setter = match setter {
         Some(setter) => setter,
         None => c.undefined(),
@@ -139,7 +160,7 @@ pub(crate) fn accessor(
             get: Some(0),
             set: Some(1),
         }],
-        Attrs::of(&[Attr::Enumerable, Attr::Configurable]),
+        attrs,
         &[getter, setter],
     )
 }

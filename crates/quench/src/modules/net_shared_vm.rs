@@ -1,5 +1,5 @@
 use super::net_connect_error::TcpConnectFailure;
-use crate::modules::node_errors_shared_vm::{plain_coded, Plain};
+use crate::modules::node_errors_shared_vm::{plain_text_coded, Plain};
 use crate::{
     host::shared_vm::marked_operation,
     modules::js::{node_host, node_state},
@@ -55,7 +55,7 @@ pub(crate) use types::*;
 /// OS handles for that execution path.
 pub(crate) struct Transport {
     native_tcp_connecting: FxHashMap<u64, NativeConnecting>,
-    native_tcp_unbound: FxHashMap<u64, super::tcp_owned::TcpOwned>,
+    native_tcp_unbound: FxHashMap<u64, NativeTcp>,
     next_id: u64,
     listeners: FxHashMap<u64, Listener>,
     sockets: FxHashMap<u64, SharedSocket>,

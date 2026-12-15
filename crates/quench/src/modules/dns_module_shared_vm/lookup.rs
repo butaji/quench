@@ -397,13 +397,6 @@ fn getaddrinfo_request(
     Ok((request, result, family))
 }
 
-/// Whether a lookup's result is delivered to a callback or to a promise.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Delivery {
-    Callback,
-    Promise,
-}
-
 /// The request fields `onlookup` and `onlookupall` read when the binding completes.
 struct Completion {
     family: f64,

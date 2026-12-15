@@ -186,7 +186,7 @@ pub(crate) fn null_check(
     Err(throw_with_code(
         context,
         error,
-        crate::modules::codes::INVALID_ARG_VALUE,
+        crate::modules::codes::INVALID_ARG_VALUE.as_str(),
     ))
 }
 
@@ -308,7 +308,7 @@ pub(crate) fn file_text(
         return Err(throw_with_code(
             context,
             error,
-            crate::modules::codes::INVALID_ARG_VALUE,
+            crate::modules::codes::INVALID_ARG_VALUE.as_str(),
         ));
     }
     Ok(text)
@@ -383,7 +383,7 @@ pub(super) fn validate_serialization(
         return Err(throw_with_code(
             context,
             error,
-            crate::modules::codes::INVALID_ARG_VALUE,
+            crate::modules::codes::INVALID_ARG_VALUE.as_str(),
         ));
     }
     Ok(())

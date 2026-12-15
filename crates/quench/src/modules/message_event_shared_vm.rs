@@ -3,7 +3,7 @@
 //! dictionary; one table describes every interface's fields and their Web IDL types.
 
 use crate::modules::host_members::define_data;
-use crate::modules::event_target_shared_vm::{Attr, Attrs, Key, Member, install_members};
+use crate::modules::event_target_shared_vm::{Attr, Attrs, Key, Member as TableMember, install_members};
 use crate::modules::host_members::{captured, current, function, members};
 use crate::modules::js::{Context, Outcome, arg, get, is_nullish, is_undefined, node_state, put};
 use crate::modules::webstreams_shared_vm::{self as web, record};
@@ -150,7 +150,7 @@ fn define_field_getters(
         install_members(
             c,
             prototype,
-            &[Member::AccessorValues {
+            &[TableMember::AccessorValues {
                 key: Key::Rooted(key),
                 get: Some(0),
                 set: None,

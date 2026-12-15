@@ -27,7 +27,7 @@ mod target;
 
 pub(crate) use class::install;
 pub(super) use class::{
-    Accessor, AccessorName, Attr, Attrs, DataValue, FunctionName, Key, Member, Method, MethodData,
+    Accessor, AttrUpdate, AccessorName, Attr, Attrs, DataValue, DescriptorSlots, FunctionName, Key, Member, Method, MethodData,
     Shallow, WellKnown, custom_inspect, install_members, install_tag_and_inspect,
 };
 pub(super) use dispatch::{dispatch, queue_uncaught};
