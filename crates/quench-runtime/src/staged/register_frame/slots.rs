@@ -10,8 +10,8 @@ pub trait Slots {
     /// The static fact a write carries, which `value_of` reads the word under.
     type Fact: Copy;
 
-    /// The value `register` holds.
-    fn load(&self, register: Register) -> Value;
+    /// The value `register` holds. Mutable, as a host's registers are read through its runner (`HostRegisters`).
+    fn load(&mut self, register: Register) -> Value;
 
     /// Stores `value` in `register`.
     fn store(&mut self, register: Register, value: Value);
@@ -22,7 +22,7 @@ pub trait Slots {
 
 /// `Frame::read` over any slot file: the tagged word of `register`.
 #[inline(always)]
-pub fn slot_read<F: Slots>(frame: &F, register: Register) -> u64 {
+pub fn slot_read<F: Slots>(frame: &mut F, register: Register) -> u64 {
     frame.load(register).to_bits()
 }
 

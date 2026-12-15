@@ -24,6 +24,7 @@ tier-stress = ["quench-runtime/tier-stress", "quench-compiled/tier-stress"]
 
 [dependencies]
 quench-runtime = { path = "../quench-runtime", default-features = false }
+quench-edge = { path = "../quench-edge" }
 quench-macros = { path = "../quench-macros" }
 quench-compiled = { path = "../quench-compiled", default-features = false }
 quench-emit = { path = "../quench-emit", default-features = false }

@@ -75,7 +75,7 @@ struct RegionFrame<'a> {
 impl staged::Slots for RegionFrame<'_> {
     type Fact = ();
 
-    fn load(&self, register: Register) -> Value {
+    fn load(&mut self, register: Register) -> Value {
         self.registers.get(register)
     }
 
@@ -238,6 +238,7 @@ impl staged::ElementFrame<staged::Concrete> for RegionFrame<'_> {}
 impl staged::AllocationFrame<staged::Concrete> for RegionFrame<'_> {}
 
 impl staged::ArithFrame<staged::Concrete> for RegionFrame<'_> {
+    type Number = quench_edge::Value<quench_edge::Number>;
     fn int_operand(
         &mut self,
         _stage: &mut staged::Concrete,
@@ -259,7 +260,7 @@ impl staged::ArithFrame<staged::Concrete> for RegionFrame<'_> {
         _stage: &mut staged::Concrete,
         _register: Register,
         _miss: (),
-    ) -> Option<()> {
+    ) -> Option<quench_edge::Value<quench_edge::Number>> {
         None
     }
     fn miss(&self) {}

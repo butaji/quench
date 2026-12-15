@@ -97,7 +97,7 @@ impl crate::staged::Slots for InterpreterFrame<'_> {
     type Fact = InterpreterFact;
 
     #[inline(always)]
-    fn load(&self, register: Register) -> Value {
+    fn load(&mut self, register: Register) -> Value {
         // SAFETY: as `slot`.
         unsafe { *self.slot(register) }
     }

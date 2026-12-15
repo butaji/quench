@@ -45,6 +45,19 @@ impl<F: Word> Value<F> {
     }
 }
 
+impl Value<Number> {
+    /// The proven Number as a binary64: an int32 widened, a double as its bits. The int32 payload is the low 32 bits,
+    /// as `Value::as_int` reads it.
+    #[inline(always)]
+    pub fn to_f64(self) -> f64 {
+        if Int32::holds(self.word) {
+            f64::from(self.word as u32 as i32)
+        } else {
+            f64::from_bits(self.word)
+        }
+    }
+}
+
 impl Value<DirectObject> {
     /// The record index of the proven object reference (`family::direct_index` for `Family::Object`).
     #[inline(always)]

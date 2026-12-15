@@ -25,6 +25,7 @@ impl<F> GuidedFrame<'_, F> {
 }
 
 impl<S: Stage, F: ArithFrame<S>> ArithFrame<Guided<S>> for GuidedFrame<'_, F> {
+    type Number = <F as ArithFrame<S>>::Number;
     fn int_operand(
         &mut self,
         stage: &mut Guided<S>,
@@ -70,7 +71,7 @@ impl<S: Stage, F: ArithFrame<S>> ArithFrame<Guided<S>> for GuidedFrame<'_, F> {
         stage: &mut Guided<S>,
         register: Register,
         miss: S::Miss,
-    ) -> Option<()> {
+    ) -> Option<Self::Number> {
         self.inner.prove_number(stage.inner(), register, miss)
     }
     fn miss(&self) -> S::Miss {

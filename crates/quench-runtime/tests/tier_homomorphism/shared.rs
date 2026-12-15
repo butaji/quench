@@ -305,7 +305,18 @@ impl ElementFrame<Concrete> for NumberFrame {}
 
 impl quench_runtime::staged::AllocationFrame<Concrete> for NumberFrame {}
 
+impl NumberFrame {
+    /// The binary64 word of the Number register `register`.
+    fn number_bits(&self, register: Register) -> u64 {
+        match self.values[usize::from(register)] {
+            NumberWord::Int(value) => f64::from(value).to_bits(),
+            NumberWord::Float(value) => value.to_bits(),
+        }
+    }
+}
+
 impl ArithFrame<Concrete> for NumberFrame {
+    type Number = quench_edge::Value<quench_edge::Number>;
     fn int_operand(
         &mut self,
         _stage: &mut Concrete,
@@ -325,20 +336,17 @@ impl ArithFrame<Concrete> for NumberFrame {
         operand: Operand,
         _miss: (),
     ) -> Option<Float64<u64>> {
-        let word =
-            match self.values[usize::from(operand.register_index().expect("a register operand"))] {
-                NumberWord::Int(value) => f64::from(value).to_bits(),
-                NumberWord::Float(value) => value.to_bits(),
-            };
+        let word = self.number_bits(operand.register_index().expect("a register operand"));
         Some(Float64::by_fact(word, NumberFact::float64_home()))
     }
     fn prove_number(
         &mut self,
         _stage: &mut Concrete,
-        _register: Register,
+        register: Register,
         _miss: (),
-    ) -> Option<()> {
-        Some(())
+    ) -> Option<quench_edge::Value<quench_edge::Number>> {
+        let word = self.number_bits(register);
+        quench_edge::Value::<quench_edge::Number>::prove(quench_edge::Value::from_raw(word))
     }
     fn miss(&self) {}
     fn int_fact(&self) -> Domain {

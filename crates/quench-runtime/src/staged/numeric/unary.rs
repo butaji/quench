@@ -165,7 +165,7 @@ pub(super) fn to_numeric<S: NumericStage, F: ArithFrame<S>>(
     } = op;
     let miss = frame.miss();
     match frame.prove_number(stage, source, miss) {
-        Some(()) => Step::Value(frame.move_register(stage, destination, source)),
+        Some(_) => Step::Value(frame.move_register(stage, destination, source)),
         None => general_update(
             stage,
             frame,

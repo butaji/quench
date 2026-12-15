@@ -36,6 +36,17 @@ impl<'p, F: Copy> TestFrame<'p, F> {
         Some((self.facts[index], self.registers[index]))
     }
 
+    /// The proof `NumberProof::Always` gives: the binary64 word a `Words` frame reads the register as, which the edge
+    /// checks. A frame without Number words has none to prove, and declines.
+    fn asserted_number(&self, register: Register) -> Option<quench_edge::Value<quench_edge::Number>> {
+        let Numbers::Words(words) = &self.hooks.numbers else {
+            return None;
+        };
+        let (fact, word) = self.number_word(Operand::register(register))?;
+        let bits = (words.number)(fact, word);
+        quench_edge::Value::<quench_edge::Number>::prove(Value::from_bits(bits).edge())
+    }
+
     /// The int32 word of `operand`: its ToInt32, for a comparison that reads it so.
     fn to_int32_word(&self, operand: Operand) -> Option<u64> {
         let number = Value::from_bits(self.operand_word(operand)?).as_number()?;
@@ -239,6 +250,8 @@ impl<'p, F: Copy> HostStepFrame<Concrete> for TestFrame<'p, F> {
 }
 
 impl<'p, F: Copy> ArithFrame<Concrete> for TestFrame<'p, F> {
+    type Number = quench_edge::Value<quench_edge::Number>;
+
     fn general_operators(&self) -> bool {
         self.hooks.general
     }
@@ -319,11 +332,19 @@ impl<'p, F: Copy> ArithFrame<Concrete> for TestFrame<'p, F> {
         }
     }
 
-    fn prove_number(&mut self, _stage: &mut Concrete, register: Register, _miss: ()) -> Option<()> {
+    fn prove_number(
+        &mut self,
+        _stage: &mut Concrete,
+        register: Register,
+        _miss: (),
+    ) -> Option<quench_edge::Value<quench_edge::Number>> {
         match self.hooks.prove {
             NumberProof::Declines => None,
-            NumberProof::Number => Value::from_bits(self.word(register)).as_number().map(|_| ()),
-            NumberProof::Always => Some(()),
+            NumberProof::Number => {
+                let word = Value::from_bits(self.word(register)).edge();
+                quench_edge::Value::<quench_edge::Number>::prove(word)
+            }
+            NumberProof::Always => self.asserted_number(register),
         }
     }
 

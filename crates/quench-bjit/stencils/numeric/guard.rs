@@ -20,7 +20,7 @@ pub(super) fn guard_row<const D: u8>(mut frame: Places) -> Out {
             .map(|bits| (bits.word(), Representation::Float64)),
         _ => frame
             .prove_number(&mut stage, LEFT, ())
-            .map(|()| (0, Representation::Tagged)),
+            .map(|_| (0, Representation::Tagged)),
     };
     let Some((value, rep)) = proved else {
         return Out::Taken(frame.s);

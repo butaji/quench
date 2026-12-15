@@ -255,6 +255,7 @@ impl Abstract {
 }
 
 impl super::ArithFrame<Abstract> for AbstractFrame {
+    type Number = ();
     fn general_operators(&self) -> bool {
         true
     }

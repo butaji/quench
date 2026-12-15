@@ -267,6 +267,7 @@ impl staged::ElementFrame<Emit<'_, '_>> for EmitNumberFrame {}
 impl staged::AllocationFrame<Emit<'_, '_>> for EmitNumberFrame {}
 
 impl staged::ArithFrame<Emit<'_, '_>> for EmitNumberFrame {
+    type Number = ();
     fn int_operand(
         &mut self,
         stage: &mut Emit<'_, '_>,

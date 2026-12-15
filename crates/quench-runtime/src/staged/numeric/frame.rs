@@ -41,10 +41,13 @@ pub trait ArithFrame<S: Stage>: Frame<S> {
     fn constant_operand(&mut self, _operand: Operand) -> Option<crate::Value> {
         None
     }
+    /// The proof that a register holds a Number: `Value<Number>` where the frame's words are real values, the
+    /// stage's token where they are staged (`Emit`, `Stencil`, `Abstract`).
+    type Number;
     /// Continue where `register` holds a Number; `None` where it does not, so nothing runs
     /// past it. A specializer may prove a narrower representation its facts favor (an
     /// untyped register taken for an int32), leaving at `miss` for the rest.
-    fn prove_number(&mut self, stage: &mut S, register: Register, miss: S::Miss) -> Option<()>;
+    fn prove_number(&mut self, stage: &mut S, register: Register, miss: S::Miss) -> Option<Self::Number>;
     fn miss(&self) -> S::Miss;
 
     /// The tagged word of `operand`: a register's, or a constant the frame holds; `None` for any

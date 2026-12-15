@@ -305,7 +305,7 @@ impl<const ACC: u8, const MODE: u8> Slots for LaneFrame<ACC, MODE> {
     type Fact = Boxing;
 
     #[inline(always)]
-    fn load(&self, register: Register) -> Value {
+    fn load(&mut self, register: Register) -> Value {
         self.read_value(register)
     }
 

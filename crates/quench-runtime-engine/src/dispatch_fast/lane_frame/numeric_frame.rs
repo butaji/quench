@@ -47,6 +47,8 @@ macro_rules! lane_arith_frame {
         }
 
         impl<const ACC: u8, const MODE: u8> ArithFrame<Concrete> for $frame<ACC, MODE> {
+            type Number = quench_edge::Value<quench_edge::Number>;
+
             /// The lane's unary operator of the register `source`, by the running lane's pure operator, called out of line
             /// with the operand's value, so no call takes the frame.
             #[inline(always)]
@@ -196,8 +198,8 @@ macro_rules! lane_arith_frame {
                 _stage: &mut Concrete,
                 register: Register,
                 _miss: (),
-            ) -> Option<()> {
-                self.read_value(register).as_number().map(|_| ())
+            ) -> Option<quench_edge::Value<quench_edge::Number>> {
+                quench_edge::Value::<quench_edge::Number>::prove(self.read_value(register).edge())
             }
 
             #[inline(always)]
