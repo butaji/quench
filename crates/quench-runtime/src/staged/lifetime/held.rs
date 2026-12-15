@@ -23,12 +23,6 @@ pub struct Returnable(HeldLifetime);
 #[derive(Debug, PartialEq, Eq)]
 pub struct Passable(HeldLifetime);
 
-impl Minted for Returnable {
-    fn fresh(&self) -> Self {
-        Self(self.0)
-    }
-}
-
 impl Minted for Passable {
     fn fresh(&self) -> Self {
         Self(self.0)
