@@ -8,7 +8,7 @@ use super::*;
 pub use staged::proofs::text_word;
 
 impl<H: Homes> ClosedFrame<'_, '_, H> {
-    fn word_type(&self, operand: Operand) -> Option<Type> {
+    pub(super) fn word_type(&self, operand: Operand) -> Option<Type> {
         if let Some(register) = operand.register_index() {
             return self.homes.proven_type(register);
         }
@@ -29,46 +29,35 @@ impl<H: Homes> ClosedFrame<'_, '_, H> {
         }
     }
 
-    pub(super) fn compare_pointer(
-        &mut self,
-        stage: &mut Emit<'_, '_>,
-        operands: [Operand; 2],
-        strict: bool,
-    ) -> Option<ir::Value> {
-        let [left, right] = operands;
-        let pair = [self.operand(stage, left)?, self.operand(stage, right)?];
-        // The pointer-pair proof allows a numeric word only opposite a
-        // nullish operand. Its sentinel is encoded in the numeric domain.
-        if let [(number, rep @ (Rep::Optional | Rep::MaybeNumber)), (missing, Rep::Word)]
-            | [(missing, Rep::Word), (number, rep @ (Rep::Optional | Rep::MaybeNumber))] = pair
-        {
-            return Some(number_is_absent(stage, (number, rep), missing, strict));
-        }
-        let words = pair.map(|(word, _)| word);
-        let nullish = operands.iter().any(|&op| self.word_type(op).is_some_and(|ty| ty.is_subtype(Type::NULLISH)));
-        let homes = &self.homes;
-        staged::closed_words::pointer_equal(stage, words, (nullish, strict), |s, words| {
-            homes.text_contents_equal(s.builder, words)
-        })
-    }
 }
 
-/// Whether an absent-capable Number (an int32-or-absent word, a Number-or-undefined binary64) is the absent value
-/// whose word is `missing`: strictly, the same encoding of it, loosely, any absent value (no Number).
-fn number_is_absent(stage: &mut Emit<'_, '_>, (number, rep): (ir::Value, Rep), missing: ir::Value, strict: bool) -> ir::Value {
-    let maybe = rep == Rep::MaybeNumber;
-    if !strict {
-        let present = match maybe {
-            true => closed_code::maybe_present(stage.builder, number),
-            false => closed_code::optional_present(stage.builder, number),
-        };
-        return stage.not(present);
+/// The absent-capable Number words of a specializer: the builder's `closed_code` primitives over its words.
+impl staged::closed_words::AbsentNumbers for Emit<'_, '_> {
+    fn optional_present(&mut self, word: ir::Value) -> ir::Value {
+        closed_code::optional_present(self.builder, word)
     }
-    if !maybe {
-        let expected = closed_code::optional_of_absent(stage.builder, missing);
-        return stage.eq(number, expected);
+
+    fn maybe_present(&mut self, number: ir::Value) -> ir::Value {
+        closed_code::maybe_present(self.builder, number)
     }
-    let expected = closed_code::maybe_of_absent(stage.builder, missing);
-    let bits = [number, expected].map(|number| closed_code::number_bits(stage.builder, number));
-    stage.eq(bits[0], bits[1])
+
+    fn optional_of_absent(&mut self, word: ir::Value) -> ir::Value {
+        closed_code::optional_of_absent(self.builder, word)
+    }
+
+    fn maybe_of_absent(&mut self, word: ir::Value) -> ir::Value {
+        closed_code::maybe_of_absent(self.builder, word)
+    }
+
+    fn number_bits(&mut self, number: ir::Value) -> ir::Value {
+        closed_code::number_bits(self.builder, number)
+    }
+
+    fn absent_equal(&mut self, numbers: [ir::Value; 2], strict: bool) -> ir::Value {
+        closed_code::absent_equal(self.builder, numbers, strict)
+    }
+
+    fn maybe_equal(&mut self, numbers: [ir::Value; 2], strict: bool) -> ir::Value {
+        closed_code::maybe_equal(self.builder, numbers, strict)
+    }
 }

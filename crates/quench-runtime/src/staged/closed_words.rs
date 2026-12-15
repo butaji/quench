@@ -51,3 +51,67 @@ pub fn truth<S: Stage>(stage: &mut S, word: S::Word, check_length: bool) -> S::C
     );
     stage.ne_imm(length, 0u64)
 }
+
+/// The absent-capable Number tests and conversions a Number-or-absent word needs beyond `Stage`'s own rules. A stage
+/// whose words hold binary64 Numbers answers them from its scalar machine (`staged::closed_numbers`); only such a
+/// stage is handed `number_is_absent`.
+pub trait AbsentNumbers: Stage {
+    /// Whether an int32-or-absent word holds an int32 (`closed_numbers::optional_present`).
+    fn optional_present(&mut self, word: Self::Word) -> Self::Cond;
+    /// Whether a Number-or-undefined binary64 holds a Number (`closed_numbers::maybe_present`).
+    fn maybe_present(&mut self, number: Self::Word) -> Self::Cond;
+    /// An absent value's word as the int32-or-absent word (`closed_numbers::optional_of_absent`).
+    fn optional_of_absent(&mut self, word: Self::Word) -> Self::Word;
+    /// An absent value's word as the Number-or-undefined binary64 (`closed_numbers::maybe_of_absent`).
+    fn maybe_of_absent(&mut self, word: Self::Word) -> Self::Word;
+    /// The IEEE bits of a binary64 (`closed_numbers::number_bits`).
+    fn number_bits(&mut self, number: Self::Word) -> Self::Word;
+    /// The equality of two Number-or-absent binary64s, each as the binary64 that keeps `null` apart, strictly or
+    /// loosely (`closed_code::absent_equal`).
+    fn absent_equal(&mut self, numbers: [Self::Word; 2], strict: bool) -> Self::Cond;
+    /// The equality of two binary64s where either is a Number-or-undefined, whose Numbers may be NaN
+    /// (`closed_code::maybe_equal`).
+    fn maybe_equal(&mut self, numbers: [Self::Word; 2], strict: bool) -> Self::Cond;
+}
+
+/// The equality of two absent-capable Numbers, each read by the caller as a binary64: where either is a
+/// Number-or-undefined (`maybe`), the `maybe` rule, else the absent-capable rule. Every stage whose words hold binary64
+/// Numbers answers its absent-capable equalities by this one rule.
+pub fn absent_equal<S: AbsentNumbers>(
+    stage: &mut S,
+    numbers: [S::Word; 2],
+    maybe: bool,
+    strict: bool,
+) -> S::Cond {
+    if maybe {
+        stage.maybe_equal(numbers, strict)
+    } else {
+        stage.absent_equal(numbers, strict)
+    }
+}
+
+/// Whether a Number that may be absent is the absent value whose word is `missing`: `maybe` names a
+/// Number-or-undefined binary64, else an int32-or-absent word. Strictly, the same encoding of the absent value;
+/// loosely, any absent value (no Number).
+pub fn number_is_absent<S: AbsentNumbers>(
+    stage: &mut S,
+    (number, maybe): (S::Word, bool),
+    missing: S::Word,
+    strict: bool,
+) -> S::Cond {
+    if !strict {
+        let present = if maybe {
+            stage.maybe_present(number)
+        } else {
+            stage.optional_present(number)
+        };
+        return stage.not(present);
+    }
+    if !maybe {
+        let expected = stage.optional_of_absent(missing);
+        return stage.eq(number, expected);
+    }
+    let expected = stage.maybe_of_absent(missing);
+    let bits = [number, expected].map(|word| stage.number_bits(word));
+    stage.eq(bits[0], bits[1])
+}

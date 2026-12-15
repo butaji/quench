@@ -34,7 +34,7 @@ impl<H: Homes> ClosedFrame<'_, '_, H> {
         edge: HostEdge,
         arguments: &[ir::Value],
     ) -> Option<(ir::Value, Rep)> {
-        let results = self.edges?.emit_edge(stage.builder, edge, arguments);
+        let results = self.emitters.edges?.emit_edge(stage.builder, edge, arguments);
         Some(match (results.first(), edge.row().returns.first()) {
             (Some(&value), Some(&wire)) => (value, wire_rep(wire)),
             _ => (stage.constant(0), Rep::Static),

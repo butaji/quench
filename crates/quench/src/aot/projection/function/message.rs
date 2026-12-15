@@ -1,17 +1,17 @@
 //! The message of an Error record a construction makes, planned with its row (`ClosedPlans::error_message`). The solve
 //! decides where the message comes from (`Proofs::message_at`, the construction rule of `Abstract::error_construction`);
 //! the plan names the record's place for it and the proof its word carries; the construction writes it once its record is
-//! allocated (`write_message`), so the message is one write of the shared closed plan, never a write by hand.
+//! allocated (`ClosedFrame::write_message`, from `ClosedPlans::message_write`), so the message is one write of the shared
+//! closed plan, never a write by hand.
 use super::super::module::data_address;
 use super::super::refusal::Missing;
 use super::Definer;
-use quench_layers::engine::closed::{ClosedProofs, ErrorMessagePlan, MessageWrite, Rep};
-use quench_layers::engine::closed_code::ir;
-use quench_runtime::bytecode::{Operand, Register, WideInstruction};
+use quench_layers::engine::closed::{ClosedProofs, ErrorMessagePlan};
+use quench_runtime::bytecode::{Register, WideInstruction};
 use quench_runtime::staged::Invocation;
 use quench_runtime::staged::lifetime::Placed;
 use quench_facts::held::{ConstantKind, StoredProof};
-use quench_runtime::staged::proofs::{MessageSource, RowFacts, Site, Target};
+use quench_runtime::staged::proofs::{MessageSource, Site, Target};
 
 impl Definer<'_, '_, '_> {
     /// The message plan of the row at `pc`: for an Error record its construction makes (`Target::Allocated`) or tags
@@ -49,7 +49,11 @@ impl Definer<'_, '_, '_> {
             .error_message(site)
             .ok_or_else(|| Missing::Storage("an Error record with no message place".into()))?;
         let store = self.message_proof(source, pc, site)?;
-        Ok(Some(ErrorMessagePlan { place, source, store: tickets.push(store) }))
+        let empty = match source {
+            MessageSource::Empty => Some(self.empty_word()?),
+            MessageSource::Register(_) => None,
+        };
+        Ok(Some(ErrorMessagePlan { place, source, store: tickets.stored.push(store), empty }))
     }
 
     /// The first argument register of the call `instruction` decodes, where it passes one.
@@ -69,30 +73,6 @@ impl Definer<'_, '_, '_> {
             MessageSource::Register(register) => self
                 .proven(|proofs| proofs.store_into(self.index, pc, register, &[site]))
                 .ok_or_else(|| Missing::StoreHome { name: "message".to_owned() }),
-        }
-    }
-
-    /// Writes the message of the Error record `record` a construction made, by its row's write (`plan`, from
-    /// `ClosedPlans::message_write`): the message's word, read at `before`, goes to the plan's place. `None` writes nothing.
-    pub(super) fn write_message(
-        &mut self,
-        plan: Option<MessageWrite>,
-        record: ir::Value,
-        before: &RowFacts,
-    ) -> Result<(), Missing> {
-        let Some(plan) = plan else {
-            return Ok(());
-        };
-        let word = self.message_word(plan.source, before)?;
-        plan.write(self.builder, record, word);
-        Ok(())
-    }
-
-    /// The word of an Error record's message: the register's value, or the empty string's word.
-    fn message_word(&mut self, source: MessageSource, before: &RowFacts) -> Result<ir::Value, Missing> {
-        match source {
-            MessageSource::Register(register) => self.operand(Operand::register(register), Rep::Word, before),
-            MessageSource::Empty => self.empty_word(),
         }
     }
 

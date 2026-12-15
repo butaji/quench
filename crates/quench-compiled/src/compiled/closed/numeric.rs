@@ -69,34 +69,51 @@ impl<H: Homes> staged::ArithFrame<Emit<'_, '_>> for ClosedFrame<'_, '_, H> {
         let absent_equal = self.plans.absence == Absence::Equal;
         staged::compare::pair_fact(pair_held(left), pair_held(right), absent_equal)
     }
-    fn pointer_equal(
+    /// The words of a pointer pair: a closed text word or an absence sentinel, compared by identity and, where neither
+    /// is nullish, by contents (`text_contents_equal`); a Number-or-absent word against a sentinel is `Sentinel`.
+    fn pointer_words(
         &mut self,
         stage: &mut Emit<'_, '_>,
         operands: [Operand; 2],
-        strict: bool,
-    ) -> Option<ir::Value> {
-        self.compare_pointer(stage, operands, strict)
+    ) -> Option<staged::compare::PointerWords<ir::Value>> {
+        let pair = [self.operand(stage, operands[0])?, self.operand(stage, operands[1])?];
+        // The pointer-pair proof allows a numeric word only opposite a nullish operand. Its sentinel is encoded in
+        // the numeric domain.
+        if let [(number, rep @ (Rep::Optional | Rep::MaybeNumber)), (missing, Rep::Word)]
+            | [(missing, Rep::Word), (number, rep @ (Rep::Optional | Rep::MaybeNumber))] = pair
+        {
+            let maybe = rep == Rep::MaybeNumber;
+            return Some(staged::compare::PointerWords::Sentinel { number, maybe, missing });
+        }
+        let words = pair.map(|(word, _)| word);
+        let nullish = operands.iter().any(|&op| self.word_type(op).is_some_and(|ty| ty.is_subtype(Type::NULLISH)));
+        Some(staged::compare::PointerWords::Words { words, nullish })
     }
 
-    /// Two numbers that may be absent, each as the binary64 that keeps `null` apart (`closed_code::absent_equal`);
-    /// where either is a Number-or-undefined binary64, whose Numbers may be NaN, both as that binary64
-    /// (`closed_code::maybe_equal`).
-    fn absent_equal(
+    /// The contents comparison of two text addresses (`Homes::text_contents_equal`).
+    fn text_contents_equal(&mut self, stage: &mut Emit<'_, '_>, words: [ir::Value; 2]) -> Option<ir::Value> {
+        self.homes.text_contents_equal(stage.builder, words)
+    }
+
+    /// Two numbers that may be absent, each as the binary64 that keeps `null` apart; where either is a
+    /// Number-or-undefined binary64, whose Numbers may be NaN, both as that binary64 (`maybe`). The Number readings
+    /// are the closed frame's; the equality rule is `closed_words::absent_equal`'s.
+    fn absent_words(
         &mut self,
         stage: &mut Emit<'_, '_>,
         operands: [Operand; 2],
-        strict: bool,
-    ) -> Option<ir::Value> {
+    ) -> Option<([ir::Value; 2], bool)> {
         let pair = [self.operand(stage, operands[0])?, self.operand(stage, operands[1])?];
-        if pair.iter().any(|&(_, rep)| rep == Rep::MaybeNumber) {
-            let [left, right] = pair.map(|(word, rep)| convert(stage.builder, word, rep, Rep::MaybeNumber).ok());
-            return Some(closed_code::maybe_equal(stage.builder, [left?, right?], strict));
-        }
-        let [left, right] = pair.map(|(word, rep)| {
-            let distinct = staged::closed_numbers::Reading::Distinct;
-            Some(staged::closed_numbers::number_of(stage.machine(), word, number_held(rep)?, distinct))
-        });
-        Some(closed_code::absent_equal(stage.builder, [left?, right?], strict))
+        let maybe = pair.iter().any(|&(_, rep)| rep == Rep::MaybeNumber);
+        let [left, right] = if maybe {
+            pair.map(|(word, rep)| convert(stage.builder, word, rep, Rep::MaybeNumber).ok())
+        } else {
+            pair.map(|(word, rep)| {
+                let distinct = staged::closed_numbers::Reading::Distinct;
+                Some(staged::closed_numbers::number_of(stage.machine(), word, number_held(rep)?, distinct))
+            })
+        };
+        Some(([left?, right?], maybe))
     }
     /// An int32 operand by its Static fact; a binary64 one is no int32 by its fact, and the row that
     /// asks for one leaves (the caller's facts named the wrong domain).
@@ -201,7 +218,7 @@ pub fn number(
         plans: &plans,
         called: None,
         context: DecodeContext::EMPTY,
-        edges: None,
+        emitters: super::calls::Emitters::default(),
     };
     let step = staged::numeric::step_of::<staged::numeric::kind::Any_, _, _>(
         &mut stage, &mut frame, operation,

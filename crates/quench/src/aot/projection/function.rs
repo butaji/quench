@@ -3,8 +3,6 @@
 //! control and calls the rows end in realized as blocks, jumps, returns and direct calls (`define`).
 #[path = "function/allocated.rs"]
 mod allocated;
-#[path = "function/calls.rs"]
-mod calls;
 #[path = "function/catch.rs"]
 mod catch;
 #[path = "function/fields.rs"]
@@ -33,7 +31,7 @@ use quench_layers::engine::closed_code::frontend::{
 use quench_layers::engine::closed_code::{self as code, ir, ir::types};
 use quench_layers::engine::NATIVE_FUNCTION_NAMESPACE;
 use quench_runtime::bytecode::{
-    Atom, Handler, Register, WideInstruction, falls_into_next, instruction_successors,
+    Handler, Register, WideInstruction, falls_into_next, instruction_successors,
 };
 use quench_runtime::staged::proofs::{EnvironmentCell, HeldClass, Proofs, RowFacts, Site};
 use quench_runtime::staged::demand::Wraps;
@@ -109,7 +107,7 @@ impl Signature {
             self.params.push(types::I64);
         }
         for (position, home) in homes {
-            let at = home.index();
+            let at = usize::from(home);
             // The entry holds every parameter; an entry no path reaches holds `Slot::UNSET`, which keeps a word.
             let class = proven(module, |proofs| proofs.held_class(index, 0, home)).unwrap_or(HeldClass::Word);
             let Some(rep) = self.reps[at].at(class) else { continue };
@@ -138,7 +136,7 @@ struct Definer<'m, 'b, 'f> {
     /// The function's `this`, where it takes one (`Signature::this`).
     this: Option<ir::Value>,
     /// The variable and representation of each field of each record kept in variables (`Placed::Register`).
-    fields: HashMap<(Site, Atom), (Variable, Rep)>,
+    fields: HashMap<(Site, u32), (Variable, Rep)>,
     /// The catch block a call or throw in the row being defined resumes at, where the row lies in a try (`catch_at`).
     catching: Option<ir::Block>,
     /// Each handler of the function with its catch block (`catch::catch_blocks`).
@@ -212,7 +210,7 @@ impl<'f> Definer<'_, '_, 'f> {
         }
         for ((&(_, home), &rep), value) in self.signature.homes.iter().zip(&self.signature.passed).zip(params) {
             // A passed value is of its home's class, so no other class's home refuses it.
-            let _ = homes::define(self.builder, &self.vars[home.index()], value, rep);
+            let _ = homes::define(self.builder, &self.vars[usize::from(home)], value, rep);
         }
         if let Some(first) = self.blocks[0] {
             code::jump(self.builder, first, &[]);
@@ -243,7 +241,7 @@ impl<'f> Definer<'_, '_, 'f> {
             if !open {
                 continue;
             }
-            let Some(before) = self.module.world.row(self.index, pc) else {
+            let Some(before) = self.proven(|proofs| proofs.row(self.index, pc)) else {
                 // No path reaches this pc: its block traps, which no run reaches.
                 code::unreachable(self.builder);
                 open = false;
@@ -287,14 +285,11 @@ impl<'f> Definer<'_, '_, 'f> {
         before: &RowFacts,
     ) -> Result<bool, Missing> {
         let plans = self.plans(pc, instruction, before)?;
-        // The row's message write, minted before the plans go to the row: the call writes it once its record is allocated.
-        let message = plans.message_write();
         let stepped = self.emit(pc, instruction, before, plans)?;
         match stepped {
             Stepped::Value => Ok(falls_into_next(pc, instruction)),
             Stepped::Realized => Ok(false),
             Stepped::Control(flow) => self.flow(flow, before),
-            Stepped::Call(site) => self.call(pc, site, message, before),
         }
     }
 
@@ -314,13 +309,13 @@ impl<'f> Definer<'_, '_, 'f> {
         tickets: &mut ClosedProofs,
     ) -> Result<Option<closed::SlotAt>, Missing> {
         let module = self.module;
-        module.storage.cell(cell, tickets, || {
+        module.storage.cell(cell, &mut tickets.stored, || {
             module.cells.map(|cells| super::module::data_address(self.builder, cells.index()))
         }).map_err(Missing::Storage)
     }
 
     /// All row, call and edge accesses use the same Cranelift homes.
-    fn registers<'a>(&'a mut self, before: &'a RowFacts<'a>) -> (&'a mut Builder<'f>, Registers<'a>) {
+    fn registers<'a>(&'a mut self, before: &'a RowFacts) -> (&'a mut Builder<'f>, Registers<'a>) {
         let homes = Registers {
             locals: &mut self.locals,
             module: self.module,
@@ -345,11 +340,14 @@ impl<'f> Definer<'_, '_, 'f> {
     ) -> Result<Stepped, Missing> {
         let module = self.module;
         let (facts, context) = (module.world.facts(), module.set.context(self.source));
-        let edges: &dyn closed::EdgeEmitter = &host::RowEdges { image: module.image, catching: self.catching };
+        let row = &host::RowEdges { image: module.image, catching: self.catching };
+        let edges: &dyn closed::EdgeEmitter = row;
+        let calls: &dyn closed::CallEmitter = row;
+        let emitters = closed::Emitters { edges: Some(edges), calls: Some(calls) };
         let wraps = &self.signature.wraps;
         let (builder, mut homes) = self.registers(before);
-        homes.wrapped = wraps.reads_at(pc);
-        let stepped = closed::step(builder, &mut homes, (plans, facts), instruction, context, Some(edges))
+        homes.wrapped = wraps.proof_at(pc).map(|proof| (wraps, proof));
+        let stepped = closed::step(builder, &mut homes, (plans, facts), instruction, context, emitters)
             .map_err(|_| Missing::OpenGuard)?;
         if let Some(why) = homes.refused {
             return Err(why);

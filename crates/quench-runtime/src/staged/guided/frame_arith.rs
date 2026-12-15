@@ -7,6 +7,7 @@ use super::GuidedFrame;
 use super::words::{inner, int_pair, number_pair, top, top_cond};
 use crate::bytecode::{Operand, Register};
 use crate::staged::abstract_stage::AbstractValue;
+use crate::staged::compare::PointerWords;
 use crate::staged::{
     ArithFrame, Frame, GeneralBinary, IntOf, NamedStore, NumberOf, NumberOperation, NumberProof,
     NumericFrame, NumericStage, NumericUpdate, Stage,
@@ -204,15 +205,42 @@ impl<S: Stage, F: ArithFrame<S>> ArithFrame<Guided<S>> for GuidedFrame<'_, F> {
         self.inner.static_operands(stage.inner(), operands)
     }
     #[cfg(not(stencil_build))]
-    fn pointer_equal(
+    fn pointer_words(
         &mut self,
         stage: &mut Guided<S>,
         operands: [Operand; 2],
-        strict: bool,
+    ) -> Option<PointerWords<GuidedWord<S>>> {
+        Some(match self.inner.pointer_words(stage.inner(), operands)? {
+            PointerWords::Words { words, nullish } => PointerWords::Words {
+                words: words.map(top::<S>),
+                nullish,
+            },
+            PointerWords::Sentinel { number, maybe, missing } => PointerWords::Sentinel {
+                number: top::<S>(number),
+                maybe,
+                missing: top::<S>(missing),
+            },
+        })
+    }
+    #[cfg(not(stencil_build))]
+    fn text_contents_equal(
+        &mut self,
+        stage: &mut Guided<S>,
+        words: [GuidedWord<S>; 2],
     ) -> Option<GuidedCond<S>> {
+        let words = words.map(inner::<S>);
         self.inner
-            .pointer_equal(stage.inner(), operands, strict)
+            .text_contents_equal(stage.inner(), words)
             .map(top_cond::<S>)
+    }
+    #[cfg(not(stencil_build))]
+    fn absent_words(
+        &mut self,
+        stage: &mut Guided<S>,
+        operands: [Operand; 2],
+    ) -> Option<([GuidedWord<S>; 2], bool)> {
+        let (words, maybe) = self.inner.absent_words(stage.inner(), operands)?;
+        Some((words.map(top::<S>), maybe))
     }
     #[cfg(not(stencil_build))]
     fn absent_equal(

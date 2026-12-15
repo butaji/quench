@@ -224,14 +224,29 @@ pub trait ArithFrame<S: Stage>: Frame<S> {
     ) -> Option<super::super::compare::PairFact> {
         None
     }
-    /// Equality of text values or a pointer and a sentinel in the frame's representation.
+    /// The words of a pointer pair in the frame's representation (`PointerWords`): two words compared by identity and,
+    /// where neither is nullish, by contents; or a Number-or-absent word against a sentinel.
     #[cfg(not(stencil_build))]
-    fn pointer_equal(
+    fn pointer_words(
         &mut self,
         _stage: &mut S,
         _operands: [Operand; 2],
-        _strict: bool,
-    ) -> Option<S::Cond> {
+    ) -> Option<super::super::compare::PointerWords<S::Word>> {
+        None
+    }
+    /// The contents comparison of two text words of a pointer pair (`PointerWords::Words`), in the frame's representation.
+    #[cfg(not(stencil_build))]
+    fn text_contents_equal(&mut self, _stage: &mut S, _words: [S::Word; 2]) -> Option<S::Cond> {
+        None
+    }
+    /// The two operands of an absent-capable equality as the binary64 words it compares, and whether either is a
+    /// Number-or-undefined (`PairFact::Absent`, `Stage::absent_equal_words`).
+    #[cfg(not(stencil_build))]
+    fn absent_words(
+        &mut self,
+        _stage: &mut S,
+        _operands: [Operand; 2],
+    ) -> Option<([S::Word; 2], bool)> {
         None
     }
     /// The equality of two numbers each of which may be absent (`PairFact::Absent`), strict or loose: a frame that

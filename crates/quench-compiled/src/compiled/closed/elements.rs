@@ -1,7 +1,8 @@
 //! The heap answers of a closed frame: indexed element reads and stores (`ElementFrame`) and property reads (`PropertyFrame`).
 use super::frame::ClosedFrame;
+use super::sealed::VariableLens;
 use super::*;
-use quench_runtime::staged::optic::Lens;
+use quench_runtime::staged::optic::{ElementLens, Lens};
 
 /// The element of a planned read at an int32 key that is in its bounds or absent. A fixed literal's word is read at
 /// the clamped `index` (0 where absent, so the load stays in the array) and selected; a growing array's is read in
@@ -15,14 +16,14 @@ fn optional_element(
 ) -> ir::Value {
     let Some(values) = through else {
         let address = staged::sealed::element(stage, array, index);
-        let word = element.element_lens().get(stage, address);
+        let word = ElementLens(element).get(stage, address);
         let word = held_as_absent(stage, word, absent);
         let absent = absent.materialize(stage.builder);
         return stage.select(present, word, absent);
     };
     element_or_absent(stage, present, absent, |stage| {
         let address = staged::sealed::element(stage, values, index);
-        let word = element.element_lens().get(stage, address);
+        let word = ElementLens(element).get(stage, address);
         held_as_absent(stage, word, absent)
     })
 }
@@ -100,12 +101,12 @@ impl<H: Homes> staged::ElementFrame<Emit<'_, '_>> for ClosedFrame<'_, '_, H> {
         }
     }
     /// The atom the caller proved the key names (`ClosedPlans::named`).
-    fn named_key(&self, _key: Operand) -> Option<quench_runtime::bytecode::Atom> {
+    fn named_key(&self, _key: Operand) -> Option<u32> {
         self.plans.named
     }
     /// A store into a closed array literal is one write where its plan says (`ClosedPlans::element_store`): the
     /// key's fact bounds it into the literal, so no view, no bound test, no barrier (the arena holds no counts). A
-    /// growing array's store past its length makes room first (`store_past_length`).
+    /// growing array's store writes in place here where its key lies within the length (`growth_within`).
     fn planned_element_store(
         &mut self,
         stage: &mut Emit<'_, '_>,
@@ -120,18 +121,36 @@ impl<H: Homes> staged::ElementFrame<Emit<'_, '_>> for ClosedFrame<'_, '_, H> {
         }
         self.literal_store(stage, base, key, value)
     }
+    /// Whether the key of a growing array's store lies within its length: the test the shared row branches on, from
+    /// the plan's growth fact (`ElementStore::grow`). A store the plan steps (`StepAt`) grows nothing.
+    fn growth_within(&self, stage: &mut Emit<'_, '_>) -> Option<ir::Value> {
+        if self.plans.local_element.is_some() {
+            return None;
+        }
+        let store = self.plans.element_store?;
+        let grow = store.grow.filter(|_| store.step.is_none())?;
+        Some(staged::closed_access::wide_in_bounds(stage.builder, grow.key, grow.length))
+    }
+    /// A growing array's store past its length (`growth_within` does not hold): the growth edge makes room and
+    /// writes the element (`grow_element`); the stored word.
+    fn grow_store(&mut self, stage: &mut Emit<'_, '_>, value: Register) -> Option<ir::Value> {
+        let store = self.plans.element_store?;
+        let grow = store.grow?;
+        let word = self.element_value(stage, store, value)?.word();
+        grow_element(stage, self.homes, grow, store.place, word);
+        Some(word)
+    }
 }
 
 impl<H: Homes> ClosedFrame<'_, '_, H> {
-    fn literal_store(
+    /// The word `value` stores into `store`'s element: converted to the element's representation, and held under the
+    /// proof the store's ticket gives.
+    fn element_value(
         &mut self,
         stage: &mut Emit<'_, '_>,
-        base: Register,
-        key: Register,
+        store: ElementStore,
         value: Register,
-    ) -> Option<ir::Value> {
-        let store = self.plans.element_store?;
-        let array = self.word(stage, base);
+    ) -> Option<quench_facts::held::StoredValue<ir::Value>> {
         let (word, rep) = self.operand(stage, Operand::register(value))?;
         let word = match (rep, store.place.held) {
             // An int32-or-absent value in a binary64 element is the Number it reads as.
@@ -141,26 +160,53 @@ impl<H: Homes> ClosedFrame<'_, '_, H> {
             _ if store.widen => widened(stage, word, store.place.held),
             _ => word,
         };
-        let proof = self.plans.proofs.mint(store.store);
-        let stored = quench_facts::held::StoredValue::with(word, proof);
+        let proof = self.plans.proofs.stored.mint(store.store);
+        Some(quench_facts::held::StoredValue::with(word, proof))
+    }
+    /// The in-place store of a literal (`planned_element_store`): the element at the key among the growing array's
+    /// values (`through`, else the growing array's register) or the literal's own words, after any stepped address.
+    fn literal_store(
+        &mut self,
+        stage: &mut Emit<'_, '_>,
+        base: Register,
+        key: Register,
+        value: Register,
+    ) -> Option<ir::Value> {
+        let store = self.plans.element_store?;
+        let array = self.word(stage, base);
+        let stored = self.element_value(stage, store, value)?;
+        let word = stored.word();
         if let Some(step) = store.step {
             return self.stepped_store(stage, step, store.place, stored);
         }
-        match store.grow {
-            Some(grow) => store_past_length(stage, self.homes, grow, store.place, stored),
+        let index = match store.grow {
+            Some(grow) => staged::closed_access::narrowed_index(stage.builder, grow.key),
             None => {
                 let (index, Rep::Int32) = self.operand(stage, Operand::register(key))? else {
                     return None;
                 };
-                let elements = match store.through {
-                    Some(register) => self.homes.grown_values(stage.builder, register),
-                    None => array,
-                };
-                write_element(stage, elements, index, store.place, stored);
+                index
             }
-        }
+        };
+        let elements = match store.through.or(store.grow.map(|grow| grow.register)) {
+            Some(register) => self.homes.grown_values(stage.builder, register),
+            None => array,
+        };
+        write_element(stage, elements, index, store.place, stored);
         Some(word)
     }
+}
+
+/// The write of `value` at `index` among `elements`: the element's place, past the word the key indexes.
+fn write_element(
+    stage: &mut Emit<'_, '_>,
+    elements: ir::Value,
+    index: ir::Value,
+    place: staged::sealed::Place,
+    value: quench_facts::held::StoredValue<ir::Value>,
+) {
+    let address = staged::sealed::element(stage, elements, index);
+    ElementLens(place).put(stage, address, value);
 }
 
 impl<H: Homes> ClosedFrame<'_, '_, H> {
@@ -172,7 +218,7 @@ impl<H: Homes> ClosedFrame<'_, '_, H> {
         place: staged::sealed::Place,
     ) -> Option<ir::Value> {
         let array = self.word(stage, base);
-        Some(place.element_lens().get(stage, array))
+        Some(ElementLens(place).get(stage, array))
     }
     /// The element of the literal at `base` at the key `key` reads (`ElementAt::Indexed`).
     fn indexed_read(
@@ -210,7 +256,7 @@ impl<H: Homes> ClosedFrame<'_, '_, H> {
         element: staged::sealed::Place,
     ) -> Option<ir::Value> {
         let address = self.stepped_address(stage, step)?;
-        Some(element.element_lens().get(stage, address))
+        Some(ElementLens(element).get(stage, address))
     }
 }
 

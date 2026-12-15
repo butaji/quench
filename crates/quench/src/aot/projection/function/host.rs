@@ -1,10 +1,10 @@
 //! The host values the build holds whole, and the calls the support object's edges serve (`Edge`). A host row's text
 //! (a line of output, a number's text, a concatenation) is the closed frame's, which calls its edges through
 //! `RowEdges` (`quench_layers::engine::closed::EdgeEmitter`), so the lowering keeps only the input reads here.
-use super::super::module::{Edge, Image};
+use super::super::module::{Edge, Image, import};
 use super::super::refusal::Missing;
 use super::Definer;
-use quench_layers::engine::closed::{EdgeEmitter, Rep};
+use quench_layers::engine::closed::{CallEmitter, Callee, EdgeEmitter, Rep};
 use quench_layers::engine::closed_code::frontend::Builder;
 use quench_layers::engine::closed_code::{self as code, ir};
 
@@ -25,6 +25,19 @@ impl EdgeEmitter for RowEdges<'_> {
         arguments: &[ir::Value],
     ) -> Vec<ir::Value> {
         self.image.call_edge_at(builder, edge, arguments, self.catching)
+    }
+}
+
+impl CallEmitter for RowEdges<'_> {
+    /// The call of the declared function `callee`: a call protected by the row's handler where it lies in a try, since the
+    /// callee may throw out of itself, which resumes there.
+    fn invoke(&self, builder: &mut Builder<'_>, callee: &Callee<'_>, arguments: &[ir::Value]) -> Vec<ir::Value> {
+        let abi = self.image.abi_of(callee.params, callee.returns);
+        let reference = import(builder, callee.number, abi);
+        match self.catching {
+            Some(handler) => code::call_protected(builder, reference, arguments, handler),
+            None => code::call(builder, reference, arguments),
+        }
     }
 }
 

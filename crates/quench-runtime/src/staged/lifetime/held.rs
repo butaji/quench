@@ -7,7 +7,7 @@
 //! `Heap` (with `Static` below `Heap`), and `Region` and `Register` each join only with themselves. Any other join is
 //! `Mixed`, which no home or escape accepts.
 
-use quench_facts::held::HeldLifetime;
+use quench_facts::held::{HeldLifetime, Minted};
 use super::{Evidence, Heap, Lifetime, Placed, Region, Register, Static};
 
 
@@ -23,9 +23,11 @@ pub struct Returnable(HeldLifetime);
 #[derive(Debug, PartialEq, Eq)]
 pub struct Passable(HeldLifetime);
 
-
-
-
+impl Minted for Passable {
+    fn fresh(&self) -> Self {
+        Self(self.0)
+    }
+}
 
 /// A word with the sealed proof that its value may cross the boundary it is emitted at. Only `Passable::carry` and
 /// `Returnable::carry` build one, so an emitter that takes a `Proven` cannot be handed a word its proof does not cover.

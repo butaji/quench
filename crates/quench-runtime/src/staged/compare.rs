@@ -3,19 +3,23 @@
 //! control edge through the frame's `branch`, so the interpreter, the lane and every other tier
 //! jump on one definition. A pair the words do not decide is the VM's (`NumericFrame::general_decision`).
 
-use crate::staged::op_kind::{KindGroup, admitted, kind_types::{CompareJumpFields, CompareJump_}};
 #[path = "compare/equality.rs"]
 mod equality;
 #[path = "compare/instanceof.rs"]
 mod instanceof;
 #[path = "compare/nullish.rs"]
 mod nullish;
+#[path = "compare/absent.rs"]
+mod absent;
+
+pub use absent::PointerWords;
+#[cfg(not(stencil_build))]
+use absent::{absent_equal_of, pointer_equal_of};
 
 #[cfg(not(stencil_build))]
 pub(in crate::staged) use equality::{equality, stored_equality};
 pub use nullish::nullish_of;
 
-use crate::staged::CallKind;
 use super::numeric::OperandObservation;
 use super::{ArithFrame, Domain, GeneralBinary, NumericStage, Operation, Step};
 use crate::bytecode::Operand;
@@ -167,17 +171,17 @@ impl<W, P> Operation<W, P> {
 /// Run the comparison jump `operation`: the edge its answer takes, or `Unresolved` where the
 /// tier decides the comparison itself.
 #[inline(always)]
-pub(super) fn step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: ArithFrame<S>>(
+pub(super) fn step_of<const KIND: u16, S: NumericStage + ArenaStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
-    let Some(CompareJumpFields {
+    let Operation::CompareJump {
         comparison,
         left,
         right,
         negate,
-    }) = admitted::<KIND, CompareJump_, _, _>(operation)
+    } = operation
     else {
         return Step::Unresolved;
     };
@@ -233,7 +237,7 @@ fn outcome<S: NumericStage + ArenaStage, F: ArithFrame<S>>(
             negated,
         } => nullish::nullish_outcome(stage, frame, left, (expected, strict, negated), negate),
         Comparison::Boolean { expected, negated } => {
-            identity_flagged(stage, frame, left, Value::boolean(expected), negated)
+            identity(stage, frame, left, Value::boolean(expected), negated)
         }
         Comparison::Bitwise(operation) => bitwise(stage, frame, [left, right], operation),
         Comparison::Instanceof => instanceof::instanceof(stage, frame, [left, right]),
@@ -292,7 +296,7 @@ fn by_vm_operator<S: NumericStage, F: ArithFrame<S>>(
 #[cfg(not(stencil_build))]
 fn by_vm_operator_code(comparison: Comparison, both_registers: bool) -> Option<u32> {
     Some(match comparison {
-        Comparison::Relation { relation, .. } => relation.code(),
+        Comparison::Relation { relation, .. } => relation.binary_operator(),
         Comparison::Operator(operator) => operator,
         Comparison::Instanceof | Comparison::Membership | Comparison::Decided(_)
             if !both_registers =>
@@ -301,12 +305,8 @@ fn by_vm_operator_code(comparison: Comparison, both_registers: bool) -> Option<u
         }
         Comparison::Equality { strict, negated } => equality_binary_operator(strict, negated),
         Comparison::ValueEquality { negated } => value_equality_operator(negated),
-        Comparison::Bitwise(operation) => operation.code(),
-        Comparison::Nullish { .. } |
-        Comparison::Boolean { .. } |
-        Comparison::Instanceof |
-        Comparison::Membership |
-        Comparison::Decided { .. } => return None,
+        Comparison::Bitwise(operation) => operation.binary_operator(),
+        _ => return None,
     })
 }
 
@@ -338,9 +338,6 @@ fn vm_word<S: NumericStage, F: ArithFrame<S>>(
     frame: &mut F,
     binary: GeneralBinary,
 ) -> Option<S::Word> {
-    // The VM's comparison may run valueOf/toString (Guest) and reads its operands' heap cells; it allocates nothing.
-    stage.call(CallKind::Guest);
-    stage.heap_read();
     frame.general_decision(stage, binary).map(|(word, _)| word)
 }
 
@@ -407,44 +404,26 @@ pub fn pair_fact(left: Held, right: Held, absent_equal: bool) -> Option<PairFact
     }
     match (left, right) {
         (Held::Int32, Held::Int32) => Some(PairFact::Number(super::Domain::Int32)),
+        (left, right) if number(left) && number(right) => Some(PairFact::Number(super::Domain::Float64)),
         (Held::Word, Held::Word) => Some(PairFact::Identity),
         (Held::Byte, Held::Byte) => Some(PairFact::Boolean),
-        _ if number(left) && number(right) => Some(PairFact::Number(super::Domain::Float64)),
         _ => None,
     }
 }
 
-/// The equality of `[left, right]` as their facts decide it (`PairFact`), for the flags of its row: the
-/// instance those flags name (`statically_equal`).
+/// The equality of `[left, right]` as their facts decide it (`PairFact`), not for `negated`.
 #[cfg(not(stencil_build))]
 #[inline(always)]
-fn statically_equal_flags<S: NumericStage, F: ArithFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    operands: [Operand; 2],
-    fact: PairFact,
-    (strict, negated): (bool, bool),
-) -> Option<S::Cond> {
-    match (strict, negated) {
-        (false, false) => statically_equal::<S, F, false, false>(stage, frame, operands, fact),
-        (false, true) => statically_equal::<S, F, false, true>(stage, frame, operands, fact),
-        (true, false) => statically_equal::<S, F, true, false>(stage, frame, operands, fact),
-        (true, true) => statically_equal::<S, F, true, true>(stage, frame, operands, fact),
-    }
-}
-
-/// The equality of `[left, right]` as their facts decide it (`PairFact`), not for `NEGATED`.
-#[cfg(not(stencil_build))]
-#[inline(always)]
-fn statically_equal<S: NumericStage, F: ArithFrame<S>, const STRICT: bool, const NEGATED: bool>(
+fn statically_equal<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     [left, right]: [Operand; 2],
     fact: PairFact,
+    (strict, negated): (bool, bool),
 ) -> Option<S::Cond> {
     let equal = match fact {
         PairFact::Number(domain) => {
-            let relation = if NEGATED {
+            let relation = if negated {
                 NumberRelation::NotEqual
             } else {
                 NumberRelation::Equal
@@ -461,44 +440,25 @@ fn statically_equal<S: NumericStage, F: ArithFrame<S>, const STRICT: bool, const
             let b = frame.operand_word(stage, right)?;
             stage.eq(a, b)
         }
-        PairFact::Pointer => {
-            // Equality of text values reads both strings' storage.
-            stage.heap_read();
-            frame.pointer_equal(stage, [left, right], STRICT)?
-        }
-        PairFact::Absent => frame.absent_equal(stage, [left, right], STRICT)?,
+        PairFact::Pointer => pointer_equal_of(stage, frame, [left, right], strict)?,
+        PairFact::Absent => absent_equal_of(stage, frame, [left, right], strict)?,
     };
-    Some(if NEGATED { stage.not(equal) } else { equal })
+    Some(if negated { stage.not(equal) } else { equal })
 }
 
-/// `identity` of the instance `negated` names.
+/// Whether the tested operand is the one-encoding constant `expected` (not, for `negated`), by
+/// identity.
 #[inline(always)]
-fn identity_flagged<S: NumericStage, F: ArithFrame<S>>(
+fn identity<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     tested: Operand,
     expected: Value,
     negated: bool,
 ) -> Option<S::Cond> {
-    if negated {
-        identity::<S, F, true>(stage, frame, tested, expected)
-    } else {
-        identity::<S, F, false>(stage, frame, tested, expected)
-    }
-}
-
-/// Whether the tested operand is the one-encoding constant `expected` (not, for `NEGATED`), by
-/// identity.
-#[inline(always)]
-fn identity<S: NumericStage, F: ArithFrame<S>, const NEGATED: bool>(
-    stage: &mut S,
-    frame: &mut F,
-    tested: Operand,
-    expected: Value,
-) -> Option<S::Cond> {
     let word = frame.operand_word(stage, tested)?;
     let same = stage.eq_imm(word, expected.to_bits());
-    Some(if NEGATED { stage.not(same) } else { same })
+    Some(if negated { stage.not(same) } else { same })
 }
 
 /// Whether the bits `operation` makes of the operands' ToInt32 are nonzero (`if (flags & MASK)`).

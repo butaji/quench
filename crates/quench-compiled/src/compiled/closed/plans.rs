@@ -2,11 +2,11 @@
 //! they name: field, store, element, slot and environment plans, and the operand facts an operator reads by (`Absence`).
 use super::*;
 use quench_runtime::staged::demand::WrapProof;
-use quench_runtime::staged::lifetime::{ProofTable, Ticket};
+use quench_runtime::staged::lifetime::{Passable, ProofTable, Ticket};
 use quench_runtime::staged::proofs::MessageSource;
 use quench_facts::held::{StoredProof, StoredValue};
 
-/// A store proof a plan names by ticket (`ClosedProofs`), minted fresh by each query.
+/// A store proof a plan names by ticket (`ClosedProofs::stored`), minted fresh by each query.
 pub type StoredTicket = Ticket<StoredProof>;
 
 /// Where a field read of the running instruction is, by the closed program's layout facts: a sealed
@@ -205,6 +205,9 @@ pub struct ErrorMessagePlan {
     pub place: staged::sealed::Place,
     pub source: MessageSource,
     pub store: StoredTicket,
+    /// The word of the empty string, where the message is the empty string (`MessageSource::Empty`): planned, since the
+    /// data it names is the driver's.
+    pub empty: Option<ir::Value>,
 }
 
 /// The message write of the running construction, its proof minted fresh (`ClosedPlans::message_write`). Linear: the write
@@ -213,11 +216,12 @@ pub struct MessageWrite {
     pub place: staged::sealed::Place,
     pub source: MessageSource,
     pub proof: StoredProof,
+    pub empty: Option<ir::Value>,
 }
 
 impl MessageWrite {
     /// Writes `word`, the message's word (its `source`'s), into `record`, the Error record a construction made: the one
-    /// store the plan names (`optic::PlaceLens::put`).
+    /// store the plan names (`optic::FieldLens::put`).
     pub fn write(self, builder: &mut Builder<'_>, record: ir::Value, word: ir::Value) {
         field_write(builder, record, self.place, StoredValue::with(word, self.proof));
     }
@@ -244,8 +248,8 @@ pub struct ClosedPlans {
     pub text: Option<quench_runtime::staged::proofs::Host>,
     pub unobserved_return_count: bool,
     pub generic: bool,
-    /// One linear proof per wrapping sum, held directly by this instruction.
-    pub truncated_sum: Option<WrapProof>,
+    /// The proof at this row's pc (`Wraps::proof_at`), by ticket: a sum whose proof `wraps` is an `Overflow::Wrap`.
+    pub truncated_sum: Option<Ticket<WrapProof>>,
     /// The operands' facts type the Number row binary64 (an int32 update whose range leaves int32): its
     /// int32 operand reads decline, so the row takes its binary64 arm.
     pub float: bool,
@@ -284,7 +288,7 @@ pub struct ClosedPlans {
     /// The atom an indexed access's key names, where the caller proved the key a Static string its program's key
     /// rule classifies named (`KeyRule::classify`): the access is the named read or store of that atom, by `field` or
     /// `store` (`ElementFrame::named_key`).
-    pub named: Option<quench_runtime::bytecode::Atom>,
+    pub named: Option<u32>,
     /// The value of the VM step a row leaves to its frame (`Frame::general_unary`, `general_binary`, `LoadElement`), which
     /// the caller computed at the program's edge (a host string's Number, a concatenation it holds as Static
     /// pieces): the row's general arm takes it in place of a VM (`NumericFrame::general_operators`).
@@ -318,8 +322,15 @@ pub struct ClosedPlans {
     pub call_plan: Option<CallPlan>,
 }
 
-/// Copyable store plans name their linear proofs by ticket.
-pub type ClosedProofs = ProofTable<StoredProof>;
+/// The proofs a `ClosedPlans` names by ticket: its store proofs and its wrap proof. A plan holds only the ticket, so the
+/// plan is `Copy` and each query mints its proof from here (`ProofTable::mint`).
+#[derive(Default)]
+pub struct ClosedProofs {
+    pub stored: ProofTable<StoredProof>,
+    pub wraps: ProofTable<WrapProof>,
+    /// The argument proofs of a call's passed words (`Passable`), one per argument and receiver.
+    pub passable: ProofTable<Passable>,
+}
 
 /// How an operator reads a Number operand that may be absent: a Number-or-absent binary64 holds `undefined` as NaN and
 /// `null` as `ValueLayout::NULL_NUMBER`, an int32-or-absent word as `ValueLayout::ABSENT_INT32` and `ValueLayout::NULL_INT32`,
@@ -356,7 +367,7 @@ impl staged::property::PlanSource for ClosedPlans {
     }
     fn stored_proof(&self, _site: u16) -> Option<quench_facts::held::StoredProof> {
         match self.store? {
-            StoreAt::Sealed(_, ticket) | StoreAt::Variable { proof: ticket, .. } => Some(self.proofs.mint(ticket)),
+            StoreAt::Sealed(_, ticket) | StoreAt::Variable { proof: ticket, .. } => Some(self.proofs.stored.mint(ticket)),
             StoreAt::Folded => None,
         }
     }
@@ -366,7 +377,7 @@ impl ClosedPlans {
     /// The message write the running construction makes (`error_message`), its proof minted fresh, or none.
     pub fn message_write(&self) -> Option<MessageWrite> {
         let plan = self.error_message?;
-        Some(MessageWrite { place: plan.place, source: plan.source, proof: self.proofs.mint(plan.store) })
+        Some(MessageWrite { place: plan.place, source: plan.source, proof: self.proofs.stored.mint(plan.store), empty: plan.empty })
     }
 
     /// The value and representation a field read defines, where this plan reads one (a step's word

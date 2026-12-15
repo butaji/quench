@@ -98,7 +98,12 @@ impl Image {
 
     /// The ABI signature of a reached function's `signature`: the entry is `main`, returning its status.
     pub(super) fn abi(&self, signature: &Signature) -> ir::Signature {
-        typed_signature(self.call_conv, &signature.params, &signature.returns)
+        self.abi_of(&signature.params, &signature.returns)
+    }
+
+    /// The ABI signature of a function with the parameter types `params` and result types `returns`.
+    pub(super) fn abi_of(&self, params: &[ir::Type], returns: &[ir::Type]) -> ir::Signature {
+        typed_signature(self.call_conv, params, returns)
     }
 
     /// Import a support symbol in the function being defined.
