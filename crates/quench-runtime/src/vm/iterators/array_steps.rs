@@ -237,7 +237,7 @@ impl Vm {
     }
 
     /// The step `steps_as_generator` admits: `next()` of `generator` called as the general
-    /// path calls the native `method` (`call_native_guarded`, `call_native`), with a result
+    /// path calls the native `method` (`call_native_activated`, `call_native`), with a result
     /// only the step's `done` and `value` reads observe (`reused_iterator_result`), or the
     /// delegate's own result a `yield*` passes on.
     pub fn generator_iteration_step(

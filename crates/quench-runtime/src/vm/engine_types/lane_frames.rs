@@ -133,7 +133,7 @@ impl LaneStack {
     /// a new one, which retires every target resolved before.
     #[inline]
     pub fn enter_generation(&mut self, globals: Value) {
-        // The bounds this run's native calls are checked against (`Vm::call_native_from_lane`).
+        // The bounds this run's native calls are checked against (`Vm::call_native_activated`).
         self.native_stack = crate::stack::StackLimit::here();
         if self.generation == NO_SCRIPT_GENERATION || self.generation_key != globals {
             self.generation_key = globals;
