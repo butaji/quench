@@ -26,7 +26,7 @@ use quench_runtime::staged::wasm_float::Float;
 use quench_runtime::staged::wasm_flow::Flow;
 use quench_runtime::staged::wasm_instance::Instance;
 use quench_runtime::staged::wasm_memory::{Access, Memory};
-use quench_runtime::staged::wasm_operation::{Form, Operand, WasmOperation};
+use quench_runtime::staged::wasm_operation::{Form, Operand};
 use quench_runtime::staged::wasm_step::Step;
 use quench_runtime::wasm::conversion::ScalarConversionOperator;
 use quench_runtime::wasm::float::{F64BinaryOperator as FloatBinary, F64UnaryOperator as FloatUnary};

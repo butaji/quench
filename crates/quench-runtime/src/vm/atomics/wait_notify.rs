@@ -1,7 +1,7 @@
 //! Atomics builtins: wait notify.
 
 use super::operands::{
-    ATOMIC_NOTIFY_COUNT_ARGUMENT, ATOMIC_TIMEOUT_ARGUMENT, ATOMIC_VALUE_ARGUMENT,
+    ATOMIC_TIMEOUT_ARGUMENT, ATOMIC_VALUE_ARGUMENT,
 };
 use super::*;
 

@@ -386,6 +386,7 @@ macro_rules! scalar_operators {
             }
     };
 }
+#[cfg(stencil_build)]
 pub(crate) use scalar_operators;
 
 /// The operators of a `MachineStage` whose `Exit` is a `JsError`: `scalar_operators`, with the trap

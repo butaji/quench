@@ -4,7 +4,7 @@
 //! (`emit_machine`). The variant walk is `wasm_numeric_walk`'s; `Emitter` is its u-jit sink.
 use super::wasm_numeric_walk::{NumericSink, numeric};
 use super::{AnalysisState, Emitter, Kind, Slot};
-use cranelift_codegen::ir;
+use quench_emit::codegen::ir;
 use quench_runtime::WasmType;
 use quench_runtime::bytecode::Register;
 use quench_runtime::bytecode::WideInstruction;
@@ -130,7 +130,7 @@ impl NumericSink for Emitter<'_, '_> {
         instruction: WideInstruction,
         operator: ScalarConversionOperator,
     ) -> ir::Value {
-        let left = self.read_typed(instruction.register_b(), operator.source_type());
+        let left = self.read_typed(instruction.register_b(), WasmOperation::Convert { operator }.operand_type());
         convert(self.machine(), operator, left).unwrap_or_else(|never| match never {})
     }
 }

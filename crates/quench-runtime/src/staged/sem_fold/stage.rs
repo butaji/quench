@@ -5,7 +5,6 @@
 use super::{Primitive, Summarized, Summary};
 use crate::staged::abstract_stage::AbstractValue;
 use crate::staged::abstract_word::AbstractCond;
-use crate::staged::forward::identity;
 use crate::staged::region::{Access, Region};
 use crate::staged::stage::{LoadCell, StoreCell};
 use crate::staged::{AllocKind, ArenaStage, CallKind, Float64, Resolve, Stage, StagedRecordSpace, Table};
@@ -19,9 +18,9 @@ impl<S: Summary> Stage for Summarized<S> {
 
     forward_stage! {
         to self.inner;
-        via identity;
-        lower identity, identity;
-        lift identity, identity;
+        via core::convert::identity;
+        lower core::convert::identity, core::convert::identity;
+        lift core::convert::identity, core::convert::identity;
         mut {
             fn call(&mut self, kind: CallKind) => pass, note Self::note, Primitive::Call(kind);
             fn heap_read(&mut self) => pass, note Self::note, Primitive::HeapRead;

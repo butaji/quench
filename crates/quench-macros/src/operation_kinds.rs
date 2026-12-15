@@ -7,7 +7,26 @@ use proc_macro2::{TokenStream, TokenTree};
 use quote::{ToTokens, format_ident, quote};
 use syn::{Attribute, Fields, Ident, ItemEnum, Variant};
 
-use crate::{screaming, snake};
+/// `MakeObject2` → `make_object2`.
+pub(super) fn snake(name: &Ident) -> String {
+    let mut snake = String::new();
+    for (index, character) in name.to_string().chars().enumerate() {
+        if character.is_ascii_uppercase() {
+            if index != 0 {
+                snake.push('_');
+            }
+            snake.push(character.to_ascii_lowercase());
+        } else {
+            snake.push(character);
+        }
+    }
+    snake
+}
+
+/// `MakeObject2` → `MAKE_OBJECT2`.
+pub(super) fn screaming(name: &Ident) -> Ident {
+    format_ident!("{}", snake(name).to_ascii_uppercase())
+}
 
 /// Every identifier in `tokens`, nested groups included.
 fn idents(tokens: TokenStream, out: &mut Vec<String>) {

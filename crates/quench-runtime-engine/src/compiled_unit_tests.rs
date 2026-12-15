@@ -4,6 +4,9 @@
 //! (`crate::compiled::...`, `crate::compiled_ext_traits::*`) instead of `super::*`.
 #![allow(unused_imports)]
 
+#[path = "../../quench-compiled/src/compiled/prelude.rs"]
+pub(crate) mod prelude;
+
 /// Compiled-tier regressions, by domain.
 #[path = "compiled_tests.rs"]
 pub(crate) mod compiled_tests;

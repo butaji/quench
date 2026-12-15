@@ -1,4 +1,3 @@
-use super::property_key::PropertyKey;
 use super::*;
 
 impl Vm {

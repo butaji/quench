@@ -72,7 +72,6 @@ pub mod lane_types;
 /// The lane's frame and context words, read and written by both, owned below both.
 #[path = "compiled/lane_words.rs"]
 pub mod lane_words;
-pub(crate) mod prelude;
 /// The lane methods the compiled tiers call that need only runtime types and `lane_types`, owned below both.
 #[path = "compiled/lane_methods.rs"]
 pub mod lane_methods;

@@ -1,8 +1,12 @@
 use super::property_key::PropertyKey;
 
+#[path = "disposal/async_disposal.rs"]
 mod async_disposal;
+#[path = "disposal/async_iterator.rs"]
 mod async_iterator;
+#[path = "disposal/install.rs"]
 mod install;
+#[path = "disposal/stack_ops.rs"]
 mod stack_ops;
 
 const ENTRIES: &str = "\0quench:disposable-stack:entries";

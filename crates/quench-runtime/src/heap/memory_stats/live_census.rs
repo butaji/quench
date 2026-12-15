@@ -5,7 +5,6 @@ use super::*;
 use super::super::collection_entries::payload_bytes_of;
 use crate::heap::{
     ArrayObject, EnvironmentRecord, FreeSlotBitmap, Object, Slot, SparseElements, SymbolData,
-    WasmGcRecord,
 };
 use crate::value_vec::INLINE_PROPERTY_COUNT;
 use crate::vm::wtf16::JsString;
@@ -304,7 +303,7 @@ fn record_payload_bytes(heap: &Heap, identity: Value, flags: &DirectFlags) -> Op
             .map_or(0, |promise| promise.object.allocated_extra_bytes(heap.extras_arena()))
     } else if flags.wasm_gc {
         heap.wasm_gc(identity)
-            .map_or(0, WasmGcRecord::allocated_bytes)
+            .map_or(0, |record| record.fields().allocated_bytes())
     } else if flags.symbol {
         heap.symbol_data(identity)
             .map_or(0, SymbolData::description_units)

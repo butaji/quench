@@ -12,6 +12,7 @@ use super::{Planned, Rows, codes, plan, row, slot};
 use crate::compiled::wasm_memory_walk::MemorySink;
 use crate::compiled::wasm_stitch::EXTRA_HOLE;
 use quench_runtime::bytecode::WideInstruction;
+use quench_runtime::bytecode::Register;
 use quench_runtime::staged::wasm_memory::Access;
 
 /// The b-jit's linear-memory rows: each step's planned rows, or `None` for a step these rows do
@@ -44,26 +45,24 @@ impl MemorySink for Rows<'_, '_> {
     /// the pair's first register. The row's holes: destination (A), byte (B), length (fourth).
     fn fill(&mut self, instruction: WideInstruction) -> Self::Out {
         let (destination, _) = instruction.register_pair();
-        let mut planned = row(
+        let planned = row(
             (codes::MEMORY_FILL, 0, codes::W64, codes::REGISTER),
             [0, slot(destination), slot(instruction.register_b())],
             None,
         );
-        planned.holes[EXTRA_HOLE] = slot(instruction.register_c());
-        Some(vec![planned])
+        Some(vec![with_length(planned, instruction.register_c())])
     }
 
     /// `memory.copy`: the memories in `a` and `b` (both the frame's), the length in `c`, the
     /// destination and source in the pair. The row's holes: destination (A), source (B), length.
     fn copy(&mut self, instruction: WideInstruction) -> Self::Out {
         let (destination, source) = instruction.register_pair();
-        let mut planned = row(
+        let planned = row(
             (codes::MEMORY_COPY, 0, codes::W64, codes::REGISTER),
             [0, slot(destination), slot(source)],
             None,
         );
-        planned.holes[EXTRA_HOLE] = slot(instruction.register_c());
-        Some(vec![planned])
+        Some(vec![with_length(planned, instruction.register_c())])
     }
 }
 

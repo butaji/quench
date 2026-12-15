@@ -1,10 +1,10 @@
 //! The import prelude of the compiled tiers' bodies and tests: the paths more than one of them imports
-//! unchanged. A file takes them with `use crate::compiled::prelude::*;` and keeps its own imports; a name
+//! unchanged. A file takes them with `use crate::compiled_unit_tests::prelude::*;` and keeps its own imports; a name
 //! imported `as _` stays in its file, since an underscore import is not glob-importable.
 
-pub(crate) use cranelift_codegen::entity::{SecondaryMap, packed_option::PackedOption};
-pub(crate) use cranelift_codegen::ir::{MemFlagsData, Signature, UserFuncName};
-pub(crate) use cranelift_codegen::ir::{self, types};
+pub(crate) use quench_emit::codegen::entity::{SecondaryMap, packed_option::PackedOption};
+pub(crate) use quench_emit::codegen::ir::{MemFlagsData, Signature, UserFuncName};
+pub(crate) use quench_emit::codegen::ir::{self, types};
 pub(crate) use crate::compiled::*;
 pub(crate) use crate::compiled::ahead_images::AheadImages;
 pub(crate) use crate::compiled::ahead_images::{AHEAD_BUILD_ID_PREFIX, ahead_build_id, ahead_program_fingerprint};

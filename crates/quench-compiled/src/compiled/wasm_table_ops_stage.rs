@@ -22,9 +22,6 @@ const REQUEST_OPERAND_MASK: u64 = 0xffff;
 /// The mask of a table request's tag, its low byte.
 const TABLE_TAG_MASK: u64 = 0xff;
 
-/// The bytes of one word of the callout's result.
-const WORD: u32 = size_of::<u64>() as u32;
-
 /// The environment slot of a binding word `slot` names, or the undefined value when the
 /// environment holds no binding there (which the analysis never admits).
 fn bound(vm: &Vm, environment: super::Value, slot: u64) -> super::Value {
@@ -164,7 +161,8 @@ impl Emitter<'_, '_> {
             None => self.constant(Width::I64, 0),
         };
         let context = self.body.core.context;
-        let out = self.result_slot();
+        let out = self.words_slot(1);
+        let out = wasm_table_rules::slot_address(self.machine(), out, 0);
         let request = self.constant(Width::I64, request as i64);
         let target = crate::compiled::slow_paths::EngineSlowPath::TableOp;
         // The callout runs the table's operation, which may run JS (a grow's or fill's

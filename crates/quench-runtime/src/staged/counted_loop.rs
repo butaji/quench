@@ -419,12 +419,15 @@ fn continues<S: NumericStage>(stage: &mut S, [next, bound, left]: [S::Word; 3], 
 #[cfg(not(stencil_build))]
 mod repeat;
 #[cfg(all(test, not(stencil_build)))]
+#[path = "counted_loop/edge_tests.rs"]
 mod edge_tests;
 
 
+#[path = "counted_loop/bounded.rs"]
 mod bounded;
 
 #[cfg(not(stencil_build))]
+#[path = "counted_loop/trips.rs"]
 mod trips;
 #[cfg(not(stencil_build))]
 pub use trips::Trips;
@@ -437,7 +440,7 @@ const STEP_INPUTS: usize = 5;
 #[cfg(not(stencil_build))]
 pub(crate) fn inputs(instruction: WideInstruction) -> Option<impl Iterator<Item = Register>> {
     let edge = CountedLoop::decode(instruction)?;
-    let count = if matches!(edge.phase, LoopPhase::Prep) { 3 } else { 5 };
+    let count = if matches!(edge.phase, LoopPhase::Prep) { PREP_INPUTS } else { STEP_INPUTS };
     Some(edge.window.registers().into_iter().take(count))
 }
 

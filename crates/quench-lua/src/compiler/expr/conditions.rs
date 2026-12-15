@@ -53,21 +53,12 @@ impl ConditionCompiler<Expr> for Compiler {
         let saved = self.fn_mut().next_reg;
         let reg = self.compile_expr_to_reg(value);
         self.fn_mut().next_reg = saved;
-        self.fn_mut().code.jump_if(reg, LUA_TRUTH_FLAG, when, Pc::UNPATCHED)
-    }
-
-    fn comparison_exit(&mut self, value: &Expr) -> Option<Pc> {
-        let Expr::Binary {
-            op, left, right, ..
-        } = value
-        else {
-            return None;
-        };
-        let Eager(operator) = comparison(*op)?;
-        let saved = self.fn_mut().next_reg;
-        let left = self.compile_operand(left);
-        let right = self.compile_operand(right);
-        self.fn_mut().next_reg = saved;
-        Some(self.fn_mut().code.jump_unless(operator, left, right, Pc::UNPATCHED))
+        let code = &mut self.fn_mut().code;
+        // Computed values are temporaries consumed by this jump; a variable's register remains live.
+        if matches!(peel_parens(value), Expr::Name(..)) {
+            code.jump_if(reg, LUA_TRUTH_FLAG, when, Pc::UNPATCHED)
+        } else {
+            code.jump_on_temp(reg, LUA_TRUTH_FLAG, when, Pc::UNPATCHED)
+        }
     }
 }

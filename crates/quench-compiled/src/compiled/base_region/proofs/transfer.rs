@@ -32,7 +32,6 @@ pub(super) fn may_reshape(row: &Decoded) -> bool {
     (row.heap.is_some() && !reads_alone)
         || step_reshapes(row)
         || row.add.is_some()
-        || row.name.is_some()
         || row.instanceof.is_some()
         || row.holder.is_some()
         || row.global.is_some()

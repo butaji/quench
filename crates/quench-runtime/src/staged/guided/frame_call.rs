@@ -2,7 +2,7 @@
 //! rewrapped, the records they pass (`Room`, `Entered`, `Suspending`, `DelegationStep`) mapped too.
 
 use crate::bytecode::Atom;
-use super::super::{Guided, GuidedWord};
+use super::super::{Guided, GuidedCond, GuidedWord};
 use super::GuidedFrame;
 use super::words::{
     inner, map_delegation, map_entered, map_room, map_step, map_suspending, top, top_cond, top_fact,

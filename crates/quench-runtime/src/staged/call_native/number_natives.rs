@@ -3,7 +3,7 @@
 //! `step_number_native_of`).
 
 use super::*;
-use crate::staged::builtins;
+use crate::staged::{Concrete, builtins};
 use crate::staged::concrete_projection::concrete_projection;
 
 /// A Math function of Number arguments: the one table of them (`vm::number::math_call`), from which

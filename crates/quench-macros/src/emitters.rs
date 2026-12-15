@@ -9,7 +9,7 @@ use syn::parse::{Parse, ParseStream};
 use syn::punctuated::Punctuated;
 use syn::{Token, bracketed, parenthesized};
 
-use crate::{screaming, snake};
+use crate::operation_kinds::{screaming, snake};
 
 /// One opcode row as the constructors read it: its name, its three field roles and its
 /// immediate's meaning, when the row states one.

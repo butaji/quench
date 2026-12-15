@@ -32,13 +32,13 @@ pub(super) fn baseline_rows(
         return None;
     }
     let full_plan = settled.full_plans[index].as_ref()?;
-    let admitted = wasm_admission()?;
+    let admission = wasm_admission()?;
     let residual = WasmSpecializer {
         index,
         plans: &settled.plans,
         full_plan,
         reference_site_ids: &settled.references.site_ids[index],
-        admitted,
+        admitted: admission,
         tier: WasmTierChoice::Baseline {
             analysis,
             memory_slot: settled.memory_slot,

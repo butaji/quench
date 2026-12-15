@@ -335,7 +335,7 @@ impl Miss {
     pub const COUNT: usize = MISS_NAMES.len();
 }
 
-/// Reads and writes of the head's fields go through the head (`JsStepDispatch::head`).
+// Reads and writes of the head's fields go through the head (`JsStepDispatch::head`).
 crate::delegate_deref!(mut JsStepDispatch => JsStepHead<Value>, head);
 
 impl ExitKind {

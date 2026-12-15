@@ -16,7 +16,7 @@ impl Vm {
                 Err(self.type_error(p, "Temporal.PlainDateTime requires new".into()))
             }
             PlainDateTimeNative::TemporalPlainDateTimeFrom => {
-                let constructor = self.temporal_plain_date_time_constructor(p)?;
+                let constructor = self.temporal_intrinsic(p, "PlainDateTime")?;
                 self.temporal_plain_date_time_from(p, constructor, args)
             }
             PlainDateTimeNative::TemporalPlainDateTimeCompare => {

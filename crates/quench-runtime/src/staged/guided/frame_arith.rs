@@ -110,13 +110,6 @@ impl<S: Stage, F: ArithFrame<S>> ArithFrame<Guided<S>> for GuidedFrame<'_, F> {
                 operands: [Operand; 2],
             ) -> Option<crate::staged::compare::PairFact> => pass;
             #[cfg(not(stencil_build))]
-            fn pointer_equal(
-                &mut self,
-                @stage stage: &mut Guided<S>,
-                operands: [Operand; 2],
-                strict: bool,
-            ) -> Option<GuidedCond<S>> => opt_cond;
-            #[cfg(not(stencil_build))]
             fn absent_equal(
                 &mut self,
                 @stage stage: &mut Guided<S>,
@@ -202,6 +195,46 @@ impl<S: Stage, F: ArithFrame<S>> ArithFrame<Guided<S>> for GuidedFrame<'_, F> {
     ) -> Option<(GuidedWord<S>, Option<GuidedCond<S>>)> {
         let (word, cond) = self.inner.optional_int(stage.inner(), operand)?;
         Some((top::<S>(word), cond.map(top_cond::<S>)))
+    }
+
+    #[cfg(not(stencil_build))]
+    fn pointer_words(
+        &mut self,
+        stage: &mut Guided<S>,
+        operands: [Operand; 2],
+    ) -> Option<PointerWords<GuidedWord<S>>> {
+        Some(match self.inner.pointer_words(stage.inner(), operands)? {
+            PointerWords::Words { words, nullish } => PointerWords::Words {
+                words: words.map(top::<S>),
+                nullish,
+            },
+            PointerWords::Sentinel { number, maybe, missing } => PointerWords::Sentinel {
+                number: top::<S>(number),
+                maybe,
+                missing: top::<S>(missing),
+            },
+        })
+    }
+
+    #[cfg(not(stencil_build))]
+    fn text_contents_equal(
+        &mut self,
+        stage: &mut Guided<S>,
+        words: [GuidedWord<S>; 2],
+    ) -> Option<GuidedCond<S>> {
+        self.inner
+            .text_contents_equal(stage.inner(), words.map(inner::<S>))
+            .map(top_cond::<S>)
+    }
+
+    #[cfg(not(stencil_build))]
+    fn absent_words(
+        &mut self,
+        stage: &mut Guided<S>,
+        operands: [Operand; 2],
+    ) -> Option<([GuidedWord<S>; 2], bool)> {
+        let (words, maybe) = self.inner.absent_words(stage.inner(), operands)?;
+        Some((words.map(top::<S>), maybe))
     }
 }
 

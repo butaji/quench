@@ -8,6 +8,7 @@ use super::*;
 use crate::compiled::base_region::call_plan::{CallSource, Choice, Declined, choose_direct};
 use quench_facts::host_edges::HostEdge;
 use quench_runtime::staged::edge_checks::{EdgeCheck, EdgeTest, edge_cond};
+use quench_runtime::staged::lifetime::{Passable, Ticket};
 
 /// The solve's call target of a closed call, as the fact source of its row class. A direct call declines nothing: a
 /// closed function has no entry cell to check, and takes any number of arguments.
