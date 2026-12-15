@@ -1,5 +1,6 @@
 //! Native key operations: the source classes' calls into their key slots, routed by operation name.
-use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::stored::stored_key_method;
 use super::*;
 use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
@@ -77,10 +78,20 @@ fn class_constructor(
     let base = function(c, call.state, base_name, true)?;
     let classes = c.call_rooted(call.arg, call.missing, &[base])?;
     if op == "keyClass" {
-        install_members(c, call.state, &[Member::Data(Key::Name("keyObjectClasses"), DataValue::Capture(0))], Attrs::ENUMERABLE, &[classes])?;
+        define_data(
+            c,
+            call.state,
+            &[(Key::Name("keyObjectClasses"), classes)],
+            Attrs::ENUMERABLE,
+        )?;
     } else {
         let internal = get(c, classes, "1")?;
-        install_members(c, call.state, &[Member::Data(Key::Name("internalCryptoKeyConstructor"), DataValue::Capture(0))], Attrs::ENUMERABLE, &[internal])?;
+        define_data(
+            c,
+            call.state,
+            &[(Key::Name("internalCryptoKeyConstructor"), internal)],
+            Attrs::ENUMERABLE,
+        )?;
     }
     Ok(classes)
 }
@@ -113,7 +124,7 @@ fn init_handle(c: &mut Context<'_>, call: &Call<'_>) -> Result<RootId, RootedErr
         call.receiver,
         Arc::new(Material::new(bytes)),
     )?;
-    install_members(c, value, &[Member::Data(Key::Name("type"), DataValue::Capture(0))], Attrs::ENUMERABLE, &[call.arg])?;
+    define_data(c, value, &[(Key::Name("type"), call.arg)], Attrs::ENUMERABLE)?;
     Ok(c.undefined())
 }
 
@@ -139,15 +150,7 @@ fn init_non_secret(
 ) -> Result<RootId, RootedError> {
     let kind = super::super::crypto_asymmetric_shared_vm::initialize(c, call.receiver, call.args)?;
     let kind = c.number(f64::from(kind));
-    install_members(
-        c,
-        value,
-        &[
-            Member::Data(Key::Name("type"), DataValue::Capture(0)),
-        ],
-        Attrs::ENUMERABLE,
-        &[kind],
-    )?;
+    define_data(c, value, &[(Key::Name("type"), kind)], Attrs::ENUMERABLE)?;
     let format = argument(call, INIT_FORMAT_ARGUMENT);
     if c.to_number(format)? == JWK_FORMAT {
         Ok(kind)
@@ -167,16 +170,8 @@ fn init_non_secret(
         .bytes_prefix_rooted(bytes, usize::MAX)
         .ok_or_else(|| fail(c, "Key material must be a byte view"))?;
     let bytes = c.uint8_array_rooted(&bytes)?;
-    install_members(
-        c,
-        value,
-        &[
-            Member::Data(Key::Name("bytes"), DataValue::Capture(0)),
-        ],
-        Attrs::ENUMERABLE,
-        &[bytes],
-    )?;
-    install_members(c, value, &[Member::Data(Key::Name("type"), DataValue::Capture(0))], Attrs::ENUMERABLE, &[call.arg])?;
+    define_data(c, value, &[(Key::Name("bytes"), bytes)], Attrs::ENUMERABLE)?;
+    define_data(c, value, &[(Key::Name("type"), call.arg)], Attrs::ENUMERABLE)?;
     Ok(c.boolean(true))
 }
 
@@ -346,11 +341,11 @@ fn jwk_export(c: &mut Context<'_>, call: &Call<'_>) -> Result<RootId, RootedErro
     }
     let bytes = secret_bytes(c, call.receiver)?;
     let kty = c.string_rooted("oct");
-    install_members(c, call.arg, &[Member::Data(Key::Name("kty"), DataValue::Capture(0))], Attrs::ENUMERABLE, &[kty])?;
+    define_data(c, call.arg, &[(Key::Name("kty"), kty)], Attrs::ENUMERABLE)?;
     let mut text = super::super::buffer_codec::base64_encode(&bytes, false, true);
     let encoded = c.string_rooted(&text);
     super::super::crypto_secret_material::cleanse(unsafe { text.as_bytes_mut() });
-    install_members(c, call.arg, &[Member::Data(Key::Name("k"), DataValue::Capture(0))], Attrs::ENUMERABLE, &[encoded])?;
+    define_data(c, call.arg, &[(Key::Name("k"), encoded)], Attrs::ENUMERABLE)?;
     Ok(call.arg)
 }
 
