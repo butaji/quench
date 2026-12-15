@@ -20,7 +20,7 @@ pub(super) fn decide(
     entry: &Path,
     staged: &Path,
     work: &Path,
-    graph: &DependencyGraph,
+    (graph, assets): (&DependencyGraph, &super::ModuleAssets),
     target: &NativeTarget,
     report: &mut Value,
 ) -> Result<Verdict, String> {
@@ -30,6 +30,7 @@ pub(super) fn decide(
     let order = match closed_world::initialization_order(
         &entry.canonicalize().map_err(|error| error.to_string())?,
         graph,
+        assets,
     ) {
         Ok(order) => order,
         Err(gap) => return Ok(Verdict::Refused(gap.to_string())),
@@ -37,8 +38,9 @@ pub(super) fn decide(
     let built = match graph.files.len() {
         1 => residual::project(entry, target, residual::ProjectionScope::Offline)?.join(),
         _ => {
-            report["closed_world"] = json!({"initialization_order": &order});
-            residual::project_graph(&order, graph, target, residual::ProjectionScope::Offline)?.join()
+            let paths: Vec<_> = order.iter().map(closed_world::FileSpec::path).collect();
+            report["closed_world"] = json!({"initialization_order": paths});
+            residual::project_graph(order, target, residual::ProjectionScope::Offline)?.join()
         }
     };
     residual_verdict(built, staged, work, report)

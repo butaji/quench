@@ -1,7 +1,7 @@
 //! Operation families shared by runtime rows and stencils. The const kind selects the reachable arms.
 use crate::staged::op_kind::{KindGroup, kind_group};
 use super::calls::return_step;
-use super::dispatch::{keyed_step_of, raise_step};
+use super::dispatch::{control_then, keyed_step_of};
 use super::locals::local_step_of;
 use super::registers::register_step_of;
 use super::values::{load_callee, require_object_coercible};
@@ -13,9 +13,6 @@ kind_group!(FlowRegisterKinds_ = super::op_kind::kind_types::Move_, super::op_ki
 // The kinds a value row runs itself: any other kind is unresolved on its row (`step_value_of`).
 kind_group!(ValueRowKinds_ = super::op_kind::kind_types::RequireObjectCoercible_, super::op_kind::kind_types::LoadThis_, super::op_kind::kind_types::LoadCallee_, super::op_kind::kind_types::RequireIteratorResult_);
 
-// The kinds a flow row leaves to the general step (`step_flow_of`'s catch-all).
-kind_group!(FlowOutsideKinds_ = super::op_kind::kind_types::Jump_, super::op_kind::kind_types::JumpIf_, super::op_kind::kind_types::Move_, super::op_kind::kind_types::LoadConst_, super::op_kind::kind_types::Nop_, super::op_kind::kind_types::Throw_, super::op_kind::kind_types::Return_);
-
 /// `step` of a flow row (`RowStep::Flow`); any other operation is unresolved.
 #[inline(always)]
 pub(crate) fn step_flow_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
@@ -23,21 +20,7 @@ pub(crate) fn step_flow_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: Num
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
-    match operation {
-        Operation::Jump => admitted_arm!(
-            KIND,
-            super::op_kind::kind_types::Jump_,
-            Step::Control(frame.jump(stage))
-        ),
-        Operation::JumpIf {
-            register,
-            taken,
-            truth,
-        } => admitted_arm!(
-            KIND,
-            super::op_kind::kind_types::JumpIf_,
-            jump_if(stage, frame, register, taken, truth)
-        ),
+    control_then::<KIND, _, _>(stage, frame, operation, |stage, frame, operation| match operation {
         flow @ (Operation::Move { .. } | Operation::LoadConst { .. } | Operation::Nop) => {
             admitted_arm!(
                 KIND,
@@ -45,30 +28,13 @@ pub(crate) fn step_flow_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: Num
                 register_step_of::<KIND, _, _>(stage, frame, flow)
             )
         }
-        rest => step_flow_exit_of::<KIND, _, _>(stage, frame, rest),
-    }
-}
-
-/// The `Throw` and `Return` arms of `step_flow_of`, and its catch-all.
-#[inline(always)]
-fn step_flow_exit_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    operation: Operation<S::Word, S::Proof>,
-) -> Step<S::Word, F::Control> {
-    match operation {
-        Operation::Throw { source } => admitted_arm!(
-            KIND,
-            super::op_kind::kind_types::Throw_,
-            raise_step(stage, frame, source)
-        ),
         Operation::Return { source } => admitted_arm!(
             KIND,
             super::op_kind::kind_types::Return_,
             return_step(stage, frame, source)
         ),
-        _ => excluded_arm!(KIND, FlowOutsideKinds_, Step::Unresolved),
-    }
+        _ => Step::Unresolved,
+    })
 }
 
 /// `step` of a value row (`RowStep::Value`).

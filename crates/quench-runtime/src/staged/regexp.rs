@@ -330,14 +330,14 @@ impl<'a, M: RegexpMachine> Emit<'a, M> {
             NativeRestarts::Every => None,
             NativeRestarts::Admitted(admission) => Some(admission),
         };
-        let leading = leading_asserts(&self.plan.insts, self.plan.entry);
         let restarts = Restarts {
             admission,
             skip: self.plan.restart_skip,
-            leading: &leading,
+            leading: leading_asserts(&self.plan.insts, self.plan.entry),
         };
         let failed = self.b.read_variable(Staged::WITNESS, self.start);
         let last = self.last;
+        let skipped = restarts.leading.clone().count();
         let (found, start) = next_restart(self, failed, last, restarts);
         let (run, exhausted) = (self.b.new_block(Staged::WITNESS), self.b.new_block(Staged::WITNESS));
         self.branch(found, run, exhausted);
@@ -345,7 +345,7 @@ impl<'a, M: RegexpMachine> Emit<'a, M> {
         let failed = self.constant(NATIVE_FAIL as i64);
         self.b.leave(Staged::WITNESS, &[failed]);
         self.b.enter_open(Staged::WITNESS, run);
-        self.run_from_start(start, leading.len());
+        self.run_from_start(start, skipped);
     }
 
     /// Runs from the restart's `start` above a new barrier, past the `skipped` leading

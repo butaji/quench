@@ -359,7 +359,7 @@ pub(crate) unsafe fn backtrack(s: S) -> Way {
 /// `RESTART_EVERY` meets, and the leading repeat's skip where `SKIPS`. The rows run the leading
 /// assertions themselves, so none are checked here.
 #[inline(always)]
-fn stencil_restarts<const MODE: u8, const SKIPS: u8>(stage: &Stencil) -> Restarts<'static> {
+fn stencil_restarts<const MODE: u8, const SKIPS: u8>(stage: &Stencil) -> Restarts<core::iter::Empty<matcher::AssertionTest>> {
     let [at_start, at_end, units] = stage.program.restart;
     let admission = Admission {
         at_start: at_start != 0,
@@ -369,7 +369,7 @@ fn stencil_restarts<const MODE: u8, const SKIPS: u8>(stage: &Stencil) -> Restart
     Restarts {
         admission: (MODE != RESTART_EVERY).then_some(admission),
         skip: (SKIPS != 0).then(|| test_of(stage.program.restart_skip)),
-        leading: &[],
+        leading: core::iter::empty(),
     }
 }
 

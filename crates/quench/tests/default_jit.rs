@@ -295,6 +295,23 @@ fn prototype_writes_retire_both_leaf_readers() {
     }
 }
 
+/// Replacing a table-valued __index invalidates cached named reads for all receivers.
+#[test]
+fn named_index_replacement_updates_warm_and_new_sites() {
+    for flag in [Some("--no-jit"), None, Some("--b-jit"), Some("--u-jit")] {
+        let (ok, output) = run_fixture(flag, "named_index_replace.lua");
+        assert!(ok, "{flag:?}");
+        assert_eq!(
+            output,
+            "41\t7\n42\t42\t42\t42\t7\n9\t9\t43\t43\t7\ntrue\ttrue\t9\t7\n",
+            "{flag:?}"
+        );
+        let (ok, output) = run_fixture(flag, "named_index_remove.lua");
+        assert!(ok, "{flag:?}");
+        assert_eq!(output, "true\ttrue\n", "{flag:?}");
+    }
+}
+
 #[test]
 fn operator_steps_resume_after_guest_conversion_and_throw() {
     let cases = [

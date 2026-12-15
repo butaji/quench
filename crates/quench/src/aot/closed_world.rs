@@ -1,17 +1,19 @@
 //! The closed world of a module graph: the order its files initialize in, as the engine evaluates
 //! them (`Vm::evaluate_module_requests`), and the gap that keeps the graph from one residual program.
 
-use super::DependencyGraph;
-use crate::host::shared_vm::commonjs::is_builtin_specifier;
-use quench_runtime::SourceKind;
+use super::{DependencyGraph, ModuleAssets};
+use crate::host::shared_vm::{commonjs::is_builtin_specifier, referrer_location};
 use quench_runtime::bytecode::ModuleRequestPhase;
+use quench_edge::id::{Id, ImageFile};
+use quench_runtime::SourceKind;
 use std::{
-    collections::BTreeSet,
+    collections::BTreeMap,
     path::{Path, PathBuf},
 };
 
 /// What the closed world of a graph lacks before it is one residual program.
 pub(super) enum Gap {
+    TooManyFiles,
     /// An evaluated request names no resolved file, so the graph does not close over it.
     UnresolvedEvaluation { from: PathBuf, specifier: String },
     /// A CommonJS file loads files: its `require` calls run in execution order, which the graph
@@ -26,6 +28,7 @@ pub(super) enum Gap {
 impl std::fmt::Display for Gap {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::TooManyFiles => formatter.write_str("image exceeds its file index space"),
             Self::UnresolvedEvaluation { from, specifier } => write!(
                 formatter,
                 "unresolved evaluation: {specifier} from {} resolves to no file of the graph",
@@ -49,58 +52,112 @@ impl std::fmt::Display for Gap {
     }
 }
 
+/// An image file is sealed when all its dependencies already have indices.
+pub(super) struct FileSpec {
+    path: PathBuf,
+    targets: BTreeMap<String, Id<ImageFile>>,
+}
+
+impl FileSpec {
+    pub(super) fn alone(path: &Path) -> Self {
+        Self { path: path.to_owned(), targets: BTreeMap::new() }
+    }
+
+    pub(super) fn path(&self) -> &Path {
+        &self.path
+    }
+
+    pub(super) fn target(&self, source: &str) -> Option<Id<ImageFile>> {
+        self.targets.get(source).copied()
+    }
+}
+
 /// The files `entry` initializes, in the order the engine evaluates them: each file's evaluation
 /// requests in source order, then the file itself. A file that is already complete is not entered
 /// again; a file reached while still in progress is a `Gap::Cycle`.
 pub(super) fn initialization_order(
     entry: &Path,
     graph: &DependencyGraph,
-) -> Result<Vec<PathBuf>, Gap> {
+    assets: &ModuleAssets,
+) -> Result<Vec<FileSpec>, Gap> {
+    if graph.module_requests.get(entry).is_none_or(Vec::is_empty) {
+        return if loads_files(entry, graph) {
+            Err(Gap::RequireOrder { from: entry.to_owned() })
+        } else {
+            Ok(vec![FileSpec::alone(entry)])
+        };
+    }
     let mut walk = Walk::default();
-    initialize(entry, graph, &mut walk)?;
+    let name = url::Url::from_file_path(entry).ok().and_then(|url| {
+        assets.imports.get(&(super::compiler::NATIVE_ENTRY_NAME.into(), url.into()))
+    });
+    initialize(entry, name.map(String::as_str), graph, assets, &mut walk)?;
     Ok(walk.order)
 }
 
 /// The initialization walk: the files in progress, outermost first, the files complete, and the order.
 #[derive(Default)]
-struct Walk {
-    in_progress: Vec<PathBuf>,
-    completed: BTreeSet<PathBuf>,
-    order: Vec<PathBuf>,
+struct Walk<'a> {
+    in_progress: Vec<&'a Path>,
+    completed: BTreeMap<&'a Path, Id<ImageFile>>,
+    order: Vec<FileSpec>,
 }
 
 /// Appends `file` to the walk's order after the files its evaluation requests initialize.
-fn initialize(file: &Path, graph: &DependencyGraph, walk: &mut Walk) -> Result<(), Gap> {
-    if walk.completed.contains(file) {
-        return Ok(());
+fn initialize<'a>(
+    file: &'a Path,
+    name: Option<&str>,
+    graph: &'a DependencyGraph,
+    assets: &ModuleAssets,
+    walk: &mut Walk<'a>,
+) -> Result<Id<ImageFile>, Gap> {
+    if let Some(&id) = walk.completed.get(file) {
+        return Ok(id);
     }
-    if let Some(start) = walk.in_progress.iter().position(|entered| entered == file) {
+    if let Some(start) = walk.in_progress.iter().position(|&entered| entered == file) {
         return Err(Gap::Cycle {
-            files: walk.in_progress[start..].to_vec(),
+            files: walk.in_progress[start..].iter().map(|path| path.to_path_buf()).collect(),
         });
     }
     if loads_files(file, graph) {
         return Err(Gap::RequireOrder { from: file.to_path_buf() });
     }
-    walk.in_progress.push(file.to_path_buf());
+    walk.in_progress.push(file);
+    let mut spec = FileSpec::alone(file);
     for request in graph.module_requests.get(file).into_iter().flatten() {
-        // A builtin is a host module, not a file of the graph: it has no body to order.
-        if request.phase != ModuleRequestPhase::Evaluation || is_builtin_specifier(&request.source) {
+        let source = &request.source;
+        if request.phase != ModuleRequestPhase::Evaluation || is_builtin_specifier(source) {
             continue;
         }
-        let target = graph
-            .resolutions
-            .get(&(file.to_path_buf(), request.source.clone()))
+        // The ES loader can choose a different package export than require for the same spelling.
+        let (target, resolved) = name
+            .and_then(|name| assets.imports.get(&(name.to_owned(), source.clone())))
+            .and_then(|resolved| evaluation_file(graph, resolved).map(|path| (path, resolved)))
             .ok_or_else(|| Gap::UnresolvedEvaluation {
-                from: file.to_path_buf(),
-                specifier: request.source.clone(),
+                from: file.to_owned(),
+                specifier: source.clone(),
             })?;
-        initialize(target, graph, walk)?;
+        let id = initialize(target, Some(resolved), graph, assets, walk)?;
+        spec.targets.insert(source.clone(), id);
     }
     walk.in_progress.pop();
-    walk.completed.insert(file.to_path_buf());
-    walk.order.push(file.to_path_buf());
-    Ok(())
+    let index = u32::try_from(walk.order.len()).map_err(|_| Gap::TooManyFiles)?;
+    if index == u32::MAX {
+        return Err(Gap::TooManyFiles);
+    }
+    let id = Id::from_raw(index);
+    walk.completed.insert(file, id);
+    walk.order.push(spec);
+    Ok(id)
+}
+
+/// A path-only image cannot distinguish multiple URL instances of the same file.
+fn evaluation_file<'a>(graph: &'a DependencyGraph, name: &str) -> Option<&'a Path> {
+    let (url, path) = referrer_location(name).ok()?;
+    if url.is_some_and(|url| url.query().is_some() || url.fragment().is_some()) {
+        return None;
+    }
+    graph.module_requests.get_key_value(&path).map(|(file, _)| file.as_path())
 }
 
 /// Whether `file` is a CommonJS script that resolves a file of the graph: its loads are `require`
@@ -116,4 +173,44 @@ fn loads_files(file: &Path, graph: &DependencyGraph) -> bool {
             .range((file.to_path_buf(), String::new())..)
             .next()
             .is_some_and(|((from, _), _)| from == file)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::aot::SourceManifest;
+    use std::fs;
+
+    #[test]
+    fn evaluation_and_linking_share_the_loaders_source_order() {
+        let dir = std::env::temp_dir().join(format!("quench-evaluation-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let dir = dir.canonicalize().unwrap();
+        let entry = dir.join("entry.mjs");
+        fs::write(&entry, "import './z.mjs'; import './a.mjs';").unwrap();
+        fs::write(dir.join("z.mjs"), "import './shared.mjs';").unwrap();
+        fs::write(dir.join("a.mjs"), "import './shared.mjs';").unwrap();
+        fs::write(dir.join("shared.mjs"), "export const answer = 42;").unwrap();
+        let mut manifest = SourceManifest::default();
+        let mut graph = manifest.add_module_graph(&entry).unwrap();
+        // A require of the same spelling may have a different target.
+        graph.resolutions.insert((entry.clone(), "./z.mjs".into()), dir.join("a.mjs"));
+        let plan = initialization_order(&entry, &graph, manifest.assets()).unwrap_or_else(|gap| panic!("{gap}"));
+        assert_eq!(plan.len(), 4);
+        for (file, name) in plan.iter().zip(["shared", "z", "a", "entry"]) {
+            assert_eq!(file.path(), dir.join(format!("{name}.mjs")));
+        }
+        assert_eq!(plan[1].target("./shared.mjs").unwrap().index(), 0);
+        assert_eq!(plan[2].target("./shared.mjs"), plan[1].target("./shared.mjs"));
+        assert_eq!(plan[3].target("./z.mjs").unwrap().index(), 1);
+        assert_eq!(plan[3].target("./a.mjs").unwrap().index(), 2);
+        fs::write(&entry, "import './shared.mjs?instance';").unwrap();
+        let mut manifest = SourceManifest::default();
+        let graph = manifest.add_module_graph(&entry).unwrap();
+        assert!(matches!(
+            initialization_order(&entry, &graph, manifest.assets()),
+            Err(Gap::UnresolvedEvaluation { .. })
+        ));
+        fs::remove_dir_all(dir).unwrap();
+    }
 }
