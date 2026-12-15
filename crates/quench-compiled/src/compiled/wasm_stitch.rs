@@ -11,6 +11,7 @@
 
 use super::CONTEXT_MEMORY_LENGTH;
 use super::stitcher::{self, Behind};
+use super::wasm_gc_walk::gc;
 use super::wasm_memory_walk::memory;
 use super::wasm_numeric_walk::{NumericSink, numeric};
 #[allow(unused_imports)]
@@ -138,12 +139,7 @@ impl quench_runtime::staged::wasm_step::WasmTier for Rows<'_, '_> {
         }
     }
 
-    fn memory(
-        &mut self,
-        pc: usize,
-        instruction: WideInstruction,
-        step: Memory,
-    ) -> Self::Out {
+    fn memory(&mut self, pc: usize, instruction: WideInstruction, step: Memory) -> Self::Out {
         memory(self, instruction, step).or_else(|| instance_op(pc, instruction, step, self.world))
     }
 
@@ -246,7 +242,12 @@ impl quench_runtime::staged::wasm_step::WasmTier for Rows<'_, '_> {
         instruction: WideInstruction,
         op: quench_runtime::staged::wasm_gc::GcOp,
     ) -> Self::Out {
-        wasm_stitch_gc::gc(pc, instruction, op, self.world)
+        // The callouts run no Wasm code, but a row that calls a VM callout shares the memory gate
+        // of the others: the memory base must not move during one.
+        if !self.world.memory_stable {
+            return None;
+        }
+        gc(self, pc, instruction, op)
     }
 
     /// The b-jit has no rows for exception operations yet: such a function stays interpreted.
