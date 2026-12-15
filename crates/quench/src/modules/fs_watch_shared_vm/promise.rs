@@ -1,4 +1,5 @@
 //! Promise consumers own a private FIFO; the shared event handle owns kernel work.
+use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use crate::modules::js::{THIRD_ARGUMENT, get, is_nullish, node_state};
 use crate::modules::node_errors_shared_vm::{Plain, plain_coded};
@@ -28,15 +29,7 @@ pub(super) fn abort_error(
     context.set_prototype_rooted(error, prototype)?;
     let cause = get(context, signal, "reason")?;
     let key = context.string_rooted("cause");
-    install_members(
-        context,
-        error,
-        &[
-            Member::Data(Key::Rooted(key), DataValue::Capture(0)),
-        ],
-        Attrs::HIDDEN,
-        &[cause],
-    )?;
+    define_data(context, error, &[(Key::Rooted(key), cause)], Attrs::HIDDEN)?;
     let code = context.string_rooted("ABORT_ERR");
     let name = context.string_rooted("AbortError");
     install_members(
@@ -108,15 +101,7 @@ pub(super) fn create(
     let persistent = get(context, saved, "persistent")?;
     let persistent = context.truthy_rooted(persistent)?;
     let handle = super::raw_watch(context, filename, persistent, encoding, callback)?;
-    install_members(
-        context,
-        data,
-        &[
-            Member::Data(Key::Name("handle"), DataValue::Capture(0)),
-        ],
-        Attrs::ENUMERABLE,
-        &[handle],
-    )?;
+    define_data(context, data, &[(Key::Name("handle"), handle)], Attrs::ENUMERABLE)?;
     if !is_nullish(context, signal) {
         cancel_on_abort(context, signal, data)?;
     }
@@ -152,7 +137,12 @@ fn saved_options(context: &mut NativeContext<'_>, options: RootId) -> Result<Roo
         }
         {
             let member_key = context.string_rooted(name);
-            install_members(context, saved, &[Member::Data(Key::Rooted(member_key), DataValue::Capture(0))], Attrs::ENUMERABLE, &[value])?;
+            define_data(
+                context,
+                saved,
+                &[(Key::Rooted(member_key), value)],
+                Attrs::ENUMERABLE,
+            )?;
         }
     }
     Ok(saved)
@@ -226,15 +216,7 @@ fn watch_data(
         &[queue, saved, matcher],
     )?;
     let phase = context.string_rooted("watching");
-    install_members(
-        context,
-        data,
-        &[
-            Member::Data(Key::Name("phase"), DataValue::Capture(0)),
-        ],
-        Attrs::ENUMERABLE,
-        &[phase],
-    )?;
+    define_data(context, data, &[(Key::Name("phase"), phase)], Attrs::ENUMERABLE)?;
     Ok(data)
 }
 
@@ -248,15 +230,7 @@ fn cancel_on_abort(
         crate::host::shared_vm::operation!("fsPromiseWatchCancel"),
         data,
     )?;
-    install_members(
-        context,
-        data,
-        &[
-            Member::Data(Key::Name("cancel"), DataValue::Capture(0)),
-        ],
-        Attrs::ENUMERABLE,
-        &[cancel],
-    )?;
+    define_data(context, data, &[(Key::Name("cancel"), cancel)], Attrs::ENUMERABLE)?;
     let add = get(context, signal, "addEventListener")?;
     let event = context.string_rooted("abort");
     let shared = node_state(context);
@@ -285,26 +259,10 @@ fn clear_queue(context: &mut NativeContext<'_>, queue: RootId) -> Result<(), Roo
 fn result(context: &mut NativeContext<'_>, item: Option<RootId>) -> Result<RootId, RootedError> {
     let result = context.null_object_rooted()?;
     if let Some(item) = item {
-        install_members(
-            context,
-            result,
-            &[
-                Member::Data(Key::Name("value"), DataValue::Capture(0)),
-            ],
-            Attrs::ENUMERABLE,
-            &[item],
-        )?;
+        define_data(context, result, &[(Key::Name("value"), item)], Attrs::ENUMERABLE)?;
     }
     let done = context.boolean(item.is_none());
-    install_members(
-        context,
-        result,
-        &[
-            Member::Data(Key::Name("done"), DataValue::Capture(0)),
-        ],
-        Attrs::ENUMERABLE,
-        &[done],
-    )?;
+    define_data(context, result, &[(Key::Name("done"), done)], Attrs::ENUMERABLE)?;
     Ok(result)
 }
 fn take(
@@ -361,15 +319,7 @@ fn settle(context: &mut NativeContext<'_>, data: RootId) -> Result<(), RootedErr
             if rejected { "reject" } else { "resolve" },
         )?;
         let null = context.null();
-        install_members(
-            context,
-            data,
-            &[
-                Member::Data(Key::Name("pending"), DataValue::Capture(0)),
-            ],
-            Attrs::ENUMERABLE,
-            &[null],
-        )?;
+        define_data(context, data, &[(Key::Name("pending"), null)], Attrs::ENUMERABLE)?;
         if rejected {
             let undefined = context.undefined();
             finish(context, undefined, &[data])?;
@@ -412,15 +362,7 @@ pub(crate) fn executor(
         Attrs::ENUMERABLE,
         &[resolve, reject],
     )?;
-    install_members(
-        context,
-        data,
-        &[
-            Member::Data(Key::Name("pending"), DataValue::Capture(0)),
-        ],
-        Attrs::ENUMERABLE,
-        &[pending],
-    )?;
+    define_data(context, data, &[(Key::Name("pending"), pending)], Attrs::ENUMERABLE)?;
     settle(context, data)?;
     Ok(context.undefined())
 }
@@ -452,15 +394,7 @@ pub(crate) fn event(
             Attrs::ENUMERABLE,
             &[kind, filename],
         )?;
-        install_members(
-            context,
-            record,
-            &[
-                Member::Data(Key::Name("value"), DataValue::Capture(0)),
-            ],
-            Attrs::ENUMERABLE,
-            &[value],
-        )?;
+        define_data(context, record, &[(Key::Name("value"), value)], Attrs::ENUMERABLE)?;
         call(context, "push", queue, &[record])?;
         settle(context, data)?;
     } else {
@@ -513,15 +447,7 @@ fn overflow(
         crate::modules::codes::FS_WATCH_QUEUE_OVERFLOW,
         &format!("fs.watch() queued more than {capacity} events"),
     )?;
-    install_members(
-        context,
-        record,
-        &[
-            Member::Data(Key::Name("error"), DataValue::Capture(0)),
-        ],
-        Attrs::ENUMERABLE,
-        &[error],
-    )?;
+    define_data(context, record, &[(Key::Name("error"), error)], Attrs::ENUMERABLE)?;
     call(context, "push", queue, &[record])?;
     settle(context, data)
 }
@@ -554,15 +480,7 @@ pub(crate) fn finish(
     let data = args.first().copied().unwrap_or_else(|| context.undefined());
     if !is_closed(context, data)? {
         let phase = context.string_rooted("closed");
-        install_members(
-            context,
-            data,
-            &[
-                Member::Data(Key::Name("phase"), DataValue::Capture(0)),
-            ],
-            Attrs::ENUMERABLE,
-            &[phase],
-        )?;
+        define_data(context, data, &[(Key::Name("phase"), phase)], Attrs::ENUMERABLE)?;
         let handle = get(context, data, "handle")?;
         super::handle_close(context, handle, &[handle])?;
         let signal = signal(context, data)?;
