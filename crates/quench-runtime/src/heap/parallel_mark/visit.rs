@@ -32,8 +32,9 @@ impl MarkVisitor for Visit<'_> {
         })
     }
 
-    fn weak_entry(&mut self, value: Value, _cell: Option<&Cell>, _is_marked: &dyn Fn(Value) -> bool) {
-        if self.ephemerons.awaits_key(value) {
+    fn weak_entry(&mut self, value: Value, cell: Option<&Cell>, _is_marked: &dyn Fn(Value) -> bool) {
+        // A weak map is an owner whatever it awaits: the collector scans each one marked.
+        if matches!(cell, Some(Cell::WeakMap { .. })) || self.ephemerons.awaits_key(value) {
             self.batch.ephemeron_owners.push(value);
         }
     }

@@ -45,8 +45,8 @@ impl Heap {
             | HeapReference::PromiseRecord(_)
             | HeapReference::AwaitRecord(_)
             | HeapReference::EnvironmentRecord(_)
-            | HeapReference::WasmGcRecord(_) => trace_walk::trace_kind(self, value, reference, ctx),
-            HeapReference::LegacySlot(index) => self.mark_legacy_cell(value, index, ctx),
+            | HeapReference::WasmGcRecord(_)
+            | HeapReference::LegacySlot(_) => trace_walk::trace_kind(self, value, reference, ctx),
             HeapReference::ObjectRecord(_)
             | HeapReference::ArrayRecord(_)
             | HeapReference::FunctionRecord(_)

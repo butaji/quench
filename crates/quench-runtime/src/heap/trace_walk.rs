@@ -67,6 +67,8 @@ pub(crate) trait TraceSpace {
     fn mark_array(&self, id: RecordId) -> bool;
     /// Marks an object, answering whether it was newly marked.
     fn mark_object(&self, id: RecordId) -> bool;
+    /// Marks the legacy slot `index`, answering whether it was newly marked.
+    fn mark_legacy(&self, index: usize) -> bool;
     /// Marks a child of a walked object where the object walk finds it, answering whether it did
     /// (`Heap::object_children_marking`); a child not marked here is pushed.
     fn mark_leaf(&self, child: Value, parts: &mut VisitParts<'_>) -> bool;
@@ -83,6 +85,8 @@ pub(crate) trait TraceSpace {
     fn array(&self, id: RecordId) -> &ArrayObject;
     /// The record of a marked object.
     fn object(&self, id: RecordId) -> &Object;
+    /// The cell of the legacy slot `index`, when it holds one.
+    fn legacy_cell(&self, index: usize) -> Option<&Cell>;
     /// The record of a live string: one a walk or the heap holds.
     fn string(&self, id: RecordId) -> &StringRecord;
     /// The parts of a marked small string.
@@ -128,6 +132,7 @@ pub(crate) fn trace_kind<S: TraceSpace, V: MarkVisitor>(
         HeapReference::V128Record(id) => {
             space.mark_vector(id);
         }
+        HeapReference::LegacySlot(index) => trace_legacy_cell(space, value, index, v),
         HeapReference::ObjectRecord(id) => trace_object(space, value, id, v),
         HeapReference::ArrayRecord(id) => trace_array(space, value, id, v),
         HeapReference::FunctionRecord(id) => trace_function(space, value, id, v),
@@ -146,6 +151,35 @@ pub(crate) fn trace_kind<S: TraceSpace, V: MarkVisitor>(
 fn notify_marked<S: TraceSpace, V: MarkVisitor>(space: &S, v: &mut V, value: Value) {
     let marks = space.mark_test();
     v.weak_entry(value, None, &marks);
+}
+
+// AUDIT(TOD-2541 #67) open work order (do it, then delete this comment; never delete it unfixed): Remove trace_legacy_cell: ordinary objects have one representation, record space, so this legacy cell arm is deleted.
+/// The walk of a legacy cell: its children, then its weak entry (a weak map is an owner
+/// whatever it awaits, `MarkVisitor::weak_entry`).
+fn trace_legacy_cell<S: TraceSpace, V: MarkVisitor>(space: &S, value: Value, index: u32, v: &mut V) {
+    let index = index as usize;
+    let Some(cell) = space.legacy_cell(index) else {
+        return;
+    };
+    if !space.mark_legacy(index) {
+        return;
+    }
+    v.with_parts(|parts| {
+        Heap::children(
+            value,
+            cell,
+            space.properties(),
+            space.extras(),
+            space.elements(),
+            space.promise_rare(),
+            parts.work,
+            &mut parts.object_roots,
+            parts.trace_kind,
+            parts.last_proto,
+        );
+    });
+    let marks = space.mark_test();
+    v.weak_entry(value, Some(cell), &marks);
 }
 
 /// The walk of a direct object: its object children, its string and array children marked where
@@ -389,6 +423,18 @@ impl TraceSpace for Heap {
     fn object(&self, id: RecordId) -> &Object {
         // SAFETY: the caller marked this direct object Value, which names an initialized record.
         unsafe { self.object_records.get_live(id) }
+    }
+
+    fn mark_legacy(&self, index: usize) -> bool {
+        Self::mark_serial(&self.marks, index)
+    }
+
+    fn legacy_cell(&self, index: usize) -> Option<&Cell> {
+        if index >= self.slots.len() {
+            return None;
+        }
+        // SAFETY: the bound proves the flat slot index is initialized.
+        unsafe { self.slots.get_unchecked(index).cell.as_ref() }
     }
 
     fn mark_leaf(&self, _child: Value, _parts: &mut VisitParts<'_>) -> bool {

@@ -1,7 +1,7 @@
 //! The marks of the kinds a parallel round does not visit inline: iterators, collections,
 //! promises, await states, vectors, environments, symbols, Wasm GC objects and legacy cells
 //! (`ParallelMarkView::mark_rare_value`).
-use super::visit::{Visit, object_roots_sink};
+use super::visit::Visit;
 use super::*;
 use crate::heap::trace_walk::{self, TraceSpace, VisitParts};
 use crate::heap::ScopeView;
@@ -27,8 +27,8 @@ impl<'heap> ParallelMarkView<'heap> {
             | HeapReference::PromiseRecord(_)
             | HeapReference::AwaitRecord(_)
             | HeapReference::EnvironmentRecord(_)
-            | HeapReference::WasmGcRecord(_) => trace_walk::trace_kind(self, value, reference, visit),
-            HeapReference::LegacySlot(index) => self.mark_rare_legacy_cell(value, index, visit),
+            | HeapReference::WasmGcRecord(_)
+            | HeapReference::LegacySlot(_) => trace_walk::trace_kind(self, value, reference, visit),
             HeapReference::ObjectRecord(_)
             | HeapReference::ArrayRecord(_)
             | HeapReference::FunctionRecord(_)
@@ -59,35 +59,6 @@ impl<'heap> ParallelMarkView<'heap> {
             Some(HeapReference::SymbolRecord(id)) => self.symbols.is_marked(id),
             Some(HeapReference::WasmGcRecord(id)) => self.wasm_gcs.is_marked(id),
             None => false,
-        }
-    }
-
-    /// `mark_rare_value` of a legacy cell: marked with its children, or set aside as a weak map's
-    /// owner.
-    fn mark_rare_legacy_cell(&self, value: Value, index: u32, visit: &mut Visit<'_>) {
-        let index = index as usize;
-        let Some(cell) = self.cell(index) else {
-            return;
-        };
-        if !self.mark_slot_if_new(index) {
-            return;
-        }
-        Heap::children(
-            value,
-            cell,
-            self.properties,
-            &self.extras,
-            &self.elements,
-            self.promise_rare,
-            visit.work,
-            &mut object_roots_sink(visit.object_roots, &mut visit.batch.object_roots),
-            visit.trace_kind,
-            visit.last_proto,
-        );
-        if matches!(cell, Cell::WeakMap { .. }) {
-            visit.batch.ephemeron_owners.push(value);
-        } else {
-            self.note_marked_key(value, visit.batch);
         }
     }
 }
@@ -214,6 +185,14 @@ impl<'heap> TraceSpace for ParallelMarkView<'heap> {
     fn object(&self, id: RecordId) -> &Object {
         // SAFETY: the walk marked this object in this view before reading it.
         unsafe { self.objects.get(id) }
+    }
+
+    fn mark_legacy(&self, index: usize) -> bool {
+        self.mark_slot_if_new(index)
+    }
+
+    fn legacy_cell(&self, index: usize) -> Option<&Cell> {
+        self.cell(index)
     }
 
     fn mark_leaf(&self, child: Value, parts: &mut VisitParts<'_>) -> bool {
