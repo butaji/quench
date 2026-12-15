@@ -273,14 +273,19 @@ impl Calls {
         callee: u32,
         mut frame: AbstractFrame,
     ) {
-        // Frame entry initializes the reserved plain-call receiver even in a
-        // reused register file. Other scratch registers can still be stale.
+        // Preserve incoming arguments and unknown scratch registers. Only homes
+        // initialized by activation entry receive an unconditional fact.
         let function = set.record(self.source(callee));
-        if function.initial_register == crate::bytecode::InitialRegister::Undefined
-            && let Some(register) = function.undefined_register
-            && let Some(slot) = frame.slots.get_mut(register.index())
-        {
-            *slot = super::abstract_objects::undefined();
+        if function.initial_register == crate::bytecode::InitialRegister::Undefined {
+            let locals = function.local_registers.iter().filter_map(|entry| {
+                matches!(entry.source(function), crate::bytecode::PromotedSource::Undefined)
+                    .then_some(entry.register)
+            });
+            for register in locals.chain(function.undefined_register) {
+                if let Some(slot) = frame.slots.get_mut(register.index()) {
+                    *slot = super::abstract_objects::undefined();
+                }
+            }
         }
         let index = callee as usize;
         let grew = match &mut self.entries[index] {

@@ -139,11 +139,10 @@ fn function_row(function: u32) -> RowRef {
 /// Decodes every row of `body` once, by pc: `None` where the solve did not reach the row.
 fn decode(set: &ProgramSet<'_>, body: &Solved) -> Vec<Option<Reached>> {
     let context = set.context(body.source);
-    let code: Vec<WideInstruction> = set.record(body.source).instructions().collect();
+    let code = set.record(body.source).instructions();
     let len = code.len();
-    code.iter()
-        .enumerate()
-        .map(|(pc, &instruction)| {
+    code.enumerate()
+        .map(|(pc, instruction)| {
             body.before.get(pc)?.as_ref()?;
             let decoded = Decoded::of(pc, instruction, len, context);
             Some(Reached { instruction, decoded })

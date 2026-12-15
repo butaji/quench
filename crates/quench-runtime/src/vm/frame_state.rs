@@ -359,19 +359,12 @@ impl Frame {
         if let Some(base) = function.parameter_registers {
             self.place_parameter_registers(function, base, args);
         }
-        let rest = function.rest.then(|| function.params - 1);
+        use crate::bytecode::PromotedSource;
         for entry in &function.local_registers {
-            // A promoted parameter starts as its argument, a promoted rest parameter as the
-            // array its slot holds (`bind_activation_arguments`), and a promoted `var` as
-            // undefined.
-            let initial = if Some(entry.local) == rest {
-                self.locals[usize::from(entry.local)]
-            } else if entry.local < function.params {
-                args.get(usize::from(entry.local))
-                    .copied()
-                    .unwrap_or(Value::UNDEFINED)
-            } else {
-                Value::UNDEFINED
+            let initial = match entry.source(function) {
+                PromotedSource::Rest => self.locals[usize::from(entry.local)],
+                PromotedSource::Argument(index) => args.get(index).copied().unwrap_or(Value::UNDEFINED),
+                PromotedSource::Undefined => Value::UNDEFINED,
             };
             // SAFETY: residual validation bounds each promoted entry by the function's local and
             // register counts, which frame setup sized these buffers to.

@@ -40,6 +40,26 @@ pub struct LocalRegister {
     pub register: Register,
 }
 
+/// The source of a promoted register at activation entry, shared by the VM and the solver.
+pub(crate) enum PromotedSource {
+    Argument(usize),
+    Rest,
+    Undefined,
+}
+
+impl LocalRegister {
+    #[inline]
+    pub(crate) fn source(self, function: &Function) -> PromotedSource {
+        if self.local >= function.params {
+            PromotedSource::Undefined
+        } else if function.rest && self.local + 1 == function.params {
+            PromotedSource::Rest
+        } else {
+            PromotedSource::Argument(usize::from(self.local))
+        }
+    }
+}
+
 /// A source position table entry: the instruction at `pc` came from byte `offset` of the
 /// compiled source text (`ProgramSource::position` maps it to a line and column).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
