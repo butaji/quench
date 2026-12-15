@@ -1,6 +1,4 @@
 use crate::compiled::prelude::*;
-use crate::compiled::tier_policy::PRIOR_BYTECODES;
-use crate::compiled::object_slots::NativeFieldLoad;
 use quench_runtime::staged::Stage as _;
 use quench_runtime::staged::machine::{
         MachineAccess as _, MachineFlow as _, MachineScalar as _, MachineStage,

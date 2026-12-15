@@ -28,7 +28,7 @@ pub(crate) fn admits(function: &Function) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{STRAIGHT_LINE_LIMIT, admits};
-    use crate::bytecode::{Instr, Op, Register};
+    use crate::bytecode::{Instr, Op};
     use crate::compile::MethodSiteSpec;
     use crate::compile::liveness::RegisterMasks;
     use crate::test_host::TestHost;

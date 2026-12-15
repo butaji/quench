@@ -1,21 +1,16 @@
 use crate::compiled_ext_traits::*;
-use quench_emit::codegen::ir::{self, types};
-use quench_emit::{Builder, FunctionBuilderContext, Variable};
+use quench_emit::{FunctionBuilderContext};
 use std::rc::Rc;
-use crate::compiled::wasm_compile::displacement_base;
-use crate::compiled::wasm_reference_callouts::diagnostic_reference_callout;
 use crate::compiled::{
-        CallContext, CompiledProgram, DiagnosticReferenceCallout, MemoryArguments,
+        CallContext, MemoryArguments,
     };
 use crate::compiled_ext_traits::*;
-use crate::compiled_prelude::{ProgramId, Vm};
+use crate::compiled_prelude::{ProgramId};
 use quench_runtime::Value;
-use quench_runtime::tier_surface::{Cell, TableWords};
 use quench_runtime::vm::engine_types::ABI_NOT_DIRECT;
 use quench_runtime::vm::engine_types::InstanceContext;
 use quench_runtime::vm::engine_types::InstanceRecord;
 use quench_runtime::vm::engine_types::NativeRoots;
-use quench_runtime::vm::tier_queries::WasmBindingArea;
 
 use crate::compiled::instance_context::*;
 

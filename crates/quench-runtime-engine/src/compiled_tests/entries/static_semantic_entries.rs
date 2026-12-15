@@ -1,6 +1,4 @@
 //! Compiled runtime tests: entries: static semantic entries.
-use crate::engine_prelude::engine_types::{JIT_NATIVE_ENTRY_SAMPLE_INTERVAL, JsStepDispatch};
-use crate::compiled::CallContext;
 
 use super::*;
 

@@ -110,9 +110,6 @@ lane_rows!(
 #[cfg(not(feature = "lane"))]
 pub mod lane_rows {}
 
-/// Opcodes per `lane_rows` group.
-pub const LANE_ROW_GROUP: u16 = TABLE_ROW;
-
 static LANE_ROWS: std::sync::OnceLock<&'static LaneRows> = std::sync::OnceLock::new();
 
 /// Installs every opcode's lane handlers; the first installation holds.
@@ -132,20 +129,6 @@ pub fn install_lane_fusion() {
         fused.extend(fuse_rows(records, decoded, live, loop_sites, raw_results));
         fused
     });
-}
-
-/// Installs only `rows` and the plain jump every view relies on: a program's image names the
-/// rows of the opcodes its programs run and links no other opcode's handlers. An instruction of
-/// another opcode has no lane handler and runs on the general path, as one whose fields do not
-/// fit the lane does.
-pub fn install_lane_rows(rows: &[&'static JitLaneRow]) {
-    static JUMP: JitLaneRow = JitLaneRow::of::<{ quench_runtime::bytecode::index::JUMP }>();
-    let mut installed: Box<LaneRows> =
-        Box::new([[None; TABLE_ROW as usize]; TABLE_ROWS]);
-    for row in rows.iter().copied().chain([&JUMP]) {
-        installed[usize::from(row.0 / TABLE_ROW)][usize::from(row.0 % TABLE_ROW)] = Some(row);
-    }
-    let _ = LANE_ROWS.set(Box::leak(installed));
 }
 
 /// The installed handler of opcode `op` for one key rule (`typed`), jump direction and accumulator field.

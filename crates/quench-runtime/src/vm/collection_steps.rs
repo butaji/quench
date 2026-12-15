@@ -228,16 +228,6 @@ impl Vm {
         Some(Some(self.iterator_item_value((key, Some(element)))))
     }
 
-    /// One `next` step of a String, Map or Set iterator that has an item, where the step
-    /// runs no guest code: the item's value, the iterator left past it. `None` for an
-    /// iterator that is done or has nothing left, whose step the native makes.
-    pub fn step_collection_value(&mut self, iterator: Value) -> Option<Value> {
-        let (kind, source, position) = self.live_iterator_position(iterator)?;
-        let (item, after) = self.collection_iterator_item(kind, source, position)?;
-        self.heap.store_iterator_position(iterator, after);
-        Some(self.iterator_item_value(item))
-    }
-
     /// `step_collection_value` where an iterator with nothing left is done, as the native's
     /// step leaves it: `Some(None)`. `None` for an iterator that was already done. One read
     /// of the record serves the kind, the source and the position.

@@ -16,13 +16,13 @@ use crate::layout::{
     JS_STEP_TYPED_VIEW_PAGES, LOOP_ENTRY_ARRAY_COUNT_AT, STORE_WATCH_COUNTS,
 };
 use crate::places::on_place;
-use crate::places::{LEFT, Places, RIGHT, View, index_of};
+use crate::places::{Places, View, index_of};
 use crate::staged::barrier::{MarkList, counted_store_unlogged};
 use crate::staged::element_rows::ElementView;
 use crate::staged::typed_view::{TypedRecords, ViewAccess, prove_typed_view, prove_viewed};
 use crate::staged::{Concrete, ElementFrame, Frame, elements, entry, value};
 use crate::typed_ir::Rep;
-use crate::words::{HOLE_A, HOLE_B, int_bits, payload, word_at};
+use crate::words::{int_bits, payload, word_at};
 
 impl<V: View> ElementFrame<Concrete> for Places<V> {
     /// The array records the activation's dispatch payload holds, where one is reserved: the stage

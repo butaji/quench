@@ -54,21 +54,6 @@ pub struct CollatorOptions {
     pub case_first: CollatorCaseFirst,
 }
 
-pub fn canonical_locale_identifier(locale: &str) -> Option<String> {
-    icu_locale_core::Locale::try_from_str(locale)
-        .ok()
-        .map(|locale| locale.to_string())
-}
-
-pub fn compare_collator(
-    left: &str,
-    right: &str,
-    locale: &str,
-    options: &CollatorOptions,
-) -> f64 {
-    resolve_collator(locale, options).compare(left, right)
-}
-
 /// A collator resolved for one locale and set of options, which its comparisons reuse
 /// without looking it up again (`recent_collator`).
 pub struct ResolvedCollator {

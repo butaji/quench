@@ -76,22 +76,6 @@ pub(crate) fn char_code_at<S: Stage>(
     ))
 }
 
-/// `charCodeAt(index)` of the flat string of width `width` at `units` for an index the caller proves
-/// an int32 below the string's length: the unit as an int32, with no bounds test (`char_code_at`).
-/// `None` (leaving at `miss`) for an index that is no int32, which the native coerces.
-#[inline(always)]
-pub(crate) fn char_code_at_within<S: Stage>(
-    stage: &mut S,
-    width: UnitWidth,
-    units: S::Word,
-    index: S::Word,
-    miss: S::Miss,
-) -> Option<S::Word> {
-    let index = int32_payload(stage, index, miss)?;
-    let unit = unit_at(stage, width, units, index);
-    Some(super::value::int_word(stage, unit))
-}
-
 /// `charAt(index)` of the flat string at `units` where the unit is ASCII: that unit, whose
 /// one-character string the caller names (a shared string per unit). `None` (leaving at
 /// `miss`) for an index that is no int32 or outside the string, or a unit past ASCII.
@@ -107,20 +91,6 @@ pub(crate) fn char_at_ascii<S: Stage>(
     let index = int32_payload(stage, index, miss)?;
     let inside = stage.ult(index, length);
     stage.guard(inside, miss)?;
-    char_at_unit(stage, width, units, index, miss)
-}
-
-/// `char_at_ascii` for an index the caller proves an int32 below the string's length: the same unit
-/// with no bounds test.
-#[inline(always)]
-pub(crate) fn char_at_ascii_within<S: Stage>(
-    stage: &mut S,
-    width: UnitWidth,
-    units: S::Word,
-    index: S::Word,
-    miss: S::Miss,
-) -> Option<S::Word> {
-    let index = int32_payload(stage, index, miss)?;
     char_at_unit(stage, width, units, index, miss)
 }
 
@@ -286,22 +256,6 @@ pub fn step_array_native_of<S: ArenaStage>(
         ArrayNative::Push { room, value } => array_push_one(stage, backing, room, value, miss),
         ArrayNative::Pop => array_pop(stage, backing, miss),
     }
-}
-
-/// `Array.isArray` of an ordinary array: `true` where `value` is a direct array among the array records
-/// whose record holds no extras (an arguments object always holds extras, its brand being one).
-/// Any other value leaves at `miss`, before anything is written, where the native's own steps answer it
-/// (`Vm::steady_is_array`: a plain object, a proxy). The b-jit's builtin row and the u-jit's lowering run this one step.
-#[inline(always)]
-pub fn is_plain_array<S: ArenaStage>(
-    stage: &mut S,
-    value: S::Word,
-    miss: S::Miss,
-) -> Option<S::Word> {
-    let edge = quench_facts::fact_edge::FactEdge::core_check_debt();
-    super::proof::ArrayRecord::guard(stage, value, miss, &edge)?
-        .plain_header(stage, miss, &edge)?;
-    Some(stage.constant(Value::boolean(true).to_bits()))
 }
 
 /// Whether the Number word `number` of `domain` is a finite integral value

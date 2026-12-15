@@ -1,7 +1,7 @@
 use cranelift_frontend::FunctionBuilder;
 use crate::compiled_ext_traits::*;
 use quench_emit::codegen::ir::{self, types};
-use quench_emit::{FunctionBuilderContext, Variable};
+use quench_emit::{FunctionBuilderContext};
 use std::rc::Rc;
 use quench_emit::codegen::entity::SecondaryMap;
 use quench_emit::codegen::ir::BlockArg;

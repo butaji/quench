@@ -367,12 +367,6 @@ pub fn subscribe_prototype_hint(holder: u32, code: &Rc<dyn DependentCode>) -> bo
     subscribe(space::PROTOTYPE, holder, code)
 }
 
-/// Subscribes `code` to a call site's argument observation (`Specializations::call_site_dependency`): its widening
-/// retires `code`.
-pub fn subscribe_argument_observation(dependency: quench_rows::Dep, code: &Rc<dyn DependentCode>) -> bool {
-    subscribe(dependency.space(), dependency.index(), code)
-}
-
 /// Subscribes `code` to an intact-intrinsic fuse's proof: a pop, drop or re-proof for another holder retires it
 /// (`retire_fuse`).
 pub(crate) fn subscribe_fuse(fuse: IntactFuse, code: &Rc<dyn DependentCode>) -> bool {

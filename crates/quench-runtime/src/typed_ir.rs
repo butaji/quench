@@ -25,13 +25,6 @@ pub use slot_type::{Referent, SlotObservation, SlotType};
 /// lies within `IntRange::EXACT`, so an index word and the Number it came from agree on it.
 const _: () = assert!((crate::bytecode::MAX_ARRAY_LENGTH as i64) <= IntRange::EXACT.max);
 
-/// Whether residual execution can export ownership or enter another guest activation.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Reentry {
-    Closed,
-    Possible,
-}
-
 mod binding;
 pub use binding::{BindingTime, Division};
 

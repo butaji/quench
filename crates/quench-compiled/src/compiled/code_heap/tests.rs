@@ -1,6 +1,5 @@
 use crate::compiled_ext_traits::*;
-use quench_emit::codegen::ir::{self, types};
-use quench_emit::{Builder, FunctionBuilderContext, Variable};
+use quench_emit::{FunctionBuilderContext};
 use std::rc::Rc;
 use crate::compiled_ext_traits::*;
 use std::cell::Cell;

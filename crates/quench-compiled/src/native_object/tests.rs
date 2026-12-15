@@ -1,11 +1,9 @@
 use crate::compiled_ext_traits::*;
 use quench_emit::codegen::ir::{self, types};
-use quench_emit::{Builder, FunctionBuilderContext, Variable};
+use quench_emit::{Builder, FunctionBuilderContext};
 use std::rc::Rc;
-use crate::native_object::leaves::LeafSplicer;
-use crate::native_object::module::define_code;
 use crate::native_object::module::{
-    NativeCode, NativeJsModule, NativeReloc, lower_native_js_module, lower_native_js_module_for,
+    NativeCode,
 };
 use cranelift_module::{DataDescription, Linkage, Module};
 use cranelift_object::{ObjectBuilder, ObjectModule};

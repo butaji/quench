@@ -1,7 +1,6 @@
 //! The Number kinds' codes and the heap rows' operand tables (`HEAP_TABLES`): the half of the row catalog
 //! (`row_catalog.rs`) that `build.rs` reads. The heap rows' names are `row_names.rs`, which `build.rs` does not mount.
 
-use super::TYPED_KINDS;
 
 /// How a heap row reads its entry flag: it ignores it, keeps the site's, or is always an entry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

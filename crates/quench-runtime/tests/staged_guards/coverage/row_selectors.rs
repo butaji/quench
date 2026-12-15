@@ -3,7 +3,7 @@
 
 use super::*;
 use quench_runtime::bytecode::{MethodSite, Op, WideInstruction};
-use quench_runtime::staged::{self, Constant, DecodeContext};
+use quench_runtime::staged::{Constant, DecodeContext};
 
 /// Each row constant a tier selects a row by (`staged::*_ROW`) names the opcode whose decode arm
 /// its doc names: a record of that opcode decodes to that arm's variant. A constant naming another

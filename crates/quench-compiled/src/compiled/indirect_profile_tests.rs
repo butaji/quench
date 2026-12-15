@@ -1,16 +1,8 @@
 use crate::compiled_ext_traits::*;
-use quench_emit::codegen::ir::{self, types};
-use quench_emit::{Builder, FunctionBuilderContext, Variable};
+use quench_emit::{FunctionBuilderContext};
 use std::rc::Rc;
-use crate::compiled::CompiledProgram;
 use crate::compiled_ext_traits::*;
-use crate::compiled_prelude::{ProgramId, Vm};
-use quench_runtime::Value;
-use quench_runtime::bitset::BitSet;
-use quench_runtime::tier_surface::{Cell, TableTarget};
 use quench_runtime::vm::engine_types::SiteHits;
-use quench_runtime::vm::engine_types::TargetHits;
-use quench_runtime::vm::tier_policy::MAX_JIT_PROFILED_INDIRECT_TARGETS;
 use std::cell::RefCell;
 
 use crate::compiled::indirect_profile::*;

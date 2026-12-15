@@ -11,9 +11,6 @@ use crate::aot_image::{
 use crate::compiled_ext_traits::*;
 use quench_runtime::fnv::{FNV_OFFSET_BASIS, fnv_bytes};
 use quench_runtime::compile::aot_facts::AotFacts;
-#[cfg(feature = "jit")]
-#[path = "ahead_images/fields.rs"]
-pub mod fields;
 
 /// This build of the engine and the core: the only build an ahead image runs on. The engine
 /// stamps it (`quench_runtime_engine::build_id`), so this crate rebuilds only for its own edits.

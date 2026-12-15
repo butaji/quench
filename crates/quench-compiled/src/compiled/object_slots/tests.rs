@@ -1,8 +1,6 @@
 use crate::compiled::prelude::*;
-use quench_runtime::staged::machine::{Binary, Lane, MachineScalar, Relation, Unary};
-use quench_runtime::tier_surface::PlainPropertyStorage;
+use quench_runtime::staged::machine::{MachineScalar};
 use quench_runtime::vm::engine_types::NativeFieldLoad;
-use quench_runtime::vm::engine_types::InheritedConstant;
 use crate::compiled::object_slots::emit::Emit;
 use quench_runtime::staged::Stage as _;
 use quench_runtime::staged::machine::{

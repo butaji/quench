@@ -220,27 +220,3 @@ pub fn within_word<M: MachineScalar>(
     machine.raw_compare_imm(Staged::WITNESS, Relation::UnsignedLessEqual, biased, max - min)
 }
 
-/// The bias that makes a product exact: `|product| < 2^52`, so the biased product is an unsigned
-/// prefix of 2^53 (`truncated_int32_product`).
-const PRODUCT_EXACT_BIAS: i64 = crate::float_layout::BINARY64.implicit_bit() as i64;
-
-/// `left * right` of two int32 words: the low 32 bits of their exact 64-bit product, and whether
-/// the product lies within `PRODUCT_EXACT_BIAS`, where its binary64 is exact, so its ToInt32 is
-/// those low bits. Where it is not, the caller leaves.
-pub fn truncated_int32_product<M: MachineScalar>(
-    machine: &mut M,
-    left: M::Word,
-    right: M::Word,
-) -> (M::Word, M::Word) {
-    let left = machine.raw_unary(Staged::WITNESS, Unary::SignExtend(Lane::I64), left);
-    let right = machine.raw_unary(Staged::WITNESS, Unary::SignExtend(Lane::I64), right);
-    let product = machine.raw_binary(Staged::WITNESS, Binary::Mul, left, right);
-    let exact = within_word(
-        machine,
-        product,
-        -PRODUCT_EXACT_BIAS,
-        PRODUCT_EXACT_BIAS - 1,
-    );
-    (machine.raw_unary(Staged::WITNESS, Unary::Narrow(Lane::I32), product), exact)
-}
-

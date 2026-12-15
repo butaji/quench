@@ -11,9 +11,6 @@ use crate::value::ValueLayout;
 mod truth_words;
 mod typeof_kind;
 #[cfg(not(stencil_build))]
-mod int32_columns;
-#[cfg(not(stencil_build))]
-pub use int32_columns::safe_int32;
 #[cfg(not(stencil_build))]
 pub(crate) use typeof_kind::concrete_immediate_typeof_index;
 use truth_words::{immediate_truth, int32_truth, truth_state};

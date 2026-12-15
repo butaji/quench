@@ -101,7 +101,6 @@ pub mod osr_lane;
 pub use base_body::image_body;
 pub mod base_rows;
 pub mod stencil_run;
-pub use lane_facts::bind_callees as bind_region_callees;
 #[cfg(feature = "jit")]
 pub use osr_compile::loop_pending;
 pub use osr_compile::{
@@ -208,11 +207,8 @@ pub mod lane_storage;
 pub use lane_body_run::{
     BodyRun, CALLEE_ACTIVATION_PENDING, EntryCall, EntryPath, EntrySite, NO_PENDING_ACTIVATIONS,
 };
-#[path = "compiled/constructions.rs"]
-pub mod constructions;
 #[path = "compiled/general_elements.rs"]
 pub mod general_elements;
-pub mod general_store;
 pub mod eager;
 #[cfg(all(target_arch = "aarch64", any(target_os = "linux", target_os = "macos")))]
 pub mod guard_aarch64;

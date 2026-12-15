@@ -1,9 +1,8 @@
 use crate::compiled_ext_traits::*;
-use quench_emit::codegen::ir::{self, types};
-use quench_emit::{Builder, FunctionBuilderContext, Variable};
+use quench_emit::{FunctionBuilderContext};
 use std::rc::Rc;
 use crate::compiled::{
-        ACTIVE_CONTEXT, CallContext, GuardSupport, TERMINATED_STATUS, WasmEntry, trap_status,
+        ACTIVE_CONTEXT, CallContext, TERMINATED_STATUS, trap_status,
     };
 use crate::compiled_ext_traits::*;
 use std::sync::OnceLock;

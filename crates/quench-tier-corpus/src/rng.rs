@@ -39,11 +39,6 @@ impl Rng {
         self.range(0, bound as u64 - 1) as usize
     }
 
-    /// Whether an event of odds one in `n` happens; `n` is positive.
-    pub fn one_in(&mut self, n: usize) -> bool {
-        self.below(n) == 0
-    }
-
     pub fn pick<'a, T>(&mut self, items: &'a [T]) -> &'a T {
         &items[self.below(items.len())]
     }

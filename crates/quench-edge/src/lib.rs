@@ -37,7 +37,6 @@ pub use fact::{Any, DirectObject, Function, Int32, Number, Object, Str, TypedVie
 pub use found::*;
 pub use held::{
     Held, Pinned, Tested, int32_of_representation, int32_of_type, number_of_representation, number_of_type,
-    object_of_type,
 };
 pub use id::{
     DenseKey, FrameId, FrameMint, FunctionId, Id, IdFamily, IdMint, LayoutId, ShapeId, ShapeMint,

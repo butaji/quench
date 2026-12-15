@@ -1,15 +1,11 @@
 use crate::compiled_ext_traits::*;
-use quench_emit::codegen::ir::{self, types};
-use quench_emit::{Builder, FunctionBuilderContext, Variable};
+use quench_emit::{FunctionBuilderContext};
 use std::rc::Rc;
 use crate::compiled::entry_protocol::entry_call;
-use crate::compiled::{LaneExit, LoopRegion};
+use crate::compiled::{LaneExit};
 use quench_facts::call_record::{CallOutcome, Word};
 use quench_runtime::value::Value;
 use quench_runtime::vm::engine_types::ExitKind;
-use quench_runtime::vm::engine_types::ExitSite;
-use quench_runtime::vm::engine_types::ExitTable;
-use quench_runtime::vm::engine_types::{ExitFact, FactMissing};
 use std::collections::HashMap;
 
 use crate::compiled::exit_protocol::*;

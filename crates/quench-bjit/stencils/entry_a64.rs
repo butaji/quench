@@ -22,7 +22,6 @@
 
 use crate::layout::call_record::NATIVE_JS_STOPPED;
 use crate::layout::{CALL_CONTEXT_ADAPTER_PAYLOAD, CONTEXT_BODY, JS_STEP_RETURNED_PC};
-use crate::staged::frame;
 use crate::words::HOLE_V0;
 
 unsafe extern "C" {

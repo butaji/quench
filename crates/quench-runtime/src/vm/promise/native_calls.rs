@@ -37,17 +37,6 @@ impl Vm {
         }
     }
 
-    /// Runs `body` as the native `callee` of kind `native` runs: in its realm, under its
-    /// native activation, which stack traces and `caller` read, and its stack guard.
-    pub(in crate::vm) fn as_native_activation<R>(
-        &mut self,
-        native: Native,
-        callee: Value,
-        body: impl FnOnce(&mut Self) -> Result<R, JsError>,
-    ) -> Result<R, JsError> {
-        self.native_activation_within(native, callee, None, body)
-    }
-
     /// `as_native_activation` with its stack check: a `StackGuard` (`None`), or the compare of
     /// bounds a lane read at its entry (`Some`, `Vm::call_native_activated`), which enters no
     /// transition of its own.

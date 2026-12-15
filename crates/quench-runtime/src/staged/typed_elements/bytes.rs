@@ -274,34 +274,3 @@ unsafe fn store_float_element(kind: TypedArrayKind, target: *mut u8, value: Valu
     }
     true
 }
-
-/// `store_number_element`'s other half: a non-integer Number into an integer kind, ToUint32's low
-/// bits or ToUint8Clamp of the double; false for a value that is no Number or a kind with no
-/// conversion here. The hot store tries `store_number_element` first, then this.
-///
-/// # Safety
-/// As `store_number_element`.
-#[inline(always)]
-pub unsafe fn store_double_element(kind: TypedArrayKind, target: *mut u8, value: Value) -> bool {
-    use crate::value::{number_to_u32, number_to_uint8_clamp};
-    let Some(number) = value.as_number() else {
-        return false;
-    };
-    // SAFETY: the caller's contract, for each arm.
-    unsafe {
-        match kind {
-            TypedArrayKind::Uint8 | TypedArrayKind::Int8 => {
-                write_raw(target, number_to_u32(number) as u8)
-            }
-            TypedArrayKind::Uint8Clamped => write_raw(target, number_to_uint8_clamp(number)),
-            TypedArrayKind::Uint16 | TypedArrayKind::Int16 => {
-                write_raw(target, number_to_u32(number) as u16)
-            }
-            TypedArrayKind::Uint32 | TypedArrayKind::Int32 => {
-                write_raw(target, number_to_u32(number))
-            }
-            _ => return false,
-        }
-    }
-    true
-}

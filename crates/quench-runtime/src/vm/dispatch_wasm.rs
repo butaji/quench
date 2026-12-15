@@ -30,7 +30,7 @@ use crate::wasm::integer::{I64BinaryOperator as Binary, I64UnaryOperator as Unar
 
 mod gc;
 mod numeric;
-pub use gc::{wasm_gc_allocates, wasm_gc_field_op, wasm_gc_reads_instance};
+pub use gc::{wasm_gc_allocates, wasm_gc_reads_instance};
 
 impl Vm {
     /// One Wasm instruction, dispatched on its catalog step (`Step::of`).

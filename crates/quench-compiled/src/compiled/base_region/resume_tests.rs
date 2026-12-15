@@ -1,7 +1,5 @@
 use crate::compiled_unit_tests::compiled_base_region_fixtures::*;
-use crate::compiled::base_region::link::Target;
 use crate::compiled::base_region::arg_facts::ArgFacts;
-use quench_bjit::HOLES;
 use quench_runtime::vm::engine_types::ResumeTable;
 
 

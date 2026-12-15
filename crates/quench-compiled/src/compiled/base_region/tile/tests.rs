@@ -3,9 +3,9 @@ use quench_bjit::numeric;
 use crate::compiled_unit_tests::compiled_base_region_fixtures::*;
 use crate::compiled::base_region::function::skipped;
 use quench_bjit::HOLES;
-use quench_bjit::numeric::supernodes::{self, Key, NODES, Node, Operand, Supernode};
+use quench_bjit::numeric::supernodes::{self, Node, Operand};
 use quench_runtime::bitset::BitSet;
-use quench_bjit::numeric::{Kind, Place};
+use quench_bjit::numeric::{Kind};
 
 use crate::compiled::base_region::tile::*;
 use numeric::library::{ADD, AND, MUL, PIN, SUB};

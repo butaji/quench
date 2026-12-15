@@ -129,8 +129,3 @@ pub fn time_zone_identifier(value: &str) -> Option<&'static str> {
         .find(|timezone| timezone.name().eq_ignore_ascii_case(value))
         .map(|timezone| timezone.name())
 }
-
-pub fn canonical_time_zone_name(value: &str) -> Option<String> {
-    time_zone_identifier(value)
-        .map(|identifier| quench_temporal::timezone_primary_name(identifier).to_owned())
-}

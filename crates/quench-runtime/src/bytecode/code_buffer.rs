@@ -74,40 +74,6 @@ impl CodeBuffer {
         (self.code, self.wide)
     }
 
-    /// A jump on the temporary `condition`, taken where its truth under `truth` is `when`. When the
-    /// comparison that wrote `condition` is the instruction before it, the pair fuses into one
-    /// comparison jump (`take_comparison`). The caller states that nothing reads `condition` after
-    /// this jump and that no label was taken between the two instructions.
-    pub fn jump_on_temp(&mut self, condition: Register, truth: u16, when: bool, target: Pc) -> Pc {
-        let Some((operator, left, right)) = self.take_comparison(condition) else {
-            return self.jump_if(condition, truth, when, target);
-        };
-        if !when {
-            return self.jump_unless(operator, left, right, target);
-        }
-        // A comparison jumps only on failure, so a taken branch skips over an unconditional jump.
-        let skip = self.jump_unless(operator, left, right, Pc::UNPATCHED);
-        let taken = self.jump(target);
-        let end = self.pc();
-        self.patch_jump(skip, end);
-        taken
-    }
-
-    /// Removes the comparison that is the last instruction and writes `condition`, returning its
-    /// operator and operands. A spilled comparison stays as it is.
-    fn take_comparison(&mut self, condition: Register) -> Option<(u32, Operand, Operand)> {
-        let last = *self.code.last()?;
-        if last.is_wide()
-            || last.op() != Op::Binary
-            || last.result_register() != condition
-            || !is_comparison(last.binary_operator())
-        {
-            return None;
-        }
-        self.code.pop();
-        Some((last.binary_operator(), last.operand_b(), last.operand_c()))
-    }
-
     /// Points the jump at `jump` to `target`: its immediate, every jump's target field.
     pub fn patch_jump(&mut self, jump: Pc, target: Pc) {
         patch_at(&mut self.code, &mut self.wide, usize::from(jump), usize::from(target) as u32)

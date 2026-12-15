@@ -233,7 +233,7 @@ pub(crate) use string_record::StringRecord;
 use string_arena::StringArenas;
 mod string_atoms;
 pub use record_layouts::{
-    NATIVE_ARRAY_LAYOUT, NATIVE_COLLECTION_LAYOUT, NATIVE_ENVIRONMENT_LAYOUT,
+    NATIVE_ARRAY_LAYOUT, NATIVE_ENVIRONMENT_LAYOUT,
     NATIVE_FUNCTION_LAYOUT, NATIVE_ITERATOR_LAYOUT, NATIVE_OBJECT_LAYOUT,
     NATIVE_RECORD_CURSOR_LAYOUT, PropertyStoreLayout, absent_environment_storage,
 };
@@ -266,7 +266,7 @@ pub use root::{RootTable, WeakHandle};
 use slots::{FREE_SLOT_WORDS, FreeSlotBitmap, SLOTS_PER_SLAB, SlotArena};
 pub use this_holders::{record_this_trust, retire_this_holders};
 pub(crate) use view_holders::live_view_changed;
-pub use view_holders::{record_typed_views, typed_views_stable};
+pub use view_holders::{record_typed_views};
 mod young;
 use young::YoungSlots;
 mod alloc_arrays;
