@@ -2205,6 +2205,9 @@ dependencies = [
 [[package]]
 name = "quench-edge"
 version = "0.1.0"
+dependencies = [
+ "quench-layout",
+]
 
 [[package]]
 name = "quench-emit"
@@ -2264,6 +2267,10 @@ dependencies = [
  "quench-runtime-intl",
  "quench-stencils",
 ]
+
+[[package]]
+name = "quench-layout"
+version = "0.1.0"
 
 [[package]]
 name = "quench-lint"
@@ -2366,6 +2373,7 @@ dependencies = [
  "quench-edge",
  "quench-facts",
  "quench-intl",
+ "quench-layout",
  "quench-macros",
  "quench-regexp",
  "quench-rows",

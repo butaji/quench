@@ -22,9 +22,9 @@ pub const INLINE_FORM: u32 = 1 << 29;
 pub const EXTRAS_FORM: u32 = 1 << 28;
 pub const NARROW_FORM: u32 = 1 << 27;
 /// The auxiliary word's meta bits of an object that is not extensible or is frozen.
-pub(crate) const VALUE_VEC_INTEGRITY_BITS: u32 = NON_EXTENSIBLE | FROZEN;
+pub const VALUE_VEC_INTEGRITY_BITS: u32 = NON_EXTENSIBLE | FROZEN;
 /// The meta bit of a frozen array's elements (`value_vec::VALUE_VEC_FROZEN`).
-pub(crate) const VALUE_VEC_FROZEN: u32 = FROZEN;
+pub const VALUE_VEC_FROZEN: u32 = FROZEN;
 /// The extras head's element fact of an index-keyed descriptor (`ElementFacts::INDEXED_DESCRIPTORS`).
 pub const INDEXED_DESCRIPTORS_FACT: u8 = 1 << 0;
 /// The extras head's element fact of an object used as a prototype (`ElementFacts::PROTOTYPE`).
@@ -37,67 +37,155 @@ pub const OBSERVED_VALUES_FACT: u8 = 1 << 5;
 pub const INLINE_PROPERTY_COUNT: usize = 2;
 
 /// The meta bit of an array record (`heap::cell::OBJECT_ARRAY`).
-pub(crate) const OBJECT_ARRAY: u32 = 1 << 28;
+pub const OBJECT_ARRAY: u32 = 1 << 28;
 /// The meta bit of an object whose values are inline (`heap::cell::OBJECT_INLINE_STORAGE`).
-pub(crate) const OBJECT_INLINE_STORAGE: u32 = 1 << 29;
+pub const OBJECT_INLINE_STORAGE: u32 = 1 << 29;
 /// The payload word's tag of an object with extras (`heap::cell::EXTRAS_TAG`), and its mask.
-pub(crate) const EXTRAS_TAG: u64 = 0x7fff_0000_0000_0000;
-pub(crate) const EXTRAS_TAG_MASK: u64 = 0xffff_0000_0000_0000;
+pub const EXTRAS_TAG: u64 = 0x7fff_0000_0000_0000;
+pub const EXTRAS_TAG_MASK: u64 = 0xffff_0000_0000_0000;
 /// The payload word's bit of a narrow run (`heap::cell::NARROW_RUN_TAG`): one unit past the start.
-pub(crate) const NARROW_RUN_TAG: u64 = 1 << u32::BITS;
+pub const NARROW_RUN_TAG: u64 = 1 << u32::BITS;
 
 /// The prototype index bits of an object's meta word (`heap::cell::PROTO_INDEX_BITS`).
-pub(crate) const PROTO_INDEX_BITS: u32 = (1 << 28) - 1;
+pub const PROTO_INDEX_BITS: u32 = (1 << 28) - 1;
 /// The object records a heap holds, by legacy slot (`heap::cell::MAX_HEAP_CELLS`).
-pub(crate) const MAX_HEAP_CELLS: usize = 1 << 27;
+pub const MAX_HEAP_CELLS: usize = 1 << 27;
 /// The prototype links one record family's window holds (`heap::cell::*_PROTO_WINDOW`). A record
 /// space grows past its window (the capacities below); a record past it that becomes a prototype
 /// takes an overflow link (`heap::prototypes`).
-pub(crate) const PROTO_RECORD_WINDOW: usize = 1 << 24;
+pub const PROTO_RECORD_WINDOW: usize = 1 << 24;
 /// The prototype index of the first object record, and of each family's window after it.
-pub(crate) const PROTO_OBJECT_RECORD_BASE: u32 = MAX_HEAP_CELLS as u32;
-pub(crate) const PROTO_ARRAY_RECORD_BASE: u32 =
+pub const PROTO_OBJECT_RECORD_BASE: u32 = MAX_HEAP_CELLS as u32;
+pub const PROTO_ARRAY_RECORD_BASE: u32 =
     PROTO_OBJECT_RECORD_BASE + PROTO_RECORD_WINDOW as u32;
 /// The records each record space holds (`heap::records`), the one source the heap's spaces and the
 /// layouts generated code reads (`layout_offsets`) take. The spaces reserve address space only
 /// (`MAP_NORESERVE`), so a large capacity costs no memory until records are used. Every capacity is
 /// a power of two and a multiple of `RECORDS_PER_BLOCK`.
-pub(crate) const OBJECT_RECORD_CAPACITY: usize = 1 << 30;
-pub(crate) const ARRAY_RECORD_CAPACITY: usize = 1 << 30;
-pub(crate) const FUNCTION_RECORD_CAPACITY: usize = 1 << 30;
-pub(crate) const PROMISE_RECORD_CAPACITY: usize = 1 << 28;
-pub(crate) const ITERATOR_RECORD_CAPACITY: usize = 1 << 28;
-pub(crate) const COLLECTION_RECORD_CAPACITY: usize = 1 << 28;
+pub const OBJECT_RECORD_CAPACITY: usize = 1 << 30;
+pub const ARRAY_RECORD_CAPACITY: usize = 1 << 30;
+pub const FUNCTION_RECORD_CAPACITY: usize = 1 << 30;
+pub const PROMISE_RECORD_CAPACITY: usize = 1 << 28;
+pub const ITERATOR_RECORD_CAPACITY: usize = 1 << 28;
+pub const COLLECTION_RECORD_CAPACITY: usize = 1 << 28;
 /// Await states and Wasm vectors are never prototypes.
-pub(crate) const AWAIT_RECORD_CAPACITY: usize = 1 << 28;
-pub(crate) const V128_RECORD_CAPACITY: usize = 1 << 28;
+pub const AWAIT_RECORD_CAPACITY: usize = 1 << 28;
+pub const V128_RECORD_CAPACITY: usize = 1 << 28;
 /// Wasm GC objects: records whose head holds the payload's address and length (`record_heads::WasmGcHead`).
 pub const WASM_GC_RECORD_CAPACITY: usize = 1 << 28;
 
 /// Where an object record keeps its `meta` word: the layout's entry holds `auxiliary` low and `meta` high.
-pub(crate) const META_OFFSET: usize = size_of::<u32>();
+pub const META_OFFSET: usize = size_of::<u32>();
 
 /// The dense backing's capacity word: its `BIASED` and `KEEP_WIDE` allocator flags; the rest counts values
 /// (`heap::array_elements`).
-pub(crate) const BIASED: u32 = 1 << 31;
-pub(crate) const KEEP_WIDE: u32 = 1 << 30;
-pub(crate) const HEADER_CAPACITY_MASK: u32 = !(BIASED | KEEP_WIDE);
+pub const BIASED: u32 = 1 << 31;
+pub const KEEP_WIDE: u32 = 1 << 30;
+pub const HEADER_CAPACITY_MASK: u32 = !(BIASED | KEEP_WIDE);
 
 /// The records of one block of a record space, and the bits of one occupancy word.
-pub(crate) const RECORDS_PER_BLOCK: usize = 1_024;
-pub(crate) const OCCUPANCY_WORD_BITS: usize = u64::BITS as usize;
+pub const RECORDS_PER_BLOCK: usize = 1_024;
+pub const OCCUPANCY_WORD_BITS: usize = u64::BITS as usize;
 /// The words of each of a block's bit sets.
-pub(crate) const BLOCK_WORDS: usize = RECORDS_PER_BLOCK / OCCUPANCY_WORD_BITS;
+pub const BLOCK_WORDS: usize = RECORDS_PER_BLOCK / OCCUPANCY_WORD_BITS;
 
 /// A record block's four bit sets, in the order native code reads them (`marked` at `NATIVE_RECORD_MARK_OFFSET`).
 #[repr(C)]
-pub(crate) struct RecordBlock {
-    pub(crate) occupied: [u64; BLOCK_WORDS],
-    pub(crate) marked: [u64; BLOCK_WORDS],
+pub struct RecordBlock {
+    pub occupied: [u64; BLOCK_WORDS],
+    pub marked: [u64; BLOCK_WORDS],
     /// Young records that survived one minor collection (`PromotionAge::Second`): unmarked,
     /// swept by the next minor collection, which frees or promotes them.
-    pub(crate) aged: [u64; BLOCK_WORDS],
+    pub aged: [u64; BLOCK_WORDS],
     /// Freed ids no allocation takes until `RecordSpace::release_withheld`
     /// (`RecordSpace::withhold`).
-    pub(crate) withheld: [u64; BLOCK_WORDS],
+    pub withheld: [u64; BLOCK_WORDS],
+}
+
+impl RecordBlock {
+    #[inline]
+    pub fn new() -> Self {
+        Self {
+            occupied: [0; BLOCK_WORDS],
+            withheld: [0; BLOCK_WORDS],
+            marked: [0; BLOCK_WORDS],
+            aged: [0; BLOCK_WORDS],
+        }
+    }
+
+    /// Whether any id of this block is occupied or withheld.
+    #[inline]
+    pub fn in_use(&self) -> bool {
+        self.occupied
+            .iter()
+            .chain(self.withheld.iter())
+            .any(|&word| word != 0)
+    }
+
+    #[inline(always)]
+    pub fn claim(&mut self, index: usize) -> bool {
+        let word_index = index / OCCUPANCY_WORD_BITS;
+        let bit = index % OCCUPANCY_WORD_BITS;
+        let mask = 1_u64 << bit;
+        let word = &mut self.occupied[word_index];
+        if *word & mask != 0 {
+            return false;
+        }
+        *word |= mask;
+        true
+    }
+
+    #[inline(always)]
+    pub fn is_occupied(&self, index: usize) -> bool {
+        let word_index = index / OCCUPANCY_WORD_BITS;
+        let bit = index % OCCUPANCY_WORD_BITS;
+        self.occupied[word_index] & (1_u64 << bit) != 0
+    }
+
+    /// The occupancy bits of record indices `from..to` of this block, word by word: the masks
+    /// of one occupancy word at a time. `set` occupies them (none may be occupied yet), else frees them.
+    pub fn set_occupancy_range(&mut self, from: usize, to: usize, set: bool) {
+        let mut index = from;
+        while index < to {
+            let word_index = index / OCCUPANCY_WORD_BITS;
+            let word_end = ((word_index + 1) * OCCUPANCY_WORD_BITS).min(to);
+            let span = word_end - index;
+            let mask = (u64::MAX >> (OCCUPANCY_WORD_BITS - span)) << (index % OCCUPANCY_WORD_BITS);
+            let word = &mut self.occupied[word_index];
+            if set {
+                debug_assert_eq!(*word & mask, 0, "a cursor run's ids are unoccupied");
+                *word |= mask;
+            } else {
+                *word &= !mask;
+            }
+            index = word_end;
+        }
+    }
+
+    pub fn release(&mut self, index: usize) {
+        let word_index = index / OCCUPANCY_WORD_BITS;
+        let bit = index % OCCUPANCY_WORD_BITS;
+        debug_assert!(self.is_occupied(index));
+        self.occupied[word_index] &= !(1_u64 << bit);
+    }
+
+    #[inline(always)]
+    pub fn mark(&mut self, index: usize) -> bool {
+        let word_index = index / OCCUPANCY_WORD_BITS;
+        let bit = index % OCCUPANCY_WORD_BITS;
+        let mask = 1_u64 << bit;
+        if self.marked[word_index] & mask != 0 {
+            return false;
+        }
+        debug_assert!(self.occupied[word_index] & mask != 0);
+        self.marked[word_index] |= mask;
+        true
+    }
+
+    #[inline]
+    pub fn is_marked(&self, index: usize) -> bool {
+        let word_index = index / OCCUPANCY_WORD_BITS;
+        let bit = index % OCCUPANCY_WORD_BITS;
+        self.marked[word_index] & (1_u64 << bit) != 0
+    }
 }

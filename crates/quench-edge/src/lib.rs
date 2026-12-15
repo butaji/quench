@@ -2,8 +2,8 @@
 //! workspace crate. `Fact` is sealed here and its check is crate-private, so every `Proven` in the workspace is one a
 //! prover of this crate made; core crates (`quench-rows`) consume proofs and never mint them.
 //!
-//! The value encoding is mounted from its one source file, the same mount the stencil crate and the AOT replay make,
-//! so the bits this crate tests are the bits the runtime writes.
+//! The value encoding is imported from `quench-layout`, the one source shared with the runtime,
+//! the stencil crate, and AOT replay, so the bits this crate tests are the bits the runtime writes.
 
 mod engine_facts;
 mod family;
@@ -22,12 +22,7 @@ mod slot;
 mod value;
 mod world;
 
-#[allow(dead_code)]
-#[path = "../../quench-runtime/src/float_layout.rs"]
-mod float_layout;
-#[allow(dead_code)]
-#[path = "../../quench-runtime/src/staged/value_encoding.rs"]
-mod encoding;
+use quench_layout::value_encoding as encoding;
 
 pub use family::{Family, direct_index, is_object_family};
 pub use engine_facts::*;

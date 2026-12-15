@@ -2,7 +2,7 @@
 #
 # A crate may depend only on crates of its own layer or an inner one: an inner crate cannot name an outer one
 # because Cargo dependencies point inward. Inner to outer:
-#   stack/macros/alloc: quench-stack, quench-macros, quench-alloc
+#   stack/macros/alloc/layout: quench-stack, quench-macros, quench-alloc, quench-layout
 #   edge:               quench-edge
 #   facts:              quench-facts
 #   rows:               quench-rows
@@ -35,6 +35,7 @@ members = [
     "crates/quench-stack",
     "crates/quench-rows",
     "crates/quench-edge",
+    "crates/quench-layout",
     "crates/quench-facts",
     "crates/quench-tier-order",
     "crates/quench-tier-corpus",
@@ -69,6 +70,7 @@ default-members = [
     "crates/quench-stack",
     "crates/quench-rows",
     "crates/quench-edge",
+    "crates/quench-layout",
     "crates/quench-facts",
     "crates/quench-tier-corpus",
     "crates/quench-bjit",

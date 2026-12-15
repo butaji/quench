@@ -3,7 +3,7 @@
 //! rows run this same file (`aot::replay_support`).
 
 /// The radix of `Number.prototype.toString` with no argument, and of its decimal text.
-pub(crate) const DECIMAL_RADIX: i32 = 10;
+pub const DECIMAL_RADIX: i32 = 10;
 
 /// Half of a unit: the rounding point of a fraction, and half the gap to the next double.
 const HALF_FRACTION: f64 = 0.5;
@@ -157,7 +157,7 @@ const INTEGER_RADIX_CAPACITY: usize = f64::MANTISSA_DIGITS as usize + 1;
 /// Hands `use_text` the radix-`radix` text of the finite `number`, written on the stack: an exact
 /// integer into a buffer of `INTEGER_RADIX_CAPACITY`, any other number into the full
 /// `RADIX_TEXT_CAPACITY` buffer, so the common integer call clears no large buffer.
-pub(crate) fn with_radix_text<T>(number: f64, radix: u32, use_text: impl FnOnce(&[u8]) -> T) -> T {
+pub fn with_radix_text<T>(number: f64, radix: u32, use_text: impl FnOnce(&[u8]) -> T) -> T {
     let exact = number.abs() < EXACT_INTEGER_LIMIT && whole_part(number.abs()) == number.abs();
     if exact {
         let mut buffer = [0u8; INTEGER_RADIX_CAPACITY];

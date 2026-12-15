@@ -39,7 +39,7 @@ const LOG_TINY_LIMIT: i32 = 3;
 
 /// `Math.log`: the natural logarithm of `x`, as V8 12.4's `base::ieee754::log`. Negative `x` gives NaN,
 /// `+-0` gives `-Infinity`, `+Infinity` is returned as is, and NaN is returned unchanged.
-pub(crate) fn log(x: f64) -> f64 {
+pub fn log(x: f64) -> f64 {
     let (x, k) = match reduce_input(x) {
         Ok(reduced) => reduced,
         Err(result) => return result,

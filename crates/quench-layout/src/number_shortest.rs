@@ -242,11 +242,11 @@ fn generated<W: Wide>(
 }
 
 /// The most significant digits a binary64's shortest decimal takes (`shortest`).
-pub(crate) const DIGITS: usize = SHORTEST_DIGITS;
+pub const DIGITS: usize = SHORTEST_DIGITS;
 
 /// The shortest digits `s` of finite nonzero `value`'s magnitude (ASCII, `count` of them, no leading or trailing
 /// zero) and the position `n` of the decimal point before the first of them: the value is 0.s times 10^n.
-pub(crate) fn shortest(value: f64) -> ([u8; DIGITS], usize, i32) {
+pub fn shortest(value: f64) -> ([u8; DIGITS], usize, i32) {
     let mut digits = [0u8; SHORTEST_DIGITS];
     let (count, point) = shortest_digits(value.to_bits() & !SIGN_MASK, &mut digits);
     for digit in &mut digits {
@@ -262,7 +262,7 @@ const PLAIN_POINT_MIN: i32 = -6;
 
 /// Steps 6-10: the `digits` s and point position n (the value is 0.s times 10^n) laid out as an integer, a
 /// fraction, `0.` and zeros, or exponential, each piece passed to `put` in order.
-pub(crate) fn lay_out(digits: &[u8], point: i32, put: &mut impl FnMut(&[u8])) {
+pub fn lay_out(digits: &[u8], point: i32, put: &mut impl FnMut(&[u8])) {
     let count = digits.len() as i32;
     if count <= point && point <= PLAIN_POINT_MAX {
         put(digits);

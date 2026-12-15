@@ -26,14 +26,10 @@ pub use number_conversion::{number_to_i32, number_to_u32, number_to_uint8_clamp}
 /// The table `NARROW_UPPER_WORDS` sits in at a fixed address, which compiled code indexes by code.
 static NARROW_UPPER_WORD_TABLE: [u64; NARROW_LOOKUP_CODES] = NARROW_UPPER_WORDS;
 
-/// The narrow-value facts compiled code decodes an inline property slot with (`NarrowLayout`'s
-/// constants live in `staged::value_encoding`): the runtime's own table reads.
-impl NarrowLayout {
-    /// The address of the upper words by code, which lives as long as the process.
-    #[inline(always)]
-    pub fn upper_words() -> *const u64 {
-        NARROW_UPPER_WORD_TABLE.as_ptr()
-    }
+/// The address of the upper words by code, which lives as long as the process.
+#[inline(always)]
+pub fn narrow_upper_words() -> *const u64 {
+    NARROW_UPPER_WORD_TABLE.as_ptr()
 }
 
 impl Value {

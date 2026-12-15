@@ -13,12 +13,9 @@ mod fdlibm;
 #[cfg(not(stencil_build))]
 pub(crate) use fdlibm::{atan, atan2, cbrt};
 // `Math.log` and `Number ** Number` (`Math.pow`): V8's fdlibm bodies, core alone, so a residual image's edge rows
-// run the same file (`aot::replay_support`).
+// run the same crate source (`aot::replay_support`).
 #[cfg(not(stencil_build))]
-#[path = "fdlibm_exponential.rs"]
-mod fdlibm_exponential;
-#[cfg(not(stencil_build))]
-pub(crate) use fdlibm_exponential::{log, power};
+pub(crate) use quench_layout::fdlibm_exponential::{log, power};
 
 /// The `f64` rounding and root operations as machine primitives: the standard library's methods in the
 /// runtime, `core`'s float math in the stencil build, which has no standard library.

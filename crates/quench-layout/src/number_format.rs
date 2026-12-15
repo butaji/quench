@@ -16,7 +16,7 @@ pub fn inspect_number<T>(n: f64, text: impl FnOnce(&str) -> T, decimal: impl FnO
 /// The magnitude from which `toFixed` writes `Number::toString` instead (step 8).
 pub const FIXED_EXPONENTIAL_FROM: f64 = 1e21;
 /// The most bytes a `fixed` or `precision` text takes.
-pub(crate) const FORMAT_BYTES: usize = 128;
+pub const FORMAT_BYTES: usize = 128;
 
 /// Limbs (32 bits each) of the exact big integer: enough for 2^1024 and for 2^53 * 5^1074.
 const LIMBS: usize = 82;
@@ -31,7 +31,7 @@ const CHUNK_BASE: u32 = 1_000_000_000;
 /// Scratch length for rounded digits: one more than the largest kept count, for a carry.
 const ROUND_MAX: usize = FORMAT_BYTES;
 /// Largest digit count `precision` keeps.
-pub(crate) const MAX_PRECISION: usize = 100;
+pub const MAX_PRECISION: usize = 100;
 /// Radix of the decimal digits.
 const DECIMAL: u32 = 10;
 /// Most decimal digits of a u64.
@@ -41,7 +41,7 @@ const BINARY: u32 = 2;
 /// Radix used to scale by 5^k for negative binary exponents.
 const QUINARY: u32 = 5;
 /// Bits in one big-integer limb.
-pub(crate) const LIMB_BITS: u32 = 32;
+pub const LIMB_BITS: u32 = 32;
 /// Power of two multiplied in one step (2^16).
 const POW2_STEP: u32 = 1 << 16;
 /// Exponent of `POW2_STEP`.
@@ -50,11 +50,11 @@ const POW2_STEP_EXP: u32 = 16;
 const POW5_STEP: u32 = 1_220_703_125;
 /// Exponent of `POW5_STEP`.
 const POW5_STEP_EXP: u32 = 13;
-pub(crate) const FRACTION_BITS: u32 = BINARY64.fraction_bits;
-pub(crate) const FRACTION_MASK: u64 = BINARY64.fraction_mask();
-pub(crate) const HIDDEN_BIT: u64 = BINARY64.implicit_bit();
-pub(crate) const SIGN_MASK: u64 = BINARY64.sign_bit();
-pub(crate) const SUBNORMAL_EXPONENT: i64 = BINARY64.subnormal_exponent() as i64;
+pub const FRACTION_BITS: u32 = BINARY64.fraction_bits;
+pub const FRACTION_MASK: u64 = BINARY64.fraction_mask();
+pub const HIDDEN_BIT: u64 = BINARY64.implicit_bit();
+pub const SIGN_MASK: u64 = BINARY64.sign_bit();
+pub const SUBNORMAL_EXPONENT: i64 = BINARY64.subnormal_exponent() as i64;
 /// Smallest digit that rounds up (round half up).
 pub const HALF_DIGIT: u8 = 5;
 /// Largest decimal digit.
@@ -205,7 +205,7 @@ fn digit_at(value: &Exact, index: usize) -> u8 {
 
 /// A positive finite binary64 given its bits without the sign as its significand and the binary exponent of the
 /// significand's lowest bit: value = significand * 2^exponent.
-pub(crate) fn decoded(magnitude: u64) -> (u64, i64) {
+pub fn decoded(magnitude: u64) -> (u64, i64) {
     let (significand, exponent) = BINARY64.parts(magnitude);
     (significand, i64::from(exponent))
 }
@@ -375,7 +375,7 @@ fn put_fixed_digits(
 }
 
 /// `Number.prototype.toFixed(digits)` of a finite `number` with |number| < 1e21 and `digits` <= 100: writes the text into `out`, returns its length.
-pub(crate) fn fixed(number: f64, digits: usize, out: &mut [u8; FORMAT_BYTES]) -> usize {
+pub fn fixed(number: f64, digits: usize, out: &mut [u8; FORMAT_BYTES]) -> usize {
     let mut writer = Writer::new(out);
     let bits = number.to_bits();
     let magnitude = bits & !SIGN_MASK;
@@ -464,7 +464,7 @@ fn put_leading_zeros_fraction(
 }
 
 /// `Number.prototype.toPrecision(digits)` of a finite `number` with 1 <= `digits` <= 100: writes the text into `out`, returns its length.
-pub(crate) fn precision(number: f64, digits: usize, out: &mut [u8; FORMAT_BYTES]) -> usize {
+pub fn precision(number: f64, digits: usize, out: &mut [u8; FORMAT_BYTES]) -> usize {
     let digits = digits.clamp(1, MAX_PRECISION);
     let mut writer = Writer::new(out);
     let bits = number.to_bits();

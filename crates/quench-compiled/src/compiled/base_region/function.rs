@@ -432,7 +432,7 @@ fn process_statics() -> [(u64, crate::aot_image::Symbol); 2] {
 
     [
         (
-            quench_runtime::value::NarrowLayout::upper_words() as u64,
+            quench_runtime::value::narrow_upper_words() as u64,
             Symbol::NarrowUpperWords,
         ),
         (

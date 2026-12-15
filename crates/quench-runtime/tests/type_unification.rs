@@ -4,8 +4,11 @@
 use std::collections::BTreeSet;
 use std::mem::size_of;
 
+use quench_edge::Kind as EdgeKind;
 use quench_rows::Effects as RowEffects;
 use quench_runtime::staged::region::Region;
+use quench_runtime::staged::string_layout::{KIND_ASCII, STRING_PAD_BYTES, StringText};
+use quench_runtime::staged::value_encoding::Kind as StagedKind;
 use quench_runtime::staged::{
     Concrete, Effects, FactToken, Float64, Held, HeldLayouts, HeldShapes, HeldViews, Implies,
     Int32, IntFact, Linked, LoadCell, NumberFact, ProofTag, Proved, Region as EffectRegion,
@@ -293,5 +296,20 @@ fn realm_intrinsics_unifies_intl_lookup_and_prototype_slots() {
         Some(IntlIntrinsic::LocalePrototype)
     );
     assert_eq!(Vm::intl_constructor_prototype(Native::Object), None);
+}
+
+fn _take_staged_kind(kind: StagedKind) -> StagedKind {
+    kind
+}
+
+#[test]
+fn edge_and_runtime_share_nominal_kind_and_string_layout() {
+    let unified: StagedKind = _take_staged_kind(EdgeKind::DirectObject);
+    assert_eq!(unified, StagedKind::DirectObject);
+    let text = StringText::flat(KIND_ASCII, SAMPLE_WORD as u32, OTHER_WORD as u32);
+    assert_eq!(text.pad, [0; STRING_PAD_BYTES]);
+    let rope = StringText::rope(SAMPLE_WORD as u32, SAMPLE_WORD as u32, OTHER_WORD as u32);
+    assert_eq!(rope.pad, [0; STRING_PAD_BYTES]);
+    assert!(rope.is_rope());
 }
 

@@ -5,7 +5,7 @@
 use super::super::{Arenas, Concrete};
 use super::*;
 use crate::typed_ir::Representation;
-use crate::value::NarrowLayout;
+use crate::value::{NarrowLayout, narrow_upper_words};
 
 #[cfg_attr(feature = "test-support", quench_macros::test_visible)]
 /// Value `slot` of an object of `layout`, which holds it, as the word its owner's `rep` encodes:
@@ -260,7 +260,7 @@ fn packed_read<S: Stage>(
 /// beside its index.
 #[inline(always)]
 pub(crate) fn decode_narrow<S: Stage>(stage: &mut S, narrow: S::Word) -> S::Word {
-    let upper_words = stage.constant(NarrowLayout::upper_words() as u64);
+    let upper_words = stage.constant(narrow_upper_words() as u64);
     decode_narrow_through(stage, narrow, upper_words)
 }
 

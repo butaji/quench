@@ -14,8 +14,8 @@ mod pow;
 #[path = "fdlibm_exponential/sqrt.rs"]
 mod sqrt;
 
-pub(crate) use self::log::log;
-pub(crate) use self::pow::pow;
+pub use self::log::log;
+pub use self::pow::pow;
 
 /// The sign bit of a binary64 value, which `fabs` clears.
 const F64_SIGN_BIT: u64 = 0x8000_0000_0000_0000;
@@ -111,6 +111,6 @@ fn scalbn(x: f64, n: i32) -> f64 {
 
 /// `Number::exponentiate` (JavaScript `**` and `Math.pow`). NaN exponents, `(+-1) ** +-Infinity`,
 /// and the other JavaScript edge cases are handled by `pow`, which follows V8's special cases.
-pub(crate) fn power(base: f64, exponent: f64) -> f64 {
+pub fn power(base: f64, exponent: f64) -> f64 {
     pow(base, exponent)
 }
