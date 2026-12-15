@@ -69,7 +69,7 @@ pub type quench_engine_vm_run_fast_lane = unsafe fn(
 ) -> usize;
 #[allow(non_camel_case_types)]
 pub type quench_engine_vm_trap_result_error =
-    fn(&mut Vm, &ResidualProgram, &PendingGeneralCall, usize, Value) -> Option<(u32, JsError)>;
+    fn(&mut Vm, &ResidualProgram, &crate::vm::dispatch_frame::CallRecord, usize, Value) -> Option<(u32, JsError)>;
 #[allow(non_camel_case_types)]
 pub type quench_engine_vm_completed_call_value =
     fn(&Vm, &CallCompletion, usize, crate::bytecode::Register, Value) -> Value;

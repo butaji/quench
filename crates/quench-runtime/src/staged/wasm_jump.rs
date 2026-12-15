@@ -7,6 +7,7 @@
 //! bits flipped. A tier that proves no int32 operand leaves the row (`Step::Unresolved`) to the
 //! general step, which runs the Wasm operator.
 
+use crate::staged::ArenaStage;
 use super::{NumericFrame, NumericStage, Stage, Step};
 #[cfg(not(stencil_build))]
 use crate::bytecode::{Op, WideInstruction};
@@ -167,7 +168,7 @@ fn equal<S: Stage>(stage: &mut S, left: S::Word, right: S::Word) -> S::Cond {
 
 /// `left relation right` on zero-extended int32 words, as a condition.
 #[inline(always)]
-fn relate<S: Stage>(
+fn relate<S: ArenaStage>(
     stage: &mut S,
     relation: WasmRelation,
     left: S::Word,
@@ -203,7 +204,7 @@ fn relate<S: Stage>(
 /// `jump` on `frame`: its operands read as int32s, its result written where it defines one, and
 /// its edge taken from the condition. An operand the frame cannot read as an int32 leaves the row.
 #[inline(always)]
-pub(crate) fn step<S: NumericStage, F: NumericFrame<S>>(
+pub(crate) fn step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     jump: WasmJump,
@@ -226,7 +227,7 @@ pub(crate) fn step<S: NumericStage, F: NumericFrame<S>>(
 /// The int32 word `register` holds on `frame`, read at its `miss` edge; `None` where the frame
 /// cannot read it as an int32.
 #[inline(always)]
-fn int_word<S: NumericStage, F: NumericFrame<S>>(
+fn int_word<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     miss: S::Miss,
@@ -239,7 +240,7 @@ fn int_word<S: NumericStage, F: NumericFrame<S>>(
 
 /// `Compare`: the relation of the two int32 operands, the edge taken where it holds.
 #[inline(always)]
-fn compare_jump<S: NumericStage, F: NumericFrame<S>>(
+fn compare_jump<S: NumericStage + ArenaStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     relation: WasmRelation,
@@ -265,7 +266,7 @@ fn compare_jump<S: NumericStage, F: NumericFrame<S>>(
 
 /// `Test`: the edge taken where the register's word is nonzero (or zero, when not `nonzero`).
 #[inline(always)]
-fn test_jump<S: NumericStage, F: NumericFrame<S>>(
+fn test_jump<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     register: Register,
@@ -283,7 +284,7 @@ fn test_jump<S: NumericStage, F: NumericFrame<S>>(
 /// `AddNonZero`: the sum of `source` and `addend` defines `destination`, the edge taken where the
 /// sum is nonzero.
 #[inline(always)]
-fn add_jump<S: NumericStage, F: NumericFrame<S>>(
+fn add_jump<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,
@@ -334,7 +335,7 @@ impl BranchTable {
 /// `table` on `frame`: its selector read as an int32, and the entry it picks (`Frame::branch_table`,
 /// which clamps it to the default). A selector the frame cannot read as an int32 leaves the row.
 #[inline(always)]
-pub(crate) fn branch_table<S: NumericStage, F: NumericFrame<S>>(
+pub(crate) fn branch_table<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     table: BranchTable,

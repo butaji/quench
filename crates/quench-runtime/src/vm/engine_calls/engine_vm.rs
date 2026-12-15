@@ -58,7 +58,7 @@ pub trait EngineVm {
     fn trap_result_error(
         &mut self,
         p: &ResidualProgram,
-        pending: &PendingGeneralCall,
+        pending: &crate::vm::dispatch_frame::CallRecord,
         frame: usize,
         value: Value,
     ) -> Option<(u32, JsError)>;

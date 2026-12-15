@@ -201,7 +201,7 @@ impl Specializations {
         let site = instr_site(function, header as usize)?;
         let fact = SiteFact::Target(function);
         let specialization = self.observe(site, OPERAND_FEEDBACK, (fact, Observed::Target(function)))?;
-        let combinator = Combinator::loop_(header, 0, Combinator::call(FunctionId(function)));
+        let combinator = Combinator::kernel(header, 0, Combinator::call(FunctionId(function)));
         Some(Key::single(combinator, specialization.stamp()))
     }
 

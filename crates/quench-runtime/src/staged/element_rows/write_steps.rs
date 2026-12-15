@@ -6,7 +6,7 @@ use super::*;
 /// `base[key] = value` for a typed array whose view the frame kept: the Number `value` converted
 /// to the element's kind. Any other value, key or index leaves at the frame's miss edge.
 #[inline(always)]
-pub fn write_typed<S: NumericStage, F: ElementFrame<S>>(
+pub fn write_typed<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     view: TypedView<S::Word>,
@@ -35,7 +35,7 @@ pub fn write_typed<S: NumericStage, F: ElementFrame<S>>(
 /// Replacement and addition have the same owner and value. Prove the barrier
 /// once before branching since neither path can call into the VM between stores.
 #[inline(always)]
-fn admit_store<S: NumericStage, F: ElementFrame<S>>(
+fn admit_store<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     fact: Type,

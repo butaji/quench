@@ -137,7 +137,7 @@ fn read_any_backing<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
 /// edge where it does not hold.
 #[cfg_attr(not(stencil_build), inline)]
 #[cfg_attr(stencil_build, inline(always))]
-fn read_view<S: NumericStage, F: ElementFrame<S>>(
+fn read_view<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     view: ElementView<S::Word>,
@@ -242,7 +242,7 @@ fn read_step<const KIND: u16, S: NumericStage + ArenaStage, F: ElementFrame<S>>(
 /// `ElementReadOperand`: the VM's indexed read of an operand base.
 #[cfg_attr(not(stencil_build), inline)]
 #[cfg_attr(stencil_build, inline(always))]
-fn load_operand_step<const KIND: u16, S: NumericStage, F: ElementFrame<S>>(
+fn load_operand_step<const KIND: u16, S: NumericStage + ArenaStage, F: ElementFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,
@@ -282,7 +282,7 @@ fn write_step<const KIND: u16, S: NumericStage + ArenaStage, F: ElementFrame<S>>
 /// arm leaves it and it makes general loads (`general_loads`): a frame that makes none leaves here, in
 /// line, so the cold call never takes it, and a row whose frame never escapes keeps it in registers.
 #[inline(always)]
-fn load_element<S: NumericStage, F: ElementFrame<S>>(
+fn load_element<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operands: (Operand, Operand),
@@ -298,7 +298,7 @@ fn load_element<S: NumericStage, F: ElementFrame<S>>(
 #[cold]
 #[cfg_attr(not(stencil_build), inline(never))]
 #[cfg_attr(stencil_build, inline(always))]
-fn element_load_call<S: NumericStage, F: ElementFrame<S>>(
+fn element_load_call<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     (base, key): (Operand, Operand),
@@ -312,7 +312,7 @@ fn element_load_call<S: NumericStage, F: ElementFrame<S>>(
 /// leaves it and it makes general stores (`general_stores`): a frame that makes none leaves here, in
 /// line, as `load_element`'s does.
 #[inline(always)]
-fn store_element<S: NumericStage, F: ElementFrame<S>>(
+fn store_element<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operands: (Register, Register, Register),
@@ -328,7 +328,7 @@ fn store_element<S: NumericStage, F: ElementFrame<S>>(
 #[cold]
 #[cfg_attr(not(stencil_build), inline(never))]
 #[cfg_attr(stencil_build, inline(always))]
-fn element_store_call<S: NumericStage, F: ElementFrame<S>>(
+fn element_store_call<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     (object, index, value): (Register, Register, Register),
@@ -348,7 +348,7 @@ fn element_store_call<S: NumericStage, F: ElementFrame<S>>(
 /// The element rows of an operation no element row admits: the frame's catch-all arm.
 #[cfg_attr(not(stencil_build), inline)]
 #[cfg_attr(stencil_build, inline(always))]
-fn unlisted_step<const KIND: u16, S: NumericStage, F: ElementFrame<S>>() -> Step<S::Word, F::Control>
+fn unlisted_step<const KIND: u16, S: NumericStage + ArenaStage, F: ElementFrame<S>>() -> Step<S::Word, F::Control>
 {
     if const {
         super::op_kind::outside(

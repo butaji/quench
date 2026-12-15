@@ -1,6 +1,7 @@
 //! `ArithFrame` and `NumericFrame` of the product: the operand reads pair each int32 and binary64
 //! with the slot of the register it reads, where the inner frame holds it in that representation.
 
+use crate::staged::ArenaStage;
 use super::super::{Guided, GuidedCond, GuidedWord};
 use super::GuidedFrame;
 use super::words::{inner, int_pair, number_pair, top, top_cond};
@@ -218,7 +219,7 @@ impl<S: Stage, F: ArithFrame<S>> ArithFrame<Guided<S>> for GuidedFrame<'_, F> {
     }
 }
 
-impl<S: Stage, F: NumericFrame<S>> NumericFrame<Guided<S>> for GuidedFrame<'_, F> {
+impl<S: ArenaStage, F: NumericFrame<S>> NumericFrame<Guided<S>> for GuidedFrame<'_, F> {
     const STEP_SHARD: u8 = <F as NumericFrame<S>>::STEP_SHARD;
 
     fn field_load(

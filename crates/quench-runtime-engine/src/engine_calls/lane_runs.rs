@@ -177,7 +177,7 @@ const _: quench_runtime::vm::engine_calls::signatures::quench_engine_vm_run_fast
 fn quench_engine_vm_trap_result_error(
     this: &mut Vm,
     p: &ResidualProgram,
-    pending: &PendingGeneralCall,
+    pending: &quench_runtime::vm::dispatch_frame::CallRecord,
     frame: usize,
     value: Value,
 ) -> Option<(u32, JsError)> {

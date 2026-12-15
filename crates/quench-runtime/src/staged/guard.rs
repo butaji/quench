@@ -90,7 +90,7 @@ pub(crate) fn shape<S: ArenaStage>(
     (shape, form): (u64, Form),
     miss: S::Miss,
 ) -> Option<super::Shaped<S::Word>> {
-    let (_, record) = super::entry::direct_record(stage, records, source, miss)?;
+    let (_, record) = super::entry::direct_record(stage, source, miss)?;
     if form == Form::Arena {
         let id = super::ic::layout_id(stage, record);
         let same = stage.eq_imm(id, shape);

@@ -4,7 +4,7 @@
 //! placements are (re)published, `Vm::retire_placements` re-forms its derived view's records from the forms the view
 //! already holds, so no form is built at retirement.
 
-use crate::staged::lifetime::Placed;
+use crate::staged::lifetime::{Placed, PlacementColumns};
 use crate::vm::engine_types::{LaneRow, LaneView};
 use crate::vm::rewrite::{self, Rule};
 use crate::vm::{ProgramId, Vm};

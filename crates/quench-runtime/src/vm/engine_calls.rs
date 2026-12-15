@@ -112,7 +112,7 @@ crate::vm::layer_hooks::engine_hooks! {
     safe fn quench_engine_vm_trap_result_error(
         this: &mut Vm,
         p: &ResidualProgram,
-        pending: &PendingGeneralCall,
+        pending: &crate::vm::dispatch_frame::CallRecord,
         frame: usize,
         value: Value,
     ) -> Option<(u32, JsError)>;

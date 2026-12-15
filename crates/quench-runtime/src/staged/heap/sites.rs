@@ -76,7 +76,7 @@ fn naming_site_step_of<const KIND: u16, S: NumericStage + ArenaStage, F: Numeric
 /// `instanceof` over the frame's constructor check: the boolean it decides is written to the
 /// destination, and a frame that cannot decide leaves the row.
 #[inline(always)]
-fn instance_of_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+fn instance_of_step_of<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,

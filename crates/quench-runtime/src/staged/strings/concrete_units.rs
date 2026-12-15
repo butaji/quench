@@ -6,7 +6,6 @@ use super::super::Concrete;
 use super::super::spans::concrete_span;
 use super::*;
 use crate::Value;
-use crate::staged::string_layout::StringBases;
 use crate::vm::wtf16::Units;
 
 /// The shift of a pair's high unit in the packed word `push_code_point_units` reads.
@@ -17,9 +16,9 @@ const HIGH_UNIT_SHIFT: u64 = 16;
 /// leaves.
 #[derive(Clone, Copy)]
 pub enum ConcreteString<'a> {
-    /// The string `value` among the string records in `bases`.
+    /// The string `value` among the string records of `heap`'s arenas.
     Record {
-        bases: StringBases<u64>,
+        heap: &'a crate::heap::Heap,
         value: Value,
     },
     /// The units of a flat string.
@@ -32,9 +31,9 @@ impl ConcreteString<'_> {
     #[inline(always)]
     fn flat(self) -> Option<FlatString<u64>> {
         match self {
-            Self::Record { bases, value } => {
-                let mut stage = Concrete::new();
-                flat_string(&mut stage, bases, value.to_bits(), ())
+            Self::Record { heap, value } => {
+                let mut stage = Concrete::reading(heap);
+                flat_string(&mut stage, heap.string_bases().unwrap_or_default(), value.to_bits(), ())
             }
             Self::Units(units) => {
                 let wide = u64::from(matches!(units, Units::Wide(_)));

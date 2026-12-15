@@ -5,7 +5,7 @@ use quench_runtime::vm::object_get::ordinary_chain::ChainRead;
 
 /// The values a `get` trap is called with: the target, the key and the receiver.
 const GET_TRAP_ARGUMENTS: usize = 3;
-
+use super::dispatch_frame::CallRecord;
 /// What a read of `atom` of the proxy `object` calls where the trap's call is the whole
 /// read: the `get` trap, a plain data property of an ordinary handler up its chain (so
 /// finding it runs no guest code), the handler it is called on, and the values it is called
@@ -104,7 +104,7 @@ impl Vm {
     pub(crate) fn trap_result_error(
         &mut self,
         p: &ResidualProgram,
-        pending: &PendingGeneralCall,
+        pending: &CallRecord,
         frame: usize,
         value: Value,
     ) -> Option<(u32, JsError)> {

@@ -248,7 +248,7 @@ impl NativeFieldLoad {
     pub fn shape(&self) -> Option<u32> {
         match self.specialization.fact() {
             SiteFact::Shape(shape) => Some(shape),
-            SiteFact::Operands(_) | SiteFact::Target(_) | SiteFact::Range { .. } | SiteFact::Form(_) => None,
+            SiteFact::Operands(_) | SiteFact::Target(_) | SiteFact::Range { .. } | SiteFact::Form(_) | SiteFact::Args(_) => None,
         }
     }
 }

@@ -13,10 +13,10 @@ use crate::staged::elements::DenseView;
 use crate::staged::ic::Reached;
 use crate::staged::object::Layout;
 use crate::staged::property::{EntryKind, Owner};
-use crate::staged::{ElementFrame, KeyedStore, PropertyFrame, ShapeFact, Shaped, Stage};
+use crate::staged::{ArenaStage, ElementFrame, KeyedStore, PropertyFrame, ShapeFact, Shaped};
 use crate::typed_ir::Type;
 
-impl<S: Stage, F: PropertyFrame<S>> PropertyFrame<Guided<S>> for GuidedFrame<'_, F> {
+impl<S: ArenaStage, F: PropertyFrame<S>> PropertyFrame<Guided<S>> for GuidedFrame<'_, F> {
     type Plans = <F as PropertyFrame<S>>::Plans;
 
     fn plans(&self) -> Self::Plans {
@@ -337,7 +337,7 @@ impl<S: Stage, F: PropertyFrame<S>> PropertyFrame<Guided<S>> for GuidedFrame<'_,
     }
 }
 
-impl<S: Stage, F: ElementFrame<S>> ElementFrame<Guided<S>> for GuidedFrame<'_, F> {
+impl<S: ArenaStage, F: ElementFrame<S>> ElementFrame<Guided<S>> for GuidedFrame<'_, F> {
     fn general_stores(&self) -> bool {
         self.inner.general_stores()
     }

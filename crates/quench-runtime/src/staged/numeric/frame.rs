@@ -4,6 +4,7 @@ use super::super::{
     AllocationFrame, CallFrame, ElementFrame, EnvironmentFrame, GeneralBinary, HostStepFrame, GlobalFrame, IntOf, NamedStore, NumberOf, NumericUpdate, PropertyFrame,
 };
 use super::*;
+use crate::staged::ArenaStage;
 
 /// Machine primitives for the two Number representations: int32 words hold the unsigned
 /// low 32 bits, float64 words hold their IEEE bits.
@@ -235,7 +236,7 @@ pub trait ArithFrame<S: Stage>: Frame<S> {
 
 /// The frame `step` runs over: the operator rows' capability (`ArithFrame`) with every other row family's,
 /// and the VM's named loads and stores a property row its plan leaves takes in place.
-pub trait NumericFrame<S: Stage>:
+pub trait NumericFrame<S: ArenaStage>:
     ArithFrame<S>
     + AllocationFrame<S>
     + GlobalFrame<S>

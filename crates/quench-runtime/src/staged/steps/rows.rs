@@ -34,7 +34,7 @@ const FLOW_OUTSIDE_KINDS: &[u16] = &[
 
 /// `step` of a flow row (`RowStep::Flow`); any other operation is unresolved.
 #[inline(always)]
-pub(crate) fn step_flow_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+pub(crate) fn step_flow_of<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -67,7 +67,7 @@ pub(crate) fn step_flow_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>
 
 /// The `Throw` and `Return` arms of `step_flow_of`, and its catch-all.
 #[inline(always)]
-fn step_flow_exit_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+fn step_flow_exit_of<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -89,7 +89,7 @@ fn step_flow_exit_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 
 /// `step` of a value row (`RowStep::Value`).
 #[inline(always)]
-pub(crate) fn step_value_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+pub(crate) fn step_value_of<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -111,7 +111,7 @@ pub(crate) fn step_value_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>
 
 /// The callee and iterator-result arms of `step_value_of`, and its catch-all.
 #[inline(always)]
-fn step_value_rest_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+fn step_value_rest_of<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -133,7 +133,7 @@ fn step_value_rest_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 
 /// `step` of a local row (`RowStep::Local`).
 #[inline(always)]
-pub(crate) fn step_local_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+pub(crate) fn step_local_of<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,

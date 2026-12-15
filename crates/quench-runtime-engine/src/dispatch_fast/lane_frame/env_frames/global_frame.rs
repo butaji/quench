@@ -5,7 +5,7 @@ use super::*;
 /// other is the lane's own read (`GlobalFrame::global_read`) of what its record resolved.
 impl<const ACC: u8> quench_runtime::staged::GlobalFrame<Concrete<Arenas>> for LaneFrame<ACC> {
     #[inline(always)]
-    fn global_binding(&mut self, _proof: ()) -> GlobalBinding {
+    fn global_binding(&mut self, _proof: &()) -> GlobalBinding {
         match self.host.and_then(|host| host.name) {
             Some(NameBinding::Undefined) => GlobalBinding::Constant(Value::UNDEFINED),
             _ => GlobalBinding::Dynamic,

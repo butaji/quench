@@ -92,7 +92,7 @@ pub(super) fn decoded(
     discard: bool,
     owner: Owner<'_, '_>,
 ) -> Option<Operation<AbstractValue, ()>> {
-    let staged = Operation::decode_projected(instruction, context, ((), ()), discard);
+    let staged = Operation::decode_projected(instruction, context, (|| (), ()), discard);
     staged
         .or_else(|| {
             let (destination, allocation) = crate::staged::Allocation::decode(instruction, following)?;

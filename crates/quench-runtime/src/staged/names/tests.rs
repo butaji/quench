@@ -181,7 +181,7 @@ impl EnvironmentFrame<Concrete> for Probe {
 }
 
 impl GlobalFrame<Concrete> for Probe {
-    fn global_binding(&mut self, _proof: ()) -> GlobalBinding {
+    fn global_binding(&mut self, _proof: &()) -> GlobalBinding {
         match (self.constant, self.held) {
             (Some(value), _) => GlobalBinding::Constant(value),
             (None, Some(value)) => GlobalBinding::Held {

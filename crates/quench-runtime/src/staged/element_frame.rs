@@ -4,7 +4,7 @@
 
 use super::element_rows::ElementView;
 use super::elements::DenseView;
-use super::{ArithFrame, KeyedStore, PropertyFrame, Stage, value};
+use super::{ArenaStage, ArithFrame, KeyedStore, PropertyFrame, value};
 use crate::bytecode::{Operand, Register};
 
 /// The element frame's contract for a stencil. Every element method refuses by default (`None`, the row's miss edge):
@@ -13,7 +13,7 @@ use crate::bytecode::{Operand, Register};
 /// the fast-then-host join), so they are not overrides. `index_get_host` is declared on `PropertyFrame`,
 /// which this trait extends, and refuses there (`None`); `stored` is the same fast-then-slow join as
 /// `element_probed`. Neither is redeclared here, since a second declaration would make the call ambiguous.
-pub trait ElementFrame<S: Stage>: PropertyFrame<S> + ArithFrame<S> {
+pub trait ElementFrame<S: ArenaStage>: PropertyFrame<S> + ArithFrame<S> {
     /// Whether a store row its plan leaves takes the VM's store in place (`field_store`, `element_store`). A frame
     /// that keeps declining answers `false`, and the row stays unresolved.
     #[inline]

@@ -8,7 +8,7 @@
 //! `Mixed`, which no home or escape accepts.
 
 use super::ticket::Minted;
-use super::{Evidence, Placed};
+use super::{Evidence, Heap, Lifetime, Placed, Region, Register, Static};
 
 /// The lifetime a register's value may have: the join of its sites' lifetimes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

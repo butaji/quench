@@ -4,7 +4,7 @@
 
 use super::super::ic::Reached;
 use super::super::object::Layout;
-use super::super::{Frame, ShapeFact, Shaped, Stage, register_frame};
+use super::super::{ArenaStage, Frame, ShapeFact, Shaped, register_frame};
 use super::read::receiver;
 use super::{EntryKind, Owner, PlanSource};
 use crate::bytecode::{FieldLookup, Register};
@@ -12,7 +12,7 @@ use crate::typed_ir::Type;
 
 /// A frame's property callouts. Every default declines, leaving the operation to the host
 /// path; a miss edge of the stage is each callout's failure.
-pub trait PropertyFrame<S: Stage>: Frame<S> {
+pub trait PropertyFrame<S: ArenaStage>: Frame<S> {
     /// The handle to the plans, copied out so a row holds a plan while it calls the frame.
     type Plans: PlanSource + Copy;
 

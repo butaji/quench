@@ -4,7 +4,7 @@
 
 use super::super::ic::{self, IcOp, Reached};
 use super::super::object::{Form, object_record_at};
-use super::super::{ShapeFact, Shaped, Stage, entry, sealed, value};
+use super::super::{ShapeFact, Shaped, entry, sealed, value};
 use super::owned::{guard_receiver_shape, own_slot, run_owned};
 use super::{
     Arm, EntryKind, FieldPlan, Owner, PlanSource, PropertyFrame, PrototypeProof, ReadPlan, read_with,
@@ -29,7 +29,7 @@ pub fn receiver<S: ArenaStage>(
 /// The base of a field access: the activation's bound `this`, or a register's tagged word;
 /// a local or nested base is the tier's own.
 #[inline(always)]
-pub(in crate::staged) fn base_word<S: Stage, F: PropertyFrame<S>>(
+pub(in crate::staged) fn base_word<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     base: FieldBase,
@@ -43,7 +43,7 @@ pub(in crate::staged) fn base_word<S: Stage, F: PropertyFrame<S>>(
 
 /// The prototype constants a polymorphic read's arms fold, each held under a code dependency.
 #[inline(always)]
-pub(super) fn hold_arms<S: Stage, F: PropertyFrame<S>>(
+pub(super) fn hold_arms<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     plans: &[Arm<'_>],
@@ -162,7 +162,7 @@ pub(super) fn nested_read<S: ArenaStage, F: PropertyFrame<S>>(
 /// The plans the frame answers by a callout of its VM: a proved value, a host read, a geometry,
 /// a length, an entry lookup, a private name, a sealed record's place.
 #[inline(always)]
-pub(super) fn callout_read<S: Stage, F: PropertyFrame<S>>(
+pub(super) fn callout_read<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     owner: Owner,

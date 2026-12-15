@@ -406,7 +406,7 @@ pub(super) fn keyed_step_of<const KIND: u16, S: NumericStage + ArenaStage, F: Nu
 /// `Throw` of register `source`: the frame's raise as its control, where the frame raises it; a frame
 /// that does not leaves it to the general step.
 #[inline(always)]
-pub(super) fn raise_step<S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn raise_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     source: Register,

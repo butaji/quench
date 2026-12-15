@@ -38,6 +38,7 @@ impl BinaryPart {
 /// part's register), the two binary operations, then the object pair, which defines the record's
 /// own `destination`. Each allocation carries its own proof: a proof is linear, so the two
 /// operations never share one.
+#[derive(Clone, Copy)]
 pub(crate) struct ConstArrayPair<P> {
     array: Register,
     array_allocation: Allocation,

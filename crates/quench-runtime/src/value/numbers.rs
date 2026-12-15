@@ -86,7 +86,7 @@ impl Value {
     /// runtime's word type.
     #[inline(always)]
     pub fn from_edge<F: quench_edge::Word>(value: quench_edge::Value<F>) -> Self {
-        Self(value.word())
+        Self::from_bits(value.word())
     }
 
     /// The 64-bit Wasm payload a value holds in place.

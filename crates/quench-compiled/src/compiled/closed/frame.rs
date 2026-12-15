@@ -187,7 +187,7 @@ impl<H: Homes> ClosedFrame<'_, '_, H> {
 
 impl<H: Homes> staged::GlobalFrame<Emit<'_, '_>> for ClosedFrame<'_, '_, H> {
     /// A name the caller proved unbound (`ClosedPlans::unbound`); any other is no fact here.
-    fn global_binding(&mut self, _proof: EmitProof) -> staged::GlobalBinding {
+    fn global_binding(&mut self, _proof: &EmitProof) -> staged::GlobalBinding {
         match self.plans.unbound {
             Some(_) => staged::GlobalBinding::Unbound,
             None => staged::GlobalBinding::Dynamic,

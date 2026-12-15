@@ -127,30 +127,6 @@ impl SlotType {
         }
     }
 
-    /// Whether this representation already holds `value`'s class: `join(of(value)) == self`
-    /// with no class computed or joined, so a store into a slot that holds its class pays one
-    /// test, and only a widening store joins (`ValueArena::note_exact_slot_word`).
-    #[inline(always)]
-    pub(crate) fn admits(self, value: Value) -> bool {
-        match self {
-            Self::Tagged => true,
-            Self::None => false,
-            Self::Int32 => value.as_int().is_some(),
-            Self::Number => value.as_number().is_some(),
-            Self::String => value.direct_string_index().is_some(),
-            Self::Boolean => value.as_bool().is_some(),
-            Self::Null
-            | Self::Undefined
-            | Self::Nullish
-            | Self::DirectObject
-            | Self::DirectObjectOrNull
-            | Self::DirectObjectOrUndefined
-            | Self::DirectObjectOrNullish => {
-                (CLASSES[self as usize] & non_numbers_class(value)) != 0
-            }
-        }
-    }
-
     pub(crate) fn label(self) -> &'static str {
         LABELS[self as usize]
     }

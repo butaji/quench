@@ -6,7 +6,7 @@
 //! The interpreter reads the same units through `FlatUnits::view`: `concrete_char_code_at` and
 //! `concrete_char_at` take the string in either form (`ConcreteString`).
 
-use super::Stage;
+use super::{ArenaStage, Stage};
 use super::builtins::UnitWidth;
 use super::region::Region;
 use super::string_layout::StringBases;
@@ -68,7 +68,7 @@ pub struct FlatString<W> {
 /// width, read from its record (`string_length::flat_record`), or `None` (leaving at `miss`)
 /// where that leaves.
 #[inline(always)]
-pub fn flat_string<S: Stage>(
+pub fn flat_string<S: ArenaStage>(
     stage: &mut S,
     bases: StringBases<S::Word>,
     value: S::Word,

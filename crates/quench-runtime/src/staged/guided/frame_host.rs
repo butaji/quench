@@ -39,7 +39,7 @@ impl<S: Stage, F: AllocationFrame<S>> AllocationFrame<Guided<S>> for GuidedFrame
 }
 
 impl<S: Stage, F: GlobalFrame<S>> GlobalFrame<Guided<S>> for GuidedFrame<'_, F> {
-    fn global_binding(&mut self, proof: S::Proof) -> GlobalBinding {
+    fn global_binding(&mut self, proof: &S::Proof) -> GlobalBinding {
         self.inner.global_binding(proof)
     }
     fn global_unbound(

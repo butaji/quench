@@ -103,7 +103,7 @@ fn guard_shape_held_of<const KIND: u16, S: NumericStage + ArenaStage, F: Numeric
 
 /// The store-set guard and the back edge of `guard_step_of`; any other operation is unresolved.
 #[inline(always)]
-fn guard_stores_held_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+fn guard_stores_held_of<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,

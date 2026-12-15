@@ -154,6 +154,8 @@ effect_table! {
     Self::TypeofString { .. } | Self::AddSite { .. } | Self::NamingSite { .. } => ANY,
     Self::InstanceOf { .. } | Self::DirectArray { .. } | Self::ArrayLength { .. } => ANY,
     Self::TypedLength { .. } | Self::ArrayAppend { .. } => ANY,
+    // A counted loop reads and writes its window and may leave to the VM, which raises Lua's errors.
+    Self::CountedLoop { .. } => ANY,
     #[cfg(not(stencil_build))]
     Self::SuperConstArrayObject2 { .. } => ANY,
     Self::GuardIdentity { .. } | Self::GuardRealm { .. } => ANY,

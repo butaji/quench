@@ -3,7 +3,6 @@
 //! receiver's arena slot forms through its own word.
 
 use super::super::Shaped;
-use super::super::Stage;
 use super::super::ic::{self, IcOp, Reached};
 use super::super::object::Form;
 use super::slots::{self, formed_slot, kept_slot, word_formed_slot};
@@ -134,7 +133,7 @@ fn layout_guarded_run<S: ArenaStage, F: PropertyFrame<S>>(
 /// The arena load of `rest` that a direct receiver of `shape` forms through its own word: the
 /// one whose shape the frame has not proved, and whose layout it holds no kept copy of.
 #[inline(always)]
-fn formable_arena_slot<S: Stage, F: PropertyFrame<S>>(
+fn formable_arena_slot<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     (owner, direct, shape): (Owner, bool, u32),

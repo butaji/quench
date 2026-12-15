@@ -91,7 +91,6 @@ impl Vm {
         mut value: Value,
         mut yielded: Option<MaterializedStop>,
     ) -> Result<Flow, JsError> {
-        self.note_interpreted_completion(s.frame);
         while let Some(popped) = s.pending_calls.pop() {
             let (callee, mut pending) = popped.split();
             let (returned, settle_error) =

@@ -61,7 +61,7 @@ fn guarded_array_record<S: ArenaStage>(
     stage: &mut S,
     base: S::Word,
     miss: S::Miss,
-) -> Option<super::super::proof::ArrayRecord<S::Word>> {
+) -> Option<S::Word> {
     let edge = quench_facts::fact_edge::FactEdge::core_check_debt();
     Some(super::super::proof::ArrayRecord::guard(stage, base, miss, &edge)?.record())
 }

@@ -5,49 +5,6 @@ use crate::Value;
 use crate::staged::lifetime::Placed;
 use crate::vm::{ProgramId, Vm};
 
-/// A placement as a type: each marker is one `Placement` (its `PLACEMENT` is that enum value, the one fact), and its
-/// `place` is the one effect that placement has on an allocated object.
-pub trait PlacementOf {
-    /// The placement the marker stands for.
-    const PLACEMENT: Placement;
-    /// Applies this placement to `value`, the object a site just allocated.
-    fn place(vm: &mut Vm, value: Value);
-}
-
-/// A record on the collector's arena: nothing to do at allocation.
-pub struct Collector;
-
-/// A record of the image's static data: pinned as a root.
-pub struct Static;
-
-/// A record of the running activation's region: recorded for the activation to free on return.
-pub struct Region;
-
-impl PlacementOf for Collector {
-    const PLACEMENT: Placement = Placement::Collector;
-
-    #[inline(always)]
-    fn place(_vm: &mut Vm, _value: Value) {}
-}
-
-impl PlacementOf for Static {
-    const PLACEMENT: Placement = Placement::StaticData;
-
-    #[inline(always)]
-    fn place(vm: &mut Vm, value: Value) {
-        vm.heap.pin_static(value);
-    }
-}
-
-impl PlacementOf for Region {
-    const PLACEMENT: Placement = Placement::ActivationFrame;
-
-    #[inline(always)]
-    fn place(vm: &mut Vm, value: Value) {
-        vm.record_region(value);
-    }
-}
-
 impl Vm {
     /// The proof of the allocation at `pc` of `function` in `program`: the published columns' answer, `None` (the
     /// collector's arena) else. A generator or async body is always on the collector (`placeable`).

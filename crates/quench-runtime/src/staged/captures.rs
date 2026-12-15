@@ -4,11 +4,11 @@
 //! source once and a read defines its destination once. A binding the frame's own access does
 //! not take (an uninitialized `let`, a `const`, a shared slot) is the interpreter's exact path.
 
-use super::{NumericFrame, NumericStage, Operation, Register, Step};
+use super::{ArenaStage, NumericFrame, NumericStage, Operation, Register, Step};
 
 /// Run the capture row `operation`: its word, or `Unresolved` where the frame's access declines.
 #[inline(always)]
-pub(super) fn step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn step_of<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -43,7 +43,7 @@ pub(super) fn step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 /// The capture load of `slot`, `depth` scopes out, defining `destination`, where the frame's
 /// access takes it.
 #[inline(always)]
-fn load_capture_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+fn load_capture_of<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,
@@ -66,7 +66,7 @@ fn load_capture_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 
 /// The capture store of `source` to `slot`, `depth` scopes out, where the frame's access takes it.
 #[inline(always)]
-fn store_capture_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+fn store_capture_of<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     source: Register,
