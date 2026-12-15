@@ -44,7 +44,7 @@ members!(
 /// The `_stream_wrap` builtin: its export is the `JSStreamSocket` class itself. The class is
 /// built once and cached, so the deprecation warning is emitted once.
 pub(crate) fn module(c: &mut Context<'_>) -> Outcome {
-    crate::host::shared_vm::commonjs::cached_native_binding(c, "\0_stream_wrap", |c| {
+    crate::modules::js::memo(c, "\0_stream_wrap", |c| {
         warn_deprecated(c)?;
         let net = crate::host::shared_vm::commonjs::net_module(c)?;
         let base = get(c, net, "Socket")?;

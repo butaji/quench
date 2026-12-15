@@ -3,7 +3,7 @@
 
 use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attrs, Attr, Key};
-use crate::modules::js::{Context, Outcome, arg, get, node_state, put};
+use crate::modules::js::{Context, Outcome, arg, get, memo, node_state, put};
 use quench_runtime::{RootId, RootedError};
 
 pub(crate) mod api;
@@ -413,18 +413,7 @@ pub(crate) fn promises_get(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Outc
 /// The stream class an accessor's data names, made on first use.
 fn stream_class(c: &mut Context<'_>, index: usize) -> Outcome {
     let (key, build) = STREAM_CLASSES[index];
-    let shared = node_state(c);
-    if let Some(class) = shared.borrow().apis.builtin_cache.get(key).copied() {
-        return Ok(class);
-    }
-    let class = build(c)?;
-    let retained = c.retain(class)?;
-    shared
-        .borrow_mut()
-        .apis
-        .builtin_cache
-        .insert(key.to_owned(), retained);
-    Ok(class)
+    memo(c, key, build)
 }
 
 fn data_index(c: &mut Context<'_>) -> Result<usize, RootedError> {

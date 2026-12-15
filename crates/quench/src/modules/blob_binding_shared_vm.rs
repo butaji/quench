@@ -82,7 +82,7 @@ fn native_prototype(
 }
 
 pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    crate::host::shared_vm::commonjs::cached_native_binding(c, "\0binding:blob", |c| {
+    crate::modules::js::memo(c, "\0binding:blob", |c| {
         c.with_startup_intrinsics(|c| {
             let data = c.array_rooted(&[])?;
             define_binding_data(c, data)?;

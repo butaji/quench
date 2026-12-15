@@ -1,7 +1,7 @@
 //! Target libuv protocol facts shared by Node utility and host I/O errors.
 use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attr, Attrs, Key, Member, install_members};
-use crate::modules::js::{Context, functions, get, node_state};
+use crate::modules::js::{Context, functions, get, memo, node_state};
 use crate::modules::node_errors_shared_vm::codes::Code;
 use quench_runtime::{RootId, RootedError};
 
@@ -27,7 +27,7 @@ pub(crate) fn system_error_name(number: f64) -> String {
 pub(crate) const UV_UDP_REUSEADDR: i32 = 4;
 
 pub(crate) fn uv_binding(context: &mut Context<'_>) -> Result<RootId, RootedError> {
-    crate::host::shared_vm::commonjs::cached_native_binding(context, "\0binding:uv", |context| {
+    crate::modules::js::memo(context, "\0binding:uv", |context| {
         let binding = context.object_rooted()?;
         let warning_state = context.null_object_rooted()?;
         let errname = context.host_function_named_with_data(
@@ -261,16 +261,10 @@ fn define_field_accessor(
 
 /// `SystemError.prototype`: an `Error` whose `toString` names the code.
 fn system_error_prototype(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    let state = node_state(c);
-    if let Some(prototype) = state
-        .borrow()
-        .apis
-        .builtin_cache
-        .get(SYSTEM_ERROR_CLASS)
-        .copied()
-    {
-        return Ok(prototype);
-    }
+    memo(c, SYSTEM_ERROR_CLASS, build_system_error_prototype)
+}
+
+fn build_system_error_prototype(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let class = c.host_constructor_named(
         crate::host::shared_vm::operation!("systemErrorConstructor"),
         "SystemError",
@@ -289,12 +283,6 @@ fn system_error_prototype(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     )?;
     let key = c.string_rooted("toString");
     define_data(c, prototype, &[(Key::Rooted(key), to_string)], Attrs::HIDDEN)?;
-    let prototype = c.retain(prototype)?;
-    state
-        .borrow_mut()
-        .apis
-        .builtin_cache
-        .insert(SYSTEM_ERROR_CLASS.to_owned(), prototype);
     Ok(prototype)
 }
 

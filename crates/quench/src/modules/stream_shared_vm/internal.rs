@@ -7,17 +7,16 @@ use crate::host::shared_vm::{marked_operation, MarkedOperation};
 use crate::modules::event_target_shared_vm::{
     install_members, Attrs, DataValue, FunctionName, Key as MemberKey, Member, Method, MethodData,
 };
-use crate::modules::js::{node_state, Context, Outcome};
+use crate::modules::js::{memo, Context, Outcome};
 
 use super::{module, utils};
 
 /// An internal module's export object, made once and kept in the builtin cache.
 pub(super) fn internal_module(c: &mut Context<'_>, relative: &str) -> Outcome {
-    let key = format!("\0stream:{relative}");
-    let shared = node_state(c);
-    if let Some(module) = shared.borrow().apis.builtin_cache.get(&key).copied() {
-        return Ok(module);
-    }
+    memo(c, &format!("\0stream:{relative}"), |c| build_internal_module(c, relative))
+}
+
+fn build_internal_module(c: &mut Context<'_>, relative: &str) -> Outcome {
     let stream = module(c)?;
     let module = c.object_rooted()?;
     let members: &[Member] = match relative {
@@ -30,8 +29,6 @@ pub(super) fn internal_module(c: &mut Context<'_>, relative: &str) -> Outcome {
     };
     install_members(c, module, members, Attrs::ENUMERABLE, &[])?;
     define_extras(c, relative, module, stream)?;
-    let retained = c.retain(module)?;
-    shared.borrow_mut().apis.builtin_cache.insert(key, retained);
     Ok(module)
 }
 

@@ -6,7 +6,7 @@ use crate::host::shared_vm::{MarkedOperation, marked_operation};
 use crate::modules::event_target_shared_vm::{
     Accessor, AccessorName, Attrs, FunctionName, Key, Member, Method, MethodData, install_members,
 };
-use crate::modules::js::{Context, Outcome, node_state};
+use crate::modules::js::{Context, Outcome, memo};
 use crate::modules::stream_shared_vm::{Class, inherit};
 use quench_runtime::{RootId, RootedError};
 
@@ -159,11 +159,10 @@ fn install_symbol_members(c: &mut Context<'_>, prototype: RootId) -> Result<(), 
 
 /// `internal/readline/interface`'s `Interface`, over `InterfaceConstructor`.
 pub(super) fn base_interface(c: &mut Context<'_>) -> Outcome {
-    let cache = "\0readline:Interface";
-    let shared = node_state(c);
-    if let Some(class) = shared.borrow().apis.builtin_cache.get(cache).copied() {
-        return Ok(class);
-    }
+    memo(c, "\0readline:Interface", build_base_interface)
+}
+
+fn build_base_interface(c: &mut Context<'_>) -> Outcome {
     crate::modules::stream_shared_vm::module(c)?;
     let emitter = crate::modules::stream_shared_vm::intrinsic(c, |i| i.class(Class::Emitter))?;
     let constructor = c.host_constructor_named(
@@ -178,11 +177,5 @@ pub(super) fn base_interface(c: &mut Context<'_>) -> Outcome {
     let prototype = inherit(c, class, constructor)?;
     install_interface_members(c, prototype)?;
     install_symbol_members(c, prototype)?;
-    let retained = c.retain(class)?;
-    shared
-        .borrow_mut()
-        .apis
-        .builtin_cache
-        .insert(cache.to_owned(), retained);
     Ok(class)
 }

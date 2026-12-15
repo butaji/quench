@@ -5,7 +5,7 @@ use crate::modules::host_members::define_data;
 use super::*;
 use crate::modules::event_target_shared_vm::{Attr, Attrs, Key};
 use crate::modules::host_members::function;
-use crate::modules::js::{ENUMERABLE_CONFIGURABLE, accessor, node_state};
+use crate::modules::js::{ENUMERABLE_CONFIGURABLE, accessor, memo};
 
 /// The `builtin_cache` key of the class.
 const CLASS: &str = "\0webSocket:class";
@@ -29,23 +29,7 @@ const PROTOTYPE_GETTERS: [(&str, Member); 5] = [
 
 /// The class over `EventTarget`, built once.
 pub(crate) fn class(c: &mut Context<'_>) -> Outcome {
-    if let Some(class) = node_state(c)
-        .borrow()
-        .apis
-        .builtin_cache
-        .get(CLASS)
-        .copied()
-    {
-        return Ok(class);
-    }
-    let class = c.with_startup_intrinsics(build_class)?;
-    let retained = c.retain(class)?;
-    node_state(c)
-        .borrow_mut()
-        .apis
-        .builtin_cache
-        .insert(CLASS.to_owned(), retained);
-    Ok(class)
+    memo(c, CLASS, |c| c.with_startup_intrinsics(build_class))
 }
 
 fn build_class(c: &mut Context<'_>) -> Outcome {

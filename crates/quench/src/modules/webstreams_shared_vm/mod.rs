@@ -42,7 +42,7 @@ use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::js::{Context, Done, Outcome, arg, get, is_nullish, is_undefined, put};
 use crate::{
     modules::host_members::{self, Members},
-    modules::js::node_state,
+    modules::js::memo,
 };
 use quench_runtime::{PromiseSnapshot, RootId, RootedError};
 
@@ -252,23 +252,7 @@ pub(crate) fn done_result(c: &mut Context<'_>, value: RootId) -> Outcome {
 
 /// The realm's intrinsics record, built on first use from the startup intrinsics.
 pub(crate) fn intrinsics(c: &mut Context<'_>) -> Outcome {
-    if let Some(root) = node_state(c)
-        .borrow()
-        .apis
-        .builtin_cache
-        .get(INTRINSICS)
-        .copied()
-    {
-        return Ok(root);
-    }
-    let built = c.with_startup_intrinsics(build_intrinsics)?;
-    let retained = c.retain(built)?;
-    node_state(c)
-        .borrow_mut()
-        .apis
-        .builtin_cache
-        .insert(INTRINSICS.to_owned(), retained);
-    Ok(built)
+    memo(c, INTRINSICS, |c| c.with_startup_intrinsics(build_intrinsics))
 }
 
 pub(crate) fn intrinsic(c: &mut Context<'_>, name: &str) -> Outcome {

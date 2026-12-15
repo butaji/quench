@@ -24,7 +24,7 @@ pub(crate) fn allowed_flags_get(
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
     let flags =
-        crate::host::shared_vm::commonjs::cached_native_binding(c, FLAG_SET_CACHE, flag_set)?;
+        crate::modules::js::memo(c, FLAG_SET_CACHE, flag_set)?;
     let process = process(c)?;
     let key = c.string_rooted(ALLOWED_FLAGS);
     define_data(c, process, &[(Key::Rooted(key), flags)], Attrs::ENUMERABLE)?;

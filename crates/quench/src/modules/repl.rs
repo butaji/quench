@@ -4,7 +4,7 @@
 use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::host::shared_vm::{MarkedOperation, marked_operation};
-use crate::modules::js::{Context, call_method, get, node_state, set};
+use crate::modules::js::{Context, call_method, get, memo, node_state, set};
 use quench_runtime::{RootId, RootedError};
 
 use errors::recoverable_class;
@@ -109,9 +109,10 @@ fn remember(c: &mut Context<'_>, name: &str, value: RootId) -> Result<RootId, Ro
 }
 
 pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    if let Some(module) = cache(c, MODULE_CACHE) {
-        return Ok(module);
-    }
+    memo(c, MODULE_CACHE, build_module)
+}
+
+fn build_module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let module = c.object_rooted()?;
     let undefined = c.undefined();
     let start = function(
@@ -141,7 +142,7 @@ pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         undefined,
     )?;
     set(c, module, "isValidSyntax", valid)?;
-    remember(c, MODULE_CACHE, module)
+    Ok(module)
 }
 
 fn server_class(c: &mut Context<'_>) -> Result<RootId, RootedError> {

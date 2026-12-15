@@ -271,7 +271,7 @@ fn builtin_request_exports(
         return Err(unknown_builtin_error(context, specifier)?);
     }
     if specifier == "internal/bootstrap/realm" && internals_exposed(context) {
-        return cached_native_binding(
+        return crate::modules::js::memo(
             context,
             "\0native:internal/bootstrap/realm",
             crate::modules::bootstrap_realm_shared_vm::module,

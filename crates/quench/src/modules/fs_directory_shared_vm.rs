@@ -122,7 +122,7 @@ fn encode(
     }
 }
 pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    crate::host::shared_vm::commonjs::cached_native_binding(c, "\0binding:fs", |c| {
+    crate::modules::js::memo(c, "\0binding:fs", |c| {
         let binding = c.object_rooted()?;
         let mut members = Vec::new();
         let mut functions = Vec::new();

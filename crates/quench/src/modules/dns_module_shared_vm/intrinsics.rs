@@ -17,7 +17,7 @@ pub(super) struct Intrinsics {
 
 pub(super) fn intrinsics(c: &mut Context<'_>) -> Result<Intrinsics, RootedError> {
     let holder =
-        crate::host::shared_vm::commonjs::cached_native_binding(c, "\0dns:intrinsics", build)?;
+        crate::modules::js::memo(c, "\0dns:intrinsics", build)?;
     let binding = get(c, holder, "binding")?;
     Ok(Intrinsics { holder, binding })
 }

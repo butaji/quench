@@ -5,7 +5,7 @@
 use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attr, Attrs, Key, Member as TableMember, install_members};
 use crate::modules::host_members::{captured, current, function, members};
-use crate::modules::js::{Context, Outcome, arg, get, is_nullish, is_undefined, node_state, put};
+use crate::modules::js::{Context, Outcome, arg, get, is_nullish, is_undefined, memo, put};
 use crate::modules::webstreams_shared_vm::{self as web, record};
 use quench_runtime::{RootId, RootedError};
 
@@ -110,23 +110,7 @@ impl Event {
 
 /// The classes table by interface name, built once over `Event`.
 fn classes(c: &mut Context<'_>) -> Outcome {
-    if let Some(table) = node_state(c)
-        .borrow()
-        .apis
-        .builtin_cache
-        .get(CLASSES)
-        .copied()
-    {
-        return Ok(table);
-    }
-    let table = c.with_startup_intrinsics(build)?;
-    let retained = c.retain(table)?;
-    node_state(c)
-        .borrow_mut()
-        .apis
-        .builtin_cache
-        .insert(CLASSES.to_owned(), retained);
-    Ok(table)
+    memo(c, CLASSES, |c| c.with_startup_intrinsics(build))
 }
 
 /// Defines each field of `interface` as a getter on `prototype`; a getter reads the event's

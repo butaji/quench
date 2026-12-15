@@ -61,7 +61,7 @@ pub(crate) use readline_class::{
 };
 pub(crate) use tty_write::tty_write;
 
-use crate::modules::js::{Context, Outcome, arg, first_args, get, get_slot, node_state, put};
+use crate::modules::js::{Context, Outcome, arg, first_args, get, get_slot, memo, put};
 use crate::modules::node_errors_shared_vm::{ErrorClass, plain_text_coded};
 use quench_runtime::{RootId, RootedError, ValueType};
 
@@ -93,24 +93,7 @@ const CLEAR_LINE: &str = "\x1b[2K";
 const CLEAR_SCREEN_DOWN: &str = "\x1b[0J";
 
 fn slot(c: &mut Context<'_>, which: Slot) -> Outcome {
-    let shared = node_state(c);
-    let found = shared
-        .borrow()
-        .apis
-        .builtin_cache
-        .get(&which.cache_key())
-        .copied();
-    if let Some(symbol) = found {
-        return Ok(symbol);
-    }
-    let symbol = c.symbol_rooted(Some(which.description()));
-    let retained = c.retain(symbol)?;
-    shared
-        .borrow_mut()
-        .apis
-        .builtin_cache
-        .insert(which.cache_key(), retained);
-    Ok(symbol)
+    memo(c, &which.cache_key(), |c| Ok(c.symbol_rooted(Some(which.description()))))
 }
 
 impl crate::modules::js::SlotKey for Slot {

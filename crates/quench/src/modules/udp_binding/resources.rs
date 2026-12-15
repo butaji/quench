@@ -80,7 +80,7 @@ pub(crate) fn from_owned_descriptor(
     fd: std::os::fd::OwnedFd,
 ) -> Result<RootId, RootedError> {
     binding(c)?;
-    let constructor = crate::host::shared_vm::commonjs::cached_native_binding(
+    let constructor = crate::modules::js::memo(
         c,
         "\0native:UDPConstructor",
         |_| {

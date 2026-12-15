@@ -348,7 +348,7 @@ pub(crate) fn source_positions(
 }
 
 pub(crate) fn binding(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
-    crate::host::shared_vm::commonjs::cached_native_binding(
+    crate::modules::js::memo(
         context,
         "\0binding:errors",
         build_binding,

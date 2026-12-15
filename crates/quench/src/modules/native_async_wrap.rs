@@ -118,7 +118,7 @@ struct HandleResource {
 /// of guest writes to public constructor properties.
 pub(crate) fn prototype(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let owner =
-        crate::host::shared_vm::commonjs::cached_native_binding(c, "\0native:AsyncWrap", |c| {
+        crate::modules::js::memo(c, "\0native:AsyncWrap", |c| {
             let owner = c.object_rooted()?;
             let constructor = c.host_constructor_named(
                 crate::host::shared_vm::operation!("nativeAsyncWrapConstruct"),

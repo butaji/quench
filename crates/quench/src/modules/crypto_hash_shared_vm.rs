@@ -426,7 +426,7 @@ pub(crate) fn install(c: &mut Context<'_>, binding: RootId) -> Result<(), Rooted
 }
 /// The hash portion of the native crypto binding, independent of TLS and stream policy.
 pub(crate) fn binding(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
-    crate::host::shared_vm::commonjs::cached_native_binding(c, "\0binding:crypto/hash", |c| {
+    crate::modules::js::memo(c, "\0binding:crypto/hash", |c| {
         let binding = c.object_rooted()?;
         install(c, binding)?;
         Ok(binding)

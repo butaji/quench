@@ -7,8 +7,7 @@ use crate::host::shared_vm::MarkedOperation;
 use crate::modules::event_target_shared_vm::{
     Attrs, DataValue, FunctionName, Key, Member, Method, MethodData, install_members,
 };
-use crate::modules::js::node_state;
-use crate::modules::js::{Context, Outcome, arg, call_method, get, is_undefined, put};
+use crate::modules::js::{Context, Outcome, arg, call_method, get, is_undefined, memo, put};
 use quench_runtime::{NativeContext, RootId, RootedError, Value};
 
 const MODULE_CACHE: &str = "\0builtin:tty";
@@ -388,16 +387,10 @@ const MODULE_MEMBERS: [Member; 3] = [
 ];
 
 pub(crate) fn module(c: &mut Context<'_>) -> Outcome {
-    let shared = node_state(c);
-    if let Some(module) = shared
-        .borrow()
-        .apis
-        .builtin_cache
-        .get(MODULE_CACHE)
-        .copied()
-    {
-        return Ok(module);
-    }
+    memo(c, MODULE_CACHE, build_module)
+}
+
+fn build_module(c: &mut Context<'_>) -> Outcome {
     let (read_class, write_class) = stream_classes(c)?;
     let module = c.object_rooted()?;
     install_members(
@@ -407,11 +400,5 @@ pub(crate) fn module(c: &mut Context<'_>) -> Outcome {
         Attrs::ENUMERABLE,
         &[read_class, write_class],
     )?;
-    let retained = c.retain(module)?;
-    shared
-        .borrow_mut()
-        .apis
-        .builtin_cache
-        .insert(MODULE_CACHE.to_owned(), retained);
     Ok(module)
 }

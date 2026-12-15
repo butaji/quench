@@ -104,9 +104,9 @@ pub(super) fn native_prototypes(
         "HandleWrap",
     )?;
     let hp = get(c, handle, "prototype")?;
-    crate::host::shared_vm::commonjs::cached_native_binding(c, TCP_PROTOTYPE, |_| Ok(tp))?;
-    crate::host::shared_vm::commonjs::cached_native_binding(c, LIBUV_PROTOTYPE, |_| Ok(lp))?;
-    crate::host::shared_vm::commonjs::cached_native_binding(c, HANDLE_PROTOTYPE, |_| Ok(hp))?;
+    crate::modules::js::memo(c, TCP_PROTOTYPE, |_| Ok(tp))?;
+    crate::modules::js::memo(c, LIBUV_PROTOTYPE, |_| Ok(lp))?;
+    crate::modules::js::memo(c, HANDLE_PROTOTYPE, |_| Ok(hp))?;
     c.set_prototype_rooted(tp, lp)?;
     c.set_prototype_rooted(lp, hp)?;
     let ap = crate::modules::native_async_wrap::prototype(c)?;

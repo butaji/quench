@@ -100,13 +100,7 @@ pub(super) fn install_api(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         define_data(c, api, &[(Key::Name("delete"), delete)], Attrs::ENUMERABLE)?;
         Ok(api)
     })?;
-    let root = c.retain(api)?;
-    node_state(c)
-        .borrow_mut()
-        .apis
-        .builtin_cache
-        .insert(CACHE.into(), root);
-    Ok(root)
+    Ok(api)
 }
 /// The digest, cipher, derivation, signing and random job classes, in their installed order.
 #[cfg(quench_openssl_provider)]

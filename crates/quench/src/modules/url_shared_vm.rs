@@ -15,7 +15,7 @@ pub(crate) use path_url::path_to_file_url;
 
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::host::shared_vm::{MarkedOperation, marked_operation};
-use crate::modules::js::{Context, arg, get, node_state};
+use crate::modules::js::{Context, arg, get, memo};
 use quench_runtime::{RootId, RootedError, ValueType};
 
 /// The `url` exports beyond the classes, in Node's order: (name, operation, length).
@@ -156,25 +156,13 @@ pub(crate) fn is_url_operation(
 fn strings_have_href(c: &mut Context<'_>) -> Result<bool, RootedError> {
     // The intrinsic `String.prototype`, read once: every path argument asks.
     const CACHE_KEY: &str = "\0url:String.prototype";
-    let shared = node_state(c);
-    let cached = shared.borrow().apis.builtin_cache.get(CACHE_KEY).copied();
-    let prototype = match cached {
-        Some(prototype) => prototype,
-        None => {
-            let prototype = c.with_startup_intrinsics(|c| {
-                let global = c.global_root()?;
-                let constructor = get(c, global, "String")?;
-                get(c, constructor, "prototype")
-            })?;
-            let retained = c.retain(prototype)?;
-            shared
-                .borrow_mut()
-                .apis
-                .builtin_cache
-                .insert(CACHE_KEY.to_owned(), retained);
-            retained
-        }
-    };
+    let prototype = memo(c, CACHE_KEY, |c| {
+        c.with_startup_intrinsics(|c| {
+            let global = c.global_root()?;
+            let constructor = get(c, global, "String")?;
+            get(c, constructor, "prototype")
+        })
+    })?;
     let key = c.string_rooted("href");
     c.has_property_rooted(prototype, key)
 }
