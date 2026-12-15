@@ -147,16 +147,15 @@ impl Abstract {
         site
     }
 
-    /// Under typed keys, a boolean has no descriptor cell and indexing
-    /// it raises (Vm::try_typed_non_object_get). Its alternative adds no
-    /// normal result. Keep the original base on the field effect so the
-    /// read must still run. Strings and numbers can have index hooks.
-    fn record_read(&self, base: Slot) -> bool {
-        let mut allowed = object_types().join(Type::NULLISH);
+    /// A typed boolean has no descriptor cell, so it cannot complete a
+    /// table access or expose a stored value to a hook. Narrow only the
+    /// normal edge. The field effect keeps the original, possibly throwing
+    /// receiver. Strings and numbers can have primitive descriptors.
+    pub(super) fn record_access(&self, mut base: Slot) -> bool {
         if self.objects.key_rule == crate::bytecode::KeyRule::TypedValue {
-            allowed = allowed.join(Type::language(ValueType::Boolean));
+            base.ty = base.ty.meet(Type::language(ValueType::Boolean).complement_languages());
         }
-        base.ty.is_subtype(allowed) && !self.sites(base.value).is_empty()
+        records(self, base)
     }
 
     /// The VM's named read of `atom` from `base`: any value where `base` may be no record of a
@@ -175,7 +174,7 @@ impl Abstract {
         if let Some(read) = self.primitive_load(base, atom) {
             return read;
         }
-        if self.escaped() || !self.record_read(base) {
+        if self.escaped() || !self.record_access(base) {
             return Slot::ANY;
         }
         let mut seen = Vec::new();
