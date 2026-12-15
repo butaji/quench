@@ -51,13 +51,13 @@ pub(crate) const fn row_miss<const FLAG: u8>(op: Op) -> LaneRow {
 pub(crate) const fn name_row<const FLAG: u8>(load: quench_runtime::staged::NameLoad) -> LaneRow {
     match load {
         quench_runtime::staged::NameLoad::Read => {
-            lane_row!(generated_row; quench_runtime::staged::LOAD_NAME_ROW, ACC_NONE, FLAG)
+            lane_row!(generated_row; quench_runtime::staged::LOAD_NAME_ROW, ACC_NONE, FLAG, false)
         }
         quench_runtime::staged::NameLoad::Call => {
-            lane_row!(generated_row; quench_runtime::staged::LOAD_NAME_CALL_ROW, ACC_NONE, FLAG)
+            lane_row!(generated_row; quench_runtime::staged::LOAD_NAME_CALL_ROW, ACC_NONE, FLAG, false)
         }
         quench_runtime::staged::NameLoad::Typeof => {
-            lane_row!(generated_row; quench_runtime::staged::LOAD_NAME_TYPEOF_ROW, ACC_NONE, FLAG)
+            lane_row!(generated_row; quench_runtime::staged::LOAD_NAME_TYPEOF_ROW, ACC_NONE, FLAG, false)
         }
     }
 }
@@ -99,32 +99,53 @@ pub(super) const fn name_miss_kind<const FLAG: u8, const KIND: u8>() -> LaneRow 
     }
 }
 
+/// The generated row of opcode `OP` at `ACC` and `FLAG` for a program whose key rule is `typed`
+/// (`KeyRule::TypedValue`): an install edge reads the program's key rule once and names the instance here.
+pub(crate) fn row_for_keys<const OP: u16, const ACC: u8, const FLAG: u8>(typed: bool) -> LaneRow {
+    if typed {
+        lane_row!(generated_row; OP, ACC, FLAG, true)
+    } else {
+        lane_row!(generated_row; OP, ACC, FLAG, false)
+    }
+}
+
 /// The row handler of a window's by-name store (`GLOBAL_WRITE_ROW` at `FLAG_SCOPE`): the scope's store first.
 pub(crate) const fn scoped_store_row() -> LaneRow {
     lane_row!(
         generated_row;
         quench_runtime::staged::GLOBAL_WRITE_ROW,
         ACC_NONE,
-        FLAG_SCOPE
+        FLAG_SCOPE, false
     )
 }
 
 /// The row handler of a window's environment-local store (`STORE_ENV_LOCAL_ROW`) at `FLAG`.
 pub(crate) const fn scoped_local_row<const FLAG: u8>() -> LaneRow {
-    lane_row!(generated_row; quench_runtime::staged::STORE_ENV_LOCAL_ROW, ACC_NONE, FLAG)
+    lane_row!(generated_row; quench_runtime::staged::STORE_ENV_LOCAL_ROW, ACC_NONE, FLAG, false)
 }
 
 /// The row handler of a closure (`MAKE_CLOSURE_ROW`) in a window, at `FLAG`.
 pub(crate) const fn closure_row<const FLAG: u8>() -> LaneRow {
-    lane_row!(generated_row; quench_runtime::staged::MAKE_CLOSURE_ROW, ACC_NONE, FLAG)
+    lane_row!(generated_row; quench_runtime::staged::MAKE_CLOSURE_ROW, ACC_NONE, FLAG, false)
 }
 
 /// Opcode `OP`'s row handler for a record of which the view proved its row's fact (`FLAG_SET`),
 /// where `kind` is the plain row's (`FLAG_UNREAD`, no accumulator field): a capture access at
 /// depth 0 then reads its slot without testing the depth.
 pub(crate) fn row_near<const OP: u16>(kind: RowKind) -> Option<LaneRow> {
-    (kind == lane_row!(generated_row; OP, ACC_NONE, FLAG_UNREAD).kind())
-        .then_some(lane_row!(generated_row; OP, ACC_NONE, FLAG_SET))
+    keyed_by_kind::<OP, ACC_NONE, FLAG_UNREAD, FLAG_SET>(kind)
+}
+
+/// Opcode `OP`'s row at `ACC`, `TO` for the key rule (`TYPED`) its `FROM` row (`kind`) names: both key rules are
+/// linked (`lane_handlers`), so the kind decides which instance continues it.
+fn keyed_by_kind<const OP: u16, const ACC: u8, const FROM: u8, const TO: u8>(kind: RowKind) -> Option<LaneRow> {
+    if kind == lane_row!(generated_row; OP, ACC, FROM, false).kind() {
+        Some(lane_row!(generated_row; OP, ACC, TO, false))
+    } else if kind == lane_row!(generated_row; OP, ACC, FROM, true).kind() {
+        Some(lane_row!(generated_row; OP, ACC, TO, true))
+    } else {
+        None
+    }
 }
 
 /// Whether both operand fields of record `i` are registers (their tags are the register tag, 0).
@@ -146,14 +167,19 @@ pub(crate) fn is_row<const OP: u16>(kind: RowKind) -> bool {
         || is_row_flagged::<OP, FLAG_SET>(kind)
 }
 
-/// `is_row` at one `FLAG`.
+/// `is_row` at one `FLAG`, for either key rule.
 pub(super) fn is_row_flagged<const OP: u16, const FLAG: u8>(kind: RowKind) -> bool {
+    is_row_keyed::<OP, FLAG, false>(kind) || is_row_keyed::<OP, FLAG, true>(kind)
+}
+
+/// `is_row_flagged` for one key rule (`TYPED`).
+fn is_row_keyed<const OP: u16, const FLAG: u8, const TYPED: bool>(kind: RowKind) -> bool {
     let rows: [LaneRow; ACC_POSITIONS] = [
-        lane_row!(generated_row; OP, ACC_NONE, FLAG),
-        lane_row!(generated_row; OP, ACC_A, FLAG),
-        lane_row!(generated_row; OP, ACC_B, FLAG),
-        lane_row!(generated_row; OP, ACC_C, FLAG),
-        lane_row!(generated_row; OP, ACC_PAIR, FLAG),
+        lane_row!(generated_row; OP, ACC_NONE, FLAG, TYPED),
+        lane_row!(generated_row; OP, ACC_A, FLAG, TYPED),
+        lane_row!(generated_row; OP, ACC_B, FLAG, TYPED),
+        lane_row!(generated_row; OP, ACC_C, FLAG, TYPED),
+        lane_row!(generated_row; OP, ACC_PAIR, FLAG, TYPED),
     ];
     rows.iter().any(|row| row.kind() == kind)
 }
@@ -180,19 +206,24 @@ pub(super) fn kept_row_of<const OP: u16>(kind: RowKind, object: bool) -> Option<
 /// Opcode `OP`'s row at `FLAG` for the accumulator field its unread row (`kind`'s) carries: the
 /// kept rows (`kept_row_of`), the registers rows (`registers_row`) and a window's count rows.
 pub(crate) fn row_at_flag<const OP: u16, const FLAG: u8>(kind: RowKind) -> Option<LaneRow> {
+    row_at_flag_keyed::<OP, FLAG, false>(kind).or_else(|| row_at_flag_keyed::<OP, FLAG, true>(kind))
+}
+
+/// `row_at_flag` for one key rule (`TYPED`).
+fn row_at_flag_keyed<const OP: u16, const FLAG: u8, const TYPED: bool>(kind: RowKind) -> Option<LaneRow> {
     let unread: [LaneRow; ACC_POSITIONS] = [
-        lane_row!(generated_row; OP, ACC_NONE, FLAG_UNREAD),
-        lane_row!(generated_row; OP, ACC_A, FLAG_UNREAD),
-        lane_row!(generated_row; OP, ACC_B, FLAG_UNREAD),
-        lane_row!(generated_row; OP, ACC_C, FLAG_UNREAD),
-        lane_row!(generated_row; OP, ACC_PAIR, FLAG_UNREAD),
+        lane_row!(generated_row; OP, ACC_NONE, FLAG_UNREAD, TYPED),
+        lane_row!(generated_row; OP, ACC_A, FLAG_UNREAD, TYPED),
+        lane_row!(generated_row; OP, ACC_B, FLAG_UNREAD, TYPED),
+        lane_row!(generated_row; OP, ACC_C, FLAG_UNREAD, TYPED),
+        lane_row!(generated_row; OP, ACC_PAIR, FLAG_UNREAD, TYPED),
     ];
     let kept: [LaneRow; ACC_POSITIONS] = [
-        lane_row!(generated_row; OP, ACC_NONE, FLAG),
-        lane_row!(generated_row; OP, ACC_A, FLAG),
-        lane_row!(generated_row; OP, ACC_B, FLAG),
-        lane_row!(generated_row; OP, ACC_C, FLAG),
-        lane_row!(generated_row; OP, ACC_PAIR, FLAG),
+        lane_row!(generated_row; OP, ACC_NONE, FLAG, TYPED),
+        lane_row!(generated_row; OP, ACC_A, FLAG, TYPED),
+        lane_row!(generated_row; OP, ACC_B, FLAG, TYPED),
+        lane_row!(generated_row; OP, ACC_C, FLAG, TYPED),
+        lane_row!(generated_row; OP, ACC_PAIR, FLAG, TYPED),
     ];
     unread
         .iter()
@@ -228,8 +259,9 @@ pub(super) fn jump_row_backward(kind: RowKind) -> bool {
 /// no operand note and no stack frame. Any other pair runs the `FLAG_REGISTERS` row, which the step here
 /// has not reached.
 pub(crate) fn int_pair_row<const OP: u16>(kind: RowKind) -> Option<LaneRow> {
-    (kind == lane_row!(generated_row; OP, ACC_NONE, FLAG_REGISTERS).kind())
-        .then_some(lane_row!(int_pair_steady_row::<OP>; OP))
+    let registers = lane_row!(generated_row; OP, ACC_NONE, FLAG_REGISTERS, false).kind();
+    let typed = lane_row!(generated_row; OP, ACC_NONE, FLAG_REGISTERS, true).kind();
+    (kind == registers || kind == typed).then_some(lane_row!(int_pair_steady_row::<OP>; OP))
 }
 
 /// The register pair's Number step, or `None` where the generated row takes the record.
@@ -271,5 +303,5 @@ fn int_pair_steady_step<const OP: u16>(cx: *mut LaneContext, r: Registers, ip: I
 miss_projection! { @raw
     /// `int_pair_row`'s handler.
     pub(crate) fn int_pair_steady_row<OP: u16>(cx, r, ip, i, view)
-        chain [ let Some(resumed) = int_pair_steady_step::<OP>(cx, r, ip, i, view), else sibling!(generated_row!(OP, ACC_NONE, FLAG_REGISTERS)); resume resumed ]
+        chain [ let Some(resumed) = int_pair_steady_step::<OP>(cx, r, ip, i, view), else sibling!(generated_row!(OP, ACC_NONE, FLAG_REGISTERS, false)); resume resumed ]
 }

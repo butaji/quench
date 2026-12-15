@@ -12,6 +12,10 @@ pub(crate) const DELETE: u8 = 2;
 pub(crate) const GET_FIELD_STRING: u8 = 3;
 /// `GetField` of a nested base's miss (`get_field_nested_miss`): the hops' entries, which refresh the hint.
 pub(crate) const GET_FIELD_NESTED: u8 = 4;
+/// `GetIndex` of a `TYPED` row (`get_index_miss::<true>`): the same miss under `KeyRule::TypedValue`.
+pub(crate) const GET_INDEX_TYPED: u8 = 6;
+/// `SetIndex` of a `TYPED` row (`set_index_miss::<true>`).
+pub(crate) const SET_INDEX_TYPED: u8 = 7;
 /// `GetField` at a getter site's miss (`get_field_getter_miss`): the getter's forward or its frameless call in
 /// the lane. The general step would call it through the VM's frame entry, a full activation per read.
 pub(crate) const GET_FIELD_GETTER: u8 = 5;
@@ -20,8 +24,10 @@ pub(crate) const GET_FIELD_GETTER: u8 = 5;
 /// (`protocol_row!(OP, ACC, { protocol_family::ELEMENT | parameters })`).
 pub(crate) const fn element_miss_of(parameters: u8) -> LaneRow {
     match parameters {
-        GET_INDEX => lane_row!(get_index_miss),
-        SET_INDEX => lane_row!(set_index_miss),
+        GET_INDEX => lane_row!(get_index_miss::<false>),
+        SET_INDEX => lane_row!(set_index_miss::<false>),
+        GET_INDEX_TYPED => lane_row!(get_index_miss::<true>),
+        SET_INDEX_TYPED => lane_row!(set_index_miss::<true>),
         GET_FIELD_NESTED => lane_row!(get_field_nested_miss),
         GET_FIELD_GETTER => lane_row!(get_field_getter_miss),
         _ => lane_row!(general_step_in_lane),

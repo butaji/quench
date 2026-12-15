@@ -230,14 +230,14 @@ pub(super) fn frame_local_row(load: bool) -> LaneRow {
             generated_row;
             quench_runtime::staged::LOCAL_LOAD_ROW,
             ACC_NONE,
-            FLAG_UNREAD
+            FLAG_UNREAD, false
         )
     } else {
         lane_row!(
             generated_row;
             quench_runtime::staged::LOCAL_STORE_ROW,
             ACC_NONE,
-            FLAG_UNREAD
+            FLAG_UNREAD, false
         )
     }
 }

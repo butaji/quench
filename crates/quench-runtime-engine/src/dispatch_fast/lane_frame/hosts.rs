@@ -124,6 +124,8 @@ impl Decisions {
 #[derive(Clone, Copy)]
 pub(super) struct FieldStores {
     pub(super) context: *mut LaneContext,
+    /// The program keys its tables by value (`KeyRule::TypedValue`): the row's `TYPED`, fixed at install.
+    pub(super) typed: bool,
 }
 
 /// The VM's Math calls of Number arguments a Math row computes in place (`PropertyFrame::math_call`).
@@ -151,10 +153,10 @@ impl MathCalls {
 }
 
 impl FieldStores {
-    /// The stores and adds of the running lane's `cx`.
+    /// The stores and adds of the running lane's `cx`, for a row of key rule `TYPED`.
     #[inline]
-    pub(super) fn of(cx: *mut LaneContext) -> Self {
-        Self { context: cx }
+    pub(super) fn of<const TYPED: bool>(cx: *mut LaneContext) -> Self {
+        Self { context: cx, typed: TYPED }
     }
 }
 
@@ -185,14 +187,13 @@ pub(super) fn field_own_store(
 #[inline]
 pub(super) fn field_proved_store(
     cx: *mut LaneContext,
+    typed: bool,
     object: Value,
     atom: u32,
     site: u16,
     value: Value,
 ) -> bool {
-    if value.is_undefined()
-        && unsafe { (*(*cx).code).key_rule == quench_runtime::bytecode::KeyRule::TypedValue }
-    {
+    if typed && value.is_undefined() {
         return false;
     }
     let vm = unsafe { vm(cx) };
@@ -208,6 +209,7 @@ pub(super) fn field_proved_store(
 #[inline]
 pub(super) fn field_primary_store(
     cx: *mut LaneContext,
+    typed: bool,
     object: Value,
     atom: u32,
     site: u16,
@@ -216,7 +218,7 @@ pub(super) fn field_primary_store(
     let vm = unsafe { vm(cx) };
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };
-    if code.key_rule == quench_runtime::bytecode::KeyRule::TypedValue && value.is_undefined() {
+    if typed && value.is_undefined() {
         return false;
     }
     let added = vm.primary_field_add_hit(code, object, atom, value, site);

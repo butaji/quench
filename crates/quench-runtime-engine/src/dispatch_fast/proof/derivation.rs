@@ -65,12 +65,12 @@ pub(crate) struct ObservedStore;
 impl Fact for ObservedStore {}
 
 /// `ObservedStore`: the site of the store at `i` observed the row `store_site_row` names.
-pub(crate) fn observed_store<const OP: u16, const THIS: bool>(
+pub(crate) fn observed_store<const OP: u16, const THIS: bool, const TYPED: bool>(
     cx: *mut LaneContext,
     r: Registers,
     i: &LaneInstruction,
 ) -> Option<(LaneRow, Proved<ObservedStore>)> {
-    let row = store_and_loop_rows::store_site_row::<OP, THIS>(cx, r, i)?;
+    let row = store_and_loop_rows::store_site_row::<OP, THIS, TYPED>(cx, r, i)?;
     Some((row, Proved::holds()))
 }
 
@@ -106,7 +106,7 @@ pub(crate) fn one_argument_field(
     let (copy, field) = unsafe { (&*copy_ip, &*field_ip) };
     let one_argument = ImmediateLayout::argument_count(call.imm()) == 1
         && ImmediateLayout::call_window_base(call.imm()) == copy.a;
-    let move_kind = lane_row!(generated_row; quench_runtime::staged::MOVE_ROW, ACC_NONE, FLAG_UNREAD)
+    let move_kind = lane_row!(generated_row; quench_runtime::staged::MOVE_ROW, ACC_NONE, FLAG_UNREAD, false)
         .kind();
     let copies = kind_in(base, copy_ip) == move_kind;
     let reads_callee = field.a == call.b && runs_callee_read(base, field_ip);
@@ -139,10 +139,10 @@ pub(crate) fn two_argument_field(
     // SAFETY: the records precede the call in the same view, as the caller checked.
     let (call, second, first) = unsafe { (&*call_ip, &*second_ip, &*first_ip) };
     let window = ImmediateLayout::call_window_base(call.imm());
-    let copy_kind = lane_row!(generated_row; quench_runtime::staged::MOVE_ROW, ACC_NONE, FLAG_UNREAD)
+    let copy_kind = lane_row!(generated_row; quench_runtime::staged::MOVE_ROW, ACC_NONE, FLAG_UNREAD, false)
         .kind();
     let load_kind =
-        lane_row!(generated_row; quench_runtime::staged::LOAD_CONST_ROW, ACC_NONE, FLAG_UNREAD)
+        lane_row!(generated_row; quench_runtime::staged::LOAD_CONST_ROW, ACC_NONE, FLAG_UNREAD, false)
             .kind();
     let (first_kind, second_kind) = (kind_in(base, first_ip), kind_in(base, second_ip));
     let constant_second = second_kind == load_kind;
@@ -154,9 +154,9 @@ pub(crate) fn two_argument_field(
         return None;
     }
     let row = if constant_second {
-        lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, MATH_CALL2_CONST_SITE)
+        lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, MATH_CALL2_CONST_SITE, false)
     } else {
-        lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, MATH_CALL2_SITE)
+        lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, MATH_CALL2_SITE, false)
     };
     Some((row, Proved::holds()))
 }

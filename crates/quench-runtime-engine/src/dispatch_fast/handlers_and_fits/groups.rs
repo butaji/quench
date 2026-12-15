@@ -30,17 +30,17 @@ pub(super) const fn record_handler(opcode: Op) -> Option<LaneRow> {
 
 /// The handlers of copied data properties and of the element reads and writes, and the lane's
 /// generic step for the records that take it.
-pub(super) const fn element_and_step_handler(opcode: Op) -> Option<LaneRow> {
+pub(super) const fn element_and_step_handler<const TYPED: bool>(opcode: Op) -> Option<LaneRow> {
     match opcode {
         _ if quench_runtime::staged::copy_properties_family(opcode) => Some(
             lane_row!(protocol_row; quench_runtime::bytecode::COPY_DATA_PROPERTIES as u16, ACC_NONE, protocol_family::PRIVATE | protocol_misses::private::COPY_DATA_PROPERTIES as u16),
         ),
         _ if opcode.steps_in_lane() => Some(lane_row!(general_step_in_lane)),
         _ if quench_runtime::staged::element_read_family(opcode) => {
-            Some(element_protocol_row(true))
+            Some(element_protocol_row(true, TYPED))
         }
         _ if quench_runtime::staged::element_write_family(opcode) => {
-            Some(element_protocol_row(false))
+            Some(element_protocol_row(false, TYPED))
         }
         _ => None,
     }
@@ -48,14 +48,14 @@ pub(super) const fn element_and_step_handler(opcode: Op) -> Option<LaneRow> {
 
 /// The protocol row a keyed read (`read`) or write record is installed with, until a loop's proof of
 /// its base's storage gives it the proved row (`proved_row`).
-pub(crate) const fn element_protocol_row(read: bool) -> LaneRow {
+pub(crate) const fn element_protocol_row(read: bool, typed: bool) -> LaneRow {
     if read {
         lane_row!(protocol_row; ELEMENT_READ, ACC_NONE, {
-           protocol_family::ELEMENT | protocol_misses::element::GET_INDEX as u16
+           protocol_family::ELEMENT | (if typed { protocol_misses::element::GET_INDEX_TYPED } else { protocol_misses::element::GET_INDEX }) as u16
         })
     } else {
         lane_row!(protocol_row; ELEMENT_WRITE, ACC_NONE, {
-           protocol_family::ELEMENT | protocol_misses::element::SET_INDEX as u16
+           protocol_family::ELEMENT | (if typed { protocol_misses::element::SET_INDEX_TYPED } else { protocol_misses::element::SET_INDEX }) as u16
         })
     }
 }

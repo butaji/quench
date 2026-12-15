@@ -50,9 +50,9 @@ const fn math_row_call(row: u8) -> quench_runtime::staged::call_native::MathCall
 /// of these as an own-field read.
 pub(crate) fn math_field_call_handlers() -> [LaneRow; 3] {
     [
-        lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, MATH_CALL_SITE),
-        lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, MATH_CALL2_SITE),
-        lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, MATH_CALL2_CONST_SITE),
+        lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, MATH_CALL_SITE, false),
+        lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, MATH_CALL2_SITE, false),
+        lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, MATH_CALL2_CONST_SITE, false),
     ]
 }
 
@@ -182,7 +182,7 @@ pub(crate) fn install_math_field_call(cx: *mut LaneContext, call_ip: Ip, native:
         requicken(
             cx,
             field_ip,
-            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, MATH_CALL_SITE),
+            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, MATH_CALL_SITE, false),
             Why::quicken(proof),
         );
     }

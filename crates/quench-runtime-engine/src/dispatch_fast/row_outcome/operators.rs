@@ -178,7 +178,7 @@ pub(crate) fn resolve_operator_row_full<const OP: u16, const ACC: u8, const OPER
         return guarded_outcome::<OP, ACC, OPERATOR>(r, i);
     }
     let Some(number) = number_operation::<OPERATOR, FORM>(i) else {
-        let generic = lane_row!(generated_row; OP, ACC, FLAG_UNREAD);
+        let generic = lane_row!(generated_row; OP, ACC, FLAG_UNREAD, false);
         return RowOutcome::Requicken(generic, Why::WIDEN, Then::Sibling(generic));
     };
     let mut stage = read_stage(cx);

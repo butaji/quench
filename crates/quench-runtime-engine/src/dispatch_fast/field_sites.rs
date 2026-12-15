@@ -389,10 +389,10 @@ pub(crate) const fn returning_leaf(site: u8) -> u8 {
 /// Whether `kind` is the kind of the returning own-field row of no leaf form, at `this` or a register
 /// (`returning_site`): the leaf call's reads recognise it as the own read it is.
 pub(super) fn returning_own_row(kind: RowKind) -> bool {
-    kind == lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, returning_site(true, NOT_LEAF))
+    kind == lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, returning_site(true, NOT_LEAF), false)
         .kind()
         || kind
-            == lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, returning_site(false, NOT_LEAF))
+            == lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, returning_site(false, NOT_LEAF), false)
                 .kind()
 }
 

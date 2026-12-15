@@ -16,7 +16,7 @@ miss_projection! {
     #[inline(never)]
     pub(super) fn row_polymorphic_miss<>(cx, r, ip, i, view) chain [
         step if let Some(proof) = prove_hashed_site(cx, i) {
-            requicken(cx, ip, lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, HASHED_SITE), Why::quicken(proof));
+            requicken(cx, ip, lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, HASHED_SITE, false), Why::quicken(proof));
         };
         general
     ]
@@ -33,7 +33,7 @@ miss_projection! {
         => refresh Some((object, value)) = (unsafe { known_field_base_in_lane::<THIS>(cx, r, i.b) })
             .and_then(|object| vm.primary_record_holder_field_hit(code, object, i.c).map(|value| (object, value))),
             hold set_prototype_hint(cx, ip, |owned| vm.hold_holder_hint(owned, i.imm(), object, value, NO_CALL_LINK)),
-            else sibling!(lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, HOLDER_SITE).dispatch())
+            else sibling!(lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, HOLDER_SITE, false).dispatch())
 }
 
 miss_projection! {
@@ -70,14 +70,14 @@ miss_projection! {
         let base = r.get(i.b);
         => refresh Some(value) = vm.cell_holder_field_hit(code, base, i.c),
             hold set_prototype_hint(cx, ip, |owned| vm.hold_holder_hint(owned, i.imm(), base, value, NO_CALL_LINK)),
-            else sibling!(lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, HOLDER_SITE).dispatch())
+            else sibling!(lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, HOLDER_SITE, false).dispatch())
 }
 
 /// The private field row of a private name's first read; a local base reads through the general private read.
 fn private_first_row(base: u16) -> LaneRow {
     single_base_handler(base,
-        lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, PRIVATE_FIELD_THIS),
-        lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, PRIVATE_FIELD_REGISTER),
+        lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, PRIVATE_FIELD_THIS, false),
+        lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, PRIVATE_FIELD_REGISTER, false),
         protocol_handler::<{ quench_runtime::bytecode::FIELD_READ as u16 }, ACC_NONE, { protocol_family::PRIVATE | protocol_misses::private::GET_PRIVATE_FIELD as u16 }>())
 }
 
@@ -144,10 +144,10 @@ fn requicken_length_other(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneIn
     }
     if let Some(proof) = prove_string_length(vm, receiver) {
         // A site that reads a string's length mostly reads strings, as a scan over one does.
-        requicken(cx, ip, lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, STRING_LENGTH_SITE), Why::quicken(proof));
+        requicken(cx, ip, lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, STRING_LENGTH_SITE, false), Why::quicken(proof));
     } else if let Some(proof) = prove_typed_length(vm, receiver) {
         // A site that reads such a `length` mostly reads these receivers, as a loop over a typed array does.
-        requicken(cx, ip, lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, TYPED_LENGTH_SITE), Why::quicken(proof));
+        requicken(cx, ip, lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, TYPED_LENGTH_SITE, false), Why::quicken(proof));
     } else if let Some(proof) = prove_plain_own_length(cx, i, receiver) {
         // A plain object's own `length` data slot (`{ length: n }`): a site that read one
         // mostly reads such objects, so it takes the own-field handler.
@@ -207,7 +207,7 @@ fn length_info_row(at: FieldSite, i: &LaneInstruction) -> LaneRow {
     if quench_runtime::bytecode::FieldBase(i.b).register_index().is_some()
         && i.b != quench_runtime::bytecode::FieldBase::NESTED
     {
-        lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, ARRAY_LENGTH_SITE)
+        lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, ARRAY_LENGTH_SITE, false)
     } else {
         general_handler(at, i.b)
     }
@@ -227,7 +227,7 @@ pub(super) fn base_miss_row(cx: *mut LaneContext, at: FieldSite, i: &LaneInstruc
         Some(single_base_handler(
             i.b,
             general_handler(at, i.b),
-            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, GEOMETRY_SITE),
+            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, GEOMETRY_SITE, false),
             general_handler(at, i.b),
         ))
     } else {
@@ -248,7 +248,7 @@ fn primitive_miss_row(cx: *mut LaneContext, at: FieldSite, i: &LaneInstruction, 
         Some(single_base_handler(
             i.b,
             protocol_handler::<{ quench_runtime::bytecode::FIELD_READ as u16 }, ACC_NONE, { protocol_family::ELEMENT | protocol_misses::element::GET_FIELD_STRING as u16 }>(),
-            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, STRING_SITE),
+            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, STRING_SITE, false),
             protocol_handler::<{ quench_runtime::bytecode::FIELD_READ as u16 }, ACC_NONE, { protocol_family::ELEMENT | protocol_misses::element::GET_FIELD_STRING as u16 }>(),
         ))
     } else if string_base {
@@ -259,7 +259,7 @@ fn primitive_miss_row(cx: *mut LaneContext, at: FieldSite, i: &LaneInstruction, 
         Some(single_base_handler(
             i.b,
             general_handler(at, i.b),
-            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, NUMBER_SITE),
+            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, NUMBER_SITE, false),
             general_handler(at, i.b),
         ))
     } else {
@@ -282,7 +282,7 @@ pub(super) fn tier_miss_row(
     let code = unsafe { &*(*cx).code };
     let cell = base.filter(|object| object.direct_object_index().is_none());
     match tier {
-        FieldSiteTier::Nested if nested_row_site(unsafe { vm(cx) }, code, i) => Some(lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, NESTED_SITE)),
+        FieldSiteTier::Nested if nested_row_site(unsafe { vm(cx) }, code, i) => Some(lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, NESTED_SITE, false)),
         FieldSiteTier::Nested => Some(protocol_handler::<{ quench_runtime::bytecode::FIELD_READ as u16 }, ACC_NONE, { protocol_family::ELEMENT | protocol_misses::element::GET_FIELD_NESTED as u16 }>()),
         FieldSiteTier::General => Some(general_handler(at, i.b)),
         // A getter's own-field hint is the generated read; a local base, which no row names, reads
@@ -290,7 +290,7 @@ pub(super) fn tier_miss_row(
         FieldSiteTier::Getter => Some(single_tier_row(tier, i.b, protocol_handler::<{ quench_runtime::bytecode::FIELD_READ as u16 }, ACC_NONE, { protocol_family::ELEMENT | protocol_misses::element::GET_FIELD_GETTER as u16 }>())),
         FieldSiteTier::Polymorphic | FieldSiteTier::Inherited => Some(single_tier_row(tier, i.b, general_handler(at, i.b))),
         FieldSiteTier::Holder if cell.is_some() => Some(if quench_runtime::bytecode::FieldBase(i.b).register_index().is_some() {
-            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, HELD_CELL_REGISTER)
+            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, HELD_CELL_REGISTER, false)
         } else {
             general_handler(at, i.b)
         }),
@@ -315,8 +315,8 @@ fn own_cell_row(cx: *mut LaneContext, ip: Ip, at: FieldSite, i: &LaneInstruction
         // A function's own field the layout does not hold: the cached read.
         _ => Some(single_base_handler(
             i.b,
-            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, CACHED_FIELD_THIS),
-            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, CACHED_FIELD_REGISTER),
+            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, CACHED_FIELD_THIS, false),
+            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, CACHED_FIELD_REGISTER, false),
             general_handler(at, i.b),
         )),
     }
@@ -328,13 +328,13 @@ fn cell_layout_row(base: u16, layout: u32, at: FieldSite) -> LaneRow {
     use quench_runtime::value_vec::{EXTRAS_FORM, INLINE_FORM, NARROW_FORM};
     let form = quench_runtime::tier_surface::layouts::auxiliary(layout) & (EXTRAS_FORM | INLINE_FORM | NARROW_FORM);
     if form == 0 {
-        single_base_handler(base, lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, CELL_RUN_THIS),
-            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, CELL_RUN_REGISTER), general_handler(at, base))
+        single_base_handler(base, lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, CELL_RUN_THIS, false),
+            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, CELL_RUN_REGISTER, false), general_handler(at, base))
     } else if form == EXTRAS_FORM {
-        single_base_handler(base, lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, CELL_EXTRAS_THIS),
-            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, CELL_EXTRAS_REGISTER), general_handler(at, base))
+        single_base_handler(base, lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, CELL_EXTRAS_THIS, false),
+            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, CELL_EXTRAS_REGISTER, false), general_handler(at, base))
     } else {
-        single_base_handler(base, lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, CELL_OWN_THIS),
-            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, CELL_OWN_REGISTER), general_handler(at, base))
+        single_base_handler(base, lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, CELL_OWN_THIS, false),
+            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, CELL_OWN_REGISTER, false), general_handler(at, base))
     }
 }

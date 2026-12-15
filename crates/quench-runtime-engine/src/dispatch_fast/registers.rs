@@ -11,26 +11,26 @@ pub(super) const THIS_RETIRED: u8 = 2;
 /// nested read's first hop) and their trusted forms (`lane_frame::trusted_this_rows`).
 pub(super) const TRUSTED_THIS_ROWS: [(LaneRow, LaneRow); 3] = [
     (
-        lane_row!(generated_row; 53, ACC_NONE, 14),
+        lane_row!(generated_row; 53, ACC_NONE, 14, false),
         lane_row!(
-            lane_frame::trusted_this_rows::generated_row::<53, ACC_NONE, 14>;
+            lane_frame::trusted_this_rows::generated_row::<53, ACC_NONE, 14, false>;
             53,
             ACC_NONE,
-            14
+            14, false
         ),
     ),
     (
-        lane_row!(generated_row; 62, ACC_NONE, 42),
+        lane_row!(generated_row; 62, ACC_NONE, 42, false),
         lane_row!(
-            lane_frame::trusted_this_rows::generated_row::<62, ACC_NONE, 42>;
+            lane_frame::trusted_this_rows::generated_row::<62, ACC_NONE, 42, false>;
             62,
             ACC_NONE,
-            42
+            42, false
         ),
     ),
     (
-        lane_row!(generated_row; 53, ACC_NONE, 8),
-        lane_row!(lane_frame::trusted_this_rows::generated_row::<53, ACC_NONE, 8>; 53, ACC_NONE, 8),
+        lane_row!(generated_row; 53, ACC_NONE, 8, false),
+        lane_row!(lane_frame::trusted_this_rows::generated_row::<53, ACC_NONE, 8, false>; 53, ACC_NONE, 8, false),
     ),
 ];
 

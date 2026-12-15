@@ -63,9 +63,9 @@ pub(super) fn local_result_row(instruction: WideInstruction, acc: u8) -> Option<
     macro_rules! at {
         ($op:expr) => {
             match acc {
-                ACC_NONE => lane_row!(generated_row; $op, ACC_NONE, lane_frame::FLAG_LOCAL_RESULT),
-                ACC_B => lane_row!(generated_row; $op, ACC_B, lane_frame::FLAG_LOCAL_RESULT),
-                _ => lane_row!(generated_row; $op, ACC_C, lane_frame::FLAG_LOCAL_RESULT),
+                ACC_NONE => lane_row!(generated_row; $op, ACC_NONE, lane_frame::FLAG_LOCAL_RESULT, false),
+                ACC_B => lane_row!(generated_row; $op, ACC_B, lane_frame::FLAG_LOCAL_RESULT, false),
+                _ => lane_row!(generated_row; $op, ACC_C, lane_frame::FLAG_LOCAL_RESULT, false),
             }
         };
     }

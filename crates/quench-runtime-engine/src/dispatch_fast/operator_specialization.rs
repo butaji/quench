@@ -161,9 +161,9 @@ fn specialize_operator_record(
 /// generated row, or `None` once another row has taken the record.
 pub(super) fn plain_row_accumulator<const ROW: u16>(kind: RowKind) -> Option<usize> {
     let plain = [
-        lane_row!(generated_row; ROW, ACC_NONE, FLAG_UNREAD),
-        lane_row!(generated_row; ROW, ACC_B, FLAG_UNREAD),
-        lane_row!(generated_row; ROW, ACC_C, FLAG_UNREAD),
+        lane_row!(generated_row; ROW, ACC_NONE, FLAG_UNREAD, false),
+        lane_row!(generated_row; ROW, ACC_B, FLAG_UNREAD, false),
+        lane_row!(generated_row; ROW, ACC_C, FLAG_UNREAD, false),
     ];
     plain.iter().position(|row| row.kind() == kind)
 }
@@ -388,7 +388,7 @@ pub(super) fn specialize_constant_returns(records: &mut [RecordDraft]) {
         generated_row;
         quench_runtime::staged::LOAD_CONST_ROW,
         ACC_NONE,
-        FLAG_UNREAD
+        FLAG_UNREAD, false
     )
     .kind();
     let ret = lane_row!(

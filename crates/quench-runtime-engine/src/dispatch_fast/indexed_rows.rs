@@ -35,7 +35,7 @@ pub(super) fn allocated_element_in_lane(
 /// absent array element, a keyed read this site recorded, a typed array's element (`typed`) or a
 /// string's element.
 #[inline(always)]
-fn index_read(
+fn index_read<const TYPED: bool>(
     cx: *mut LaneContext,
     vm: &mut Vm,
     ip: Ip,
@@ -44,7 +44,7 @@ fn index_read(
     typed: TypedRead,
 ) -> Option<Value> {
     // A metatable miss must keep the original key for its hook.
-    if typed_keys(cx) {
+    if TYPED {
         return vm.typed_read_without_meta(base, key);
     }
     if let Some(value) = vm.site_keyed_own_read(ip.addr(), base, key) {
@@ -115,7 +115,7 @@ fn operand_typed_element(
 }
 
 /// Reads `base[key]` via `index_read`, choosing `row_typed_element` only when both operands are registers.
-pub(super) fn read_indexed_element(
+pub(super) fn read_indexed_element<const TYPED: bool>(
     cx: *mut LaneContext,
     vm: &mut Vm,
     ip: Ip,
@@ -131,7 +131,7 @@ pub(super) fn read_indexed_element(
     } else {
         operand_typed_element
     };
-    index_read(cx, vm, ip, base, key, typed)
+    index_read::<TYPED>(cx, vm, ip, base, key, typed)
 }
 
 miss_projection! {
@@ -139,10 +139,10 @@ miss_projection! {
     /// host read (`read_indexed_element`), which runs no guest code. A read it refuses (a getter, a proxy, a key to
     /// convert, a nullish base) takes the general step; the row keeps no host call so its dense read
     /// makes none.
-    pub(crate) fn get_index_miss<>(cx, r, ip, i, view)
+    pub(crate) fn get_index_miss<TYPED: bool>(cx, r, ip, i, view)
         let base = operand_value_in_lane(cx, r, i.b);
         let key = operand_value_in_lane(cx, r, i.c);
-        => let Some(value) = base.zip(key).and_then(|(base, key)| read_indexed_element(cx, unsafe { vm(cx) }, ip, i, base, key))
+        => let Some(value) = base.zip(key).and_then(|(base, key)| read_indexed_element::<TYPED>(cx, unsafe { vm(cx) }, ip, i, base, key))
 }
 
 /// A typed array's element at an index key (`Vm::plain_typed_element`), which no dense array
@@ -183,7 +183,7 @@ pub(super) fn requicken_typed(
 /// The element row's host store (`set_index_miss`) of `value` at `object[key]` for
 /// the record at `ip`: a hole, a symbol, a dense replacement or append, a typed array's number,
 /// a plain string key or an index property; `false` stores nothing, which the general step takes.
-fn index_write(
+fn index_write<const TYPED: bool>(
     cx: *mut LaneContext,
     vm: &mut Vm,
     ip: Ip,
@@ -191,7 +191,7 @@ fn index_write(
     key: Value,
     value: Value,
 ) -> bool {
-    let stored = if typed_keys(cx) {
+    let stored = if TYPED {
         vm.typed_store_without_meta(object, key, value)
     } else {
         symbol_or_element_store(cx, vm, ip, object, key, value)
@@ -209,13 +209,7 @@ miss_projection! {
     /// `SetIndex` past the element row's dense arm (`protocol_misses::element::SET_INDEX`): the site's
     /// host store (`index_write`), which runs no guest code. A store it refuses takes the general step;
     /// the row keeps no host call so its dense store makes none.
-    pub(crate) fn set_index_miss<>(cx, r, ip, i, view) => index_write(cx, unsafe { vm(cx) }, ip, r.get(i.b), r.get(i.c), r.get(i.a))
-}
-
-/// Whether the running program keys its tables by value (`KeyRule::TypedValue`, as Lua does).
-pub(super) fn typed_keys(cx: *mut LaneContext) -> bool {
-    // SAFETY: the context's program outlives the lane run.
-    unsafe { (*(*cx).code).key_rule == quench_runtime::bytecode::KeyRule::TypedValue }
+    pub(crate) fn set_index_miss<TYPED: bool>(cx, r, ip, i, view) => index_write::<TYPED>(cx, unsafe { vm(cx) }, ip, r.get(i.b), r.get(i.c), r.get(i.a))
 }
 
 /// The stores of `index_write` that the record's hole, symbol, dense and typed paths serve, in

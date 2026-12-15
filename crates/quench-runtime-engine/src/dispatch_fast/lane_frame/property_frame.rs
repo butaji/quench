@@ -240,7 +240,7 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete> for LaneFram
             self.stored = Some(own);
             return Some(());
         }
-        super::hosts::field_proved_store(stores.context, object, atom, site, value).then_some(())
+        super::hosts::field_proved_store(stores.context, stores.typed, object, atom, site, value).then_some(())
     }
 
     /// The VM's add of `value` to `atom` of `object` through `site` (`LaneHelper::FieldAdd`): the
@@ -261,8 +261,8 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete> for LaneFram
             return None;
         }
         let value = Value::from_bits(value);
-        let added = super::hosts::field_proved_store(stores.context, object, atom, site, value)
-            || super::hosts::field_primary_store(stores.context, object, atom, site, value);
+        let added = super::hosts::field_proved_store(stores.context, stores.typed, object, atom, site, value)
+            || super::hosts::field_primary_store(stores.context, stores.typed, object, atom, site, value);
         added.then_some(())
     }
 

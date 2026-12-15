@@ -11,9 +11,9 @@ use crate::dispatch_fast::lane_frame::{FLAG_ACTIVATION_FRAME, FLAG_STATIC_DATA};
 macro_rules! forms_of {
     ($op:expr) => {
         [
-            lane_row!(generated_row; $op as u16, ACC_NONE, FLAG_UNREAD),
-            lane_row!(generated_row; $op as u16, ACC_NONE, FLAG_ACTIVATION_FRAME),
-            lane_row!(generated_row; $op as u16, ACC_NONE, FLAG_STATIC_DATA),
+            lane_row!(generated_row; $op as u16, ACC_NONE, FLAG_UNREAD, false),
+            lane_row!(generated_row; $op as u16, ACC_NONE, FLAG_ACTIVATION_FRAME, false),
+            lane_row!(generated_row; $op as u16, ACC_NONE, FLAG_STATIC_DATA, false),
         ]
     };
 }

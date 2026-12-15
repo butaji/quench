@@ -340,7 +340,7 @@ fn selected_group_5(sel: Selection<'_, '_>) -> Option<Pick> {
     } = sel;
     if quench_runtime::staged::reads_named_field(op) && sinks_field_in_lane(instruction) {
         Some(Pick::Specialized(LaneHandler {
-            handler: lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, SINK_SITE),
+            handler: lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, SINK_SITE, false),
             produces: false,
         }))
     } else if op.immediate_layout() == ImmediateLayout::ConstructCountAndFlags

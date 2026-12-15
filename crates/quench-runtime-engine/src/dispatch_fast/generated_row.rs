@@ -10,13 +10,13 @@ view_handler! {
     /// (`Operation::decode_flow`), the row steps on `Concrete` over the lane's frame, and the
     /// step picks the continuation. `OP` and `ACC` are static, so rustc folds the decode and the
     /// row to the residual a hand-written handler would be (Futamura's first projection).
-    pub(crate) fn generated_row<OP: u16, ACC: u8, FLAG: u8>(cx, r, ip, i, view) {
+    pub(crate) fn generated_row<OP: u16, ACC: u8, FLAG: u8, TYPED: bool>(cx, r, ip, i, view) {
         let cx: *mut LaneContext = row_context::<OP>(cx);
         if LaneFields::<OP, FLAG>::FLAG_ROLE && FLAG == FLAG_UNREAD {
             let (flagged, proof) = crate::dispatch_fast::proof::sites::prove_flag_row(
                 i,
-                lane_row!(generated_row; OP, ACC, FLAG_SET),
-                lane_row!(generated_row; OP, ACC, FLAG_CLEAR),
+                lane_row!(generated_row; OP, ACC, FLAG_SET, TYPED),
+                lane_row!(generated_row; OP, ACC, FLAG_CLEAR, TYPED),
             );
             requicken(cx, ip, flagged, crate::dispatch_fast::rewrite::Why::quicken(proof));
             sibling!(flagged.dispatch(), r, ip, view)
@@ -202,7 +202,7 @@ view_handler! {
                         property_miss!()
                     }
                     frame.this = r.this();
-                    frame.stores = Some(FieldStores::of(script));
+                    frame.stores = Some(FieldStores::of::<TYPED>(script));
                 }
                 if site.base == quench_runtime::bytecode::FieldBase::THIS { frame.this = r.this(); }
                 let forms = const { crate::dispatch_fast::nested_hop_forms(FLAG) };
@@ -410,11 +410,11 @@ view_handler! {
                 let carried = Carried::script_in(cx, view);
                 // Reads keep their result accumulator on the full heap path.
                 if const { FLAG == FLAG_SET } {
-                    if read { sibling!(lane_row!(generated_row; OP, ACC_NONE, FLAG_UNREAD).dispatch(), r, ip, carried) }
-                    sibling!(crate::dispatch_fast::element_protocol_row(false).dispatch(), r, ip, carried)
+                    if read { sibling!(lane_row!(generated_row; OP, ACC_NONE, FLAG_UNREAD, TYPED).dispatch(), r, ip, carried) }
+                    sibling!(crate::dispatch_fast::element_protocol_row(false, TYPED).dispatch(), r, ip, carried)
                 }
-                if read { sibling!(get_index_miss_in_lane, r, ip, carried) }
-                sibling!(set_index_miss, r, ip, carried)
+                if read { sibling!(get_index_miss_in_lane::<TYPED>, r, ip, carried) }
+                sibling!(set_index_miss::<TYPED>, r, ip, carried)
             }
             // A transfer (a Wasm return) resumes the register file the frame switched to.
             Step::Control(LaneControl::Resumed(resumed)) => resume!(cx, resumed),

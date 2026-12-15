@@ -147,7 +147,7 @@ pub(super) fn own_bound_handlers() -> [LaneRow; OWN_FORMS.len() + OWN_FORMS.len(
     }
     macro_rules! row {
         ($site:expr) => {
-            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, $site)
+            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, $site, false)
         };
     }
     own_sites!(row)
@@ -432,8 +432,8 @@ pub(super) fn returning_field_first_kind<const LEAF: u8>(
     if is_single_field_base(i.b) && !vm.reads_function_info(i.imm()) {
         by_leaf!(LEAF, |L| single_base_handler(
             i.b,
-            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, returning_site(true, L)),
-            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, returning_site(false, L)),
+            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, returning_site(true, L), false),
+            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, returning_site(false, L), false),
             lane_row!(returning_row; quench_runtime::bytecode::FIELD_READ as u16, L, protocol_family::RETURN | (returning_code(RETURNING_FIELD, L) as u16))
         ))
     } else if field_site_tier_in_lane(vm, code, i) == FieldSiteTier::Nested {

@@ -52,5 +52,5 @@ miss_projection! { @raw
     /// and every operand of a string-part operator, takes the VM's pure unary (`unary_values`) directly.
     /// What that leaves too (a conversion that runs guest code) takes the record's generated row.
     pub(crate) fn fixed_unary_row<OP: u16, OPERATOR: u8>(cx, r, ip, i, view)
-        chain [ let Some(resumed) = fixed_unary_step::<OP, OPERATOR>(cx, r, ip, i, view), else sibling!(generated_row!(OP, ACC_NONE, FLAG_UNREAD)); resume resumed ]
+        chain [ let Some(resumed) = fixed_unary_step::<OP, OPERATOR>(cx, r, ip, i, view), else sibling!(generated_row!(OP, ACC_NONE, FLAG_UNREAD, false)); resume resumed ]
 }
