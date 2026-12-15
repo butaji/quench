@@ -100,15 +100,6 @@ impl Vm {
             .is_some_and(HeldCache::is_held)
     }
 
-    /// The operand of number hint `index` for a read of `atom` (`IcOp::HeldNumber`): its value's
-    /// bits; `None` where no `Number.prototype` hint of that atom is held.
-    #[inline(always)]
-    pub fn number_hint_operands(&self, index: u16, atom: Atom) -> Option<u64> {
-        read_hint(&self.field.holder_hints.holder, index, |hint| {
-            (hint.atom == atom && hint.holder == self.proto.number).then(|| hint.value.to_bits())
-        })
-    }
-
     /// The object part of a direct object, array, function or ordinary builtin, whose own
     /// shape and prototype link a prototype-held hint tests (`holder_hint_hit`).
     #[inline(always)]
@@ -148,21 +139,22 @@ impl Vm {
         self.hold_prototype_hint(owned, atom, guard, prototype, value, limit)
     }
 
-    /// Makes `value`, which `String.prototype` answered for a string primitive's read of
-    /// `atom`, a record's hint (`hold_prototype_hint`).
-    pub fn hold_string_hint(
+    /// Makes `value`, which `holder` (`String.prototype` or `Number.prototype`) answered for a
+    /// primitive's read of `atom`, a record's hint (`hold_prototype_hint`): the receiver is any
+    /// primitive of the kind, so no object's guard matches it.
+    pub fn hold_primitive_hint(
         &mut self,
         owned: Option<u16>,
         atom: Atom,
+        holder: Value,
         value: Value,
         limit: u16,
     ) -> Option<u16> {
-        // No object's auxiliary word is `NO_FIELD_RECEIVER`, so no object matches the guard.
         self.hold_prototype_hint(
             owned,
             atom,
             u64::from(NO_FIELD_RECEIVER) << u32::BITS,
-            self.proto.string,
+            holder,
             value,
             limit,
         )

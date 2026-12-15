@@ -28,7 +28,7 @@ pub(super) fn set_inherited_hint(cx: *mut LaneContext, ip: Ip, index: u32) {
     }
 }
 
-/// Makes the prototype's answer `hold` keeps (`Vm::hold_holder_hint`, `Vm::hold_string_hint`)
+/// Makes the prototype's answer `hold` keeps (`Vm::hold_holder_hint`, `Vm::hold_primitive_hint`)
 /// the hint of the `GetField` record at `ip`, in place of the one it holds, which `hold` takes.
 /// Out of line, so the reads that keep their hint keep their registers.
 #[cold]
@@ -96,31 +96,31 @@ pub(super) fn holds_loop_site(ip: Ip) -> bool {
         && i.call_link.get() != NO_CALL_LINK
 }
 
-/// Holds `value`, the `String.prototype` answer the refresh of the string `GetField` record at `ip` read, as its hint,
-/// and bakes it into the record: `mode` holds the answer's bits and the record takes the held row, which reads them
-/// with no hint lookup. The hint's prototype dependency resets the hint (`LaneView::reset_field_hint`), which takes the
-/// record back to the refresh row it was baked over.
+/// Holds `value`, the `holder` prototype's answer a primitive `GetField` record's refresh read, as its hint, and bakes
+/// it into the record: `mode` holds the answer's bits and the record takes the `held` row, which reads them with no
+/// hint lookup. The hint's prototype dependency resets the hint (`LaneView::reset_field_hint`), which takes the record
+/// back to the `refresh` row it was baked over.
 #[cold]
 #[inline(never)]
-pub(super) fn hold_string_answer(cx: *mut LaneContext, ip: Ip, vm: &mut Vm, i: &LaneInstruction, value: Value) {
-    let mut held = None;
+pub(super) fn hold_primitive_answer(cx: *mut LaneContext, ip: Ip, i: &LaneInstruction, value: Value, holder: Value, refresh: LaneRow, held: LaneRow) {
+    let vm = unsafe { vm(cx) };
+    let mut index = None;
     set_prototype_hint(cx, ip, |owned| {
-        held = vm.hold_string_hint(owned, i.imm(), value, NO_CALL_LINK);
-        held
+        index = vm.hold_primitive_hint(owned, i.imm(), holder, value, NO_CALL_LINK);
+        index
     });
-    let Some(index) = held else { return };
-    // SAFETY: `ip` is the string record; a write of its hint leaves its link at the index held.
+    let Some(index) = index else { return };
+    // SAFETY: `ip` is the primitive record; a write of its hint leaves its link at the index held.
     if i.call_link.get() != index || unsafe { i.operand.field.shape } != HOLDER_HINT {
         return;
     }
-    let refresh = lane_row!(row_get_field_string_refresh);
     let site = crate::dispatch_fast::quickening::field_site_at(cx, ip);
     if !site.bake_hint(refresh) {
         return;
     }
     // SAFETY: as `requicken`; the answer is written before the held row that reads it is installed.
     unsafe { (*ip.cast_mut()).mode = value.to_bits() };
-    requicken(cx, ip, lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, STRING_SITE, false), crate::dispatch_fast::rewrite::Why::INSTALL);
+    requicken(cx, ip, held, crate::dispatch_fast::rewrite::Why::INSTALL);
 }
 
 /// The polymorphic read of `object` by the `GetField` record at `ip` (`RETURNING_FIELD_POLYMORPHIC`):

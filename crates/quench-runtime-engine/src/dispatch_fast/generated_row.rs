@@ -272,13 +272,12 @@ view_handler! {
                 frame.plan = Some(RecordPlan::getter(guard, slot, machine.heap_reads().live_object_records() as u64));
             } else if const { FLAG == crate::dispatch_fast::STRING_SITE } {
                 // A string receiver's read through the `String.prototype` answer baked into the record at
-                // install (`hold_string_answer`); its hint's retirement takes the record off this row.
+                // install (`hold_primitive_answer`); its hint's retirement takes the record off this row.
                 frame.plan = Some(RecordPlan::held_string(i.mode));
             } else if const { FLAG == crate::dispatch_fast::NUMBER_SITE } {
-                // A number receiver's read through the record's `Number.prototype` hint.
-                let machine = unsafe { vm(script) };
-                let Some(value) = machine.number_hint_operands(i.call_link.get(), i.imm()) else { property_miss!() };
-                frame.plan = Some(RecordPlan::held_number(value));
+                // A number receiver's read through the `Number.prototype` answer baked into the record at
+                // install (`hold_primitive_answer`); its hint's retirement takes the record off this row.
+                frame.plan = Some(RecordPlan::held_number(i.mode));
             } else if const { crate::dispatch_fast::entry_site(FLAG) } {
                 // A read the VM's entry lookup answers (`EntryReads`): the polymorphic read's own hint first
                 // (`RecordPlan::polymorphic`), the other entries alone.

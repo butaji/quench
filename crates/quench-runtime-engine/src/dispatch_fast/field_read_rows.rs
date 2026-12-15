@@ -45,7 +45,19 @@ miss_projection! {
         let vm = unsafe { vm(cx) };
         let base = r.get(i.b);
         => refresh Some(value) = vm.heap_reads().is_string(base).then(|| vm.string_prototype_field_hit(i.c)).flatten(),
-            hold hold_string_answer(cx, ip, vm, i, value)
+            hold hold_primitive_answer(cx, ip, i, value, vm.proto.string, lane_row!(row_get_field_string_refresh), lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, STRING_SITE, false))
+}
+
+miss_projection! {
+    /// The generated number read (`generated_row` at `NUMBER_SITE`) past its hint: the site's `Number.prototype` entry
+    /// (`Vm::number_prototype_field_hit`), whose answer is baked into the record as a string's is. Any other read
+    /// takes the general step.
+    #[inline(never)]
+    pub(super) fn row_get_field_number_refresh<>(cx, r, ip, i, view)
+        let vm = unsafe { vm(cx) };
+        let number = r.get(i.b).as_number().is_some();
+        => refresh Some(value) = number.then(|| vm.number_prototype_field_hit(i.c)).flatten(),
+            hold hold_primitive_answer(cx, ip, i, value, vm.proto.number, lane_row!(row_get_field_number_refresh), lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, NUMBER_SITE, false))
 }
 
 miss_projection! {
@@ -259,7 +271,7 @@ fn primitive_miss_row(cx: *mut LaneContext, at: FieldSite, i: &LaneInstruction, 
         Some(single_base_handler(
             i.b,
             general_handler(at, i.b),
-            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, NUMBER_SITE, false),
+            lane_row!(row_get_field_number_refresh),
             general_handler(at, i.b),
         ))
     } else {
