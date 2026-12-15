@@ -90,16 +90,17 @@ impl ArithmeticMode {
     /// Decodes a bytecode binary operator code into its `NumberBitwise` and `ArithmeticMode`.
     #[cfg(not(stencil_build))]
     #[inline(always)]
-    pub fn bitwise_from_operator(operator: u32) -> Option<(NumberBitwise, Self)> {
+    pub const fn bitwise_from_operator(operator: u32) -> Option<(NumberBitwise, Self)> {
         match operator {
             BINARY_OP_INT64_AND => Some((NumberBitwise::And, Self::Exact)),
             BINARY_OP_INT64_OR => Some((NumberBitwise::Or, Self::Exact)),
             BINARY_OP_INT64_XOR => Some((NumberBitwise::Xor, Self::Exact)),
             BINARY_OP_INT64_SHL => Some((NumberBitwise::ShiftLeft, Self::Exact)),
             BINARY_OP_INT64_SHR => Some((NumberBitwise::ShiftRightUnsigned, Self::Exact)),
-            _ => {
-                NumberBitwise::from_operator(operator).map(|operation| (operation, Self::Canonical))
-            }
+            _ => match NumberBitwise::from_operator(operator) {
+                Some(operation) => Some((operation, Self::Canonical)),
+                None => None,
+            },
         }
     }
 
