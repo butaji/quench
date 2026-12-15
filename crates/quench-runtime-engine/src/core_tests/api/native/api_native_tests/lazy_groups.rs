@@ -286,3 +286,45 @@ fn assert_integrity_descriptor(
             .unwrap_or_else(|error| panic!("{holder}: {operation}: {error:?}"));
     }
 }
+
+#[test]
+fn lazy_names_reach_proxy_traps_as_strings_and_guest_keys_keep_their_identity() {
+    fn install(
+        context: &mut NativeContext<'_>,
+        _: RootId,
+        args: &[RootId],
+    ) -> Result<RootId, RootedError> {
+        let initializer = context.host_function(HostFunctionId(1))?;
+        let holder = args[0];
+        context.define_lazy_data_properties_rooted(holder, &["α", "0"], true, initializer)?;
+        context.define_lazy_members_rooted(holder, &[(args[1], true, false)], initializer)?;
+        context.collect()?;
+        for target in [holder, context.object_rooted()?] {
+            for id in [0.0, -1.0, 0.5, 4294967296.0, f64::NAN, f64::INFINITY] {
+                let numeric = context.number(id);
+                assert!(
+                    context
+                        .define_lazy_members_rooted(target, &[(numeric, true, false)], initializer)
+                        .is_err()
+                );
+            }
+        }
+        Ok(context.undefined())
+    }
+
+    let host = TestHost::default().with_natives(quench_runtime::host_functions![
+        global "install" (2) => install,
+        method "initializeSingle" (0) => initialize_lazy_single,
+    ]);
+    let program = Engine::specialize(
+        r#"
+const keys = [], symbol = Symbol('key');
+install(new Proxy({}, { defineProperty(target, key) { keys.push(key); return true; } }), symbol);
+if (keys.length !== 3 || keys[0] !== 'α' || keys[1] !== '0' || keys[2] !== symbol)
+    throw new Error('lazy property keys');
+"#,
+        "lazy-proxy-keys.js",
+    )
+    .unwrap();
+    Runtime::new(host).execute(&program).unwrap();
+}

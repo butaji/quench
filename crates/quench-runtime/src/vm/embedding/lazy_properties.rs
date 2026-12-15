@@ -89,7 +89,9 @@ impl Vm {
             .iter()
             .map(|&(key, enumerable, redefined)| {
                 Ok(super::super::lazy_data_property::LazyMember {
-                    key: self.embedding_value(key)?,
+                    key: super::super::property_definition::DefinitionKey::Guest(
+                        self.embedding_value(key)?,
+                    ),
                     enumerable,
                     redefined,
                 })

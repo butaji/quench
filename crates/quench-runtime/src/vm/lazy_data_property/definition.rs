@@ -28,6 +28,16 @@ impl Vm {
         }
     }
 
+    /// Only successfully defined members can be observed. A guest number is
+    /// rejected at definition, so a numeric slot always names an interned atom.
+    pub(super) fn lazy_member_key(&mut self, member: Value) -> Result<PropertyKey, JsError> {
+        let key = self.member_slot(member, MemberSlot::Key);
+        match key.as_number() {
+            Some(id) => Ok(PropertyKey::string(Atom::from_raw(id as u32))),
+            None => self.definition_key(key),
+        }
+    }
+
     pub(super) fn member_slot(&self, member: Value, slot: MemberSlot) -> Value {
         self.heap
             .environment_slot(member, slot as usize)
