@@ -11,6 +11,8 @@
 //! Functor, `FunctorIdentity`: a trailing no-op statement changes neither the answer nor the installs, at every cap.
 //! Functor, `FunctorComposition`: `h = x => f(g(x))` over two copies of a program, at every cap, prints what calling
 //! `g` then `f` prints.
+//! Lens, `LensLaws`: a program that retires mid-loop (a `QUENCH_RETIRE`, so a frame is leaves and resumes through its
+//! `FrameMap` lens) prints the oracle's output at every cap: GetPut at the program level.
 use super::{ARGUMENT, Interpreter, Program, disagreement_report, finished, outcome, source_path, tiers};
 use quench_rows::oracle::{Observation, Outcome, Run, RunDyn, Source, differ};
 use std::collections::BTreeMap;
@@ -26,6 +28,7 @@ pub enum Law {
     Pays,
     FunctorIdentity,
     FunctorComposition,
+    LensLaws,
 }
 
 /// What a check found on one program, when the law did not break.
@@ -63,6 +66,7 @@ pub const LAWS: &[(Law, Check)] = &[
     (Law::Pays, pays),
     (Law::FunctorIdentity, functor_identity),
     (Law::FunctorComposition, functor_composition),
+    (Law::LensLaws, lens_laws),
 ];
 
 /// The trace records the laws read, all under `QUENCH_TRACE=jones,laws`. `QUENCH_BJIT_EXITS` is printed once per
@@ -306,6 +310,24 @@ fn identity_residual_breach(flag: &str, bare: &Traced, with_noop: &Traced) -> Op
         let (before, after) = (installs(&bare.trace), installs(&with_noop.trace));
         (before != after).then(|| format!("{flag:?}: {before} installs bare, {after} with the no-op"))
     }
+}
+
+/// A program that retires mid-loop resumes through its leaves' `FrameMap` lens: every cap must print what the oracle
+/// prints. A program that never retires has no leave to check.
+fn lens_laws(program: &Program) -> Result<Verdict, Violation> {
+    let source = program.source();
+    if !traced_run("", source).trace.iter().any(|line| line.starts_with(RETIRE_RECORD)) {
+        return Ok(Verdict::NotApplicable("no retirement mid-loop, so no leave is resumed"));
+    }
+    let oracle = Interpreter.run(source);
+    let breaches = std::iter::once("")
+        .chain(CAP_FLAGS)
+        .filter_map(|flag| {
+            let run = traced_run(flag, source);
+            (run.observation != oracle).then(|| format!("{flag:?}: resumed to {:?}, the oracle observed {oracle:?}", run.observation))
+        })
+        .collect();
+    judge(Law::LensLaws, program, breaches)
 }
 
 /// `h = x => f(g(x))` where `f` and `g` are two copies of the program as one-argument functions. The composition

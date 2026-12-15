@@ -4,6 +4,7 @@
 
 use crate::bytecode::Register;
 use crate::value::Value;
+use quench_rows::optics::Lens;
 
 /// A concrete frame's registers as `Value`s, and how a write's word becomes one.
 pub trait Slots {
@@ -37,4 +38,68 @@ pub fn slot_write<F: Slots>(frame: &mut F, register: Register, word: u64, fact: 
 #[inline(always)]
 pub fn slot_define_this<F: Slots>(frame: &mut F, destination: Register, this: u64) {
     frame.store(destination, Value::from_bits(this));
+}
+
+/// The register `SlotLens(register)` names, as a lens from any slot file to its `Value`: `get` loads it and `put`
+/// stores it, so a write is the frame's own `store`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SlotLens(pub Register);
+
+impl<F: Slots> Lens<F, Value> for SlotLens {
+    fn get(&self, frame: &mut F) -> Value {
+        frame.load(self.0)
+    }
+
+    fn put(&self, frame: &mut F, value: Value) {
+        frame.store(self.0, value);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use quench_rows::optics::assert_lens_laws;
+
+    /// A slot file of `Value`s. `TestFrame` keeps words and holds heap references, so it is neither `Clone` nor `Eq`
+    /// and cannot be a lens's state; this stands in for it.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    struct Values(Vec<Value>);
+
+    impl Slots for Values {
+        type Fact = ();
+
+        fn load(&mut self, register: Register) -> Value {
+            self.0[usize::from(register)]
+        }
+
+        fn store(&mut self, register: Register, value: Value) {
+            self.0[usize::from(register)] = value;
+        }
+
+        fn value_of(&self, _: (), word: u64) -> Value {
+            Value::from_bits(word)
+        }
+    }
+
+    fn frame(words: [u64; 3]) -> Values {
+        Values(words.map(Value::from_bits).to_vec())
+    }
+
+    #[test]
+    fn a_slot_lens_satisfies_the_lens_laws_over_a_slot_file() {
+        let samples = [
+            (frame([1, 2, 3]), Value::from_bits(7)),
+            (frame([4, 5, 6]), Value::from_bits(0)),
+            (frame([7, 8, 9]), Value::from_bits(2)),
+        ];
+        assert_lens_laws(&SlotLens(1), &samples);
+    }
+
+    #[test]
+    fn a_slot_lens_focuses_only_its_register() {
+        let mut slots = frame([1, 2, 3]);
+        SlotLens(1).put(&mut slots, Value::from_bits(9));
+        assert_eq!(slots, frame([1, 9, 3]));
+        assert_eq!(SlotLens(1).get(&mut slots), Value::from_bits(9));
+    }
 }
