@@ -4,6 +4,7 @@ extern crate quench_layers;
 
 pub mod ast;
 pub mod compiler;
+pub mod error;
 pub mod lexer;
 pub mod parser;
 pub mod stdlib;
@@ -59,7 +60,7 @@ fn execute_chunk(
     mode: ExecutionMode,
     teardown: Teardown,
 ) -> Result<(), String> {
-    let program = compiler::compile_chunk(input, source_name)?;
+    let program = compiler::compile_chunk(input, source_name).map_err(|err| err.to_string())?;
     let host = stdlib::LuaHost::new(source_name, script_args);
     let mut runtime = EntryRuntime::new(Runtime::new_bare(host), mode, memory_policy(mode), teardown);
     runtime

@@ -4,13 +4,14 @@
 use super::scope::FnState;
 use super::{Compiler, ENV_NAME, GLOBAL_ENV_NAME, capture_scan, compile_block};
 use crate::ast::{Block, CallExpr, Expr};
+use crate::error::LuaError;
 use crate::parser::parse_chunk;
 use crate::stdlib::base_load::{LOAD_CHUNK_NAME, LOAD_GLOBAL};
 use quench_runtime::bytecode::{Emit as _, FunctionDraft};
 
 impl Compiler {
     /// Compiles `block` as a chunk's main function, whose `_ENV` is the realm's global table: its id and draft.
-    pub(super) fn compile_main(&mut self, block: &Block) -> Result<(u32, FunctionDraft), String> {
+    pub(super) fn compile_main(&mut self, block: &Block) -> Result<(u32, FunctionDraft), LuaError> {
         let scan = capture_scan::scan_block(block);
         let id = self.prog.reserve_function();
         let rest = scan.reads_varargs;
@@ -69,10 +70,14 @@ impl Compiler {
 /// The text of `load(text)`, a call of the name `load` with one literal text, UTF-8 as a name is. Whether the name
 /// reads runtime `load` is the projection's fact (the callee's kind), not the syntax's.
 fn literal_load(call: &CallExpr) -> Option<&str> {
-    match (&*call.callee, call.args.as_slice()) {
-        (Expr::Name(name, _), [Expr::Str(text, _)]) if name == LOAD_GLOBAL => {
-            std::str::from_utf8(text).ok()
-        }
-        _ => None,
+    let Expr::Name(name, _) = &*call.callee else {
+        return None;
+    };
+    let [Expr::Str(text, _)] = call.args.as_slice() else {
+        return None;
+    };
+    if name != LOAD_GLOBAL {
+        return None;
     }
+    std::str::from_utf8(text).ok()
 }

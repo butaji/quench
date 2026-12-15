@@ -4,6 +4,7 @@ use super::Compiler;
 use super::expr::peel_parens;
 use super::scope::{HELPER_TAKE_EXTRA, HELPER_TAKE_EXTRA1, VarLookup, resolve_var};
 use crate::ast::{BinOp, Expr, LValue};
+use crate::error::{LuaError, LuaErrorKind};
 use quench_runtime::bytecode::Emit as _;
 use quench_runtime::bytecode::{ImmediateLayout, Register};
 
@@ -28,7 +29,7 @@ impl Compiler {
         &mut self,
         targets: &[LValue],
         values: &[Expr],
-    ) -> Result<(), String> {
+    ) -> Result<(), LuaError> {
         if targets.len() == 1
             && values.len() == 1
             && self.try_single_assign(&targets[0], &values[0])?
@@ -48,14 +49,14 @@ impl Compiler {
         Ok(())
     }
 
-    fn try_single_assign(&mut self, target: &LValue, value: &Expr) -> Result<bool, String> {
+    fn try_single_assign(&mut self, target: &LValue, value: &Expr) -> Result<bool, LuaError> {
         match target {
             LValue::Name { name, .. } => {
                 if let VarLookup::Reg { reg, is_const } =
                     resolve_var(&mut self.fn_stack, name, &mut self.prog)
                 {
                     if is_const {
-                        return Err(format!("attempt to assign to const variable '{name}'"));
+                        return Err(LuaError::unlocated(LuaErrorKind::ConstAssign(name.clone())));
                     }
                     if !expr_writes_dst_early(value) {
                         self.compile_expr_single(value, reg);
@@ -107,7 +108,7 @@ impl Compiler {
         }
     }
 
-    fn store_eval_target(&mut self, lhs: &EvalLValue, val_reg: Register) -> Result<(), String> {
+    fn store_eval_target(&mut self, lhs: &EvalLValue, val_reg: Register) -> Result<(), LuaError> {
         match lhs {
             EvalLValue::Name(name) => self.store_named_var(name, val_reg)?,
             EvalLValue::Field { table, key } => {
@@ -124,13 +125,13 @@ impl Compiler {
         Ok(())
     }
 
-    pub(super) fn store_named_var(&mut self, name: &str, val_reg: Register) -> Result<(), String> {
+    pub(super) fn store_named_var(&mut self, name: &str, val_reg: Register) -> Result<(), LuaError> {
         let loc = resolve_var(&mut self.fn_stack, name, &mut self.prog);
         match loc {
             VarLookup::Reg { is_const: true, .. }
             | VarLookup::Local { is_const: true, .. }
             | VarLookup::Capture { is_const: true, .. } => {
-                return Err(format!("attempt to assign to const variable '{name}'"));
+                return Err(LuaError::unlocated(LuaErrorKind::ConstAssign(name.to_owned())));
             }
             VarLookup::Reg { reg, .. } => {
                 if reg != val_reg {
@@ -240,7 +241,19 @@ impl Compiler {
                 self.fn_mut().next_reg = saved;
             }
             Expr::Vararg(_) => self.fill_trailing_vararg(regs),
-            _ => unreachable!("is_multival checked"),
+            Expr::Nil(..)
+            | Expr::Bool(..)
+            | Expr::Int(..)
+            | Expr::Float(..)
+            | Expr::Str(..)
+            | Expr::Name(..)
+            | Expr::Paren(..)
+            | Expr::Unary { .. }
+            | Expr::Binary { .. }
+            | Expr::Table { .. }
+            | Expr::Function(..)
+            | Expr::Field { .. }
+            | Expr::Index { .. } => unreachable!("is_multival checked"),
         }
     }
 

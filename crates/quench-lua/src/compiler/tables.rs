@@ -217,7 +217,19 @@ impl Compiler {
         match expr {
             Expr::Call(call) => self.compile_call_expr(call, first_arg, false),
             Expr::Vararg(_) => self.emit_load_vararg_slot(first_arg),
-            _ => unreachable!("is_multival checked"),
+            Expr::Nil(..)
+            | Expr::Bool(..)
+            | Expr::Int(..)
+            | Expr::Float(..)
+            | Expr::Str(..)
+            | Expr::Name(..)
+            | Expr::Paren(..)
+            | Expr::Unary { .. }
+            | Expr::Binary { .. }
+            | Expr::Table { .. }
+            | Expr::Function(..)
+            | Expr::Field { .. }
+            | Expr::Index { .. } => unreachable!("is_multival checked"),
         }
         self.emit_direct_call(helper_reg, tbl_arg, APPEND_HELPER_ARG_COUNT, out_reg, false);
         self.fn_mut().next_reg = saved;

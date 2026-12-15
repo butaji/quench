@@ -40,7 +40,7 @@ return function(t, i)
   end
 end
 "#;
-    let program = compile_chunk(ipairs_src, "=(ipairs)").map_err(RootedError::host)?;
+    let program = compile_chunk(ipairs_src, "=(ipairs)").map_err(|err| RootedError::host(err.to_string()))?;
     let factory = cx.instantiate_program(program)?;
     let undef = cx.undefined();
     cx.call_rooted(factory, undef, &[])

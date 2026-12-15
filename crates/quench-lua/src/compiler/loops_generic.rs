@@ -3,6 +3,7 @@
 use super::Compiler;
 use super::scope::{LoopFrame, VarStorage};
 use crate::ast::{Block, Expr};
+use crate::error::{LuaError, LuaErrorKind};
 use quench_runtime::bytecode::{Emit as _, Operations as _};
 use quench_runtime::bytecode::{Operand, Pc};
 use quench_runtime::vm::operations::BINARY_OP_VALUE_NOT_EQUAL;
@@ -95,9 +96,9 @@ impl Compiler {
         }
     }
 
-    pub(super) fn compile_break(&mut self) -> Result<(), String> {
+    pub(super) fn compile_break(&mut self) -> Result<(), LuaError> {
         let Some(top) = self.fn_mut().loops.last() else {
-            return Err("break outside loop".into());
+            return Err(LuaError::unlocated(LuaErrorKind::BreakOutsideLoop));
         };
         let base_depth = top.scope_depth;
         let close_slots = self.fn_mut().close_slots_above(base_depth);

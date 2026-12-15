@@ -15,6 +15,7 @@ mod stmt_control;
 mod tables;
 
 use crate::ast::{Block, FuncBody, Span};
+use crate::error::{LuaError, LuaErrorKind};
 use crate::parser::parse_chunk;
 use capture_scan::FnScan;
 use quench_runtime::bytecode::{Emit as _, Operations as _};
@@ -34,18 +35,18 @@ const PARAM_ATOM_NAME: &str = "__qlua_p";
 pub(crate) struct Compiler {
     prog: ProgramBuilder,
     fn_stack: Vec<FnState>,
-    error: Option<String>,
+    error: Option<LuaError>,
     /// The names of the literal chunks compiled into the program (`chunks`), each its text.
     literal_chunks: Vec<Atom>,
 }
 
 /// Compiles Lua source bytes into a validated runtime `ResidualProgram`.
-pub fn compile_chunk(input: &[u8], source_name: &str) -> Result<ResidualProgram, String> {
+pub fn compile_chunk(input: &[u8], source_name: &str) -> Result<ResidualProgram, LuaError> {
     compile_block(&parse_chunk(input)?, input, source_name)
 }
 
 /// The program of chunk `block`, parsed from `input`: its main function, then what it encloses.
-fn compile_block(block: &Block, input: &[u8], source_name: &str) -> Result<ResidualProgram, String> {
+fn compile_block(block: &Block, input: &[u8], source_name: &str) -> Result<ResidualProgram, LuaError> {
     let mut compiler = Compiler::new(source_name);
     compiler.prog.set_source_text(lossless_line_text(input));
     let (main_id, draft) = compiler.compile_main(block)?;
@@ -57,7 +58,7 @@ fn compile_block(block: &Block, input: &[u8], source_name: &str) -> Result<Resid
 pub fn compile_chunk_with_custom_env(
     input: &[u8],
     source_name: &str,
-) -> Result<ResidualProgram, String> {
+) -> Result<ResidualProgram, LuaError> {
     let block = parse_chunk(input)?;
     let scan = capture_scan::scan_block(&block);
     let mut compiler = Compiler::new(source_name);
@@ -110,10 +111,12 @@ impl Compiler {
         }
     }
 
-    fn finish_program(mut self) -> Result<ResidualProgram, String> {
+    fn finish_program(mut self) -> Result<ResidualProgram, LuaError> {
         self.prog.intern_global_strings(crate::stdlib::GLOBAL_STRINGS);
         self.prog.intern_global_bodies(crate::stdlib::base_pcall::GLOBAL_BODIES);
-        self.prog.build_validated()
+        self.prog
+            .build_validated()
+            .map_err(|message| LuaError::unlocated(LuaErrorKind::InvalidProgram(message)))
     }
 
     fn fn_mut(&mut self) -> &mut FnState {
@@ -175,21 +178,21 @@ impl Compiler {
         }
     }
 
-    fn finish_current_function(&mut self, parent_fn_id: Option<u32>) -> Result<(), String> {
+    fn finish_current_function(&mut self, parent_fn_id: Option<u32>) -> Result<(), LuaError> {
         let (id, draft) = self.take_draft(parent_fn_id)?;
         self.prog.define_function(id, draft);
         Ok(())
     }
 
     /// Always restore the parent, including when resolving a child goto fails.
-    fn take_draft(&mut self, parent: Option<u32>) -> Result<(u32, FunctionDraft), String> {
+    fn take_draft(&mut self, parent: Option<u32>) -> Result<(u32, FunctionDraft), LuaError> {
         let resolved = self.resolve_gotos_in_current_fn();
         let state = self.fn_stack.pop().expect("active Lua function");
         resolved?;
         Ok((state.id, state.into_draft(parent)))
     }
 
-    fn resolve_gotos_in_current_fn(&mut self) -> Result<(), String> {
+    fn resolve_gotos_in_current_fn(&mut self) -> Result<(), LuaError> {
         let pending = std::mem::take(&mut self.fn_mut().pending_gotos);
         for g in pending {
             let (target_pc, label_close_len) = {
@@ -216,7 +219,7 @@ impl Compiler {
 fn find_matching_label<'a>(
     labels: &'a [(String, LabelDef)],
     g: &PendingGoto,
-) -> Result<&'a LabelDef, String> {
+) -> Result<&'a LabelDef, LuaError> {
     let mut best: Option<&LabelDef> = None;
     for (name, def) in labels {
         if name != &g.name {
@@ -229,17 +232,9 @@ fn find_matching_label<'a>(
             }
         }
     }
-    best.ok_or_else(|| {
-        format!(
-            "{}:{}: no visible label '{}'",
-            g.span.line, g.span.col, g.name
-        )
-    })
+    best.ok_or_else(|| LuaError::at(g.span, LuaErrorKind::NoVisibleLabel(g.name.clone())))
 }
 
-fn goto_local_err(span: Span, name: &str) -> String {
-    format!(
-        "{}:{}: <goto {name}> jumps into scope of local",
-        span.line, span.col
-    )
+fn goto_local_err(span: Span, name: &str) -> LuaError {
+    LuaError::at(span, LuaErrorKind::GotoIntoLocalScope(name.to_owned()))
 }
