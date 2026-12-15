@@ -24,10 +24,12 @@ fn an_own_plan_reads_its_slot_and_leaves_for_any_other_shape_or_a_primitive() {
 
 #[test]
 fn a_polymorphic_plan_reads_through_the_arm_that_holds_the_shape() {
-    let mut heap = heap_of(2);
+    const WIDE: usize = crate::value_vec::INLINE_PROPERTY_COUNT + 2;
+    let mut heap = heap_of(WIDE as u32);
     let (first, first_shape) = object_of(&mut heap, &[Value::integer(10)]);
     let (second, second_shape) = object_of(&mut heap, &[Value::integer(20), Value::integer(31)]);
     let (third, _) = object_of(&mut heap, &[]);
+    let (backed, backed_shape) = object_of(&mut heap, &[Value::integer(42); WIDE]);
     let arms: &'static [Arm<'static>] = Box::leak(Box::new([
         Arm {
             shapes: Box::leak(Box::new([first_shape])),
@@ -40,7 +42,7 @@ fn a_polymorphic_plan_reads_through_the_arm_that_holds_the_shape() {
             holds: None,
         },
         Arm {
-            shapes: Box::leak(Box::new([second_shape])),
+            shapes: Box::leak(Box::new([second_shape, backed_shape])),
             ops: ops(vec![IcOp::LoadSlot {
                 slot: 1,
                 form: Form::Either,
@@ -53,6 +55,9 @@ fn a_polymorphic_plan_reads_through_the_arm_that_holds_the_shape() {
     let plan = FieldPlan::Arms(arms);
     assert_eq!(read(&heap, plan, first), Some(Value::integer(10)));
     assert_eq!(read(&heap, plan, second), Some(Value::integer(31)));
+    assert_eq!(read(&heap, plan, backed), Some(Value::integer(42)));
+    heap.property_add(first, Value::integer(12), 2);
+    assert_eq!(read(&heap, plan, first), Some(Value::integer(12)));
     assert_eq!(read(&heap, plan, third), None, "no arm holds the shape");
 }
 
