@@ -8,7 +8,7 @@
 use crate::encoding::{TAG_NULL, TAG_UNDEFINED};
 use crate::family::{Family, direct_index};
 use crate::predicate;
-use crate::proof::{Fact, Holds, Proven, check, sealed::Sealed};
+use crate::proof::{Fact, Holds, Proven, check, proven, sealed::Sealed};
 use crate::read::{as_bool, is_double};
 
 /// The class numbers, one per `SlotType` discriminant.
@@ -118,7 +118,7 @@ pub fn prove_slot_class(class: SlotClass, word: u64) -> Option<Proven<SlotClass>
 /// The exact class of `word`: always holds, so it is the proof a widening join takes.
 #[inline(always)]
 pub fn class_of(word: u64) -> Proven<SlotClass> {
-    check(exact_class(word), word).unwrap_or_else(|| unreachable!("a word is within its own class"))
+    proven(exact_class(word), word)
 }
 
 #[cfg(test)]
