@@ -38,7 +38,7 @@ pub(crate) struct State {
     watchers: Vec<Watcher>,
 }
 
-use crate::modules::js::{define, get, node_state};
+use crate::modules::js::{get, node_state};
 
 #[path = "fs_stat_watch_shared_vm/change.rs"]
 mod change;

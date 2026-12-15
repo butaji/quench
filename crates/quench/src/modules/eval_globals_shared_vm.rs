@@ -3,9 +3,10 @@ use crate::host::shared_vm::marked_operation;
 use crate::modules::event_target_shared_vm::{
     Accessor, AccessorName, Attrs, Key, Member, MethodData, install_members,
 };
+use crate::modules::event_target_shared_vm::{Attrs, Key, Member, install_members};
 use crate::modules::host_members::define_data;
 use crate::modules::js::{Context, get, node_state};
-use quench_runtime::{DescriptorFields, RootId, RootedError, Value};
+use quench_runtime::{RootId, RootedError, Value};
 
 pub(crate) fn install(c: &mut Context<'_>) -> Result<(), RootedError> {
     let global = c.global_root()?;
@@ -101,16 +102,20 @@ pub(crate) fn load(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootI
     )?;
     let setter = get(c, binding, "setter")?;
     let target = get(c, binding, "target")?;
-    let descriptor = DescriptorFields {
-        get: Some(getter),
-        set: Some(setter),
-        enumerable: Some(false),
-        configurable: Some(true),
-        ..Default::default()
-    };
     // Node returns the loaded value even if user code made the property
     // nonconfigurable while the initial getter was still installed.
-    if let Err(error) = c.define_property_fields_rooted(target, key, descriptor) {
+    let defined = install_members(
+        c,
+        target,
+        &[Member::AccessorValues {
+            key: Key::Rooted(key),
+            get: Some(0),
+            set: Some(1),
+        }],
+        Attrs::CONFIGURABLE,
+        &[getter, setter],
+    );
+    if let Err(error) = defined {
         if let Some(exception) = error.exception {
             c.release_root(exception);
         }

@@ -2,7 +2,7 @@
 //! argument reads, predicates and host closures every binding module composes. A module
 //! imports these words; it never re-states them.
 
-use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use quench_runtime::{HostFunctionId, RootId, RootedError, ValueType};
 
 pub(crate) use quench_runtime::NativeContext as Context;
@@ -117,35 +117,6 @@ pub(crate) fn set_checked_string(
 #[inline]
 pub(crate) fn set(c: &mut Context<'_>, object: RootId, name: &str, value: RootId) -> Done {
     c.set_named_property_rooted(object, name, value).map(drop)
-}
-
-/// `CreateDataProperty(object, name, value)`: writable, enumerable and configurable.
-#[inline]
-pub(crate) fn define(c: &mut Context<'_>, object: RootId, name: &str, value: RootId) -> Done {
-    let key = c.string_rooted(name);
-    crate::modules::host_members::define_data(
-        c,
-        object,
-        &[(Key::Rooted(key), value)],
-        Attrs::ENUMERABLE,
-    )
-}
-
-/// A method as a class body defines it: writable, non-enumerable and configurable.
-#[inline]
-pub(crate) fn define_method(
-    c: &mut Context<'_>,
-    object: RootId,
-    name: &str,
-    value: RootId,
-) -> Done {
-    let key = c.string_rooted(name);
-    crate::modules::host_members::define_data(
-        c,
-        object,
-        &[(Key::Rooted(key), value)],
-        Attrs::HIDDEN,
-    )
 }
 
 /// `target.emit(event, ...args)`, through the target's own `emit`.
@@ -321,29 +292,39 @@ pub(crate) fn set_capture(c: &mut Context<'_>, index: usize, value: RootId) -> D
     put(c, environment, &index.to_string(), value)
 }
 
-/// Each `(name, operation)` as a method a class body defines (`define_method`).
+/// Each `(name, operation)` as a method a class body defines: writable and configurable, not
+/// enumerable.
 pub(crate) fn methods<O: Copy + Into<HostFunctionId>>(
     c: &mut Context<'_>,
     target: RootId,
     table: &[(&str, O)],
 ) -> Done {
-    for &(name, operation) in table {
-        let function = c.host_function_named(operation.into(), name)?;
-        define_method(c, target, name, function)?;
-    }
-    Ok(())
+    install_named_functions(c, target, table, Attrs::HIDDEN)
 }
 
-/// Each `(name, operation)` as an enumerable data property (`define`), as a binding object
-/// or module namespace exposes its functions.
+/// Each `(name, operation)` as an enumerable data property, as a binding object or module
+/// namespace exposes its functions.
 pub(crate) fn functions<O: Copy + Into<HostFunctionId>>(
     c: &mut Context<'_>,
     target: RootId,
     table: &[(&str, O)],
 ) -> Done {
-    for &(name, operation) in table {
-        let function = c.host_function_named(operation.into(), name)?;
-        define(c, target, name, function)?;
+    install_named_functions(c, target, table, Attrs::ENUMERABLE)
+}
+
+/// Defines each `(name, operation)` on `target` as a host function named `name`, with `attrs`.
+fn install_named_functions<O: Copy + Into<HostFunctionId>>(
+    c: &mut Context<'_>,
+    target: RootId,
+    table: &[(&str, O)],
+    attrs: Attrs,
+) -> Done {
+    let mut members = Vec::with_capacity(table.len());
+    let mut functions = Vec::with_capacity(table.len());
+    for (slot, &(name, operation)) in table.iter().enumerate() {
+        functions.push(c.host_function_named(operation.into(), name)?);
+        let key = Key::Rooted(c.string_rooted(name));
+        members.push(Member::Data(key, DataValue::Capture(slot)));
     }
-    Ok(())
+    install_members(c, target, &members, attrs, &functions)
 }

@@ -1,6 +1,6 @@
 //! `util.debuglog` (lib/internal/util/debuglog.js): loggers a `NODE_DEBUG` pattern enables.
 use super::util_module_shared_vm::{process, type_of};
-use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
+use crate::modules::event_target_shared_vm::{install_members, Attr, Attrs, DataValue, Key, Member};
 use crate::modules::js::{arg, get, Context};
 use crate::modules::util_inspect_shared_vm as inspect;
 use quench_runtime::{RootId, RootedError, ValueType};
@@ -38,34 +38,22 @@ pub(crate) fn debuglog(
         "get",
         state,
     )?;
-    let descriptor = c.null_object_rooted()?;
+    let getter = c.host_function_named_with_data(
+        crate::host::shared_vm::operation!("utilDebugEnabled"),
+        "get",
+        state,
+    )?;
     install_members(
         c,
-        descriptor,
-        &[Member::Data(Key::Name("get"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
+        logger,
+        &[Member::AccessorValues {
+            key: Key::Name("enabled"),
+            get: Some(0),
+            set: None,
+        }],
+        Attrs::of(&[Attr::Enumerable, Attr::Configurable]),
         &[getter],
     )?;
-    let yes = c.boolean(true);
-    install_members(
-        c,
-        descriptor,
-        &[Member::Data(Key::Name("enumerable"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[yes],
-    )?;
-    install_members(
-        c,
-        descriptor,
-        &[Member::Data(
-            Key::Name("configurable"),
-            DataValue::Capture(0),
-        )],
-        Attrs::ENUMERABLE,
-        &[yes],
-    )?;
-    let key = c.string_rooted("enabled");
-    c.define_property_descriptor_rooted(logger, key, descriptor)?;
     Ok(logger)
 }
 

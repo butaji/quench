@@ -3,7 +3,7 @@
 //! children), suspending on a returned thenable and resuming in its reaction.
 use super::failure::{self, Cause, FailureType, Inspection};
 use super::{HookKind, Kind, NodeId, Output, ROOT, State, context, function, with_state};
-use crate::modules::js::{Context, define, get};
+use crate::modules::js::{Context, get};
 use quench_runtime::units::MILLISECONDS_PER_SECOND;
 use quench_runtime::{RootId, RootedError};
 use std::time::Instant;

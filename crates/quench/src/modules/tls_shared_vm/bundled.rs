@@ -17,26 +17,17 @@ pub(crate) fn install(c: &mut Context<'_>, module: RootId) -> Result<(), RootedE
         Attrs::CONFIGURABLE,
         &[name],
     )?;
-    let descriptor = c.null_object_rooted()?;
-    let key = c.string_rooted("get");
     install_members(
         c,
-        descriptor,
-        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
+        module,
+        &[Member::AccessorValues {
+            key: Key::Name("rootCertificates"),
+            get: Some(0),
+            set: None,
+        }],
+        Attrs::of(&[Attr::Enumerable]),
         &[getter],
     )?;
-    let key = c.string_rooted("enumerable");
-    let yes = c.boolean(true);
-    install_members(
-        c,
-        descriptor,
-        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[yes],
-    )?;
-    let key = c.string_rooted("rootCertificates");
-    c.define_property_descriptor_rooted(module, key, descriptor)?;
     Ok(())
 }
 pub(crate) fn bundled(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {

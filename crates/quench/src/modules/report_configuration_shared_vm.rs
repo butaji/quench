@@ -5,7 +5,7 @@
 //!
 //! A report is one document of plain objects (`document`): `getReport` returns it, and the
 //! binding's `getReport` and `writeReport` serialize it.
-use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
+use crate::modules::event_target_shared_vm::{Attr, Attrs, DataValue, Key, Member, install_members};
 use crate::host::shared_vm::marked_operation;
 use crate::modules::js::{
     Context, FOURTH_ARGUMENT, THIRD_ARGUMENT, arg, functions, node_state,
@@ -206,16 +206,22 @@ fn accessor(
     get: RootId,
     set: Option<RootId>,
 ) -> Result<(), RootedError> {
-    let fields = quench_runtime::DescriptorFields {
-        get: Some(get),
-        set,
-        enumerable: Some(true),
-        configurable: Some(true),
-        ..quench_runtime::DescriptorFields::default()
+    let set = match set {
+        Some(set) => set,
+        None => context.undefined(),
     };
     let key = context.string_rooted(name);
-    context.define_property_fields_rooted(object, key, fields)?;
-    Ok(())
+    install_members(
+        context,
+        object,
+        &[Member::AccessorValues {
+            key: Key::Rooted(key),
+            get: Some(0),
+            set: Some(1),
+        }],
+        Attrs::of(&[Attr::Enumerable, Attr::Configurable]),
+        &[get, set],
+    )
 }
 
 /// The `builtin_cache` key of the report object.

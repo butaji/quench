@@ -167,12 +167,17 @@ pub(crate) fn redirect_parent_reading(
         Attrs::CONFIGURABLE,
         &[value],
     )?;
-    let descriptor = context.null_object_rooted()?;
-    set(context, descriptor, "get", getter)?;
-    set(context, descriptor, "set", setter)?;
-    let key = context.string_rooted("reading");
-    context.define_property_descriptor_rooted(parent, key, descriptor)?;
-    Ok(())
+    install_members(
+        context,
+        parent,
+        &[Member::AccessorValues {
+            key: Key::Name("reading"),
+            get: Some(0),
+            set: Some(1),
+        }],
+        Attrs::of(&[]),
+        &[getter, setter],
+    )
 }
 pub(crate) fn parent_reading_get(
     context: &mut NativeContext<'_>,

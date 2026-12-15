@@ -2,7 +2,7 @@
 //! software it ran with, and the host, CPUs and network interfaces it ran on.
 use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use super::*;
-use crate::modules::js::{Context, define, node_state};
+use crate::modules::js::{Context, node_state};
 use quench_runtime::{RootId, RootedError};
 
 /// src/node_report.cc's `NODE_REPORT_VERSION`.

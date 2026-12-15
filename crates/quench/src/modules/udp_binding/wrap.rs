@@ -3,7 +3,7 @@
 //! method table that installs them on the native prototype.
 
 use super::*;
-use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
+use crate::modules::event_target_shared_vm::{install_members, Attr, Attrs, DataValue, Key, Member};
 
 pub(crate) fn identity(c: &mut Context<'_>, receiver: RootId) -> Result<Option<u64>, RootedError> {
     let entries = node_state(c).borrow().modules.udp.identities.clone();
@@ -157,24 +157,17 @@ pub(super) fn install_fd_accessor(
     prototype: RootId,
 ) -> Result<(), RootedError> {
     let getter = c.host_function(crate::host::shared_vm::operation!("udpFd"))?;
-    let descriptor = c.null_object_rooted()?;
     install_members(
         c,
-        descriptor,
-        &[Member::Data(Key::Name("get"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
+        prototype,
+        &[Member::AccessorValues {
+            key: Key::Name("fd"),
+            get: Some(0),
+            set: None,
+        }],
+        Attrs::of(&[Attr::Enumerable]),
         &[getter],
     )?;
-    let yes = c.boolean(true);
-    install_members(
-        c,
-        descriptor,
-        &[Member::Data(Key::Name("enumerable"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[yes],
-    )?;
-    let key = c.string_rooted("fd");
-    c.define_property_descriptor_rooted(prototype, key, descriptor)?;
     Ok(())
 }
 

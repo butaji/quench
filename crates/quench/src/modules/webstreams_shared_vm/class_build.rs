@@ -1,7 +1,7 @@
 //! Class installation: members, accessors, symbol-keyed methods and the class constructors.
 
 use super::*;
-use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
+use crate::modules::event_target_shared_vm::{install_members, Attr, Attrs, DataValue, Key, Member};
 
 /// A class member: a method, or an accessor with an optional setter, by family member.
 pub(crate) enum ClassMember<M> {
@@ -32,15 +32,17 @@ pub(crate) fn install<M: Members>(
             ClassMember::Getter(name, member) => {
                 let getter = method_function(c, member, &format!("get {name}"), 0)?;
                 let key = c.string_rooted(name);
-                let undefined = c.undefined();
-                let fields = DescriptorFields {
-                    get: Some(getter),
-                    set: Some(undefined),
-                    enumerable: Some(true),
-                    configurable: Some(true),
-                    ..Default::default()
-                };
-                c.define_property_fields_rooted(holder, key, fields)?;
+                install_members(
+                    c,
+                    holder,
+                    &[Member::AccessorValues {
+                        key: Key::Rooted(key),
+                        get: Some(0),
+                        set: None,
+                    }],
+                    Attrs::of(&[Attr::Enumerable, Attr::Configurable]),
+                    &[getter],
+                )?;
             }
         }
     }
@@ -99,16 +101,17 @@ pub(crate) fn install_symbol_getter<M: Members>(
 ) -> Done {
     let key = intrinsic(c, symbol)?;
     let getter = method_function(c, member, name, 0)?;
-    let undefined = c.undefined();
-    let fields = DescriptorFields {
-        get: Some(getter),
-        set: Some(undefined),
-        enumerable: Some(false),
-        configurable: Some(true),
-        ..Default::default()
-    };
-    c.define_property_fields_rooted(holder, key, fields)?;
-    Ok(())
+    install_members(
+        c,
+        holder,
+        &[Member::AccessorValues {
+            key: Key::Rooted(key),
+            get: Some(0),
+            set: None,
+        }],
+        Attrs::CONFIGURABLE,
+        &[getter],
+    )
 }
 
 /// The class of `brand`, constructed by `member` with `length` parameters: its prototype

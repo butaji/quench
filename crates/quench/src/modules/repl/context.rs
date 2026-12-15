@@ -118,15 +118,20 @@ fn underscore_accessors(
             marked_operation!("replUnderscoreErrorSet"),
         ),
     ] {
-        let descriptor = c.object_rooted()?;
         let get_function = function(c, getter.id(), &format!("get {name}"), this)?;
         let set_function = function(c, setter.id(), &format!("set {name}"), this)?;
-        set(c, descriptor, "get", get_function)?;
-        set(c, descriptor, "set", set_function)?;
-        let yes = c.boolean(true);
-        set(c, descriptor, "configurable", yes)?;
         let key = c.string_rooted(name);
-        c.define_property_descriptor_rooted(context, key, descriptor)?;
+        install_members(
+            c,
+            context,
+            &[Member::AccessorValues {
+                key: Key::Rooted(key),
+                get: Some(0),
+                set: Some(1),
+            }],
+            Attrs::CONFIGURABLE,
+            &[get_function, set_function],
+        )?;
     }
     Ok(())
 }
@@ -143,7 +148,6 @@ fn builtin_accessors(c: &mut Context<'_>, context: RootId) -> Result<(), RootedE
             continue;
         }
         let data = c.array_rooted(&[context, key])?;
-        let descriptor = c.object_rooted()?;
         let getter = function(
             c,
             crate::host::shared_vm::operation!("replBuiltinGet"),
@@ -156,11 +160,17 @@ fn builtin_accessors(c: &mut Context<'_>, context: RootId) -> Result<(), RootedE
             "set",
             data,
         )?;
-        set(c, descriptor, "get", getter)?;
-        set(c, descriptor, "set", setter)?;
-        let yes = c.boolean(true);
-        set(c, descriptor, "configurable", yes)?;
-        c.define_property_descriptor_rooted(context, key, descriptor)?;
+        install_members(
+            c,
+            context,
+            &[Member::AccessorValues {
+                key: Key::Rooted(key),
+                get: Some(0),
+                set: Some(1),
+            }],
+            Attrs::CONFIGURABLE,
+            &[getter, setter],
+        )?;
     }
     Ok(())
 }

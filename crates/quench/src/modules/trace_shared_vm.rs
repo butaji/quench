@@ -186,15 +186,17 @@ fn define_tracing_prototype(
         let getter =
             context.host_function_named_with_data(operation.id(), &format!("get {name}"), api)?;
         let key = context.string_rooted(name);
-        let undefined = context.undefined();
-        let fields = quench_runtime::DescriptorFields {
-            get: Some(getter),
-            set: Some(undefined),
-            enumerable: Some(false),
-            configurable: Some(true),
-            ..Default::default()
-        };
-        context.define_property_fields_rooted(prototype, key, fields)?;
+        install_members(
+            context,
+            prototype,
+            &[Member::AccessorValues {
+                key: Key::Rooted(key),
+                get: Some(0),
+                set: None,
+            }],
+            Attrs::CONFIGURABLE,
+            &[getter],
+        )?;
     }
     define_inspect(context, global, prototype, api)
 }

@@ -1,7 +1,7 @@
 //! `node:test`'s module exports: the `test` function carrying its variants, hooks and `mock`,
 //! the bootstrap of the root test, and `run({ files })`, which streams `--test` reports.
 use super::*;
-use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
+use crate::modules::event_target_shared_vm::{install_members, Attr, Attrs, DataValue, Key, Member};
 
 /// The registration function of each `FACTORIES` tag, created as `node:test` names it.
 fn registration_factories(c: &mut Context<'_>) -> Result<Vec<(&'static str, RootId)>, RootedError> {
@@ -98,34 +98,17 @@ fn attach_mock_getter(
         "get mock",
         undefined,
     )?;
-    let descriptor = c.null_object_rooted()?;
     install_members(
         c,
-        descriptor,
-        &[Member::Data(Key::Name("get"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
+        test,
+        &[Member::AccessorValues {
+            key: Key::Name("mock"),
+            get: Some(0),
+            set: None,
+        }],
+        Attrs::of(&[Attr::Enumerable, Attr::Configurable]),
         &[getter],
     )?;
-    let yes = c.boolean(true);
-    install_members(
-        c,
-        descriptor,
-        &[Member::Data(Key::Name("enumerable"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[yes],
-    )?;
-    install_members(
-        c,
-        descriptor,
-        &[Member::Data(
-            Key::Name("configurable"),
-            DataValue::Capture(0),
-        )],
-        Attrs::ENUMERABLE,
-        &[yes],
-    )?;
-    let key = c.string_rooted("mock");
-    c.define_property_descriptor_rooted(test, key, descriptor)?;
     Ok(())
 }
 

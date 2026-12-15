@@ -1,7 +1,7 @@
 //! Genuine PipeWrap over the single owned Unix IPC transport: the endpoint table and its
 //! binding. The operations live in `pipe_binding/`: handles, writes, lifecycle, reads and the
 //! event-loop progress.
-use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
+use crate::modules::event_target_shared_vm::{Attr, Attrs, DataValue, Key, Member, install_members};
 use super::{
     ipc_pipe::Pipe,
     native_async_wrap::{Resource, View},
@@ -168,31 +168,17 @@ fn define_handle_getters(c: &mut Context<'_>, p: RootId) -> Result<(), RootedErr
         ),
     ] {
         let f = c.host_function(op.id())?;
-        let d = c.object_rooted()?;
         install_members(
             c,
-            d,
-            &[Member::Data(Key::Name("get"), DataValue::Capture(0))],
-            Attrs::ENUMERABLE,
+            p,
+            &[Member::AccessorValues {
+                key: Key::Name(name),
+                get: Some(0),
+                set: None,
+            }],
+            Attrs::of(&[Attr::Enumerable, Attr::Configurable]),
             &[f],
         )?;
-        let yes = c.boolean(true);
-        install_members(
-            c,
-            d,
-            &[Member::Data(Key::Name("enumerable"), DataValue::Capture(0))],
-            Attrs::ENUMERABLE,
-            &[yes],
-        )?;
-        install_members(
-            c,
-            d,
-            &[Member::Data(Key::Name("configurable"), DataValue::Capture(0))],
-            Attrs::ENUMERABLE,
-            &[yes],
-        )?;
-        let k = c.string_rooted(name);
-        c.define_property_descriptor_rooted(p, k, d)?;
     }
     Ok(())
 }

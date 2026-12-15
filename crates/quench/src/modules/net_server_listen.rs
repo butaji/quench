@@ -1,6 +1,6 @@
 //! net.Server listen generations and DNS callbacks share the public Node lifecycle.
 use super::net_shared_vm;
-use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
+use crate::modules::event_target_shared_vm::{install_members, Attr, Attrs, DataValue, Key, Member};
 use crate::modules::js::Context;
 use crate::modules::js::{get, node_state};
 use quench_runtime::{RootId, RootedError};
@@ -126,28 +126,18 @@ pub(crate) fn install(context: &mut Context<'_>, prototype: RootId) -> Result<()
         crate::host::shared_vm::operation!("netServerListening"),
         "get",
     )?;
-    let descriptor = context.null_object_rooted()?;
-    let key = context.string_rooted("get");
+    let key = context.string_rooted("listening");
     install_members(
         context,
-        descriptor,
-        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
+        prototype,
+        &[Member::AccessorValues {
+            key: Key::Rooted(key),
+            get: Some(0),
+            set: None,
+        }],
+        Attrs::of(&[Attr::Enumerable, Attr::Configurable]),
         &[getter],
     )?;
-    for name in ["enumerable", "configurable"] {
-        let key = context.string_rooted(name);
-        let yes = context.boolean(true);
-        install_members(
-            context,
-            descriptor,
-            &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
-            Attrs::ENUMERABLE,
-            &[yes],
-        )?;
-    }
-    let key = context.string_rooted("listening");
-    context.define_property_descriptor_rooted(prototype, key, descriptor)?;
     Ok(())
 }
 

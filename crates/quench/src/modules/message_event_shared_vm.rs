@@ -3,11 +3,11 @@
 //! dictionary; one table describes every interface's fields and their Web IDL types.
 
 use crate::modules::host_members::define_data;
-use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::event_target_shared_vm::{Attr, Attrs, Key, Member, install_members};
 use crate::modules::host_members::{captured, current, function, members};
 use crate::modules::js::{Context, Outcome, arg, get, is_nullish, is_undefined, node_state, put};
 use crate::modules::webstreams_shared_vm::{self as web, record};
-use quench_runtime::{DescriptorFields, RootId, RootedError};
+use quench_runtime::{RootId, RootedError};
 
 members!(
     Member,
@@ -146,16 +146,18 @@ fn define_field_getters(
             &[interface_index, field_index],
         )?;
         web::set_length(c, getter, 0)?;
-        let undefined = c.undefined();
         let key = c.string_rooted(name);
-        let fields = DescriptorFields {
-            get: Some(getter),
-            set: Some(undefined),
-            enumerable: Some(true),
-            configurable: Some(true),
-            ..Default::default()
-        };
-        c.define_property_fields_rooted(prototype, key, fields)?;
+        install_members(
+            c,
+            prototype,
+            &[Member::AccessorValues {
+                key: Key::Rooted(key),
+                get: Some(0),
+                set: None,
+            }],
+            Attrs::of(&[Attr::Enumerable, Attr::Configurable]),
+            &[getter],
+        )?;
     }
     Ok(())
 }

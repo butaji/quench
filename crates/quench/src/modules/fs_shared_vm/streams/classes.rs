@@ -3,7 +3,7 @@
 //! accessors both share.
 
 use crate::modules::host_members::define_data;
-use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::event_target_shared_vm::{Attrs, Key, Member, install_members};
 use super::construct::stream_class;
 use super::{Slot, invalid_type, slot};
 use crate::modules::js::{Context, Outcome, arg, get, put};
@@ -32,7 +32,7 @@ fn accessor(
     name: &str,
     getter: HostFunctionId,
     setter: Option<HostFunctionId>,
-    configurable: bool,
+    attrs: Attrs,
 ) -> Result<(), RootedError> {
     let getter = c.host_function_named(getter, "get")?;
     let setter = match setter {
@@ -40,15 +40,17 @@ fn accessor(
         None => c.undefined(),
     };
     let key = c.string_rooted(name);
-    let fields = quench_runtime::DescriptorFields {
-        get: Some(getter),
-        set: Some(setter),
-        enumerable: Some(false),
-        configurable: Some(configurable),
-        ..quench_runtime::DescriptorFields::default()
-    };
-    c.define_property_fields_rooted(target, key, fields)?;
-    Ok(())
+    install_members(
+        c,
+        target,
+        &[Member::AccessorValues {
+            key: Key::Rooted(key),
+            get: Some(0),
+            set: Some(1),
+        }],
+        attrs,
+        &[getter, setter],
+    )
 }
 
 fn class(c: &mut Context<'_>, name: &str, operation: HostFunctionId, parent: &str) -> Outcome {
@@ -176,7 +178,7 @@ pub(crate) fn read_stream_class(c: &mut Context<'_>) -> Outcome {
         Some(crate::host::shared_vm::operation!(
             "fsStreamsReadSetAutoClose"
         )),
-        false,
+        Attrs::of(&[]),
     )?;
     install_deprecated_open(c, prototype, "\0fs:openReadFs")?;
     install_read_methods(c, prototype)?;
@@ -186,7 +188,7 @@ pub(crate) fn read_stream_class(c: &mut Context<'_>) -> Outcome {
         "pending",
         crate::host::shared_vm::operation!("fsStreamPending"),
         None,
-        true,
+        Attrs::CONFIGURABLE,
     )?;
     Ok(constructor)
 }
@@ -208,7 +210,7 @@ pub(crate) fn write_stream_class(c: &mut Context<'_>) -> Outcome {
         Some(crate::host::shared_vm::operation!(
             "fsStreamsWriteSetAutoClose"
         )),
-        false,
+        Attrs::of(&[]),
     )?;
     install_deprecated_open(c, prototype, "\0fs:openWriteFs")?;
     install_write_methods(c, prototype)?;
@@ -221,7 +223,7 @@ pub(crate) fn write_stream_class(c: &mut Context<'_>) -> Outcome {
         "pending",
         crate::host::shared_vm::operation!("fsStreamPending"),
         None,
-        true,
+        Attrs::CONFIGURABLE,
     )?;
     Ok(constructor)
 }

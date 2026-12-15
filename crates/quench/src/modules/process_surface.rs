@@ -28,6 +28,7 @@ pub(crate) const LAZY_MEMBERS: &[&str] = &[
 mod node_flags;
 pub(crate) use node_flags::NODE_FLAGS;
 
+use crate::modules::event_target_shared_vm::{Attrs, Key, Member, install_members};
 use crate::modules::js::{get, node_state, Context};
 use crate::modules::node_errors_shared_vm::codes::Code;
 use crate::modules::node_errors_shared_vm::{throw_plain_coded, throw_plain_text_coded, Plain};
@@ -100,16 +101,17 @@ fn define_proto_throw(
     proto_key: RootId,
 ) -> Result<(), RootedError> {
     let accessor = c.host_function(crate::host::shared_vm::operation!("processProtoAccess"))?;
-    let descriptor = c.null_object_rooted()?;
-    for name in ["get", "set"] {
-        c.assign_named_property_rooted(descriptor, name, accessor)?;
-    }
-    let yes = c.boolean(true);
-    let no = c.boolean(false);
-    c.assign_named_property_rooted(descriptor, "configurable", yes)?;
-    c.assign_named_property_rooted(descriptor, "enumerable", no)?;
-    c.define_property_descriptor_rooted(object_prototype, proto_key, descriptor)?;
-    Ok(())
+    install_members(
+        c,
+        object_prototype,
+        &[Member::AccessorValues {
+            key: Key::Rooted(proto_key),
+            get: Some(0),
+            set: Some(0),
+        }],
+        Attrs::CONFIGURABLE,
+        &[accessor],
+    )
 }
 
 /// `process[Symbol.toStringTag]` is `"process"` unless something set it.

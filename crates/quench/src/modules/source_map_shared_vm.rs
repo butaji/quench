@@ -2,11 +2,13 @@
 //! `--enable-source-maps`, `process.setSourceMapsEnabled` and `module.setSourceMapsSupport`
 //! set, the cache of the source maps loaded modules name, and `module.SourceMap`.
 use crate::modules::event_target_shared_vm::{Accessor, AccessorName, MethodData};
-use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
+use crate::modules::event_target_shared_vm::{
+    Attr, AttrUpdate, Attrs, DataValue, DescriptorSlots, Key, Member, install_members,
+};
 use super::util_shared_vm::{validate_boolean, validate_object};
 use crate::host::shared_vm::{MarkedOperation, commonjs, marked_operation};
 use crate::modules::js::{Context, arg, functions, get, is_undefined, methods, node_state};
-use quench_runtime::{DescriptorFields, RootId, RootedError};
+use quench_runtime::{RootId, RootedError};
 use std::cell::Cell;
 
 #[path = "source_map_shared_vm/construct.rs"]
@@ -105,15 +107,14 @@ pub(crate) fn get_support(
         )?;
     }
     c.prevent_extensions_rooted(object)?;
-    for name in ["enabled", "nodeModules", "generatedCode"] {
-        let key = c.string_rooted(name);
-        let fields = DescriptorFields {
-            writable: Some(false),
-            configurable: Some(false),
-            ..DescriptorFields::default()
-        };
-        c.define_property_fields_rooted(object, key, fields)?;
-    }
+    let read_only = ["enabled", "nodeModules", "generatedCode"].map(|name| Member::Descriptor {
+        key: Key::Name(name),
+        fields: DescriptorSlots::attributes(AttrUpdate::only(
+            Attrs::of(&[Attr::Writable, Attr::Configurable]),
+            Attrs::of(&[]),
+        )),
+    });
+    install_members(c, object, &read_only, Attrs::ENUMERABLE, &[])?;
     install_members(
         c,
         cell,

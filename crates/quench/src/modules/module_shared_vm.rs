@@ -1,7 +1,7 @@
 use crate::modules::host_members::define_data;
-use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::event_target_shared_vm::{Attrs, Key, Member, install_members};
 use crate::modules::js::{call_method, get, node_state};
-use quench_runtime::{DescriptorFields, NativeContext, RootId, RootedError};
+use quench_runtime::{NativeContext, RootId, RootedError};
 use std::path::{Path, PathBuf};
 
 #[path = "module_shared_vm/builtins.rs"]
@@ -86,19 +86,22 @@ fn accessor(
     getter: RootId,
     setter: Option<RootId>,
 ) -> Result<(), RootedError> {
-    let key = context.string_rooted(name);
-    let fields = DescriptorFields {
-        get: Some(getter),
-        set: setter,
-        enumerable: Some(false),
-        configurable: Some(false),
-        ..DescriptorFields::default()
+    let setter = match setter {
+        Some(setter) => setter,
+        None => context.undefined(),
     };
-    if context.define_property_fields_rooted(object, key, fields)? {
-        Ok(())
-    } else {
-        Err(RootedError::host("cannot define a Module accessor"))
-    }
+    let key = context.string_rooted(name);
+    install_members(
+        context,
+        object,
+        &[Member::AccessorValues {
+            key: Key::Rooted(key),
+            get: Some(0),
+            set: Some(1),
+        }],
+        Attrs::of(&[]),
+        &[getter, setter],
+    )
 }
 
 pub(crate) fn construct(

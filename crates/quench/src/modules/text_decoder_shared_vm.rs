@@ -1,6 +1,6 @@
 //! Shared-VM TextDecoder facade over the Node-owned decoder semantics.
 
-use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
+use crate::modules::event_target_shared_vm::{install_members, Attr, Attrs, DataValue, Key, Member};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
 pub(crate) const GLOBAL_NAMES: &[&str] = &["TextDecoder"];
@@ -87,14 +87,18 @@ fn accessor(
     operation: quench_runtime::HostFunctionId,
 ) -> Result<(), RootedError> {
     let getter = context.host_function_named(operation, &format!("get {name}"))?;
-    let descriptor = context.null_object_rooted()?;
-    context.assign_named_property_rooted(descriptor, "get", getter)?;
-    let yes = context.boolean(true);
-    context.assign_named_property_rooted(descriptor, "enumerable", yes)?;
-    context.assign_named_property_rooted(descriptor, "configurable", yes)?;
     let key = context.string_rooted(name);
-    context.define_property_descriptor_rooted(prototype, key, descriptor)?;
-    Ok(())
+    install_members(
+        context,
+        prototype,
+        &[Member::AccessorValues {
+            key: Key::Rooted(key),
+            get: Some(0),
+            set: None,
+        }],
+        Attrs::of(&[Attr::Enumerable, Attr::Configurable]),
+        &[getter],
+    )
 }
 
 fn method(

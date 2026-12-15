@@ -2,10 +2,12 @@
 //! intrinsics their instances use, built once per VM.
 
 use crate::modules::host_members::define_data;
-use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::event_target_shared_vm::{
+    Attr, AttrUpdate, Attrs, DescriptorSlots, Key, Member, install_members,
+};
 use crate::modules::js::{Context, Outcome, get, node_state, put};
 use crate::modules::stream_shared_vm::inherit;
-use quench_runtime::{DescriptorFields, RootId, RootedError};
+use quench_runtime::{RootId, RootedError};
 
 /// A root `fs` keeps for the VM's lifetime.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -116,25 +118,30 @@ pub(crate) fn method(
     Ok(function)
 }
 
-/// An accessor `{ get, set }` with the given enumerability, configurable.
+/// An enumerable, configurable accessor `{ get, set }`; a missing setter is `undefined`.
 pub(crate) fn accessor(
     c: &mut Context<'_>,
     target: RootId,
     name: &str,
     getter: RootId,
     setter: Option<RootId>,
-    enumerable: bool,
 ) -> Result<(), RootedError> {
-    let key = c.string_rooted(name);
-    let fields = DescriptorFields {
-        get: Some(getter),
-        set: Some(setter.unwrap_or_else(|| c.undefined())),
-        enumerable: Some(enumerable),
-        configurable: Some(true),
-        ..DescriptorFields::default()
+    let setter = match setter {
+        Some(setter) => setter,
+        None => c.undefined(),
     };
-    c.define_property_fields_rooted(target, key, fields)
-        .map(drop)
+    let key = c.string_rooted(name);
+    install_members(
+        c,
+        target,
+        &[Member::AccessorValues {
+            key: Key::Rooted(key),
+            get: Some(0),
+            set: Some(1),
+        }],
+        Attrs::of(&[Attr::Enumerable, Attr::Configurable]),
+        &[getter, setter],
+    )
 }
 
 /// `Symbol[name]` where the engine has it, else `Symbol.for(fallback)`.
@@ -223,7 +230,7 @@ fn stat_class(
             "set",
             data,
         )?;
-        accessor(c, prototype, field, getter, Some(setter), true)?;
+        accessor(c, prototype, field, getter, Some(setter))?;
     }
     let data = c.boolean(bigint);
     let check = c.host_function_named_with_data(
@@ -243,11 +250,11 @@ fn deprecated_stats(c: &mut Context<'_>, stats: (RootId, RootId)) -> Result<Root
         "deprecated",
     )?;
     let key = c.string_rooted("prototype");
-    let fields = DescriptorFields {
-        value: Some(stats.1),
-        ..DescriptorFields::default()
+    let prototype = Member::Descriptor {
+        key: Key::Rooted(key),
+        fields: DescriptorSlots::value(0, AttrUpdate::NONE),
     };
-    c.define_property_fields_rooted(deprecated, key, fields)?;
+    install_members(c, deprecated, &[prototype], Attrs::of(&[]), &[stats.1])?;
     c.set_prototype_rooted(deprecated, stats.0)?;
     Ok(deprecated)
 }

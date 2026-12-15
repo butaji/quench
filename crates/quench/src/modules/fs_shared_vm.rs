@@ -236,24 +236,6 @@ const STREAM_ACCESSORS: [(&str, usize); 4] = [
     ("FileWriteStream", 1),
 ];
 
-fn define(
-    c: &mut Context<'_>,
-    target: RootId,
-    name: &str,
-    value: RootId,
-    writable: bool,
-    configurable: bool,
-) -> Result<(), RootedError> {
-    let key = c.string_rooted(name);
-    let attrs = match (writable, configurable) {
-        (true, true) => Attrs::ENUMERABLE,
-        (false, true) => Attrs::of(&[Attr::Enumerable, Attr::Configurable]),
-        (true, false) => Attrs::of(&[Attr::Writable, Attr::Enumerable]),
-        (false, false) => Attrs::of(&[Attr::Enumerable]),
-    };
-    define_data(c, target, &[(Key::Rooted(key), value)], attrs)
-}
-
 fn functions(
     c: &mut Context<'_>,
     target: RootId,
@@ -264,7 +246,8 @@ fn functions(
         match *member {
             Call(name, length, op, flavor) => {
                 let function = api::function(c, op, flavor, name, length)?;
-                define(c, target, name, function, true, true)?;
+                let key = c.string_rooted(name);
+                define_data(c, target, &[(Key::Rooted(key), function)], Attrs::ENUMERABLE)?;
             }
             Other(name) => other(c, name)?,
         }
@@ -310,7 +293,13 @@ fn module_member(
         .find(|(constant, _)| *constant == name)
     {
         let value = c.number(f64::from(value));
-        return define(c, module, name, value, false, false);
+        let key = c.string_rooted(name);
+        return define_data(
+            c,
+            module,
+            &[(Key::Rooted(key), value)],
+            Attrs::of(&[Attr::Enumerable]),
+        );
     }
     if let Some(&(_, index)) = STREAM_ACCESSORS.iter().find(|(stream, _)| *stream == name) {
         return stream_accessor(c, module, name, index);
@@ -318,7 +307,13 @@ fn module_member(
     match name {
         "constants" => {
             let constants = fs_constants(c)?;
-            define(c, module, name, constants, false, false)
+            let key = c.string_rooted(name);
+            define_data(
+                c,
+                module,
+                &[(Key::Rooted(key), constants)],
+                Attrs::of(&[Attr::Enumerable]),
+            )
         }
         "promises" => {
             let getter = c.host_function_named_with_data(
@@ -326,11 +321,12 @@ fn module_member(
                 "get promises",
                 promises,
             )?;
-            classes::accessor(c, module, name, getter, None, true)
+            classes::accessor(c, module, name, getter, None)
         }
         _ => {
             let value = builtin_member(c, name)?;
-            define(c, module, name, value, true, true)
+            let key = c.string_rooted(name);
+            define_data(c, module, &[(Key::Rooted(key), value)], Attrs::ENUMERABLE)
         }
     }
 }
@@ -354,7 +350,7 @@ fn stream_accessor(
         "set",
         data,
     )?;
-    classes::accessor(c, module, name, getter, Some(setter), true)
+    classes::accessor(c, module, name, getter, Some(setter))
 }
 
 /// The value of an `fs` member that is a function, class or helper rather than a constant.
@@ -402,7 +398,8 @@ fn promises_module(c: &mut Context<'_>) -> Outcome {
             }
             _ => fs_constants(c)?,
         };
-        define(c, promises, name, value, true, true)
+        let key = c.string_rooted(name);
+        define_data(c, promises, &[(Key::Rooted(key), value)], Attrs::ENUMERABLE)
     };
     functions(c, promises, PROMISES_MEMBERS, &mut other)?;
     Ok(promises)

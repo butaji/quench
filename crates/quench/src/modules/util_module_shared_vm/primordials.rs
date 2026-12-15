@@ -159,42 +159,18 @@ fn define_color_alias(
         "set",
         target,
     )?;
-    let descriptor = c.null_object_rooted()?;
-    install_members(
-        c,
-        descriptor,
-        &[Member::Data(Key::Name("get"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[getter],
-    )?;
-    install_members(
-        c,
-        descriptor,
-        &[Member::Data(Key::Name("set"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[setter],
-    )?;
-    let yes = c.boolean(true);
-    let no = c.boolean(false);
-    install_members(
-        c,
-        descriptor,
-        &[Member::Data(
-            Key::Name("configurable"),
-            DataValue::Capture(0),
-        )],
-        Attrs::ENUMERABLE,
-        &[yes],
-    )?;
-    install_members(
-        c,
-        descriptor,
-        &[Member::Data(Key::Name("enumerable"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[no],
-    )?;
     let key = c.string_rooted(alias);
-    c.define_property_descriptor_rooted(colors, key, descriptor)?;
+    install_members(
+        c,
+        colors,
+        &[Member::AccessorValues {
+            key: Key::Rooted(key),
+            get: Some(0),
+            set: Some(1),
+        }],
+        Attrs::CONFIGURABLE,
+        &[getter, setter],
+    )?;
     Ok(())
 }
 
@@ -308,41 +284,18 @@ fn define_defaults_accessor(
         crate::host::shared_vm::operation!("utilInspectDefaultsSet"),
         "set",
     )?;
-    let descriptor = c.null_object_rooted()?;
-    install_members(
-        c,
-        descriptor,
-        &[Member::Data(Key::Name("get"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[getter],
-    )?;
-    install_members(
-        c,
-        descriptor,
-        &[Member::Data(Key::Name("set"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[setter],
-    )?;
-    let no = c.boolean(false);
-    install_members(
-        c,
-        descriptor,
-        &[Member::Data(Key::Name("enumerable"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[no],
-    )?;
-    install_members(
-        c,
-        descriptor,
-        &[Member::Data(
-            Key::Name("configurable"),
-            DataValue::Capture(0),
-        )],
-        Attrs::ENUMERABLE,
-        &[no],
-    )?;
     let key = c.string_rooted("defaultOptions");
-    c.define_property_descriptor_rooted(inspect_function, key, descriptor)?;
+    install_members(
+        c,
+        inspect_function,
+        &[Member::AccessorValues {
+            key: Key::Rooted(key),
+            get: Some(0),
+            set: Some(1),
+        }],
+        Attrs::of(&[]),
+        &[getter, setter],
+    )?;
     Ok(())
 }
 

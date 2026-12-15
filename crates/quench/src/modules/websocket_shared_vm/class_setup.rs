@@ -7,7 +7,6 @@ use crate::modules::event_target_shared_vm::{
 };
 use crate::modules::host_members::function;
 use crate::modules::js::node_state;
-use quench_runtime::DescriptorFields;
 
 /// The `builtin_cache` key of the class.
 const CLASS: &str = "\0webSocket:class";
@@ -37,15 +36,17 @@ fn accessor(
     setter: RootId,
 ) -> Result<(), RootedError> {
     let key = c.string_rooted(name);
-    let fields = DescriptorFields {
-        get: Some(getter),
-        set: Some(setter),
-        enumerable: Some(true),
-        configurable: Some(true),
-        ..Default::default()
-    };
-    c.define_property_fields_rooted(holder, key, fields)?;
-    Ok(())
+    install_members(
+        c,
+        holder,
+        &[TableMember::AccessorValues {
+            key: Key::Rooted(key),
+            get: Some(0),
+            set: Some(1),
+        }],
+        Attrs::of(&[Attr::Enumerable, Attr::Configurable]),
+        &[getter, setter],
+    )
 }
 
 /// The class over `EventTarget`, built once.

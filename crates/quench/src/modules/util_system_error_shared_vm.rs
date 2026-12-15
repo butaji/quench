@@ -301,13 +301,17 @@ fn define_field_accessor(
     let data = c.array_rooted(&[ctx, key])?;
     let accessor =
         c.host_function_with_data(crate::host::shared_vm::operation!("systemErrorField"), data)?;
-    let descriptor = c.null_object_rooted()?;
-    c.assign_named_property_rooted(descriptor, "get", accessor)?;
-    c.assign_named_property_rooted(descriptor, "set", accessor)?;
-    let yes = c.boolean(true);
-    c.assign_named_property_rooted(descriptor, "enumerable", yes)?;
-    c.assign_named_property_rooted(descriptor, "configurable", yes)?;
-    c.define_property_descriptor_rooted(error, key, descriptor)?;
+    install_members(
+        c,
+        error,
+        &[Member::AccessorValues {
+            key: Key::Rooted(key),
+            get: Some(0),
+            set: Some(1),
+        }],
+        Attrs::of(&[Attr::Enumerable, Attr::Configurable]),
+        &[accessor, accessor],
+    )?;
     Ok(())
 }
 

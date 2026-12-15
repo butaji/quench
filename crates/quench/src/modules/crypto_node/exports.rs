@@ -6,7 +6,7 @@ use crate::modules::event_target_shared_vm::{
 };
 use crate::modules::host_members::define_data;
 use crate::modules::js::{Context, Outcome, call_method, get, put};
-use quench_runtime::{DescriptorFields, RootId, RootedError};
+use quench_runtime::{RootId, RootedError};
 
 /// The `stream` module's class `name` (`Transform`, `Writable`).
 fn stream_class(c: &mut Context<'_>, name: &str) -> Outcome {
@@ -340,15 +340,17 @@ fn install_properties(c: &mut Context<'_>, module: RootId) -> Result<(), RootedE
     put(c, module, "secureHeapUsed", secure_heap_used)?;
     let get_fips = get(c, module, "getFips")?;
     let set_fips = get(c, module, "setFips")?;
-    let key = c.string_rooted("fips");
-    let fields = DescriptorFields {
-        get: Some(get_fips),
-        set: Some(set_fips),
-        enumerable: Some(false),
-        configurable: Some(false),
-        ..DescriptorFields::default()
-    };
-    c.define_property_fields_rooted(module, key, fields)?;
+    install_members(
+        c,
+        module,
+        &[Member::AccessorValues {
+            key: Key::Name("fips"),
+            get: Some(0),
+            set: Some(1),
+        }],
+        Attrs::of(&[]),
+        &[get_fips, set_fips],
+    )?;
     let constants = crate::modules::crypto_constants::binding(c)?;
     let key = c.string_rooted("constants");
     define_data(c, module, &[(Key::Rooted(key), constants)], Attrs::of(&[Attr::Enumerable]))?;

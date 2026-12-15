@@ -18,7 +18,7 @@ pub(crate) mod reporters;
 pub(crate) mod run;
 pub(crate) mod wait_for;
 
-use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
+use crate::modules::event_target_shared_vm::{Attrs, Key, Member, install_members};
 use crate::host::shared_vm::{MarkedOperation, marked_operation};
 use crate::modules::js::{Context, get, node_state};
 use quench_runtime::{HostFunctionId, RootId, RootedError};
@@ -257,24 +257,18 @@ fn accessor(
     name: &str,
     getter: RootId,
 ) -> Result<(), RootedError> {
-    let descriptor = c.null_object_rooted()?;
+    let key = c.string_rooted(name);
     install_members(
         c,
-        descriptor,
-        &[Member::Data(Key::Name("get"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
+        target,
+        &[Member::AccessorValues {
+            key: Key::Rooted(key),
+            get: Some(0),
+            set: None,
+        }],
+        Attrs::CONFIGURABLE,
         &[getter],
     )?;
-    let yes = c.boolean(true);
-    install_members(
-        c,
-        descriptor,
-        &[Member::Data(Key::Name("configurable"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[yes],
-    )?;
-    let key = c.string_rooted(name);
-    c.define_property_descriptor_rooted(target, key, descriptor)?;
     Ok(())
 }
 

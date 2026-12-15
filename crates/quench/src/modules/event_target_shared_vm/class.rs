@@ -47,6 +47,95 @@ impl Attrs {
     }
 }
 
+/// Which attributes a descriptor sets: `present` names the ones it sets and `values` their
+/// state. An attribute outside `present` keeps its current state.
+#[derive(Clone, Copy)]
+pub(in crate::modules) struct AttrUpdate {
+    pub(in crate::modules) present: Attrs,
+    pub(in crate::modules) values: Attrs,
+}
+
+impl AttrUpdate {
+    /// Sets no attribute.
+    pub(in crate::modules) const NONE: Self = Self {
+        present: Attrs::of(&[]),
+        values: Attrs::of(&[]),
+    };
+
+    /// Sets the attributes in `only` to their state in `values`.
+    pub(in crate::modules) const fn only(only: Attrs, values: Attrs) -> Self {
+        Self {
+            present: only,
+            values,
+        }
+    }
+
+    /// The state `attr` is set to, or `None` when this update leaves it.
+    fn field(self, attr: Attr) -> Option<bool> {
+        self.present.has(attr).then(|| self.values.has(attr))
+    }
+}
+
+/// The fields of a `Descriptor` member: a value and accessor functions, each read from a
+/// capture slot, and the attributes it sets. A field left `None` is not set.
+#[derive(Clone, Copy)]
+pub(in crate::modules) struct DescriptorSlots {
+    pub(in crate::modules) value: Option<usize>,
+    pub(in crate::modules) get: Option<usize>,
+    pub(in crate::modules) set: Option<usize>,
+    pub(in crate::modules) attrs: AttrUpdate,
+}
+
+impl DescriptorSlots {
+    /// Attributes only: no value, getter or setter.
+    pub(in crate::modules) const fn attributes(attrs: AttrUpdate) -> Self {
+        Self {
+            value: None,
+            get: None,
+            set: None,
+            attrs,
+        }
+    }
+
+    /// The value at capture `slot`, with the attributes of `attrs`.
+    pub(in crate::modules) const fn value(slot: usize, attrs: AttrUpdate) -> Self {
+        Self {
+            value: Some(slot),
+            get: None,
+            set: None,
+            attrs,
+        }
+    }
+
+    /// The descriptor these slots describe, with each slot read from `captures`.
+    fn to_fields(self, captures: &[RootId]) -> Result<DescriptorFields, RootedError> {
+        Ok(DescriptorFields {
+            value: optional_capture(captures, self.value)?,
+            get: optional_capture(captures, self.get)?,
+            set: optional_capture(captures, self.set)?,
+            writable: self.attrs.field(Attr::Writable),
+            enumerable: self.attrs.field(Attr::Enumerable),
+            configurable: self.attrs.field(Attr::Configurable),
+        })
+    }
+}
+
+/// The capture at `slot`, or `None` when no slot is given.
+fn optional_capture(
+    captures: &[RootId],
+    slot: Option<usize>,
+) -> Result<Option<RootId>, RootedError> {
+    slot.map(|slot| capture(captures, slot)).transpose()
+}
+
+/// The capture at `slot`.
+fn capture(captures: &[RootId], slot: usize) -> Result<RootId, RootedError> {
+    captures
+        .get(slot)
+        .copied()
+        .ok_or_else(|| RootedError::host("missing captured value"))
+}
+
 /// A well-known symbol a member is keyed by.
 #[derive(Clone, Copy)]
 pub(in crate::modules) enum WellKnown {
@@ -239,6 +328,15 @@ pub(in crate::modules) enum Member {
     /// The own property at `key` of the object at position `from` of the `captures`, copied
     /// with its whole descriptor.
     Copy { from: usize, key: Key },
+    /// An accessor whose getter and setter are functions already built, read from the
+    /// `captures`. A missing side is `undefined`.
+    AccessorValues {
+        key: Key,
+        get: Option<usize>,
+        set: Option<usize>,
+    },
+    /// A property defined from a descriptor, its fields read from the `captures`.
+    Descriptor { key: Key, fields: DescriptorSlots },
 }
 
 impl Member {
@@ -271,7 +369,8 @@ impl Member {
 
 /// Defines `members` on `holder` with `attrs` for each member, as Node's classes define them
 /// (`Attrs` gives writability, enumerability and configurability). `captures` are the values
-/// the members' `Capture`, `Members`, `Runtime` and `Copy` slots refer to.
+/// the members' `Capture`, `Members`, `Runtime`, `Copy`, `AccessorValues` and `Descriptor`
+/// slots refer to.
 pub(in crate::modules) fn install_members(
     c: &mut Context<'_>,
     holder: RootId,
@@ -307,6 +406,18 @@ pub(in crate::modules) fn install_members(
                 check_defined(c.define_property_fields_rooted(holder, key, fields)?)?;
                 None
             }
+            Member::AccessorValues { key, get, set } => {
+                let get = accessor_side(c, captures, get)?;
+                let set = accessor_side(c, captures, set)?;
+                define_accessor(c, holder, key, get, set, attrs)?;
+                None
+            }
+            Member::Descriptor { key, fields } => {
+                let key = key_value(c, key)?;
+                let fields = fields.to_fields(captures)?;
+                check_defined(c.define_property_fields_rooted(holder, key, fields)?)?;
+                None
+            }
             Member::Data(key, value) => {
                 let value = match value {
                     DataValue::Number(number) => c.number(number),
@@ -324,6 +435,18 @@ pub(in crate::modules) fn install_members(
         functions.push(function);
     }
     Ok(())
+}
+
+/// One side of an accessor: the capture at `slot`, or `undefined` when there is none.
+fn accessor_side(
+    c: &mut Context<'_>,
+    captures: &[RootId],
+    slot: Option<usize>,
+) -> Result<RootId, RootedError> {
+    match slot {
+        Some(slot) => capture(captures, slot),
+        None => Ok(c.undefined()),
+    }
 }
 
 /// Defines `value` under `key` on `holder` with the data attributes of `attrs`.
@@ -401,9 +524,8 @@ fn install_method(
     };
     let function = function_with_data(c, method.op, &name, method.data, captures)?;
     if let Some(length) = method.length {
-        let key = c.string_rooted("length");
-        let length = c.number(f64::from(length));
-        check_defined(c.define_data_property_rooted(function, key, length, false, false, true)?)?;
+        let length = Member::Data(Key::Name("length"), DataValue::Number(f64::from(length)));
+        install_members(c, function, &[length], Attrs::CONFIGURABLE, &[])?;
     }
     define_member(c, holder, method.key, function, attrs)?;
     Ok(function)
@@ -469,13 +591,26 @@ fn install_accessor(
         Some(setter) => function_with_data(c, setter, &set_name, accessor.setter_data, captures)?,
         None => c.undefined(),
     };
-    let key = key_value(c, accessor.key)?;
+    define_accessor(c, holder, accessor.key, get_fn, set_fn, attrs)
+}
+
+/// Defines `key` on `holder` as an accessor with the getter and setter `get` and `set`, with
+/// the enumerability and configurability of `attrs`.
+fn define_accessor(
+    c: &mut Context<'_>,
+    holder: RootId,
+    key: Key,
+    get: RootId,
+    set: RootId,
+    attrs: Attrs,
+) -> Result<(), RootedError> {
+    let key = key_value(c, key)?;
     let defined = c.define_property_fields_rooted(
         holder,
         key,
         DescriptorFields {
-            get: Some(get_fn),
-            set: Some(set_fn),
+            get: Some(get),
+            set: Some(set),
             enumerable: Some(attrs.has(Attr::Enumerable)),
             configurable: Some(attrs.has(Attr::Configurable)),
             ..Default::default()
@@ -493,7 +628,13 @@ pub(in crate::modules) fn install_tag_and_inspect(
     inspect_operation: Option<MarkedOperation>,
 ) -> Result<(), RootedError> {
     let constructor = get(c, prototype, "constructor")?;
-    c.define_named_data_property_rooted(constructor, "prototype", prototype, false, false, false)?;
+    install_members(
+        c,
+        constructor,
+        &[Member::Data(Key::Name("prototype"), DataValue::Capture(0))],
+        Attrs::of(&[]),
+        &[prototype],
+    )?;
     let global = c.global_root()?;
     let symbol = get(c, global, "Symbol")?;
     if let Some(operation) = inspect_operation {
@@ -614,11 +755,15 @@ fn install_event(
         "Event",
     )?;
     let length = c.number(1.0);
-    c.define_named_data_property_rooted(event, "length", length, false, false, true)?;
-    for (name, phase) in PHASES {
-        let value = c.number(phase);
-        c.define_named_data_property_rooted(event, name, value, false, true, false)?;
-    }
+    install_members(
+        c,
+        event,
+        &[Member::Data(Key::Name("length"), DataValue::Capture(0))],
+        Attrs::CONFIGURABLE,
+        &[length],
+    )?;
+    let phases = PHASES.map(|(name, phase)| Member::Data(Key::Name(name), DataValue::Number(phase)));
+    install_members(c, event, &phases, Attrs::of(&[Attr::Enumerable]), &[])?;
     let prototype = get(c, event, "prototype")?;
     install_members(c, prototype, &EVENT_MEMBERS, Attrs::ENUMERABLE, &[])?;
     install_is_trusted(c, prototype)?;
@@ -638,20 +783,17 @@ fn install_is_trusted(c: &mut Context<'_>, prototype: RootId) -> Result<(), Root
         crate::host::shared_vm::operation!("eventIsTrusted"),
         "isTrusted",
     )?;
-    let key = c.string_rooted("isTrusted");
-    let undefined = c.undefined();
-    c.define_property_fields_rooted(
+    install_members(
+        c,
         prototype,
-        key,
-        DescriptorFields {
-            get: Some(trusted),
-            set: Some(undefined),
-            enumerable: Some(true),
-            configurable: Some(false),
-            ..Default::default()
-        },
-    )?;
-    Ok(())
+        &[Member::AccessorValues {
+            key: Key::Name("isTrusted"),
+            get: Some(0),
+            set: None,
+        }],
+        Attrs::of(&[Attr::Enumerable]),
+        &[trusted],
+    )
 }
 
 /// `CustomEvent`, inheriting from `Event` and carrying `detail`.
@@ -666,7 +808,13 @@ fn install_custom_event(
         crate::host::shared_vm::operation!("customEventConstructor"),
         "CustomEvent",
     )?;
-    c.define_named_data_property_rooted(custom, "length", length, false, false, true)?;
+    install_members(
+        c,
+        custom,
+        &[Member::Data(Key::Name("length"), DataValue::Capture(0))],
+        Attrs::CONFIGURABLE,
+        &[length],
+    )?;
     c.set_prototype_rooted(custom, event)?;
     let custom_prototype = get(c, custom, "prototype")?;
     c.set_prototype_rooted(custom_prototype, prototype)?;

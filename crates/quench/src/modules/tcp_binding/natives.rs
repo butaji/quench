@@ -1,7 +1,7 @@
 //! The native TCP prototypes: the methods each one defines, and the accessors they carry.
 
 use super::*;
-use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
+use crate::modules::event_target_shared_vm::{install_members, Attr, Attrs, DataValue, Key, Member};
 
 /// The native prototype a method of the binding is defined on.
 #[derive(Clone, Copy)]
@@ -149,24 +149,18 @@ fn define_native_getter(
     operation: quench_runtime::HostFunctionId,
 ) -> Result<(), RootedError> {
     let getter = c.host_function(operation)?;
-    let descriptor = c.null_object_rooted()?;
+    let key = c.string_rooted(key);
     install_members(
         c,
-        descriptor,
-        &[Member::Data(Key::Name("get"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
+        target,
+        &[Member::AccessorValues {
+            key: Key::Rooted(key),
+            get: Some(0),
+            set: None,
+        }],
+        Attrs::of(&[Attr::Enumerable]),
         &[getter],
     )?;
-    let yes = c.boolean(true);
-    install_members(
-        c,
-        descriptor,
-        &[Member::Data(Key::Name("enumerable"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[yes],
-    )?;
-    let key = c.string_rooted(key);
-    c.define_property_descriptor_rooted(target, key, descriptor)?;
     Ok(())
 }
 /// Defines the native methods on their prototypes, then the `fd` and `writeQueueSize` accessors.
