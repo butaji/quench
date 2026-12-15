@@ -17,11 +17,10 @@ use crate::admission::Admitted;
 use crate::binding::{Dep, Evidence, Generation, Stamp};
 use crate::depth_state::{AnyDepth, DepthLevel};
 use crate::projection::Projection;
-use crate::combinator::Combinator;
-use crate::region::{Program, Region};
 use crate::registry::{FrameId, Registry};
 use crate::residual::{Certificate, Exits, Residual};
 use crate::snapshot::Snapshot;
+use crate::spec::{Spec, Staged};
 
 /// The state of an entry the registry holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -175,42 +174,18 @@ pub fn abstraction_plan<D: DepthLevel, A: Abstraction>(abstraction: &A, snapshot
     Plan { residual: abstraction.abstract_(snapshot), stamps: snapshot.stamps(), _depth: PhantomData }
 }
 
-/// What a projection specializes: one row composition (a site's guard, a quickened form), a region, or a whole
-/// program. Each names the `Projection` method that projects it, so `specialize` is one function for all three.
-pub trait Subject<P: Projection> {
-    fn project_on(&self, target: &mut P, snapshot: &Snapshot) -> Result<P::Residual, P::Refusal>;
-}
-
-impl<P: Projection> Subject<P> for Combinator {
-    fn project_on(&self, target: &mut P, snapshot: &Snapshot) -> Result<P::Residual, P::Refusal> {
-        target.project(self, snapshot)
-    }
-}
-
-impl<P: Projection> Subject<P> for Region {
-    fn project_on(&self, target: &mut P, snapshot: &Snapshot) -> Result<P::Residual, P::Refusal> {
-        target.project_region(self, snapshot)
-    }
-}
-
-impl<P: Projection<Program = Program>> Subject<P> for Program {
-    fn project_on(&self, target: &mut P, snapshot: &Snapshot) -> Result<P::Residual, P::Refusal> {
-        target.project_program(self, snapshot)
-    }
-}
-
-/// Projects `subject` (a combinator, region or program) on `target` under `snapshot`'s facts, and records the
-/// generations the snapshot's folds rest on.
-pub fn specialize<D: DepthLevel, S: Subject<P> + ?Sized, P: Projection>(
-    subject: &S,
-    snapshot: &Snapshot,
+/// Specializes `code` on `target` under `snapshot`'s facts, keeps the residual, and records the generations the
+/// snapshot's folds rest on.
+pub fn specialize<'s, D: DepthLevel, C, P: Projection<C>>(
+    code: C,
+    snapshot: &'s Snapshot,
     target: &mut P,
-) -> Result<Plan<D, P::Residual>, Decline<P::Refusal>> {
+) -> Result<Plan<D, <P as Spec<C, &'s Snapshot>>::Code>, Decline<<P as Spec<C, &'s Snapshot>>::Refusal>> {
     if !snapshot.has_foldable() {
         return Err(Decline::NothingToSpecialize);
     }
-    let residual = subject.project_on(target, snapshot).map_err(Decline::Refused)?;
-    Ok(Plan { residual, stamps: snapshot.stamps(), _depth: PhantomData })
+    let staged = target.spec(Staged::new(code, snapshot)).map_err(Decline::Refused)?;
+    Ok(Plan { residual: staged.code, stamps: snapshot.stamps(), _depth: PhantomData })
 }
 
 /// Installs `plan` if every generation it rests on still holds; otherwise reports the ones that changed.

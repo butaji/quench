@@ -7,11 +7,12 @@
 
 use quench_edge::ShapeId;
 
-use quench_rows::lifecycle::{Subject, specialize};
+use quench_rows::lifecycle::specialize;
 use quench_rows::snapshot::{ProvenFact, Snapshot};
 use quench_rows::projection::Facts;
+use quench_rows::spec::{Spec, Staged};
 use quench_rows::specialization::{Observation, Observed, SiteFact, Specialization};
-use quench_rows::{Combinator, Dep, Global, GuardedLeaf, Program, Projection, Region, RowRef, Tier};
+use quench_rows::{Dep, Global, GuardedLeaf, Projection, RowRef, Tier};
 use quench_runtime::code_dependencies::{DependentCode, subscribe_prototype_hint};
 use quench_runtime::vm::engine_types::{Ip, LaneContext, LaneRow};
 use quench_runtime::vm::{Rests, Vm};
@@ -74,52 +75,29 @@ impl<'s> SiteEdge<'s> {
     ) -> Option<LaneRow> {
         let leaf = RowRef::new(op, u16::from(acc) << ACC_SHIFT | u16::from(operand));
         self.specializations.borrow_mut().install(specialization, leaf, |request, snapshot| {
-            specialize(request, snapshot, &mut Quickening { candidate })
+            specialize(*request, snapshot, &mut Quickening { candidate })
         })
     }
 }
 
-impl Projection for Quickening {
-    type Program = Program;
-    const TIER: Tier = Tier::Interp;
-    type Residual = LaneRow;
+/// A quickened form is the one row a guard names: a site's fact must hold for it, and the candidate must be that row.
+impl<'s> Spec<GuardedLeaf, &'s Snapshot> for Quickening {
+    type Code = LaneRow;
+    type Facts = &'s Snapshot;
     type Refusal = NoForm;
 
-    fn project(&mut self, rows: &Combinator, facts: &impl Facts) -> Result<LaneRow, NoForm> {
-        self.select(rows.guarded_leaf().ok_or(NoForm)?, facts)
-    }
-
-    /// A region is the loop tiers' input: quickening projects one site.
-    fn project_region(&mut self, _region: &Region, _facts: &impl Facts) -> Result<LaneRow, NoForm> {
-        Err(NoForm)
-    }
-
-    /// A closed program is AOT's input: quickening projects one site.
-    fn project_program(
-        &mut self,
-        _program: &Program,
-        _facts: &impl Facts,
-    ) -> Result<LaneRow, NoForm> {
-        Err(NoForm)
-    }
-}
-
-impl Subject<Quickening> for GuardedLeaf {
-    fn project_on(&self, target: &mut Quickening, snapshot: &Snapshot) -> Result<LaneRow, NoForm> {
-        target.select(*self, snapshot)
-    }
-}
-
-impl Quickening {
-    fn select(&self, request: GuardedLeaf, facts: &impl Facts) -> Result<LaneRow, NoForm> {
-        let fact = SiteFact::from_id(request.fact).ok_or(NoForm)?;
-        if !facts.holds(ProvenFact::Site(fact)) {
+    fn spec(&mut self, input: Staged<GuardedLeaf, &'s Snapshot>) -> Result<Staged<LaneRow, &'s Snapshot>, NoForm> {
+        let fact = SiteFact::from_id(input.code.fact).ok_or(NoForm)?;
+        if !input.facts.holds(ProvenFact::Site(fact)) {
             return Err(NoForm);
         }
-        (self.candidate.kind().quickened_leaf() == Some(request))
-            .then_some(self.candidate)
-            .ok_or(NoForm)
+        let form = (self.candidate.kind().quickened_leaf() == Some(input.code)).then_some(self.candidate);
+        Ok(Staged::new(form.ok_or(NoForm)?, input.facts))
     }
+}
+
+impl Projection<GuardedLeaf> for Quickening {
+    const TIER: Tier = Tier::Interp;
 }
 
 /// A field site's picker edge: the edge its record's function is observed at, and the record's pc.

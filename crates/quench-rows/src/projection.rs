@@ -1,11 +1,10 @@
-//! Projections: the tiers. A tier's only input is a combinator over rows and the facts it may assume; its output is
-//! its residual (the interpreter's installed lane records, the b-jit's stitched stencils, the u-jit's and AOT's
-//! Cranelift functions). Implementations are sealed by `quench_stack::projection!` (`Concrete`, `StencilStage`,
-//! `Emit`): a tier that is not a projection of the staged rows does not type.
+//! Projections: the tiers. A tier is a specializer (`spec`): its input is code and the snapshot's facts it may assume;
+//! its output is its residual (the interpreter's installed lane records, the b-jit's stitched stencils, the u-jit's and
+//! AOT's Cranelift functions) with those facts. Implementations are sealed by `quench_stack::projection!` (`Concrete`,
+//! `StencilStage`, `Emit`): a tier that is not a projection of the staged rows does not type.
 
-use crate::Combinator;
-use crate::region::Region;
-use crate::snapshot::ProvenFact;
+use crate::snapshot::{ProvenFact, Snapshot};
+use crate::spec::Spec;
 use quench_stack::projection::Sealed;
 
 /// The tiers. `UJit` and `Aot` are one projection (`Emit`) over an open and a closed world.
@@ -54,30 +53,8 @@ pub trait Facts {
     }
 }
 
-/// A tier: specializes rows on facts. The one entry each tier has; raw emitters are private to its implementation.
-pub trait Projection: Sealed {
+/// A tier: a specializer of code `C` on the snapshot's facts. Its code is the residual (`Spec::Code`), and its facts are
+/// the snapshot passed through. The one entry each tier has; raw emitters are private to its implementation.
+pub trait Projection<C>: Sealed + for<'s> Spec<C, &'s Snapshot, Facts = &'s Snapshot> {
     const TIER: Tier;
-    /// The closed program in its native row representation, including operands and control flow.
-    type Program;
-    /// What the tier makes: a residual it can install and run.
-    type Residual;
-    /// Why a combinator has no residual on this tier yet (a row with no projection here): data, never a fallback path.
-    type Refusal;
-    fn project(
-        &mut self,
-        rows: &Combinator,
-        facts: &impl Facts,
-    ) -> Result<Self::Residual, Self::Refusal>;
-    /// A region (a JIT's loop or body region): its blocks projected with their edges.
-    fn project_region(
-        &mut self,
-        region: &Region,
-        facts: &impl Facts,
-    ) -> Result<Self::Residual, Self::Refusal>;
-    /// A whole closed program (AOT): every function's region, facts per point.
-    fn project_program(
-        &mut self,
-        program: &Self::Program,
-        facts: &impl Facts,
-    ) -> Result<Self::Residual, Self::Refusal>;
 }

@@ -1,14 +1,15 @@
 //! AOT as the closed-world `Projection` of the row algebra (`quench_rows`): `Tier::Aot` is the `Emit` projection of a
-//! closed program, its one entry `project_program`. The program it takes names each function's control flow over
-//! its rows; the facts it assumes are the image contract (`contract`), from which the one abstract solver
-//! derives every per-point fact the rows fold (`module::object`). A function, a region or a combinator alone is no
-//! closed world, so `project` and `project_region` refuse.
+//! closed program, `Spec<&Closed, &Snapshot>`. The program it takes names each function's control flow over its rows;
+//! the facts it assumes are the image contract (`contract`), from which the one abstract solver derives every per-point
+//! fact the rows fold (`module::object`). A function, a region or a combinator alone is no closed world, so it does not
+//! type as an input.
 use super::files::Closed;
 use super::refusal::{ProgramRefusal, Rule};
-use quench_rows::region::Region;
+use quench_rows::projection::Facts;
 use quench_rows::residual::{Either, JonesOptimal, Residual};
-use quench_rows::snapshot::ProvenFact;
-use quench_rows::{Combinator, Projection, Tier};
+use quench_rows::snapshot::{ProvenFact, Snapshot};
+use quench_rows::spec::{Spec, Staged};
+use quench_rows::{Projection, Tier};
 use quench_runtime::vm::native_code::NativeTarget;
 
 /// The dependency the closed world rests on: the program itself, which no run changes (an image is rebuilt from a
@@ -31,7 +32,7 @@ const PROGRAM: quench_rows::Dep = quench_rows::Dep::global(quench_rows::Global::
 /// environment, standard input and the clock. The contract is the one fact an edge proves of the program; the
 /// projection takes no other.
 pub(super) fn contract(closed: &Closed) -> Result<quench_rows::snapshot::Snapshot, Rule> {
-    use quench_rows::snapshot::{Proof, Snapshot};
+    use quench_rows::snapshot::Proof;
     use quench_rows::{Generation, Stamp};
     let stamp = Stamp { dependency: PROGRAM, generation: Generation::INITIAL };
     let open_because = closed.files().iter().find_map(|file| file.program.dynamic_code());
@@ -61,38 +62,29 @@ pub(super) struct Aot<'a> {
 
 quench_stack::projection!([] Aot<'_> => Emit);
 
-impl Projection for Aot<'_> {
-    const TIER: Tier = Tier::Aot;
-    type Program = Closed;
+impl<'c, 's> Spec<&'c Closed, &'s Snapshot> for Aot<'_> {
     /// The relocatable object of the closed program, certified Jones-optimal before `image_link` links it.
-    type Residual = JonesOptimal<Object>;
+    type Code = JonesOptimal<Object>;
+    type Facts = &'s Snapshot;
     /// Why the projection refuses the program: a whole-program rule, or the functions whose rows refuse.
     type Refusal = ProgramRefusal;
 
-    fn project(&mut self, _rows: &Combinator, _facts: &impl quench_rows::projection::Facts) -> Result<Self::Residual, ProgramRefusal> {
-        Err(ProgramRefusal::Program(Rule::CombinatorAlone))
-    }
-
-    fn project_region(&mut self, _region: &Region, _facts: &impl quench_rows::projection::Facts) -> Result<Self::Residual, ProgramRefusal> {
-        Err(ProgramRefusal::Program(Rule::RegionAlone))
-    }
-
-    fn project_program(
-        &mut self,
-        closed: &Closed,
-        facts: &impl quench_rows::projection::Facts,
-    ) -> Result<Self::Residual, ProgramRefusal> {
-        if !facts.holds(ProvenFact::ClosedWorld) {
+    fn spec(&mut self, input: Staged<&'c Closed, &'s Snapshot>) -> Result<Staged<Self::Code, &'s Snapshot>, ProgramRefusal> {
+        if !input.facts.holds(ProvenFact::ClosedWorld) {
             return Err(ProgramRefusal::Program(Rule::OpenWorld));
         }
-        let object = super::module::object(closed, self.target)?;
+        let object = super::module::object(input.code, self.target)?;
         // An image keeps no exit edge: the closed solve refuses every open guard (`Missing::OpenGuard`), so no guard
         // leaves the code, and its support edges are calls that name no exit (`residual_report::census`).
         match Residual::classify(Object(object), Vec::new()) {
-            Either::Left(residual) => Ok(residual),
+            Either::Left(residual) => Ok(Staged::new(residual, input.facts)),
             Either::Right(residual) => {
                 Err(ProgramRefusal::Program(Rule::GuardExits { guards: residual.certificate().exits as u64 }))
             }
         }
     }
+}
+
+impl Projection<&Closed> for Aot<'_> {
+    const TIER: Tier = Tier::Aot;
 }

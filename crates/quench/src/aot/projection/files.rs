@@ -4,9 +4,6 @@
 use super::Realm;
 use super::refusal::Rule;
 use crate::aot::DependencyGraph;
-use quench_rows::Projection;
-use quench_rows::lifecycle::Subject;
-use quench_rows::snapshot::Snapshot;
 use quench_runtime::ResidualProgram;
 use quench_runtime::staged::abstract_modules::LinkedFile;
 use std::collections::BTreeMap;
@@ -42,12 +39,6 @@ impl Closed {
     /// The entry file, which initializes last.
     pub(super) fn entry(&self) -> &LoweredFile {
         self.0.last().expect("an image holds its entry file")
-    }
-}
-
-impl<P: Projection<Program = Closed>> Subject<P> for Closed {
-    fn project_on(&self, target: &mut P, snapshot: &Snapshot) -> Result<P::Residual, P::Refusal> {
-        target.project_program(self, snapshot)
     }
 }
 
