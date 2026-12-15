@@ -2,7 +2,8 @@ use quench_temporal::DifferenceDirection;
 use crate::intl_prelude::*;
 use crate::temporal_date::{self, IsoDate};
 
-use crate::option_read::{get_option, read_number_option, read_string_option};
+use crate::option_read::read_string_option;
+use crate::temporal_difference_options::{read_difference_increment, read_difference_rounding_mode};
 use crate::temporal_date_arithmetic::{
     DURATION_DAYS_FIELD, DURATION_MONTHS_FIELD, DURATION_RECORD_FIELDS, DURATION_WEEKS_FIELD,
     DURATION_YEARS_FIELD,
@@ -133,8 +134,8 @@ impl Vm {
             return Err(self.type_error(p, "Invalid options".into()));
         }
         let largest = self.date_unit_option(p, options, "largestUnit")?;
-        let increment = self.date_increment_option(p, options)?;
-        let rounding_mode = self.date_rounding_mode_option(p, options)?;
+        let increment = read_difference_increment(self, p, options)?;
+        let rounding_mode = read_difference_rounding_mode(self, p, options)?;
         let smallest = self.date_unit_option(p, options, "smallestUnit")?;
         year_month_difference_settings(self, p, largest, smallest, increment, rounding_mode)
     }
@@ -259,8 +260,8 @@ impl Vm {
             return Err(self.type_error(p, "Options must be an object".into()));
         }
         let largest = self.date_unit_option(p, options, "largestUnit")?;
-        let increment = self.date_increment_option(p, options)?;
-        let rounding_mode = self.date_rounding_mode_option(p, options)?;
+        let increment = read_difference_increment(self, p, options)?;
+        let rounding_mode = read_difference_rounding_mode(self, p, options)?;
         let smallest = self.date_unit_option(p, options, "smallestUnit")?;
         validate_date_difference_options(self, p, largest, smallest, increment, rounding_mode)
     }
@@ -278,25 +279,6 @@ impl Vm {
             Some(unit) => ParsedOption::Valid(unit),
             None => ParsedOption::Invalid,
         })
-    }
-
-    fn date_increment_option(
-        &mut self,
-        p: &ResidualProgram,
-        options: Value,
-    ) -> Result<f64, JsError> {
-        Ok(read_number_option(self, p, options, "roundingIncrement")?.map_or(1.0, f64::trunc))
-    }
-
-    fn date_rounding_mode_option(
-        &mut self,
-        p: &ResidualProgram,
-        options: Value,
-    ) -> Result<RoundingMode, JsError> {
-        Ok(
-            get_option::<RoundingMode>(self, p, options, "roundingMode")?
-                .unwrap_or(RoundingMode::Trunc),
-        )
     }
 }
 

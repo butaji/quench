@@ -13,7 +13,7 @@ impl Vm {
             return Err(self.type_error(p, "Invalid options".into()));
         }
         let largest_value = self.difference_option_string(p, options, "largestUnit")?;
-        let increment = self.read_difference_increment(p, options)?;
+        let increment = self.read_zoned_difference_increment(p, options)?;
         let rounding_mode = if options.is_undefined() {
             DEFAULT_ROUNDING_MODE
         } else {
@@ -88,7 +88,7 @@ impl Vm {
     }
 
     /// The roundingIncrement difference option, truncated and bounded to the calendar limit.
-    fn read_difference_increment(
+    fn read_zoned_difference_increment(
         &mut self,
         p: &ResidualProgram,
         options: Value,
