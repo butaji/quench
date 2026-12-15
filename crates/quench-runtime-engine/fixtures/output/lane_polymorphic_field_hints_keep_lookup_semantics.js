@@ -1,4 +1,4 @@
-// form: vm
+// forms: Specialized
 // A polymorphic read keeps its last own entry as its record's hint: receivers of one
 // shape, then alternating ones, a site a prototype's entry answers, which drops the hint,
 // and receivers whose field changes value, shape or holder all read what the general

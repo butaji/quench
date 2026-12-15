@@ -1,4 +1,4 @@
-// form: vm
+// forms: Specialized
 // A site's accessor entry keeps whether the holder's slot holds the getter
 // (`AccessorFieldCache::slot_accessor`); redefined, shadowed and own getters must still
 // be the ones called. Expected output is Node's (v22).

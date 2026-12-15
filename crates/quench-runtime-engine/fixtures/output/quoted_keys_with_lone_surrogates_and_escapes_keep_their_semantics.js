@@ -1,4 +1,4 @@
-// form: vm
+// forms: Specialized
 // A quoted key is a static name only when well-formed (`string::is_well_formed`): lone
 // surrogates, escapes, a quoted `__proto__` and quoted class method names as Node gives them.
 

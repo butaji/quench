@@ -1,4 +1,4 @@
-// form: vm
+// forms: Specialized
 
       function scan(x, n, hook) {
         let t = 0, last;

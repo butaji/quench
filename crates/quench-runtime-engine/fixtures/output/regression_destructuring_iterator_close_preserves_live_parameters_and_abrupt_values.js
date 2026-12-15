@@ -1,4 +1,4 @@
-// form: program
+// forms: Specialized, Unspecialized, BinaryRoundTrip
 
 var kept={value:11}, reason={}, closed=0;
 function assignment(first,second){[second]=[7];print(first===kept && second===7);}

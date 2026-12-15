@@ -1,4 +1,4 @@
-// form: vm
+// forms: Specialized
 // Private fields, brand checks and class field definitions run in place; Proxy and
 // frozen receivers, double initialization and named field functions stay exact.
 

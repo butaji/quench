@@ -3,7 +3,7 @@
 use super::*;
 use crate::ext_traits::*;
 
-use crate::test_oracle::{BOTH_FORMS, Form, PROGRAM_FORMS, assert_output, binary_round_trip};
+use crate::test_oracle::{BOTH_FORMS, Form, assert_output, binary_round_trip};
 use quench_runtime::test_host::TestHost;
 
 #[path = "api_tests/class_eval.rs"]
@@ -12,22 +12,16 @@ mod class_eval;
 mod constructors;
 #[path = "api_tests/dates.rs"]
 mod dates;
-#[path = "api_tests/descriptors.rs"]
-mod descriptors;
 #[path = "api_tests/errors.rs"]
 mod errors;
 #[path = "api_tests/gc_roots.rs"]
 mod gc_roots;
-#[path = "api_tests/generators.rs"]
-mod generators;
 #[path = "api_tests/modules.rs"]
 mod modules;
 #[path = "api_tests/scopes.rs"]
 mod scopes;
 #[path = "api_tests/stack_limits.rs"]
 mod stack_limits;
-#[path = "api_tests/strings.rs"]
-mod strings;
 #[path = "api_tests/typed_arrays.rs"]
 mod typed_arrays;
 
@@ -61,41 +55,54 @@ fn assert_output_in_execution_modes(source: &str, expected: &[&str]) {
 }
 
 /// Checks every `fixtures/output/*.js` file: its JS source must print its expected lines. A
-/// `// form: program` or `// form: vm` first line checks that form instead of the execution modes.
-/// A `// prelude: <name>` line prepends `fixtures/output/preludes/<name>.js` to the source.
+/// `// forms: <names>` line (`Form` variant names, comma separated) checks those forms; without
+/// one, both compile forms are interpreted. A `// prelude: <name>` line prepends
+/// `fixtures/output/preludes/<name>.js` to the source.
 #[test]
 fn output_fixtures_print_their_expected_lines() {
-    let dir = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/output"));
-    let mut paths: Vec<_> = std::fs::read_dir(dir)
-        .unwrap()
-        .map(|entry| entry.unwrap().path())
-        .filter(|path| path.is_file())
-        .collect();
-    paths.sort();
-    let mut failures = Vec::new();
-    for path in paths {
-        let name = path.file_name().unwrap().to_string_lossy().into_owned();
-        let text = std::fs::read_to_string(&path).unwrap();
-        let (body, expected) = split_output_fixture(&text);
-        let source = match text.lines().find_map(|line| line.strip_prefix("// prelude: ")) {
-            Some(prelude) => {
-                let file = dir.join("preludes").join(format!("{prelude}.js"));
-                std::fs::read_to_string(file).unwrap() + &body
+    // The subset fixtures are sized for the runtime's worker stack, not the test thread's.
+    quench_runtime::test_host::on_worker_stack(|| {
+        let dir = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/output"));
+        let mut paths: Vec<_> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .filter(|path| path.is_file())
+            .collect();
+        paths.sort();
+        let mut failures = Vec::new();
+        for path in paths {
+            let name = path.file_name().unwrap().to_string_lossy().into_owned();
+            let text = std::fs::read_to_string(&path).unwrap();
+            let (body, expected) = split_output_fixture(&text);
+            let prelude = text
+                .lines()
+                .find_map(|line| line.strip_prefix("// prelude: "));
+            let source = match prelude {
+                Some(prelude) => {
+                    let file = dir.join("preludes").join(format!("{prelude}.js"));
+                    std::fs::read_to_string(file).unwrap() + &body
+                }
+                None => body,
+            };
+            let forms_line = text
+                .lines()
+                .find_map(|line| line.strip_prefix("// forms: "));
+            let forms: Vec<Form> = match forms_line {
+                Some(names) => names
+                    .split(", ")
+                    .map(|form_name| Form::named(form_name).unwrap())
+                    .collect(),
+                None => BOTH_FORMS.to_vec(),
+            };
+            let passed =
+                std::panic::catch_unwind(|| assert_output(&source, &name, &expected, &forms))
+                    .is_ok();
+            if !passed {
+                failures.push(name);
             }
-            None => body,
-        };
-        let form = text.lines().next().unwrap_or_default();
-        let passed = std::panic::catch_unwind(|| match form {
-            "// form: program" => assert_output(&source, &name, &expected, PROGRAM_FORMS),
-            "// form: vm" => assert_output(&source, &name, &expected, &[Form::Specialized]),
-            _ => assert_output_in_execution_modes(&source, &expected),
-        })
-        .is_ok();
-        if !passed {
-            failures.push(name);
         }
-    }
-    assert!(failures.is_empty(), "failing fixtures: {failures:?}");
+        assert!(failures.is_empty(), "failing fixtures: {failures:?}");
+    });
 }
 
 /// Splits a fixture into its JS source (the text before the `// expect:` and `// repeat: N`

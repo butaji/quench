@@ -1,4 +1,4 @@
-// form: program
+// forms: Specialized, Unspecialized, BinaryRoundTrip
 var large='x'.repeat(1<<20), template='$1'.repeat(1<<15);
 function throwsRange(action){try{action();return false;}catch(error){return error instanceof RangeError;}}
 print(throwsRange(()=>large.replace(/(.+)/g,template)));

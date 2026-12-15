@@ -1,4 +1,4 @@
-// form: vm
+// forms: Specialized
 
 const o = []; const log = [];
 const p1 = new Proxy({ a: 1 }, { set(t, k, v, r) { log.push(typeof k + ":" + k + ":" + v + ":" + (r === p1)); t[k] = v; return true; } });

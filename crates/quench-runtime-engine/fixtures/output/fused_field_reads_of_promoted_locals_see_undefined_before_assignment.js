@@ -1,4 +1,4 @@
-// form: vm
+// forms: Specialized
 // A hoisted `var` whose `.length` is read before its assignment runs reads `undefined`
 // (Node v22 oracle): the fused field read of a promoted local counts as a read, so the
 // local's register starts `undefined`.

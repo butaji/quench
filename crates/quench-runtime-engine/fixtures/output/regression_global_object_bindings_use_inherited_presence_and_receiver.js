@@ -1,4 +1,4 @@
-// form: program
+// forms: Specialized, Unspecialized, BinaryRoundTrip
 var old=Object.getPrototypeOf(globalThis), target=Object.create(old), events=[], receivers=[], gets=0, sets=0, reason={}, throwing=false;
 Object.defineProperty(target,'qq_plain',{configurable:true,value:undefined});Object.setPrototypeOf(globalThis,target);
 print(qq_plain===undefined);print(typeof qq_plain==='undefined');

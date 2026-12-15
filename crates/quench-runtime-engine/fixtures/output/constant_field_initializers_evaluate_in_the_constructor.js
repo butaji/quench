@@ -1,4 +1,4 @@
-// form: vm
+// forms: Specialized
 // Literal and literal-container initializers evaluate inline: order, signed zero, fresh
 // containers per instance, `__proto__` keys, setters on the prototype and derived classes.
 

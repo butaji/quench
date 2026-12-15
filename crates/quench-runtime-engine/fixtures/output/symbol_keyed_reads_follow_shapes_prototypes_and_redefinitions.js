@@ -1,4 +1,4 @@
-// form: vm
+// forms: Specialized
 
 const k = Symbol('k'), m = Symbol('m');
 const out = [];

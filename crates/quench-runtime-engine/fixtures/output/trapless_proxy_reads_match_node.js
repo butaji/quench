@@ -1,4 +1,4 @@
-// form: vm
+// forms: Specialized
 
 const o = [];
 const base = { inherited: 'inh', get g() { return this === p1 ? 'proxy' : this === t1 ? 'target' : 'other'; } };

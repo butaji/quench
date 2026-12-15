@@ -1,4 +1,4 @@
-// form: vm
+// forms: Specialized
 // `typeof a === typeof b` and its other equality forms compare the names' indices
 // (`typeof_test`); results and operand order match Node's (v22).
 

@@ -5,8 +5,8 @@ use super::{
 };
 use crate::ext_traits::*;
 use crate::test_oracle::{
-    BOTH_FORMS, BOTH_MODES, Expect, Form, PROGRAM_FORMS, Tier, assert_outcomes_agree_after,
-    assert_output, assert_tier_agrees, printed_runs,
+    Expect, Form, PROGRAM_FORMS, Tier, assert_outcomes_agree_after, assert_tier_agrees,
+    printed_runs,
 };
 use quench_runtime::test_host::{TestHost, printed, printed_program};
 use quench_runtime::vm::tier_events::Event;
@@ -143,12 +143,6 @@ fn global_text_under(policy: quench_runtime::MemoryPolicy, source: &str, name: &
     let name = vm.intern_atom(name);
     let value = vm.own_property(vm.realm.globals, name).unwrap();
     vm.to_string(&program, value).unwrap()
-}
-
-/// Runs `source` interpreted and then compiled, each printing into its own buffer: each run must
-/// print `expected`.
-fn assert_output_in_both_modes(source: &str, file: &str, expected: &[&str]) {
-    assert_output(source, file, expected, BOTH_MODES);
 }
 
 /// Runs `source` interpreted and compiled, lane bodies on (hot functions reach them through the

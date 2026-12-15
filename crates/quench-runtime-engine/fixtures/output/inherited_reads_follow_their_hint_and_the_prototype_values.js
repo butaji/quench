@@ -1,4 +1,4 @@
-// form: vm
+// forms: Specialized
 // An inherited read's record keeps the entry that last answered it as its hint, and the
 // entry its answer while no prototype changes (`bake_hint_answer`):
 // instances of sibling and nested subclasses reading one site, a method replaced on the

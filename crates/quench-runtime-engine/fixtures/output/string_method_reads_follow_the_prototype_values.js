@@ -1,4 +1,4 @@
-// form: vm
+// forms: Specialized
 // A string primitive's method read keeps `String.prototype`'s answer as its record's hint
 // (`Vm::string_hint_hit`): a method replaced by assignment, restored, and redefined each
 // reads the method `String.prototype` holds then. Expected value is Node's (v26).

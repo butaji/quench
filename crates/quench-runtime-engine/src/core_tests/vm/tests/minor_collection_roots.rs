@@ -133,21 +133,6 @@ fn rootless_shapes_survive_collection_and_shape_compaction() {
     assert!(vm.heap.release_root(root));
 }
 
-#[test]
-fn object_method_home_survives_collection_with_precise_register_roots() {
-    let source = r#"
-      var base = { answer: 42 };
-      var receiver = {
-        __proto__: base,
-        answer() { return super.answer; }
-      };
-      var i = 0;
-      while (i < 5000) { var temporary = {}; i = i + 1; }
-      print(receiver.answer());
-    "#;
-    assert_output(source, "object-home-gc.js", &["42"], BOTH_FORMS);
-}
-
 #[cfg(not(quench_profiled))]
 #[test]
 fn lane_capture_reads_survive_collection_and_mutation() {

@@ -1,4 +1,4 @@
-// form: program
+// forms: Specialized, Unspecialized, BinaryRoundTrip
 var outside=41, log=[];
 class Base {static value=7;}
 class Fields extends Base {

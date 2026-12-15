@@ -174,8 +174,6 @@ pub(crate) enum Form {
 
 /// Both compile forms, each interpreted.
 pub(crate) const BOTH_FORMS: &[Form] = &[Form::Specialized, Form::Unspecialized];
-/// The specialized program, interpreted and then compiled.
-pub(crate) const BOTH_MODES: &[Form] = &[Form::Specialized, Form::Compiled];
 /// Both compile forms, each run as built and again after a binary round trip.
 pub(crate) const PROGRAM_FORMS: &[Form] = &[
     Form::Specialized,
@@ -204,6 +202,19 @@ fn printed_by(program: &ResidualProgram, mode: Option<ExecutionMode>) -> Vec<Str
 }
 
 impl Form {
+    /// The form a fixture's `// forms:` name stands for: the variant's name.
+    pub(crate) fn named(name: &str) -> Option<Self> {
+        [
+            Self::Specialized,
+            Self::Unspecialized,
+            Self::Compiled,
+            Self::NoJit,
+            Self::BinaryRoundTrip,
+        ]
+        .into_iter()
+        .find(|form| format!("{form:?}") == name)
+    }
+
     /// What each run of `source` in this form prints: one run, or two for a binary round trip.
     fn printed(self, source: &str, file: &str) -> Vec<Vec<String>> {
         let specialized = || Engine::specialize(source, file).unwrap();

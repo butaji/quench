@@ -1,8 +1,5 @@
-//! Embedding API regressions: generators.
-
-use super::*;
-
-const DISPOSAL_FALLBACK_SCRIPT: &str = r#"async function checkDisposal(){
+// forms: Specialized, Unspecialized, BinaryRoundTrip
+async function checkDisposal(){
   var reads=0, calls=0, receiver, reason={}, poison={get then(){reads++;throw reason;}};
   for(var absent of [undefined,null]){
     var stack=new AsyncDisposableStack(), resource={[Symbol.asyncDispose]:absent,[Symbol.dispose](){calls++;receiver=this;$262.gc();return poison;}};
@@ -35,17 +32,5 @@ const DISPOSAL_FALLBACK_SCRIPT: &str = r#"async function checkDisposal(){
   var sync=new DisposableStack();sync.use({[Symbol.dispose](){return poison;}});sync.dispose();print(reads===3);
 }
 checkDisposal().then(()=>print('done'), e=>{print('unexpected');print(e);});
-"#;
-
-#[test]
-fn regression_async_disposal_sync_fallback_discards_return_and_rejects_throw() {
-    let mut expected = vec!["true"; 35];
-    expected.push("done");
-    assert_output(
-        DISPOSAL_FALLBACK_SCRIPT,
-        "disposal-fallback.js",
-        &expected,
-        PROGRAM_FORMS,
-    );
-}
-
+// repeat: 35 true
+// expect: done

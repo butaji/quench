@@ -1,4 +1,4 @@
-// form: vm
+// forms: Specialized
 // A store site whose receiver lives outside the object records (a RegExp's or a
 // function's cell) moves to the general cached write (`lane_set_field_miss`); stores
 // there must still honour read-only and frozen receivers. Expected output is Node's (v22).

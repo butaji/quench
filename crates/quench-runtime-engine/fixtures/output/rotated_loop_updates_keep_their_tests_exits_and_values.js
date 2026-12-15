@@ -1,4 +1,4 @@
-// form: vm
+// forms: Specialized
 // A loop's update, back edge and integer test run as one record (`lane_inc_dec_loop`):
 // every relation and direction, a bound the body changes, `continue` and `break`,
 // counters other than integers (a double, a string bound, a BigInt), an int32 overflow

@@ -1,4 +1,4 @@
-// form: vm
+// forms: Specialized
 // A hot function builds objects through a forwarding constructor whose initializer calls
 // a function and returns an object: the construction yields the receiver whatever the
 // initializer returns, and a prototype change after the bodies are hot takes the next

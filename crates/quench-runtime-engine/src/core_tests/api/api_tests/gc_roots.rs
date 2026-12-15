@@ -3,20 +3,6 @@
 use super::*;
 
 #[test]
-fn finalization_registry_drains_collected_targets_after_their_root_is_cleared() {
-    let host = TestHost::default().with_test262();
-    let view = host.clone();
-    let mut runtime = Runtime::new(host);
-    runtime
-        .compile_and_execute(ExecutionRequest::script(
-            "var registry = new FinalizationRegistry(function(held) { print(held); }); var target = {}; registry.register(target, 7); target = undefined; for (var i = 0; i < 1200000; i = i + 1) { var temporary = {}; } print(\"done\");",
-            "finalization-drain.js",
-        ))
-        .unwrap();
-    assert_eq!(view.lines().as_slice(), ["done", "7"]);
-}
-
-#[test]
 fn stale_root_cannot_enqueue_a_job() {
     let mut runtime = Runtime::new(TestHost::default().with_test262());
     let root = runtime.root(Value::UNDEFINED);

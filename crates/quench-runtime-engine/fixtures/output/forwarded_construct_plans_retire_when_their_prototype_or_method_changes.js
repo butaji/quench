@@ -1,4 +1,4 @@
-// form: vm
+// forms: Specialized
 // A plan made while hot holds under one dependency: a new method value, a new
 // prototype object and a replaced method each take the next construction off it.
 

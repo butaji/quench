@@ -1,4 +1,4 @@
-// form: vm
+// forms: Specialized
 // A strict body that reads `arguments` as an object on one branch and forwards it on the other
 // (`KeptArguments::Passes`), applied from a lane past its entry threshold: the native forwarding
 // call leaves the lane with the marker in a register, and the frame it materializes forwards the

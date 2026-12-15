@@ -1,4 +1,4 @@
-// form: vm
+// forms: Specialized
 // A lane call passing more values than its callee's parameters keeps them for a sloppy
 // callee, whose `f.arguments` and caller's `arguments` read them, and passes a strict
 // function, an arrow or a method its parameters alone (`drops_extra_arguments`).

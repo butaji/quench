@@ -1,4 +1,4 @@
-// form: vm
+// forms: Specialized
 // `charCodeAt` of a string at an integer index runs in the lane; other receivers and
 // indexes, out-of-range positions and a replaced method keep their semantics.
 
