@@ -300,7 +300,7 @@ fn write_shard_files(out: &Path, parts: &[Part<'_>]) {
         for (unit, members) in part.body.iter().enumerate() {
             writeln!(rows, "mod unit_{unit} {{\nuse super::*;").unwrap();
             for member in *members {
-                rows.push_str(&member.body);
+                member.body.emit(&mut rows);
             }
             rows.push_str("}\n");
         }

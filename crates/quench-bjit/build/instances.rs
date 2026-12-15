@@ -43,34 +43,63 @@ impl Needs {
     }
 }
 
-/// An invocation owns its emitted text. A shard borrows the invocations in codegen order.
+/// The same facts accompany a row, a packed shard and its compiler inputs.
 pub(super) struct Projection<T> {
     pub(super) body: T,
     pub(super) needs: Needs,
 }
 
-pub(super) type Instance = Projection<String>;
+pub(super) type Instance = Projection<Row>;
 pub(super) type Part<'a> = Projection<Vec<&'a [Instance]>>;
 
-/// One macro invocation per generated row, the unit `shards::units` cuts, with its
-/// compile and unit weights.
-/// The base tier's numeric, heap and supernode rows are x86-64's only; every other target builds the Wasm rows alone,
-/// and its base tier falls back as a `--b-jit` without one does.
-pub(super) fn instances(listed: &[supernodes::Variant], arch: Arch) -> Vec<Instance> {
-    let base = base_rows(listed, arch);
-    let wasm = wasm_library::wasm_library().into_iter().map(|c| Instance {
-        body: format!(
-            "wasm_row!({}, {}, {}, {}, {});\n",
-            wasm_library::wasm_name(c),
-            c.0,
-            c.1,
-            c.2,
-            c.3
-        ),
-        needs: Needs::ordinary(Family::Wasm),
-    });
-    let regexp = regexp_rows(arch);
-    base.into_iter().chain(wasm).chain(regexp).collect()
+/// Bind the operands before packing. Render the row only in its final codegen unit.
+pub(super) enum Row {
+    Step(Node),
+    Sequence(supernodes::Variant),
+    Wasm(wasm_library::WasmCode),
+    Regexp(regexp_layout::RegexpCode),
+    Call(call_rows::Call),
+}
+
+impl Row {
+    fn bind(self) -> Instance {
+        let needs = match &self {
+            Self::Step(node) => node.needs(),
+            Self::Sequence([left, right]) => left.needs().join(right.needs()),
+            Self::Wasm(_) => Needs::ordinary(Family::Wasm),
+            Self::Regexp(_) => Needs::ordinary(Family::Regexp),
+            Self::Call(call_rows::Call::Direct(_)) => Needs::DIRECT_CALL,
+            Self::Call(call_rows::Call::Reload(_)) => Needs::RELOAD,
+        };
+        Instance { body: self, needs }
+    }
+
+    pub(super) fn emit(&self, out: &mut String) {
+        match self {
+            Self::Step(node) => stencil(out, std::slice::from_ref(node)),
+            Self::Sequence(nodes) => stencil(out, nodes),
+            Self::Wasm(c) => writeln!(
+                out,
+                "wasm_row!({}, {}, {}, {}, {});",
+                wasm_library::wasm_name(*c),
+                c.0,
+                c.1,
+                c.2,
+                c.3
+            )
+            .unwrap(),
+            Self::Regexp(c) => writeln!(
+                out,
+                "regexp_row!({}, {}, {}, {});",
+                regexp_layout::regexp_name(*c),
+                c.0,
+                c.1,
+                c.2
+            )
+            .unwrap(),
+            Self::Call(call) => call.emit(out),
+        }
+    }
 }
 
 /// The compile weight of a numeric row of kind `kind`.
@@ -86,103 +115,95 @@ impl Needs {
     fn heap(kind: u8) -> Self {
         use shards::*;
         let (weight, units) = match kind {
-            library::FIELD_ROW | library::HELD_ROW | library::IC_GET_ROW | library::IC_GET_HOLDER_ROW =>
-                (FIELD_READ_WEIGHT, UNIT_HEAP),
+            library::FIELD_ROW
+            | library::HELD_ROW
+            | library::IC_GET_ROW
+            | library::IC_GET_HOLDER_ROW => (FIELD_READ_WEIGHT, UNIT_HEAP),
             library::IC_SET_ROW | library::IC_SET_INT_ROW => (IC_SET_WEIGHT, UNIT_HEAP),
             library::SITE_STORE_ROW | library::THIS_STORE_ROW => (SITE_STORE_WEIGHT, UNIT_HEAP),
             library::INDEX_ROW | library::STORE_ROW => (INDEX_WEIGHT, UNIT_INDEX),
             library::TYPED_INDEX_ROW..=library::TYPED_INDEX_LAST
-            | library::TYPED_STORE_ROW..=library::TYPED_STORE_LAST => (ELEMENT_WEIGHT, UNIT_ELEMENT),
+            | library::TYPED_STORE_ROW..=library::TYPED_STORE_LAST => {
+                (ELEMENT_WEIGHT, UNIT_ELEMENT)
+            }
             _ => (HEAP_WEIGHT, UNIT_HEAP),
         };
-        Self { family: Family::heap(), weight, units }
-    }
-}
-
-impl Node {
-    /// Bind a step once. Sources stay in the frame, and only the facts used by
-    /// the selected operation become parameters of its residual Rust call.
-    fn emit(self, body: &mut String) -> Needs {
-        match self {
-            Self::Number((kind, dst, a, b, spec)) => {
-                let double = kind == library::DIV || library::double_row(kind, [dst, a, b]);
-                write!(
-                    body,
-                    "numeric::run::<{kind}, {dst}, {double}, {spec}>(s, {a}, {b})"
-                )
-                .unwrap();
-                Needs {
-                    family: Family::number(kind),
-                    weight: number_weight(kind),
-                    units: shards::UNIT_NUMBER,
-                }
-            }
-            Self::Heap((kind, entry, dst, a, b)) => {
-                write!(
-                    body,
-                    "heap_rows::run::<{kind}, {entry}, {dst}, {a}, {b}>(s)"
-                )
-                .unwrap();
-                Needs::heap(kind)
-            }
+        Self {
+            family: Family::heap(),
+            weight,
+            units,
         }
     }
 }
 
-fn stencil(nodes: &[Node]) -> Instance {
-    let (first, rest) = nodes
-        .split_first()
-        .expect("a stencil contains at least one step");
-    let mut body = format!("stencil_row!({}, s, ", supernode_rules::name(nodes));
-    let mut needs = first.emit(&mut body);
-    for node in rest {
-        body.push_str(", ");
-        needs = needs.join(node.emit(&mut body));
+impl Node {
+    fn needs(self) -> Needs {
+        match self {
+            Self::Number((kind, ..)) => Needs {
+                family: Family::number(kind),
+                weight: number_weight(kind),
+                units: shards::UNIT_NUMBER,
+            },
+            Self::Heap((kind, ..)) => Needs::heap(kind),
+        }
     }
-    body.push_str(");\n");
-    Instance { body, needs }
+
+    fn emit(self, out: &mut String) {
+        match self {
+            Self::Number((kind, dst, a, b, spec)) => {
+                let double = kind == library::DIV || library::double_row(kind, [dst, a, b]);
+                write!(
+                    out,
+                    "numeric::run::<{kind}, {dst}, {double}, {spec}>(s, {a}, {b})"
+                )
+            }
+            Self::Heap((kind, entry, dst, a, b)) => {
+                write!(out, "heap_rows::run::<{kind}, {entry}, {dst}, {a}, {b}>(s)")
+            }
+        }
+        .unwrap();
+    }
+}
+
+fn stencil(out: &mut String, nodes: &[Node]) {
+    write!(out, "stencil_row!({}, s", supernode_rules::name(nodes)).unwrap();
+    for node in nodes {
+        out.push_str(", ");
+        node.emit(out);
+    }
+    out.push_str(");\n");
 }
 
 /// Preserve library order so sharding and patch identities stay stable.
-pub(super) fn base_rows(listed: &[supernodes::Variant], arch: Arch) -> Vec<Instance> {
-    if !matches!(arch, Arch::X86_64 | Arch::Aarch64) {
-        return Vec::new();
-    }
-    library::library()
-        .into_iter()
-        .map(Node::Number)
-        .chain(library::heap_library().into_iter().map(Node::Heap))
-        .map(|row| stencil(&[row]))
-        .chain(listed.iter().map(|nodes| stencil(nodes)))
-        .collect()
-}
-
-/// The regexp rows, one per row code, with their routines' family (`stencils/regexp_rows.rs`).
-pub(super) fn regexp_rows(arch: Arch) -> Vec<Instance> {
-    // The regexp rows and their routines are x86-64's only; elsewhere a hot regexp keeps the u-jit.
-    if arch != Arch::X86_64 {
-        return Vec::new();
-    }
-    regexp_layout::regexp_library()
-        .into_iter()
-        .map(|c| Instance {
-            body: format!(
-                "regexp_row!({}, {}, {}, {});\n",
-                regexp_layout::regexp_name(c),
-                c.0,
-                c.1,
-                c.2
-            ),
-            needs: Needs::ordinary(Family::Regexp),
-        })
-        .collect()
-}
-
-/// Every row's instance: the generated families and the call rows (`call_rows`).
 pub(super) fn all_instances(listed: &[supernodes::Variant], arch: Arch) -> Vec<Instance> {
-    let mut instances = instances(listed, arch);
-    call_rows::append_to(&mut instances);
-    instances
+    let mut rows = Vec::new();
+    if matches!(arch, Arch::X86_64 | Arch::Aarch64) {
+        rows.extend(
+            library::library()
+                .into_iter()
+                .map(|c| Row::Step(Node::Number(c)).bind()),
+        );
+        rows.extend(
+            library::heap_library()
+                .into_iter()
+                .map(|c| Row::Step(Node::Heap(c)).bind()),
+        );
+        rows.extend(listed.iter().map(|&nodes| Row::Sequence(nodes).bind()));
+    }
+    rows.extend(
+        wasm_library::wasm_library()
+            .into_iter()
+            .map(|c| Row::Wasm(c).bind()),
+    );
+    if arch == Arch::X86_64 {
+        rows.extend(
+            regexp_layout::regexp_library()
+                .into_iter()
+                .map(|c| Row::Regexp(c).bind()),
+        );
+    }
+    call_rows::each(|call| rows.push(Row::Call(call).bind()));
+    rows
 }
 
 #[test]
@@ -197,9 +218,9 @@ fn fusion_and_packing_require_the_same_sources() {
         ([heap, number], numeric.join(Family::heap())),
         ([heap, heap], Family::heap()),
     ] {
-        let fused = stencil(&pair);
+        let fused = Row::Sequence(pair).bind();
         assert_eq!(fused.needs.family, required);
-        let rows = pair.map(|node| stencil(&[node]));
+        let rows = pair.map(|node| Row::Step(node).bind());
         let parts = shard_parts(&rows);
         assert_eq!(parts.len(), 2);
         assert_eq!(parts[0].needs.family, Family::Fixed);
