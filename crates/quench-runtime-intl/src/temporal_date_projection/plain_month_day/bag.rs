@@ -1,5 +1,16 @@
 use super::*;
+use crate::option_read::read_option;
 use quench_temporal::Overflow;
+
+/// The fields of a PlainMonthDay property bag, in the order the spec reads them.
+const MONTH_DAY_BAG_FIELDS: BagSpec = &[
+    (BagField::Day, BagConversion::RequiredDay),
+    (BagField::Era, BagConversion::Text),
+    (BagField::EraYear, BagConversion::Integer),
+    (BagField::Month, BagConversion::Integer),
+    (BagField::MonthCode, BagConversion::MonthCodeText),
+    (BagField::Year, BagConversion::Integer),
+];
 
 /// How a property bag names its month, once its fields are read.
 enum MonthDaySource {
@@ -94,62 +105,28 @@ impl Vm {
         p: &ResidualProgram,
         bag: Value,
     ) -> Result<MonthDayBag, JsError> {
-        let calendar_atom = self.intern_atom("calendar");
-        let calendar_value = self.get_property(p, bag, calendar_atom)?;
+        let calendar_value = read_option(self, p, bag, "calendar")?;
         let calendar = self.temporal_calendar_property(p, calendar_value)?;
-        let day_atom = self.intern_atom("day");
-        let day = self.get_property(p, bag, day_atom)?;
-        if day.is_undefined() {
-            return Err(self.type_error(p, "Missing day".into()));
-        }
-        let day = self.plain_date_positive_integer(p, day)?;
-        let (era, era_year) = self.read_calendar_era_fields(p, bag, calendar)?;
-        let month_atom = self.intern_atom("month");
-        let month_value = self.get_property(p, bag, month_atom)?;
-        let month = self.plain_date_optional_integer(p, month_value)?;
-        let month_code_text = self.read_bag_month_code_text(p, bag)?;
-        let month_code = self.parse_bag_month_code(p, month_code_text.as_deref())?;
-        let year_atom = self.intern_atom("year");
-        let year_value = self.get_property(p, bag, year_atom)?;
-        let supplied_year = self.plain_date_optional_integer(p, year_value)?;
-        let year = self.month_day_bag_year(p, calendar, supplied_year, era, era_year)?;
+        let fields = self.read_fields(p, bag, calendar, MONTH_DAY_BAG_FIELDS)?;
+        let day = fields
+            .int(BagField::Day)
+            .ok_or_else(|| self.type_error(p, "Missing day".into()))?;
+        let year = self.month_day_bag_year(
+            p,
+            calendar,
+            fields.int(BagField::Year),
+            fields.text(BagField::Era),
+            fields.int(BagField::EraYear),
+        )?;
         Ok(MonthDayBag {
             calendar,
             day,
-            month,
-            month_code_text,
-            month_code,
+            month: fields.int(BagField::Month),
+            month_code_text: fields.text(BagField::MonthCode).map(str::to_owned),
+            month_code: fields.code(BagField::MonthCode),
             year,
-            year_supplied: !year_value.is_undefined(),
+            year_supplied: fields.int(BagField::Year).is_some(),
         })
-    }
-
-    /// The text of a bag's `monthCode` property, when the bag supplies one.
-    fn read_bag_month_code_text(
-        &mut self,
-        p: &ResidualProgram,
-        bag: Value,
-    ) -> Result<Option<String>, JsError> {
-        let month_code_atom = self.intern_atom("monthCode");
-        let month_code = self.get_property(p, bag, month_code_atom)?;
-        if month_code.is_undefined() {
-            Ok(None)
-        } else {
-            Ok(Some(self.to_string(p, month_code)?))
-        }
-    }
-
-    /// The ISO month code that a bag's monthCode text names, where it names one.
-    fn parse_bag_month_code(
-        &mut self,
-        p: &ResidualProgram,
-        text: Option<&str>,
-    ) -> Result<Option<i32>, JsError> {
-        text.map(|text| {
-            crate::temporal_date::parse_iso_month_code_syntax(text)
-                .ok_or_else(|| self.range_error(p, "Invalid monthCode".into()))
-        })
-        .transpose()
     }
 
     /// The reference year of a property bag: its resolved year, or the default when it names none.
@@ -158,14 +135,14 @@ impl Vm {
         p: &ResidualProgram,
         calendar: CalendarId,
         supplied_year: Option<i32>,
-        era: Option<String>,
+        era: Option<&str>,
         era_year: Option<i32>,
     ) -> Result<i32, JsError> {
         let calendar_uses_eras = quench_intl::calendar_uses_eras(calendar);
         let has_relevant_year_fields =
             supplied_year.is_some() || calendar_uses_eras && (era.is_some() || era_year.is_some());
         let year = if has_relevant_year_fields {
-            self.resolve_calendar_year(p, calendar, supplied_year, era.as_deref(), era_year)?
+            self.resolve_calendar_year(p, calendar, supplied_year, era, era_year)?
         } else {
             DEFAULT_REFERENCE_ISO_YEAR
         };

@@ -332,12 +332,19 @@ impl Vm {
         p: &ResidualProgram,
         value: Value,
     ) -> Result<TemporalRelativeDate, JsError> {
-        let fields = self.read_plain_date_time_fields(p, value, true)?;
-        let offset = fields.offset.clone();
-        let timezone = fields.time_zone.clone();
-        let validate_time_bounds = fields.has_zoned_time();
-        let (year, month, day, calendar, time) =
-            self.resolve_plain_date_time_fields(p, fields, quench_temporal::Overflow::Constrain, validate_time_bounds)?;
+        let (calendar_id, fields) = self.read_plain_date_time_fields(p, value, true)?;
+        let offset = fields.text(BagField::Offset).map(str::to_owned);
+        let timezone = fields.text(BagField::TimeZone).map(str::to_owned);
+        let validate_time_bounds = fields.time().iter().any(Option::is_some)
+            || offset.is_some()
+            || timezone.is_some();
+        let (year, month, day, calendar, time) = self.resolve_plain_date_time_fields(
+            p,
+            calendar_id,
+            fields,
+            quench_temporal::Overflow::Constrain,
+            validate_time_bounds,
+        )?;
         let minimum_date_time_boundary = (year, month, day)
             == crate::temporal_plain_date_time_conversion::MIN_PLAIN_DATE_TIME_DATE;
         let timezone = self.relative_time_zone(p, timezone)?;
