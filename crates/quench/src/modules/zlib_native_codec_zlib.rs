@@ -1,6 +1,6 @@
 //! node_zlib.cc `ZlibContext`: one owned zlib stream driven through the zlib C API, from
 //! the linked Node zlib when the host provides it and from libz-rs otherwise.
-use super::{Failure, Step};
+use super::{Failure, FailureCode, Step};
 use crate::modules::zlib_constants::Mode;
 use std::{
     ffi::{c_int, c_uint, CStr},
@@ -160,7 +160,7 @@ impl Codec {
         };
         Failure {
             errno: self.err,
-            code: code(self.err).into(),
+            code: FailureCode::Library(code(self.err).into()),
             message,
         }
     }
@@ -189,7 +189,7 @@ impl Codec {
         if matches!(self.mode, Mode::Gzip) && !self.stream_complete && self.output_emitted {
             return Err(Failure {
                 errno: Z_STREAM_ERROR,
-                code: crate::modules::codes::ZLIB_INCOMPLETE_FRAME.into(),
+                code: FailureCode::Node(crate::modules::codes::ZLIB_INCOMPLETE_FRAME),
                 message: "Cannot reset a gzip stream with an incomplete member; end the stream or start a new gzip compressor".into(),
             });
         }

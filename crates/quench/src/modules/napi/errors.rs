@@ -2,6 +2,7 @@
 
 use super::abi::node_api;
 use super::{api, c_text, js_api, out, Context, Env, NapiValue, Status, Thrown};
+use crate::modules::node_errors_shared_vm::codes::Code;
 use quench_runtime::{RootId, RootedError, ValueType};
 use std::ffi::c_char;
 
@@ -29,7 +30,8 @@ fn set_code(c: &mut Context<'_>, error: RootId, code: RootId) -> Result<(), Root
 }
 
 /// A host error carrying Node's `code` property, as C++ `THROW_ERR_*` creates it.
-pub(super) fn coded_error(c: &mut Context<'_>, code: &str, message: &str) -> RootedError {
+pub(super) fn coded_error(c: &mut Context<'_>, code: Code, message: &str) -> RootedError {
+    let code = code.as_str();
     let built = construct(c, Kind::Error, message).and_then(|error| {
         let code = c.string_rooted(code);
         set_code(c, error, code)?;
@@ -65,10 +67,10 @@ pub(super) fn throw_coded(
 pub(super) fn throw_range_error(
     env: &Env,
     c: &mut Context<'_>,
-    code: &str,
+    code: Code,
     message: &str,
 ) -> Status {
-    throw_coded(env, c, Kind::RangeError, Some(code), message)
+    throw_coded(env, c, Kind::RangeError, Some(code.as_str()), message)
 }
 
 fn throw(env: *mut Env, kind: Kind, code: *const c_char, message: *const c_char) -> Status {

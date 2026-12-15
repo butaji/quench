@@ -352,7 +352,7 @@ pub(super) fn exists(
                     && crate::modules::stream_shared_vm::errors::has_code(
                         c,
                         error,
-                        crate::modules::codes::INVALID_ARG_TYPE,
+                        crate::modules::codes::INVALID_ARG_TYPE.as_str(),
                     )?
                 {
                     let undefined = c.undefined();

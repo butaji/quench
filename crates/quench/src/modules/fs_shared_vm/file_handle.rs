@@ -5,7 +5,7 @@ use super::api::{self, Flavor, PAIR_CAPTURES};
 use super::classes::{self, Root};
 use super::ops::Op;
 use crate::modules::js::{arg, call_method, get, put, Context, Outcome};
-use crate::modules::node_errors_shared_vm::{plain_coded, Plain};
+use crate::modules::node_errors_shared_vm::{plain_text_coded, Plain};
 use quench_runtime::{RootId, RootedError};
 
 /// The descriptor of a closed handle.
@@ -166,7 +166,7 @@ pub(crate) fn call(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcom
                 _ => None,
             })
             .unwrap_or_default();
-        let error = plain_coded(c, Plain::Error, "EBADF", "file closed")?;
+        let error = plain_text_coded(c, Plain::Error, "EBADF", "file closed")?;
         let syscall = c.string_rooted(syscall);
         put(c, error, "syscall", syscall)?;
         let promise = c.pending_promise_rooted()?;

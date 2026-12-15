@@ -386,7 +386,7 @@ pub(super) fn queue_listen_error(
         .next()
         .unwrap_or(&reason)
         .to_lowercase();
-    let error = plain_coded(
+    let error = plain_text_coded(
         context,
         Plain::Error,
         &code,

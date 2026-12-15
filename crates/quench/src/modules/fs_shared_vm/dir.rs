@@ -1,11 +1,11 @@
 //! `fs.Dirent` and `fs.Dir` (`internal/fs/utils.js`, `internal/fs/dir.js`): directory
 //! entries, and a directory handle that hands them out one at a time.
 
-use super::api::{PAIR_CAPTURES, Reply};
+use super::api::{Reply, PAIR_CAPTURES};
 use super::args::{self, Encoding, UTF8};
 use super::classes::{self, Root};
 use super::failure::{self, Syscall};
-use crate::modules::js::{THIRD_ARGUMENT, arg, get, is_undefined, put, Context, Outcome};
+use crate::modules::js::{arg, get, is_undefined, put, Context, Outcome, THIRD_ARGUMENT};
 use quench_runtime::{RootId, RootedError};
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
@@ -62,7 +62,11 @@ fn initialize_dirent(
 /// `class Dirent { constructor(name, type, path) }`.
 pub(crate) fn construct_dirent(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
     classes::require_new(c, "Dirent")?;
-    let (name, kind, parent) = (arg(c, args, 0), arg(c, args, 1), arg(c, args, THIRD_ARGUMENT));
+    let (name, kind, parent) = (
+        arg(c, args, 0),
+        arg(c, args, 1),
+        arg(c, args, THIRD_ARGUMENT),
+    );
     initialize_dirent(c, this, name, kind, parent)?;
     Ok(c.undefined())
 }
@@ -391,7 +395,7 @@ pub(crate) fn close(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outco
             None => {
                 return Err(RootedError::host(format!(
                     "{} lost its exception",
-                    crate::modules::codes::DIR_CLOSED
+                    crate::modules::codes::DIR_CLOSED.as_str()
                 )));
             }
         }

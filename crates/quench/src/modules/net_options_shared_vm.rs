@@ -1,6 +1,7 @@
 //! Native net option validation before any transport effect.
 use crate::modules::dgram_shared_vm::MAX_PORT;
 use crate::modules::js::{get, is_nullish, node_state};
+use crate::modules::node_errors_shared_vm::codes::Code;
 use quench_runtime::{NativeContext, RootId, RootedError};
 use std::net::IpAddr;
 
@@ -316,7 +317,7 @@ pub(crate) fn validate_lookup(
 pub(super) fn validator_error(
     context: &mut NativeContext<'_>,
     error: RootedError,
-    code: &'static str,
+    code: Code,
 ) -> Result<RootedError, RootedError> {
     if let Some(exception) = error.exception {
         super::node_errors_shared_vm::hide_type_error(context, exception, code)?;

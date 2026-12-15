@@ -1,6 +1,7 @@
 //! The coded errors the stream family raises, with Node's codes, classes and messages.
 
-use crate::modules::js::{Context, Outcome, call_method, get, is_nullish, put};
+use crate::modules::js::{call_method, get, is_nullish, put, Context, Outcome};
+use crate::modules::node_errors_shared_vm::codes::Code;
 use quench_runtime::{RootId, RootedError};
 
 /// A stream error, by its Node code.
@@ -33,7 +34,7 @@ enum ErrorClass {
 }
 
 impl StreamError<'_> {
-    fn code(&self) -> &'static str {
+    fn code(&self) -> Code {
         use crate::modules::codes::{
             INVALID_RETURN_VALUE, METHOD_NOT_IMPLEMENTED, MISSING_ARGS, STREAM_ALREADY_FINISHED,
             STREAM_DESTROYED, UNKNOWN_ENCODING,
@@ -60,7 +61,7 @@ impl StreamError<'_> {
     }
 
     /// Code and message of the errors that carry no payload.
-    fn plain(&self) -> (&'static str, &'static str) {
+    fn plain(&self) -> (Code, &'static str) {
         use crate::modules::codes::{
             MULTIPLE_CALLBACK, STREAM_CANNOT_PIPE, STREAM_NULL_VALUES, STREAM_PREMATURE_CLOSE,
             STREAM_PUSH_AFTER_EOF, STREAM_UNSHIFT_AFTER_END_EVENT, STREAM_WRITE_AFTER_END,

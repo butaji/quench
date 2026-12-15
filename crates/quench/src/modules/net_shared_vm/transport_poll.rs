@@ -209,7 +209,7 @@ fn destroyed_write_error(
         return net_socket_error_with_code(
             runtime,
             "Socket closed before the connection was established",
-            crate::modules::codes::SOCKET_CLOSED_BEFORE_CONNECTION,
+            crate::modules::codes::SOCKET_CLOSED_BEFORE_CONNECTION.as_str(),
         );
     }
     let error = net_socket_error_with_code(runtime, "write ECANCELED", "ECANCELED")?;

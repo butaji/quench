@@ -5,7 +5,7 @@ use super::report::{Failure, Yaml};
 use super::{get, Context};
 use quench_runtime::{BuiltinBrand, RootId, RootedError};
 
-const TEST_FAILURE_CODE: &str = crate::modules::codes::TEST_FAILURE;
+const TEST_FAILURE_CODE: crate::modules::codes::Code = crate::modules::codes::TEST_FAILURE;
 const FRAME_START: &str = "    at ";
 const ERROR_NAME: &str = "Error";
 
@@ -143,7 +143,10 @@ fn code_field(
             Ok(yaml(c, code, &mut Vec::new())?.map(|code| ("code".to_owned(), code)))
         }
         Some(_) => Ok(None),
-        None => Ok(Some(("code".to_owned(), text_yaml(c, TEST_FAILURE_CODE)?))),
+        None => Ok(Some((
+            "code".to_owned(),
+            text_yaml(c, TEST_FAILURE_CODE.as_str())?,
+        ))),
     }
 }
 

@@ -5,8 +5,9 @@
 
 use crate::host::shared_vm::MarkedOperation;
 use crate::modules::js::{
-    Context, FOURTH_ARGUMENT, Outcome, THIRD_ARGUMENT, arg, call_method, get, is_undefined, set,
+    arg, call_method, get, is_undefined, set, Context, Outcome, FOURTH_ARGUMENT, THIRD_ARGUMENT,
 };
+use crate::modules::node_errors_shared_vm::codes::Code;
 use quench_runtime::{DescriptorFields, RootId, RootedError};
 
 #[path = "net_class_shared_vm/connect.rs"]
@@ -177,7 +178,7 @@ fn emit(c: &mut Context<'_>, target: RootId, event: &str, args: &[RootId]) -> Ou
     call_method(c, target, "emit", &arguments)
 }
 
-fn coded(c: &mut Context<'_>, code: &'static str, message: &str) -> Outcome {
+fn coded(c: &mut Context<'_>, code: Code, message: &str) -> Outcome {
     let error = c.error_rooted(message)?;
     super::node_errors_shared_vm::decorate_error(c, error, code)?;
     Ok(error)

@@ -1,5 +1,6 @@
 //! Shared owned streaming ABI behind `internalBinding('zlib')`; policy stays in Node's
 //! lib/zlib.js. Each engine follows its node_zlib.cc context.
+use crate::modules::node_errors_shared_vm::codes::Code;
 use crate::modules::zlib_constants::Mode;
 #[path = "zlib_native_brotli_rust.rs"]
 mod brotli;
@@ -10,8 +11,24 @@ pub(crate) use zlib::version;
 mod zstd;
 pub(crate) struct Failure {
     pub(crate) errno: i32,
-    pub(crate) code: String,
+    pub(crate) code: FailureCode,
     pub(crate) message: String,
+}
+
+/// A failure's code: a Node error code, or a zlib or zstd library's own status name.
+pub(crate) enum FailureCode {
+    Node(Code),
+    Library(String),
+}
+
+impl FailureCode {
+    /// The code's text, as the JavaScript error carries it.
+    pub(crate) fn as_str(&self) -> &str {
+        match self {
+            Self::Node(code) => code.as_str(),
+            Self::Library(name) => name,
+        }
+    }
 }
 pub(crate) struct Step {
     pub(crate) consumed: usize,

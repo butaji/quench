@@ -1,6 +1,6 @@
 //! `node:querystring` in Rust (lib/querystring.js and internal/querystring.js), over
 //! UTF-16 code units as the JavaScript implementation reads them.
-use crate::modules::js::{Context, arg};
+use crate::modules::js::{arg, Context};
 use quench_runtime::units::HEXADECIMAL_RADIX;
 use quench_runtime::{RootId, RootedError, ValueType};
 
@@ -192,7 +192,7 @@ fn invalid_uri(c: &mut Context<'_>) -> Result<RootedError, RootedError> {
     let class = c.get_named_property_rooted(global, "URIError")?;
     let message = c.string_rooted("URI malformed");
     let error = c.construct_rooted(class, class, &[message])?;
-    let code = c.string_rooted(crate::modules::codes::INVALID_URI);
+    let code = c.string_rooted(crate::modules::codes::INVALID_URI.as_str());
     c.assign_named_property_rooted(error, "code", code)?;
     Ok(c.throw(error))
 }

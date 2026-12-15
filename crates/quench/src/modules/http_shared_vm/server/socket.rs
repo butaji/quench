@@ -297,7 +297,9 @@ pub(super) fn socket_error(
         let status = match c.string_text(code)?.as_deref() {
             Some("HPE_HEADER_OVERFLOW") => STATUS_HEADER_FIELDS_TOO_LARGE,
             Some("HPE_CHUNK_EXTENSIONS_OVERFLOW") => STATUS_PAYLOAD_TOO_LARGE,
-            Some(crate::modules::codes::HTTP_REQUEST_TIMEOUT) => STATUS_REQUEST_TIMEOUT,
+            Some(text) if text == crate::modules::codes::HTTP_REQUEST_TIMEOUT.as_str() => {
+                STATUS_REQUEST_TIMEOUT
+            }
             _ => STATUS_BAD_REQUEST,
         };
         let text = c.string_rooted(&closing_response(status));

@@ -2,12 +2,12 @@
 //! throws.
 use super::exports::function_of;
 use super::message::generated_message;
-use super::{DEFAULT_DIFF, Invocation, cache, cached};
-use crate::modules::js::{Context, arg, get, is_nullish, is_undefined, put};
+use super::{cache, cached, Invocation, DEFAULT_DIFF};
+use crate::modules::js::{arg, get, is_nullish, is_undefined, put, Context};
 use quench_runtime::{RootId, RootedError};
 
 const ERROR_CLASS_KEY: &str = "\0builtin:assert/AssertionError";
-const ERROR_CODE: &str = crate::modules::codes::ASSERTION;
+const ERROR_CODE: &str = crate::modules::codes::ASSERTION.as_str();
 const ERROR_NAME: &str = "AssertionError";
 /// The `AssertionError` constructor's option fields, in the order they are read.
 const FAILURE_FIELDS: [&str; 6] = [

@@ -2,7 +2,7 @@
 //! the connections it hands off round-robin.
 use super::super::{assign, function, next_tick, number, process, send, text, with_state, Pending};
 use crate::modules::js::{call_method, get, set, Context};
-use crate::modules::node_errors_shared_vm::{plain_coded, Plain};
+use crate::modules::node_errors_shared_vm::{plain_text_coded, Plain};
 use crate::modules::private_slots;
 use quench_runtime::{RootId, RootedError};
 
@@ -202,7 +202,7 @@ fn listen_error(
     let address_text = c.to_string(address)?;
     let port = get(c, query, "port")?;
     let port_text = c.to_string(port)?;
-    let error = plain_coded(
+    let error = plain_text_coded(
         c,
         Plain::Error,
         &code,

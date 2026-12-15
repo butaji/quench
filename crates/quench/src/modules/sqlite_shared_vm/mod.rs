@@ -5,8 +5,9 @@ pub(crate) mod database;
 pub(crate) mod statement;
 pub(crate) mod values;
 
-use crate::modules::host_members::{Members, accessors, function};
-use crate::modules::js::{Context, Outcome, get, node_state, put};
+use crate::modules::host_members::{accessors, function, Members};
+use crate::modules::js::{get, node_state, put, Context, Outcome};
+use crate::modules::node_errors_shared_vm::codes::Code;
 use crate::modules::node_errors_shared_vm::{throw_coded_error, throw_coded_type_error};
 use quench_runtime::{RootId, RootedError, ValueType};
 use std::sync::Arc;
@@ -204,11 +205,11 @@ pub(crate) fn instance(
 pub(crate) enum Failure {
     Engine(LimboError),
     /// An `Error` with a Node code.
-    Coded(&'static str, String),
+    Coded(Code, String),
     /// A `TypeError` with a Node code.
-    Type(&'static str, String),
+    Type(Code, String),
     /// A `RangeError` with a Node code.
-    Range(&'static str, String),
+    Range(Code, String),
     /// An `ERR_SQLITE_ERROR` with the engine's result code and message.
     Sqlite(i32, String),
 }

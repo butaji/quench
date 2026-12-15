@@ -1,6 +1,7 @@
 //! Rust ownership of the Zstd streaming ABI already linked by the Node host.
 use super::brotli::PARAM_UNSET;
-use super::{Failure, Step};
+use super::{Failure, FailureCode, Step};
+use crate::modules::node_errors_shared_vm::codes::Code;
 use crate::modules::zlib_constants::Mode;
 use std::{
     ffi::{c_int, c_void},
@@ -63,10 +64,10 @@ impl Drop for Codec {
         }
     }
 }
-fn initialization(message: &str, code: &str) -> Failure {
+fn initialization(message: &str, code: Code) -> Failure {
     Failure {
         errno: -1,
-        code: code.into(),
+        code: FailureCode::Node(code),
         message: message.into(),
     }
 }
@@ -77,13 +78,13 @@ fn error(result: usize) -> Option<Failure> {
         let code = unsafe { sys::ZSTD_getErrorCode(result) };
         Some(Failure {
             errno: code as i32,
-            code: format!("{code:?}"),
+            code: FailureCode::Library(format!("{code:?}")),
             message: zstd_safe::get_error_name(result).into(),
         })
     }
 }
 /// The codec's own setup step, failing with the caller-visible initialization code.
-fn check(result: usize, message: &str, code: &str) -> Result<(), Failure> {
+fn check(result: usize, message: &str, code: Code) -> Result<(), Failure> {
     if error(result).is_some() {
         Err(initialization(message, code))
     } else {
@@ -107,7 +108,7 @@ fn step(i: &sys::ZSTD_inBuffer, o: &sys::ZSTD_outBuffer) -> Step {
 fn trailing_junk_failure() -> Failure {
     Failure {
         errno: sys::ZSTD_ErrorCode::ZSTD_error_GENERIC as i32,
-        code: crate::modules::codes::TRAILING_JUNK_AFTER_STREAM_END.into(),
+        code: FailureCode::Node(crate::modules::codes::TRAILING_JUNK_AFTER_STREAM_END),
         message: "Trailing junk found after the end of the compressed stream".into(),
     }
 }
@@ -352,7 +353,7 @@ impl Codec {
         match self.pledge.take() {
             Some(pledge) if pledge != self.consumed => Err(Failure {
                 errno: sys::ZSTD_ErrorCode::ZSTD_error_srcSize_wrong as i32,
-                code: "ZSTD_error_srcSize_wrong".into(),
+                code: FailureCode::Library("ZSTD_error_srcSize_wrong".into()),
                 message: "Src size is incorrect".into(),
             }),
             _ => Ok(()),
@@ -376,7 +377,7 @@ impl Codec {
         if !partial_prefix {
             return Err(Failure {
                 errno: TRUNCATED_STREAM_ERRNO,
-                code: "Z_BUF_ERROR".into(),
+                code: FailureCode::Library("Z_BUF_ERROR".into()),
                 message: "unexpected end of file".into(),
             });
         }
@@ -412,7 +413,7 @@ impl Codec {
                     if !self.frame_complete && self.frame_output_emitted {
                         return Err(Failure {
                             errno: sys::ZSTD_ErrorCode::ZSTD_error_stage_wrong as i32,
-                            code: crate::modules::codes::ZLIB_INCOMPLETE_FRAME.into(),
+                            code: FailureCode::Node(crate::modules::codes::ZLIB_INCOMPLETE_FRAME),
                             message: "Cannot reset a zstd stream with an incomplete frame; end the frame or discard the output produced so far".into(),
                         });
                     }

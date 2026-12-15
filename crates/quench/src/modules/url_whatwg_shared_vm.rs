@@ -2,7 +2,8 @@
 //! `url` crate. A URL keeps its serialization in a private slot; a search-params object
 //! keeps its name/value list (alternating strings) and the URL it belongs to.
 use super::private_slots as slots;
-use crate::modules::js::{Context, arg, get, node_state};
+use crate::modules::js::{arg, get, node_state, Context};
+use crate::modules::node_errors_shared_vm::codes::Code;
 use quench_runtime::{RootId, RootedError, ValueType};
 use url::Url;
 
@@ -98,7 +99,7 @@ pub(crate) fn usv_string(c: &mut Context<'_>, value: RootId) -> Result<String, R
 pub(crate) fn coded_type_error(
     c: &mut Context<'_>,
     message: &str,
-    code: &'static str,
+    code: Code,
 ) -> Result<RootedError, RootedError> {
     let error = c.type_error_rooted(message)?;
     super::node_errors_shared_vm::decorate_type_error(c, error, code)?;

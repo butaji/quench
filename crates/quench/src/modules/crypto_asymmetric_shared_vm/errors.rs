@@ -42,7 +42,7 @@ pub(super) fn native_error(c: &mut Context<'_>, error: KeyError) -> RootedError 
 }
 
 /// The class, Node code and message of a key error whose message is fixed.
-fn fixed_key_error(error: KeyError) -> (Plain, &'static str, &'static str) {
+fn fixed_key_error(error: KeyError) -> (Plain, codes::Code, &'static str) {
     match error {
         KeyError::InvalidRawKey => (
             Plain::TypeError,

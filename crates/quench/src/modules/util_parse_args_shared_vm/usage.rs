@@ -1,5 +1,6 @@
 //! The checks `parseArgs` makes of strict tokens, and the errors they raise.
 use super::*;
+use crate::modules::node_errors_shared_vm::codes::Code;
 
 struct Message(Vec<u16>);
 
@@ -30,7 +31,7 @@ impl Message {
 
 fn parse_error(
     c: &mut Context<'_>,
-    code: &'static str,
+    code: Code,
     message: RootId,
 ) -> Result<RootedError, RootedError> {
     let error = c.type_error_rooted("")?;

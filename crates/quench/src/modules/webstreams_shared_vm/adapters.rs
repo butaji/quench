@@ -3,12 +3,12 @@
 //! readable/writable pair a compression stream wraps around a zlib stream.
 
 use super::readable::field::{CLOSED, CONTROLLER, PROMISE};
-use super::readable::{self, ReadSteps, new_request};
+use super::readable::{self, new_request, ReadSteps};
 use super::writable::{self, field::READY};
 use super::{
-    Brand, Context, Done, Outcome, WebError, arg, deferred, fail, flag, get, is_nullish,
-    is_undefined, literal, put, put_flag, record, resolved_undefined, settle_undefined, slots,
-    state_of, then, throw,
+    arg, deferred, fail, flag, get, is_nullish, is_undefined, literal, put, put_flag, record,
+    resolved_undefined, settle_undefined, slots, state_of, then, throw, Brand, Context, Done,
+    Outcome, WebError,
 };
 use crate::modules::host_members::{captured, current, function, members};
 use crate::modules::stream_shared_vm::{destroy::destroyer, utils};
@@ -150,7 +150,7 @@ fn known_internal_error(c: &mut Context<'_>, cause: RootId) -> Outcome {
     let Some(code) = c.string_text(code)? else {
         return Ok(cause);
     };
-    if code == crate::modules::codes::STREAM_PREMATURE_CLOSE {
+    if code == crate::modules::codes::STREAM_PREMATURE_CLOSE.as_str() {
         return crate::modules::stream_shared_vm::errors::abort_error(c, Some(cause));
     }
     if ZLIB_FAILURES.contains(&code.as_str())

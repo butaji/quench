@@ -3,6 +3,7 @@
 
 use crate::modules::http_shared_vm::{coded, ErrorClass};
 use crate::modules::js::{Context, Outcome};
+use crate::modules::node_errors_shared_vm::codes::Code;
 use quench_runtime::RootedError;
 
 #[path = "faults/specs.rs"]
@@ -61,7 +62,7 @@ pub(super) enum Fault {
 }
 
 impl Fault {
-    fn spec(self) -> (&'static str, ErrorClass, &'static str) {
+    fn spec(self) -> (Code, ErrorClass, &'static str) {
         specs::FAULT_SPECS[self as usize]
     }
 

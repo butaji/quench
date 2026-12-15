@@ -203,9 +203,9 @@ fn error_code(library_code: i32, reason: &str) -> String {
         .find(|(code, _)| *code == library_code)
         .map(|(_, name)| *name);
     let prefix = match library {
-        Some("SSL") => crate::modules::codes::SSL_.to_owned(),
+        Some("SSL") => crate::modules::codes::SSL_.as_str().to_owned(),
         Some(library) => format!("ERR_OSSL_{library}_"),
-        None => crate::modules::codes::OSSL_.to_owned(),
+        None => crate::modules::codes::OSSL_.as_str().to_owned(),
     };
     format!("{prefix}{}", reason.to_ascii_uppercase().replace(' ', "_"))
 }

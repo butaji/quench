@@ -26,7 +26,8 @@ pub(crate) use state::State;
 use crate::modules::js::{
     arg, call_method, get, is_nullish, is_undefined, node_state, Context, Outcome,
 };
-use crate::modules::node_errors_shared_vm::{plain_coded, Plain};
+use crate::modules::node_errors_shared_vm::codes::Code;
+use crate::modules::node_errors_shared_vm::{plain_text_coded, Plain};
 use quench_runtime::{RootId, RootedError};
 
 /// `Number.MAX_SAFE_INTEGER`, the bound of Node's integer option validation.
@@ -42,12 +43,7 @@ pub(crate) enum ErrorClass {
 }
 
 /// A Node error of `class` with `code` and `message`, not thrown.
-pub(crate) fn coded(
-    c: &mut Context<'_>,
-    class: ErrorClass,
-    code: &'static str,
-    message: &str,
-) -> Outcome {
+pub(crate) fn coded(c: &mut Context<'_>, class: ErrorClass, code: Code, message: &str) -> Outcome {
     let error = match class {
         ErrorClass::Error => c.error_rooted(message)?,
         ErrorClass::TypeError => c.type_error_rooted(message)?,
@@ -68,7 +64,7 @@ pub(crate) fn coded(
 pub(crate) fn throw_coded(
     c: &mut Context<'_>,
     class: ErrorClass,
-    code: &'static str,
+    code: Code,
     message: &str,
 ) -> RootedError {
     match coded(c, class, code, message) {
@@ -93,7 +89,7 @@ pub(crate) fn format(
 
 /// Node's `ConnResetException(message)`: an `Error` with code `ECONNRESET`.
 pub(crate) fn connection_reset(c: &mut Context<'_>, message: &str) -> Outcome {
-    let error = plain_coded(c, Plain::Error, "ECONNRESET", message)?;
+    let error = plain_text_coded(c, Plain::Error, "ECONNRESET", message)?;
     Ok(error)
 }
 

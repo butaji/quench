@@ -123,6 +123,6 @@ pub(super) fn verify_error(
     } else {
         reason.to_owned()
     };
-    let error = plain_coded(context, Plain::Error, code, &reason)?;
+    let error = plain_text_coded(context, Plain::Error, code, &reason)?;
     Ok(error)
 }

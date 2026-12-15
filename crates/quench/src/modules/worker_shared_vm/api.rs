@@ -11,6 +11,7 @@ use super::state;
 use crate::host::shared_vm::{marked_operation, MarkedOperation};
 use crate::modules::event_target_shared_vm as events;
 use crate::modules::js::{arg, call_method, get, node_state, put, Context};
+use crate::modules::node_errors_shared_vm::codes::Code;
 use crate::modules::util_shared_vm::{argument_type_error, argument_type_error_with_expected};
 use quench_runtime::{DescriptorFields, RootId, RootedError, ValueType};
 
@@ -134,7 +135,7 @@ fn is_nullish(c: &Context<'_>, value: RootId) -> bool {
     kind(c, value).is_nullish()
 }
 
-fn coded(c: &mut Context<'_>, type_error: bool, code: &'static str, message: &str) -> RootedError {
+fn coded(c: &mut Context<'_>, type_error: bool, code: Code, message: &str) -> RootedError {
     let error = if type_error {
         c.type_error_rooted(message)
     } else {

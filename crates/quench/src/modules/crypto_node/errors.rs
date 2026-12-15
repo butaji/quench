@@ -85,7 +85,7 @@ enum ErrorClass {
 }
 
 impl CryptoError<'_> {
-    fn code(&self) -> Option<&'static str> {
+    fn code(&self) -> Option<codes::Code> {
         self.digest_and_key_code()
             .or_else(|| self.scrypt_and_ecdh_code())
             .or_else(|| self.jwk_and_engine_code())
@@ -93,7 +93,7 @@ impl CryptoError<'_> {
     }
 
     /// The codes of digest, cipher and key-material errors.
-    fn digest_and_key_code(&self) -> Option<&'static str> {
+    fn digest_and_key_code(&self) -> Option<codes::Code> {
         Some(match self {
             Self::InvalidDigest(_) => codes::CRYPTO_INVALID_DIGEST,
             Self::InvalidDigestUsed => codes::OSSL_EVP_INVALID_DIGEST,
@@ -111,7 +111,7 @@ impl CryptoError<'_> {
     }
 
     /// The codes of scrypt, ECDH and key-object errors.
-    fn scrypt_and_ecdh_code(&self) -> Option<&'static str> {
+    fn scrypt_and_ecdh_code(&self) -> Option<codes::Code> {
         Some(match self {
             Self::TimingSafeEqualLength => codes::CRYPTO_TIMING_SAFE_EQUAL_LENGTH,
             Self::InvalidScryptParams(_) => codes::CRYPTO_INVALID_SCRYPT_PARAMS,
@@ -127,7 +127,7 @@ impl CryptoError<'_> {
     }
 
     /// The codes of JWK, engine, DH and passphrase errors.
-    fn jwk_and_engine_code(&self) -> Option<&'static str> {
+    fn jwk_and_engine_code(&self) -> Option<codes::Code> {
         Some(match self {
             Self::IncompatibleKey(..) => codes::CRYPTO_INCOMPATIBLE_KEY,
             Self::InvalidJwk => codes::CRYPTO_INVALID_JWK,
@@ -143,7 +143,7 @@ impl CryptoError<'_> {
     }
 
     /// The codes of the Node argument, option and encoding errors; `Plain` carries none.
-    fn argument_code(&self) -> Option<&'static str> {
+    fn argument_code(&self) -> Option<codes::Code> {
         Some(match self {
             Self::MissingOption(_) | Self::MissingOptionMessage(_) => codes::MISSING_OPTION,
             Self::MissingArgs(_) | Self::MissingArgsMessage(_) => codes::MISSING_ARGS,

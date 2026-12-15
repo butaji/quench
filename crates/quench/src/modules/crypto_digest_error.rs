@@ -69,7 +69,7 @@ fn unsupported_root(
     };
     if matches!(operation, Operation::Hmac(_)) {
         let key = context.string_rooted("code");
-        let code = context.string_rooted(crate::modules::codes::CRYPTO_INVALID_DIGEST);
+        let code = context.string_rooted(crate::modules::codes::CRYPTO_INVALID_DIGEST.as_str());
         context.define_data_property_rooted(root, key, code, true, true, true)?;
     }
     Ok(root)

@@ -4,6 +4,7 @@ use super::options::{require_timeout_delay, retain_promise_options};
 use super::*;
 use crate::host::shared_vm::marked_operation;
 use crate::modules::js::{arg, is_undefined};
+use crate::modules::node_errors_shared_vm::codes::Code;
 use crate::modules::node_errors_shared_vm::plain_coded;
 
 pub(crate) fn promises_module(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
@@ -368,7 +369,7 @@ pub(crate) fn abort_error(
 fn type_error(
     context: &mut NativeContext<'_>,
     message: &str,
-    code: &str,
+    code: Code,
 ) -> Result<RootId, RootedError> {
     let error = plain_coded(context, Plain::TypeError, code, message)?;
     Ok(error)

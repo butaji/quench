@@ -1,6 +1,7 @@
 //! Errors thrown by the zlib module and the argument validators that raise them.
 
 use crate::modules::js::{get, is_undefined, Context, Outcome};
+use crate::modules::node_errors_shared_vm::codes::Code;
 use quench_runtime::{BuiltinBrand, RootId, RootedError, ValueType};
 
 use super::tables::INTERNAL_ASSERTION_NOTE;
@@ -16,13 +17,13 @@ pub(super) fn thrown(c: &mut Context<'_>, built: Result<RootId, RootedError>) ->
     }
 }
 
-pub(super) fn range_error(c: &mut Context<'_>, message: &str, code: &'static str) -> Outcome {
+pub(super) fn range_error(c: &mut Context<'_>, message: &str, code: Code) -> Outcome {
     let error = c.range_error_rooted(message)?;
     crate::modules::node_errors_shared_vm::decorate_range_error(c, error, code)?;
     Ok(error)
 }
 
-pub(super) fn plain_error(c: &mut Context<'_>, message: &str, code: &'static str) -> Outcome {
+pub(super) fn plain_error(c: &mut Context<'_>, message: &str, code: Code) -> Outcome {
     let error = c.error_rooted(message)?;
     crate::modules::node_errors_shared_vm::decorate_error(c, error, code)?;
     Ok(error)

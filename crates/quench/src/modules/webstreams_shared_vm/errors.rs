@@ -1,6 +1,7 @@
 //! The coded errors the module raises, and the errors' construction.
 
 use super::*;
+use crate::modules::node_errors_shared_vm::codes::Code;
 use crate::modules::util_shared_vm::{argument_type_error, argument_value_error};
 
 /// The coded errors the module raises.
@@ -117,7 +118,7 @@ fn not_iterable(c: &mut Context<'_>, value: RootId) -> Outcome {
 }
 
 /// The coded error `message` with `code`: a `RangeError` when `range`, else a `TypeError`.
-fn coded(c: &mut Context<'_>, message: &str, code: &'static str, range: bool) -> Outcome {
+fn coded(c: &mut Context<'_>, message: &str, code: Code, range: bool) -> Outcome {
     use crate::modules::node_errors_shared_vm::{decorate_range_error, decorate_type_error};
     if range {
         let error = c.range_error_rooted(message)?;

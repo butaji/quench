@@ -2,7 +2,8 @@
 //! Node's coded errors for the conditions its library detects.
 
 use crate::modules::js::{put, Context};
-use crate::modules::node_errors_shared_vm::{plain_coded, Plain};
+use crate::modules::node_errors_shared_vm::codes::Code;
+use crate::modules::node_errors_shared_vm::{plain_text_coded, Plain};
 use quench_runtime::{RootId, RootedError};
 
 /// The system call an error names, with the paths it involved.
@@ -116,14 +117,14 @@ pub(crate) enum Coded {
 }
 
 impl Coded {
-    fn describe(self) -> (&'static str, &'static str, &'static str, i32) {
+    fn describe(self) -> (Code, &'static str, &'static str, i32) {
         let (code, prefix) = self.node_code_and_prefix();
         let (uv_code, errno) = self.uv_code_and_errno();
         (code, prefix, uv_code, errno)
     }
 
     /// The Node error code and the message prefix of the kind.
-    fn node_code_and_prefix(self) -> (&'static str, &'static str) {
+    fn node_code_and_prefix(self) -> (Code, &'static str) {
         match self {
             Self::IsDirectory => (crate::modules::codes::FS_EISDIR, "Path is a directory"),
             Self::CopyInvalid => (crate::modules::codes::FS_CP_EINVAL, "Invalid src or dest"),
@@ -191,12 +192,7 @@ pub(crate) fn coded(
 }
 
 /// An `Error` (or a `RangeError`) carrying a Node error code.
-pub(crate) fn plain(
-    c: &mut Context<'_>,
-    code: &'static str,
-    message: &str,
-    range: bool,
-) -> RootedError {
+pub(crate) fn plain(c: &mut Context<'_>, code: Code, message: &str, range: bool) -> RootedError {
     let built = (|| -> Result<RootedError, RootedError> {
         let error = if range {
             c.range_error_rooted(message)?
@@ -242,7 +238,7 @@ pub(crate) fn out_of_range(
 /// `new AbortError(undefined, { cause: signal.reason })`.
 pub(crate) fn aborted(c: &mut Context<'_>, signal: RootId) -> RootedError {
     let built = (|| -> Result<RootedError, RootedError> {
-        let error = plain_coded(c, Plain::Error, "ABORT_ERR", "The operation was aborted")?;
+        let error = plain_text_coded(c, Plain::Error, "ABORT_ERR", "The operation was aborted")?;
         let name = c.string_rooted("AbortError");
         put(c, error, "name", name)?;
         let cause = c.get_named_property_rooted(signal, "reason")?;

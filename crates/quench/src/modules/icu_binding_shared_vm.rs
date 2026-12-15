@@ -3,8 +3,9 @@ use super::text_decoder_icu::Converter;
 use crate::host::NodeHost;
 use crate::modules::js::weak_position;
 use crate::modules::js::{
-    Context, FOURTH_ARGUMENT, THIRD_ARGUMENT, define, node_state, remove_dead,
+    define, node_state, remove_dead, Context, FOURTH_ARGUMENT, THIRD_ARGUMENT,
 };
+use crate::modules::node_errors_shared_vm::codes::Code;
 use quench_runtime::{BuiltinData, HostFunctionId, HostWeakRoot, RootId, RootedError, Runtime};
 const FLUSH: u32 = 1;
 const FATAL: u32 = 2;
@@ -166,7 +167,7 @@ pub(crate) fn decode(
 }
 
 /// A thrown `TypeError` carrying a Node error code.
-fn throw_type_error(c: &mut Context<'_>, message: &str, code: &'static str) -> RootedError {
+fn throw_type_error(c: &mut Context<'_>, message: &str, code: Code) -> RootedError {
     let error = match c.type_error_rooted(message) {
         Ok(error) => error,
         Err(error) => return error,

@@ -1,7 +1,7 @@
 //! `process.env.loadEnvFile`: reading a dotenv file under the permission model into `process.env`.
 
 use super::*;
-use crate::modules::node_errors_shared_vm::{plain_coded, Plain};
+use crate::modules::node_errors_shared_vm::{plain_coded, plain_text_coded, Plain};
 
 pub(crate) fn load_env_file(
     context: &mut NativeContext<'_>,
@@ -145,7 +145,7 @@ fn dotenv_permission_error(context: &mut NativeContext<'_>, path: &str) -> Roote
             "stack",
             &format!(
                 "{stack}\n    code: '{code}',\n    permission: 'FileSystemRead',\n    resource: '{escaped}'",
-                code = crate::modules::codes::ACCESS_DENIED
+                code = crate::modules::codes::ACCESS_DENIED.as_str()
             ),
         ) {
             return error;
@@ -168,7 +168,7 @@ fn dotenv_file_error(
     error: std::io::Error,
 ) -> RootedError {
     let details = crate::modules::fs_error_details::error_details("open", Some(path), &error);
-    let error_root = match plain_coded(context, Plain::Error, details.code, &details.message) {
+    let error_root = match plain_text_coded(context, Plain::Error, details.code, &details.message) {
         Ok(error) => error,
         Err(error) => return error,
     };
