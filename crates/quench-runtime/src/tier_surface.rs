@@ -39,8 +39,7 @@ pub use crate::heap::{
     ArrayStorageProofs, GlobalCell, GlobalFact, GlobalLayoutFact, INHERITED_FIELD_CACHE_MAX_DEPTH,
     InheritedFieldAnswer, InheritedFieldCache, LaneProofScope, PropertyStoreLayout,
     global_value_fact, note_global_write, retire_array_storage_proofs,
-    record_global_layout, record_global_value, record_this_trust, subscribe_prototype_layouts,
-    subscribe_prototype_values, record_prototype_values, record_prototype_layouts,
+    record_global_layout, record_global_value, record_prototype_values, record_this_trust,
     record_typed_views, retire_this_holders, typed_views_stable,
 };
 

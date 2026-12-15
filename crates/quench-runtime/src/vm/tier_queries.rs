@@ -400,9 +400,6 @@ impl<'a> FactWatch<'a> {
         self.heap.record_shape(shape)
     }
 
-    pub fn subscribe_shape(&mut self, shape: ShapeId, code: &Rc<dyn DependentCode>) -> bool {
-        self.heap.subscribe_shape(shape, code)
-    }
     /// The stamp of a slot's observation (`Heap::record_slot_observation`); `None` where it changed.
     #[inline(always)]
     pub fn record_slot_observation(&self, dependency: SlotDependency) -> Option<Stamp> {

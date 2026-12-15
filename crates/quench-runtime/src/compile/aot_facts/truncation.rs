@@ -8,7 +8,7 @@
 use crate::bitset::BitSet;
 use crate::bytecode::{
     ConstructArguments, FieldBase, FieldLayout, ImmediateLayout, InstructionField, Register,
-    RegisterWindow, WideInstruction, for_each_instruction_successor,
+    WideInstruction, for_each_instruction_successor,
 };
 use crate::staged::numeric::ArithmeticOperation;
 use crate::staged::{NumberOperation, Operation};
@@ -142,9 +142,4 @@ fn immediate_reads(instruction: WideInstruction, register: Register) -> bool {
         _ => false,
     };
     named || op.immediate_role().indexes_reads()
-}
-
-fn holds(window: RegisterWindow, register: Register) -> bool {
-    let first = window.base.index();
-    (first..first + usize::from(window.count)).contains(&register.index())
 }

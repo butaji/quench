@@ -9,7 +9,7 @@ macro_rules! inert_ops {
         Op::StoreEnvLocal { .. } | Op::LoadCapture { .. } | Op::StoreCapture { .. } | Op::LoadName { .. } |
         Op::LoadNameCall { .. } | Op::LoadNameTypeof { .. } | Op::ResolveName { .. } |
         Op::LoadResolvedName { .. } | Op::DeleteName { .. } | Op::StoreName { .. } |
-        Op::LoadGlobalLexical { .. } | Op::StoreGlobalLexical { .. } | Op::StoreResolvedName { .. } |
+        Op::LoadGlobalLexical { .. } | Op::StoreGlobalLexical { .. } | Op::StoreResolvedName { .. } | Op::StoreResolvedNameStrict { .. } |
         Op::LoadThis { .. } | Op::LoadCallee { .. } | Op::LoadImportMeta { .. } | Op::MakeClosure { .. } |
         Op::MakeArray { .. } | Op::MakeConstArray { .. } | Op::StringCaseIndex { .. } |
         Op::IntCaseIndex { .. } | Op::MakeLiteralTemplate { .. } | Op::MakeObject { .. } |
@@ -24,8 +24,8 @@ macro_rules! inert_ops {
         Op::CopyDataProperties { .. } | Op::MarkPrivateName { .. } | Op::DefinePrivateField { .. } |
         Op::SetField { .. } | Op::DefineComputedField { .. } | Op::SetThisField { .. } | Op::SetIndex { .. } |
         Op::DefineArrayElement { .. } | Op::Binary { .. } | Op::IncDec { .. } | Op::Unary { .. } |
-        Op::StringConcat { .. } | Op::Delete { .. } | Op::CheckPrivate { .. } | Op::PrivateIn { .. } |
-        Op::Move { .. } | Op::CountedLoopPrep | Op::CountedLoopStep | Op::Jump { .. } | Op::JumpFalse { .. } | Op::JumpBinaryFalse { .. } |
+        Op::StringConcat { .. } | Op::Delete { .. } | Op::DeleteStrict { .. } | Op::CheckPrivate { .. } | Op::PrivateIn { .. } |
+        Op::Move { .. } | Op::IteratorCall { .. } | Op::CloseScope { .. } | Op::CountedLoopPrep | Op::CountedLoopStep | Op::Jump { .. } | Op::JumpFalse { .. } | Op::JumpBinaryFalse { .. } |
         Op::Return { .. } | Op::Throw { .. } | Op::NumericAdd { .. } | Op::NumericMultiply { .. } |
         Op::InitializeThis { .. } | Op::CacheTemplateObject { .. } | Op::LoadCachedTemplateObject { .. } |
         Op::DefineField { .. } | Op::ValidateClassHeritage { .. } | Op::SetFieldStrict { .. } |

@@ -16,12 +16,7 @@ impl Vm {
     #[inline(always)]
     pub(super) fn regexp_last_index_slot(&mut self, receiver: Value) -> Option<SlotIndex> {
         let shape = self.object_data(receiver)?.shape();
-        if let Some(&(_, slot)) = self
-            .regexp
-            .last_index_layouts
-            .iter()
-            .find(|(cached, _)| *cached == shape)
-        {
+        if let Some(slot) = self.cached_last_index(shape) {
             return Some(slot);
         }
         self.regexp_last_index_slot_miss(receiver, shape)
@@ -35,13 +30,11 @@ impl Vm {
             return None;
         };
         let shape = object.shape();
-        if let Some(&(_, slot)) = self
-            .regexp
-            .last_index_layouts
-            .iter()
-            .find(|(cached, _)| *cached == shape)
-        {
-            return Some((slot, self.heap.property_get(object, slot.index())?));
+        if let Some(slot) = self.cached_last_index(shape) {
+            return Some((
+                slot,
+                self.heap.property_get(object, slot.index())?,
+            ));
         }
         let slot = self.regexp_last_index_slot_miss(receiver, shape)?;
         Some((

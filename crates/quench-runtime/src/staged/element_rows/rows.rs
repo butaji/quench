@@ -8,12 +8,12 @@ macro_rules! non_element_ops {
          Op::Binary { .. } | Op::BodyEntry { .. } | Op::CacheTemplateObject { .. } | Op::Call { .. } |
          Op::CallArray { .. } | Op::CallFirstChunk { .. } | Op::CallForwardingArguments { .. } |
          Op::CallKnown { .. } | Op::CallMethod { .. } | Op::CallRest { .. } | Op::CallSpread { .. } |
-         Op::CallThisMethod { .. } | Op::CheckPrivate { .. } | Op::CloneEnv { .. } |
+         Op::CallThisMethod { .. } | Op::CheckPrivate { .. } | Op::CloneEnv { .. } | Op::CloseScope { .. } |
          Op::ConstantFieldsHeld { .. } | Op::Construct { .. } | Op::CopyDataProperties { .. } |
          Op::CreateRegExpLiteral { .. } | Op::DefineArrayElement { .. } | Op::DefineComputedField { .. } |
          Op::DefineField { .. } | Op::DefinePrivateField { .. } | Op::DefinePropertyRecord { .. } |
-         Op::Delete { .. } | Op::DeleteName { .. } | Op::ForInNext { .. } | Op::ForInStart { .. } |
-         Op::GetAsyncIterator { .. } | Op::GetEnumerated { .. } | Op::GetField { .. } | Op::GetIterator { .. } |
+         Op::Delete { .. } | Op::DeleteStrict { .. } | Op::DeleteName { .. } | Op::ForInNext { .. } | Op::ForInStart { .. } |
+         Op::GetAsyncIterator { .. } | Op::GetEnumerated { .. } | Op::GetField { .. } | Op::GetIterator { .. } | Op::IteratorCall { .. } |
          Op::IncDec { .. } | Op::InitializeTdz { .. } | Op::InitializeThis { .. } | Op::IntCaseIndex { .. } |
          Op::IteratorCleanupPop { .. } | Op::IteratorCleanupPush { .. } | Op::IteratorClose { .. } |
          Op::CountedLoopPrep | Op::CountedLoopStep | Op::Jump { .. } | Op::JumpBinaryFalse { .. } | Op::JumpFalse { .. } | Op::JumpTrue { .. } |
@@ -31,7 +31,7 @@ macro_rules! non_element_ops {
          Op::SetFunctionNameKey { .. } | Op::SetThisField { .. } | Op::SetThisFieldStrict { .. } |
          Op::StoreCapture { .. } | Op::StoreEnvLocal { .. } | Op::StoreGlobalLexical { .. } |
          Op::StoreLocal { .. } | Op::StoreLocalPlain { .. } | Op::StoreName { .. } |
-         Op::StoreResolvedName { .. } | Op::StoreVarBinding { .. } | Op::StringCaseIndex { .. } |
+         Op::StoreResolvedName { .. } | Op::StoreResolvedNameStrict { .. } | Op::StoreVarBinding { .. } | Op::StringCaseIndex { .. } |
          Op::StringConcat { .. } | Op::SuperCallCheck { .. } | Op::SuperConstArrayObject2 { .. } |
          Op::Throw { .. } | Op::TierPrologue { .. } | Op::ToNumeric { .. } | Op::ToPropertyKey { .. } |
          Op::Unary { .. } | Op::ValidateClassHeritage { .. } | Op::WasmArrayCopy { .. } |

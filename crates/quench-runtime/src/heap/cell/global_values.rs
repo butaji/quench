@@ -20,10 +20,11 @@
 //! integrity or prototype use changes (`Object::note_global_layout_change`) or a lexical
 //! declaration shadows the name (`note_global_shadowed`), either of which retires it.
 
+use crate::heap::ExtrasRead;
 use crate::code_dependencies::{self as deps, space};
 use quench_rows::{Dep, Stamp};
 use crate::heap::element_arena::ElementArena;
-use crate::heap::extras_arena::{ExtrasArena, ExtrasRead};
+use crate::heap::extras_arena::ExtrasArena;
 
 /// How often a global cell was written since it was created: written at most once, its value
 /// is folded under a dependency; written again, it is read at run time from then on.
@@ -349,7 +350,7 @@ impl super::Object {
     pub(crate) fn note_value_write(&mut self, extras: &mut ExtrasArena, slot: usize) {
         self.note_constant_write();
         if self.was_used_as_prototype(extras) {
-            super::prototype_values::retire(self.exact_shape().raw());
+            super::prototype_values::retire(self.exact_shape());
             if let Some(rare) = self.rare(extras) {
                 rare.watch.note_slot_write(slot);
             }

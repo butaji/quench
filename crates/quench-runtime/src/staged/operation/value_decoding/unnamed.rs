@@ -8,13 +8,13 @@ macro_rules! unnamed_ops {
          Op::Binary { .. } | Op::BodyEntry { .. } | Op::CacheTemplateObject { .. } | Op::Call { .. } |
          Op::CallArray { .. } | Op::CallFirstChunk { .. } | Op::CallForwardingArguments { .. } |
          Op::CallKnown { .. } | Op::CallMethod { .. } | Op::CallRest { .. } | Op::CallSpread { .. } |
-         Op::CallThisMethod { .. } | Op::CheckPrivate { .. } | Op::CloneEnv { .. } |
+         Op::CallThisMethod { .. } | Op::CheckPrivate { .. } | Op::CloneEnv { .. } | Op::CloseScope { .. } |
          Op::ConstantFieldsHeld { .. } | Op::Construct { .. } | Op::CopyDataProperties { .. } |
          Op::CreateRegExpLiteral { .. } | Op::DefineArrayElement { .. } | Op::DefineComputedField { .. } |
          Op::DefineField { .. } | Op::DefinePrivateField { .. } | Op::DefinePropertyRecord { .. } |
-         Op::Delete { .. } | Op::DeleteName { .. } | Op::ForInNext { .. } | Op::ForInStart { .. } |
+         Op::Delete { .. } | Op::DeleteStrict { .. } | Op::DeleteName { .. } | Op::ForInNext { .. } | Op::ForInStart { .. } |
          Op::GetAsyncIterator { .. } | Op::GetEnumerated { .. } | Op::GetField { .. } | Op::GetIndex { .. } |
-         Op::GetIterator { .. } | Op::InitializeThis { .. } | Op::IntCaseIndex { .. } |
+         Op::GetIterator { .. } | Op::IteratorCall { .. } | Op::InitializeThis { .. } | Op::IntCaseIndex { .. } |
          Op::IteratorCleanupPop { .. } | Op::IteratorCleanupPush { .. } | Op::IteratorClose { .. } |
          Op::CountedLoopPrep | Op::CountedLoopStep | Op::Jump { .. } | Op::JumpBinaryFalse { .. } | Op::JumpFalse { .. } | Op::JumpTrue { .. } |
          Op::LoadCachedTemplateObject { .. } | Op::LoadCapture { .. } | Op::LoadConst { .. } |
@@ -28,7 +28,7 @@ macro_rules! unnamed_ops {
          Op::SetField { .. } | Op::SetFieldStrict { .. } | Op::SetFunctionDebugName { .. } |
          Op::SetFunctionName { .. } | Op::SetFunctionNameKey { .. } | Op::SetIndex { .. } |
          Op::SetThisField { .. } | Op::SetThisFieldStrict { .. } | Op::StoreEnvLocal { .. } |
-         Op::StoreGlobalLexical { .. } | Op::StoreName { .. } | Op::StoreResolvedName { .. } |
+         Op::StoreGlobalLexical { .. } | Op::StoreName { .. } | Op::StoreResolvedName { .. } | Op::StoreResolvedNameStrict { .. } |
          Op::StoreVarBinding { .. } | Op::StringCaseIndex { .. } | Op::StringConcat { .. } |
          Op::SuperCallCheck { .. } | Op::SuperConstArrayObject2 { .. } | Op::Throw { .. } |
          Op::TierPrologue { .. } | Op::ToPropertyKey { .. } | Op::ValidateClassHeritage { .. } |

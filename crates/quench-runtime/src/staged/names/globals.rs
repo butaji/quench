@@ -1,7 +1,6 @@
 //! The global-name rows: the `typeof` and write of a global, the function naming, the script-top-level
 //! lexical reads and writes, and the global-name read a tier's binding proof decides.
-use crate::staged::{AllocKind, ArenaStage};
-use super::super::callout::defining;
+use crate::staged::ArenaStage;
 use crate::staged::CallKind;
 use crate::bytecode::Atom;
 use super::super::{Constant, GlobalBinding};
@@ -288,7 +287,7 @@ fn undefined_receiver<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
             stage,
             Constant {
                 value: undefined,
-                ty: Type::language(crate::ValueType::Undefined),
+                ty: Type::UNDEFINED,
                 string_index: None,
             },
         );

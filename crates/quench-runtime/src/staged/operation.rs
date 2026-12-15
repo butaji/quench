@@ -369,7 +369,6 @@ impl<W, P> Operation<W, P> {
             Op::ToPropertyKey { .. } | Op::ToNumeric { .. } | Op::CopyDataProperties { .. } |
             Op::MarkPrivateName { .. } | Op::DefinePrivateField { .. } | Op::SetField { .. } |
             Op::DefineComputedField { .. } | Op::SetThisField { .. } | Op::SetIndex { .. } |
-            Op::SetIndexStrict { .. } |
             Op::DefineArrayElement { .. } | Op::Binary { .. } | Op::IncDec { .. } |
             Op::Unary { .. } | Op::StringConcat { .. } | Op::Delete { .. } | Op::DeleteStrict { .. } |
             Op::CheckPrivate { .. } | Op::PrivateIn { .. } | Op::Move { .. } | Op::Call { .. } | Op::IteratorCall { .. } | Op::CloseScope { .. } |

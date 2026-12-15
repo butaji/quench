@@ -247,52 +247,8 @@ pub(crate) use readers::{
 };
 pub use readers::jones_count;
 
-/// The owner spaces of the thread's readers, named once in quench-rows (`Space`): this module keeps the runtime's
-/// names for them. Shape departures use quench-rows' `Space::SHAPE`, the space its stamps of a shape use, so a shape
-/// is one dependency whoever holds it.
-pub(crate) mod space {
-    use quench_rows::{Space, binding::spaces};
-    /// A shape's departure (`ValueArena::record_shape`).
-    pub(crate) const SHAPE: Space = spaces::SHAPE;
-    /// A slot owner's type (`ValueArena::slot_owner`), retired by a write that widens it.
-    pub(crate) const SLOT: Space = spaces::SLOT;
-    /// A heap subject's layout (`heap::Dependencies`), retired by a change of the subject.
-    pub(crate) const LAYOUT: Space = spaces::LAYOUT;
-    /// A program's written-once root constants (`ProgramStore::record_root_constants`), by program.
-    pub(crate) const ROOT_CONSTANT: Space = spaces::ROOT_CONSTANT;
-    /// A global table's cell, by index (`heap::cell::global_values`): a slot, and a binding apart.
-    pub(crate) const GLOBAL_SLOT: Space = spaces::GLOBAL_SLOT;
-    pub(crate) const GLOBAL_BINDING: Space = spaces::GLOBAL_BINDING;
-    /// A global table's object layout, by table.
-    pub(crate) const GLOBAL_LAYOUT: Space = spaces::GLOBAL_LAYOUT;
-    /// The lane's trusted `this` (`heap::this_holders`): one owner.
-    pub(crate) const THIS_HOLDER: Space = spaces::THIS_HOLDER;
-    /// The typed views held (`heap::view_holders`): one owner.
-    pub(crate) const VIEW_HOLDER: Space = spaces::VIEW_HOLDER;
-    /// A prototype's values, by holder shape (`heap::cell::prototype_values`).
-    pub(crate) const PROTOTYPE_VALUE: Space = spaces::PROTOTYPE_VALUE;
-    /// Code whose prototype chain names no subject: one owner (`prototype_values`).
-    pub(crate) const PROTOTYPE_LAYOUT: Space = spaces::PROTOTYPE_LAYOUT;
-    /// A site's operand feedback (`retire_site_feedback`).
-    pub(crate) const SITE_FEEDBACK: Space = spaces::SITE_FEEDBACK;
-    /// A field cache site's shape set (`retire_field_cache`).
-    pub(crate) const FIELD_CACHE: Space = spaces::FIELD_CACHE;
-    /// An element store row's ordinary-elements fact (`retire_integrity`).
-    pub(crate) const INTEGRITY: Space = spaces::INTEGRITY;
-    /// The heap's finished collections (`retire_collection`).
-    pub(crate) const COLLECTION: Space = spaces::COLLECTION;
-    /// The field cache table's mapping (`retire_field_table`).
-    pub(crate) const FIELD_TABLE: Space = spaces::FIELD_TABLE;
-    /// A prototype's hint, by holder shape (`subscribe_prototype_hint`, `Dep::prototype`).
-    pub(crate) const PROTOTYPE: Space = spaces::PROTOTYPE;
-    /// A fuse's proof, by fuse (`retire_fuse`): the code that rests on it retires when the fuse changes.
-    pub(crate) const FUSE: Space = spaces::FUSE;
-    /// The for-in states' valid flags, by the one owner 0: retired when a collection finishes (`vm::for_in_valid::collected`).
-    pub(crate) const FOR_IN_GC: Space = spaces::FOR_IN_GC;
-    /// A call site's argument observation, by the site's dense owner (`Specializations::call_site_dependency`).
-    pub(crate) const CALL_ARGUMENTS: Space = spaces::CALL_ARGUMENTS;
-}
-
+/// All subscribers and publishers use the same owner identities as the solver.
+pub(crate) use quench_rows::binding::spaces as space;
 
 /// The sole owner of `space::COLLECTION` and of `space::FIELD_TABLE`: each space has one owner, so every subscriber of
 /// the space rests on this number.
@@ -444,11 +400,6 @@ pub(crate) fn retire_fuses(broken: u16) {
 /// Subscribes `code` to a field cache site's shape set: its step retires `code` (`retire_field_cache`).
 pub fn subscribe_field_cache(site: u32, code: &Rc<dyn DependentCode>) -> bool {
     subscribe(space::FIELD_CACHE, site, code)
-}
-
-/// Subscribes `code` to the ordinary-elements fact (`integrity_stamp`): an edge that breaks it retires `code`.
-pub fn subscribe_integrity(code: &Rc<dyn DependentCode>) -> bool {
-    subscribe(space::INTEGRITY, ANY_ORDINARY_ELEMENTS, code)
 }
 
 #[cfg(test)]

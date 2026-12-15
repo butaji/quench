@@ -116,3 +116,22 @@ impl InternedChains {
     }
 }
 
+
+impl Dependencies {
+    /// Holds fact-table entry `entry` of `store` as read from `subjects`: a change to any of them clears it
+    /// (`Holds::Fact`). An entry the readers memo cannot hold is cleared at once.
+    pub(crate) fn prove_fact(&self, store: FactStore, entry: u32, subjects: &[u32]) {
+        // SAFETY: as `table`: no reference to the table is live across this call.
+        let table = unsafe { &mut *self.0.get() };
+        table.fact_store = Some(store);
+        let reader = reader_at(&mut table.fact_readers, entry as usize, || {
+            table_reader(&self.0, Holds::Fact(entry))
+        });
+        if !subjects
+            .iter()
+            .all(|subject| deps::subscribe(space::LAYOUT, *subject, &reader))
+        {
+            store.clear(entry);
+        }
+    }
+}

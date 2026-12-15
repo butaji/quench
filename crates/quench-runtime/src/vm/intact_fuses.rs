@@ -11,17 +11,6 @@ use super::*;
 use crate::code_dependencies::{FuseKey, IntactFuse};
 use quench_edge::ShapeId;
 
-/// The iteration memos (`Vm::iteration_fuses_intact`): one per kind of iteration a use may take.
-pub(crate) const ITERATION_MEMOS: usize = 4;
-/// The memo of an ordinary array's fresh iteration (`Vm::fresh_array_iteration_intact`).
-pub(crate) const ARRAY_ITERATION_MEMO: usize = 0;
-/// The memo of a primitive string's iteration (`Vm::intact_iteration_kind`).
-pub(crate) const STRING_ITERATION_MEMO: usize = 1;
-/// The memo of a Set's iteration (`Vm::intact_iteration_kind`).
-pub(crate) const SET_ITERATION_MEMO: usize = 2;
-/// The memo of a Map's iteration (`Vm::intact_iteration_kind`).
-pub(crate) const MAP_ITERATION_MEMO: usize = 3;
-
 impl IterationSource {
     pub(super) const COUNT: usize = Self::String as usize + 1;
 
@@ -213,29 +202,19 @@ impl Vm {
         self.shape_iteration_intact(shape)
     }
 
-    /// Whether arrays of layout `shape` iterate by their elements: the shape lacks an own
-    /// `@@iterator`, and both the array iterator and its `next` are intact. The answer for a shape
-    /// is memoized, so a use reads the memo and no fuse proof.
+    /// Whether arrays of layout `shape` iterate by their elements: the shape is the one the
+    /// realm's array iterator was proved for, or lacks an own `@@iterator`, and both the array
+    /// iterator and its `next` are intact.
     fn shape_iteration_intact(&mut self, shape: ShapeId) -> bool {
-        if self.shape.array_iteration == Some(shape) {
-            return self.fresh_array_iteration_intact();
+        if self.shape.array_iteration != Some(shape) {
+            if !self.array_shape_lacks_iterator(shape) {
+                return false;
+            }
+            if !self.shape_is_dictionary(shape) {
+                self.shape.array_iteration = Some(shape);
+            }
         }
-        self.prove_shape_iteration(shape)
-    }
-
-    /// `shape_iteration_intact` past its memo: the proof, memoized where the shape keeps its
-    /// properties (no dictionary) and both fuses are recorded.
-    #[cold]
-    #[inline(never)]
-    fn prove_shape_iteration(&mut self, shape: ShapeId) -> bool {
-        const FUSES: [IntactFuse; 2] = [IntactFuse::ArrayIterator, IntactFuse::ArrayIteratorNext];
-        if !self.array_shape_lacks_iterator(shape) || !self.fresh_array_iteration_intact() {
-            return false;
-        }
-        if !self.shape_is_dictionary(shape) && FUSES.into_iter().all(|fuse| self.fuse_recorded_intact(fuse)) {
-            self.shape.array_iteration = Some(shape);
-        }
-        true
+        self.fresh_array_iteration_intact()
     }
 
     /// Whether spreading an array the VM just made (a rest array: its own present elements on

@@ -5,20 +5,20 @@ use super::*;
 impl Object {
     /// A change to what this object offers its inheritors, if it has any, made before it takes
     /// effect: the watches and code on its values retire (`prototype_values::note_layout_change`),
-    /// and so do the proofs and the code whose chain holds it, through its subject
-    /// (`Dependencies::hold_layouts`). A prototype with no subject (a restored heap's, or a copy's)
-    /// is named by no holder, so the global epoch advances for the proofs still keyed by it, and
+    /// and so do the proofs and the code whose chain holds it, through its subject (`ChainCell`,
+    /// `Dependencies::hold_layouts`). A prototype with no subject (a restored heap's, or a copy's)
+    /// is named by no cell, so the global epoch advances for the proofs still keyed by it, and
     /// all code holding a prototype's value retires.
     #[inline(always)]
-    pub(in crate::heap) fn note_prototype_layout_change(&self, extras: &mut ExtrasArena) {
+    pub(in crate::heap) fn note_prototype_layout_change(&self, extras: &ExtrasArena) {
         if self.was_used_as_prototype(extras) {
             self.note_watched_layout_change(extras);
         }
     }
 
     #[inline(never)]
-    fn note_watched_layout_change(&self, extras: &mut ExtrasArena) {
-        prototype_values::note_layout_change(self.exact_shape().raw());
+    fn note_watched_layout_change(&self, extras: &ExtrasArena) {
+        prototype_values::note_layout_change(self.exact_shape());
         if self.watched_subject(extras).is_some() {
             self.retire_watch(extras);
         } else {
@@ -47,7 +47,7 @@ impl Object {
 
     #[quench_macros::test_visible]
     /// This watched prototype's subject, if a heap's dependency table gave it one.
-    pub(crate) fn watched_subject(&self, extras: &impl ExtrasRead) -> Option<u32> {
+    pub(crate) fn watched_subject(&self, extras: &ExtrasArena) -> Option<u32> {
         self.rare(extras).and_then(|rare| rare.watch.subject())
     }
 

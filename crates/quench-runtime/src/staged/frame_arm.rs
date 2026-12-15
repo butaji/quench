@@ -82,7 +82,7 @@ pub(crate) const fn frame_arm(op: Op) -> FrameArm {
         Op::Yield { .. } | Op::YieldStar { .. } | Op::GetField { .. } | Op::GetIndex { .. } |
         Op::ToPropertyKey { .. } | Op::ToNumeric { .. } | Op::CopyDataProperties { .. } |
         Op::MarkPrivateName { .. } | Op::DefinePrivateField { .. } |
-        Op::DefineComputedField { .. } | Op::SetIndex { .. } | Op::SetIndexStrict { .. } | Op::DefineArrayElement { .. } |
+        Op::DefineComputedField { .. } | Op::SetIndex { .. } | Op::DefineArrayElement { .. } |
         Op::Binary { .. } | Op::IncDec { .. } | Op::Unary { .. } | Op::StringConcat { .. } |
         Op::Delete { .. } | Op::DeleteStrict { .. } | Op::CheckPrivate { .. } | Op::PrivateIn { .. } | Op::Call { .. } | Op::IteratorCall { .. } |
         Op::CallArray { .. } | Op::CallSpread { .. } | Op::CallKnown { .. } |
@@ -185,7 +185,7 @@ const fn frame_arm_past_fields(op: Op) -> FrameArm {
         Op::NumericAdd | Op::NumericMultiply => FrameArm::NumericArith,
         Op::GetField => FrameArm::GetField,
         Op::GetIndex => FrameArm::GetIndex,
-        Op::SetIndex { .. } | Op::SetIndexStrict { .. } => FrameArm::SetIndex,
+        Op::SetIndex { .. } => FrameArm::SetIndex,
         Op::IncDec => FrameArm::IncDec,
         Op::ToNumeric => FrameArm::ToNumeric,
         Op::Nop { .. } | Op::CloneEnv { .. } | Op::Wide { .. } | Op::LoadConst { .. } |

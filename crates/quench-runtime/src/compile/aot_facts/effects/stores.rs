@@ -1,7 +1,7 @@
 //! The bindings and named properties an instruction writes, and the writes the analysis cannot follow.
 
 use super::*;
-use crate::bytecode::{Atom, Register, Traits};
+use crate::bytecode::{Register, Traits};
 use crate::staged::Protocol;
 use crate::staged::protocol_literals::LiteralStep;
 
@@ -143,34 +143,6 @@ fn capture_store(
     }
 }
 
-/// Records the stores into a global binding, and the field stores that write their name as a global.
-fn global_stores(
-    ctx: &Ctx<'_>,
-    pc: usize,
-    operation: Decoded,
-    state: &[AotSlot],
-    events: &mut Events,
-) {
-    let Some(op) = operation else { return };
-    match op {
-        Operation::GlobalWrite { source, atom, .. } => write(
-            ctx,
-            pc,
-            true,
-            events,
-            Key::Global(atom),
-            state[source.index()],
-        ),
-        Operation::SetField { atom, .. }
-        | Operation::StoreField { atom, .. }
-        | Operation::FieldStoreMiss { atom, .. }
-        | Operation::FieldAdd { atom, .. } => {
-            write(ctx, pc, true, events, Key::Global(atom), AotSlot::UNKNOWN)
-        }
-        _ => {}
-    }
-}
-
 /// Records the named property stores `instruction` makes (`Key::Member`), with the facts they store; a store
 /// through a key that is no Number may name any property (`Events::wild_member`).
 fn member_stores(
@@ -213,13 +185,10 @@ fn operation_member_stores(
     }
 }
 
-/// The store a field-store instruction makes when it decodes to no operation that names its property:
-/// a write of the atom it holds (`Key::Member`).
+/// A field store with no more precise row still invalidates knowledge of its named member.
 fn unnamed_member_store(instruction: WideInstruction, events: &mut Events) {
     if instruction.op().is_field_store() {
-        events
-            .writes
-            .push((Key::Member(instruction.atom_index()), AotSlot::UNKNOWN));
+        events.writes.push((Key::Member(instruction.atom_index()), AotSlot::UNKNOWN));
     }
 }
 

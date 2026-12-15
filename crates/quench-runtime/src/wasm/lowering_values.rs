@@ -26,14 +26,14 @@ impl Lowering<'_> {
                 }
                 (_, constant) => {
                     if let Some((start, count, value)) = run {
-                        self.emit_emission(wasm_emit::fill_registers(start, Register::from_raw(count), value))?;
+                        self.emit_emission(wasm_emit::fill_registers(start, count, value))?;
                     }
                     run = constant.map(|constant| (register, 1, constant));
                 }
             }
         }
         if let Some((start, count, value)) = run {
-            self.emit_emission(wasm_emit::fill_registers(start, Register::from_raw(count), value))?;
+            self.emit_emission(wasm_emit::fill_registers(start, count, value))?;
         }
         Ok(())
     }
@@ -133,7 +133,7 @@ impl Lowering<'_> {
         };
         let call = match target {
             WasmCallTarget::Known(function) => {
-                wasm_emit::call_known(destination, Register::from_raw(function), immediate)
+                wasm_emit::call_known(destination, function, immediate)
             }
             WasmCallTarget::Reference(reference) => {
                 wasm_emit::call_through(destination, reference, receiver, immediate)

@@ -4,6 +4,7 @@
 //! (`ANY_KEY`), and a read of one joins every cell along the chain, with any value for what the
 //! realm holds there.
 
+use crate::staged::ArenaStage;
 use crate::staged::abstract_half::AbstractHalf;
 use super::abstract_bindings::Stored;
 use super::abstract_frame::{AbstractFrame, Access, Effect, Slot};
@@ -47,8 +48,7 @@ pub(super) fn string_keys(
             names.push(text.clone());
             (names.len() - 1) as u32
         });
-        keys.resize(index + 1, None);
-        keys[index] = Some(Atom::from_raw(*atom));
+        keys[id] = Some(Atom::from_raw(*atom));
     }
     keys
 }
@@ -218,7 +218,7 @@ fn single_atom(atoms: &[Atom]) -> Option<Atom> {
     }
 }
 
-impl<T: AbstractHalf> super::ElementFrame<T> for AbstractFrame {
+impl<T: AbstractHalf + ArenaStage> super::ElementFrame<T> for AbstractFrame {
     fn general_stores(&self) -> bool {
         true
     }

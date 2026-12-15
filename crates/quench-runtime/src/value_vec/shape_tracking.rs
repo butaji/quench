@@ -237,19 +237,6 @@ impl ValueArena {
             .then(|| deps::current_stamp(quench_rows::Dep::owner(space::SHAPE, shape.raw())))
     }
 
-    /// Observe the next departure from this shape, not the contents of its slots.
-    /// The caller must establish its target-shape assumption before subscribing.
-    pub(crate) fn subscribe_shape(
-        &mut self,
-        shape: ShapeId,
-        code: &std::rc::Rc<dyn crate::code_dependencies::DependentCode>,
-    ) -> bool {
-        if shape.index() >= self.shape_lengths.len() {
-            return false;
-        }
-        deps::subscribe(space::SHAPE, shape.raw(), code)
-    }
-
     #[inline(always)]
     pub(crate) fn note_shape_transition(&mut self, previous: ShapeId, next: ShapeId) {
         if previous != next {
