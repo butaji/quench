@@ -1,4 +1,5 @@
-use crate::intl_number::{intl_slot_option, intl_slot_string};
+use crate::intl_namespace::OptionValue;
+use crate::intl_number::intl_slot_option;
 use crate::intl_number::ISO_CURRENCY_CODE_LENGTH;
 use crate::intl_prelude::*;
 use crate::option_read::get_option;
@@ -193,18 +194,11 @@ impl Vm {
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        let locale = intl_slot_string(self, p, this, DISPLAY_NAMES_LOCALE_SLOT, "DisplayNames")?;
-        self.display_name_of(p, this, args, &locale)
+        self.with_slots_checked(p, this, (DISPLAY_NAMES_LOCALE_SLOT, "DisplayNames"), |vm, locale| {
+            vm.display_name_of(p, this, args, &locale)
+        })
     }
 
-    pub(super) fn intl_display_names_resolved_options(
-        &mut self,
-        p: &ResidualProgram,
-        this: Value,
-    ) -> Result<Value, JsError> {
-        intl_slot_string(self, p, this, DISPLAY_NAMES_LOCALE_SLOT, "DisplayNames")?;
-        self.display_names_resolved_options(p, this)
-    }
 
     fn display_name_of(
         &mut self,
@@ -235,53 +229,48 @@ impl Vm {
             .map_or(Value::UNDEFINED, |name| self.allocate_string(name.into())))
     }
 
-    fn display_names_resolved_options(
+    pub(super) fn intl_display_names_resolved_options(
         &mut self,
         p: &ResidualProgram,
         this: Value,
     ) -> Result<Value, JsError> {
-        let locale = intl_slot_string(self, p, this, DISPLAY_NAMES_LOCALE_SLOT, "DisplayNames")?;
-        let style = intl_slot_option::<DisplayNamesStyle>(
-            self,
-            p,
-            this,
-            DISPLAY_NAMES_STYLE_SLOT,
-            "DisplayNames",
-        )?;
-        let display_type = intl_slot_option::<DisplayNamesType>(
-            self,
-            p,
-            this,
-            DISPLAY_NAMES_TYPE_SLOT,
-            "DisplayNames",
-        )?;
-        let fallback = intl_slot_option::<DisplayNamesFallback>(
-            self,
-            p,
-            this,
-            DISPLAY_NAMES_FALLBACK_SLOT,
-            "DisplayNames",
-        )?;
-        let language_display = intl_slot_option::<LanguageDisplay>(
-            self,
-            p,
-            this,
-            DISPLAY_NAMES_LANGUAGE_DISPLAY_SLOT,
-            "DisplayNames",
-        )?;
-        let result = self.object();
-        for (key, value) in [
-            ("locale", locale.as_str()),
-            ("style", style.name()),
-            ("type", display_type.name()),
-            ("fallback", fallback.name()),
-            ("languageDisplay", language_display.name()),
-        ] {
-            let atom = self.intern_atom(key);
-            let value = self.allocate_string(value.into());
-            self.set_property(result, atom, value)?;
-        }
-        Ok(result)
+        self.with_slots_checked(p, this, (DISPLAY_NAMES_LOCALE_SLOT, "DisplayNames"), |vm, locale| {
+            let style = intl_slot_option::<DisplayNamesStyle>(
+                vm,
+                p,
+                this,
+                DISPLAY_NAMES_STYLE_SLOT,
+                "DisplayNames",
+            )?;
+            let display_type = intl_slot_option::<DisplayNamesType>(
+                vm,
+                p,
+                this,
+                DISPLAY_NAMES_TYPE_SLOT,
+                "DisplayNames",
+            )?;
+            let fallback = intl_slot_option::<DisplayNamesFallback>(
+                vm,
+                p,
+                this,
+                DISPLAY_NAMES_FALLBACK_SLOT,
+                "DisplayNames",
+            )?;
+            let language_display = intl_slot_option::<LanguageDisplay>(
+                vm,
+                p,
+                this,
+                DISPLAY_NAMES_LANGUAGE_DISPLAY_SLOT,
+                "DisplayNames",
+            )?;
+            vm.plain_object_from_rows(&[
+                ("locale", OptionValue::Str(locale)),
+                ("style", OptionValue::Str(style.name().into())),
+                ("type", OptionValue::Str(display_type.name().into())),
+                ("fallback", OptionValue::Str(fallback.name().into())),
+                ("languageDisplay", OptionValue::Str(language_display.name().into())),
+            ])
+        })
     }
 }
 

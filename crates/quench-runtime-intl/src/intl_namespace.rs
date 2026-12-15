@@ -1,3 +1,4 @@
+use crate::intl_number::intl_slot_string;
 use crate::intl_prelude::*;
 use crate::option_read::get_option;
 use quench_intl::LocaleMatcher;
@@ -10,6 +11,19 @@ pub(crate) mod tags;
 pub(crate) use locale_object::IntlNamespaceLocaleVm;
 
 const INTL_LOCALE_SLOT: &str = "\0quench:intl-locale";
+
+/// One value of a `plain_object_from_rows` row.
+pub(crate) enum OptionValue {
+    Str(String),
+    Num(f64),
+    Bool(bool),
+    /// An already allocated value.
+    Val(Value),
+    /// A key set to `undefined`.
+    Undef,
+    /// A key the object does not get.
+    Absent,
+}
 
 const LOCALE_METHODS: &[(&str, Native)] = &[
     ("toString", Native::IntlLocaleToString),
@@ -352,6 +366,39 @@ impl Vm {
         self.allocate_array_of(prototype, &elements)
     }
 
+    /// A plain object holding `rows` in order. A key whose row is `Absent` is not created.
+    pub(crate) fn plain_object_from_rows(
+        &mut self,
+        rows: &[(&str, OptionValue)],
+    ) -> Result<Value, JsError> {
+        let object = self.object();
+        for (key, value) in rows {
+            let value = match value {
+                OptionValue::Str(text) => self.allocate_string(text.as_str().into()),
+                OptionValue::Num(number) => Value::number(*number),
+                OptionValue::Bool(flag) => Value::boolean(*flag),
+                OptionValue::Val(value) => *value,
+                OptionValue::Undef => Value::UNDEFINED,
+                OptionValue::Absent => continue,
+            };
+            self.set_hidden_value(object, key, value)?;
+        }
+        Ok(object)
+    }
+
+    /// Runs `f` with the locale slot `kind.0` of `this`, or a TypeError saying `this` is not a
+    /// `kind.1` object when the slot is missing.
+    pub(crate) fn with_slots_checked<T>(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+        kind: (&str, &str),
+        f: impl FnOnce(&mut Self, String) -> Result<T, JsError>,
+    ) -> Result<T, JsError> {
+        let locale = intl_slot_string(self, p, this, kind.0, kind.1)?;
+        f(self, locale)
+    }
+
     /// A `formatToParts` array: one `{ type, value }` object per `(kind, value, extra)` part, plus
     /// the part's optional `(name, text)` property (`source` or `unit`).
     pub(crate) fn format_parts_array<K: Into<JsString>, V: Into<JsString>>(
@@ -360,16 +407,16 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let mut values = Vec::new();
         for (kind, value, extra) in parts {
-            let object = self.object();
             let kind = self.allocate_string(kind.into());
-            self.set_hidden_value(object, "type", kind)?;
             let value = self.allocate_string(value.into());
-            self.set_hidden_value(object, "value", value)?;
+            let mut rows = vec![
+                ("type", OptionValue::Val(kind)),
+                ("value", OptionValue::Val(value)),
+            ];
             if let Some((name, text)) = extra {
-                let text = self.allocate_string(text.into());
-                self.set_hidden_value(object, name, text)?;
+                rows.push((name, OptionValue::Str(text)));
             }
-            values.push(object);
+            values.push(self.plain_object_from_rows(&rows)?);
         }
         let prototype = self.array_prototype_for_realm(self.realm.globals);
         Ok(self.allocate_array_of(prototype, &values))
