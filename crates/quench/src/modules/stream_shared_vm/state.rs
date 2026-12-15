@@ -2,12 +2,10 @@
 //! accessors projecting it, and the high water mark policy.
 
 use super::errors::{self, StreamError};
-use super::{
-    Class, Key, Slot, define_accessor, define_methods, get_slot, intrinsic, put_number, put_slot,
-};
+use super::{get_slot, intrinsic, put_number, put_slot, Class, Slot};
 use crate::modules::js::{
-    Context, FOURTH_ARGUMENT, Outcome, THIRD_ARGUMENT, arg, call_method, closure, get, is_nullish,
-    is_undefined, put,
+    arg, call_method, closure, get, is_nullish, is_undefined, put, Context, Outcome,
+    FOURTH_ARGUMENT, THIRD_ARGUMENT,
 };
 use quench_runtime::{RootId, RootedError};
 
@@ -185,8 +183,11 @@ fn init_encoding(c: &mut Context<'_>, this: RootId, options: RootId) -> Result<(
 
 /// `new WritableState(options, stream, isDuplex)`.
 pub(crate) fn writable_state(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
-    let (options, stream, duplex) =
-        (arg(c, args, 0), arg(c, args, 1), arg(c, args, THIRD_ARGUMENT));
+    let (options, stream, duplex) = (
+        arg(c, args, 0),
+        arg(c, args, 1),
+        arg(c, args, THIRD_ARGUMENT),
+    );
     let duplex = c.truthy_rooted(duplex)?;
     let objects = writable_flags(c, this, options, duplex)?;
     writable_options(c, this, options, objects, duplex)?;

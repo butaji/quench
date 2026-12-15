@@ -68,14 +68,27 @@ fn init_immediate_handle(
     id: u64,
 ) -> Result<u64, RootedError> {
     let live = context.boolean(false);
-    install(context, handle, TIMER_DESTROYED, live)?;
+    install_members(
+        context,
+        handle,
+        &[Member::Data(
+            Key::Name(TIMER_DESTROYED),
+            DataValue::Capture(0),
+        )],
+        Attrs::ENUMERABLE,
+        &[live],
+    )?;
     if !context.set_prototype_rooted(handle, api.immediate_prototype)? {
         return Err(RootedError::host("cannot install Immediate prototype"));
     }
     bind_handle(context, handle, HandleKind::Immediate, id, true)?;
     let async_id = crate::modules::async_hooks_shared_vm::create_context(&node_state(context));
     let async_value = context.number(async_id as f64);
-    context.define_data_property_rooted(handle, api.async_id_key, async_value, true, true, true)?;
+    let members = [Member::Data(
+        Key::Rooted(api.async_id_key),
+        DataValue::Capture(0),
+    )];
+    install_members(context, handle, &members, Attrs::ENUMERABLE, &[async_value])?;
     crate::modules::async_hooks_shared_vm::emit_init(context, handle, "Immediate", async_id)?;
     Ok(async_id)
 }
@@ -128,7 +141,16 @@ pub(crate) fn clear_immediate(
     let id = queued_guest_immediate_id(context, handle)?;
     if let Some(id) = id {
         let destroyed = context.boolean(true);
-        install(context, handle, TIMER_DESTROYED, destroyed)?;
+        install_members(
+            context,
+            handle,
+            &[Member::Data(
+                Key::Name(TIMER_DESTROYED),
+                DataValue::Capture(0),
+            )],
+            Attrs::ENUMERABLE,
+            &[destroyed],
+        )?;
         let immediate = node_state(context)
             .borrow_mut()
             .scheduler

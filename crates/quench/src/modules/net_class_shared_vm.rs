@@ -4,11 +4,14 @@
 //! module's operation table (its function data) for the transport operations it projects.
 
 use crate::host::shared_vm::MarkedOperation;
+use crate::modules::event_target_shared_vm::{
+    install_members, Accessor, AccessorName, Attrs, DataValue, Key, Member, Method, MethodData,
+};
 use crate::modules::js::{
     arg, call_method, get, is_undefined, set, Context, Outcome, FOURTH_ARGUMENT, THIRD_ARGUMENT,
 };
 use crate::modules::node_errors_shared_vm::codes::Code;
-use quench_runtime::{DescriptorFields, RootId, RootedError};
+use quench_runtime::{RootId, RootedError};
 
 #[path = "net_class_shared_vm/connect.rs"]
 mod connect;
@@ -184,39 +187,21 @@ fn coded(c: &mut Context<'_>, code: Code, message: &str) -> Outcome {
     Ok(error)
 }
 
-/// A method of `table`'s members: `(name, operation, function name)`.
-fn define_methods(
-    c: &mut Context<'_>,
-    target: RootId,
-    table: RootId,
-    members: &[(&str, MarkedOperation)],
-) -> Result<(), RootedError> {
-    for &(name, operation) in members {
-        let function = c.host_function_named_with_data(operation.id(), name, table)?;
-        let key = c.string_rooted(name);
-        c.define_data_property_rooted(target, key, function, true, false, true)?;
-    }
-    Ok(())
+/// A method of a class table: named `name`, dispatching on the table (its function data).
+const fn table_method(name: &'static str, op: MarkedOperation) -> Member {
+    Member::Method(Method::named(name, op, MethodData::Capture(0)))
 }
 
-fn define_getter(
-    c: &mut Context<'_>,
-    target: RootId,
-    table: RootId,
-    name: &str,
-    operation: MarkedOperation,
-) -> Result<(), RootedError> {
-    let getter = c.host_function_named_with_data(operation.id(), &format!("get {name}"), table)?;
-    let key = c.string_rooted(name);
-    let fields = DescriptorFields {
-        get: Some(getter),
-        set: Some(c.undefined()),
-        enumerable: Some(false),
-        configurable: Some(true),
-        ..DescriptorFields::default()
-    };
-    c.define_property_fields_rooted(target, key, fields)?;
-    Ok(())
+/// A getter of a class table: `get name` dispatching on the table, with no setter.
+const fn table_getter(name: &'static str, op: MarkedOperation) -> Member {
+    Member::Accessor(Accessor {
+        key: Key::Name(name),
+        getter: op,
+        setter: None,
+        getter_data: MethodData::Capture(0),
+        setter_data: MethodData::Plain,
+        naming: AccessorName::Keyed,
+    })
 }
 
 fn reference(c: &mut Context<'_>, name: &str, this: RootId, referenced: bool) -> Outcome {
@@ -247,10 +232,14 @@ pub(crate) fn build(
     operations: &Operations,
 ) -> Result<Vec<(&'static str, RootId)>, RootedError> {
     let table = c.null_object_rooted()?;
-    for (name, value) in operations.table() {
-        let key = c.string_rooted(name);
-        c.define_data_property_rooted(table, key, value, false, false, false)?;
-    }
+    let entries = operations.table();
+    let members = entries
+        .iter()
+        .enumerate()
+        .map(|(slot, (name, _))| Member::Data(Key::Name(*name), DataValue::Capture(slot)))
+        .collect::<Vec<_>>();
+    let values = entries.map(|(_, value)| value);
+    install_members(c, table, &members, Attrs::of(&[]), &values)?;
     let socket = socket::build_class(c, table, operations)?;
     let server = server::build_class(c, table, operations)?;
     let (connect, create_server, normalize) = factories(c, table)?;

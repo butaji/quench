@@ -1,5 +1,8 @@
 //! The coded errors the stream family raises, with Node's codes, classes and messages.
 
+use crate::modules::event_target_shared_vm::{
+    install_members, Attrs, DataValue, Key as MemberKey, Member,
+};
 use crate::modules::js::{call_method, get, is_nullish, put, Context, Outcome};
 use crate::modules::node_errors_shared_vm::codes::Code;
 use quench_runtime::{RootId, RootedError};
@@ -184,8 +187,11 @@ pub(crate) const CHUNK_TYPES: &str =
 pub(crate) fn abort_error(c: &mut Context<'_>, cause: Option<RootId>) -> Outcome {
     let error = c.error_rooted("The operation was aborted")?;
     if let Some(cause) = cause {
-        let key = c.string_rooted("cause");
-        c.define_data_property_rooted(error, key, cause, true, false, true)?;
+        let members = [Member::Data(
+            MemberKey::Name("cause"),
+            DataValue::Capture(0),
+        )];
+        install_members(c, error, &members, Attrs::HIDDEN, &[cause])?;
     }
     let code = c.string_rooted("ABORT_ERR");
     put(c, error, "code", code)?;
