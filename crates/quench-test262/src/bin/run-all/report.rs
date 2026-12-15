@@ -98,7 +98,7 @@ pub(super) fn write_report(
         "metadata_families": metadata_families,
         "stages": stage_summaries(stage_counts),
         "outcomes": records,
-        "ratchet": ratchet.verdict,
+        "ratchet": ratchet.verdict.name(),
         "regressions": ratchet.regressions,
     });
     write_json(report_destination(mode, dynamic_source), &document)

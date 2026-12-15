@@ -6,17 +6,16 @@ use std::{
     path::{Path, PathBuf},
     process::{Child, Command, ExitCode, Stdio},
     sync::{
-        Mutex, RwLock,
+        RwLock,
         atomic::{AtomicUsize, Ordering},
     },
-    thread,
     time::Duration,
 };
 
 use quench_runtime::ExecutionMode;
 use quench_test262::{
-    HarnessCache, Test262Runner, Test262RuntimeHost, Verdict, execution_mode_flag,
-    take_dynamic_source, take_execution_mode, test262_root, worker_jobs,
+    PoolFailure, Verdict, case_runner, execution_mode_flag, parallel_map, take_dynamic_source,
+    take_execution_mode, test262_root, worker_jobs,
 };
 
 use super::fail;
@@ -27,15 +26,11 @@ const AOT_SERIAL_SOURCE_BYTES_ENV: &str = "TEST262_AOT_SERIAL_SOURCE_BYTES";
 struct CaseSchedule<'a> {
     executable: &'a Path,
     root: &'a Path,
-    files: &'a [PathBuf],
     timeout: Duration,
     mode: ExecutionMode,
     dynamic_source: bool,
     serial_source_bytes: Option<u64>,
     jobs: usize,
-    cursor: AtomicUsize,
-    completed: AtomicUsize,
-    outcomes: Mutex<Vec<Option<Result<(), String>>>>,
     // Large native compilations need the host's memory alone. Admission precedes
     // process creation, so time spent waiting never consumes a case's deadline.
     compilation_admission: RwLock<()>,
@@ -53,7 +48,6 @@ impl<'a> CaseSchedule<'a> {
         Ok(Self {
             executable,
             root,
-            files,
             timeout,
             mode,
             dynamic_source,
@@ -63,9 +57,6 @@ impl<'a> CaseSchedule<'a> {
                 None
             },
             jobs: worker_jobs().min(files.len().max(1)),
-            cursor: AtomicUsize::new(0),
-            completed: AtomicUsize::new(0),
-            outcomes: Mutex::new((0..files.len()).map(|_| None).collect()),
             compilation_admission: RwLock::new(()),
         })
     }
@@ -112,57 +103,27 @@ pub(super) fn run_parallel_cases(
     dynamic_source: bool,
 ) -> Result<Vec<Result<(), String>>, String> {
     let schedule = CaseSchedule::new(executable, root, files, timeout, mode, dynamic_source)?;
-    let mut panicked = false;
-    thread::scope(|scope| {
-        let handles = (0..schedule.jobs)
-            .map(|_| scope.spawn(|| run_case_worker(&schedule)))
-            .collect::<Vec<_>>();
-        panicked = handles.into_iter().any(|handle| handle.join().is_err());
-    });
-    if panicked {
-        return Err("run-all case scheduler thread panicked".into());
-    }
-    ordered_results(schedule)
-}
-
-/// The outcome of every file in input order; a slot the schedule left empty is an error.
-fn ordered_results(schedule: CaseSchedule<'_>) -> Result<Vec<Result<(), String>>, String> {
-    let files = schedule.files;
-    schedule
-        .outcomes
-        .into_inner()
-        .map_err(|_| "run-all case results poisoned".to_string())?
-        .into_iter()
-        .enumerate()
-        .map(|(index, outcome)| {
-            outcome.ok_or_else(|| {
-                format!(
-                    "case scheduler omitted result for {}",
-                    files[index].display()
-                )
-            })
-        })
-        .collect()
-}
-
-/// Claim cases from the shared cursor until none remain, recording each outcome by index.
-fn run_case_worker(schedule: &CaseSchedule<'_>) {
-    loop {
-        let index = schedule.cursor.fetch_add(1, Ordering::Relaxed);
-        let Some(path) = schedule.files.get(index) else {
-            break;
-        };
+    let completed = AtomicUsize::new(0);
+    parallel_map(files, schedule.jobs, |path| {
         let result = schedule.run_admitted(path);
-        schedule.outcomes.lock().expect("case results poisoned")[index] = Some(result);
-        let count = schedule.completed.fetch_add(1, Ordering::Relaxed) + 1;
-        if count.is_multiple_of(100) || count == schedule.files.len() {
+        let count = completed.fetch_add(1, Ordering::Relaxed) + 1;
+        if count.is_multiple_of(100) || count == files.len() {
             eprintln!(
                 "run-all progress={count}/{} jobs={}",
-                schedule.files.len(),
+                files.len(),
                 schedule.jobs
             );
         }
-    }
+        result
+    })
+    .map_err(|failure| match failure {
+        PoolFailure::WorkerPanicked => "run-all case scheduler thread panicked".to_string(),
+        PoolFailure::ResultsPoisoned => "run-all case results poisoned".to_string(),
+        PoolFailure::Omitted(index) => format!(
+            "case scheduler omitted result for {}",
+            files[index].display()
+        ),
+    })
 }
 
 /// The byte threshold above which AOT cases compile one at a time, if configured.
@@ -201,14 +162,10 @@ pub(super) fn run_case_entry() -> ExitCode {
         return fail("--case requires a test path".into());
     };
     let root = test262_root();
-    let host = match Test262RuntimeHost::new(mode).with_native_support(
-        dynamic_source.then_some(quench_runtime::NativeImageSupport::DynamicSource),
-    ) {
-        Ok(host) => host,
+    let (mut runner, mut harness) = match case_runner(&root, mode, dynamic_source) {
+        Ok(parts) => parts,
         Err(error) => return fail(error),
     };
-    let mut runner = Test262Runner::new(host);
-    let mut harness = HarnessCache::new(root.join("harness"));
     // The bare failure is the case outcome, as run-stages' worker reports it.
     match runner.run_file_variants_with_cache(&path, &mut harness) {
         Ok(outcomes) => {

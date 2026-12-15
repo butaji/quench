@@ -28,8 +28,34 @@ use ratchet::{freeze_expected_pass_set, update_ratchet};
 use report::{collect_report, write_report};
 
 struct RatchetResult {
-    verdict: &'static str,
+    verdict: RatchetVerdict,
     regressions: Vec<String>,
+}
+
+/// The state this run left the expected pass set in; `name` is its spelling in the report.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RatchetVerdict {
+    NativeBaselineNotFrozen,
+    SkippedPartial,
+    Regressed,
+    Clean,
+    BaselineCreated,
+    Incomplete,
+    AwaitingBaseline,
+}
+
+impl RatchetVerdict {
+    fn name(self) -> &'static str {
+        match self {
+            Self::NativeBaselineNotFrozen => "native-baseline-not-frozen",
+            Self::SkippedPartial => "skipped_partial",
+            Self::Regressed => "regressed",
+            Self::Clean => "clean",
+            Self::BaselineCreated => "baseline_created",
+            Self::Incomplete => "incomplete",
+            Self::AwaitingBaseline => "awaiting_baseline",
+        }
+    }
 }
 
 /// The switches `run` accepts once the execution-mode flags are removed.
@@ -197,7 +223,7 @@ fn ratchet_for(
 ) -> Result<RatchetResult, String> {
     if mode == ExecutionMode::NativeOnly {
         return Ok(RatchetResult {
-            verdict: "native-baseline-not-frozen",
+            verdict: RatchetVerdict::NativeBaselineNotFrozen,
             regressions: Vec::new(),
         });
     }
@@ -222,7 +248,7 @@ fn grade(
         report.waived.len(),
         report.failures.len(),
         report.total,
-        ratchet.verdict
+        ratchet.verdict.name()
     );
     for (path, reason) in &report.failures {
         if waivers.group(&report_path(path, test_root)).is_some() {

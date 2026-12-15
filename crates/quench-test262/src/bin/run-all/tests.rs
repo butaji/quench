@@ -14,7 +14,7 @@ use quench_test262::waivers::Waivers;
 use super::cases::run_case_process;
 use super::ratchet::update_ratchet_at;
 use super::report::{collect_report, metadata_test_basename};
-use super::RatchetResult;
+use super::{RatchetResult, RatchetVerdict};
 
 /// A per-case timeout no fixture in these tests comes near.
 const TEST_TIMEOUT: Duration = Duration::from_millis(900_000);
@@ -147,7 +147,7 @@ fn ratchet_keeps_the_baseline_through_incomplete_runs() {
     let files = suite_files(&root, &["a.js", "b.js"]);
 
     let first = observe_run(&baseline, &root, &files, &[Ok(()), Ok(())], true);
-    assert_eq!(first.verdict, "baseline_created");
+    assert_eq!(first.verdict, RatchetVerdict::BaselineCreated);
     assert!(first.regressions.is_empty());
     let mut saved: serde_json::Value =
         serde_json::from_slice(&fs::read(&baseline).unwrap()).unwrap();
@@ -155,7 +155,7 @@ fn ratchet_keeps_the_baseline_through_incomplete_runs() {
     fs::write(&baseline, format!("{saved}\n")).unwrap();
 
     let truncated = observe_run(&baseline, &root, &files, &[Ok(())], true);
-    assert_eq!(truncated.verdict, "incomplete");
+    assert_eq!(truncated.verdict, RatchetVerdict::Incomplete);
     assert!(truncated.regressions.is_empty());
 
     let added = [files[0].clone(), files[1].clone(), root.join("test/c.js")];
@@ -166,7 +166,7 @@ fn ratchet_keeps_the_baseline_through_incomplete_runs() {
         &[Ok(()), Ok(()), Err("new test failed".into())],
         false,
     );
-    assert_eq!(incomplete.verdict, "incomplete");
+    assert_eq!(incomplete.verdict, RatchetVerdict::Incomplete);
     assert!(incomplete.regressions.is_empty());
     let saved: serde_json::Value = serde_json::from_slice(&fs::read(&baseline).unwrap()).unwrap();
     assert_eq!(saved["test_marker"], "keep on incomplete run");
@@ -188,7 +188,7 @@ fn ratchet_names_lost_passes_as_regressions() {
         &[Ok(()), Err("expected failure".into())],
         false,
     );
-    assert_eq!(second.verdict, "regressed");
+    assert_eq!(second.verdict, RatchetVerdict::Regressed);
     assert_eq!(second.regressions, ["b.js"]);
     let saved: serde_json::Value =
         serde_json::from_str(&fs::read_to_string(&baseline).unwrap()).unwrap();
@@ -221,7 +221,7 @@ fn accepted_waived_failures_freeze_only_observed_passes() {
         true,
     )
     .unwrap();
-    assert_eq!(created.verdict, "baseline_created");
+    assert_eq!(created.verdict, RatchetVerdict::BaselineCreated);
     let saved: serde_json::Value = serde_json::from_slice(&fs::read(&baseline).unwrap()).unwrap();
     assert_eq!(saved["passes"], serde_json::json!(["a.js"]));
     fs::remove_dir_all(directory).unwrap();
