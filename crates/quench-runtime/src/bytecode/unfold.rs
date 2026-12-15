@@ -17,10 +17,11 @@
 //! covers (a local slot, an environment), or one that passes more arguments than the call has.
 use crate::bytecode::Atom;
 use super::{
-    Algebra, Dataflow, FieldBase, FieldLayout, Function, ImmediateLayout, ImmediateRole,
-    InstructionField, Op, Operand, Register, Successors, WideInstruction, fold_code,
+    Algebra, FieldBase, FieldLayout, Function, ImmediateLayout, ImmediateRole, InstructionField,
+    Op, Operand, PcEdges, Register, Successors, WideInstruction, fold_code,
 };
 use crate::bitset::BitSet;
+use crate::dataflow::{self, Dataflow};
 
 mod renames;
 
@@ -200,25 +201,33 @@ fn split_parameters<'h>(
 
 /// The registers some path from a callee's entry has not written yet, as `Unfolding::initialized`
 /// reads them: a may-analysis, so paths join by union.
-struct Unwritten {
+struct Unwritten<'a> {
+    code: &'a [WideInstruction],
+    edges: PcEdges,
     entry: BitSet,
 }
 
-impl Dataflow for Unwritten {
-    type Fact = BitSet;
+impl Dataflow for Unwritten<'_> {
+    type State = BitSet;
 
-    fn entry(&self) -> BitSet {
-        self.entry.clone()
+    fn blocks(&self) -> usize {
+        self.edges.blocks()
     }
 
-    fn transfer(&mut self, _pc: usize, instruction: &WideInstruction, before: &BitSet) -> BitSet {
-        unwritten_after(before, *instruction)
+    fn edges(&self, pc: usize) -> &[usize] {
+        self.edges.of_pc(pc)
     }
 
-    fn join(&self, a: &BitSet, b: &BitSet) -> BitSet {
-        let mut joined = a.clone();
-        joined.union_with(b);
-        joined
+    fn entry_state(&self, pc: usize) -> Option<BitSet> {
+        (pc == 0).then(|| self.entry.clone())
+    }
+
+    fn join(&self, into: &mut BitSet, incoming: &BitSet) -> bool {
+        into.union_with(incoming)
+    }
+
+    fn transfer(&mut self, pc: usize, before: &BitSet) -> BitSet {
+        unwritten_after(before, self.code[pc])
     }
 }
 
@@ -382,7 +391,12 @@ impl Unfolding {
         let entry = BitSet::from_fn(size, |register| {
             !homes.iter().any(|(_, home)| home.index() == register)
         });
-        let unwritten = super::solve(code, &Successors::plain(code), Unwritten { entry });
+        let mut flow = Unwritten {
+            code,
+            edges: PcEdges::of(&Successors::plain(code), code.len()),
+            entry,
+        };
+        let unwritten = dataflow::solve(&mut flow);
         let refused = code.iter().zip(&unwritten).any(|(instruction, merged)| {
             merged.as_ref().is_some_and(|merged| {
                 reads(*instruction).into_iter().any(|register| {

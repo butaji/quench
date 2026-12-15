@@ -58,52 +58,39 @@ pub fn fold_code<A: Algebra>(code: &[WideInstruction], mut alg: A) -> A::Out {
     alg.finish()
 }
 
-/// A forward dataflow problem over instructions, run by `solve`. A fact holds on entry to a pc;
-/// `transfer` carries it across an instruction and `join` merges the facts of two paths into a pc.
-pub trait Dataflow {
-    type Fact: Clone + PartialEq;
-    /// The fact on entry to pc 0.
-    fn entry(&self) -> Self::Fact;
-    /// The fact after `instruction` at `pc`, given the fact before it.
-    fn transfer(&mut self, pc: usize, instruction: &WideInstruction, before: &Self::Fact)
-    -> Self::Fact;
-    /// The merge of two facts that reach the same pc.
-    fn join(&self, a: &Self::Fact, b: &Self::Fact) -> Self::Fact;
+/// The successors of each pc of a body, as the one-block-per-pc graph `dataflow::Dataflow` reads.
+/// A pc's edges are the successors inside the body: the end of the code has no block.
+pub struct PcEdges {
+    starts: Vec<usize>,
+    targets: Vec<usize>,
 }
 
-/// Solves `problem` over `code` and its `successors` by a worklist, returning the fact on entry
-/// to each pc: `None` for a pc no path reaches.
-pub fn solve<D: Dataflow>(
-    code: &[WideInstruction],
-    successors: &Successors,
-    mut problem: D,
-) -> Vec<Option<D::Fact>> {
-    let mut facts: Vec<Option<D::Fact>> = vec![None; code.len()];
-    let mut work = Vec::new();
-    if let Some(first) = facts.first_mut() {
-        *first = Some(problem.entry());
-        work.push(0);
-    }
-    while let Some(pc) = work.pop() {
-        let Some(before) = facts[pc].clone() else {
-            continue;
-        };
-        let after = problem.transfer(pc, &code[pc], &before);
-        for (next, _) in successors.at(pc) {
-            let Some(slot) = facts.get_mut(next) else {
-                continue;
-            };
-            let joined = match slot.as_ref() {
-                Some(old) => problem.join(old, &after),
-                None => after.clone(),
-            };
-            if slot.as_ref() != Some(&joined) {
-                *slot = Some(joined);
-                work.push(next);
+impl PcEdges {
+    /// The successors of the `len` pcs of a body whose control flow is `successors`.
+    pub(crate) fn of(successors: &Successors, len: usize) -> Self {
+        let mut starts = Vec::with_capacity(len + 1);
+        let mut targets = Vec::new();
+        for pc in 0..len {
+            starts.push(targets.len());
+            for (target, _) in successors.at(pc) {
+                if target < len {
+                    targets.push(target);
+                }
             }
         }
+        starts.push(targets.len());
+        Self { starts, targets }
     }
-    facts
+
+    /// The number of blocks: one per pc.
+    pub(crate) fn blocks(&self) -> usize {
+        self.starts.len() - 1
+    }
+
+    /// The successors of the pc `pc`.
+    pub(crate) fn of_pc(&self, pc: usize) -> &[usize] {
+        &self.targets[self.starts[pc]..self.starts[pc + 1]]
+    }
 }
 
 /// Whether every edge into `pc` is the fall-through of the instruction at `pc - 1`: no jump,

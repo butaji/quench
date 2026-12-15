@@ -1,27 +1,39 @@
 //! Kept `arguments` values, dynamic scope access, and the plain local slots of a function.
 
-use super::control_flow::{Algebra, Dataflow, fold, solve};
+use super::control_flow::{Algebra, PcEdges, fold};
 use super::*;
+use crate::dataflow::{self, Dataflow};
 
 /// Whether a pass reaches an instruction by a path of one or more edges: the fact is set by a pass
 /// and carried across every successor, so the pass's own pc is reached only through a cycle.
 struct PassReach<'a> {
     passes: &'a [usize],
+    edges: PcEdges,
 }
 
 impl Dataflow for PassReach<'_> {
-    type Fact = bool;
+    type State = bool;
 
-    fn entry(&self) -> bool {
-        false
+    fn blocks(&self) -> usize {
+        self.edges.blocks()
     }
 
-    fn transfer(&mut self, pc: usize, _instruction: &WideInstruction, before: &bool) -> bool {
+    fn edges(&self, pc: usize) -> &[usize] {
+        self.edges.of_pc(pc)
+    }
+
+    fn entry_state(&self, pc: usize) -> Option<bool> {
+        (pc == 0).then_some(false)
+    }
+
+    fn join(&self, into: &mut bool, incoming: &bool) -> bool {
+        let grew = *incoming && !*into;
+        *into |= *incoming;
+        grew
+    }
+
+    fn transfer(&mut self, pc: usize, before: &bool) -> bool {
         *before || self.passes.contains(&pc)
-    }
-
-    fn join(&self, a: &bool, b: &bool) -> bool {
-        *a || *b
     }
 }
 
@@ -156,7 +168,11 @@ impl Function {
         passes: &[usize],
     ) -> bool {
         let successors = Successors::of(self, instructions);
-        let reached = solve(instructions, &successors, PassReach { passes });
+        let mut flow = PassReach {
+            passes,
+            edges: PcEdges::of(&successors, instructions.len()),
+        };
+        let reached = dataflow::solve(&mut flow);
         instructions
             .iter()
             .zip(&reached)

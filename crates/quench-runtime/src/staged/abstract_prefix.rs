@@ -5,9 +5,10 @@
 use super::program_set::ProgramSet;
 use super::{DecodeContext, Operation};
 use crate::bytecode::{
-    Atom, Dataflow, FieldBase, FieldLookup, Op, ResidualProgram, Successors, WideInstruction,
-    arrow_chain_reads_implicit_bindings, solve,
+    Atom, FieldBase, FieldLookup, Op, PcEdges, ResidualProgram, Successors, WideInstruction,
+    arrow_chain_reads_implicit_bindings,
 };
+use crate::dataflow::{self, Dataflow};
 
 /// What an instruction does to the prefix.
 enum Effect {
@@ -106,7 +107,11 @@ pub(super) fn receiver_prefix(set: &ProgramSet<'_>, index: u32) -> Vec<Atom> {
         .map(|&op| effect(program, op, context))
         .collect();
     let successors = Successors::of(function, &code);
-    let stored = solve(&code, &successors, MustStore { effects: &effects });
+    let mut flow = MustStore {
+        effects: &effects,
+        edges: PcEdges::of(&successors, code.len()),
+    };
+    let stored = dataflow::solve(&mut flow);
     let mut observed = effects.iter().zip(&stored).filter_map(|(effect, entry)| {
         let Prefix::Building(own) = entry.as_ref()? else {
             return None;
@@ -170,21 +175,33 @@ impl Prefix {
 
 struct MustStore<'a> {
     effects: &'a [Effect],
+    edges: PcEdges,
 }
 
 impl Dataflow for MustStore<'_> {
-    type Fact = Prefix;
+    type State = Prefix;
 
-    fn entry(&self) -> Prefix {
-        Prefix::Building(Vec::new())
+    fn blocks(&self) -> usize {
+        self.edges.blocks()
     }
 
-    fn transfer(&mut self, pc: usize, _: &WideInstruction, before: &Prefix) -> Prefix {
+    fn edges(&self, pc: usize) -> &[usize] {
+        self.edges.of_pc(pc)
+    }
+
+    fn entry_state(&self, pc: usize) -> Option<Prefix> {
+        (pc == 0).then(|| Prefix::Building(Vec::new()))
+    }
+
+    fn join(&self, into: &mut Prefix, incoming: &Prefix) -> bool {
+        let joined = into.intersect(incoming);
+        let changed = joined != *into;
+        *into = joined;
+        changed
+    }
+
+    fn transfer(&mut self, pc: usize, before: &Prefix) -> Prefix {
         before.advance(&self.effects[pc])
-    }
-
-    fn join(&self, a: &Prefix, b: &Prefix) -> Prefix {
-        a.intersect(b)
     }
 }
 
