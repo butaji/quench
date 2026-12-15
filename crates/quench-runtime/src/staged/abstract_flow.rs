@@ -117,27 +117,13 @@ impl<'code> Body<'code> {
         entry: (u32, AbstractFrame),
         demand: Demand,
     ) -> (Open, Solved) {
-        let index = entry.0;
         let mut open = Open {
             int32: Int32Facts::new(self.code.len(), entry.1.slots.len()),
             speculated: false,
             demand,
         };
-        let mut flow = Flow::new(self, context, stage, entry);
-        flow.open = Some(&mut open);
-        dataflow::solve(&mut flow);
-        let solved = Solved {
-            source: index,
-            leaders: self.blocks.leaders.clone(),
-            entries: Vec::new(),
-            before: Vec::new(),
-            returned: flow.returned,
-            exits: Exits::of(flow.returned, flow.thrown, flow.thrown_kinds),
-            caught: flow.caught_targets(),
-            count: flow.count,
-            demand: super::demand::Demands::default(),
-            edge_checks: Vec::new(),
-        };
+        let mut solved = self.solve_with(stage, context, entry, &mut open, None, Vec::new());
+        solved.entries = Vec::new();
         (open, solved)
     }
 
@@ -152,39 +138,41 @@ impl<'code> Body<'code> {
         (index, entry): (u32, AbstractFrame),
         program: Option<(&ProgramSet<'_>, u32, &mut Calls)>,
     ) -> Solved {
-        let registers = entry.slots.len();
         let mut open = Open {
-            int32: Int32Facts::new(self.code.len(), registers),
+            int32: Int32Facts::new(self.code.len(), entry.slots.len()),
             speculated: false,
             demand: Demand::Frame,
         };
-        let (entries, before, returned, thrown, kinds, caught, count) = {
-            let mut flow = Flow::new(self, context, stage, (index, entry));
-            flow.before = vec![None; self.code.len()];
-            flow.program = program;
-            flow.open = Some(&mut open);
-            let entries = dataflow::solve(&mut flow);
-            let caught = flow.caught_targets();
-            let kinds = flow.thrown_kinds;
-            (
-                entries,
-                std::mem::take(&mut flow.before),
-                flow.returned,
-                flow.thrown,
-                kinds,
-                caught,
-                flow.count,
-            )
-        };
+        let before = vec![None; self.code.len()];
+        self.solve_with(stage, context, (index, entry), &mut open, program, before)
+    }
+
+    /// The fixpoint of the blocks over `entry`, recording the proofs into `open`. `program` realizes the calls it
+    /// makes, and `before` keeps the entry snapshot of each instruction it fills (empty where none are kept).
+    #[cold]
+    fn solve_with(
+        &self,
+        stage: &mut Abstract,
+        context: DecodeContext<'_>,
+        (index, entry): (u32, AbstractFrame),
+        open: &mut Open,
+        program: Option<(&ProgramSet<'_>, u32, &mut Calls)>,
+        before: Vec<Option<Snapshot>>,
+    ) -> Solved {
+        let mut flow = Flow::new(self, context, stage, (index, entry));
+        flow.before = before;
+        flow.program = program;
+        flow.open = Some(open);
+        let entries = dataflow::solve(&mut flow);
         Solved {
             source: index,
             leaders: self.blocks.leaders.clone(),
             entries,
-            before,
-            returned,
-            exits: Exits::of(returned, thrown, kinds),
-            caught,
-            count,
+            before: std::mem::take(&mut flow.before),
+            returned: flow.returned,
+            exits: Exits::of(flow.returned, flow.thrown, flow.thrown_kinds),
+            caught: flow.caught_targets(),
+            count: flow.count,
             demand: super::demand::Demands::default(),
             edge_checks: Vec::new(),
         }
