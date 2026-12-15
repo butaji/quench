@@ -224,12 +224,7 @@ pub(super) fn queue_write_context(
         .resource()
         .ok_or_else(|| RootedError::host("queued Pipe request detached"))?;
     let callback = crate::modules::shared_event_loop::SharedCallback {
-        execution: Some(crate::modules::shared_event_loop::CallbackExecution {
-            lifetime: crate::modules::shared_event_loop::CallbackLifetime::Operation,
-            optional_callback: None,
-            id: resource.id,
-            resource: c.retain(request.root)?,
-        }),
+        execution: Some(crate::modules::shared_event_loop::CallbackExecution::operation(None, resource.id, c.retain(request.root)?)),
         callback: c.retain(callback)?,
         receiver: c.retain(handle)?,
         args: vec![request.root, c.retain(status)?],

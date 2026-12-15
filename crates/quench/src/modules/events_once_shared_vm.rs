@@ -50,10 +50,7 @@ fn callable(
 }
 
 fn invalid_emitter(c: &mut Context<'_>, emitter: RootId) -> RootedError {
-    match crate::modules::util_shared_vm::argument_type_error(c, emitter, "emitter", "EventEmitter")
-    {
-        Ok(error) | Err(error) => error,
-    }
+    crate::modules::util_shared_vm::argument_type_error(c, emitter, "emitter", "EventEmitter").unwrap_or_else(|error| error)
 }
 
 /// `eventTargetAgnosticAddListener`: `on`/`once` of an EventEmitter, else `addEventListener`

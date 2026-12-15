@@ -47,9 +47,7 @@ pub(crate) fn system(
     error: &std::io::Error,
     call: Syscall<'_>,
 ) -> RootedError {
-    match system_error(c, error, call) {
-        Ok(error) | Err(error) => error,
-    }
+    system_error(c, error, call).unwrap_or_else(|error| error)
 }
 
 fn system_error(
@@ -182,9 +180,7 @@ pub(crate) fn coded(
         put(c, info, "code", uv_code)?;
         crate::modules::util_system_error_shared_vm::coded_system_error(c, info, code, prefix)
     })();
-    match built {
-        Ok(error) | Err(error) => error,
-    }
+    built.unwrap_or_else(|error| error)
 }
 
 /// An `Error` (or a `RangeError`) carrying a Node error code.
@@ -202,9 +198,7 @@ pub(crate) fn plain(c: &mut Context<'_>, code: Code, message: &str, range: bool)
         }
         Ok(c.throw(error))
     })();
-    match built {
-        Ok(error) | Err(error) => error,
-    }
+    built.unwrap_or_else(|error| error)
 }
 
 /// `new AbortError(undefined, { cause: signal.reason })`, thrown.

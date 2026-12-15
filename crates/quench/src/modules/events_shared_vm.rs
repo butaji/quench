@@ -246,9 +246,7 @@ pub(crate) fn listener_count(
 }
 
 fn invalid_emitter(context: &mut Context<'_>, emitter: RootId, expected: &str) -> RootedError {
-    match super::util_shared_vm::argument_type_error(context, emitter, "emitter", expected) {
-        Ok(error) | Err(error) => error,
-    }
+    super::util_shared_vm::argument_type_error(context, emitter, "emitter", expected).unwrap_or_else(|error| error)
 }
 
 /// `getEventListeners(emitterOrTarget, type)`: a copy of the listeners in order.

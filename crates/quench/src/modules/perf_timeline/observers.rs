@@ -93,14 +93,12 @@ fn validate_entry_selection(
     }
     if !is_nullish(c, entry_types) && !is_nullish(c, single_type) {
         return Err(
-            match crate::modules::util_shared_vm::argument_value_error(
+            crate::modules::util_shared_vm::argument_value_error(
                 c,
                 entry_types,
                 "options.entryTypes",
                 "options.entryTypes can not set with options.type together",
-            ) {
-                Ok(error) | Err(error) => error,
-            },
+            ).unwrap_or_else(|error| error),
         );
     }
     Ok(())
@@ -147,14 +145,12 @@ fn observe_multiple(
 ) -> Result<(), RootedError> {
     if !c.is_array_rooted(entry_types)? {
         return Err(
-            match crate::modules::util_shared_vm::argument_type_error_with_expected(
+            crate::modules::util_shared_vm::argument_type_error_with_expected(
                 c,
                 entry_types,
                 "options.entryTypes",
                 "string[]",
-            ) {
-                Ok(error) | Err(error) => error,
-            },
+            ).unwrap_or_else(|error| error),
         );
     }
     count_types(c, types.as_slice(), -1.0)?;

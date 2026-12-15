@@ -108,12 +108,7 @@ fn queue_immediate(
             id,
             crate::modules::shared_event_loop::SharedImmediateOwner::Guest,
             SharedCallback {
-                execution: Some(crate::modules::shared_event_loop::CallbackExecution {
-                    lifetime: crate::modules::shared_event_loop::CallbackLifetime::Operation,
-                    optional_callback: None,
-                    id: async_id,
-                    resource: context.retain(handle)?,
-                }),
+                execution: Some(crate::modules::shared_event_loop::CallbackExecution::operation(None, async_id, context.retain(handle)?)),
                 callback,
                 receiver,
                 args,

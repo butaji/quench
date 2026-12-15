@@ -346,12 +346,7 @@ fn deliver(
             .expect("retained DNS request"),
     );
     let callback = super::shared_event_loop::SharedCallback {
-        execution: Some(super::shared_event_loop::CallbackExecution {
-            lifetime: crate::modules::shared_event_loop::CallbackLifetime::Operation,
-            optional_callback: None,
-            id: pending.async_id,
-            resource,
-        }),
+        execution: Some(super::shared_event_loop::CallbackExecution::operation(None, pending.async_id, resource)),
         callback,
         receiver: pending.request,
         args,

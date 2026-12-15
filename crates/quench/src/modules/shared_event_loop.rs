@@ -26,6 +26,18 @@ pub struct CallbackExecution {
     pub resource: RootId,
 }
 
+impl CallbackExecution {
+    /// The execution of operation `id`, whose resource lives until its callback has run.
+    pub fn operation(optional_callback: Option<RootId>, id: u64, resource: RootId) -> Self {
+        Self {
+            lifetime: CallbackLifetime::Operation,
+            optional_callback,
+            id,
+            resource,
+        }
+    }
+}
+
 /// Retained invocation view; resource-owned mutable slots remain canonical.
 pub struct SharedCallback {
     pub execution: Option<CallbackExecution>,
@@ -52,12 +64,7 @@ pub(crate) fn queue_next_tick(
     let resource = context.record_rooted(false, &TICK_OBJECT_FIELDS, &[callback, values])?;
     let id = super::async_hooks_shared_vm::create_context(&node_state(context));
     super::async_hooks_shared_vm::emit_init(context, resource, "TickObject", id)?;
-    let execution = Some(CallbackExecution {
-        lifetime: crate::modules::shared_event_loop::CallbackLifetime::Operation,
-        optional_callback: None,
-        id,
-        resource: context.retain(resource)?,
-    });
+    let execution = Some(CallbackExecution::operation(None, id, context.retain(resource)?));
     let invocation = tick_invocation(context, receiver)?;
     let callback = context.retain(invocation)?;
     let receiver = context.retain(resource)?;
@@ -388,9 +395,7 @@ impl SharedEventLoop {
     }
 
     pub fn take_all_shared_immediates(&mut self) -> Vec<SharedImmediate> {
-        std::mem::take(&mut self.shared.immediates)
-            .into_iter()
-            .collect()
+        std::mem::take(&mut self.shared.immediates).into()
     }
 
     pub fn cancel_shared_guest_immediate(&mut self, id: u64) -> Option<SharedImmediate> {
