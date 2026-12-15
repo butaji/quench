@@ -8,14 +8,17 @@
 pub struct Atom(u32);
 
 impl Atom {
+    #[inline]
     pub const fn from_raw(word: u32) -> Self {
         Self(word)
     }
 
+    #[inline]
     pub const fn raw(self) -> u32 {
         self.0
     }
 
+    #[inline]
     pub const fn index(self) -> usize {
         self.0 as usize
     }
@@ -27,14 +30,17 @@ impl Atom {
 pub struct Register(u16);
 
 impl Register {
+    #[inline]
     pub const fn from_raw(word: u16) -> Self {
         Self(word)
     }
 
+    #[inline]
     pub const fn raw(self) -> u16 {
         self.0
     }
 
+    #[inline]
     pub const fn index(self) -> usize {
         self.0 as usize
     }

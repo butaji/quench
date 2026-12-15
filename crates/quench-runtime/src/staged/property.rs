@@ -33,10 +33,11 @@ use read::{arms_at, hold_arms, nested_read, proven_arm, record_read};
 pub use frame::PropertyFrame;
 pub(super) use owned::guard_receiver_shape;
 pub use plan::{
-    Arm, EntryLookup, FieldPlan, NoPlans, Owner, PlanSource, PrototypeProof, ReadPlan, StoreArm, StoreJoin,
+    Arm, EntryLookup, FieldPlan, NoPlans, OwnRead, Owner, PlanSource, PrototypeProof, ReadPlan, StoreArm, StoreJoin,
     StorePlan,
 };
 pub use read::receiver;
+pub use step::property_step_with;
 #[cfg(stencil_build)]
 pub(crate) use read::{inherited, ops_read};
 pub(super) use read::{base_word, get_field};
@@ -72,7 +73,6 @@ pub(in crate::staged) fn read_with<S: ArenaStage, F: PropertyFrame<S>>(
             }
         }
         FieldPlan::Ops(_)
-        | FieldPlan::Own { .. }
         | FieldPlan::Inherited { .. }
         | FieldPlan::Hinted { .. } => {
             record_read(stage, frame, (owner, readable), object, plan, miss)

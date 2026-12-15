@@ -41,9 +41,6 @@ pub(crate) struct RecordPlan {
     /// The VM's entry lookup the plan takes where its ops miss, or alone where `len` is zero
     /// (`FieldPlan::Entry`, `FieldPlan::Hinted`); `None` for every other plan.
     pub(super) entry: Option<quench_runtime::staged::property::EntryLookup>,
-    /// An own read of the hint's `(layout, slot)` held by value (`FieldPlan::Own`), in place of
-    /// `ops`, so the row's plan never lives in a list it addresses; `None` for every other plan.
-    pub(super) own: Option<(LayoutId, u16, Option<u32>)>,
 }
 
 impl RecordPlan {
@@ -71,7 +68,6 @@ impl RecordPlan {
             nested: None,
             host: None,
             entry: Some(kind),
-            own: None,
         }
     }
 
@@ -83,26 +79,7 @@ impl RecordPlan {
 }
 
 impl RecordPlan {
-    /// The own-slot read of the hint `(layout, slot)`: one compare of the record's layout id,
-    /// whose storage form the site fixed where it fixed one (`own_formed_handler`).
-    #[inline(always)]
-    pub(crate) fn own_word(layout: LayoutId, slot: u16, form: Option<u32>) -> Self {
-        let none = quench_runtime::staged::ic::IcOp::GuardLayout(layout);
-        Self {
-            ops: [none, none],
-            len: 0,
-            other: None,
-            word: false,
-            store: None,
-            functions: false,
-            nested: None,
-            host: None,
-            entry: None,
-            own: Some((layout, slot, form)),
-        }
-    }
-
-    /// `own_word` as ops, which a receiver of any object part (`own_other`) or a polymorphic
+    /// The layout guard and slot load as ops, which a receiver of any object part (`own_other`) or a polymorphic
     /// read (`polymorphic`) extends.
     #[inline(always)]
     pub(crate) fn own(layout: LayoutId, slot: u16) -> Self {
@@ -123,7 +100,6 @@ impl RecordPlan {
             nested: None,
             host: None,
             entry: None,
-            own: None,
         }
     }
 
@@ -157,7 +133,6 @@ impl RecordPlan {
             nested: None,
             host: None,
             entry: None,
-            own: None,
         }
     }
 
@@ -175,7 +150,6 @@ impl RecordPlan {
             nested: None,
             host: None,
             entry: None,
-            own: None,
         }
     }
 
@@ -207,7 +181,6 @@ impl RecordPlan {
             nested: None,
             host: None,
             entry: None,
-            own: None,
         }
     }
 }
@@ -235,7 +208,6 @@ impl RecordPlan {
             nested: None,
             host: None,
             entry: None,
-            own: None,
         }
     }
 
@@ -315,7 +287,6 @@ impl RecordPlan {
             nested: None,
             host: None,
             entry: None,
-            own: None,
         }
     }
 
@@ -335,7 +306,6 @@ impl RecordPlan {
             nested: None,
             host: None,
             entry: None,
-            own: None,
         }
     }
 
@@ -355,7 +325,6 @@ impl RecordPlan {
             nested: None,
             host: None,
             entry: None,
-            own: None,
         }
     }
 }
