@@ -1,5 +1,9 @@
 //! A program's instructions and unit tests: plain data the rows (`machine`) read, shared by
 //! the interpreter, the u-jit's emitter and the b-jit's stencil rows, which mount this file.
+use super::codes::{
+    ASSERTION_BOUNDARY, ASSERTION_END, ASSERTION_END_BUFFER, ASSERTION_END_BUFFER_OPTIONAL_NEWLINE,
+    ASSERTION_NON_BOUNDARY, ASSERTION_START, ASSERTION_START_BUFFER,
+};
 use super::matcher::AssertionTest;
 
 #[derive(Clone, Copy)]
@@ -11,6 +15,21 @@ pub enum Assertion {
     EndBufferOptionalNewline,
     Boundary,
     NonBoundary,
+}
+
+impl Assertion {
+    /// The code a row names for this assertion (`codes::ASSERTION_*`).
+    pub const fn code(self) -> u8 {
+        match self {
+            Assertion::Start => ASSERTION_START,
+            Assertion::End => ASSERTION_END,
+            Assertion::StartBuffer => ASSERTION_START_BUFFER,
+            Assertion::EndBuffer => ASSERTION_END_BUFFER,
+            Assertion::EndBufferOptionalNewline => ASSERTION_END_BUFFER_OPTIONAL_NEWLINE,
+            Assertion::Boundary => ASSERTION_BOUNDARY,
+            Assertion::NonBoundary => ASSERTION_NON_BOUNDARY,
+        }
+    }
 }
 
 pub(crate) const WORD_UNITS: [(u32, u32); 4] = [

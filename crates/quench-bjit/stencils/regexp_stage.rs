@@ -16,6 +16,8 @@
 use crate::regexp_layout::*;
 use crate::words::{S, hole64};
 
+#[path = "../../quench-regexp/src/backtrack/codes.rs"]
+pub(crate) mod codes;
 #[path = "../../quench-regexp/src/backtrack/insts.rs"]
 pub(crate) mod insts;
 #[path = "../../quench-regexp/src/backtrack/machine.rs"]
@@ -52,12 +54,6 @@ const FRAME_SECOND_WORD: usize = 2;
 /// A bit set's word width in bits, and the mask of a unit's bit index within its word.
 const BITS_PER_MASK_WORD: usize = 64;
 const MASK_BIT_INDEX_MASK: usize = 63;
-/// The assertion codes past the first two (`assertion`'s order).
-const ASSERTION_START_BUFFER: u8 = 2;
-const ASSERTION_END_BUFFER: u8 = 3;
-const ASSERTION_END_BUFFER_OPTIONAL_NEWLINE: u8 = 4;
-const ASSERTION_BOUNDARY: u8 = 5;
-
 /// The class-ends leaf's signature (`native_class_ends`).
 type ClassEnds = unsafe extern "C" fn(
     usize,
@@ -106,8 +102,8 @@ pub(crate) fn test<const T: u8, const H: u8>() -> UnitTest {
 #[inline(always)]
 pub(crate) const fn assertion(code: u8) -> Assertion {
     match code {
-        0 => Assertion::Start,
-        1 => Assertion::End,
+        ASSERTION_START => Assertion::Start,
+        ASSERTION_END => Assertion::End,
         ASSERTION_START_BUFFER => Assertion::StartBuffer,
         ASSERTION_END_BUFFER => Assertion::EndBuffer,
         ASSERTION_END_BUFFER_OPTIONAL_NEWLINE => Assertion::EndBufferOptionalNewline,

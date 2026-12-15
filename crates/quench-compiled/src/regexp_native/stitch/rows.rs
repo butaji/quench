@@ -5,11 +5,9 @@
 use crate::compiled::wasm_stitch::HIGH_HALF_SHIFT;
 use quench_bjit::regexp::{self as codes, RegexpCode};
 use quench_regexp::backtrack::native::NativePlan;
-use quench_regexp::backtrack::{Inst, UnitTest};
+use quench_regexp::backtrack::{Inst, UnitTest, repeat_shape};
 
-use super::{
-    ROW_HOLE_COUNT, assertion_code, look_of, mark_slot, repeat_shape, resume_slot, test_code,
-};
+use super::{ROW_HOLE_COUNT, look_of, mark_slot, resume_slot, test_code};
 
 /// One placed row: a library row by its codes or a routine, its operand holes (2 to 4) and the
 /// pc its taken successor is.
@@ -98,7 +96,7 @@ fn instruction(plan: &NativePlan, looks: &[u32], pc: u32) -> Planned {
         Inst::Assert(test) => row(
             (
                 codes::ASSERT,
-                assertion_code(test.assertion),
+                test.assertion.code(),
                 u8::from(test.multiline) | u8::from(test.word_ignore_case) << 1,
             ),
             pc,

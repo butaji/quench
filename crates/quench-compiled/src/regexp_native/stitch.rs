@@ -18,7 +18,7 @@ use quench_regexp::backtrack::matcher::Admission;
 use quench_regexp::backtrack::native::{
     NATIVE_FRAME_WORDS, NativeCode, NativeFn, NativePlan, NativeRestarts,
 };
-use quench_regexp::backtrack::{Assertion, Inst, UnitTest};
+use quench_regexp::backtrack::{Inst, UnitTest};
 use rows::{RowPlan, Target, row_plan};
 
 /// The tables the program record points into, kept with the code.
@@ -82,40 +82,6 @@ pub(super) fn test_code(test: UnitTest) -> (u8, u64) {
     match test {
         UnitTest::Exact(unit) => (codes::EXACT, u64::from(unit)),
         UnitTest::Set(set) => (codes::SET, u64::from(set)),
-    }
-}
-
-/// The codes of the assertions a row tests, by their `Assertion`.
-const START_BUFFER_CODE: u8 = 2;
-const END_BUFFER_CODE: u8 = 3;
-const END_BUFFER_OPTIONAL_NEWLINE_CODE: u8 = 4;
-const BOUNDARY_CODE: u8 = 5;
-const NON_BOUNDARY_CODE: u8 = 6;
-
-/// The code of an assertion a row tests.
-pub(super) fn assertion_code(assertion: Assertion) -> u8 {
-    match assertion {
-        Assertion::Start => 0,
-        Assertion::End => 1,
-        Assertion::StartBuffer => START_BUFFER_CODE,
-        Assertion::EndBuffer => END_BUFFER_CODE,
-        Assertion::EndBufferOptionalNewline => END_BUFFER_OPTIONAL_NEWLINE_CODE,
-        Assertion::Boundary => BOUNDARY_CODE,
-        Assertion::NonBoundary => NON_BOUNDARY_CODE,
-    }
-}
-
-/// The shape of an atomic repeat.
-const ATOMIC_REPEAT_SHAPE: u8 = 3;
-
-/// The shape code of a repeat: lazy, greedy, or greedy and atomic.
-pub(super) fn repeat_shape(greedy: bool, atomic: bool) -> u8 {
-    if !greedy {
-        0
-    } else if atomic {
-        ATOMIC_REPEAT_SHAPE
-    } else {
-        1
     }
 }
 
