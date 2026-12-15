@@ -1,6 +1,7 @@
-//! Combinators: the only way to build a row out of rows. A fused pair is `seq`, a quickened form is `guard`, a loop
-//! kernel is `kernel`; each carries the cost and effects of its parts, so fusion is specialize(compose(rows)) and
-//! never a hand-written body.
+//! Combinators: the only way to build a row out of rows. The glue is exactly four: `seq` (a fused pair or run),
+//! `branch` (a choice on a row's result), `loop_` (a body repeated over a trip fact) and `call` (a program's function).
+//! `guard` is the one fact-checked edge a quickened form adds. Each combinator's effects are the join of its parts'
+//! (`trace`), so a composite's effects are derived and never written by hand: fusion and stencils are `compose`.
 
 use crate::region::FunctionId;
 use crate::row::{RowRef, RowTable};
@@ -16,13 +17,17 @@ pub enum Combinator {
     Leaf(RowRef),
     /// A maximal straight-line sequence of at least two staged rows.
     Run(Vec<RowRef>),
-    /// Sequential composition across a guard, kernel or call boundary.
+    /// Sequential composition across a guard, loop, branch or call boundary.
     /// `first`, then `then`: a miss in `first` leaves before `then` runs.
     Seq(Box<Combinator>, Box<Combinator>),
     /// `row` where `fact` holds: the fact is proven at the edge where it is cheaper than the guard, else checked once.
     Guard { fact: u32, row: Box<Combinator> },
-    /// `body` repeated over a trip fact (`trip` names it; `trips` is its static estimate for cost).
-    Kernel { trip: u32, trips: u64, body: Box<Combinator> },
+    /// `body` repeated over a trip fact (`trip` names it; `trips` is its static estimate for cost). The loop:
+    /// its effects are the body's join, marked as control, and its body is never unrolled.
+    Loop { trip: u32, trips: u64, body: Box<Combinator> },
+    /// `test`, then `taken` or `otherwise` by the test's result. Its effects are the join of the three parts' (the
+    /// test's trace, then one step that is the union of both arms and leaves the straight line).
+    Branch { test: Box<Combinator>, taken: Box<Combinator>, otherwise: Box<Combinator> },
     /// A call of a program's function (`region::Program`): its cost and effects are its region's, which the projection
     /// that sees the whole program reads; alone it is a call's.
     Call(FunctionId),
@@ -84,7 +89,7 @@ impl Combinator {
         }
     }
 
-    /// Borrow a straight-line run without flattening away guards, calls or kernels.
+    /// Borrow a straight-line run without flattening away guards, branches, loops or calls.
     pub fn linear_rows(&self) -> Option<&[RowRef]> {
         match self {
             Self::Id => Some(&[]),
@@ -94,14 +99,20 @@ impl Combinator {
         }
     }
 
+    /// A call of `function`: its cost and effects are the call's (`call_cost`, `CALL_EFFECTS`).
     pub const fn call(function: FunctionId) -> Self {
         Combinator::Call(function)
     }
     pub fn guard(fact: u32, row: Combinator) -> Self {
         Combinator::Guard { fact, row: Box::new(row) }
     }
-    pub fn kernel(trip: u32, trips: u64, body: Combinator) -> Self {
-        Combinator::Kernel { trip, trips, body: Box::new(body) }
+    /// The loop over `body`: see `Combinator::Loop`.
+    pub fn loop_(trip: u32, trips: u64, body: Combinator) -> Self {
+        Combinator::Loop { trip, trips, body: Box::new(body) }
+    }
+    /// `test`, then `taken` or `otherwise`: see `Combinator::Branch`.
+    pub fn branch(test: Combinator, taken: Combinator, otherwise: Combinator) -> Self {
+        Combinator::Branch { test: Box::new(test), taken: Box::new(taken), otherwise: Box::new(otherwise) }
     }
 
     /// The cost of running this combinator once, from the one row table: additive along `seq`.
@@ -112,13 +123,17 @@ impl Combinator {
             Combinator::Run(rows) => rows.iter().fold(Cost::ZERO, |sum, row| sum + table.cost(*row)),
             Combinator::Seq(a, b) => a.cost(table) + b.cost(table),
             Combinator::Guard { fact, row } => table.guard_cost(*fact) + row.cost(table),
-            Combinator::Kernel { trips, body, .. } => body.cost(table).times(*trips),
+            Combinator::Loop { trips, body, .. } => body.cost(table).times(*trips),
+            Combinator::Branch { test, taken, otherwise } => {
+                test.cost(table) + Cost::ir(taken.cost(table).ir.max(otherwise.cost(table).ir))
+            }
             Combinator::Call(_) => table.call_cost(),
         }
     }
 
     /// The ordered trace of this combinator: its steps in the order they run. `seq` concatenates; a guard's exit comes
-    /// before its row; a kernel is one loop step over its body's summary; a call is one opaque step.
+    /// before its row; a loop is one loop step over its body's summary; a branch is its test, then one join step over
+    /// both arms; a call is one opaque step.
     pub fn trace(&self, table: &impl RowTable) -> Trace {
         match self {
             Combinator::Id => Trace::pure(),
@@ -126,8 +141,12 @@ impl Combinator {
             Combinator::Run(rows) => Trace::atoms(rows.iter().map(|row| table.effects(*row))),
             Combinator::Seq(a, b) => a.trace(table).then(b.trace(table)),
             Combinator::Guard { row, .. } => Trace::of(Step::Atom(Effects::MAY_EXIT)).then(row.trace(table)),
-            Combinator::Kernel { body, .. } => {
+            Combinator::Loop { body, .. } => {
                 Trace::of(Step::Loop(body.trace(table).summary().union(Effects::CONTROL)))
+            }
+            Combinator::Branch { test, taken, otherwise } => {
+                let arms = taken.effects(table).union(otherwise.effects(table));
+                test.trace(table).then(Trace::of(Step::Branch(arms.union(Effects::CONTROL))))
             }
             Combinator::Call(_) => Trace::of(Step::Opaque(CALL_EFFECTS)),
         }
@@ -149,7 +168,12 @@ impl Combinator {
                 b.rows(out);
             }
             Combinator::Guard { row, .. } => row.rows(out),
-            Combinator::Kernel { body, .. } => body.rows(out),
+            Combinator::Loop { body, .. } => body.rows(out),
+            Combinator::Branch { test, taken, otherwise } => {
+                test.rows(out);
+                taken.rows(out);
+                otherwise.rows(out);
+            }
         }
     }
 }
@@ -235,7 +259,7 @@ mod tests {
         let quick = Combinator::guard(9, fused.clone());
         assert_eq!(quick.cost(&Table), Cost::ir(6));
         assert!(quick.effects(&Table).contains(Effects::MAY_EXIT));
-        let loop_ = Combinator::kernel(0, 10, fused);
+        let loop_ = Combinator::loop_(0, 10, fused);
         assert_eq!(loop_.cost(&Table), Cost::ir(40));
         let mut rows = Vec::new();
         loop_.rows(&mut rows);

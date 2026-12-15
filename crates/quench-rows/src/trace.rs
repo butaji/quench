@@ -13,12 +13,14 @@ pub enum Step {
     Loop(Effects),
     /// A call: one opaque step, its effects those of a call.
     Opaque(Effects),
+    /// A branch's arms: one step, the join (union) of both arms' effects, which leaves the straight line.
+    Branch(Effects),
 }
 
 impl Step {
     pub const fn effects(self) -> Effects {
         match self {
-            Step::Atom(effects) | Step::Loop(effects) | Step::Opaque(effects) => effects,
+            Step::Atom(effects) | Step::Loop(effects) | Step::Opaque(effects) | Step::Branch(effects) => effects,
         }
     }
 }

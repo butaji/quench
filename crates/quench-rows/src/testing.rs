@@ -68,7 +68,8 @@ pub fn relabel(rows: &Combinator) -> Combinator {
             .collect(),
         Combinator::Seq(a, b) => Combinator::seq(relabel(a), relabel(b)),
         Combinator::Guard { fact, row } => Combinator::guard(*fact, relabel(row)),
-        Combinator::Kernel { trip, trips, body } => Combinator::kernel(*trip, *trips, relabel(body)),
+        Combinator::Loop { trip, trips, body } => Combinator::loop_(*trip, *trips, relabel(body)),
+        Combinator::Branch { test, taken, otherwise } => Combinator::branch(relabel(test), relabel(taken), relabel(otherwise)),
         Combinator::Call(function) => Combinator::call(*function),
     }
 }

@@ -4,7 +4,7 @@
 use crate::region::FunctionId;
 use crate::testing::{Table, leaf, project};
 use crate::trace::{Step, Trace};
-use crate::{Combinator, Effects};
+use crate::{Combinator, Cost, Effects};
 
 fn samples() -> Vec<Combinator> {
     vec![
@@ -13,7 +13,8 @@ fn samples() -> Vec<Combinator> {
         leaf(3),
         leaf(4),
         Combinator::guard(9, leaf(4)),
-        Combinator::kernel(0, 10, leaf(3)),
+        Combinator::loop_(0, 10, leaf(3)),
+        Combinator::branch(leaf(1), leaf(4), Combinator::guard(9, leaf(3))),
         Combinator::call(FunctionId(1)),
         Combinator::seq(leaf(4), leaf(3)),
     ]
@@ -110,11 +111,37 @@ fn allocation_throw_control_and_exit_never_commute() {
 #[test]
 fn a_kernel_is_one_loop_step_and_a_call_one_opaque_step() {
     let body = Combinator::seq(leaf(3), leaf(4));
-    let kernel = Combinator::kernel(0, 10, body).trace(&Table);
+    let kernel = Combinator::loop_(0, 10, body).trace(&Table);
     let loop_effects = Effects::WRITES_HEAP.union(Effects::READS_HEAP).union(Effects::CONTROL);
     assert_eq!(kernel.steps(), &[Step::Loop(loop_effects)]);
     let call = Combinator::call(FunctionId(1)).trace(&Table);
     assert!(matches!(call.steps(), [Step::Opaque(_)]));
+}
+
+/// The effects `seq`, `branch` and `loop_` join from their parts: the union, with control for a choice or a loop.
+#[test]
+fn a_composites_effects_are_the_join_of_its_parts() {
+    for a in samples() {
+        for b in samples() {
+            let whole = Combinator::seq(a.clone(), b.clone());
+            assert_eq!(whole.effects(&Table), a.effects(&Table).union(b.effects(&Table)));
+        }
+    }
+    let (test, taken, otherwise) = (leaf(1), leaf(3), leaf(4));
+    let branch = Combinator::branch(test.clone(), taken.clone(), otherwise.clone());
+    let join = Effects::WRITES_HEAP.union(Effects::READS_HEAP).union(Effects::CONTROL);
+    assert_eq!(branch.trace(&Table).steps(), &[Step::Atom(Effects::PURE), Step::Branch(join)]);
+    assert_eq!(branch.effects(&Table), test.effects(&Table).union(join));
+}
+
+/// A branch costs its test then its dearer arm: the arms are alternatives, so only one of them runs.
+#[test]
+fn a_branch_costs_its_test_and_its_dearer_arm() {
+    let branch = Combinator::branch(leaf(1), leaf(3), leaf(4));
+    assert_eq!(branch.cost(&Table), Cost::ir(1 + 4));
+    let mut rows = Vec::new();
+    branch.rows(&mut rows);
+    assert_eq!(rows.len(), 3);
 }
 
 #[test]

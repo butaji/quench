@@ -215,12 +215,12 @@ impl RowImage {
         Some(crate::GuardedLeaf { fact, leaf: Self::leaf_ref(op, form) })
     }
 
-    /// The combinator this image packs: a leaf, `seq` of leaves for a pair or chain, `kernel` over a head.
+    /// The combinator this image packs: a leaf, `seq` of leaves for a pair or chain, `loop_` over a head.
     pub fn combinator(self) -> Combinator {
         match self.shape() {
             None => Combinator::id(),
             Some(Shape::Named | Shape::Edge) => Combinator::leaf(self.named_ref()),
-            Some(Shape::Kernel) => Combinator::kernel(0, 1, Combinator::leaf(self.named_ref())),
+            Some(Shape::Kernel) => Combinator::loop_(0, 1, Combinator::leaf(self.named_ref())),
             Some(Shape::Leaf) => {
                 let (_, op, form) = self.as_leaf().expect("a leaf image");
                 Combinator::leaf(Self::leaf_ref(op, form))
@@ -287,7 +287,7 @@ mod tests {
         );
         assert!(matches!(
             RowImage::named(Shape::Kernel, 3).combinator(),
-            Combinator::Kernel { .. }
+            Combinator::Loop { .. }
         ));
     }
 }
