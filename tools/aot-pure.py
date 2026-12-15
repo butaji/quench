@@ -43,14 +43,13 @@ def ir_per_run(quench, bench, work):
     built = subprocess.run([quench, "compile", source, "-o", image], env=env, capture_output=True, text=True, timeout=600)
     if built.returncode != 0 or not os.path.exists(image):
         return "K runner refused: " + first_line(built)
-    runs = {}
-    for k in (LO, HI):
+    def collected(k):
         argv = [fresh_copy(image, work), str(k)]
-        try:
-            runs[k] = profile_run(f"{bench}-{k}", argv, work, os.path.join(work, f"{bench}-{k}.cg"), f"done {k}").collected
-        except CallgrindError as error:
-            return str(error)
-    return int(callgrind.per_iter(runs[HI], runs[LO], HI - LO))
+        return profile_run(f"{bench}-{k}", argv, work, os.path.join(work, f"{bench}-{k}.cg"), f"done {k}").collected
+    try:
+        return int(callgrind.two_size(collected, LO, HI))
+    except CallgrindError as error:
+        return str(error)
 
 
 def check(quench, bench, work):

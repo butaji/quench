@@ -51,6 +51,12 @@ def per_iter(hi, lo, iterations):
     return (hi - lo) / iterations
 
 
+def two_size(total_at, lo, hi, iterations=1):
+    """The cost of one iteration of a program run at two sizes: total_at(n) is its Ir total at size n, and the
+    difference over (hi - lo) * iterations, so startup and setup cancel."""
+    return per_iter(total_at(hi), total_at(lo), (hi - lo) * iterations)
+
+
 def profile(argv, env=None, cg_out=None, extra=(), aslr_off=True, check=False):
     """Run argv under callgrind and return its Run. The profile goes to cg_out (discarded when None).
     aslr_off runs under `setarch -R` (address-keyed hashing otherwise moves Ir). check=True refuses a nonzero exit."""

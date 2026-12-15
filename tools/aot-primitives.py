@@ -49,10 +49,10 @@ def callgrind_ir(argv, work):
 
 
 def ir_per_op(exe, ops, work):
-    lo, hi = callgrind_ir([exe, str(LO)], work), callgrind_ir([exe, str(HI)], work)
-    if not lo or not hi:
+    runs = {k: callgrind_ir([exe, str(k)], work) for k in (LO, HI)}
+    if not all(runs.values()):
         return None
-    return lo[0] if ops == 0 else callgrind.per_iter(hi[0], lo[0], (HI - LO) * ops)
+    return runs[LO][0] if ops == 0 else callgrind.two_size(lambda k: runs[k][0], LO, HI, ops)
 
 
 def last_line_and_rss(exe, work):

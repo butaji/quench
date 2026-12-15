@@ -118,11 +118,12 @@ def run_profiles(work, jobs):
         return dict(pool.map(lambda job: profile_one(work, job), jobs))
 
 
-def per_run(hi, lo, runs):
-    """(self Ir per function, total Ir) per run: the difference of two profiles over `runs` runs."""
-    fn_hi, fn_lo = callgrind.function_table(callgrind.annotate(hi.cg)), callgrind.function_table(callgrind.annotate(lo.cg))
-    funcs = {n: callgrind.per_iter(fn_hi.get(n, 0), fn_lo.get(n, 0), runs) for n in fn_hi.keys() | fn_lo.keys()}
-    return funcs, callgrind.per_iter(hi.collected, lo.collected, runs)
+def per_run(profile_at, lo, hi, inner=1):
+    """(self Ir per function, total Ir) per run: the profiles at sizes lo and hi, differenced over (hi - lo) * inner."""
+    tables = {k: callgrind.function_table(callgrind.annotate(profile_at(k).cg)) for k in (lo, hi)}
+    funcs = {n: callgrind.per_iter(tables[hi].get(n, 0), tables[lo].get(n, 0), (hi - lo) * inner)
+             for n in tables[hi].keys() | tables[lo].keys()}
+    return funcs, callgrind.two_size(lambda k: profile_at(k).collected, lo, hi, inner)
 
 
 def bucket_totals(funcs):
@@ -216,8 +217,8 @@ def main():
     quench_s = compile_quench(os.path.abspath(a.quench), prog, image, work)
     cc_s = build_c(source, exe)
     profiles = run_profiles(work, profile_jobs(work, image, exe, a.lo, a.hi))
-    aot = per_run(profiles[f"aot-{a.hi}"], profiles[f"aot-{a.lo}"], a.hi - a.lo)
-    c = per_run(profiles[f"c-{a.hi}"], profiles[f"c-{a.lo}"], (a.hi - a.lo) * inner)
+    aot = per_run(lambda k: profiles[f"aot-{k}"], a.lo, a.hi)
+    c = per_run(lambda k: profiles[f"c-{k}"], a.lo, a.hi, inner)
     verdict = verdict_of(aot[0], aot[1], c[1])
     meta = {"build": build_id(), "inner": inner, "quench_s": quench_s, "cc_s": cc_s}
     text = render(a, meta, aot, c, verdict)
