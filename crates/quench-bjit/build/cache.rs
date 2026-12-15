@@ -39,7 +39,7 @@ const DIGEST_WIDTH: usize = 32;
 
 /// FNV-1a over 128 bits: a stable hash (the standard library's is not promised across releases), wide enough that
 /// two different inputs never share a key in practice.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 struct Fnv(u128);
 
 impl Fnv {
@@ -94,6 +94,8 @@ pub(super) struct Sources {
 struct Source {
     raw: Fnv,
     normalized: Vec<u8>,
+    // Consecutive families share most of their sorted source prefix.
+    transition: Option<(Fnv, Fnv)>,
 }
 
 impl Sources {
@@ -113,7 +115,7 @@ impl Sources {
         })
     }
 
-    fn read(&mut self, path: &Path) -> std::io::Result<&Source> {
+    fn read(&mut self, path: &Path) -> std::io::Result<&mut Source> {
         use std::collections::btree_map::Entry;
         Ok(match self.files.entry(path.to_owned()) {
             Entry::Occupied(entry) => entry.into_mut(),
@@ -124,6 +126,7 @@ impl Sources {
                 entry.insert(Source {
                     raw,
                     normalized: normalize(path, bytes),
+                    transition: None,
                 })
             }
         })
@@ -142,7 +145,16 @@ impl Sources {
         let file = self
             .read(path)
             .unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
-        inputs.field(path, &file.normalized);
+        inputs.0.field(path.as_os_str().as_encoded_bytes());
+        let prefix = inputs.0;
+        if let Some((from, to)) = file.transition
+            && from == prefix
+        {
+            inputs.0 = to;
+        } else {
+            inputs.0.field(&file.normalized);
+            file.transition = Some((prefix, inputs.0));
+        }
     }
 
     /// Bind the dependency rule itself, including the generated files rustc
@@ -413,6 +425,23 @@ mod tests {
         separate.field(b"row");
         separate.field(" λ".as_bytes());
         assert_ne!(whole.0, separate.0);
+    }
+
+    #[test]
+    fn shared_prefixes_match_direct_composition_across_branches() {
+        let path = std::env::temp_dir().join(format!("quench-prefix-{}", std::process::id()));
+        let body = b"same file";
+        fs::write(&path, body).unwrap();
+        let mut files = Sources::new();
+        for branch in ["a", "a", "b", "b", "a"] {
+            let mut direct = Inputs::new();
+            direct.field(Path::new(branch), b"prefix");
+            let mut cached = direct;
+            direct.field(&path, body);
+            files.add(&mut cached, &path);
+            assert_eq!(direct.0.0, cached.0.0);
+        }
+        fs::remove_file(path).unwrap();
     }
 
     #[test]
