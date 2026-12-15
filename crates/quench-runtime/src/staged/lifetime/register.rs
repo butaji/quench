@@ -17,7 +17,7 @@
 use crate::bytecode::Atom;
 use crate::staged::program_set::ProgramSet;
 use crate::bytecode::unfold::read_registers;
-use crate::bytecode::WideInstruction;
+use crate::bytecode::{Atom, WideInstruction};
 use crate::staged::Allocation;
 use crate::staged::abstract_flow::Solved;
 use crate::staged::abstract_frame::{Access, Effect, Slot, Snapshot};
@@ -41,7 +41,7 @@ pub(super) fn fields_only(
     stage: &Abstract,
     solved: &[Option<Solved>],
     site: Site,
-    placed: &dyn Fn(Site, Atom) -> bool,
+    placed: super::FieldPlacement<'_>,
 ) -> bool {
     let keeps = Keeps { stage, site, placed };
     fold_forward(set, solved, &keeps, true)
@@ -51,7 +51,7 @@ pub(super) fn fields_only(
 struct Keeps<'a> {
     stage: &'a Abstract,
     site: Site,
-    placed: &'a dyn Fn(Site, Atom) -> bool,
+    placed: super::FieldPlacement<'a>,
 }
 
 impl<'a> Semantics for Keeps<'a> {
@@ -82,7 +82,7 @@ impl Keeps<'_> {
 fn field_keeps(
     stage: &Abstract,
     site: Site,
-    placed: &dyn Fn(Site, Atom) -> bool,
+    placed: super::FieldPlacement<'_>,
     (base, atom): (Slot, Atom),
     access: Access,
     row: &Snapshot,
