@@ -230,8 +230,9 @@ impl<'a> Proofs<'a> {
     pub fn making_at(&self, function: u32, pc: usize) -> Option<Making> {
         match self.effect(function, pc)? {
             Effect::EmptyRecord(site) => Some(Making::Record(site)),
-            // An Error record is one fresh record its class makes: the record path initializes its class word once.
-            Effect::Allocated(site) if self.stage.error_class(site).is_some() => Some(Making::Record(site)),
+            // An Error record is made once, by its construction call (`Target::Allocated`), which writes its message: the
+            // row's plan makes no second record.
+            Effect::Allocated(site) if self.stage.error_class(site).is_some() => None,
             Effect::Allocated(site) => Some(Making::Array(site)),
             _ => None,
         }
