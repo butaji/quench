@@ -1,8 +1,9 @@
 //! The `Tracing` class of `trace_events` and its category queries: creating and enabling a
 //! handle, its categories, and the per-category buffers.
 
+use crate::modules::host_members::define_data;
 use super::*;
-use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 
 pub(crate) fn create(
     context: &mut NativeContext<'_>,
@@ -63,13 +64,7 @@ pub(crate) fn initialize(
     put(context, state, "original", original)?;
     put(context, state, "snapshot", snapshot)?;
     let slot = get(context, api, "slot")?;
-    install_members(
-        context,
-        object,
-        &[Member::Data(Key::Rooted(slot), DataValue::Capture(0))],
-        Attrs::of(&[]),
-        &[state],
-    )?;
+    define_data(context, object, &[(Key::Rooted(slot), state)], Attrs::of(&[]))?;
     Ok(absent)
 }
 
