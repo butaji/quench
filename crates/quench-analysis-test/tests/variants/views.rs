@@ -22,7 +22,9 @@ fn a_view_escape_cannot_authorize_elision() {
         "return a;",
         "throw a;",
         "return a.buffer;",
-        "a[0] = 5; return a.length;",
+        "a[0] = 5; return a;",
+        "a[3] = 5; return a.length;",
+        "a[0] = {}; return a.length;",
         "return a[3];",
         "return a.length + a[-1];",
         "const b = a; b.x = 4; return a.byteOffset;",
@@ -49,8 +51,10 @@ fn window_elision_is_atomic_per_backing() {
         ("return b.length;", 0),
         ("return b;", 2),
         ("throw b.buffer;", 2),
-        ("a[0] = 7; return b.length;", 2),
-        ("b[0] = 7; return a.length;", 2),
+        ("a[0] = 7; return b.length;", 0),
+        ("a[0] = 7; return b;", 2),
+        ("b[0] = 7; return a.length;", 0),
+        ("b[2] = 7; return a.length;", 2),
     ] {
         let bodies = project(&format!("function f() {{
             const a = new Uint8Array(16);
@@ -70,8 +74,10 @@ fn copy_demand_flows_only_toward_inputs() {
         ("return a;", 1),
         ("return b;", 2),
         ("return c;", 3),
-        ("c[0] = 2; return a.length;", 3),
-        ("b[0] = 2; return c.length;", 2),
+        ("c[0] = 2; return a.length;", 0),
+        ("c[0] = 2; return c;", 3),
+        ("b[0] = 2; return c.length;", 0),
+        ("b[0] = 2; return b;", 2),
     ] {
         let bodies = project(&format!("function f() {{
             const a = new Uint8Array(16);
@@ -138,7 +144,7 @@ fn fixed_reads_observe_the_staged_conversion() {
 }
 
 #[test]
-fn writes_through_a_sibling_prevent_constant_reads() {
+fn writes_through_a_sibling_update_the_shared_bytes() {
     let bodies = project("function f() {
         const a = new Uint32Array([42]);
         const b = new Uint8Array(a.buffer);
@@ -147,7 +153,11 @@ fn writes_through_a_sibling_prevent_constant_reads() {
     } f();");
     let body = bodies.iter().flatten().find(|body| body.source == 1).unwrap();
     let effects = || body.before.iter().flatten().filter_map(|row| row.effect);
-    assert_eq!(effects().filter(|e| matches!(e, Effect::FreshView(_))).count(), 2);
+    let mut bytes = 42u32.to_ne_bytes();
+    bytes[0] = 1;
+    let expected = f64::from(u32::from_ne_bytes(bytes));
+    assert!(!effects().any(|e| matches!(e, Effect::FreshView(_))));
+    assert!(effects().any(|e| matches!(e, Effect::Constant(n) if n.as_number() == Some(expected))));
     assert!(!effects().any(|e| matches!(e, Effect::Constant(n) if n.as_number() == Some(42.0))));
 }
 
@@ -282,4 +292,47 @@ fn exit_of_one_stride_seeds_a_reverse_traversal() {
     } f();");
     let body = bodies.iter().flatten().find(|body| body.source == 1).unwrap();
     assert!(!body.before.iter().flatten().any(|row| matches!(row.effect, Some(Effect::FreshView(_)))));
+}
+
+#[test]
+fn overlapping_windows_observe_writes_in_order() {
+    let bodies = project("function f() {
+        const a = new Uint8Array([1,2,3,4]);
+        const b = new Uint16Array(a.buffer, 2);
+        const x = b[0];
+        a[2] = 257;
+        const y = b[0];
+        b[0] = 65535;
+        return x + y + a[3];
+    } f();");
+    let body = bodies.iter().flatten().find(|body| body.source == 1).unwrap();
+    let mut values = Vec::new();
+    for effect in body.before.iter().flatten().filter_map(|row| row.effect) {
+        match effect {
+            Effect::FreshView(_) => panic!("fixed accesses kept a backing"),
+            Effect::Constant(value) => values.push(value.as_number().unwrap()),
+            _ => {}
+        }
+    }
+    assert_eq!(values, [
+        f64::from(u16::from_ne_bytes([3,4])), f64::from(u16::from_ne_bytes([1,4])), 255.0
+    ]);
+}
+
+#[test]
+fn modified_storage_cannot_use_initial_bytes_across_control_flow() {
+    for action in [
+        "a[0]=42; if(n) return a[0]; return 1;",
+        "if(n) a[0]=42; return a[0];",
+        "for(let i=0;i<3;i++) a[0]=i; return a[0];",
+        "a[0]=42; const b=new Uint8Array(a); return b;",
+    ] {
+        let bodies = project(&format!("function f(n) {{
+            const a = new Uint8Array(2); {action}
+        }} f(0); f(1);"));
+        let body = bodies.iter().flatten().find(|body| body.source == 1).unwrap();
+        let effects = || body.before.iter().flatten().filter_map(|row| row.effect);
+        assert!(effects().any(|e| matches!(e, Effect::FreshView(_))), "{action}");
+        assert!(!effects().any(|e| matches!(e, Effect::Constant(n) if n.as_number() == Some(0.0))), "{action}");
+    }
 }
