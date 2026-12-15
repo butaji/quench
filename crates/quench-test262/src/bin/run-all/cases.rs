@@ -14,7 +14,7 @@ use std::{
 use quench_runtime::ExecutionMode;
 use quench_test262::{
     PoolFailure, Verdict, case_runner, execution_mode_flag, parallel_map, run_test_process,
-    take_dynamic_source, take_execution_mode, test262_root, worker_jobs,
+    take_run_mode, test262_root, worker_jobs,
 };
 
 use super::fail;
@@ -152,11 +152,10 @@ fn outcome_exit(outcome: Verdict) -> ExitCode {
 
 pub(super) fn run_case_entry() -> ExitCode {
     let mut args = env::args_os().skip(2).collect::<Vec<_>>();
-    let dynamic_source = take_dynamic_source(&mut args);
-    let mode = take_execution_mode(&mut args);
-    if dynamic_source && mode != ExecutionMode::NativeOnly {
-        return fail("--dynamic-source requires --aot".into());
-    }
+    let (mode, dynamic_source) = match take_run_mode(&mut args) {
+        Ok(run) => run,
+        Err(error) => return fail(error),
+    };
     let Some(path) = args.into_iter().next().map(PathBuf::from) else {
         return fail("--case requires a test path".into());
     };
@@ -165,7 +164,6 @@ pub(super) fn run_case_entry() -> ExitCode {
         Ok(parts) => parts,
         Err(error) => return fail(error),
     };
-    // The bare failure is the case outcome, as run-stages' worker reports it.
     match runner.run_file_variants_with_cache(&path, &mut harness) {
         Ok(outcomes) => {
             if let Err(error) =
