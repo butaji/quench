@@ -435,39 +435,21 @@ function checkPrototype(){if(constructedName(Object.getPrototypeOf(child))!==und
 #[test]
 fn constructor_provenance_roots_only_live_nonprototype_instances_across_shape_collection() {
     let source = CONSTRUCTOR_PROVENANCE_ROOTS_ONLY_LIVE_NONPROTOTYPE_INSTANCES_ACROSS_SHAPE_COLLECTION_SOURCE;
+    let steps = [
+        ("createInstance", true),
+        ("checkInstance", true),
+        ("dropInstance", false),
+        ("createReflected", true),
+        ("checkReflected", true),
+        ("dropInstance", false),
+        ("createPrototype", false),
+        ("checkPrototype", false),
+    ];
     for program in [
         Engine::specialize_unspecialized(source, "constructor-provenance.js").unwrap(),
         Engine::specialize(source, "constructor-provenance.js").unwrap(),
     ] {
-        let mut runtime = Runtime::new(constructor_provenance_host());
-        runtime.execute(&program).unwrap();
-        // Check release after each activation returns, avoiding conservative
-        // roots held by an active guest frame's locals or registers.
-        for (operation, alive) in [
-            ("createInstance", true),
-            ("checkInstance", true),
-            ("dropInstance", false),
-            ("createReflected", true),
-            ("checkReflected", true),
-            ("dropInstance", false),
-            ("createPrototype", false),
-            ("checkPrototype", false),
-        ] {
-            let global = runtime.global_root().unwrap();
-            let key = runtime.string_rooted(operation);
-            let function = runtime.get_property_rooted(global, key).unwrap();
-            let result = runtime.call_rooted(function, global, &[]).unwrap();
-            for root in [result, function, key, global] {
-                assert!(runtime.release_root(root));
-            }
-            runtime.collect(&program).unwrap();
-            let weak = runtime
-                .host_mut()
-                .state::<Remembered>()
-                .get()
-                .expect("remembered constructor");
-            assert_eq!(runtime.host_weak_root_is_live(weak), alive, "{operation}");
-        }
+        assert_remembered_liveness(&program, &steps);
     }
 }
 

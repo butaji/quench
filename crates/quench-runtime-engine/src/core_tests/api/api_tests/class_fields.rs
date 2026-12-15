@@ -163,24 +163,7 @@ const AUTO_ACCESSOR_OUTPUT: &[&str] = &[
 
 #[test]
 fn regression_auto_accessor_backing_fields_preserve_static_order_and_private_identity() {
-    for compile in [
-        Engine::specialize as fn(&str, &str) -> _,
-        Engine::specialize_unspecialized,
-    ] {
-        let program = compile(AUTO_ACCESSOR_SOURCE, "auto-accessors.js").unwrap();
-        let path =
-            std::env::temp_dir().join(format!("quench-auto-accessors-{}", std::process::id()));
-        program.write_binary(&path).unwrap();
-        let decoded = ResidualProgram::read_binary(&path).unwrap();
-        std::fs::remove_file(path).unwrap();
-        for program in [program, decoded] {
-            let host = TestHost::default().with_test262();
-            let output = host.clone();
-            let mut runtime = Runtime::new(host);
-            runtime.execute(&program).unwrap();
-            assert_eq!(output.lines().as_slice(), AUTO_ACCESSOR_OUTPUT);
-        }
-    }
+    assert_output_in_program_forms(AUTO_ACCESSOR_SOURCE, "auto-accessors.js", AUTO_ACCESSOR_OUTPUT);
 }
 
 #[test]

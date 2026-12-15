@@ -110,6 +110,36 @@ fn assert_output_in_execution_modes(source: &str, expected: &[&str]) {
     }
 }
 
+/// Runs `program` in a fresh runtime and checks the lines it printed.
+fn assert_prints(program: &ResidualProgram, expected: &[&str]) {
+    let host = TestHost::default().with_test262();
+    let view = host.clone();
+    Runtime::new(host).execute(program).unwrap();
+    assert_eq!(view.lines().as_slice(), expected);
+}
+
+/// Writes `program` to a temp file, reads it back, and removes the file.
+fn binary_round_trip(program: &ResidualProgram, name: &str) -> ResidualProgram {
+    let path = std::env::temp_dir().join(format!("quench-{name}-{}", std::process::id()));
+    program.write_binary(&path).unwrap();
+    let decoded = ResidualProgram::read_binary(&path).unwrap();
+    std::fs::remove_file(path).unwrap();
+    decoded
+}
+
+/// Checks `source` prints `expected` in both engine modes, and again after a binary round trip.
+fn assert_output_in_program_forms(source: &str, name: &str, expected: &[&str]) {
+    for compile in [
+        Engine::specialize as fn(&str, &str) -> _,
+        Engine::specialize_unspecialized,
+    ] {
+        let program = compile(source, name).unwrap();
+        let decoded = binary_round_trip(&program, name);
+        assert_prints(&program, expected);
+        assert_prints(&decoded, expected);
+    }
+}
+
 #[test]
 fn generic_reference_matches_specialized_output() {
     let source = "var proto = { answer: 41 }; var other = Object.create({ answer: 1 }); var object = Object.create(proto); object.add = function(value) { return value + 1; }; function read(value) { return value.answer; } print(read(object) + read(other) + object.add(1));";
@@ -153,10 +183,7 @@ fn wide_instruction_side_table_executes_through_the_general_core() {
             .iter()
             .any(|function| !function.wide.is_empty())
     );
-    let path = std::env::temp_dir().join(format!("quench-wide-{}", std::process::id()));
-    program.write_binary(&path).unwrap();
-    let decoded = ResidualProgram::read_binary(&path).unwrap();
-    std::fs::remove_file(path).unwrap();
+    let decoded = binary_round_trip(&program, "wide.js");
     assert!(
         decoded
             .functions

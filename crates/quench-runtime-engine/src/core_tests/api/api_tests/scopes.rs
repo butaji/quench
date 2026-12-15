@@ -114,14 +114,10 @@ fn regression_scope_clones_preserve_catch_bindings_and_residual_plans() {
             .iter()
             .any(|function| !function.environment_clones.is_empty())
     );
-    let path = std::env::temp_dir().join(format!("quench-scope-clone-{}", std::process::id()));
-    program.write_binary(&path).unwrap();
-    let decoded = ResidualProgram::read_binary(&path).unwrap();
-    std::fs::remove_file(path).unwrap();
-    let host = TestHost::default().with_test262();
-    let view = host.clone();
-    Runtime::new(host).execute(&decoded).unwrap();
-    assert_eq!(view.lines().as_slice(), ["0,0", "1,1", "true"]);
+    assert_prints(
+        &binary_round_trip(&program, "scope-clone-binary.js"),
+        &["0,0", "1,1", "true"],
+    );
 }
 
 const ITERATION_SLOTS_BINDING_IDENTITY_SOURCE: &str = r#"
@@ -315,23 +311,7 @@ print(Function('var let=2; let.foo=3; let( );') instanceof Function);
 
 #[test]
 fn regression_let_labels_share_identifier_syntax_and_strictness() {
-    for compile in [
-        Engine::specialize as fn(&str, &str) -> _,
-        Engine::specialize_unspecialized,
-    ] {
-        let program = compile(LET_LABEL_SOURCE, "let-label.js").unwrap();
-        let path = std::env::temp_dir().join(format!("quench-let-label-{}", std::process::id()));
-        program.write_binary(&path).unwrap();
-        let decoded = ResidualProgram::read_binary(&path).unwrap();
-        std::fs::remove_file(path).unwrap();
-        for program in [program, decoded] {
-            let host = TestHost::default().with_test262();
-            let output = host.clone();
-            let mut runtime = Runtime::new(host);
-            runtime.execute(&program).unwrap();
-            assert_eq!(output.lines().as_slice(), &["true"; 44]);
-        }
-    }
+    assert_output_in_program_forms(LET_LABEL_SOURCE, "let-label.js", &["true"; 44]);
 }
 
 #[test]
@@ -356,23 +336,7 @@ var count=0, shadowProxy=new Proxy(target,{has(t,k){if(k==='qq_shadow')count++;r
 Object.setPrototypeOf(globalThis,target);print(eval('qq_plain')===undefined);print((0,eval)('qq_plain')===undefined);print(Function('return qq_plain')()===undefined);
 Object.setPrototypeOf(globalThis,old);try{qq_plain;print(false);}catch(e){print(e instanceof ReferenceError);}print(typeof qq_plain==='undefined');
 "#;
-    for compile in [
-        Engine::specialize as fn(&str, &str) -> _,
-        Engine::specialize_unspecialized,
-    ] {
-        let program = compile(source, "global-proxy.js").unwrap();
-        let path = std::env::temp_dir().join(format!("quench-global-proxy-{}", std::process::id()));
-        program.write_binary(&path).unwrap();
-        let decoded = ResidualProgram::read_binary(&path).unwrap();
-        std::fs::remove_file(path).unwrap();
-        for program in [program, decoded] {
-            let host = TestHost::default().with_test262();
-            let output = host.clone();
-            let mut runtime = Runtime::new(host);
-            runtime.execute(&program).unwrap();
-            assert_eq!(output.lines().as_slice(), &["true"; 34]);
-        }
-    }
+    assert_output_in_program_forms(source, "global-proxy.js", &["true"; 34]);
 }
 
 #[test]

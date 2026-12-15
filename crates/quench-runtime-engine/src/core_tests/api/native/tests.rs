@@ -30,6 +30,30 @@ use value_operations::*;
 fn probe(c: &mut NativeContext<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
     Ok(c.number(42.0))
 }
+
+/// Calls each `(operation, alive)` guest function, drops its roots, and checks the remembered
+/// constructor's liveness after collection. Roots are released after each activation returns,
+/// avoiding conservative roots held by an active guest frame's locals or registers.
+fn assert_remembered_liveness(program: &ResidualProgram, steps: &[(&str, bool)]) {
+    let mut runtime = Runtime::new(constructor_provenance_host());
+    runtime.execute(program).unwrap();
+    for &(operation, alive) in steps {
+        let global = runtime.global_root().unwrap();
+        let key = runtime.string_rooted(operation);
+        let function = runtime.get_property_rooted(global, key).unwrap();
+        let result = runtime.call_rooted(function, global, &[]).unwrap();
+        for root in [result, function, key, global] {
+            assert!(runtime.release_root(root));
+        }
+        runtime.collect(program).unwrap();
+        let weak = runtime
+            .host_mut()
+            .state::<Remembered>()
+            .get()
+            .expect("remembered constructor");
+        assert_eq!(runtime.host_weak_root_is_live(weak), alive, "{operation}");
+    }
+}
 #[path = "api_native_tests/split_host.rs"]
 mod split_host;
 
