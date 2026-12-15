@@ -58,12 +58,6 @@ pub(crate) fn operation(
         "randomFillSync" => random_fill(c, args),
         "setFipsCrypto" => set_fips_crypto(c, args),
         "isKeyAlgorithmAvailable" => key_algorithm_available(c, args),
-        _ => query_fact(c, &op),
-    }
-}
-
-fn query_fact(c: &mut Context<'_>, op: &str) -> Result<RootId, RootedError> {
-    match op {
         "getHashes" => super::crypto_secret_job_shared_vm::digest_inventory(c, false),
         "getCachedAliases" => super::crypto_secret_job_shared_vm::digest_inventory(c, true),
         "secureHeapUsed" => Ok(c.bigint_rooted(native::secure_heap_used() as i128)),
@@ -71,20 +65,15 @@ fn query_fact(c: &mut Context<'_>, op: &str) -> Result<RootId, RootedError> {
         "getOpenSSLSecLevelCrypto" => openssl_security_level(c),
         "getCiphers" => algorithm_inventory(c, native::Kind::Cipher),
         "getMacs" => algorithm_inventory(c, native::Kind::Mac),
-        _ => flag_fact(c, op),
+        "getFipsCrypto" => Ok(flag_number(c, native::fips_enabled())),
+        "testFipsCrypto" => Ok(flag_number(c, native::test_fips_provider())),
+        _ => Err(RootedError::host("Unknown native crypto provider fact")),
     }
 }
 
-fn flag_fact(c: &mut Context<'_>, op: &str) -> Result<RootId, RootedError> {
-    match op {
-        "getFipsCrypto" => Ok(c.number(if native::fips_enabled() { 1.0 } else { 0.0 })),
-        "testFipsCrypto" => Ok(c.number(if native::test_fips_provider() {
-            1.0
-        } else {
-            0.0
-        })),
-        _ => Err(RootedError::host("Unknown native crypto provider fact")),
-    }
+/// A boolean fact as the JavaScript number the binding reports: `1` or `0`.
+fn flag_number(c: &mut Context<'_>, enabled: bool) -> RootId {
+    c.number(if enabled { 1.0 } else { 0.0 })
 }
 
 /// `timingSafeEqual(buf1, buf2)`: compares two byte views without an early exit.

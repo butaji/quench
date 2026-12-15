@@ -178,12 +178,13 @@ fn start(c: &mut Context<'_>, state: RootId) -> Result<(), RootedError> {
         "http" | "https" => http_fetch(c, state, &parsed),
         "data" => data_fetch(c, state, &url),
         "blob" => blob_fetch(c, state, &url),
-        "about" | "file" => {
-            let error = network_error_because(c, "not implemented... yet...")?;
-            fail(c, state, error)
-        }
-        _ => {
-            let error = network_error_because(c, "unknown scheme")?;
+        scheme => {
+            let reason = if matches!(scheme, "about" | "file") {
+                "not implemented... yet..."
+            } else {
+                "unknown scheme"
+            };
+            let error = network_error_because(c, reason)?;
             fail(c, state, error)
         }
     }
