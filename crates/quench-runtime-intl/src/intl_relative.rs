@@ -27,10 +27,11 @@ impl Vm {
         let constructor = self.native_with_realm(Native::IntlRelativeTimeFormat, global, global);
         self.set_builtin_function_name(constructor, "RelativeTimeFormat")?;
         let prototype = self.allocate_object(Self::empty_object(object_prototype));
-        self.realm
-            .intrinsics
-            .intl_relative_time_format_prototypes
-            .insert(global, prototype);
+        self.realm.intrinsics.set_intl(
+            global,
+            IntlIntrinsic::RelativeTimeFormatPrototype,
+            prototype,
+        );
         self.set_builtin_value_named(constructor, "prototype", prototype)?;
         let prototype_atom = self.prototype_atom();
         self.set_property_attributes(

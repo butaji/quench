@@ -83,8 +83,7 @@ impl Vm {
         let prototype = self.allocate_object(Self::empty_object(object_prototype));
         self.realm
             .intrinsics
-            .intl_plural_rules_prototypes
-            .insert(global, prototype);
+            .set_intl(global, IntlIntrinsic::PluralRulesPrototype, prototype);
         self.set_builtin_value_named(constructor, "prototype", prototype)?;
         self.set_non_writable_property(constructor, "prototype");
         self.set_builtin_value_named(prototype, "constructor", constructor)?;

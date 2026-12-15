@@ -65,14 +65,16 @@ impl Vm {
     ) -> Result<(), JsError> {
         let constructor = self.native_with_realm(Native::IntlDisplayNames, global, global);
         let prototype = self.allocate_object(Self::empty_object(object_prototype));
-        self.realm
-            .intrinsics
-            .intl_display_names_constructors
-            .insert(global, constructor);
-        self.realm
-            .intrinsics
-            .intl_display_names_prototypes
-            .insert(global, prototype);
+        self.realm.intrinsics.set_intl(
+            global,
+            IntlIntrinsic::DisplayNamesConstructor,
+            constructor,
+        );
+        self.realm.intrinsics.set_intl(
+            global,
+            IntlIntrinsic::DisplayNamesPrototype,
+            prototype,
+        );
         self.set_builtin_function_name(constructor, "DisplayNames")?;
         self.set_builtin_value_named(constructor, "prototype", prototype)?;
         let prototype_atom = self.prototype_atom();

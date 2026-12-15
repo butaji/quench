@@ -238,13 +238,11 @@ impl Vm {
     ) -> Result<Value, JsError> {
         // Runs without observing the global `Intl`, so its group may still be lazy.
         self.ensure_intl_intrinsics(p)?;
-        let constructor = self
-            .realm
-            .intrinsics
-            .intl_duration_format_constructors
-            .get(&self.realm.globals)
-            .copied()
-            .ok_or_else(|| JsError("Intl.DurationFormat intrinsic is not installed".into()))?;
+        let constructor = self.realm.intrinsics.intl_required(
+            self.realm.globals,
+            IntlIntrinsic::DurationFormatConstructor,
+            "Intl.DurationFormat",
+        )?;
         let formatter = self.intl_duration_format_construct(p, args, constructor)?;
         self.intl_duration_format_native(
             p,

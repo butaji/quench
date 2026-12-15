@@ -98,8 +98,8 @@ pub use proof::{
 pub(crate) mod encodings;
 /// The field cache entry's stored words and complement encoding, shared with the stencils.
 pub mod field_cache_layout;
-/// The head of the dispatch payload, which the runtime embeds and the stencils take offsets from.
-pub mod js_step_head;
+/// Shared head/object/string/value layouts from the zero-dependency `quench-layout` crate.
+pub use quench_layout::{js_step_head, object_encoding, string_layout, value_encoding};
 /// The const checks of `layout_offsets` against the runtime's own layouts.
 #[cfg(not(stencil_build))]
 mod layout_offset_checks;
@@ -107,8 +107,6 @@ mod layout_offset_checks;
 pub mod layout_offsets;
 /// The native record layouts `layout_offsets` re-exports, shared with the stencils.
 pub mod native_record_layouts;
-/// The object, array and record words (storage forms, tags, prototype ranges, record blocks), shared with the stencils.
-pub mod object_encoding;
 /// The head of an object's extras record (inline values, arena start, element backing).
 pub(crate) mod object_extras;
 pub(crate) mod element_run_layout;
@@ -117,8 +115,6 @@ pub(crate) mod environment_run_layout;
 /// The head of a property buffer (base pointer and length), embedded first by `PropertyBuffer`.
 pub(crate) mod property_buffer;
 pub mod record_heads;
-/// The string record and its text's layout, shared with the stencils (`stencils/layout.rs`).
-pub mod string_layout;
 /// The typed-array kinds, one file for the runtime and the stencils (`heap/cell/typed_array_catalog.rs`).
 #[path = "heap/cell/typed_array_catalog.rs"]
 #[cfg(feature = "test-support")]
@@ -126,8 +122,6 @@ pub mod typed_array_catalog;
 #[path = "heap/cell/typed_array_catalog.rs"]
 #[cfg(not(feature = "test-support"))]
 pub(crate) mod typed_array_catalog;
-/// The value encoding (tags, handle bits, narrow layout), shared with the stencils.
-pub mod value_encoding;
 /// The narrow decode's upper-word table, exported by name (`value_encoding::NARROW_UPPER_WORDS_SYMBOL`): an AOT
 /// executable's base bodies decode narrow values through it. It is defined here, not in `value_encoding.rs`, because
 /// the stencil crate and the engine's layout tests mount that file, and a `#[no_mangle]` static is defined once per

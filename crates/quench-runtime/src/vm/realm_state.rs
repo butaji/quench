@@ -333,6 +333,59 @@ impl Vm {
 /// One `typeof` name per `bytecode::TYPEOF_NAMES` entry, indexed as `kind_typeof_index` classifies values.
 pub(in crate::vm) const TYPEOF_NAMES: usize = crate::bytecode::TYPEOF_NAMES.len();
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(usize)]
+pub enum IntlIntrinsic {
+    NumberFormatConstructor,
+    NumberFormatPrototype,
+    NumberFormatFallbackSymbol,
+    CollatorConstructor,
+    CollatorPrototype,
+    PluralRulesPrototype,
+    DateTimeFormatConstructor,
+    DateTimeFormatPrototype,
+    DateTimeFormatFallbackSymbol,
+    DisplayNamesConstructor,
+    DisplayNamesPrototype,
+    DurationFormatConstructor,
+    DurationFormatPrototype,
+    ListFormatConstructor,
+    ListFormatPrototype,
+    RelativeTimeFormatPrototype,
+    SegmenterPrototype,
+    SegmentIteratorPrototype,
+    SegmentsPrototype,
+    LocalePrototype,
+}
+
+impl IntlIntrinsic {
+    pub const COUNT: usize = Self::LocalePrototype as usize + 1;
+}
+
+#[derive(Clone, Copy)]
+pub struct IntlRealmIntrinsics(pub(in crate::vm) [Value; IntlIntrinsic::COUNT]);
+
+impl Default for IntlRealmIntrinsics {
+    fn default() -> Self {
+        Self([Value::UNDEFINED; IntlIntrinsic::COUNT])
+    }
+}
+
+impl IntlRealmIntrinsics {
+    pub fn get(self, slot: IntlIntrinsic) -> Option<Value> {
+        let value = self.0[slot as usize];
+        (!value.is_undefined()).then_some(value)
+    }
+
+    pub fn set(&mut self, slot: IntlIntrinsic, value: Value) {
+        self.0[slot as usize] = value;
+    }
+
+    pub fn values(&self) -> &[Value; IntlIntrinsic::COUNT] {
+        &self.0
+    }
+}
+
 #[quench_macros::test_visible]
 #[derive(Default)]
 pub struct RealmIntrinsics {
@@ -344,26 +397,39 @@ pub struct RealmIntrinsics {
     pub(in crate::vm) promise_constructors: realm_table::RealmTable<Value>,
     pub(in crate::vm) error_intrinsics: realm_table::RealmTable<ErrorRealmIntrinsics>,
     pub(in crate::vm) regexp_intrinsics: realm_table::RealmTable<regexp::RegExpIntrinsics>,
-    pub intl_number_format_constructors: FxHashMap<Value, Value>,
-    pub intl_number_format_prototypes: FxHashMap<Value, Value>,
-    pub intl_number_format_fallback_symbols: FxHashMap<Value, Value>,
-    pub intl_collator_constructors: FxHashMap<Value, Value>,
-    pub intl_collator_prototypes: FxHashMap<Value, Value>,
-    pub intl_plural_rules_prototypes: FxHashMap<Value, Value>,
-    pub intl_datetime_format_constructors: FxHashMap<Value, Value>,
-    pub intl_datetime_format_prototypes: FxHashMap<Value, Value>,
-    pub intl_datetime_format_fallback_symbols: FxHashMap<Value, Value>,
-    pub intl_display_names_constructors: FxHashMap<Value, Value>,
-    pub intl_display_names_prototypes: FxHashMap<Value, Value>,
-    pub intl_duration_format_constructors: FxHashMap<Value, Value>,
-    pub intl_duration_format_prototypes: FxHashMap<Value, Value>,
-    pub intl_list_format_constructors: FxHashMap<Value, Value>,
-    pub intl_list_format_prototypes: FxHashMap<Value, Value>,
-    pub intl_relative_time_format_prototypes: FxHashMap<Value, Value>,
-    pub intl_segmenter_prototypes: FxHashMap<Value, Value>,
-    pub intl_segment_iterator_prototypes: FxHashMap<Value, Value>,
-    pub intl_segments_prototypes: FxHashMap<Value, Value>,
-    pub intl_locale_prototypes: FxHashMap<Value, Value>,
+    pub(in crate::vm) intl: realm_table::RealmTable<IntlRealmIntrinsics>,
+}
+
+impl RealmIntrinsics {
+    pub fn intl(&self, realm: Value, slot: IntlIntrinsic) -> Option<Value> {
+        self.intl.get(&realm).and_then(|table| table.get(slot))
+    }
+
+    pub fn intl_required(
+        &self,
+        realm: Value,
+        slot: IntlIntrinsic,
+        name: &str,
+    ) -> Result<Value, JsError> {
+        self.intl(realm, slot)
+            .ok_or_else(|| JsError(format!("{name} intrinsic is not installed").into()))
+    }
+
+    pub fn set_intl(&mut self, realm: Value, slot: IntlIntrinsic, value: Value) {
+        if let Some(table) = self.intl.get_mut(&realm) {
+            table.set(slot, value);
+        } else {
+            let mut table = IntlRealmIntrinsics::default();
+            table.set(slot, value);
+            self.intl.insert(realm, table);
+        }
+    }
+
+    pub fn intl_realm_for(&self, slot: IntlIntrinsic, value: Value) -> Option<Value> {
+        self.intl
+            .iter()
+            .find_map(|(&realm, table)| (table.get(slot) == Some(value)).then_some(realm))
+    }
 }
 
 #[derive(Clone, Copy)]

@@ -119,7 +119,7 @@ impl PowWords {
 /// `Math.pow`: `x` raised to the power `y`, as V8 12.4's `base::ieee754::pow`, which is fdlibm's
 /// algorithm with V8's changes. It already returns JavaScript's results for NaN exponents and for
 /// `(+-1) ** +-Infinity` (NaN), so `power` is this same function.
-pub(crate) fn pow(x: f64, y: f64) -> f64 {
+pub fn pow(x: f64, y: f64) -> f64 {
     let w = PowWords::of(x, y);
     if let Some(z) = trivial_pow(x, y, w) {
         return z;
