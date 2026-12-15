@@ -30,8 +30,6 @@ def enum_block(var_name, prefix=None):
             expr = m.group(2).split("/*")[0].strip()
             if re.fullmatch(r"-?\d+", expr):
                 out.append((m.group(1), int(expr)))
-            elif re.fullmatch(r"[\s\d|()<>~]+", expr) or re.fullmatch(r"\w+\s*(\|\s*\w+)*", expr) is None:
-                pass
     return out
 
 

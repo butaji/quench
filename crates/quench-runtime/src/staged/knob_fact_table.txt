@@ -13,7 +13,7 @@ env QUENCH_DS_COMPARATORS readers=crates/quench-gate/src/suite_budgets.rs writer
 env QUENCH_DS_SWEEP readers=crates/quench-gate/src/suite_budgets.rs writers=quench-bench/data-structures/gate.py
 env QUENCH_ENGINE_BUILD_ID readers=crates/quench-runtime-engine/src/build_id.rs writers=crates/quench-runtime-engine/build.rs
 env QUENCH_EXECUTION_MODE readers=crates/quench-wasm-test/src/lib.rs,crates/quench-wasm-test/src/shared_wast.rs,crates/quench-wasm-test/src/shared_wast/host.rs,quench-bench/src/bin/conformance-compare.rs writers=crates/quench-wasm-test/src/bin/run.rs
-env QUENCH_EXEC_TRACE readers=quench-bench/deegen-curriculum/deegen-verify.mjs,quench-bench/micros/lib/diagnostics.mjs,quench-bench/micros/lib/process.mjs,quench-bench/micros/lib/study.mjs,quench-bench/micros/tests/harness.test.mjs,quench-bench/src/subcommand.rs writers=quench-bench/deegen-curriculum/deegen-verify.mjs
+env QUENCH_EXEC_TRACE readers=quench-bench/deegen-curriculum/deegen-verify.mjs,quench-bench/src/subcommand.rs writers=quench-bench/deegen-curriculum/deegen-verify.mjs
 env QUENCH_ICU_MAJOR readers=crates/quench/src/modules/text_decoder_icu.rs writers=crates/quench/build.rs
 env QUENCH_ICU_VERSION readers=crates/quench/src/modules/process_state.rs writers=crates/quench/build.rs
 env QUENCH_INSTALL readers=crates/quench/tests/oracle/laws.rs writers=-
