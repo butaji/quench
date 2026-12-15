@@ -74,18 +74,27 @@ impl Vm {
         key: PropertyKey,
         value: Value,
     ) -> Result<(), JsError> {
-        let (slot, old) = {
+        let (shape, slot, old) = {
             let data = self
                 .object_data(object)
                 .ok_or_else(|| JsError("property write on non-object".into()))?;
-            let slot = self.property_shape_slot(data.shape(), key);
+            let shape = data.shape();
+            let slot = self.property_shape_slot(shape, key);
             let old = slot.and_then(|slot| self.heap.property_get(data, slot.index()));
-            (slot, old)
+            (shape, slot, old)
         };
         self.check_property_key_write(object, key, old.is_some())?;
         match slot {
             Some(slot) => self.write_shape_slot(object, key, slot, value),
-            None => return self.create_shape_property(object, key, value),
+            None => {
+                return self.create_data_on_shape(
+                    object,
+                    shape,
+                    key,
+                    value,
+                    DEFAULT_DATA_ATTRIBUTES,
+                );
+            }
         }
         Ok(())
     }
@@ -109,6 +118,23 @@ impl Vm {
         value: Value,
         attributes: DataAttributes,
     ) -> Result<(), JsError> {
+        let shape = self
+            .object_data(object)
+            .ok_or_else(|| JsError("property write on non-object".into()))?
+            .shape();
+        self.create_data_on_shape(object, shape, key, value, attributes)
+    }
+
+    /// Carry the shape that proved absence through key classification. Only a
+    /// named key consumes the shape, as indexed storage owns its own descriptor.
+    pub(super) fn create_data_on_shape(
+        &mut self,
+        object: Value,
+        shape: ShapeId,
+        key: PropertyKey,
+        value: Value,
+        attributes: DataAttributes,
+    ) -> Result<(), JsError> {
         // Under string coercion a canonical index names an element.
         if let PropertyKey::String(atom) = key
             && self.is_array_index_atom(atom)
@@ -123,22 +149,6 @@ impl Vm {
             };
             return self.define_array_property(object, index as usize, descriptor).map(drop);
         }
-        self.add_named_data_property(object, key, value, attributes)
-    }
-
-    /// The key has already been classified as a name. Typed string keys
-    /// reach this step directly, including strings spelling array indices.
-    pub(in crate::vm) fn add_named_data_property(
-        &mut self,
-        object: Value,
-        key: PropertyKey,
-        value: Value,
-        attributes: DataAttributes,
-    ) -> Result<(), JsError> {
-        let shape = self
-            .object_data(object)
-            .ok_or_else(|| JsError("property write on non-object".into()))?
-            .shape();
         self.add_shape_data_slot(object, shape, key, value, attributes)
     }
 
