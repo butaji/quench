@@ -4,7 +4,8 @@
 
 use super::super::ic::{self, IcOp, Reached};
 use super::super::object::{Form, object_record_at};
-use super::super::{ShapeFact, Shaped, Stage, entry, sealed, value};
+use super::super::optic::{FieldLens, Lens};
+use super::super::{ShapeFact, Shaped, Stage, entry, value};
 use super::owned::{guard_receiver_shape, own_slot, run_owned};
 use super::{
     Arm, EntryKind, FieldPlan, Owner, PlanSource, PropertyFrame, PrototypeProof, read_with,
@@ -181,7 +182,7 @@ pub(super) fn callout_read<S: Stage, F: PropertyFrame<S>>(
         FieldPlan::Length => frame.length_read(stage, object, miss),
         FieldPlan::Entry(kind) => frame.field_entry(stage, owner, object, kind, miss),
         FieldPlan::Private { atom } => frame.private_field(stage, object, atom, miss),
-        FieldPlan::Sealed(place) => Some(sealed::read(stage, object, place)),
+        FieldPlan::Sealed(place) => Some(FieldLens(place).get(stage, object)),
         _ => unreachable!(),
     }
 }

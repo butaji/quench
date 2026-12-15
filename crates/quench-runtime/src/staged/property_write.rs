@@ -8,6 +8,7 @@ use super::property::{
     Owner, PlanSource, PropertyFrame, StoreArm, StoreJoin, StorePlan, base_word,
 };
 use super::lifetime::{StoredProof, StoredValue};
+use super::optic::{FieldLens, Lens};
 use super::store::{own_store, slot_holds};
 use crate::bytecode::{FieldBase, Register};
 use crate::typed_ir::Type;
@@ -106,7 +107,7 @@ fn emit_sealed_store<S: Stage>(
     value: StoredValue<S::Word>,
 ) -> S::Word {
     let word = value.word();
-    super::sealed::write(stage, record, place, value);
+    FieldLens(place).put(stage, record, value);
     word
 }
 
