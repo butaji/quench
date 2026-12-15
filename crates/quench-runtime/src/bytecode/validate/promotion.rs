@@ -26,17 +26,48 @@ pub(super) fn resolves_promoted_by_name(
     function: &super::super::Function,
     promoted: &[super::super::LocalRegister],
 ) -> bool {
-    function
-        .code
-        .iter()
-        .filter_map(|instruction| instruction_at(function, *instruction))
-        .chain(function.wide.iter().copied())
-        .any(|instruction| {
-            instruction.op().traits().has(Traits::BY_NAME_ACCESS)
-                && promoted.iter().any(|entry| {
-                    function.local_atoms.get(usize::from(entry.local)) == Some(&instruction.imm())
-                })
-        })
+    super::super::control_flow::fold(
+        function,
+        ByNameAccess {
+            function,
+            promoted,
+            found: false,
+        },
+    )
+}
+
+/// The by-name-access census of a function's instructions, as a fold algebra: found once any
+/// instruction, in code or the wide table, resolves a promoted local's atom.
+struct ByNameAccess<'a> {
+    function: &'a super::super::Function,
+    promoted: &'a [super::super::LocalRegister],
+    found: bool,
+}
+
+impl ByNameAccess<'_> {
+    fn note(&mut self, instruction: super::super::WideInstruction) {
+        let resolves = instruction.op().traits().has(Traits::BY_NAME_ACCESS)
+            && self.promoted.iter().any(|entry| {
+                self.function.local_atoms.get(usize::from(entry.local)) == Some(&instruction.imm())
+            });
+        self.found |= resolves;
+    }
+}
+
+impl super::super::control_flow::Algebra for ByNameAccess<'_> {
+    type Out = bool;
+
+    fn instr(&mut self, _pc: usize, instruction: super::super::WideInstruction) {
+        self.note(instruction);
+    }
+
+    fn wide(&mut self, instruction: super::super::WideInstruction) {
+        self.note(instruction);
+    }
+
+    fn finish(self) -> bool {
+        self.found
+    }
 }
 
 /// Whether `function`'s locals may be promoted to registers at all: its shape, its by-name and

@@ -21,6 +21,34 @@ impl Function {
     }
 }
 
+/// One pass over a function's instructions, plugged into `fold`. The fold owns decoding and visit
+/// order; a pass supplies only its per-instruction step and its result.
+pub trait Algebra {
+    type Out;
+    /// Called once per decoded code slot, in pc order.
+    fn instr(&mut self, pc: usize, instruction: WideInstruction);
+    /// Called for a code slot whose wide index is past the wide table.
+    fn undecodable(&mut self, _pc: usize) {}
+    /// Called once per wide-table entry, after every code slot.
+    fn wide(&mut self, _instruction: WideInstruction) {}
+    fn finish(self) -> Self::Out;
+}
+
+/// Folds `alg` over `function`: its code slots in pc order, then its wide table. The one decoder
+/// of the instruction sequence; passes that walk it hand-written call this instead.
+pub fn fold<A: Algebra>(function: &Function, mut alg: A) -> A::Out {
+    for (pc, packed) in function.code.iter().enumerate() {
+        match instruction_at(function, *packed) {
+            Some(instruction) => alg.instr(pc, instruction),
+            None => alg.undecodable(pc),
+        }
+    }
+    for instruction in function.wide.iter().copied() {
+        alg.wide(instruction);
+    }
+    alg.finish()
+}
+
 /// Whether every edge into `pc` is the fall-through of the instruction at `pc - 1`: no jump,
 /// branch table entry or exception handler targets it, so a record pair fused from `pc - 1`
 /// and `pc` leaves nothing else arriving at the second expecting the first's result.
