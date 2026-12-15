@@ -16,7 +16,7 @@ read from the compile report (`--report`). `quench compile` refuses a program th
 reports `"status": "refused"` with the reason; such a row FAILS with that reason and has no timed runs.
 Prints each bench's table as soon as it is done, and a Markdown table, with the build and run count, and writes it to WORK/board.md.
 """
-import argparse, json, os, re, shutil, statistics, subprocess, sys, tempfile, time
+import argparse, json, os, re, statistics, subprocess, sys, tempfile, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SUITE = os.path.join(ROOT, "quench-bench", "js-engine-benchmark", "v8-v7")
@@ -24,9 +24,9 @@ C_DIR = os.path.join(ROOT, "quench-bench", "c-analogues")
 RUNNER = ('var r=[];BenchmarkSuite.RunSuites({NotifyResult:function(n,s){r.push(n+": "+s)},'
           'NotifyError:function(n,e){r.push("ERR "+n+" "+e)},NotifyScore:function(s){r.push("Score "+s)}});'
           'console.log(r.join("\\n"))')
-CLEAN_ENV = {k: v for k, v in os.environ.items() if k not in ("BUN_OPTIONS", "NODE_OPTIONS", "QUENCH_TRACE")}
 sys.path.insert(0, os.path.join(ROOT, "tools", "lib"))
 from benches import V8_V7
+from board import CLEAN_ENV, fresh_copy
 from tiers import TIERS
 REASON_CHARS = 120  # longest refusal reason printed in a note row
 WORK = None  # the run's work dir, set by main; fresh caches and image copies are made under it
@@ -131,13 +131,6 @@ def c_engine(bench, work, runs):
 def fresh_env(env):
     """`env` with a new, empty XDG_CACHE_HOME: one Quench run's cache, never shared."""
     return dict(env, XDG_CACHE_HOME=tempfile.mkdtemp(dir=WORK))
-
-
-def fresh_copy(image, work):
-    """A new copy of `image` in its own new directory under `work`, so no earlier run's files sit beside it."""
-    copy = os.path.join(tempfile.mkdtemp(dir=work), os.path.basename(image))
-    shutil.copy2(image, copy)
-    return copy
 
 
 def compile_image(q, program, image, env):

@@ -14,6 +14,7 @@ sys.dont_write_bytecode = True  # loading bench-board.py leaves no __pycache__ i
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools", "lib"))
+from board import CLEAN_ENV, fresh_copy
 import callgrind
 spec = importlib.util.spec_from_file_location("bench_board", os.path.join(ROOT, "tools", "bench-board.py"))
 board = importlib.util.module_from_spec(spec)
@@ -43,13 +44,13 @@ def ir_per_run(quench, bench, work):
     with open(source, "w") as f:
         f.write(breakdown.js_program(bench))
     image = os.path.join(work, bench + "-k.aot")
-    env = dict(board.CLEAN_ENV, XDG_CACHE_HOME=tempfile.mkdtemp(dir=work), QUENCH_STARTUP_SNAPSHOT="off")
+    env = dict(CLEAN_ENV, XDG_CACHE_HOME=tempfile.mkdtemp(dir=work), QUENCH_STARTUP_SNAPSHOT="off")
     built = subprocess.run([quench, "compile", source, "-o", image], env=env, capture_output=True, text=True, timeout=600)
     if built.returncode != 0 or not os.path.exists(image):
         return "K runner refused: " + first_line(built)
     runs = {}
     for k in (LO, HI):
-        job = (f"{bench}-{k}", [board.fresh_copy(image, work), str(k)], os.path.join(work, f"{bench}-{k}.cg"),
+        job = (f"{bench}-{k}", [fresh_copy(image, work), str(k)], os.path.join(work, f"{bench}-{k}.cg"),
                f"done {k}")
         runs[k] = breakdown.profile_one(work, job)[1].collected
     return int(callgrind.per_iter(runs[HI], runs[LO], HI - LO))
@@ -61,7 +62,7 @@ def check(quench, bench, work):
         f.write(open(os.path.join(board.SUITE, "base.js")).read() + open(os.path.join(board.SUITE, bench + ".js")).read()
                 + board.RUNNER + "\n")
     image = os.path.join(work, bench + ".aot")
-    env = dict(board.CLEAN_ENV, XDG_CACHE_HOME=tempfile.mkdtemp(dir=work), QUENCH_STARTUP_SNAPSHOT="off")
+    env = dict(CLEAN_ENV, XDG_CACHE_HOME=tempfile.mkdtemp(dir=work), QUENCH_STARTUP_SNAPSHOT="off")
     built = subprocess.run([quench, "compile", source, "-o", image], env=env, capture_output=True, text=True, timeout=600)
     if built.returncode != 0 or not os.path.exists(image):
         return "refused: " + first_line(built)

@@ -23,6 +23,7 @@ spec = importlib.util.spec_from_file_location("bench_board", os.path.join(ROOT, 
 board = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(board)
 sys.path.insert(0, os.path.join(ROOT, "tools", "lib"))
+from board import CLEAN_ENV, fresh_copy
 import callgrind
 LO, HI = 2, 6
 CELLS = ("Ir/op", "RSS KB", "size B", "compile s")
@@ -61,7 +62,7 @@ def ir_per_op(exe, ops, work):
 def last_line_and_rss(exe, work):
     """The last stdout line at N=HI and its peak RSS in KB, read by the board's launcher into this run's own file."""
     peak = os.path.join(tempfile.mkdtemp(dir=work), "peak")
-    env = dict(board.CLEAN_ENV, QUENCH_STARTUP_SNAPSHOT="off", XDG_CACHE_HOME=tempfile.mkdtemp(dir=work))
+    env = dict(CLEAN_ENV, QUENCH_STARTUP_SNAPSHOT="off", XDG_CACHE_HOME=tempfile.mkdtemp(dir=work))
     done = subprocess.run([board.LAUNCHER, peak, exe, str(HI)], capture_output=True, text=True, env=env, timeout=1800)
     lines = done.stdout.strip().splitlines()
     return (lines[-1] if lines and done.returncode == 0 else f"exit {done.returncode}"), int(open(peak).read())
@@ -76,7 +77,7 @@ def build_c(name, work):
 
 def build_aot(name, quench, work):
     image = os.path.join(work, name + ".aot")
-    env = dict(board.CLEAN_ENV, QUENCH_STARTUP_SNAPSHOT="off", XDG_CACHE_HOME=tempfile.mkdtemp(dir=work))
+    env = dict(CLEAN_ENV, QUENCH_STARTUP_SNAPSHOT="off", XDG_CACHE_HOME=tempfile.mkdtemp(dir=work))
     compiled, seconds, _, reason = board.compile_image(quench, os.path.join(PRIMS, name + ".js"), image, env)
     return (image if compiled else None), seconds, reason
 

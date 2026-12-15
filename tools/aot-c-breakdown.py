@@ -19,9 +19,9 @@ spec = importlib.util.spec_from_file_location("bench_board", os.path.join(ROOT, 
 board = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(board)
 sys.path.insert(0, os.path.join(ROOT, "tools", "lib"))
+from board import CLEAN_ENV, fresh_copy
 import callgrind
 from callgrind import CallgrindError
-CLEAN_ENV = board.CLEAN_ENV
 PROFILE_JOBS = 2
 OTHER = "other"
 Profile = namedtuple("Profile", "collected cg")
@@ -127,7 +127,7 @@ def profile_jobs(work, image, exe, lo, hi):
     """(label, argv, callgrind file, stdout line a clean run prints or None) for the four runs."""
     jobs = []
     for k in (lo, hi):
-        jobs.append((f"aot-{k}", [board.fresh_copy(image, work), str(k)], os.path.join(work, f"aot-{k}.cg"), f"done {k}"))
+        jobs.append((f"aot-{k}", [fresh_copy(image, work), str(k)], os.path.join(work, f"aot-{k}.cg"), f"done {k}"))
         jobs.append((f"c-{k}", [exe, str(k)], os.path.join(work, f"c-{k}.cg"), None))
     return jobs
 

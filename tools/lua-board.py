@@ -10,6 +10,7 @@ from collections import namedtuple
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools", "lib"))
+from board import CLEAN_ENV
 from tiers import TIERS
 BENCH_BOARD = os.path.join(ROOT, "tools", "bench-board.py")
 LUA_DIR = os.path.join(ROOT, "quench-bench", "lua")
@@ -72,7 +73,7 @@ def load_bench_board():
 
 def cold_env():
     """The clean environment with a new, empty XDG_CACHE_HOME and no startup snapshot: one cold Quench run's."""
-    return dict(BB.CLEAN_ENV, XDG_CACHE_HOME=tempfile.mkdtemp(dir=WORK), QUENCH_STARTUP_SNAPSHOT="off")
+    return dict(CLEAN_ENV, XDG_CACHE_HOME=tempfile.mkdtemp(dir=WORK), QUENCH_STARTUP_SNAPSHOT="off")
 
 
 def exact(expected):
@@ -162,7 +163,7 @@ def failed(reason):
 def invocation(engine):
     program = os.path.join(tempfile.mkdtemp(dir=WORK), os.path.basename(engine.source))
     shutil.copy(engine.source, program)
-    return engine.argv(program), cold_env() if engine.cold else BB.CLEAN_ENV
+    return engine.argv(program), cold_env() if engine.cold else CLEAN_ENV
 
 
 def measure(engine, runs, startup=False):
