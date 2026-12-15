@@ -153,51 +153,6 @@ pub(crate) fn prototype(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     get(c, owner, "prototype")
 }
 
-/// The owner data of the native `AsyncWrap` constructor, with its prototype's methods.
-fn build_owner(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    let owner = c.object_rooted()?;
-    let constructor = c.host_constructor_named(
-        crate::host::shared_vm::operation!("nativeAsyncWrapConstruct"),
-        "AsyncWrap",
-    )?;
-    let prototype = get(c, constructor, "prototype")?;
-    install_async_wrap_methods(c, prototype)?;
-    define_data(
-        c,
-        owner,
-        &[(Key::Name("constructor"), constructor)],
-        Attrs::ENUMERABLE,
-    )?;
-    define_data(
-        c,
-        owner,
-        &[(Key::Name("prototype"), prototype)],
-        Attrs::ENUMERABLE,
-    )?;
-    Ok(owner)
-}
-
-fn install_async_wrap_methods(c: &mut Context<'_>, prototype: RootId) -> Result<(), RootedError> {
-    functions(
-        c,
-        prototype,
-        &[
-            (
-                "getAsyncId",
-                crate::host::shared_vm::operation!("nativeAsyncWrapId"),
-            ),
-            (
-                "getProviderType",
-                crate::host::shared_vm::operation!("nativeAsyncWrapProvider"),
-            ),
-            (
-                "asyncReset",
-                crate::host::shared_vm::operation!("nativeAsyncWrapReset"),
-            ),
-        ],
-    )
-}
-
 pub(crate) fn abstract_constructor(
     c: &mut Context<'_>,
     receiver: RootId,

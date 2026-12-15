@@ -295,38 +295,6 @@ fn drive(
     Ok(output)
 }
 
-/// The statement's next row, if any.
-fn fetch_row(io: &Arc<dyn IO>, stmt: &mut Statement) -> Result<Output, LimboError> {
-    let row = if next_row(io, stmt)? {
-        Some(current_values(stmt))
-    } else {
-        None
-    };
-    Ok(Output::Row(row))
-}
-
-/// Every remaining row of the statement.
-fn fetch_rows(io: &Arc<dyn IO>, stmt: &mut Statement) -> Result<Output, LimboError> {
-    let mut rows = Vec::new();
-    while next_row(io, stmt)? {
-        rows.push(current_values(stmt));
-    }
-    Ok(Output::Rows(rows))
-}
-
-/// Steps the statement to its end, keeping no rows, and reports the connection's changes.
-fn run_to_end(
-    io: &Arc<dyn IO>,
-    stmt: &mut Statement,
-    connection: &Connection,
-) -> Result<Output, LimboError> {
-    while next_row(io, stmt)? {}
-    Ok(Output::Run {
-        changes: connection.changes(),
-        last_insert_rowid: connection.last_insert_rowid(),
-    })
-}
-
 fn current_values(stmt: &Statement) -> Vec<Value> {
     stmt.row()
         .map(|row| row.get_values().cloned().collect())

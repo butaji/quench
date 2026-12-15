@@ -137,8 +137,6 @@ crypto_errors! {
         InvalidArgValueMessage(message: String) => (Some(codes::INVALID_ARG_VALUE), TypeError, message.clone()),
         /// A codeless `Error`, as the native layer throws it.
         Plain(message: &'a str) => (None, Error, (*message).to_owned()),
-        /// A codeless `TypeError`.
-        PlainType(message: &'a str) => (None, TypeError, (*message).to_owned()),
     }
 }
 

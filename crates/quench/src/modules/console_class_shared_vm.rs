@@ -14,7 +14,6 @@ use crate::host::shared_vm::{marked_operation, operation};
 #[path = "console_class_shared_vm/methods.rs"]
 mod methods;
 mod construct;
-mod context_members;
 pub(crate) use construct::constructor;
 use methods::{Method, PROTOTYPE_KEYS, run};
 

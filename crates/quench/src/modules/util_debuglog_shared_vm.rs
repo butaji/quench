@@ -98,33 +98,6 @@ pub(crate) fn debug_logger(
     c.call_rooted(implementation, undefined, args)
 }
 
-/// Creates the set's implementation, a writer when the set is enabled and a no-op otherwise,
-/// and records it in `implementations`.
-fn install_implementation(
-    c: &mut Context<'_>,
-    implementations: RootId,
-    set: &str,
-) -> Result<RootId, RootedError> {
-    let implementation = if debug_enabled(set) {
-        let set_root = c.string_rooted(set);
-        c.host_function_named_with_data(
-            crate::host::shared_vm::operation!("utilDebugWrite"),
-            "debug",
-            set_root,
-        )?
-    } else {
-        c.host_function_named(crate::host::shared_vm::operation!("utilNoop"), "noop")?
-    };
-    let install_key = c.string_rooted(set);
-    define_data(
-        c,
-        implementations,
-        &[(Key::Rooted(install_key), implementation)],
-        Attrs::ENUMERABLE,
-    )?;
-    Ok(implementation)
-}
-
 /// On the first call, marks the logger initialized and passes `implementation` to its
 /// `callback`, if one is callable.
 fn announce_initialized(

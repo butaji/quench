@@ -331,16 +331,6 @@ fn define_enumerable(c: &mut Context<'_>, module: RootId, name: &str, value: Roo
     define_data(c, module, &[(Key::Rooted(key), value)], Attrs::of(&[Attr::Enumerable]))
 }
 
-/// The `fs.promises` accessor, whose getter returns the promises object.
-fn promises_accessor(c: &mut Context<'_>, module: RootId, promises: RootId, name: &str) -> Result<(), RootedError> {
-    let getter = c.host_function_named_with_data(
-        crate::host::shared_vm::operation!("fsPromisesGet"),
-        "get promises",
-        promises,
-    )?;
-    classes::accessor(c, module, name, getter, None)
-}
-
 /// The accessor of a stream class on `fs`: its getter and setter read and write the class at
 /// `index`.
 fn stream_accessor(
