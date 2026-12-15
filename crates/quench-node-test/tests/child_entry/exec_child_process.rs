@@ -58,29 +58,8 @@ const CALLBACKIFY_MATCHES_NODE_DESCRIPTORS_RECEIVERS_AND_TICK_ORDER_SOURCE: &str
 
 #[test]
 fn callbackify_matches_node_descriptors_receivers_and_tick_order() {
-    let directory = tempfile::tempdir().unwrap();
-    let observations = compare_node_command(
-        |command| {
-            command.current_dir(directory.path()).args([
-                "-e",
-                CALLBACKIFY_MATCHES_NODE_DESCRIPTORS_RECEIVERS_AND_TICK_ORDER_SOURCE,
-            ]);
-        },
-        Duration::from_secs(5),
-    );
-    for observation in &observations {
-        assert!(!observation.timed_out);
-        assert_eq!(
-            observation.exit_code,
-            Some(0),
-            "{}",
-            String::from_utf8_lossy(&observation.stderr)
-        );
-        assert!(observation.stderr.is_empty());
-    }
-    assert_eq!(
-        String::from_utf8_lossy(&observations[0].stdout),
-        String::from_utf8_lossy(&observations[1].stdout)
+    compare_node_source_in_tempdir(
+        CALLBACKIFY_MATCHES_NODE_DESCRIPTORS_RECEIVERS_AND_TICK_ORDER_SOURCE,
     );
 }
 
@@ -115,29 +94,8 @@ console.log(descriptor.get.name,descriptor.enumerable,descriptor.configurable,de
 
 #[test]
 fn exec_file_matches_node_output_limits_errors_and_completion() {
-    let directory = tempfile::tempdir().unwrap();
-    let observations = compare_node_command(
-        |command| {
-            command.current_dir(directory.path()).args([
-                "-e",
-                EXEC_FILE_MATCHES_NODE_OUTPUT_LIMITS_ERRORS_AND_COMPLETION_SOURCE,
-            ]);
-        },
-        Duration::from_secs(5),
-    );
-    for observation in &observations {
-        assert!(!observation.timed_out);
-        assert_eq!(
-            observation.exit_code,
-            Some(0),
-            "{}",
-            String::from_utf8_lossy(&observation.stderr)
-        );
-        assert!(observation.stderr.is_empty());
-    }
-    assert_eq!(
-        String::from_utf8_lossy(&observations[0].stdout),
-        String::from_utf8_lossy(&observations[1].stdout)
+    compare_node_source_in_tempdir(
+        EXEC_FILE_MATCHES_NODE_OUTPUT_LIMITS_ERRORS_AND_COMPLETION_SOURCE,
     );
 }
 
@@ -173,29 +131,7 @@ cp.exec('sleep 1',{timeout:20},(e,o,s)=>record('timeout',e,o,s));
 
 #[test]
 fn exec_normalization_and_collection_match_node() {
-    let directory = tempfile::tempdir().unwrap();
-    let observations = compare_node_command(
-        |command| {
-            command
-                .current_dir(directory.path())
-                .args(["-e", EXEC_NORMALIZATION_AND_COLLECTION_MATCH_NODE_SOURCE]);
-        },
-        Duration::from_secs(5),
-    );
-    for observation in &observations {
-        assert!(!observation.timed_out);
-        assert_eq!(
-            observation.exit_code,
-            Some(0),
-            "{}",
-            String::from_utf8_lossy(&observation.stderr)
-        );
-        assert!(observation.stderr.is_empty());
-    }
-    assert_eq!(
-        String::from_utf8_lossy(&observations[0].stdout),
-        String::from_utf8_lossy(&observations[1].stdout)
-    );
+    compare_node_source_in_tempdir(EXEC_NORMALIZATION_AND_COLLECTION_MATCH_NODE_SOURCE);
 }
 
 const PROMISIFIED_CHILD_EXECUTION_MATCHES_NODE_CAPABILITIES_AND_VALIDATION_SOURCE: &str = r#"const cp=require('child_process');
@@ -227,29 +163,8 @@ record('failure',exec('printf failure >&2; exit 3'));
 
 #[test]
 fn promisified_child_execution_matches_node_capabilities_and_validation() {
-    let directory = tempfile::tempdir().unwrap();
-    let observations = compare_node_command(
-        |command| {
-            command.current_dir(directory.path()).args([
-                "-e",
-                PROMISIFIED_CHILD_EXECUTION_MATCHES_NODE_CAPABILITIES_AND_VALIDATION_SOURCE,
-            ]);
-        },
-        Duration::from_secs(5),
-    );
-    for observation in &observations {
-        assert!(!observation.timed_out);
-        assert_eq!(
-            observation.exit_code,
-            Some(0),
-            "{}",
-            String::from_utf8_lossy(&observation.stderr)
-        );
-        assert!(observation.stderr.is_empty());
-    }
-    assert_eq!(
-        String::from_utf8_lossy(&observations[0].stdout),
-        String::from_utf8_lossy(&observations[1].stdout)
+    compare_node_source_in_tempdir(
+        PROMISIFIED_CHILD_EXECUTION_MATCHES_NODE_CAPABILITIES_AND_VALIDATION_SOURCE,
     );
 }
 
@@ -268,26 +183,7 @@ const promise=promisify(exec)('sleep 3',{signal:controller.signal});
 promise.catch(error=>{console.log(error.name,error.code,error.cause,JSON.stringify(error.stdout),JSON.stringify(error.stderr));done();});
 controller.abort('cause');
 "#;
-    let observations = compare_node_command(
-        |command| {
-            command.args(["-e", source]);
-        },
-        Duration::from_secs(2),
-    );
-    for observation in &observations {
-        assert!(!observation.timed_out);
-        assert_eq!(
-            observation.exit_code,
-            Some(0),
-            "{}",
-            String::from_utf8_lossy(&observation.stderr)
-        );
-        assert!(observation.stderr.is_empty());
-    }
-    assert_eq!(
-        String::from_utf8_lossy(&observations[0].stdout),
-        String::from_utf8_lossy(&observations[1].stdout)
-    );
+    compare_node_source_within(source, &[], Duration::from_secs(2));
 }
 
 #[test]
@@ -304,26 +200,7 @@ const child=cp.exec(command,{maxBuffer:0,killSignal:'SIGKILL'},(error,out,err)=>
   console.log(error===marker,error.message,out==='',err==='',child.killed,child instanceof cp.ChildProcess,error.cmd===command);
 });
 "#;
-    let observations = compare_node_command(
-        |command| {
-            command.args(["--expose-internals", "-e", source]);
-        },
-        Duration::from_secs(5),
-    );
-    for observation in &observations {
-        assert!(!observation.timed_out);
-        assert_eq!(
-            observation.exit_code,
-            Some(0),
-            "{}",
-            String::from_utf8_lossy(&observation.stderr)
-        );
-        assert!(observation.stderr.is_empty());
-    }
-    assert_eq!(
-        String::from_utf8_lossy(&observations[0].stdout),
-        String::from_utf8_lossy(&observations[1].stdout)
-    );
+    compare_node_source_within(source, &["--expose-internals"], Duration::from_secs(5));
 }
 
 #[test]
@@ -340,27 +217,7 @@ fn shell_argument_deprecation_is_shared_and_emitted_once() {
         console.log(error===null,JSON.stringify(seen));
       });
     "#;
-    let directory = tempfile::tempdir().unwrap();
-    let observations = compare_node_command(
-        |command| {
-            command.current_dir(directory.path()).args(["-e", source]);
-        },
-        Duration::from_secs(5),
-    );
-    for observation in &observations {
-        assert!(!observation.timed_out);
-        assert_eq!(
-            observation.exit_code,
-            Some(0),
-            "{}",
-            String::from_utf8_lossy(&observation.stderr)
-        );
-        assert!(observation.stderr.is_empty());
-    }
-    assert_eq!(
-        String::from_utf8_lossy(&observations[0].stdout),
-        String::from_utf8_lossy(&observations[1].stdout)
-    );
+    compare_node_source_in_tempdir(source);
 }
 
 #[test]
@@ -372,21 +229,7 @@ const child=spawn(process.execPath,['-e',source]);let output='',replied=false;
 child.stdout.on('data',chunk=>{output+=chunk;if(!replied&&output==='ready'){replied=true;assert.strictEqual(child.kill(0),true);child.stdin.end('input')}});
 child.on('error',error=>{throw error});child.on('close',(code,signal)=>{assert.strictEqual(code,0);assert.strictEqual(signal,null);assert.strictEqual(replied,true);assert.strictEqual(output,'readyack:input\n');console.log('complete')});
 "#;
-    let observations = compare_node_command(
-        |command| {
-            command.args(["-e", SOURCE]);
-        },
-        Duration::from_secs(5),
-    );
-    for observation in &observations {
-        assert!(!observation.timed_out);
-        assert_eq!(
-            observation.exit_code,
-            Some(0),
-            "{}",
-            String::from_utf8_lossy(&observation.stderr)
-        );
-        assert!(observation.stderr.is_empty());
+    for observation in compare_node_source_within(SOURCE, &[], Duration::from_secs(5)) {
         assert_eq!(observation.stdout, b"complete\n");
     }
 }

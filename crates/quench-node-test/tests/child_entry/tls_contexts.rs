@@ -97,12 +97,7 @@ const before=tls.DEFAULT_MIN_VERSION;tls.DEFAULT_MIN_VERSION='TLSv1.1';console.l
 for(let i=0;i<100;i++)tls.createSecureContext();global.gc();console.log('contexts-survive-gc');
 process.on('exit',()=>{assert.strictEqual(plain.context.getMinProto(),plainMinimum);assert.strictEqual(tls.createSecureContext().context.getCertificate(),null);console.log('exit-contexts-survive');});
 "#;
-    compare_node_command(
-        |command| {
-            command.args(["--expose-gc", "-e", SOURCE]);
-        },
-        Duration::from_secs(15),
-    );
+    compare_node_source_within(SOURCE, &["--expose-gc"], Duration::from_secs(15));
 }
 
 #[test]
@@ -184,10 +179,9 @@ for(const options of [{clientCertEngine:'x'},{privateKeyIdentifier:'key',private
 binding.SecureContext=function(){throw new Error('late constructor read')};
 console.log(tls.createSecureContext().context.getMinProto(),creations);console.log(JSON.stringify(warnings));
 "#;
-    compare_node_command(
-        |command| {
-            command.args(["--no-warnings", "--expose-internals", "-e", SOURCE]);
-        },
+    compare_node_source_within(
+        SOURCE,
+        &["--no-warnings", "--expose-internals"],
         Duration::from_secs(15),
     );
 }

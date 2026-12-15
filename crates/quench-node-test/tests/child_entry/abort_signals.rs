@@ -56,12 +56,7 @@ assert.strictEqual(Object.getPrototypeOf(options),null);assert(Object.isFrozen(o
 result.push(removedCalls,Object.getOwnPropertySymbols(options).length);
 queueMicrotask(()=>{globalThis.Event=EventConstructor;assert.strictEqual(delivered.currentTarget,null);active[Symbol.dispose]();console.log(JSON.stringify(result))});
 "#;
-    compare_node_command(
-        |command| {
-            command.args(["-e", SOURCE]);
-        },
-        Duration::from_secs(5),
-    );
+    compare_node_source_within(SOURCE, &[], Duration::from_secs(5));
 }
 
 #[test]
@@ -84,12 +79,7 @@ for(const value of [null,original,null,{},replacement,replacement,null]){
 }
 console.log(JSON.stringify(result));
 "#;
-    compare_node_command(
-        |command| {
-            command.args(["-e", SOURCE]);
-        },
-        Duration::from_secs(5),
-    );
+    compare_node_source_within(SOURCE, &[], Duration::from_secs(5));
 }
 
 const EVENTS_ASYNC_ITERATOR_PRESERVES_QUEUES_CLEANUP_ABORT_AND_WATERMARKS_SOURCE: &str = r#"

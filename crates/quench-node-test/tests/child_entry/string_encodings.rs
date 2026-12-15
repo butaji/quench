@@ -36,7 +36,7 @@ const UTIL_TEXT_OPERATIONS_MATCH_NODE_WITHOUT_UTF16_LOSS_SOURCE: &str = r#"
 #[test]
 fn util_text_operations_match_node_without_utf16_loss() {
     let directory = tempfile::tempdir().unwrap();
-    let observations = compare_node_command(
+    compare_node_command(
         |command| {
             command.current_dir(directory.path()).args([
                 "-e",
@@ -44,20 +44,6 @@ fn util_text_operations_match_node_without_utf16_loss() {
             ]);
         },
         Duration::from_secs(5),
-    );
-    for observation in &observations {
-        assert!(!observation.timed_out);
-        assert_eq!(
-            observation.exit_code,
-            Some(0),
-            "{}",
-            String::from_utf8_lossy(&observation.stderr)
-        );
-        assert!(observation.stderr.is_empty());
-    }
-    assert_eq!(
-        String::from_utf8_lossy(&observations[0].stdout),
-        String::from_utf8_lossy(&observations[1].stdout)
     );
 }
 
@@ -118,12 +104,7 @@ for(let i=0;i<inputs.length;i++) {
 assert.strictEqual(arrayCalls,0);assert.strictEqual(typedCalls,0);assert.strictEqual(constructorCalls,0);
 console.log(JSON.stringify([result,arrayCalls,typedCalls,constructorCalls]));
 "#;
-    compare_node_command(
-        |command| {
-            command.args(["--expose-gc", "-e", SOURCE]);
-        },
-        Duration::from_secs(10),
-    );
+    compare_node_source_within(SOURCE, &["--expose-gc"], Duration::from_secs(10));
 }
 
 #[test]
@@ -151,12 +132,7 @@ try {
 assert.strictEqual(written,3);result.push(written,target.toString('hex'));
 console.log(JSON.stringify(result));
 "#;
-    compare_node_command(
-        |command| {
-            command.args(["-e", SOURCE]);
-        },
-        Duration::from_secs(10),
-    );
+    compare_node_source_within(SOURCE, &[], Duration::from_secs(10));
 }
 
 #[test]
