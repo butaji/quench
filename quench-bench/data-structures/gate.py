@@ -14,7 +14,9 @@ Then: QUENCH_DS_SWEEP=OUT_DIR QUENCH_DS_COMPARATORS=OUT_DIR/comparators.txt quen
 import argparse, collections, json, math
 from pathlib import Path
 
-MODES = {"q-no-jit": "no-jit", "q-b-jit": "b-jit", "q-default": "default"}
+from run import QUENCH_MODES
+
+MODES = {f"q-{mode}": mode for mode in QUENCH_MODES}
 PEERS = ("node", "bun")
 
 

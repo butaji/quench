@@ -13,16 +13,10 @@ import { spawnSync } from "node:child_process";
 const root = resolve(import.meta.dirname, "..");
 const suite = resolve(import.meta.dirname, "js-engine-benchmark", "v8-v7");
 const runtime = resolve(root, "target", "release", "quench");
-const fixtures = [
-  "richards.js",
-  "deltablue.js",
-  "crypto.js",
-  "raytrace.js",
-  "earley-boyer.js",
-  "regexp.js",
-  "splay.js",
-  "navier-stokes.js"
-];
+// The V8 v7 benches, from tools/lib/benches.py.
+const benchList = spawnSync("python3", [resolve(root, "tools", "lib", "benches.py"), "v8-v7"], { encoding: "utf8" });
+if (benchList.status !== 0) throw new Error(`benches.py v8-v7 failed: ${benchList.stderr}`);
+const fixtures = benchList.stdout.trim().split("\n").map((name) => `${name}.js`);
 const runner = `
 let __quenchBenchSucceeded = true;
 const __quenchBenchPrint = typeof console !== "undefined" && typeof console.log === "function"

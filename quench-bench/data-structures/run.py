@@ -21,6 +21,12 @@ SIZES = {"btree": 4_000_000, "dlist": 3_000_000, "hashmap": 2_000_000, "heap": 3
          "radix": 1_500_000, "rbtree": 1_500_000, "rtree": 400_000, "skiplist": 1_250_000,
          "unionfind": 4_000_000}
 JSFLAGS = ["--expose-gc", "--max-old-space-size=4096"]
+sys.path.insert(0, str(HERE.parents[1] / "tools" / "lib"))
+from tiers import TIERS  # noqa: E402
+
+# Quench's tier modes in this suite; engine q-<mode> runs the mode with its flags from tools/lib/tiers.py.
+QUENCH_MODES = ("no-jit", "b-jit", "default")
+ENGINES = ("c", "node", "bun", *(f"q-{mode}" for mode in QUENCH_MODES))
 
 
 def cases(ds):
@@ -40,9 +46,7 @@ def command(engine, ds, quench):
         return ["node", *JSFLAGS, "driver.mjs"], SUITE / ds / "node"
     if engine == "bun":
         return ["bun", "driver.mjs"], SUITE / ds / "bun"
-    mode = engine[2:]
-    flags = {"no-jit": ["--no-jit"], "b-jit": ["--b-jit"], "default": []}[mode]
-    return [quench, *flags, *JSFLAGS, "driver.mjs"], SUITE / ds / "node"
+    return [quench, *TIERS[engine[2:]], *JSFLAGS, "driver.mjs"], SUITE / ds / "node"
 
 
 def run_cell(engine, ds, case, n, reps, warmup, quench):
@@ -86,7 +90,7 @@ def geomean(xs):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--engines", default="c,node,bun,q-no-jit,q-b-jit,q-default")
+    ap.add_argument("--engines", default=",".join(ENGINES))
     ap.add_argument("--ds", default=",".join(SIZES))
     ap.add_argument("--cases", default="")
     ap.add_argument("--scale", type=float, default=1.0)
