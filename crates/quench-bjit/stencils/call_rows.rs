@@ -47,7 +47,7 @@
 //! the interpreter runs.
 
 use crate::codes::{LAST_INT_PIN, PIN, PINF};
-use crate::direct_frame::{Direct};
+use crate::direct_frame::{Direct, LEXICAL, SLOPPY, STRICT};
 use crate::words::{payload, word_at};
 use crate::layout::call_record::{
     DirectHole, HelperHole, LANE_BODY_RETIRED, Leave, Outcome, helper_outcome,

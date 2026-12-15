@@ -370,6 +370,12 @@ pub(crate) fn widen(packed: Instr, wide: &[WideInstruction]) -> WideInstruction 
     }
 }
 
+/// The wide-table entry that the wide packed instruction `packed` names, for a writer of the entry.
+#[inline]
+pub(crate) fn wide_entry_mut(wide: &mut [WideInstruction], packed: Instr) -> &mut WideInstruction {
+    &mut wide[packed.wide_index()]
+}
+
 mod activation_shapes;
 pub(crate) use activation_shapes::*;
 
@@ -398,7 +404,7 @@ mod site_records;
 pub use site_records::*;
 
 mod source_text;
-pub use source_text::*;
+pub(crate) use source_text::*;
 
 mod source_layout;
 pub use source_layout::*;

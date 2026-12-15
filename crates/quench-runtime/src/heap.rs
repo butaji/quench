@@ -160,7 +160,7 @@ pub use array_elements::{
     ArrayElements, DOUBLE_LEN, ENCODED_LEN, LEN_FLAGS_MASK, Origin, OTHERS_UNKNOWN, UniqueElements,
 };
 use typed_view::TypedViewTable;
-pub use typed_view::{NATIVE_TYPED_ARRAY_LAYOUT, NO_KIND, NativeView};
+pub use typed_view::{NATIVE_TYPED_ARRAY_LAYOUT, NativeView};
 
 #[cfg_attr(feature = "test-support", quench_macros::test_visible)]
 pub(crate) use array_elements::NARROW_LEN;

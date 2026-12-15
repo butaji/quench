@@ -14,13 +14,17 @@
 
 use crate::bytecode::Atom;
 use crate::staged::op_kind::KindGroup;
-use super::elements::{DenseView, prove_view, read_element, replace_present};
+use super::elements::{DenseView, prove_view, read_element};
+#[cfg(test)]
+use super::elements::replace_present;
 use super::property::Owner;
 use super::typed_elements::{
     TypedView, typed_read, typed_read_value, typed_write, typed_write_int,
 };
 use super::op_kind::{admitted, route, kind_types::{ElementRead_, ElementReadOperand_, ElementWrite_, ElementReadFields, ElementReadOperandFields, ElementWriteFields}};
-use super::{Concrete, ElementFrame, NumericStage, Operation, ArenaStage, Stage, Step};
+use super::{ElementFrame, NumericStage, Operation, ArenaStage, Stage, Step};
+#[cfg(test)]
+use super::Concrete;
 #[cfg(not(stencil_build))]
 use crate::bytecode::{Op, WideInstruction};
 use crate::staged::CallKind;
@@ -360,7 +364,7 @@ pub(super) fn step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: ElementF
 /// row's store arm without a frame; `false` for any other base, a backing or array that is not
 /// the array's own to write in place, a hole or an index past the elements.
 #[inline(always)]
-#[cfg(not(stencil_build))]
+#[cfg(test)]
 pub(crate) fn concrete_record_replace(
     heap: &mut crate::heap::Heap,
     base: crate::Value,

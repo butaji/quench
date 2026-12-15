@@ -81,23 +81,6 @@ impl Algebra for PlainFrameStores<'_> {
     }
 }
 
-/// The slots a `InitializeTdz` opens, the dead zone `initialized_locals` starts from.
-struct DeadZoneSlots(BitSet);
-
-impl Algebra for DeadZoneSlots {
-    type Out = BitSet;
-
-    fn instr(&mut self, _pc: usize, instruction: WideInstruction) {
-        if instruction.op().traits().has(Traits::TDZ_INITIALIZE) {
-            self.0.insert(instruction.local_slot());
-        }
-    }
-
-    fn finish(self) -> BitSet {
-        self.0
-    }
-}
-
 impl Function {
     /// Frame slots that can start without a value in SSA. The same analysis
     /// used for register promotion must prove a store before every read,

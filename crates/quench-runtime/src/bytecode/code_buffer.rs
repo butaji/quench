@@ -7,7 +7,6 @@ use super::{
     Atom, Emit, FieldBase, ImmediateLayout, Instr, Op, Operand, RETURN_REGISTER, Register,
     WideInstruction, env_local_twin,
 };
-use crate::vm::operations::{BINARY_OP_VALUE_EQUAL, BINARY_OP_VALUE_NOT_EQUAL, binary_operator};
 
 /// The field count `MakeObject2` builds, its values in two consecutive registers.
 const OBJECT_PAIR_FIELDS: u16 = 2;
@@ -113,13 +112,6 @@ pub(crate) fn patch_at(
     row.set_jump_target(target);
     code[at] = pack_row(wide, row)?;
     Ok(())
-}
-
-/// Whether a binary operator code is a comparison, whose Boolean a fused jump tests without it: the
-/// relations and equalities of `binary_operator`, and the Lua equalities.
-fn is_comparison(operator: u32) -> bool {
-    operator <= binary_operator::GreaterEqualThan
-        || matches!(operator, BINARY_OP_VALUE_EQUAL | BINARY_OP_VALUE_NOT_EQUAL)
 }
 
 impl Emit for CodeBuffer {

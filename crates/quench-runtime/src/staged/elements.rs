@@ -17,7 +17,6 @@ mod view;
 mod write;
 
 use super::Stage;
-use crate::heap::ELEMENT_RUN_OTHERS_OFFSET;
 #[cfg(not(stencil_build))]
 #[allow(unused_imports)]
 pub use super::double_view::{double_view};
@@ -38,7 +37,9 @@ pub use concrete::{concrete_replace_elements};
 #[cfg(not(stencil_build))]
 pub(super) use concrete::{FillRange, Immediate, immediate};
 pub use view::DenseView;
-pub(crate) use view::{prove_view, read_element, replace_present, replace_with};
+pub(crate) use view::{prove_view, read_element, replace_with};
+#[cfg(test)]
+pub(crate) use view::replace_present;
 pub use write::{
     append_element, store_added, replace_element, replace_uncounted_element,
 };

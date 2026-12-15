@@ -16,7 +16,7 @@ macro_rules! plain_record {
     (@read $input:ident $kind:ident) => { $input.$kind()? };
     (
         $(#[$meta:meta])*
-        $write:ident, $read:ident => $record:path { $($field:ident: $kind:ident),* $(,)? }
+        $write:ident, $read:ident => $record:ident { $($field:ident: $kind:ident),* $(,)? }
     ) => {
         $(#[$meta])*
         pub(super) fn $write(out: &mut BinaryWriter, value: &$record) {

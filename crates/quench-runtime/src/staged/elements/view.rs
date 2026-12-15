@@ -169,6 +169,7 @@ fn wide_read<S: Stage>(
 /// (`replace_double`); any other value leaves, for the VM's store to convert or make the
 /// backing generic (`ArrayElements::replace_in_place`).
 #[inline(always)]
+#[cfg(test)]
 pub(crate) fn replace_present<S: super::super::NumericStage>(
     stage: &mut S,
     view: DenseView<S::Word>,

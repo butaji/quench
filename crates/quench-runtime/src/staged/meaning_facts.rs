@@ -8,7 +8,7 @@ pub use super::meaning_instructions::*;
 pub use super::meaning_parts::*;
 use super::protocol_classes::ClassStep;
 use super::{NumberOperation, Operation, Passing, Protocol};
-use crate::bytecode::{Register, WideInstruction};
+use crate::bytecode::WideInstruction;
 
 mod fields;
 mod flow;

@@ -1,7 +1,6 @@
 //! The embedding API's snapshots: building one, at rest or held, and restoring and resuming from it.
 
 use super::*;
-use crate::vm::engine_calls::EngineVm;
 
 impl<H: Host> Runtime<H> {
     /// Installs the realm and the host for `program` without running it, then writes the VM

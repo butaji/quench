@@ -72,39 +72,28 @@ impl Arenas {
         (strings, iterators, collections): (u64, u64, u64),
         (latin1, wide): (u64, u64),
     ) -> Self {
-        Self {
-            values: values.values_base() as u64,
+        Self([
+            values.values_base() as u64,
             objects,
             arrays,
-            extras: extras.records_base() as u64,
-            elements: elements.runs_base() as u64,
-            environment: environment.base() as u64,
+            extras.records_base() as u64,
+            elements.runs_base() as u64,
+            environment.base() as u64,
             functions,
             strings,
             iterators,
             collections,
             latin1,
             wide,
-        }
+        ])
     }
 
     /// Resolve the row's static table before the concrete step is emitted.
     #[inline(always)]
     pub(super) fn base(&self, table: Table) -> u64 {
         match table {
-            Table::PropertyValues => self.values,
-            Table::ObjectRecords => self.objects,
-            Table::ArrayRecords => self.arrays,
-            Table::ExtrasRecords => self.extras,
-            Table::ElementRuns => self.elements,
-            Table::EnvironmentRuns => self.environment,
-            Table::FunctionRecords => self.functions,
-            Table::StringRecords => self.strings,
-            Table::IteratorRecords => self.iterators,
-            Table::CollectionRecords => self.collections,
-            Table::LatinUnits => self.latin1,
-            Table::WideUnits => self.wide,
             Table::Layouts => crate::heap::layouts::table_base() as u64,
+            _ => self.0[arena_slot(table).expect("every arena table has a base slot")],
         }
     }
 }

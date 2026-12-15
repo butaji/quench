@@ -13,7 +13,7 @@ pub(super) struct CodeLiveness {
 /// unchanged hands on its liveness; one that rewrites instructions in place, or only drops
 /// `Nop`s, hands on the transfer masks, which depend on each instruction alone and are
 /// updated for the instructions it changed, so the next pass derives only the live sets.
-pub(super) enum CodeFacts {
+pub(in crate::compile) enum CodeFacts {
     Live(CodeLiveness),
     Transfers(Vec<(RegisterSet, RegisterSet)>),
 }

@@ -7,16 +7,6 @@ use crate::vm::holder_hints::{HolderHint};
 use crate::vm::{FieldKey, Rests};
 use quench_edge::{LayoutId, ShapeId};
 
-/// Each field of the record's mode holds a one-based hint index. Empty arms
-/// remain available for insertion, and a retired arm can reuse its allocation.
-#[inline]
-fn holder_arms(mode: u64) -> impl Iterator<Item = (u32, Option<u16>)> {
-    (0..u64::BITS / u16::BITS).map(move |slot| {
-        let shift = slot * u16::BITS;
-        (shift, ((mode >> shift) as u16).checked_sub(1))
-    })
-}
-
 impl Vm {
     /// The data field of a direct object, or of its immediate prototype held in an object
     /// record, among the site's megamorphic entries, which include the primary entry:
