@@ -40,7 +40,7 @@ pub(super) fn fields_only(
     stage: &Abstract,
     solved: &[Option<Solved>],
     site: Site,
-    placed: &dyn Fn(Site, u32) -> bool,
+    placed: &dyn Fn(Site, Atom) -> bool,
 ) -> bool {
     let keeps = Keeps { stage, site, placed };
     fold_forward(set, solved, &keeps, true)
@@ -50,7 +50,7 @@ pub(super) fn fields_only(
 struct Keeps<'a> {
     stage: &'a Abstract,
     site: Site,
-    placed: &'a dyn Fn(Site, u32) -> bool,
+    placed: &'a dyn Fn(Site, Atom) -> bool,
 }
 
 impl<'a> Semantics for Keeps<'a> {
@@ -81,7 +81,7 @@ impl Keeps<'_> {
 fn field_keeps(
     stage: &Abstract,
     site: Site,
-    placed: &dyn Fn(Site, u32) -> bool,
+    placed: &dyn Fn(Site, Atom) -> bool,
     (base, atom): (Slot, Atom),
     access: Access,
     row: &Snapshot,
@@ -91,7 +91,7 @@ fn field_keeps(
         Access::Read(..) => false,
         Access::Store(value) => holds(row.slots[value.index()]),
     };
-    let base_keeps = !holds(base) || (*stage.sites(base.value) == [site] && placed(site, atom.raw()));
+    let base_keeps = !holds(base) || (*stage.sites(base.value) == [site] && placed(site, atom));
     base_keeps && !stores_site
 }
 

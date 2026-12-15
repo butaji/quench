@@ -24,6 +24,7 @@ pub use held::{Passable, Proven, Returnable, held_of, passable, returnable};
 pub use ticket::{ProofTable, Ticket};
 
 use super::Allocation;
+use crate::bytecode::Atom;
 use quench_facts::held::HeldLifetime;
 use super::abstract_flow::Solved;
 use super::abstract_objects::Position;
@@ -251,7 +252,7 @@ pub fn plans(
     set: Option<&ProgramSet<'_>>,
     stage: &Abstract,
     solved: &[Option<Solved>],
-    placed: &dyn Fn(Site, u32) -> bool,
+    placed: &dyn Fn(Site, Atom) -> bool,
 ) -> Plans {
     let confined = set.map_or_else(Confined::none, |set| Confined::compute(set, stage, solved));
     let candidates = (0..stage.sites.len()).map(|index| candidate(stage, index as Site)).collect();
@@ -268,7 +269,7 @@ pub fn plans(
 fn prove(
     stage: &Abstract,
     solved: &[Option<Solved>],
-    (set, placed): (Option<&ProgramSet<'_>>, &dyn Fn(Site, u32) -> bool),
+    (set, placed): (Option<&ProgramSet<'_>>, &dyn Fn(Site, Atom) -> bool),
     region: &[bool],
     site: Site,
 ) -> Placed {

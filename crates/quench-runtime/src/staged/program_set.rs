@@ -110,7 +110,7 @@ pub struct ProgramSet<'a> {
     /// The global atom names, by global atom.
     names: Vec<Rc<str>>,
     /// Per file, each local atom's global atom.
-    atoms: Vec<Vec<u32>>,
+    atoms: Vec<Vec<Atom>>,
     /// Per file, its method sites with their atoms global, as its rows decode them.
     method_sites: Vec<Vec<MethodSite>>,
     /// Per file, the constant each pool index types.
@@ -283,7 +283,7 @@ impl<'a> ProgramSet<'a> {
     /// `instruction`, its atom immediate (where it names one) replaced by the global atom of file `file`.
     fn renumber(&self, file: usize, instruction: WideInstruction) -> WideInstruction {
         if instruction.op().immediate_names_atom(instruction.b()) {
-            instruction.with_imm(self.atom(file, instruction.imm()))
+            instruction.with_imm(self.atom(file, instruction.imm()).raw())
         } else {
             instruction
         }
@@ -305,7 +305,7 @@ impl<'a> ProgramSet<'a> {
     }
 
     /// The global atom of atom `local` of file `file`.
-    pub fn atom(&self, file: usize, local: u32) -> u32 {
+    pub fn atom(&self, file: usize, local: u32) -> Atom {
         self.atoms[file][local as usize]
     }
 

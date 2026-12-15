@@ -10,9 +10,9 @@ use super::property::{
     Owner, PlanSource, PropertyFrame, StoreArm, StoreJoin, StorePlan, base_word,
 };
 use quench_facts::held::{StoredProof, StoredValue};
-use super::store::{own_store, slot_holds};
+use super::store::{StoreTarget, own_store, slot_holds};
 use crate::bytecode::{Atom, FieldBase, Register};
-use quench_edge::ShapeId;
+use quench_edge::LayoutId;
 use crate::typed_ir::Type;
 
 #[path = "property_write/arm_stores.rs"]
@@ -248,7 +248,7 @@ fn cell_store_answer<S: ArenaStage, F: PropertyFrame<S>>(
     super::store::cell_own_store(
         stage,
         reached.record,
-        (id, slot),
+        (LayoutId::from_raw(id), slot),
         source,
         miss,
         #[inline(always)]
@@ -367,8 +367,7 @@ fn layout_store<S: ArenaStage, F: PropertyFrame<S>>(
         stage,
         at.record,
         record_id,
-        ShapeId::from_raw(id),
-        true,
+        StoreTarget::Hint(LayoutId::from_raw(id)),
         slot,
         (value, Type::ANY),
         miss,

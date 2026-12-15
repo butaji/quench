@@ -256,7 +256,7 @@ impl Vm {
                 _ => self.proof_holder(receiver, word.hops())?,
             }
         };
-        let slot = SlotIndex::from_word(word.slot());
+        let slot = SlotIndex::from_usize(word.slot());
         self.fact_accessor_answer(kind, holder, slot, setter)
     }
 

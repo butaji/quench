@@ -112,9 +112,11 @@ impl RegisterMasks {
         successors: &Successors,
     ) -> Self {
         if u32::from(function.registers) <= u64::BITS {
-            Self::Narrow(
+            Self::new(
                 live_masks::<Narrow<u64>>(function, methods, fields, superinstructions, successors)
-                    .into_boxed_slice(),
+                    .into_iter()
+                    .map(RegisterSet::from)
+                    .collect(),
             )
         } else if u32::from(function.registers) <= u128::BITS {
             // Solved at two words, a quarter of a set's work per transfer.

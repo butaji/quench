@@ -29,7 +29,7 @@ pub struct StorageFacts {
 /// (`None`: a field with no word), the word its elements keep, and, for an Error record, its class.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SiteFacts {
-    fields: Vec<(u32, Option<ClosedRep>)>,
+    fields: Vec<(Atom, Option<ClosedRep>)>,
     elements: Option<Elements>,
     error: Option<ErrorSite>,
 }
@@ -40,7 +40,7 @@ pub struct SiteFacts {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ErrorSite {
     class: ErrorClass,
-    message: u32,
+    message: Atom,
     has_message: bool,
 }
 
@@ -51,7 +51,7 @@ impl ErrorSite {
     }
 
     /// The atom of the record's message field.
-    pub fn message(self) -> u32 {
+    pub fn message(self) -> Atom {
         self.message
     }
 
@@ -82,7 +82,7 @@ impl Elements {
 
 impl SiteFacts {
     /// The named fields of the site's records, in atom order, each with the representation it keeps.
-    pub fn fields(&self) -> &[(u32, Option<ClosedRep>)] {
+    pub fn fields(&self) -> &[(Atom, Option<ClosedRep>)] {
         &self.fields
     }
 
@@ -97,7 +97,7 @@ impl SiteFacts {
     }
 
     /// The representation field `atom` keeps; `None` outside the fields, and `Some(None)` for a field with no word.
-    fn field(&self, atom: u32) -> Option<Option<ClosedRep>> {
+    fn field(&self, atom: Atom) -> Option<Option<ClosedRep>> {
         let at = self.fields.binary_search_by_key(&atom, |field| field.0).ok()?;
         Some(self.fields[at].1)
     }
@@ -126,7 +126,7 @@ impl StorageFacts {
 
     /// Whether field `atom` of `site`'s records keeps a word: a representation with a held word, where a static field or
     /// one with no field keeps none.
-    pub fn word_held(&self, site: Site, atom: u32) -> bool {
+    pub fn word_held(&self, site: Site, atom: Atom) -> bool {
         let rep = self.sites.get(site as usize).and_then(|facts| facts.field(atom)).flatten();
         rep.and_then(held_of).is_some()
     }
@@ -141,7 +141,7 @@ impl StorageFacts {
     }
 
     /// Joins the representations each site's field takes over its stores and reads, in atom order per site.
-    fn join_fields(&mut self, mut fields: Vec<((Site, u32), Option<ClosedRep>)>) -> Result<(), String> {
+    fn join_fields(&mut self, mut fields: Vec<((Site, Atom), Option<ClosedRep>)>) -> Result<(), String> {
         fields.sort_unstable_by_key(|field| field.0);
         for group in fields.chunk_by(|a, b| a.0 == b.0) {
             let (site, atom) = group[0].0;
@@ -194,7 +194,7 @@ struct Collect {
     /// Each environment access, by slot, with the representation its value takes.
     captures: Vec<(usize, Option<ClosedRep>)>,
     /// Each field store or number read, by the site and atom it names.
-    fields: Vec<((Site, u32), Option<ClosedRep>)>,
+    fields: Vec<((Site, Atom), Option<ClosedRep>)>,
     /// Each element write's site, with the representation it stores.
     elements: Vec<(Site, Option<ClosedRep>)>,
     /// The sites an element write names no representation for: their elements keep no place.
@@ -261,7 +261,7 @@ impl Collect {
             if !stage.data_field(site, atom) {
                 return Err((kind, "a property without an ordinary data slot".into()));
             }
-            self.fields.push(((site, atom.raw()), rep));
+            self.fields.push(((site, atom), rep));
         }
         Ok(())
     }

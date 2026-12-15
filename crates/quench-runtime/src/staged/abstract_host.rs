@@ -166,7 +166,7 @@ impl Abstract {
                 let header = set.header(global);
                 header.parent == Some(0)
                     && header.name.is_some_and(|atom| {
-                        &*set.names()[set.atom(file, atom.index() as u32) as usize] == body.name
+                        &*set.names()[set.atom(file, atom.index() as u32).index()] == body.name
                     })
             });
             if let Some(index) = found {

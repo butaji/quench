@@ -293,6 +293,8 @@ impl Abstract {
             }
             Position::Allocation { .. } |
             Position::Construction { .. } |
+            Position::View(..) |
+            Position::Backing(_) |
             Position::Chunk { .. } |
             Position::Intrinsic { .. } |
             Position::Native { .. } |
@@ -301,10 +303,13 @@ impl Abstract {
             Position::Rest { .. } |
             Position::Host { .. } => site,
         };
-        match self.sites[origin as usize].0 {
-            Position::Allocation(owner, pc) => Some((owner, pc)),
-            _ => None,
-        }
+        let Position::Allocation(owner, pc) = self.sites[origin as usize].0 else {
+            return None;
+        };
+        (self.allocated_once(owner, pc)
+            && !self.objects.released.contains(site as usize)
+            && self.data_field(site, atom))
+        .then_some((owner, pc))
     }
 
     /// Whether a store of the program may have replaced `closure`'s prototype object: a store of

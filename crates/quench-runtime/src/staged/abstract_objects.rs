@@ -215,7 +215,7 @@ impl Abstract {
         let (position, allocation) = self.sites[site as usize];
         let own = self.own(site, atom);
         if self.objects.definite.contains(&(site, atom))
-            || self.proven_field(site, atom.raw(), stored)
+            || self.proven_field(site, atom, stored)
             || self.messageless(site, atom)
         {
             return own;

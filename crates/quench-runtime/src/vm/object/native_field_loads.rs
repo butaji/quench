@@ -4,7 +4,7 @@
 use super::*;
 use quench_edge::ShapeId;
 use quench_rows::Dep;
-use quench_rows::specialization::{Observed, Site, SiteFact, Specialization};
+use quench_rows::specialization::{Observation, Observed, Site, SiteFact, Specialization};
 use quench_edge::LayoutId;
 use quench_rows::SlotIndex;
 
@@ -289,7 +289,7 @@ impl Vm {
                 Dep::shape(shape),
                 (SiteFact::Shape(shape.raw()), Observed::Shape(shape.raw())),
             )
-            .map(|observation| *observation.specialization())
+            .map(Observation::into_specialization)
     }
 
     /// The type `slot` of `shape` holds where a reader may take its words as tagged values, which

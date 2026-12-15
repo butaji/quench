@@ -34,7 +34,7 @@ impl Vm {
         else {
             return none;
         };
-        let start_shape = ShapeId::from_raw(start);
+        let start_shape = start;
         if self.shape_is_dictionary(start_shape) || self.shapes[start_shape.index()].storage_len() != 0 {
             return none;
         }

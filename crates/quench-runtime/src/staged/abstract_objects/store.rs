@@ -42,7 +42,7 @@ impl Objects {
                 .programs()
                 .flat_map(|(file, program)| {
                     program.object_sites.iter().map(move |site| {
-                        site.atoms.iter().map(|&local| Atom::from_raw(set.atom(file, local))).collect()
+                        site.atoms.iter().map(|&local| set.atom(file, local.raw())).collect()
                     })
                 })
                 .collect(),

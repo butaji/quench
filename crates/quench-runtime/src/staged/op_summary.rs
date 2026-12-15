@@ -3,6 +3,7 @@
 //! are built on first use. Only the opcodes with no staged row keep their declared effects by hand.
 
 use super::abstract_frame::{AbstractFrame, Slot};
+use super::abstract_stage::AbstractValue;
 use super::effects::{Effects, HEAP_READ, HEAP_WRITE};
 use super::sem_fold::{Summarized, Summary};
 use super::steps::run_op;
@@ -59,7 +60,7 @@ fn op_table<T>(summary: impl Fn(Op) -> T) -> [T; Op::COUNT] {
 /// bottom would claim the opcode is pure and free, which no undecoded row may claim.
 fn summarize<S: Summary>(op: Op) -> S {
     let instruction = WideInstruction::new(op, 0, 0, 0, 0);
-    let decoded: Option<Operation<_, _>> =
+    let decoded: Option<Operation<AbstractValue, ()>> =
         Operation::decode_projected(instruction, DecodeContext::EMPTY, (|| (), ()), false)
             .or_else(|| Operation::decode_lane(instruction));
     let Some(operation) = decoded else {

@@ -94,6 +94,11 @@ pub const fn language_bit(kind: ValueType) -> u16 {
 pub struct Type(pub(super) TypeKind);
 
 impl Type {
+    /// The semantic kind this type is, the one authority for its cases.
+    pub const fn kind(self) -> TypeKind {
+        self.0
+    }
+
     pub const NEVER: Self = Self(TypeKind::Language(0));
     pub const ANY: Self = Self(TypeKind::Language(ANY_LANGUAGES));
     pub const NULLISH: Self = Self(TypeKind::Language(

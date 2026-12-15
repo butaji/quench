@@ -288,7 +288,7 @@ impl<S: Stage, F: Frame<S>> Frame<Guided<S>> for GuidedFrame<'_, F> {
         &mut self,
         stage: &mut Guided<S>,
         function: GuidedWord<S>,
-        name: u32,
+        name: Atom,
         site: u16,
     ) -> Option<()> {
         self.inner

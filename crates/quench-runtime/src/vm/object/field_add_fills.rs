@@ -21,7 +21,7 @@ impl Vm {
     ) -> Result<(), JsError> {
         let key = PropertyKey::string(atom);
         let cacheable = self.specialized && p.specialized && self.field_cache_atom_eligible(atom);
-        let Some(shape) = self.class_field_define_target(object).filter(|_| cacheable).map(ShapeId::from_raw) else {
+        let Some(shape) = self.class_field_define_target(object).filter(|_| cacheable) else {
             return self.define_class_field(p, object, key, value);
         };
         // The site's proved define, as the lane takes it inline: above all the plain value write
@@ -193,9 +193,9 @@ impl Vm {
         site: usize,
     ) -> bool {
         let cache = self.field.caches.get(site);
-        let cache = if cache.receiver == shape && cache.holder == NO_FIELD_HOLDER {
+        let cache = if cache.receiver == shape.raw() && cache.holder == NO_FIELD_HOLDER {
             cache
-        } else if let Some(cache) = self.megamorphic_field_cache(site, shape, NO_FIELD_HOLDER) {
+        } else if let Some(cache) = self.megamorphic_field_cache(site, shape.raw(), NO_FIELD_HOLDER) {
             cache
         } else {
             return false;

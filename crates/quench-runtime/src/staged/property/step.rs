@@ -1,6 +1,7 @@
 //! The property operations as staged rows: each operation's admission under its kind, then the
 //! word its plan or its frame produces. The stores go through `property_write`.
 
+use crate::bytecode::Atom;
 use crate::staged::CallKind;
 use crate::staged::op_kind::{KindGroup, kind_group};
 use super::super::{
@@ -115,7 +116,7 @@ fn store_callout<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     object: Option<Register>,
-    (value, atom, site, strict): (Register, u32, u16, bool),
+    (value, atom, site, strict): (Register, Atom, u16, bool),
 ) -> Option<S::Word> {
     if !frame.general_stores() {
         return None;

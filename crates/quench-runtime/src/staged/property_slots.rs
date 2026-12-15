@@ -99,20 +99,19 @@ pub(super) fn word_formed_slot<S: ArenaStage, F: PropertyFrame<S>>(
     frame: &mut F,
     (owner, direct): (Owner, bool),
     at: &Reached<S::Word, S::Cond>,
-    (word, form): (u32, Option<u32>),
+    (id, form): (LayoutId, Option<u32>),
     (slot, rep, storage_len): (u16, Rep, usize),
     miss: S::Miss,
 ) -> Option<S::Word> {
-    let id = LayoutId::from_raw(word);
     let shape = ic::layout_shape(id);
-    if frame.proven_shape(stage, owner) == Some(shape.raw())
+    if frame.proven_shape(stage, owner) == Some(shape)
         && let Some(layout) = frame
             .kept_layout(owner, shape)
             .filter(|layout| usize::from(slot) < layout.storage_len)
     {
         return Some(read_slot_value(stage, layout, slot, rep));
     }
-    let shaped = ic::guard_layout(stage, at, word, miss)?;
+    let shaped = ic::guard_layout(stage, at, id, miss)?;
     // A form the site fixed is the layout's own: a constant, not a read of the layout table.
     let bits = form.unwrap_or_else(|| ic::layout_form(id));
     frame.prove_shape(stage, owner, (shape, shaped), direct);
@@ -146,7 +145,7 @@ pub(in crate::staged) fn guard_receiver_layout<S: ArenaStage, F: PropertyFrame<S
     id: ShapeId,
     miss: S::Miss,
 ) -> Option<super::super::Shaped<S::Word>> {
-    if frame.proven_shape(stage, owner) == Some(id.raw()) {
+    if frame.proven_shape(stage, owner) == Some(id) {
         return Some(super::super::Shaped::of_guard(at.record));
     }
     let shaped = ic::guard_image_layout(stage, at, id.raw() & !ic::SYMBOLIC_SHAPE, miss)?;
@@ -168,7 +167,7 @@ pub(super) fn image_layout_slot<S: ArenaStage, F: PropertyFrame<S>>(
     miss: S::Miss,
 ) -> Option<S::Word> {
     let (owner, id) = (owned.0, ShapeId::from_raw(key | ic::SYMBOLIC_SHAPE));
-    if frame.proven_shape(stage, owner) == Some(id.raw())
+    if frame.proven_shape(stage, owner) == Some(id)
         && let Some(layout) = frame
             .kept_layout(owner, id)
             .filter(|layout| usize::from(slot) < layout.storage_len)

@@ -5,7 +5,7 @@
 use super::element_rows::ElementView;
 use super::elements::DenseView;
 use super::{ArenaStage, ArithFrame, KeyedStore, PropertyFrame, value};
-use crate::bytecode::{Operand, Register};
+use crate::bytecode::{Atom, Operand, Register};
 
 /// The element frame's contract for a stencil. Every element method refuses by default (`None`, the row's miss edge):
 /// `kept_view`, `array_store_gate`, `index_free_chain` and `proved_view`/`keep_view`. `index_key`,
@@ -80,7 +80,7 @@ pub trait ElementFrame<S: ArenaStage>: PropertyFrame<S> + ArithFrame<S> {
     /// (`element_rows::named_lookup`), with no key test. `None` where the frame proves no such key.
     #[cfg(not(stencil_build))]
     #[inline]
-    fn named_key(&self, _key: Operand) -> Option<u32> {
+    fn named_key(&self, _key: Operand) -> Option<Atom> {
         None
     }
 

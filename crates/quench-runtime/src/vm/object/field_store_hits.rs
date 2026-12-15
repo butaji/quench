@@ -1,7 +1,7 @@
 //! Own-field store hits: logged and unlogged primary stores, narrow and polymorphic stores.
 
 use super::*;
-use quench_edge::ShapeId;
+use quench_edge::{LayoutId, ShapeId};
 
 impl Vm {
     /// The global object's own data field a by-name load's hint (an own entry) names, its
@@ -120,8 +120,7 @@ impl Vm {
                 crate::staged::store::concrete_own_store(
                     &mut self.heap,
                     record_id,
-                    ShapeId::from_raw(cache.receiver),
-                    false,
+                    crate::staged::store::StoreTarget::Shape(ShapeId::from_raw(cache.receiver)),
                     cache.staged_slot(),
                     value,
                 )
@@ -190,13 +189,12 @@ impl Vm {
         unsafe {
             if TRACKED {
                 self.heap
-                    .hinted_tracked_store(record_id, ShapeId::from_raw(hint.receiver), hint.staged_slot(), value)
+                    .hinted_tracked_store(record_id, LayoutId::from_raw(hint.receiver), hint.staged_slot(), value)
             } else {
                 crate::staged::store::concrete_own_store(
                     &mut self.heap,
                     record_id,
-                    ShapeId::from_raw(hint.receiver),
-                    true,
+                    crate::staged::store::StoreTarget::Hint(LayoutId::from_raw(hint.receiver)),
                     hint.staged_slot(),
                     value,
                 )
@@ -224,7 +222,7 @@ impl Vm {
             crate::staged::store::concrete_narrow_store(
                 &mut self.heap,
                 record_id,
-                ShapeId::from_raw(hint.receiver),
+                LayoutId::from_raw(hint.receiver),
                 hint.staged_slot(),
                 value,
             )

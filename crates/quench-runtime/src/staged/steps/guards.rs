@@ -38,7 +38,7 @@ fn guard_held_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<
     miss: S::Miss,
 ) -> Option<()> {
     match operation {
-        Operation::GuardIdentity { source, expected } => admitted_arm!(
+        Operation::GuardIdentity { source, expected } => admitted_held_arm!(
             KIND,
             super::op_kind::kind_types::GuardIdentity_,
             super::guard::identity(stage, source, expected, miss)
@@ -56,12 +56,12 @@ fn guard_realm_held_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: Numeric
     miss: S::Miss,
 ) -> Option<()> {
     match operation {
-        Operation::GuardRealm { expected } => admitted_arm!(
+        Operation::GuardRealm { expected } => admitted_held_arm!(
             KIND,
             super::op_kind::kind_types::GuardRealm_,
             super::guard::realm(stage, frame, expected, miss)
         ),
-        Operation::GuardDeclared { source, mask } => admitted_arm!(
+        Operation::GuardDeclared { source, mask } => admitted_held_arm!(
             KIND,
             super::op_kind::kind_types::GuardDeclared_,
             super::guard::declared(stage, source, mask, miss)
@@ -83,7 +83,7 @@ fn guard_shape_held_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: Numeric
             source,
             shape,
             link,
-        } => admitted_arm!(
+        } => admitted_held_arm!(
             KIND,
             super::op_kind::kind_types::GuardPrototype_,
             super::guard::prototype(stage, source, (shape, link), miss).map(drop)
@@ -92,7 +92,7 @@ fn guard_shape_held_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: Numeric
             source,
             shape,
             form,
-        } => admitted_arm!(
+        } => admitted_held_arm!(
             KIND,
             super::op_kind::kind_types::GuardShape_,
             super::guard::shape(stage, source, (shape, form), miss).map(drop)
@@ -110,16 +110,16 @@ fn guard_stores_held_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: Numeri
     miss: S::Miss,
 ) -> Option<()> {
     match operation {
-        Operation::GuardStores { specialized } => admitted_arm!(
+        Operation::GuardStores { specialized } => admitted_held_arm!(
             KIND,
             super::op_kind::kind_types::GuardStores_,
             super::guard::stores(stage, specialized, miss)
         ),
-        Operation::BackEdge { proof } => admitted_arm!(
+        Operation::BackEdge { proof } => admitted_held_arm!(
             KIND,
             super::op_kind::kind_types::BackEdge_,
             super::guard::back_edge(stage, frame, proof)
         ),
-        _ => Step::Unresolved,
+        _ => None,
     }
 }

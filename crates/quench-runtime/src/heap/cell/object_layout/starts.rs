@@ -1,5 +1,6 @@
 //! Plain storage starts: the arena start of an object whose values live in the arena, from its payload word.
 
+use quench_edge::ShapeId;
 use super::*;
 
 impl Object {
@@ -38,10 +39,10 @@ impl Object {
     /// The arena storage start of an object whose auxiliary word is `shape` whole, an exact
     /// shape, which only the arena form's word equals; `None` for any other word or form.
     #[inline(always)]
-    pub(crate) fn formed_plain_start(&self, hint: u32) -> Option<usize> {
+    pub(crate) fn formed_plain_start(&self, shape: ShapeId) -> Option<usize> {
         // The arena form (`STORAGE_FORM` clear) has neither inline storage nor extras, so the
         // payload is the start (`plain_arena_start`) once the whole word matches.
-        let plain = hint & crate::value_vec::STORAGE_FORM == 0 && self.aux() == hint;
+        let plain = shape.raw() & crate::value_vec::STORAGE_FORM == 0 && self.aux() == shape.raw();
         debug_assert!(!plain || self.plain_arena_start() == Some(self.payload as usize));
         plain.then_some(self.payload as usize)
     }

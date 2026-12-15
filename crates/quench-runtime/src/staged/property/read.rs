@@ -2,6 +2,7 @@
 //! the prototype and arm reads, the nested links, the frame's callouts; and `get_field`, which
 //! reads a `GetField` site through its base and its plan.
 
+use quench_edge::LayoutId;
 use quench_rows::ShapeId;
 
 use super::super::ic::{self, IcOp, Reached};
@@ -249,9 +250,7 @@ pub(crate) fn ops_read<S: ArenaStage, F: PropertyFrame<S>>(
 ) -> Option<S::Word> {
     stage.heap_read();
     let at = frame.receiver_record(stage, owner, object, readable, miss)?;
-    stage.heap_read();
-    let records = frame.object_records(stage);
-    run_owned(stage, frame, (owner, !readable), ops, (at, records), miss)
+    run_owned(stage, frame, (owner, !readable), ops, at, miss)
 }
 
 /// The own slot of `layout` and `slot` in the receiver's record.
@@ -261,7 +260,7 @@ fn own_read<S: ArenaStage, F: PropertyFrame<S>>(
     frame: &mut F,
     (owner, readable): (Owner, bool),
     object: S::Word,
-    (layout, slot, form): (u32, u16, Option<u32>),
+    (layout, slot, form): (LayoutId, u16, Option<u32>),
     miss: S::Miss,
 ) -> Option<S::Word> {
     stage.heap_read();
@@ -333,7 +332,7 @@ pub(crate) fn inherited<S: ArenaStage, F: PropertyFrame<S>>(
 fn linked_constant<S: ArenaStage>(
     stage: &mut S,
     at: &Reached<S::Word, S::Cond>,
-    (shape, expected_link): (u32, u32),
+    (shape, expected_link): (ShapeId, u32),
     constants: &[(u32, u64)],
     miss: S::Miss,
 ) -> Option<S::Word> {
@@ -343,7 +342,7 @@ fn linked_constant<S: ArenaStage>(
     entry::shape_link_matches(
         stage,
         at.record,
-        (u64::from(shape), u64::from(expected_link)),
+        (u64::from(shape.raw()), u64::from(expected_link)),
         miss,
     )
     .map(|linked| entry::held_constant(stage, linked, value))

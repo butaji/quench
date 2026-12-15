@@ -78,9 +78,9 @@ impl StartupIntrinsics {
     }
 
     /// Follows shape compaction (`mapping` from old to new shape ids).
-    pub(super) fn remap_shapes(&mut self, mapping: &[u32]) {
+    pub(super) fn remap_shapes(&mut self, mapping: &[Option<ShapeId>]) {
         for holder in &mut self.holders {
-            holder.shape = ShapeId::from_raw(mapping[holder.shape.index()]);
+            holder.shape = mapping[holder.shape.index()].expect("a startup holder's shape survives compaction");
         }
     }
 }

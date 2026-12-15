@@ -2,6 +2,7 @@
 //! own slot reads through the layout the frame kept or proves and keeps it, and a direct
 //! receiver's arena slot forms through its own word.
 
+use quench_edge::LayoutId;
 use quench_rows::ShapeId;
 
 use super::super::Shaped;
@@ -23,7 +24,7 @@ pub(in crate::staged) fn guard_receiver_shape<S: ArenaStage, F: PropertyFrame<S>
     shape: ShapeId,
     miss: S::Miss,
 ) -> Option<Shaped<S::Word>> {
-    if frame.proven_shape(stage, owner) == Some(shape.raw()) {
+    if frame.proven_shape(stage, owner) == Some(shape) {
         return Some(Shaped::of_guard(at.record));
     }
     let shaped = ic::guard_shape(stage, at, shape, miss)?;
@@ -38,7 +39,7 @@ pub(super) fn own_slot<S: ArenaStage, F: PropertyFrame<S>>(
     frame: &mut F,
     owned: (Owner, bool),
     at: &Reached<S::Word, S::Cond>,
-    (layout, slot, form): (u32, u16, Option<u32>),
+    (layout, slot, form): (LayoutId, u16, Option<u32>),
     miss: S::Miss,
 ) -> Option<S::Word> {
     // `run_owned`'s arm of the same two ops.
@@ -151,7 +152,7 @@ fn formable_arena_slot<S: ArenaStage, F: PropertyFrame<S>>(
         return None;
     };
     (direct
-        && frame.proven_shape(stage, owner) != Some(shape.raw())
+        && frame.proven_shape(stage, owner) != Some(shape)
         && frame.kept_layout(owner, shape).is_none())
     .then_some((*slot, *rep, *storage_len))
 }

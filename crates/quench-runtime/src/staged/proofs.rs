@@ -130,7 +130,7 @@ impl Field {
     }
 
     /// The receiver's sites, where the solve proves the receiver a record; else the atom, which no record names.
-    pub fn record_sites(&self) -> Result<&[Site], u32> {
+    pub fn record_sites(&self) -> Result<&[Site], Atom> {
         match self.records {
             true => Ok(self.sites.as_slice()),
             false => Err(self.atom),

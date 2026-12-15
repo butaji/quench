@@ -331,16 +331,6 @@ pub fn compiling(memo: &LaneMemo) -> bool {
     matches!(memo.state(), DepthState::Compiling(_))
 }
 
-/// The residual the body runs at its installed depth: its stencil, or its full residual over it. `None` at depth
-/// zero and while a compile is in flight.
-pub fn live(memo: &LaneMemo) -> Option<&LaneResidual> {
-    match memo.state() {
-        DepthState::Stencil(stencil) => Some(stencil.residual()),
-        DepthState::Full(full) => Some(full.residual()),
-        DepthState::Zero(_) | DepthState::Compiling(_) => None,
-    }
-}
-
 /// Whether the memo decided the optimizing compile of an installed stencil: a full residual over the stencil it keeps.
 pub fn optimizing(memo: &LaneMemo) -> bool {
     matches!(memo.state(), DepthState::Compiling(compiling) if compiling.is_full())

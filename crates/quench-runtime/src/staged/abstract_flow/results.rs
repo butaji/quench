@@ -117,7 +117,7 @@ impl Flow<'_> {
             // An open world's callee is the rest of the program's: it returns any word.
             (Some(Effect::Call(site, _) | Effect::SuperCall(site)), None) => {
                 frame.write(
-                    self.stage.get_mut(),
+                    &mut **self.stage.get_mut(),
                     site.result,
                     AbstractValue::TOP,
                     crate::typed_ir::Type::ANY,
@@ -191,7 +191,7 @@ impl Flow<'_> {
             return Some(Effect::Callee(callee));
         }
         let ty = crate::typed_ir::Type::language(crate::ValueType::Boolean);
-        frame.write(self.stage.get_mut(), result, AbstractValue::TOP, ty);
+        frame.write(&mut **self.stage.get_mut(), result, AbstractValue::TOP, ty);
         effect
     }
 
@@ -345,7 +345,7 @@ impl Flow<'_> {
             return original;
         };
         let empty = Slot::UNSET;
-        frame.write(self.stage.get_mut(), site.result, empty.value, empty.ty);
+        frame.write(&mut **self.stage.get_mut(), site.result, empty.value, empty.ty);
         Some(effect)
     }
 
@@ -374,7 +374,7 @@ impl Flow<'_> {
         };
         let (effect, constant) = second.constant();
         let (value, ty) = super::super::abstract_frame::constant_word(constant);
-        frame.write(self.stage.get_mut(), site.result, value, ty);
+        frame.write(&mut **self.stage.get_mut(), site.result, value, ty);
         Some(effect)
     }
 

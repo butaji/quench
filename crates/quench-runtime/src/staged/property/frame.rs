@@ -98,7 +98,7 @@ pub trait PropertyFrame<S: ArenaStage>: Frame<S> {
 
     /// The exact shape `owner`'s object is proved to have, which makes a guard of it redundant.
     #[inline]
-    fn proven_shape(&mut self, _stage: &mut S, _owner: Owner) -> Option<u32> {
+    fn proven_shape(&mut self, _stage: &mut S, _owner: Owner) -> Option<ShapeId> {
         None
     }
 
@@ -382,11 +382,11 @@ pub trait PropertyFrame<S: ArenaStage>: Frame<S> {
         stage: &mut S,
         _owner: Owner,
         object: S::Word,
-        (atom, site): (u32, u16),
+        (atom, site): (Atom, u16),
         (value, _fact): (S::Word, Type),
         miss: S::Miss,
     ) -> Option<()> {
-        self.field_store_host(stage, object, Atom::from_raw(atom), site, value, miss)
+        self.field_store_host(stage, object, atom, site, value, miss)
     }
 
     /// Stores `value` through the slot a loop's entry projected for the access at `site`, which

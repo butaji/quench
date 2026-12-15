@@ -61,7 +61,7 @@ impl<S: ArenaStage, F: PropertyFrame<S>> PropertyFrame<Guided<S>> for GuidedFram
     fn nested_base(&mut self, stage: &mut Guided<S>, miss: S::Miss) -> Option<GuidedWord<S>> {
         self.inner.nested_base(stage.inner(), miss).map(top::<S>)
     }
-    fn proven_shape(&mut self, stage: &mut Guided<S>, owner: Owner) -> Option<u32> {
+    fn proven_shape(&mut self, stage: &mut Guided<S>, owner: Owner) -> Option<ShapeId> {
         self.inner.proven_shape(stage.inner(), owner)
     }
     fn prove_shape(
@@ -285,7 +285,7 @@ impl<S: ArenaStage, F: PropertyFrame<S>> PropertyFrame<Guided<S>> for GuidedFram
         stage: &mut Guided<S>,
         owner: Owner,
         object: GuidedWord<S>,
-        (atom, site): (u32, u16),
+        (atom, site): (Atom, u16),
         (value, fact): (GuidedWord<S>, Type),
         miss: S::Miss,
     ) -> Option<()> {
@@ -387,7 +387,7 @@ impl<S: ArenaStage, F: ElementFrame<S>> ElementFrame<Guided<S>> for GuidedFrame<
             .map(top::<S>)
     }
     #[cfg(not(stencil_build))]
-    fn named_key(&self, key: Operand) -> Option<u32> {
+    fn named_key(&self, key: Operand) -> Option<Atom> {
         self.inner.named_key(key)
     }
     #[cfg(not(stencil_build))]

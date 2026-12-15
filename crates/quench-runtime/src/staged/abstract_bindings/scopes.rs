@@ -36,7 +36,7 @@ fn declare(set: &ProgramSet<'_>, file: usize, root: &Function, initial: &mut [In
     ];
     for (atoms, start) in declared {
         for &atom in atoms {
-            initial[set.atom(file, atom.raw()) as usize] = start;
+            initial[set.atom(file, atom.raw()).index()] = start;
         }
     }
 }
@@ -117,7 +117,7 @@ impl Scopes {
             lexical.extend(
                 root.global_lexical_atoms()
                     .iter()
-                    .map(|&atom| Atom::from_raw(set.atom(file, atom.raw()))),
+                    .map(|&atom| set.atom(file, atom.raw())),
             );
         }
         let root_slots = root_slots(set, &parents);

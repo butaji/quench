@@ -1,7 +1,7 @@
 //! Property reads and the write barrier: sparse reads, flat and shaped slot reads, and the field hits the caches use.
 
 use super::*;
-use quench_edge::{ShapeId, class_of};
+use quench_edge::{LayoutId, ShapeId, class_of};
 
 impl Heap {
     #[inline]
@@ -157,7 +157,7 @@ impl Heap {
     pub(crate) unsafe fn own_field_hint_hit<const FORM: u32>(
         &self,
         object: &Object,
-        hint: u32,
+        hint: LayoutId,
         slot: u16,
     ) -> Option<Value> {
         unsafe {

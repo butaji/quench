@@ -1,7 +1,7 @@
 //! Own-field cache hits: compiled probes, primary own and chained reads, and formed entries.
 
 use super::*;
-use quench_edge::ShapeId;
+use quench_edge::{LayoutId, ShapeId};
 
 impl Vm {
 
@@ -104,7 +104,7 @@ impl Vm {
         // SAFETY: as for `own_field_entry_hit`; the hint's shape is an own entry's.
         unsafe {
             self.heap
-                .own_field_hint_hit::<FORM>(receiver, hint.receiver, hint.staged_slot())
+                .own_field_hint_hit::<FORM>(receiver, LayoutId::from_raw(hint.receiver), hint.staged_slot())
         }
     }
 

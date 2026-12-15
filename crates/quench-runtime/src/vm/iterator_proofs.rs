@@ -4,6 +4,7 @@
 
 use super::property_key::PropertyKey;
 use super::*;
+use quench_edge::ShapeId;
 use crate::vm::cache_dependents::HeldCache;
 
 impl Vm {

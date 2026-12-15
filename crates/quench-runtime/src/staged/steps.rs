@@ -31,6 +31,17 @@ macro_rules! admitted_arm {
     };
 }
 
+/// `admitted_arm` of a dispatcher whose arms yield `Option<()>` (a held guard): `None` where it admits none of them.
+macro_rules! admitted_held_arm {
+    ($KIND:ident, $group:ty, $body:expr) => {
+        if const { super::op_kind::admits::<$KIND, $group>() } {
+            arm_frame!($body)
+        } else {
+            None
+        }
+    };
+}
+
 /// The catch-all arm of a dispatcher for `$KIND` (`op_kind::outside` over group `$group`): `$body` for the kinds
 /// that do not run the arms `$group` names, and `Unresolved` for those that do.
 macro_rules! excluded_arm {

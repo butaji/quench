@@ -69,7 +69,7 @@ impl FieldAddCache {
             before: self.source_shape,
             after: self.target_shape,
             slot: self.slot,
-            layouts: self.layouts.map(LayoutId::raw),
+            layouts: self.layouts,
         }
     }
     /// Whether the entry's chain was proved for a receiver whose prototype `link` names.

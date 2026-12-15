@@ -93,7 +93,7 @@ impl Vm {
             .flatten();
         self.set_shape_property(object, key, value).ok()?;
         if let Some((shape, guard)) = guard {
-            self.record_keyed_add(object, atom, quench_edge::ShapeId::from_raw(shape), guard);
+            self.record_keyed_add(object, atom, shape, guard);
         }
         Some(())
     }

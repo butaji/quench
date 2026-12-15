@@ -19,7 +19,7 @@ use super::property::Owner;
 use super::typed_elements::{
     TypedView, typed_read, typed_read_value, typed_write, typed_write_int,
 };
-use super::op_kind::{admit, admitted, kind_types::{ElementRead_, ElementReadOperand_, ElementWrite_, ElementReadFields, ElementReadOperandFields, ElementWriteFields}};
+use super::op_kind::{admit, kind_types::{ElementRead_, ElementReadOperand_, ElementWrite_, ElementReadFields, ElementReadOperandFields, ElementWriteFields}};
 use super::{Concrete, ElementFrame, NumericStage, Operation, ArenaStage, Stage, Step};
 #[cfg(not(stencil_build))]
 use crate::bytecode::{Op, WideInstruction};
@@ -206,7 +206,7 @@ fn read<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
     if let Some(atom) = frame.named_key(key) {
         let miss = frame.miss();
         let base = crate::bytecode::FieldBase::register(base);
-        return super::property::get_field(stage, frame, base, named_lookup(base, Atom::from_raw(atom)), miss);
+        return super::property::get_field(stage, frame, base, named_lookup(base, atom), miss);
     }
     #[cfg(not(stencil_build))]
     if let Some(word) = frame.planned_element(stage, base, key) {
@@ -360,10 +360,9 @@ pub(super) fn step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: ElementF
         Ok(fields) => return load_operand_step(stage, frame, fields),
         Err(operation) => operation,
     };
-    let operation = match admit::<KIND, ElementWrite_, _, _>(operation) {
-        Ok(fields) => return write_step(stage, frame, fields),
-        Err(operation) => operation,
-    };
+    if let Ok(fields) = admit::<KIND, ElementWrite_, _, _>(operation) {
+        return write_step(stage, frame, fields);
+    }
     Step::Unresolved
 }
 

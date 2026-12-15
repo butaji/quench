@@ -32,7 +32,7 @@ fn read(heap: &Heap, object: Value, shape: ShapeId, slot: u16) -> Option<Value> 
 fn store(heap: &mut Heap, object: Value, shape: ShapeId, slot: u16, value: Value) -> bool {
     let id = object.direct_object_index().unwrap();
     // SAFETY: a live record of the shape, whose slot it holds.
-    unsafe { concrete_own_store(heap, id, shape, false, slot, value) }
+    unsafe { concrete_own_store(heap, id, super::StoreTarget::Shape(shape), slot, value) }
 }
 
 #[test]
@@ -93,7 +93,7 @@ fn the_store_leaves_its_operands_as_holes_not_trace() {
     let run = |shape: ShapeId, slot: u16| {
         let mut stage = crate::staged::trace::Trace::default();
         let (record, id, value) = (stage.constant(0), stage.constant(1), stage.constant(2));
-        own_store(&mut stage, record, id, shape, false, slot, (value, crate::typed_ir::Type::ANY), ());
+        own_store(&mut stage, record, id, super::StoreTarget::Shape(shape), slot, (value, crate::typed_ir::Type::ANY), ());
         (stage.ops, stage.holes)
     };
     let (first, holes) = run(3, 1);

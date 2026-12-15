@@ -5,7 +5,7 @@
 
 use super::*;
 use crate::WasmType;
-use crate::bytecode::WideInstruction;
+use crate::bytecode::{Register, WideInstruction};
 use crate::staged::wasm_table_bulk::GROW_REFUSED;
 use crate::staged::wasm_table_ops::{IndexKind, TableOp, copy_length_type};
 
@@ -73,20 +73,20 @@ impl Vm {
         &mut self,
         op: TableOp,
         i: WideInstruction,
-        read: impl Fn(&Self, u16) -> Value + Copy,
+        read: impl Fn(&Self, Register) -> Value + Copy,
     ) -> Result<Option<Value>, JsError> {
         let (first_register, second_register) = op.bindings(i);
-        let first = read(self, first_register.unwrap_or(0));
-        let source = second_register.map_or(Value::UNDEFINED, |register| read(self, register));
+        let first = read(self, Register::from_raw(first_register.unwrap_or(0)));
+        let source = second_register.map_or(Value::UNDEFINED, |register| read(self, Register::from_raw(register)));
         let (first, source) = if op == TableOp::MemoryInit {
-            (read(self, i.a()), first)
+            (read(self, Register::from_raw(i.a())), first)
         } else {
             (first, source)
         };
         let [w0, w1, w2] = op.words(i).map(|word| word.map(|word| read(self, word)));
         let value = op
             .value(i)
-            .map_or(Value::UNDEFINED, |register| read(self, register));
+            .map_or(Value::UNDEFINED, |register| read(self, Register::from_raw(register)));
         let words = self.table_op_words(op, first, source, [w0, w1, w2])?;
         let word = self.wasm_table_op(op, [first, source], words, value)?;
         self.table_result(op, first, word)

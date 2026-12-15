@@ -2,6 +2,7 @@
 //! the arms and joins they hold, and the `PlanSource` a frame answers them from.
 
 use crate::bytecode::Atom;
+use quench_edge::LayoutId;
 use quench_rows::ShapeId;
 
 use super::super::ic::IcOp;
@@ -63,7 +64,7 @@ pub enum EntryLookup {
 pub enum PrototypeProof {
     /// The holder is subscribed (`PropertyFrame::hold_prototype`): a change of its values retires the
     /// constant, and the read checks the link only through `IcOp::PrototypeConstants`.
-    Watched { holder: u32 },
+    Watched { holder: ShapeId },
     /// The receiver's prototype link is `expected_link`, checked on each read (`entry::held_constant`)
     /// for a Stable fact a code's live check holds rather than a holder subscription.
     Linked { expected_link: u32 },
@@ -81,7 +82,7 @@ pub enum FieldPlan<'a> {
     /// rather than in a list it addresses. `form` is the storage form the site fixed (the layout's
     /// own, `ic::layout_form`), which the read takes as a constant; `None` reads it from the layout.
     Own {
-        layout: u32,
+        layout: LayoutId,
         slot: u16,
         form: Option<u32>,
     },

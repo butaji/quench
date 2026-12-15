@@ -74,7 +74,7 @@ impl Arguments {
     /// The first register past a window; a list's registers are the call records' to name.
     pub(crate) const fn window_end(self) -> u32 {
         match self {
-            Self::Window { first, count } => u32::from(first.raw()) + u32::from(count),
+            Self::Window { first, count } => first.raw() as u32 + count as u32,
             Self::List(_) => 0,
         }
     }

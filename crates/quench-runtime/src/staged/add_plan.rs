@@ -8,7 +8,7 @@ use super::object::Form;
 use super::store::recorded_fact;
 use crate::heap::{Heap, NATIVE_OBJECT_LAYOUT as OBJECT};
 use crate::value_vec::range_has_room;
-use quench_edge::{ShapeId, class_of};
+use quench_edge::{LayoutId, ShapeId, class_of};
 
 #[quench_macros::test_visible]
 /// One resolved shape transition as an add site records it: objects of `before` take the value at
@@ -21,7 +21,7 @@ pub struct Transition {
     pub(crate) before: ShapeId,
     pub(crate) after: ShapeId,
     pub slot: u16,
-    pub layouts: [u32; 2],
+    pub layouts: [LayoutId; 2],
 }
 
 /// An add site as compiled code holds it: the transition the site recorded and, for an add the
@@ -41,7 +41,7 @@ impl Transition {
     /// The staged rows' edge: the layouts, and the slot.
     #[inline(always)]
     pub fn edge(self) -> Edge<u64> {
-        let [before, after] = self.layouts.map(u64::from);
+        let [before, after] = self.layouts.map(|layout| u64::from(layout.raw()));
         Edge {
             before,
             after,
@@ -282,7 +282,7 @@ mod tests {
                 before: ShapeId::from_raw(0),
                 after: ShapeId::from_raw(0),
                 slot,
-                layouts: [0; 2],
+                layouts: [LayoutId::from_raw(0); 2],
             }
             .form()
         };

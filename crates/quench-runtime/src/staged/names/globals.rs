@@ -79,7 +79,7 @@ pub(super) fn set_function_name<S: NumericStage + ArenaStage, F: NumericFrame<S>
     stage: &mut S,
     frame: &mut F,
     function: Register,
-    (name, site): (u32, u16),
+    (name, site): (Atom, u16),
 ) -> Step<S::Word, F::Control> {
     let word = frame.tagged(stage, function);
     stage.heap_write();

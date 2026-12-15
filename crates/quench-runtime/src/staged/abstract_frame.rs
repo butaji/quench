@@ -7,7 +7,7 @@
 
 use crate::staged::abstract_half::AbstractHalf;
 use super::abstract_stage::{Abstract, AbstractValue};
-use crate::bytecode::OperandRef;
+use crate::bytecode::{Atom, OperandRef};
 use super::abstract_word::{AbstractCond, AbstractWord};
 use super::{Constant, Edge, Frame};
 use quench_edge::Lattice;
@@ -321,7 +321,7 @@ impl<T: AbstractHalf<Word = AbstractValue, Cond = AbstractCond, Miss = ()>> Fram
         &mut self,
         stage: &mut T,
         function: AbstractValue,
-        _name: u32,
+        _name: Atom,
         _site: u16,
     ) -> Option<()> {
         let stage = stage.abstract_half();

@@ -258,6 +258,75 @@ impl Operation<u64, ()> {
         }
     }
 
+    /// Whether `instruction` is a call through its callee register (`Call`, including the eval
+    /// forms that decode to no operation), which an inlined unit plans and admits as a call.
+    pub fn is_plain_call(instruction: WideInstruction) -> bool {
+        super::calls(instruction.op())
+    }
+
+    /// Whether `instruction` constructs (`Construct`), with its callee and arguments in registers.
+    pub(crate) fn is_construction(instruction: WideInstruction) -> bool {
+        super::constructs(instruction.op())
+    }
+
+    /// Whether `instruction` throws: its decoded operation is `Throw`, which leaves at the miss edge.
+    pub fn is_throw(instruction: WideInstruction) -> bool {
+        matches!(Self::of(instruction), Some(Self::Throw { .. }))
+    }
+
+    /// Whether `instruction` is a named field read (`GetField`), whatever its result flags.
+    pub fn is_field_read(instruction: WideInstruction) -> bool {
+        super::reads_named_field(instruction.op())
+    }
+
+    /// Whether `instruction` is a named field store (`SetField`, `SetThisField`, or a store of a
+    /// field of `this`), whatever its operand.
+    pub fn is_field_store(instruction: WideInstruction) -> bool {
+        instruction.op().is_field_store()
+    }
+
+    /// The field cache sites `instruction` reads (`true`) or stores through (`false`), as the
+    /// program's field sites name them: a named read's lookup (its site, or the sites of a
+    /// nested lookup), and a field store's cache site.
+    pub fn field_cache_sites(
+        instruction: WideInstruction,
+        field_sites: &[crate::bytecode::FieldSite],
+    ) -> FieldCacheSites {
+        let mut sites = FieldCacheSites::new();
+        if Self::is_field_read(instruction) {
+            match instruction.field_lookup() {
+                Some(FieldLookup::Atom { cache_site, .. }) => sites.push((cache_site, true)),
+                Some(FieldLookup::Site(index)) => {
+                    if let Some(site) = field_sites.get(index) {
+                        let reads = [Some(site.first), site.second].into_iter().flatten();
+                        sites.extend(reads.map(|(_, cache)| (cache, true)));
+                        sites.extend(site.sink.map(|(_, cache)| (cache, false)));
+                    }
+                }
+                None => {}
+            }
+        } else if Self::is_field_store(instruction) {
+            sites.push((instruction.cache_site_index(), false));
+        }
+        sites
+    }
+
+    /// Whether a unit holds `instruction` by its own rewrite or an exit rather than by renaming
+    /// (the catalog's `UNIT_REWRITTEN` trait).
+    pub fn is_unit_rewritten(instruction: WideInstruction) -> bool {
+        instruction.op().is_unit_rewritten()
+    }
+}
+
+/// The most cache sites one instruction names: a nested lookup's first and second reads and its sink.
+#[cfg(not(stencil_build))]
+const MAX_FIELD_CACHE_SITES: usize = 3;
+/// The field cache sites of one instruction, each with whether it is read (`true`) or stored through.
+#[cfg(not(stencil_build))]
+pub type FieldCacheSites = smallvec::SmallVec<[(u16, bool); MAX_FIELD_CACHE_SITES]>;
+
+#[cfg(not(stencil_build))]
+impl<W, P> Operation<W, P> {
     /// The lane's own rows (`Decoder::Lane`): a string-case index over the constants the record names, and the
     /// tier prologue and body entry records.
     #[inline(always)]
@@ -405,70 +474,4 @@ impl Operation<u64, ()> {
             Op::ConstantFieldsHeld { .. } | Op::WasmSegmentDrop { .. } => return None,
         })
     }
-
-    /// Whether `instruction` is a call through its callee register (`Call`, including the eval
-    /// forms that decode to no operation), which an inlined unit plans and admits as a call.
-    pub fn is_plain_call(instruction: WideInstruction) -> bool {
-        super::calls(instruction.op())
-    }
-
-    /// Whether `instruction` constructs (`Construct`), with its callee and arguments in registers.
-    pub(crate) fn is_construction(instruction: WideInstruction) -> bool {
-        super::constructs(instruction.op())
-    }
-
-    /// Whether `instruction` throws: its decoded operation is `Throw`, which leaves at the miss edge.
-    pub fn is_throw(instruction: WideInstruction) -> bool {
-        matches!(Self::of(instruction), Some(Self::Throw { .. }))
-    }
-
-    /// Whether `instruction` is a named field read (`GetField`), whatever its result flags.
-    pub fn is_field_read(instruction: WideInstruction) -> bool {
-        super::reads_named_field(instruction.op())
-    }
-
-    /// Whether `instruction` is a named field store (`SetField`, `SetThisField`, or a store of a
-    /// field of `this`), whatever its operand.
-    pub fn is_field_store(instruction: WideInstruction) -> bool {
-        instruction.op().is_field_store()
-    }
-
-    /// The field cache sites `instruction` reads (`true`) or stores through (`false`), as the
-    /// program's field sites name them: a named read's lookup (its site, or the sites of a
-    /// nested lookup), and a field store's cache site.
-    pub fn field_cache_sites(
-        instruction: WideInstruction,
-        field_sites: &[crate::bytecode::FieldSite],
-    ) -> FieldCacheSites {
-        let mut sites = FieldCacheSites::new();
-        if Self::is_field_read(instruction) {
-            match instruction.field_lookup() {
-                Some(FieldLookup::Atom { cache_site, .. }) => sites.push((cache_site, true)),
-                Some(FieldLookup::Site(index)) => {
-                    if let Some(site) = field_sites.get(index) {
-                        let reads = [Some(site.first), site.second].into_iter().flatten();
-                        sites.extend(reads.map(|(_, cache)| (cache, true)));
-                        sites.extend(site.sink.map(|(_, cache)| (cache, false)));
-                    }
-                }
-                None => {}
-            }
-        } else if Self::is_field_store(instruction) {
-            sites.push((instruction.cache_site_index(), false));
-        }
-        sites
-    }
-
-    /// Whether a unit holds `instruction` by its own rewrite or an exit rather than by renaming
-    /// (the catalog's `UNIT_REWRITTEN` trait).
-    pub fn is_unit_rewritten(instruction: WideInstruction) -> bool {
-        instruction.op().is_unit_rewritten()
-    }
 }
-
-/// The most cache sites one instruction names: a nested lookup's first and second reads and its sink.
-#[cfg(not(stencil_build))]
-const MAX_FIELD_CACHE_SITES: usize = 3;
-/// The field cache sites of one instruction, each with whether it is read (`true`) or stored through.
-#[cfg(not(stencil_build))]
-pub type FieldCacheSites = smallvec::SmallVec<[(u16, bool); MAX_FIELD_CACHE_SITES]>;

@@ -37,7 +37,7 @@ impl Vm {
         if slots > INLINE_PROPERTY_COUNT {
             return self.heap.alloc_reserved_receiver(entry.header, slots);
         }
-        let template = InlineObjectHeader::of_layout(LayoutId::from_raw(entry.template));
+        let template = InlineObjectHeader::of_layout(entry.template);
         Some(
             self.heap
                 .alloc_unfilled_object_under_flagged_prototype(template),
@@ -66,7 +66,7 @@ impl Vm {
         let edge = headers.and_then(|_| self.hold_receiver_edge(constructor));
         if let Some((template, header)) = headers.filter(|_| edge.is_some()) {
             let entry = &mut self.call.learned_receivers[index];
-            (entry.template, entry.header) = (template.raw(), header);
+            (entry.template, entry.header) = (template, header);
         }
         self.call.receiver_edges[index] = Some(edge.unwrap_or_else(HeldCache::empty));
         self.call.learned_receivers[index]

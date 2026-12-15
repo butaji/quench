@@ -46,7 +46,9 @@ macro_rules! plain_effects {
          Effect::Concatenate { .. } | Effect::EmptyRecord { .. } | Effect::Environment { .. } |
          Effect::Field { .. } | Effect::Input { .. } | Effect::Line { .. } | Effect::Math { .. } |
          Effect::Open { .. } | Effect::TextNumber { .. } | Effect::TimeRecord { .. } |
-         Effect::TimeValue { .. }
+         Effect::TimeValue { .. } | Effect::FreshView { .. } | Effect::LocalBytes { .. } |
+         Effect::LocalElement { .. } | Effect::SuperCall { .. } | Effect::Super { .. } |
+         Effect::SuperError { .. } | Effect::Allocated { .. } | Effect::Element { .. }
     };
 }
 

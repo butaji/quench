@@ -67,7 +67,7 @@ pub fn solve(stage: Stage, set: &ProgramSet<'_>, roots: &[u32]) -> Result<Closed
     let mut solved = solve_roots(&mut stage, set, roots);
     demand::fold_all(set, &mut solved);
     let storage = StorageFacts::of(set, &stage, &solved)?;
-    let placed = |site: Site, atom: u32| storage.word_held(site, atom);
+    let placed = |site: Site, atom: crate::bytecode::Atom| storage.word_held(site, atom);
     let plans = lifetime::plans(Some(set), &stage, &solved, &placed);
     Ok(ClosedWorld {
         facts: Facts(RefCell::new(stage)),
