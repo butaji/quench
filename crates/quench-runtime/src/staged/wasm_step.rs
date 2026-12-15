@@ -127,6 +127,66 @@ impl Step {
             || matches!(self, Self::Table(TableOp::MemoryInit))
             || matches!(self, Self::Simd(simd) if simd.reads_memory())
     }
+
+    /// Whether the step is a call of any kind.
+    pub const fn is_call(self) -> bool {
+        matches!(self, Self::Call(_))
+    }
+
+    /// Whether the step is a direct call to a defined function (`Call::Known`).
+    pub const fn is_known_call(self) -> bool {
+        matches!(self, Self::Call(Call::Known))
+    }
+
+    /// Whether the step is a call through a reference (`Call::Reference`).
+    pub const fn is_reference_call(self) -> bool {
+        matches!(self, Self::Call(Call::Reference))
+    }
+
+    /// Whether the step reads an indirect call's target (`Call::IndirectTarget`).
+    pub const fn is_indirect_target(self) -> bool {
+        matches!(self, Self::Call(Call::IndirectTarget))
+    }
+
+    /// Whether the step is a GC operation (`Step::Gc`).
+    pub const fn is_gc(self) -> bool {
+        matches!(self, Self::Gc(_))
+    }
+
+    /// Whether the step by itself may grow the function's memory: a `memory.grow`, a reference
+    /// call, or a step that may reach a VM callout. A direct call's growth is its callee's.
+    pub const fn may_grow_memory(self) -> bool {
+        matches!(
+            self,
+            Self::Memory(Memory::Grow)
+                | Self::Call(Call::Reference)
+                | Self::Table(_)
+                | Self::Gc(_)
+                | Self::Exception(_)
+                | Self::Atomic(_)
+        )
+    }
+
+    /// Whether a leaf function may run the step: arithmetic, control flow, registers, constants
+    /// and globals, and plain linear-memory accesses, none of which calls a function or re-enters
+    /// the VM.
+    pub const fn is_leaf_step(self) -> bool {
+        matches!(
+            self,
+            Self::Numeric(_)
+                | Self::Flow(_)
+                | Self::Instance(_)
+                | Self::Memory(Memory::Load(_) | Memory::Store(_) | Memory::Size)
+        )
+    }
+
+    /// The selector of a vector operator step (`Simd::Operator`).
+    pub const fn simd_operator(self) -> Option<u32> {
+        match self {
+            Self::Simd(Simd::Operator { selector }) => Some(selector),
+            _ => None,
+        }
+    }
 }
 
 /// The families whose lane handler an opcode selects by the operation alone, not by its

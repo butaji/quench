@@ -359,20 +359,11 @@ pub(super) fn dispatch_path(
 /// no VM, and its frame is small (`LEAF_REGISTERS`). Its stack use is bounded by that frame and
 /// its running time by its loops' back edges, which poll themselves.
 pub(super) fn is_leaf(instructions: &[WideInstruction], plan: &Plan, registers: u16) -> bool {
-    use quench_runtime::staged::wasm_memory::Memory;
     /// The most registers a leaf's frame holds: a few KiB, well inside the stack budget's margin.
     const LEAF_REGISTERS: u16 = 256;
     registers <= LEAF_REGISTERS
         && instructions.iter().enumerate().all(|(pc, instruction)| {
             !plan.reachable(pc)
-                || matches!(
-                    Step::of(instruction.op(), instruction.imm()),
-                    Some(
-                        Step::Numeric(_)
-                            | Step::Flow(_)
-                            | Step::Instance(_)
-                            | Step::Memory(Memory::Load(_) | Memory::Store(_) | Memory::Size)
-                    )
-                )
+                || Step::of(instruction.op(), instruction.imm()).is_some_and(Step::is_leaf_step)
         })
 }

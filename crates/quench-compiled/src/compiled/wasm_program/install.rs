@@ -32,11 +32,7 @@ pub(super) fn baseline_rows(
         return None;
     }
     let full_plan = settled.full_plans[index].as_ref()?;
-    let admitted = admission::specialize(admission::UnitRequest {
-        kind: admission::UnitKind::Wasm,
-        facts: Default::default(),
-    })
-    .compiled()?;
+    let admitted = wasm_admission()?;
     let residual = WasmSpecializer {
         index,
         plans: &settled.plans,
@@ -53,7 +49,7 @@ pub(super) fn baseline_rows(
     .specialize(code);
     match residual.ok()? {
         WasmResidual::Rows(rows) => Some(rows),
-        WasmResidual::Compiled(..) => None,
+        WasmResidual::Compiled(..) | WasmResidual::Named(..) => None,
     }
 }
 

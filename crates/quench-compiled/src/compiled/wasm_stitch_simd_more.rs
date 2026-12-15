@@ -11,7 +11,6 @@
 use super::wasm_stitch_simd::{vector_row, vector_slot};
 use super::{Planned, World, codes, slot};
 use quench_runtime::bytecode::WideInstruction;
-use quench_runtime::staged::wasm_simd::Simd;
 use quench_runtime::staged::wasm_step::{Family, Step};
 use quench_runtime::wasm::memory::MemoryLoad;
 use quench_runtime::wasm::simd::SimdOperator;
@@ -99,11 +98,13 @@ pub fn simd_more(
     world: &World<'_>,
 ) -> Option<Vec<Planned>> {
     match Step::of(instruction.op(), instruction.imm()) {
-        Some(Step::Simd(Simd::Operator { selector })) => operator(instruction, selector, world),
+        Some(step) => step
+            .simd_operator()
+            .and_then(|selector| operator(instruction, selector, world)),
         None if Family::of(instruction.op()) == Some(Family::MemoryLoad) => {
             load(instruction, world)
         }
-        _ => None,
+        None => None,
     }
 }
 
