@@ -50,7 +50,7 @@ fn environment_stage(runs: &EnvironmentRuns) -> Concrete<Arenas> {
 
 fn runs_of(values: impl ExactSizeIterator<Item = Value>) -> (EnvironmentRuns, EnvironmentRun) {
     let mut runs = EnvironmentRuns::default();
-    let run = runs.from_values(values);
+    let run = runs.copy_from_values(values);
     (runs, run)
 }
 

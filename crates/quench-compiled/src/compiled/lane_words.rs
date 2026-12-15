@@ -42,8 +42,8 @@ pub fn entry_fill(
     }
 }
 
-/// SAFETY: the context outlives the lane run and no other reference to the
-/// VM is live while a handler runs.
+/// # Safety
+/// The context outlives the lane run, and no other reference to the VM is live while a handler runs.
 #[inline(always)]
 pub unsafe fn vm<'a>(cx: *mut LaneContext) -> &'a mut Vm {
     unsafe { &mut *(*cx).vm }

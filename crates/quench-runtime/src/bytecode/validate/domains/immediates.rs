@@ -48,7 +48,8 @@ pub(super) fn operator_immediate_in_bounds(
 /// roles are bounded by the site, index and register checks of their callers.
 fn bounded_by_callers(role: super::super::super::ImmediateRole) -> bool {
     use super::super::super::ImmediateRole as R;
-    match role {
+    matches!(
+        role,
         R::IntCaseMinimum
         | R::BranchTableCases
         | R::FieldLookup
@@ -71,9 +72,8 @@ fn bounded_by_callers(role: super::super::super::ImmediateRole) -> bool {
         | R::JumpTarget
         | R::MethodSiteIndex
         | R::ObjectSiteIndex
-        | R::SuperinstructionIndex => true,
-        _ => false,
-    }
+        | R::SuperinstructionIndex
+    )
 }
 
 /// The roles the operator arms do not name. Those bounded by their callers are in bounds; the

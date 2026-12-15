@@ -72,13 +72,13 @@ native_family! {
 native_family! {
     /// The WeakMap, WeakSet and WeakRef natives other than the lookups.
     pub(in crate::vm) WeakNative {
-        WeakMapSet => WeakMapSet,
-        WeakMapDelete => WeakMapDelete,
-        WeakMapGetOrInsert => WeakMapGetOrInsert,
-        WeakMapGetOrInsertComputed => WeakMapGetOrInsertComputed,
-        WeakSetAdd => WeakSetAdd,
-        WeakSetDelete => WeakSetDelete,
-        WeakRefDeref => WeakRefDeref,
+        MapSet => WeakMapSet,
+        MapDelete => WeakMapDelete,
+        MapGetOrInsert => WeakMapGetOrInsert,
+        MapGetOrInsertComputed => WeakMapGetOrInsertComputed,
+        SetAdd => WeakSetAdd,
+        SetDelete => WeakSetDelete,
+        RefDeref => WeakRefDeref,
     }
 }
 

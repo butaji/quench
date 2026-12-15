@@ -108,7 +108,8 @@ pub(super) fn frames_resumed_in_lane(
         crate::compiled::LaneExit::At(pc) => {
             // The leaving body's sig at `pc` names the facts the frame holds there (`ExitTable::facts_of`).
             let held = method.map_or_else(Default::default, |body| body.exits.facts_of(crate::compiled::LaneExit::At(pc)));
-            let at = loop_body::header_for_tier_up(cx, own, pc).unwrap_or(pc);
+            // SAFETY: `cx` is the running lane's context, as the body's exit passes it.
+            let at = unsafe { loop_body::header_for_tier_up(cx, own, pc) }.unwrap_or(pc);
             let (frame, left) = body_resume_at_in_lane(cx, innermost_frame_in_lane(cx).retire(), r, own, at, &held);
             run_frame(cx, frame, left)
         }

@@ -291,7 +291,8 @@ impl FieldSites {
 
     /// Empties the entries of `range` in every per-site table.
     pub(super) fn empty_range_all(&mut self, range: std::ops::Range<usize>) {
-        each_field_site_table!(self, |table, _| table.empty_range(range.clone()));
+        let (start, end) = (range.start, range.end);
+        each_field_site_table!(self, |table, _| table.empty_range(start..end));
     }
 }
 

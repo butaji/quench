@@ -22,22 +22,22 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         match call {
-            DurationNative::TemporalDuration => {
+            DurationNative::Duration => {
                 Err(self.type_error(p, "Temporal.Duration requires new".into()))
             }
-            DurationNative::TemporalDurationFrom => self.duration_from(p, args),
-            DurationNative::TemporalDurationCompare => self.duration_compare(p, args),
-            DurationNative::TemporalDurationAdd => {
+            DurationNative::DurationFrom => self.duration_from(p, args),
+            DurationNative::DurationCompare => self.duration_compare(p, args),
+            DurationNative::DurationAdd => {
                 self.duration_add_or_subtract(p, this, args, Arithmetic::Add)
             }
-            DurationNative::TemporalDurationSubtract => {
+            DurationNative::DurationSubtract => {
                 self.duration_add_or_subtract(p, this, args, Arithmetic::Subtract)
             }
-            DurationNative::TemporalDurationWith => self.duration_with(p, this, args),
-            DurationNative::TemporalDurationAbs => {
+            DurationNative::DurationWith => self.duration_with(p, this, args),
+            DurationNative::DurationAbs => {
                 self.duration_negation(p, this, DurationSignOperation::Abs)
             }
-            DurationNative::TemporalDurationNegated => {
+            DurationNative::DurationNegated => {
                 self.duration_negation(p, this, DurationSignOperation::Negated)
             }
             _ => self.temporal_duration_methods(p, call, this, args),
@@ -53,16 +53,16 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         match call {
-            DurationNative::TemporalDurationTotal => self.temporal_duration_total(p, this, args),
-            DurationNative::TemporalDurationRound => self.temporal_duration_round(p, this, args),
-            DurationNative::TemporalDurationToString => self.duration_to_string(p, this, args),
-            DurationNative::TemporalDurationToJSON => self.duration_to_json(p, this),
-            DurationNative::TemporalDurationValueOf => Err(self.type_error(
+            DurationNative::DurationTotal => self.temporal_duration_total(p, this, args),
+            DurationNative::DurationRound => self.temporal_duration_round(p, this, args),
+            DurationNative::DurationToString => self.duration_to_string(p, this, args),
+            DurationNative::DurationToJSON => self.duration_to_json(p, this),
+            DurationNative::DurationValueOf => Err(self.type_error(
                 p,
                 "Temporal.Duration.prototype.valueOf is not allowed".into(),
             )),
-            DurationNative::TemporalDurationSignGetter => self.duration_sign_getter(p, this),
-            DurationNative::TemporalDurationBlankGetter => self.duration_blank_getter(p, this),
+            DurationNative::DurationSignGetter => self.duration_sign_getter(p, this),
+            DurationNative::DurationBlankGetter => self.duration_blank_getter(p, this),
             _ => self.temporal_duration_date_getters(p, call, this),
         }
     }
@@ -75,16 +75,16 @@ impl Vm {
         this: Value,
     ) -> Result<Value, JsError> {
         match call {
-            DurationNative::TemporalDurationYearsGetter => {
+            DurationNative::DurationYearsGetter => {
                 self.duration_field_getter(p, this, DURATION_YEARS_FIELD)
             }
-            DurationNative::TemporalDurationMonthsGetter => {
+            DurationNative::DurationMonthsGetter => {
                 self.duration_field_getter(p, this, DURATION_MONTHS_FIELD)
             }
-            DurationNative::TemporalDurationWeeksGetter => {
+            DurationNative::DurationWeeksGetter => {
                 self.duration_field_getter(p, this, DURATION_WEEKS_FIELD)
             }
-            DurationNative::TemporalDurationDaysGetter => {
+            DurationNative::DurationDaysGetter => {
                 self.duration_field_getter(p, this, DURATION_DAYS_FIELD)
             }
             _ => self.temporal_duration_time_getters(p, call, this),
@@ -99,22 +99,22 @@ impl Vm {
         this: Value,
     ) -> Result<Value, JsError> {
         match call {
-            DurationNative::TemporalDurationHoursGetter => {
+            DurationNative::DurationHoursGetter => {
                 self.duration_field_getter(p, this, DURATION_HOURS_FIELD)
             }
-            DurationNative::TemporalDurationMinutesGetter => {
+            DurationNative::DurationMinutesGetter => {
                 self.duration_field_getter(p, this, DURATION_MINUTES_FIELD)
             }
-            DurationNative::TemporalDurationSecondsGetter => {
+            DurationNative::DurationSecondsGetter => {
                 self.duration_field_getter(p, this, DURATION_SECONDS_FIELD)
             }
-            DurationNative::TemporalDurationMillisecondsGetter => {
+            DurationNative::DurationMillisecondsGetter => {
                 self.duration_field_getter(p, this, DURATION_MILLISECONDS_FIELD)
             }
-            DurationNative::TemporalDurationMicrosecondsGetter => {
+            DurationNative::DurationMicrosecondsGetter => {
                 self.duration_field_getter(p, this, DURATION_MICROSECONDS_FIELD)
             }
-            DurationNative::TemporalDurationNanosecondsGetter => {
+            DurationNative::DurationNanosecondsGetter => {
                 self.duration_field_getter(p, this, DURATION_NANOSECONDS_FIELD)
             }
             _ => unreachable!("the Duration routes before this one route their natives"),

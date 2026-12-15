@@ -31,7 +31,7 @@ impl FrameHandle<Live> {
     }
 
     /// The frame leaves the stack: its handle is consumed, and the top frame it names is popped.
-    pub(in crate::vm) fn retire(self, frames: &mut Vec<Box<crate::vm::Frame>>) -> Box<crate::vm::Frame> {
+    pub(in crate::vm) fn retire<F>(self, frames: &mut Vec<F>) -> F {
         debug_assert_eq!(frames.len(), self.index + 1);
         frames.pop().expect("a live frame is on the stack")
     }

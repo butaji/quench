@@ -17,7 +17,7 @@ impl Vm {
         args: &[Value],
         callee: Value,
     ) -> Result<Value, JsError> {
-        let lane_stack = LANE.then(|| self.lane_stack.native_stack);
+        let lane_stack = LANE.then_some(self.lane_stack.native_stack);
         self.native_activation_within(native, callee, lane_stack, |vm| {
             vm.call_native_rooting::<ROOT_ARGUMENTS>(p, native, this, args)
         })

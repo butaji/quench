@@ -99,7 +99,7 @@ impl Trips {
     ) -> Step<S::Word, F::Control> {
         let mut read = |reg| f.operand_word(s, Operand::register(reg));
         let (parts, more) = match phase {
-            LoopPhase::Prep { .. } => {
+            LoopPhase::Prep => {
                 let Some(text) = read(window.limit()) else {
                     return Step::Unresolved;
                 };
@@ -124,7 +124,7 @@ impl Trips {
             f.write(s, reg, word, f.int_fact());
         }
         let taken = match phase {
-            LoopPhase::Prep { .. } => s.not(more),
+            LoopPhase::Prep => s.not(more),
             LoopPhase::Step { .. } => more,
         };
         Step::Control(f.branch(s, taken))

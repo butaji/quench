@@ -78,7 +78,7 @@ fn receiver_slot(stage: &mut Abstract, frame: &AbstractFrame, receiver: Receiver
             path: Some((atom, _)),
         } => stage.read_field(frame.this, atom, &frame.stored),
         Receiver::Undefined => undefined(),
-        Receiver::Allocated { .. } | Receiver::Base { .. } => Slot::ANY,
+        Receiver::Allocated | Receiver::Base => Slot::ANY,
     }
 }
 

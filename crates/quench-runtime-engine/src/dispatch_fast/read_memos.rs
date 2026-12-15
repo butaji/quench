@@ -140,7 +140,8 @@ pub(super) unsafe fn read_answer_in_lane(
     unsafe { call_read_in_lane(cx, target, arguments, this) }
 }
 
-/// Every bound own-field read (`own_formed_handler`), of `this` and of a register.
+/// Every bound own-field read (`own_formed_handler`), of `this` and of a register. The handlers of one site come in
+/// pairs, `this` first, then a register's.
 pub(super) fn own_bound_handlers() -> [LaneRow; OWN_FORMS.len() + OWN_FORMS.len()] {
     if cfg!(not(feature = "lane")) {
         return [LaneRow::NONE; OWN_FORMS.len() + OWN_FORMS.len()];
@@ -181,7 +182,7 @@ pub(super) fn script_call_memo_handler(shape: u8) -> LaneRow {
     macro_rules! shapes {
         ($($shape:expr),*) => {
             match shape {
-                $(shape if shape == $shape => protocol_handler::<{ quench_runtime::bytecode::index::CALL as u16 }, ACC_NONE, { protocol_family::FRAME_CALL | ($shape as u16) }>(),)*
+                $(shape if shape == $shape => protocol_handler::<{ quench_runtime::bytecode::index::CALL }, ACC_NONE, { protocol_family::FRAME_CALL | ($shape as u16) }>(),)*
                 _ => unreachable!("a memo shape is a leaf step, forwarded or not"),
             }
         };

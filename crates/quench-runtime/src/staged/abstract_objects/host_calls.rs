@@ -35,10 +35,10 @@ impl AbstractFrame {
             HostRow::ReturnMultiIfFirstHolds => returned_argument(program, site, args),
             HostRow::ParseNumber(parser) => stage.parsed_number((callee, parser), site, args, program),
             HostRow::AppendTrailing |
-            HostRow::PackTrailingReturns { .. } |
-            HostRow::TakeFirstExtraReturn { .. } |
-            HostRow::AsciiLine { .. } |
-            HostRow::AsciiOrIntegerLine { .. } |
+            HostRow::PackTrailingReturns |
+            HostRow::TakeFirstExtraReturn |
+            HostRow::AsciiLine |
+            HostRow::AsciiOrIntegerLine |
             HostRow::PlainText { .. } => None,
         }
     }

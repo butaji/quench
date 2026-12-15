@@ -28,7 +28,10 @@ impl DirectCallee {
 
 /// The environment and captures of the closure the native header at `window` entered (`CONTEXT_CALLEE`): its
 /// descriptor's, or those of the closure its site rebound to (`DirectCallee::bound`), another of the same function.
-pub fn header_closure(
+///
+/// # Safety
+/// `window` is the window of a native header whose words lie in the run's stack.
+pub unsafe fn header_closure(
     vm: &mut Vm,
     code: &ResidualProgram,
     callee: &DirectCallee,

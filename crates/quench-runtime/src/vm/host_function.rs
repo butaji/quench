@@ -81,7 +81,7 @@ impl Vm {
     }
 
     fn native_environment_from(&mut self, slots: impl ExactSizeIterator<Item = Value>) -> Value {
-        let run = self.heap.environment_runs.from_values(slots);
+        let run = self.heap.environment_runs.copy_from_values(slots);
         let scope = crate::heap::EnvironmentScopeRef::shared(None);
         self.heap
             .alloc_environment(

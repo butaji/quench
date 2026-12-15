@@ -188,7 +188,7 @@ impl Emitter {
         let index = self.unit.frames.len();
         let marker = self.unit.instructions.len();
         self.unit.markers.push(marker);
-        let callee_base = Register::try_from(call.base).ok()?;
+        let callee_base = call.base;
         let next = more.then(|| marker + 1 + call.plan.length(UnitRole::Callee) as usize);
         let frame_record = Self::inlined_call_record(
             placement,

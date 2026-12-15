@@ -10,7 +10,7 @@ impl Vm {
     /// ordinary object whose prototype is this realm's `Object.prototype`, which keeps none
     /// (`IntactFuse::ObjectToPrimitiveAbsent`), with no own `@@toPrimitive` in its layout and no
     /// side descriptors that could hold one.
-    pub(super) fn to_primitive_absent(&mut self, value: Value) -> bool {
+    pub(super) fn is_to_primitive_absent(&mut self, value: Value) -> bool {
         let Some(symbol) = self.well_known_symbols.get(WellKnownSymbol::ToPrimitive) else {
             return false;
         };

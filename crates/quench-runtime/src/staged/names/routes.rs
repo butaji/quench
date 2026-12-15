@@ -169,7 +169,7 @@ fn delegated_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFr
             Operation::SpreadCall { .. } | Operation::SuperCall { .. }
         )
     {
-        return super::super::spread::step_of::<KIND, _, _>(stage, frame, operation);
+        return super::super::spread::step_of(stage, frame, operation);
     }
     if const { op_kind::admits::<KIND, CaptureKinds_>() }
         && super::super::captures::is_capture_access_operation(Some(&operation))
