@@ -5,7 +5,7 @@
 use super::activation::FrameRecord;
 use super::activation::JobRoot;
 use super::activation::frame_record::extend_this_env_roots;
-use super::caller_view::CallerView;
+use super::caller_view::{CallerFields, CallerView};
 use super::dispatch_frame::PendingGeneralCall;
 use super::engine_calls::names_dead_callee;
 use super::error::stack_capture::FrameSite;

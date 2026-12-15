@@ -452,3 +452,8 @@ pub use state_records::*;
 
 /// The build an image belongs to, which `native_link` checks a runtime library against.
 pub(crate) use engine_types::AHEAD_BUILD_ID_PREFIX;
+
+/// The `index`th of the call's arguments `args`, or `undefined` past its end.
+fn argument_or_undefined(args: &[Value], index: usize) -> Value {
+    args.get(index).copied().unwrap_or(Value::UNDEFINED)
+}
