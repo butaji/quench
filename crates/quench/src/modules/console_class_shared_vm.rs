@@ -4,7 +4,7 @@
 //! A console's state is one private slot: its group indentation, counters and timers. Its
 //! streams are its `_stdout` and `_stderr`; the global console writes to the process's.
 use crate::modules::event_target_shared_vm::{Attrs, DataValue, FunctionName, Key, Member, MethodData, install_members};
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_value};
 use super::console_shared_vm::Stream;
 use crate::modules::js::{Context, arg, get, node_state, put};
 use quench_runtime::{RootId, RootedError};
@@ -269,9 +269,8 @@ pub(super) fn install_global_members(
         .ok_or_else(|| RootedError::host("process is not initialized"))?;
     for &(key, enumerable) in keys {
         let value = global_member(c, process, console, key)?;
-        let key = c.string_rooted(key);
         let attrs = if enumerable { Attrs::ENUMERABLE } else { Attrs::HIDDEN };
-        define_data(c, console, &[(Key::Rooted(key), value)], attrs)?;
+        define_value(c, console, key, value, attrs)?;
     }
     Ok(())
 }

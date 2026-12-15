@@ -9,7 +9,7 @@
 //! lives exactly as long as the sandbox.
 use crate::host::NodeHost;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_value};
 use crate::modules::js::{
     Context, FIFTH_ARGUMENT, FOURTH_ARGUMENT, THIRD_ARGUMENT, arg, functions, get, is_null,
     node_state,
@@ -157,8 +157,7 @@ fn define_script_class(c: &mut Context<'_>, binding: RootId) -> Result<(), Roote
     let key = c.string_rooted("constructor");
     c.delete_property_rooted(prototype, key)?;
     define_data(c, prototype, &[(Key::Rooted(key), constructor)], Attrs::HIDDEN)?;
-    let key = c.string_rooted("ContextifyScript");
-    define_data(c, binding, &[(Key::Rooted(key), constructor)], Attrs::ENUMERABLE)?;
+    define_value(c, binding, "ContextifyScript", constructor, Attrs::ENUMERABLE)?;
     Ok(())
 }
 

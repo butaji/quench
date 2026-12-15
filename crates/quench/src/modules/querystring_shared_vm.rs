@@ -1,7 +1,7 @@
 //! `node:querystring` in Rust (lib/querystring.js and internal/querystring.js), over
 //! UTF-16 code units as the JavaScript implementation reads them.
-use crate::modules::host_members::define_data;
-use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::host_members::define_value;
+use crate::modules::event_target_shared_vm::Attrs;
 use crate::modules::js::{arg, Context};
 use quench_runtime::units::{HEXADECIMAL_RADIX, hex_value};
 use quench_runtime::{RootId, RootedError, ValueType};
@@ -72,20 +72,13 @@ pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
             Some(&(_, function)) => function,
             None => {
                 let function = c.host_function_named_with_data(operation_name, name, data)?;
-                let key = c.string_rooted("length");
                 let length = c.number(length);
-                define_data(
-                    c,
-                    function,
-                    &[(Key::Rooted(key), length)],
-                    Attrs::CONFIGURABLE,
-                )?;
+                define_value(c, function, "length", length, Attrs::CONFIGURABLE)?;
                 created.push((operation_name, function));
                 function
             }
         };
-        let key = c.string_rooted(export);
-        define_data(c, module, &[(Key::Rooted(key), function)], Attrs::ENUMERABLE)?;
+        define_value(c, module, export, function, Attrs::ENUMERABLE)?;
     }
     for (slot, export) in [(DATA_ESCAPE, "escape"), (DATA_UNESCAPE, "unescape")] {
         let function = c.get_named_property_rooted(module, export)?;

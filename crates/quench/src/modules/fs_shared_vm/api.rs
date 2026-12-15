@@ -2,8 +2,8 @@
 //! callback API calls back with it, and the promise API settles with it. Each public
 //! function is one host function whose data names its operation and face.
 
-use crate::modules::host_members::define_data;
-use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::host_members::define_value;
+use crate::modules::event_target_shared_vm::Attrs;
 use super::offload::{submit, Delivery, Started};
 use super::ops::Op;
 use crate::modules::js::{arg, Context, Outcome};
@@ -120,9 +120,8 @@ pub(crate) fn function(
     };
     let data = c.number(encode(op, flavor));
     let function = c.host_function_named_with_data(operation, name, data)?;
-    let key = c.string_rooted("length");
     let length = c.number(length as f64);
-    define_data(c, function, &[(Key::Rooted(key), length)], Attrs::CONFIGURABLE)?;
+    define_value(c, function, "length", length, Attrs::CONFIGURABLE)?;
     Ok(function)
 }
 

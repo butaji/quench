@@ -1,7 +1,7 @@
 //! Native TCP binding over Transport's actual socket ownership.
 #[cfg(unix)]
 use crate::modules::event_target_shared_vm::{Attrs, Key};
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_table};
 use super::child_process_ipc_shared_vm::destroy_transferred_public_socket;
 use super::net_shared_vm as net;
 use crate::modules::js::{Context, THIRD_ARGUMENT, get, node_state};
@@ -62,16 +62,17 @@ fn build_binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     c.set_prototype_rooted(connect_prototype, async_prototype)?;
     define_data(c, b, &[(Key::Name("TCPConnectWrap"), connect)], Attrs::ENUMERABLE)?;
     let constants = c.object_rooted()?;
-    for (n, v) in [
-        ("SOCKET", SOCKET),
-        ("SERVER", SERVER),
-        ("UV_TCP_IPV6ONLY", UV_TCP_IPV6ONLY),
-        ("UV_TCP_REUSEPORT", UV_TCP_REUSEPORT),
-    ] {
-        let v = c.number(v as f64);
-        let install_key = c.string_rooted(n);
-        define_data(c, constants, &[(Key::Rooted(install_key), v)], Attrs::ENUMERABLE)?;
-    }
+    define_table(
+        c,
+        constants,
+        &[
+            ("SOCKET", SOCKET),
+            ("SERVER", SERVER),
+            ("UV_TCP_IPV6ONLY", UV_TCP_IPV6ONLY),
+            ("UV_TCP_REUSEPORT", UV_TCP_REUSEPORT),
+        ],
+        Attrs::ENUMERABLE,
+    )?;
     define_data(c, b, &[(Key::Name("constants"), constants)], Attrs::ENUMERABLE)?;
     Ok(b)
 }

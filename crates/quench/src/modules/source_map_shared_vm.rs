@@ -1,7 +1,7 @@
 //! Source map support (lib/internal/source_map): the support switches
 //! `--enable-source-maps`, `process.setSourceMapsEnabled` and `module.setSourceMapsSupport`
 //! set, the cache of the source maps loaded modules name, and `module.SourceMap`.
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_value};
 use crate::modules::event_target_shared_vm::{Accessor, AccessorName, MethodData};
 use crate::modules::event_target_shared_vm::{
     Attr, AttrUpdate, Attrs, DescriptorSlots, Key, Member, install_members,
@@ -98,8 +98,7 @@ pub(crate) fn get_support(
         ("generatedCode", support.generated_code),
     ] {
         let value = c.boolean(value);
-        let install_key = c.string_rooted(name);
-        define_data(c, object, &[(Key::Rooted(install_key), value)], Attrs::ENUMERABLE)?;
+        define_value(c, object, name, value, Attrs::ENUMERABLE)?;
     }
     c.prevent_extensions_rooted(object)?;
     let read_only = ["enabled", "nodeModules", "generatedCode"].map(|name| Member::Descriptor {

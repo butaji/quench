@@ -1,6 +1,6 @@
 //! The native table of `internalBinding('buffer')`: each binding key with its private
 //! operation and how node_buffer.cc registers it, and the binding object built from them.
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_value};
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::*;
 use crate::host::shared_vm::{marked_operation, MarkedOperation};
@@ -212,13 +212,7 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
                 let function =
                     c.host_function_named_with_data(operation.id(), display, array_buffer)?;
                 {
-                    let member_key = c.string_rooted(name);
-                    define_data(
-                        c,
-                        binding,
-                        &[(Key::Rooted(member_key), function)],
-                        Attrs::ENUMERABLE,
-                    )?;
+                    define_value(c, binding, name, function, Attrs::ENUMERABLE)?;
                 }
             }
             let max_length = c.number(MAX_LENGTH as f64);

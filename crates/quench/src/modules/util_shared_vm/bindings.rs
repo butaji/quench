@@ -1,6 +1,6 @@
 //! Node's internal bindings over the shared VM: `util`, `symbols` and `types`.
 
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_table, define_value};
 use super::*;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::js::functions;
@@ -159,12 +159,10 @@ fn define_private_symbols(
 ) -> Result<(), RootedError> {
     let symbols = context.object_rooted()?;
     for &(name, description) in PRIVATE_SYMBOL_PROPERTIES {
-        let key = context.string_rooted(name);
         let symbol = context.private_symbol_rooted(Some(description));
-        define_data(context, symbols, &[(Key::Rooted(key), symbol)], Attrs::ENUMERABLE)?;
+        define_value(context, symbols, name, symbol, Attrs::ENUMERABLE)?;
     }
-    let key = context.string_rooted("privateSymbols");
-    define_data(context, binding, &[(Key::Rooted(key), symbols)], Attrs::ENUMERABLE)?;
+    define_value(context, binding, "privateSymbols", symbols, Attrs::ENUMERABLE)?;
     Ok(())
 }
 
@@ -174,13 +172,8 @@ fn define_key_constants(
     binding: RootId,
 ) -> Result<(), RootedError> {
     let constants = context.object_rooted()?;
-    for &(name, number) in KEY_CONSTANTS {
-        let key = context.string_rooted(name);
-        let value = context.number(f64::from(number));
-        define_data(context, constants, &[(Key::Rooted(key), value)], Attrs::ENUMERABLE)?;
-    }
-    let key = context.string_rooted("constants");
-    define_data(context, binding, &[(Key::Rooted(key), constants)], Attrs::ENUMERABLE)?;
+    define_table(context, constants, KEY_CONSTANTS, Attrs::ENUMERABLE)?;
+    define_value(context, binding, "constants", constants, Attrs::ENUMERABLE)?;
     Ok(())
 }
 
@@ -207,9 +200,8 @@ fn build_symbols_binding(context: &mut NativeContext<'_>) -> Result<RootId, Root
         "messaging_clone_symbol",
         "messaging_transfer_list_symbol",
     ] {
-        let key = context.string_rooted(name);
         let symbol = context.symbol_rooted(Some(name));
-        define_data(context, binding, &[(Key::Rooted(key), symbol)], Attrs::ENUMERABLE)?;
+        define_value(context, binding, name, symbol, Attrs::ENUMERABLE)?;
     }
     Ok(binding)
 }
@@ -277,7 +269,6 @@ fn define_native_predicate(
         "",
         data,
     )?;
-    let key = context.string_rooted(name);
-    define_data(context, types, &[(Key::Rooted(key), predicate)], Attrs::ENUMERABLE)?;
+    define_value(context, types, name, predicate, Attrs::ENUMERABLE)?;
     Ok(())
 }

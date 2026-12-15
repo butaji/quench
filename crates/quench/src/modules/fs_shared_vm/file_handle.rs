@@ -5,8 +5,8 @@ use super::api::{self, Flavor, PAIR_CAPTURES};
 use super::classes::{self, Root};
 use super::ops::Op;
 use crate::host::shared_vm::{marked_operation, operation};
-use crate::modules::event_target_shared_vm::{Attrs, Key};
-use crate::modules::host_members::{self, define_data};
+use crate::modules::event_target_shared_vm::Attrs;
+use crate::modules::host_members::{self, define_value};
 use crate::modules::js::{Context, Outcome, arg, call_method, get, put};
 use crate::modules::node_errors_shared_vm::{ErrorClass, plain_text_coded};
 use quench_runtime::{RootId, RootedError};
@@ -62,8 +62,7 @@ pub(crate) fn define_prototype(c: &mut Context<'_>, prototype: RootId) -> Result
         match member {
             Member::Promise(name, length, op, _) => {
                 let function = api::function(c, op, Flavor::Handle, name, length)?;
-                let key = c.string_rooted(name);
-                define_data(c, prototype, &[(Key::Rooted(key), function)], Attrs::HIDDEN)?;
+                define_value(c, prototype, name, function, Attrs::HIDDEN)?;
             }
             Member::Method(name, operation) => {
                 let key = if name.starts_with('[') {

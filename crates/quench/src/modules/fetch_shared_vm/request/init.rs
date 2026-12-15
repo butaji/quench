@@ -3,8 +3,8 @@
 
 use super::super::{usv_or_byte_string, usv_string};
 use super::*;
-use crate::modules::event_target_shared_vm::{Attrs, Key};
-use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::Attrs;
+use crate::modules::host_members::define_value;
 use crate::modules::js::{is_undefined, node_state};
 use crate::modules::node_errors_shared_vm::{ErrorClass, plain_coded};
 
@@ -307,8 +307,7 @@ fn parse_url(c: &mut Context<'_>, input: &str) -> Result<String, RootedError> {
             "Invalid URL",
         )?;
         let error = c.type_error_rooted(&format!("Failed to parse URL from {input}"))?;
-        let key = c.string_rooted("cause");
-        define_data(c, error, &[(Key::Rooted(key), cause)], Attrs::HIDDEN)?;
+        define_value(c, error, "cause", cause, Attrs::HIDDEN)?;
         return Err(c.throw(error));
     };
     if !url.username().is_empty() || url.password().is_some() {

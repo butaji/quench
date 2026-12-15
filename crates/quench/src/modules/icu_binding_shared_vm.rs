@@ -1,5 +1,5 @@
 //! Native ICU handles consumed by Node's canonical encoding policy.
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_value};
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::text_decoder_icu::Converter;
 use crate::host::NodeHost;
@@ -38,8 +38,7 @@ fn define_host_function(
     let key = c.string_rooted("length");
     let zero = c.number(0.0);
     define_data(c, f, &[(Key::Rooted(key), zero)], Attrs::CONFIGURABLE)?;
-    let key = c.string_rooted(name);
-    define_data(c, target, &[(Key::Rooted(key), f)], Attrs::ENUMERABLE)?;
+    define_value(c, target, name, f, Attrs::ENUMERABLE)?;
     Ok(())
 }
 

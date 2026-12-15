@@ -1,5 +1,5 @@
 use crate::modules::event_target_shared_vm::{Attrs, Key, Member, install_members};
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_value};
 use crate::modules::js::{call_method, get, node_state, set_checked};
 use quench_runtime::{NativeContext, RootId, RootedError};
 use std::path::{Path, PathBuf};
@@ -144,13 +144,7 @@ pub(crate) fn construct(
     set_checked(context, receiver, "path", path, "install module.")?;
     let exports = context.object_rooted()?;
     // Exports is an own data property even when a derived prototype defines a setter.
-    let key = context.string_rooted("exports");
-    define_data(
-        context,
-        receiver,
-        &[(Key::Rooted(key), exports)],
-        Attrs::ENUMERABLE,
-    )?;
+    define_value(context, receiver, "exports", exports, Attrs::ENUMERABLE)?;
     let parent = args.get(1).copied().unwrap_or_else(|| context.undefined());
     let parents = context.host_function_data()?;
     call_method(context, parents, "set", &[receiver, parent])?;

@@ -1,5 +1,5 @@
 //! Net lookup callbacks retain endpoint ownership before requesting OS connect.
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_value};
 use super::net_shared_vm;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::js::{get, node_state};
@@ -96,8 +96,7 @@ fn lookup_owner(
         ("options", options),
         ("all", all_root),
     ] {
-        let install_key = context.string_rooted(name);
-        define_data(context, owner, &[(Key::Rooted(install_key), value)], Attrs::ENUMERABLE)?;
+        define_value(context, owner, name, value, Attrs::ENUMERABLE)?;
     }
     Ok(owner)
 }

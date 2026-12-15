@@ -1,9 +1,9 @@
 //! Lookups over a `SourceMap` instance's sorted mapping entries: `findEntry`, and the origin
 //! `findOrigin` reports.
 
-use crate::modules::host_members::define_data;
 use super::*;
-use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::host_members::define_value;
+use crate::modules::event_target_shared_vm::Attrs;
 
 /// The fields of a mapping entry, in Node's order.
 const ENTRY_FIELDS: [&str; 6] = [
@@ -71,13 +71,7 @@ pub(crate) fn find_entry(
     if let Some(entry) = entry_at(c, this, line, column)? {
         for (index, name) in ENTRY_FIELDS.iter().enumerate() {
             let value = entry_field(c, entry, index)?;
-            let install_key = c.string_rooted(name);
-            define_data(
-                c,
-                result,
-                &[(Key::Rooted(install_key), value)],
-                Attrs::ENUMERABLE,
-            )?;
+            define_value(c, result, name, value, Attrs::ENUMERABLE)?;
         }
     }
     Ok(result)

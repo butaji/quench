@@ -1,6 +1,6 @@
 //! Child options are snapshotted once, validated in Node order, then projected
 //! into syscall-safe identity values. No guest access runs in pre-exec.
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_value};
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::js::{get, is_nullish};
 use crate::modules::node_errors_shared_vm::throw_with_code;
@@ -92,8 +92,7 @@ fn normalize_cwd(context: &mut NativeContext<'_>, options: RootId) -> Result<(),
     let cwd = get(context, options, "cwd")?;
     if !is_nullish(context, cwd) {
         let cwd = super::child_process_shared_vm::validate_cwd(context, cwd)?;
-        let key = context.string_rooted("cwd");
-        define_data(context, options, &[(Key::Rooted(key), cwd)], Attrs::ENUMERABLE)?;
+        define_value(context, options, "cwd", cwd, Attrs::ENUMERABLE)?;
     }
     Ok(())
 }
@@ -154,8 +153,7 @@ fn normalize_kill_signal(
     if !is_nullish(context, signal) {
         let number = super::child_process_shared_vm::sync_kill_signal(context, Some(options))?;
         let number = context.number(f64::from(number));
-        let key = context.string_rooted("killSignal");
-        define_data(context, options, &[(Key::Rooted(key), number)], Attrs::ENUMERABLE)?;
+        define_value(context, options, "killSignal", number, Attrs::ENUMERABLE)?;
     }
     Ok(())
 }
@@ -355,9 +353,8 @@ pub(crate) fn sync_options(
     if force_shell {
         let shell = get(context, options, "shell")?;
         if context.string_text(shell)?.is_none() {
-            let key = context.string_rooted("shell");
             let shell = context.boolean(true);
-            define_data(context, options, &[(Key::Rooted(key), shell)], Attrs::ENUMERABLE)?;
+            define_value(context, options, "shell", shell, Attrs::ENUMERABLE)?;
         }
     }
     Ok(options)

@@ -1,6 +1,6 @@
 //! `process.finalization`: `register`, `unregister` and the per-event listeners that run the
 //! registered callbacks on `exit` and `beforeExit`.
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_value};
 use super::*;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::host::shared_vm::operation;
@@ -56,14 +56,12 @@ pub(crate) fn finalization_get(
             listener,
             data,
         )?;
-        let install_key = c.string_rooted(&format!("{event}{LISTENER_SUFFIX}"));
-        define_data(c, state, &[(Key::Rooted(install_key), function)], Attrs::ENUMERABLE)?;
+        define_value(c, state, &format!("{event}{LISTENER_SUFFIX}"), function, Attrs::ENUMERABLE)?;
     }
     let api = c.object_rooted()?;
     for (name, operation_name, _) in FINALIZATION_FUNCTIONS {
         let function = c.host_function_named_with_data(operation_name.id(), name, state)?;
-        let install_key = c.string_rooted(name);
-        define_data(c, api, &[(Key::Rooted(install_key), function)], Attrs::ENUMERABLE)?;
+        define_value(c, api, name, function, Attrs::ENUMERABLE)?;
     }
     define_data(c, cell, &[(Key::Name("0"), api)], Attrs::ENUMERABLE)?;
     Ok(api)
@@ -110,8 +108,7 @@ fn register(
     let entry = c.array_rooted(&[reference, callback])?;
     values.push(entry);
     let entries = c.array_rooted(&values)?;
-    let install_key = c.string_rooted(event);
-    define_data(c, state, &[(Key::Rooted(install_key), entries)], Attrs::ENUMERABLE)?;
+    define_value(c, state, event, entries, Attrs::ENUMERABLE)?;
     Ok(c.undefined())
 }
 
@@ -172,8 +169,7 @@ pub(crate) fn finalization_unregister(
             c.call_rooted(remove, process, &[name, listener])?;
         }
         let kept = c.array_rooted(&kept)?;
-        let install_key = c.string_rooted(event);
-        define_data(c, state, &[(Key::Rooted(install_key), kept)], Attrs::ENUMERABLE)?;
+        define_value(c, state, event, kept, Attrs::ENUMERABLE)?;
     }
     Ok(c.undefined())
 }

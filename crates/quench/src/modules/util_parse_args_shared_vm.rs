@@ -1,5 +1,5 @@
 //! Node argument parsing over the shared VM's original ECMAScript operations.
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_value};
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::js::{get, is_nullish, node_host, node_state, Context};
 use quench_runtime::{RootId, RootedError};
@@ -197,13 +197,7 @@ pub(crate) fn function(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         };
         for &(method, key) in methods {
             let function = original(c, owner, method)?;
-            let install_key = c.string_rooted(key);
-            define_data(
-                c,
-                api,
-                &[(Key::Rooted(install_key), function)],
-                Attrs::ENUMERABLE,
-            )?;
+            define_value(c, api, key, function, Attrs::ENUMERABLE)?;
         }
     }
     c.host_function_with_data(operation!("parseArgs"), api)

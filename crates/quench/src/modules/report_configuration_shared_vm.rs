@@ -5,7 +5,7 @@
 //!
 //! A report is one document of plain objects (`document`): `getReport` returns it, and the
 //! binding's `getReport` and `writeReport` serialize it.
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_value};
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::host::shared_vm::marked_operation;
 use crate::modules::js::{
@@ -282,13 +282,7 @@ fn create_binding(context: &mut Context<'_>) -> Result<RootId, RootedError> {
             (setting.set, marked_operation!("reportConfigSet")),
         ] {
             let function = context.host_function_named_with_data(operation.id(), name, data)?;
-            let install_key = context.string_rooted(name);
-            define_data(
-                context,
-                module,
-                &[(Key::Rooted(install_key), function)],
-                Attrs::ENUMERABLE,
-            )?;
+            define_value(context, module, name, function, Attrs::ENUMERABLE)?;
         }
     }
     Ok(module)

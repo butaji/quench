@@ -2,7 +2,7 @@
 
 pub(crate) mod codes;
 
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_table, define_value};
 use crate::host::shared_vm::marked_operation;
 use crate::modules::event_target_shared_vm::{
     Accessor, AccessorName, Attrs, Key, Member, Method, MethodData, install_members,
@@ -204,18 +204,6 @@ pub(crate) fn decorate_type_error(
     decorate_coded_error(context, error, code, ErrorClass::TypeError)
 }
 
-/// Defines `value` as the own property `name` of `holder` with `attrs`.
-fn define_named(
-    context: &mut NativeContext<'_>,
-    holder: RootId,
-    name: &str,
-    value: RootId,
-    attrs: Attrs,
-) -> Result<(), RootedError> {
-    let key = context.string_rooted(name);
-    define_data(context, holder, &[(Key::Rooted(key), value)], attrs)
-}
-
 /// The `Code` whose text is `text`, for a code that arrives as a string.
 pub(crate) fn code_named(text: &str) -> Option<Code> {
     Code::ALL.iter().copied().find(|code| code.as_str() == text)
@@ -283,7 +271,7 @@ fn decorate_coded_error(
     let message = context.get_property_rooted(error, message_key)?;
     context.delete_property_rooted(error, message_key)?;
     let code = context.string_rooted(code.as_str());
-    define_named(context, error, "code", code, Attrs::ENUMERABLE)?;
+    define_value(context, error, "code", code, Attrs::ENUMERABLE)?;
     define_data(
         context,
         error,
@@ -344,7 +332,7 @@ pub(crate) fn source_positions(
         ("lineNumber", line),
         ("startColumn", column),
     ] {
-        define_named(context, result, name, value, Attrs::ENUMERABLE)?;
+        define_value(context, result, name, value, Attrs::ENUMERABLE)?;
     }
     Ok(result)
 }
@@ -369,13 +357,15 @@ fn build_binding(context: &mut NativeContext<'_>) -> Result<RootId, RootedError>
         ),
     ] {
         let function = context.host_function_named(operation, name)?;
-        define_named(context, binding, name, function, Attrs::ENUMERABLE)?;
+        define_value(context, binding, name, function, Attrs::ENUMERABLE)?;
     }
     let codes = context.object_rooted()?;
-    for &(name, code) in super::node_protocol_constants::EXIT_CODES {
-        let value = context.number(f64::from(code));
-        define_named(context, codes, name, value, Attrs::of(&[Attr::Enumerable]))?;
-    }
+    define_table(
+        context,
+        codes,
+        super::node_protocol_constants::EXIT_CODES,
+        Attrs::of(&[Attr::Enumerable]),
+    )?;
     define_data(
         context,
         binding,

@@ -1,5 +1,5 @@
 //! Shared filesystem-event lifecycle over Linux inotify and Darwin transports.
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_value};
 use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use crate::host::NodeHost;
 use crate::modules::handle_state::RefState;
@@ -195,9 +195,8 @@ pub(crate) fn promise_watch_function(
         operation!("fsRecursivePromiseWatch"),
         "_watch",
     )?;
-    let key = context.string_rooted("length");
     let length = context.number(1.0);
-    define_data(context, watch, &[(Key::Rooted(key), length)], Attrs::CONFIGURABLE)?;
+    define_value(context, watch, "length", length, Attrs::CONFIGURABLE)?;
     Ok(watch)
 }
 
@@ -350,13 +349,7 @@ fn default_watch_options(
         {
             let value = context.boolean(default);
             {
-                let member_key = context.string_rooted(name);
-                define_data(
-                    context,
-                    options,
-                    &[(Key::Rooted(member_key), value)],
-                    Attrs::ENUMERABLE,
-                )?;
+                define_value(context, options, name, value, Attrs::ENUMERABLE)?;
             }
         }
     }

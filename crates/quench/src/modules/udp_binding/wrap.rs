@@ -2,7 +2,7 @@
 //! coercions every socket method shares, the binding's wrapper constructors and the
 //! method table that installs them on the native prototype.
 
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_table};
 use super::*;
 use crate::modules::event_target_shared_vm::{Attr, Attrs, Key};
 use crate::modules::js::accessor;
@@ -179,21 +179,22 @@ pub(super) fn install_send_wrap(c: &mut Context<'_>, binding: RootId) -> Result<
 /// The `UV_UDP_*` flags exported as `binding.constants`.
 pub(super) fn install_constants(c: &mut Context<'_>, binding: RootId) -> Result<(), RootedError> {
     let constants = c.object_rooted()?;
-    for (name, value) in [
-        ("UV_UDP_IPV6ONLY", crate::modules::udp_transport::IPV6_ONLY),
-        (
-            "UV_UDP_REUSEADDR",
-            crate::modules::udp_transport::REUSE_ADDR,
-        ),
-        (
-            "UV_UDP_REUSEPORT",
-            crate::modules::udp_transport::REUSE_PORT,
-        ),
-    ] {
-        let v = c.number(f64::from(value));
-        let install_key = c.string_rooted(name);
-        define_data(c, constants, &[(Key::Rooted(install_key), v)], Attrs::ENUMERABLE)?;
-    }
+    define_table(
+        c,
+        constants,
+        &[
+            ("UV_UDP_IPV6ONLY", crate::modules::udp_transport::IPV6_ONLY),
+            (
+                "UV_UDP_REUSEADDR",
+                crate::modules::udp_transport::REUSE_ADDR,
+            ),
+            (
+                "UV_UDP_REUSEPORT",
+                crate::modules::udp_transport::REUSE_PORT,
+            ),
+        ],
+        Attrs::ENUMERABLE,
+    )?;
     define_data(c, binding, &[(Key::Name("constants"), constants)], Attrs::ENUMERABLE)?;
     Ok(())
 }

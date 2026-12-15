@@ -1,8 +1,8 @@
 //! Constructing a child through its public projection: the constructor is run first, then the
 //! prototype's `spawn` receives the options the call was made with.
 use super::*;
-use crate::modules::event_target_shared_vm::{Attrs, Key};
-use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::Attrs;
+use crate::modules::host_members::define_value;
 
 /// The argument position of the options the child was constructed with.
 const ORIGINAL_OPTIONS_ARG: usize = 2;
@@ -34,11 +34,11 @@ fn publish_child_construct(
     child: RootId,
 ) -> Result<(), RootedError> {
     let diagnostic_message = context.object_rooted()?;
-    let process_key = context.string_rooted("process");
-    define_data(
+    define_value(
         context,
         diagnostic_message,
-        &[(Key::Rooted(process_key), child)],
+        "process",
+        child,
         Attrs::ENUMERABLE,
     )?;
     crate::modules::diagnostics_channel_shared_vm::publish_named(

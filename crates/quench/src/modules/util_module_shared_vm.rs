@@ -1,6 +1,6 @@
 //! `node:util` in Rust (lib/util.js): the module's exports over the native inspector
 //! (`util_inspect_shared_vm`), predicates, comparisons and policies.
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_value};
 use crate::modules::event_target_shared_vm::{Attr, Attrs, Key};
 use crate::modules::js::{arg, functions, get, node_state, Context};
 use crate::modules::util_inspect_shared_vm::{self as inspect, DefaultOption};
@@ -215,13 +215,7 @@ fn formatter_identities(c: &mut Context<'_>, module: RootId) -> Result<RootId, R
     let formatters = c.null_object_rooted()?;
     for name in ["format", "formatWithOptions"] {
         let value = get(c, module, name)?;
-        let key = c.string_rooted(name);
-        define_data(
-            c,
-            formatters,
-            &[(Key::Rooted(key), value)],
-            Attrs::of(&[Attr::Enumerable]),
-        )?;
+        define_value(c, formatters, name, value, Attrs::of(&[Attr::Enumerable]))?;
     }
     super::console_shared_vm::note_inspect_loaded(c)?;
     Ok(formatters)
@@ -307,8 +301,7 @@ pub(crate) fn inherits(
             "object",
         )?);
     }
-    let key = c.string_rooted("super_");
-    define_data(c, constructor, &[(Key::Rooted(key), parent)], Attrs::HIDDEN)?;
+    define_value(c, constructor, "super_", parent, Attrs::HIDDEN)?;
     let prototype = get(c, constructor, "prototype")?;
     c.set_prototype_rooted(prototype, parent_prototype)?;
     Ok(c.undefined())
@@ -389,8 +382,7 @@ pub(crate) fn global_export(
         let global = c.global_root()?;
         get(c, global, &name)?
     };
-    let install_key = c.string_rooted(&name);
-    define_data(c, module, &[(Key::Rooted(install_key), value)], Attrs::ENUMERABLE)?;
+    define_value(c, module, &name, value, Attrs::ENUMERABLE)?;
     Ok(c.undefined())
 }
 

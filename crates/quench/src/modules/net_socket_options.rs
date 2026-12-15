@@ -1,5 +1,5 @@
 //! Socket option requests and their cached Node-visible transitions.
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_value};
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use quench_runtime::{NativeArithmetic, NativeContext, RootId, RootedError};
 use crate::host::shared_vm::operation;
@@ -319,8 +319,7 @@ pub(crate) fn accepted_options(
         ("writableHighWaterMark", "highWaterMark"),
     ] {
         let value = get(context, server, source)?;
-        let key = context.string_rooted(name);
-        define_data(context, options, &[(Key::Rooted(key), value)], Attrs::ENUMERABLE)?;
+        define_value(context, options, name, value, Attrs::ENUMERABLE)?;
     }
     Ok(options)
 }

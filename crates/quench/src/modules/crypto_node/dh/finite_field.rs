@@ -1,6 +1,6 @@
 //! Finite-field Diffie-Hellman: the `DiffieHellman` and `DiffieHellmanGroup` parties, their
 //! parameters and their prototype methods.
-
+use crate::modules::host_members::define_value;
 use crate::modules::crypto_node::errors::OpenSslResult;
 use super::*;
 use crate::host::shared_vm::marked_operation;
@@ -9,7 +9,6 @@ use crate::modules::crypto_node::{
     string_bytes, with_variant,
 };
 use crate::modules::event_target_shared_vm::{Attrs, Key};
-use crate::modules::host_members::define_data;
 use crate::modules::js::is_string;
 use crate::host::shared_vm::operation;
 
@@ -104,8 +103,7 @@ pub(super) fn install_diffie_hellman(
 ) -> Outcome {
     let verify_error = c.number(f64::from(state.verify_error));
     attach(c, this, Native::DiffieHellman(state))?;
-    let key = c.string_rooted("verifyError");
-    define_data(c, this, &[(Key::Rooted(key), verify_error)], Attrs::ENUMERABLE)?;
+    define_value(c, this, "verifyError", verify_error, Attrs::ENUMERABLE)?;
     Ok(c.undefined())
 }
 

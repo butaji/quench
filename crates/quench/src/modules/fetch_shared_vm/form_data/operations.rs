@@ -1,7 +1,7 @@
 //! The `FormData` methods and the forEach and inspect and iterator steps over its entries.
 
-use crate::modules::host_members::define_data;
-use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::host_members::define_value;
+use crate::modules::event_target_shared_vm::Attrs;
 use super::*;
 
 pub(super) fn construct(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
@@ -157,8 +157,7 @@ pub(super) fn inspect(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Out
         } else {
             c.array_rooted(&values)?
         };
-        let key = c.string_rooted(&name);
-        define_data(c, data, &[(Key::Rooted(key), value)], Attrs::ENUMERABLE)?;
+        define_value(c, data, &name, value, Attrs::ENUMERABLE)?;
     }
     custom_inspect(c, this, "FormData", data, args)
 }

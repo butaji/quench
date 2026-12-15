@@ -1,8 +1,8 @@
 //! `TracingChannel`: its event channels and the subscriptions its handlers hold.
 
 use super::*;
-use crate::modules::event_target_shared_vm::{Attrs, Key};
-use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::Attrs;
+use crate::modules::host_members::define_value;
 
 /// `tracingChannel(nameOrChannels)`: `new TracingChannel(nameOrChannels)`.
 pub(crate) fn tracing_channel(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
@@ -23,8 +23,7 @@ pub(crate) fn tracing_constructor(
     let prefix = c.string_text(source)?;
     for &event in TRACE_EVENTS {
         let channel = event_channel(c, source, prefix.as_deref(), event)?;
-        let key = c.string_rooted(event);
-        define_data(c, receiver, &[(Key::Rooted(key), channel)], Attrs::of(&[]))?;
+        define_value(c, receiver, event, channel, Attrs::of(&[]))?;
     }
     Ok(c.undefined())
 }

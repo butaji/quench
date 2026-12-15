@@ -1,6 +1,6 @@
 //! `node:test`'s module exports: the `test` function carrying its variants, hooks and `mock`,
 //! the bootstrap of the root test, and `run({ files })`, which streams `--test` reports.
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_value};
 use super::*;
 use crate::modules::event_target_shared_vm::{install_members, Attr, Attrs, Key, Member};
 use crate::host::shared_vm::operation;
@@ -47,13 +47,7 @@ fn attach_variants(
         let prefix = if base == test { "test" } else { "suite" };
         for variant in ["skip", "todo", "only"] {
             let value = factory_named(factories, &format!("{prefix}.{variant}"))?;
-            let install_key = c.string_rooted(variant);
-            define_data(
-                c,
-                base,
-                &[(Key::Rooted(install_key), value)],
-                Attrs::ENUMERABLE,
-            )?;
+            define_value(c, base, variant, value, Attrs::ENUMERABLE)?;
         }
     }
     Ok(())
@@ -69,8 +63,7 @@ fn attach_hooks(c: &mut Context<'_>, test: RootId) -> Result<(), RootedError> {
             name,
             data,
         )?;
-        let install_key = c.string_rooted(name);
-        define_data(c, test, &[(Key::Rooted(install_key), hook)], Attrs::ENUMERABLE)?;
+        define_value(c, test, name, hook, Attrs::ENUMERABLE)?;
     }
     Ok(())
 }
@@ -122,8 +115,7 @@ pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         ("suite", suite),
         ("test", test),
     ] {
-        let install_key = c.string_rooted(name);
-        define_data(c, test, &[(Key::Rooted(install_key), value)], Attrs::ENUMERABLE)?;
+        define_value(c, test, name, value, Attrs::ENUMERABLE)?;
     }
     attach_mock_getter(c, test, undefined)?;
     Ok(test)

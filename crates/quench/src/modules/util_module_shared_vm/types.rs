@@ -1,9 +1,9 @@
 //! `util.types`: the native brand predicates and the crypto key-class checks.
 
-use crate::modules::host_members::define_data;
 use super::*;
-use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::host::shared_vm::operation;
+use crate::modules::host_members::define_value;
+use crate::modules::event_target_shared_vm::Attrs;
 
 /// `util.types`, in Node's key order.
 pub(crate) const TYPES: &[(&str, BuiltinBrand)] = &[
@@ -67,8 +67,7 @@ pub(crate) fn types_object(c: &mut Context<'_>) -> Result<RootId, RootedError> {
             name,
             data,
         )?;
-        let install_key = c.string_rooted(name);
-        define_data(c, types, &[(Key::Rooted(install_key), predicate)], Attrs::ENUMERABLE)?;
+        define_value(c, types, name, predicate, Attrs::ENUMERABLE)?;
     }
     for &(name, class) in KEY_TYPES {
         let data = c.string_rooted(class);
@@ -78,8 +77,7 @@ pub(crate) fn types_object(c: &mut Context<'_>) -> Result<RootId, RootedError> {
             name,
             data,
         )?;
-        let install_key = c.string_rooted(name);
-        define_data(c, types, &[(Key::Rooted(install_key), predicate)], Attrs::ENUMERABLE)?;
+        define_value(c, types, name, predicate, Attrs::ENUMERABLE)?;
     }
     Ok(types)
 }

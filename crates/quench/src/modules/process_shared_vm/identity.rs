@@ -1,6 +1,6 @@
 //! Process identity and configuration: `process` itself, its identity fields, clocks, config, facts and versions.
 
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_value};
 use super::*;
 use crate::modules::event_target_shared_vm::{Attr, Attrs, Key};
 use crate::modules::js::node_state;
@@ -281,19 +281,19 @@ pub(super) fn install_versions(
             (*version).to_owned()
         };
         let value = context.string_rooted(&version);
-        let key = context.string_rooted(name);
-        define_data(
+        define_value(
             context,
             versions,
-            &[(Key::Rooted(key), value)],
+            name,
+            value,
             Attrs::of(&[Attr::Enumerable, Attr::Configurable]),
         )?;
     }
-    let key = context.string_rooted("versions");
-    define_data(
+    define_value(
         context,
         process,
-        &[(Key::Rooted(key), versions)],
+        "versions",
+        versions,
         Attrs::of(&[Attr::Enumerable, Attr::Configurable]),
     )?;
     Ok(())

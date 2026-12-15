@@ -1,6 +1,6 @@
 //! The classes of ReadableStream, its reader and its controller, installed on the module table.
 
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_value};
 use super::*;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::webstreams_shared_vm::{member_class, publish_class};
@@ -57,8 +57,7 @@ fn build_stream_class(c: &mut Context<'_>, table: RootId) -> Done {
     define_data(c, prototype, &[(Key::Rooted(key), values)], Attrs::HIDDEN)?;
     install_stream_symbols(c, prototype)?;
     let from = method_function(c, Member::From, "from", 1)?;
-    let key = c.string_rooted("from");
-    define_data(c, stream, &[(Key::Rooted(key), from)], Attrs::ENUMERABLE)?;
+    define_value(c, stream, "from", from, Attrs::ENUMERABLE)?;
     put(c, table, Brand::ReadableStream.name(), stream)
 }
 

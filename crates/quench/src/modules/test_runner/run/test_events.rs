@@ -1,6 +1,6 @@
 //! The events a finished run reports: one `test:pass` or `test:fail` per test and a closing
 //! `test:summary`.
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_value};
 use super::super::report::{self, Counters, Directive, TestReport};
 use super::*;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
@@ -95,8 +95,7 @@ pub(in crate::modules::test_runner) fn summary_event(
         ("topLevel", counters.top_level),
     ] {
         let value = c.number(value as f64);
-        let install_key = c.string_rooted(name);
-        define_data(c, totals, &[(Key::Rooted(install_key), value)], Attrs::ENUMERABLE)?;
+        define_value(c, totals, name, value, Attrs::ENUMERABLE)?;
     }
     let data = c.object_rooted()?;
     define_data(c, data, &[(Key::Name("counts"), totals)], Attrs::ENUMERABLE)?;

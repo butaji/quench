@@ -1,6 +1,6 @@
 //! The `Url` class (lib/url.js): made once per realm, with its prototype methods, and the
 //! constructor that writes an empty `Url` object.
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_value};
 use super::*;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::js::memo;
@@ -20,9 +20,8 @@ fn build_class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         operation!("urlLegacyConstruct"),
         "Url",
     )?;
-    let key = c.string_rooted("length");
     let zero = c.number(0.0);
-    define_data(c, class, &[(Key::Rooted(key), zero)], Attrs::CONFIGURABLE)?;
+    define_value(c, class, "length", zero, Attrs::CONFIGURABLE)?;
     let prototype = get(c, class, "prototype")?;
     define_prototype_methods(c, prototype)?;
     Ok(class)
@@ -41,8 +40,7 @@ fn define_prototype_methods(c: &mut Context<'_>, prototype: RootId) -> Result<()
         let key = c.string_rooted("length");
         let length = c.number(length);
         define_data(c, function, &[(Key::Rooted(key), length)], Attrs::CONFIGURABLE)?;
-        let key = c.string_rooted(name);
-        define_data(c, prototype, &[(Key::Rooted(key), function)], Attrs::ENUMERABLE)?;
+        define_value(c, prototype, name, function, Attrs::ENUMERABLE)?;
     }
     Ok(())
 }

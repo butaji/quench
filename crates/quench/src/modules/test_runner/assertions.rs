@@ -1,8 +1,8 @@
 //! `t.assert`: the assertion methods bound to a test's plan, each counting itself in the node.
 
-use crate::modules::host_members::define_data;
 use super::{function, with_state, NodeId};
-use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::host_members::define_value;
+use crate::modules::event_target_shared_vm::Attrs;
 use crate::modules::js::{get, Context};
 use quench_runtime::{RootId, RootedError};
 use crate::host::shared_vm::operation;
@@ -48,8 +48,7 @@ pub(super) fn assert(c: &mut Context<'_>, id: NodeId) -> Result<RootId, RootedEr
             name,
             data,
         )?;
-        let install_key = c.string_rooted(name);
-        define_data(c, object, &[(Key::Rooted(install_key), wrapper)], Attrs::ENUMERABLE)?;
+        define_value(c, object, name, wrapper, Attrs::ENUMERABLE)?;
     }
     let object = c.retain(object)?;
     with_state(c, |state| state.tree[id].assert = Some(object));

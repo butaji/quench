@@ -1,5 +1,5 @@
 //! `util.debuglog` (lib/internal/util/debuglog.js): loggers a `NODE_DEBUG` pattern enables.
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_value};
 use super::util_module_shared_vm::{process, type_of};
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::js::{ENUMERABLE_CONFIGURABLE, Context, accessor, arg, get};
@@ -91,13 +91,7 @@ pub(crate) fn debug_logger(
         } else {
             c.host_function_named(operation!("utilNoop"), "noop")?
         };
-        let install_key = c.string_rooted(&set);
-        define_data(
-            c,
-            implementations,
-            &[(Key::Rooted(install_key), implementation)],
-            Attrs::ENUMERABLE,
-        )?;
+        define_value(c, implementations, &set, implementation, Attrs::ENUMERABLE)?;
     }
     let initialized = get(c, state, "initialized")?;
     if !c.truthy_rooted(initialized)? {

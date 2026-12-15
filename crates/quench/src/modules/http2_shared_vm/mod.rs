@@ -28,7 +28,7 @@ pub(crate) use session::member as session_member;
 pub(crate) use stream::member as stream_member;
 use crate::host::shared_vm::operation;
 
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_value};
 use crate::modules::event_target_shared_vm::{Attrs, Attr, Key};
 use crate::modules::buffer_codec;
 use crate::modules::handle_state::Latch;
@@ -407,8 +407,7 @@ fn constants_object(c: &mut Context<'_>) -> Outcome {
             constants::Constant::Number(number) => c.number(number),
             constants::Constant::Text(text) => c.string_rooted(text),
         };
-        let key = c.string_rooted(name);
-        define_data(c, object, &[(Key::Rooted(key), value)], Attrs::of(&[Attr::Enumerable]))?;
+        define_value(c, object, name, value, Attrs::of(&[Attr::Enumerable]))?;
     }
     Ok(object)
 }

@@ -3,14 +3,13 @@
 //! from its stream, the response body as a byte stream (decoded per `content-encoding`),
 //! and aborts.
 
-use crate::modules::host_members::define_data;
-use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::event_target_shared_vm::Attrs;
 use super::body;
 use super::headers::{self, Guard};
 use super::request::{self, field as rq};
 use super::response::{self, BASIC, NULL_BODY_STATUSES, REDIRECT_STATUSES};
 
-use crate::modules::host_members::{captured, current, function, members};
+use crate::modules::host_members::{captured, current, function, members, define_value};
 use crate::modules::js::{Context, Outcome, arg, call_method, get, is_nullish, is_undefined, put};
 use crate::modules::webstreams_shared_vm::{
     self as web, byte, deferred, flag, literal, num, put_flag, readable, record, slots,
@@ -66,8 +65,7 @@ const PERCENT_ESCAPE_LENGTH: usize = 1 + HEX_DIGITS_PER_BYTE;
 /// `TypeError('fetch failed', { cause })`.
 fn network_error(c: &mut Context<'_>, cause: RootId) -> Outcome {
     let error = c.type_error_rooted("fetch failed")?;
-    let key = c.string_rooted("cause");
-    define_data(c, error, &[(Key::Rooted(key), cause)], Attrs::HIDDEN)?;
+    define_value(c, error, "cause", cause, Attrs::HIDDEN)?;
     Ok(error)
 }
 

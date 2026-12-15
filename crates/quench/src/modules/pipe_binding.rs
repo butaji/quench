@@ -1,7 +1,7 @@
 //! Genuine PipeWrap over the single owned Unix IPC transport: the endpoint table and its
 //! binding. The operations live in `pipe_binding/`: handles, writes, lifecycle, reads and the
 //! event-loop progress.
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_table};
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::{
     ipc_pipe::Pipe,
@@ -138,11 +138,7 @@ const PIPE_TYPES: [(&str, f64); 3] = [("SOCKET", 0.0), ("SERVER", 1.0), ("IPC", 
 
 fn define_pipe_constants(c: &mut Context<'_>, b: RootId) -> Result<(), RootedError> {
     let constants = c.object_rooted()?;
-    for (name, value) in PIPE_TYPES {
-        let value = c.number(value);
-        let install_key = c.string_rooted(name);
-        define_data(c, constants, &[(Key::Rooted(install_key), value)], Attrs::ENUMERABLE)?;
-    }
+    define_table(c, constants, &PIPE_TYPES, Attrs::ENUMERABLE)?;
     define_data(c, b, &[(Key::Name("constants"), constants)], Attrs::ENUMERABLE)?;
     Ok(())
 }

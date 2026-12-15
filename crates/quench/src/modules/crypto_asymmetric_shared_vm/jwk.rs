@@ -1,7 +1,7 @@
 //! JSON Web Key import and export: the members of RSA, EC, OKP and AKP keys.
 //! JWK strings are transient projections; decoded private components are owned by `Jwk`
 //! and scrubbed as soon as they are no longer needed.
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_value};
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::super::crypto_asymmetric::Jwk;
 use super::*;
@@ -256,13 +256,7 @@ pub(crate) fn export_owned_jwk(
             if let Some(crv) = &jwk.crv {
                 let value = c.string_rooted(crv);
                 {
-                    let member_key = c.string_rooted(name);
-                    define_data(
-                        c,
-                        target,
-                        &[(Key::Rooted(member_key), value)],
-                        Attrs::ENUMERABLE,
-                    )?;
+                    define_value(c, target, name, value, Attrs::ENUMERABLE)?;
                 }
             }
         } else if let Some(bytes) = jwk.fields.get(*name) {

@@ -1,6 +1,6 @@
 //! `process.allowedNodeEnvironmentFlags`: the frozen flag set that answers for Node's flags, its
 //! read-only overrides, and the accessor that first replaces itself with the set.
-use crate::modules::host_members::{self, define_data};
+use crate::modules::host_members::{self, define_data, define_value};
 use super::*;
 use crate::modules::event_target_shared_vm::{install_members, Attrs, Key, Member};
 use crate::host::shared_vm::operation;
@@ -27,8 +27,7 @@ pub(crate) fn allowed_flags_get(
     let flags =
         crate::modules::js::memo(c, FLAG_SET_CACHE, flag_set)?;
     let process = process(c)?;
-    let key = c.string_rooted(ALLOWED_FLAGS);
-    define_data(c, process, &[(Key::Rooted(key), flags)], Attrs::ENUMERABLE)?;
+    define_value(c, process, ALLOWED_FLAGS, flags, Attrs::ENUMERABLE)?;
     Ok(flags)
 }
 
@@ -39,8 +38,7 @@ pub(crate) fn allowed_flags_set(
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
     let value = arg(c, args, 0);
-    let key = c.string_rooted(ALLOWED_FLAGS);
-    define_data(c, this, &[(Key::Rooted(key), value)], Attrs::ENUMERABLE)?;
+    define_value(c, this, ALLOWED_FLAGS, value, Attrs::ENUMERABLE)?;
     Ok(c.undefined())
 }
 

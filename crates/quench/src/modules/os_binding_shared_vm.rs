@@ -2,7 +2,7 @@
 //!
 //! Every operation mirrors the source libuv reads for Node on the host
 //! platform, so the projected values keep Node's identities and units.
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_value};
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::js::{arg, Context};
 use quench_runtime::{RootId, RootedError};
@@ -11,13 +11,11 @@ use crate::host::shared_vm::operation;
 
 fn text(c: &mut Context<'_>, object: RootId, name: &str, value: &str) -> Result<(), RootedError> {
     let value = c.string_rooted(value);
-    let install_key = c.string_rooted(name);
-    define_data(c, object, &[(Key::Rooted(install_key), value)], Attrs::ENUMERABLE)
+    define_value(c, object, name, value, Attrs::ENUMERABLE)
 }
 fn number(c: &mut Context<'_>, object: RootId, name: &str, value: f64) -> Result<(), RootedError> {
     let value = c.number(value);
-    let install_key = c.string_rooted(name);
-    define_data(c, object, &[(Key::Rooted(install_key), value)], Attrs::ENUMERABLE)
+    define_value(c, object, name, value, Attrs::ENUMERABLE)
 }
 fn binding(
     c: &mut Context<'_>,
@@ -34,8 +32,7 @@ fn define_functions(
 ) -> Result<(), RootedError> {
     for &(name, operation) in functions {
         let function = c.host_function_named(operation, "")?;
-        let install_key = c.string_rooted(name);
-        define_data(c, object, &[(Key::Rooted(install_key), function)], Attrs::ENUMERABLE)?;
+        define_value(c, object, name, function, Attrs::ENUMERABLE)?;
     }
     Ok(())
 }
@@ -360,8 +357,7 @@ define_os_fn!(user_info, c, args, {
             let units = super::buffer_codec::decode_units(&bytes, encoding);
             c.string_units_rooted(&units)
         };
-        let install_key = c.string_rooted(key);
-        define_data(c, result, &[(Key::Rooted(install_key), value)], Attrs::ENUMERABLE)?;
+        define_value(c, result, key, value, Attrs::ENUMERABLE)?;
     }
     Ok(result)
 });

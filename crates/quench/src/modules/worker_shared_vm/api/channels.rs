@@ -1,7 +1,7 @@
 //! `MessagePort` and `MessageChannel` operations: the port id slot, transfer lists, posting,
 //! receipt, and reference and listener state.
 
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_value};
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::handle_state::RefState;
 use super::broadcast_channel::*;
@@ -238,8 +238,7 @@ pub(crate) fn channel_constructor(
     crate::modules::util_shared_vm::require_new(c, member::MESSAGE_CHANNEL, None)?;
     let (first, second) = super::super::channel(c)?;
     for (name, port) in [("port1", first), ("port2", second)] {
-        let key = c.string_rooted(name);
-        define_data(c, receiver, &[(Key::Rooted(key), port)], Attrs::ENUMERABLE)?;
+        define_value(c, receiver, name, port, Attrs::ENUMERABLE)?;
     }
     Ok(receiver)
 }

@@ -1,6 +1,6 @@
 //! `process.env`: the environment object, its property traps and `process.loadEnvFile`.
 
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_value};
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::*;
 use crate::modules::js::{THIRD_ARGUMENT, node_state};
@@ -106,8 +106,7 @@ pub(crate) fn initialize_env(
     let env = context.object_rooted()?;
     copy_environment_entries(context, env)?;
     let env = install_env_proxy(context, env)?;
-    let key = context.string_rooted("env");
-    define_data(context, process, &[(Key::Rooted(key), env)], Attrs::ENUMERABLE)?;
+    define_value(context, process, "env", env, Attrs::ENUMERABLE)?;
     Ok(context.undefined())
 }
 

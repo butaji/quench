@@ -1,6 +1,6 @@
 //! Promise consumers own a private FIFO; the shared event handle owns kernel work.
 use crate::modules::node_errors_shared_vm::{ABORTED, AbortLayout, Cause, abort_error};
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_value};
 use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use crate::modules::js::{THIRD_ARGUMENT, get, is_nullish, node_state};
 use crate::modules::node_errors_shared_vm::{ErrorClass, plain_coded};
@@ -124,13 +124,7 @@ fn saved_options(context: &mut NativeContext<'_>, options: RootId) -> Result<Roo
             };
         }
         {
-            let member_key = context.string_rooted(name);
-            define_data(
-                context,
-                saved,
-                &[(Key::Rooted(member_key), value)],
-                Attrs::ENUMERABLE,
-            )?;
+            define_value(context, saved, name, value, Attrs::ENUMERABLE)?;
         }
     }
     Ok(saved)

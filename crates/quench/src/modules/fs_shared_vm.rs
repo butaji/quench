@@ -1,7 +1,7 @@
 //! The `fs` module and `fs/promises`: every operation is one Rust implementation (`ops`)
 //! presented through the sync, callback and promise APIs (`api`).
 
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_value};
 use crate::modules::event_target_shared_vm::{Attrs, Attr, Key};
 use crate::modules::js::{Context, Outcome, arg, get, memo, node_state, put};
 use quench_runtime::{RootId, RootedError};
@@ -247,8 +247,7 @@ fn functions(
         match *member {
             Call(name, length, op, flavor) => {
                 let function = api::function(c, op, flavor, name, length)?;
-                let key = c.string_rooted(name);
-                define_data(c, target, &[(Key::Rooted(key), function)], Attrs::ENUMERABLE)?;
+                define_value(c, target, name, function, Attrs::ENUMERABLE)?;
             }
             Other(name) => other(c, name)?,
         }
@@ -392,9 +391,8 @@ fn promises_module(c: &mut Context<'_>) -> Outcome {
                     operation!("fsPromisesGlob"),
                     "glob",
                 )?;
-                let key = c.string_rooted("length");
                 let length = c.number(PROMISES_GLOB_LENGTH);
-                define_data(c, glob, &[(Key::Rooted(key), length)], Attrs::CONFIGURABLE)?;
+                define_value(c, glob, "length", length, Attrs::CONFIGURABLE)?;
                 glob
             }
             _ => fs_constants(c)?,

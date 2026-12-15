@@ -2,7 +2,7 @@
 //! `Writable`, the prototype methods and accessors each installs, and the `autoClose`
 //! accessors both share.
 
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::define_value;
 use crate::modules::event_target_shared_vm::{Attrs, Key, Member, install_members};
 use super::construct::stream_class;
 use super::{Slot, invalid_type, slot};
@@ -19,9 +19,8 @@ fn method(
     enumerable: bool,
 ) -> Result<RootId, RootedError> {
     let function = c.host_function_named(operation, "")?;
-    let key = c.string_rooted(name);
     let attrs = if enumerable { Attrs::ENUMERABLE } else { Attrs::HIDDEN };
-    define_data(c, target, &[(Key::Rooted(key), function)], attrs)?;
+    define_value(c, target, name, function, attrs)?;
     Ok(function)
 }
 
@@ -216,8 +215,7 @@ pub(crate) fn write_stream_class(c: &mut Context<'_>) -> Outcome {
     install_deprecated_open(c, prototype, "\0fs:openWriteFs")?;
     install_write_methods(c, prototype)?;
     let end = get(c, prototype, "end")?;
-    let key = c.string_rooted("destroySoon");
-    define_data(c, prototype, &[(Key::Rooted(key), end)], Attrs::ENUMERABLE)?;
+    define_value(c, prototype, "destroySoon", end, Attrs::ENUMERABLE)?;
     accessor(
         c,
         prototype,

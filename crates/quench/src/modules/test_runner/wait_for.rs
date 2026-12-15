@@ -1,6 +1,6 @@
 //! `t.waitFor(condition[, { interval, timeout }])`: poll `condition` until it returns or
 //! fulfills, rejecting with `ERR_TEST_FAILURE` once `timeout` elapses.
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_value};
 use super::function;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::js::{get, Context};
@@ -80,8 +80,7 @@ pub(crate) fn wait_for(
         ("promise", promise),
         ("poller", undefined),
     ] {
-        let install_key = c.string_rooted(name);
-        define_data(c, state, &[(Key::Rooted(install_key), value)], Attrs::ENUMERABLE)?;
+        define_value(c, state, name, value, Attrs::ENUMERABLE)?;
     }
     arm_timeout(c, state, timeout)?;
     poll(c, state)?;
