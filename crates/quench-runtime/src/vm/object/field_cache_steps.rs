@@ -10,6 +10,7 @@ use quench_rows::Lattice;
 
 /// A rung of a site's shape set, in the order the set grows.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[cfg_attr(test, derive(Debug))]
 pub(in crate::vm) enum Rung {
     Empty,
     Mono,

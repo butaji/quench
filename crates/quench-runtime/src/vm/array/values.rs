@@ -114,10 +114,20 @@ mod tests {
     #[test]
     fn holes_and_inline_elements_follow_the_same_index_order() {
         let mut heap = Heap::new();
-        let holes = array(&mut heap, &[Value::DELETED, Value::integer(4), Value::DELETED]);
-        check(&heap, holes, &[Value::UNDEFINED, Value::integer(4), Value::UNDEFINED], false);
+        let holes = array(
+            &mut heap,
+            &[Value::DELETED, Value::integer(4), Value::DELETED],
+        );
+        check(
+            &heap,
+            holes,
+            &[Value::UNDEFINED, Value::integer(4), Value::UNDEFINED],
+            false,
+        );
         let words = [Value::integer(7); crate::staged::object_encoding::INLINE_PROPERTY_COUNT];
-        let inline = heap.alloc_fresh_inline_array(Value::NULL, words, true).unwrap();
+        let inline = heap
+            .alloc_fresh_inline_array(Value::NULL, words, true)
+            .unwrap();
         check(&heap, inline, &words, false);
         assert!(ArrayValues::bind(&heap, Value::NULL).is_none());
     }

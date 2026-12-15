@@ -1,6 +1,5 @@
 //! The element rows on the concrete stage, against the heap's own array model.
 
-use crate::staged::tests::ArenaInterpreter as Concrete;
 use super::element_rows::concrete_record_replace;
 use super::elements::concrete_record_element;
 use super::test_words::{ANSWER, READ, WRITE};
@@ -9,6 +8,7 @@ use crate::Value;
 use crate::bytecode::Operand;
 use crate::heap::mutation::Integrity;
 use crate::heap::{Heap, Object};
+use crate::staged::tests::ArenaInterpreter as Concrete;
 use crate::typed_ir::Type;
 
 /// A frame over a few registers and the heap's array records, whose host paths log their name.
@@ -85,6 +85,10 @@ impl ElementFrame<Concrete> for Probe {
         self.span.is_none().then_some(())
     }
 
+    fn rests_on_ordinary(&self) -> bool {
+        self.span.is_some()
+    }
+
     fn addition_records(&mut self, _stage: &mut Concrete) -> Option<()> {
         Some(())
     }
@@ -150,7 +154,7 @@ fn array_of(heap: &mut Heap, elements: &[Value]) -> Value {
     heap.alloc_new_array(Object::new(Value::NULL), backing)
 }
 
-fn probe(heap: &Heap, registers: [Value; 3], fact: Type) -> Probe {
+fn probe(registers: [Value; 3], fact: Type) -> Probe {
     Probe {
         registers: registers.map(Value::to_bits).to_vec(),
         chain: None,
@@ -182,11 +186,7 @@ fn a_read_takes_a_present_element_and_the_host_for_a_hole_or_an_index_past_the_b
         (1, Value::from_bits(ANSWER), true),
         (3, Value::from_bits(ANSWER), true),
     ] {
-        let mut frame = probe(
-            &heap,
-            [array, Value::integer(key), Value::UNDEFINED],
-            Type::ANY,
-        );
+        let mut frame = probe([array, Value::integer(key), Value::UNDEFINED], Type::ANY);
         assert_eq!(run(&heap, &mut frame, READ), Some(expected), "index {key}");
         assert_eq!(frame.log.contains(&"index_get_host"), host, "index {key}");
     }
@@ -197,16 +197,11 @@ fn a_read_leaves_for_a_base_that_is_no_array_and_a_key_that_is_no_int32() {
     let mut heap = Heap::new();
     let array = array_of(&mut heap, &[Value::integer(5)]);
     let mut frame = probe(
-        &heap,
         [Value::integer(1), Value::integer(0), Value::UNDEFINED],
         Type::ANY,
     );
     assert_eq!(run(&heap, &mut frame, READ), None, "a primitive base");
-    let mut frame = probe(
-        &heap,
-        [array, Value::number(0.5), Value::UNDEFINED],
-        Type::ANY,
-    );
+    let mut frame = probe([array, Value::number(0.5), Value::UNDEFINED], Type::ANY);
     assert_eq!(run(&heap, &mut frame, READ), None, "a fractional key");
     assert!(
         frame.log.is_empty(),
@@ -218,11 +213,14 @@ fn a_read_leaves_for_a_base_that_is_no_array_and_a_key_that_is_no_int32() {
 fn a_store_replaces_a_present_element_in_place_and_leaves_the_rest() {
     let mut heap = Heap::new();
     let array = array_of(&mut heap, &[Value::integer(5), Value::DELETED]);
-    let mut frame = probe(
-        &heap,
-        [array, Value::integer(0), Value::number(2.5)],
-        Type::NUMBER,
-    );
+    let mut frame = probe([array, Value::integer(0), Value::number(2.5)], Type::NUMBER);
+    // Without a live storage proof the store leaves for the general step.
+    assert_eq!(run(&heap, &mut frame, WRITE), None);
+    let _scope = crate::heap::LaneProofScope::enter();
+    let mut proofs = Box::new(crate::heap::ArrayStorageProofs::new());
+    assert!(heap.prove_array_storage(&mut proofs, 0, array));
+    let span = writable_span(&heap, &proofs, array);
+    frame.span = Some(span);
     assert_eq!(run(&heap, &mut frame, WRITE), Some(Value::number(2.5)));
     assert!(frame.log.is_empty());
     assert_eq!(
@@ -237,7 +235,8 @@ fn a_store_replaces_a_present_element_in_place_and_leaves_the_rest() {
         (2, Type::NUMBER, Value::number(1.0)),
         (0, Type::ANY, array),
     ] {
-        let mut frame = probe(&heap, [array, Value::integer(key), value], fact);
+        let mut frame = probe([array, Value::integer(key), value], fact);
+        frame.span = Some(span);
         assert_eq!(
             run(&heap, &mut frame, WRITE),
             None,
@@ -319,23 +318,16 @@ fn a_span_adds_at_the_live_length_under_one_gate_and_a_live_chain() {
     let mut heap = Heap::new();
     let proto = heap.alloc_object(Object::new(Value::NULL));
     let mut backing = ArrayElements::from_slice(&mut heap.element_arena, &[Value::integer(1)]);
-    backing.make_mut(&mut heap.element_arena).reserve(&mut heap.element_arena, 4);
+    backing
+        .make_mut(&mut heap.element_arena)
+        .reserve(&mut heap.element_arena, 4);
     let array = heap.alloc_fresh_array(proto, backing);
     let mut proofs = Box::new(ArrayStorageProofs::new());
     let _scope = LaneProofScope::enter();
     assert!(heap.prove_array_storage(&mut proofs, 0, array));
-    let (values, length, origin) = proofs.span(0, array, true).unwrap();
     let value = Value::number(1.5);
-    let mut frame = probe(&heap, [array, Value::integer(1), value], Type::ANY);
-    frame.span = Some(elements::DenseView {
-        values: values.as_ptr() as u64,
-        length: length as u64,
-        origin: Some(origin.into()),
-        double: None,
-        uncounted: false,
-        within: false,
-        packed: false,
-    });
+    let mut frame = probe([array, Value::integer(1), value], Type::ANY);
+    frame.span = Some(writable_span(&heap, &proofs, array));
     frame.chain = Some(Object::new(proto).proto_link().bits().into());
     assert_eq!(run(&heap, &mut frame, WRITE), Some(value));
     assert_eq!(frame.log, ["gate"]);
@@ -346,4 +338,22 @@ fn a_span_adds_at_the_live_length_under_one_gate_and_a_live_chain() {
     assert_eq!(run(&heap, &mut frame, WRITE), None);
     let elements = heap.array(array).unwrap().elements(&heap.extras_arena);
     assert_eq!(elements.len(&heap.element_arena), 3);
+}
+
+fn writable_span(
+    heap: &Heap,
+    proofs: &crate::heap::ArrayStorageProofs,
+    array: Value,
+) -> elements::DenseView<u64> {
+    assert!(heap.holds_ordinary_elements(array));
+    let (values, length, origin) = proofs.span(0, array, true).unwrap();
+    elements::DenseView {
+        values: values.as_ptr() as u64,
+        length: length as u64,
+        origin: Some(origin.into()),
+        double: None,
+        uncounted: false,
+        within: false,
+        packed: false,
+    }
 }

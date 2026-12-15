@@ -234,6 +234,7 @@ impl Lattice for Referent {
 /// into the slot. A reader that relies on a layout set (`SlotDependency::layout`) holds that dependency
 /// too, since a layout change keeps the shape (`Object::note_shape_layout_change`).
 #[derive(Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(test, derive(Debug))]
 pub enum Referent {
     /// No store has joined a referent yet.
     Unseen,

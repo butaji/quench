@@ -92,7 +92,7 @@ fn admits_is_the_join_of_the_values_class() {
     for &slot in SlotType::ALL {
         for value in values {
             assert_eq!(
-                slot.admits(value),
+                quench_edge::prove_slot_class(slot.edge_class(), value.to_bits()).is_some(),
                 slot.join(SlotType::of(value)) == slot,
                 "{slot:?} admits {value:?}"
             );

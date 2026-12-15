@@ -1,5 +1,6 @@
 //! Closed-world facts of small scripts: call targets, numbers, and the gate.
 
+use quench_rows::Lattice;
 use super::analyze;
 use crate::Engine;
 use crate::bytecode::ResidualProgram;

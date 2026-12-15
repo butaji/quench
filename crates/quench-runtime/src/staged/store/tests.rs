@@ -1,3 +1,4 @@
+use quench_rows::Lattice;
 use super::*;
 use crate::Value;
 use crate::heap::{Heap, Object};

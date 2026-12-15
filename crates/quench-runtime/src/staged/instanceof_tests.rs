@@ -6,9 +6,6 @@ use crate::value::ValueLayout;
 
 /// The staged answer for `value` and a constructor whose `prototype` is `prototype`, or `None` where the words leave it.
 fn words(heap: &Heap, value: Value, prototype: Value) -> Option<bool> {
-    let records = heap
-        .object_record_base()
-        .expect("object records are reserved") as u64;
     let mut stage = Concrete::reading(heap);
     object::instanceof_by_words(
         &mut stage,
@@ -38,7 +35,6 @@ fn a_chain_of_object_records_is_walked_and_a_primitive_is_no_instance() {
     assert_eq!(
         object::instanceof_by_words(
             &mut stage,
-            0,
             leaf.to_bits(),
             u64::from(ProtoLink::of(root).bits()),
             ()

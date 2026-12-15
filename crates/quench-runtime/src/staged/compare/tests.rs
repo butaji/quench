@@ -176,14 +176,22 @@ impl NumericFrame<Concrete<Arenas>> for Probe {}
 
 /// The step of the comparison jump of registers 0 and 1 over `frame`.
 fn run(frame: &mut Probe, comparison: Comparison, negate: bool) -> Step<u64, Edge> {
+    run_in(&crate::heap::Heap::new(), frame, comparison, negate)
+}
+
+fn run_in(
+    heap: &crate::heap::Heap,
+    frame: &mut Probe,
+    comparison: Comparison,
+    negate: bool,
+) -> Step<u64, Edge> {
     let operation = Operation::CompareJump {
         comparison,
         left: Operand::register(0),
         right: Operand::register(1),
         negate,
     };
-    let heap = crate::heap::Heap::new();
-    crate::staged::step(&mut Concrete::reading(&heap), frame, operation)
+    crate::staged::step(&mut Concrete::reading(heap), frame, operation)
 }
 
 /// The edge a comparison jump of registers 0 and 1 takes on the interpreter's stage.
