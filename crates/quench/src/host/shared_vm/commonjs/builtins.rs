@@ -41,7 +41,7 @@ struct BuiltinRow {
 /// enum, the rows and the specifier table, so every lookup reads one of them.
 macro_rules! builtin_table {
     (
-        $( $variant:ident = $name:literal => $keying:ident $( ( $($arg:tt)* ) )? ; )*
+        rows { $( $variant:ident = $name:literal => $keying:ident $( ( $($arg:tt)* ) )? ; )* }
         aliases { $( $alias:literal => $alias_of:ident , )* }
         internal { $( $internal_name:literal => $internal_key:literal , )* }
     ) => {
@@ -106,6 +106,7 @@ impl BuiltinModule {
 }
 
 builtin_table! {
+    rows {
     Process = "process" => Neither;
     Assert = "assert" => Uncached("assert");
     AssertStrict = "assert/strict" => Uncached("assert/strict");
@@ -166,6 +167,7 @@ builtin_table! {
     TraceEvents = "trace_events" => Shared("trace_events");
     PerfHooks = "perf_hooks" => Shared("perf_hooks");
     Zlib = "zlib" => Shared("zlib");
+    }
     aliases {
         "internal/async_hooks" => AsyncHooks,
     }

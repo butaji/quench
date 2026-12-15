@@ -59,7 +59,12 @@ fn quench_engine_vm_report_lane_plan(this: &mut Vm) {
 fn quench_engine_vm_report_lane_plan(_this: &mut Vm) -> () {}
 const _: quench_runtime::vm::engine_calls::signatures::quench_engine_vm_report_lane_plan =
     quench_engine_vm_report_lane_plan;
-engine_shim!(quench_engine_vm_rebind_lane_field_entries(this: &Vm) -> () => <Vm as CompiledVm3>::rebind_lane_field_entries(this));
+#[unsafe(no_mangle)]
+fn quench_engine_vm_rebind_lane_field_entries(this: &Vm) {
+    <Vm as CompiledVm3>::rebind_lane_field_entries(this)
+}
+const _: quench_runtime::vm::layer_hooks::signatures::rebind_lane_field_entries =
+    quench_engine_vm_rebind_lane_field_entries;
 engine_shim!(quench_engine_vm_finish_lane_callback(this: &mut Vm, prepared: PreparedLaneCallback) -> () => <Vm as DispatchFastVm7>::finish_lane_callback(this, prepared));
 engine_shim!(quench_engine_vm_call_prepared_lane(this: &mut Vm, prepared: &mut PreparedLaneCallback, args: &[Value]) -> Option<Result<Value, JsError>> => <Vm as DispatchFastVm7>::call_prepared_lane(this, prepared, args));
 engine_shim!(quench_engine_vm_prepare_lane_callback(this: &mut Vm, callee: Value, receiver: Value) -> Option<PreparedLaneCallback> => <Vm as DispatchFastVm7>::prepare_lane_callback(this, callee, receiver));

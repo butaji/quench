@@ -1,5 +1,7 @@
 #![cfg_attr(not(test), no_std)]
 
+extern crate alloc;
+
 pub mod decimal_digits;
 pub mod fdlibm_exponential;
 pub mod hex;

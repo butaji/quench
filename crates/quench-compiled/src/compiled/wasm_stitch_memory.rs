@@ -11,7 +11,7 @@
 use super::{Planned, Rows, codes, plan, row, slot};
 use crate::compiled::wasm_memory_walk::MemorySink;
 use crate::compiled::wasm_stitch::EXTRA_HOLE;
-use quench_runtime::bytecode::WideInstruction;
+use quench_runtime::bytecode::{Register, WideInstruction};
 use quench_runtime::staged::wasm_memory::Access;
 
 /// The b-jit's linear-memory rows: each step's planned rows, or `None` for a step these rows do
@@ -49,7 +49,7 @@ impl MemorySink for Rows<'_, '_> {
             [0, slot(destination), slot(instruction.register_b())],
             None,
         );
-        planned.holes[EXTRA_HOLE] = slot(instruction.register_c());
+        planned = with_length(planned, instruction.register_c());
         Some(vec![planned])
     }
 
@@ -62,7 +62,7 @@ impl MemorySink for Rows<'_, '_> {
             [0, slot(destination), slot(source)],
             None,
         );
-        planned.holes[EXTRA_HOLE] = slot(instruction.register_c());
+        planned = with_length(planned, instruction.register_c());
         Some(vec![planned])
     }
 }

@@ -74,8 +74,7 @@ impl Specializer for WasmSpecializer<'_, '_> {
     type Residual = WasmResidual;
 
     fn specialize(self, program: &ResidualProgram) -> Result<Self::Residual, String> {
-        let Self { index, plans, full_plan, reference_site_ids, tier, admitted } = self;
-        let _ = admitted;
+        let Self { index, plans, full_plan, reference_site_ids, tier, admitted: _ } = self;
         let _ = program;
         match tier {
             WasmTierChoice::Optimizing { analysis, isa, guarded, fixed_base, diagnostics } => {

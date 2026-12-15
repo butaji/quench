@@ -1,6 +1,7 @@
 //! In-place fast paths for `Array.prototype.at`, `lastIndexOf`, `reverse`, `toReversed` and
 //! `with`: each completes the call with no guest code and no raised error, or answers `None`
 //! so the general native runs.
+use super::super::array_dense::DenseReceiver;
 use super::super::array_view::{Match, Search};
 use super::super::*;
 

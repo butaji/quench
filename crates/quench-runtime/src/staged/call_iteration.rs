@@ -75,7 +75,7 @@ concrete_projection!(
     pub fn concrete_admit_resume(
         depth: usize as depth as u64,
         limit: usize as limit as u64,
-    ) -> Option<usize> => admit_resume, with ((),), map |found| found.map(|depth| depth as usize)
+    ) -> Option<usize> => admit_resume, with ((),), map |found: Option<u64>| found.map(|depth| depth as usize)
 );
 
 /// Whether the reads after a step, whose operands are the atoms `done` and `value`, read the

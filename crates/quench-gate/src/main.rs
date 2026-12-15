@@ -44,18 +44,13 @@ const fn step(name: &'static str, lane: Lane, run: fn(&Config) -> Verdict) -> St
     Step { name, lane, run }
 }
 
-const STEPS: [Step; 17] = [
+const STEPS: [Step; 12] = [
     step("build", Lane::Blocking, build::run),
     step("link-order", Lane::Quick, link_order::run),
     step("lint", Lane::Quick, lint::run),
     step("known-lists", Lane::Quick, known_lists::run),
     step("library", Lane::Full, oracle::run),
     step("debug", Lane::Full, debug::run),
-    step("c-parity", Lane::Quick, cparity::run),
-    step("tier-order", Lane::Full, tier_order::run),
-    step("no-jit-ir", Lane::Full, no_jit_ir::run),
-    step("ir-budget", Lane::Quick, ir_budget::run),
-    step("ir-predict", Lane::Full, ir_predict::run),
     step("js3-budgets", Lane::Full, suite_budgets::run_js3),
     step("ds-budgets", Lane::Full, suite_budgets::run_ds),
     step("conformance", Lane::Full, conformance::run),

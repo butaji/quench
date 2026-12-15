@@ -61,22 +61,10 @@ impl Compiler {
                 self.fn_mut().next_reg = r;
                 Ok(Flow::Falls)
             }
-            Stmt::Return { values, .. } => {
-                let close = self.fn_mut().close_slots_above(0);
-                self.compile_return_stmt(values, &close);
-                Ok(Flow::Ends)
-            }
-            Stmt::Break(_) => self.compile_break().map(|()| Flow::Falls),
-            Stmt::Label { name, span } => self.record_label(name, *span).map(|()| Flow::Falls),
-            Stmt::Goto { name, span } => self.record_goto(name, *span).map(|()| Flow::Falls),
-            _ => self.compile_control_stmt(stmt),
-        }
-    }
-
-    /// Compiles a statement that branches or loops: a conditional or one of the loops.
-    fn compile_control_stmt(&mut self, stmt: &Stmt) -> Result<Flow, LuaError> {
-        match stmt {
-            Stmt::If { branches, else_block } => self.compile_if(branches, else_block.as_ref()),
+            Stmt::If {
+                branches,
+                else_block,
+            } => self.compile_if(branches, else_block.as_ref()),
             Stmt::While { cond, body } => {
                 self.compile_while(cond, body);
                 Ok(Flow::Falls)
@@ -85,15 +73,31 @@ impl Compiler {
                 self.compile_repeat(body, cond);
                 Ok(Flow::Falls)
             }
-            Stmt::ForNum { var, start, stop, step, body, .. } => {
+            Stmt::ForNum {
+                var,
+                start,
+                stop,
+                step,
+                body,
+                ..
+            } => {
                 self.compile_for_num(var, start, stop, step.as_ref(), body);
                 Ok(Flow::Falls)
             }
-            Stmt::ForIn { vars, iters, body, .. } => {
+            Stmt::ForIn {
+                vars, iters, body, ..
+            } => {
                 self.compile_for_in(vars, iters, body);
                 Ok(Flow::Falls)
             }
-            _ => unreachable!("`compile_stmt` compiles the other statements itself"),
+            Stmt::Return { values, .. } => {
+                let close = self.fn_mut().close_slots_above(0);
+                self.compile_return_stmt(values, &close);
+                Ok(Flow::Ends)
+            }
+            Stmt::Break(_) => self.compile_break().map(|()| Flow::Falls),
+            Stmt::Label { name, span } => self.record_label(name, *span).map(|()| Flow::Falls),
+            Stmt::Goto { name, span } => self.record_goto(name, *span).map(|()| Flow::Falls),
         }
     }
 

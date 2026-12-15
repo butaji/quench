@@ -424,7 +424,6 @@ pub fn self_checking(row: &Decoded, kinds: Option<&OperandKinds>) -> bool {
         row.instanceof.is_some(),
         row.lexical.is_some(),
         row.add.is_some(),
-        row.name.is_some(),
         row.ic.is_some(),
         row.declined.is_some(),
         row.holder.is_some(),

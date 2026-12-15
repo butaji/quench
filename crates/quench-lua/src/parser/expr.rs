@@ -48,22 +48,37 @@ impl Parser {
         Ok(left)
     }
 
-    /// Consumes the one token a literal or `...` spells, as `expr`.
-    fn literal(&mut self, expr: Expr) -> Result<Expr, LuaError> {
-        self.advance();
-        Ok(expr)
-    }
-
     fn parse_simple_expr(&mut self) -> Result<Expr, LuaError> {
         let span = self.span();
         match self.peek().kind.clone() {
-            TokenKind::Keyword(Keyword::Nil) => self.literal(Expr::Nil(span)),
-            TokenKind::Keyword(Keyword::True) => self.literal(Expr::Bool(true, span)),
-            TokenKind::Keyword(Keyword::False) => self.literal(Expr::Bool(false, span)),
-            TokenKind::Int(v) => self.literal(Expr::Int(v, span)),
-            TokenKind::Float(v) => self.literal(Expr::Float(v, span)),
-            TokenKind::Str(s) => self.literal(Expr::Str(s, span)),
-            TokenKind::Punct(Punct::Dots) => self.literal(Expr::Vararg(span)),
+            TokenKind::Keyword(Keyword::Nil) => {
+                self.advance();
+                Ok(Expr::Nil(span))
+            }
+            TokenKind::Keyword(Keyword::True) => {
+                self.advance();
+                Ok(Expr::Bool(true, span))
+            }
+            TokenKind::Keyword(Keyword::False) => {
+                self.advance();
+                Ok(Expr::Bool(false, span))
+            }
+            TokenKind::Int(v) => {
+                self.advance();
+                Ok(Expr::Int(v, span))
+            }
+            TokenKind::Float(v) => {
+                self.advance();
+                Ok(Expr::Float(v, span))
+            }
+            TokenKind::Str(s) => {
+                self.advance();
+                Ok(Expr::Str(s, span))
+            }
+            TokenKind::Punct(Punct::Dots) => {
+                self.advance();
+                Ok(Expr::Vararg(span))
+            }
             TokenKind::Punct(Punct::LBrace) => self.parse_table_ctor(),
             TokenKind::Keyword(Keyword::Function) => {
                 self.advance();

@@ -4,12 +4,6 @@
 //! and the result is paired again by `lift` or `lift_cond`. A method whose body is anything else is
 //! written by hand next to the macro.
 
-/// The `via`, `lower` and `lift` hook of a wrapper that holds the inner stage's own words and
-/// conditions: each passes through unchanged.
-pub(super) fn identity<T>(value: T) -> T {
-    value
-}
-
 /// The result of a forwarded call, paired by the wrapper's `lift` hooks: `pass` leaves it as it is,
 /// `word` and `cond` pair a whole result, and `opt_word`, `opt_cond` and `opt_pair` pair the word or
 /// condition inside an `Option`, or the word of an `(word, fact)` pair inside one.
@@ -66,14 +60,14 @@ macro_rules! forward_stage {
         mut {
             $(
                 $(#[$meta:meta])*
-                fn $name:ident(&mut self $(, $($(@$kind:ident)? $arg:ident : $ty:ty),* )?)
+                fn $name:ident(&mut self $(, $($(@$kind:ident)? $arg:ident : $ty:ty),* )? $(,)?)
                     $(-> $ret:ty)? => $result:ident $(, note $hook:path, $prim:expr)?;
             )*
         }
         shared {
             $(
                 $(#[$smeta:meta])*
-                fn $sname:ident(&self $(, $($(@$skind:ident)? $sarg:ident : $sty:ty),* )?)
+                fn $sname:ident(&self $(, $($(@$skind:ident)? $sarg:ident : $sty:ty),* )? $(,)?)
                     $(-> $sret:ty)? => $sresult:ident;
             )*
         }

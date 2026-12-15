@@ -2187,6 +2187,7 @@ dependencies = [
 name = "quench-compiled"
 version = "0.1.0"
 dependencies = [
+ "cranelift-codegen",
  "cranelift-module",
  "cranelift-object",
  "libc",

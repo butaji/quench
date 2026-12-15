@@ -1,6 +1,8 @@
 //! Unsigned LEB128 varints: seven payload bits per byte, least significant group first, with
 //! the high bit set on every byte but the last.
 
+use alloc::vec::Vec;
+
 /// The payload bits of one byte.
 pub const PAYLOAD_BITS: u32 = 7;
 /// The payload mask of one byte.

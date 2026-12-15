@@ -1,3 +1,4 @@
+#[path = "collections_set_relations/set_like_walk.rs"]
 mod set_like_walk;
 
 enum SetRecord {

@@ -203,6 +203,9 @@ fn manifest_dir() -> &'static Path {
     })
 }
 
+#[path = "../quench-macros/src/case.rs"]
+mod case;
+use case::{screaming, snake};
 #[path = "../quench-macros/src/operation_kinds.rs"]
 mod operation_kinds;
 

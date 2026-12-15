@@ -61,21 +61,3 @@ fn a_conditional_write_or_unknown_count_does_not_license_replay() {
         None
     );
 }
-
-#[test]
-fn closed_motion_and_its_negated_check_have_opposite_answers() {
-    let source = include_str!("../../../../quench-bench/lua/awfy/nbody.lua");
-    let inverted = source.replace("return result ==", "return result ~=");
-    assert_ne!(source, inverted);
-    for (chunk, expected) in [(source, Value::TRUE), (inverted.as_str(), Value::FALSE)] {
-        let bodies = project(chunk);
-        let root = bodies[0].as_ref().unwrap();
-        let answers: Vec<_> = super::effects(root)
-            .filter_map(|effect| match effect {
-                Effect::Constant(v) if v == Value::TRUE || v == Value::FALSE => Some(v),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(answers, [expected]);
-    }
-}

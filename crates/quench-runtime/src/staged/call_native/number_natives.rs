@@ -5,6 +5,7 @@
 use super::*;
 use crate::staged::builtins;
 use crate::staged::concrete_projection::concrete_projection;
+use crate::staged::Concrete;
 
 /// A Math function of Number arguments: the one table of them (`vm::number::math_call`), from which
 /// each tier derives its dispatch.

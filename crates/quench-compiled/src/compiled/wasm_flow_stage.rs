@@ -29,7 +29,7 @@ impl Emitter<'_, '_> {
         match flow.leave(pc, instruction) {
             Leave::Next => return true,
             Leave::Jump(target) => self.jump(target, self.polls(pc, target)),
-            Leave::Table(entries) => self.table(function, pc, instruction.register_a(), entries),
+            Leave::Table(entries) => self.branch_table(function, pc, instruction.register_a(), entries),
             Leave::Trap(trap) => {
                 let block = self.machine().trap_block(trap);
                 rules::goto(self.machine(), block, &[]);
@@ -51,7 +51,7 @@ impl Emitter<'_, '_> {
 
     /// A branch table on the i32 `selector`, a loop that repeats through the table alone
     /// polling like a jump.
-    fn table(
+    fn branch_table(
         &mut self,
         function: &Function,
         pc: usize,

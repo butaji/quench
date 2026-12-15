@@ -27,8 +27,6 @@ pub(super) fn peel_parens(mut expr: &Expr) -> &Expr {
     expr
 }
 
-mod conditions;
-
 impl Compiler {
     pub(super) fn compile_expr_single(&mut self, expr: &Expr, dst: Register) {
         if self.try_compile_literal(expr, dst) {
@@ -40,14 +38,26 @@ impl Compiler {
             Expr::Name(name, _) => self.compile_load_var(name, dst),
             Expr::Unary { op, expr, .. } => self.compile_unary(*op, expr, dst),
             Expr::Binary {
+                op: BinOp::And,
+                left,
+                right,
+                ..
+            } => {
+                self.compile_short_circuit(false, left, right, dst);
+            }
+            Expr::Binary {
+                op: BinOp::Or,
+                left,
+                right,
+                ..
+            } => {
+                self.compile_short_circuit(true, left, right, dst);
+            }
+            Expr::Binary {
                 op, left, right, ..
-            } => match binary_form(*op) {
-                BinaryForm::And => self.compile_short_circuit(false, left, right, dst),
-                BinaryForm::Or => self.compile_short_circuit(true, left, right, dst),
-                BinaryForm::Apply(eager) => {
-                    self.compile_binary(eager, left, right, dst);
-                }
-            },
+            } => {
+                self.compile_binary(*op, left, right, dst);
+            }
             other => self.compile_expr_compound(other, dst),
         }
     }
@@ -301,10 +311,10 @@ impl Compiler {
         if let Expr::Binary {
             op, left, right, ..
         } = expr
-            && let BinaryForm::Apply(eager) = binary_form(*op)
+            && !matches!(op, BinOp::And | BinOp::Or)
         {
             let dst = self.fn_mut().alloc_reg();
-            let range = self.compile_binary(eager, left, right, dst);
+            let range = self.compile_binary(*op, left, right, dst);
             return (Operand::register(dst), range);
         }
         let operand = self.compile_operand(expr);
@@ -326,7 +336,7 @@ impl Compiler {
 
     fn compile_binary(
         &mut self,
-        op: Eager,
+        op: BinOp,
         left: &Expr,
         right: &Expr,
         dst: Register,
@@ -334,7 +344,7 @@ impl Compiler {
         let saved = self.fn_mut().next_reg;
         let (l_op, a) = self.bounded_operand(left);
         let (r_op, b) = self.bounded_operand(right);
-        let (code, result) = bounded_operator(op.0, a, b);
+        let (code, result) = bounded_operator(binary_op_code(op), a, b);
         self.fn_mut().code.emit_binary(dst, l_op, r_op, code);
         self.fn_mut().next_reg = saved;
         result
@@ -358,26 +368,43 @@ impl Compiler {
     }
 }
 
-/// Only eager operators can consume two precomputed operands.
-struct Eager(u32);
-
-enum BinaryForm {
-    And,
-    Or,
-    Apply(Eager),
-}
-
-// Generate both projections from the same codes. A branch only needs the comparisons.
-macro_rules! binary_forms {
-    (values { $($op:ident => $code:expr,)* } comparisons { $($cmp:ident => $test:expr,)* }) => {
-        fn binary_form(op: BinOp) -> BinaryForm {
-            match op {
-                BinOp::And => BinaryForm::And,
-                BinOp::Or => BinaryForm::Or,
-                $(BinOp::$op => BinaryForm::Apply(Eager($code)),)*
-                $(BinOp::$cmp => BinaryForm::Apply(Eager($test)),)*
-            }
+impl ConditionCompiler<Expr> for Compiler {
+    fn test_form(value: &Expr) -> Test<'_, Expr> {
+        match value {
+            Expr::Paren(inner, _) => Test::Inner(inner),
+            Expr::Unary {
+                op: UnOp::Not,
+                expr,
+                ..
+            } => Test::Not(expr),
+            Expr::Binary {
+                op: BinOp::And,
+                left,
+                right,
+                ..
+            } => Test::And(left, right),
+            Expr::Binary {
+                op: BinOp::Or,
+                left,
+                right,
+                ..
+            } => Test::Or(left, right),
+            Expr::Nil(..)
+            | Expr::Bool(..)
+            | Expr::Int(..)
+            | Expr::Float(..)
+            | Expr::Str(..)
+            | Expr::Vararg(..)
+            | Expr::Name(..)
+            | Expr::Unary { .. }
+            | Expr::Binary { .. }
+            | Expr::Table { .. }
+            | Expr::Function(..)
+            | Expr::Call(..)
+            | Expr::Field { .. }
+            | Expr::Index { .. } => Test::Leaf,
         }
+    }
 
     fn patch_test(&mut self, jump: Pc) {
         let code = &mut self.fn_mut().code;
@@ -392,13 +419,22 @@ macro_rules! binary_forms {
         let saved = self.fn_mut().next_reg;
         let reg = self.compile_expr_to_reg(value);
         self.fn_mut().next_reg = saved;
-        let code = &mut self.fn_mut().code;
-        // A computed value is a temporary this jump alone reads; a variable's register is not.
-        if matches!(peel_parens(value), Expr::Name(..)) {
-            code.jump_if(reg, LUA_TRUTH_FLAG, when, Pc::UNPATCHED)
-        } else {
-            code.jump_on_temp(reg, LUA_TRUTH_FLAG, when, Pc::UNPATCHED)
-        }
+        self.fn_mut().code.jump_if(reg, LUA_TRUTH_FLAG, when, Pc::UNPATCHED)
+    }
+
+    fn comparison_exit(&mut self, value: &Expr) -> Option<Pc> {
+        let Expr::Binary {
+            op, left, right, ..
+        } = value
+        else {
+            return None;
+        };
+        let operator = comparison_op_code(*op)?;
+        let saved = self.fn_mut().next_reg;
+        let left = self.compile_operand(left);
+        let right = self.compile_operand(right);
+        self.fn_mut().next_reg = saved;
+        Some(self.fn_mut().code.jump_unless(operator, left, right, Pc::UNPATCHED))
     }
 }
 
@@ -430,6 +466,14 @@ fn binary_op_code(op: BinOp) -> u32 {
         .find(|&&(k, _)| k == op)
         .expect("short-circuit handled before binary_op_code")
         .1
+}
+
+fn comparison_op_code(op: BinOp) -> Option<u32> {
+    matches!(
+        op,
+        BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge
+    )
+    .then(|| binary_op_code(op))
 }
 
 /// Canonical and exact arithmetic agree on int32 inputs with an int32

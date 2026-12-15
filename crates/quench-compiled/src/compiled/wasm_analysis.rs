@@ -1,5 +1,6 @@
 //! Wasm analysis: constants, bindings, signatures and the plan of each function.
 
+use super::wasm_plan::admitted;
 use super::*;
 
 #[path = "wasm_analysis/checks.rs"]

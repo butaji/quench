@@ -7,6 +7,7 @@ use quench_rows::cost::{DependencyClass, Unit};
 use quench_rows::Dep;
 
 mod inputs;
+pub(super) use inputs::record_departures;
 mod leaves;
 pub use leaves::LaneLeaves;
 

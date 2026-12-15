@@ -241,7 +241,19 @@ impl Compiler {
                 self.fn_mut().next_reg = saved;
             }
             Expr::Vararg(_) => self.fill_trailing_vararg(regs),
-            _ => unreachable!("is_multival checked"),
+            Expr::Nil(..)
+            | Expr::Bool(..)
+            | Expr::Int(..)
+            | Expr::Float(..)
+            | Expr::Str(..)
+            | Expr::Name(..)
+            | Expr::Paren(..)
+            | Expr::Unary { .. }
+            | Expr::Binary { .. }
+            | Expr::Table { .. }
+            | Expr::Function(..)
+            | Expr::Field { .. }
+            | Expr::Index { .. } => unreachable!("is_multival checked"),
         }
     }
 

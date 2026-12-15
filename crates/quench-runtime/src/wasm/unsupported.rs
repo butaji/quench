@@ -4,11 +4,11 @@
 use std::fmt;
 
 macro_rules! wasm_unsupported {
-    ($($reason:ident => $message:literal,)*) => {
+    ($($(#[$meta:meta])* $reason:ident => $message:literal,)*) => {
         /// Why the shared Wasm lowering refuses a function, constant, section or start entry.
         #[derive(Debug, Clone, PartialEq, Eq)]
         pub(crate) enum WasmUnsupported {
-            $($reason,)*
+            $($(#[$meta])* $reason,)*
             /// An operator the lowering does not handle, as its `Debug` text.
             Operator(String),
             /// The text of a wasmparser, evaluator or validation error, forwarded unchanged.
@@ -18,7 +18,7 @@ macro_rules! wasm_unsupported {
         impl fmt::Display for WasmUnsupported {
             fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
                 match self {
-                    $(Self::$reason => f.write_str($message),)*
+                    $($(#[$meta])* Self::$reason => f.write_str($message),)*
                     Self::Operator(operator) => {
                         write!(f, "unsupported shared Wasm operator: {operator}")
                     }
@@ -56,6 +56,7 @@ wasm_unsupported! {
     UnsupportedCallableValueType => "unsupported Wasm callable value type",
     UnsupportedArrayFillStorage => "unsupported Wasm array fill storage",
     UnsupportedArrayDeclaration => "unsupported Wasm array declaration",
+    #[cfg(test)]
     UnresolvedImport => "unresolved import",
     UnknownTagType => "unknown Wasm tag type",
     UnknownFunctionBody => "unknown Wasm function body",
@@ -78,6 +79,7 @@ wasm_unsupported! {
     OperatorsAfterConstantEnd => "operators after Wasm constant expression end",
     NonNullReferenceConstant => "non-null reference is not a static scalar constant",
     NonDefaultableLocal => "non-defaultable Wasm local",
+    #[cfg(test)]
     NoOwner => "no owner",
     MissingStructFields => "missing Wasm struct fields",
     MissingFunctionSignature => "missing Wasm function signature",
