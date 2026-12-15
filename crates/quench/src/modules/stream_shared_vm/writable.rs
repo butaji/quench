@@ -32,8 +32,8 @@ use super::readable::{
 use super::state::{self, bits, change, reset_buffer, writable::*};
 use super::utils;
 use super::{
-    attempt, emit, get_slot, intrinsic, next_tick, number, put_number, put_slot, tick, Class, Slot,
-    Tick,
+    attempt, emit, get_slot, inherit, intrinsic, next_tick, number, put_number, put_slot, tick,
+    Class, Slot, Tick,
 };
 use crate::modules::js::{
     arg, call_method, captures, closure, get, is_null, is_nullish, is_string, put, Context,

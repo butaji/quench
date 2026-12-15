@@ -26,10 +26,7 @@ fn build_constructor(
         operation!("streamReadable"),
         "Readable",
     )?;
-    let prototype = get(c, constructor, "prototype")?;
-    let stream_prototype = get(c, stream, "prototype")?;
-    c.set_prototype_rooted(prototype, stream_prototype)?;
-    c.set_prototype_rooted(constructor, stream)?;
+    let prototype = inherit(c, constructor, stream)?;
     let members = [Member::Data(
         MemberKey::Name("ReadableState"),
         DataValue::Capture(0),
