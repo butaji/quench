@@ -1,17 +1,9 @@
-use super::tests::TestHost;
+use super::tests::{TestHost, lower_i32};
 use super::*;
 use quench_runtime::{ExecutionMode, Runtime, WasmInstance, WasmTrap};
 mod bytecode_interpreter;
 mod control_dispatch;
 mod memory_access;
-
-fn lower(body: &str) -> WasmI32Function {
-    crate::Engine::new()
-        .compile_wat(body)
-        .unwrap()
-        .lower_shared_i32("f")
-        .unwrap()
-}
 
 /// Compiles `wat` and calls `check` once per execution mode, with a fresh runtime whose
 /// module was lowered for that mode and its instance.

@@ -4,7 +4,7 @@ use super::*;
 
 #[test]
 fn return_and_trap_keep_unreachable_stacks_polymorphic() {
-    let function = lower(
+    let function = lower_i32(
         r#"(module (func (export "f") (param i32) (result i32)
         local.get 0 if i32.const 77 return else unreachable end
         unreachable i32.add drop))"#,
@@ -28,7 +28,7 @@ fn return_and_trap_keep_unreachable_stacks_polymorphic() {
 #[test]
 fn large_if_patches_jumps_through_shared_wide_encoding() {
     let body = "i32.const 1 drop ".repeat(20_000);
-    let function = lower(&format!(
+    let function = lower_i32(&format!(
         r#"(module (func (export "f") (param i32) (result i32)
         local.get 0 if (result i32) {body} i32.const 7 else i32.const 9 end))"#
     ));

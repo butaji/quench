@@ -12,7 +12,17 @@ impl Host for TestHost {
     }
 }
 
-fn lower(wat: &str) -> WasmI32Function {
+/// `wat`'s shared export `f`, lowered as a function of any signature.
+pub(super) fn lower(wat: &str) -> WasmFunction {
+    crate::Engine::new()
+        .compile_wat(wat)
+        .unwrap()
+        .lower_shared("f")
+        .unwrap()
+}
+
+/// `wat`'s shared export `f`, lowered as an `i32` function.
+pub(super) fn lower_i32(wat: &str) -> WasmI32Function {
     crate::Engine::new()
         .compile_wat(wat)
         .unwrap()
@@ -23,7 +33,7 @@ fn lower(wat: &str) -> WasmI32Function {
 #[test]
 fn shared_void_result_and_argument_count_are_explicit() {
     let function =
-        lower("(module (func (export \"f\") (param i32) (local i32) local.get 0 local.set 1 nop))");
+        lower_i32("(module (func (export \"f\") (param i32) (local i32) local.get 0 local.set 1 nop))");
     let mut runtime = Runtime::new(TestHost);
     assert!(runtime.execute_wasm_i32(&function, &[]).is_err());
     assert!(runtime.execute_wasm_i32(&function, &[1, 2]).is_err());
@@ -33,7 +43,7 @@ fn shared_void_result_and_argument_count_are_explicit() {
 #[test]
 fn shared_wasm_and_javascript_use_the_same_runtime() {
     let mut runtime = Runtime::new(TestHost);
-    let function = lower("(module (func (export \"f\") (result i32) i32.const -2147483648))");
+    let function = lower_i32("(module (func (export \"f\") (result i32) i32.const -2147483648))");
     runtime
         .compile_and_execute(ExecutionRequest::script(
             "if (2147483647 + 1 !== 2147483648) throw 'JS overflow';",
@@ -273,7 +283,7 @@ fn shared_lowering_uses_wide_encoding_for_deep_stacks() {
         "i32.const 1 ".repeat(300),
         "i32.add ".repeat(299)
     );
-    let function = lower(&wat);
+    let function = lower_i32(&wat);
     let mut runtime = Runtime::new(TestHost);
     assert_eq!(runtime.execute_wasm_i32(&function, &[]).unwrap(), Some(300));
 }
@@ -282,10 +292,10 @@ fn shared_lowering_uses_wide_encoding_for_deep_stacks() {
 fn shared_integer_traps_are_typed_and_runtime_recovers() {
     use quench_runtime::WasmTrap;
 
-    let divide = lower(
+    let divide = lower_i32(
         "(module (func (export \"f\") (param i32 i32) (result i32) local.get 0 local.get 1 i32.div_s))",
     );
-    let remainder = lower(
+    let remainder = lower_i32(
         "(module (func (export \"f\") (param i32 i32) (result i32) local.get 0 local.get 1 i32.rem_s))",
     );
     let mut runtime = Runtime::new(TestHost);
