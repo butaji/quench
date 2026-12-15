@@ -259,7 +259,7 @@ fn own_read<S: ArenaStage, F: PropertyFrame<S>>(
     frame: &mut F,
     (owner, readable): (Owner, bool),
     object: S::Word,
-    (layout, slot, form): (u32, u16, Option<u32>),
+    (layout, slot, form): (quench_edge::LayoutId, u16, Option<u32>),
     miss: S::Miss,
 ) -> Option<S::Word> {
     stage.heap_read();

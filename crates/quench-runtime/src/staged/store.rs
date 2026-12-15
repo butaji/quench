@@ -3,7 +3,7 @@
 //! interpreter runs it on `Concrete`; a specializer emits it from the same rows.
 
 use quench_edge::id::{LayoutId, ShapeId};
-pub(crate) use super::slot_store::StoreGuard;
+use super::slot_store::StoreGuard;
 
 use super::{ArenaStage, Stage};
 use super::narrow::{narrow_form, packed_form, storable_form};
@@ -59,7 +59,7 @@ pub(crate) fn own_store<S: ArenaStage>(
         // The hint is a layout id the record's matched: its form, packed, a flat run or values
         // behind extras, is a fact of the id (`ic::layout_form`), so the store takes its arm
         // with no flag test.
-        let form = super::ic::layout_form(layout.raw());
+        let form = super::ic::layout_form(layout);
         if form & OBJECT.extras_form != 0 {
             return own_store_behind_extras(stage, record, form, slot, value);
         }
@@ -83,7 +83,7 @@ pub(crate) fn cell_own_store<S: ArenaStage>(
 ) -> Option<()> {
     admitted_word(stage, record, StoreGuard::Layout(layout), miss)?;
     gate(stage, miss)?;
-    let form = super::ic::layout_form(layout.raw());
+    let form = super::ic::layout_form(layout);
     if form & OBJECT.extras_form != 0 {
         return own_store_behind_extras(stage, record, form, slot, value);
     }
@@ -325,13 +325,13 @@ unsafe fn hinted_own_store(
     if unsafe { (*record).layout_id() } != layout {
         return false;
     }
-    let form = super::ic::layout_form(layout.raw());
+    let form = super::ic::layout_form(layout);
     if form == OBJECT.inline_form {
-        return packed_own_store(heap, record, record_id, super::ic::layout_shape(layout.raw()), slot, value);
+        return packed_own_store(heap, record, record_id, super::ic::layout_shape(layout), slot, value);
     }
     if form & OBJECT.extras_form != 0 {
         // Values behind extras: the staged hinted store addresses the run the extras hold.
-        let fact = recorded_fact(heap, super::ic::layout_shape(layout.raw()), slot, &class_of(value.to_bits()));
+        let fact = recorded_fact(heap, super::ic::layout_shape(layout), slot, &class_of(value.to_bits()));
         let mut stage = super::Concrete::storing(heap);
         return own_store(&mut stage, record as u64, u64::from(record_id), StoreGuard::Layout(layout), slot, (value.to_bits(), fact), ())
             .is_some();

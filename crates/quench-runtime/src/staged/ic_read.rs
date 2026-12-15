@@ -2,7 +2,7 @@
 //! prototype answers take, the layout guards and their slot reads, and the decoding of a layout id. Each is generic over
 //! `Stage`, so the interpreter (`Concrete`) and the native tiers (`Emit`, the stencils) run the one definition.
 
-use quench_edge::ShapeId;
+use quench_edge::{LayoutId, ShapeId};
 
 use super::Shaped;
 use super::ic::Reached;
@@ -187,10 +187,10 @@ pub(super) fn guard_shape_formed<S: ArenaStage>(
 pub(super) fn guard_layout<S: Stage>(
     stage: &mut S,
     at: &Reached<S::Word, S::Cond>,
-    id: u32,
+    id: LayoutId,
     miss: S::Miss,
 ) -> Option<Shaped<S::Word>> {
-    guard_layout_word(stage, at, u64::from(id), miss)
+    guard_layout_word(stage, at, u64::from(id.raw()), miss)
 }
 
 /// Holder and getter guards carry the site operand at full word width.
@@ -249,14 +249,14 @@ pub(crate) fn layout_id<S: Stage>(stage: &mut S, record: S::Word) -> S::Word {
 /// specializer folds it at compile time. `id` is one a record's layout matched (an interned
 /// id, its entry readable with no bound test).
 #[inline(always)]
-pub fn layout_form(id: u32) -> u32 {
-    crate::heap::layouts::word(quench_edge::LayoutId::from_raw(id)) as u32 & FORM_BITS
+pub fn layout_form(id: LayoutId) -> u32 {
+    crate::heap::layouts::word(id) as u32 & FORM_BITS
 }
 
 /// The exact shape of layout `id` (`Object::exact_shape`), any word (`layouts::auxiliary`).
 #[inline(always)]
-pub fn layout_shape(id: u32) -> ShapeId {
-    ShapeId::from_raw(crate::heap::layouts::auxiliary(quench_edge::LayoutId::from_raw(id)) & !UNSHAPED_BITS)
+pub fn layout_shape(id: LayoutId) -> ShapeId {
+    ShapeId::from_raw(crate::heap::layouts::auxiliary(id) & !UNSHAPED_BITS)
 }
 
 /// The auxiliary bits an exact shape leaves out: the storage form, a fact of the layout that no
@@ -273,8 +273,8 @@ pub(crate) const FORM_BITS: u32 = OBJECT.inline_form | OBJECT.extras_form | OBJE
 /// the fallback reads them as `Either`. An id past the table names no layout and reads as `Arena`,
 /// which no guard of a cleared hint admits. Reads the auxiliary word, which bounds its id.
 #[inline(always)]
-pub fn form_of_layout(id: u32) -> Form {
-    form_of_bits(crate::heap::layouts::auxiliary(quench_edge::LayoutId::from_raw(id)) & FORM_BITS)
+pub fn form_of_layout(id: LayoutId) -> Form {
+    form_of_bits(crate::heap::layouts::auxiliary(id) & FORM_BITS)
 }
 
 #[inline(always)]

@@ -11,7 +11,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
             for word_index in 0..block.occupied.len() {
                 let (occupied, marked, aged) = (
                     block.occupied[word_index],
-                    block.marked[word_index].load(Ordering::Relaxed),
+                    block.marked[word_index].load(std::sync::atomic::Ordering::Relaxed),
                     block.aged[word_index],
                 );
                 assert_eq!(

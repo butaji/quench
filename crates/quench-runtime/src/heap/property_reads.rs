@@ -165,7 +165,7 @@ impl Heap {
             crate::staged::concrete_hinted_own_field_hit::<FORM>(
                 object,
                 self,
-                hint.raw(),
+                hint,
                 slot,
             )
         }

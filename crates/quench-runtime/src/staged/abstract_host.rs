@@ -194,8 +194,8 @@ impl Abstract {
             Position::Arguments { .. } |
             Position::Installed { .. } |
             Position::Rest { .. } |
-            Position::View { .. } |
-            Position::Backing { .. } => None,
+            Position::View(..) |
+            Position::Backing(_) => None,
         }
     }
 

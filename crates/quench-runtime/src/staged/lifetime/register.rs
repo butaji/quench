@@ -17,7 +17,7 @@
 use crate::bytecode::Atom;
 use crate::staged::program_set::ProgramSet;
 use crate::bytecode::unfold::read_registers;
-use crate::bytecode::WideInstruction;
+use crate::bytecode::{Atom, WideInstruction};
 use crate::staged::Allocation;
 use crate::staged::abstract_flow::Solved;
 use crate::staged::abstract_frame::{Access, Effect, Slot, Snapshot};
