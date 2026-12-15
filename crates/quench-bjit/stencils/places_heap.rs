@@ -1,10 +1,10 @@
 //! The heap frame of a stencil's operand places: the element callouts (`ElementFrame`) and the
-//! array operations' frame answers (`Frame::direct_array`, `array_length`, `typed_length`,
-//! `array_append`) over `Places`. The dense rows read the array records the dispatch payload holds
+//! array operations' frame answers (`Frame::direct_array`, `array_length`, `typed_length`)
+//! over `Places`. The dense rows read the array records the dispatch payload holds
 //! and prove each access's array (`elements::prove_view`); a frame keeps no view, so nothing is
 //! cached between rows. An operation the places cannot decide leaves at the row's miss edge.
 //!
-//! The four `Frame` answers are inherent methods here (`heap_*`), because `Frame<Concrete> for
+//! The three `Frame` answers are inherent methods here (`heap_*`), because `Frame<Concrete> for
 //! Places` is the one impl in `places.rs`; that impl delegates to them (see the report).
 
 use crate::bytecode::{Operand, Register};
@@ -23,7 +23,7 @@ use crate::staged::element_rows::ElementView;
 use crate::staged::typed_view::{TypedRecords, ViewAccess, prove_typed_view, prove_viewed};
 use crate::staged::{Concrete, ElementFrame, Frame, elements, entry, value};
 use crate::typed_ir::Representation;
-use crate::words::{int_bits, is_double_bits, is_int_bits};
+use crate::words::int_bits;
 
 /// The table of array records the dispatch payload holds, where one is reserved.
 #[inline(always)]
@@ -188,17 +188,5 @@ impl Places {
         let record = word_at(payload(&self.s), JS_STEP_LOOP_ENTRY);
         let length = entry::entry_word(stage, record, offset + LOOP_ENTRY_ARRAY_COUNT_AT);
         Some((int_bits(length as u32 as i32), Representation::Tagged))
-    }
-
-    /// `Frame::array_append`: an append is the VM's until an engine row proves the array's elements ordinary
-    /// (`Proved<OrdinaryElements>`); no proof is held here, so the append declines to the general step.
-    #[inline(always)]
-    pub(crate) fn heap_array_append(
-        &mut self,
-        _stage: &mut Concrete,
-        _array: Register,
-        _value: u64,
-    ) -> Option<()> {
-        None
     }
 }
