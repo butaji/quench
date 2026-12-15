@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::compiled::base_region::call_plan::MAX_NATIVE_ARGUMENTS;
+use crate::compiled::region_facts::defining_write;
 
 /// The argument count of `parseInt(s, radix)`.
 const PARSE_INT_WITH_RADIX_ARGC: u16 = 2;

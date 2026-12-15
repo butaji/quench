@@ -15,7 +15,6 @@
 mod step;
 pub use step::EnvironmentEntry;
 
-use super::frame;
 use super::protocol::{WindowContext, write_context};
 use super::region::Region;
 use super::{Passed, Stage, word_bytes};
@@ -241,7 +240,7 @@ fn enter_locals<S: Stage>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::staged::Concrete;
+    use crate::staged::{Concrete, frame};
 
     /// The words a test window covers: the frame context, then the largest window the tests enter.
     const WINDOW_WORDS: usize = frame::CONTEXT_WORDS + 3 + ENTRY_WORDS as usize + 3 + 3;

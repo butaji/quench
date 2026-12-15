@@ -6,7 +6,6 @@ mod retain;
 mod table;
 use retain::retain_entries;
 use super::cache_dependents::{ClearOnRetire, hold_values};
-use crate::code_dependencies::DependentCode;
 #[quench_macros::test_visible]
 pub(super) use table::MethodCacheTable;
 
