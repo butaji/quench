@@ -13,7 +13,9 @@
 //! which only loses facts. The state is keyed by frame slot (the web's original register), which is what the
 //! guards check and what a write changes.
 
+use super::arg_facts::ArgFacts;
 use super::repr::{Variant, variant_of};
+use super::steps::Step;
 use super::*;
 use quench_runtime::bitset::BitSet;
 
@@ -135,15 +137,17 @@ fn operand_states(
 ///
 /// Soundness: the frame slots change only through the registers a row writes (`dst`, `also`), the premise
 /// `proven_operands` relies on. A slot holds an int32 only where its entry seed says so (a MemInt or int32 pinned
-/// web, which the entry holds as an int32 word), or where the last write to it stored an int32 word: a copy or
-/// constant of an int32, or a row whose result is always an int32 and which continues in its stencil
-/// (`yields_int32`). Every other write kills the fact, and a meet keeps only the slots all paths hold.
+/// web, or a parameter the caller's key proves an int32), or where the last write to it stored an int32 word: a copy
+/// or constant of an int32, a call whose callees' return fact is an int32 (`Decoded::returns`), or a row whose result
+/// is always an int32 and which continues in its stencil (`yields_int32`). Every other write kills the fact, and a
+/// meet keeps only the slots all paths hold.
 pub fn proven_int_operands(
     span: &Span,
     decoded: &[Decoded],
     reached: &Bits,
     homes: &Homes,
     webs: &Webs,
+    key: &ArgFacts,
     ending: Ending,
     entries: &[(u32, u32)],
 ) -> Vec<(bool, bool)> {
@@ -152,7 +156,7 @@ pub fn proven_int_operands(
         decoded,
         ending,
         entries,
-        |row| int_entry_state(span, homes, webs, row),
+        |row| int_entry_state(span, homes, webs, key, row),
         |k, held| int_transfer(homes, &decoded[k], held),
     );
     let is_int = |k: usize, source: Option<Source>| match source {
@@ -247,12 +251,14 @@ fn solve(
 }
 
 /// The int32 state an entry at `row` holds: the slots of its live webs whose home is an int32 (a MemInt slot or an
-/// int32 pin), which the entry holds as an int32 word.
-fn int_entry_state(span: &Span, homes: &Homes, webs: &Webs, row: usize) -> Held {
+/// int32 pin), which the entry holds as an int32 word, and the parameters `key` proves an int32 (argument `k` is
+/// register `k`), which the caller's guarantee makes a tagged int word with no test.
+fn int_entry_state(span: &Span, homes: &Homes, webs: &Webs, key: &ArgFacts, row: usize) -> Held {
     let mut held = Held::new(homes.orig.len().max(1));
     for web in webs.live_at(span, row as u32) {
-        if homes.place(web as Register).holds_int32() {
-            held.insert_growing(usize::from(homes.orig[web]));
+        let slot = usize::from(homes.orig[web]);
+        if homes.place(web as Register).holds_int32() || key.at(slot).is_int32() {
+            held.insert_growing(slot);
         }
     }
     held
@@ -271,13 +277,18 @@ fn yields_int32(kind: Kind) -> bool {
 /// The int32 state after `row` from `held`. A copy or constant keeps its source's int32-ness; a row `yields_int32`
 /// writes an int32; anything else writes an unknown value.
 fn int_transfer(homes: &Homes, row: &Decoded, held: &Held) -> Held {
-    write_state(
+    let mut out = write_state(
         homes,
         row,
         held,
         |value| value.as_int().is_some(),
         || yields_int32(row.kind),
-    )
+    );
+    let returns_int32 = matches!(row.step, Some(Step::Call(_))) && row.returns.is_int32();
+    if let (true, Some(dst)) = (returns_int32, row.dst) {
+        out.insert_growing(usize::from(homes.orig[usize::from(dst)]));
+    }
+    out
 }
 
 /// The state after `row` from `held`. A copy keeps its source's Number-ness; a numeric row's result is a

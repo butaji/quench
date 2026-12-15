@@ -159,14 +159,6 @@ pub(super) fn push_dense_array(
         return None;
     }
     // A Number store logs nothing.
-    let (elements, arena) = vm.unlogged_array_elements_mut(value, Value::integer(0))?;
-    if elements.owner_count(arena) != 1 {
-        return None;
-    }
-    let elements = quench_runtime::vm::index::mutable_array_elements(elements, arena);
-    entry.push_array(
-        NonNull::new(elements.as_mut_ptr(arena))?,
-        elements.len(arena),
-        elements.capacity(arena),
-    )
+    let (elements, len, capacity) = vm.unlogged_array_storage(value)?;
+    entry.push_array(NonNull::new(elements)?, len, capacity)
 }

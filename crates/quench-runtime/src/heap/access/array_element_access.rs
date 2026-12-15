@@ -204,17 +204,6 @@ impl Heap {
         Some(())
     }
 
-    /// The elements of the array `value` for a store the write barrier passes unlogged
-    /// (`unlogged_array_mut`), with the element arena they live in.
-    pub(crate) fn unlogged_array_elements_mut(
-        &mut self,
-        value: Value,
-        stored: Value,
-    ) -> Option<(&mut super::super::ArrayElements, &mut ElementArena)> {
-        let (array, extras, arena) = self.unlogged_array_mut(value, stored)?;
-        Some((array.elements_mut(extras, arena), arena))
-    }
-
     /// Moves the inline elements of the array `value` into an element run (`materialize_inline_elements`).
     pub(crate) fn materialize_inline_array_elements(&mut self, value: Value) -> Option<()> {
         let record_id = value.direct_array_index()?;

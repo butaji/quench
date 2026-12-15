@@ -87,14 +87,9 @@ impl Vm {
     /// `store_fresh_array_element`, which ends the same.
     #[inline(always)]
     pub(super) fn store_fresh_map_element(&mut self, array: Value, index: usize, value: Value) {
-        if let Some((elements, arena)) = self.heap.unlogged_array_elements_mut(array, value)
-            && let Some(elements) = elements.unique_mut(arena)
-            && index < elements.len(arena)
-        {
-            elements.set(arena, index, value);
-            return;
+        if self.heap.unlogged_array_store_unique(array, index, value).is_none() {
+            self.store_fresh_array_element(array, index, value);
         }
-        self.store_fresh_array_element(array, index, value);
     }
 
     pub(super) fn new_array_with_prototype(

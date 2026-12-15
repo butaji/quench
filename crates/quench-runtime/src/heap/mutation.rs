@@ -5,6 +5,7 @@
 //! the same step. The raw setters on `Object` are private to the heap, so a write that skips the
 //! notification does not compile outside this module.
 
+mod array_writes;
 mod part0;
 mod part1;
 mod part2;

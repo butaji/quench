@@ -30,22 +30,7 @@ impl Vm {
             return None;
         }
         // A Number store logs nothing.
-        let (elements, arena) = self.unlogged_array_elements_mut(array, Value::integer(0))?;
-        if elements.owner_count(arena) != 1 {
-            return None;
-        }
-        // A double backing keeps its kind (`ArrayElements::reserve_double`).
-        let (before, room) = if elements.is_double(arena) {
-            let before = elements.capacity(arena);
-            elements.reserve_double(arena, 1);
-            (before, elements.capacity(arena))
-        } else {
-            let elements = quench_runtime::vm::index::mutable_array_elements(elements, arena);
-            let before = elements.capacity(arena);
-            elements.reserve(arena, 1);
-            (before, elements.capacity(arena))
-        };
-        self.charge_payload_growth((room - before) * size_of::<Value>());
+        let room = self.unlogged_array_reserve_append(array)?;
         (!self.collection_due()).then_some(room.min(osr_loop::MAX_INDEXED_LENGTH))
     }
 }

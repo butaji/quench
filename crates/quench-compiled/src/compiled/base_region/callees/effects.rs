@@ -45,10 +45,12 @@ fn native_effects(native: Native) -> CallEffects {
     }
 }
 
-/// What a call of `native` returns: a `Math` function answers a Number whatever its arguments; the signature names no
-/// other return.
+/// What a call of `native` returns: a `Math` function answers a Number whatever its arguments, and `Math.imul` and
+/// `Math.clz32` an int32 (ToInt32 results); the signature names no other return.
 fn native_returns(native: Native) -> ReturnFact {
-    if native.is_math_function() {
+    if matches!(native, Native::MathImul | Native::MathClz32) {
+        ArgFact::INT32
+    } else if native.is_math_function() {
         ArgFact::new(quench_runtime::staged::value::language::NUMBER, None)
     } else {
         ArgFact::forget(Forget::Native)

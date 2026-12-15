@@ -5,8 +5,16 @@
 
 use quench_bjit::call_record::MAX_DIRECT_ARGC;
 
-/// Every language bit set: an argument of any value (`typed_ir::lattice::ANY_LANGUAGES`).
-pub const UNKNOWN_LANGUAGES: u16 = u16::MAX;
+/// The Number language bit (`ValueType::Number`), the bit an int32 refines.
+pub const NUMBER_LANGUAGE: u16 = 1 << 3;
+
+/// The int32 refinement of the Number bit: the argument is a Number in the int32 range. It is no value type. A fact
+/// holds it only with `NUMBER_LANGUAGE`, and a join keeps it only where every joined fact holds it (`join_all`).
+pub const INT32_LANGUAGE: u16 = 1 << 9;
+
+/// Every value-type bit: the languages an argument of any value may hold (`typed_ir::lattice::ANY_LANGUAGES`, without
+/// the int32 refinement, which an argument of no proof lacks).
+pub const UNKNOWN_LANGUAGES: u16 = !INT32_LANGUAGE;
 
 /// The exact shape of an object argument the caller proved (`Proved::shapes`): its shape, its prototype link where the
 /// proof names one (`None`: the shape alone), and the layout the caller proved it holds (`None`: no form proof). A layout
@@ -77,21 +85,43 @@ impl ArgFact {
         Self::UNKNOWN
     }
 
+    /// An int32 argument: a Number the int32 refinement names.
+    pub const INT32: Self = Self {
+        languages: NUMBER_LANGUAGE | INT32_LANGUAGE,
+        shape: None,
+    };
+
     /// Whether every value this fact allows is one of the `declared` languages, so the callee's entry test of them
-    /// (`Heap::Declared`) is guaranteed by the caller.
+    /// (`Heap::Declared`) is guaranteed by the caller. The int32 refinement is no language, so `declared` does not name it.
     pub const fn within(self, declared: u16) -> bool {
-        self.languages & !declared == 0
+        self.languages & !declared & UNKNOWN_LANGUAGES == 0
+    }
+
+    /// Whether every value this fact allows is an int32 (`INT32`): the refinement holds, with the Number bit it refines.
+    pub const fn is_int32(self) -> bool {
+        self.languages & (NUMBER_LANGUAGE | INT32_LANGUAGE) == NUMBER_LANGUAGE | INT32_LANGUAGE
+    }
+
+    /// Whether a value this fact proves is one `wanted` allows: its languages lie within `wanted`'s (`within`), and where
+    /// `wanted` requires an int32, this fact is one too. The shape is checked by the caller where it matters.
+    pub const fn guarantees(self, wanted: ArgFact) -> bool {
+        self.within(wanted.languages) && (!wanted.is_int32() || self.is_int32())
     }
 
     /// The fact every one of `facts` allows: the languages any of them may hold, and the exact shape where they all name
-    /// the same one. A return is the join of its completing rows' facts, so its fact is this join, `forget` where none is.
+    /// the same one. The int32 refinement holds only where all of them hold it. A return is the join of its completing
+    /// rows' facts, so its fact is this join, `forget` where none is.
     pub fn join_all(mut facts: impl Iterator<Item = ArgFact>) -> Self {
         let Some(first) = facts.next() else {
             return Self::forget(Forget::Unreached);
         };
-        facts.fold(first, |join, fact| Self {
-            languages: join.languages | fact.languages,
-            shape: join.shape.filter(|shape| fact.shape == Some(*shape)),
+        facts.fold(first, |join, fact| {
+            let values = (join.languages | fact.languages) & !INT32_LANGUAGE;
+            let int32 = join.languages & fact.languages & INT32_LANGUAGE;
+            Self {
+                languages: values | int32,
+                shape: join.shape.filter(|shape| fact.shape == Some(*shape)),
+            }
         })
     }
 }
