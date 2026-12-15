@@ -6,6 +6,7 @@ use core::convert::Infallible;
 
 use quench_edge::{Observed, SiteFact, prove_site};
 
+use crate::algebra::{Algebra, map};
 use crate::binding::{Dep, Generation, Stable, Stamp, Static};
 use crate::projection::{Facts, Projection};
 use crate::region::{FunctionId, Program, Region};
@@ -57,19 +58,34 @@ pub fn body(residual: &Program) -> Combinator {
     residual.region(FunctionId(0)).blocks[0].clone()
 }
 
-/// `rows` with every leaf's opcode renamed (a functor over `Combinator`).
-pub fn relabel(rows: &Combinator) -> Combinator {
-    match rows {
-        Combinator::Id => Combinator::id(),
-        Combinator::Leaf(row) => Combinator::leaf(RowRef::new(row.op.wrapping_add(1), row.form)),
-        Combinator::Run(rows) => Combinator::sequence(
-            rows.iter().map(|row| RowRef::new(row.op.wrapping_add(1), row.form)),
-        ),
-        Combinator::Seq(a, b) => Combinator::seq(relabel(a), relabel(b)),
-        Combinator::Guard { fact, row } => Combinator::guard(*fact, relabel(row)),
-        Combinator::Kernel { trip, trips, body } => Combinator::kernel(*trip, *trips, relabel(body)),
-        Combinator::Call(function) => Combinator::call(*function),
+/// The algebra that renames every leaf's opcode and keeps every composition form: a functor over `Combinator`.
+struct Renumber;
+
+impl Algebra for Renumber {
+    type Code = Combinator;
+    fn row(&mut self, row: RowRef) -> Combinator {
+        Combinator::leaf(RowRef::new(row.op.wrapping_add(1), row.form))
     }
+    fn id(&mut self) -> Combinator {
+        Combinator::id()
+    }
+    fn seq(&mut self, first: Combinator, then: Combinator) -> Combinator {
+        Combinator::seq(first, then)
+    }
+    fn guard(&mut self, fact: u32, body: Combinator) -> Combinator {
+        Combinator::guard(fact, body)
+    }
+    fn kernel(&mut self, trip: u32, trips: u64, body: Combinator) -> Combinator {
+        Combinator::kernel(trip, trips, body)
+    }
+    fn call(&mut self, function: FunctionId) -> Combinator {
+        Combinator::call(function)
+    }
+}
+
+/// `rows` with every leaf's opcode renamed: the `Renumber` image of the term.
+pub fn relabel(rows: &Combinator) -> Combinator {
+    map(&mut Renumber, rows)
 }
 
 fn relabel_region(region: &Region) -> Region {
