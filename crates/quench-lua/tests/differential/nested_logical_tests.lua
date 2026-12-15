@@ -7,6 +7,9 @@
                 print('F')
             end
             print(a and b or c)
+            print((seen('a', a) and seen('b', b)) or seen('c', c))
+            print((seen('a', a) or seen('b', b)) and seen('c', c))
+            print(not seen('a', a) or seen('b', b))
         end
         f(nil, 1, 2)
         f(false, true, false)
