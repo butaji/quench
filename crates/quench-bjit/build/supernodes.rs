@@ -15,16 +15,13 @@ use std::{fs, path::Path};
 const LIST: &str = include_str!("../supernodes.txt");
 /// The runtime's opcode table, relative to the crate directory.
 pub(crate) const OPCODE_TABLE: &str = "../quench-runtime/src/bytecode/opcode_rows.rs";
-/// The line that opens the table's `opcodes!` invocation, and the line that closes it.
-const TABLE_START: &str = "opcodes!($;";
-const TABLE_END: &str = ");";
-/// An entry of the table: four spaces, the opcode's name, then its arrow.
-const TABLE_INDENT: &str = "    ";
-const TABLE_NAME_END: &str = ";";
 /// The prefix of a family line, and the separator of an entry's fields.
 const FAMILY_PREFIX: &str = "opcode ";
 const FIELD_SEPARATOR: char = '|';
-use super::supernode_rules::{LABEL_SEPARATOR, LINKS_OPEN};
+use super::{
+    lint_catalog,
+    supernode_rules::{LABEL_SEPARATOR, LINKS_OPEN},
+};
 
 pub type Variant = [Node; NODES];
 
@@ -88,25 +85,14 @@ fn matcher(entries: &[(Supernode, Shape)]) -> String {
     text + "    _ => &[],\n} }\n"
 }
 
-/// The names of the opcodes of the table: the names of its entries, `Name; ...`, between `TABLE_START` and `TABLE_END`.
+/// The names of the opcodes of the table, in table order: the rows `lint_catalog::table` reads from its `opcodes!`
+/// invocation.
 fn opcode_names(table: &str) -> Vec<String> {
-    let mut names = Vec::new();
-    let mut inside = false;
-    for line in table.lines() {
-        if line.starts_with(TABLE_START) {
-            inside = true;
-        } else if inside && line == TABLE_END {
-            break;
-        } else if let (true, Some((name, _))) = (
-            inside,
-            line.strip_prefix(TABLE_INDENT)
-                .and_then(|rest| rest.split_once(TABLE_NAME_END)),
-        ) && name.starts_with(|c: char| c.is_ascii_uppercase())
-            && name.chars().all(|c| c.is_ascii_alphanumeric())
-        {
-            names.push(name.to_string());
-        }
-    }
+    let file = syn::parse_file(table).expect("parse the runtime's opcode table");
+    let names: Vec<String> = lint_catalog::table(&file)
+        .into_iter()
+        .map(|row| row.name)
+        .collect();
     assert!(
         !names.is_empty(),
         "no opcode entries found in {OPCODE_TABLE}"

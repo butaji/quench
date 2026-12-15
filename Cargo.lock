@@ -2177,8 +2177,10 @@ name = "quench-bjit"
 version = "0.1.0"
 dependencies = [
  "iced-x86",
+ "proc-macro2",
  "quench-facts",
  "quench-stencils",
+ "syn 2.0.119",
 ]
 
 [[package]]
