@@ -20,7 +20,7 @@ fn function_named(program: &ResidualProgram, name: &str) -> usize {
         .position(|body| {
             body.header()
                 .name
-                .is_some_and(|atom| &program.atoms[atom as usize] == name)
+                .is_some_and(|atom| &program.atoms[atom.index()] == name)
         })
         .unwrap()
 }

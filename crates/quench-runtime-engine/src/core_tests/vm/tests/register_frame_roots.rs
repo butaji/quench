@@ -256,7 +256,7 @@ fn function_named(program: &quench_runtime::ResidualProgram, name: &str) -> u32 
             function
                 .header()
                 .name
-                .is_some_and(|atom| &program.atoms[atom as usize] == name)
+                .is_some_and(|atom| &program.atoms[atom.index()] == name)
         })
         .unwrap() as u32
 }

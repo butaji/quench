@@ -233,7 +233,7 @@ pub(super) fn concat_value_in_lane(
     let value = vm.pure_string_concat(
         unsafe { &*(*cx).code },
         usize::from(window.count),
-        |_: &Vm, part: usize| r.get((base + part) as Register),
+        |_: &Vm, part: usize| r.get(Register::from_raw((base + part) as u16)),
     )?;
     note_allocation(vm);
     Some(value)

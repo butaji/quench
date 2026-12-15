@@ -284,7 +284,7 @@ fn constant_field_layouts(program: &quench_runtime::ResidualProgram) -> Vec<Stri
             function
                 .constant_fields
                 .iter()
-                .map(|field| program.atoms[field.atom as usize].to_string())
+                .map(|field| program.atoms[field.atom.index()].to_string())
                 .collect::<Vec<_>>()
                 .join(",")
         })
@@ -304,7 +304,7 @@ fn assert_constant_field_values(program: &quench_runtime::ResidualProgram) {
         .collect::<Vec<_>>();
     let s = values[1];
     assert!(
-        matches!(s, quench_runtime::bytecode::FieldConstant::String(atom) if &program.atoms[atom as usize] == "s")
+        matches!(s, quench_runtime::bytecode::FieldConstant::String(atom) if &program.atoms[atom.index()] == "s")
     );
     assert_eq!(
         values[0],

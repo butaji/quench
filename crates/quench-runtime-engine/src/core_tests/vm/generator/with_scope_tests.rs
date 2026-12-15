@@ -138,7 +138,7 @@ fn an_ordinary_function_with_locals_and_a_with_statement_runs_as_an_environment_
         .find(|function| {
             function
                 .name
-                .is_some_and(|atom| program.atoms[atom as usize].to_string() == "pick")
+                .is_some_and(|atom| program.atoms[atom.index()].to_string() == "pick")
         })
         .expect("the function is in the program");
     assert!(pick.call_plan(&program).environment_activation);
@@ -158,7 +158,7 @@ fn an_ordinary_function_reading_implicit_bindings_stays_a_frame() {
         .find(|function| {
             function
                 .name
-                .is_some_and(|atom| program.atoms[atom as usize].to_string() == "f")
+                .is_some_and(|atom| program.atoms[atom.index()].to_string() == "f")
         })
         .expect("the function is in the program");
     assert!(!f.call_plan(&program).environment_activation);

@@ -81,7 +81,7 @@ impl Vm {
             };
             let name = code
                 .name
-                .map_or("<anonymous>", |atom| residual.atoms[atom as usize].as_ref());
+                .map_or("<anonymous>", |atom| residual.atoms[atom.index()].as_ref());
             let Some((fresh, settled)) = self.planned_lane_view(id, function) else {
                 continue;
             };

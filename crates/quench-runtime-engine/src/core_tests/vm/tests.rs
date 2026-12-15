@@ -186,7 +186,8 @@ fn assert_lane_matches_interpreter(source: &str, name: &str, globals: &[&str]) {
 fn private_name_unique(vm: &Vm, label: &str) -> bool {
     let suffix = format!(":{label}");
     let count = vm.atom.text.len() + vm.atom.sequence.appended_len();
-    let names = (0..count as quench_runtime::bytecode::Atom)
+    let names = (0..count as u32)
+        .map(quench_runtime::bytecode::Atom::from_raw)
         .filter(|atom| {
             let name = vm.atom_name(*atom);
             name.starts_with("\0quench:private:") && name.ends_with(&suffix)
