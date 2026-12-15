@@ -14,7 +14,7 @@ view_handler! {
         let cx: *mut LaneContext = row_context::<OP>(cx);
         if const { FLAG == FLAG_SET && ACC == ACC_NONE
             && quench_runtime::staged::element_write_family(LaneFields::<OP>::OPCODE) } {
-            if let Err(miss) = span_store::<OP, TYPED>(cx, r, ip, i, view, None) {
+            if let Err(miss) = span_store::<OP>(cx, r, ip, i, view, None, || TYPED) {
                 sibling!(miss, r, ip, Carried::script_in(cx, view))
             }
             next!(cx, r, following(ip), view)
