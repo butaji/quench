@@ -2,7 +2,7 @@
 
 use super::*;
 use quench_runtime::vm::engine_types::EntryFacts;
-use quench_rows::call_facts::ReturnFact;
+use quench_rows::call_facts::{Forget, ReturnFact};
 
 #[quench_macros::ext(LaneMethodOps3)]
 impl LaneMethod {
@@ -22,7 +22,7 @@ impl LaneMethod {
             dependencies: super::lane_compile::LaneDependencies::of(std::iter::empty(), &[]),
             stable: StableFacts::default(),
             invalidation,
-            returns: ReturnFact::UNKNOWN,
+            returns: ReturnFact::forget(Forget::Imaged),
             _code: None,
             entry,
             resumes: crate::compiled::base_region::ResumeTable::empty(),

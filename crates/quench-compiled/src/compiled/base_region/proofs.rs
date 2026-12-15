@@ -10,7 +10,7 @@
 //! access. A proof the entry seed alone reaches needs no such gate: a resume stub re-runs the declared entry rows.
 
 use super::*;
-use super::arg_facts::{self, ArgFact, ArgFacts, ExactShape};
+use super::arg_facts::{self, ArgFact, ArgFacts, ExactShape, Forget};
 use quench_rows::guard::{Assumes, Cons, Nil, Shape};
 use quench_runtime::bitset::BitSet;
 use quench_runtime::staged::Form;
@@ -397,7 +397,7 @@ pub fn prove(
     // `None`: no path reaches the row yet (the top of the meet).
     let mut before: Vec<Option<Proved>> = vec![None; count];
     if count == 0 {
-        return ReturnFact::UNKNOWN;
+        return ReturnFact::forget(Forget::Unreached);
     }
     // The entry tests the run's stores (`Heap::Stores`) wherever a row is admitted, so the seed holds it.
     before[0] = Some(Proved {
@@ -412,7 +412,7 @@ pub fn prove(
         ..Proved::default()
     });
     propagate(rows, span, &mut before);
-    let returns = returns::fact(rows, reached, &before);
+    let returns = returns::fact(rows, reached, &before, exact);
     settle(rows, span, reached, &mut before, exact);
     returns
 }
@@ -481,7 +481,8 @@ fn settle(
         row.recheck = rechecked.contains(k);
         if let Some(Step::Call(shape)) = row.step {
             row.arg_facts = ArgFacts::of_call(shape.window, shape.argc, |register| {
-                object_fact(&held, exact, register).map_or(ArgFact::UNKNOWN, arg_facts::direct_object)
+                object_fact(&held, exact, register)
+                    .map_or(ArgFact::forget(Forget::Unproved), arg_facts::direct_object)
             });
         }
         row.admitted =

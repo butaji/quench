@@ -10,7 +10,7 @@ use crate::compiled::Refusal as BuildRefusal;
 use super::base_region::callees::{Callees, Feedback, InlineBody};
 use super::base_region::function::{Body, BodySpec, ClassProto, build_body};
 use super::base_region::{Known, RealmProof, SymbolSite};
-use super::base_region::arg_facts::ArgFacts;
+use super::base_region::arg_facts::{ArgFacts, Forget};
 use super::lane_facts::bind_callees;
 use super::region_facts::StableFacts;
 use super::*;
@@ -352,7 +352,7 @@ fn image_spec<'a>(
         registers,
         known,
         realm: None,
-        key: ArgFacts::UNKNOWN,
+        key: ArgFacts::forget(Forget::Entry),
         widened: &[],
         seen: &[],
         kinds: &[],

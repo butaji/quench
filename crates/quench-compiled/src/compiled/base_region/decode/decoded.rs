@@ -1,7 +1,7 @@
 //! The decoded row: an operand (`Source`), a row's fields (`Decoded`) and the fold of a row's pair (`Folded`).
 
 use super::*;
-use crate::compiled::base_region::arg_facts::ArgFacts;
+use crate::compiled::base_region::arg_facts::{ArgFacts, Forget, ReturnFact};
 use quench_rows::effects::CallEffects;
 
 /// An operand: a register of the activation or a constant `Value` word.
@@ -236,9 +236,9 @@ impl Decoded {
         int_a: false,
         int_b: false,
         own_step: None,
-        arg_facts: ArgFacts::UNKNOWN,
+        arg_facts: ArgFacts::forget(Forget::Unsettled),
         call: CallEffects::UNKNOWN,
-        returns: quench_rows::call_facts::ReturnFact::UNKNOWN,
+        returns: ReturnFact::forget(Forget::NotACall),
     };
 
     pub fn number(

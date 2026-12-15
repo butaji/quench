@@ -3,7 +3,7 @@
 use super::*;
 use crate::compiled::entry_cell::RowEntries;
 use quench_runtime::vm::engine_types::EntryFacts;
-use quench_rows::call_facts::ReturnFact;
+use quench_rows::call_facts::{Forget, ReturnFact};
 
 #[path = "lane_methods/data.rs"]
 mod data;
@@ -229,7 +229,11 @@ impl Vm {
         let effects_of = |callee: &DirectCallee| program.call_effects(callee.target.function);
         // A callee's return facts are its published body's: none until it publishes one (`DirectCallee::method`).
         let returns_of = |callee: &DirectCallee| {
-            callee.method.as_ref().and_then(|method| method.lease()).map_or(ReturnFact::UNKNOWN, |lane| lane.returns)
+            callee
+                .method
+                .as_ref()
+                .and_then(|method| method.lease())
+                .map_or(ReturnFact::forget(Forget::Unpublished), |lane| lane.returns)
         };
         Callees::of(code, candidates, &inline_body, &effects_of, &returns_of, stable, natives)
     }

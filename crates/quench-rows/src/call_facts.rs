@@ -36,6 +36,30 @@ pub struct ArgFact {
     pub shape: Option<ExactShape>,
 }
 
+/// Why a fact is dropped at a boundary: the only named way to lose one (`ArgFact::forget`). The reason is data for the
+/// reader and the audit of the boundaries; it is not part of a key, so every reason drops to the same `UNKNOWN`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Forget {
+    /// An entry no caller's proof reaches: the generic body, a loop region, the interpreter's call.
+    Entry,
+    /// A callee whose published body is not known, so its return is not.
+    Unpublished,
+    /// A body an ahead image holds, which carries no return fact.
+    Imaged,
+    /// A row no proof reaches, or a body with no completing row reached.
+    Unreached,
+    /// A value no proof holds where a fact was asked of it.
+    Unproved,
+    /// A call site with no recorded callee.
+    Unrecorded,
+    /// A native whose returned value the signature table does not name.
+    Native,
+    /// A call row whose argument facts are not settled yet.
+    Unsettled,
+    /// A row that is not a call, which holds no call fact.
+    NotACall,
+}
+
 impl ArgFact {
     /// Nothing proved: the argument may be any value.
     pub const UNKNOWN: Self = Self {
@@ -48,10 +72,27 @@ impl ArgFact {
         Self { languages, shape }
     }
 
+    /// The fact dropped at a boundary, named by `reason`: `UNKNOWN`.
+    pub const fn forget(_reason: Forget) -> Self {
+        Self::UNKNOWN
+    }
+
     /// Whether every value this fact allows is one of the `declared` languages, so the callee's entry test of them
     /// (`Heap::Declared`) is guaranteed by the caller.
     pub const fn within(self, declared: u16) -> bool {
         self.languages & !declared == 0
+    }
+
+    /// The fact every one of `facts` allows: the languages any of them may hold, and the exact shape where they all name
+    /// the same one. A return is the join of its completing rows' facts, so its fact is this join, `forget` where none is.
+    pub fn join_all(mut facts: impl Iterator<Item = ArgFact>) -> Self {
+        let Some(first) = facts.next() else {
+            return Self::forget(Forget::Unreached);
+        };
+        facts.fold(first, |join, fact| Self {
+            languages: join.languages | fact.languages,
+            shape: join.shape.filter(|shape| fact.shape == Some(*shape)),
+        })
     }
 }
 
@@ -67,6 +108,11 @@ impl ArgFacts {
     pub const UNKNOWN: Self = Self {
         args: [ArgFact::UNKNOWN; MAX_DIRECT_ARGC],
     };
+
+    /// The key dropped at a boundary, named by `reason` (`ArgFact::forget`): the generic variant.
+    pub const fn forget(_reason: Forget) -> Self {
+        Self::UNKNOWN
+    }
 
     /// The key of a call of `argc` arguments whose argument `k` is `fact(window + k)`, where `window` is the call's
     /// first argument register. Arguments past `MAX_DIRECT_ARGC` take no fact.
@@ -97,33 +143,9 @@ impl ArgFacts {
     }
 }
 
-/// What a body's completing rows prove of the value it returns (`LaneMethod::returns`): whether it is a direct object, and
-/// the layout that object holds where the body's proofs name one (a layout is only ever named of an object). A call's
-/// destination takes it as its proof; `UNKNOWN` where nothing is proved.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub struct ReturnFact {
-    pub object: bool,
-    pub layout: Option<u32>,
-}
-
-impl ReturnFact {
-    /// Nothing proved of the returned value.
-    pub const UNKNOWN: Self = Self {
-        object: false,
-        layout: None,
-    };
-
-    /// The fact every one of `facts` holds: an object where all are, and the layout they all share. `UNKNOWN` for none.
-    pub fn meet_all(mut facts: impl Iterator<Item = ReturnFact>) -> Self {
-        let Some(first) = facts.next() else {
-            return Self::UNKNOWN;
-        };
-        facts.fold(first, |meet, fact| Self {
-            object: meet.object && fact.object,
-            layout: meet.layout.filter(|layout| fact.layout == Some(*layout)),
-        })
-    }
-}
+/// What a body's completing rows prove of the value it returns (`LaneMethod::returns`), and what a call's destination
+/// takes of it: the same fact an argument takes (`ArgFact`), one type both ways.
+pub type ReturnFact = ArgFact;
 
 #[cfg(test)]
 mod tests {
@@ -150,6 +172,16 @@ mod tests {
         assert!(key.guarantees_languages(0, 0b1110));
         assert!(!key.guarantees_languages(0, 0b0100));
         assert!(!ArgFacts::UNKNOWN.guarantees_languages(0, UNKNOWN_LANGUAGES - 1));
+    }
+
+    #[test]
+    fn a_return_joins_its_languages_and_keeps_a_shape_all_name() {
+        let object = ArgFact::new(1, Some(SHAPE));
+        let joined = ArgFact::join_all([object, ArgFact::new(2, Some(SHAPE))].into_iter());
+        assert_eq!(joined, ArgFact::new(3, Some(SHAPE)));
+        let other = ArgFact::new(1, None);
+        assert_eq!(ArgFact::join_all([object, other].into_iter()).shape, None);
+        assert_eq!(ArgFact::join_all(std::iter::empty()), ArgFact::UNKNOWN);
     }
 
     #[test]
