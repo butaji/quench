@@ -384,7 +384,7 @@ pub(crate) fn retire_fuse(fuse: IntactFuse) {
 }
 
 /// Retires the code enrolled on each fuse of `broken`, a mask of fuse bits (`Fuses::note_slot_write`).
-pub(crate) fn retire_fuses(broken: u16) {
+pub(crate) fn retire_fuses(broken: u32) {
     for index in 0..IntactFuse::COUNT {
         if broken >> index & 1 != 0 {
             retire(space::FUSE, index as u32);
