@@ -248,30 +248,22 @@ pub(in crate::vm) struct MethodCache {
 
 /// The edge fact a method cache entry stands on: `owner`, the receiver itself at `depth` 0
 /// else the prototype `depth` links up, holds `callee` as a data property. Proved once when
-/// the entry is recorded. `watch` is the owner of the owner's values and own layout
-/// (`method_dependents`): a write to them empties the entry, so a hit checks nothing for it.
-/// `chain` (`heap::ChainCell` over the prototypes between the receiver's prototype and the owner)
-/// retires when one of them changes its layout, as a shadowing add or a new prototype link does;
-/// `None` where no prototype lies between. `watch` is `None` only in an empty way.
+/// the entry is recorded. `resting` is the key of the dependent the entry rests on
+/// (`MethodSites::dependent_of`): the values of the owner's shape and the chain of the
+/// prototypes between the receiver's prototype and the owner. A write to either retires that
+/// dependent, which empties the entry, so a hit checks nothing for it. `None` only in an empty way.
 #[quench_macros::test_visible]
 #[derive(Clone)]
 pub(in crate::vm) struct MethodFact {
     pub(in crate::vm) owner: Value,
     pub(in crate::vm) depth: u16,
-    pub(in crate::vm) watch: Option<Rc<method_dependents::MethodOwner>>,
-    pub(in crate::vm) chain: Option<crate::heap::ChainCell>,
+    pub(in crate::vm) resting: Option<method_cache::MethodKey>,
 }
 
 impl MethodFact {
-    /// Whether the prototypes between the receiver and the owner keep their layout.
-    #[inline(always)]
-    pub(in crate::vm) fn holds(&self) -> bool {
-        self.chain.is_none_or(crate::heap::ChainCell::holds)
-    }
-
-    /// Whether this entry rests on `owner`'s values.
-    pub(in crate::vm) fn rests_on(&self, owner: &method_dependents::MethodOwner) -> bool {
-        self.watch.as_deref().is_some_and(|watch| std::ptr::eq(watch, owner))
+    /// Whether this entry rests on the dependent of `key`.
+    pub(in crate::vm) fn rests_on(&self, key: method_cache::MethodKey) -> bool {
+        self.resting == Some(key)
     }
 }
 

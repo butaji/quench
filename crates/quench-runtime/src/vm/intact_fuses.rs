@@ -88,10 +88,14 @@ impl Vm {
             .and_then(|data| data.watched_subject(&self.heap.extras_arena))
         {
             let slot = slot.and_then(|slot| u32::try_from(slot).ok());
-            self.heap
+            let breaks = self
+                .heap
                 .dependencies_mut()
                 .fuses_mut()
                 .prove(fuse, holder, subject, slot);
+            if breaks {
+                crate::code_dependencies::retire_fuse(fuse);
+            }
         }
         slot.is_some()
     }

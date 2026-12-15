@@ -107,7 +107,7 @@ impl Vm {
         self.private.site_homes.clear();
         self.shape.array_iteration = None;
         self.shape.collection_iteration = None;
-        self.proof.array_species = None;
+        self.proof.array_species.take();
         self.proof.concat_spreadable.take();
         self.shape.for_in.forget_snapshot();
         self.proof.species_slot.set(None);
@@ -165,6 +165,7 @@ impl Vm {
             method_cache::MethodCacheTable::with_empty(program.method_sites.capacity());
         self.method.megamorphic.borrow_mut().clear();
         self.method.owners.borrow_mut().clear();
+        self.method.resting.borrow_mut().clear();
         self.shape.object = site_table::CacheSiteTable::with_empty(program.object_sites.capacity());
         self.descriptors.clear();
         self.call.function_values.clear();

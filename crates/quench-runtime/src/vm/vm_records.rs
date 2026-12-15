@@ -74,8 +74,7 @@ impl FrameOutcome {
 pub(in crate::vm) const EMPTY_METHOD_FACT: MethodFact = MethodFact {
     owner: Value::NULL,
     depth: 0,
-    watch: None,
-    chain: None,
+    resting: None,
 };
 
 #[quench_macros::test_visible]

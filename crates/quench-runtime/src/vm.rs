@@ -211,7 +211,6 @@ pub mod json;
 #[cfg(test)]
 mod lane_native_callback_tests;
 pub mod method_cache;
-mod method_dependents;
 pub mod module;
 pub mod name_atom_memo;
 pub mod number;

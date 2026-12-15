@@ -140,15 +140,16 @@ impl Fuses {
     }
 
     /// Records the proof of `fuse`: `holder`, watched as `subject`, holds the intrinsic at
-    /// `slot`, or (`None`) does not.
+    /// `slot`, or (`None`) does not. Gives whether the proof it replaces breaks code that rests
+    /// on it: a proof that pops, or one moved from another holder, whose subscribers then retire.
     pub(crate) fn prove(
         &mut self,
         fuse: IntactFuse,
         holder: crate::Value,
         subject: u32,
         slot: Option<u32>,
-    ) {
-        self.records[fuse as usize] = match slot {
+    ) -> bool {
+        let next = match slot {
             Some(slot) => Proof::Intact {
                 holder,
                 subject,
@@ -156,11 +157,20 @@ impl Fuses {
             },
             None => Proof::Popped { holder, subject },
         };
+        let breaks = match (self.records[fuse as usize], next) {
+            (Proof::Intact { holder: held, .. }, Proof::Intact { holder: proved, .. }) => held != proved,
+            (_, Proof::Popped { .. }) => true,
+            (_, Proof::Intact { .. }) | (_, Proof::Unproved) => false,
+        };
+        self.records[fuse as usize] = next;
+        breaks
     }
 
-    /// A write to `slot` of watched prototype `subject`: each fuse it held there pops.
+    /// A write to `slot` of watched prototype `subject`: each fuse it held there pops. Gives the mask of the fuses
+    /// that popped, whose subscribers retire (`retire_fuses`) once the table is free.
     #[inline(always)]
-    pub(crate) fn note_slot_write(&mut self, subject: u32, slot: usize) {
+    pub(crate) fn note_slot_write(&mut self, subject: u32, slot: usize) -> u16 {
+        let mut popped: u16 = 0;
         for (fuse, record) in self.records.iter_mut().enumerate() {
             if let Proof::Intact {
                 holder,
@@ -175,8 +185,10 @@ impl Fuses {
                     subject: proved,
                 };
                 self.changed |= 1 << fuse;
+                popped |= 1 << fuse;
             }
         }
+        popped
     }
 
     /// A change of watched prototype `subject`'s layout or elements: the slots its fuses name
@@ -191,16 +203,20 @@ impl Fuses {
         }
     }
 
-    /// Watched prototype `subject` died: no proof names it.
-    pub(crate) fn forget(&mut self, subject: u32) {
+    /// Watched prototype `subject` died: no proof names it. Gives the mask of the intact fuses it
+    /// dropped, whose subscribers retire (`retire_fuses`).
+    pub(crate) fn forget(&mut self, subject: u32) -> u16 {
+        let mut dropped: u16 = 0;
         for (fuse, record) in self.records.iter_mut().enumerate() {
             if record.subject() == Some(subject) {
                 if matches!(record, Proof::Intact { .. }) {
                     self.changed |= 1 << fuse;
+                    dropped |= 1 << fuse;
                 }
                 *record = Proof::Unproved;
             }
         }
+        dropped
     }
 
     /// Every proof is made again: no subject names the change (a restored heap).

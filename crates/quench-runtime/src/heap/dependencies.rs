@@ -233,9 +233,10 @@ impl Dependencies {
     pub(crate) fn release(&mut self, subject: u32) {
         let table = self.table_mut();
         let held = table.retire(subject);
-        table.fuses.forget(subject);
+        let dropped = table.fuses.forget(subject);
         table.free.push(subject);
         held.retire();
+        deps::retire_fuses(dropped);
     }
 
     /// Retires every proof, for changes no subject names (a restored heap's prototypes).
@@ -253,6 +254,7 @@ impl Dependencies {
             .for_each(|cache| cache.proved = false);
         table.fuses.forget_all();
         table.retire_cells().retire();
+        deps::reset(space::FUSE);
     }
 
     #[quench_macros::test_visible]
@@ -367,12 +369,14 @@ impl Watch {
         }
     }
 
-    /// Pops the fuses this subject holds at `slot`: a write stores another value there.
+    /// Pops the fuses this subject holds at `slot`: a write stores another value there, and the code
+    /// that rests on each popped fuse retires.
     #[inline(always)]
     pub(crate) fn note_slot_write(&self, slot: usize) {
         if let Some((table, subject)) = self.0 {
             // SAFETY: as `retire`.
-            unsafe { (*table.as_ref().get()).fuses.note_slot_write(subject, slot) };
+            let popped = unsafe { (*table.as_ref().get()).fuses.note_slot_write(subject, slot) };
+            deps::retire_fuses(popped);
         }
     }
 }

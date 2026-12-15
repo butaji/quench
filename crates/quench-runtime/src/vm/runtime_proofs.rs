@@ -11,7 +11,8 @@ pub struct RuntimeProofs {
     pub(super) step_native: [iterators::StepNativeProof; iterators::STEP_NATIVES],
     pub(super) symbol_write: std::rc::Rc<symbol_write_proof::SymbolWriteProofs>,
     pub(super) symbol_load: symbol_load_proof::SymbolLoadProofs,
-    pub(super) array_species: Option<array::ArraySpeciesProof>,
+    /// The last proof of ArraySpeciesCreate's plain-array answer (`Vm::array_species_is_array_create`).
+    pub(super) array_species: std::rc::Rc<std::cell::RefCell<Option<array::ArraySpeciesProof>>>,
     /// An array shape no `@@isConcatSpreadable` reaches, while the cell of `Array.prototype`
     /// and `Object.prototype` holds (`Vm::concat_spreadable_absent`).
     pub(super) concat_spreadable:
@@ -66,7 +67,7 @@ impl RuntimeProofs {
             step_native: Default::default(),
             symbol_write: Default::default(),
             symbol_load: Default::default(),
-            array_species: None,
+            array_species: Default::default(),
             concat_spreadable: Default::default(),
             species_slot: Default::default(),
             iterator_absence: Default::default(),

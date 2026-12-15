@@ -274,6 +274,9 @@ pub(crate) mod space {
     /// A field cache site's shape set (`Vm::field_cache_index`, unique across the VM), by its lattice step: the code that
     /// read the site's set retires when the set steps up a rung (`retire_field_cache`).
     pub(crate) const FIELD_CACHE: Space = Space(14);
+    /// An intact-intrinsic fuse's proof, by fuse (`IntactFuse`): the code that rests on the proof retires when the fuse
+    /// pops, drops, or is proved for another holder (`retire_fuse`).
+    pub(crate) const FUSE: Space = Space(15);
 }
 
 /// Subscribes `code` to a prototype's dependency (`Dep::prototype(holder)`): a write to the prototype's values or layout,
@@ -290,6 +293,27 @@ pub fn retire_site_feedback(site: u32) {
 /// Subscribes `code` to a site's operand feedback: its gained bit retires `code` (`retire_site_feedback`).
 pub fn subscribe_site_feedback(site: u32, code: &Rc<dyn DependentCode>) -> bool {
     subscribe(space::SITE_FEEDBACK, site, code)
+}
+
+/// Subscribes `code` to an intact-intrinsic fuse's proof: a pop, drop or re-proof for another holder retires it
+/// (`retire_fuse`).
+pub(crate) fn subscribe_fuse(fuse: IntactFuse, code: &Rc<dyn DependentCode>) -> bool {
+    subscribe(space::FUSE, fuse as u32, code)
+}
+
+/// A fuse's proof broke: retires the code enrolled on it. Called once the fuse table is no longer borrowed, since
+/// retiring code may reach the table again.
+pub(crate) fn retire_fuse(fuse: IntactFuse) {
+    retire(space::FUSE, fuse as u32);
+}
+
+/// Retires the code enrolled on each fuse of `broken`, a mask of fuse bits (`Fuses::note_slot_write`).
+pub(crate) fn retire_fuses(broken: u16) {
+    for index in 0..IntactFuse::COUNT {
+        if broken >> index & 1 != 0 {
+            retire(space::FUSE, index as u32);
+        }
+    }
 }
 
 /// A field cache site's shape set stepped up a rung (`field_cache_steps`): retires the code enrolled on the site.

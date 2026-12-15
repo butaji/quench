@@ -251,6 +251,7 @@ macro_rules! vm_field_guard {
                 caches: _,
                 megamorphic: _,
                 owners: _,
+                resting: _,
             },
             descriptors: _,
             module: ModuleState {

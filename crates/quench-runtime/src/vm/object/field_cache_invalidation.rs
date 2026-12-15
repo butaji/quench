@@ -23,7 +23,7 @@ impl Vm {
         self.proof.symbol_load.clear();
         self.shape.array_iteration = None;
         self.shape.collection_iteration = None;
-        self.proof.array_species = None;
+        self.proof.array_species.take();
         self.proof.concat_spreadable.take();
         self.shape.for_in.forget_snapshot();
         self.proof.species_slot.set(None);
