@@ -1,5 +1,6 @@
 //! Abstract calls resolve the target once, including native forwarding and constructors.
 
+use quench_edge::Lattice;
 use super::abstract_frame::{AbstractFrame, Effect, Slot};
 use super::abstract_host::callbacks;
 use super::abstract_objects::{ELEMENTS, Position, TIME_VALUE};

@@ -20,10 +20,11 @@ mod register;
 mod ticket;
 
 pub use confined::{Confined, Evidence};
-pub use held::{ConstantKind, HeldLifetime, Passable, Proven, Returnable, StoreProof, StoredProof, StoredValue};
-pub use ticket::{Minted, ProofTable, Ticket};
+pub use held::{Passable, Proven, Returnable, held_of, passable, returnable};
+pub use ticket::{ProofTable, Ticket};
 
 use super::Allocation;
+use quench_facts::held::HeldLifetime;
 use super::abstract_flow::Solved;
 use super::abstract_objects::Position;
 use super::abstract_stage::{Abstract, Site};

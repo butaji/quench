@@ -54,7 +54,7 @@ pub(crate) fn view_record<S: Stage>(
     base: S::Word,
     miss: S::Miss,
 ) -> Option<S::Word> {
-    let legacy = value::is_legacy_slot(stage, base);
+    let legacy = value::is_kind(stage, base, value::Kind::LegacySlot);
     stage.guard(legacy, miss)?;
     let slot = stage.and_imm(base, u64::from(u32::MAX));
     let page = stage.shr_imm(slot, VIEW.page_shift);
@@ -197,7 +197,7 @@ pub fn concrete_typed_access(
         relocations: relocations.addr() as u64,
     };
     prove_typed_view(
-        &mut Concrete::new(std::ptr::null()),
+        &mut Concrete::new(),
         records,
         base.to_bits(),
         access,
@@ -210,7 +210,7 @@ pub fn concrete_typed_access(
 #[cfg(not(stencil_build))]
 #[inline(always)]
 pub(crate) fn concrete_typed_read(view: TypedView<u64>, index: usize) -> Option<u64> {
-    typed_read(&mut Concrete::new(std::ptr::null()), view, index as u64, ())
+    typed_read(&mut Concrete::new(), view, index as u64, ())
 }
 
 /// The Number of the DataView element `kind` at byte `index` of `bytes` (a view's bytes), in

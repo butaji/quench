@@ -47,7 +47,7 @@ impl Vm {
         this: Value,
         args: &[Value],
         context: CallContext,
-    ) -> Result<usize, JsError> {
+    ) -> Result<FrameHandle<Live>, JsError> {
         self.promote_tier0_if_due(self.active.program, p, id);
         self.count_activation(p, id);
         let function = &p.function(id as usize);
@@ -104,7 +104,7 @@ impl Vm {
         this: Value,
         args: &[Value],
         context: CallContext,
-    ) -> Result<usize, JsError> {
+    ) -> Result<FrameHandle<Live>, JsError> {
         let this = self.lexical_activation_this(function, parent, this)?;
         let mut frame = self.pooled_frame();
         let local_count = if function.call_plan(p).addresses_locals {
@@ -123,7 +123,7 @@ impl Vm {
         frame.prepare_registers_for(function);
         frame.place_plain_parameters(function, args);
         self.frames.push(frame);
-        Ok(self.frames.len() - 1)
+        Ok(FrameHandle::pushed(self.frames.len() - 1))
     }
 
     #[inline(never)]
@@ -135,7 +135,7 @@ impl Vm {
         this: Value,
         args: &[Value],
         context: CallContext,
-    ) -> Result<usize, JsError> {
+    ) -> Result<FrameHandle<Live>, JsError> {
         let function = &p.function(id as usize);
         let mut frame = self.pooled_frame();
         self.bind_activation_arguments(p, &mut frame, function, context, args)?;
@@ -160,7 +160,7 @@ impl Vm {
         if id == super::super::ROOT_FUNCTION_ID {
             self.promote_module_frame(frame_index);
         }
-        Ok(frame_index)
+        Ok(FrameHandle::pushed(frame_index))
     }
 
     /// The receiver a general activation of `function` binds, with the `this` an arrow captures from its

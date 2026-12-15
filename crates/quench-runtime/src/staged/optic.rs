@@ -12,7 +12,7 @@
 //! are checked on the interpreter's stage (`Concrete`) in `quench-analysis-test/tests/optic_laws.rs`.
 
 use super::Stage;
-use super::lifetime::StoredValue;
+use quench_facts::held::StoredValue;
 use super::region::Region;
 use super::sealed::{Held, Place};
 

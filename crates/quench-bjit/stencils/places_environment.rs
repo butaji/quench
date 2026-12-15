@@ -4,7 +4,6 @@
 //! holes are consumed in the order the stage's `site` calls name them, as the hand rows did.
 
 use crate::bytecode::Register;
-use crate::heap_rows::{context_word, payload, word_at};
 use crate::layout::shared_words::{capture_len, capture_stores, capture_values};
 use crate::layout::{CONTEXT_BODY, JS_STEP_ENV_STORAGE, JS_STEP_OBJECT_RECORD_BASE};
 use crate::places::Places;
@@ -12,11 +11,12 @@ use crate::places_property::PlannedPlaces;
 use crate::places_view::PlacesView;
 use crate::stage::StencilStage;
 use crate::staged::object::{self, Layout, Slots};
+use crate::staged::property::ReadPlan;
 use crate::staged::region::Region;
 use crate::staged::{EnvironmentFrame, Frame, GlobalFrame, Stage, environment};
 use crate::typed_ir::Representation;
 use crate::typed_ir::Type;
-use crate::words::{HOLE_A, hole};
+use crate::words::{HOLE_A, context_word, hole, payload, word_at};
 
 type Concrete = StencilStage;
 
@@ -29,11 +29,10 @@ const GLOBAL_SLOT_COUNT: usize = 1;
 /// table is absent or the object's values are not behind its extras in the arena.
 #[inline(always)]
 fn global_layout(stage: &mut Concrete, payload: usize, id: u64) -> Option<Layout<u64, bool>> {
-    let records = word_at(payload, JS_STEP_OBJECT_RECORD_BASE) as u64;
-    if records == 0 {
+    if word_at(payload, JS_STEP_OBJECT_RECORD_BASE) == 0 {
         return None;
     }
-    let record = object::object_record_at(stage, records, id);
+    let record = object::object_record_at(stage, id);
     let inline = object::inline_storage(stage, record);
     object::arena_extras_layout(stage, record, inline, GLOBAL_SLOT_COUNT, ())
 }
@@ -117,8 +116,8 @@ impl EnvironmentFrame<Concrete> for Places {
     }
 }
 
-impl<'a, const N: usize> EnvironmentFrame<Concrete> for PlannedPlaces<'a, N> {}
-impl<'a, const N: usize> crate::staged::HostStepFrame<Concrete> for PlannedPlaces<'a, N> {}
+impl<'a, P: ReadPlan> EnvironmentFrame<Concrete> for PlannedPlaces<'a, P> {}
+impl<'a, P: ReadPlan> crate::staged::HostStepFrame<Concrete> for PlannedPlaces<'a, P> {}
 
 impl<'a> EnvironmentFrame<Concrete> for PlacesView<'a> {}
 impl<'a> crate::staged::HostStepFrame<Concrete> for PlacesView<'a> {}

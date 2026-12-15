@@ -1,7 +1,6 @@
 //! dispatch_fast: field activations.
 #![allow(unused_imports)]
 use super::*;
-use quench_runtime::staged::Concrete;
 use quench_runtime::staged::call_activation::step_activation_of;
 
 #[path = "field_activations/private_names.rs"]
@@ -169,7 +168,7 @@ fn environment_getter_in_lane(
         return Some(Err(exit(cx, LaneExit::At((ip) as usize))));
     };
     Some(step_activation_of(
-        &mut Concrete::new(std::ptr::null()),
+        &mut read_stage(cx),
         &mut LaneEnvironmentCall {
             cx,
             r,

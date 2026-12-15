@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::vm::activation::FrameRecord;
-use crate::vm::dispatch_frame::{PendingGeneralCall, SavedProgram};
+use crate::vm::dispatch_frame::{CallRecord, PendingGeneralCall, SavedProgram};
 
 impl Vm {
     pub(super) fn take_saved_coroutine(
@@ -35,18 +35,22 @@ impl Vm {
                 self.drain_coroutine_frames(base_frame);
                 return Err(self.guest_exhaustion_error(p.kind));
             };
+            let caller = base_frame + saved.caller_offset;
             restored.push(PendingGeneralCall {
-                caller: base_frame + saved.caller_offset,
-                caller_cursor: None,
-                call_pc: saved.call_pc,
-                destination: saved.destination,
-                completion: CallCompletion::Value,
-                returns: saved.returns,
-                call_guard: Some(call_guard),
-                caller_program: saved.caller_program.map(|id| SavedProgram {
-                    id,
-                    retained: self.programs.get(id),
-                }),
+                callee: self.live_frame(caller + 1),
+                record: CallRecord {
+                    caller,
+                    caller_cursor: None,
+                    call_pc: saved.call_pc,
+                    destination: saved.destination,
+                    completion: CallCompletion::Value,
+                    returns: saved.returns,
+                    call_guard: Some(call_guard),
+                    caller_program: saved.caller_program.map(|id| SavedProgram {
+                        id,
+                        retained: self.programs.get(id),
+                    }),
+                },
             });
         }
         Ok(restored)
@@ -93,7 +97,10 @@ pub(super) fn drain_pending_calls(
 ) -> Vec<SavedCoroutineCall> {
     pending_calls
         .drain(..)
-        .map(|mut pending| {
+        .map(|popped| {
+            let (callee, mut pending) = popped.split();
+            // The callee's frame is saved with the coroutine, which leaves the stack.
+            callee.retire();
             drop(pending.call_guard.take());
             SavedCoroutineCall {
                 caller_offset: pending.caller - base_frame,

@@ -5,6 +5,7 @@
 //! are the facts that frame is given. The frame only records: the control a row ends in and the
 //! refinements it proves for each edge are the driver's to apply.
 
+use quench_edge::Lattice;
 use super::abstract_stage::{Abstract, AbstractValue};
 use crate::bytecode::OperandRef;
 use super::abstract_word::{AbstractCond, AbstractWord};

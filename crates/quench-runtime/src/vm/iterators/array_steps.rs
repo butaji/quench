@@ -128,21 +128,23 @@ impl Vm {
         &mut self,
         iterator: Value,
     ) -> Option<Vec<Value>> {
-        let Some(record) = self.heap.iterator(iterator) else {
-            return None;
-        };
-        if record.is_done()
-            || !matches!(record.kind(), IteratorKind::Array | IteratorKind::ArrayValues)
-        {
-            return None;
-        }
-        let (source, position) = (record.source, record.ext.position(record.index));
+        let (source, position) = self.active_array_values_iterator(iterator)?;
         let rest = self.present_values_from(source, position)?;
         if let Some(record) = self.heap.iterator_mut(iterator) {
             record.set_done(true);
             record.source = Value::UNDEFINED;
         }
         Some(rest)
+    }
+
+    fn active_array_values_iterator(&self, iterator: Value) -> Option<(Value, usize)> {
+        let record = self.heap.iterator(iterator)?;
+        if record.is_done()
+            || !matches!(record.kind(), IteratorKind::Array | IteratorKind::ArrayValues)
+        {
+            return None;
+        }
+        Some((record.source, record.ext.position(record.index)))
     }
 
     /// The values of array `source` from `position` on, a hole that nothing fills read as
@@ -331,15 +333,7 @@ impl Vm {
     /// the end (`Some(None)`). `None` for a hole some prototype may fill, an exotic or sparse
     /// array, another kind or a done iterator, whose step the native makes.
     pub fn step_present_array_value(&mut self, iterator: Value) -> Option<Option<Value>> {
-        let Some(record) = self.heap.iterator(iterator) else {
-            return None;
-        };
-        if record.is_done()
-            || !matches!(record.kind(), IteratorKind::Array | IteratorKind::ArrayValues)
-        {
-            return None;
-        }
-        let (source, position) = (record.source, record.ext.position(record.index));
+        let (source, position) = self.active_array_values_iterator(iterator)?;
         self.step_present_element(iterator, source, position)
     }
 

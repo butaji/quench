@@ -18,7 +18,6 @@ concept_twin inliner 5
 concept_twin specializer 49
 concept_twin mode-read 15
 concept_twin stitch 0
-dod-bool-array crates/quench-runtime/src/snapshot.rs 1
 dod-cache crates/quench-lint/src/data_layout.rs 1
 dod-cache crates/quench/src/aot/assets.rs 1
 dod-cache crates/quench/src/bin/quench.rs 1

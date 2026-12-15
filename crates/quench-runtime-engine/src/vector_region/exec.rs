@@ -14,7 +14,6 @@ pub(super) struct Exec<'a> {
     memory: MemoryView,
     integers: IntegerEncoding,
     bank: Bank,
-    stage: staged::Concrete,
     /// Whether this is a repeated iteration of the run's own loop (`RegionLoop`).
     repeated: bool,
 }
@@ -34,7 +33,6 @@ impl<'a> Exec<'a> {
             memory,
             integers,
             bank: [std::mem::MaybeUninit::uninit(); BANK_REGISTERS],
-            stage: staged::Concrete::new(std::ptr::null()),
             repeated: false,
         }
     }
@@ -144,6 +142,8 @@ impl<'a> Exec<'a> {
     /// The staged row of the record `op` computes on the run's frame; the run leaves where no
     /// row answers.
     fn row(&mut self, op: u32, at: u32, leave: Leave) -> Result<(), u32> {
+        // A read stage of the heap as it stands for this row: a row may grow an arena between rows.
+        let mut stage = self.vm.heap_reads().reading_stage();
         let outcome = {
             let mut frame = RegionFrame {
                 bank: &mut self.bank,
@@ -152,7 +152,7 @@ impl<'a> Exec<'a> {
                 memory: self.memory,
                 integers: self.integers,
             };
-            run_row(&mut self.stage, &mut frame, self.region.rows[op as usize])
+            run_row(&mut stage, &mut frame, self.region.rows[op as usize])
         };
         match outcome {
             staged::Step::Value(_) => Ok(()),

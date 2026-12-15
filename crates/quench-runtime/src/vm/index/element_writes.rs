@@ -188,9 +188,10 @@ impl Vm {
             let atom = self.intern_js_atom(&key);
             return self.set_property_with_program_mode(p, object, atom, value, strict);
         }
+        // An index named by the string settles through the index store, as `set_array_index` does.
         if let Some(index) = super::super::object_static::array_index(key.host_string())
             && self.is_element_store_owner(object)
-            && self.set_array_index_string_key(p, object, index as usize, &key, value, strict)?
+            && self.set_array_index(p, object, index as usize, value, strict)?
         {
             return Ok(());
         }
@@ -199,62 +200,6 @@ impl Vm {
             None => self.intern_js_atom(&key),
         };
         self.set_property_with_program_mode(p, object, atom, value, strict)
-    }
-
-    /// The store of an array index named by a string key: an unclaimed index goes to
-    /// OrdinarySet, an accessor to its setter, a non-writable element is refused, and the
-    /// element store settles the rest. `Ok(false)` leaves the key to the named-property store.
-    fn set_array_index_string_key(
-        &mut self,
-        p: &ResidualProgram,
-        object: Value,
-        index: usize,
-        key: &JsString,
-        value: Value,
-        strict: bool,
-    ) -> Result<bool, JsError> {
-        if self.is_unclaimed_array_index(object, index) {
-            let atom = self.intern_js_atom(key);
-            return self
-                .set_property_with_program_mode(p, object, atom, value, strict)
-                .map(|()| true);
-        }
-        if self
-            .array_descriptor(object, index)
-            .is_some_and(|attributes| attributes.accessor)
-        {
-            return self
-                .set_accessor_index_by_key(p, object, index, key, value, strict)
-                .map(|()| true);
-        }
-        if self
-            .array_descriptor(object, index)
-            .is_some_and(|attributes| !attributes.writable)
-        {
-            return self.refuse_non_writable_index(p, strict);
-        }
-        Ok(self.set_array_element(object, index, value))
-    }
-
-    /// The [[Set]] of an accessor index named by `key`: strict mode refuses one without a setter.
-    fn set_accessor_index_by_key(
-        &mut self,
-        p: &ResidualProgram,
-        object: Value,
-        index: usize,
-        key: &JsString,
-        value: Value,
-        strict: bool,
-    ) -> Result<(), JsError> {
-        if strict
-            && self
-                .array_descriptor(object, index)
-                .is_some_and(|attributes| attributes.setter.is_none())
-        {
-            return Err(self.type_error(p, "array index has no setter".into()));
-        }
-        let atom = self.intern_js_atom(key);
-        self.set_property_with_program(p, object, atom, value)
     }
 
     /// A store to a non-writable array element: strict mode throws, otherwise the store is skipped.

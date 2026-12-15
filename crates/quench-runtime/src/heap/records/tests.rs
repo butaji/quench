@@ -199,13 +199,15 @@ fn a_hole_keeps_its_ids_out_of_fresh_reused_and_restored_records() {
         let id = arena.try_insert(value).unwrap();
         assert!(!Holed::in_hole(id), "id {id} is in the hole");
     }
-    let mut restored: Holed = RecordSpace::default();
-    assert!(
-        !restored.insert_snapshot(HOLE as u32, 0),
-        "a snapshot never places a record in the hole"
-    );
-    assert!(restored.insert_snapshot(2 * HOLE as u32 + 1, 1));
-    restored.finish_snapshot_inserts();
+    let pages = || crate::heap::image_pages::ImagePages::copied(arena.image_bytes());
+    let high = arena.next_id;
+    let mut live = arena.live_bitmap();
+    live[HOLE / OCCUPANCY_WORD_BITS] |= 1;
+    assert!(Holed::default().restore_image(pages(), high, &live).is_none());
+    live.fill(0);
+    live[2 * HOLE / OCCUPANCY_WORD_BITS] = 1 << 1;
+    let mut restored = Holed::default();
+    restored.restore_image(pages(), high, &live).unwrap();
     for value in 0..2 * HOLE as u32 {
         let Ok(id) = restored.try_insert(value) else {
             break;

@@ -9,24 +9,38 @@
 //! Only representation is decided here; what an operation computes never is.
 
 use crate::bytecode::{Operand, Register};
+use crate::stage::bound_stage;
 use crate::codes::*;
-use crate::heap_rows::{context_word, payload, word_at};
-use crate::layout::{
-    CONTEXT_THIS, JS_STEP_ARRAY_RECORD_BASE, JS_STEP_EPOCH, JS_STEP_LOCAL_COUNT,
-    JS_STEP_NATIVE_LOCALS, JS_STEP_OBJECT_RECORD_BASE,
-};
+use crate::layout::{CONTEXT_THIS, JS_STEP_LOCAL_COUNT, JS_STEP_NATIVE_LOCALS};
 pub(crate) use crate::places_proof::index_of;
 use crate::places_proof::{bitwise_place, int_place, number_place};
 use crate::staged::{
     Concrete, Constant, Float64, Frame, GlobalFrame, Int32, ArithFrame, NumericFrame, NumericStage, Stage,
     Step, strings, value,
 };
+use crate::staged::{NumberOperation, numeric};
 use crate::typed_ir::{Representation, Type};
 use crate::words::*;
 
 pub(crate) const DEST: Register = 0;
 pub(crate) const LEFT: Register = HOLE_A as Register;
 pub(crate) const RIGHT: Register = HOLE_B as Register;
+
+/// The variant `K` of the `NumberOperation` a row runs (`numeric::kind`), so `staged` instantiates only its arm.
+pub(crate) struct Kind<const K: u8>;
+
+/// The staged Number operation over the row's places: its word, `None` where it left.
+#[inline(always)]
+pub(crate) fn number_step<const KIND: u8>(
+    frame: &mut Places,
+    operation: NumberOperation,
+    _: Kind<KIND>,
+) -> Option<u64> {
+    match numeric::step_of::<KIND, _, _>(&mut bound_stage(&frame.s, 0), frame, operation) {
+        Step::Value(word) => Some(word),
+        _ => None,
+    }
+}
 
 /// The representation of a place.
 pub(crate) const fn rep_of(place: u8) -> Representation {
@@ -80,7 +94,7 @@ pub(crate) fn tagged_place<const P: u8, const H: u8>(s: &S) -> u64 {
 #[inline]
 pub(crate) fn number_word<const P: u8, const H: u8>(s: &S) -> Option<u64> {
     let word = tagged_place::<P, H>(s);
-    if P == MEM && !(value::is_int(&mut stage(), word) || value::is_double(&mut stage(), word)) {
+    if P == MEM && !(value::is_kind(&mut stage(), word, value::Kind::Int32) || value::is_kind(&mut stage(), word, value::Kind::Double)) {
         return None;
     }
     Some(word)
@@ -106,18 +120,18 @@ fn put_int<const D: u8>(s: &mut S, value: u64) {
 #[inline]
 fn put_tagged<const D: u8>(s: &mut S, word: u64) -> bool {
     match D {
-        PINF.. if value::is_double(&mut stage(), word) => {
+        PINF.. if value::is_kind(&mut stage(), word, value::Kind::Double) => {
             s.f[(D - PINF) as usize] = f64::from_bits(word)
         }
         PINF.. => {
             core::hint::cold_path();
-            if !value::is_int(&mut stage(), word) {
+            if !value::is_kind(&mut stage(), word, value::Kind::Int32) {
                 return false;
             }
             put_int::<D>(s, word);
         }
         PIN..=LAST_INT_PIN | MEMINT => {
-            if !value::is_int(&mut stage(), word) {
+            if !value::is_kind(&mut stage(), word, value::Kind::Int32) {
                 return false;
             }
             put_int::<D>(s, word);
@@ -233,7 +247,7 @@ fn truthy<const P: u8, const H: u8>(s: &S) -> Option<bool> {
         Representation::Int32 | Representation::Int64 => Some(word as u32 != 0),
         Representation::Float64 => Some(stage().number_truthy(word)),
         Representation::Tagged => {
-            let (undecided, truthy) = value::tagged_truthiness(&mut stage(), word);
+            let (undecided, truthy) = value::tagged_truthiness(&mut bound_stage(s, 0), word);
             if undecided {
                 string_truthy(s, word)
             } else {
@@ -248,7 +262,7 @@ fn truthy<const P: u8, const H: u8>(s: &S) -> Option<bool> {
 /// string form the record does not hold flat (a rope, a slice), which leaves the row.
 #[inline(always)]
 fn string_truthy(s: &S, word: u64) -> Option<bool> {
-    let mut stage = stage();
+    let mut stage = bound_stage(s, 0);
     let bases = string_bases(payload(s));
     let string = strings::flat_string(&mut stage, bases, word, ())?;
     Some(string.length != 0)
@@ -296,14 +310,19 @@ pub(crate) use arms::{at_place, by_place, on_place};
 impl Places {
     #[inline(always)]
     pub(crate) fn new<const D: u8, const A: u8, const B: u8>(s: S) -> Self {
+        Self::at(s, D, A, B)
+    }
+
+    #[inline(always)]
+    pub(crate) fn at(s: S, d: u8, a: u8, b: u8) -> Self {
         Self {
             s,
             ints: None,
             refused: false,
             taken: false,
-            d: D,
-            a: A,
-            b: B,
+            d,
+            a,
+            b,
         }
     }
 

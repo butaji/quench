@@ -168,12 +168,22 @@ fn keep_step(element: Value, kept: &mut usize, truthy: bool) -> Effect {
 /// The step of a search method (`some`, `every` and the finds): the result that ends it.
 #[inline(always)]
 fn search_step(kind: Kind, index: usize, element: Value, truthy: bool) -> Effect {
-    match (kind, truthy) {
-        (Kind::Some, true) => Effect::End(Value::TRUE),
-        (Kind::Every, false) => Effect::End(Value::FALSE),
-        (Kind::Find | Kind::FindLast, true) => Effect::End(element),
-        (Kind::FindIndex | Kind::FindLastIndex, true) => Effect::EndIndex(index),
-        _ => Effect::Nothing,
+    match kind {
+        Kind::Some if truthy => Effect::End(Value::TRUE),
+        Kind::Every if !truthy => Effect::End(Value::FALSE),
+        Kind::Find | Kind::FindLast if truthy => Effect::End(element),
+        Kind::FindIndex | Kind::FindLastIndex if truthy => Effect::EndIndex(index),
+        Kind::ForEach
+        | Kind::Map
+        | Kind::Filter
+        | Kind::Reduce
+        | Kind::ReduceRight
+        | Kind::Some
+        | Kind::Every
+        | Kind::Find
+        | Kind::FindLast
+        | Kind::FindIndex
+        | Kind::FindLastIndex => Effect::Nothing,
     }
 }
 

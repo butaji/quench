@@ -3,6 +3,7 @@
 use super::*;
 use quench_runtime::staged::Concrete;
 use quench_runtime::staged::call_activation::step_activation_of;
+use super::async_and_frame_calls::direct_call_arguments;
 use quench_runtime::vm::call_arguments::INLINE_ARGUMENTS;
 
 #[path = "forwarded_calls/linked_calls.rs"]
@@ -82,7 +83,7 @@ pub(super) fn bound_arguments_call_in_lane(
     else {
         return Resumed::Exit(exit(cx, LaneExit::At((ip) as usize)));
     };
-    let Some(target) = passed_target_in_lane(cx, callee, args.len()) else {
+    let Some(target) = passed_target_in_lane(cx, callee) else {
         return passed_frame_call_in_lane(
             cx,
             r,
@@ -169,7 +170,7 @@ pub(super) fn forwarded_binding_in_lane<'a>(
     resolved: &'a mut Option<ScriptCallTarget>,
 ) -> Result<(&'a ScriptCallTarget, Value), Resumed> {
     let vm = unsafe { vm(cx) };
-    let Some(target) = forwarded_target_in_lane(cx, ip, callee, args.len(), resolved) else {
+    let Some(target) = forwarded_target_in_lane(cx, ip, callee, resolved) else {
         return Err(Resumed::Exit(forwarded_frame_call_in_lane(
             cx, r, ip, i, callee, receiver, args,
         )));
@@ -194,7 +195,6 @@ pub(super) fn forwarded_target_in_lane(
     cx: *mut LaneContext,
     ip: Ip,
     callee: Value,
-    passed: usize,
     resolved: &mut Option<ScriptCallTarget>,
 ) -> Option<&ScriptCallTarget> {
     let vm = unsafe { vm(cx) };
@@ -216,7 +216,7 @@ pub(super) fn forwarded_target_in_lane(
             return Some(target);
         }
     }
-    let target = resolved.insert(passed_target_in_lane(cx, callee, passed)?);
+    let target = resolved.insert(passed_target_in_lane(cx, callee)?);
     if let Some(index) = vm.script_call_index(callee) {
         // SAFETY: as `requicken`: the record's operand is the call's, written in place.
         unsafe { (*ip.cast_mut()).operand.call.memo = index as u32 };
@@ -224,39 +224,24 @@ pub(super) fn forwarded_target_in_lane(
     Some(target)
 }
 
-/// The frameless target a forwarded or applied call of `callee` with `passed` values
-/// activates: one of the running program (`script_target_in_lane`), another program's plain,
-/// keeping or environment activation (`cross_call_entry`), or the running program's
-/// environment target, which `script_target_in_lane` leaves to plain calls; an environment
-/// target only when it binds each value to a parameter (`activate_environment_in_lane`).
+/// The frameless target a forwarded or applied call of `callee` activates: one of the running
+/// program (`script_target_in_lane`), another program's plain, keeping or environment activation
+/// (`cross_call_entry`), or the running program's environment or settling target, which
+/// `script_target_in_lane` leaves to plain calls. An environment activation binds the values it is
+/// passed itself, keeping those past its parameters only where its body reads them
+/// (`extra_arguments_kept`).
 #[inline(never)]
-pub(super) fn passed_target_in_lane(
-    cx: *mut LaneContext,
-    callee: Value,
-    passed: usize,
-) -> Option<ScriptCallTarget> {
-    let vm = unsafe { vm(cx) };
+pub(super) fn passed_target_in_lane(cx: *mut LaneContext, callee: Value) -> Option<ScriptCallTarget> {
     // Matched in turn rather than chained: the combinators moved the target through copies.
-    let target = match script_target_in_lane(cx, callee) {
-        Some(target) => target,
-        None => cross_or_own_target_in_lane(cx, callee)?,
-    };
-    if target.entry == CallEntry::Environment
-        && passed > usize::from(target.params)
-        && !vm
-            .programs
-            .residual(target.program())?
-            .function(target.function as usize)
-            .rest
-    {
-        return None;
+    match script_target_in_lane(cx, callee) {
+        Some(target) => Some(target),
+        None => cross_or_own_target_in_lane(cx, callee),
     }
-    Some(target)
 }
 
 /// The target `passed_target_in_lane` takes when the running program has no plain target of
 /// `callee`: another program's activating or environment entry (`cross_call_entry`), else the
-/// running program's environment entry.
+/// running program's environment or settling entry.
 fn cross_or_own_target_in_lane(cx: *mut LaneContext, callee: Value) -> Option<ScriptCallTarget> {
     let vm = unsafe { vm(cx) };
     // SAFETY: as `Vm::script_call_entry`; nothing below resolves a target or collects.
@@ -270,7 +255,8 @@ fn cross_or_own_target_in_lane(cx: *mut LaneContext, callee: Value) -> Option<Sc
         vm.script_call_entry(callee)
             .map(|entry| unsafe { &*entry })
             .filter(|target| {
-                target.entry == CallEntry::Environment && target.program() == vm.active.program
+                matches!(target.entry, CallEntry::Environment | CallEntry::Settles)
+                    && target.program() == vm.active.program
             })
     };
     match cross {
@@ -361,9 +347,24 @@ pub(super) fn passed_frame_call_in_lane(
         return Resumed::Exit(exit(cx, LaneExit::At((ip) as usize)));
     }
     let Some(target) = vm.in_loop_call_target(code, callee) else {
-        return Resumed::Exit(exit(cx, LaneExit::At((ip) as usize)));
+        return passed_generator_in_lane(cx, r, ip, i, (callee, receiver), passed);
     };
     push_frame_call_in_lane(cx, r, ip, i, target, callee, receiver, passed)
+}
+
+/// `passed_frame_call_in_lane` of a callee with no in-loop body: a generator function starts its
+/// generator over the passed values (`start_passed_generator`); any other exits.
+fn passed_generator_in_lane(
+    cx: *mut LaneContext,
+    r: Registers,
+    ip: Ip,
+    i: &LaneInstruction,
+    (callee, receiver): (Value, Value),
+    passed: FrameCallArguments<'_>,
+) -> Resumed {
+    let arguments = direct_call_arguments(r, i, passed);
+    generator_windows::start_passed_generator(cx, ip, i, (callee, receiver), arguments)
+        .unwrap_or_else(|| Resumed::Exit(exit(cx, LaneExit::At((ip) as usize))))
 }
 
 /// A returning call of a native the lane answers in place (a host intrinsic such as Lua's multiple

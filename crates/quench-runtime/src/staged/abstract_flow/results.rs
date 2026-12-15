@@ -4,10 +4,11 @@ use super::super::abstract_host::HostObject;
 use super::super::host_rows::{HostRow, trailing_window};
 use super::super::{Arguments, Callee, Invocation, Receiver};
 use super::*;
+use crate::staged::Frame;
 use crate::staged::abstract_frame::NormalResults;
 use crate::bytecode::Register;
 use crate::compile::liveness::RegisterMasks;
-use crate::staged::program_set::TextId;
+use quench_facts::ids::TextId;
 
 impl Solved {
     /// The fact common to all reachable normal continuations of a row.

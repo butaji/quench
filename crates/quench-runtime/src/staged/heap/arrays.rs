@@ -7,7 +7,7 @@ use super::*;
 /// (`Frame::direct_array`, `array_length`, `typed_length`, `array_append`), and the default leaves
 /// the row to the VM.
 #[inline(always)]
-pub(super) fn array_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn array_step_of<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -31,7 +31,7 @@ pub(super) fn array_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>
 
 /// The direct array check: the frame's answer is the constant zero word.
 #[inline(always)]
-fn direct_array_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+fn direct_array_step_of<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -51,7 +51,7 @@ fn direct_array_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 
 /// An array length: the frame's length word is written to the destination.
 #[inline(always)]
-fn array_length_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+fn array_length_step_of<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -78,7 +78,7 @@ fn array_length_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 
 /// A typed array's length: the frame's length word is written to the destination.
 #[inline(always)]
-fn typed_length_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+fn typed_length_step_of<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -105,7 +105,7 @@ fn typed_length_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 
 /// An array append: the appended word is the value the append defines.
 #[inline(always)]
-fn array_append_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+fn array_append_step_of<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,

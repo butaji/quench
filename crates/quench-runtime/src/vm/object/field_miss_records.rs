@@ -18,10 +18,7 @@ impl Vm {
         }
         let function_receiver =
             object.direct_object_index().is_none() && self.heap.function(object).is_some();
-        if let Some((hit, _, proof)) =
-            self.cached_inherited_field_value(site, receiver, function_receiver)
-        {
-            let value = self.finish_inherited_field_hit(hit, proof);
+        if let Some((value, _)) = self.cached_inherited_field_value(site, receiver, function_receiver) {
             return Some(value);
         }
         let own = self.shape_slot(receiver.shape(), atom);
@@ -32,8 +29,8 @@ impl Vm {
             return Some(self.record_data_field_hit(site, slot, entry, value));
         }
         let shape_holds_own = self.shape_holds_own_name(object, atom);
-        let (cache, shapes, value) = self.inherited_field(receiver, shape_holds_own, atom)?;
-        self.record_walked_inherited_field(site, cache, &shapes);
+        let (cache, value) = self.inherited_field(receiver, shape_holds_own, atom)?;
+        self.record_walked_inherited_field(site, cache);
         Some(value)
     }
 
@@ -67,30 +64,10 @@ impl Vm {
     }
 
     /// Records the inherited entry `inherited_field` walked for `site`, when the site records entries.
-    fn record_walked_inherited_field(
-        &mut self,
-        site: usize,
-        cache: InheritedFieldCache,
-        shapes: &[u32; INHERITED_FIELD_CACHE_MAX_DEPTH],
-    ) {
+    fn record_walked_inherited_field(&mut self, site: usize, cache: InheritedFieldCache) {
         if self.field_cache_records(site) {
-            self.note_field_cache_write(site);
-            let depth = usize::from(cache.depth);
-            self.record_inherited_field(site, cache, &shapes[..depth]);
+            self.record_inherited_field(site, cache);
         }
-    }
-
-    /// The inherited data field `field_miss_data_value` answers from a recorded entry: its
-    /// walk's proof is kept, and the hit is counted.
-    fn finish_inherited_field_hit(
-        &mut self,
-        hit: FieldCacheHit,
-        proof: Option<InheritedChainProof>,
-    ) -> Value {
-        if let Some(proof) = proof {
-            self.prove_inherited_chain(proof);
-        }
-        hit.value
     }
 
     /// Records the data field `field_miss_data_value` read at `slot` as `entry`, for the next

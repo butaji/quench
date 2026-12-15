@@ -21,17 +21,22 @@ pub struct ShapeLayouts {
     /// The geometry accessors typed array reads resolve to (`typed_array_geometry_read`).
     pub(super) typed_array_geometry: typed_array::TypedArrayGeometryProofs,
     pub(super) function_name: provenance::FunctionNameShapes,
-    /// An array shape with no own `@@iterator` (`Vm::array_iteration_intact`).
-    pub(super) array_iteration: Option<u32>,
+    /// An array shape with no own `@@iterator` while the array iteration fuses hold
+    /// (`Vm::array_iteration_intact`).
+    pub(super) array_iteration: Option<crate::vm::cache_dependents::HeldCache<u32>>,
     /// A Set or Map shape with no own `@@iterator` (`Vm::intact_iteration_kind`).
     pub(super) collection_iteration: Option<u32>,
+    /// Per iteration kind, the holders of its fuses it was proved at, held on the fuses
+    /// (`Vm::iteration_fuses_intact`).
+    pub(super) iteration_fuses: [Option<crate::vm::cache_dependents::HeldCache<(Value, Value)>>;
+        crate::vm::intact_fuses::ITERATION_MEMOS],
     pub(super) for_in: object_static::ForInMemo,
     /// What `JSON.stringify`'s plain writer keeps between calls: its text buffer, which a
     /// payload's text would otherwise regrow from empty on each call, and its member plans
     /// (`json::JsonPlainCache`).
     pub(super) json_plain: json::JsonPlainCache,
     /// The `then` a resolution read from promises of one layout (`Vm::memoized_resolution_then`).
-    pub(super) promise_then_memo: std::cell::RefCell<Option<promise::PromiseThenMemo>>,
+    pub(super) promise_then_memo: std::rc::Rc<std::cell::RefCell<Option<promise::PromiseThenMemo>>>,
     pub(super) enumerable_keys: enumerable_key_memo::EnumerableKeyMemo,
     /// Each shape's own enumerable string keys: their atoms (`Vm::own_enumerable_keys_cached`)
     /// and, once made, their string values (`Vm::own_enumerable_key_values_of_shape`).
@@ -81,6 +86,7 @@ impl ShapeLayouts {
             function_name: Default::default(),
             array_iteration: None,
             collection_iteration: None,
+            iteration_fuses: Default::default(),
             for_in: Default::default(),
             json_plain: Default::default(),
             promise_then_memo: Default::default(),
@@ -134,7 +140,7 @@ pub struct FieldSites {
     pub caches: site_table::CacheSiteTable<FieldCache>,
     /// Field load sites whose data property was found beyond the immediate prototype, by
     /// global site index; cleared with the field caches.
-    /// Per cache site, the index of its inherited entry (`Dependencies::inherited`), or
+    /// Per cache site, the index of its newest inherited entry in `FieldFactTables::inherited`, or
     /// `NO_INHERITED_FIELD`.
     pub(super) inherited_indices: site_table::CacheSiteTable<u32>,
     /// Per cache site, the index of its newest accessor entry in `accessor_fields`, or
@@ -143,16 +149,15 @@ pub struct FieldSites {
     /// Accessor reads (`AccessorFieldCache`), each site's linked newest first through
     /// `next`, up to `ACCESSOR_FIELD_CACHE_WAYS` receiver shapes a site, as an inherited
     /// method's site sees one shape per subclass; cleared with the field caches.
-    pub(super) accessors: Vec<AccessorFieldCache>,
     pub add_indices: site_table::CacheSiteTable<u32>,
-    pub(super) add_sets: Vec<FieldAddCacheSet>,
-    /// The prototype chains add entries name (`FieldAddCache::chain`), each once; cleared
-    /// only with every entry (`field_add_sets` and `keyed_adds`).
+    /// The prototype chains add entries name (`FieldAddCache::chain`), each once; they name shape
+    /// ids, so only `clear_fact_entries` drops them.
     pub(super) add_chains: crate::heap::InternedChains,
-    /// Adds a keyed `[[Set]]` of a string naming an atom made (`Vm::keyed_add_hit`): a keyed
-    /// site's keys vary, so the entries are shared, indexed by source shape and atom
-    /// (`shape_key_index`); cleared with the field caches.
-    pub(super) keyed_adds: lazy_table::LazyEntries<FieldAddCache, KEYED_ADD_ENTRIES>,
+    /// The add sets, keyed adds, accessor and inherited entries, behind one cell: a fact's dependent
+    /// (`Vm::field_fact_dependent`) holds it weakly and empties the entries resting on its fact.
+    pub(super) tables: Rc<std::cell::RefCell<FieldFactTables>>,
+    /// The live dependent of each fact key (`FieldKey`), by key.
+    pub(super) owners: std::cell::RefCell<FxHashMap<FieldKey, Rc<super::cache_dependents::ClearOnRetire>>>,
     pub(super) megamorphic_indices: site_table::CacheSiteTable<u32>,
     /// The cache sites whose per-site entries (`field_caches`, `megamorphic_field_indices`,
     /// `field_add_indices`, `inherited_field_indices`) were written since the last retirement,
@@ -179,10 +184,9 @@ macro_rules! each_field_site_table {
             megamorphic_indices,
             inherited_indices,
             accessor_indices,
-            accessors: _,
-            add_sets: _,
+            tables: _,
+            owners: _,
             add_chains: _,
-            keyed_adds: _,
             cache_writes: _,
             megamorphic: _,
             holder_hints: _,
@@ -222,16 +226,24 @@ impl FieldSites {
             caches: Default::default(),
             inherited_indices: Default::default(),
             accessor_indices: Default::default(),
-            accessors: Vec::new(),
             add_indices: Default::default(),
-            add_sets: vec![],
             add_chains: Default::default(),
-            keyed_adds: lazy_table::LazyEntries::new(FieldAddCache::EMPTY),
+            tables: Rc::new(std::cell::RefCell::new(FieldFactTables::new())),
+            owners: Default::default(),
             megamorphic_indices: Default::default(),
             cache_writes: Some(Vec::new()),
             megamorphic: vec![],
             holder_hints: Default::default(),
         }
+    }
+
+    /// Drops every add set, keyed add, accessor and inherited entry, resting record and owner, and the interned add chains. They name
+    /// shape ids, so shape compaction renumbers them away (`forget_shape_keyed_caches`), and a program's install
+    /// replaces the cache sites they index (`reset_field_caches`).
+    pub(in crate::vm) fn clear_fact_entries(&mut self) {
+        self.owners.get_mut().clear();
+        *self.tables.borrow_mut() = FieldFactTables::new();
+        self.add_chains.clear();
     }
 
     /// Empties the per-site tables the cache sites written since the last retirement occupy, else every site, which
@@ -285,12 +297,17 @@ impl FieldSites {
     }
 }
 
-/// Method call sites' entries.
+/// Method call sites' entries. The tables are shared with the dependents of the facts their entries rest on
+/// (`MethodSites::dependent_of`), which empty the entries when those facts retire.
 #[quench_macros::test_visible]
 #[derive(Default)]
 pub struct MethodSites {
-    pub(super) caches: method_cache::MethodCacheTable,
-    pub(super) megamorphic: Vec<MethodCacheSet>,
+    pub(super) caches: Rc<std::cell::RefCell<method_cache::MethodCacheTable>>,
+    pub(super) megamorphic: Rc<std::cell::RefCell<Vec<MethodCacheSet>>>,
+    /// The live dependent of each fact key (`method_cache::MethodKey`), by key.
+    pub(super) owners: std::cell::RefCell<FxHashMap<method_cache::MethodKey, Rc<super::cache_dependents::ClearOnRetire>>>,
+    /// The sites that recorded an entry resting on each fact key, each once: a retire visits only these.
+    pub(super) resting: Rc<std::cell::RefCell<FxHashMap<method_cache::MethodKey, Vec<usize>>>>,
 }
 
 /// Job queue state: the running queue's programs and flags, async waiters and kept-alive targets.

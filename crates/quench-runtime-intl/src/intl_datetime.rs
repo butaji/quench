@@ -147,13 +147,11 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         self.with_call_roots(args.iter().copied().chain([this]), |vm| {
-            let constructor = vm
-                .realm
-                .intrinsics
-                .intl_datetime_format_constructors
-                .get(&vm.realm.globals)
-                .copied()
-                .ok_or_else(|| JsError("Intl.DateTimeFormat intrinsic is not installed".into()))?;
+            let constructor = vm.realm.intrinsics.intl_required(
+                vm.realm.globals,
+                IntlIntrinsic::DateTimeFormatConstructor,
+                "Intl.DateTimeFormat",
+            )?;
             let formatter = vm.intl_date_time_format_construct(p, args, constructor)?;
             vm.chain_date_time_format(p, this, formatter)
         })

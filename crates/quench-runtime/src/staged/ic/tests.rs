@@ -1,14 +1,13 @@
 use super::*;
 use crate::Value;
 use crate::heap::{Heap, Object};
-use crate::staged::Concrete;
+use crate::staged::{Concrete, Stage};
 
 /// The interpreter's reading of `run`: `None` for a miss.
 fn concrete(heap: &Heap, ops: &[IcOp], object: Value) -> Option<Value> {
-    let mut stage = Concrete::for_properties(heap.property_tables());
+    let mut stage = Concrete::reading(heap);
     let record = heap.object(object)? as *const Object as u64;
-    let records = heap.object_record_base()? as u64;
-    run(&mut stage, ops, Reached::bare(record), Some(records), ()).map(Value::from_bits)
+    run(&mut stage, ops, Reached::bare(record), ()).map(Value::from_bits)
 }
 
 /// A prototype's read guards the receiver's and the prototype's shapes; a receiver of
@@ -150,7 +149,7 @@ fn site_values_change_holes_not_the_trace() {
                 rep: Representation::Tagged,
             },
         ];
-        run(&mut trace, &ops, at, None, ()).expect("a load ends the read");
+        run(&mut trace, &ops, at, ()).expect("a load ends the read");
         trace
     };
     let (first, second) = (read(5, 1), read(6, 0));
@@ -170,4 +169,86 @@ fn read_prototype_slot(receiver: u32, holder: u32) -> [IcOp<'static>; 4] {
         IcOp::GuardShape(holder),
         IcOp::LoadPrototypeSlot(0),
     ]
+}
+
+#[test]
+fn a_guard_reuses_the_auxiliary_word_across_composed_reads() {
+    let mut trace = super::super::trace::Trace::default();
+    let record = trace.constant(0);
+    let auxiliary = super::super::object::aux_word(&mut trace, record);
+    let loads = |trace: &super::super::trace::Trace| {
+        trace
+            .ops
+            .iter()
+            .filter(|op| op.contains("load_u32"))
+            .count()
+    };
+    let before = loads(&trace);
+    assert!(before > 0);
+    let at = Reached {
+        auxiliary: Some(auxiliary),
+        ..Reached::bare(record)
+    };
+    guard_shape(&mut trace, &at, 5, ()).unwrap();
+    guard_shape_formed(&mut trace, &at, 5, ()).unwrap();
+    assert_eq!(loads(&trace), before);
+    assert_eq!(trace.holes, [5, 5]);
+}
+
+#[test]
+fn a_slot_requires_the_current_records_proof() {
+    let mut heap = Heap::new();
+    for shape in 1..=3_u32 {
+        heap.register_property_shape(shape, shape as usize, None);
+    }
+    let prototype = heap.alloc_object(Object::new(Value::NULL));
+    heap.mark_prototype(prototype);
+    let object = heap.alloc_object(Object::new(prototype));
+    heap.property_add(object, Value::integer(1), 1);
+    heap.property_add(object, Value::integer(2), 2);
+    let guard = IcOp::GuardShape(heap.object(object).unwrap().exact_shape());
+    let load = own_slot_load();
+    assert_eq!(concrete(&heap, &[load], object), None);
+    assert_eq!(
+        concrete(&heap, &[guard, load], object),
+        Some(Value::integer(2))
+    );
+    assert_eq!(
+        concrete(&heap, &[guard, IcOp::Prototype, load], object),
+        None
+    );
+    heap.property_add(object, Value::integer(3), 3);
+    assert_eq!(concrete(&heap, &[guard, load], object), None);
+    let fresh = IcOp::GuardShape(heap.object(object).unwrap().exact_shape());
+    assert_eq!(
+        concrete(&heap, &[fresh, load], object),
+        Some(Value::integer(2))
+    );
+}
+
+#[test]
+fn a_held_read_composes_with_a_preloaded_layout_without_reloading_it() {
+    for op in [
+        IcOp::Held {
+            guard: 17,
+            value: 8,
+        },
+        IcOp::GetterOwn { guard: 17, slot: 1 },
+    ] {
+        let trace = |preload: bool| {
+            let mut stage = super::super::trace::Trace::default();
+            let record = stage.constant(0);
+            let word = preload.then(|| layout_id(&mut stage, record));
+            let at = Reached {
+                word,
+                ..Reached::bare(record)
+            };
+            run(&mut stage, &[op], at, ()).unwrap();
+            stage
+        };
+        let direct = trace(false);
+        let composed = trace(true);
+        assert_eq!(direct.ops, composed.ops);
+        assert_eq!(direct.holes, composed.holes);
+    }
 }

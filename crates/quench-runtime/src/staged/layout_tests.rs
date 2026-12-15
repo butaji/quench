@@ -75,7 +75,7 @@ fn the_interpreter_reading_of_own_layout_matches_the_object_model_in_every_form(
             let form = observed(data, &heap.extras_arena);
             assert_eq!(reference, *expected, "{form:?} slot {slot}");
             // SAFETY: as above; the heap's arena holds the object's run.
-            let staged = unsafe { concrete_own_read(data, heap.property_values_base(), slot) };
+            let staged = unsafe { concrete_own_read(data, crate::staged::Concrete::reading(&heap), slot) };
             assert_eq!(staged, *expected, "{form:?} slot {slot}");
         }
     }
@@ -108,7 +108,7 @@ fn a_narrow_decode_inverts_every_narrow_encoding() {
         Value::DELETED,
         reference,
     ];
-    let mut stage = Concrete::new(std::ptr::null());
+    let mut stage = Concrete::new();
     for value in values {
         let narrow = value
             .to_narrow()
@@ -140,7 +140,7 @@ fn a_prototype_link_names_the_object_record_the_staged_rule_names() {
         .filter(|link| *link <= OBJECT.proto_mask)
     {
         let staged = super::object::proto_object_record_id(
-            &mut Concrete::new(std::ptr::null()),
+            &mut Concrete::new(),
             u64::from(link),
             (),
         );

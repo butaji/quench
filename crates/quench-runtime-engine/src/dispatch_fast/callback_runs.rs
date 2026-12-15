@@ -20,9 +20,7 @@ impl Vm {
             return None;
         }
         let stack = quench_runtime::stack::StackGuard::enter().ok()?;
-        let epoch = self.cache_epochs.gc;
-        self.lane_stack
-            .enter_generation((epoch, self.realm.globals));
+        self.lane_stack.enter_generation(self.realm.globals);
         let target = script_target_in_lane(cx, callee)?;
         let this = call_this_in_lane(self, &target, receiver)?;
         Some(PreparedLaneCallback {
@@ -31,7 +29,7 @@ impl Vm {
             receiver,
             target,
             this,
-            epoch,
+            valid: quench_runtime::code_dependencies::Validity::until_collection(),
             // SAFETY: as `native_callback_in_lane`'s copy; the native's caller resumes with it.
             caller: unsafe { std::ptr::read(cx) },
             shape: None,
@@ -155,14 +153,13 @@ impl Vm {
             || self.collection_due()
     }
 
-    /// Re-resolves a prepared callback's target and `this` once the collection epoch it was resolved
+    /// Re-resolves a prepared callback's target and `this` once the collection it was resolved
     /// under has changed; `None` where its callee no longer resolves to a script target.
     fn refresh_prepared_target(&mut self, prepared: &mut PreparedLaneCallback) -> Option<()> {
         let cx = prepared.cx;
-        if self.cache_epochs.gc != prepared.epoch {
-            prepared.epoch = self.cache_epochs.gc;
-            self.lane_stack
-                .enter_generation((prepared.epoch, self.realm.globals));
+        if !prepared.valid.is_valid() {
+            prepared.valid = quench_runtime::code_dependencies::Validity::until_collection();
+            self.lane_stack.enter_generation(self.realm.globals);
             let callee = prepared.target.callee;
             prepared.target = script_target_in_lane(cx, callee)?;
             prepared.this = call_this_in_lane(self, &prepared.target, prepared.receiver)?;
@@ -290,6 +287,8 @@ pub(super) struct ActivationFrame<'a> {
     pub(super) state: ActivationState,
     pub(super) count: usize,
     pub(super) window: &'a [Value],
+    /// The locals a Wasm activation holds after its registers (`activation_locals`), none otherwise.
+    pub(super) locals: &'a [Value],
 }
 
 /// The call record a materialized frame returns to: its caller frame, the call's record, and the register

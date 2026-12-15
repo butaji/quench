@@ -8,24 +8,22 @@ impl Vm {
         object_prototype: Value,
     ) -> Result<(Value, Value), JsError> {
         let constructor = self.native_with_realm(Native::IntlDateTimeFormat, global, global);
-        self.realm
-            .intrinsics
-            .intl_datetime_format_constructors
-            .insert(global, constructor);
+        self.realm.intrinsics.set_intl(
+            global,
+            IntlIntrinsic::DateTimeFormatConstructor,
+            constructor,
+        );
         self.set_builtin_function_name(constructor, "DateTimeFormat")?;
         let prototype = self.allocate_object(Self::empty_object(object_prototype));
         self.realm
             .intrinsics
-            .intl_datetime_format_prototypes
-            .insert(global, prototype);
-        let fallback_symbol =
-            self.allocate_symbol(Some(
-                INTL_LEGACY_CONSTRUCTED_SYMBOL,
-            ));
-        self.realm
-            .intrinsics
-            .intl_datetime_format_fallback_symbols
-            .insert(global, fallback_symbol);
+            .set_intl(global, IntlIntrinsic::DateTimeFormatPrototype, prototype);
+        let fallback_symbol = self.allocate_symbol(Some(INTL_LEGACY_CONSTRUCTED_SYMBOL));
+        self.realm.intrinsics.set_intl(
+            global,
+            IntlIntrinsic::DateTimeFormatFallbackSymbol,
+            fallback_symbol,
+        );
         self.set_builtin_value_named(constructor, "prototype", prototype)?;
         set_non_writable_property(self, constructor, "prototype");
         self.set_builtin_value_named(prototype, "constructor", constructor)?;

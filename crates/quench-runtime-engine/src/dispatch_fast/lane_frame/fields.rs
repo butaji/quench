@@ -1,5 +1,6 @@
 //! A lane record's decoder fields (`LaneFields`), and the flag constants the record's instances fix.
 
+use quench_runtime::staged::Arenas;
 use super::*;
 
 /// A lane record read as the staged decoder's fields (`staged::Fields`), its opcode the
@@ -147,6 +148,9 @@ pub(crate) const FLAG_COMPLETING: u8 = 20;
 /// frame slot: the row computes into that register number, moves the value to the slot and puts the register
 /// back (`numeric_local_slot`, as `Vm::run_row_completed`). Other rows' `FLAG`s are site facts (21 is `HELD_OTHER_THIS`).
 pub(crate) use quench_runtime::staged::helpers::requicken::FLAG_LOCAL_RESULT;
+/// `FLAG` of an element write record whose row rests on the ordinary-elements proof of its array
+/// (`Proved<OrdinaryElements>`, `space::INTEGRITY`): the row also adds elements (`ElementFrame::rests_on_ordinary`).
+pub(crate) const FLAG_ORDINARY: u8 = 152;
 /// `FLAG` keying the placed row form of an object allocation record (`allocation_forms::form_index` 1). The placement's
 /// action is not a flag: the row reads the record's proof from its view (`LaneView::placed_at`) and applies it through
 /// `Vm::place_allocated`. Past every own-site value (at most 120) and below the comparison flags (200).
@@ -306,7 +310,7 @@ impl<const OP: u16, const FLAG: u8> LaneFields<'_, OP, FLAG> {
             Some(D::WasmMemory) => Operation::decode_wasm_access(self, DecodeContext::EMPTY),
             Some(D::WasmVector) => Operation::decode_wasm_vector(self, DecodeContext::EMPTY),
             Some(D::Property) => Operation::decode_property(self.wide()),
-            Some(D::Literal) => Operation::decode_literal(self.wide(), ()),
+            Some(D::Literal) => Operation::decode_literal(self.wide(), || ()),
             Some(D::Lane) => Operation::decode_lane(self.wide()),
             Some(D::Proved) => Operation::decode_load_name(self.wide(), ()),
             ; None
@@ -318,7 +322,7 @@ impl<const OP: u16, const FLAG: u8> LaneFields<'_, OP, FLAG> {
 /// Keep the general fallback out of line across all handler instances.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn step_row<const OP: u16, const ACC: u8>(
-    stage: &mut Concrete,
+    stage: &mut Concrete<Arenas>,
     frame: &mut LaneFrame<ACC>,
     operation: Operation<u64, ()>,
 ) -> Step<u64, LaneControl> {

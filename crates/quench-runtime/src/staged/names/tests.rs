@@ -1,9 +1,10 @@
 //! The name, environment and iteration rows on the interpreter's stage (`Concrete`).
+use crate::staged::tests::ArenaInterpreter as Concrete;
 use crate::Value;
 use crate::bytecode::{Op, Operand, Register, WideInstruction};
 use crate::staged::Operation as Row;
 use crate::staged::{
-    ArithFrame, Concrete, Constant, Edge, EnvironmentFrame, Frame, GatheredCall, GeneralBinary,
+    ArithFrame, Constant, Edge, EnvironmentFrame, Frame, GatheredCall, GeneralBinary,
     GlobalBinding, GlobalFrame, GlobalName, LocalStep, NoPlans, NumericFrame, Operation,
     PropertyFrame, Protocol, Step, step,
 };
@@ -180,7 +181,7 @@ impl EnvironmentFrame<Concrete> for Probe {
 }
 
 impl GlobalFrame<Concrete> for Probe {
-    fn global_binding(&mut self, _proof: ()) -> GlobalBinding {
+    fn global_binding(&mut self, _proof: &()) -> GlobalBinding {
         match (self.constant, self.held) {
             (Some(value), _) => GlobalBinding::Constant(value),
             (None, Some(value)) => GlobalBinding::Held {
@@ -298,5 +299,5 @@ impl ArithFrame<Concrete> for Probe {
 impl NumericFrame<Concrete> for Probe {}
 
 fn run(frame: &mut Probe, operation: Row<u64, ()>) -> Step<u64, Edge> {
-    step(&mut Concrete::new(std::ptr::null()), frame, operation)
+    step(&mut crate::staged::tests::stage(), frame, operation)
 }

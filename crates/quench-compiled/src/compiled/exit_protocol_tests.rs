@@ -2,6 +2,7 @@ use crate::compiled_ext_traits::*;
 use cranelift_codegen::ir::{self, types};
 use quench_emit::{Builder, FunctionBuilderContext, Variable};
 use std::rc::Rc;
+use crate::compiled::entry_protocol::entry_call;
 use crate::compiled::{LaneExit, LoopRegion};
 use quench_bjit::call_record::{CallOutcome, Word};
 use quench_runtime::value::Value;
@@ -55,14 +56,15 @@ fn each_exit_kind_round_trips_and_names_its_own_word() {
 fn the_reader_separates_completion_leaves_and_termination() {
     let word = LaneExit::Inlined { frame: 1, pc: 2 }.word();
     assert_eq!(
-        LaneExit::read(LaneStatus::NativeJsStopped as u32, word, || unreachable!()),
+        LaneExit::read(entry_call(0), LaneStatus::NativeJsStopped as u32, word, || unreachable!()),
         LaneExit::Inlined { frame: 1, pc: 2 }
     );
     assert_eq!(
-        LaneExit::read(LaneStatus::Terminated as u32, 0, || unreachable!()),
+        LaneExit::read(entry_call(0), LaneStatus::Terminated as u32, 0, || unreachable!()),
         LaneExit::Terminated
     );
     let returned = LaneExit::read(
+        entry_call(0),
         LaneStatus::Returned as u32,
         Value::UNDEFINED.to_bits(),
         || 5,
@@ -90,6 +92,7 @@ fn an_aot_completion_reads_as_the_leave_at_its_record() {
         assert_eq!(return_status_pc(return_status(pc)), Some(pc));
         assert_eq!(
             LaneExit::read(
+                entry_call(0),
                 return_status(pc),
                 Value::UNDEFINED.to_bits(),
                 || unreachable!()
@@ -107,6 +110,7 @@ fn a_leave_status_decodes_its_word() {
     for exit in EXITS {
         assert_eq!(
             LaneExit::read(
+                entry_call(0),
                 LaneStatus::NativeJsStopped as u32,
                 exit.word(),
                 || unreachable!()
@@ -115,7 +119,7 @@ fn a_leave_status_decodes_its_word() {
         );
     }
     assert_eq!(
-        LaneExit::read(0, LaneExit::Entry.word(), || unreachable!()),
+        LaneExit::read(entry_call(0), 0, LaneExit::Entry.word(), || unreachable!()),
         LaneExit::At(0),
         "status 0 is no leave"
     );

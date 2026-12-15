@@ -6,9 +6,34 @@
 use super::machine::Machine;
 use super::region::Access;
 use super::wasm::Width;
-use super::{Resolve, Stage, Table};
+use super::{ArenaStage, LoadCell, Resolve, Stage, StoreCell, Table};
 use crate::wasm::conversion::ScalarConversionOperator;
 use crate::wasm::integer::I64BinaryOperator as IntegerBinary;
+
+const fn load_cell_name(cell: LoadCell) -> &'static str {
+    match cell {
+        LoadCell::U8 => "load_u8",
+        LoadCell::U16 => "load_u16",
+        LoadCell::U32 => "load_u32",
+        LoadCell::U64 => "load_u64",
+        LoadCell::I8 => "load_i8",
+        LoadCell::I16 => "load_i16",
+        LoadCell::I32 => "load_i32",
+        LoadCell::F32 => "load_f32",
+        LoadCell::F64 => "load_f64",
+    }
+}
+
+const fn store_cell_name(cell: StoreCell) -> &'static str {
+    match cell {
+        StoreCell::U8 => "store_u8",
+        StoreCell::U16 => "store_u16",
+        StoreCell::U32 => "store_u32",
+        StoreCell::U64 => "store_u64",
+        StoreCell::F32 => "store_f32",
+        StoreCell::F64 => "store_f64",
+    }
+}
 
 /// An operand: a fixed constant, or the numbered hole a `site` call made.
 #[derive(Clone, Copy)]
@@ -96,17 +121,8 @@ impl Stage for Trace {
     fn constant(&mut self, bits: u64) -> u32 {
         self.word(format!("constant {bits:#x}"))
     }
-    fn load_u32(&mut self, _at: Access, base: u32, offset: i32) -> u32 {
-        self.word(format!("load_u32 w{base}+{offset}"))
-    }
-    fn load_u64(&mut self, _at: Access, base: u32, offset: i32) -> u32 {
-        self.word(format!("load_u64 w{base}+{offset}"))
-    }
-    fn load_u8(&mut self, _at: Access, base: u32, offset: i32) -> u32 {
-        self.word(format!("load_u8 w{base}+{offset}"))
-    }
-    fn load_u16(&mut self, _at: Access, base: u32, offset: i32) -> u32 {
-        self.word(format!("load_u16 w{base}+{offset}"))
+    fn load_cell(&mut self, cell: LoadCell, _at: Access, base: u32, offset: i32) -> u32 {
+        self.word(format!("{} w{base}+{offset}", load_cell_name(cell)))
     }
     fn load_site(&mut self, _at: Access, base: u32, offset: Imm) -> u32 {
         self.word(format!("load_site w{base}+{}", Self::operand(offset)))
@@ -128,9 +144,6 @@ impl Stage for Trace {
     }
     fn immediate_store_open(&mut self) -> u32 {
         self.word("immediate_store_open".to_string())
-    }
-    fn assumption(&mut self, watch: Imm) -> u32 {
-        self.word(format!("assumption {}", Self::operand(watch)))
     }
     fn ult(&mut self, a: u32, b: u32) -> u32 {
         self.word(format!("ult w{a} w{b}"))
@@ -156,28 +169,9 @@ impl Stage for Trace {
     fn select(&mut self, cond: u32, then: u32, otherwise: u32) -> u32 {
         self.word(format!("select w{cond} w{then} w{otherwise}"))
     }
-    fn store_u32(&mut self, _at: Access, base: u32, offset: i32, value: u32) {
+    fn store_cell(&mut self, cell: StoreCell, _at: Access, base: u32, offset: i32, value: u32) {
         self.ops
-            .push(format!("store_u32 w{base}+{offset} w{value}"));
-    }
-    fn store_u64(&mut self, _at: Access, base: u32, offset: i32, value: u32) {
-        self.ops
-            .push(format!("store_u64 w{base}+{offset} w{value}"));
-    }
-    fn load_i8(&mut self, _at: Access, base: u32, offset: i32) -> u32 {
-        self.word(format!("load_i8 w{base}+{offset}"))
-    }
-    fn load_i16(&mut self, _at: Access, base: u32, offset: i32) -> u32 {
-        self.word(format!("load_i16 w{base}+{offset}"))
-    }
-    fn load_i32(&mut self, _at: Access, base: u32, offset: i32) -> u32 {
-        self.word(format!("load_i32 w{base}+{offset}"))
-    }
-    fn load_f32(&mut self, _at: Access, base: u32, offset: i32) -> u32 {
-        self.word(format!("load_f32 w{base}+{offset}"))
-    }
-    fn load_f64(&mut self, _at: Access, base: u32, offset: i32) -> u32 {
-        self.word(format!("load_f64 w{base}+{offset}"))
+            .push(format!("{} w{base}+{offset} w{value}", store_cell_name(cell)));
     }
     fn f64_from_bits(&mut self, bits: u32) -> u32 {
         self.word(format!("f64_from_bits w{bits}"))
@@ -187,21 +181,6 @@ impl Stage for Trace {
     }
     fn box_float(&mut self, number: super::Float64<u32>) -> u32 {
         self.word(format!("box_float w{}", number.word()))
-    }
-    fn store_u8(&mut self, _at: Access, base: u32, offset: i32, value: u32) {
-        self.ops.push(format!("store_u8 w{base}+{offset} w{value}"));
-    }
-    fn store_u16(&mut self, _at: Access, base: u32, offset: i32, value: u32) {
-        self.ops
-            .push(format!("store_u16 w{base}+{offset} w{value}"));
-    }
-    fn store_f32(&mut self, _at: Access, base: u32, offset: i32, value: u32) {
-        self.ops
-            .push(format!("store_f32 w{base}+{offset} w{value}"));
-    }
-    fn store_f64(&mut self, _at: Access, base: u32, offset: i32, value: u32) {
-        self.ops
-            .push(format!("store_f64 w{base}+{offset} w{value}"));
     }
     fn clamp_u8(&mut self, a: u32) -> u32 {
         self.word(format!("clamp_u8 w{a}"))
@@ -247,7 +226,61 @@ impl Stage for Trace {
     fn known(&self, _cond: u32) -> Option<bool> {
         None
     }
+}
+
+impl ArenaStage for Trace {
     fn table(&mut self, table: Table, _: Resolve) -> u32 {
         self.word(format!("table {table:?}"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::staged::region::Region;
+
+    #[test]
+    fn load_cell_records_identical_trace_ops() {
+        let access = Region::Elements.mutable();
+        let (mut by_name, mut by_cell) = (Trace::default(), Trace::default());
+        let (base, offset) = (0, 8);
+        for (cell, loaded) in [
+            (LoadCell::U8, by_name.load_u8(access, base, offset)),
+            (LoadCell::U16, by_name.load_u16(access, base, offset)),
+            (LoadCell::U32, by_name.load_u32(access, base, offset)),
+            (LoadCell::U64, by_name.load_u64(access, base, offset)),
+            (LoadCell::I8, by_name.load_i8(access, base, offset)),
+            (LoadCell::I16, by_name.load_i16(access, base, offset)),
+            (LoadCell::I32, by_name.load_i32(access, base, offset)),
+            (LoadCell::F32, by_name.load_f32(access, base, offset)),
+            (LoadCell::F64, by_name.load_f64(access, base, offset)),
+        ] {
+            assert_eq!(by_cell.load_cell(cell, access, base, offset), loaded);
+        }
+        assert_eq!(by_cell.ops, by_name.ops);
+    }
+
+    #[test]
+    fn store_cell_records_identical_trace_ops() {
+        let access = Region::Elements.mutable();
+        let (mut by_name, mut by_cell) = (Trace::default(), Trace::default());
+        let (base, val, offset) = (0, 1, 8);
+        by_name.store_u8(access, base, offset, val);
+        by_name.store_u16(access, base, offset, val);
+        by_name.store_u32(access, base, offset, val);
+        by_name.store_u64(access, base, offset, val);
+        by_name.store_f32(access, base, offset, val);
+        by_name.store_f64(access, base, offset, val);
+        for cell in [
+            StoreCell::U8,
+            StoreCell::U16,
+            StoreCell::U32,
+            StoreCell::U64,
+            StoreCell::F32,
+            StoreCell::F64,
+        ] {
+            by_cell.store_cell(cell, access, base, offset, val);
+        }
+        assert_eq!(by_cell.ops, by_name.ops);
     }
 }

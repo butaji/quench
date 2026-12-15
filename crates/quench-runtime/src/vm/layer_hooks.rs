@@ -93,14 +93,14 @@ macro_rules! layer_hooks {
     };
     (@entry safe [$($meta:tt)*] $name:ident $symbol:ident ($($arg:ident: $ty:ty),*) $ret:ty) => {
         $($meta)*
-        #[inline(always)]
+        #[inline]
         pub fn $name($($arg: $ty),*) -> $ret {
             $symbol($($arg),*)
         }
     };
     (@entry unsafe [$($meta:tt)*] $name:ident $symbol:ident ($($arg:ident: $ty:ty),*) $ret:ty) => {
         $($meta)*
-        #[inline(always)]
+        #[inline]
         pub unsafe fn $name($($arg: $ty),*) -> $ret {
             // SAFETY: the caller's contract is the entry's.
             unsafe { $symbol($($arg),*) }

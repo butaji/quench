@@ -103,6 +103,9 @@ fn slot_row(known: Known, instruction: WideInstruction, access: Access) -> Optio
         Some(Decoded {
             hole: access.offset(),
             global: Some(access),
+            // The slot's direct-object proof: the loaded value is a direct object, of the layout the slot's dependency names
+            // where it does (`proofs::typed_object`), so a flat access of it needs no form compare.
+            typed: access.slot.dependency.filter(|dependency| dependency.ty.is_direct_object_family()),
             also: receiver(instruction),
             ..Decoded::heap(
                 Heap::GlobalRead,

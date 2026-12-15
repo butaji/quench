@@ -1,7 +1,5 @@
 //! A lane view's lane-body counters, kept under `QUENCH_TRACE=js-jit`.
 
-use crate::ext_traits::*;
-use quench_runtime::vm::tier_events::Event;
 
 pub(crate) use quench_runtime::vm::engine_types::LaneBodyStats;
 
@@ -33,76 +31,6 @@ impl LaneBodyStats {
             .collect::<Vec<_>>()
             .join(" ");
     }
-
-    /// The runs that ended the activation (a return or an exception) and the runs that left it
-    /// to the lane, which a test reads to see that no exception made a frame. A leave into a
-    /// warming callee is the callee's warm-up, not the body's leave.
-    #[cfg(test)]
-    pub(crate) fn ended_runs(&self) -> (u32, u32) {
-        let left: u32 = [Event::LeftAt, Event::LeftInlined, Event::LeftInCallee]
-            .map(|end| self.ends[end.end_index()].get())
-            .iter()
-            .sum();
-        (
-            self.ends[Event::Completed.end_index()].get(),
-            left - self.warming_leaves.get(),
-        )
-    }
-
-    /// `frames`, the body's inlined calls, name the function a leave inside one was in.
-    pub(crate) fn ended(
-        &self,
-        exit: crate::compiled::LaneExit,
-        exits: &crate::compiled::ExitTable,
-        frames: &[crate::compiled::InlinedCall],
-        line: u64,
-    ) {
-        let index = Event::ended(exit).end_index();
-        self.ends[index].set(self.ends[index].get() + 1);
-        let Some(at) = self.leave_at(exit, exits, frames, line) else {
-            return;
-        };
-        let mut leaves = self.leaves.borrow_mut();
-        match leaves.iter_mut().find(|(leave, _)| *leave == at) {
-            Some((_, count)) => *count += 1,
-            None => leaves.push((at, 1)),
-        }
-    }
-
-    /// The leave's entry in `leaves`, or `None` for a leave with no place to name: the compile that
-    /// left there (the first being `c1`), the lowering line of a guard that made it
-    /// (`JsStepDispatch::exit_line`), and the function and PC it left in.
-    fn leave_at(
-        &self,
-        exit: crate::compiled::LaneExit,
-        exits: &crate::compiled::ExitTable,
-        frames: &[crate::compiled::InlinedCall],
-        line: u64,
-    ) -> Option<String> {
-        let compile = self.compiles.get();
-        let compile = if line == 0 {
-            format!("c{compile}")
-        } else {
-            format!("c{compile} L{line}")
-        };
-        Some(match exit {
-            crate::compiled::LaneExit::At(pc) => format!(
-                "{compile} {pc}{}#{}@{pc}",
-                exits.describe(exit),
-                self.function.get()
-            ),
-            crate::compiled::LaneExit::Entry => format!("{compile} entry#{}", self.function.get()),
-            crate::compiled::LaneExit::Inlined { frame, pc } => match frames.get(frame) {
-                Some(call) => format!(
-                    "{compile} {frame}:{pc}{}#{}@{pc}",
-                    exits.describe(exit),
-                    call.target.function
-                ),
-                None => format!("{compile} {frame}:{pc}"),
-            },
-            _ => return None,
-        })
-    }
 }
 
 /// Why a lane body's call or construction helper answered `LANE_CALL_MISSED`, which leaves the
@@ -122,7 +50,7 @@ const _: [fn(&quench_runtime::vm::Vm, Miss) -> u64; 2] = [miss, crate::compiled:
 
 thread_local! { static DECLINE: std::cell::Cell<&'static str> = const { std::cell::Cell::new("") }; }
 
-/// Names why the decision in progress declines a body, which the view's `LaneBody::Declined`
+/// Names why the decision in progress declines a body, which the view's declined body (`LaneBodyHistory::declined`)
 /// keeps for the diagnostics report (`QUENCH_LANE_STATE`).
 pub(crate) fn decline(reason: &'static str) {
     DECLINE.with(|cell| {

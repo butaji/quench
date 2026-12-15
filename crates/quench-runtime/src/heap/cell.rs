@@ -52,10 +52,7 @@ pub use global_values::{
 };
 pub(crate) use modes::{ElementFacts, HelperPhase, ObjectBrand, ViewLength};
 #[allow(unused_imports)]
-pub use prototype_values::{
-    PrototypeValueWatch, subscribe_prototype_layouts, subscribe_prototype_values,
-    watch_prototype_values,
-};
+pub use prototype_values::{subscribe_prototype_layouts, subscribe_prototype_values};
 pub(crate) use typed_array_kind::for_each_typed_array;
 pub use typed_array_kind::{TYPED_ARRAYS, TypedArrayKind, TypedArrayRow};
 pub use wasm_fields::{TableTarget, TableWords, WasmGcFields, WasmGcRecord, WasmTableElements};
@@ -127,8 +124,6 @@ pub(super) use object_record::NATIVE_ARRAY_EXTRAS_ELEMENTS_OFFSET;
 pub(super) use object_record::NATIVE_ARRAY_OBJECT_OFFSET;
 pub(super) use object_record::NATIVE_ARRAY_RECORD_ALIGN;
 pub(super) use object_record::NATIVE_ARRAY_RECORD_SIZE;
-pub(super) use object_record::NATIVE_COLLECTION_OBJECT_OFFSET;
-pub(super) use object_record::NATIVE_COLLECTION_RECORD_SIZE;
 pub(super) use object_record::NATIVE_FUNCTION_OBJECT_OFFSET;
 pub(super) use object_record::NATIVE_FUNCTION_RECORD_SIZE;
 pub(super) use object_record::NATIVE_OBJECT_ARRAY_MASK;
@@ -180,7 +175,8 @@ pub(crate) use wasm_cells::WasmObjectSlot;
 
 /// Retires all code and watches that hold a prototype's value as a constant at a shared
 /// prototype-layout event (collection freeing a prototype, shape compaction, or an unwatched
-/// prototype changing layout): a layout change moves what a slot holds.
+/// prototype changing layout): a layout change moves what a slot holds. The interpreter's hint
+/// records rest on the prototype dependencies, which the same event takes (`prototype_values::reset`).
 pub(crate) fn advance_prototype_layout_epoch() {
     prototype_values::reset();
 }

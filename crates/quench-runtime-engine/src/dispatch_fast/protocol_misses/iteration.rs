@@ -3,6 +3,7 @@
 //! String, Map or Set iterator in place (`Vm::step_in_place`); any other step, a generator's
 //! among them, takes the general step.
 
+use quench_runtime::staged::Arenas;
 use super::super::*;
 use quench_runtime::staged::call_iteration::{
     InPlace, IterationFrame, StepAtoms, StepReads, StepSite, step_iteration_of,
@@ -68,14 +69,14 @@ struct LaneIteration {
     past: usize,
 }
 
-impl IterationFrame<Concrete> for LaneIteration {
+impl IterationFrame<Concrete<Arenas>> for LaneIteration {
     type Control = Ip;
 
-    fn window(&mut self, _stage: &mut Concrete) -> u64 {
+    fn window(&mut self, _stage: &mut Concrete<Arenas>) -> u64 {
         self.r.0.expose_provenance() as u64
     }
 
-    fn register(&mut self, _stage: &mut Concrete, register: u16) -> u64 {
+    fn register(&mut self, _stage: &mut Concrete<Arenas>, register: u16) -> u64 {
         self.r.get(register).to_bits()
     }
 
@@ -89,7 +90,7 @@ impl IterationFrame<Concrete> for LaneIteration {
 
     fn step_in_place(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         method: u64,
         iterator: u64,
     ) -> Option<InPlace<u64>> {
@@ -119,7 +120,7 @@ fn iteration_step(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstructio
     let reads = StepReads { done: done_read.a, value: value_read.a, flag: flag.map(|flag| unsafe { (*ip.add(flag)).a }) };
     let site = StepSite { method: i.b, iterator: i.c, done_atom: done_read.imm(), value_atom: value_read.imm(), reads };
     let frame = &mut LaneIteration { cx, r, ip, exit, past };
-    let next = step_iteration_of(&mut Concrete::new(std::ptr::null()), frame, site, ())?;
+    let next = step_iteration_of(&mut read_stage(cx), frame, site, ())?;
     Some(Resumed::At(r, next, Carried::script_in(cx, view)))
 }
 

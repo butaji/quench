@@ -1,4 +1,5 @@
 use super::*;
+use crate::heap::ArenaEntries;
 
 fn key(n: i32) -> Value {
     Value::integer(n)

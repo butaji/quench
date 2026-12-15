@@ -5,7 +5,7 @@ use super::*;
 /// A call, a construction, a return or a suspension: the operations that leave or enter an
 /// activation (`step`).
 #[inline(always)]
-pub(super) fn call_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn call_step_of<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -32,7 +32,7 @@ pub(super) fn call_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>
 
 /// The suspension arm of `call_step_of`, and its catch-all.
 #[inline(always)]
-fn suspend_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+fn suspend_step_of<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -63,7 +63,7 @@ fn suspend_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 /// (`Frame::returns_raw`), any other register through `Frame::ret`. Both leave the function, so
 /// both answer `Step::Control`, or `Step::Unresolved` where the frame does not complete them.
 #[inline(always)]
-pub(super) fn return_step<S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn return_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     source: Register,

@@ -57,9 +57,11 @@ impl Vm {
     pub(super) fn inherited_entry_answers(&self, kind: InheritedReceiver, index: u32) -> bool {
         kind != InheritedReceiver::Builtin
             || self
-                .heap
-                .dependencies()
-                .inherited_get(index)
+                .field
+                .tables
+                .borrow()
+                .inherited
+                .get(index as usize)
                 .is_some_and(|cache| cache.builtin_answers)
     }
 

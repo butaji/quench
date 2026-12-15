@@ -6,8 +6,8 @@ use super::*;
 pub const TEST_PRIORS: Priors = Priors {
     // The calibrated table, but a compile of 3000 ns (12,000 Ir at 4 Ir per ns) that waits on the program whole.
     costs: quench_rows::cost::CALIBRATED
-        .with(quench_rows::cost::CostKind::CompilePerIr, 12_000)
-        .with(quench_rows::cost::CostKind::CompileWallShare, PER_MILLE),
+        .with_ir(quench_rows::cost::CostKind::CompilePerIr, quench_rows::cost::Ir::measured(12_000))
+        .with_per_mille(quench_rows::cost::CostKind::CompileWallShare, PER_MILLE),
     remaining_divisor: 4,
 };
 

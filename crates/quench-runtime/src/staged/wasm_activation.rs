@@ -59,7 +59,7 @@ pub trait WasmActivation: WasmStage + WasmNativeEntry {
     fn reference(&mut self) -> CallTarget;
     /// Whether the lane may make calls inline (the frame is not leaving for native code).
     fn inline_calls(&mut self) -> bool;
-    /// The activation shape of `function`, where the lane has derived one.
+    /// The activation shape of `function`'s lane view, where its locals stay in registers.
     fn shape(&mut self, function: u32) -> Option<Self::Shape>;
     /// The registers the shape's frame holds.
     fn shape_registers(shape: Self::Shape) -> usize;
@@ -102,7 +102,7 @@ pub trait WasmActivation: WasmStage + WasmNativeEntry {
     fn enter_frame(&mut self, frame: usize) -> Self::Resume;
 }
 
-/// The general frame push of a call the lane cannot activate: its callee has no lane view yet, or a
+/// The general frame push of a call the lane cannot activate: its callee has no activation shape, or a
 /// limit the lane cannot grow past (the Wasm activation limit, the guest stack, a due collection)
 /// refuses the activation. Room alone never reaches it: the stacks grow in place. The activations
 /// become frames, the stack grows so later calls fit, and the call's frame is pushed for the general
@@ -291,6 +291,8 @@ pub trait WasmReturn {
     type Resume;
     /// The activation popped off the lane's stack, with what its caller resumes in.
     type Popped;
+    /// Only a deferred import conversion needs the returning record.
+    type ReturnIp;
     /// A value: the return's, and the caller's form of it.
     type Value: Copy;
     /// The result type an export's caller converts the value to.
@@ -301,13 +303,13 @@ pub trait WasmReturn {
     /// own, and its call record's result word. `None` where no activation runs.
     fn innermost(&mut self) -> Option<(bool, u64)>;
     /// Pops the innermost activation and restores its caller's registers, records and memory.
-    fn pop(&mut self) -> Self::Popped;
+    fn pop(self) -> Self::Popped;
     /// The result type of the export whose activation `popped` was, if it was one.
-    fn export_result(&mut self, popped: &Self::Popped) -> Option<Self::Export>;
+    fn export_result(popped: &Self::Popped) -> Option<Self::Export>;
     /// Enters the caller's own program as the run's JavaScript (an export's caller).
-    fn enter_script_caller(&mut self, popped: &Self::Popped);
+    fn enter_script_caller(popped: &Self::Popped);
     /// The JavaScript form of the Wasm result `value` of type `export`.
-    fn export_value(&mut self, value: Self::Value, export: Self::Export) -> Self::Value;
+    fn export_value(popped: &Self::Popped, value: Self::Value, export: Self::Export) -> Self::Value;
     /// The innermost activation's import caller, read before it pops.
     fn import(&mut self) -> Self::Import;
     /// The import's result in its Wasm caller's form (`import_result`), or `None` where the
@@ -315,11 +317,11 @@ pub trait WasmReturn {
     fn import_value(&mut self, import: Self::Import, value: Self::Value) -> Option<Self::Value>;
     /// Enters the caller's own program, instance and memory as the run's Wasm (an import's caller);
     /// the caller resumes in that memory, which the callee may have grown.
-    fn enter_wasm_caller(&mut self, import: Self::Import, popped: &mut Self::Popped);
+    fn enter_wasm_caller(import: Self::Import, popped: &mut Self::Popped);
     /// Leaves the return to the callee's frame, whose pending call converts `value`.
-    fn return_from_frame(&mut self, value: Self::Value) -> Self::Resume;
+    fn return_from_frame(self, ip: Self::ReturnIp, value: Self::Value) -> Self::Resume;
     /// Resumes the caller past its call with `value` in the call's result register.
-    fn resume_caller(&mut self, popped: Self::Popped, value: Self::Value) -> Self::Resume;
+    fn resume_caller(popped: Self::Popped, value: Self::Value) -> Self::Resume;
 }
 
 /// The return with `value` of the innermost activation, a Wasm one whose call keeps its result
@@ -327,25 +329,25 @@ pub trait WasmReturn {
 /// its caller, Wasm, or JavaScript for an export's activation, resumes after the call with
 /// `value`, in its JavaScript form for an export. `None`, which changes nothing, for any other.
 #[inline(always)]
-pub fn step_wasm_return_of<S: WasmReturn>(stage: &mut S, value: S::Value) -> Option<S::Resume> {
+pub fn step_wasm_return_of<S: WasmReturn>(mut stage: S, value: S::Value) -> Option<S::Resume> {
     let (completes, result) = stage.innermost()?;
     if completes
         || super::call_complete::returns_callee_completion(
-            &mut super::Concrete::new(core::ptr::null()),
+            &mut super::Concrete::new(),
             result,
         )
     {
         return None;
     }
     let popped = stage.pop();
-    let value = match stage.export_result(&popped) {
+    let value = match S::export_result(&popped) {
         Some(export) => {
-            stage.enter_script_caller(&popped);
-            stage.export_value(value, export)
+            S::enter_script_caller(&popped);
+            S::export_value(&popped, value, export)
         }
         None => value,
     };
-    Some(stage.resume_caller(popped, value))
+    Some(S::resume_caller(popped, value))
 }
 
 /// The return with `value` of the innermost activation, a JavaScript import's callee: its Wasm
@@ -353,14 +355,14 @@ pub fn step_wasm_return_of<S: WasmReturn>(stage: &mut S, value: S::Value) -> Opt
 /// memory. A value whose conversion could run guest code or throw returns from the callee's
 /// frame, whose pending call converts it.
 #[inline(always)]
-pub fn step_import_return_of<S: WasmReturn>(stage: &mut S, value: S::Value) -> S::Resume {
+pub fn step_import_return_of<S: WasmReturn>(mut stage: S, ip: S::ReturnIp, value: S::Value) -> S::Resume {
     let import = stage.import();
     let Some(converted) = stage.import_value(import, value) else {
-        return stage.return_from_frame(value);
+        return stage.return_from_frame(ip, value);
     };
     let mut popped = stage.pop();
-    stage.enter_wasm_caller(import, &mut popped);
-    stage.resume_caller(popped, converted)
+    S::enter_wasm_caller(import, &mut popped);
+    S::resume_caller(popped, converted)
 }
 
 /// The primitives of a lane's JavaScript call of an exported Wasm function (`step_export_call_of`)

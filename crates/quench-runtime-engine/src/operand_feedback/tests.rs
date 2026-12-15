@@ -34,7 +34,8 @@ fn recorded(source: &str) -> Vec<OperandKinds> {
     sites
         .into_iter()
         .map(|pc| OperandKinds::of_specialization(&specializations[pc]))
-        .collect()
+        .collect::<Option<Vec<_>>>()
+        .expect("every operand fact of the sites fits the feedback byte")
 }
 
 const DRIVER: &str = "let r = 0; for (let k = 0; k < 64; k++) r = run(50, ARGUMENT); print(r);";
@@ -144,4 +145,15 @@ fn a_double_comparison_records_its_operands() {
             .any(|kinds| kinds.contains(OperandKinds::DOUBLE)),
         "{kinds:?}"
     );
+}
+
+#[test]
+fn operand_kinds_are_a_bounded_lattice() {
+    quench_rows::lattice::assert_laws(&[
+        OperandKinds::NONE,
+        OperandKinds::INT32,
+        OperandKinds::DOUBLE,
+        OperandKinds::STRING,
+        OperandKinds::DENSE,
+    ]);
 }

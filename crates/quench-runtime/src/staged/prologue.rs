@@ -67,8 +67,8 @@ pub(crate) fn step<S: Stage, F: PrologueFrame<S>>(
 
 /// `step` of an entry row (`RowStep::Entry`) on the interpreter's word stage, whose frame is a lane frame.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
-pub fn step_entry<F: PrologueFrame<super::Concrete>>(
-    stage: &mut super::Concrete,
+pub fn step_entry<F: PrologueFrame<super::Concrete<super::Arenas>>>(
+    stage: &mut super::Concrete<super::Arenas>,
     frame: &mut F,
     operation: Operation<u64, ()>,
 ) -> Step<u64, F::Control> {

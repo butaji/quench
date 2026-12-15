@@ -4,21 +4,21 @@
 
 use crate::bytecode::{FieldBase, Register};
 use crate::codes::{
-    FIELD_ROW, HELD_ROW, LIVE_ROW, MEM, REALM_ROW, SITE_ROW, SITE_STORE_ROW, THIS_SITE_ROW,
+    FIELD_ROW, HELD_ROW, MEM, REALM_ROW, SITE_ROW, SITE_STORE_ROW, THIS_SITE_ROW,
     THIS_STORE_ROW,
 };
-use crate::heap_rows::context_word;
 use crate::layout::{CONTEXT_THIS, JS_STEP_VM};
-use crate::numeric::{HOLE_A, HOLE_B, Out, S, deliver};
-use crate::places::{DEST, LEFT, Places, finish, settle, site_object, stage, tagged_place};
-use crate::places_property::{Callout, HeldRead, PlannedPlaces, planned_frame};
+use crate::places::{
+    DEST, LEFT, Places, deliver, finish, settle, site_object, stage, tagged_place,
+};
+use crate::places_property::{Callout, HeldRead, planned_frame};
 use crate::stage::{StencilStage, bound_stage};
 use crate::staged::stencil_rows::{
-    step_constant_of, step_field_read_of, step_guard_live_of, step_guard_realm_of,
+    step_constant_of, step_field_read_of, step_guard_realm_of,
     step_host_read_of, step_host_store_of,
 };
 use crate::staged::{self, Step, op_kind};
-use crate::words::{HOLE_FOURTH, LAST_HOLE, hole, hole64};
+use crate::words::{HOLE_A, HOLE_B, HOLE_FOURTH, LAST_HOLE, Out, S, context_word, hole, hole64};
 
 /// A field read of the loop entry's record (`FIELD_ROW`): the entry record's word, its byte offset
 /// in hole 1.
@@ -85,7 +85,7 @@ fn leaves_ungated_store<const A: u8, const GATED: bool>(value: u64) -> bool {
     let words = &mut stage();
     !GATED
         && A == MEM
-        && !staged::value::is_int(words, value)
+        && !staged::value::is_kind(words, value, staged::value::Kind::Int32)
         && !staged::value::past_tag_fields(words, value, admitted)
 }
 
@@ -116,20 +116,14 @@ fn store_through_site<const A: u8, const GATED: bool>(
 
 /// A prototype-held field folded to its value (hole 2): the object, the activation's receiver for an `ENTRY` row and else
 /// the register the site names, is read as the staged `GetField` of its exact shape and prototype link (hole 1's low and
-/// high halves), which leaves the row otherwise (`PrototypeProof::Linked`, the planned frame of `PlannedPlaces::held`).
+/// high halves), which leaves the row otherwise (`PrototypeProof::Linked`, the planned frame of `HeldRead`).
 #[inline(always)]
 fn held_row<const D: u8, const ENTRY: bool>(s: S, payload: usize) -> Out {
-    let held = HeldRead::of::<ENTRY>(&s);
+    let (object, held) = HeldRead::of::<ENTRY>(&s);
     let mut stage = bound_stage(&s, HOLE_B);
     let mut places = Places::new::<D, MEM, MEM>(s);
-    let mut frame = PlannedPlaces {
-        places: &mut places,
-        ops: [],
-        callout: Callout::Plan,
-        lexical: None,
-        held: Some(held),
-        receiver: None,
-    };
+    let mut frame = planned_frame(&mut places, held, Callout::Plan);
+    frame.receiver = Some(object);
     let word = match step_field_read_of::<{ op_kind::GET_FIELD }, _, _>(
         &mut stage,
         &mut frame,
@@ -140,18 +134,6 @@ fn held_row<const D: u8, const ENTRY: bool>(s: S, payload: usize) -> Out {
         _ => None,
     };
     deliver::<D>(places.s, need!(places.s, word))
-}
-
-/// Continues while the invalidation word is zero: a Stable fact the code holds changed where it is set
-/// (`guard::live`, whose frame reads the word at the address in hole 1).
-#[inline(always)]
-fn live_row(s: S) -> Out {
-    let mut frame = Places::new::<MEM, MEM, MEM>(s);
-    let held = step_guard_live_of::<{ op_kind::GUARD_LIVE }, _, _>(
-        &mut bound_stage(&s, 0),
-        &mut frame,
-    );
-    finish(frame, held)
 }
 
 /// Continues while the active realm's global object (the word at hole 1's byte offset in the VM the
@@ -199,7 +181,6 @@ pub(crate) fn run<const KIND: u8, const ENTRY: bool, const D: u8, const A: u8>(
         THIS_SITE_ROW => site_row::<D, ENTRY>(s, payload, context_word(s.frame, CONTEXT_THIS)),
         THIS_STORE_ROW => site_store_row::<A, ENTRY>(s, payload, None),
         HELD_ROW => held_row::<D, ENTRY>(s, payload),
-        LIVE_ROW => live_row(s),
         REALM_ROW => realm_row(s),
         _ => constant_row::<D>(s),
     }

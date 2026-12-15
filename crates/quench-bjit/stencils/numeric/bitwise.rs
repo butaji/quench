@@ -1,6 +1,7 @@
 //! The bitwise row: `& | ^ << >> >>>` of two operands' ToInt32, with the zero-fill shift's Number fallback.
 
 use super::*;
+use crate::stage::bound_stage;
 use crate::staged::numeric::{ArithmeticMode, BitwiseOperation};
 
 const fn bitwise_of(kind: u8) -> NumberBitwise {
@@ -19,13 +20,13 @@ const fn bitwise_of(kind: u8) -> NumberBitwise {
 /// dividend by a zero count, which the staged step leaves: a destination that holds no int32 takes
 /// that Number here, its operands proved once more on this leave path only.
 #[inline(always)]
-pub(super) fn bitwise_row<const K: u8, const D: u8, const A: u8>(mut frame: Places) -> Out {
+pub(super) fn bitwise_row<const K: u8, const D: u8>(mut frame: Places) -> Out {
     let (left, right, operation) = (
         Operand::register(LEFT),
         Operand::register(RIGHT),
         bitwise_of(K),
     );
-    let done = staged(
+    let done = number_step(
         &mut frame,
         NumberOperation::Bitwise(BitwiseOperation {
             destination: DEST,
@@ -53,7 +54,7 @@ fn unsigned_shift_number(
     right: Operand,
     operation: NumberBitwise,
 ) -> Out {
-    let mut stage = Concrete::from_hole(0);
+    let mut stage = bound_stage(&frame.s, 0);
     let (Some(x), Some(y)) = (
         frame.int32_operand(&mut stage, left, ()).map(Int32::word),
         frame.int32_operand(&mut stage, right, ()).map(Int32::word),

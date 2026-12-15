@@ -8,7 +8,7 @@ pub(crate) mod plans;
 mod step_results;
 mod window_plans;
 pub(crate) use plans::window_plan;
-use quench_runtime::vm::activation::{FrameRecord, GeneratorRecord};
+use quench_runtime::vm::activation::{FrameRecord, Gen, GeneratorRecord, generator_state};
 use quench_runtime::vm::engine_types::frame_lens::Resume;
 use super::body_calls::{Entering, enter_suspended_in_lane};
 pub(crate) use step_results::{
@@ -153,6 +153,23 @@ pub(crate) fn start_called_generator(
     i: &LaneInstruction,
     callee: Value,
 ) -> Option<Resumed> {
+    // SAFETY: the call's window is registers of the running function, copied before the
+    // generator's frame takes them.
+    let arguments = unsafe { call_window_in_lane(r, i) };
+    start_passed_generator(cx, ip, i, (callee, r.get(i.c)), arguments)
+}
+
+/// `start_called_generator` over the `passed` values with receiver `this`, which a forwarded or
+/// applied call passes (`passed_frame_call_in_lane`). The values are copied before the generator's
+/// frame takes them.
+#[inline(never)]
+pub(crate) fn start_passed_generator(
+    cx: *mut LaneContext,
+    ip: Ip,
+    i: &LaneInstruction,
+    (callee, this): (Value, Value),
+    passed: &[Value],
+) -> Option<Resumed> {
     let vm = unsafe { vm(cx) };
     let returns = i.returns_from_frame();
     if !unsafe { hosts_script_calls_in_lane(cx) }
@@ -166,12 +183,8 @@ pub(crate) fn start_called_generator(
     if program != unsafe { (*cx).program } || !body.is_generator || body.parameter_end_pc != 0 {
         return None;
     }
-    // SAFETY: the call's window is registers of the running function, copied before the
-    // generator's frame takes them.
-    let arguments = quench_runtime::vm::call_arguments::CallArguments::from_slice(unsafe {
-        call_window_in_lane(r, i)
-    });
-    let (this, context) = (r.get(i.c), CallContext::user_function(function, callee));
+    let arguments = quench_runtime::vm::call_arguments::CallArguments::from_slice(passed);
+    let context = CallContext::user_function(function, callee);
     match unwound_in_place(cx, ip, |vm, code| {
         vm.call_generator(code, function, env, this, arguments.as_slice(), context)
     }) {
@@ -208,7 +221,7 @@ pub(crate) fn resume_generator_in_lane(
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };
     let (record, suspended) = resumable_generator_frame(vm, generator)?;
-    let frame = suspended.0;
+    let frame = suspended.window().0;
     let depth = quench_runtime::staged::call_iteration::concrete_admit_resume(
         vm.lane_stack.activation_count(),
         vm.lane_stack.activation_limit.get(),
@@ -295,12 +308,12 @@ fn generator_entry(plan: WindowPlan, frame: &FrameRecord) -> PreparedEntry {
 fn resumable_generator_frame(
     vm: &mut Vm,
     generator: Value,
-) -> Option<(*mut GeneratorRecord, (*mut FrameRecord, Option<u16>))> {
+) -> Option<(*mut GeneratorRecord, Gen<generator_state::Suspended>)> {
     let (realm, active) = (vm.realm.globals, vm.active.program);
     let record = vm.generator_record_mut(generator)?;
     let suspended = record.suspended_frame()?;
     // SAFETY: the record keeps the frame boxed.
-    let resumable = record.realm == realm && unsafe { (*suspended.0).program } == active;
+    let resumable = record.realm == realm && unsafe { (*suspended.window().0).program } == active;
     resumable.then_some((std::ptr::from_mut(record), suspended))
 }
 

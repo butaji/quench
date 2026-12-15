@@ -30,9 +30,13 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     /// store passes the barrier without effect.
     #[inline(always)]
     pub(in crate::heap) fn store_logs(&self, id: RecordId, stored: Value) -> bool {
-        if stored.heap_index().is_none() {
-            return false;
-        }
+        stored.heap_index().is_some() && self.store_logs_reference(id)
+    }
+
+    /// `store_logs` of a store whose value is a heap reference, by the value's proof: only the
+    /// record's mark bit is asked (`Proven<SlotClass>` with `may_reference`).
+    #[inline(always)]
+    pub(in crate::heap) fn store_logs_reference(&self, id: RecordId) -> bool {
         self.barrier_marked(id)
     }
 
@@ -41,7 +45,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     #[inline(always)]
     fn barrier_marked(&self, id: RecordId) -> bool {
         // A live id belongs to an initialized block, so the staged bit test reads within the table.
-        let mut stage = crate::staged::Concrete::new(core::ptr::null());
+        let mut stage = crate::staged::Concrete::new();
         crate::staged::barrier::mark_bit(&mut stage, self.blocks.as_ptr() as u64, u64::from(id))
             != 0
     }

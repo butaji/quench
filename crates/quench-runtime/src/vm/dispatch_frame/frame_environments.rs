@@ -168,11 +168,13 @@ impl Vm {
     /// generator's step finished, which may have allocated.
     pub fn retire_returned_frame(
         &mut self,
+        callee: FrameHandle<Live>,
         completed: Box<Frame>,
         completion: &mut CallCompletion,
         value: Value,
         stop: Option<super::super::generator::MaterializedStop>,
     ) -> (Value, bool) {
+        callee.retire();
         match completion.take_generator() {
             Some(resume) => {
                 let stop = stop.unwrap_or(super::super::generator::MaterializedStop::Returned);
@@ -196,11 +198,12 @@ impl Vm {
         self.with_stack.truncate(frame.with_base);
     }
 
-    /// Return a Wasm frame the lane pushed to the pool.
+    /// Return a Wasm frame the lane pushed to the pool: its live handle is consumed.
     #[inline(always)]
-    pub fn retire_wasm_frame(&mut self) {
+    pub fn retire_wasm_frame(&mut self, callee: FrameHandle<Live>) {
+        callee.retire();
         let frame = self.frames.pop().expect("pending frame is active");
-        self.with_stack.truncate(frame.with_base);
+        self.finish_frame_scopes(&frame);
         self.pool_frame(frame);
     }
 
@@ -217,7 +220,6 @@ impl Vm {
     #[inline]
     pub(in crate::vm) fn recycle_frame(frame: &mut Frame) {
         frame.context = CallContext::Internal;
-        frame.js_jit_interpreter_started = None;
         frame.original_arguments.clear();
         frame.with_objects.clear();
         frame.dynamic_bindings.clear();

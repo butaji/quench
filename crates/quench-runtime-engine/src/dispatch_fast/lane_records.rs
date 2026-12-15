@@ -1,6 +1,7 @@
 //! Lane instruction, loop-site, indirect-slot and lane-view operations: the fields a record packs.
 
 use super::*;
+use crate::dispatch_fast::proof::Why;
 use crate::dispatch_fast::rewrite;
 use quench_runtime::code_dependencies::retire_site_feedback;
 use quench_runtime::vm::engine_types::SpecializedRegion;
@@ -62,18 +63,40 @@ const _: () = assert!(
 /// A `CallOperand::memo` that names no slot: no table holds this many.
 pub(super) const NO_READ_MEMO: u32 = u32::MAX;
 
-/// The `FieldOperand::shape` of a record whose hint is an inherited entry
-/// (`Vm::inherited_hint_operands`): no object's exact shape (`Object::exact_shape`, whose id
-/// bits never all hold), so an own-field hint read (`LaneInstruction::field_hint`) misses it.
-pub(super) const INHERITED_HINT: u32 = quench_runtime::vm::NO_FIELD_RECEIVER - 1;
+/// The kinds of hint a `FieldOperand::shape` holds in place of an exact shape. One table: each kind's
+/// code is `NO_FIELD_RECEIVER` minus its discriminant, so the codes are distinct, and no object's exact
+/// shape (`Object::exact_shape`, whose id bits never all hold) equals one, so an own-field hint read
+/// (`LaneInstruction::field_hint`) misses them all.
+#[derive(Clone, Copy)]
+#[repr(u32)]
+pub(super) enum HintCode {
+    /// An inherited entry, its answer baked (`bake_hint_answer`).
+    Inherited = 1,
+    /// A monomorphic prototype-held read, its answer baked (`bake_hint_answer`).
+    Holder = 2,
+    /// An own constant (`Vm::own_constant_word_operands`).
+    OwnConstant = 3,
+    /// A getter's own-field return, its slot baked (`bake_hint_answer`).
+    Getter = 4,
+    /// A polymorphic read's prototype answers, one arm per receiver layout (`bake_arm`); the mode names their span.
+    Arms = 5,
+}
 
-/// The `FieldOperand::shape` of a polymorphic read's record whose hint is a prototype-held
-/// read (`Vm::holder_hint_hit`), as `INHERITED_HINT` no object's exact shape.
-pub(super) const HOLDER_HINT: u32 = quench_runtime::vm::NO_FIELD_RECEIVER - 2;
+impl HintCode {
+    /// The `FieldOperand::shape` code of this kind.
+    pub(super) const fn shape(self) -> u32 {
+        quench_runtime::vm::NO_FIELD_RECEIVER - self as u32
+    }
+}
 
-/// The `FieldOperand::shape` of a read's record whose hint is an own constant
-/// (`Vm::own_constant_operands`), as `INHERITED_HINT` no object's exact shape.
-pub(super) const OWN_CONSTANT_HINT: u32 = quench_runtime::vm::NO_FIELD_RECEIVER - 3;
+/// The polymorphic arms hint (`HintCode::Arms`).
+pub(super) const ARMS_HINT: u32 = HintCode::Arms.shape();
+/// The lowest hint code: a `FieldOperand::shape` at or above it is a hint, not an exact shape.
+pub(super) const FIRST_HINT_SHAPE: u32 = ARMS_HINT;
+pub(super) const INHERITED_HINT: u32 = HintCode::Inherited.shape();
+pub(super) const HOLDER_HINT: u32 = HintCode::Holder.shape();
+pub(super) const OWN_CONSTANT_HINT: u32 = HintCode::OwnConstant.shape();
+pub(super) const GETTER_HINT: u32 = HintCode::Getter.shape();
 
 pub(super) use quench_runtime::vm::engine_types::{LOOP_SITE_B_SHIFT, LOOP_SITE_C_SHIFT};
 
@@ -95,6 +118,13 @@ impl LaneInstruction {
             unsafe { self.operand.field.shape },
             self.call_link.get(),
         )
+    }
+
+    /// The receiver layout a baked hint's held row compares (`bake_hint_answer`): the record's own word.
+    #[inline(always)]
+    fn baked_layout(&self) -> u64 {
+        // SAFETY: the view writes `field` for every `GetField` record whose held rows read the word.
+        u64::from(unsafe { self.operand.field.shape })
     }
 
     #[inline(always)]
@@ -222,7 +252,7 @@ impl LaneView {
             for pc in 0..self.records.len() {
                 let kind = self.records.kind(pc);
                 if let Some(index) = KINDS.iter().position(|&plain| plain == kind) {
-                    rewrite::region(&self.records, pc, rows[index], rewrite::Rule::Install);
+                    rewrite::region(&self.records, pc, rows[index], Why::INSTALL.rule());
                 }
             }
         }

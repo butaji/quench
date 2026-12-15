@@ -4,9 +4,7 @@
 //! code), which the frame makes in place (`NumericFrame::general_binary`) or declines, so every tier shares
 //! the one rule and the one boundary.
 
-use super::value::is_direct_string;
-#[cfg(not(stencil_build))]
-use super::value::is_heap;
+use super::value::{Kind, is_kind};
 use super::*;
 use crate::Value;
 #[cfg(not(stencil_build))]
@@ -138,7 +136,7 @@ macro_rules! admitted_row {
 /// Run the value step `operation`; the other operations are `Unresolved`. A property key is a host step's
 /// (`HostStepFrame::property_key`), the rest are the operator rows' (`operator_step_of`).
 #[inline(always)]
-pub(super) fn step_of<const KIND: u16, S: NumericStage, F: ArithFrame<S> + HostStepFrame<S>>(
+pub(super) fn step_of<const KIND: u16, S: NumericStage + ArenaStage, F: ArithFrame<S> + HostStepFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -157,7 +155,7 @@ pub(super) fn step_of<const KIND: u16, S: NumericStage, F: ArithFrame<S> + HostS
 /// The value steps a `Binary` or `Unary` row reaches (`step_arith`): `void`, an equality, a comparison jump and
 /// the operator callouts, over the operator rows' frame capability alone.
 #[inline(always)]
-pub(super) fn operator_step_of<const KIND: u16, S: NumericStage, F: ArithFrame<S>>(
+pub(super) fn operator_step_of<const KIND: u16, S: NumericStage + ArenaStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -326,8 +324,8 @@ fn string_part_guard<S: NumericStage, F: ArithFrame<S>>(
     source: Register,
 ) -> Option<()> {
     let bits = frame.tagged(stage, source);
-    let heap = is_heap(stage, bits);
-    let string = is_direct_string(stage, bits);
+    let heap = is_kind(stage, bits, Kind::Heap);
+    let string = is_kind(stage, bits, Kind::DirectString);
     let primitive = stage.not(heap);
     let itself = stage.either(primitive, string);
     let miss = frame.miss();
@@ -336,7 +334,7 @@ fn string_part_guard<S: NumericStage, F: ArithFrame<S>>(
 
 /// `step_of` for any operation.
 #[inline(always)]
-pub(super) fn step<S: NumericStage, F: ArithFrame<S> + HostStepFrame<S>>(
+pub(super) fn step<S: NumericStage + ArenaStage, F: ArithFrame<S> + HostStepFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -370,7 +368,7 @@ fn property_key<S: NumericStage, F: ArithFrame<S> + HostStepFrame<S>>(
     source: Register,
 ) -> Step<S::Word, F::Control> {
     let bits = frame.tagged(stage, source);
-    let string = is_direct_string(stage, bits);
+    let string = is_kind(stage, bits, Kind::DirectString);
     let mut converted = None;
     let key = stage.choose_leaving(
         string,

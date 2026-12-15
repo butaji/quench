@@ -1,7 +1,9 @@
 //! Lane methods: a function's lane tier, its bodies, their history, statistics and dependencies.
 
 use super::*;
+use crate::vm::memo_entry::MemoEntry;
 use crate::vm::pinned::Pinned;
+use quench_rows::cost::{DependencyClass, Unit};
 
 #[path = "lane_methods/inputs.rs"]
 mod inputs;
@@ -81,6 +83,9 @@ pub struct LaneMethod {
     pub stable: StableFacts,
     /// The word its code reads at its invalidation points, set when it retires.
     pub invalidation: crate::code_dependencies::Invalidation,
+    /// What its completing rows prove of the value it returns (`base_region::proofs::returns`): a caller's call row takes it
+    /// as the destination's proof, and the body's retirement retires the caller (`DirectCallee::method`).
+    pub returns: quench_facts::call_facts::ReturnFact,
     /// Its code, none for a body the system linker placed in the executable (`of_linked_base`).
     pub _code: Option<CodeMemory>,
     pub entry: BodyEntry,
@@ -146,15 +151,16 @@ pub struct LaneMethod {
 
 /// The lane-body tier's per-function state (`LaneView::tier`).
 pub struct LaneTier {
-    /// The frameless body the prologue runs once the JavaScript tier declined the function (`Vm::compile_lane_method`).
+    /// The depth of the frameless body the prologue runs (`Vm::compile_lane_method`): its memo's typed state, whose
+    /// installed residual is the published body (`LaneResidual`).
+    pub memo: std::cell::UnsafeCell<LaneMemo>,
+    /// The body's state that is not its depth (`LaneBody`).
     pub tier_lane: std::cell::UnsafeCell<LaneBody>,
-    /// The warming tick (`body_tier_in_lane::warm_ticks`) of the entry its body began warming at, which a function
-    /// entered rarely but for long (`LaneView::recurrent`) specializes by.
-    pub warm_since: std::cell::Cell<u32>,
-    /// Counts specialization attempts (`specialize_lane_body`); a refused loop compile retries once it moves.
+    /// Counts the state changes of the body (`LaneView::body_epoch`): a refused loop compile retries once it moves.
     pub body_epoch: std::cell::Cell<u32>,
-    /// (epoch, from, at): entries in `from..at` at that epoch skip the weighing (`counted_between_attempts`).
-    pub weigh_at: std::cell::Cell<(u32, u32, u32)>,
+    /// The back edges (base, jump record) a refused loop compile left plain under the current epoch: each is relinked
+    /// to its loop row when the epoch moves (`LaneView::bump_body_epoch`), so no edge re-checks the epoch.
+    pub refused_jumps: std::cell::RefCell<Vec<(Ip, Ip)>>,
     /// Every body it published, kept until the view drops: a retired body's frame leaves through `Activation::body`.
     pub pinned: std::cell::RefCell<Vec<std::rc::Rc<LaneMethod>>>,
     /// What its bodies cost and earned so far (`LaneBodyHistory`).
@@ -187,26 +193,39 @@ pub struct LaneDependencies {
     pub callees: Vec<Rc<LaneMethod>>,
 }
 
-/// A lane view's frameless body (`LaneView::tier_lane`). Shape compaction
-/// moves a body that names shape IDs back to `Unspecialized`.
-pub enum LaneBody {
-    /// Counting entries toward specialization. Site feedback lives on the records.
-    Unspecialized {
-        entries: u32,
-    },
-    /// The body its prologue record enters directly (the body entry row (`PrologueFrame::body_entry`)); `tier_prologue` is
-    /// the handler that record had, which it takes back when the body retires. Its
-    /// publication may retire at a lifecycle edge (`ProgramStore::retire_dead_native_calls`),
-    /// which the next entry settles (`LaneView::settle_retired_body`).
-    Specialized {
-        method: std::rc::Rc<PublishedLaneMethod>,
-        tier_prologue: *const (),
-        /// Sites already reported for this body, each counted at most once.
-        leaves_at: std::cell::Cell<LaneLeaves>,
-        /// Whether a run of it completed, natively called ones included.
-        completed: std::cell::Cell<bool>,
-    },
-    Declined,
+/// The installed residual of a lane body at any depth: the published body, and what its runs left for the body its
+/// successor plans around. Its unit is the price the promotion rule reads for this body (`LaneMemo::promote`).
+pub struct LaneResidual {
+    pub method: std::rc::Rc<PublishedLaneMethod>,
+    /// The handler the prologue record had, which it takes back when the body retires.
+    pub tier_prologue: *const (),
+    /// Its leaves' places (`LaneLeaves`), the feedback its next body plans around.
+    pub leaves_at: std::cell::Cell<LaneLeaves>,
+    /// Whether a run of it completed, natively called ones included.
+    pub completed: std::cell::Cell<bool>,
+    /// The unit the body was priced as: its IR size and what its code rests on.
+    pub unit: Unit,
+}
+
+/// A view's lane body memo: the depth the body stands at, with its installed residual (`tier_machine`).
+pub type LaneMemo = MemoEntry<LaneResidual, LaneResidual>;
+
+/// A view's lane body state that is not its depth: the depth is the view's `LaneMemo`. What remains is the entries
+/// counted toward the next body (its runs, priced by `LaneMemo::promote`), and the feedback that body plans around.
+pub struct LaneBody {
+    /// Entries the body has taken at its current depth.
+    pub entries: u64,
+    /// `recompiles` bodies before it were retired for their feedback, and `stuck` the places their leaves named, which
+    /// it plans generically.
+    pub recompiles: u8,
+    pub stuck: LaneLeaves,
+}
+
+impl LaneBody {
+    /// A body that has taken no entries, carrying `recompiles` and `stuck` on.
+    pub fn fresh(recompiles: u8, stuck: LaneLeaves) -> Self {
+        Self { entries: 0, recompiles, stuck }
+    }
 }
 
 /// A view's lane-body record over the run, which a lifecycle edge keeps: the bodies such
@@ -224,26 +243,25 @@ pub struct LaneBodyHistory {
     pub unpaid: bool,
     /// Whether its body was declined for its length alone (`LaneBodyOutcome::Short`).
     pub short: bool,
+    /// Whether its compile was declined, so the body stays where it is and no entry prices a compile
+    /// (`LaneBodyOutcome::Declined`, `declined_compile`).
+    pub declined: bool,
+    /// The unit its last body was priced as, once one published: a body after a retirement is priced on it, and
+    /// before the first compile on its prior (`LaneView::unit`).
+    pub unit: Option<Unit>,
     /// Whether a caller's compile asked for its body (`LaneView::demand_body`).
     pub demanded: bool,
     /// Whether a loop region called it while it had no body (`LaneView::note_native_caller`).
     pub region_called: bool,
-    /// The planned IR instructions of its body where that body compiled quick
-    /// (`tier_model::compiles_quick`), else 0: its completions weigh an optimizing compile.
-    pub quick_ir: u32,
-    /// Whether its next compile is the optimizing one its quick body's entries repaid
-    /// (`LaneView::optimize_body`): priced already, it compiles at its next entry.
-    pub optimize: bool,
-    /// The completions and leaves its retired bodies made (`EntryCell::evidence` at each retirement).
-    /// Kept out of `runs(u)`: a body's leaves are its exit rate, which `retire_share` judges and an
-    /// entry count does not carry. A recompile's pricing counts these with its own warm-up's
+    /// The runs its retired bodies made (`EntryCell::evidence` at each retirement): entries of the
+    /// function as the warm-up's are, which a recompile's pricing counts with its own warm-up's
     /// (Lindy: a function that ran this long runs on), rather than starting again from none.
     pub runs: u32,
 }
 
-/// A view's lane-body counters, which only a diagnostics run keeps
+/// A view's lane-body report facts, which only a diagnostics run keeps
 /// (`ProgramStore::js_jit_diagnostics_enabled`): its function, its compiles and the frames the
-/// last inlined, and its runs by how they ended (`LaneExit`), in that order.
+/// last inlined, and why its body declined.
 #[derive(Default)]
 pub struct LaneBodyStats {
     pub function: std::cell::Cell<u32>,
@@ -253,16 +271,6 @@ pub struct LaneBodyStats {
     pub shape: std::cell::RefCell<String>,
     /// Wall-clock milliseconds since the epoch of each compile's publication.
     pub compiled_at: std::cell::RefCell<Vec<u64>>,
-    /// Completed, left at a caller PC, inside an inlined callee, in a native call's callee,
-    /// or irreversibly terminated.
-    pub ends: [std::cell::Cell<u32>; super::tier_events::Event::END_COUNT],
-    /// The PCs it left at, and inside inlined frames as `frame:pc`, with their counts.
-    pub leaves: std::cell::RefCell<Vec<(String, u32)>>,
-    /// Entries of the specialized body that ran in the lane instead (`body_admits_in_lane`).
-    pub refused: std::cell::Cell<u32>,
-    /// The leaves into a callee that only lacked a body while warming toward one, which count
-    /// toward nothing (`dispatch_fast::leave_counts_in_lane`).
-    pub warming_leaves: std::cell::Cell<u32>,
     /// Why its body declined (`decline`).
     pub declined: std::cell::Cell<&'static str>,
 }
@@ -309,38 +317,12 @@ impl LaneArrayStep {
 }
 
 impl LaneBodyStats {
-    /// Runs of the body, however they ended (`ends`): the tier census's entries.
-    #[inline]
-    pub fn runs(&self) -> u64 {
-        self.ends.iter().map(|end| u64::from(end.get())).sum()
-    }
-
-    /// The report line of a view that compiled a body, `QUENCH_LANE_BODY {...}`, with the
-    /// state its body ended the run in.
-    pub fn report(
-        &self,
-        program: usize,
-        state: &str,
-        op_at: &dyn Fn(u32, u32) -> Option<String>,
-    ) -> Option<String> {
+    /// The report line of a view that compiled a body, `QUENCH_LANE_BODY {...}`.
+    pub fn report(&self, program: usize, state: &str) -> Option<String> {
         (self.compiles.get() != 0).then(|| {
-            let function = self.function.get();
-            let [completed, at, inlined, callee, terminated] = self.ends.each_ref().map(std::cell::Cell::get);
-            // A leave names the instruction it left at, in the function it left in. Places are
-            // generated compile, line and PC numbers and opcode names, never guest text.
-            let leaves = self.leaves.borrow().iter().map(|(at, count)| {
-                let place = match at.split_once('#') {
-                    Some((place, site)) => {
-                        let op = site.split_once('@').and_then(|(function, pc)| op_at(function.parse().ok()?, pc.parse().ok()?));
-                        format!("{place} f{site} {}", op.unwrap_or_default())
-                    }
-                    None => at.clone(),
-                };
-                format!("[\"{place}\",{count}]")
-            }).collect::<Vec<_>>().join(",");
             format!(
-                "QUENCH_LANE_BODY {{\"program\":{program},\"function\":{function},\"compiles\":{},\"frames\":{},\"shape\":\"{}\",\"compiled_at\":{:?},\"state\":\"{state}\",\"refused\":{},\"completed\":{completed},\"left_at\":{at},\"left_inlined\":{inlined},\"left_in_callee\":{callee},\"terminated\":{terminated},\"leaves\":[{leaves}]}}",
-                self.compiles.get(), self.frames.get(), self.shape.borrow(), self.compiled_at.borrow(), self.refused.get(),
+                "QUENCH_LANE_BODY {{\"program\":{program},\"function\":{},\"compiles\":{},\"frames\":{},\"shape\":\"{}\",\"compiled_at\":{:?},\"state\":\"{state}\"}}",
+                self.function.get(), self.compiles.get(), self.frames.get(), self.shape.borrow(), self.compiled_at.borrow(),
             )
         })
     }
@@ -360,10 +342,10 @@ impl LaneDependencies {
 impl Default for LaneTier {
     fn default() -> Self {
         Self {
-            tier_lane: std::cell::UnsafeCell::new(LaneBody::Unspecialized { entries: 0 }),
-            warm_since: std::cell::Cell::new(0),
+            memo: std::cell::UnsafeCell::new(LaneMemo::start()),
+            tier_lane: std::cell::UnsafeCell::new(LaneBody::fresh(0, LaneLeaves::NONE)),
             body_epoch: std::cell::Cell::new(0),
-            weigh_at: std::cell::Cell::new((0, 0, 0)),
+            refused_jumps: std::cell::RefCell::default(),
             pinned: std::cell::RefCell::default(),
             history: Default::default(),
             body_stats: LaneBodyStats::default(),
@@ -373,19 +355,20 @@ impl Default for LaneTier {
     }
 }
 
-impl LaneBody {
-    /// Its place in the per-function tier machine (`tier_machine`).
-    #[inline]
-    pub fn tier_state(&self) -> TierState {
-        match self {
-            Self::Unspecialized { .. } => TierState::Warming,
-            Self::Specialized { .. } => TierState::UJit,
-            Self::Declined => TierState::Declined,
+impl LaneMethod {
+    /// The class of what the body rests on, the one its promotion is priced under (`DependencyClass`): a callee's
+    /// identity over an object's shape over a site's feedback.
+    pub fn dependency_class(&self) -> DependencyClass {
+        let deps = &self.dependencies;
+        if !deps.callees.is_empty() {
+            DependencyClass::Callee
+        } else if !deps.slots.is_empty() || !deps.departure_shapes.is_empty() || !deps.field_caches.is_empty() {
+            DependencyClass::Shape
+        } else {
+            DependencyClass::Feedback
         }
     }
-}
 
-impl LaneMethod {
     /// The address of its compiled entry, which a direct caller calls (`DirectCallee`).
     #[inline]
     pub fn entry_address(&self) -> usize {

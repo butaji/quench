@@ -2,7 +2,7 @@
 //! is checked against the bytes `Concrete` reads and writes. get-put, put-get and put-put (the laws `optic` documents) hold
 //! for `FieldLens` and `CellLens`.
 
-use quench_runtime::staged::lifetime::{ConstantKind, StoredProof, StoredValue};
+use quench_facts::held::{ConstantKind, StoredProof, StoredValue};
 use quench_runtime::staged::optic::{CellLens, FieldLens, Lens};
 use quench_runtime::staged::sealed::{Held, Place};
 use quench_runtime::staged::Concrete;

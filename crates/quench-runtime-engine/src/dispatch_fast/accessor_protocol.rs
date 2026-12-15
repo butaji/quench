@@ -4,7 +4,6 @@
 use super::getters::{GetterMemo, LaneGetterAnswer, lane_read_getter, set_getter_hint};
 use super::proxy_traps::{get_trap_call, owe_invariants};
 use super::*;
-use quench_runtime::staged::Concrete;
 use quench_runtime::staged::call_getter::step_getter_answer_of;
 use quench_runtime::vm::object_get::ordinary_chain::ChainRead;
 
@@ -52,7 +51,7 @@ impl AccessorCall {
             memo: GetterMemo::Site(site),
         };
         Some(step_getter_answer_of(
-            &mut Concrete::new(std::ptr::null()),
+            &mut read_stage(self.cx),
             &mut answer,
             getter,
             object,
@@ -122,7 +121,7 @@ impl AccessorCall {
                     {
                         protocol_family::ELEMENT | protocol_misses::element::GET_FIELD_GETTER as u16
                     },
-                >(), rewrite::Rule::Quicken,
+                >(), crate::dispatch_fast::rewrite::Why::WIDEN,
             );
         }
     }

@@ -2,8 +2,8 @@
 
 use super::*;
 
-#[path = "proof_chains/chain_cells.rs"]
-mod chain_cells;
+#[path = "proof_chains/chain_holds.rs"]
+mod chain_holds;
 
 /// The answer of a data slot `slot` that the walk found `depth` prototypes up: an own slot for the
 /// receiver, an inherited one otherwise.

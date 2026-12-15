@@ -5,7 +5,7 @@
 use super::protocol::fill_call;
 use super::{Passed, Stage};
 
-use super::value::is_direct_object;
+use super::value::{Kind, is_kind};
 
 /// The words an inlined call reads: the callee and receiver it holds, and where the passed
 /// values lie and the callee's window starts.
@@ -39,7 +39,7 @@ pub fn step_inlined_call_of<S: Stage>(
 ) -> Option<()> {
     let linked = stage.eq_imm(words.callee, frame.identity);
     stage.guard(linked, miss)?;
-    let binds = is_direct_object(stage, words.receiver);
+    let binds = is_kind(stage, words.receiver, Kind::DirectObject);
     stage.guard(binds, miss)?;
     let passed = Passed::Window {
         arguments: words.arguments,

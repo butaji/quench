@@ -6,12 +6,12 @@ use crate::staged::value::length_value;
 use crate::vm::wtf16::{JsString, SHORT_ASCII_CAPACITY, Units};
 
 fn stage() -> Concrete {
-    Concrete::new(std::ptr::null())
+    Concrete::new()
 }
 
 /// The string rows of `value` on the heap's own records at `index`, as words.
 fn read(heap: &Heap, value: Value, index: Value) -> Option<(Option<u64>, Option<u64>)> {
-    let mut s = stage();
+    let mut s = Concrete::reading(heap);
     let base = heap.string_bases().unwrap_or_default();
     let string = flat_string(&mut s, base, value.to_bits(), ())?;
     let code = string_char_code_at(&mut s, string, index.to_bits(), ());

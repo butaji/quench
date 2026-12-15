@@ -17,6 +17,9 @@ pub struct LaneView {
     pub entries: Box<[u64]>,
     /// The thresholds its VM's tier controllers read, as the VM held them when the view was derived.
     pub tiers: &'static Tiers,
+    /// The depth cap of the run the view was derived under, resolved once from the process's `DepthCap`
+    /// (`CapFor::of`): every promotion of the view's bodies is decided and installed under it.
+    pub cap: quench_rows::depth_state::CapFor,
     pub memory_register: Option<u16>,
     /// How a lane call activates the function without a frame; `None`
     /// when its activation needs a frame (locals outside registers).
@@ -53,9 +56,6 @@ pub struct LaneView {
     /// The tier prologue (the tier prologue row (`PrologueFrame::tier_prologue`)), outside the records so the function's PCs
     /// stay its records'; written when the tier may claim the function.
     pub prologue: std::cell::UnsafeCell<LaneInstruction>,
-    /// The prologue's direct run of the compiled body, once the tier compiled it
-    /// (`Vm::direct_tier_entry`).
-    pub tier_direct: std::cell::Cell<Option<DirectTierEntry>>,
     /// The lane-body tier's state of this function (`LaneTier`), made when the tier first
     /// looks at it: a view the tier never touches (every view under `--no-jit`, most views
     /// otherwise) keeps one word instead of about 540 bytes.
@@ -84,9 +84,78 @@ pub struct LaneView {
     pub placements: std::cell::UnsafeCell<Box<[(u32, crate::staged::lifetime::Placed)]>>,
     /// The registers its records read as `Speculative` int32s (`int_steps::native_handed_doubles`).
     pub speculative_registers: Box<[u16]>,
+    /// The dependents of the field records whose target hints read through a prototype, by pc (`record_hint`): the
+    /// view owns them, so each lives as long as the records it resets.
+    pub record_hints: std::cell::RefCell<std::collections::HashMap<u32, std::rc::Rc<RecordHint>>>,
+    /// The arms of the polymorphic records (`bake_arm`): each a receiver layout and the prototype's answer for it. A
+    /// record's mode names its span. A bump table: a record's arms are appended when it bakes them, and the table is
+    /// cleared once no record is baked, so the spans a reset record abandons are reclaimed then.
+    pub baked_arms: std::cell::RefCell<Vec<(u32, u64)>>,
+    /// The keyed body published beside the generic one, for the argument facts its callers prove (`publish_keyed`).
+    pub keyed: std::cell::RefCell<Option<Box<KeyedBody>>>,
+    /// The keyed bodies it replaced, kept until the view drops: direct callers run their code until they re-plan.
+    pub keyed_retired: std::cell::RefCell<Vec<Box<KeyedBody>>>,
+    /// The callers' demands for keyed bodies of this view (`demand_keyed`), served at its next specialization.
+    pub keyed_demands: std::cell::RefCell<Vec<KeyedDemand>>,
+    /// The keyed direct callees its bodies call, boxed so their descriptors hold, kept as the bodies they belong to.
+    pub keyed_calls: std::cell::RefCell<Vec<Box<DirectCallee>>>,
+    /// The records whose answer is baked into the record (`bake_hint`), by pc, with the row each takes once that
+    /// answer retires: the record's hint dependency resets it (`reset_field_hint`), so its held row reads no table.
+    pub baked_hints: std::cell::RefCell<std::collections::HashMap<u32, LaneRow>>,
+}
+
+/// A record's hint, as a dependent of the fact its row rests on: the registry retires it when that fact breaks. A
+/// field record's hint (`Dep::prototype`) retires to a generic hint (`rewrite::field_hint`); an element store's retires
+/// to the row it had before the fact (`retired`).
+pub struct RecordHint {
+    /// The view that owns this hint, which is live while the hint's code is (`LaneView::record_hint`).
+    view: *const LaneView,
+    pc: u32,
+    /// The row a retirement gives the record; `None` for a field record, whose hint resets to generic.
+    retired: Option<LaneRow>,
+    reader: std::cell::Cell<u64>,
+}
+
+impl crate::code_dependencies::DependentCode for RecordHint {
+    /// Published while its view holds it: the view drops it with the records it resets.
+    fn is_published(&self) -> bool {
+        true
+    }
+    fn retire(&self) {
+        // SAFETY: the view owns this hint, and the table reaches the hint only through a strong count
+        // (`Weak::upgrade`), so the view is live.
+        let view = unsafe { &*self.view };
+        match self.retired {
+            None => crate::vm::rewrite::field_hint(view, self.pc, crate::vm::rewrite::Rule::Retire),
+            // SAFETY: as `field_hint`: the view owns the hint, so its first record is live with the record.
+            Some(row) => unsafe {
+                let ip = view.records().add(self.pc as usize);
+                crate::vm::rewrite::live(view.records(), ip, row, crate::vm::rewrite::Rule::Retire);
+            },
+        }
+    }
+    fn reader_id(&self) -> &std::cell::Cell<u64> {
+        &self.reader
+    }
 }
 
 impl LaneView {
+    /// The dependent of the field record at `pc`, made at its first target hint and kept by the view.
+    pub fn record_hint(&self, pc: u32) -> std::rc::Rc<RecordHint> {
+        self.record_hints.borrow_mut().entry(pc).or_insert_with(|| {
+            std::rc::Rc::new(RecordHint { view: std::ptr::from_ref(self), pc, retired: None, reader: Default::default() })
+        }).clone()
+    }
+
+    /// The dependent of the record at `pc` that rests on the ordinary-elements fact of its array (`space::INTEGRITY`):
+    /// an element store row or a builtin call row on such an array. Retiring the fact returns the record to `retired`,
+    /// its protocol row or its builtin call row.
+    pub fn ordinary_elements_hint(&self, pc: u32, retired: LaneRow) -> std::rc::Rc<RecordHint> {
+        self.record_hints.borrow_mut().entry(pc).or_insert_with(|| {
+            std::rc::Rc::new(RecordHint { view: std::ptr::from_ref(self), pc, retired: Some(retired), reader: Default::default() })
+        }).clone()
+    }
+
     /// The proof of the allocation at `pc` of the view's function, `None` where it has none (the collector's arena).
     ///
     /// # Safety
@@ -122,14 +191,22 @@ impl LaneView {
         self.tier.get_or_init(Box::default)
     }
 
+    /// The installed residual of its body, if one is installed (`tier_machine::live`): the published body and its runs.
+    #[inline]
+    pub fn installed(&self) -> Option<&LaneResidual> {
+        // SAFETY: the memo is read here only; no transition runs while the borrow is held.
+        super::tier_machine::live(unsafe { &*self.tier().memo.get() })
+    }
+
     /// The name of its body's state, for the diagnostics report (`LaneBodyStats::report`).
     #[inline]
     pub fn body_state_in_lane(&self) -> &'static str {
-        // SAFETY: as `lane_body`.
-        match unsafe { &*self.tier().tier_lane.get() } {
-            LaneBody::Unspecialized { .. } => "unspecialized",
-            LaneBody::Specialized { .. } => "specialized",
-            LaneBody::Declined => "declined",
+        if self.installed().is_some() {
+            "specialized"
+        } else if self.tier().history.get().declined {
+            "declined"
+        } else {
+            "unspecialized"
         }
     }
 
@@ -138,11 +215,11 @@ impl LaneView {
     /// (`QUENCH_LANE_STATE`).
     #[inline]
     pub fn body_detail_in_lane(&self) -> (&'static str, Option<u32>, bool, bool) {
-        // SAFETY: as `lane_body`.
-        let entries = match unsafe { &*self.tier().tier_lane.get() } {
-            LaneBody::Unspecialized { entries, .. } => Some(*entries),
-            _ => None,
-        };
+        let entries = self.warming().then(|| {
+            // SAFETY: as `lane_body`; read only.
+            let body = unsafe { &*self.tier().tier_lane.get() };
+            u32::try_from(body.entries).unwrap_or(u32::MAX)
+        });
         (
             self.body_state_in_lane(),
             entries,
@@ -166,6 +243,19 @@ impl LaneView {
         if self.field_records.contains(&pc) || self.name_records.contains(&pc) {
             self.clear_hints(&[pc]);
         }
+        let unheld = self.baked_hints.borrow_mut().remove(&pc);
+        if let Some(unheld) = unheld {
+            if self.baked_hints.borrow().is_empty() {
+                self.baked_arms.borrow_mut().clear();
+            }
+            crate::vm::rewrite::region(&self.records, pc as usize, unheld, crate::vm::rewrite::Rule::Retire);
+        }
+    }
+
+    /// Records that the answer of the field record at `pc` is baked into it, which retires with its hint: the record
+    /// takes `unheld` once `reset_field_hint` resets the hint.
+    pub fn bake_hint(&self, pc: u32, unheld: LaneRow) {
+        self.baked_hints.borrow_mut().insert(pc, unheld);
     }
 
     /// Gives every operator record that reads a speculative int32 register its checked form
@@ -273,21 +363,16 @@ fn osr_site_diagnostics(
         tier_threshold_reached: site.is_hot(),
         iterations: tier.iterations,
         runs: tier.runs as u64,
-        lane_backedge_count: site.lane_backedges(),
         analysis_rejection: site.analysis_failure.map(|failure| failure.reason),
         declines: std::array::from_fn(|index| site.declines[index].get()),
     }
 }
 
 impl LaneView {
-    /// Whether it has no body yet and counts entries toward one, its first or a next.
+    /// Whether it has no body installed and counts entries toward one, its first or a next.
     #[inline]
     pub fn warming(&self) -> bool {
-        // SAFETY: as `lane_body`.
-        matches!(
-            unsafe { &*self.tier().tier_lane.get() },
-            LaneBody::Unspecialized { .. }
-        )
+        self.installed().is_none() && !self.tier().history.get().declined
     }
 
     #[inline]
@@ -310,26 +395,23 @@ impl LaneView {
 }
 
 impl LaneView {
-    /// Replaces the specialized `body` with `next`: its entry's handler runs no more, its entry
-    /// cell takes the stub, and its code waits for the callers that still name it.
-    pub fn retire_body(&self, body: &mut LaneBody, next: LaneBody) {
-        let body_state = body.tier_state();
-        let LaneBody::Specialized { tier_prologue, .. } = body else {
-            unreachable!()
-        };
-        self.credit_runs();
-        let event = if matches!(next, LaneBody::Declined) {
-            TierEvent::Decline
-        } else {
-            TierEvent::Demote
-        };
-        // SAFETY: as `claim_for_tier`; the prologue's handler runs no more for this entry.
-        unsafe { self.restore_prologue(*tier_prologue) };
-        let LaneBody::Specialized { method, .. } = std::mem::replace(body, next) else {
-            unreachable!()
-        };
-        super::tier_machine::withdraw(&self.entry, body_state, event);
-        self.tier().retired.borrow_mut().push(method);
+    /// Withdraws the installed body (`tier_machine::withdraw`), which the view keeps (`retired`) for the direct callers
+    /// still running it. Its entries restart at zero; `declined` marks a body retired for a refused compile.
+    pub fn withdraw_installed(&self, declined: bool) {
+        // SAFETY: as `lane_body`; no lane body runs while the memo transitions.
+        let memo = unsafe { &mut *self.tier().memo.get() };
+        let residual = super::tier_machine::withdraw(memo, &self.entry);
+        // SAFETY: as `lane_body`.
+        unsafe { (*self.tier().tier_lane.get()).entries = 0 };
+        let history = self.tier().history.get();
+        self.tier().history.set(LaneBodyHistory {
+            declined,
+            unit: residual.as_ref().map(|residual| residual.unit).or(history.unit),
+            ..history
+        });
+        if let Some(residual) = residual {
+            self.tier().retired.borrow_mut().push(residual.method);
+        }
     }
 
     /// Whether a body compiled a call of this function (`note_caller`): native callers want its
@@ -339,19 +421,23 @@ impl LaneView {
         !self.tier().callers.borrow().is_empty() || self.tier().history.get().demanded
     }
 
-    /// Start warming again after a lifecycle edge. Specialization reads current site feedback.
-    pub fn drop_body(&self, body: &mut LaneBody) {
-        if !matches!(body, LaneBody::Specialized { .. }) {
+    /// A body that went at a lifecycle edge warms again from the start, keeping where it and its predecessors left,
+    /// and its recompiles, as its successor's feedback: a call site's behavior outlives the shape ids the edge
+    /// renumbered. One no run of which completed counts as wasted (`LaneBodyHistory`).
+    pub fn drop_body(&self) {
+        let Some(leaves_at) = self.installed().map(|live| live.leaves_at.get()) else {
             return;
-        }
+        };
         self.credit_runs();
         let history = self.tier().history.get();
         self.tier().history.set(LaneBodyHistory {
             lifetimes: history.lifetimes.saturating_add(1),
             ..history
         });
-        super::tier_machine::withdraw(&self.entry, body.tier_state(), TierEvent::Demote);
-        *body = LaneBody::Unspecialized { entries: 0 };
+        self.withdraw_installed(false);
+        // SAFETY: as `lane_body`; the body's leaves join its successor's feedback.
+        let body = unsafe { &mut *self.tier().tier_lane.get() };
+        body.stuck = body.stuck.union(leaves_at);
     }
 }
 

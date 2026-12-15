@@ -1,5 +1,6 @@
 //! The property rows on the concrete stage, against the heap's own object model.
 
+use crate::staged::tests::ArenaInterpreter as Concrete;
 use super::ic::IcOp;
 use super::property::{
     Arm, FieldPlan, Owner, PlanSource, StoreArm, StoreJoin, StorePlan, read_with,
@@ -21,6 +22,8 @@ struct Plans {
 }
 
 impl PlanSource for Plans {
+    type Read<'a> = FieldPlan<'a>;
+
     fn field_plan(&self, _lookup: FieldLookup) -> Option<FieldPlan<'_>> {
         Some(self.read)
     }
@@ -32,7 +35,6 @@ impl PlanSource for Plans {
 /// A frame over a few registers and the heap's object records, whose callouts log their name.
 struct Host<'p> {
     registers: Vec<u64>,
-    records: u64,
     plans: &'p Plans,
     plan_reads: std::cell::Cell<usize>,
     answers: bool,
@@ -43,10 +45,9 @@ struct Host<'p> {
 }
 
 impl<'p> Host<'p> {
-    fn new(records: u64, plans: &'p Plans, registers: Vec<u64>) -> Self {
+    fn new(plans: &'p Plans, registers: Vec<u64>) -> Self {
         Self {
             registers,
-            records,
             plans,
             plan_reads: std::cell::Cell::new(0),
             answers: true,
@@ -98,9 +99,6 @@ impl Frame<Concrete> for Host<'_> {
         (Value::boolean(condition).to_bits(), ())
     }
 
-    fn object_records(&mut self, _stage: &mut Concrete) -> Option<u64> {
-        Some(self.records)
-    }
 }
 
 impl GlobalFrame<Concrete> for Host<'_> {}
@@ -283,18 +281,14 @@ fn object_of(heap: &mut Heap, values: &[Value]) -> (Value, u32) {
     (object, shape)
 }
 
-pub fn records(heap: &Heap) -> u64 {
-    heap.object_record_base().map_or(0, |base| base as u64)
-}
-
 /// `plan` read from `object` on the concrete stage, by a frame that holds no proof.
 fn read(heap: &Heap, plan: FieldPlan<'static>, object: Value) -> Option<Value> {
     let plans = Plans {
         read: plan,
         store: NO_STORE,
     };
-    let mut frame = Host::new(records(heap), &plans, vec![0]);
-    let mut stage = Concrete::for_properties(heap.property_tables());
+    let mut frame = Host::new(&plans, vec![0]);
+    let mut stage = Concrete::reading(heap);
     read_with(
         &mut stage,
         &mut frame,
@@ -312,10 +306,15 @@ fn run(answers: bool, operation: Operation<u64, ()>) -> (Option<u64>, Vec<&'stat
         read: FieldPlan::Host { atom: 1, site: 2 },
         store: StorePlan::Add,
     };
-    let mut frame = Host::new(0, &plans, vec![Value::integer(1).to_bits(); 4]);
+    let mut frame = Host::new(&plans, vec![Value::integer(1).to_bits(); 4]);
     frame.answers = answers;
-    let mut stage = Concrete::new(std::ptr::null());
-    let word = match step(&mut stage, &mut frame, operation) {
+    let mut stage = crate::staged::tests::stage();
+    // Bind the same row family as the decoder before evaluating the host plan.
+    let result = match operation {
+        Operation::Delete { .. } => step_keyed(&mut stage, &mut frame, operation),
+        _ => step_property(&mut stage, &mut frame, operation),
+    };
+    let word = match result {
         Step::Value(word) => Some(word),
         Step::Unresolved => None,
         Step::Control(_) => panic!("a property operation transfers no control"),
@@ -335,16 +334,16 @@ fn read_owned_by(
         read: plan,
         store: NO_STORE,
     };
-    let mut frame = Host::new(records(heap), &plans, vec![0]);
+    let mut frame = Host::new(&plans, vec![0]);
     frame.proven = proven;
-    let mut stage = Concrete::for_properties(heap.property_tables());
+    let mut stage = Concrete::reading(heap);
     let lookup = FieldLookup::Atom {
         atom: 0,
         base: FieldBase::register(1),
         cache_site: 0,
     };
     frame.registers = vec![0, object.to_bits()];
-    let word = match step(
+    let word = match property::property_step_of::<{ op_kind::GET_FIELD }, _, _>(
         &mut stage,
         &mut frame,
         Operation::GetField {
@@ -361,7 +360,8 @@ fn read_owned_by(
 
 /// `operation` run over `registers` under `plan`, by a frame that holds no proof: the word the
 /// row stored (none where it left) and the callouts it made.
-fn store_step(
+#[inline(never)]
+fn store_step<const KIND: u16>(
     heap: &mut Heap,
     plan: StorePlan<'static>,
     registers: Vec<u64>,
@@ -371,9 +371,9 @@ fn store_step(
         read: FieldPlan::Host { atom: 0, site: 0 },
         store: plan,
     };
-    let mut frame = Host::new(records(heap), &plans, registers);
+    let mut frame = Host::new(&plans, registers);
     let mut stage = Concrete::storing(&*heap);
-    let word = match step(&mut stage, &mut frame, operation) {
+    let word = match property::property_step_of::<KIND, _, _>(&mut stage, &mut frame, operation) {
         Step::Value(word) => Some(Value::from_bits(word)),
         _ => None,
     };
@@ -394,7 +394,7 @@ fn store(
         site: 3,
         strict: false,
     };
-    store_step(
+    store_step::<{ op_kind::SET_FIELD }>(
         heap,
         plan,
         vec![0, object.to_bits(), value.to_bits()],

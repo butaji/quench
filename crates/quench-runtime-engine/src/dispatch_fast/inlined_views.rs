@@ -204,7 +204,7 @@ fn inlined_call_step(r: Registers, ip: Ip, i: &LaneInstruction, view: Carried) -
         window: r.0.wrapping_add(usize::from(i.c)) as u64,
     };
     let frame = InlinedFrame { identity: i.mode, passed: count(0), fill: count(FILL_SHIFT) };
-    if step_inlined_call_of(&mut quench_runtime::staged::Concrete::new(std::ptr::null()), words, frame, ()).is_none() {
+    if step_inlined_call_of(&mut quench_runtime::staged::Concrete::new(), words, frame, ()).is_none() {
         return None;
     }
     Some(Resumed::At(r, following(ip), view))

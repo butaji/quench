@@ -25,6 +25,7 @@ mod element_grow;
 pub use element_grow::ElementGrow;
 use element_grow::{store_past_length, write_element};
 mod elements;
+mod views;
 mod frame;
 mod text;
 pub use text::text_word;
@@ -75,7 +76,7 @@ pub trait Homes {
     fn string_address(
         &self,
         _builder: &mut Builder<'_>,
-        _text: quench_runtime::staged::program_set::TextId,
+        _text: quench_facts::ids::TextId,
     ) -> Option<ir::Value> {
         None
     }

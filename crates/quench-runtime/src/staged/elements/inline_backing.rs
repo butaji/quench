@@ -1,9 +1,10 @@
 //! Inline and encoded backing element helpers for `staged::elements`.
 
 use super::*;
+use crate::staged::ArenaStage;
 
 #[inline(always)]
-pub(super) fn inline_array_element<S: Stage>(
+pub(super) fn inline_array_element<S: ArenaStage>(
     stage: &mut S,
     object: S::Word,
     index: S::Word,
@@ -36,7 +37,7 @@ pub(super) fn inline_array_element<S: Stage>(
 }
 
 #[inline(always)]
-fn empty_inline_slot_value<S: Stage>(
+fn empty_inline_slot_value<S: ArenaStage>(
     stage: &mut S,
     object: S::Word,
     aux: S::Word,

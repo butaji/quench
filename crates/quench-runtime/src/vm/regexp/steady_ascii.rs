@@ -38,6 +38,22 @@ impl Vm {
         })
     }
 
+    /// Proves the RegExpExec fuse for the prototype of the realm the search runs in. The exec proof
+    /// `regexp_exec_is_builtin` records is subscribed to that fuse, so the proof is made here at fill, not
+    /// read per use. `false` where the realm has no RegExp intrinsics or the fuse does not hold.
+    pub(super) fn prove_realm_exec_fuse(&mut self) -> bool {
+        let Some(prototype) = self
+            .realm
+            .intrinsics
+            .regexp_intrinsics
+            .get(&self.realm.globals)
+            .map(|intrinsics| intrinsics.prototype)
+        else {
+            return false;
+        };
+        self.fuse_intact_at(IntactFuse::RegExpExec, prototype)
+    }
+
     /// `steady_ascii_plan` of a `test` whose recorded exec proof did not answer: the fuse,
     /// then `regexp_exec_is_builtin`, which records the proof the next call reads, and the plan
     /// made without asking again. Out of line: a loop takes it once.
@@ -49,19 +65,7 @@ impl Vm {
         subject: Value,
         captures: bool,
     ) -> Option<(AsciiFound, IndexStore)> {
-        // The fuse is proved for the prototype of the realm the search runs in, which
-        // `steady_exec_holds` asks: proved for the VM's own `regexp_proto` alone, a search in
-        // another realm (a benchmark's fresh global) never found its fuse and came here at
-        // every call.
-        let prototype = self
-            .realm
-            .intrinsics
-            .regexp_intrinsics
-            .get(&self.realm.globals)?
-            .prototype;
-        if !self.fuse_intact_at(IntactFuse::RegExpExec, prototype)
-            || !self.regexp_exec_is_builtin(receiver)
-        {
+        if !self.prove_realm_exec_fuse() || !self.regexp_exec_is_builtin(receiver) {
             return None;
         }
         match self.steady_ascii_plan(receiver, subject, false, captures)? {
@@ -146,15 +150,7 @@ impl Vm {
         else {
             return false;
         };
-        let proven = intrinsics.exec_proof.find(shape).is_some();
-        proven
-            && proto == intrinsics.prototype
-            && self
-                .heap
-                .dependencies()
-                .fuses()
-                .intact(IntactFuse::RegExpExec, intrinsics.prototype)
-                == Some(true)
+        proto == intrinsics.prototype && intrinsics.exec_proof.find(shape).is_some()
     }
 
     /// The `lastIndex` of a steady search of the RegExp `object` of `shape` and `flags`: its own

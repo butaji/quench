@@ -4,6 +4,7 @@
 //! general loop suspends the activation with.
 
 use super::call_out::{CallSite, HostControl, HostFrame, HostRegisters, OwnerRegisters};
+use crate::staged::Arenas;
 use super::*;
 use crate::bytecode::WideInstruction;
 use crate::staged::{
@@ -24,6 +25,7 @@ impl Vm {
     ) -> Result<StepResult, JsError> {
         let row = Operation::<u64, ()>::decode(i, crate::staged::DecodeContext::of(p))
             .expect("a suspension decodes");
+        let mut stage = self.heap_reads().reading_stage();
         let mut frame = HostFrame {
             vm: self,
             program: p,
@@ -32,7 +34,7 @@ impl Vm {
             registers: &mut OwnerRegisters as &mut dyn HostRegisters,
             raised: None,
         };
-        match crate::staged::step(&mut Concrete::new(std::ptr::null()), &mut frame, row) {
+        match crate::staged::step(&mut stage, &mut frame, row) {
             Step::Value(_) => Ok(StepResult::Continue),
             Step::Control(HostControl::Suspend(suspending)) => Ok(suspended_step(suspending, pc)),
             Step::Control(HostControl::Edge(_)) => unreachable!("a suspension row takes no edge"),
@@ -140,13 +142,13 @@ impl<R: HostRegisters> HostFrame<'_, R> {
     }
 }
 
-impl<R: HostRegisters> CallFrame<Concrete> for HostFrame<'_, R> {
+impl<R: HostRegisters> CallFrame<Concrete<Arenas>> for HostFrame<'_, R> {
     const CALL_FORMS: crate::staged::plan::CallForms = crate::staged::plan::CallForms::Helper;
 
     /// The suspension as the frame's control, which `Vm::staged_suspend` makes the step result.
     fn suspend(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         suspending: Suspending<u64>,
     ) -> Option<HostControl> {
         Some(HostControl::Suspend(suspending))
@@ -156,11 +158,11 @@ impl<R: HostRegisters> CallFrame<Concrete> for HostFrame<'_, R> {
         Some(self.program.function(self.site.function as usize).is_async)
     }
 
-    fn object_test(&mut self, _stage: &mut Concrete, value: u64) -> Option<bool> {
+    fn object_test(&mut self, _stage: &mut Concrete<Arenas>, value: u64) -> Option<bool> {
         Some(self.vm.is_object_like(Value::from_bits(value)))
     }
 
-    fn promise_resolve(&mut self, _stage: &mut Concrete, value: u64) -> Option<u64> {
+    fn promise_resolve(&mut self, _stage: &mut Concrete<Arenas>, value: u64) -> Option<u64> {
         let resolved = self
             .vm
             .promise_for_value(self.program, Value::from_bits(value));
@@ -169,7 +171,7 @@ impl<R: HostRegisters> CallFrame<Concrete> for HostFrame<'_, R> {
 
     fn delegation(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         step: DelegationStep<u64>,
     ) -> Option<(u64, ())> {
         let answer = self.vm.delegation_step(self.program, step);

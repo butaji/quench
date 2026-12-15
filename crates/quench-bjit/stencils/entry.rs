@@ -24,7 +24,6 @@ use crate::layout::{CALL_CONTEXT_ADAPTER_PAYLOAD, CONTEXT_BODY, JS_STEP_RETURNED
 use crate::words::HOLE_V0;
 
 unsafe extern "C" {
-    static HOLE_NEXT: u8;
     static HOLE_V1: u8;
     static HOLE_V2: u8;
 }
@@ -64,7 +63,7 @@ macro_rules! thunk {
 #[unsafe(naked)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn entry_thunk() {
-    thunk!(["sub rsp, 8"], "call {first}", ["add rsp, 8"], first = sym HOLE_NEXT)
+    thunk!(["sub rsp, 8"], "call {first}", ["add rsp, 8"], first = sym crate::HOLE_NEXT)
 }
 
 /// Calls the address in rdx (the body ABI's `captures` argument, which a stencil region does not
@@ -97,7 +96,7 @@ pub unsafe extern "C" fn leave_pop() {
 #[unsafe(naked)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn entry_body() {
-    thunk!(["sub rsp, 8", "mov [r12 - {body}], rdx"], "call {first}", ["add rsp, 8"], first = sym HOLE_NEXT, body = const CONTEXT_BODY * 8)
+    thunk!(["sub rsp, 8", "mov [r12 - {body}], rdx"], "call {first}", ["add rsp, 8"], first = sym crate::HOLE_NEXT, body = const CONTEXT_BODY * 8)
 }
 
 /// The body's row entry (`EntryCell::rows`): a b-jit direct call row (`rust-preserve-none`: window r12,
@@ -107,7 +106,7 @@ pub unsafe extern "C" fn entry_body() {
 #[unsafe(naked)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn entry_rows() {
-    core::arch::naked_asm!("sub rsp, 8", "call {first}", "add rsp, 8", "ret", first = sym HOLE_NEXT)
+    core::arch::naked_asm!("sub rsp, 8", "call {first}", "add rsp, 8", "ret", first = sym crate::HOLE_NEXT)
 }
 
 /// Leaves a body with the word at hole 0 and the status at hole 1.

@@ -3,14 +3,10 @@
 //! entry (`ProofTable::mint`). The query is the edge where a proof is handed out, and a plan stays `Copy` where its
 //! proofs are not.
 
+use quench_facts::held::Minted;
 use std::fmt;
 use std::marker::PhantomData;
 
-/// A proof a table holds: it mints a fresh copy of the same fact for each query (`ProofTable::mint`).
-pub trait Minted: Sized {
-    /// A fresh proof of the fact `self` proves.
-    fn fresh(&self) -> Self;
-}
 
 /// The index of a proof in its table, of family `P`. `Copy` whatever `P` is, so a plan that names a proof stays `Copy`.
 /// Only `ProofTable::push` makes one, so a ticket always names an entry of the table it came from.

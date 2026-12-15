@@ -3,13 +3,17 @@
 //! itself: it asks a decision-shaped question (`target_at`, `field_at`, `exit_of`, ...) and gets a typed answer.
 //! Every answer is a value only this module builds from the solve, and no answer carries a fact the solve did not
 //! prove. The view has no mutable access and no public fields, so the lowering cannot widen a fact it was given.
+use quench_edge::Lattice;
+use super::lifetime::{held_of, passable};
 use super::abstract_flow::Solved;
 use super::abstract_frame::{Effect, Snapshot};
 use super::abstract_program::callees_of;
 use super::abstract_stage::Abstract;
 use super::closed_numbers::Absent;
-use super::lifetime::{Evidence, HeldLifetime, Passable, Plans, StoredProof};
-use super::thrown::{Caught, Thrown};
+use super::lifetime::{Evidence, Passable, Plans};
+use quench_facts::held::{HeldLifetime, StoredProof};
+use quench_facts::thrown::{Caught, Thrown};
+use super::thrown::thrown_of;
 use crate::bytecode::{Function, Operand, Register, WideInstruction, unfold};
 use crate::staged::demand::{self, Wraps};
 use crate::staged::edge_checks::EdgeCheck;
@@ -206,7 +210,7 @@ impl<'a> Proofs<'a> {
     pub fn thrown_at(&self, function: u32, pc: usize, register: Register) -> Thrown {
         match self.effect(function, pc) {
             Some(Effect::Abrupt) => Thrown::Other,
-            _ => self.slot(function, pc, register).map_or(Thrown::Other, |slot| Thrown::of(self.stage, slot)),
+            _ => self.slot(function, pc, register).map_or(Thrown::Other, |slot| thrown_of(self.stage, slot)),
         }
     }
 
@@ -351,7 +355,7 @@ impl<'a> Proofs<'a> {
     /// `Mixed`, which no escape or home accepts.
     fn sites_lifetime(&self, sites: &[Site]) -> HeldLifetime {
         sites.iter().fold(HeldLifetime::Unallocated, |held, &site| {
-            held.join(self.plans.get(site as usize).map_or(HeldLifetime::Mixed, HeldLifetime::of))
+            held.join(self.plans.get(site as usize).map_or(HeldLifetime::Mixed, held_of))
         })
     }
 
@@ -366,7 +370,7 @@ impl<'a> Proofs<'a> {
     /// callee the row may enter (`callees_at`) confines that parameter (`Confined`).
     pub fn passable_at(&self, function: u32, pc: usize, index: usize, register: Register) -> Option<Passable> {
         let held = self.lifetime_at(function, pc, register);
-        if let Some(passable) = held.passable() {
+        if let Some(passable) = passable(held) {
             return Some(passable);
         }
         if held != HeldLifetime::Region {

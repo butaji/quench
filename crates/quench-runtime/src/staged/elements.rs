@@ -23,12 +23,12 @@ use crate::heap::ELEMENT_RUN_OTHERS_OFFSET;
 pub use super::double_view::{double_view, reloaded_double_view};
 use super::region::Region;
 pub use backing::{
-    Backing, CollectionLayout, array_backing, array_length, array_record, collection_of,
+    Backing, array_backing, array_length, array_record, collection_of,
     plain_array_of, record_backing, writable_backing,
 };
-pub(crate) use backing::{any_backing_element, resizable_backing};
+pub(crate) use backing::{ArrayRecords, any_backing_element};
 #[cfg(test)]
-pub(crate) use concrete::concrete_replace_element;
+pub(crate) use backing::array_header;
 #[cfg(not(stencil_build))]
 pub(crate) use concrete::{
     concrete_append_in_room, concrete_array_length, concrete_other, concrete_record_element,

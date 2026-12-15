@@ -1,6 +1,8 @@
 //! The decoded row: an operand (`Source`), a row's fields (`Decoded`) and the fold of a row's pair (`Folded`).
 
 use super::*;
+use crate::compiled::base_region::arg_facts::{ArgFacts, Forget, ReturnFact};
+use quench_rows::effects::CallEffects;
 
 /// An operand: a register of the activation or a constant `Value` word.
 #[derive(Clone, Copy)]
@@ -147,10 +149,11 @@ pub struct Decoded {
     /// Number type or the direct-object family, which the code holds as a dependency (`held_slot_types`), and a
     /// widening of the slot retires it over. A Number read's inline-cache row then delivers the word to a pinned
     /// double with no tag test (`plan::ic_plan`); an object read's destination is a direct object after it
-    /// (`proofs::typed_object`). Kept only where that row runs and the code makes no call (`repr::keep_typed_reads`).
+    /// (`proofs::typed_object`). Kept only where that row runs (`repr::keep_typed_reads`).
     pub typed: Option<quench_runtime::code_dependencies::SlotDependency>,
-    /// The layout a site read's own flat load expects its receiver to hold (`NativeFieldLoad::formed`): a receiver
-    /// proved of that layout is flat, so the access needs no compare of its form (`proofs::settle`).
+    /// The layout hint a site read's own flat load names for its receiver (`NativeFieldLoad::formed`): a receiver proved of
+    /// that layout is flat, so the access needs no compare of its form. Where there is no hint, `proofs::flat_layout` takes
+    /// any proved arena layout of the read's shape.
     pub formed: Option<u32>,
     /// The Stable cell of the global member the row folds (`GlobalRead::NativeMember`'s `cell`, or a held object's read): its fact is
     /// subscribed by the body (`Stitched::push`), and its realm proved once (`globals::held_realm`).
@@ -158,7 +161,7 @@ pub struct Decoded {
     /// Every path proves the inline-cache access's receiver of its entry's shape (`proofs::prove`): the row
     /// reads or writes the slot with no guard.
     pub proven: bool,
-    /// Where `proven`, the receiver's storage form is proven flat too (`proofs::prove`): the row's slot is the arena run's,
+    /// Where `proven`, the receiver's proved layout is `formed` (`proofs::prove`): the row's slot is the arena run's,
     /// with no compare of the auxiliary word (`Heap::IcKnownGetFlat`, `Heap::IcKnownSetFlat`).
     pub flat: bool,
     /// Some receiver proof reaches the row (`proofs::prove`), which a later row may stand on: the code
@@ -181,6 +184,18 @@ pub struct Decoded {
     /// row and slow arm (`steps::step_helper`): the owner step of a local, capture or name access (`LaneHelper::OwnerStep`),
     /// a constant's load (`LaneHelper::ConstantStep`), an operator or comparison over registers and constants (`LaneHelper::ValueStep`).
     pub own_step: Option<crate::compiled::LaneHelper>,
+    /// The facts a call row proves of its arguments (`ArgFacts::of_call`, settled by `proofs::prove`): the key its callee's
+    /// variant is selected by. `UNKNOWN` on every other row.
+    pub arg_facts: ArgFacts,
+    /// What the call row's callee may do to the proofs a caller holds (`Callees::call_effects`). `UNKNOWN` on every
+    /// other row, which runs no call.
+    pub call: CallEffects,
+    /// What the call row's callees' bodies prove of the value the call returns (`Callees::call_returns`): the destination of
+    /// the call takes it as its proof (`proofs::returns::called`). `UNKNOWN` on every other row.
+    pub returns: quench_facts::call_facts::ReturnFact,
+    /// The frame facts a leave at this row holds before it (`proofs::keys::frame_facts`); `None` where no path reaches
+    /// the row.
+    pub leave: Option<quench_runtime::vm::engine_types::FrameFacts>,
 }
 
 impl Decoded {
@@ -224,6 +239,10 @@ impl Decoded {
         int_a: false,
         int_b: false,
         own_step: None,
+        arg_facts: ArgFacts::forget(Forget::Unsettled),
+        call: CallEffects::UNKNOWN,
+        returns: ReturnFact::forget(Forget::NotACall),
+        leave: None,
     };
 
     pub fn number(
@@ -262,18 +281,6 @@ impl Decoded {
         }
     }
 
-    /// Whether the row holds a Stable fact its code took: a folded prototype-held read, an
-    /// `instanceof` of a constructor's `prototype`, a global object's slot, an add, or a store in place for an atom no method cache
-    /// names. A change of the fact retires the code, and a run already inside it learns that from the invalidation word (`Heap::Live`).
-    pub fn holds_stable(&self) -> bool {
-        self.add.is_some()
-            || self.folded.is_some()
-            || self.holder.is_some()
-            || matches!(self.heap, Some(Heap::SiteStore | Heap::ThisStore))
-            || self.instanceof.is_some()
-            || self.global.is_some()
-            || self.lexical.is_some()
-    }
 
     /// The observed type of the slot a store row writes in place: a global object's slot or a field's.
     pub fn stored_slot_type(&self) -> Option<quench_runtime::typed_ir::Type> {

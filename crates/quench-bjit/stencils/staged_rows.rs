@@ -19,10 +19,9 @@ use crate::bytecode::Operand;
 use crate::codes::{
     STAGED_BITWISE_NOT, STAGED_COERCIBLE, STAGED_INIT_LOCAL, STAGED_LOOSE_EQ, STAGED_LOOSE_NE,
     STAGED_RELVAL_LT, STAGED_RELVAL_NE, STAGED_REMAINDER, STAGED_STRICT_EQ, STAGED_STRICT_NE,
-    STAGED_VOID,
+    STAGED_VOID, any_double,
 };
-use crate::numeric::{Kind, any_double};
-use crate::places::{DEST, LEFT, Places, RIGHT, finish};
+use crate::places::{DEST, Kind, LEFT, Places, RIGHT, finish, number_step};
 use crate::stage::StencilStage;
 use crate::staged::numeric::{BitwiseNotOperation, RemainderOperation};
 use crate::staged::stencil_rows::{
@@ -31,16 +30,6 @@ use crate::staged::stencil_rows::{
 };
 use crate::staged::{Concrete, Domain, NegativeZero, NumberOperation, Step, numeric, op_kind};
 use crate::words::{HOLE_A, Out, S, exit_here, hole};
-
-/// The Number operation over the row's places, whether it completed.
-#[inline(always)]
-fn number<const KIND: u8>(frame: &mut Places, operation: NumberOperation, _: Kind<KIND>) -> bool {
-    // `step_number`'s arm for a Number operation, with the variant `KIND` known (`numeric::step_of`).
-    matches!(
-        numeric::step_of::<KIND, _, _>(&mut Concrete::from_hole(0), frame, operation),
-        Step::Value(_)
-    )
-}
 
 /// `Binary` `%` of the two operands into the destination (`NumberOperation::Remainder`): the int32
 /// computation, while both operand words are ints. It leaves where its result is no int32 (a zero
@@ -59,7 +48,7 @@ pub(crate) fn remainder_row<const D: u8, const A: u8, const B: u8>(mut frame: Pl
         mode: crate::staged::ArithmeticMode::Canonical,
     });
     let done = if const { !any_double(D, A, B) } && frame.prove_ints() {
-        number(&mut frame, remainder, Kind::<{ numeric::kind::REMAINDER }>)
+        number_step(&mut frame, remainder, Kind::<{ numeric::kind::REMAINDER }>).is_some()
     } else {
         false
     };
@@ -97,14 +86,14 @@ pub(crate) fn relation_value_row<const K: u8, const D: u8, const A: u8, const B:
 /// int32 leaves.
 #[inline(always)]
 pub(crate) fn bitwise_not_row(mut frame: Places) -> Out {
-    let done = number(
+    let done = number_step(
         &mut frame,
         NumberOperation::BitwiseNot(BitwiseNotOperation {
             destination: DEST,
             source: Operand::register(LEFT),
         }),
         Kind::<{ numeric::kind::BITWISE_NOT }>,
-    );
+    ).is_some();
     finish(frame, done)
 }
 

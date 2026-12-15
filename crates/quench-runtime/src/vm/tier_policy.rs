@@ -1,6 +1,6 @@
 //! When code moves between tiers: every threshold the tier controllers read, in one table.
 //!
-//! The controllers (`LoopTier` and `LoopSite`, `LaneBody`, `JsTierState`, `WasmTierState`)
+//! The controllers (`LoopTier` and `LoopSite`, `LaneBody`, the JavaScript memo `MemoEntry`, `WasmTierState`)
 //! own their states and transitions; this module owns the numbers those transitions compare
 //! against, and what each memory policy lets compile. A tuning experiment changes a row here,
 //! never a controller.
@@ -8,6 +8,8 @@
 use crate::jit_mode::Tier;
 use quench_rows::cost::{CostKind, CostTable};
 
+mod entry_trial;
+pub use entry_trial::EntryTrial;
 mod limits;
 mod modes;
 mod tables;
@@ -25,7 +27,7 @@ const REGEXP_STITCH_DIVISOR: u32 = 32;
 #[quench_macros::test_visible]
 pub struct Tiers {
     pub loops: Loops,
-    pub lane_body: LaneBody,
+    pub lane_body: LaneBodyTunables,
     pub wasm: Wasm,
     pub stitch: Stitch,
     pub priors: Priors,
@@ -98,16 +100,11 @@ pub struct Loops {
 }
 
 /// The frameless lane-body tier (`LaneView::tier_lane`).
-pub struct LaneBody {
+pub struct LaneBodyTunables {
     /// The entries a function makes before a body it dropped specializes again, and the executions a site's
     /// record is credited with at planning (`SiteEvidence::of`): enough that its call sites have linked their
     /// targets, which the body inlines, and that only a function called repeatedly pays for compiling one.
     pub warmup_entries: u16,
-    /// The entries a function makes before its lane body specializes (`LaneBody::warmup`). Its
-    /// whole-function body (`Vm::base_body_work`) is stitched from stencils in microseconds, with
-    /// no register allocator or code generator thread to pay for: a few entries show a function's
-    /// parameters their types (the int32s its entry rows assume).
-    pub(crate) base_entries: u16,
     /// The most bodies of one function lifecycle edges may discard before it runs in the lane
     /// for good: past them a compile costs more than its runs regain.
     pub max_lifetimes: u8,
@@ -122,7 +119,7 @@ pub struct LaneBody {
     /// costs code and compile time at every call site, and short bodies (accessors, field updates)
     /// are where a call costs most relative to its work.
     pub max_inlined_instructions: usize,
-    /// The most entries between looks for a compiling loop region's code (`LoopTier::wait`),
+    /// The most entries between looks for a compiling loop region's code (`LoopPending::wait`),
     /// which start one entry apart and double. A look costs a channel poll
     /// and the specialization's bookkeeping, some 300 instructions, at each backward jump of
     /// a hot loop while the code compiles (Richards' first body: 300 ms); the code waits at
@@ -202,13 +199,6 @@ impl TierRows {
     }
 }
 
-impl LaneBody {
-    /// The entries before a function's body specializes in this process's mode.
-    pub fn warmup(&self) -> u16 {
-        self.base_entries
-    }
-}
-
 impl Tiers {
     /// The searches a regexp program runs interpreted before the stencil tier stitches it
     /// (`regexp_native::stitch`), where the mode runs that tier below Cranelift: the Cranelift
@@ -224,7 +214,7 @@ impl Priors {
     /// The table the promotion rule prices with (`quench_rows::cost::threshold`): the calibrated rows, with the
     /// compile's wall share set to `wall` per mille (`compile_wall_permille`: a second core waits for less).
     pub fn priced(&self, wall: u64) -> CostTable {
-        self.costs.with(CostKind::CompileWallShare, wall)
+        self.costs.with_per_mille(CostKind::CompileWallShare, wall)
     }
 }
 
@@ -238,13 +228,6 @@ pub const PERCENT: u64 = 100;
 
 /// The rows code compiled for no particular VM is compiled under (`VmFacts::STATIC`).
 pub const STATIC_ROWS: &Tiers = &MEASURED;
-
-/// Whether a general loop may enter a JS tier. A parameter-initialization run (`stops`)
-/// observes every PC up to its stop, and a tier would run past it.
-#[inline(always)]
-pub(crate) const fn tiers_enter(stops: bool) -> bool {
-    crate::DYNAMIC_EXECUTION_ENABLED && !stops
-}
 
 /// What a memory policy lets the tiers compile.
 pub struct PolicyTiers {

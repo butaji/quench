@@ -4,14 +4,13 @@ use quench_emit::{Builder, FunctionBuilderContext, Variable};
 use std::rc::Rc;
 use crate::compiled::LaneHelper;
 use crate::compiled::base_region::call_plan::DirectFacts;
-use crate::compiled::base_region::declared::EntryGuard;
 use crate::compiled::base_region::*;
 use crate::compiled_ext_traits::*;
 use quench_bjit::{HOLES, call, padded_holes};
 use crate::compiled::base_region::link::entry::guard_mask;
 use crate::compiled::base_region::link::entry::{EntryRow, INT32_BIT, entry_rows};
 use crate::compiled::base_region::link::exits::Target;
-use crate::compiled::base_region::link::exits::{Leave, Leaves, append_routines, exit_addresses, exit_targets};
+use crate::compiled::base_region::link::exits::{Leaves, append_routines, exit_addresses, exit_targets};
 use crate::compiled::base_region::link::place::SymbolSite;
 use crate::compiled::base_region::link::place::place_rows;
 use crate::compiled::base_region::link::place::placed_rows;
@@ -156,7 +155,7 @@ fn exits_land_in_the_cold_area_behind_the_hot_rows() {
         },
     ];
     let exits = [
-        vec![Target::Stub { pc: 7, routine: 0 }],
+        vec![Target::External(Stub { pc: 7, routine: 0 })],
         vec![Target::Row(2)],
         Vec::new(),
     ];

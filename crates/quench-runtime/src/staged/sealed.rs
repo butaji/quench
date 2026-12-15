@@ -8,7 +8,9 @@
 //! `staged::optic` (`FieldLens`, `ElementLens`), which hold the one load and the one store of each.
 
 use super::Stage;
-use super::machine::{Lane, Machine, MachineScalar, Staged, Unary};
+use quench_facts::held::StoredValue;
+use super::machine::{Lane, Machine, MachineScalar, Unary};
+use super::region::Region;
 
 /// The bytes of one field word: every field takes a word, whatever it holds.
 pub const FIELD_BYTES: usize = 8;

@@ -54,7 +54,7 @@ fn rustc_version() -> Vec<u8> {
 /// edit to the core alone rebuilds the engine, whose ID must change with it.
 fn build_id() -> io::Result<u64> {
     let mut hash = FNV_OFFSET_BASIS;
-    for root in ["src", "../quench-runtime/src"] {
+    for root in ["src", "../quench-runtime/src", "../quench-layout/src"] {
         hash = mix_sources(hash, Path::new(root))?;
     }
     // An image's ABI: the source, the target and the lane call convention. Profiles only choose

@@ -66,7 +66,7 @@ pub(super) fn overflow_link(prototype: Value) -> u32 {
 
 /// An object's encoded prototype reference (`PROTO_INDEX_BITS`). Equal links name the same
 /// prototype, so a chain walk compares links instead of decoding each to a `Value`.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct ProtoLink(pub(super) u32);
 
 impl ProtoLink {

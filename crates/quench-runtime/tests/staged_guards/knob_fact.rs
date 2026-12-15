@@ -217,7 +217,7 @@ fn value_name(line: &str) -> Option<String> {
     (!name.is_empty()).then_some(name)
 }
 
-/// The name a `pub struct` or `pub enum` line defines.
+/// The name a `pub struct`, `pub enum`, or `pub type` line defines.
 fn type_name(line: &str) -> Option<String> {
     let line = line.trim_start();
     if !line.starts_with("pub") {
@@ -225,7 +225,8 @@ fn type_name(line: &str) -> Option<String> {
     }
     let rest = line
         .split_once(" struct ")
-        .or_else(|| line.split_once(" enum "))?
+        .or_else(|| line.split_once(" enum "))
+        .or_else(|| line.split_once(" type "))?
         .1;
     let name: String = rest
         .chars()

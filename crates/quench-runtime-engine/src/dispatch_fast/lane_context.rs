@@ -1,7 +1,16 @@
 //! dispatch_fast: lane context.
 #![allow(unused_imports)]
 pub(crate) use crate::compiled::lane_words::{vm, capture_reads, capture_stores, capture_view};
+use quench_runtime::staged::Arenas;
 use super::*;
+
+/// The read stage of the running lane's VM (`Concrete::reading`): what a row that resolves an element,
+/// extras or environment id reads its bases through.
+#[inline(always)]
+pub(crate) fn read_stage(cx: *mut LaneContext) -> Concrete<Arenas> {
+    // SAFETY: `cx` is the running lane's context, and its VM is live for the lane's run.
+    unsafe { vm(cx) }.heap_reads().reading_stage()
+}
 
 /// The hash multiplier of `row_shard`'s pick within a family's shards.
 const SHARD_HASH_MULTIPLIER: u64 = 31;
@@ -18,7 +27,7 @@ macro_rules! shard_type {
 row_shards!(shard_type);
 
 /// Drops the storage pointers a lane context resolved before a collection, as
-/// `after_nested_collection_in_lane` does after an in-place operation collected: the run's
+/// the collector's retirement of the running context does after a collection: the run's
 /// capture storage (whose `CAPTURE_STORES` tag let stores skip the barrier until the next
 /// collection), its last outer capture walk, a frame's captured-locals storage and a Wasm
 /// instance's slots. Each is found again by the path that found it first. The context's

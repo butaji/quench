@@ -10,12 +10,21 @@ impl Vm {
     /// the general native and the steady call path alike.
     #[inline(always)]
     pub fn array_pop_dense(&mut self, this: Value) -> Option<Value> {
+        if !self.heap.holds_ordinary_elements(this) {
+            return self.array_pop_slow(this);
+        }
+        self.array_pop_proved(this)
+    }
+
+    /// `array_pop_dense` of a receiver whose ordinary-elements proof the call row holds
+    /// (`native_calls::quicken_ordinary_native`): no element check. The receiver kind stays per-value.
+    #[inline(always)]
+    pub fn array_pop_proved(&mut self, this: Value) -> Option<Value> {
         let object = self.heap.record_array(this)?;
-        let records = self.heap.array_record_base()?;
         // A shorter array falsifies the proofs a prototype's elements and the running lane's
         // storage proofs hold, so they retire before the removal.
         object.announce_shrinking(self.heap.extras_arena());
-        match crate::staged::builtins::concrete_array_pop(records, this) {
+        match crate::staged::builtins::concrete_array_pop(&self.heap, this) {
             Some(popped) => Some(popped),
             None => self.array_pop_slow(this),
         }

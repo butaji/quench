@@ -1,6 +1,7 @@
 //! The folded base body of a lane method: the region and facts a body's code folds, and the body built over them.
 
 use super::*;
+use crate::compiled::base_region::arg_facts::ArgFacts;
 use crate::compiled::base_region::sites::distinct;
 use quench_runtime::staged::add_plan::{AddSite, Transition};
 
@@ -13,6 +14,10 @@ pub(super) struct FoldedInputs {
     site: SiteFacts,
     classes: Vec<ClassProto>,
     pub(super) invalidation: Invalidation,
+    /// The argument facts the body's callers prove, which its entry need not test (`BodySpec::key`).
+    pub(super) key: ArgFacts,
+    /// The frame registers the parameters enter in (`BodySpec::param_registers`).
+    param_registers: Vec<quench_runtime::bytecode::Register>,
 }
 
 #[quench_macros::ext(CompiledFoldedBodyVm)]
@@ -26,6 +31,7 @@ impl Vm {
         code: Vec<WideInstruction>,
         parameters: &[Value],
         direct: &dyn Fn(&Self) -> Vec<DirectCandidates>,
+        key: ArgFacts,
     ) -> Option<FoldedInputs> {
         let masks: Option<&std::rc::Rc<RegisterMasks>> =
             program.shared_register_root_masks(function);
@@ -45,7 +51,11 @@ impl Vm {
             body,
         );
         let classes = self.class_prototypes(program, function, region.instructions(), parameters);
+        let param_registers = (0..body.params)
+            .filter_map(|index| crate::compiled::region_facts::parameter_register(body, usize::from(index)))
+            .collect();
         Some(FoldedInputs {
+            param_registers,
             region,
             callees,
             seen,
@@ -53,6 +63,7 @@ impl Vm {
             site,
             classes,
             invalidation,
+            key,
         })
     }
 
@@ -76,7 +87,6 @@ impl Vm {
             reads: folds.then_some(&reads as &dyn Fn(u16) -> Vec<NativeFieldLoad>),
             adds: folds.then_some(&adds as &dyn Fn(u16, Atom, bool) -> Option<AddSite>),
             names: folds.then_some(&names as &dyn Fn(u16, Atom) -> Option<(Transition, u64)>),
-            invalidation: Some(inputs.invalidation.address()),
             constants: self.programs.constants(self.active.program),
             typeof_names: &self.atom.typeof_names,
             instanceofs: folds
@@ -90,6 +100,7 @@ impl Vm {
                 &[]
             },
             shapes: &[],
+            guards: &[],
         };
         self.build_known_body((function, registers), known, inputs)
     }
@@ -145,15 +156,19 @@ impl Vm {
             function,
             pcs.clone(),
         );
+        let observed = crate::compiled::lane_interface::call_argument_observations(self, function, pcs.clone());
         let spec = BodySpec {
             function,
             registers,
             known,
             realm: Some(self.realm_proof()),
+            key: inputs.key,
             widened: &[],
             seen: &inputs.seen,
             kinds: &specializations,
             typed: &typed,
+            observed_args: &observed,
+            param_registers: &inputs.param_registers,
         };
         // SAFETY: the callees' views and entry cells outlive the body that owns them (`DirectCallee`).
         let body = unsafe {
@@ -164,7 +179,8 @@ impl Vm {
                 crate::compiled::process_lane_helpers(),
             )
         };
-        body.map(|body| Body { sites: self.plan_sites(function, pcs, &body.sites), ..body })
+        let arguments = observed.iter().map(|(_, spec)| spec.stamp().dependency).collect();
+        body.map(|body| Body { sites: self.plan_sites(function, pcs, &body.sites), arguments, ..body })
     }
 
     /// The feedback owners a body subscribes to (`Body::sites`): those of the PCs its plan read, and those of its

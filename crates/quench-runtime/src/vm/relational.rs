@@ -445,7 +445,7 @@ pub(super) fn instanceof_layout_index(shape: u32) -> usize {
     shape as usize % INSTANCEOF_CONSTRUCTOR_LAYOUTS
 }
 
-/// The `Vm::instanceof_inheriting_holders` entry of `holder`, by its cell.
+/// The `Vm::instanceof_inheriting_holders` entry of `holder`, by its value.
 #[inline(always)]
 fn instanceof_holder_index(holder: Value) -> usize {
     holder

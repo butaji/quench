@@ -15,10 +15,11 @@ use quench_runtime::staged::edge_checks::EdgeTest;
 use quench_runtime::staged::closed_numbers::Absent;
 use quench_runtime::staged::error_class::CLASS_WORD;
 use quench_runtime::staged::sealed::{Held, Place};
-use quench_runtime::staged::lifetime::{Passable, Proven};
+use quench_runtime::staged::lifetime::{Passable, Placed, Proven, passable};
+use quench_facts::held::{StoredValue};
 use quench_runtime::staged::proofs::RowFacts;
-use quench_runtime::staged::proofs::{BodyExit, RepResult, Target};
-use quench_runtime::staged::thrown::Thrown;
+use quench_runtime::staged::proofs::{BodyExit, RepResult, Site, Target};
+use quench_facts::thrown::Thrown;
 use quench_runtime::staged::{Invocation, Receiver};
 
 /// A declared function a call of it is realized by: its declaration, its signature, and how it leaves.
@@ -329,7 +330,7 @@ impl Definer<'_, '_, '_> {
             let this = match (receiver, constructed) {
                 (_, Some(record)) => {
                     let held = record.held();
-                    let passable = held.passable().ok_or(Missing::Escapes { via: "a constructed receiver", held })?;
+                    let passable = passable(held).ok_or(Missing::Escapes { via: "a constructed receiver", held })?;
                     Passing::Proven(passable.carry(record.word()))
                 }
                 (Receiver::Register(register), _) => {

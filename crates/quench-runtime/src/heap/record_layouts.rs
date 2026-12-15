@@ -3,19 +3,12 @@
 use super::{cell, extras_arena, records};
 use crate::staged::layout_offsets as L;
 pub use crate::staged::layout_offsets::{
-    NATIVE_ARRAY_LAYOUT, NATIVE_ENVIRONMENT_LAYOUT, NATIVE_FUNCTION_LAYOUT, NATIVE_OBJECT_LAYOUT,
-    NATIVE_RECORD_CURSOR_LAYOUT,
+    CollectionLayout, NATIVE_ARRAY_LAYOUT, NATIVE_COLLECTION_LAYOUT, NATIVE_ENVIRONMENT_LAYOUT, NATIVE_FUNCTION_LAYOUT,
+    NATIVE_OBJECT_LAYOUT, NATIVE_RECORD_CURSOR_LAYOUT,
 };
 use crate::value::Value;
 use crate::value_vec::INLINE_PROPERTY_COUNT;
 
-/// A Map or Set record (`CollectionRecord`): its ordinary object part at `object_offset`, whose
-/// shape and prototype link a method read by name of it tests (`staged::elements::plain_collection_link`).
-pub const NATIVE_COLLECTION_LAYOUT: crate::staged::elements::CollectionLayout =
-    crate::staged::elements::CollectionLayout {
-        record_size: cell::NATIVE_COLLECTION_RECORD_SIZE,
-        object_offset: cell::NATIVE_COLLECTION_OBJECT_OFFSET,
-    };
 
 /// The native reader's view of an iterator record (`IteratorRecord`), as the array values step reads it
 /// (`staged::iteration_steps::array_values_next`): its kind and done bytes, its source, and its

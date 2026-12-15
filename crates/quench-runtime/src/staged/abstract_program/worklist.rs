@@ -2,11 +2,11 @@
 //! released closures enter (`enter_released`).
 
 use super::Calls;
-use super::abstract_calls::{Passed, entered};
-use super::abstract_flow::{Body, Solved};
-use super::abstract_frame::Slot;
-use super::abstract_stage::Abstract;
-use super::program_set::ProgramSet;
+use crate::staged::abstract_calls::{Passed, entered};
+use crate::staged::abstract_flow::{Body, Solved};
+use crate::staged::abstract_frame::Slot;
+use crate::staged::abstract_stage::Abstract;
+use crate::staged::program_set::ProgramSet;
 
 /// Solves the entered functions until none is dirty: each body is decoded once, and after each solve the functions
 /// the released closures enter run (`enter_released`).

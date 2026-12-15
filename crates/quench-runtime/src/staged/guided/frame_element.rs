@@ -13,10 +13,10 @@ use crate::staged::elements::DenseView;
 use crate::staged::ic::Reached;
 use crate::staged::object::Layout;
 use crate::staged::property::{EntryLookup, Owner};
-use crate::staged::{ElementFrame, KeyedStore, PropertyFrame, ShapeFact, Shaped, Stage};
+use crate::staged::{ArenaStage, ElementFrame, KeyedStore, PropertyFrame, ShapeFact, Shaped};
 use crate::typed_ir::Type;
 
-impl<S: Stage, F: PropertyFrame<S>> PropertyFrame<Guided<S>> for GuidedFrame<'_, F> {
+impl<S: ArenaStage, F: PropertyFrame<S>> PropertyFrame<Guided<S>> for GuidedFrame<'_, F> {
     type Plans = <F as PropertyFrame<S>>::Plans;
 
     fn plans(&self) -> Self::Plans {
@@ -337,7 +337,7 @@ impl<S: Stage, F: PropertyFrame<S>> PropertyFrame<Guided<S>> for GuidedFrame<'_,
     }
 }
 
-impl<S: Stage, F: ElementFrame<S>> ElementFrame<Guided<S>> for GuidedFrame<'_, F> {
+impl<S: ArenaStage, F: ElementFrame<S>> ElementFrame<Guided<S>> for GuidedFrame<'_, F> {
     fn general_stores(&self) -> bool {
         self.inner.general_stores()
     }
@@ -399,11 +399,11 @@ impl<S: Stage, F: ElementFrame<S>> ElementFrame<Guided<S>> for GuidedFrame<'_, F
     fn index_free_chain(&mut self, stage: &mut Guided<S>) -> Option<GuidedWord<S>> {
         self.inner.index_free_chain(stage.inner()).map(top::<S>)
     }
-    fn addition_records(&mut self, stage: &mut Guided<S>) -> Option<GuidedWord<S>> {
-        self.inner.addition_records(stage.inner()).map(top::<S>)
+    fn addition_records(&mut self, stage: &mut Guided<S>) -> Option<()> {
+        self.inner.addition_records(stage.inner())
     }
-    fn array_records(&mut self, stage: &mut Guided<S>) -> Option<GuidedWord<S>> {
-        self.inner.array_records(stage.inner()).map(top::<S>)
+    fn array_records(&mut self, stage: &mut Guided<S>) -> Option<()> {
+        self.inner.array_records(stage.inner())
     }
     fn key_word(&mut self, stage: &mut Guided<S>, key: Operand) -> Option<GuidedWord<S>> {
         let word = self.inner.key_word(stage.inner(), key)?;

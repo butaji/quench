@@ -6,15 +6,33 @@
 pub enum Table {
     /// The property arena's values, where a flat object's run starts at its position.
     PropertyValues,
+    /// The object arena's records, where an object record is `base + id * OBJECT.record_size`
+    /// (`staged::object::object_record_at`). The base is fixed for the heap's life.
+    ObjectRecords,
+    /// The array arena's records, where an array record is `base + id * NATIVE_ARRAY_LAYOUT.record_size`
+    /// (`staged::elements::ArrayRecords`). The base is fixed for the heap's life.
+    ArrayRecords,
     /// The extras arena's records, where an object's `ExtrasRecord` is `base + id * RECORD_SIZE`
     /// (`staged::object::extras_record`). The base is fixed for the heap's life.
     ExtrasRecords,
+    /// The string arena's records, where a string record is `base + id * STRING_RECORD_SIZE`
+    /// (`staged::string_length::StringRecords`). The base is fixed for the heap's life.
+    StringRecords,
+    /// The iterator arena's records, where an iterator record is `base + id * ITERATOR.record_size`
+    /// (`staged::iteration_steps::IteratorRecords`). The base is fixed for the heap's life.
+    IteratorRecords,
+    /// The Map and Set arena's records, where a collection record is `base + id * NATIVE_COLLECTION_LAYOUT.record_size`
+    /// (`staged::elements::CollectionRecords`). The base is fixed for the heap's life.
+    CollectionRecords,
     /// The element arena's runs, where an element run is `base + id * ELEMENT_RUN_STRIDE`
     /// (`staged::elements::element_run`). The base is fixed for the heap's life.
     ElementRuns,
     /// The environment arena's runs, where an environment run is `base + id * ENVIRONMENT_RUN_STRIDE`
     /// (`staged::environment::run_header`). The base is fixed for the heap's life.
     EnvironmentRuns,
+    /// The function arena's records, where a function's naming record is `base + id * FUNCTION.record_size`
+    /// (`staged::naming::FunctionRecords`). The base is fixed for the heap's life.
+    FunctionRecords,
     /// The object layout table (`heap::layouts`): a record's header words at its layout id
     /// times eight. Entries never change once written.
     Layouts,

@@ -172,8 +172,9 @@ impl Vm {
         cursor: &mut GeneralCodeCursor,
         fast_lane: bool,
     ) -> Result<ControlFlow<(usize, usize), (usize, usize, u32, JsError)>, JsError> {
-        let (mut pending, unhandled) = Self::pop_abandoned_call(pending_calls, frame, unhandled)?;
-        let error = self.abandon_failed_frame(unhandled);
+        let (callee, mut pending, unhandled) =
+            Self::pop_abandoned_call(pending_calls, frame, unhandled)?;
+        let error = self.abandon_failed_frame(callee, unhandled);
         let (frame, pc, throwing_pc) =
             self.resume_abandoned_caller(entry_program, &mut pending, executing, cursor, fast_lane);
         // An async callee's or in-place request's abrupt completion settles its
@@ -198,16 +199,18 @@ impl Vm {
         pending_calls: &mut Vec<PendingGeneralCall>,
         frame: usize,
         unhandled: JsError,
-    ) -> Result<(PendingGeneralCall, JsError), JsError> {
-        let Some(pending) = pending_calls.pop() else {
+    ) -> Result<(FrameHandle<Live>, CallRecord, JsError), JsError> {
+        let Some(popped) = pending_calls.pop() else {
             return Err(unhandled);
         };
-        debug_assert_eq!(frame, pending.caller + 1);
-        Ok((pending, unhandled))
+        let (callee, pending) = popped.split();
+        debug_assert_eq!(frame, callee.index());
+        Ok((callee, pending, unhandled))
     }
 
     /// Pops and pools the frame that `unhandled` escaped, deactivated with that error, which it returns.
-    fn abandon_failed_frame(&mut self, unhandled: JsError) -> JsError {
+    fn abandon_failed_frame(&mut self, callee: FrameHandle<Live>, unhandled: JsError) -> JsError {
+        callee.retire();
         let result = Err(unhandled);
         let mut failed_frame = self.frames.pop().unwrap();
         self.deactivate_frame(&mut failed_frame, &result);
@@ -223,7 +226,7 @@ impl Vm {
     fn resume_abandoned_caller(
         &mut self,
         entry_program: &ResidualProgram,
-        pending: &mut PendingGeneralCall,
+        pending: &mut CallRecord,
         executing: &mut ExecutingProgram,
         cursor: &mut GeneralCodeCursor,
         fast_lane: bool,
@@ -242,7 +245,7 @@ impl Vm {
         &mut self,
         entry_program: &ResidualProgram,
         frame: usize,
-        pending: &mut PendingGeneralCall,
+        pending: &mut CallRecord,
         executing: &mut ExecutingProgram,
         cursor: &mut GeneralCodeCursor,
         fast_lane: bool,

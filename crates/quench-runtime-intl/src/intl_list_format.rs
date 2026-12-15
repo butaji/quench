@@ -20,14 +20,14 @@ impl Vm {
     ) -> Result<(), JsError> {
         let constructor = self.native_with_realm(Native::IntlListFormat, global, global);
         let prototype = self.allocate_object(Self::empty_object(object_prototype));
+        self.realm.intrinsics.set_intl(
+            global,
+            IntlIntrinsic::ListFormatConstructor,
+            constructor,
+        );
         self.realm
             .intrinsics
-            .intl_list_format_constructors
-            .insert(global, constructor);
-        self.realm
-            .intrinsics
-            .intl_list_format_prototypes
-            .insert(global, prototype);
+            .set_intl(global, IntlIntrinsic::ListFormatPrototype, prototype);
         self.set_builtin_function_name(constructor, "ListFormat")?;
         self.set_builtin_value_named(constructor, "prototype", prototype)?;
         let prototype_atom = self.prototype_atom();

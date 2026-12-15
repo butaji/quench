@@ -292,7 +292,7 @@ mod tests {
             capture: 9,
         };
         enter_environment(
-            &mut Concrete::new(std::ptr::null()),
+            &mut Concrete::new(),
             registers,
             shape,
             passed,
@@ -337,16 +337,11 @@ mod tests {
         let w = &words[CONTEXT..];
         assert_eq!(w[0], undefined);
         assert_eq!(w[1], 0, "a register past the live ones is not written");
-        assert_eq!(
-            &w[2..7],
-            &[
-                Value::DELETED.to_bits(),
-                entries + 24,
-                0b10,
-                entries + 32,
-                3
-            ]
-        );
+        let first = usize::from(shape.registers);
+        let header = first + usize::from(ENTRY_STORAGE);
+        let storage = w[header..].as_ptr() as u64;
+        assert_eq!(&w[first..header], &[Value::DELETED.to_bits(), storage, shape.captured]);
+        assert_eq!(&w[header..header + usize::from(STORAGE_WORDS)], &[u64::from(shape.locals), 0, 0]);
     }
 
     #[test]
@@ -362,12 +357,14 @@ mod tests {
         };
         enter_window(&mut words, shape, passing(&passed, 0, 2, Some((2, 99))));
         let w = &words[CONTEXT..];
+        let local = usize::from(shape.registers + ENTRY_WORDS);
+        let kept = local + usize::from(shape.locals);
         assert_eq!(
-            &w[7..10],
+            &w[local..kept],
             &[11, 22, 99],
             "parameters bound, the rest undefined, then the self binding"
         );
-        assert_eq!(&w[10..13], &passed, "every value kept after the locals");
+        assert_eq!(&w[kept..kept + passed.len()], &passed, "every value kept after the locals");
         assert_eq!(
             &words[CONTEXT - 3..CONTEXT],
             &[9, 8, 7],

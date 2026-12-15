@@ -315,3 +315,58 @@ fn operator_steps_resume_after_guest_conversion_and_throw() {
         }
     }
 }
+
+#[test]
+#[cfg(all(feature = "jit", target_arch = "x86_64"))]
+fn recursive_side_effects_survive_an_unproductive_entry_trial() {
+    let (expected, _) = fixture_events(Some("--no-jit"), "recursive_visits.lua");
+    assert_eq!(expected, b"60000\t80000\n");
+    let (actual, [_, entered, _, _, completed]) = fixture_events(None, "recursive_visits.lua");
+    assert_eq!(actual, expected);
+    // If the projection learns this branch, native completions also satisfy the law.
+    // A body that never completes must stop retrying before every outer call pays for it.
+    assert!(completed > 0 || entered < 20_000, "{entered} fruitless entries");
+}
+
+/// A counted loop must advance the whole window, even if its first
+/// iteration would give the same predicate result as every later one.
+#[test]
+fn truth_rule_survives_counted_loop_iterations() {
+    for flag in [Some("--no-jit"), None, Some("--b-jit"), Some("--u-jit")] {
+        let (actual, _) = fixture_events(flag, "branch_truth.lua");
+        assert_eq!(actual, b"2200000\n", "{flag:?}");
+    }
+}
+
+/// Recursion drives native entry independently of numeric loop admission.
+/// Exercise both branch polarities and materialized negation on each call.
+#[test]
+fn truth_rule_survives_native_recursion() {
+    let (expected, _) = fixture_events(Some("--no-jit"), "recursive_truth.lua");
+    assert_eq!(expected, b"2200000\n");
+    for flag in [None, Some("--b-jit"), Some("--u-jit")] {
+        let (actual, [_, entered, _, _, completed]) = fixture_events(flag, "recursive_truth.lua");
+        assert_eq!(actual, expected, "{flag:?}");
+        assert!(entered >= completed && completed > 0, "{flag:?} {entered} {completed}");
+    }
+}
+
+/// A cached link must observe replacement, deletion, every __index effect
+/// and a change of receiver shape, even with indexed storage on both nodes.
+#[test]
+fn field_chain_observes_mutation_and_absence() {
+    for flag in [Some("--no-jit"), None, Some("--b-jit"), Some("--u-jit")] {
+        let (actual, _) = fixture_events(flag, "field_chain.lua");
+        assert_eq!(actual, b"60000\n100000\n140000\n20000\n220000\n", "{flag:?}");
+    }
+}
+
+/// The final expression supplies zero, one nil, several aliased values, or
+/// enough arguments to exceed the inline window. The callee mutates its alias.
+#[test]
+fn trailing_arguments_preserve_count_order_and_identity() {
+    for flag in [Some("--no-jit"), None, Some("--b-jit"), Some("--u-jit")] {
+        let (actual, _) = fixture_events(flag, "trailing_arguments.lua");
+        assert_eq!(actual, b"513500\t1000\n", "{flag:?}");
+    }
+}

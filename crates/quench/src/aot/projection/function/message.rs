@@ -9,7 +9,8 @@ use quench_layers::engine::closed::{ClosedProofs, ErrorMessagePlan, MessageWrite
 use quench_layers::engine::closed_code::ir;
 use quench_runtime::bytecode::{Operand, Register, WideInstruction};
 use quench_runtime::staged::Invocation;
-use quench_runtime::staged::lifetime::{ConstantKind, Placed, StoredProof};
+use quench_runtime::staged::lifetime::Placed;
+use quench_facts::held::{ConstantKind, StoredProof};
 use quench_runtime::staged::proofs::{MessageSource, RowFacts, Site, Target};
 
 impl Definer<'_, '_, '_> {

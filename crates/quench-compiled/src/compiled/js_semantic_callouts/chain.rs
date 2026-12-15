@@ -234,7 +234,6 @@ fn leave_chain(
     frame.pc_is_resume = true;
     if !js_native_frame_storage_unchanged(frame, site.dispatch) {
         // The operation ran once. Return the transition to the frame owner at its already-computed successor.
-        frame.js_jit_skip_entry_once = next == 0;
         site.vm.active.registers = frame.registers.as_mut_ptr();
         return Some(stop_continuing(pc, next));
     }

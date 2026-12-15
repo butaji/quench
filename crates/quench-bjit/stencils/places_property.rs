@@ -3,30 +3,31 @@
 //! `SetField`, `StoreField`, `FieldGetHost`) through `step_property`, the same definition the
 //! interpreter and the specializers run (`staged/property.rs`, `staged/property_write.rs`).
 //!
-//! `PlannedPlaces` holds `&mut Places` and its row's `[IcOp; N]` plan. Every register-frame trait
-//! delegates to `places`. The property traits answer the row's plan (`RowPlans`, a copy of the
-//! wrapper's own `ops`, so the `FieldPlan` it hands out borrows that copy for the read) and the
-//! callouts below. Each callout reads the row's holes through `stage.site(..)` in the order the
-//! hand row read them, so the hole order of every row is unchanged.
+//! The frame carries its read program as a type. A linked constant and a
+//! fixed sequence of IC operations use the same staged readers as dynamic
+//! plans. Neither instantiates the other or the general plan interpreter.
 
 use crate::bytecode::{FieldLookup, Operand, Register};
 use crate::codes::{CHAIN_SECOND_AT, HELD_LINK_AT};
-use crate::heap_rows::{context_word, payload, stage_site, word_at};
 use crate::layout::{
-    CONTEXT_THIS, JS_STEP_FIELD_ENTRIES, JS_STEP_LOOP_ENTRY, JS_STEP_OBJECT_RECORD_BASE,
+    CONTEXT_THIS, JS_STEP_FIELD_ENTRIES, JS_STEP_LOOP_ENTRY,
 };
 use crate::places::{LEFT, Places, site_object};
+use crate::stage::stage_site;
 use crate::staged::ic::IcOp;
 use crate::staged::object::direct_object_record;
-use crate::staged::property::{FieldPlan, PlanSource, PrototypeProof, StorePlan};
+use crate::staged::property::{self, Owner, PlanSource, PrototypeProof, ReadPlan, StorePlan};
 use crate::staged::region::Region;
 use crate::staged::slot_store::{own_flat_store, store_admitted};
 use crate::staged::{
-    CallFrame, Concrete, Constant, ElementFrame, Frame, GlobalBinding, GlobalFrame, ArithFrame, NumericFrame,
-    Operation, PropertyFrame, Stage, Step, entry, lexical_read, step_names_of,
+    ArenaStage, ArithFrame, CallFrame, Concrete, Constant, ElementFrame, Frame, GlobalBinding,
+    GlobalFrame, NumericFrame, Operation, PropertyFrame, Stage, Step, entry, lexical_read,
+    step_names_of,
 };
 use crate::typed_ir::Representation;
-use crate::words::{HOLE_A, HOLE_B, S, hole64, is_double_bits, is_int_bits};
+use crate::words::{
+    HOLE_A, HOLE_B, S, context_word, hole64, is_double_bits, is_int_bits, payload, word_at,
+};
 
 /// Bits in a method-cache bitset word, as a shift.
 
@@ -52,18 +53,16 @@ pub(crate) enum Callout {
 /// word, the exact shape and prototype link hole 1 packs (low and high half), and the held value (hole 2).
 #[derive(Clone, Copy)]
 pub(crate) struct HeldRead {
-    pub(crate) object: u64,
-    pub(crate) shape: u32,
-    pub(crate) link: u32,
-    /// The held value, paired with `link` as the plan's constant.
-    pub(crate) constant: [(u32, u64); 1],
+    shape: u32,
+    /// The prototype link paired with its held value.
+    constant: [(u32, u64); 1],
 }
 
 impl HeldRead {
     /// The held read of a `HELD_ROW`: the object (the activation's receiver for an `ENTRY` row, else
     /// the site's), with its shape and prototype link (hole 1) and the link's constant (hole 2).
     #[inline(always)]
-    pub(crate) fn of<const ENTRY: bool>(s: &S) -> Self {
+    pub(crate) fn of<const ENTRY: bool>(s: &S) -> (u64, Self) {
         let object = if ENTRY {
             context_word(s.frame, CONTEXT_THIS)
         } else {
@@ -71,35 +70,68 @@ impl HeldRead {
         };
         let receiver = hole64::<HOLE_A>();
         let link = (receiver >> HELD_LINK_AT) as u32;
-        Self {
+        (
             object,
-            shape: receiver as u32,
-            link,
-            constant: [(link, hole64::<HOLE_B>())],
-        }
+            Self {
+                shape: receiver as u32,
+                constant: [(link, hole64::<HOLE_B>())],
+            },
+        )
     }
 }
 
-/// The plan a row's holes name, copied out of the frame for one staged read or store.
-#[derive(Clone, Copy)]
-pub(crate) struct RowPlans<const N: usize> {
-    ops: [IcOp<'static>; N],
-    held: Option<HeldRead>,
+impl ReadPlan for HeldRead {
+    #[inline(always)]
+    fn read<S: ArenaStage, F: PropertyFrame<S>>(
+        self,
+        stage: &mut S,
+        frame: &mut F,
+        owner: Owner,
+        object: S::Word,
+        miss: S::Miss,
+    ) -> Option<S::Word> {
+        let [(expected_link, _)] = self.constant;
+        let proof = PrototypeProof::Linked { expected_link };
+        property::inherited(
+            stage,
+            frame,
+            (owner, false),
+            object,
+            (self.shape, &self.constant, proof),
+            miss,
+        )
+    }
 }
 
-impl<const N: usize> PlanSource for RowPlans<N> {
+impl<const N: usize> ReadPlan for [IcOp<'static>; N] {
     #[inline(always)]
-    fn field_plan(&self, _lookup: FieldLookup) -> Option<FieldPlan<'_>> {
-        Some(match &self.held {
-            Some(held) => FieldPlan::Inherited {
-                shape: held.shape,
-                constants: &held.constant[..],
-                proof: PrototypeProof::Linked {
-                    expected_link: held.link,
-                },
-            },
-            None => FieldPlan::Ops(&self.ops[..]),
-        })
+    fn read<S: ArenaStage, F: PropertyFrame<S>>(
+        self,
+        stage: &mut S,
+        frame: &mut F,
+        owner: Owner,
+        object: S::Word,
+        miss: S::Miss,
+    ) -> Option<S::Word> {
+        if const { N == 0 } {
+            return None;
+        }
+        property::ops_read(stage, frame, (owner, false), object, &self, miss)
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct RowPlans<P>(P);
+
+impl<P: ReadPlan> PlanSource for RowPlans<P> {
+    type Read<'a>
+        = P
+    where
+        Self: 'a;
+
+    #[inline(always)]
+    fn field_plan(&self, _lookup: FieldLookup) -> Option<P> {
+        Some(self.0)
     }
 
     /// Every store of a row is the VM's callout (`StorePlan::Host`): the row's own store is
@@ -114,19 +146,16 @@ impl<const N: usize> PlanSource for RowPlans<N> {
 /// not reached by the property operations a row runs, so their impls take the defaults. The global
 /// hooks answer only where `lexical` names a global lexical binding's address (the lexical rows):
 /// the name read is then `GlobalBinding::Lexical` and the store writes that binding.
-pub(crate) struct PlannedPlaces<'a, const N: usize> {
+pub(crate) struct PlannedPlaces<'a, P> {
     pub(crate) places: &'a mut Places,
-    pub(crate) ops: [IcOp<'static>; N],
-    pub(crate) callout: Callout,
-    pub(crate) lexical: Option<u64>,
-    /// The prototype-held read the row folds (`HELD_ROW`), whose receiver is `field_this`.
-    pub(crate) held: Option<HeldRead>,
-    /// The receiver word register `LEFT` reads, where the row's holes name it elsewhere than hole 1: an IC
-    /// get's receiver sits above the destination in hole 0 (`site_object`), and hole 1 is the upper-word table.
+    read: P,
+    callout: Callout,
+    lexical: Option<u64>,
+    /// The bound receiver of a held read or an IC get.
     pub(crate) receiver: Option<u64>,
 }
 
-impl<'a, const N: usize> Frame<Concrete> for PlannedPlaces<'a, N> {
+impl<'a, P: ReadPlan> Frame<Concrete> for PlannedPlaces<'a, P> {
     forward_places!();
 
     #[inline(always)]
@@ -147,29 +176,20 @@ impl<'a, const N: usize> Frame<Concrete> for PlannedPlaces<'a, N> {
 
     forward_places_locals!();
 
-    /// The object record table, which a row's receiver and prototype reads address; a table the
-    /// process has not reserved leaves.
-    #[inline(always)]
-    fn object_records(&mut self, stage: &mut Concrete) -> Option<u64> {
-        let records = word_at(payload(&self.places.s), JS_STEP_OBJECT_RECORD_BASE);
-        let present = stage.ne_imm(records, 0u32);
-        stage.guard(present, ())?;
-        Some(records)
-    }
 }
 
-impl<'a, const N: usize> crate::staged::AllocationFrame<Concrete> for PlannedPlaces<'a, N> {}
+impl<'a, P: ReadPlan> crate::staged::AllocationFrame<Concrete> for PlannedPlaces<'a, P> {}
 
-impl<'a, const N: usize> ArithFrame<Concrete> for PlannedPlaces<'a, N> {
+impl<'a, P: ReadPlan> ArithFrame<Concrete> for PlannedPlaces<'a, P> {
     forward_arith_places!();
 }
 
-impl<'a, const N: usize> NumericFrame<Concrete> for PlannedPlaces<'a, N> {}
+impl<'a, P: ReadPlan> NumericFrame<Concrete> for PlannedPlaces<'a, P> {}
 
-impl<'a, const N: usize> GlobalFrame<Concrete> for PlannedPlaces<'a, N> {
+impl<'a, P: ReadPlan> GlobalFrame<Concrete> for PlannedPlaces<'a, P> {
     /// The lexical binding the row names (`lexical`), else the dynamic global the row's read answers.
     #[inline(always)]
-    fn global_binding(&mut self, _proof: ()) -> GlobalBinding {
+    fn global_binding(&mut self, _proof: &()) -> GlobalBinding {
         match self.lexical {
             Some(address) => GlobalBinding::Lexical { address },
             None => GlobalBinding::Dynamic,
@@ -208,18 +228,15 @@ impl<'a, const N: usize> GlobalFrame<Concrete> for PlannedPlaces<'a, N> {
         Some(())
     }
 }
-impl<'a, const N: usize> ElementFrame<Concrete> for PlannedPlaces<'a, N> {}
-impl<'a, const N: usize> CallFrame<Concrete> for PlannedPlaces<'a, N> {}
+impl<'a, P: ReadPlan> ElementFrame<Concrete> for PlannedPlaces<'a, P> {}
+impl<'a, P: ReadPlan> CallFrame<Concrete> for PlannedPlaces<'a, P> {}
 
-impl<'a, const N: usize> PropertyFrame<Concrete> for PlannedPlaces<'a, N> {
-    type Plans = RowPlans<N>;
+impl<'a, P: ReadPlan> PropertyFrame<Concrete> for PlannedPlaces<'a, P> {
+    type Plans = RowPlans<P>;
 
     #[inline(always)]
-    fn plans(&self) -> RowPlans<N> {
-        RowPlans {
-            ops: self.ops,
-            held: self.held,
-        }
+    fn plans(&self) -> RowPlans<P> {
+        RowPlans(self.read)
     }
 
     /// The activation's bound receiver, from the payload (the `THIS_*` rows); a held read's receiver.
@@ -228,10 +245,10 @@ impl<'a, const N: usize> PropertyFrame<Concrete> for PlannedPlaces<'a, N> {
     where
         Self: Sized,
     {
-        match self.held {
-            Some(held) => Some(held.object),
-            None => Some(context_word(self.places.s.frame, CONTEXT_THIS)),
-        }
+        Some(
+            self.receiver
+                .unwrap_or_else(|| context_word(self.places.s.frame, CONTEXT_THIS)),
+        )
     }
 
     /// The loop entry's field (`FIELD_ROW`): the entry record's word at hole 1.
@@ -260,11 +277,11 @@ impl<'a, const N: usize> PropertyFrame<Concrete> for PlannedPlaces<'a, N> {
         let Callout::SiteRead { chained } = self.callout else {
             return None;
         };
-        let (entries, records) = field_tables(&self.places.s);
+        let entries = field_entries(&self.places.s);
         // No function record table (`entry::readable_record`): a read of a function's own field misses, so
         // the call that follows runs the interpreter's builtin row (265 Ir) and not a body's native call
         // (`region_call_in_lane`, 1,250 Ir); it takes the table once a body's native call costs no more.
-        let tables = (entries, records, 0);
+        let tables = (entries, 0);
         if chained {
             let offsets = hole64::<HOLE_B>();
             entry::site_chain(
@@ -294,9 +311,9 @@ impl<'a, const N: usize> PropertyFrame<Concrete> for PlannedPlaces<'a, N> {
     ) -> Option<()> {
         match self.callout {
             Callout::SiteStore { gated } => {
-                let tables = field_tables(&self.places.s);
+                let entries = field_entries(&self.places.s);
                 let offset = stage_site(stage);
-                entry::site_store(stage, tables, object, offset, (value, gated, None), miss)
+                entry::site_store(stage, entries, object, offset, (value, gated, None), miss)
             }
             Callout::FlatStore { int } => flat_store(stage, &self.places.s, object, value, int),
             Callout::Plan | Callout::LoopEntry | Callout::SiteRead { .. } => None,
@@ -304,20 +321,17 @@ impl<'a, const N: usize> PropertyFrame<Concrete> for PlannedPlaces<'a, N> {
     }
 }
 
-/// The planned frame for a row: `places` wrapped with the plan `ops` and the callout, the frame the rows that
-/// run the staged step themselves build (`site_rows`, `ic_rows`), so the row names the `Operation` it runs.
 #[inline(always)]
-pub(crate) fn planned_frame<'a, const N: usize>(
+pub(crate) fn planned_frame<'a, P: ReadPlan>(
     places: &'a mut Places,
-    ops: [IcOp<'static>; N],
+    read: P,
     callout: Callout,
-) -> PlannedPlaces<'a, N> {
+) -> PlannedPlaces<'a, P> {
     PlannedPlaces {
         places,
-        ops,
+        read,
         callout,
         lexical: None,
-        held: None,
         receiver: None,
     }
 }
@@ -331,25 +345,15 @@ pub(crate) fn run_lexical<const KIND: u16>(
     address: u64,
     operation: Operation<u64, ()>,
 ) -> Step<u64, ()> {
-    let mut frame = PlannedPlaces {
-        places,
-        ops: [],
-        callout: Callout::Plan,
-        lexical: Some(address),
-        held: None,
-        receiver: None,
-    };
+    let mut frame = planned_frame(places, [], Callout::Plan);
+    frame.lexical = Some(address);
     step_names_of::<KIND, _, _>(stage, &mut frame, operation)
 }
 
-/// The cache entry tables of the activation: the field entries and the object record table.
+/// The cache entry table of the activation: the field entries.
 #[inline(always)]
-fn field_tables(s: &S) -> (u64, u64) {
-    let base = payload(s);
-    (
-        word_at(base, JS_STEP_FIELD_ENTRIES),
-        word_at(base, JS_STEP_OBJECT_RECORD_BASE),
-    )
+fn field_entries(s: &S) -> u64 {
+    word_at(payload(s), JS_STEP_FIELD_ENTRIES)
 }
 
 /// The flat own-slot store of `value` into the object `object` names (the cache row's store):
@@ -364,8 +368,7 @@ fn flat_store(stage: &mut Concrete, s: &S, object: u64, value: u64, int: bool) -
     let base = payload(s);
     let specialized = stage.stores_specialized(base as u64);
     store_admitted(stage, specialized, ())?;
-    let records = word_at(base, JS_STEP_OBJECT_RECORD_BASE);
-    let (id, record) = direct_object_record(stage, object, records, ())?;
+    let (id, record) = direct_object_record(stage, object, ())?;
     let rep = if int {
         Representation::Int32
     } else {

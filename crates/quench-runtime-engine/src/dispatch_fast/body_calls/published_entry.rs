@@ -38,7 +38,7 @@ pub(crate) fn enter_published_body(
             return Resumed::At(unsafe { (*cx).registers }, base, Carried::script_in(cx, view));
         }
         drop(leased);
-        body_refused_in_lane(vm, own);
+        vm.programs.tier_events().record(Event::Refused);
         return Resumed::At(r, base, Carried::script_in(cx, view));
     }
     let left = run_entry_body(cx, vm, method, (program, code), r, binds_this, None);
@@ -230,7 +230,9 @@ fn enter_stub_in_lane(
     let binds_this = function_binds_this(code, function);
     let left = run_entry_body(cx, vm, method, (program, code), r, binds_this, Some(stub));
     if matches!(left, crate::compiled::LaneExit::Entry) {
-        return body_resumed_in_lane(cx, ip, body_resume_at_in_lane(cx, r, own, pc));
+        // An entry leave carries no sig, so the frame enters the checked entry.
+        let (frame, left) = body_resume_at_in_lane(cx, innermost_frame_in_lane(cx).retire(), r, own, pc, &Default::default());
+        return body_resumed_in_lane(cx, ip, run_frame(cx, frame, left));
     }
     body_concluded_in_lane(cx, r, ip, own, method, left, function)
 }

@@ -5,7 +5,7 @@
 use super::super::abstract_frame::{AbstractFrame, Effect, Slot};
 use super::super::abstract_stage::Abstract;
 use super::{Call, Passed, passed, script_call};
-use crate::staged::Invocation;
+use crate::staged::{Frame, Invocation};
 use crate::staged::abstract_program::Calls;
 use crate::staged::error_class::ErrorClass;
 use crate::staged::program_set::ProgramSet;

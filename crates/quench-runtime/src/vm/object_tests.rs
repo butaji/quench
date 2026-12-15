@@ -13,8 +13,8 @@ mod reentry_fallbacks;
 mod spread_sources;
 
 /// Every entry the method-cache sites recorded.
-fn method_cache_entries(vm: &Vm) -> impl Iterator<Item = &MethodCache> {
-    vm.method.caches.iter().flatten()
+fn method_cache_entries(vm: &Vm) -> Vec<MethodCache> {
+    vm.method.caches.borrow().iter().flatten().cloned().collect()
 }
 
 fn field_cache_entries(vm: &Vm, program: &ResidualProgram, atom: Atom) -> Vec<FieldCache> {

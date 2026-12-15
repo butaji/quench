@@ -2,6 +2,8 @@
 //! written by one generic `put`.
 
 use super::*;
+use super::frame_handle::{Frame, Live, Retired};
+use quench_facts::call_facts::ArgFact;
 
 /// Where a live value is when its leave happens.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -45,6 +47,55 @@ pub struct FrameMap {
     pub live: Box<[(u16, Home)]>,
 }
 
+/// What a frame's registers are proved to hold where it meets code: one `ArgFact` per interpreter register, the fact type a
+/// call's arguments carry (`quench_facts::call_facts`). A register not listed is unproven. A leaving body that proved a
+/// layout carries it here as data, so the target it resumes into needs no entry compare of that layout.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct FrameFacts {
+    pub regs: Box<[(u16, ArgFact)]>,
+}
+
+impl FrameFacts {
+    /// The facts of the registers `regs` names; the rest are unproven.
+    pub fn of(regs: impl IntoIterator<Item = (u16, ArgFact)>) -> Self {
+        Self {
+            regs: regs.into_iter().collect(),
+        }
+    }
+
+    /// The fact of `register`: unproven where the frame does not list it.
+    pub fn at(&self, register: u16) -> ArgFact {
+        self.regs
+            .iter()
+            .find(|(listed, _)| *listed == register)
+            .map_or(ArgFact::UNKNOWN, |&(_, fact)| fact)
+    }
+
+    /// Whether this frame guarantees every register `wanted` requires: its fact is one `wanted` allows
+    /// (`ArgFact::guarantees`, int32 included), and its exact shape is the one `wanted` names (`ExactShape::guarantees`).
+    /// Laws: `satisfies(&FrameFacts::default())` holds of every frame, and a frame satisfies itself.
+    pub fn satisfies(&self, wanted: &FrameFacts) -> bool {
+        wanted.regs.iter().all(|&(register, want)| {
+            let have = self.at(register);
+            have.guarantees(want)
+                && want
+                    .shape
+                    .is_none_or(|shape| have.shape.is_some_and(|proven| proven.guarantees(shape)))
+        })
+    }
+}
+
+/// The residual a frame with `held` facts enters: the first of `entries` (ordered most specific first, as keyed bodies)
+/// whose entry facts `held` satisfies (`FrameFacts::satisfies`), else the interpreter (`Target::Unspecialized`, the
+/// `spec(p, ∅)` a frame with no facts always reaches). The interpreter's frames hold no facts, so its leave keeps the
+/// entry checks the residual would otherwise drop.
+pub fn select<Code: Copy>(entries: &[(FrameFacts, Code)], held: &FrameFacts) -> Target<Code> {
+    entries
+        .iter()
+        .find(|(wanted, _)| held.satisfies(wanted))
+        .map_or(Target::Unspecialized, |&(_, code)| Target::Residual(code))
+}
+
 /// The frame header a leave rebuilds with its register file: the receiver and environment the
 /// frame's context words hold, which a leave resets to what its frame gives (`put_head`).
 #[derive(Clone, Copy)]
@@ -77,17 +128,78 @@ pub enum Target<Code> {
     Unspecialized,
 }
 
-/// Transfers a leave at `pc` to `target` (lens recovery, law 1). A residual enters at `pc` through
-/// `enter`, which is total: `target` names a residual only where its entry is valid for the facts
-/// it was built over. The interpreter runs `pc` through `interpret`.
-pub fn transfer<Code, Left>(
-    target: Target<Code>,
-    pc: usize,
-    enter: impl FnOnce(Code, usize) -> Left,
-    interpret: impl FnOnce(usize) -> Left,
-) -> Left {
-    match target {
-        Target::Residual(code) => enter(code, pc),
-        Target::Unspecialized => interpret(pc),
+impl Frame<Retired> {
+    /// Transfers the retired frame's leave at `pc` to `target` (lens recovery, law 1), consuming the retired handle
+    /// and returning the live one that resumes there with the leave's `Left`. A residual enters at `pc` through
+    /// `enter`, which is total: `target` names a residual only where its entry is valid for the facts it was built
+    /// over. The interpreter runs `pc` through `interpret`.
+    pub fn transfer<Code, Left>(
+        self,
+        target: Target<Code>,
+        pc: usize,
+        enter: impl FnOnce(Code, usize) -> Left,
+        interpret: impl FnOnce(usize) -> Left,
+    ) -> (Frame<Live>, Left) {
+        let left = match target {
+            Target::Residual(code) => enter(code, pc),
+            Target::Unspecialized => interpret(pc),
+        };
+        (Frame::live(self.index()), left)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use quench_facts::call_facts::{ExactShape, UNKNOWN_LANGUAGES};
+
+    const INT: u16 = 1 << 0;
+    const STRING: u16 = 1 << 1;
+
+    fn languages(languages: u16) -> ArgFact {
+        ArgFact::new(languages, None)
+    }
+
+    #[test]
+    fn an_empty_requirement_is_met_by_every_frame() {
+        let wanted = FrameFacts::default();
+        assert!(FrameFacts::default().satisfies(&wanted));
+        assert!(FrameFacts::of([(0, languages(INT))]).satisfies(&wanted));
+    }
+
+    #[test]
+    fn an_unproven_register_meets_only_an_unconstrained_requirement() {
+        let unconstrained = FrameFacts::of([(0, ArgFact::UNKNOWN)]);
+        let int = FrameFacts::of([(0, languages(INT))]);
+        assert!(FrameFacts::default().satisfies(&unconstrained));
+        assert!(!FrameFacts::default().satisfies(&int));
+        assert!(!FrameFacts::of([(0, ArgFact::new(UNKNOWN_LANGUAGES, None))]).satisfies(&int));
+    }
+
+    #[test]
+    fn a_language_fact_must_lie_within_the_declared_languages() {
+        let wanted = FrameFacts::of([(3, languages(INT | STRING))]);
+        assert!(FrameFacts::of([(3, languages(STRING))]).satisfies(&wanted));
+        assert!(!FrameFacts::of([(3, languages(INT | 1 << 2))]).satisfies(&wanted));
+    }
+
+    #[test]
+    fn a_shape_requirement_needs_the_same_shape_and_layout() {
+        let shape = ExactShape { shape: 7, link: None, layout: Some(9) };
+        let wanted = FrameFacts::of([(1, ArgFact::new(UNKNOWN_LANGUAGES, Some(shape)))]);
+        let held = ExactShape { shape: 7, link: Some(2), layout: Some(9) };
+        assert!(FrameFacts::of([(1, ArgFact::new(UNKNOWN_LANGUAGES, Some(held)))]).satisfies(&wanted));
+        let other = ExactShape { layout: Some(4), ..held };
+        assert!(!FrameFacts::of([(1, ArgFact::new(UNKNOWN_LANGUAGES, Some(other)))]).satisfies(&wanted));
+    }
+
+    #[test]
+    fn select_takes_the_first_residual_the_frame_meets_else_the_interpreter() {
+        let int = FrameFacts::of([(0, languages(INT))]);
+        let any = FrameFacts::default();
+        let entries = [(int.clone(), 1u32), (any, 2u32)];
+        assert_eq!(select(&entries, &FrameFacts::of([(0, languages(INT))])), Target::Residual(1));
+        assert_eq!(select(&entries, &FrameFacts::default()), Target::Residual(2));
+        assert_eq!(select::<u32>(&[(int, 1)], &FrameFacts::default()), Target::Unspecialized);
     }
 }

@@ -17,6 +17,7 @@
 //! `finish_row!` performs as the handler's last step.
 
 use super::*;
+use super::proof::Why;
 
 mod construct;
 mod cross_and_native;
@@ -46,7 +47,7 @@ pub(crate) enum RowOutcome {
     /// Dispatch `LaneRow` as a sibling, carrying the view the handler names.
     Sibling(LaneRow),
     /// Set the record to the row by the rule, then continue as `Then` says.
-    Requicken(LaneRow, rewrite::Rule, Then),
+    Requicken(LaneRow, Why, Then),
     /// Return this record from the handler: a frame call's record (`script_call_frame_in_lane`),
     /// or the frame that returns a construction (`frame_return`).
     Frame(Ip),
@@ -71,8 +72,8 @@ macro_rules! finish_row {
     ($cx:ident, $r:ident, $ip:ident, $i:ident, $carried:expr, $outcome:expr, $leaf:expr) => {
         match $outcome {
             $crate::dispatch_fast::row_outcome::RowOutcome::Sibling(row) => sibling!(row.dispatch(), $r, $ip, $carried),
-            $crate::dispatch_fast::row_outcome::RowOutcome::Requicken(row, rule, then) => {
-                requicken($cx, $ip, row, rule);
+            $crate::dispatch_fast::row_outcome::RowOutcome::Requicken(row, why, then) => {
+                requicken($cx, $ip, row, why);
                 match then {
                     $crate::dispatch_fast::row_outcome::Then::Sibling(after) => sibling!(after.dispatch(), $r, $ip, $carried),
                 }

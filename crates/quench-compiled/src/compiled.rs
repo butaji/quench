@@ -212,8 +212,6 @@ pub use object_slots::NativeFieldLoad;
 pub mod code_heap;
 pub mod residuals;
 pub use code_heap::CodeMemory;
-#[path = "compiled/direct_call.rs"]
-pub mod direct_call;
 pub mod direct_callee;
 pub use direct_callee::{DirectCallee, DirectCandidates, frames_window, window_width};
 pub mod lane_body_run;
@@ -228,7 +226,6 @@ pub mod function_binding;
 #[path = "compiled/general_elements.rs"]
 pub mod general_elements;
 pub mod general_store;
-use direct_call::direct_call;
 pub mod eager;
 #[cfg(all(target_arch = "aarch64", any(target_os = "linux", target_os = "macos")))]
 pub mod guard_aarch64;
@@ -408,7 +405,6 @@ pub use lane_method_ext::*;
 /// must compile or the whole program fails. Owners release code and operands together.
 use quench_emit::jit_backend::NativeCompileRejection;
 
-pub use quench_runtime::vm::engine_types::CompiledJsFunction;
 
 pub use quench_runtime::vm::engine_types::JsNativeStep;
 
@@ -466,8 +462,6 @@ pub use quench_bjit::call_record::NATIVE_JS_STOPPED;
 #[cfg(feature = "native-execution")]
 const JS_NO_STOP_PC: usize = usize::MAX;
 
-pub mod js_function_ext;
-pub use js_function_ext::*;
 
 #[cfg(feature = "test-support")]
 thread_local! {

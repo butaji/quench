@@ -4,6 +4,7 @@
 //! object's to `Object.prototype`, a function's to `Function.prototype`, an array's to the realm's
 //! own.
 
+use quench_edge::Lattice;
 use super::abstract_frame::{Slot, constant_word};
 use super::abstract_objects::{Position, undefined};
 use super::abstract_stage::{Abstract, Site};

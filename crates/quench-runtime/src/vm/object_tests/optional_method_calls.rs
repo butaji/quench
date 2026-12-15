@@ -38,7 +38,7 @@ fn optional_method_call_field_cache_observes_callable_replacement() {
 fn assert_method_cache_populated(vm: &mut Vm) {
     let method = vm.intern_atom("method");
     assert!(
-        method_cache_entries(vm).any(|entry| entry.atom == method && entry.target.is_some()),
+        method_cache_entries(vm).into_iter().any(|entry| entry.atom == method && entry.target.is_some()),
         "specialized method site should populate its method cache"
     );
 }
@@ -129,7 +129,7 @@ const MEGAMORPHIC_RECEIVER_SOURCE: &str = r#"
 /// The specialized-VM checks of `optional_method_cache_executes_megamorphic_receiver_shapes`.
 fn assert_megamorphic_refill(vm: &mut Vm) {
     assert!(
-        vm.method.megamorphic.is_empty(),
+        vm.method.megamorphic.borrow().is_empty(),
         "mutation should clear the megamorphic method cache"
     );
     let third_atom = vm.intern_atom("third");
@@ -140,7 +140,7 @@ fn assert_megamorphic_refill(vm: &mut Vm) {
         .call_target(vm.own_property(third, method_atom).unwrap())
         .unwrap();
     assert!(
-        vm.method.caches[0]
+        vm.method.caches.borrow()[0]
             .iter()
             .any(|entry| entry.shape == third_shape
                 && entry.atom == method_atom

@@ -284,7 +284,7 @@ struct Planner<'t, 'f> {
     body: &'t dyn Fn(u32) -> Option<&'f Function>,
     registers: u32,
     budget: usize,
-    /// The longest callee body one call inlines (`LaneBody::max_inlined_instructions`).
+    /// The longest callee body one call inlines (`LaneBodyTunables::max_inlined_instructions`).
     max_inlined: usize,
     /// The loop trip counts the caller's run observed, by function and loop header.
     trips: &'t dyn Fn(u32, u32) -> Option<u64>,

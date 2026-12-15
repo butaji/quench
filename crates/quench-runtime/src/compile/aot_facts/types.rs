@@ -16,6 +16,7 @@
 //! else, by any tier, widens the slot and retires the code: the fact is proven where the slot is
 //! written, never at the read.
 
+use quench_edge::Lattice;
 use super::AotFacts;
 use super::census::Census;
 use super::flow::FunctionFlow;

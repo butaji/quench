@@ -5,9 +5,9 @@
 use super::{Effect, LiteralChoice, RepResult, Slot, Snapshot};
 use crate::bytecode::Register;
 use crate::staged::call_native::MathCall;
-use crate::staged::lifetime::StoredProof;
+use quench_facts::held::StoredProof;
 use crate::staged::host_rows::Grammar;
-use crate::staged::program_set::TextId;
+use quench_facts::ids::TextId;
 use crate::typed_ir::{IntRange, Reals, Type};
 
 /// How a register's slot is read as the home of a class (`RowFacts::guided`): an int32 or a binary64 home reads the
@@ -125,7 +125,7 @@ impl RowFacts {
     }
 
     /// The effect the row decided, for the staged rows' own rewrites (`Operation::projected`).
-    pub(crate) fn effect(&self) -> Option<Effect> {
+    pub fn effect(&self) -> Option<Effect> {
         self.row.effect
     }
 

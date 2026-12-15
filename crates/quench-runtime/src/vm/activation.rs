@@ -12,7 +12,7 @@ pub use frame_record::extend_this_env_roots;
 pub(in crate::vm) use frame_record::frames_made;
 #[cfg(any(test, feature = "test-support"))]
 pub(in crate::vm) use frame_record::note_frame_made;
-pub use generator_record::GeneratorRecord;
+pub use generator_record::{Gen, GeneratorRecord, generator_state};
 
 /// The only state that crosses an activation boundary. The value is kept as a
 /// child of the suspension's owner and is consumed by the resumer according
@@ -102,7 +102,7 @@ pub enum CallCompletion {
     Value,
     Constructor(Value),
     /// [[Construct]] of a derived class constructor pushed in place (`Vm::try_inline_construct`,
-    /// `dispatch_fast::lane_frame_construct`): the frame starts with `this` uninitialized and
+    /// `Vm::inline_derived_construct_target`): the frame starts with `this` uninitialized and
     /// its `super(...)` binds it, so the call yields what `Vm::derived_construct_value` makes
     /// of the returned value and the frame's `this` as it retires: the returned object, else
     /// the binding, or the error a missing `super(...)` or a primitive result throws at the call.

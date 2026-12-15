@@ -1,6 +1,7 @@
 //! The register answers of a closed frame (`staged::Frame`): registers, constants, truthiness, control, environment,
 //! frame locals and allocations.
 use super::frame::ClosedFrame;
+use quench_runtime::typed_ir::Lattice;
 use super::*;
 use quench_runtime::staged::optic::{ElementLens, Lens};
 
@@ -280,7 +281,7 @@ impl<H: Homes> quench_runtime::staged::HostStepFrame<Emit<'_, '_>> for ClosedFra
     fn host_edge(
         &mut self,
         stage: &mut Emit<'_, '_>,
-        edge: quench_runtime::staged::host_edges::HostEdge,
+        edge: quench_facts::host_edges::HostEdge,
         args: &[ir::Value],
     ) -> Option<(ir::Value, Rep)> {
         self.edge_call(stage, edge, args)
@@ -342,9 +343,9 @@ impl<H: Homes> staged::AllocationFrame<Emit<'_, '_>> for ClosedFrame<'_, '_, H> 
             value
         };
         let proof = self.plans.proofs.stored.mint(write.store);
-        let stored = staged::lifetime::StoredValue::with(value, proof);
+        let stored = quench_facts::held::StoredValue::with(value, proof);
         let word = stored.word();
-        ElementLens(write.place).put(stage, array, stored);
+        staged::sealed::write_element(stage, array, write.place, stored);
         if let Some(kept) = write.kept {
             stage.builder.def_var(kept, word)
         }

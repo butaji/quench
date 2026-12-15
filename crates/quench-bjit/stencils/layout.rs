@@ -5,7 +5,7 @@
 //! `staged/js_step_head.rs`, which the runtime embeds in `JsStepDispatch`. The two words shared
 //! with the host (`call_record`, `shared_words`) are mounted here.
 
-#[path = "../../quench-runtime/src/staged/js_step_head.rs"]
+#[path = "../../quench-layout/src/js_step_head.rs"]
 pub(crate) mod js_step_head;
 
 #[path = "../../quench-runtime/src/staged/record_heads.rs"]
@@ -15,12 +15,10 @@ pub(crate) mod record_heads;
 pub(crate) mod encodings;
 
 /// The value encoding: tags, handle bits and the narrow layout (`words`, `ValueLayout`, `NarrowLayout`).
-#[path = "../../quench-runtime/src/staged/value_encoding.rs"]
-pub(crate) mod value_encoding;
+pub(crate) use quench_layout::value_encoding;
 
 /// The object, array and record words (storage forms, tags, prototype ranges, record blocks).
-#[path = "../../quench-runtime/src/staged/object_encoding.rs"]
-pub(crate) mod object_encoding;
+pub(crate) use quench_layout::object_encoding;
 
 /// The object extras record's layout, as the stencils read it (`ExtrasRecordWords`).
 #[path = "../../quench-runtime/src/staged/object_extras.rs"]
@@ -38,7 +36,7 @@ pub(crate) mod environment_run_layout;
 pub(crate) mod property_buffer;
 
 /// The string record and its text's layout (`string_layout`), the runtime's heap reads the same.
-#[path = "../../quench-runtime/src/staged/string_layout.rs"]
+#[path = "../../quench-layout/src/string_layout.rs"]
 pub(crate) mod string_layout;
 
 /// The field cache entry's stored words and their empty values.

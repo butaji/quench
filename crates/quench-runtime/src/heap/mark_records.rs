@@ -119,13 +119,15 @@ impl Heap {
     }
 
     /// Marks a legacy heap cell (`mark_rare_value`), the last kind a value can be.  // AUDIT(TOD-2541 #67) open work order (do it, then delete this comment; never delete it unfixed): Remove mark_legacy_cell: ordinary objects have one representation, record space, so this legacy cell arm is deleted.
-    pub(super) fn mark_legacy_cell<R>(&mut self, value: Value, ctx: &mut MarkCtx<'_, '_, R>)
-    where
+    pub(super) fn mark_legacy_cell<R>(
+        &mut self,
+        value: Value,
+        index: u32,
+        ctx: &mut MarkCtx<'_, '_, R>,
+    ) where
         R: FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
     {
-        let Some(index) = value.legacy_heap_index().map(|value| value as usize) else {
-            return;
-        };
+        let index = index as usize;
         let Some(slot) = self.slots.get_mut(index) else {
             return;
         };

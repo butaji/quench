@@ -4,6 +4,7 @@ use quench_emit::{Builder, FunctionBuilderContext, Variable};
 use std::rc::Rc;
 use crate::compiled::base_region::link::Target;
 use crate::compiled::base_region::*;
+use crate::compiled::base_region::arg_facts::ArgFacts;
 use crate::compiled_ext_traits::*;
 use quench_bjit::HOLES;
 use quench_runtime::vm::engine_types::ResumeTable;
@@ -126,10 +127,13 @@ fn spec_of<'a>(
         registers: program.function(id).registers,
         known,
         realm: Some(RealmProof::default()),
+        key: ArgFacts::UNKNOWN,
         widened: &[],
         seen: &[],
         kinds: &[],
         typed: &[],
+        observed_args: &[],
+        param_registers: &[],
     }
 }
 
@@ -147,7 +151,6 @@ fn built_body(
         reads: None,
         adds: None,
         names: None,
-        invalidation: None,
         constants: &[],
         typeof_names: &[],
         instanceofs: None,
@@ -155,6 +158,7 @@ fn built_body(
         fields: None,
         globals: None,
         classes: &[],
+        guards: &[],
         shapes: &[],
     };
     let spec = spec_of(program, id, known);

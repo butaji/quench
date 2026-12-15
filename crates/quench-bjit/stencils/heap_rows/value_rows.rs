@@ -2,6 +2,9 @@
 //! its cursor's run (`heap_rows.rs`).
 
 use crate::stage::{StencilStage, bound_stage};
+use crate::staged::Family;
+use crate::staged::elements::ArrayRecords;
+use crate::staged::object::ObjectRecords;
 use super::*;
 
 
@@ -39,35 +42,26 @@ fn parse_int_row<const D: u8>(s: S, payload: usize) -> Out {
 /// words name for the kind (the record table, layout and words): the direct reference it makes, if its run holds.
 #[inline(always)]
 fn empty_allocation<const KIND: u8>(payload: usize) -> Option<u64> {
-    let (cursor_at, records_at, record_size, tag, layout_at, words_at) = if KIND == EMPTY_OBJECT_ROW
-    {
-        (
-            JS_STEP_OBJECT_CURSOR,
-            JS_STEP_OBJECT_RECORD_BASE,
-            NATIVE_OBJECT_LAYOUT.record_size,
-            DIRECT_OBJECT_TAG,
-            JS_STEP_EMPTY_OBJECT_LAYOUT,
-            JS_STEP_EMPTY_OBJECT_PAYLOAD,
-        )
+    if KIND == EMPTY_OBJECT_ROW {
+        empty_allocation_of::<ObjectRecords>(payload, (JS_STEP_OBJECT_CURSOR, DIRECT_OBJECT_TAG, JS_STEP_EMPTY_OBJECT_LAYOUT, JS_STEP_EMPTY_OBJECT_PAYLOAD))
     } else {
-        (
-            JS_STEP_ARRAY_CURSOR,
-            JS_STEP_ARRAY_RECORD_BASE,
-            NATIVE_ARRAY_LAYOUT.record_size,
-            DIRECT_ARRAY_TAG,
-            JS_STEP_EMPTY_ARRAY_LAYOUT,
-            JS_STEP_EMPTY_ARRAY_PAYLOAD,
-        )
-    };
+        empty_allocation_of::<ArrayRecords>(payload, (JS_STEP_ARRAY_CURSOR, DIRECT_ARRAY_TAG, JS_STEP_EMPTY_ARRAY_LAYOUT, JS_STEP_EMPTY_ARRAY_PAYLOAD))
+    }
+}
+
+/// The empty allocation of family `F` over the cursor and template words at `(cursor, tag, layout, words)`
+/// (dispatch-head offsets), the records being `F`'s.
+#[inline(always)]
+fn empty_allocation_of<F: Family>(payload: usize, (cursor_at, tag, layout_at, words_at): (usize, u64, usize, usize)) -> Option<u64> {
     let template = Template {
-        records: word_at(payload, records_at),
-        record_size: record_size as u64,
         layout: word_at(payload, layout_at),
         words: word_at(payload, words_at),
         tag,
     };
     let cursor = word_at(payload, cursor_at);
-    step_empty_allocation_of(&mut StencilStage::from_hole(0), cursor, template, ())
+    let mut stage = StencilStage::from_hole(0);
+    stage.bind_dispatch(payload);
+    step_empty_allocation_of::<_, F>(&mut stage, cursor, template, ())
 }
 
 /// An empty allocation of kind `KIND` (`EMPTY_OBJECT_ROW` or `EMPTY_ARRAY_ROW`): while the kind's cursor has a

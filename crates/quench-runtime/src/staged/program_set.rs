@@ -86,6 +86,7 @@ use std::rc::Rc;
 use super::abstract_modules::ModuleLinks;
 use super::{Constant, DecodeContext};
 use crate::ResidualProgram;
+use quench_facts::ids::{ConstantId, TextId};
 use crate::bytecode::{Constant as Pool, Function, FunctionHeader, MethodSite, ReceiverPath, WideInstruction};
 
 /// Why several programs cannot be solved as one closed world.
@@ -93,37 +94,6 @@ use crate::bytecode::{Constant as Pool, Function, FunctionHeader, MethodSite, Re
 pub enum SetError {
     /// File `file` keys its dynamic properties by a rule the entry file does not.
     KeyRule { file: usize },
-}
-
-/// A string's id in the set's text table. Only `ProgramSet` makes one (`text`, `find_text`), so a
-/// text id always names a text of its set. Ids are global: only file 0's are its pool indices.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct TextId(u32);
-
-impl TextId {
-    /// The position of the id in the set's text table.
-    pub const fn index(self) -> u32 {
-        self.0
-    }
-}
-
-/// A constant's id in the set's constant table. An id names the constant of the file that holds its pool
-/// index, so it decodes under that file's context (`ProgramSet::constant_at`). Only `ProgramSet` numbers a
-/// file's constants globally (`constant`); `local` names a lone program's own pool index, which a set of one
-/// numbers unchanged, and `Allocation::in_set` globalizes it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct ConstantId(u32);
-
-impl ConstantId {
-    /// The id of pool index `index` of a program read alone (`Allocation::decode`, before `in_set`).
-    pub const fn local(index: u32) -> Self {
-        Self(index)
-    }
-
-    /// The pool index the id names, in the program that holds it.
-    pub const fn index(self) -> u32 {
-        self.0
-    }
 }
 
 /// The constant each pool index of a file types, as the file's rows decode it (`DecodeContext::constant_at`).
@@ -357,7 +327,7 @@ impl<'a> ProgramSet<'a> {
     /// The first text id whose text is `text`, where the set holds one.
     pub fn find_text(&self, text: &str) -> Option<TextId> {
         let index = self.texts.iter().position(|entry| entry.as_deref() == Some(text))?;
-        Some(TextId(index as u32))
+        Some(TextId::new(index as u32))
     }
 
     /// The text id of the empty string, which every set holds (`unify_texts` appends it): the message an Error record
@@ -373,14 +343,14 @@ impl<'a> ProgramSet<'a> {
 
     /// The global id of pool index `local` of file `file`.
     pub fn constant(&self, file: usize, local: u32) -> ConstantId {
-        ConstantId(self.constant_bases[file] + local)
+        ConstantId::new(self.constant_bases[file] + local)
     }
 
     /// The constant `step` places after constant `id` in its file, typed under that file's decode context,
     /// so a run of constants reads the file that holds it. `None` past the file's pool.
     pub fn constant_at(&self, id: ConstantId, step: usize) -> Option<Constant> {
-        let file = self.constant_bases.partition_point(|&base| base <= id.0) - 1;
-        let local = (id.0 - self.constant_bases[file]) as usize + step;
+        let file = self.constant_bases.partition_point(|&base| base <= id.index()) - 1;
+        let local = (id.index() - self.constant_bases[file]) as usize + step;
         (self.constants[file])(local)
     }
 }
@@ -448,7 +418,7 @@ fn unify_texts(files: &[&ResidualProgram]) -> (Vec<Option<Rc<str>>>, Vec<Vec<Opt
                 Pool::StringUnits(_) => (None, true),
                 _ => (None, false),
             };
-            let id = TextId(table.add(text, file > 0));
+            let id = TextId::new(table.add(text, file > 0));
             map.push(string.then_some(id));
         }
         maps.push(map);

@@ -2,7 +2,7 @@
 //! mirroring `cross_call_misses.rs` and `call_misses.rs` on the interpreter-thread branch.
 
 use super::*;
-use quench_runtime::staged::Concrete;
+use crate::dispatch_fast::proof::{self, Why};
 use quench_runtime::staged::call_activation::step_activation_of;
 
 /// `script_call_cross_miss`: the decision of a call of another program's callee.
@@ -24,7 +24,7 @@ pub(crate) fn resolve_script_call_cross_miss(
     let Some(target) = vm.linked_cross_call_entry(callee, &i.call_link) else {
         let row = script_call_handler(i.imm());
         let after = lane_row!(script_call_prove_miss::<ANY_ARGC, false>);
-        return RowOutcome::Requicken(row, rewrite::Rule::Widen, Then::Sibling(after));
+        return RowOutcome::Requicken(row, Why::WIDEN, Then::Sibling(after));
     };
     // SAFETY: as `Vm::script_call_entry`; nothing below resolves a target or collects.
     let target = unsafe { &*target };
@@ -38,7 +38,8 @@ pub(crate) fn resolve_script_call_cross_miss(
     let plain = target.entry == CallEntry::Activates
         && !i.returns_from_frame()
         && argc <= FIXED_ARGUMENT_COPIES
-        && admits_window_in_lane(vm, target, argc);
+        && quench_runtime::staged::call::concrete_fits(u64::from(target.params), u64::from(argc))
+        && activation_room_in_lane(vm, target);
     if plain {
         return cross_plain_activation(cx, r, ip, i, target, this, argc);
     }
@@ -76,8 +77,8 @@ fn cross_plain_activation(
     argc: u16,
 ) -> RowOutcome {
     // SAFETY: `ip` is this call record of the running region.
-    unsafe { prove_plain_link(cx, ip, i) };
-    requicken(cx, ip, cross_plain_handler(argc), rewrite::Rule::Quicken);
+    unsafe { proof::calls::plain_link(cx, ip, i) };
+    requicken(cx, ip, cross_plain_handler(argc), Why::INSTALL);
     let arguments = ImmediateLayout::call_window_base(i.imm());
     // SAFETY: the record's window of `r` holds its values.
     let passed = unsafe { r.0.add(usize::from(arguments)).cast_const() };
@@ -101,13 +102,13 @@ fn cross_general_activation(
         // SAFETY: the call's window is registers of the running function.
         let passed = unsafe { call_window_in_lane(r, i) };
         let mut call = LaneEnvironmentCall { cx, r, ip, target, passed, this, constructs: false };
-        step_activation_of(&mut Concrete::new(std::ptr::null()), &mut call, ())
+        step_activation_of(&mut read_stage(cx), &mut call, ())
     } else if target.forwards() {
         let arguments = ActivationArguments::Window(arguments);
         activate_keeping_in_lane::<true>(cx, r, ip, target, arguments, this, false, None)
     } else {
         let mut call = LanePlainActivation::new(cx, r, ip, target, arguments, (this, false));
-        step_activation_of(&mut Concrete::new(std::ptr::null()), &mut call, ())
+        step_activation_of(&mut read_stage(cx), &mut call, ())
     };
     RowOutcome::Resume(Resumed::of_activation(activated, Carried::script_in(cx, view)))
 }

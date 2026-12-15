@@ -1,6 +1,9 @@
 //! dispatch_fast: script call rows.
 #![allow(unused_imports)]
+use crate::dispatch_fast::lane_stack_storage::LaneStackOps1 as _;
 use super::*;
+use crate::ext_traits::*;
+use crate::dispatch_fast::proof::Why;
 use crate::dispatch_fast::rewrite;
 
 /// The argument copies the cross-plain handlers assume (`FIXED_ARGUMENT_COPIES`).
@@ -73,7 +76,7 @@ impl<const ARGC: u16> CallForm for DirectForm<ARGC> {
 
     #[inline(always)]
     fn admits(self, cx: *mut LaneContext, _r: Registers, _i: &LaneInstruction, target: &ScriptCallTarget, argc: u16) -> bool {
-        argc <= FIXED_ARGUMENT_COPIES && admits_window_in_lane(unsafe { vm(cx) }, target, argc)
+        argc <= FIXED_ARGUMENT_COPIES && activation_room_in_lane(unsafe { vm(cx) }, target)
     }
 }
 
@@ -234,7 +237,7 @@ pub(super) fn materialize_leaf_in_lane(cx: *mut LaneContext) {
     let this = bind_leaf_receiver(vm, target, call, form, leaf.caller_registers);
     // The context words the form left to its caller, by the staged row on machine words.
     quench_runtime::staged::call_leaf::materialize_leaf_context(
-        &mut quench_runtime::staged::Concrete::new(std::ptr::null()),
+        &mut read_stage(cx),
         window.expose_provenance() as u64,
         form,
         this,
@@ -358,7 +361,7 @@ pub(super) fn specialize_script_calls(
         let returns = admits_returns && record.returns_from_frame();
         let argc = ImmediateLayout::argument_count(record.imm());
         const _: () = assert!(FIXED_ARGUMENT_COPIES == COPY_COUNT_ASSERTED);
-        rewrite::draft(record, script_call_row(argc, plain, returns), rewrite::Rule::Install);
+        rewrite::draft(record, script_call_row(argc, plain, returns), Why::INSTALL.rule());
     }
 }
 

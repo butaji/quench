@@ -8,6 +8,13 @@ impl JsStepDispatch {
     #[inline]
     pub fn bind_lane_context(&mut self, context: usize) {
         self.head.lane_context = context;
+        // SAFETY: `context` is the running lane's context, which the run binds (`LaneContext`).
+        self.head.callee_acc = unsafe {
+            std::ptr::addr_of!(
+                (*(context as *const quench_runtime::vm::engine_types::LaneContext)).callee.callee_acc
+            )
+        }
+        .addr();
     }
 
     /// What a VM may change between native entries: the call targets its eval state admits. The host's

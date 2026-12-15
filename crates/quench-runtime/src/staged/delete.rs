@@ -8,7 +8,7 @@ use super::*;
 
 /// `delete base[key]` into `destination`: the frame's deletion, else the VM's.
 #[inline(always)]
-pub(super) fn step<S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn step<S: NumericStage + ArenaStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,

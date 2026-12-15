@@ -3,8 +3,8 @@
 //! the projection lacks, and its `Display` is the text the `.refused` file and the Jones verdict carry.
 use quench_layers::engine::closed::Rep;
 use quench_runtime::bytecode::{Decoder, Op, Register};
-use quench_runtime::staged::lifetime::HeldLifetime;
-use quench_runtime::staged::thrown::Thrown;
+use quench_facts::held::HeldLifetime;
+use quench_facts::thrown::Thrown;
 use std::fmt;
 
 /// Why a function's rows refuse it: the fact a row lacks, or the one a whole function lacks.
@@ -63,6 +63,8 @@ pub enum Missing {
     NoHome { register: Register, rep: Rep },
     /// A register whose home holds `held`, written as `rep`.
     HomeClash { register: Register, held: Rep, rep: Rep },
+    /// A value of representation `held` that no conversion writes into a home of representation `rep`.
+    Conversion { held: Rep, rep: Rep },
     /// An array that grows, which the image's storage does not hold.
     GrowingArray,
     /// A field access of a value that may be no record.
@@ -120,6 +122,7 @@ impl fmt::Display for Missing {
             }
             Self::NoWordOperand => f.write_str("an operand no word holds"),
             Self::NoHome { register, rep } => write!(f, "register {register} has no home for a {rep:?}"),
+            Self::Conversion { held, rep } => write!(f, "a {held:?} value with no conversion to {rep:?}"),
             Self::HomeClash { register, held, rep } => {
                 write!(f, "register {register} holds {held:?}, written {rep:?}")
             }

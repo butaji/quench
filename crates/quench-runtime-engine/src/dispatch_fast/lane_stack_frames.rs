@@ -85,7 +85,7 @@ impl LaneStack {
         let header = plain_header(&activation, script, flags);
         let side = lane_frames::Side::of(script, activation.caller_program(), flags);
         quench_runtime::staged::protocol::push_plain(
-            &mut quench_runtime::staged::Concrete::new(std::ptr::null()),
+            &mut quench_runtime::staged::Concrete::new(),
             self.plain_frames_word() as u64,
             window.expose_provenance() as u64,
             header,
@@ -142,6 +142,7 @@ impl LaneStack {
         let activation = self.records_mut().pop()?;
         self.wasm_storage_bytes -= activation.frame_storage_bytes();
         let payload = self.pop_record_side(&activation);
+        self.clear_top_invalidation();
         self.unseal_plain();
         self.drop_owned_from(self.activation_count());
         Some(ActivationView::of_record(&activation, payload))
@@ -257,7 +258,7 @@ impl LaneStack {
 
     /// Whether any condition refuses every unlinked activation (`Admission::CONDITIONS`).
     #[inline]
-    fn refuses_any(&self) -> bool {
+    pub(crate) fn refuses_any(&self) -> bool {
         self.refused & Admission::CONDITIONS != 0
     }
 
@@ -271,23 +272,15 @@ impl LaneStack {
         }
     }
 
-    /// Takes the proof (`Admission::UNPROVEN`) from every script call entry of `view`, whose
-    /// entry cell just published a body: a proved call of it would skip the body.
-    pub(crate) fn unprove_view_entries(&mut self, view: *const LaneView) {
-        for entry in self
-            .resolved
-            .script_targets
-            .entries
-            .iter_mut()
-            .filter(|entry| std::ptr::eq(entry.view, view))
-        {
-            entry.admission.0 |= Admission::UNPROVEN;
-        }
+    /// Retires every script call target and link: a view whose entry cell just published a body
+    /// makes its entries' proofs (`Admission::UNPROVEN`) stale, as a proved call would skip the body.
+    pub(crate) fn retire_view_targets(&mut self) {
+        self.clear_script_targets();
     }
 
     /// Whether cached calls are refused (`set_refused`).
     #[inline]
-    fn refuses(&self) -> bool {
+    pub(crate) fn refuses(&self) -> bool {
         self.refused & Admission::REFUSED != 0
     }
 
@@ -299,10 +292,16 @@ impl LaneStack {
         Admission(Admission::new(self.generation, program).0 | self.refused & Admission::DIAGNOSED)
     }
 
-    /// The admission a target or memo made now holds: the lane's, without its conditions.
-    #[inline(always)]
-    fn current_admission(&self) -> Admission {
-        Admission(self.admission.0 & !Admission::CONDITIONS)
+    /// Zeroes the invalidation slots of the frames `from..to` (`invalidation_table`), which popped: a slot names
+    /// the word of a frame that stands, so a caller index never reads a frame that is gone.
+    pub(crate) fn clear_invalidations(&mut self, from: usize, to: usize) {
+        self.invalidation_table[from..to].fill(0);
+    }
+
+    /// Zeroes the invalidation slot of the innermost frame, which the pop just removed: the count names its index.
+    pub(crate) fn clear_top_invalidation(&mut self) {
+        let top = self.activation_count();
+        self.clear_invalidations(top, top + 1);
     }
 }
 

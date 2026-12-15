@@ -1,6 +1,8 @@
 //! dispatch_fast: prepared entries.
 #![allow(unused_imports)]
+use crate::dispatch_fast::lane_stack_storage::LaneStackOps1 as _;
 use super::*;
+use crate::ext_traits::*;
 
 /// Restores the copy `saved` a native's callback took of the lane's context before it ran
 /// (`Vm::native_callback_in_lane`). The copy's array storage proofs predate whatever the
@@ -111,7 +113,7 @@ pub(super) unsafe fn enter_prepared_in_lane(
 ) -> Ip {
     // The callback family's window row (`staged::call_callback::fill_callback`).
     quench_runtime::staged::call_callback::fill_callback(
-        &mut quench_runtime::staged::Concrete::new(std::ptr::null()),
+        &mut read_stage(cx),
         registers.expose_provenance() as u64,
         args.as_ptr().expose_provenance() as u64,
         entry.window(),
@@ -191,7 +193,7 @@ pub(super) unsafe fn fill_prepared_values_in_lane<const N: usize>(
 ) -> *mut Value {
     // The callback family's window row of held words (`staged::call_callback::fill_callback_words`).
     quench_runtime::staged::call_callback::fill_callback_words(
-        &mut quench_runtime::staged::Concrete::new(std::ptr::null()),
+        &mut quench_runtime::staged::Concrete::new(),
         registers.expose_provenance() as u64,
         values.map(Value::to_bits),
         entry.window(),
@@ -243,7 +245,7 @@ pub(super) fn install_entry_in_lane(
         || unsafe { (*entry.view).this_rows },
     );
     quench_runtime::staged::call_callback::install_callback(
-        &mut quench_runtime::staged::Concrete::new(std::ptr::null()),
+        &mut read_stage(cx),
         registers.expose_provenance() as u64,
         context,
     );

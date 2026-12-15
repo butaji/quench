@@ -435,15 +435,3 @@ pub fn name(nodes: &[Node]) -> String {
         nodes.iter().map(node_name).collect::<Vec<_>>().join("__")
     )
 }
-
-/// A staged row specialized to its operation, places and entry facts.
-pub fn constituent(node: &Node) -> String {
-    match node {
-        Node::Number((kind, dst, a, b, spec)) => {
-            format!("numeric::run::<{kind}, {dst}, {a}, {b}, {spec}>")
-        }
-        Node::Heap((heap, entry, dst, a, b)) => {
-            format!("heap_rows::run::<{heap}, {entry}, {dst}, {a}, {b}>")
-        }
-    }
-}

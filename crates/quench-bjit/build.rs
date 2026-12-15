@@ -31,6 +31,8 @@ mod catalog;
 #[allow(dead_code)]
 #[path = "src/class.rs"]
 mod class;
+#[path = "build/deps.rs"]
+mod deps;
 #[path = "build/elf.rs"]
 mod elf;
 #[path = "build/ir_key.rs"]
@@ -204,8 +206,10 @@ fn main() {
     let parts = shard_parts(&instances);
     write_shard_files(&out, &parts);
     let variants = variants_for(arch, &out);
-    let args = base_args();
-    let plans = shard_inputs(&out, &parts, &args);
+    let flags = base_args();
+    let linked = deps::build(&out, &flags);
+    let args = linked.append_to(flags);
+    let plans = shard_inputs(&out, &parts, &args, &linked);
     let built: Vec<_> = variants
         .iter()
         .map(|&(name, cpu)| {
@@ -232,45 +236,49 @@ fn declare_build_cfg(manifest: &Path) {
     println!("cargo::rerun-if-env-changed={SHARED_CACHE_VAR}");
 }
 
-/// The shards of the instances: the fixed rows' shard first, then each family's rows cut into codegen units and the
-/// units into shards on their own, so no unit or shard mixes two families.
-fn shard_parts(instances: &[Instance]) -> Vec<(Family, Vec<&[Instance]>)> {
-    let mut parts: Vec<(Family, Vec<&[Instance]>)> = vec![(Family::Fixed, vec![])];
-    for family in [Family::Js, Family::Wasm, Family::Regexp, Family::Call] {
-        let start = instances.iter().position(|row| row.2 == family);
-        let Some(start) = start else { continue };
-        let end = instances.iter().rposition(|row| row.2 == family).unwrap() + 1;
+/// Pack compatible rows first. Only then select the smallest source family covering every
+/// step in the shard, so adding a heap dependency does not shift the other shards.
+fn shard_parts(instances: &[Instance]) -> Vec<Part<'_>> {
+    let mut parts = vec![Part {
+        body: vec![],
+        needs: Needs::FIXED,
+    }];
+    let mut seen = std::collections::BTreeSet::new();
+    for group in instances.chunk_by(|a, b| a.needs.family.group() == b.needs.family.group()) {
         assert!(
-            instances[start..end].iter().all(|row| row.2 == family),
-            "the {family:?} rows are contiguous"
+            seen.insert(group[0].needs.family.group()),
+            "row groups must be contiguous"
         );
-        let units = shards::units(&instances[start..end], |(_, (_, unit), _)| *unit);
-        parts.extend(
-            shards::split(&units, |(_, (weight, _), _)| *weight)
-                .into_iter()
-                .map(|part| (family, part)),
-        );
+        let units = shards::units(group, |row| row.needs.units);
+        for part in shards::split(&units, |row| row.needs.weight) {
+            let needs = part
+                .iter()
+                .flat_map(|unit| unit.iter())
+                .map(|row| row.needs)
+                .reduce(Needs::join)
+                .expect("a generated shard has at least one row");
+            parts.push(Part { body: part, needs });
+        }
     }
     parts
 }
 
 /// Writes each shard's instances (or, for a call shard, its call rows) to its file. Each codegen unit is a module of its
 /// own, which rustc compiles as one LLVM module (`stencil-rustc-flags.txt`).
-fn write_shard_files(out: &Path, parts: &[(Family, Vec<&[Instance]>)]) {
-    for (shard, (family, part)) in parts.iter().enumerate() {
+fn write_shard_files(out: &Path, parts: &[Part<'_>]) {
+    for (shard, part) in parts.iter().enumerate() {
         let rows = part
+            .body
             .iter()
             .enumerate()
             .map(|(unit, rows)| {
                 format!(
                     "mod unit_{unit} {{\nuse super::*;\n{}}}\n",
-                    rows.iter()
-                        .map(|(row, _, _)| row.as_str())
-                        .collect::<String>()
+                    rows.iter().map(|row| row.body.as_str()).collect::<String>()
                 )
             })
             .collect::<String>();
-        let (calls, generated) = if *family == Family::Call {
+        let (calls, generated) = if part.needs.family == Family::Call {
             (rows, String::new())
         } else {
             (String::new(), rows)
@@ -285,19 +293,21 @@ fn write_shard_files(out: &Path, parts: &[(Family, Vec<&[Instance]>)]) {
 /// its generated files once, before the CPU variants diverge.
 fn shard_inputs(
     out: &Path,
-    parts: &[(Family, Vec<&[Instance]>)],
+    parts: &[Part<'_>],
     args: &[String],
+    linked: &deps::Linked,
 ) -> Vec<ShardPlan> {
     let mut files = cache::Sources::new();
     let mut watched = std::collections::BTreeSet::new();
     let mut inputs = BTreeMap::new();
-    let families: std::collections::BTreeSet<_> = parts.iter().map(|(family, _)| *family).collect();
+    let families: std::collections::BTreeSet<_> =
+        parts.iter().map(|part| part.needs.family).collect();
     for family in families {
         let sources = Discovery::new(out, family, args)
             .sources(&mut files)
             .unwrap_or_else(|| sources::watched(manifest_dir()));
         let mut digest = cache::Inputs::new();
-        for source in &sources {
+        for source in sources.iter().map(PathBuf::as_path).chain(linked.rlibs()) {
             files.add(&mut digest, source);
         }
         inputs.insert(family, digest);
@@ -307,12 +317,15 @@ fn shard_inputs(
     parts
         .iter()
         .enumerate()
-        .map(|(shard, (family, part))| {
-            let mut digest = inputs[family];
+        .map(|(shard, part)| {
+            let mut digest = inputs[&part.needs.family];
             for EnvFile(_, path) in generated_files(out, shard) {
                 files.add(&mut digest, &path);
             }
-            ShardPlan::new(*family, digest, part)
+            ShardPlan {
+                body: digest,
+                needs: part.needs,
+            }
         })
         .collect()
 }
@@ -342,10 +355,6 @@ fn tables_source(out: &Path, built: &[(&str, (Rows, Counts))]) -> String {
     }
     tables
 }
-
-/// A generated row: its macro invocation, its compile and unit weights (`shards::NUMBER_WEIGHT`, `shards::UNIT_NUMBER`
-/// and the weights beside them), and its family.
-type Instance = (String, (usize, usize), Family);
 
 type GeneratedFiles = [EnvFile<'static>; 2];
 

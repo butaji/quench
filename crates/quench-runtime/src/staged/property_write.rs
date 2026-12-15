@@ -3,12 +3,11 @@
 //! loop's entry projected, or to the VM, and which of the VM's entries completes what no arm
 //! takes (its own-field hit, through the bound slot first, or its adding entries).
 
-use super::Stage;
+use super::{ArenaStage, Stage};
 use super::property::{
     Owner, PlanSource, PropertyFrame, StoreArm, StoreJoin, StorePlan, base_word,
 };
-use super::lifetime::{StoredProof, StoredValue};
-use super::optic::{FieldLens, Lens};
+use quench_facts::held::{StoredProof, StoredValue};
 use super::store::{own_store, slot_holds};
 use crate::bytecode::{FieldBase, Register};
 use crate::typed_ir::Type;
@@ -27,7 +26,7 @@ type Operands<W, M> = (Option<Register>, (u32, u16), W, M);
 /// `base` is a register, or the bound `this` for `None`; the `value` register is read tagged,
 /// with the fact the frame proved of its type.
 #[inline(always)]
-pub(super) fn set_field<S: Stage, F: PropertyFrame<S>>(
+pub(super) fn set_field<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     (value, base): (Register, Option<Register>),
@@ -57,7 +56,7 @@ pub(super) fn set_field<S: Stage, F: PropertyFrame<S>>(
 
 /// `base.atom = value` of a word no register names, of type `fact`: the word, or a leave at `miss`.
 #[inline(always)]
-pub(super) fn store_word<S: Stage, F: PropertyFrame<S>>(
+pub(super) fn store_word<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     base: Option<Register>,
@@ -75,7 +74,7 @@ pub(super) fn store_word<S: Stage, F: PropertyFrame<S>>(
 /// the proof its lifetime carries (`StoredProof`).
 #[cfg_attr(not(quench_unoptimized), inline(always))]
 #[cfg_attr(quench_unoptimized, inline(never))]
-fn sealed_store<S: Stage, F: PropertyFrame<S>>(
+fn sealed_store<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     (value, base): (Register, Option<Register>),
@@ -114,7 +113,7 @@ fn emit_sealed_store<S: Stage>(
 /// Each plan's route. The host completion reads the same word that an
 /// in-place arm stores, irrespective of whether a register names it.
 #[inline(always)]
-fn store_planned<S: Stage, F: PropertyFrame<S>>(
+fn store_planned<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     (base, site, miss): (Option<Register>, (u32, u16), S::Miss),
@@ -153,7 +152,7 @@ fn store_planned<S: Stage, F: PropertyFrame<S>>(
 /// The store through the slot a loop's entry projected (`StorePlan::Entry`): the VM's completion
 /// reads the tagged word.
 #[inline(always)]
-fn entry_store<S: Stage, F: PropertyFrame<S>>(
+fn entry_store<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     (_, (_, site), value, miss): Operands<S::Word, S::Miss>,
@@ -166,7 +165,7 @@ fn entry_store<S: Stage, F: PropertyFrame<S>>(
 /// The store of a layout site (`StorePlan::Layout`): in place where the record's own word proves its
 /// layout, else the VM's completion of the tagged word.
 #[inline(always)]
-fn layout_store_answer<S: Stage, F: PropertyFrame<S>>(
+fn layout_store_answer<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     (base, (atom, site), source, miss): Operands<S::Word, S::Miss>,
@@ -192,7 +191,7 @@ fn layout_store_answer<S: Stage, F: PropertyFrame<S>>(
 /// The store of a hinted site (`StorePlan::Hinted`): the record's own hint stores in place, and a
 /// refusal leaves to the VM's own-field store.
 #[inline(always)]
-fn hinted_store_answer<S: Stage, F: PropertyFrame<S>>(
+fn hinted_store_answer<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     (base, (atom, site), source, miss): Operands<S::Word, S::Miss>,
@@ -213,7 +212,7 @@ fn hinted_store_answer<S: Stage, F: PropertyFrame<S>>(
 /// The store of a polymorphic site (`StorePlan::Polymorphic`): the record's own hint, the site's
 /// polymorphic entries or the proved add completes it, and a refusal leaves at the miss edge.
 #[inline(always)]
-fn polymorphic_store_answer<S: Stage, F: PropertyFrame<S>>(
+fn polymorphic_store_answer<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     (base, (atom, site), source, miss): Operands<S::Word, S::Miss>,
@@ -228,7 +227,7 @@ fn polymorphic_store_answer<S: Stage, F: PropertyFrame<S>>(
 /// The store of a cell site (`StorePlan::Cell`): the receiver's object part, which the frame
 /// reaches, takes the store in place past its layout guard and the receiver's own barrier.
 #[inline(always)]
-fn cell_store_answer<S: Stage, F: PropertyFrame<S>>(
+fn cell_store_answer<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     (base, _, source, miss): Operands<S::Word, S::Miss>,
@@ -252,7 +251,7 @@ fn cell_store_answer<S: Stage, F: PropertyFrame<S>>(
 /// receiver's shape, else the VM's completion.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
 #[cfg_attr(quench_unoptimized, inline(never))]
-fn arms_store<S: Stage, F: PropertyFrame<S>>(
+fn arms_store<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     (base, (atom, site), source, miss): Operands<S::Word, S::Miss>,
@@ -282,7 +281,7 @@ fn arms_store<S: Stage, F: PropertyFrame<S>>(
 
 /// The owner and word of the receiver a store addresses: `this`, or the register `base` names.
 #[inline(always)]
-fn receiver_at<S: Stage, F: PropertyFrame<S>>(
+fn receiver_at<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     base: Option<Register>,
@@ -339,7 +338,7 @@ fn tagged_through_layout<S: Stage>(
 /// the run's admission, the receiver's record, then the hinted own store, whose layout
 /// compare is the whole shape and form proof.
 #[inline(always)]
-fn layout_store<S: Stage, F: PropertyFrame<S>>(
+fn layout_store<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     (owner, object): (Owner, S::Word),
@@ -350,13 +349,13 @@ fn layout_store<S: Stage, F: PropertyFrame<S>>(
     frame.store_admitted(stage, miss)?;
     let at = frame.receiver_record(stage, owner, object, false, miss)?;
     let record_id = stage.and_imm(object, u64::from(u32::MAX));
-    own_store(stage, at.record, record_id, id, true, slot, value, miss)
+    own_store(stage, at.record, record_id, id, true, slot, (value, Type::ANY), miss)
 }
 
 /// The VM's completion of the store of `value`: its own-field hit, through the bound slot
 /// first where the plan says the entry bound one, or its adding entries.
 #[inline(always)]
-fn vm_store<S: Stage, F: PropertyFrame<S>>(
+fn vm_store<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     join: StoreJoin,

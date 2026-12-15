@@ -2,6 +2,8 @@ use super::*;
 mod retain;
 mod table;
 use retain::retain_entries;
+use super::cache_dependents::{ClearOnRetire, hold_values};
+use crate::code_dependencies::DependentCode;
 #[quench_macros::test_visible]
 pub(super) use table::MethodCacheTable;
 
@@ -22,8 +24,8 @@ struct MethodHolder {
 
 impl Vm {
     pub(super) fn invalidate_method_caches(&mut self) {
-        self.method.caches.clear_all();
-        self.method.megamorphic.clear();
+        self.method.caches.borrow_mut().clear_all();
+        self.method.megamorphic.borrow_mut().clear();
     }
 
     /// Drops the megamorphic sets that are empty or that no site reaches, and renumbers the kept
@@ -32,19 +34,19 @@ impl Vm {
     /// Sound because each site has at most one set and each set has one index, so the rewrite
     /// never moves another site's set.
     fn retain_megamorphic_sets(&mut self) {
-        let sets = std::mem::take(&mut self.method.megamorphic);
-        for (index, set) in sets.into_iter().enumerate() {
-            if self.method.caches.megamorphic_index(set.site) != Some(index) {
+        let mut caches = self.method.caches.borrow_mut();
+        let mut sets = self.method.megamorphic.borrow_mut();
+        let taken = std::mem::take(&mut *sets);
+        for (index, set) in taken.into_iter().enumerate() {
+            if caches.megamorphic_index(set.site) != Some(index) {
                 continue;
             }
             if set.len == 0 {
-                self.method.caches.set_megamorphic_index(set.site, None);
+                caches.set_megamorphic_index(set.site, None);
                 continue;
             }
-            self.method
-                .caches
-                .set_megamorphic_index(set.site, Some(self.method.megamorphic.len()));
-            self.method.megamorphic.push(set);
+            caches.set_megamorphic_index(set.site, Some(sets.len()));
+            sets.push(set);
         }
     }
 
@@ -64,11 +66,11 @@ impl Vm {
     #[quench_macros::test_visible]
     pub(super) fn retain_live_method_caches(&mut self) {
         let heap = &self.heap;
-        for entries in self.method.caches.recorded_mut() {
+        for entries in self.method.caches.borrow_mut().recorded_mut() {
             let len = entries.len();
             retain_entries(heap, entries, len);
         }
-        for set in &mut self.method.megamorphic {
+        for set in self.method.megamorphic.borrow_mut().iter_mut() {
             set.len = retain_entries(heap, &mut set.entries, usize::from(set.len)) as u8;
         }
         self.retain_megamorphic_sets();
@@ -78,17 +80,18 @@ impl Vm {
     #[cold]
     #[quench_macros::test_visible]
     pub(super) fn record_method_cache(&mut self, site: usize, cache: MethodCache) {
-        if let Some(index) = self.method.caches.megamorphic_index(site) {
-            return self.method.megamorphic[index].record(cache);
-        }
-        let entries = self.method.caches.ways_mut(site);
-        // A way whose fact retired is free again: its owner changed, so the site has not
-        // met more receivers than its ways hold.
-        if let Some(retired) = entries.iter().position(|entry| entry.fact.retired()) {
-            entries[retired] = cache;
+        let mut caches = self.method.caches.borrow_mut();
+        if let Some(index) = caches.megamorphic_index(site) {
+            self.method.megamorphic.borrow_mut()[index].record(cache);
             return;
         }
-        if entries.iter().any(|entry| entry.records_same(&cache)) || entries[1].target.is_none() {
+        let entries = caches.ways_mut(site);
+        // A way that is empty or whose chain changed is free: the site has not met more receivers than its ways hold.
+        if let Some(free) = entries.iter().position(MethodCache::is_free) {
+            entries[free] = cache;
+            return;
+        }
+        if entries.iter().any(|entry| entry.records_same(&cache)) {
             entries.swap(0, 1);
             entries[0] = cache;
             return;
@@ -100,10 +103,9 @@ impl Vm {
         };
         set.entries[..METHOD_CACHE_WAYS].clone_from_slice(entries);
         set.entries[METHOD_CACHE_WAYS] = cache;
-        self.method
-            .caches
-            .set_megamorphic_index(site, Some(self.method.megamorphic.len()));
-        self.method.megamorphic.push(set);
+        let mut sets = self.method.megamorphic.borrow_mut();
+        caches.set_megamorphic_index(site, Some(sets.len()));
+        sets.push(set);
     }
 }
 
@@ -212,8 +214,7 @@ impl Vm {
 
     /// Records the method a refill read found on `holder`, when it is a callable target whose
     /// owner can hold a fact: the owner is marked (a prototype, or the receiver as an own
-    /// constant) so a write to its values or a change of its layout retires the entry's watch,
-    /// and the prototypes between keep a chain cell that their layout changes retire.
+    /// constant), and the entry rests on the dependent of its values and of the chain between.
     fn record_method_refill(
         &mut self,
         cache_site: usize,
@@ -231,7 +232,7 @@ impl Vm {
         let Ok(target) = self.call_target(callee) else {
             return;
         };
-        let Some(fact) = self.method_fact(owner, depth, proto) else {
+        let Some(fact) = self.method_fact(owner, depth, proto, cache_site) else {
             return;
         };
         let cache_proto = if depth == 0 { this } else { proto };
@@ -249,48 +250,37 @@ impl Vm {
     }
 
     /// The edge fact of a method `owner` holds at `depth` above a receiver whose prototype is
-    /// `proto`: the watch on the owner and the cell of the prototypes between. `None` where
+    /// `proto`: the owner is marked, and the entry rests on the dependent of the owner's shape
+    /// values and of the chain of prototypes between (`MethodSites::dependent_of`). `None` where
     /// either cannot be held.
-    fn method_fact(&mut self, owner: Value, depth: u16, proto: Value) -> Option<MethodFact> {
-        let watch = self.method_owner_watch(owner, depth)?;
-        let chain = self.method_chain(proto, depth)?;
-        Some(MethodFact {
-            owner,
-            depth,
-            watch: Some(watch),
-            chain,
-        })
-    }
-
-    /// The cell of the prototypes between the receiver's prototype `proto` and the owner at
-    /// `depth`, which a shadowing add or a relink on any of them retires: `Some(None)` where
-    /// none lies between, `None` where the chain has no cell.
-    fn method_chain(&mut self, proto: Value, depth: u16) -> Option<Option<crate::heap::ChainCell>> {
-        match depth.checked_sub(1) {
-            None | Some(0) => Some(None),
-            Some(between) => self
-                .chain_cell(proto, u8::try_from(between).ok()?)
-                .map(Some),
-        }
-    }
-
-    /// The watch on `owner`'s values and own layout, the holder at `depth` of a method read,
-    /// marked first so its writes retire it; `None` where the reader table is full.
-    fn method_owner_watch(
+    fn method_fact(
         &mut self,
         owner: Value,
         depth: u16,
-    ) -> Option<crate::heap::PrototypeValueWatch> {
+        proto: Value,
+        site: usize,
+    ) -> Option<MethodFact> {
         if depth == 0 {
             self.heap.mark_own_constant(owner)?;
         } else {
             self.heap.mark_prototype(owner);
         }
-        crate::heap::watch_prototype_values(self.heap.object(owner)?.exact_shape())
+        let key = (self.heap.object(owner)?.exact_shape(), proto);
+        let dependent = self.method.dependent_of(key)?;
+        if let Some(between) = depth.checked_sub(1).filter(|between| *between > 0) {
+            let between = u8::try_from(between).ok()?;
+            if !self.hold_chain(proto, between, &dependent) {
+                return None;
+            }
+        }
+        self.method.note_site(key, site);
+        Some(MethodFact {
+            owner,
+            depth,
+            resting: Some(key),
+        })
     }
-}
 
-impl Vm {
     /// The callee a method site's miss reads, with the holder that caches it when one exists. A
     /// specialized site takes a single walk (`method_cache_lookup`), which yields the holder and
     /// the value together. The walk comes after `prepare_named_function_info_lookup`, which the
@@ -323,7 +313,7 @@ impl Vm {
 
     /// The method of `this` the caches of `cache_site` serve for `atom` under `key` (its shape and
     /// prototype), with its call target and the cache tier that served it (the inline ways, then
-    /// the megamorphic set): the entry whose fact still holds. `specialized` is
+    /// the megamorphic set): the entry the caches hold, since a write that breaks it emptied it. `specialized` is
     /// whether the program and the VM use the caches at all.
     fn cached_method(
         &self,
@@ -334,8 +324,10 @@ impl Vm {
         specialized: bool,
     ) -> Option<(Value, CallTarget, usize)> {
         specialized.then_some(())?;
+        let caches = self.method.caches.borrow();
+        let sets = self.method.megamorphic.borrow();
         let serves = |entry: &MethodCache| entry.serves(shape, atom, proto, this);
-        let inline = self.method.caches[cache_site]
+        let inline = caches[cache_site]
             .iter()
             .enumerate()
             .find(|(_, entry)| serves(entry))
@@ -343,10 +335,9 @@ impl Vm {
         // The megamorphic set is the tier after the inline ways, read at the index its site
         // recorded when the set was made, so no scan over the sets.
         let megamorphic = || {
-            self.method
-                .caches
+            caches
                 .megamorphic_index(cache_site)
-                .and_then(|index| self.method.megamorphic.get(index))
+                .and_then(|index| sets.get(index))
                 .and_then(|set| {
                     set.entries[..usize::from(set.len)]
                         .iter()
@@ -356,7 +347,7 @@ impl Vm {
         };
         let (entry, tier) = inline.or_else(megamorphic)?;
         // The receiver's own kind is tested by its shape: a shape answers the lookup only for
-        // the kinds it was recorded on. The owner's values and layout are the entry's fact.
+        // the kinds it was recorded on. The owner's values are retired at their write.
         self.shape_property_lookup(this, atom)?;
         (entry.fact.depth != 0 || this == entry.fact.owner).then_some(())?;
         Some((entry.callee, entry.target?, tier))
@@ -383,7 +374,72 @@ impl Vm {
     }
 }
 
+/// The key a method entry's fact rests on: the holder shape's values, and the receiver's prototype, which fixes
+/// the chain of prototypes between it and the holder.
+pub(super) type MethodKey = (u32, Value);
+
+impl MethodSites {
+    /// The live dependent of `key`, subscribed at its first fill and again after a write retired it: it retires
+    /// with the values of its holder shape, and with the chain its fill held (`Vm::hold_chain`). Its clear empties
+    /// the entries resting on `key` at the sites that recorded them. `None` where the reader table is full.
+    pub(super) fn dependent_of(&self, key: MethodKey) -> Option<Rc<ClearOnRetire>> {
+        if let Some(dependent) = self.owners.borrow().get(&key).filter(|dependent| dependent.is_published()) {
+            return Some(Rc::clone(dependent));
+        }
+        let (caches, megamorphic, resting) = (Rc::clone(&self.caches), Rc::clone(&self.megamorphic), Rc::clone(&self.resting));
+        let dependent = ClearOnRetire::new(move || forget_resting_on(&caches, &megamorphic, &resting, key));
+        if !hold_values(&dependent, key.0) {
+            return None;
+        }
+        self.owners.borrow_mut().insert(key, Rc::clone(&dependent));
+        Some(dependent)
+    }
+
+    /// Records that `site` holds an entry resting on `key`, once.
+    pub(super) fn note_site(&self, key: MethodKey, site: usize) {
+        let mut resting = self.resting.borrow_mut();
+        let sites = resting.entry(key).or_default();
+        if !sites.contains(&site) {
+            sites.push(site);
+        }
+    }
+}
+
+/// Empties the entries resting on `key` at the sites that recorded one (`MethodSites::note_site`): the ways of each
+/// site and its megamorphic set. The sites are taken, since the dependent of `key` retires once.
+fn forget_resting_on(
+    caches: &std::cell::RefCell<table::MethodCacheTable>,
+    megamorphic: &std::cell::RefCell<Vec<MethodCacheSet>>,
+    resting: &std::cell::RefCell<FxHashMap<MethodKey, Vec<usize>>>,
+    key: MethodKey,
+) {
+    let sites = resting.borrow_mut().remove(&key).unwrap_or_default();
+    let mut caches = caches.borrow_mut();
+    let mut megamorphic = megamorphic.borrow_mut();
+    for site in sites {
+        if let Some(ways) = caches.recorded_ways_mut(site) {
+            forget_resting(ways, key);
+        }
+        if let Some(set) = caches.megamorphic_index(site).and_then(|index| megamorphic.get_mut(index)) {
+            let len = usize::from(set.len);
+            forget_resting(&mut set.entries[..len], key);
+        }
+    }
+}
+
+/// Empties the entries of `entries` that rest on `key`.
+fn forget_resting(entries: &mut [MethodCache], key: MethodKey) {
+    for entry in entries.iter_mut().filter(|entry| entry.fact.rests_on(key)) {
+        *entry = EMPTY_METHOD_CACHE;
+    }
+}
+
 impl MethodCache {
+    /// Whether the way can take a new entry: a write that breaks its fact has emptied it.
+    fn is_free(&self) -> bool {
+        self.target.is_none()
+    }
+
     /// Whether this entry records the same lookup and callee as `other`.
     fn records_same(&self, other: &Self) -> bool {
         self.shape == other.shape
@@ -399,7 +455,6 @@ impl MethodCache {
         self.shape == shape
             && self.atom == atom
             && (self.proto == proto || self.proto == this)
-            && self.fact.holds()
     }
 }
 
@@ -416,7 +471,7 @@ impl MethodCacheSet {
             *entry = cache;
         } else if let Some(entry) = self.entries[..len]
             .iter_mut()
-            .find(|entry| entry.fact.retired())
+            .find(|entry| entry.is_free())
         {
             *entry = cache;
         } else if len < crate::vm::tier_policy::POLYMORPHISM {

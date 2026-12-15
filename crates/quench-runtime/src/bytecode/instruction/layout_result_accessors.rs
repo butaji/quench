@@ -19,7 +19,7 @@ macro_rules! layout_result_accessors {
             #[inline]
             pub fn observable(self) -> bool {
                 let effect = self.effect();
-                effect.writes_heap() || effect.may_throw
+                effect.writes_heap() || effect.may_throw()
             }
 
             #[inline]

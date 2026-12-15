@@ -19,7 +19,7 @@ use quench_layers::engine::closed_code::frontend::Builder;
 use quench_layers::engine::closed_code::{self as code, ir, ir::types};
 use quench_runtime::bytecode::{Handler, Register, ThrownValueSlot};
 use quench_runtime::staged::proofs::Proofs;
-use quench_runtime::staged::thrown::{Binding, Thrown};
+use quench_facts::thrown::{Binding, Thrown};
 use quench_runtime::staged::value;
 
 /// The representation a catch binds its thrown word as when the thrown values are words: the word the unwinder passes.

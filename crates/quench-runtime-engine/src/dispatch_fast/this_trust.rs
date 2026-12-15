@@ -1,6 +1,5 @@
 //! dispatch_fast: this trust.
-#![allow(unused_imports)]
-pub(crate) use crate::compiled::lane_words::{frame_word, set_frame_word, entry_fill};
+pub(crate) use crate::compiled::lane_words::entry_fill;
 use super::*;
 use crate::dispatch_fast::rewrite;
 
@@ -156,7 +155,7 @@ pub(crate) fn retire_this_trust(vm: &Vm) {
             .iter()
             .find(|(_, trusted)| trusted.kind() == kind)
             .map(|(plain, _)| *plain)
-    }, rewrite::Rule::Retire);
+    }, crate::dispatch_fast::rewrite::Why::RETIRE.rule());
 }
 const _: [fn(&quench_runtime::vm::Vm); 2] = [retire_this_trust, crate::compiled::lane_interface::retire_this_trust];
 

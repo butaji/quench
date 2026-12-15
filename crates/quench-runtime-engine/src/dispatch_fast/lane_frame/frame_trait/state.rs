@@ -1,12 +1,13 @@
 //! The lane frame's register, `this`, local and branch steps of the `Frame` trait, as inherent helpers.
 
+use quench_runtime::staged::Arenas;
 use super::*;
 
 impl<const ACC: u8> LaneFrame<ACC> {
     #[inline(always)]
     pub(super) fn frame_rest_view(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         get: bool,
         fixed: usize,
         key: Option<Register>,
@@ -37,7 +38,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
     #[inline(always)]
     pub(super) fn frame_write(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         register: Register,
         value: u64,
         fact: Boxing,
@@ -47,7 +48,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
     }
 
     #[inline(always)]
-    pub(super) fn frame_this(&mut self, _stage: &mut Concrete) -> u64 {
+    pub(super) fn frame_this(&mut self, _stage: &mut Concrete<Arenas>) -> u64 {
         if self.this.is_deleted()
             && let Some(cx) = self.frame_this
         {
@@ -65,7 +66,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
     #[inline(always)]
     pub(super) fn frame_truthiness(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         register: Register,
     ) -> Option<bool> {
         let value = self.read_value(register);
@@ -81,14 +82,14 @@ impl<const ACC: u8> LaneFrame<ACC> {
     }
 
     #[inline(always)]
-    pub(super) fn frame_branch(&mut self, _stage: &mut Concrete, condition: bool) -> LaneControl {
+    pub(super) fn frame_branch(&mut self, _stage: &mut Concrete<Arenas>, condition: bool) -> LaneControl {
         LaneControl::branch(condition)
     }
 
     #[inline(always)]
     pub(super) fn frame_branch_table(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         index: u64,
         entries: u32,
     ) -> Option<LaneControl> {
@@ -101,32 +102,19 @@ impl<const ACC: u8> LaneFrame<ACC> {
     #[inline(always)]
     pub(super) fn frame_load_local(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         slot: u16,
         _miss: Option<()>,
     ) -> Option<(u64, Boxing)> {
-        let value = match self.window {
-            // SAFETY: a window record's slot is one of its function's locals, which the window holds
-            // after its environment and slots words (`activate_environment_in_lane`).
-            Some(window) => unsafe {
-                *window.add(usize::from(crate::dispatch_fast::WINDOW_LOCALS) + usize::from(slot))
-            },
-            None => {
-                let (locals, len) = self.locals?;
-                if usize::from(slot) >= len {
-                    return None;
-                }
-                // SAFETY: `slot` is inside the activation's live local slots.
-                unsafe { *locals.add(usize::from(slot)) }
-            }
-        };
+        // SAFETY: `local_slot` addresses a live local of the running activation.
+        let value = unsafe { *self.local_slot(slot)? };
         (!value.is_deleted()).then_some((value.to_bits(), Boxing::Value))
     }
 
     #[inline(always)]
     pub(super) fn frame_allocate_value(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         destination: Register,
         allocation: Allocation,
         _proof: (),
@@ -143,7 +131,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
     #[inline(always)]
     pub(super) fn frame_case_index(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         source: Register,
         start: u32,
         count: u16,
@@ -166,7 +154,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
     #[inline(always)]
     pub(super) fn frame_iterator_push(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         iterator: Register,
         done: Register,
     ) -> Option<()> {
@@ -181,40 +169,23 @@ impl<const ACC: u8> LaneFrame<ACC> {
     #[inline(always)]
     pub(super) fn frame_store_local(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         slot: u16,
         value: u64,
         _miss: Option<()>,
     ) -> bool {
-        match self.window {
-            // SAFETY: as `load_local`'s read of the window's local.
-            Some(window) => unsafe {
-                *window.add(usize::from(crate::dispatch_fast::WINDOW_LOCALS) + usize::from(slot)) =
-                    Value::from_bits(value)
-            },
-            None => {
-                let Some((locals, len)) = self.locals else {
-                    return false;
-                };
-                if usize::from(slot) >= len {
-                    return false;
-                }
-                // SAFETY: `slot` is inside the activation's live local slots.
-                unsafe { *locals.add(usize::from(slot)) = Value::from_bits(value) };
-            }
-        }
+        let Some(local) = self.local_slot(slot) else {
+            return false;
+        };
+        // SAFETY: as `frame_load_local`'s read of the same local.
+        unsafe { *local = Value::from_bits(value) };
         true
     }
 
     #[inline(always)]
-    pub(super) fn frame_heap_records(&mut self, _stage: &mut Concrete) -> Option<(u64, u64, u64)> {
-        // SAFETY: the running lane's heap, live for the row's step.
-        let heap = unsafe { &*self.heap? }.heap_reads();
-        Some((
-            heap.array_record_base()? as u64,
-            heap.object_record_base()? as u64,
-            heap.collection_epoch(),
-        ))
+    pub(super) fn frame_for_in_valid_flags(&mut self, _stage: &mut Concrete<Arenas>) -> Option<u64> {
+        self.heap?;
+        Some(quench_runtime::tier_surface::for_in_valid_base())
     }
 
     /// Reads a function's `arguments.length`: window activations answer their own count (`FLAG_WINDOW`),
@@ -239,7 +210,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
     #[inline(always)]
     pub(super) fn frame_argument(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         slot: u16,
         index: u64,
     ) -> Option<(u64, Boxing)> {
@@ -261,7 +232,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
     #[inline(always)]
     pub(super) fn frame_arguments_binding(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         slot: u16,
     ) -> Option<(u64, Boxing)> {
         let (cx, object) = self.kept_binding?;
@@ -279,7 +250,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
     #[inline(always)]
     pub(super) fn frame_instance_of(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         value: u64,
         constructor: u64,
     ) -> Option<bool> {

@@ -2,10 +2,10 @@
 //! read of an exact-shape object's own slot.
 
 #[cfg(not(stencil_build))]
-use super::super::Concrete;
+use super::super::{Arenas, Concrete};
 use super::*;
 use crate::typed_ir::Representation;
-use crate::value::NarrowLayout;
+use crate::value::{NarrowLayout, narrow_upper_words};
 
 #[cfg_attr(feature = "test-support", quench_macros::test_visible)]
 /// Value `slot` of an object of `layout`, which holds it, as the word its owner's `rep` encodes:
@@ -260,7 +260,7 @@ fn packed_read<S: Stage>(
 /// beside its index.
 #[inline(always)]
 pub(crate) fn decode_narrow<S: Stage>(stage: &mut S, narrow: S::Word) -> S::Word {
-    let upper_words = stage.constant(NarrowLayout::upper_words() as u64);
+    let upper_words = stage.constant(narrow_upper_words() as u64);
     decode_narrow_through(stage, narrow, upper_words)
 }
 
@@ -296,20 +296,19 @@ pub fn decode_narrow_through<S: Stage>(
 
 #[cfg(not(stencil_build))]
 /// The value at `slot` of the live object `object`, whose exact shape (no dictionary) holds
-/// it, through the owning heap’s property tables: the interpreter's reading
-/// of `own_layout` and `read_slot`.
+/// it, through the property tables of `arenas`: the interpreter's reading of `own_layout` and
+/// `read_slot`.
 ///
 /// # Safety
-/// `object` is a live record whose exact shape covers `slot`, and `tables` belong to
-/// the same live heap as the object.
+/// `object` is a live record whose exact shape covers `slot`, and `arenas` are the bases of the
+/// live heap the object belongs to.
 #[cfg(not(stencil_build))]
 #[inline(always)]
 pub unsafe fn concrete_own_read(
     object: &crate::heap::Object,
-    tables: crate::heap::PropertyTables,
+    mut stage: Concrete<Arenas>,
     slot: usize,
 ) -> crate::Value {
-    let mut stage = Concrete::for_properties(tables);
     let record = object as *const crate::heap::Object as u64;
     let word = header_u32(
         &mut stage,

@@ -1,0 +1,166 @@
+//! Cache entries that a write clears at the write that breaks them. An entry rests on facts (the values of a
+//! prototype's shape, the layouts of a prototype chain); it subscribes one `ClearOnRetire` to each fact, and the
+//! dependent empties its entries when any of them retires. The reader table holds a dependent weakly
+//! (`code_dependencies::readers`), so the cache that owns the dependent holds it strongly, and the dependent holds
+//! what it clears weakly or by value, so no cycle forms.
+
+use super::{FieldKey, FieldRest, Value, Vm};
+use crate::code_dependencies::{DependentCode, IntactFuse, PrototypeChain};
+use crate::heap::ProtoLink;
+use std::cell::{Cell, RefCell};
+use std::rc::{Rc, Weak};
+
+/// The one dependent of every VM cache: it runs its clear once, when it retires; a retired dependent is not
+/// published again.
+pub struct ClearOnRetire {
+    published: Cell<bool>,
+    reader_id: Cell<u64>,
+    clear: Box<dyn Fn()>,
+}
+
+impl ClearOnRetire {
+    /// A published dependent that runs `clear` when it retires.
+    pub(crate) fn new(clear: impl Fn() + 'static) -> Rc<Self> {
+        Rc::new(Self {
+            published: Cell::new(true),
+            reader_id: Cell::new(0),
+            clear: Box::new(clear),
+        })
+    }
+
+    /// A published dependent that runs `clear` on its owner when it retires. The owner is held weakly: a
+    /// cache that holds the dependent must not keep itself alive through it.
+    pub(crate) fn clearing<T: 'static>(owner: &Rc<T>, clear: impl Fn(&T) + 'static) -> Rc<Self> {
+        let owner: Weak<T> = Rc::downgrade(owner);
+        Self::new(move || {
+            if let Some(owner) = owner.upgrade() {
+                clear(owner.as_ref());
+            }
+        })
+    }
+}
+
+impl DependentCode for ClearOnRetire {
+    fn is_published(&self) -> bool {
+        self.published.get()
+    }
+
+    fn retire(&self) {
+        if self.published.replace(false) {
+            (self.clear)();
+        }
+    }
+
+    fn reader_id(&self) -> &Cell<u64> {
+        &self.reader_id
+    }
+}
+
+/// Holds `dependent` on the values of the prototypes of exact shape `shape`: it retires when one of them changes a
+/// value (`heap::subscribe_prototype_values`). `false` where the reader table is full.
+pub(crate) fn hold_values(dependent: &Rc<ClearOnRetire>, shape: u32) -> bool {
+    let code: Rc<dyn DependentCode> = dependent.clone();
+    crate::heap::subscribe_prototype_values(shape, &code)
+}
+
+/// Holds `dependent` on `fuse`'s proof: it retires when the proof breaks (`code_dependencies::retire_fuse`). `false`
+/// where the reader table is full.
+pub(crate) fn hold_fuse(dependent: &Rc<ClearOnRetire>, fuse: IntactFuse) -> bool {
+    let code: Rc<dyn DependentCode> = dependent.clone();
+    crate::code_dependencies::subscribe_fuse(fuse, &code)
+}
+
+/// A cache entry that its dependent empties when a fact it rests on retires, at that write: its value sits in a slot
+/// the dependent takes out. A read of the entry therefore needs no check of the facts. The entry holds its dependent,
+/// which holds the slot weakly.
+pub(crate) struct HeldCache<T: 'static> {
+    slot: Rc<RefCell<Option<T>>>,
+    _dependent: Rc<ClearOnRetire>,
+}
+
+impl<T: 'static> HeldCache<T> {
+    /// Keeps `value` while the facts `subscribe` holds the dependent on hold. The caller proved each fact, so a
+    /// retirement of it reaches the dependent. `None` where `subscribe` fails (the reader table is full).
+    pub(crate) fn hold(value: T, subscribe: impl FnOnce(&Rc<ClearOnRetire>) -> bool) -> Option<Self> {
+        let slot = Rc::new(RefCell::new(Some(value)));
+        let dependent = ClearOnRetire::clearing(&slot, |slot| {
+            slot.take();
+        });
+        subscribe(&dependent).then_some(Self {
+            slot,
+            _dependent: dependent,
+        })
+    }
+
+    /// `hold` on the fuses `fuses`: keeps `value` while each of them holds (`hold_fuse`).
+    pub(crate) fn fuses(value: T, fuses: &[IntactFuse]) -> Option<Self> {
+        Self::hold(value, |dependent| {
+            fuses.iter().all(|&fuse| hold_fuse(dependent, fuse))
+        })
+    }
+
+    /// An entry that holds nothing, for a fact that could not be held: its owner keeps it, so the fact is not tried
+    /// again until the owner forgets the entry.
+    pub(crate) fn empty() -> Self {
+        Self {
+            slot: Rc::new(RefCell::new(None)),
+            _dependent: ClearOnRetire::new(|| {}),
+        }
+    }
+
+    /// `read` of the value, while the entry has not been emptied.
+    pub(crate) fn with<R>(&self, read: impl FnOnce(&T) -> R) -> Option<R> {
+        self.slot.borrow().as_ref().map(read)
+    }
+
+    /// Whether the entry has not been emptied.
+    pub(crate) fn is_held(&self) -> bool {
+        self.slot.borrow().is_some()
+    }
+}
+
+impl Vm {
+    /// Holds `dependent` on the layouts of the `depth` prototypes from `prototype` (`Heap::subscribe_prototype_chain`),
+    /// which marks each a prototype first. `false` where the reader table is full.
+    pub(crate) fn hold_chain(
+        &mut self,
+        prototype: Value,
+        depth: u8,
+        dependent: &Rc<ClearOnRetire>,
+    ) -> bool {
+        let code: Rc<dyn DependentCode> = dependent.clone();
+        let chain = PrototypeChain {
+            link: ProtoLink::of(prototype).bits(),
+            depth,
+        };
+        self.heap.subscribe_prototype_chain(chain, &code)
+    }
+}
+
+impl Vm {
+    /// The live dependent of `key` (`FieldKey`), subscribed at its first fill and again after a write retired it. It
+    /// retires with the values of the key's holder shape (`hold_values`) and with the chain of the key's depth from its
+    /// link (`hold_chain`); its clear empties the entries resting on the key (`FieldFactTables::forget_resting_on`).
+    /// `None` where the reader table is full.
+    pub(in crate::vm) fn field_fact_dependent(&mut self, key: FieldKey) -> Option<Rc<ClearOnRetire>> {
+        if let Some(dependent) = self.field.owners.borrow().get(&key).filter(|dependent| dependent.is_published()) {
+            return Some(Rc::clone(dependent));
+        }
+        let dependent = ClearOnRetire::clearing(&self.field.tables, move |tables| {
+            tables.borrow_mut().forget_resting_on(key);
+        });
+        if let Some(shape) = key.holder_shape() && !hold_values(&dependent, shape) {
+            return None;
+        }
+        if key.depth() > 0 && !self.hold_chain(key.link().prototype(), key.depth(), &dependent) {
+            return None;
+        }
+        self.field.owners.borrow_mut().insert(key, Rc::clone(&dependent));
+        Some(dependent)
+    }
+
+    /// Records that the entry at `rest` rests on `key`, so the key's dependent empties it when the key's fact retires.
+    pub(in crate::vm) fn rest_on(&self, key: FieldKey, rest: FieldRest) {
+        self.field.tables.borrow_mut().rest(key, rest);
+    }
+}

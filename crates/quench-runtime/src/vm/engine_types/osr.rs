@@ -89,6 +89,12 @@ pub struct CompiledOsrRegion {
     pub crossing: Crossing,
     /// Where a run may re-enter the code mid-region (stencil regions only).
     pub resumes: ResumeTable,
+    /// The facts its entry assumes of its registers (`FrameFacts`): a frame proving them enters the code past the checks
+    /// they make, which a frame holding none does not.
+    pub entry_facts: FrameFacts,
+    /// The code offset of the proven entry, which starts past the shape checks `entry_facts` names (`entry` is the checked
+    /// one, at offset 0); `None` where the code has none. A frame whose facts satisfy `entry_facts` enters here.
+    pub proven_entry: Option<usize>,
     /// What its code owns of its calls: the callees it runs as their own rows, whose registers
     /// follow the activation's (`CallCode`).
     pub calls: CallCode,
@@ -117,6 +123,9 @@ pub struct CompiledOsrRegion {
 pub struct ExitSig {
     pub kind: ExitKind,
     pub live: FrameMap,
+    /// What the frame's registers are proved to hold at this leave (`FrameFacts`, the compile-time facts of the
+    /// leave's PC): a target the frame resumes into checks them, not the frame's values.
+    pub facts: FrameFacts,
 }
 
 /// One leave of a unit: its sig, its place, its dense site id, the first unit PC that leaves there, and its missing fact.
@@ -247,8 +256,6 @@ pub struct OsrSiteDiagnostics {
     pub iterations: u64,
     /// The native runs of the site's code (`LoopTier::runs`).
     pub runs: u64,
-    /// The back-edges the lane took at the site, the warm ones and the uncounted ones (`LoopSite::lane_backedges`).
-    pub lane_backedge_count: u64,
     pub analysis_rejection: Option<RegionRejection>,
     pub call_boundary_pcs: Vec<u32>,
     /// The attempts that entered no region code, by why.

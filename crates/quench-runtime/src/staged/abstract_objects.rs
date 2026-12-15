@@ -5,6 +5,7 @@
 //! A read joins the own cell with what the link reads, to the end of the chain: `undefined` there,
 //! except an atom the realm's prototype at that end holds, which reads any value.
 
+use quench_edge::Lattice;
 use super::abstract_program::Location;
 use super::abstract_errors::ErrorRecord;
 use super::abstract_frame::{AbstractFrame, Slot, constant_word};
@@ -23,6 +24,8 @@ mod host_calls;
 mod rest;
 mod store;
 mod views;
+pub(super) use views::Contents;
+pub use views::ViewAccess;
 
 /// Where a site's records come from: an instruction's allocation, a construction's receiver, the
 /// prototype object the functions of a closure site carry, a realm object a holder's rows
@@ -112,7 +115,7 @@ pub struct Objects {
     /// The sites that are Error records, by class: each holds its message at its record's `MESSAGE_WORD`.
     pub(super) errors: BTreeMap<Site, ErrorRecord>,
     /// The text of the empty string (`ProgramSet::empty_text`): the message of an Error record its construction gave none.
-    pub(super) empty: Option<crate::staged::program_set::TextId>,
+    pub(super) empty: Option<quench_facts::ids::TextId>,
 }
 
 pub(super) fn undefined() -> Slot {

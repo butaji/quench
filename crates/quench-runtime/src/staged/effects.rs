@@ -12,8 +12,6 @@ use super::{Allocation, CallOperation, Operation};
 pub struct RegionSet(pub(crate) u16);
 
 impl RegionSet {
-    pub(crate) const NONE: Self = Self(0);
-
     pub(crate) const fn of(region: Region) -> Self {
         Self(1 << region as u16)
     }
@@ -28,161 +26,197 @@ impl RegionSet {
 
     /// Every region but the frame: the memory an opcode row's heap read or write names.
     const HEAP: Self = Self(!Self::of(Region::Frame).0);
-
-    const fn union(self, other: Self) -> Self {
-        Self(self.0 | other.0)
-    }
-
-    const fn includes(self, other: Self) -> bool {
-        self.0 & other.0 == other.0
-    }
 }
 
-/// An operation's effect row. `may_collect` is separate from `may_alloc`: an allocation whose
-/// fast path is inline does not collect; only a slow helper and a safepoint do. `control` is a
-/// transfer of control the instruction makes (a jump, a return, a throw), which the bytecode
-/// rewrites never move an instruction across.
+/// Bit positions and masks inside [`Effects`].
+const READS_SHIFT: u32 = 0;
+const WRITES_SHIFT: u32 = u16::BITS;
+const REGION_MASK: u64 = u16::MAX as u64;
+const REGION_WORD_BITS: u32 = u16::BITS * 2;
+const ALLOC_BIT: u64 = 1 << REGION_WORD_BITS;
+const COLLECT_BIT: u64 = ALLOC_BIT << 1;
+const CALLS_JS_BIT: u64 = COLLECT_BIT << 1;
+const THROWS_BIT: u64 = CALLS_JS_BIT << 1;
+const CONTROL_BIT: u64 = THROWS_BIT << 1;
+const ALL_FLAGS: u64 = ALLOC_BIT | COLLECT_BIT | CALLS_JS_BIT | THROWS_BIT | CONTROL_BIT;
+const ALL_REGIONS: u64 = (REGION_MASK << READS_SHIFT) | (REGION_MASK << WRITES_SHIFT);
+
+/// An operation's effect row, bit-packed into one `u64` (16-bit read region mask, 16-bit write
+/// region mask, and 5 effect flags) so `union` and `includes` compile to single integer ops.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub struct Effects {
-    pub(crate) reads: RegionSet,
-    pub(crate) writes: RegionSet,
-    pub(crate) may_alloc: bool,
-    pub(crate) may_collect: bool,
-    pub(crate) may_call_js: bool,
-    pub(crate) may_throw: bool,
-    pub(crate) control: bool,
-}
+pub struct Effects(u64);
+
+const _: () = assert!(core::mem::size_of::<Effects>() == core::mem::size_of::<u64>());
 
 impl Effects {
-    pub(crate) const NONE: Self = Self {
-        reads: RegionSet::NONE,
-        writes: RegionSet::NONE,
-        may_alloc: false,
-        may_collect: false,
-        may_call_js: false,
-        may_throw: false,
-        control: false,
-    };
+    pub const NONE: Self = Self(0);
 
     /// An opcode row that reads the heap.
-    pub(crate) const HEAP_READ: Self = Self {
-        reads: RegionSet::HEAP,
-        ..Self::NONE
-    };
+    pub const HEAP_READ: Self = Self::from_reads(RegionSet::HEAP);
 
     /// An opcode row that writes the heap.
-    pub(crate) const HEAP_WRITE: Self = Self {
-        writes: RegionSet::HEAP,
-        ..Self::NONE
-    };
+    pub const HEAP_WRITE: Self = Self::from_writes(RegionSet::HEAP);
 
     /// An opcode row whose step may allocate a heap value or call guest code, so it may make a
-    /// collection due (`note_allocation`). Conservative: every row has it unless its step only moves
-    /// registers, jumps or reads and writes a frame local, or is a Wasm op that is pure or control
-    /// alone.
-    pub(crate) const MAY_ALLOC: Self = Self {
-        may_alloc: true,
-        ..Self::NONE
-    };
+    /// collection due (`note_allocation`).
+    pub const MAY_ALLOC: Self = Self(ALLOC_BIT);
 
     /// A step that may run guest code: a call, a getter, setter, proxy trap or conversion method, a
     /// resumption.
-    pub(crate) const CALLS_JS: Self = Self {
-        may_call_js: true,
-        ..Self::NONE
-    };
+    pub const CALLS_JS: Self = Self(CALLS_JS_BIT);
 
     /// A transfer of control: a jump, a return, a throw.
-    pub(crate) const CONTROL: Self = Self {
-        control: true,
-        ..Self::NONE
-    };
+    pub const CONTROL: Self = Self(CONTROL_BIT);
+
+    /// A check that may throw and touches nothing.
+    pub const THROWS: Self = Self(THROWS_BIT);
+
+    /// A safepoint: a due collection runs there.
+    pub const COLLECTS: Self = Self(COLLECT_BIT);
 
     /// Everything either row may do.
-    pub(crate) const fn union(self, other: Self) -> Self {
-        Self {
-            reads: self.reads.union(other.reads),
-            writes: self.writes.union(other.writes),
-            may_alloc: self.may_alloc | other.may_alloc,
-            may_collect: self.may_collect | other.may_collect,
-            may_call_js: self.may_call_js | other.may_call_js,
-            may_throw: self.may_throw | other.may_throw,
-            control: self.control | other.control,
-        }
+    pub const fn union(self, other: Self) -> Self {
+        Self(self.0 | other.0)
     }
 
     /// Whether this row allows everything `other` may do.
-    pub(crate) const fn includes(self, other: Self) -> bool {
-        self.reads.includes(other.reads)
-            && self.writes.includes(other.writes)
-            && (self.may_alloc | !other.may_alloc)
-            && (self.may_collect | !other.may_collect)
-            && (self.may_call_js | !other.may_call_js)
-            && (self.may_throw | !other.may_throw)
-            && (self.control | !other.control)
+    pub const fn includes(self, other: Self) -> bool {
+        (self.0 & other.0) == other.0
+    }
+
+    /// This row without [`Self::CALLS_JS`] (for operations like closure creation that allocate and
+    /// touch the heap without invoking guest code).
+    pub const fn without_calls_js(self) -> Self {
+        Self(self.0 & !CALLS_JS_BIT)
+    }
+
+    pub const fn from_reads(reads: RegionSet) -> Self {
+        Self((reads.0 as u64) << READS_SHIFT)
+    }
+
+    pub const fn from_writes(writes: RegionSet) -> Self {
+        Self((writes.0 as u64) << WRITES_SHIFT)
+    }
+
+    pub const fn with_reads(self, reads: RegionSet) -> Self {
+        Self(self.0 | ((reads.0 as u64) << READS_SHIFT))
+    }
+
+    pub const fn with_writes(self, writes: RegionSet) -> Self {
+        Self(self.0 | ((writes.0 as u64) << WRITES_SHIFT))
+    }
+
+    pub const fn reads_set(self) -> RegionSet {
+        RegionSet(((self.0 >> READS_SHIFT) & REGION_MASK) as u16)
+    }
+
+    pub const fn writes_set(self) -> RegionSet {
+        RegionSet(((self.0 >> WRITES_SHIFT) & REGION_MASK) as u16)
     }
 
     /// Whether the row may write memory other than the frame.
-    pub(crate) const fn writes_heap(self) -> bool {
-        self.writes.0 & RegionSet::HEAP.0 != 0
+    pub const fn writes_heap(self) -> bool {
+        (self.writes_set().0 & RegionSet::HEAP.0) != 0
     }
 
-    pub(super) const fn reads(region: Region) -> Self {
-        Self {
-            reads: RegionSet::of(region),
-            ..Self::NONE
+    /// Whether the row may read memory other than the frame.
+    pub const fn reads_heap(self) -> bool {
+        (self.reads_set().0 & RegionSet::HEAP.0) != 0
+    }
+
+    pub const fn may_alloc(self) -> bool {
+        (self.0 & ALLOC_BIT) != 0
+    }
+
+    pub const fn may_collect(self) -> bool {
+        (self.0 & COLLECT_BIT) != 0
+    }
+
+    pub const fn may_call_js(self) -> bool {
+        (self.0 & CALLS_JS_BIT) != 0
+    }
+
+    pub const fn may_throw(self) -> bool {
+        (self.0 & THROWS_BIT) != 0
+    }
+
+    pub const fn is_control(self) -> bool {
+        (self.0 & CONTROL_BIT) != 0
+    }
+
+    pub const fn reads(region: Region) -> Self {
+        Self::from_reads(RegionSet::of(region))
+    }
+
+    pub const fn writes(region: Region) -> Self {
+        Self::from_writes(RegionSet::of(region))
+    }
+
+    /// Projects these detailed staged effects down to the coarse `quench_rows::Effects` summary
+    /// used for trace commutation and combinator checks.
+    #[cfg(not(stencil_build))]
+    pub const fn row_effects(self) -> quench_rows::Effects {
+        use quench_rows::Effects as Row;
+        let mut out = Row::PURE;
+        if self.reads_heap() {
+            out = out.union(Row::READS_HEAP);
         }
-    }
-
-    pub(super) const fn writes(region: Region) -> Self {
-        Self {
-            writes: RegionSet::of(region),
-            ..Self::NONE
+        if self.writes_heap() {
+            out = out.union(Row::WRITES_HEAP);
         }
+        if self.may_alloc() || self.may_collect() {
+            out = out.union(Row::ALLOCATES);
+        }
+        if self.may_throw() || self.may_call_js() {
+            out = out.union(Row::MAY_THROW);
+        }
+        if self.is_control() || self.may_call_js() {
+            out = out.union(Row::CONTROL);
+        }
+        out
     }
-
-    /// A check that may throw and touches nothing.
-    pub(crate) const THROWS: Self = Self {
-        may_throw: true,
-        ..Self::NONE
-    };
-
-    /// A safepoint: a due collection runs there.
-    pub(super) const COLLECTS: Self = Self {
-        may_collect: true,
-        ..Self::NONE
-    };
 
     /// An element read: the elements, and a getter or proxy trap its host arm may run.
-    pub(super) const ELEMENT_READ: Self = Self {
-        reads: RegionSet::of(Region::Elements),
-        may_call_js: true,
-        may_throw: true,
-        ..Self::NONE
-    };
+    pub const ELEMENT_READ: Self = Self::reads(Region::Elements)
+        .union(Self::CALLS_JS)
+        .union(Self::THROWS);
 
     /// A planned field read: the slots, shape, records and payload, and a getter it may run.
-    pub(super) const FIELD_READ: Self = Self {
-        reads: RegionSet::of(Region::ObjectSlots)
+    pub const FIELD_READ: Self = Self::from_reads(
+        RegionSet::of(Region::ObjectSlots)
             .with(Region::ShapeWord)
             .with(Region::Records)
             .with(Region::Payload),
-        may_call_js: true,
-        may_throw: true,
-        ..Self::NONE
-    };
+    )
+    .union(Self::CALLS_JS)
+    .union(Self::THROWS);
 
     /// An operation that may run guest code or collect: it reads and writes every region, and may
     /// leave its line.
-    pub(super) const ANY: Self = Self {
-        reads: RegionSet(!0),
-        writes: RegionSet(!0),
-        may_alloc: true,
-        may_collect: true,
-        may_call_js: true,
-        may_throw: true,
-        control: true,
-    };
+    pub const ANY: Self = Self(ALL_REGIONS | ALL_FLAGS);
+}
+
+/// The regions whose writes change an object's shape, form or prototype link, or the storage they point into: the
+/// layout word, the payload and records words, and array elements (their storage form).
+const SHAPE_REGIONS: RegionSet = RegionSet::of(Region::ShapeWord)
+    .with(Region::Payload)
+    .with(Region::Records)
+    .with(Region::Elements);
+
+/// The regions whose writes change a value a caller may have read: object slots, cells and elements.
+const SLOT_REGIONS: RegionSet = RegionSet::of(Region::ObjectSlots).with(Region::Cells).with(Region::Elements);
+
+/// What a call of a body whose rows sum to `effects` may do to a caller's proofs (`CallEffects`): guest code it may
+/// run is unknown, else the regions its writes reach decide.
+pub(crate) const fn call_effects(effects: Effects) -> quench_rows::effects::CallEffects {
+    if effects.may_call_js() {
+        return quench_rows::effects::CallEffects::UNKNOWN;
+    }
+    let written = effects.writes_set().0;
+    quench_rows::effects::CallEffects {
+        reshapes: written & SHAPE_REGIONS.0 != 0,
+        writes_slots: written & SLOT_REGIONS.0 != 0,
+    }
 }
 
 impl<W> CallOperation<W> {
@@ -209,9 +243,9 @@ impl<W, P> Operation<W, P> {
     pub fn moves_arrays(&self) -> bool {
         let effects = self.effects();
         !matches!(self, Self::ElementRead { .. })
-            && (effects.writes.contains(Region::Elements)
-                || effects.may_alloc
-                || effects.may_call_js)
+            && (effects.writes_set().contains(Region::Elements)
+                || effects.may_alloc()
+                || effects.may_call_js())
     }
 
 }
@@ -265,7 +299,7 @@ effect_table! {
     Self::TypedLength { .. } | Self::ArrayAppend { .. } => Effects::ANY,
     #[cfg(not(stencil_build))]
     Self::SuperConstArrayObject2 { .. } => Effects::ANY,
-    Self::GuardIdentity { .. } | Self::GuardLive { .. } | Self::GuardRealm { .. } => Effects::ANY,
+    Self::GuardIdentity { .. } | Self::GuardRealm { .. } => Effects::ANY,
     Self::GuardDeclared { .. } | Self::GuardPrototype { .. } | Self::GuardShape { .. } => {
         Effects::ANY
     },
@@ -298,23 +332,18 @@ const fn allocation_effects(allocation: &Allocation) -> Effects {
     match allocation {
         // A closure promotes the activation's captured locals into its environment.
         Allocation::Closure { .. } => {
-            let fresh = fresh_record_effects();
-            Effects {
-                writes: fresh.writes.with(Region::Frame),
-                ..fresh
-            }
+            fresh_record_effects().with_writes(RegionSet::of(Region::Frame))
         }
         // A callee-argument regexp literal reads its callee register, and its shared object's
         // `lastIndex` and the proofs it is kept under (`Vm::regexp_literal_argument_of`).
         Allocation::RegExp {
             callee: Some(_), ..
-        } => Effects {
-            reads: RegionSet::of(Region::Frame)
+        } => fresh_record_effects().with_reads(
+            RegionSet::of(Region::Frame)
                 .with(Region::ObjectSlots)
                 .with(Region::ShapeWord)
                 .with(Region::Records),
-            ..fresh_record_effects()
-        },
+        ),
         Allocation::Empty
         | Allocation::Array { .. }
         | Allocation::RegExp { callee: None, .. }
@@ -322,10 +351,9 @@ const fn allocation_effects(allocation: &Allocation) -> Effects {
         Allocation::ObjectLiteral { .. }
         | Allocation::ObjectPair { .. }
         | Allocation::ArrayOf { .. }
-        | Allocation::Template { .. } => Effects {
-            reads: RegionSet::of(Region::Frame),
-            ..fresh_record_effects()
-        },
+        | Allocation::Template { .. } => {
+            fresh_record_effects().with_reads(RegionSet::of(Region::Frame))
+        }
         Allocation::Concat { .. } => Effects::ANY,
     }
 }
@@ -333,15 +361,14 @@ const fn allocation_effects(allocation: &Allocation) -> Effects {
 /// The effect row of a fresh record: it allocates and writes the heap's record metadata and the
 /// record's own words.
 const fn fresh_record_effects() -> Effects {
-    Effects {
-        writes: RegionSet::of(Region::HeapMeta)
+    Effects::from_writes(
+        RegionSet::of(Region::HeapMeta)
             .with(Region::ObjectSlots)
             .with(Region::Records)
             .with(Region::ShapeWord)
             .with(Region::Payload),
-        may_alloc: true,
-        ..Effects::NONE
-    }
+    )
+    .union(Effects::MAY_ALLOC)
 }
 
 #[cfg(test)]

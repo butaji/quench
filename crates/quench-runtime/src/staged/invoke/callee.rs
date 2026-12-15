@@ -5,15 +5,16 @@ use super::super::plan::{DirectPlan, Identity};
 use super::super::property::get_field;
 use super::super::protocol::{bind_this_with, guard_received};
 use super::super::region::Region;
-use super::super::{Callee, Invocation, PropertyFrame, Receiver, Stage, word_offset};
+use super::super::{Callee, Invocation, PropertyFrame, Receiver, word_offset};
 use super::CallFrame;
 use crate::Value;
 use crate::bytecode::{FieldBase, FieldLookup};
+use crate::staged::ArenaStage;
 
 /// The receiver `site` binds, a word of the caller's file or the activation's; `None` where the
 /// frame cannot read it. A construction has none: its plan allocates it.
 #[inline(always)]
-fn receiver_word<S: Stage, F: CallFrame<S> + PropertyFrame<S>>(
+fn receiver_word<S: ArenaStage, F: CallFrame<S> + PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     file: S::Word,
@@ -49,7 +50,7 @@ fn receiver_word<S: Stage, F: CallFrame<S> + PropertyFrame<S>>(
 /// form or the frame's proof fixes it, and a method loaded from the receiver through the frame's
 /// property rows.
 #[inline(always)]
-fn callee_word<S: Stage, F: CallFrame<S> + PropertyFrame<S>>(
+fn callee_word<S: ArenaStage, F: CallFrame<S> + PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     file: S::Word,
@@ -87,7 +88,7 @@ fn callee_word<S: Stage, F: CallFrame<S> + PropertyFrame<S>>(
 /// The callee's `this`: a construction's allocated receiver, or the receiver a call binds (a bound
 /// function's own), after the callee's identity is proved.
 #[inline(always)]
-pub(in super::super) fn callee_this<S: Stage, F: CallFrame<S> + PropertyFrame<S>>(
+pub(in super::super) fn callee_this<S: ArenaStage, F: CallFrame<S> + PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     file: S::Word,

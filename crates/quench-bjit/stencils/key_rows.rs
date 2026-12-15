@@ -7,8 +7,6 @@ use crate::codes::{
     HELD_LINK_AT, INSTANCEOF_ROW, KEY_ROW, MEM, OBJECT_ROW, SITE_OBJECT_AT, TYPEOF_INDEX_ROW,
     TYPEOF_IS_ROW, TYPEOF_ISNOT_ROW, TYPEOF_STRING_ROW,
 };
-use crate::heap_rows::word_at;
-use crate::numeric::{HOLE_A, HOLE_B, Out, S};
 use crate::places::{DEST, LEFT, Places, finish_fast};
 use crate::stage::bound_stage;
 use crate::staged::stencil_rows::{
@@ -17,7 +15,7 @@ use crate::staged::stencil_rows::{
     step_typeof_string_of, step_typeof_test_of,
 };
 use crate::staged::{Frame, Stage, Step, object, op_kind};
-use crate::words::hole64;
+use crate::words::{HOLE_A, HOLE_B, Out, S, hole64, word_at};
 
 /// `RequireIteratorResult`'s fast arm: the operand (hole 1) is a direct object or array record
 /// (`iteration::require_iterator_result`, `step_value`).
@@ -88,7 +86,6 @@ fn instanceof_row(s: S) -> Out {
     let mut frame = Places::new::<MEM, MEM, MEM>(s);
     let mut stage = bound_stage(&s, 0);
     let words = HeldInstanceOf {
-        records: frame.object_records(),
         value: word_at(frame.s.frame, value as usize),
         constructor: word_at(frame.s.frame, (constructor & u64::from(u32::MAX)) as usize),
         held: hole64::<HOLE_B>(),

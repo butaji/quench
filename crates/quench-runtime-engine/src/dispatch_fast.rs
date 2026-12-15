@@ -42,7 +42,7 @@ use quench_runtime::bytecode::{
 use quench_runtime::staged::{Concrete, Form, Step, op_kind::BACK_EDGE, step_back_edge_of};
 use quench_runtime::tier_surface::InlineObjectHeader;
 use quench_runtime::value_vec::INLINE_PROPERTY_COUNT;
-use quench_runtime::vm::dispatch_frame::PendingGeneralCall;
+use quench_runtime::vm::dispatch_frame::{CallRecord, FrameHandle, Live, PendingGeneralCall};
 use quench_runtime::vm::engine_types::{
     ACC_A, ACC_B, ACC_C, ActivationKind, ActivationShape, Admission, CONSTRUCT_PLANS, CallOperand,
     CallbackHeader, CallbackTrampoline, CalleeLeave, Completion, EMPTY_SCRIPT_CALL_TARGET,
@@ -68,6 +68,8 @@ use quench_runtime::wasm::integer::I32BinaryOperator;
 use quench_runtime::wasm::memory::{MemoryLoad, MemoryStore};
 use smallvec::SmallVec;
 pub(crate) mod closure_targets;
+pub(crate) mod proof;
+pub(crate) mod edge_reads;
 pub(crate) mod rewrite;
 use rewrite::{requicken, requicken_at};
 use closure_targets::target_entry;
@@ -107,6 +109,7 @@ use unary_values::{unary_value, unary_values};
 #[path = "dispatch_fast/primitive_bench/activations.rs"]
 pub(crate) mod activation_primitives;
 pub(crate) mod body_calls;
+pub(crate) mod helper_return;
 pub(crate) mod body_forms;
 #[cfg(test)]
 #[path = "dispatch_fast/primitive_bench/commutative_reads.rs"]
@@ -160,7 +163,7 @@ pub(crate) mod loop_resume;
 use lane_frame::{
     FLAG_LOOP, FLAG_NAME_GLOBAL, FLAG_NAME_GLOBAL_SCOPED, FLAG_NAME_INTRINSIC, FLAG_NAME_LEXICAL,
     FLAG_NAME_NATIVE, FLAG_NAME_UNDEFINED, FLAG_ROOT, FLAG_SCOPE, FLAG_SET, FLAG_UNREAD,
-    FLAG_WINDOW, admits_row, is_row, jump_row, jumps_by_row, name_row, operator_row, plain_row,
+    FLAG_ORDINARY, FLAG_WINDOW, admits_row, is_row, jump_row, jumps_by_row, name_row, operator_row, plain_row,
     operator_int32_key, protocol_family, protocol_handler, returning_operator_miss,
     returning_operator_row, row_near,
     row_produces,
@@ -281,6 +284,7 @@ mod field_activations;
 #[allow(unused_imports)]
 pub use field_activations::*;
 mod loop_native_runs;
+pub(crate) use loop_native_runs::relink_refused_jumps;
 #[allow(unused_imports)]
 pub use loop_native_runs::*;
 mod loop_regions;
@@ -371,10 +375,10 @@ pub use window_and_frame_specialization::*;
 mod prepared_entries;
 #[allow(unused_imports)]
 pub use prepared_entries::*;
-mod activations;
+pub(crate) mod activations;
 mod call_misses;
-mod call_target_resolution;
-mod callback_runs;
+pub(crate) mod call_target_resolution;
+pub(crate) mod callback_runs;
 mod cross_call_misses;
 mod deferred_callbacks;
 mod environment_steps;
@@ -382,38 +386,38 @@ mod field_define_rows;
 mod field_read_rows;
 mod field_tier_rows;
 mod frame_pushes;
-mod handler_table;
+pub(crate) mod handler_table;
 mod instruction_words;
 mod keeping_calls;
-mod lane_entry;
-mod lane_plan_report;
-mod lane_records;
+pub(crate) mod lane_entry;
+pub(crate) mod lane_plan_report;
+pub(crate) mod lane_records;
 mod lane_returns;
-mod lane_runs;
-mod lane_stack_frames;
-mod lane_stack_storage;
+pub(crate) mod lane_runs;
+pub(crate) mod lane_stack_frames;
+pub(crate) mod lane_stack_storage;
 mod lane_thread_state;
-mod lane_views;
+pub(crate) mod lane_views;
 use lane_views::own_view_in_lane;
 mod leaf_reads;
-mod loop_continuation;
+pub(crate) mod loop_continuation;
 /// The lane entries the compiled tiers call over plain types (`compiled::lane_interface`).
 mod compiled_entries;
 mod materialization;
-mod memo_leaves;
+pub(crate) mod memo_leaves;
 mod miss_handlers;
 mod name_resolution_misses;
-mod native_call_misses;
-mod native_callbacks;
-mod prepared_callbacks;
+pub(crate) mod native_call_misses;
+pub(crate) mod native_callbacks;
+pub(crate) mod prepared_callbacks;
 mod read_memo_rows;
-mod registers;
+pub(crate) mod registers;
 mod resumption;
-mod script_call_entries;
+pub(crate) mod script_call_entries;
 mod script_call_misses;
-mod script_call_target_tables;
+pub(crate) mod script_call_target_tables;
 mod site_ids;
-mod stack_access;
+pub(crate) mod stack_access;
 mod store_and_loop_rows;
 pub(crate) use miss_handlers::general_step;
 pub use {
@@ -435,9 +439,9 @@ pub(crate) use {
 };
 
 /// The activation of a `passed_target_in_lane` with receiver `this` and the `passed` values:
-/// an environment activation, a plain call's push where the callee keeps nothing past its
-/// parameters, or a keeping one, which keeps them; either may enter another program
-/// (`Completion::Cross`).
+/// an environment activation, a settling one (`begin_settling_in_lane`), a plain call's push where
+/// the callee keeps nothing past its parameters, or a keeping one, which keeps them; either may
+/// enter another program (`Completion::Cross`).
 #[inline(always)]
 pub(crate) fn activate_passed_in_lane(
     cx: *mut LaneContext,
@@ -447,9 +451,14 @@ pub(crate) fn activate_passed_in_lane(
     passed: &[Value],
     this: Value,
 ) -> Result<(Registers, Ip), Ip> {
+    if target.entry == CallEntry::Settles {
+        // The promise's allocation follows the read, so a listed call's `Listed::Held` values are copied.
+        let values = quench_runtime::vm::call_arguments::CallArguments::from_slice(passed);
+        return begin_settling_in_lane(cx, (r, ip), target, values.as_slice(), this);
+    }
     if target.entry == CallEntry::Environment {
         return quench_runtime::staged::call_activation::step_activation_of(
-            &mut quench_runtime::staged::Concrete::new(std::ptr::null()),
+            &mut read_stage(cx),
             &mut LaneEnvironmentCall {
                 cx,
                 r,
@@ -480,7 +489,7 @@ pub(crate) fn native_complete_in_lane(
     };
     let mut call = lane_native_calls::LaneCompleted { cx, ip };
     quench_runtime::staged::call_complete::step_call_completed_of(
-        &mut quench_runtime::staged::Concrete::new(std::ptr::null()),
+        &mut read_stage(cx),
         &mut call,
         i.a,
         value.to_bits(),
@@ -490,8 +499,8 @@ pub(crate) fn native_complete_in_lane(
 /// The staged `BackEdge` row over a frame at a loop's edge (`LaneFrame::at_loop_edge`), which the loop
 /// handlers of this module's children share: whether the edge continues plainly.
 #[inline]
-pub(crate) fn loop_edge_step(frame: &mut lane_frame::LaneFrame<ACC_NONE>) -> bool {
-    let stage = &mut Concrete::new(std::ptr::null());
+pub(crate) fn loop_edge_step(cx: *mut LaneContext, frame: &mut lane_frame::LaneFrame<ACC_NONE>) -> bool {
+    let stage = &mut read_stage(cx);
     matches!(
         step_back_edge_of::<BACK_EDGE, _, _>(stage, frame, ()),
         Step::Value(_)

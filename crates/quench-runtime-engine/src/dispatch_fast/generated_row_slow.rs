@@ -47,15 +47,14 @@ miss_projection! { @view
 /// `__newindex` installed, and an install clears every field record's hint (`Vm::clear_meta_assumptions`),
 /// which the instance's layout guard reads, so the instance retires (`store_miss!`) before it could store.
 #[inline(always)]
-unsafe fn typed_nil_store(script: *mut LaneContext, r: Registers, i: &LaneInstruction) -> bool {
-    r.get(i.a).is_undefined()
-        && unsafe { (*(*script).code).key_rule } == quench_runtime::bytecode::KeyRule::TypedValue
+fn typed_nil_store<const TYPED: bool>(r: Registers, i: &LaneInstruction) -> bool {
+    TYPED && r.get(i.a).is_undefined()
 }
 
 /// Whether a `KeyRule::TypedValue` field store must fall back to the general step
 /// (storing `undefined` deletes a key, or storing a meta-index atom updates metatable state).
 #[inline(always)]
-unsafe fn typed_key_store_misses(
+fn typed_key_store_misses<const TYPED: bool>(
     script: *mut LaneContext,
     r: Registers,
     i: &LaneInstruction,
@@ -63,7 +62,7 @@ unsafe fn typed_key_store_misses(
     is_add_site: bool,
 ) -> bool {
     unsafe {
-        if (*(*script).code).key_rule != quench_runtime::bytecode::KeyRule::TypedValue {
+        if !TYPED {
             return false;
         }
         let receiver = if this_store { r.this() } else { r.get(i.b) };

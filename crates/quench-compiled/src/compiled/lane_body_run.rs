@@ -171,6 +171,7 @@ impl LaneStackStorage {
         dispatch.head.activation_count = self.activation_count;
         dispatch.head.activation_limit = self.activation_limit.as_ptr().expose_provenance();
         dispatch.head.body_table = self.body_table;
+        dispatch.head.invalidation_table = self.invalidation_table;
         dispatch.head.body_top = self.body_top;
         dispatch.head.native_table = self.native_table;
     }
@@ -324,6 +325,7 @@ impl Vm {
         // window's header (`entry_body`). The activation's receiver is in the header already (an arrow's
         // lexical one included), which the entry's receiver word is not.
         let descriptor = unsafe { body_descriptor(run, captures) };
+        let callee = entry_protocol::entry_call(context as usize as u64);
         // SAFETY: the body was compiled for this function, never allocates or collects, and
         // reads only the registers, constants and heap bases bound above.
         let returned = unsafe { self.call_body(run, &descriptor, context) };
@@ -331,7 +333,7 @@ impl Vm {
         // binds its own: the run it returns into gets back the address it entered with.
         unsafe { restore_locals(frame, outer_locals) };
         // SAFETY: as above; a completing body wrote the record before it returned.
-        let exit = entry_protocol::exit(&descriptor, returned, || unsafe {
+        let exit = entry_protocol::exit(&descriptor, callee, returned, || unsafe {
             (*frame).dispatch.head.returned_pc
         });
         self.record_body_exit(exit)

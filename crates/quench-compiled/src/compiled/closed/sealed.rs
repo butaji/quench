@@ -48,7 +48,7 @@ pub fn field_write(
     builder: &mut Builder<'_>,
     record: ir::Value,
     place: staged::sealed::Place,
-    value: staged::lifetime::StoredValue<ir::Value>,
+    value: quench_facts::held::StoredValue<ir::Value>,
 ) {
     FieldLens(place).put(&mut stage(builder), record, value);
 }
@@ -108,7 +108,7 @@ pub fn element_write(
     builder: &mut Builder<'_>,
     address: ir::Value,
     place: staged::sealed::Place,
-    value: staged::lifetime::StoredValue<ir::Value>,
+    value: quench_facts::held::StoredValue<ir::Value>,
 ) {
     ElementLens(place).put(&mut stage(builder), address, value);
 }
@@ -131,7 +131,7 @@ impl<'a, 'b> Lens<Emit<'a, 'b>> for VariableLens {
         stage.builder.use_var(self.0)
     }
 
-    fn put(&self, stage: &mut Emit<'a, 'b>, _whole: (), part: staged::lifetime::StoredValue<ir::Value>) {
+    fn put(&self, stage: &mut Emit<'a, 'b>, _whole: (), part: quench_facts::held::StoredValue<ir::Value>) {
         stage.builder.def_var(self.0, part.word());
     }
 }

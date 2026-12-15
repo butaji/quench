@@ -6,8 +6,7 @@ use crate::vm::engine_types::LaneExit;
 use crate::vm::engine_types::Miss;
 use std::cell::Cell;
 
-/// One kind of tier event. The ends of a lane body's run are contiguous, `Completed` first
-/// (`Event::END_COUNT`).
+/// One kind of tier event.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Event {
     /// A lane body published.
@@ -75,8 +74,6 @@ impl Event {
     ];
     /// How many kinds there are.
     pub const COUNT: usize = Self::Retired as usize + 1;
-    /// The kinds that end a run, `Completed` first.
-    pub const END_COUNT: usize = Self::Terminated as usize - Self::Completed as usize + 1;
 
     /// How a run that ended at `exit` ended: completed, left at its own PC (its entry, or the
     /// stub of an entry cell that ran no body, included), inside an inlined call, into a
@@ -85,16 +82,13 @@ impl Event {
     pub fn ended(exit: LaneExit) -> Self {
         match exit {
             LaneExit::Returned { .. } | LaneExit::Threw { .. } => Self::Completed,
-            LaneExit::At(_) | LaneExit::Entry | LaneExit::Stub => Self::LeftAt,
+            LaneExit::At(_) | LaneExit::Entry | LaneExit::Stub | LaneExit::Retired { .. } => {
+                Self::LeftAt
+            }
             LaneExit::Inlined { .. } => Self::LeftInlined,
             LaneExit::Callee => Self::LeftInCallee,
             LaneExit::Terminated => Self::Terminated,
         }
-    }
-
-    /// An end's place among the ends.
-    pub fn end_index(self) -> usize {
-        self as usize - Self::Completed as usize
     }
 }
 

@@ -52,7 +52,7 @@ pub struct Solved {
     pub exits: Exits,
     /// The kinds a handler binds, by the handler's target pc: the join of the kinds of every throw that enters it
     /// (`Flow::caught_targets`). A handler no throw enters has no entry.
-    pub caught: Vec<(u32, crate::staged::thrown::Caught)>,
+    pub caught: Vec<(u32, quench_facts::thrown::Caught)>,
     pub count: Count,
     /// What the readers of each register observe of its value after each instruction (`demand`). An open solve
     /// computes none, so every reader observes its value whole.
@@ -87,8 +87,8 @@ impl<'code> Body<'code> {
         code: Cow<'code, [WideInstruction]>,
     ) -> Self {
         let blocks = Blocks::of(&Successors::of(function, &code), code.len());
-        let constants = constants(&code, context);
-        let induction = induction::Induction::discover(&blocks, &code, context);
+        let constants = Constants::collect(&code, context);
+        let induction = induction::Induction::discover(&blocks, &code, context, &constants, usize::from(function.registers));
         Self { code, blocks, constants, masks: LiveMasks::new(), induction }
     }
 
@@ -172,29 +172,6 @@ impl<'code> Body<'code> {
     }
 }
 
-/// Every constant operand of `code` the decode `context` types, so the rows read it as the frame
-/// holds its constant table (`ArithFrame::constant_operand`).
-#[cold]
-fn constants(code: &[WideInstruction], context: DecodeContext<'_>) -> Constants {
-    use crate::bytecode::InstructionField;
-    let mut typed = Vec::new();
-    for instruction in code {
-        for &field in InstructionField::ALL {
-            let Some(index) = instruction.operand_in(field).and_then(|op| op.constant_index()) else {
-                continue;
-            };
-            let index = usize::from(index);
-            if index >= typed.len() {
-                typed.resize(index + 1, None);
-            }
-            if typed[index].is_none() {
-                typed[index] = context.constant(index);
-            }
-        }
-    }
-    Constants(typed.into())
-}
-
 /// The dataflow problem of one function's blocks over the abstract frame.
 struct Flow<'a> {
     code: &'a [WideInstruction],
@@ -211,11 +188,11 @@ struct Flow<'a> {
     /// What the function throws out of itself: the values raised where no handler of their block catches them.
     thrown: Slot,
     /// The kinds of the values in `thrown` (`escape`).
-    thrown_kinds: crate::staged::thrown::Caught,
+    thrown_kinds: quench_facts::thrown::Caught,
     /// What each block's raises and throwing calls leave to its handlers (`escape`): the thrown value a catch binds.
     caught: Vec<Slot>,
     /// The kinds of each block's raises that reach a handler, none where none does (`escape`).
-    caught_kinds: Vec<crate::staged::thrown::Caught>,
+    caught_kinds: Vec<quench_facts::thrown::Caught>,
     count: Count,
     masks: &'a LiveMasks,
     open: Option<&'a mut Open>,
@@ -249,9 +226,9 @@ impl<'a> Flow<'a> {
             induction: induction.clone(),
             returned: Slot::UNSET,
             thrown: Slot::UNSET,
-            thrown_kinds: crate::staged::thrown::Caught::NONE,
+            thrown_kinds: quench_facts::thrown::Caught::NONE,
             caught: vec![Slot::UNSET; blocks.ranges.len()],
-            caught_kinds: vec![crate::staged::thrown::Caught::NONE; blocks.ranges.len()],
+            caught_kinds: vec![quench_facts::thrown::Caught::NONE; blocks.ranges.len()],
             count: Count::Pending,
             masks,
             open: None,

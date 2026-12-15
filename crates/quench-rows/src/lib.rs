@@ -4,11 +4,15 @@
 //!   (tagless final: the interpreter, the b-jit and the u-jit/AOT are three interpretations of the same row).
 //! - A **binding time** (`binding`) is a type: `Static`, `Stable` (static while a dependency holds, at a generation)
 //!   and `Dyn`. Nothing converts `Dyn` to `Static` or `Stable`; the only promotion takes a `Proven` fact, and a
-//!   `Proven` is made only at an edge (`Edge::check`), so a residual cannot check again what an edge proved.
-//! - A **combinator** (`combinator`) composes rows: `seq` (fusion), `guard` (a row under a proven fact, a quickened
-//!   form) and `kernel` (a loop body over a trip fact). Rows and combinators form a category: `seq` is associative,
+//!   `Proven` is made only by an edge's prover (`quench_edge::prove_*`), so a residual cannot check again what an edge
+//!   proved.
+//! - A **combinator** (`combinator`) composes rows with four glue forms: `seq` (fusion), `branch` (a guard is a branch
+//!   whose miss arm leaves: a row under a proven fact, a quickened form), `loop_` (a body over a trip) and `call`. The
+//!   signature of effects is also a type (`typed::Term`, `effects::EffectSet`). Rows and combinators form a category: `seq` is associative,
 //!   `id` is its unit, and cost is additive along it. Effects are ordered: `trace` (`trace` module) keeps the steps in
 //!   order, `commutes_with` decides reordering, and `effects` is only the union of the trace.
+//! - An **algebra** (`algebra`) is a tier as a functor over combinators: `map` folds a term through its images of the
+//!   rows and composition forms. Cost and trace are its two algebras; `Combinator::cost` and `trace` are `map`s.
 //! - A **projection** (`projection`) is a tier: the only input it takes is a combinator over rows plus the facts it
 //!   may assume. Its implementations are sealed (`quench_stack::projection!`), so a fifth tier or a per-tier
 //!   handler outside a projection does not type.
@@ -28,14 +32,18 @@
 
 pub mod abstraction;
 pub mod admission;
+pub mod algebra;
 pub mod binding;
 pub mod combinator;
 pub mod cost;
 pub mod depth;
+pub mod depth_state;
 pub mod dependencies;
 pub mod effects;
+pub mod guard;
 pub mod image;
 pub mod interpret;
+pub mod lattice;
 pub mod lifecycle;
 pub mod memo;
 pub mod oracle;
@@ -43,9 +51,13 @@ pub mod projection;
 pub mod region;
 pub mod registry;
 pub mod row;
+pub mod session;
+#[path = "../../quench-bjit/src/call_record.rs"]
+pub mod call_record;
 pub mod snapshot;
 pub mod specialization;
 pub mod trace;
+pub mod typed;
 
 #[cfg(test)]
 mod laws;
@@ -53,13 +65,14 @@ mod laws;
 mod testing;
 
 pub use admission::{Admission, Admitted, CodeBudget, Declined, admit};
-pub use binding::{Dep, Dyn, Edge, Fact, Generation, Global, Proven, Space, Stable, Stamp, Static};
-pub use combinator::{Combinator, GuardedLeaf, compose};
-pub use cost::Cost;
+pub use binding::{Dep, Dyn, Fact, Generation, Global, Proven, Space, Stable, Stamp, Static};
+pub use combinator::{Combinator, GuardedLeaf, Test, Trip, compose};
+pub use cost::Ir;
 pub use depth::{Depth, DepthCap};
 pub use dependencies::Dependencies;
 pub use effects::Effects;
 pub use image::{RowImage, Shape};
+pub use lattice::Lattice;
 pub use projection::{Exits, JonesOptimal, Projection, ResidualExits, Tier, certify};
 pub use region::{BlockId, FunctionId, Instr, Point, Program, Region};
 pub use row::{RowRef, RowTable};

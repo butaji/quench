@@ -3,20 +3,6 @@
 use super::*;
 
 impl Heap {
-    /// `array_record_base` untested, for a read that proves its receiver a direct array before
-    /// it addresses the table.
-    #[inline(always)]
-    pub fn live_array_records(&self) -> *const ArrayObject {
-        self.array_records.live_base()
-    }
-
-    /// `object_record_base` untested, for a read that proves its receiver a direct object before
-    /// it addresses the table (`object_record_by_id`'s contract).
-    #[inline(always)]
-    pub fn live_object_records(&self) -> *const Object {
-        self.object_records.live_base()
-    }
-
     /// Object mark blocks used by no-safepoint native write-barrier guards.
     pub fn native_object_mark_blocks(&self) -> (*const u8, usize) {
         self.object_records.native_mark_blocks()

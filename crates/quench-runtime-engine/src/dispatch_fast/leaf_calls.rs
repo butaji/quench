@@ -2,6 +2,7 @@
 //! activation (`CallEntry::leaf`), and its return completes the call.
 
 /// The bytes one register of a frame's window spans (`lane_return_leaf`).
+use quench_runtime::staged::Arenas;
 const REG_SLOT_BYTES: u64 = 8;
 use super::*;
 use quench_runtime::staged::Concrete;
@@ -152,7 +153,7 @@ pub(super) fn leaf_arm(leaf: LeafForm, argc: u16) -> LaneRow {
 #[inline(always)]
 fn binds_directly_in_lane(target: &ScriptCallTarget, receiver: Value) -> bool {
     quench_runtime::staged::call_leaf::guard_receiver_binds(
-        &mut quench_runtime::staged::Concrete::new(std::ptr::null()),
+        &mut quench_runtime::staged::Concrete::new(),
         receiver.to_bits(),
         target.this_binding == ThisBinding::Sloppy,
         (),
@@ -181,9 +182,9 @@ impl AdmittedWindow {
     }
 }
 
-impl LeafWindow<Concrete> for AdmittedWindow {
+impl LeafWindow<Concrete<Arenas>> for AdmittedWindow {
     #[inline(always)]
-    fn fill(&mut self, _: &mut Concrete, window: u64) {
+    fn fill(&mut self, _: &mut Concrete<Arenas>, window: u64) {
         let registers = std::ptr::with_exposed_provenance_mut(window as usize);
         // SAFETY: `lane_enter_leaf`'s contract: the window holds the target's admitted room.
         unsafe {
@@ -216,7 +217,7 @@ pub(crate) struct LeafEntryArgs<'a> {
 /// `cx` is the running lane's context; `window` is the callee's window, with its context words below
 /// it and the target's admitted room past it, and the program store keeps the target's view alive.
 #[inline(always)]
-pub(crate) unsafe fn lane_enter_leaf<F: LeafWindow<Concrete>>(
+pub(crate) unsafe fn lane_enter_leaf<F: LeafWindow<Concrete<Arenas>>>(
     cx: *mut LaneContext,
     mut window_fill: F,
     window: Registers,
@@ -228,7 +229,7 @@ pub(crate) unsafe fn lane_enter_leaf<F: LeafWindow<Concrete>>(
     unsafe {
         let leaf = std::ptr::addr_of_mut!((*cx).leaf);
         quench_runtime::staged::call_leaf::step_leaf_call_of(
-            &mut Concrete::new(std::ptr::null()),
+            &mut read_stage(cx),
             &mut window_fill,
             leaf.expose_provenance() as u64,
             window.0.expose_provenance() as u64,
@@ -340,12 +341,12 @@ fn lane_return_leaf(cx: *mut LaneContext, value: Value, form: LeafForm) -> Optio
     // SAFETY: the running lane's context.
     let leaf = unsafe { std::ptr::addr_of_mut!((*cx).leaf) };
     // SAFETY: a running leaf's call record belongs to the caller's live view.
-    let result_at = |_: &mut Concrete, call: u64| unsafe {
+    let result_at = |_: &mut Concrete<Arenas>, call: u64| unsafe {
         let call: Ip = std::ptr::with_exposed_provenance(call as usize);
         u64::from((*call).a & quench_runtime::bytecode::REGISTER_MASK) * REG_SLOT_BYTES
     };
     let caller = quench_runtime::staged::call_leaf::step_leaf_return_of(
-        &mut Concrete::new(std::ptr::null()),
+        &mut read_stage(cx),
         leaf.expose_provenance() as u64,
         value.to_bits(),
         result_at,

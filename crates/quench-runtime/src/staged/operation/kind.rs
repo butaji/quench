@@ -32,7 +32,7 @@ pub const SUPER_CONST_ARRAY_OBJECT2: u16 = 28;
 pub const DEFINE_ELEMENT: u16 = 29;
 pub const SAFEPOINT: u16 = 30;
 pub const GUARD_IDENTITY: u16 = 31;
-pub const GUARD_LIVE: u16 = 32;
+// 32 is free: GUARD_LIVE was retired with Heap::Live; numbers are never renumbered.
 pub const GUARD_REALM: u16 = 33;
 pub const GUARD_DECLARED: u16 = 34;
 pub const GUARD_PROTOTYPE: u16 = 35;

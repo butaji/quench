@@ -56,7 +56,6 @@ const NAMES_KINDS: &[u16] = &[
 /// The kinds of the tier guards and the back edge (`guard_step_of`).
 pub(super) const GUARD_KINDS: &[u16] = &[
     super::op_kind::GUARD_IDENTITY,
-    super::op_kind::GUARD_LIVE,
     super::op_kind::GUARD_REALM,
     super::op_kind::GUARD_DECLARED,
     super::op_kind::GUARD_PROTOTYPE,
@@ -86,7 +85,7 @@ const ROUTED_GROUPS: &[&[u16]] = &[
 
 /// Run `operation` on `frame`; its word or where control goes.
 #[inline(always)]
-pub fn step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+pub fn step_of<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -128,7 +127,7 @@ pub fn step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 
 /// The Number and local-increment arms of `step_of`, after its control arms.
 #[inline(always)]
-fn step_of_numeric<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+fn step_of_numeric<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -154,7 +153,7 @@ fn step_of_numeric<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 
 /// The named property and keyed arms of `step_of`.
 #[inline(always)]
-fn step_of_properties<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+fn step_of_properties<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -184,7 +183,7 @@ fn step_of_properties<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 
 /// The generic arm of `step_of`: comparisons, binaries, unaries and `void`.
 #[inline(always)]
-fn step_of_generic<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+fn step_of_generic<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -206,7 +205,7 @@ fn step_of_generic<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 
 /// The Wasm i32 jump arms of `step_of`.
 #[inline(always)]
-fn step_of_wasm_jumps<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+fn step_of_wasm_jumps<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -230,7 +229,7 @@ fn step_of_wasm_jumps<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 
 /// The call, return and suspension arms of `step_of`.
 #[inline(always)]
-fn step_of_calls<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+fn step_of_calls<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -253,7 +252,7 @@ fn step_of_calls<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 
 /// The register arms of `step_of`: moves, constants, locals, `!`, `Nop` and the safepoint.
 #[inline(always)]
-fn step_of_registers<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+fn step_of_registers<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -279,7 +278,7 @@ fn step_of_registers<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 
 /// The environment, global, capture, protocol and iteration arms of `step_of`.
 #[inline(always)]
-fn step_of_names<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+fn step_of_names<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -315,7 +314,7 @@ fn step_of_names<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 
 /// The superinstruction arm of `step_of`.
 #[inline(always)]
-fn step_of_superinstructions<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+fn step_of_superinstructions<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -333,14 +332,13 @@ fn step_of_superinstructions<const KIND: u16, S: NumericStage, F: NumericFrame<S
 
 /// The tier guard and back edge arms of `step_of`.
 #[inline(always)]
-fn step_of_guards<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+fn step_of_guards<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
     match operation {
         guard @ (Operation::GuardIdentity { .. }
-        | Operation::GuardLive
         | Operation::GuardRealm { .. }
         | Operation::GuardDeclared { .. }
         | Operation::GuardPrototype { .. }
@@ -357,7 +355,7 @@ fn step_of_guards<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 
 /// The value tail of `step_of`: the operations `value_step_of` owns, where `KIND` is none of the others.
 #[inline(always)]
-fn step_of_values<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+fn step_of_values<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -371,7 +369,7 @@ fn step_of_values<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 
 /// `step_of` for any operation.
 #[inline(always)]
-pub fn step<S: NumericStage, F: NumericFrame<S>>(
+pub fn step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -381,7 +379,7 @@ pub fn step<S: NumericStage, F: NumericFrame<S>>(
 
 /// A delete or an element access: the keyed operations (`step`).
 #[inline(always)]
-pub(super) fn keyed_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn keyed_step_of<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -408,7 +406,7 @@ pub(super) fn keyed_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>
 /// `Throw` of register `source`: the frame's raise as its control, where the frame raises it; a frame
 /// that does not leaves it to the general step.
 #[inline(always)]
-pub(super) fn raise_step<S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn raise_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     source: Register,

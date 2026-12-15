@@ -2,6 +2,7 @@
 //! composition once, and the record spaces and property arenas are read off the heap at the end.
 use crate::heap::{ElementRead, EnvironmentRead};
 use super::*;
+use super::super::collection_entries::payload_bytes_of;
 use crate::heap::{
     ArrayObject, EnvironmentRecord, FreeSlotBitmap, Object, Slot, SparseElements, SymbolData,
     WasmGcRecord,
@@ -312,7 +313,7 @@ fn record_payload_bytes(heap: &Heap, identity: Value, flags: &DirectFlags) -> Op
             .map_or(0, |iterator| iterator.object.allocated_extra_bytes(heap.extras_arena()))
     } else if flags.collection {
         heap.collection(identity).map_or(0, |collection| {
-            collection.object.allocated_extra_bytes(heap.extras_arena()) + collection.entries.payload_bytes()
+            collection.object.allocated_extra_bytes(heap.extras_arena()) + payload_bytes_of(&collection.entries)
         })
     } else {
         return None;

@@ -237,12 +237,11 @@ pub(crate) fn canonical(f: f64) -> u64 {
     crate::layout::value_encoding::number_bits(f, truncate32(f))
 }
 
-/// The string bases of the dispatch payload `payload`: the string record range and the Latin-1 and
-/// wide arenas its units are read at (`string_layout::StringBases`).
+/// The unit arena bases of the dispatch payload `payload`: the Latin-1 and wide arenas a string's
+/// units are read at (`string_layout::StringBases`).
 #[inline(always)]
 pub(crate) fn string_bases(payload: usize) -> crate::layout::string_layout::StringBases<u64> {
     crate::layout::string_layout::StringBases {
-        records: word_at(payload, crate::layout::JS_STEP_STRING_RECORD_BASE),
         latin1: word_at(payload, crate::layout::JS_STEP_STRING_LATIN1_BASE),
         wide: word_at(payload, crate::layout::JS_STEP_STRING_WIDE_BASE),
     }

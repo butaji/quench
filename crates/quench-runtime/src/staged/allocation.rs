@@ -7,7 +7,7 @@
 
 #[cfg(not(stencil_build))]
 use crate::bytecode::{Op, WideInstruction};
-use super::program_set::ConstantId;
+use quench_facts::ids::ConstantId;
 use crate::bytecode::{Register, RegisterList, RegisterWindow};
 
 /// What an allocation row makes. Every operand is static: the registers it reads are named by
@@ -212,7 +212,7 @@ impl Allocation {
                 callee: instruction.optional_register_b(),
             },
             Op::MakeConstArray => Self::ConstArray {
-                constant: ConstantId::local(u32::try_from(instruction.constant_index()).ok()?),
+                constant: ConstantId::new(u32::try_from(instruction.constant_index()).ok()?),
                 count: instruction.element_count(),
             },
             Op::MakeLiteralTemplate => Self::Template {
@@ -304,7 +304,7 @@ mod tests {
             Some((
                 3,
                 Allocation::ConstArray {
-                    constant: ConstantId::local(5),
+                    constant: ConstantId::new(5),
                     count: 2
                 }
             ))

@@ -3,6 +3,7 @@
 //! spread steps. Each is one definition every tier runs; what runs guest code or the host's
 //! binding rules (the generic iterator protocol, a store's TDZ and constant checks) is a
 //! host step the frame answers or declines (`HostStepFrame::global_name`, `local_step`, `protocol`).
+use crate::staged::ArenaStage;
 use super::callout::defining;
 use super::op_kind;
 use super::{NumericFrame, NumericStage, Operation, Register, Step};
@@ -143,7 +144,7 @@ fn admitted<const KIND: u16, const OP: u16>() {
 /// has neither the row's own reading nor a host for its callout. The routes below hold each
 /// opcode's arm once: an operation an arm does not name goes to the next route.
 #[inline(always)]
-pub(super) fn step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn step_of<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -180,7 +181,7 @@ pub(super) fn step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 
 /// `step_of` for the global-name writes and reads of `typeof`, and of the function naming.
 #[inline(always)]
-fn global_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+fn global_step<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -217,7 +218,7 @@ fn global_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 
 /// `step_of` for the script-top-level lexical accesses and the global-name read.
 #[inline(always)]
-fn lexical_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+fn lexical_step<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -256,7 +257,7 @@ fn lexical_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 
 /// `step_of` for the protocol steps and the callouts that name no register of their own.
 #[inline(always)]
-fn protocol_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+fn protocol_step<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -292,7 +293,7 @@ fn protocol_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 
 /// `step_of` for the for-in and enumeration steps; the cleanup stack's route comes next.
 #[inline(always)]
-fn iteration_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+fn iteration_step<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -318,7 +319,7 @@ fn iteration_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 /// `step_of` for the iterator cleanup stack; an operation no route names goes to the delegated
 /// rows.
 #[inline(always)]
-fn cleanup_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+fn cleanup_step<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -344,7 +345,7 @@ fn cleanup_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 
 /// The spread, super and capture operations, which have modules of their own.
 #[inline(always)]
-fn delegated_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+fn delegated_step_of<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -377,7 +378,7 @@ fn delegated_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 
 /// Define `destination` with a callout's word and fact.
 #[inline(always)]
-fn defined<S: NumericStage, F: NumericFrame<S>>(
+fn defined<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,

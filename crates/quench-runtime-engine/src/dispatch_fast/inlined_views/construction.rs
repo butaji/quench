@@ -1,6 +1,7 @@
 //! Construction of an inlined view (N7a): the leaf callees a function's call sites link, spliced into its
 //! unit, derived as a second record array with its call markers, and registered with the callee facts.
 use super::*;
+use crate::dispatch_fast::proof::Why;
 use crate::dispatch_fast::rewrite;
 
 /// Whether `function` of `code` is a callee N7a inlines: a leaf (no call), straight-line (no
@@ -107,11 +108,10 @@ fn store_inlined_view(
         .map(|masks| std::rc::Rc::new(masks.into_owned()));
     let synthetic = body.with_unit_code(&unit.instructions, unit.registers)?;
     let proper_tail_calls = vm.execution.proper_tail_calls;
-    let diagnostics = vm.programs.js_jit_diagnostics_enabled();
     let (heap, tiers, specializations) = (vm.heap_reads(), vm.programs.tiers(), vm.specializations());
     let view =
         vm.programs
-            .store_extra_lane_view(program, function, |_, constants, kind, sites| {
+            .store_extra_lane_view(program, function, |_, constants, kind, typed, sites| {
                 Some(super::derive_lane_view(
                     function,
                     &synthetic,
@@ -121,8 +121,8 @@ fn store_inlined_view(
                     &|| masks.as_ref(),
                     sites,
                     crate::compiled::admission::record_plan(vm, kind),
-                    diagnostics,
                     proper_tail_calls,
+                    typed,
                     tiers,
                     &|_| None,
                     // A unit's columns name its own pcs, not the function's: nothing is published.
@@ -144,7 +144,7 @@ fn mark_unit_calls(
         // SAFETY: the marker is a record of the view, which no run has entered yet.
         let record = unsafe { &mut *std::cell::UnsafeCell::raw_get(&derived.records[marker]) };
         let row = mark_call(record, frame, code);
-        rewrite::region(&derived.records, marker, row, rewrite::Rule::Install);
+        rewrite::region(&derived.records, marker, row, Why::INSTALL.rule());
     }
 }
 

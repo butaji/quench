@@ -26,7 +26,7 @@ pub(crate) fn local_field_handler(cx: *mut LaneContext, i: &LaneInstruction) -> 
         FieldSiteTier::Own if object => lane_row!(generated_row;
             quench_runtime::staged::GET_FIELD_ROW,
             ACC_NONE,
-            LOCAL_FIELD_SITE
+            LOCAL_FIELD_SITE, false
         ),
         _ => lane_row!(local_field_miss),
     })
@@ -50,14 +50,14 @@ pub(super) fn bind_local_field_hint(cx: *mut LaneContext, ip: Ip, object: Value,
         // SAFETY: the context is the running lane's, and the object records it binds are live for the run.
         unsafe { (*cx).binding.object_base = base };
     }
-    set_field_hint(cx, ip, vm.form_hint(entry, object));
+    crate::dispatch_fast::proof::sites::bind_field_hint(cx, ip, vm.form_hint(entry, object));
     requicken(
         cx,
         ip,
         lane_row!(generated_row;
             quench_runtime::staged::GET_FIELD_ROW,
             ACC_NONE,
-            LOCAL_FIELD_SITE
-        ), rewrite::Rule::Quicken,
+            LOCAL_FIELD_SITE, false
+        ), crate::dispatch_fast::rewrite::Why::INSTALL,
     );
 }

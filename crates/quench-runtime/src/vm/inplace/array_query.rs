@@ -116,7 +116,7 @@ fn last_index_start(from: Option<Value>, length: usize) -> Option<isize> {
         None => (false, 0),
         Some(from) => (true, i64::from(from.as_int()?)),
     };
-    let mut stage = crate::staged::Concrete::new(std::ptr::null());
+    let mut stage = crate::staged::Concrete::new();
     Some(crate::staged::array_search::last_index_start_row(
         &mut stage,
         present,

@@ -2,7 +2,8 @@
 //! value takes, a site's placement, a body's block leaders, and whether a body's returns are observed. Each is read from the
 //! solve here and returned as an owned value, so no caller holds a borrow of the stage.
 use super::{Effect, EnvironmentCell, Proofs, Site, rep_of_slot};
-use crate::staged::lifetime::{HeldLifetime, Placed, StoredProof};
+use crate::staged::lifetime::{Placed};
+use quench_facts::held::{HeldLifetime, StoredProof};
 
 impl<'a> Proofs<'a> {
     /// The environment cell `pc` of `function` reads or writes, with the representation its value takes

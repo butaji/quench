@@ -59,6 +59,16 @@ impl MethodCacheTable {
         (slot != NO_SLOT).then(|| unsafe { self.entries.get_unchecked(slot as usize) })
     }
 
+    /// The ways of `site`, when it recorded a cache, mutably.
+    pub(in crate::vm) fn recorded_ways_mut(&mut self, site: usize) -> Option<&mut MethodWays> {
+        let slot = if site < self.len() {
+            self.slots.get(site)
+        } else {
+            NO_SLOT
+        };
+        (slot != NO_SLOT).then(|| &mut self.entries[slot as usize])
+    }
+
     /// The ways of `site`, made empty ways first when it recorded nothing.
     pub(in crate::vm) fn ways_mut(&mut self, site: usize) -> &mut MethodWays {
         let mut slot = self.slots.get(site);

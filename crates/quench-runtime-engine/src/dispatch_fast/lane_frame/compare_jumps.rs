@@ -124,7 +124,7 @@ fn formed_instances<const BACKWARD: bool>() -> [LaneRow; 2 * FORMED_COMPARISONS.
 /// The instance of the comparison jump row whose comparison is `operator`'s, and whose operand kinds are
 /// `left` and `right`'s where the operator is a `FORMED_COMPARISONS` one and those are a register and a
 /// register or a constant; `None` past the codes.
-pub(super) fn compare_jump_row<const BACKWARD: bool>(
+pub(crate) fn compare_jump_row<const BACKWARD: bool>(
     operator: u32,
     left: Operand,
     right: Operand,

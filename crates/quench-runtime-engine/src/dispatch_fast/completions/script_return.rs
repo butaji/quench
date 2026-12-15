@@ -57,7 +57,9 @@ impl<const LEAF: u8> quench_runtime::staged::call_return::ScriptReturn for LaneS
             let (_, caller_registers, caller_base) = window.plain_caller();
             (window, base) = (caller_registers, caller_base);
         }
+        let before = stack.activation_count();
         stack.plain.depth.set(stack.plain.depth.get() - above);
+        stack.clear_invalidations(before - above, before);
         stack.plain.registers.set(window.0);
         stack.frames_changed();
         // SAFETY: plain windows are the lane stack's own, so the outermost one's release is the top's move.

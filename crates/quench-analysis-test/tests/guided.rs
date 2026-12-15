@@ -13,7 +13,7 @@ use quench_runtime::staged::{Concrete, Constant, DecodeContext, Frame, Operation
 use std::cell::Cell;
 
 fn concrete() -> Concrete {
-    Concrete::new(core::ptr::null())
+    Concrete::new()
 }
 
 #[test]

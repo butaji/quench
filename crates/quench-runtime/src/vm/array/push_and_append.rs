@@ -42,40 +42,38 @@ impl Vm {
         true
     }
 
-    /// `push(value)` onto a direct array whose elements are ordinary and dense
-    /// (`Object::holds_ordinary_elements`) and whose prototypes hold no index
-    /// (`chain_holds_no_index`, a held proof that a change to any of them retires): OrdinarySet
-    /// of the index at its length defines a plain element there, and `length` grows by one,
-    /// so the steps are one append: in the backing's room by the staged row (`push_in_room`),
-    /// else through the heap, which copies a shared backing and logs a store the write
-    /// barrier needs. `None` leaves any other call to `array_push_dense`.
+    /// `push(value)` onto a direct array (`array_push_proved_one`) whose elements the generic path checks are
+    /// ordinary (`Heap::holds_ordinary_elements`): the one check of the generic slow path, before any append.
     #[inline(always)]
     pub(in crate::vm) fn array_push_one(&mut self, this: Value, value: Value) -> Option<Value> {
+        if !self.heap.holds_ordinary_elements(this) {
+            return None;
+        }
+        self.array_push_proved_one(this, value)
+    }
+
+    /// `push(value)` onto a direct array whose elements ordinary-elements proof holds: the call row
+    /// that quickened to the native push (`native_calls::quicken_ordinary_native`) holds that proof, so no
+    /// element check runs here. Its receiver kind, bounds and prototype link are per-value and stay.
+    /// OrdinarySet of the index at its length defines a plain element there, and `length` grows by one,
+    /// so the steps are one append: in the backing's room by the staged row (`push_in_room`), else through
+    /// the heap, which copies a shared backing and logs a store the write barrier needs. `None` leaves any
+    /// other call to the general steps.
+    #[inline(always)]
+    pub fn array_push_proved_one(&mut self, this: Value, value: Value) -> Option<Value> {
         let object = self.heap.record_array(this)?;
         let elements = object.elements_if_backed(self.heap.extras_arena())?;
         let length = elements.len(self.heap.element_arena());
         let room = elements.capacity(self.heap.element_arena());
-        if !object.holds_ordinary_elements(self.heap.extras_arena())
+        if !self.heap.dependencies().index_free_chain_holds(object.proto_link())
             || length >= MAX_ARRAY_LENGTH
-            || !self.link_chain_holds_no_index(object.proto_link())
         {
             return None;
         }
         match self.push_in_room(this, value, room) {
-            Some(grown) => Some(grown),
+            Some(length) => Some(length),
             None => self.push_by_heap(this, value, length),
         }
-    }
-
-    /// `chain_holds_no_index` of the prototype `link` names, matched undecoded against the
-    /// held proof's links.
-    #[inline(always)]
-    pub(super) fn link_chain_holds_no_index(&self, link: crate::heap::ProtoLink) -> bool {
-        self.heap
-            .dependencies()
-            .index_free_chain()
-            .is_some_and(|proof| proof.links.contains(&link.bits()))
-            || self.prove_index_free_chain(link.prototype())
     }
 
     /// The staged append (`staged::builtins::array_push_one`) of `value` to `array`, whose
@@ -89,9 +87,8 @@ impl Vm {
         value: Value,
         room: usize,
     ) -> Option<Value> {
-        let records = self.heap.array_record_base()?;
         self.heap.record_array_store_mut_unlogged(array, value)?;
-        crate::staged::builtins::concrete_array_push(records, array, room, value)
+        crate::staged::builtins::concrete_array_push(&self.heap, array, room, value)
     }
 
     /// `array_push_one` past the room of the backing, or of a store the write barrier logs:
@@ -119,6 +116,15 @@ impl Vm {
             return Some(length);
         }
         self.array_push_appended(this, args)
+    }
+
+    /// `array_push_dense` of a receiver whose ordinary-elements proof the call row holds
+    /// (`native_calls::quicken_ordinary_native`): one value appended by `array_push_proved_one`. Any other
+    /// call (several values, or a case the proved append declines) is `None`, which the generic native takes.
+    #[inline(always)]
+    pub fn array_push_proved_dense(&mut self, this: Value, args: &[Value]) -> Option<Value> {
+        let [value] = *args else { return None };
+        self.array_push_proved_one(this, value)
     }
 
     /// `push` onto a dense array (`dense_array_length`) as one append, when each appended

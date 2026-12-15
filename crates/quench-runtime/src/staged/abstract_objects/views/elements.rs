@@ -1,11 +1,13 @@
-//! A view's element type survives writes. Only the final use check can
-//! prove that a read still observes the initial bytes of its backing.
+//! A view's element type survives writes. Exact accesses share backing
+//! bytes only while the final use check proves their order and isolation.
 use super::*;
-use crate::typed_ir::IntRange;
-use crate::staged::program_set::{ConstantId, ProgramSet};
+use crate::bitset::BitSet;
+use crate::staged::program_set::{ProgramSet};
+use quench_facts::ids::{ConstantId};
 use crate::staged::typed_elements::{
     NATIVE_LITTLE_ENDIAN, NativeKind, element_number, element_word,
 };
+use crate::typed_ir::IntRange;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Initial {
@@ -45,15 +47,10 @@ impl Abstract {
         let &[site] = self.sites(base.value) else {
             return None;
         };
-        let kind = self.element_kind(site)?;
-        let range = key.integer_range()?;
         self.watch(Location::Structure(site));
-        let view = *self.objects.views.get(&site)?;
-        self.backing_bytes(view.backing)?;
-        if !view.covers(range) {
-            return None;
-        }
-        let ty = NativeKind::new(kind)
+        let access = self.access(site, key.integer_range()?)?;
+        self.backing_bytes(access.backing)?;
+        let ty = NativeKind::new(access.kind)
             .filter(|native| native.is_int32())
             .map_or(Type::NUMBER, NativeKind::element_type);
         Some(Slot { ty, ..Slot::ANY })
@@ -66,39 +63,171 @@ impl Abstract {
         TypedArrayKind::of_constructor(native).filter(|kind| !kind.is_bigint())
     }
 
-    /// Uniform zero storage answers any proved interval. Other reads need
-    /// just the bytes demanded by one fixed index, even across views
-    /// with different element widths. Never materialize the entire array.
-    pub(in crate::staged) fn initial_read(
+    /// A window aliases the existing storage. Only the original zero
+    /// constructor may introduce a backing in this activation.
+    pub(in crate::staged) fn local_bytes(&self, site: Site) -> Option<Effect> {
+        let view = self.objects.views.get(&site)?;
+        let Position::View(owner, pc, _, source) = self.sites[site as usize].0 else {
+            return None;
+        };
+        if source.is_some() {
+            return Some(Effect::Virtual);
+        }
+        if view.initial != Initial::Zero || !self.at_most_once(owner, pc) {
+            return None;
+        }
+        let bytes = self.element_kind(site)?.byte_length(view.length?)?;
+        Some(Effect::LocalBytes {
+            backing: view.backing,
+            bytes: bytes.try_into().ok()?,
+        })
+    }
+
+    pub(in crate::staged) fn local_element(
         &self,
-        set: &ProgramSet<'_>,
         site: Site,
         range: IntRange,
-    ) -> Option<Value> {
+        write: bool,
+    ) -> Option<Effect> {
+        let access = self.access(site, range)?;
+        NativeKind::new(access.kind)?;
+        let view = self.objects.views.get(&site)?;
+        Some(Effect::LocalElement(ViewAccess {
+            backing: view.backing,
+            offset: view.offset.try_into().ok()?,
+            length: view.length?.try_into().ok()?,
+            kind: access.kind,
+            write,
+        }))
+    }
+
+    /// A single in-bounds numeric element interpreted in backing coordinates.
+    fn access(&self, site: Site, range: IntRange) -> Option<Access> {
         let kind = self.element_kind(site)?;
         let view = self.objects.views.get(&site)?;
         if !view.covers(range) {
             return None;
         }
-        let Position::Backing(root) = self.sites[view.backing as usize].0 else {
+        Some(Access {
+            kind,
+            backing: view.backing,
+            start: view.offset + range.min as usize * kind.width(),
+            fixed: range.min == range.max,
+        })
+    }
+}
+
+struct Access {
+    kind: TypedArrayKind,
+    backing: Site,
+    start: usize,
+    fixed: bool,
+}
+
+/// A straight-line sequence of exact writes to fresh storage. Edits are
+/// provisional until the demand graph has checked every use of the backing.
+#[derive(Default)]
+pub(in crate::staged) struct Contents {
+    local: BitSet,
+    written: BitSet,
+    outside: BitSet,
+    bytes: BTreeMap<(Site, usize), u8>,
+}
+
+impl Contents {
+    pub(in crate::staged) fn enter_block(&mut self) {
+        self.local.clear();
+        self.bytes.clear();
+    }
+
+    pub(in crate::staged) fn fresh(&mut self, stage: &Abstract, site: Site) {
+        if let Position::View(owner, pc, _, None) = stage.sites[site as usize].0
+            && stage.at_most_once(owner, pc)
+        {
+            self.local
+                .insert_growing(stage.objects.views[&site].backing as usize);
+        }
+    }
+
+    /// A read in another block cannot assume either the initial or final
+    /// state of a modified backing. This also covers a previously seen read.
+    pub(in crate::staged) fn invalidate(mut self, keep: &mut BitSet) {
+        self.written.intersect_with(&self.outside);
+        keep.subtract(&self.written);
+    }
+
+    pub(in crate::staged) fn write(
+        &mut self,
+        stage: &Abstract,
+        site: Site,
+        range: IntRange,
+        number: f64,
+    ) -> Option<Site> {
+        let access = stage.access(site, range)?;
+        if !access.fixed || !self.local.contains(access.backing as usize) {
+            return None;
+        }
+        self.written.insert_growing(access.backing as usize);
+        let word = element_word(access.kind, number);
+        for (i, &byte) in word[..access.kind.width()].iter().enumerate() {
+            self.bytes.insert((access.backing, access.start + i), byte);
+        }
+        Some(access.backing)
+    }
+
+    pub(in crate::staged) fn read(
+        &mut self,
+        stage: &Abstract,
+        set: &ProgramSet<'_>,
+        site: Site,
+        range: IntRange,
+    ) -> Option<(Site, Value)> {
+        let access = stage.access(site, range)?;
+        let backing = access.backing;
+        if !self.local.contains(backing as usize) {
+            self.outside.insert_growing(backing as usize);
+        }
+        let Position::Backing(root) = stage.sites[backing as usize].0 else {
             return None;
         };
-        let number = match self.objects.views.get(&root)?.initial {
-            Initial::Unknown => return None,
-            Initial::Zero => 0.0,
-            Initial::Constants(first) => {
-                if range.min != range.max {
-                    return None;
-                }
-                let start = view.offset + range.min as usize * kind.width();
-                let source = self.element_kind(root)?;
-                let mut word = [0; size_of::<f64>()];
-                let bytes = &mut word[..kind.width()];
-                literal_bytes(set, first, source, start, bytes)?;
-                element_number(kind, bytes, NATIVE_LITTLE_ENDIAN)
+        let initial = stage.objects.views.get(&root)?.initial;
+        if initial == Initial::Zero && !self.written.contains(backing as usize) {
+            return Some((backing, Value::number(0.0)));
+        }
+        if !access.fixed {
+            return None;
+        }
+        let number = self.load(stage, set, root, initial, access)?;
+        Some((backing, Value::number(number)))
+    }
+
+    fn load(
+        &self,
+        stage: &Abstract,
+        set: &ProgramSet<'_>,
+        root: Site,
+        initial: Initial,
+        access: Access,
+    ) -> Option<f64> {
+        let mut word = [0; size_of::<f64>()];
+        let bytes = &mut word[..access.kind.width()];
+        if let Initial::Constants(first) = initial {
+            literal_bytes(
+                set,
+                first,
+                stage.element_kind(root)?,
+                access.start,
+                bytes,
+            )?;
+        }
+        for (i, byte) in bytes.iter_mut().enumerate() {
+            match self.bytes.get(&(access.backing, access.start + i)) {
+                Some(&saved) => *byte = saved,
+                None if initial == Initial::Unknown => return None,
+                None => {}
             }
-        };
-        Some(Value::number(number))
+        }
+        Some(element_number(access.kind, bytes, NATIVE_LITTLE_ENDIAN))
     }
 }
 
@@ -121,4 +250,65 @@ fn literal_bytes(
         start += count;
     }
     Some(())
+}
+
+/// A proved element operation. A projection supplies only the address
+/// of the backing, the index word and, on a store, the value word.
+#[derive(Clone, Copy, Debug)]
+pub struct ViewAccess {
+    backing: Site,
+    offset: i32,
+    length: u32,
+    kind: TypedArrayKind,
+    write: bool,
+}
+
+impl ViewAccess {
+    pub fn backing(self) -> Site {
+        self.backing
+    }
+    pub fn offset(self) -> i32 {
+        self.offset
+    }
+    pub fn write(self) -> bool {
+        self.write
+    }
+    pub fn integer(self) -> bool {
+        self.native().is_int32()
+    }
+
+    fn native(self) -> NativeKind {
+        NativeKind::new(self.kind).expect("proved native element")
+    }
+
+    pub fn view<S: crate::staged::Stage>(
+        self,
+        stage: &mut S,
+        values: S::Word,
+    ) -> crate::staged::typed_elements::TypedView<S::Word> {
+        use crate::staged::typed_elements::{TypedView, ViewKind};
+        TypedView {
+            values,
+            length: stage.constant(self.length.into()),
+            kind: ViewKind::Static(self.native()),
+            within: true,
+        }
+    }
+
+    pub fn load<S: crate::staged::NumericStage>(
+        self,
+        stage: &mut S,
+        values: S::Word,
+        index: S::Word,
+        miss: S::Miss,
+    ) -> Option<S::Word> {
+        use crate::staged::typed_elements::{typed_read, typed_read_integer};
+        let view = self.view(stage, values);
+        let index = stage.uextend32(index);
+        if self.integer() {
+            typed_read_integer(stage, view, index, miss)
+        } else {
+            typed_read(stage, view, index, miss)
+        }
+    }
 }

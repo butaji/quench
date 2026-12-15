@@ -26,7 +26,7 @@ pub(super) fn write_element(
     elements: ir::Value,
     index: ir::Value,
     place: staged::sealed::Place,
-    value: staged::lifetime::StoredValue<ir::Value>,
+    value: quench_facts::held::StoredValue<ir::Value>,
 ) {
     let address = staged::sealed::element(stage, elements, index);
     ElementLens(place).put(stage, address, value);
@@ -43,8 +43,9 @@ pub(super) fn store_past_length<H: Homes>(
     homes: &mut H,
     grow: ElementGrow,
     place: staged::sealed::Place,
-    value: staged::lifetime::StoredValue<ir::Value>,
+    value: quench_facts::held::StoredValue<ir::Value>,
 ) {
+    let word = value.word();
     let within = staged::closed_access::wide_in_bounds(stage.builder, grow.key, grow.length);
     let index = staged::closed_access::narrowed_index(stage.builder, grow.key);
     let in_place = stage.builder.create_block();
@@ -60,7 +61,7 @@ pub(super) fn store_past_length<H: Homes>(
         place.offset, 0,
         "a growing array's element is the word its key indexes"
     );
-    let element = staged::closed_access::element_word(stage.builder, place.held, value.word());
+    let element = staged::closed_access::element_word(stage.builder, place.held, word);
     homes.grow(stage.builder, grow, element);
     closed_code::jump(stage.builder, settled, &[]);
     stage.builder.switch_to_block(settled);

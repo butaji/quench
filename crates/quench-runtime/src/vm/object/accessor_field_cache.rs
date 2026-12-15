@@ -21,7 +21,7 @@ impl Vm {
     /// when shapes answer every lookup from `object` to the holder. An own accessor's entry
     /// names no holder (`OWN_ACCESSOR`): a receiver of its shape holds its own accessor in
     /// that slot. Every prototype passed becomes a prototype first, and the entry keeps their
-    /// chain's cell, so a later change to one retires the entry (`Vm::chain_cell`).
+    /// chain's fact, so a later change to one retires the entry (`Vm::field_fact_dependent`).
     pub fn record_accessor_field_cache(
         &mut self,
         object: Value,
@@ -71,35 +71,37 @@ impl Vm {
         };
         if slot >= FIELD_CACHE_SLOT_CAPACITY
             || !self.slot_holds_accessor_part(holder_object, slot, stores)
+            || self.shape_is_dictionary(holder_object.shape())
         {
             return;
         }
-        let slot_accessor = self.slot_accessor(holder_object.shape(), slot);
+        let (holder_shape, slot_accessor) = (holder_object.exact_shape(), self.slot_accessor(holder_object.shape(), slot));
         // Marking a link that was no prototype yet changes no layout, so the walk's answer
-        // holds under the cell made after it.
-        let Some(cell) = self.chain_cell(prototype, depth) else {
+        // holds under the subscription made after it.
+        let key = FieldKey::holder(holder_shape, ProtoLink::of(prototype), depth);
+        if self.field_fact_dependent(key).is_none() {
             return;
-        };
+        }
         self.record_accessor_fact(object, atom, receiver_layout, depth, slot, holder);
         let entry = Self::accessor_entry(
             (receiver_shape, receiver_layout, prototype),
             holder,
             slot,
             slot_accessor,
-            cell,
+            Some(key),
         );
         self.record_accessor_entry(site, entry);
     }
 
     /// The accessor cache entry for the receiver `(shape, layout, prototype)` whose accessor at `slot`
-    /// is named by `holder` (`OWN_ACCESSOR` for its own), with the slot's accessor and the chain's cell.
+    /// is named by `holder` (`OWN_ACCESSOR` for its own), with the slot's accessor and the entry's fact.
     /// Its getter is not read yet.
     fn accessor_entry(
         receiver: (u32, u32, Value),
         holder: Value,
         slot: usize,
         slot_accessor: super::super::SlotAccessor,
-        cell: crate::heap::ChainCell,
+        fact: Option<FieldKey>,
     ) -> AccessorFieldCache {
         let (receiver_shape, layout, prototype) = receiver;
         AccessorFieldCache {
@@ -109,7 +111,7 @@ impl Vm {
             holder,
             slot: slot as u16,
             slot_accessor,
-            cell,
+            fact,
             next: NO_ACCESSOR_FIELD,
             getter: Value::UNDEFINED,
             answer: super::super::AccessorForward::None,
@@ -127,9 +129,6 @@ impl Vm {
         slot: usize,
     ) {
         let (receiver_shape, receiver_layout, prototype) = receiver;
-        let Some(cell) = self.chain_cell(prototype, 0) else {
-            return;
-        };
         let slot_accessor = self.slot_accessor(receiver_shape, slot);
         self.record_accessor_fact(object, atom, receiver_layout, 0, slot, Value::UNDEFINED);
         let entry = Self::accessor_entry(
@@ -137,7 +136,7 @@ impl Vm {
             OWN_ACCESSOR,
             slot,
             slot_accessor,
-            cell,
+            None,
         );
         self.record_accessor_entry(site, entry);
     }
@@ -312,18 +311,30 @@ impl Vm {
     }
 
     /// Records `entry` among the site's accessor entries: one for its receiver shape is
-    /// replaced, and a full site drops its oldest.
+    /// replaced, and a full site drops its oldest. An entry with a fact rests on it at its place.
     fn record_accessor_entry(&mut self, site: usize, entry: AccessorFieldCache) {
         let head = self.field.accessor_indices.get(site);
-        if let Some(slot) = record_mru_entry(
-            &mut self.field.accessors,
-            head,
-            ACCESSOR_FIELD_CACHE_WAYS,
-            entry,
-        ) {
+        let (fact, layout) = (entry.fact, entry.layout);
+        let recorded = {
+            let mut tables = self.field.tables.borrow_mut();
+            record_mru_entry(&mut tables.accessors, head, ACCESSOR_FIELD_CACHE_WAYS, entry)
+        };
+        if let Some(slot) = recorded {
             self.field.accessor_indices.set(site, slot);
             self.note_field_cache_write(site);
         }
+        if let Some(key) = fact
+            && let Some(index) = self.accessor_index_of(site, layout)
+        {
+            self.rest_on(key, FieldRest::Accessor(index as usize));
+        }
+    }
+
+    /// The newest accessor entry of `site` whose layout is `layout`: the place a just-recorded entry sits at, whichever
+    /// way `record_mru_entry` recorded it.
+    fn accessor_index_of(&self, site: usize, layout: u32) -> Option<u32> {
+        let tables = self.field.tables.borrow();
+        mru_index_of(&tables.accessors, self.field.accessor_indices.get(site), u64::from(layout))
     }
 
     /// What native accessor `getter` returns for `this` where its call is a read of the

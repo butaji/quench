@@ -8,6 +8,7 @@ use cranelift_codegen::ir::{
     self, AliasRegion, AliasRegionData, Block, ExtFuncData, FuncRef, GlobalValue, GlobalValueData,
     Inst, JumpTable, JumpTableData, MemFlagsData, SigRef, StackSlot, StackSlotData, Type, Value,
 };
+use cranelift_codegen::ir::InstBuilder;
 use cranelift_codegen::isa::CallConv;
 use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext, Variable};
 use quench_runtime::WasmTrap;

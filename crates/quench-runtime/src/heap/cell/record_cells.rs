@@ -1,7 +1,9 @@
 //! Record cells of collections, iterators, functions and views.
 
 use super::*;
-use crate::heap::ArenaEntries;
+use crate::heap::collection_entries::payload_bytes_of;
+use crate::staged::record_heads::CollectionHead;
+use quench_facts::collection::ArenaEntries;
 use crate::heap::box_slab::BoxSlab;
 use crate::staged::record_heads::{KindWords, USER_FUNCTION_CODE};
 
@@ -10,18 +12,8 @@ pub(crate) const MAP_TAG: u8 = 0;
 /// The `CollectionRecord::tag` of a Set.
 pub(crate) const SET_TAG: u8 = 1;
 
-/// A Map or a Set: its ordinary object, its tag (`MAP_TAG` or `SET_TAG`) and its entries: the runs the
-/// collection arenas hold, as the record names them (`ArenaEntries`). The heap keeps it in the collection
-/// record family (`Heap::collection_records`).
-#[derive(Debug)]
-#[repr(C)]
-pub(crate) struct CollectionRecord {
-    pub(crate) object: Object,
-    pub(crate) tag: u8,
-    /// Zeroed padding up to the entries' alignment, so an image never carries uninitialised bytes.
-    pad: [u8; 3],
-    pub(crate) entries: ArenaEntries,
-}
+/// A Map or a Set: its ordinary object, its tag and its entries (`staged::record_heads::CollectionHead`).
+pub(crate) type CollectionRecord = CollectionHead<Object, ArenaEntries>;
 
 // SAFETY: a collection record is its object, a tag (checked to be a Map's or a Set's by
 // `validate_restored_codes`), zeroed padding, and the entries' run ids and counts: no address, every
@@ -58,7 +50,7 @@ impl CollectionRecord {
     /// restore recounts it over the restored records.
     #[inline]
     pub(crate) fn payload_bytes(&self) -> usize {
-        self.entries.payload_bytes()
+        payload_bytes_of(&self.entries)
     }
 
     /// The kind a Map or Set reports as.

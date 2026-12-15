@@ -43,9 +43,7 @@ pub mod edge_checks;
 pub mod abstract_modules;
 #[cfg(not(stencil_build))]
 pub mod exits;
-pub mod host_edges;
 pub mod thrown;
-mod thrown_kind;
 pub mod error_class;
 mod abstract_prefix;
 pub mod demand;
@@ -94,15 +92,17 @@ pub mod proof;
 #[cfg(not(stencil_build))]
 mod row_queries;
 mod word_ops;
+#[cfg(not(stencil_build))]
+pub use proof::{DependencyStore, Held, HeldLayouts, HeldShapes, HeldViews};
 pub use proof::{
-    Float64, HeldLayouts, HeldShapes, HeldViews, Int32, IntFact, IntOf, Linked, NumberFact,
-    NumberOf, ShapeFact, Shaped, TypedViewFact, Viewed,
+    FactToken, Float64, Implies, Int32, IntFact, IntOf, Linked, NumberFact, NumberOf, ProofTag,
+    Proved, ShapeFact, Shaped, TypedViewFact, Viewed, tag,
 };
 pub(crate) mod encodings;
 /// The field cache entry's stored words and complement encoding, shared with the stencils.
 pub mod field_cache_layout;
-/// The head of the dispatch payload, which the runtime embeds and the stencils take offsets from.
-pub mod js_step_head;
+/// Shared head/object/string/value layouts from the zero-dependency `quench-layout` crate.
+pub use quench_layout::{js_step_head, object_encoding, string_layout, value_encoding};
 /// The const checks of `layout_offsets` against the runtime's own layouts.
 #[cfg(not(stencil_build))]
 mod layout_offset_checks;
@@ -110,8 +110,6 @@ mod layout_offset_checks;
 pub mod layout_offsets;
 /// The native record layouts `layout_offsets` re-exports, shared with the stencils.
 pub mod native_record_layouts;
-/// The object, array and record words (storage forms, tags, prototype ranges, record blocks), shared with the stencils.
-pub mod object_encoding;
 /// The head of an object's extras record (inline values, arena start, element backing).
 pub(crate) mod object_extras;
 pub(crate) mod element_run_layout;
@@ -120,8 +118,6 @@ pub(crate) mod environment_run_layout;
 /// The head of a property buffer (base pointer and length), embedded first by `PropertyBuffer`.
 pub(crate) mod property_buffer;
 pub mod record_heads;
-/// The string record and its text's layout, shared with the stencils (`stencils/layout.rs`).
-pub mod string_layout;
 /// The typed-array kinds, one file for the runtime and the stencils (`heap/cell/typed_array_catalog.rs`).
 #[path = "heap/cell/typed_array_catalog.rs"]
 #[cfg(feature = "test-support")]
@@ -129,8 +125,6 @@ pub mod typed_array_catalog;
 #[path = "heap/cell/typed_array_catalog.rs"]
 #[cfg(not(feature = "test-support"))]
 pub(crate) mod typed_array_catalog;
-/// The value encoding (tags, handle bits, narrow layout), shared with the stencils.
-pub mod value_encoding;
 /// The narrow decode's upper-word table, exported by name (`value_encoding::NARROW_UPPER_WORDS_SYMBOL`): an AOT
 /// executable's base bodies decode narrow values through it. It is defined here, not in `value_encoding.rs`, because
 /// the stencil crate and the engine's layout tests mount that file, and a `#[no_mangle]` static is defined once per
@@ -184,8 +178,6 @@ mod operator_plan;
 pub use operator_plan::{BinaryProbe, RelationProbe, binary_probes, is_relation, relation_probes};
 mod edge;
 pub use edge::Edge;
-mod fact_edge;
-pub use fact_edge::{EdgeEvent, FactEdge};
 
 mod captures;
 pub mod compare;
@@ -201,7 +193,7 @@ pub mod row_facts;
 pub use callout::{GeneralBinary, HostStep, KeyedStore, NamedStore, NumericUpdate};
 #[allow(unused_imports)]
 pub use compare::{Comparison, nullish_of};
-pub use concrete::Concrete;
+pub use concrete::{Arenas, Concrete, NoArenas};
 pub use decode::{DecodeContext, Fields};
 pub use generic::{decide as equality_decided, number_strict_equal};
 #[allow(unused_imports)]
@@ -375,12 +367,14 @@ pub mod wasm_flow;
 pub mod wasm_gc;
 pub mod wasm_instance;
 pub mod wasm_invoke;
+pub(crate) mod wasm_lists;
 pub mod wasm_machine;
 pub mod wasm_memory;
 pub mod wasm_memory_bytes;
 pub mod wasm_memory_vector;
 pub mod wasm_operation;
 pub mod wasm_roots;
+pub(crate) mod wasm_scalar_lists;
 pub mod wasm_simd;
 pub(crate) mod wasm_simd_concrete;
 pub mod wasm_simd_lanes;
@@ -391,12 +385,12 @@ pub mod wasm_table_ops;
 pub use wasm_concrete::ConcreteWasm;
 #[cfg(test)]
 pub(crate) mod trace;
-#[allow(unused_imports)] // the Stage v2 vocabulary: stencil and UltraJIT stages use the rest
-pub use effects::{Effects, Region, RegionSet};
+pub use effects::{Effects, Region};
 #[allow(unused_imports)]
 pub use ic::{
     HINTED_FORM, TAGGED_SLOTS, concrete_global_field_hit, concrete_hinted_own_field_hit,
-    concrete_own_field_hit, concrete_site_own_chain, concrete_site_own_read, concrete_site_store,
+    concrete_own_field_hit, concrete_site_own_chain, concrete_site_own_read, concrete_site_read,
+    concrete_site_store,
 };
 #[allow(unused_imports)]
 pub use object::{Form, Layout, Slots, arena_extras_layout, concrete_own_read};
@@ -405,8 +399,10 @@ pub use region::Access;
 
 mod stage;
 pub use stage::{
-    ImageWord, Passed, Resolve, Stage, StagedRecordSpace, Table, fill_by_rows, word_bytes, word_offset,
+    ArenaStage, ImageWord, LoadCell, family_base, Passed, Resolve, Stage, StagedRecordSpace, StoreCell, Table,
+    fill_by_rows, word_bytes, word_offset,
 };
+pub use object::ObjectRecords;
 
 mod register_frame;
 #[allow(unused_imports)]

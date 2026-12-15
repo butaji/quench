@@ -1,5 +1,4 @@
 //! dispatch_fast: recording the read memo a call record's read answers with.
-#![allow(unused_imports)]
 use super::*;
 
 /// The cache entry of the field `hit` names, as the memo's steps read it.
@@ -83,24 +82,6 @@ fn memo_read_of(
     MemoLeaf::of(vm, code, read).map(|read| MemoRead::Leaf(read.formed(vm, arguments, this)))
 }
 
-/// Holds `memo` for its call record `site` in the slot the site already holds
-/// (`CallOperand::memo`), or in a new slot, which the table clears to make room for when full.
-fn store_read_memo(memos: &mut Vec<ReadMemo>, site: Ip, memo: ReadMemo) {
-    // SAFETY: `site` is a call record (`Op::makes_script_call`) of the running view, whose operand is
-    // `call`, written as `requicken` writes it.
-    unsafe {
-        if site_read_memo(memos, &*site).is_some() {
-            memos[(*site).operand.call.memo as usize] = memo;
-        } else {
-            if memos.len() == READ_MEMOS {
-                memos.clear();
-            }
-            (*site.cast_mut()).operand.call.memo = memos.len() as u32;
-            memos.push(memo);
-        }
-    }
-}
-
 /// Names `target`'s callee at the call record `site`, which a memo answers from now on: no call
 /// of it links its record, and the bodies that inline it read the callee from the record
 /// (`site_targets_in_lane`).
@@ -130,7 +111,8 @@ pub(super) fn memoize_read_in_lane(
     // SAFETY: the context's program outlives the lane run.
     let (vm, code) = unsafe { (vm(cx), &*(*cx).code) };
     note_memo_callee(vm, site, target);
-    if target.this_binding == ThisBinding::Lexical {
+    // A memo made under a condition that refuses cached calls would outlive it: it is not held.
+    if target.this_binding == ThisBinding::Lexical || vm.lane_stack.refuses_any() {
         return;
     }
     let Some(read) = memo_read_of(vm, code, target, arguments, this) else {
@@ -139,11 +121,12 @@ pub(super) fn memoize_read_in_lane(
     let handler = script_call_memo_handler(read.shape());
     let memo = ReadMemo {
         site,
+        // SAFETY: `cx` is the running lane's context, whose base is the view `site` lies in.
+        view: unsafe { (*cx).base },
         callee: target.callee,
-        admission: vm.lane_stack.current_admission(),
         this_binding: target.this_binding,
         read,
     };
-    store_read_memo(&mut vm.lane_stack.resolved.read_memos, site, memo);
-    requicken(cx, site, handler, rewrite::Rule::Quicken);
+    crate::dispatch_fast::proof::sites::store_memo(&mut vm.lane_stack.resolved.read_memos, site, memo);
+    requicken(cx, site, handler, crate::dispatch_fast::rewrite::Why::INSTALL);
 }

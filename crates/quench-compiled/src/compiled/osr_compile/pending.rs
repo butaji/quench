@@ -138,6 +138,8 @@ fn publish(
         facts,
         crossing,
         resumes,
+        entry_facts,
+        proven_entry,
         ..
     } = pending;
     let Some((memory, entry)) = publish_body(code) else {
@@ -151,6 +153,8 @@ fn publish(
         facts,
         crossing,
         resumes,
+        entry_facts,
+        proven_entry,
         calls,
         parked: std::cell::Cell::new(None),
         made: std::cell::Cell::new(false),

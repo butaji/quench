@@ -61,7 +61,6 @@ impl<W, P> Operation<W, P> {
             Operation::DefineElement { .. } => kind::DEFINE_ELEMENT,
             Operation::Safepoint { .. } => kind::SAFEPOINT,
             Operation::GuardIdentity { .. } => kind::GUARD_IDENTITY,
-            Operation::GuardLive => kind::GUARD_LIVE,
             Operation::GuardRealm { .. } => kind::GUARD_REALM,
             Operation::GuardDeclared { .. } => kind::GUARD_DECLARED,
             Operation::GuardPrototype { .. } => kind::GUARD_PROTOTYPE,
@@ -186,7 +185,7 @@ macro_rules! shard_table {
 
 /// `step` for any operation, as the out-of-line `step_of` instance of its kind.
 #[inline(always)]
-pub fn step_apart<S: NumericStage, F: NumericFrame<S>>(
+pub fn step_apart<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -199,7 +198,7 @@ pub fn step_apart<S: NumericStage, F: NumericFrame<S>>(
         REQUIRE_OBJECT_COERCIBLE REQUIRE_ITERATOR_RESULT LOGICAL_NOT TYPEOF_INDEX TYPEOF_TEST
         TYPEOF_STRING INDEX_WRITE ADD_SITE NAMING_SITE INSTANCE_OF DIRECT_ARRAY ARRAY_LENGTH
         TYPED_LENGTH ARRAY_APPEND ALLOCATE SUPER_CONST_ARRAY_OBJECT2 DEFINE_ELEMENT SAFEPOINT
-        GUARD_IDENTITY GUARD_LIVE GUARD_REALM GUARD_DECLARED GUARD_PROTOTYPE GUARD_SHAPE
+        GUARD_IDENTITY GUARD_REALM GUARD_DECLARED GUARD_PROTOTYPE GUARD_SHAPE
         GUARD_STORES BACK_EDGE INDEX_SET_HELPER LOAD_NAME VOID UNARY PROPERTY_KEY EQUALITY
         BINARY LOAD_ENV_LOCAL STORE_ENV_LOCAL ARGUMENTS_LENGTH ARGUMENT_GET CLONE_ENV
         GLOBAL_TYPEOF SET_FUNCTION_NAME GLOBAL_WRITE GLOBAL_LEXICAL_LOAD GLOBAL_LEXICAL_STORE
@@ -214,7 +213,7 @@ pub fn step_apart<S: NumericStage, F: NumericFrame<S>>(
 }
 
 /// Kind `K`'s instance, in shard module `K % SHARDS`: instances of one generic function share a codegen unit.
-const fn shard<const K: u16, S: NumericStage, F: NumericFrame<S>>()
+const fn shard<const K: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>()
 -> fn(&mut S, &mut F, Operation<S::Word, S::Proof>) -> Step<S::Word, F::Control> {
     let steps: [fn(&mut S, &mut F, Operation<S::Word, S::Proof>) -> Step<S::Word, F::Control>;
         SHARDS as usize] = [
@@ -235,7 +234,7 @@ const SHARDS: u16 = 8;
 macro_rules! shards { ($($shard:ident)*) => { $(mod $shard {
     use super::*;
     #[inline(never)]
-    pub(super) fn step<const K: u16, S: NumericStage, F: NumericFrame<S>>(stage: &mut S, frame: &mut F, operation: Operation<S::Word, S::Proof>) -> Step<S::Word, F::Control> {
+    pub(super) fn step<const K: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(stage: &mut S, frame: &mut F, operation: Operation<S::Word, S::Proof>) -> Step<S::Word, F::Control> {
         super::step_of::<K, S, F>(stage, frame, operation)
     }
 })* }; }

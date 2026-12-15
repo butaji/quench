@@ -2,8 +2,9 @@
 //! they name: field, store, element, slot and environment plans, and the operand facts an operator reads by (`Absence`).
 use super::*;
 use quench_runtime::staged::demand::WrapProof;
-use quench_runtime::staged::lifetime::{ProofTable, StoredProof, StoredValue, Ticket};
+use quench_runtime::staged::lifetime::{ProofTable, Ticket};
 use quench_runtime::staged::proofs::MessageSource;
+use quench_facts::held::{StoredProof, StoredValue};
 
 /// A store proof a plan names by ticket (`ClosedProofs::stored`), minted fresh by each query.
 pub type StoredTicket = Ticket<StoredProof>;
@@ -38,12 +39,12 @@ pub enum StoreAt {
 #[derive(Debug, Clone, Copy)]
 pub struct AllocatedRecord {
     word: ir::Value,
-    held: staged::lifetime::HeldLifetime,
+    held: quench_facts::held::HeldLifetime,
 }
 
 impl AllocatedRecord {
     /// The record at `word`, whose lifetime its proof gave as `held`.
-    pub fn new(word: ir::Value, held: staged::lifetime::HeldLifetime) -> Self {
+    pub fn new(word: ir::Value, held: quench_facts::held::HeldLifetime) -> Self {
         Self { word, held }
     }
 
@@ -53,7 +54,7 @@ impl AllocatedRecord {
     }
 
     /// The lifetime the record's placement proof gave it.
-    pub fn held(self) -> staged::lifetime::HeldLifetime {
+    pub fn held(self) -> quench_facts::held::HeldLifetime {
         self.held
     }
 }
@@ -271,6 +272,8 @@ pub struct ClosedPlans {
     pub allocated: Option<AllocatedRecord>,
     /// The element an indexed read reads (`ElementFrame::planned_element`).
     pub element_read: Option<ElementAt>,
+    /// A typed view with a proved index into an activation-local slot.
+    pub local_element: Option<(staged::abstract_objects::ViewAccess, ir::StackSlot)>,
     /// The element a literal's definition writes (`AllocationFrame::define_element`).
     pub element_write: Option<ElementWrite>,
     /// The element an indexed store writes (`ElementFrame::planned_element_store`).
@@ -332,6 +335,8 @@ pub enum Absence {
 }
 
 impl staged::property::PlanSource for ClosedPlans {
+    type Read<'a> = staged::property::FieldPlan<'a>;
+
     fn field_plan(
         &self,
         _lookup: quench_runtime::bytecode::FieldLookup,
@@ -348,7 +353,7 @@ impl staged::property::PlanSource for ClosedPlans {
             StoreAt::Folded => staged::property::StorePlan::Folded,
         })
     }
-    fn stored_proof(&self, _site: u16) -> Option<staged::lifetime::StoredProof> {
+    fn stored_proof(&self, _site: u16) -> Option<quench_facts::held::StoredProof> {
         match self.store? {
             StoreAt::Sealed(_, ticket) | StoreAt::Variable { proof: ticket, .. } => Some(self.proofs.stored.mint(ticket)),
             StoreAt::Folded => None,
@@ -366,6 +371,9 @@ impl ClosedPlans {
     /// The value and representation a field read defines, where this plan reads one (a step's word
     /// that the row did not define itself).
     pub(super) fn defined(&self, word: ir::Value) -> Option<(ir::Value, Rep)> {
+        if let Some((access, _)) = self.local_element {
+            return (!access.write()).then_some((word, if access.integer() { Rep::Int32 } else { Rep::Float64 }));
+        }
         match self.element_read {
             Some(
                 ElementAt::Sealed(place)

@@ -1,8 +1,30 @@
+pub(super) type ArenaInterpreter = super::Concrete<Arenas>;
+use self::ArenaInterpreter as Concrete;
 use super::*;
 use crate::Value;
 use crate::bytecode::Operand;
 use crate::heap::{Cell, Heap, Object};
 mod steps;
+
+/// Arithmetic and control rows share the arena-capable interpreter frame.
+/// Rows that address a fixture's records use that fixture's own heap instead.
+pub(super) fn stage() -> Concrete {
+    // Keep exactly the storage the stage borrows. A thread-local Heap would
+    // retire dependencies after its thread-local reader registry can be gone.
+    #[derive(Default)]
+    struct Empty {
+        values: crate::value_vec::ValueArena,
+        extras: crate::heap::extras_arena::ExtrasArena,
+        elements: crate::heap::ElementArena,
+        environments: crate::heap::EnvironmentRuns,
+    }
+    thread_local! { static EMPTY: Empty = Empty::default(); }
+    EMPTY.with(|a| {
+        Concrete::over(Arenas::of(
+            &a.values, 0, 0, &a.extras, &a.elements, &a.environments, 0, (0, 0, 0),
+        ))
+    })
+}
 
 /// The registers an allocation row reads from its window.
 fn window_values(allocation: Allocation) -> i32 {
@@ -114,7 +136,7 @@ impl ArithFrame<Concrete> for ConcreteFrame<'_> {
         Some(
             crate::staged::Int32::checked(
                 Value::from_bits(self.read(stage, register)),
-                &crate::staged::FactEdge::at(crate::staged::EdgeEvent::Miss),
+                &quench_facts::fact_edge::FactEdge::at(quench_facts::fact_edge::EdgeEvent::Miss),
             )
                 .expect("a proved int"),
         )
@@ -131,7 +153,7 @@ impl ArithFrame<Concrete> for ConcreteFrame<'_> {
         Some(
             crate::staged::Float64::checked(
                 Value::from_bits(self.read(stage, register)),
-                &crate::staged::FactEdge::at(crate::staged::EdgeEvent::Miss),
+                &quench_facts::fact_edge::FactEdge::at(quench_facts::fact_edge::EdgeEvent::Miss),
             )
                 .expect("a proved Number"),
         )
@@ -151,7 +173,7 @@ impl NumericFrame<Concrete> for ConcreteFrame<'_> {}
 /// The `typeof` name index the row defines for `value`, or `None` where it leaves for the
 /// value's cell.
 fn typeof_index_of(value: Value) -> Option<u64> {
-    let mut stage = Concrete::new(std::ptr::null());
+    let mut stage = crate::staged::tests::stage();
     let mut frame = ConcreteFrame {
         registers: vec![value.to_bits(), 0],
         heap: None,
@@ -205,7 +227,7 @@ fn staged_typeof_index_names_every_immediate_and_leaves_heap_values() {
 
 /// The edge a `JumpIf` takes on the concrete stage for `value`.
 fn jump_if_edge(value: Value, taken: bool, heap: &Heap) -> Edge {
-    let mut stage = Concrete::new(std::ptr::null());
+    let mut stage = Concrete::reading(heap);
     let mut frame = ConcreteFrame {
         registers: vec![value.to_bits()],
         heap: Some(heap),

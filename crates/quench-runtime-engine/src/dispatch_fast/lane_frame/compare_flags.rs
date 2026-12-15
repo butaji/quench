@@ -99,7 +99,7 @@ pub(super) const fn nullish_flag(flag: u8) -> Option<(bool, bool, bool)> {
 
 /// The nullish test instance of a comparison jump of `operator` whose right operand is the constant
 /// `constant`, its left a register: `None` for any other operator or constant.
-pub(super) fn nullish_jump_row<const BACKWARD: bool>(
+pub(crate) fn nullish_jump_row<const BACKWARD: bool>(
     operator: u32,
     constant: Value,
 ) -> Option<LaneRow> {
@@ -150,7 +150,7 @@ pub(super) const fn boolean_flag(flag: u8) -> Option<(bool, bool)> {
 
 /// The Boolean test instance of a comparison jump of `operator` whose right operand is the constant `constant`,
 /// its left a register: `None` for any other operator (only strict equality) or constant (only a Boolean).
-pub(super) fn boolean_jump_row<const BACKWARD: bool>(
+pub(crate) fn boolean_jump_row<const BACKWARD: bool>(
     operator: u32,
     constant: Value,
 ) -> Option<LaneRow> {

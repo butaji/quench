@@ -73,7 +73,8 @@ fn element_frame<const ACC: u8, const FLAG: u8>(r: Registers, view: Carried) -> 
     let heap: *const Vm = unsafe { vm(script) };
     LaneFrame::<ACC> {
         heap: Some(heap),
-        element_span: (FLAG == FLAG_SET).then_some(script),
+        element_span: (FLAG == FLAG_SET || FLAG == FLAG_ORDINARY).then_some(script),
+        rests_ordinary: FLAG == FLAG_ORDINARY,
         ..LaneFrame::<ACC>::new(r, view)
     }
 }

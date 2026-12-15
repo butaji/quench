@@ -59,20 +59,7 @@ impl Vm {
 
     #[quench_macros::test_visible]
     pub(super) fn array_values(&self, this: Value) -> Result<Vec<Value>, JsError> {
-        Ok(self.array_value_list(this)?.collect())
-    }
-
-    /// The values of array `this` in index order, read as the caller consumes them, so a list
-    /// can be filled without an intermediate `Vec` (`array_values` collects it).
-    pub(super) fn array_value_list(
-        &self,
-        this: Value,
-    ) -> Result<impl Iterator<Item = Value> + '_, JsError> {
-        let Some(elements) = self.heap.array_elements(this) else {
-            return Err(JsError("modern array method receiver is not array".into()));
-        };
-        let length = self.heap.sparse_length(this).unwrap_or(elements.len(&self.heap.element_arena));
-        Ok((0..length).map(move |index| self.array_value_at(this, index)))
+        Ok(self.array_value_list(this)?.iter().collect())
     }
 
     pub fn new_array(&mut self, values: Vec<Value>) -> Value {
@@ -87,15 +74,9 @@ impl Vm {
     /// `store_fresh_array_element`, which ends the same.
     #[inline(always)]
     pub(super) fn store_fresh_map_element(&mut self, array: Value, index: usize, value: Value) {
-        if self.heap.record_array_store_mut_unlogged(array, value).is_some()
-            && let Some((elements, arena)) = self.heap.array_elements_and_arena(array)
-            && let Some(unique) = elements.unique_mut(arena)
-            && index < unique.len(arena)
-        {
-            unique.set(arena, index, value);
-            return;
+        if self.heap.unlogged_array_store_unique(array, index, value).is_none() {
+            self.store_fresh_array_element(array, index, value);
         }
-        self.store_fresh_array_element(array, index, value);
     }
 
     pub(super) fn new_array_with_prototype(

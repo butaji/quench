@@ -118,5 +118,5 @@ impl Region {
     }
 }
 
-/// A `RegionSet` holds one bit per region in a `u16`.
-const _: () = assert!(Region::ALL.len() <= u16::BITS as usize);
+/// An effect holds one read and one write bit per region, so the regions fit its region bits.
+const _: () = assert!(Region::ALL.len() <= quench_facts::regions::REGION_SLOTS as usize);

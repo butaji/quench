@@ -13,6 +13,9 @@ pub use crate::heap::{
     index_free_chain_link_address, layouts,
 };
 
+/// The for-in states' valid-flag table, at which a for-in step reads its state's flag.
+pub use crate::vm::for_in_valid::base as for_in_valid_base;
+
 /// The records a tier reads through `HeapReads` and the kinds it matches on.
 pub use crate::heap::{
     ArrayObject, AwaitKind, CallSiteLocation, CallSiteName, CallSiteRecord, Cell, CellKind,

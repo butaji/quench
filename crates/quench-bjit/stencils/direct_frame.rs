@@ -24,15 +24,16 @@ mod lane;
 use crate::Value;
 use crate::bytecode::Register;
 use crate::codes::{DOUBLE_PINS, LAST_INT_PIN, MEM, PIN, PINF};
-use crate::heap_rows::{payload, set_context_word, word_at};
+use crate::words::{payload, set_context_word, word_at};
 use crate::layout::call_record::{
     CallRecord, LaneStatus, PLACED_ARGUMENTS, REGISTER_BYTES,
 };
 use crate::layout::{
-    CELL_BODY_AT, CELL_COUNTERS_AT, CELL_ENTRY_AT, CELL_NUMBERS_AT, CELL_PROVEN_AT,
-    CELL_RECOVERY_AT, CELL_ROWS_AT, CELL_USES_THIS_AT, CONTEXT_BODY, CONTEXT_CAPTURE, CONTEXT_ENV,
-    CONTEXT_THIS, FRAME_CONTEXT_WORDS, JS_STEP_ACTIVATION_COUNT, JS_STEP_BODY_TABLE,
-    JS_STEP_LANE_VALUES_END, JS_STEP_NATIVE_TABLE, JS_STEP_POP_OBSERVED_HEADER, JS_STEP_RESIDUAL,
+    CELL_BODY_AT, CELL_COUNTERS_AT, CELL_ENTRY_AT, CELL_INVALIDATION_AT, CELL_NUMBERS_AT,
+    CELL_PROVEN_AT, CELL_RECOVERY_AT, CELL_ROWS_AT, CELL_USES_THIS_AT, CONTEXT_BODY, CONTEXT_CAPTURE,
+    CONTEXT_ENV, CONTEXT_THIS, FRAME_CONTEXT_WORDS, JS_STEP_ACTIVATION_COUNT, JS_STEP_BODY_TABLE,
+    JS_STEP_INVALIDATION_TABLE, JS_STEP_LANE_VALUES_END, JS_STEP_NATIVE_TABLE,
+    JS_STEP_POP_OBSERVED_HEADER, JS_STEP_RESIDUAL,
     JS_STEP_VM, PLAIN_DEPTH_LIMIT, RAISED_RUN, RECOVERY_ACTIVATIONS_AT, RECOVERY_VALUES_AT,
 };
 use crate::places::Places;
@@ -261,7 +262,7 @@ impl<const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: bool>
         if MODE != STRICT {
             return Some(());
         }
-        let object = crate::staged::value::is_direct_object(stage, this);
+        let object = crate::staged::value::is_kind(stage, this, crate::staged::value::Kind::DirectObject);
         stage.guard(object, miss)
     }
 

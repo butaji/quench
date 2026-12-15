@@ -2,9 +2,7 @@
 //! and the Number, nullish and record classes that state tests.
 
 use super::*;
-use crate::staged::value::{
-    is_direct_array, is_direct_object, is_double, is_heap, is_int, is_legacy_slot,
-};
+use crate::staged::value::{Kind, is_kind};
 
 /// `decide`'s states of a pair its words leave: the VM's (`OPEN`), apart, or two Numbers equal or not.
 const OPEN: u64 = 0;
@@ -76,7 +74,7 @@ fn finish_decide<S: NumericStage>(
 
 #[inline(always)]
 fn value_equal_apart_state<S: NumericStage>(stage: &mut S, [left, right]: [S::Word; 2]) -> S::Word {
-    let (left_int, right_int) = (is_int(stage, left), is_int(stage, right));
+    let (left_int, right_int) = (is_kind(stage, left, Kind::Int32), is_kind(stage, right, Kind::Int32));
     let ints = stage.both(left_int, right_int);
     stage.choose(
         ints,
@@ -101,14 +99,14 @@ fn value_equal_non_number_state<S: NumericStage>(
     [left, right]: [S::Word; 2],
     [left_int, right_int]: [S::Cond; 2],
 ) -> S::Word {
-    let (left_heap, right_heap) = (is_heap(stage, left), is_heap(stage, right));
+    let (left_heap, right_heap) = (is_kind(stage, left, Kind::Heap), is_kind(stage, right, Kind::Heap));
     let both_heap = stage.both(left_heap, right_heap);
-    let (left_double, right_double) = (is_double(stage, left), is_double(stage, right));
+    let (left_double, right_double) = (is_kind(stage, left, Kind::Double), is_kind(stage, right, Kind::Double));
     let left_number = stage.either(left_int, left_double);
     let right_number = stage.either(right_int, right_double);
-    let left_leg = is_legacy_slot(stage, left);
+    let left_leg = is_kind(stage, left, Kind::LegacySlot);
     let left_legacy = stage.both(left_leg, right_number);
-    let right_leg = is_legacy_slot(stage, right);
+    let right_leg = is_kind(stage, right, Kind::LegacySlot);
     let right_legacy = stage.both(right_leg, left_number);
     let legacy_against_number = stage.either(left_legacy, right_legacy);
     let open = stage.either(both_heap, legacy_against_number);
@@ -121,7 +119,7 @@ fn value_equal_non_number_state<S: NumericStage>(
 /// (`Value::from_float_bits64`), so a NaN is a double word whose magnitude is past infinity's.
 #[inline(always)]
 fn identical_state<S: NumericStage>(stage: &mut S, left: S::Word) -> S::Word {
-    let double = is_double(stage, left);
+    let double = is_kind(stage, left, Kind::Double);
     let magnitude = stage.and_imm(left, crate::float_layout::BINARY64.magnitude_mask());
     let past_infinity = stage.ugt_imm(magnitude, f64::INFINITY.to_bits());
     let unordered = stage.both(double, past_infinity);
@@ -134,7 +132,7 @@ fn identical_state<S: NumericStage>(stage: &mut S, left: S::Word) -> S::Word {
 /// VM's; any other pair is apart.
 #[inline(always)]
 fn strict_apart_state<S: NumericStage>(stage: &mut S, [left, right]: [S::Word; 2]) -> S::Word {
-    let (left_int, right_int) = (is_int(stage, left), is_int(stage, right));
+    let (left_int, right_int) = (is_kind(stage, left, Kind::Int32), is_kind(stage, right, Kind::Int32));
     let ints = stage.both(left_int, right_int);
     stage.choose(
         ints,
@@ -157,7 +155,7 @@ fn strict_apart_state<S: NumericStage>(stage: &mut S, [left, right]: [S::Word; 2
 /// are the VM's; any other pair is apart.
 #[inline(always)]
 fn strict_heap_state<S: NumericStage>(stage: &mut S, [left, right]: [S::Word; 2]) -> S::Word {
-    let (left_heap, right_heap) = (is_heap(stage, left), is_heap(stage, right));
+    let (left_heap, right_heap) = (is_kind(stage, left, Kind::Heap), is_kind(stage, right, Kind::Heap));
     let heap_pair = stage.both(left_heap, right_heap);
     let records = record_pair(stage, [left, right]);
     let open_records = stage.not(records);
@@ -172,7 +170,7 @@ fn strict_heap_state<S: NumericStage>(stage: &mut S, [left, right]: [S::Word; 2]
 /// binary64; two records are apart; any other pair is the VM's.
 #[inline(always)]
 fn loose_apart_state<S: NumericStage>(stage: &mut S, [left, right]: [S::Word; 2]) -> S::Word {
-    let (left_int, right_int) = (is_int(stage, left), is_int(stage, right));
+    let (left_int, right_int) = (is_kind(stage, left, Kind::Int32), is_kind(stage, right, Kind::Int32));
     let ints = stage.both(left_int, right_int);
     stage.choose(
         ints,
@@ -228,7 +226,7 @@ fn nullish_against_state<S: NumericStage>(
     left_nullish: S::Cond,
 ) -> S::Word {
     let other = stage.select(left_nullish, right, left);
-    let other_heap = is_heap(stage, other);
+    let other_heap = is_kind(stage, other, Kind::Heap);
     let recorded = is_record(stage, other);
     let other_primitive = stage.not(other_heap);
     let settles = stage.either(other_primitive, recorded);
@@ -252,7 +250,7 @@ fn numbers_or<S: NumericStage>(
     [left_int, right_int]: [S::Cond; 2],
     otherwise: impl FnOnce(&mut S) -> S::Word,
 ) -> S::Word {
-    let (left_double, right_double) = (is_double(stage, left), is_double(stage, right));
+    let (left_double, right_double) = (is_kind(stage, left, Kind::Double), is_kind(stage, right, Kind::Double));
     let left_number = stage.either(left_int, left_double);
     let right_number = stage.either(right_int, right_double);
     let numbers = stage.both(left_number, right_number);
@@ -281,7 +279,7 @@ pub fn number_strict_equal<S: NumericStage>(
     number: S::Word,
     other: S::Word,
 ) -> S::Cond {
-    let (int, double) = (is_int(stage, other), is_double(stage, other));
+    let (int, double) = (is_kind(stage, other, Kind::Int32), is_kind(stage, other, Kind::Double));
     let is_number = stage.either(int, double);
     let value = number_bits(stage, other);
     let equal = stage.float_eq(number, value);
@@ -291,7 +289,7 @@ pub fn number_strict_equal<S: NumericStage>(
 /// The binary64 word of Number word `bits`: an int32 widened, a double as it is.
 #[inline(always)]
 fn number_bits<S: NumericStage>(stage: &mut S, bits: S::Word) -> S::Word {
-    let int = is_int(stage, bits);
+    let int = is_kind(stage, bits, Kind::Int32);
     stage.choose(
         int,
         #[inline(always)]
@@ -307,7 +305,7 @@ fn number_bits<S: NumericStage>(stage: &mut S, bits: S::Word) -> S::Word {
 /// Whether `bits` is a record: a direct object or a direct array.
 #[inline(always)]
 fn is_record<S: NumericStage>(stage: &mut S, bits: S::Word) -> S::Cond {
-    let (object, array) = (is_direct_object(stage, bits), is_direct_array(stage, bits));
+    let (object, array) = (is_kind(stage, bits, Kind::DirectObject), is_kind(stage, bits, Kind::DirectArray));
     stage.either(object, array)
 }
 

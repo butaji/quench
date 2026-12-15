@@ -4,11 +4,11 @@
 //! source once and a read defines its destination once. A binding the frame's own access does
 //! not take (an uninitialized `let`, a `const`, a shared slot) is the interpreter's exact path.
 
-use super::{NumericFrame, NumericStage, Operation, Register, Step};
+use super::{ArenaStage, NumericFrame, NumericStage, Operation, Register, Step};
 
 /// Run the capture row `operation`: its word, or `Unresolved` where the frame's access declines.
 #[inline(always)]
-pub(super) fn step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn step_of<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -43,7 +43,7 @@ pub(super) fn step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 /// The capture load of `slot`, `depth` scopes out, defining `destination`, where the frame's
 /// access takes it.
 #[inline(always)]
-fn load_capture_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+fn load_capture_of<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,
@@ -66,7 +66,7 @@ fn load_capture_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 
 /// The capture store of `source` to `slot`, `depth` scopes out, where the frame's access takes it.
 #[inline(always)]
-fn store_capture_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+fn store_capture_of<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     source: Register,
@@ -91,7 +91,7 @@ mod tests {
     use crate::Value;
     use crate::bytecode::{Op, Operand, Register, WideInstruction};
     use crate::staged::{
-        Concrete, Constant, Edge, EnvironmentFrame, Frame, GlobalFrame, NoPlans, PropertyFrame,
+        Arenas, Concrete, Constant, Edge, EnvironmentFrame, Frame, GlobalFrame, NoPlans, PropertyFrame,
     };
 
     /// A register file over a function's capture slots, as the interpreter's access sees them:
@@ -114,44 +114,44 @@ mod tests {
         }
     }
 
-    impl Frame<Concrete> for CaptureFrame {
+    impl Frame<Concrete<Arenas>> for CaptureFrame {
         type Fact = ();
         type Control = Edge;
         fn fact(&self, _register: Register) {}
-        fn read(&mut self, _stage: &mut Concrete, register: Register) -> u64 {
+        fn read(&mut self, _stage: &mut Concrete<Arenas>, register: Register) -> u64 {
             self.registers[usize::from(register)]
         }
-        fn write(&mut self, _stage: &mut Concrete, register: Register, value: u64, _fact: ()) {
+        fn write(&mut self, _stage: &mut Concrete<Arenas>, register: Register, value: u64, _fact: ()) {
             self.registers[usize::from(register)] = value;
         }
-        fn this(&mut self, _stage: &mut Concrete) -> u64 {
+        fn this(&mut self, _stage: &mut Concrete<Arenas>) -> u64 {
             Value::DELETED.to_bits()
         }
-        fn define_this(&mut self, _stage: &mut Concrete, destination: Register, this: u64) {
+        fn define_this(&mut self, _stage: &mut Concrete<Arenas>, destination: Register, this: u64) {
             self.registers[usize::from(destination)] = this;
         }
-        fn constant(&mut self, _stage: &mut Concrete, constant: Constant) -> (u64, ()) {
+        fn constant(&mut self, _stage: &mut Concrete<Arenas>, constant: Constant) -> (u64, ()) {
             (constant.value.to_bits(), ())
         }
-        fn truthiness(&mut self, _stage: &mut Concrete, _register: Register) -> Option<bool> {
+        fn truthiness(&mut self, _stage: &mut Concrete<Arenas>, _register: Register) -> Option<bool> {
             None
         }
-        fn branch(&mut self, _stage: &mut Concrete, condition: bool) -> Edge {
+        fn branch(&mut self, _stage: &mut Concrete<Arenas>, condition: bool) -> Edge {
             if condition {
                 Edge::Target
             } else {
                 Edge::Following
             }
         }
-        fn jump(&mut self, _stage: &mut Concrete) -> Edge {
+        fn jump(&mut self, _stage: &mut Concrete<Arenas>) -> Edge {
             Edge::Target
         }
-        fn boolean(&mut self, _stage: &mut Concrete, condition: bool) -> (u64, ()) {
+        fn boolean(&mut self, _stage: &mut Concrete<Arenas>, condition: bool) -> (u64, ()) {
             (Value::boolean(condition).to_bits(), ())
         }
         fn capture_slot(
             &mut self,
-            _stage: &mut Concrete,
+            _stage: &mut Concrete<Arenas>,
             depth: u16,
             slot: u16,
             root: bool,
@@ -162,7 +162,7 @@ mod tests {
         }
         fn store_capture(
             &mut self,
-            _stage: &mut Concrete,
+            _stage: &mut Concrete<Arenas>,
             depth: u16,
             slot: u16,
             value: u64,
@@ -172,26 +172,26 @@ mod tests {
         }
     }
 
-    impl GlobalFrame<Concrete> for CaptureFrame {}
+    impl GlobalFrame<Concrete<Arenas>> for CaptureFrame {}
 
-    impl EnvironmentFrame<Concrete> for CaptureFrame {}
-    impl crate::staged::HostStepFrame<Concrete> for CaptureFrame {}
+    impl EnvironmentFrame<Concrete<Arenas>> for CaptureFrame {}
+    impl crate::staged::HostStepFrame<Concrete<Arenas>> for CaptureFrame {}
 
-    impl crate::staged::CallFrame<Concrete> for CaptureFrame {}
-    impl crate::staged::ElementFrame<Concrete> for CaptureFrame {}
-    impl PropertyFrame<Concrete> for CaptureFrame {
+    impl crate::staged::CallFrame<Concrete<Arenas>> for CaptureFrame {}
+    impl crate::staged::ElementFrame<Concrete<Arenas>> for CaptureFrame {}
+    impl PropertyFrame<Concrete<Arenas>> for CaptureFrame {
         type Plans = NoPlans;
         fn plans(&self) -> NoPlans {
             NoPlans
         }
     }
 
-    impl crate::staged::AllocationFrame<Concrete> for CaptureFrame {}
+    impl crate::staged::AllocationFrame<Concrete<Arenas>> for CaptureFrame {}
 
-    impl crate::staged::ArithFrame<Concrete> for CaptureFrame {
+    impl crate::staged::ArithFrame<Concrete<Arenas>> for CaptureFrame {
         fn int_operand(
             &mut self,
-            _stage: &mut Concrete,
+            _stage: &mut Concrete<Arenas>,
             _operand: Operand,
             _miss: (),
         ) -> Option<crate::staged::Int32<u64>> {
@@ -199,7 +199,7 @@ mod tests {
         }
         fn number_operand(
             &mut self,
-            _stage: &mut Concrete,
+            _stage: &mut Concrete<Arenas>,
             _operand: Operand,
             _miss: (),
         ) -> Option<crate::staged::Float64<u64>> {
@@ -207,7 +207,7 @@ mod tests {
         }
         fn prove_number(
             &mut self,
-            _stage: &mut Concrete,
+            _stage: &mut Concrete<Arenas>,
             _register: Register,
             _miss: (),
         ) -> Option<()> {
@@ -218,7 +218,7 @@ mod tests {
         fn number_fact(&self) {}
     }
 
-    impl crate::staged::NumericFrame<Concrete> for CaptureFrame {}
+    impl crate::staged::NumericFrame<Concrete<Arenas>> for CaptureFrame {}
 
     fn frame(slots: &[Value]) -> CaptureFrame {
         CaptureFrame {
@@ -228,7 +228,8 @@ mod tests {
     }
 
     fn run(frame: &mut CaptureFrame, operation: Operation<u64, ()>) -> Step<u64, Edge> {
-        crate::staged::step(&mut Concrete::new(core::ptr::null()), frame, operation)
+        let heap = crate::heap::Heap::new();
+        crate::staged::step(&mut Concrete::reading(&heap), frame, operation)
     }
 
     /// The row reads what the slots hold, through the frame's access, and a slot the access

@@ -39,10 +39,10 @@ mod readline_rules;
 mod edges;
 #[path = "replay_support/frames.rs"]
 mod frames;
-#[path = "../../../quench-runtime/src/number_shortest.rs"]
+#[path = "../../../quench-layout/src/number_shortest.rs"]
 mod number_shortest;
 /// The value encoding, the rows' own (`staged::value_encoding::ValueLayout`). It reads `crate::float_layout` below.
-#[path = "../../../quench-runtime/src/staged/value_encoding.rs"]
+#[path = "../../../quench-layout/src/value_encoding.rs"]
 #[allow(dead_code)]
 mod value_encoding;
 /// Standard input's lines, which only a residual image reads (`aot::residual`, bare targets alone).
@@ -56,7 +56,7 @@ mod input;
     target_os = "linux",
     any(target_arch = "x86_64", target_arch = "aarch64")
 ))]
-#[path = "../../../quench-runtime/src/line_terminators.rs"]
+#[path = "../../../quench-layout/src/line_terminators.rs"]
 mod line_terminators;
 /// Layout shared by the text encoder and the optional input decoder.
 mod utf8 {
@@ -72,10 +72,10 @@ mod utf8 {
 mod number_text;
 
 /// The words of the site table the build writes (one definition with the build's).
-#[path = "../../../quench-runtime/src/vm/native_code/site_layout.rs"]
+#[path = "../../../quench-layout/src/site_layout.rs"]
 mod site_layout;
 /// The kinds a thrown value takes, the throw edge's kind argument (one definition with the driver's `Thrown`).
-#[path = "../../../quench-runtime/src/staged/thrown_kind.rs"]
+#[path = "../../../quench-facts/src/thrown_kind.rs"]
 #[allow(dead_code)]
 mod thrown_kind;
 /// Where a throw resumes (one definition with the process's own residual run).
@@ -88,17 +88,17 @@ mod error_class;
 mod unwind;
 
 /// The engine's Math bodies, which the edge rows run as they are (one definition of each).
-#[path = "../../../quench-runtime/src/staged/fdlibm_exponential.rs"]
+#[path = "../../../quench-layout/src/fdlibm_exponential.rs"]
 #[allow(dead_code)]
 mod fdlibm_exponential;
 /// The engine's `toFixed` and `toPrecision` texts, which the edge rows write as they are.
-#[path = "../../../quench-runtime/src/number_radix.rs"]
+#[path = "../../../quench-layout/src/number_radix.rs"]
 mod number_radix;
 /// The binary64 layout `number_format.rs` decodes by (one definition with the engine's).
-#[path = "../../../quench-runtime/src/float_layout.rs"]
+#[path = "../../../quench-layout/src/float_layout.rs"]
 #[allow(dead_code)]
 mod float_layout;
-#[path = "../../../quench-runtime/src/number_format.rs"]
+#[path = "../../../quench-layout/src/number_format.rs"]
 #[allow(dead_code)]
 mod number_format;
 

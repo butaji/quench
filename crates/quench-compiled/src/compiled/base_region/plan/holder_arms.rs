@@ -20,7 +20,7 @@ pub(super) fn holder_run(
     let Some(arms) = decoded.holder_arms.as_ref().map(HolderArms::as_slice) else {
         return Ok(None);
     };
-    let upper = quench_runtime::value::NarrowLayout::upper_words() as u64;
+    let upper = quench_runtime::value::narrow_upper_words() as u64;
     let mut parts = Vec::with_capacity(PARTS_PER_ARM * arms.len());
     for (index, arm) in arms.iter().enumerate() {
         let last = index + 1 == arms.len();

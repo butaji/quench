@@ -15,7 +15,7 @@
 //! - `store_admitted` (`slot_store.rs`) → the store gate of the frame's `stores` guard
 //!
 //! Left (interpreter-only, listed for the interpreter thread):
-//! - `admits_window_in_lane`'s `activation_room_in_lane` half: reads the lane's activation stack
+//! - `activation_room_in_lane`: reads the lane's activation stack
 //! - `private_shape_cacheable` (`vm/private_slots.rs`): reads `shape_is_dictionary` and
 //!   `owned_shape_edits_in_place`, VM shape tables with no staged layout
 //! - `record_brand_shape` (`vm/private_site_home/site_homes.rs`): a write to the site-home table, not a guard

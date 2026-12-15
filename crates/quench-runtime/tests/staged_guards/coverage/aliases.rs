@@ -232,7 +232,7 @@ fn decodes_to(op: Op, is: Is, contexts: &[DecodeContext<'_>]) -> bool {
                 contexts
                     .iter()
                     .any(|&context| Row::decode(record, context).is_some_and(|o| is(&o)))
-                    || Row::decode_literal_with(record, None, ()).is_some_and(|o| is(&o))
+                    || Row::decode_literal_with(record, None, || ()).is_some_and(|o| is(&o))
                     || Row::decode_lane(record).is_some_and(|o| is(&o))
                     || Row::decode_load_name(record, ()).is_some_and(|o| is(&o))
             })

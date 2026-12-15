@@ -92,10 +92,27 @@ fn admits_is_the_join_of_the_values_class() {
     for &slot in SlotType::ALL {
         for value in values {
             assert_eq!(
-                slot.admits(value),
+                quench_edge::prove_slot_class(slot.edge_class(), value.to_bits()).is_some(),
                 slot.join(SlotType::of(value)) == slot,
                 "{slot:?} admits {value:?}"
             );
         }
     }
+}
+
+#[test]
+fn slot_types_and_referents_are_bounded_lattices() {
+    quench_rows::lattice::assert_laws(SlotType::ALL);
+    let one = LayoutSet::one(10);
+    let both = one.join(LayoutSet::one(11));
+    quench_rows::lattice::assert_laws(&[
+        Referent::Unseen,
+        Referent::Mixed,
+        Referent::Shape(1),
+        Referent::Shape(2),
+        Referent::Layouts { layouts: one, shape: 1 },
+        Referent::Layouts { layouts: LayoutSet::one(11), shape: 1 },
+        Referent::Layouts { layouts: both, shape: 1 },
+        Referent::Layouts { layouts: one, shape: 2 },
+    ]);
 }

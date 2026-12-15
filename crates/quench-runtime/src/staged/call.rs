@@ -43,6 +43,9 @@ pub(crate) struct EntryCellLayoutWords {
     /// Whether the body reads its `this` from the activation's context header (`CONTEXT_THIS`): a direct row
     /// writes the receiver there only for such a body (1), never for another (0).
     pub(crate) uses_this: u64,
+    /// The address of the published body's invalidation word (`LaneMethod::invalidation`), which a direct call's
+    /// frame keeps in `LaneStack::invalidation_table` and its return reads; 0 for the stub.
+    pub(crate) invalidation: u64,
 }
 
 /// The entry cell's word offsets in the designed layout (`EntryCellLayoutWords`).
@@ -57,6 +60,7 @@ pub struct CellLayout {
     pub proven_offset: i32,
     pub numbers_offset: i32,
     pub uses_this_offset: i32,
+    pub invalidation_offset: i32,
 }
 pub const ENTRY_CELL: CellLayout = CellLayout {
     entry_offset: std::mem::offset_of!(EntryCellLayoutWords, entry) as i32,
@@ -69,6 +73,7 @@ pub const ENTRY_CELL: CellLayout = CellLayout {
     proven_offset: std::mem::offset_of!(EntryCellLayoutWords, proven) as i32,
     numbers_offset: std::mem::offset_of!(EntryCellLayoutWords, numbers) as i32,
     uses_this_offset: std::mem::offset_of!(EntryCellLayoutWords, uses_this) as i32,
+    invalidation_offset: std::mem::offset_of!(EntryCellLayoutWords, invalidation) as i32,
 };
 #[allow(dead_code)] // read by the stencil build (`quench-bjit/stencils/call_rows.rs`), which includes this file
 const CELL: CellLayout = ENTRY_CELL;
@@ -115,7 +120,7 @@ pub fn admit_room<S: Stage>(
 #[inline(always)]
 pub fn concrete_fits(limit: u64, needed: u64) -> bool {
     admit_room(
-        &mut super::Concrete::new(std::ptr::null()),
+        &mut super::Concrete::new(),
         limit,
         needed,
         (),
@@ -298,6 +303,7 @@ mod tests {
             proven: 0,
             numbers: 0,
             uses_this: 0,
+            invalidation: 0,
         }
     }
 
@@ -316,8 +322,9 @@ mod tests {
             ENTRY_CELL.proven_offset,
             ENTRY_CELL.numbers_offset,
             ENTRY_CELL.uses_this_offset,
+            ENTRY_CELL.invalidation_offset,
         ];
-        assert_eq!(offsets, [0, 8, 16, 24, 32, 40, 48, 56, 64, 72]);
+        assert_eq!(offsets, [0, 8, 16, 24, 32, 40, 48, 56, 64, 72, 80]);
         assert_eq!(
             (
                 std::mem::size_of::<EntryCellLayoutWords>(),
@@ -329,7 +336,7 @@ mod tests {
 
     #[test]
     fn a_native_admission_is_the_room_rule() {
-        let mut stage = Concrete::new(std::ptr::null());
+        let mut stage = Concrete::new();
         // The values stack holds `free` words past its top, with nothing reserved past the room and
         // the activations the call's own frame needs admitted.
         let mut admit = |cell: EntryCellLayoutWords, free: u64| {

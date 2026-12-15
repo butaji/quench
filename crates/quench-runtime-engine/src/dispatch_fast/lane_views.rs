@@ -5,13 +5,13 @@ use crate::dispatch_fast::rewrite;
 
 #[quench_macros::ext(ActivationShapeOps1)]
 impl ActivationShape {
-    /// The window of `function`, when its parameters have registers and it keeps no locals.
+    /// The window of `function`, when its parameters have registers: its registers, then its locals.
     fn of(function: &Function) -> Option<Self> {
         function
             .parameter_registers
-            .filter(|_| function.locals == 0)
             .map(|parameters| Self {
                 registers: function.registers,
+                locals: function.locals,
                 parameters,
                 params: function.params,
                 initial: function.initial_register.value(),
@@ -65,10 +65,7 @@ impl LaneView {
     fn body_view_in_lane(&self) -> Option<std::rc::Rc<crate::compiled::LaneMethod>> {
         // SAFETY: this view is read on its VM's thread. Clone the code owner before
         // execution or recovery can reenter and change the view's publication.
-        match unsafe { &*self.tier().tier_lane.get() } {
-            LaneBody::Specialized { method, .. } => method.lease(),
-            LaneBody::Unspecialized { .. } | LaneBody::Declined => None,
-        }
+        self.installed().and_then(|live| live.method.lease())
     }
 
     /// The published closed body a direct caller pins (`compiled::DirectCallee::method`, `body`), which a
@@ -155,37 +152,30 @@ impl LaneView {
     /// The publication of the specialized body, which a direct caller holds
     /// (`compiled::DirectCallee::method`).
     fn published_lane_body(&self) -> Option<std::rc::Rc<crate::compiled::PublishedLaneMethod>> {
-        // SAFETY: as `lane_body`.
-        match unsafe { &*self.tier().tier_lane.get() } {
-            LaneBody::Specialized { method, .. } => Some(method.clone()),
-            _ => None,
-        }
+        self.installed().map(|live| live.method.clone())
     }
 
     /// A specialized body whose publication a lifecycle edge retired
     /// (`ProgramStore::retire_dead_native_calls`) warms again: its prologue takes back the
     /// tier's handler.
     fn settle_retired_body(&self) {
-        // SAFETY: as `lane_body`; settling runs no lane body.
-        let body = unsafe { &mut *self.tier().tier_lane.get() };
-        if let LaneBody::Specialized {
-            method,
-            tier_prologue,
-            ..
-        } = body
-            && !method.is_published()
-        {
+        let Some(live) = self.installed() else {
+            return;
+        };
+        if !live.method.is_published() {
+            let tier_prologue = live.tier_prologue;
             // SAFETY: as `claim_for_tier`; the prologue's handler runs no more for this entry.
-            unsafe { rewrite::detached(&mut *self.prologue.get(), *tier_prologue, rewrite::Rule::Retire) };
-            self.drop_body(body);
+            unsafe { rewrite::detached(&mut *self.prologue.get(), tier_prologue, rewrite::Rule::Retire) };
+            self.drop_body();
         }
     }
 
     /// Whether the quick body has paid for optimization at the next entry.
     #[inline(always)]
     pub(crate) fn respecializes(&self) -> bool {
-        // SAFETY: as `lane_body`.
-        matches!(unsafe { &*self.tier().tier_lane.get() }, LaneBody::Unspecialized { .. } if self.optimize_due())
+        // SAFETY: as `lane_body`; read only.
+        let recompiles = unsafe { &*self.tier().tier_lane.get() }.recompiles;
+        (recompiles > 0 && self.warming()) || self.optimize_due()
     }
 
     /// The own-field hint of the field record at `pc`, as the layout id (`Object::hint_shape`)
@@ -199,7 +189,7 @@ impl LaneView {
         }
         // SAFETY: each listed record's operand is `field` (`holds_field_hint`).
         let shape = unsafe { (*self.records[pc as usize].get()).operand.field.shape };
-        (shape < HOLDER_HINT).then_some(shape)
+        (shape < FIRST_HINT_SHAPE).then_some(shape)
     }
 
     /// How many of its records hold an own-field hint. Profiled builds derive no lane views,

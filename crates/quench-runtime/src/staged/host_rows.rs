@@ -7,10 +7,11 @@ mod grammar;
 pub use grammar::Grammar;
 
 use super::Stage;
-use super::value::is_direct_string;
+use super::value::{Kind, is_kind};
 use crate::Value;
 #[cfg(not(stencil_build))]
-use super::program_set::{ProgramSet, TextId};
+use super::program_set::{ProgramSet};
+use quench_facts::ids::{TextId};
 
 /// Preserve the integer subtype until the consumer chooses its representation.
 #[derive(Clone, Copy, Debug)]
@@ -194,7 +195,7 @@ pub fn admit_plain_text<S: Stage>(
     miss: S::Miss,
 ) -> Option<()> {
     for argument in arguments {
-        let string = is_direct_string(stage, argument);
+        let string = is_kind(stage, argument, Kind::DirectString);
         stage.guard(string, miss)?;
     }
     Some(())
@@ -211,7 +212,7 @@ pub fn concrete_plain(row: Option<HostRow>, arguments: &[Value]) -> Option<u32> 
         .iter()
         .skip(usize::from(bound))
         .map(|value| value.to_bits());
-    admit_plain_text(&mut super::Concrete::new(std::ptr::null()), words, ()).map(|()| plain)
+    admit_plain_text(&mut super::Concrete::new(), words, ()).map(|()| plain)
 }
 
 #[cfg(not(stencil_build))]

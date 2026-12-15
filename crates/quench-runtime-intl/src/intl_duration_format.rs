@@ -79,14 +79,16 @@ impl Vm {
     ) -> Result<(), JsError> {
         let constructor = self.native_with_realm(Native::IntlDurationFormat, global, global);
         let prototype = self.allocate_object(Self::empty_object(object_prototype));
-        self.realm
-            .intrinsics
-            .intl_duration_format_constructors
-            .insert(global, constructor);
-        self.realm
-            .intrinsics
-            .intl_duration_format_prototypes
-            .insert(global, prototype);
+        self.realm.intrinsics.set_intl(
+            global,
+            IntlIntrinsic::DurationFormatConstructor,
+            constructor,
+        );
+        self.realm.intrinsics.set_intl(
+            global,
+            IntlIntrinsic::DurationFormatPrototype,
+            prototype,
+        );
         self.set_builtin_function_name(constructor, "DurationFormat")?;
         self.set_builtin_value_named(constructor, "prototype", prototype)?;
         let prototype_atom = self.prototype_atom();

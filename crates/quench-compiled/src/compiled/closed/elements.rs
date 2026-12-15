@@ -68,6 +68,9 @@ impl<H: Homes> staged::ElementFrame<Emit<'_, '_>> for ClosedFrame<'_, '_, H> {
         base: Register,
         key: Operand,
     ) -> Option<ir::Value> {
+        if let Some((access, slot)) = self.plans.local_element {
+            return self.local_read(stage, access, slot, key);
+        }
         match self.plans.element_read? {
             ElementAt::Known(word, _) => Some(word),
             ElementAt::Sealed(place) => self.sealed_read(stage, base, place),
@@ -111,6 +114,23 @@ impl<H: Homes> staged::ElementFrame<Emit<'_, '_>> for ClosedFrame<'_, '_, H> {
         key: Register,
         value: Register,
     ) -> Option<ir::Value> {
+        if let Some((access, slot)) = self.plans.local_element {
+            let values = staged::emitted_words::slot_address(stage.machine(), slot, access.offset());
+            let view = access.view(stage, values);
+            return staged::element_rows::write_typed(stage, self, view, (value, key));
+        }
+        self.literal_store(stage, base, key, value)
+    }
+}
+
+impl<H: Homes> ClosedFrame<'_, '_, H> {
+    fn literal_store(
+        &mut self,
+        stage: &mut Emit<'_, '_>,
+        base: Register,
+        key: Register,
+        value: Register,
+    ) -> Option<ir::Value> {
         let store = self.plans.element_store?;
         let array = self.word(stage, base);
         let (word, rep) = self.operand(stage, Operand::register(value))?;
@@ -123,7 +143,7 @@ impl<H: Homes> staged::ElementFrame<Emit<'_, '_>> for ClosedFrame<'_, '_, H> {
             _ => word,
         };
         let proof = self.plans.proofs.stored.mint(store.store);
-        let stored = staged::lifetime::StoredValue::with(word, proof);
+        let stored = quench_facts::held::StoredValue::with(word, proof);
         if let Some(step) = store.step {
             return self.stepped_store(stage, step, store.place, stored);
         }
@@ -245,15 +265,15 @@ impl<'p, H: Homes> staged::PropertyFrame<Emit<'_, '_>> for ClosedFrame<'_, 'p, H
         &mut self,
         stage: &mut Emit<'_, '_>,
         register: Register,
-        proof: staged::lifetime::StoredProof,
+        proof: quench_facts::held::StoredProof,
     ) -> Option<()> {
         let Some(StoreAt::Variable { variable, rep, .. }) = self.plans.store else {
             return None;
         };
         let (word, held) = self.operand(stage, Operand::register(register))?;
         let converted = convert(stage.builder, word, held, rep).ok()?;
-        let value = staged::lifetime::StoredValue::with(converted, proof);
-        VariableLens(variable).put(stage, (), value);
+        let value = quench_facts::held::StoredValue::with(converted, proof);
+        stage.builder.def_var(variable, value.word());
         Some(())
     }
     fn stored_optional(

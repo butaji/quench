@@ -1,6 +1,6 @@
 //! Effects proved by running one staged row.
 use super::{Operand, Register, Slot};
-use crate::staged::program_set::TextId;
+use quench_facts::ids::TextId;
 
 /// The operation a row delegated to the abstract frame. Calls are realized by the
 /// flow driver. Named accesses carry the actual receiver, including local bases.
@@ -12,6 +12,10 @@ pub enum Effect {
     TimeRecord(Slot),
     /// A fixed fresh view until all consumers have been checked.
     FreshView(crate::staged::abstract_stage::Site),
+    /// A fresh zero backing retained within one activation.
+    LocalBytes { backing: crate::staged::abstract_stage::Site, bytes: u32 },
+    /// A typed access whose entire index range is inside that backing.
+    LocalElement(crate::staged::abstract_objects::ViewAccess),
     /// The row only transports a time value or uses its numeric conversion.
     TimeValue,
     /// The record has no remaining observers. Preserve the clock read.
@@ -148,7 +152,7 @@ impl Effect {
         Some(match self {
             Effect::Line => NormalResults::Line,
             Effect::ReturnWindow { second, .. } => NormalResults::Window(second),
-            Effect::Virtual
+            Effect::LocalBytes { .. } | Effect::LocalElement(_) | Effect::Virtual
             | Effect::Alias(_)
             | Effect::Constant(_)
             | Effect::Choice(_)

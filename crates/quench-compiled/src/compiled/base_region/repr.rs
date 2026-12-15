@@ -138,17 +138,18 @@ fn read_doubles(row: &Decoded) -> bool {
 /// Keeps each site read's slot-type proof (`Decoded::typed`) only where a row drops a check on it: an inline-cache
 /// read (`Decoded::takes_ic_row`) whose slot holds a Number and whose destination is a pinned double, which delivers
 /// the word untested (`plan::ic_plan`); or whose slot holds direct objects and whose destination is a frame slot, which
-/// the destination's proof after the read relies on (`proofs::typed_object`). Code that makes a call or a helper step
-/// keeps none, as the call may widen the slot before a later run of the read.
+/// the destination's proof after the read relies on (`proofs::typed_object`). A global object's slot read keeps its
+/// direct-object proof the same way (`globals::slot_row`). Code that makes a call or a helper step
+/// keeps them too: a call that retires the body leaves it at its return (`LaneStatus::Retired`), so no typed read
+/// after one runs on a proof the retirement made stale.
 ///
 /// INVARIANT (one fact store): a check the b-jit drops is backed by a fact-store proof and the dependency that keeps it
 /// true. The proof is the slot's observed type (`NativeFieldLoad::ty`, the type `Heap::slot_type` maintains on every
 /// store), and the dependency is the same one the u-jit's code holds for it (`SlotDependency`, subscribed through
-/// `Body::slot_types` as `StableFacts::slots`): a store that widens the slot retires the code before its next entry.
-/// Inside one run nothing the rows do widens it (an in-place store writes only what the slot's type holds, or leaves
-/// through the store gate); only a call or a helper step could, so code that makes one keeps no proof.
+/// `Body::slot_types` as `StableFacts::slots`): a store that widens the slot retires the code, which sets the body's
+/// invalidation word before the widening write lands. A call or helper step that completes or leaves into a retired
+/// body returns `LaneStatus::Retired` (`body_call_status`), so no typed read runs on a retired slot's proof.
 pub fn keep_typed_reads(homes: &Homes, decoded: &mut [Decoded]) {
-    let calls = decoded.iter().any(Decoded::makes_calls);
     for row in decoded.iter_mut() {
         let place = row.dst.map(|dst| homes.place(dst));
         let kept = match row.typed.map(|dependency| dependency.ty) {
@@ -158,7 +159,12 @@ pub fn keep_typed_reads(homes: &Homes, decoded: &mut [Decoded]) {
             Some(_) => matches!(place, Some(Place::Mem)),
             None => false,
         };
-        if calls || !row.takes_ic_row() || row.heap != Some(Heap::Site) || !kept {
+        let reads = match row.heap {
+            Some(Heap::Site) => row.takes_ic_row(),
+            Some(Heap::GlobalRead) => row.typed.is_some_and(|dependency| dependency.ty.is_direct_object_family()),
+            _ => false,
+        };
+        if !reads || !kept {
             row.typed = None;
         }
     }
@@ -177,12 +183,10 @@ fn kind_repr(
     operands: Option<Representation>,
     widened: bool,
 ) -> Option<Representation> {
-    match kind {
-        Kind::Not => Some(Representation::Tagged),
-        _ if operands == Some(Representation::Tagged) => Some(Representation::Tagged),
-        _ => rounded_repr(kind, operands, widened)
-            .or_else(|| arithmetic_repr(kind, operands, widened)),
+    if kind == Kind::Not || operands == Some(Representation::Tagged) {
+        return Some(Representation::Tagged);
     }
+    rounded_repr(kind, operands, widened).or_else(|| arithmetic_repr(kind, operands, widened))
 }
 
 /// The representation of a rounding or absolute value of an int32 (or wider) operand, which stays int32 unless widened.
@@ -191,17 +195,10 @@ fn rounded_repr(
     operands: Option<Representation>,
     widened: bool,
 ) -> Option<Representation> {
-    match kind {
-        Kind::Floor | Kind::Ceil | Kind::Trunc | Kind::Round
-            if !widened && operands >= Some(Representation::Int32) =>
-        {
-            Some(Representation::Int32)
-        }
-        Kind::Abs if !widened && operands == Some(Representation::Int32) => {
-            Some(Representation::Int32)
-        }
-        _ => None,
-    }
+    let rounds = matches!(kind, Kind::Floor | Kind::Ceil | Kind::Trunc | Kind::Round)
+        && operands >= Some(Representation::Int32);
+    let absolute = kind == Kind::Abs && operands == Some(Representation::Int32);
+    ((rounds || absolute) && !widened).then_some(Representation::Int32)
 }
 
 /// The representation of an arithmetic or math kind's result over its operands' representation (`widened`: the operands
@@ -212,35 +209,36 @@ fn arithmetic_repr(
     widened: bool,
 ) -> Option<Representation> {
     match kind {
-        Kind::Neg
-        | Kind::Sqrt
-        | Kind::Floor
-        | Kind::Ceil
-        | Kind::Trunc
-        | Kind::Abs
-        | Kind::Round
-        | Kind::Min
-        | Kind::Max
-        | Kind::Fround
-        | Kind::Sign => Some(Representation::Float64),
+        Kind::Neg | Kind::Sqrt | Kind::Floor | Kind::Ceil | Kind::Trunc => Some(Representation::Float64),
+        Kind::Abs | Kind::Round | Kind::Min | Kind::Max | Kind::Fround | Kind::Sign | Kind::Div => {
+            Some(Representation::Float64)
+        }
         Kind::Imul | Kind::Clz32 => Some(Representation::Int32),
         Kind::Move | Kind::Const => operands,
-        Kind::Div => Some(Representation::Float64),
-        Kind::Add
-        | Kind::Sub
-        | Kind::AddNoOverflow
-        | Kind::SubNoOverflow
-        | Kind::Mul
-        | Kind::Rem => {
-            if widened || operands == Some(Representation::Float64) {
-                Some(Representation::Float64)
-            } else {
-                Some(Representation::Int32)
-            }
-        }
-        _ if widened => Some(Representation::Tagged),
-        _ => Some(Representation::Int32),
+        Kind::Add | Kind::Sub | Kind::AddNoOverflow | Kind::SubNoOverflow => sum(operands, widened),
+        Kind::Mul | Kind::Rem => sum(operands, widened),
+        Kind::Not | Kind::Lt | Kind::Le | Kind::Gt | Kind::Ge | Kind::Eq | Kind::Ne => plain(widened),
+        Kind::Shl | Kind::Shr | Kind::UShr | Kind::And | Kind::Or | Kind::Xor => plain(widened),
+        Kind::Jump | Kind::JumpPoll | Kind::Guard | Kind::Unbox | Kind::UnboxInt => plain(widened),
+        Kind::TagInit | Kind::Spill | Kind::JumpWatch | Kind::Poll => plain(widened),
+        Kind::JumpTrue | Kind::JumpFalse | Kind::IntCase | Kind::BitTest => plain(widened),
+        Kind::NullishEq | Kind::NullishNe | Kind::BoolTrue | Kind::BoolFalse => plain(widened),
+        Kind::JumpTrueNullishOrFalse | Kind::JumpFalseNullishOrFalse | Kind::NotNullishOrFalse => plain(widened),
     }
+}
+
+/// An int32 `+`-like result: a Number where the operands were widened or one is a Number, else int32.
+fn sum(operands: Option<Representation>, widened: bool) -> Option<Representation> {
+    if widened || operands == Some(Representation::Float64) {
+        Some(Representation::Float64)
+    } else {
+        Some(Representation::Int32)
+    }
+}
+
+/// The result of a kind that leaves no Number to speculate: tagged where its operands were widened, else int32.
+fn plain(widened: bool) -> Option<Representation> {
+    Some(if widened { Representation::Tagged } else { Representation::Int32 })
 }
 
 /// Whether a site's feedback declines its int32 step: its kinds are not those its class speculates.

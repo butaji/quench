@@ -8,17 +8,19 @@ mod species_lookup;
 mod splice_and_shift;
 mod tail_removal;
 mod type_checks;
+mod values;
 
 /// An array shape `Vm::array_species_is_array_create` found without an own `constructor`, for
 /// arrays of `prototype`, and the `constructor` that prototype held when proved. While the
 /// `ArrayConstructor` fuse holds for `prototype` its slot still holds that constructor, so a
 /// repeat check reads two fuse records and no slot. Shape compaction renumbers shapes and
 /// clears it with the field caches.
-#[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct ArraySpeciesProof {
     shape: u32,
     prototype: Value,
-    constructor: Option<Value>,
+    /// The constructor `prototype` holds, with the dependent that clears the proof when a fuse breaks
+    /// (`hold_fuse`); `None` while the proof only records the shape's lack of a constructor.
+    constructor: Option<(Value, std::rc::Rc<crate::vm::cache_dependents::ClearOnRetire>)>,
 }
 
 impl Vm {
@@ -37,17 +39,8 @@ impl Vm {
 
     #[quench_macros::test_visible]
     pub(super) fn array_value_at(&self, array: Value, index: usize) -> Value {
-        let value = self.heap.array(array).and_then(|object| {
-            object
-                .element_at(index, self.heap.extras_arena(), self.heap.element_arena())
-                .filter(|value| !value.is_deleted())
-                .or_else(|| {
-                    self.heap
-                        .sparse_get(array, index)
-                        .filter(|value| !value.is_deleted())
-                })
-        });
-        value.unwrap_or(Value::UNDEFINED)
+        values::ArrayValues::bind(&self.heap, array)
+            .map_or(Value::UNDEFINED, |values| values.get(index))
     }
 
     /// `object`'s own data property `atom` (`Some(None)` when it has no own `atom`), read

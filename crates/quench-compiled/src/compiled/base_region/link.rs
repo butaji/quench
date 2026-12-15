@@ -1,20 +1,20 @@
 use super::super::LaneHelper;
 use super::call_plan::DirectFacts;
-use super::declared::EntryGuard;
 use super::*;
 #[allow(unused_imports)]
 use crate::compiled_ext_traits::*;
 use crate::compiled::Refusal;
+use crate::compiled::stitcher::{Piece, straight};
 use quench_bjit::{HOLES, call, padded_holes};
 
 pub mod entry;
 pub mod place;
-use entry::guard_mask;
+use entry::{guard_mask, loop_shape_count};
 pub use entry::{EntryRow, INT32_BIT, entry_rows};
 pub mod exits;
 pub mod proven;
 pub use exits::Target;
-use exits::{Leave, Leaves, append_routines, exit_addresses, exit_targets};
+use exits::{Leaves, append_routines, exit_addresses, exit_targets};
 pub use place::SymbolSite;
 pub use place::place_rows;
 use place::placed_rows;
@@ -68,7 +68,7 @@ fn patch_jump(code: &mut [u8], at: usize, delta: i64) -> Result<(), Refusal> {
 }
 
 /// How a region hands back its result: a loop region stores its word through the entry's result
-/// pointer and returns status 0, or, where a call it made ended the run (`Leave::Status`), that call's
+/// pointer and returns status 0, or, where a call it made ended the run (`HoleKind::Status`), that call's
 /// status; a function body returns its status and word in two registers, as a lane body does
 /// (`lane_body_abi`), a leave with status `NATIVE_JS_STOPPED`.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -118,13 +118,15 @@ impl Ending {
 /// A routine of the stencil build (`quench-bjit/stencils/entry.rs`) by name, memoized as the rows are.
 pub use crate::compiled::stitcher::routine;
 
-/// The entry thunk, its calls to the first row (at `rows_at`) patched. A body's is followed by its row entry
-/// (`entry_rows`, at `rows_entry_offset`), which calls the same first row, and its proven-arguments entry (a second
-/// `entry_rows`, at `proven_entry_offset`), which calls the row at `proven_at`: the first row past the Number guards.
+/// The entry thunk, its calls to the first row (at `rows_at`) patched. A region's is two `entry_thunk`s: the checked entry
+/// calls the first row, and the proven entry (`region_proven_offset`) calls the row at `proven_at`, the first row past the
+/// region's shape checks. A body's is followed by its row entry (`entry_rows`, at `rows_entry_offset`), which calls the same
+/// first row, and its proven-arguments entry (a second `entry_rows`, at `proven_entry_offset`), which calls the row at
+/// `proven_at`: the first row past the Number guards.
 pub fn thunk(ending: Ending, rows_at: usize, proven_at: usize) -> Result<Vec<u8>, Refusal> {
     let mut code = Vec::new();
     let names: Vec<(&'static str, usize)> = match ending {
-        Ending::Region => vec![("entry_thunk", rows_at)],
+        Ending::Region => vec![("entry_thunk", rows_at), ("entry_thunk", proven_at)],
         Ending::Body => vec![
             ("entry_body", rows_at),
             ("entry_rows", rows_at),
@@ -145,7 +147,7 @@ pub fn thunk(ending: Ending, rows_at: usize, proven_at: usize) -> Result<Vec<u8>
 /// (in the same order), whose lengths its patches never change. `place_rows` checks it against the built thunk.
 pub fn thunk_len(ending: Ending) -> Result<usize, Refusal> {
     let names: &[&str] = match ending {
-        Ending::Region => &["entry_thunk"],
+        Ending::Region => &["entry_thunk", "entry_thunk"],
         Ending::Body => &["entry_body", "entry_rows", "entry_rows"],
     };
     names
@@ -154,6 +156,15 @@ pub fn thunk_len(ending: Ending) -> Result<usize, Refusal> {
             let stencil = routine(name).map_err(|_| Refusal::Unlowered(None))?;
             Ok(len + stencil.code.len())
         })
+}
+
+/// Where a loop region's proven entry lies in its code: past the checked entry thunk, which starts it. `None` for a
+/// body, whose proven-arguments entry is `proven_entry_offset`.
+pub fn region_proven_offset(ending: Ending) -> Option<usize> {
+    if ending != Ending::Region {
+        return None;
+    }
+    routine("entry_thunk").ok().map(|stencil| stencil.code.len())
 }
 
 /// Where a body's row entry (`entry_rows`) lies in its code: past `entry_body`, which starts it.
@@ -190,66 +201,56 @@ pub fn leave_chain(
     tail: &'static str,
     leave: [u64; HOLES],
 ) -> Result<Vec<u8>, Refusal> {
-    let mut chain = spill_chain(spills)?;
-    chain.extend(copy_chain(copies)?);
-    chain.push((routine(tail).map_err(|_| Refusal::Unlowered(None))?, leave));
-    let rows: Vec<Placed> = chain
-        .iter()
-        .map(|(stencil, hole)| Placed {
-            stencil,
-            hole,
-            taken: None,
-            cold: false,
-        })
+    let tail = Piece::new(routine(tail).map_err(|_| Refusal::Unlowered(None))?, leave, None);
+    let pieces: Vec<Piece> = spill_pieces(spills)?
+        .into_iter()
+        .chain(copy_pieces(copies)?)
+        .chain(std::iter::once(tail))
         .collect();
-    let mut code = vec![0u8; crate::compiled::stitcher::room(&rows)];
-    let (len, _) = crate::compiled::stitcher::place_rows(&mut code, 0, &rows, |_, _| {
-        crate::compiled::stitcher::HoleExit::Address(0)
+    let fragment = straight(&pieces)?;
+    let rows = fragment.rows();
+    let layout = quench_bjit::layout(&rows);
+    let mut code = vec![0u8; layout.code_len()];
+    crate::compiled::stitcher::place_rows(&mut code, 0, &layout, |_, _| {
+        crate::compiled::stitcher::HoleExit::External(0)
     });
-    code.truncate(len);
     Ok(code)
 }
 
-/// The spill rows of a leave chain: each place's register written back to its frame slot.
-fn spill_chain(
-    spills: &[(Place, Register)],
-) -> Result<Vec<(&'static Stencil, [u64; HOLES])>, Refusal> {
-    let mut chain = Vec::new();
-    for (place, register) in spills {
-        let row = numeric::Row {
-            kind: Kind::Spill,
-            dst: Place::Mem,
-            a: *place,
-            b: Place::Mem,
-            speculate: false,
-        };
-        chain.push((
-            numeric::stencil(row).map_err(|_| Refusal::Unlowered(None))?,
-            padded_holes([u64::from(*register) * SLOT]),
-        ));
-    }
-    Ok(chain)
+/// The spill pieces of a leave chain: each place's register written back to its frame slot.
+fn spill_pieces(spills: &[(Place, Register)]) -> Result<Vec<Piece>, Refusal> {
+    spills
+        .iter()
+        .map(|(place, register)| {
+            let row = numeric::Row {
+                kind: Kind::Spill,
+                dst: Place::Mem,
+                a: *place,
+                b: Place::Mem,
+                speculate: false,
+            };
+            let stencil = numeric::stencil(row).map_err(|_| Refusal::Unlowered(None))?;
+            Ok(Piece::new(stencil, padded_holes([u64::from(*register) * SLOT]), None))
+        })
+        .collect()
 }
 
-/// The copy rows of a leave chain: each copy's source word moved to its destination's frame slot.
-fn copy_chain(
-    copies: &[(Register, Register)],
-) -> Result<Vec<(&'static Stencil, [u64; HOLES])>, Refusal> {
-    let mut chain = Vec::new();
-    for (dst, src) in copies {
-        let row = numeric::Row {
-            kind: Kind::Move,
-            dst: Place::Mem,
-            a: Place::Mem,
-            b: Place::Mem,
-            speculate: false,
-        };
-        chain.push((
-            numeric::stencil(row).map_err(|_| Refusal::Unlowered(None))?,
-            padded_holes([u64::from(*dst) * SLOT, u64::from(*src) * SLOT]),
-        ));
-    }
-    Ok(chain)
+/// The copy pieces of a leave chain: each copy's source word moved to its destination's frame slot.
+fn copy_pieces(copies: &[(Register, Register)]) -> Result<Vec<Piece>, Refusal> {
+    copies
+        .iter()
+        .map(|(dst, src)| {
+            let row = numeric::Row {
+                kind: Kind::Move,
+                dst: Place::Mem,
+                a: Place::Mem,
+                b: Place::Mem,
+                speculate: false,
+            };
+            let stencil = numeric::stencil(row).map_err(|_| Refusal::Unlowered(None))?;
+            Ok(Piece::new(stencil, padded_holes([u64::from(*dst) * SLOT, u64::from(*src) * SLOT]), None))
+        })
+        .collect()
 }
 
 #[path = "link/layout.rs"]
@@ -306,7 +307,7 @@ fn branch_target(
         (None, Some(Branch::Pc(pc))) if (header..=backedge).contains(&pc) => {
             return Ok(Some(entry + starts[(pc - header) as usize]));
         }
-        (None, Some(Branch::Pc(pc))) => Leave::Pc(pc),
+        (None, Some(Branch::Pc(pc))) => HoleKind::Pc(pc),
         (None, None) => return Ok(None),
     };
     Ok(Some(entry + parts + leaves.index(layout, leave)?))
@@ -321,6 +322,8 @@ pub struct Linked {
     pub symbols: Vec<SymbolSite>,
     /// The parameter registers whose Number guards the proven-arguments entry skips (`u64::MAX`: no such entry).
     pub number_guards: u64,
+    /// The code offset of a loop region's proven entry (`region_proven_offset`); `None` for a body.
+    pub proven_entry: Option<usize>,
     /// The body's row table for `jit-dump` (`row_map`): empty unless dumping.
     pub rows: String,
 }
@@ -377,7 +380,7 @@ pub fn link(
     let starts = row_starts(planned);
     let parts = body_parts(planned, &starts);
     let body: Vec<&Planned> = parts.iter().map(|(part, _)| *part).collect();
-    let entry = entry_rows(layout, &layout.webs.entry_live(&layout.span), 0)?;
+    let entry = entry_rows(layout, &layout.webs.entry_live(&layout.span), 0, layout.arg_key)?;
     let (g, n) = (entry.len(), body.len());
     let proven = Proven::new(layout, &entry);
     let (mut leaves, failed) = Leaves::open(layout)?;
@@ -389,6 +392,7 @@ pub fn link(
     let mut rows = placed_rows(&entry, &body, &leaves, &holes, &targets, failed_row);
     let jump = leave_row(jump_row());
     let (jumps, proven_row) = place_stubs_and_proven(
+        layout,
         &mut rows,
         (&stubs[..], &jump, &holes[..]),
         &proven,
@@ -412,13 +416,18 @@ pub fn link(
 /// Places the resume stubs' rows and jumps (`place_stubs`), then the proven entry's rows after them: the stubs' jumps,
 /// and the index of the proven entry's first row.
 fn place_stubs_and_proven<'a>(
+    layout: &Layout,
     rows: &mut Vec<Placed<'a>>,
     (stubs, jump, holes): (&'a [Stub], &'a Stencil, &'a [[u64; HOLES]]),
     proven: &Option<Proven>,
     (proven_at, failed_row): (usize, usize),
 ) -> Result<(Vec<Jump>, usize), Refusal> {
     let jumps = place_stubs(rows, stubs, jump, holes, failed_row);
-    let proven_row = rows.len();
+    // A loop region's proven entry starts at its first row past the shape checks, which lead its entry rows (`entry_rows`).
+    let proven_row = match layout.ending {
+        Ending::Region => loop_shape_count(layout),
+        Ending::Body => rows.len(),
+    };
     place_proven(proven, rows, holes, proven_at)?;
     Ok((jumps, proven_row))
 }
@@ -493,11 +502,12 @@ fn certify_exit_kinds(layout: &Layout, planned: &[Planned], labels: &[String], b
     super::super::checks_certificate::b_jit_exit_kinds(layout.id, &kinds);
 }
 
-/// What an exit is, as the census counts it: 0 a guard that leaves the code (`Spilling`, `At`), 1 the
+/// What an exit is, as the census counts it: 0 a guard that leaves the code (`Pc`, `At`), 1 the
 /// status a helper left with (an effect, `Status`), 2 a fast arm's miss into its helper (`Ahead`).
+/// `Entry` and `Return` are leave rows' kinds, which no body row exits to.
 fn exit_class(exit: &HoleKind) -> usize {
     match exit {
-        HoleKind::Spilling(_) | HoleKind::At(_) => 0,
+        HoleKind::Pc(_) | HoleKind::At(_) | HoleKind::Entry | HoleKind::Return { .. } => 0,
         HoleKind::Status => 1,
         HoleKind::Ahead(_) => 2,
     }

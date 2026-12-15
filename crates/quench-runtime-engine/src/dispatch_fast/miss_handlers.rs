@@ -41,10 +41,10 @@ miss_projection! {
     /// reads `undefined` under the prototypes' index proof), before the general step, which beside
     /// activations would make them frames, every return into them leaving the lane again.
     #[inline(never)]
-    pub(crate) fn get_index_miss_in_lane<>(cx, r, ip, i, view)
+    pub(crate) fn get_index_miss_in_lane<TYPED: bool>(cx, r, ip, i, view)
         let base = operand_value_in_lane(cx, r, i.b);
         let key = operand_value_in_lane(cx, r, i.c);
-        => let Some(value) = base.zip(key).and_then(|(base, key)| indexed_rows::read_indexed_element(cx, unsafe { vm(cx) }, ip, i, base, key)), carry
+        => let Some(value) = base.zip(key).and_then(|(base, key)| indexed_rows::read_indexed_element::<TYPED>(cx, unsafe { vm(cx) }, ip, i, base, key)), carry
 }
 
 /// The record at `ip` run by its staged row on `Concrete` (`Vm::step`) in the frame's own run
@@ -148,8 +148,8 @@ pub(super) enum InPlaceMade {
 /// The requicken of a capture load whose walk settles on a root binding: its record takes the root row
 /// (`FLAG_ROOT`), which reads the binding through the same reads the walk takes.
 fn requicken_capture_root(cx: *mut LaneContext, ip: Ip, depth: u16) {
-    if capture_settles_on_root(cx, depth) {
-        requicken(cx, ip, lane_row!(generated_row; quench_runtime::staged::LOAD_CAPTURE_ROW, ACC_NONE, FLAG_ROOT), rewrite::Rule::Quicken);
+    if let Some(proof) = crate::dispatch_fast::proof::sites::prove_capture_root(cx, depth) {
+        requicken(cx, ip, lane_row!(generated_row; quench_runtime::staged::LOAD_CAPTURE_ROW, ACC_NONE, FLAG_ROOT, false), crate::dispatch_fast::rewrite::Why::quicken(proof));
     }
 }
 
@@ -196,8 +196,8 @@ fn own_hint_resumed<const THIS: bool>(cx: *mut LaneContext, r: Registers, ip: Ip
     }
     // The hit is the read's value: the record only moves to the receiver's layout, with no
     // step (receivers of one shape under two prototypes alternate layouts at one site).
-    set_field_hint(cx, ip, hint);
-    requicken(cx, ip, own_formed_handler::<THIS>(Some(hint.receiver)), rewrite::Rule::Quicken);
+    crate::dispatch_fast::proof::sites::bind_field_hint(cx, ip, hint);
+    requicken(cx, ip, own_formed_handler::<THIS>(Some(hint.receiver)), crate::dispatch_fast::rewrite::Why::INSTALL);
     general_step(cx, r, ip, Carried::script_in(cx, view))
 }
 
@@ -215,9 +215,11 @@ fn own_refresh_resumed<const THIS: bool, const BOUND: bool>(cx: *mut LaneContext
         use quench_runtime::vm::OwnConstantProbe;
         let probe = vm.probe_own_constant(i.c, i.imm(), id, value, NO_CALL_LINK);
         if !matches!(probe, OwnConstantProbe::Ordinary) {
-            if let OwnConstantProbe::Constant(index) = probe {
-                set_record_hint(cx, ip, OWN_CONSTANT_HINT, index);
-                requicken(cx, ip, lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, OWN_CONSTANT_REGISTER), rewrite::Rule::Quicken);
+            if let Some((index, proof)) = crate::dispatch_fast::proof::sites::prove_own_constant(probe) {
+                if let Some(dependency) = vm.own_constant_dependency(index) {
+                    set_target_hint(cx, ip, OWN_CONSTANT_HINT, index, dependency);
+                }
+                requicken(cx, ip, lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, OWN_CONSTANT_REGISTER, false), crate::dispatch_fast::rewrite::Why::quicken(proof));
             }
             r.set(i.a, value);
             return Resumed::At(r, following(ip), Carried::script_in(cx, view));
@@ -225,11 +227,11 @@ fn own_refresh_resumed<const THIS: bool, const BOUND: bool>(cx: *mut LaneContext
     }
     if vm.heap_reads().record_object_value(object).is_none() {
         let general = if THIS {
-            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, GENERAL_THIS)
+            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, GENERAL_THIS, false)
         } else {
-            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, GENERAL_REGISTER)
+            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, GENERAL_REGISTER, false)
         };
-        requicken(cx, ip, general, rewrite::Rule::Widen);
+        requicken(cx, ip, general, crate::dispatch_fast::rewrite::Why::WIDEN);
         r.set(i.a, value);
         return Resumed::At(r, following(ip), Carried::script_in(cx, view));
     }

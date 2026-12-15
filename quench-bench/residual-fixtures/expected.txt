@@ -146,3 +146,4 @@ math_operands.js a b|0|=node|aot
 class_prototypes.js|0|=node|aot
 shared_method.lua|0|ready|aot
 shared_method.js|0|=node|aot
+local_views.js|0|=node|aot

@@ -1,5 +1,5 @@
 //! The planning of a stitched row: the rows that run before it (`preludes`), the leave and skip rows (`plan_row`),
-//! the guards they hold (`number_guard`, `live_guard`, `poll_row`), which rows a body interprets (`interprets`),
+//! the guards they hold (`number_guard`, `poll_row`), which rows a body interprets (`interprets`),
 //! and which rows control reaches (`reachable`).
 
 use super::*;
@@ -23,13 +23,13 @@ pub fn reachable(span: &Span, decoded: &[Decoded]) -> Result<Bits, Refusal> {
     Ok(reached)
 }
 
-/// Whether a part of the run `planned` is a guard: it leaves at `pc` before the row's effects (`HoleKind::Spilling`).
+/// Whether a part of the run `planned` is a guard: it leaves at `pc` before the row's effects (`HoleKind::Pc`).
 fn guarded(planned: &Planned, pc: u32) -> bool {
     crate::compiled::forced_miss::ENABLED
         && std::iter::once(planned)
             .chain(&planned.pre)
             .chain(&planned.post)
-            .any(|part| part.exits.contains(&HoleKind::Spilling(pc)))
+            .any(|part| part.exits.contains(&HoleKind::Pc(pc)))
 }
 
 /// A row that leaves at `pc` unless the frame slot at byte offset `slot` holds a Number.
@@ -38,24 +38,6 @@ pub fn number_guard(pc: u32, slot: u64) -> Result<Planned, Refusal> {
         stop: Some(Stop { pc, returns: None }),
         ..Planned::single(control(Kind::Guard)?, padded_holes([0, slot]), None, None)
     })
-}
-
-/// A row that leaves at `pc` once the invalidation word at `address` is set (`Heap::Live`): a Stable
-/// fact the code holds changed under a call, so the interpreter makes the instruction.
-pub fn live_guard(pc: u32, address: usize) -> Result<Planned, Refusal> {
-    let row = HeapRow {
-        heap: Heap::Live,
-        dst: Place::Mem,
-        a: Place::Mem,
-        b: Place::Mem,
-        entry: false,
-    };
-    Ok(Planned::single(
-        base_rows::stencil(row).map_err(|_| Refusal::Unlowered(None))?,
-        padded_holes([0, address as u64]),
-        None,
-        Some(pc),
-    ))
 }
 
 /// A row that leaves at `pc` when an interrupt is requested, and continues.
@@ -70,9 +52,8 @@ pub fn poll_row(pc: u32) -> Result<Planned, Refusal> {
     ))
 }
 
-/// The rows that run before the row `pc`, at the same row: the check that a Stable fact the row
-/// holds still holds, the proof a `ToNumeric` operand held in a frame slot is a Number (a loop's
-/// entry guards prove the registers it names itself, a function's registers and those of an inlined
+/// The rows that run before the row `pc`, at the same row: the proof a `ToNumeric` operand held in a frame slot is a
+/// Number (a loop's entry guards prove the registers it names itself, a function's registers and those of an inlined
 /// callee are not proved), and the poll a conditional branch back takes (an unconditional one is its
 /// own `JumpWatch`), so no loop a function runs goes unwatched; a region's own jumps count and poll
 /// (`JumpPoll`).
@@ -80,10 +61,6 @@ pub fn preludes(layout: &Layout, row: &Decoded, pc: u32) -> Result<Vec<Planned>,
     let (place, slot) = operand(&layout.homes, row.a);
     let body = layout.ending == Ending::Body;
     let mut before = Vec::new();
-    let stale = !layout.facts_fresh.contains(pc as usize);
-    if let Some(address) = layout.invalidation.filter(|_| row.holds_stable() && stale) {
-        before.push(live_guard(pc, address)?);
-    }
     if number_guard_needed(layout, row, pc, place, body) {
         before.push(number_guard(pc, slot)?);
     }

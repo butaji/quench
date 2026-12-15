@@ -1,5 +1,6 @@
 //! Staged property tests: stores.
 
+use quench_rows::Lattice;
 use super::*;
 
 #[test]
@@ -11,9 +12,9 @@ fn a_store_plan_chooses_the_adding_or_the_vm_store_and_stores_the_value_it_was_g
             store: plan,
         };
         let value = Value::integer(4).to_bits();
-        let mut frame = Host::new(0, &plans, vec![0, Value::integer(1).to_bits(), value]);
-        let mut stage = Concrete::new(std::ptr::null());
-        let stored = step(
+        let mut frame = Host::new(&plans, vec![0, Value::integer(1).to_bits(), value]);
+        let mut stage = crate::staged::tests::stage();
+        let stored = property::property_step_of::<{ op_kind::SET_FIELD }, _, _>(
             &mut stage,
             &mut frame,
             Operation::SetField {
@@ -180,10 +181,10 @@ fn a_word_no_register_names_stores_through_the_sites_plan_with_the_fact_it_is_gi
         atom: 7,
         site: 3,
     };
-    let (stored, log) = store_step(&mut heap, plan, vec![0, object.to_bits()], operation);
+    let (stored, log) = store_step::<{ op_kind::STORE_FIELD }>(&mut heap, plan, vec![0, object.to_bits()], operation);
     assert_eq!((stored, log), (Some(word), Vec::new()));
     assert_eq!(read(&heap, own(shape, 0, 1), object), Some(word));
-    let (_, log) = store_step(
+    let (_, log) = store_step::<{ op_kind::STORE_FIELD }>(
         &mut heap,
         StorePlan::Host,
         vec![0, object.to_bits()],

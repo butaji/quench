@@ -1,7 +1,6 @@
 //! dispatch_fast: body targets and rooms.
 #![allow(unused_imports)]
 use super::*;
-use quench_runtime::staged::Concrete;
 use quench_runtime::staged::call::room_fits;
 use quench_runtime::staged::call_activation::step_entry_of;
 use quench_runtime::vm::engine_types::{FrameMap, Home, frame_lens};
@@ -186,7 +185,7 @@ pub(super) fn room_admits_in_lane(
     // The values past the stack's top hold the frame slots the rows write past a lane activation's
     // registers (`LaneRecoverySpace::reaching`), whether or not the code inlines an activation.
     room_fits(
-        &mut Concrete::new(std::ptr::null()),
+        &mut read_stage(cx),
         lane_room_in_lane(cx, room, pending),
     )
 }

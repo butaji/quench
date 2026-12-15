@@ -1,6 +1,8 @@
 //! Compact types of slot contents, joined by every store before it lands (`ValueArena::owner_types`).
-use super::{Type, TypeKind};
+use super::{LayoutSet, Type, TypeKind};
 use crate::{Value, ValueType};
+use quench_rows::Lattice;
+use quench_edge::{SlotClass, class_of};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
@@ -37,26 +39,22 @@ impl SlotType {
         Self::Tagged,
     ];
 
-    /// `from_type(Type::immediate(value))`, read straight off the value: writes call it.
+    /// `from_type(Type::immediate(value))`, read straight off the value's exact class: writes call it.
     #[inline(always)]
     pub fn of(value: Value) -> Self {
-        if value.as_int().is_some() {
-            Self::Int32
-        } else if value.as_number().is_some() {
-            Self::Number
-        } else if value.is_null() {
-            Self::Null
-        } else if value.is_undefined() {
-            Self::Undefined
-        } else if value.direct_object_index().is_some() {
-            Self::DirectObject
-        } else if value.as_bool().is_some() {
-            Self::Boolean
-        } else if value.direct_string_index().is_some() {
-            Self::String
-        } else {
-            Self::Tagged
-        }
+        Self::from_class(class_of(value.to_bits()).fact())
+    }
+
+    /// The slot type of an edge class (`SlotType::ALL` is in discriminant order).
+    #[inline(always)]
+    pub(crate) fn from_class(class: SlotClass) -> Self {
+        Self::ALL[usize::from(class.0)]
+    }
+
+    /// The edge class this slot type is.
+    #[inline(always)]
+    pub(crate) fn edge_class(self) -> SlotClass {
+        SlotClass(self as u8)
     }
 
     pub fn from_type(ty: Type) -> Self {
@@ -129,38 +127,37 @@ impl SlotType {
         }
     }
 
-    /// Whether this representation already holds `value`'s class: `join(of(value)) == self`
-    /// with no class computed or joined, so a store into a slot that holds its class pays one
-    /// test, and only a widening store joins (`ValueArena::note_exact_slot_word`).
-    #[inline(always)]
-    pub(crate) fn admits(self, value: Value) -> bool {
-        match self {
-            Self::Tagged => true,
-            Self::None => false,
-            Self::Int32 => value.as_int().is_some(),
-            Self::Number => value.as_number().is_some(),
-            Self::String => value.direct_string_index().is_some(),
-            Self::Boolean => value.as_bool().is_some(),
-            Self::Null
-            | Self::Undefined
-            | Self::Nullish
-            | Self::DirectObject
-            | Self::DirectObjectOrNull
-            | Self::DirectObjectOrUndefined
-            | Self::DirectObjectOrNullish => {
-                (CLASSES[self as usize] & non_numbers_class(value)) != 0
-            }
-        }
+    pub(crate) fn label(self) -> &'static str {
+        LABELS[self as usize]
     }
+}
 
-    /// The join of `ty()`s, as a union of value classes (`CLASSES`). Strings, booleans and numbers
-    /// each mix with nothing else; null, undefined and direct objects mix with one another.
-    #[inline(always)]
-    pub(crate) fn join(self, other: Self) -> Self {
+/// The slot types are the lattice of value classes: `join` is the class union, `meet` the classes both hold. `Tagged`
+/// (any other value) is the top, `None` (no value) the bottom.
+impl Lattice for SlotType {
+    const TOP: Self = Self::Tagged;
+    const BOTTOM: Self = Self::None;
+
+    fn join(self, other: Self) -> Self {
         if self == other {
             return self;
         }
-        let classes = CLASSES[self as usize] | CLASSES[other as usize];
+        Self::of_classes(CLASSES[self as usize] | CLASSES[other as usize])
+    }
+
+    fn meet(self, other: Self) -> Self {
+        match (self, other) {
+            (Self::Tagged, other) | (other, Self::Tagged) => other,
+            _ => Self::of_classes(CLASSES[self as usize] & CLASSES[other as usize]),
+        }
+    }
+}
+
+impl SlotType {
+    /// The slot type whose value classes are `classes`: the one that names every class of the set and no other. A set
+    /// that mixes with nothing (strings, booleans, other values) names its own type.
+    #[inline(always)]
+    fn of_classes(classes: u8) -> Self {
         match classes {
             STRING => Self::String,
             BOOLEAN => Self::Boolean,
@@ -173,43 +170,86 @@ impl SlotType {
             },
         }
     }
+}
 
-    pub(crate) fn label(self) -> &'static str {
-        LABELS[self as usize]
+/// The referents form a lattice: `Unseen` is the bottom and `Mixed` the top. `join` widens a referent to the layouts both
+/// hold, or to their shape past `LayoutSet::CAPACITY`; `meet` keeps the layouts both hold of one shape.
+impl Lattice for Referent {
+    const TOP: Self = Self::Mixed;
+    const BOTTOM: Self = Self::Unseen;
+
+    fn join(self, other: Self) -> Self {
+        match (self, other) {
+            (Self::Unseen, other) | (other, Self::Unseen) => other,
+            (left, right) if left == right => left,
+            (
+                Self::Layouts { layouts, shape },
+                Self::Layouts {
+                    layouts: other,
+                    shape: other_shape,
+                },
+            ) if shape == other_shape => {
+                Self::with_layouts(layouts.join(other), shape)
+            }
+            (
+                Self::Layouts { shape, .. } | Self::Shape(shape),
+                Self::Layouts { shape: other, .. } | Self::Shape(other),
+            ) if shape == other => Self::Shape(shape),
+            _ => Self::Mixed,
+        }
+    }
+
+    fn meet(self, other: Self) -> Self {
+        match (self, other) {
+            (Self::Unseen, _) | (_, Self::Unseen) => Self::Unseen,
+            (Self::Mixed, other) | (other, Self::Mixed) => other,
+            (left, right) if left == right => left,
+            (
+                Self::Layouts { layouts, shape },
+                Self::Layouts {
+                    layouts: other,
+                    shape: other_shape,
+                },
+            ) if shape == other_shape => {
+                let layouts = layouts.meet(other);
+                if layouts.is_empty() { Self::Unseen } else { Self::Layouts { layouts, shape } }
+            }
+            (Self::Layouts { layouts, shape }, Self::Shape(other))
+            | (Self::Shape(other), Self::Layouts { layouts, shape })
+                if shape == other =>
+            {
+                Self::Layouts { layouts, shape }
+            }
+            _ => Self::Unseen,
+        }
     }
 }
 
-/// The exact referent every value a slot holds names, joined beside its `SlotType`: the layout and
-/// shape of a direct object, or the shape alone once two layouts of one shape join. `Mixed` once
-/// referents of different shapes join.
+/// The exact referent every value a slot holds names, joined beside its `SlotType`: the layouts and
+/// shape of a direct object. The shape alone once the layouts of one shape join past `LayoutSet::CAPACITY`.
+/// `Mixed` once referents of different shapes join.
 ///
-/// A reader that relies on `Shape(S)` or `Layout { shape: S, .. }` must also hold a shape-departure
+/// A reader that relies on `Shape(S)` or `Layouts { shape: S, .. }` must also hold a shape-departure
 /// dependency on `S` (`subscribe_shape`): an object in the slot changing shape or layout is no store
-/// into the slot. A reader that relies on a layout (`SlotDependency::layout`) holds that dependency
+/// into the slot. A reader that relies on a layout set (`SlotDependency::layout`) holds that dependency
 /// too, since a layout change keeps the shape (`Object::note_shape_layout_change`).
 #[derive(Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(test, derive(Debug))]
 pub enum Referent {
     /// No store has joined a referent yet.
     Unseen,
-    /// Every value is a direct object of this layout, whose shape is `shape`.
-    Layout { layout: u32, shape: u32 },
+    /// Every value is a direct object of one of `layouts`, whose shape is `shape`.
+    Layouts { layouts: LayoutSet, shape: u32 },
     Shape(u32),
     Mixed,
 }
 
 impl Referent {
-    /// The least referent holding both: `Unseen` is its identity. Two layouts of one shape join to
-    /// that shape; distinct shapes mix.
-    #[inline]
-    pub(crate) fn join(self, other: Self) -> Self {
-        match (self, other) {
-            (Self::Unseen, other) | (other, Self::Unseen) => other,
-            (left, right) if left == right => left,
-            (
-                Self::Layout { shape, .. } | Self::Shape(shape),
-                Self::Layout { shape: other, .. } | Self::Shape(other),
-            ) if shape == other => Self::Shape(shape),
-            _ => Self::Mixed,
+    /// The referent of `layouts` direct objects of `shape`: the shape alone where the layouts are `Many` (unknown).
+    fn with_layouts(layouts: LayoutSet, shape: u32) -> Self {
+        match layouts {
+            LayoutSet::Many => Self::Shape(shape),
+            LayoutSet::Set { .. } => Self::Layouts { layouts, shape },
         }
     }
 
@@ -250,20 +290,22 @@ impl SlotObservation {
     /// shape `S`, and the class's type otherwise.
     pub fn ty(self) -> Type {
         match self.referent {
-            Referent::Layout { shape, .. } | Referent::Shape(shape)
+            Referent::Layouts { shape, .. } | Referent::Shape(shape)
                 if self.class == SlotType::DirectObject =>
             {
                 Type::direct_object(shape)
             }
-            _ => self.class.ty(),
+            Referent::Unseen | Referent::Layouts { .. } | Referent::Shape(_) | Referent::Mixed => {
+                self.class.ty()
+            }
         }
     }
 
-    /// The layout every value of the slot has, where every one is a direct object of one layout.
-    pub fn layout(self) -> Option<u32> {
+    /// The layouts every value of the slot may have, where every one is a direct object of one of them.
+    pub fn layout(self) -> Option<LayoutSet> {
         match self.referent {
-            Referent::Layout { layout, .. } if self.class == SlotType::DirectObject => Some(layout),
-            _ => None,
+            Referent::Layouts { layouts, .. } if self.class == SlotType::DirectObject => Some(layouts),
+            Referent::Unseen | Referent::Layouts { .. } | Referent::Shape(_) | Referent::Mixed => None,
         }
     }
 }
@@ -326,21 +368,6 @@ const NON_NUMBERS: [SlotType; 8] = [
 ];
 /// The codes `NON_NUMBERS` indexes: every union of null, undefined and direct objects.
 const NON_NUMBER_CLASS_COUNT: u8 = NON_NUMBERS.len() as u8;
-
-/// The null, undefined or direct-object class `value` holds, as its `CLASSES` bit; zero for any
-/// other value.
-#[inline]
-fn non_numbers_class(value: Value) -> u8 {
-    if value.is_null() {
-        NULL
-    } else if value.is_undefined() {
-        UNDEFINED
-    } else if value.direct_object_index().is_some() {
-        DIRECT_OBJECT
-    } else {
-        0
-    }
-}
 
 const _: () = assert!(std::mem::size_of::<SlotType>() == std::mem::size_of::<u8>());
 const _: () = assert!(CLASSES.len() == SlotType::ALL.len());

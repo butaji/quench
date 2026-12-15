@@ -11,7 +11,8 @@ use quench_layers::engine::closed::{
 use quench_layers::engine::closed_code::frontend::Variable;
 use quench_layers::engine::closed_code::{self as code, ir, ir::types};
 use quench_runtime::bytecode::{Register, WideInstruction};
-use quench_runtime::staged::lifetime::{ConstantKind, Placed, StoredProof, StoredValue};
+use quench_runtime::staged::lifetime::{Placed};
+use quench_facts::held::{ConstantKind, StoredProof, StoredValue};
 use quench_runtime::staged::proofs::{Access, RowFacts, Site};
 use quench_runtime::staged::proofs::Constructed;
 use quench_runtime::staged::sealed::Held;
@@ -37,9 +38,11 @@ impl Definer<'_, '_, '_> {
         if let Some(plans) = self.register_read(pc, access, atom)? {
             return Ok(plans);
         }
-        if let Access::Read(destination, _) = access
-            && self.defines_static(pc, instruction, destination)?
-        {
+        let defined = match access {
+            Access::Read(destination, _) => self.defines_static(pc, instruction, destination)?,
+            _ => false,
+        };
+        if defined {
             return Ok((Some(FieldAt::Known(None)), None));
         }
         self.refuse_error_name(access, atom, sites)?;

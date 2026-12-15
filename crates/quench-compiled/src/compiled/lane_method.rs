@@ -3,6 +3,7 @@
 use super::lane_compile::LaneDependencies;
 use super::lane_facts::amortizes_entry;
 use super::*;
+use quench_facts::call_facts::{Forget, ReturnFact};
 
 /// What a lane body's plan and lowering established: everything `finish_lane_method` holds but
 /// its code. An image body linked at its run address has the same facts without a lowering.
@@ -108,6 +109,7 @@ fn lane_method_of(code: LaneCode, facts: LaneMethodFacts) -> LaneMethod {
         entry_facts: quench_runtime::vm::engine_types::EntryFacts::of(facts.addresses_locals),
         stable: facts.stable,
         invalidation: facts.invalidation,
+        returns: ReturnFact::forget(Forget::Imaged),
         _code: Some(code.memory),
         entry: code.entry,
         resumes: Default::default(),

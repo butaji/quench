@@ -6,7 +6,7 @@ use super::frame::ClosedFrame;
 use super::*;
 use quench_runtime::staged::Invocation;
 use quench_runtime::staged::closed_numbers::Absent;
-use quench_runtime::staged::host_edges::{HostEdge, Wire};
+use quench_facts::host_edges::{HostEdge, Wire};
 use quench_runtime::staged::proofs::{Host, TextPart};
 
 /// The caller's edges: calls the host edge `edge` over `arguments` (words of its parameters' wires), and returns its
@@ -25,7 +25,7 @@ fn wire_rep(wire: Wire) -> Rep {
     }
 }
 
-impl<H: Homes> ClosedFrame<'_, H> {
+impl<H: Homes> ClosedFrame<'_, '_, H> {
     /// The host edge `edge` called over `arguments` by the caller's emitter: its first result with the representation its
     /// wire names, a placeholder where it returns none. `None` where the frame has no emitter.
     pub(super) fn edge_call(

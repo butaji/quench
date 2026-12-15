@@ -34,6 +34,8 @@ use std::collections::BTreeMap;
 use std::sync::Mutex;
 
 pub mod adds;
+pub mod arg_facts;
+pub mod keyed_calls;
 pub mod call_args;
 pub mod call_plan;
 pub mod callees;
@@ -104,9 +106,6 @@ pub struct Known<'a> {
     pub names: Option<
         &'a dyn Fn(u16, Atom) -> Option<(quench_runtime::staged::add_plan::Transition, u64)>,
     >,
-    /// The address of the code's invalidation word (`code_dependencies::Invalidation`), which code that
-    /// holds a Stable fact and makes a call reads before the rows that hold it.
-    pub invalidation: Option<usize>,
     /// The program's constants as the compiling VM materialized them (a string or BigInt is a heap
     /// value there, which lives as long as the program), where it has them; none for a region.
     pub constants: &'a [Value],
@@ -133,8 +132,11 @@ pub struct Known<'a> {
     pub globals: Option<&'a quench_runtime::vm::global_facts::GlobalReads>,
     /// The prototypes the class-typed parameters entered with, as the compiling VM observed them (`VM::class_prototypes`):
     /// a named read of such a parameter folds to its prototype's own value (`declared::class_member_read`), and the entry
-    /// checks each (`declared::class_prototypes`). Empty where none was observed.
+    /// seeds each the caller guarantees (`declared::class_prototypes`). Empty where none was observed.
     pub classes: &'a [function::ClassProto],
+    /// The declared parameters' language sets the caller guarantees (`declared::entry_guards`), which the folds read
+    /// (`declared::typeof_fold`, `declared::branch_fold`) and the entry seeds. Empty for the generic body.
+    pub guards: &'a [declared::EntryGuard],
     /// The exact shapes the region's field accesses of each loop-invariant receiver saw at entry (`osr_compile::loop_shapes`):
     /// the entry checks each (`Heap::Shape`). Empty for a body, whose parameters are `classes`.
     pub shapes: &'a [function::ShapeProto],

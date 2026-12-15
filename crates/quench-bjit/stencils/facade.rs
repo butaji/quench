@@ -2,29 +2,14 @@
 //! `quench-runtime/src/staged/*.rs` compile unchanged under the stencil build: the layout
 //! numbers (`layout.rs`), a bare `Value`, and the stage the rows run on (`StencilStage`).
 
-use crate::layout::value_encoding::{is_double_bits, is_int_bits};
+use crate::layout::value_encoding;
 pub(crate) use crate::layout::words;
 
-/// A tagged word. Only its constants and bit conversions exist here.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Value(u64);
+#[path = "../../quench-runtime/src/value/word.rs"]
+mod word;
+pub(crate) use word::Value;
 
 impl Value {
-    pub(crate) const NULL: Self = Self(words::NULL);
-    pub(crate) const UNDEFINED: Self = Self(words::UNDEFINED);
-    pub(crate) const DELETED: Self = Self(words::DELETED);
-    pub(crate) const FALSE: Self = Self(words::FALSE);
-    pub(crate) const TRUE: Self = Self(words::TRUE);
-    pub(crate) const fn to_bits(self) -> u64 {
-        self.0
-    }
-    pub(crate) const fn from_bits(bits: u64) -> Self {
-        Self(bits)
-    }
-    /// What the shared rows' interpreter-side readers ask of a word; no stencil row calls them.
-    pub(crate) const fn is_deleted(self) -> bool {
-        self.0 == words::DELETED
-    }
     pub(crate) const fn heap_index(self) -> Option<u32> {
         if self.0 & words::TAG_MASK == words::HEAP_TAG {
             Some(self.0 as u32)
@@ -32,22 +17,16 @@ impl Value {
             None
         }
     }
-    /// The canonical NaN, as the runtime's `Value::NAN`.
-    pub(crate) const NAN: Self = Self(words::CANONICAL_NAN);
-    /// The runtime's `Value::boolean`.
-    pub(crate) const fn boolean(value: bool) -> Self {
-        if value { Self::TRUE } else { Self::FALSE }
-    }
     /// The runtime's `Value::integer`: the int32 tag and the payload's low 32 bits.
     pub(crate) const fn integer(value: i32) -> Self {
-        Self(crate::layout::value_encoding::int_bits(value))
+        Self::from_bits(crate::layout::value_encoding::int_bits(value))
     }
     /// The runtime's `Value::number`: an integral value within int32 (but not -0) as an
     /// int32, NaN as the canonical NaN, any other double as its bits: `value_encoding::number_bits`,
     /// through `words::canonical`, which the stencil rows also call.
     #[inline(always)]
     pub(crate) fn number(value: f64) -> Self {
-        Self(crate::words::canonical(value))
+        Self::from_bits(crate::words::canonical(value))
     }
 }
 
@@ -80,8 +59,7 @@ mod lattice;
 #[path = "../../quench-runtime/src/typed_ir/representation.rs"]
 mod representation;
 // The binary64 fields the runtime's Number conversions read (`float_layout.rs`), included unchanged.
-#[path = "../../quench-runtime/src/float_layout.rs"]
-pub(crate) mod float_layout;
+pub(crate) use quench_layout::float_layout;
 
 /// The stencil's view of the runtime's `typed_ir`: the same `Type`, `TypeKind`, `IntRange` and
 /// `Representation` the interpreter and the u-jit use, so a row folds the same facts.
@@ -89,6 +67,7 @@ pub(crate) mod typed_ir {
     pub(crate) use super::binding::{BindingTime, Division, Proof};
     pub(crate) use super::int_range::IntRange;
     pub(crate) use super::lattice::{Type, TypeKind, language_bit};
+    pub(crate) use quench_edge::Lattice;
     pub(crate) use super::representation::Representation;
 }
 
@@ -103,16 +82,14 @@ pub(crate) mod value {
     };
     pub(crate) use super::operations::WORD32_SHIFT_MASK;
     pub(crate) use crate::layout::value_encoding::{
-        HEAP_FAMILY_BITS, HEAP_FAMILY_SHIFT, LOWER_WORD, NARROW_HEAP_FAMILIES, NarrowLayout,
+        HEAP_FAMILY_BITS, HEAP_FAMILY_SHIFT, Kind, LOWER_WORD, NARROW_HEAP_FAMILIES, NarrowLayout,
         TAG_BOOL, TAG_DELETED, TAG_NULL, TAG_UNDEFINED, ValueLayout,
     };
-    impl NarrowLayout {
-        /// The process's upper-word table, which the one row that decodes a narrow value (the
-        /// site field read, `heap_rows.rs`) is given as value hole 1.
-        #[inline(always)]
-        pub(crate) fn upper_words() -> *const u64 {
-            crate::words::hole64::<{ crate::words::HOLE_A }>() as *const u64
-        }
+    /// The process's upper-word table, which the one row that decodes a narrow value (the
+    /// site field read, `heap_rows.rs`) is given as value hole 1.
+    #[inline(always)]
+    pub(crate) fn narrow_upper_words() -> *const u64 {
+        crate::words::hole64::<{ crate::words::HOLE_A }>() as *const u64
     }
 }
 
@@ -130,7 +107,7 @@ pub(crate) mod heap {
         ELEMENT_RUN_OTHERS_OFFSET, ELEMENT_RUN_OWNERS_OFFSET, ELEMENT_RUN_STRIDE, ENCODED_LEN,
         ENVIRONMENT_RUN_FLAGS_OFFSET, ENVIRONMENT_RUN_HEADER_BYTES, ENVIRONMENT_RUN_LEN_OFFSET,
         ENVIRONMENT_RUN_SPARSE, ENVIRONMENT_RUN_STRIDE, ENVIRONMENT_RUN_TAG,
-        LEN_FLAGS_MASK, NARROW_LEN, NATIVE_ARRAY_LAYOUT, NATIVE_ENVIRONMENT_LAYOUT,
+        CollectionLayout, LEN_FLAGS_MASK, NARROW_LEN, NATIVE_ARRAY_LAYOUT, NATIVE_COLLECTION_LAYOUT, NATIVE_ENVIRONMENT_LAYOUT,
         NATIVE_FUNCTION_LAYOUT, NATIVE_OBJECT_LAYOUT, NATIVE_RECORD_CURSOR_LAYOUT,
         NATIVE_TYPED_ARRAY_LAYOUT, Origin, OTHERS_UNKNOWN,
         SMALL_STRING_ID_BASE, SMALL_STRING_ID_MASK, TypedArrayKind,

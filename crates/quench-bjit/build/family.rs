@@ -1,43 +1,113 @@
-//! The row families a shard compiles one of: the cfgs that select each family's modules and the
-//! name its shards go by.
+//! A shard reads only the modules its constituent steps select.
+#[macro_use]
+#[path = "../stencils/numeric_modules.rs"]
+mod numeric_modules;
 
-/// The row families a shard compiles one of (`--cfg stencil_family`), so a shard's key holds only the sources its
-/// family's rows read: the Wasm rows need the staged Wasm rules and the machine layer but none of the JS staged
-/// dispatch, so an edit to a JS staged file leaves the Wasm shards cached and one to a Wasm rule the JS shards.
-/// The number, heap and supernode rows stay one family: every one of them runs the staged `step` over the whole
-/// `Operation`, whose variants name every JS staged module, so their source sets are the same.
+macro_rules! dependencies {
+    ($($module:ident $label:literal $path:literal { $($kind:pat => $run:expr,)+ })+) => {
+        #[derive(Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+        pub(super) struct Modules {
+            heap: bool,
+            numeric: bool,
+            $($module: bool,)+
+        }
+
+        impl Modules {
+            fn number(kind: u8) -> Self {
+                use super::library::*;
+                let mut parts = Self { numeric: true, ..Self::default() };
+                match kind {
+                    $($($kind => parts.$module = true,)+)+
+                    _ => {}
+                }
+                parts
+            }
+
+            fn join(self, other: Self) -> Self {
+                Self {
+                    heap: self.heap || other.heap,
+                    numeric: self.numeric || other.numeric,
+                    $($module: self.$module || other.$module,)+
+                }
+            }
+
+            fn names(self) -> impl Iterator<Item = &'static str> {
+                [(self.numeric, "numeric"), (self.heap, "heap"), $((self.$module, $label),)+]
+                    .into_iter().filter_map(|(active, name)| active.then_some(name))
+            }
+        }
+    };
+}
+numeric_modules!(dependencies);
+
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub(super) enum Family {
-    /// The fixed rows (`FIXED_ROWS_SHARD`): every module, no family cfg.
     Fixed,
-    Js,
+    Js(Modules),
     Wasm,
-    /// The regexp rows (`stencils/regexp_rows.rs`), which read none of the JS or Wasm staged rules.
     Regexp,
-    /// The call rows (`stencils/call_rows.rs`'s `direct_row!` and `reload_row!`, `build/call_rows.rs`): a direct row
-    /// inlines the whole staged call path, ~110 MB and ~4 s of rustc each, so the 78 of them in the fixed shard
-    /// made it 10.2 GB and 10 minutes alone, past what the box holds beside the engine's rustc.
     Call,
 }
 
 impl Family {
-    /// The cfgs that select the family's modules in `rows.rs` and `stencils/staged.rs`: the fixed
-    /// rows' own cfg, or the family's name as `stencil_family`.
-    pub(super) fn args(self) -> Vec<String> {
-        let cfg = match self {
-            Family::Fixed => "fixed_rows".to_string(),
-            family => format!("stencil_family=\"{}\"", family.name()),
-        };
-        vec!["--cfg".to_string(), cfg]
+    pub(super) fn number(kind: u8) -> Self {
+        Self::Js(Modules::number(kind))
     }
 
-    pub(super) fn name(self) -> &'static str {
+    pub(super) fn heap() -> Self {
+        Self::Js(Modules {
+            heap: true,
+            ..Modules::default()
+        })
+    }
+
+    /// Pack all JS rows together to preserve codegen unit boundaries.
+    pub(super) fn group(self) -> Self {
         match self {
-            Family::Fixed => "fixed",
-            Family::Js => "js",
-            Family::Wasm => "wasm",
-            Family::Regexp => "regexp",
-            Family::Call => "call",
+            Self::Js(_) => Self::Js(Modules::default()),
+            other => other,
         }
     }
+
+    pub(super) fn join(self, other: Self) -> Self {
+        match (self, other) {
+            (Self::Js(a), Self::Js(b)) => Self::Js(a.join(b)),
+            _ => {
+                assert_eq!(self, other, "incompatible stencil families");
+                self
+            }
+        }
+    }
+
+    /// Discovery and compilation receive exactly the same module selection.
+    pub(super) fn args(self) -> Vec<String> {
+        let select = |name: &str| ["--cfg".to_string(), format!("stencil_family=\"{name}\"")];
+        match self {
+            Self::Fixed => vec!["--cfg".to_owned(), "fixed_rows".to_owned()],
+            Self::Js(parts) => parts.names().flat_map(select).collect(),
+            other => select(&other.name()).into(),
+        }
+    }
+
+    pub(super) fn name(self) -> String {
+        match self {
+            Self::Fixed => "fixed".into(),
+            Self::Js(parts) => parts.names().collect::<Vec<_>>().join("_"),
+            Self::Wasm => "wasm".into(),
+            Self::Regexp => "regexp".into(),
+            Self::Call => "call".into(),
+        }
+    }
+}
+
+#[test]
+fn javascript_join_enables_exactly_the_constituent_modules() {
+    use super::library::{ADD, GUARD, UNBOX};
+    let guard = Family::number(GUARD);
+    let add = Family::number(ADD);
+    let mixed = guard.join(add).join(Family::heap());
+    assert_eq!(guard.join(Family::number(UNBOX)), guard);
+    assert_eq!(mixed, Family::heap().join(add.join(guard)));
+    assert_eq!(mixed.name(), "numeric_heap_arith_guard");
+    assert_eq!(add.name(), "numeric_arith");
 }

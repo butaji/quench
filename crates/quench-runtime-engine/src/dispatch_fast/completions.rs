@@ -1,5 +1,6 @@
 //! Lane activations' completions: what a return yields to the call it completes, by the
 //! completion its activation was made with (`Completion`).
+use quench_runtime::staged::Arenas;
 use super::*;
 use quench_runtime::staged::Concrete;
 use quench_runtime::staged::call_complete::{
@@ -58,8 +59,15 @@ fn complete_by_kind_in_lane(
         }
         // A construction whose result its caller returns (`return new C(…)`) completes the
         // chain as any activation does, its receiver substituted (`setters::completed_value`).
-        Some(Completion::Constructs) => return_from_in_lane::<false, false, true, false>(cx, value)
-            .map(|(r, next)| Resumed::At(r, next, Carried::script(cx)))
+        Some(Completion::Constructs) => {
+            return_from_in_lane::<false, false, true, false>(cx, value)
+                .map(|(r, next)| Resumed::At(r, next, Carried::script(cx)))
+                .or_else(|| complete_activation_in_lane(cx, ip, value))
+        }
+        // An instance initializer a `super(...)` ran returns to the derived activation that bound `this`.
+        Some(Completion::InitializesThis) => super::derived_frames::initializer_returned_in_lane(cx),
+        // A parent a `super(...)` runs binds `this` in its caller (`derived_frames::super_constructed_in_lane`).
+        Some(Completion::SuperConstructs) => super::derived_frames::super_constructed_in_lane(cx, value)
             .or_else(|| complete_activation_in_lane(cx, ip, value)),
         // Only a plain or crossing innermost can start a returning chain (`call_return::returning_chain`): any other
         // completion, read once above, skips its walk.
@@ -128,7 +136,7 @@ fn complete_trapped_read_in_lane(cx: *mut LaneContext, ip: Ip, value: Value) -> 
 #[inline(always)]
 fn returning_plain_run(cx: *mut LaneContext, mut window: Registers) -> Option<usize> {
     let depth = unsafe { vm(cx) }.lane_stack.plain.depth.get();
-    let stage = &mut quench_runtime::staged::Concrete::new(std::ptr::null());
+    let stage = &mut read_stage(cx);
     for above in 0..depth {
         let packed = quench_runtime::staged::call_complete::frame_packed(
             stage,
@@ -153,7 +161,7 @@ fn returning_plain_run(cx: *mut LaneContext, mut window: Registers) -> Option<us
 
 /// The result word of the call record `call` a plain frame's header names, for the staged returns.
 #[inline(always)]
-fn plain_destination(_: &mut Concrete, call: u64) -> u64 {
+fn plain_destination(_: &mut Concrete<Arenas>, call: u64) -> u64 {
     // SAFETY: a plain frame's call record belongs to the caller's live view (a trampoline's header
     // names the trampoline's record, which keeps its result).
     u64::from(unsafe { (*std::ptr::with_exposed_provenance::<LaneInstruction>(call as usize)).a })
@@ -174,7 +182,7 @@ pub(crate) fn lane_return_header<const INTO_BODY: bool>(
     debug_check_running_window(cx, stack, window);
     let plain = (&raw const stack.plain).expose_provenance() as u64;
     let caller = quench_runtime::staged::call_complete::step_plain_return_of(
-        &mut Concrete::new(std::ptr::null()),
+        &mut read_stage(cx),
         plain,
         window.0.expose_provenance() as u64,
         value.to_bits(),

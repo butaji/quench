@@ -14,10 +14,10 @@
 //! typed rows the same site at hole 1 (read) or 0 (store), exactly as the hand rows read them.
 
 use crate::bytecode::{Operand, Register};
-use crate::heap_rows::{stage_site, word_at};
 use crate::layout::{JS_STEP_LOOP_ENTRY, LOOP_ENTRY_ARRAY_COUNT_AT, TypedArrayKind};
 use crate::places::Places;
-use crate::stage::StencilStage;
+use crate::stage::{StencilStage, stage_site};
+use crate::words::word_at;
 use crate::staged::element_rows::ElementView;
 use crate::staged::elements::DenseView;
 use crate::staged::typed_elements::NativeKind;
@@ -108,7 +108,7 @@ impl<'a> PropertyFrame<Concrete> for PlacesView<'a> {
 
 impl<'a> ElementFrame<Concrete> for PlacesView<'a> {
     #[inline(always)]
-    fn array_records(&mut self, stage: &mut Concrete) -> Option<u64> {
+    fn array_records(&mut self, stage: &mut Concrete) -> Option<()> {
         ElementFrame::<Concrete>::array_records(&mut *self.places, stage)
     }
 

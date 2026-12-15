@@ -9,15 +9,13 @@ use crate::codes::{
     NAME_EITHER_ROW, NAME_FUNCTION_AT, THIS_ADD_ARENA_ROW, THIS_ADD_EITHER_ROW,
     THIS_ADD_PACKED_ROW, site_edge,
 };
-use crate::heap_rows::{context_word, word_at};
 use crate::layout::CONTEXT_THIS;
-use crate::numeric::{HOLE_A, HOLE_B, Out, S};
 use crate::places::{LEFT, Places, finish_fast};
 use crate::stage::StencilStage;
 use crate::staged::object::Form;
 use crate::staged::stencil_rows::{step_add_site_of, step_naming_site_of};
 use crate::staged::{Frame, add, op_kind};
-use crate::words::hole64;
+use crate::words::{HOLE_A, HOLE_B, Out, S, context_word, hole64, word_at};
 
 /// The add row of `form`: the value operand (hole 1) is added to `object` by the transition hole 0
 /// (before-shape below `ADD_AFTER_AT`, after-shape above) and hole 2 (slot, and with `CHAINED` the
@@ -39,11 +37,10 @@ fn add_row<const A: u8, const CHAINED: bool>(
         slot,
     };
     let link = CHAINED.then(|| (site >> ADD_LINK_AT) & ((1 << ADD_LINK_BITS) - 1));
-    let records = frame.object_records();
     let object = object(site >> ADD_OBJECT_AT);
     let value = frame.tagged(&mut stage, LEFT);
     let done = step_add_site_of::<{ op_kind::ADD_SITE }, _, _>(
-        &mut stage, &mut frame, records, object, edge, link, form, value,
+        &mut stage, &mut frame, object, edge, link, form, value,
     );
     finish_fast(frame, done)
 }
@@ -77,11 +74,10 @@ fn name_row(s: S, payload: usize, form: Form) -> Out {
         slot,
     };
     let function = word_at(frame.s.frame, (site >> NAME_FUNCTION_AT) as usize);
-    let records = frame.function_records();
     let naming = (edge, frame.empty_string());
     let name = hole64::<HOLE_A>();
     let done = step_naming_site_of::<{ op_kind::NAMING_SITE }, _, _>(
-        &mut stage, &mut frame, records, function, naming, form, name,
+        &mut stage, &mut frame, function, naming, form, name,
     );
     finish_fast(frame, done)
 }

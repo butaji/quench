@@ -37,16 +37,26 @@ impl Vm {
         })
     }
 
-    /// The completion of a materialized activation's frame, which its kind and side payload name.
+    /// The completion of a materialized activation's frame, which its kind and side payload name. A derived
+    /// constructor's construction completes as its frame's `DerivedConstructor` does, which applies the
+    /// derived return rules to the value and the frame's `this`.
     fn activation_completion(
         &mut self,
+        code: &ResidualProgram,
         steps: &mut std::vec::IntoIter<LaneArrayStep>,
         activation: &Activation,
         payload: SidePayload,
         state: ActivationState,
     ) -> CallCompletion {
         match activation.script().map(|script| script.completion) {
+            Some(completion)
+                if completion.constructs()
+                    && code.function(activation.function() as usize).derived_constructor =>
+            {
+                CallCompletion::DerivedConstructor
+            }
             Some(completion) if completion.constructs() => CallCompletion::Constructor(state.this),
+            Some(Completion::InitializesThis) => CallCompletion::Constructor(state.this),
             Some(Completion::SettlesPromise) => {
                 CallCompletion::Promise(self.settling_root(payload.settles()))
             }
@@ -115,7 +125,7 @@ impl Vm {
             frame.code,
             env,
             frame.activation.function(),
-            frame.window,
+            (frame.window, frame.locals),
         ))
     }
 
@@ -255,7 +265,8 @@ impl Vm {
             passed,
             &constructor_registers,
         );
-        pend_forwarding_call(pending, ret, frame.state.this, forwarder.method);
+        let callee = self.live_frame(ret.caller + 1);
+        pend_forwarding_call(pending, ret, callee, frame.state.this, forwarder.method);
     }
 
     /// Gives the frame an environment activation became its environment and locals: the frame its
@@ -348,18 +359,22 @@ fn activation_context(frame: &ActivationFrame, script: ScriptActivation) -> Call
 fn pend_forwarding_call(
     pending: &mut Vec<PendingGeneralCall>,
     ret: &mut ReturnRecord,
+    callee: FrameHandle<Live>,
     this: Value,
     method: quench_runtime::bytecode::ForwardedThisMethod,
 ) {
     pending.push(PendingGeneralCall {
-        caller: ret.caller,
-        caller_cursor: None,
-        call_pc: ret.call_pc as u32,
-        destination: ret.result & quench_runtime::bytecode::REGISTER_MASK,
-        completion: CallCompletion::Constructor(this),
-        returns: quench_runtime::vm::engine_types::returns_from_frame_bits(ret.result),
-        call_guard: quench_runtime::stack::GuestCallGuard::enter().ok(),
-        caller_program: None,
+        callee,
+        record: CallRecord {
+            caller: ret.caller,
+            caller_cursor: None,
+            call_pc: ret.call_pc as u32,
+            destination: ret.result & quench_runtime::bytecode::REGISTER_MASK,
+            completion: CallCompletion::Constructor(this),
+            returns: quench_runtime::vm::engine_types::returns_from_frame_bits(ret.result),
+            call_guard: quench_runtime::stack::GuestCallGuard::enter().ok(),
+            caller_program: None,
+        },
     });
     ret.caller = ret.caller.wrapping_add(1);
     ret.call_pc = method.call_pc as usize;

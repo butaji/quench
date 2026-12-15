@@ -12,9 +12,10 @@
 //! encoding; their per-stub tables are not built from an `ExitTable` (documented adapter).
 
 use super::{LaneExit, LoopRegion};
-use quench_bjit::call_record::{CallOutcome, Word};
+use quench_rows::session::Outcome;
+use quench_rows::session::{CalleeRuns, Session};
 use quench_runtime::value::Value;
-use quench_runtime::vm::engine_types::{FrameMap, Home};
+use quench_runtime::vm::engine_types::{FrameFacts, FrameMap, Home};
 
 pub use quench_runtime::vm::engine_types::ExitKind;
 
@@ -56,9 +57,13 @@ impl LaneExit {
             }
             Self::Callee => ExitKind::Callee.word(0),
             Self::Entry => ExitKind::Entry.word(0),
-            Self::Returned { .. } | Self::Threw { .. } | Self::Terminated | Self::Stub => {
+            Self::Returned { .. }
+            | Self::Threw { .. }
+            | Self::Retired { .. }
+            | Self::Terminated
+            | Self::Stub => {
                 unreachable!(
-                    "a completion, an exception or an unentered call is a status, not a leave word"
+                    "a completion, a retirement, an exception or an unentered call is a status, not a leave word"
                 )
             }
         }
@@ -78,31 +83,38 @@ impl LaneExit {
     }
 
     /// How a native run that returned `status` and wrote `word` ended: the one reader of the
-    /// status word. `returned_pc` names the record that completes the activation, read only then.
+    /// status word, through the callee's session (`CalleeRuns::complete`). `returned_pc` names the
+    /// record that completes the activation, read only then.
     ///
     /// The AOT completion path: the ahead trampoline (`ahead_entry`) returns a completion as
     /// `return_status(pc)`, which is read here as `At(pc)`, and its value is in the entry's result
     /// slot, the `word` the caller passes. `At` carries no value, so the value is read from that
     /// slot by the caller that holds it: `run_js_native_entry`'s linked step (`compiled.rs`).
-    ///
-    /// Readers of the status word: this function (lane bodies, OSR regions and bare stencils,
-    /// through `entry_protocol::exit`) decodes via `CallOutcome::decode`.
-    pub fn read(status: u32, word: u64, returned_pc: impl FnOnce() -> usize) -> Self {
-        match CallOutcome::<Word>::decode(status, word, || returned_pc() as u32) {
-            CallOutcome::Terminated => Self::Terminated,
-            CallOutcome::Returned { pc, value } => Self::Returned {
+    pub fn read(
+        callee: Session<CalleeRuns>,
+        status: u32,
+        word: u64,
+        returned_pc: impl FnOnce() -> usize,
+    ) -> Self {
+        match callee.complete(status, word, || returned_pc() as u32) {
+            Outcome::Terminated => Self::Terminated,
+            Outcome::Returned { pc, value } => Self::Returned {
                 pc: pc as usize,
                 value: Value::from_bits(value),
             },
-            CallOutcome::Threw { pc } => Self::Threw { pc: pc as usize },
-            CallOutcome::Exit(word) => Self::decode(word),
-            CallOutcome::NotEntered => Self::Stub,
+            Outcome::Threw { pc } => Self::Threw { pc: pc as usize },
+            Outcome::Retired { pc, value } => Self::Retired {
+                pc: pc as usize,
+                value: Value::from_bits(value),
+            },
+            Outcome::Exit(word) => Self::decode(word),
+            Outcome::NotEntered => Self::Stub,
             // Dispatch reaches an invalid PC only before any instruction ran.
-            CallOutcome::Frame(pc) => Self::At(pc as usize),
-            CallOutcome::Sibling(_)
-            | CallOutcome::Requicken(..)
-            | CallOutcome::Next(_)
-            | CallOutcome::Resume(_) => {
+            Outcome::Frame(pc) => Self::At(pc as usize),
+            Outcome::Sibling(_)
+            | Outcome::Requicken(..)
+            | Outcome::Next(_)
+            | Outcome::Resume(_) => {
                 unreachable!("a status word decodes to a body's outcome, not a call's value")
             }
         }
@@ -120,8 +132,37 @@ impl LaneExit {
     pub fn inside(self, range: std::ops::RangeInclusive<u32>) -> bool {
         match self {
             Self::At(pc) => range.contains(&(pc as u32)),
-            Self::Returned { .. } | Self::Threw { .. } | Self::Terminated => false,
-            _ => true,
+            Self::Returned { .. } | Self::Threw { .. } | Self::Retired { .. } | Self::Terminated => {
+                false
+            }
+            Self::Inlined { .. } | Self::Callee | Self::Entry | Self::Stub => true,
+        }
+    }
+
+    /// Whether this is a guard's exit of `region`: a leave at one of the loop's own PCs, which the general path
+    /// executes, rather than the jump past the loop the lane resumes at. An inlining region's loop ends at the
+    /// caller's latch, not at the region's last instruction.
+    pub fn is_guard_of(self, region: &LoopRegion) -> bool {
+        let latch = region
+            .inlining
+            .as_ref()
+            .map_or(region.backedge, |inlining| inlining.latch);
+        matches!(self, Self::At(_)) && self.inside(region.header..=latch)
+    }
+
+    /// Whether the lane resumes the general path past `region` at this leave: a jump past the loop, or the completed
+    /// activation the region's call returned from. A guard's exit is not a resume.
+    pub fn resumes_past(self, region: &LoopRegion) -> bool {
+        match self {
+            Self::At(_) => !self.is_guard_of(region),
+            Self::Returned { .. } => true,
+            Self::Inlined { .. }
+            | Self::Callee
+            | Self::Terminated
+            | Self::Threw { .. }
+            | Self::Retired { .. }
+            | Self::Entry
+            | Self::Stub => false,
         }
     }
 }
@@ -130,7 +171,7 @@ impl LaneExit {
 /// decodes to, and whether it ended inside the native frames a callee's entry pushed on the lane
 /// stack, where the lane reads and continues it (`dispatch_fast::region_left_in_lane`). Whether a
 /// leave at a caller PC is a guard inside the loop or the loop's normal continuation is a
-/// function of the region (`LoopRegion::holds_exit`), not a second exit vocabulary.
+/// function of the region (`LaneExit::is_guard_of`), not a second exit vocabulary.
 #[derive(Clone, Copy, Debug)]
 pub struct RegionRun {
     pub exit: LaneExit,
@@ -157,22 +198,11 @@ impl RegionRun {
     /// in an inlined or entered callee, or a call that made its callee's activation.
     pub fn left(&self, region: &LoopRegion) -> bool {
         self.nested
-            || matches!(self.exit, LaneExit::Inlined { .. } | LaneExit::Callee)
-            || region.holds_exit(self.exit)
-    }
-}
-
-#[quench_macros::ext(LoopRegionOps3)]
-impl LoopRegion {
-    /// Whether `exit` is a leave at one of the loop's own PCs: a guard's exit, which the general
-    /// path executes, rather than the jump past the loop the lane resumes at. An inlining
-    /// region's loop ends at the caller's latch, not at the region's last instruction.
-    pub fn holds_exit(&self, exit: LaneExit) -> bool {
-        let latch = self
-            .inlining
-            .as_ref()
-            .map_or(self.backedge, |inlining| inlining.latch);
-        matches!(exit, LaneExit::At(_)) && exit.inside(self.header..=latch)
+            || matches!(
+                self.exit,
+                LaneExit::Inlined { .. } | LaneExit::Callee | LaneExit::Retired { .. }
+            )
+            || self.exit.is_guard_of(region)
     }
 }
 
@@ -184,29 +214,56 @@ pub use quench_runtime::vm::engine_types::ExitTable;
 
 pub use quench_runtime::vm::engine_types::{ExitFact, FactMissing};
 
+/// The frame facts a leave at `pc` holds: those `leaves` names there, none where it names no leave.
+fn leaf_facts(leaves: &[(u32, FrameFacts)], pc: u32) -> FrameFacts {
+    leaves
+        .binary_search_by_key(&pc, |(at, _)| *at)
+        .map_or_else(|_| FrameFacts::default(), |index| leaves[index].1.clone())
+}
+
 #[quench_macros::ext(ExitTableOps1)]
 impl ExitTable {
     /// The table of a b-jit body over `code`, its function's: a leave at each caller PC, its fact the
-    /// instruction's there. Leaves inside an inlined callee have no site yet (TOD-2195 step 4b).
-    pub fn of_code(code: &[quench_runtime::bytecode::WideInstruction]) -> Self {
+    /// instruction's there, and its sig the frame facts `leaves` names at that PC (`Body::leaves`, ascending by PC).
+    /// Sigs are interned: PCs whose facts are equal share one. Leaves inside an inlined callee have no site yet
+    /// (TOD-2195 step 4b).
+    pub fn of_code(
+        code: &[quench_runtime::bytecode::WideInstruction],
+        leaves: &[(u32, FrameFacts)],
+    ) -> Self {
+        let mut sigs = vec![ExitSig {
+            kind: ExitKind::At,
+            live: FrameMap::default(),
+            facts: FrameFacts::default(),
+        }];
         // Each caller PC is unique and its leave word sorts in PC order.
-        let sites = code.iter().enumerate().map(|(pc, instruction)| {
-            let id = u32::try_from(pc).expect("a function has fewer PCs than a u32 holds");
-            ExitSite {
-                word: LaneExit::At(pc).word(),
-                sig: 0,
-                id,
-                unit_pc: id,
-                fact: ExitFact::of(instruction),
-            }
-        }).collect();
-        Self {
-            sigs: vec![ExitSig {
-                kind: ExitKind::At,
-                live: FrameMap::default(),
-            }],
-            sites,
-        }
+        let sites = code
+            .iter()
+            .enumerate()
+            .map(|(pc, instruction)| {
+                let id = u32::try_from(pc).expect("a function has fewer PCs than a u32 holds");
+                let facts = leaf_facts(leaves, id);
+                let sig = sigs
+                    .iter()
+                    .position(|sig| sig.facts == facts)
+                    .unwrap_or_else(|| {
+                        sigs.push(ExitSig {
+                            kind: ExitKind::At,
+                            live: FrameMap::default(),
+                            facts,
+                        });
+                        sigs.len() - 1
+                    });
+                ExitSite {
+                    word: LaneExit::At(pc).word(),
+                    sig: sig as u32,
+                    id,
+                    unit_pc: id,
+                    fact: ExitFact::of(instruction),
+                }
+            })
+            .collect();
+        Self { sigs, sites }
     }
 
     /// The site at the place `exit` leaves, which only a leave at a PC has.
@@ -218,6 +275,12 @@ impl ExitTable {
             .binary_search_by_key(&exit.word(), |site| site.word)
             .ok()
             .map(|index| &self.sites[index])
+    }
+
+    /// The frame facts the leave `exit` holds (its sig's `facts`); none where the table has no leave there.
+    pub fn facts_of(&self, exit: LaneExit) -> FrameFacts {
+        self.site(exit)
+            .map_or_else(FrameFacts::default, |site| self.sigs[site.sig as usize].facts.clone())
     }
 
     /// The fact whose guard failed at the leave `exit`, which only a leave at a PC has.

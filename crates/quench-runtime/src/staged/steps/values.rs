@@ -43,7 +43,7 @@ const HEAP_OUTSIDE_KINDS: &[u16] = &[
 
 /// The value-level operations, then the heap's (`step`).
 #[inline(always)]
-pub(super) fn value_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn value_step_of<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -70,7 +70,7 @@ pub(super) fn value_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>
 
 /// The case-index and iterator-result arms of `value_step_of`.
 #[inline(always)]
-fn value_case_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+fn value_case_step_of<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -97,7 +97,7 @@ fn value_case_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 
 /// The `typeof` index and test arms of `value_step_of`.
 #[inline(always)]
-fn value_typeof_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+fn value_typeof_step_of<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -127,7 +127,7 @@ fn value_typeof_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 
 /// The `typeof` string arm of `value_step_of`, then the name and heap arms.
 #[inline(always)]
-fn value_string_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+fn value_string_step_of<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -147,7 +147,7 @@ fn value_string_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 
 /// The name arm of `value_step_of`, then the heap's catch-all.
 #[inline(always)]
-fn value_heap_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+fn value_heap_step_of<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -179,7 +179,7 @@ fn value_heap_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 /// `StringCaseIndex`: the frame's case-table index of `source` among the constants `start..start + count`,
 /// defined into `destination`; a frame with no case table leaves it to the general step.
 #[inline(always)]
-fn string_case_index<S: NumericStage, F: NumericFrame<S>>(
+fn string_case_index<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,
@@ -199,7 +199,7 @@ fn string_case_index<S: NumericStage, F: NumericFrame<S>>(
 /// LoadCallee of `destination`: the frame's function word and fact; where the frame does not hold
 /// it, leave at the miss edge, where the VM reads it.
 #[inline(always)]
-pub(super) fn load_callee<S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn load_callee<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,
@@ -214,7 +214,7 @@ pub(super) fn load_callee<S: NumericStage, F: NumericFrame<S>>(
 /// RequireObjectCoercible of `register`: its tagged word where it is neither `null` nor
 /// `undefined`; those leave at the frame's miss edge.
 #[inline(always)]
-pub(super) fn require_object_coercible<S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn require_object_coercible<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     register: Register,

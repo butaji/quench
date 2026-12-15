@@ -86,8 +86,7 @@ impl LaneCall<'_> {
     /// on the lane stack; the caller's registers and record are kept for its return.
     #[inline]
     fn push_wasm_record(&self, vm: &mut Vm, function: u32, shape: ActivationShape, window: usize) {
-        let frame_storage_bytes =
-            usize::from(shape.registers).saturating_mul(std::mem::size_of::<Value>());
+        let frame_storage_bytes = shape.window_words().saturating_mul(std::mem::size_of::<Value>());
         // A call of this program's own functions (`lane_call_known`, `lane_call_wasm_reference`).
         let function_program = unsafe { (*self.cx).program };
         // SAFETY: capacity holds the activation; the window's start has not moved.
@@ -255,17 +254,16 @@ impl WasmActivation for LaneCall<'_> {
 
     #[inline(always)]
     fn shape(&mut self, function: u32) -> Option<(ActivationShape, Ip)> {
-        // SAFETY: the context's views outlive the lane run.
-        let views = unsafe { &*(*self.cx).views };
-        let lane_view = views
-            .get(function as usize)
-            .and_then(super::program_store::derived_lane_view)?;
+        // SAFETY: the running lane's context; a Wasm call names a function of its program.
+        let (program, vm) = unsafe { ((*self.cx).program, vm(self.cx)) };
+        // The callee's view is derived on first use, as every lane call's is (`view_any_in_lane`).
+        let lane_view = unsafe { &*vm.view_any_in_lane(program, function)? };
         Some((lane_view.activation?, lane_view.records()))
     }
 
     #[inline(always)]
     fn shape_registers(shape: Self::Shape) -> usize {
-        usize::from(shape.0.registers)
+        shape.0.window_words()
     }
 
     #[inline(always)]
@@ -379,14 +377,17 @@ impl WasmActivation for LaneCall<'_> {
         let vm = unsafe { vm(self.cx) };
         resume_at_call_site(&mut vm.frames[caller], call_pc);
         unsafe { &mut *(*self.cx).pending }.push(PendingGeneralCall {
-            caller,
-            caller_cursor: None,
-            call_pc: call_pc as u32,
-            destination: self.i.a,
-            completion: CallCompletion::Value,
-            returns: false,
-            call_guard: Some(guard),
-            caller_program: None,
+            callee: vm.live_frame(caller + 1),
+            record: CallRecord {
+                caller,
+                caller_cursor: None,
+                call_pc: call_pc as u32,
+                destination: self.i.a,
+                completion: CallCompletion::Value,
+                returns: false,
+                call_guard: Some(guard),
+                caller_program: None,
+            },
         });
     }
 
@@ -467,13 +468,13 @@ impl WasmActivation for LaneCall<'_> {
 /// The call of a known function of the program, or `None` where the lane leaves.
 fn call_known_step(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction, view: Carried) -> Option<Resumed> {
     let mut call = LaneCall { cx, r, ip, i, memory: view.memory, offered: None };
-    quench_runtime::staged::wasm_invoke::step_call_known_of(&mut call, i.b, (ImmediateLayout::call_window_base(i.imm()), ImmediateLayout::argument_count(i.imm())), i.a)
+    quench_runtime::staged::wasm_invoke::step_call_known_of(&mut read_stage(cx), &mut call, i.b, (ImmediateLayout::call_window_base(i.imm()), ImmediateLayout::argument_count(i.imm())), i.a)
 }
 
 /// The reference call of a function of the running program, or `None` where the lane leaves.
 fn call_reference_step(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction, view: Carried) -> Option<Resumed> {
     let mut call = LaneCall { cx, r, ip, i, memory: view.memory, offered: None };
-    quench_runtime::staged::wasm_invoke::step_call_reference_of(&mut call, (ImmediateLayout::call_window_base(i.imm()), ImmediateLayout::argument_count(i.imm())), i.a)
+    quench_runtime::staged::wasm_invoke::step_call_reference_of(&mut read_stage(cx), &mut call, (ImmediateLayout::call_window_base(i.imm()), ImmediateLayout::argument_count(i.imm())), i.a)
 }
 
 miss_projection! { @lane

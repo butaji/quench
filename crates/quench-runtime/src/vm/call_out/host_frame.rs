@@ -1,6 +1,7 @@
 //! The host frame of staged rows: the VM answers a row's call-out in place, with no suspension.
 
 use super::*;
+use crate::staged::Arenas;
 
 /// Where a host frame's row reads and writes its registers and call-out operands: the site owner's
 /// (`OwnerRegisters`, a VM frame or window), or a register file its runner keeps, such as a lane
@@ -76,31 +77,31 @@ pub(in crate::vm) enum HostControl {
     Suspend(crate::staged::Suspending<u64>),
 }
 
-impl<R: HostRegisters> Frame<Concrete> for HostFrame<'_, R> {
+impl<R: HostRegisters> Frame<Concrete<Arenas>> for HostFrame<'_, R> {
     type Fact = ();
     type Control = HostControl;
 
     fn fact(&self, _register: Register) {}
 
-    fn read(&mut self, _stage: &mut Concrete, register: Register) -> u64 {
+    fn read(&mut self, _stage: &mut Concrete<Arenas>, register: Register) -> u64 {
         self.registers
             .read(self.vm, self.site.owner, register)
             .to_bits()
     }
 
-    fn write(&mut self, _stage: &mut Concrete, register: Register, value: u64, _fact: ()) {
+    fn write(&mut self, _stage: &mut Concrete<Arenas>, register: Register, value: u64, _fact: ()) {
         let value = Value::from_bits(value);
         self.registers
             .write(self.vm, self.site.owner, register, value);
     }
 
-    fn this(&mut self, _stage: &mut Concrete) -> u64 {
+    fn this(&mut self, _stage: &mut Concrete<Arenas>) -> u64 {
         Value::DELETED.to_bits()
     }
 
     /// The running activation's `this`, where bound; an unbound `this` (a TDZ read) raises, which the
     /// row's caller throws.
-    fn this_value(&mut self, _stage: &mut Concrete) -> Option<(u64, ())> {
+    fn this_value(&mut self, _stage: &mut Concrete<Arenas>) -> Option<(u64, ())> {
         let this = self
             .vm
             .owner_this(self.program, self.site.owner)
@@ -108,7 +109,7 @@ impl<R: HostRegisters> Frame<Concrete> for HostFrame<'_, R> {
         stash_raise(&mut self.raised, this).map(|this| (this.to_bits(), ()))
     }
 
-    fn callee_value(&mut self, _stage: &mut Concrete) -> Option<(u64, ())> {
+    fn callee_value(&mut self, _stage: &mut Concrete<Arenas>) -> Option<(u64, ())> {
         Some((
             self.vm
                 .owner_callee(self.site.owner)
@@ -118,19 +119,19 @@ impl<R: HostRegisters> Frame<Concrete> for HostFrame<'_, R> {
         ))
     }
 
-    fn define_this(&mut self, stage: &mut Concrete, destination: Register, this: u64) {
+    fn define_this(&mut self, stage: &mut Concrete<Arenas>, destination: Register, this: u64) {
         self.write(stage, destination, this, ());
     }
 
-    fn constant(&mut self, _stage: &mut Concrete, constant: Constant) -> (u64, ()) {
+    fn constant(&mut self, _stage: &mut Concrete<Arenas>, constant: Constant) -> (u64, ()) {
         (constant.value.to_bits(), ())
     }
 
-    fn truthiness(&mut self, _stage: &mut Concrete, _register: Register) -> Option<bool> {
+    fn truthiness(&mut self, _stage: &mut Concrete<Arenas>, _register: Register) -> Option<bool> {
         None
     }
 
-    fn branch(&mut self, _stage: &mut Concrete, condition: bool) -> HostControl {
+    fn branch(&mut self, _stage: &mut Concrete<Arenas>, condition: bool) -> HostControl {
         HostControl::Edge(if condition {
             Edge::Target
         } else {
@@ -138,16 +139,16 @@ impl<R: HostRegisters> Frame<Concrete> for HostFrame<'_, R> {
         })
     }
 
-    fn jump(&mut self, _stage: &mut Concrete) -> HostControl {
+    fn jump(&mut self, _stage: &mut Concrete<Arenas>) -> HostControl {
         HostControl::Edge(Edge::Target)
     }
 
-    fn boolean(&mut self, _stage: &mut Concrete, condition: bool) -> (u64, ()) {
+    fn boolean(&mut self, _stage: &mut Concrete<Arenas>, condition: bool) -> (u64, ()) {
         (Value::boolean(condition).to_bits(), ())
     }
 
     /// `RequireIteratorResult`'s object test: the VM's own check, which raises the iterator-result TypeError.
-    fn object_like(&mut self, _stage: &mut Concrete, word: u64) -> Option<()> {
+    fn object_like(&mut self, _stage: &mut Concrete<Arenas>, word: u64) -> Option<()> {
         let result = self
             .vm
             .require_iterator_result(self.program, Value::from_bits(word));
@@ -155,7 +156,7 @@ impl<R: HostRegisters> Frame<Concrete> for HostFrame<'_, R> {
     }
 
     /// `RequireObjectCoercible`'s miss: the VM's own check, which raises for a `null` or `undefined` word.
-    fn object_coercion_failed(&mut self, _stage: &mut Concrete, word: u64) {
+    fn object_coercion_failed(&mut self, _stage: &mut Concrete<Arenas>, word: u64) {
         let result = self
             .vm
             .require_object_coercible(self.program, Value::from_bits(word));
@@ -165,7 +166,7 @@ impl<R: HostRegisters> Frame<Concrete> for HostFrame<'_, R> {
     /// `SetFunctionName` of `function` to the program atom `name` at cache `site`: the VM's naming.
     fn set_function_name(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         function: u64,
         name: u32,
         site: u16,
@@ -177,12 +178,12 @@ impl<R: HostRegisters> Frame<Concrete> for HostFrame<'_, R> {
     }
 }
 
-impl<R: HostRegisters> crate::staged::HostStepFrame<Concrete> for HostFrame<'_, R> {
+impl<R: HostRegisters> crate::staged::HostStepFrame<Concrete<Arenas>> for HostFrame<'_, R> {
     /// The VM's protocol step `step` over its operand registers, made for the owner the step names. A raise
     /// is stashed for the runner.
     fn protocol(
         &mut self,
-        stage: &mut Concrete,
+        stage: &mut Concrete<Arenas>,
         step: Protocol,
         [first, second]: [Option<Register>; 2],
     ) -> Option<(u64, ())> {
@@ -201,7 +202,7 @@ impl<R: HostRegisters> crate::staged::HostStepFrame<Concrete> for HostFrame<'_, 
     /// stashed for the runner.
     fn local_step(
         &mut self,
-        stage: &mut Concrete,
+        stage: &mut Concrete<Arenas>,
         step: LocalStep,
         operand: Option<Register>,
     ) -> Option<(u64, ())> {
@@ -213,7 +214,7 @@ impl<R: HostRegisters> crate::staged::HostStepFrame<Concrete> for HostFrame<'_, 
 
     /// The VM's call or construction whose arguments it gathers, of the operand values read from the
     /// frame's registers. A raise is stashed for the runner.
-    fn gathered_call(&mut self, _stage: &mut Concrete, call: GatheredCall) -> Option<(u64, ())> {
+    fn gathered_call(&mut self, _stage: &mut Concrete<Arenas>, call: GatheredCall) -> Option<(u64, ())> {
         let (vm, registers, owner) = (&mut *self.vm, &mut self.registers, self.site.owner);
         let OperandValues {
             fixed: [callee, receiver],
@@ -239,7 +240,7 @@ impl<R: HostRegisters> crate::staged::HostStepFrame<Concrete> for HostFrame<'_, 
     /// The VM's element read of a for-in's enumerated key. A raise is stashed for the runner.
     fn enumerated_get(
         &mut self,
-        stage: &mut Concrete,
+        stage: &mut Concrete<Arenas>,
         base: Register,
         key: Register,
     ) -> Option<(u64, ())> {
@@ -255,7 +256,7 @@ impl<R: HostRegisters> crate::staged::HostStepFrame<Concrete> for HostFrame<'_, 
     /// stashed for the runner.
     fn delete_reference(
         &mut self,
-        stage: &mut Concrete,
+        stage: &mut Concrete<Arenas>,
         base: Register,
         key: Register,
         strict: bool,
@@ -274,7 +275,7 @@ impl<R: HostRegisters> crate::staged::HostStepFrame<Concrete> for HostFrame<'_, 
     /// The VM's global-name step `name`, made for the running activation. A raise is stashed for the runner.
     fn global_name(
         &mut self,
-        stage: &mut Concrete,
+        stage: &mut Concrete<Arenas>,
         name: GlobalName,
         source: Option<Register>,
     ) -> Option<(u64, ())> {
@@ -284,13 +285,13 @@ impl<R: HostRegisters> crate::staged::HostStepFrame<Concrete> for HostFrame<'_, 
         self.answer(value)
     }
     /// The VM's next for-in key of the state in register `state`. A raise is stashed for the runner.
-    fn for_in_next(&mut self, stage: &mut Concrete, state: Register) -> Option<(u64, ())> {
+    fn for_in_next(&mut self, stage: &mut Concrete<Arenas>, state: Register) -> Option<(u64, ())> {
         let state = Value::from_bits(self.read(stage, state));
         let key = self.vm.for_in_next(self.program, state);
         stash_raise(&mut self.raised, key).map(|key| (key.unwrap_or(Value::DELETED).to_bits(), ()))
     }
     /// The VM's ToPropertyKey of the register `source`. A raise is stashed for the runner.
-    fn property_key(&mut self, stage: &mut Concrete, source: Register) -> Option<(u64, ())> {
+    fn property_key(&mut self, stage: &mut Concrete<Arenas>, source: Register) -> Option<(u64, ())> {
         let value = Value::from_bits(self.read(stage, source));
         let key = self.vm.to_property_key(self.program, value);
         stash_raise(&mut self.raised, key).map(|key| (key.to_bits(), ()))
@@ -299,7 +300,7 @@ impl<R: HostRegisters> crate::staged::HostStepFrame<Concrete> for HostFrame<'_, 
 
 impl<R: HostRegisters> HostFrame<'_, R> {
     /// The value of a step's operand register, where the step names one.
-    fn operand_value(&mut self, stage: &mut Concrete, register: Option<Register>) -> Option<Value> {
+    fn operand_value(&mut self, stage: &mut Concrete<Arenas>, register: Option<Register>) -> Option<Value> {
         Some(self.register_value(stage, register?))
     }
 
@@ -310,7 +311,7 @@ impl<R: HostRegisters> HostFrame<'_, R> {
     }
 
     /// The value in `register`.
-    fn register_value(&mut self, stage: &mut Concrete, register: Register) -> Value {
+    fn register_value(&mut self, stage: &mut Concrete<Arenas>, register: Register) -> Value {
         Value::from_bits(self.read(stage, register))
     }
 
@@ -329,11 +330,11 @@ impl<R: HostRegisters> HostFrame<'_, R> {
     }
 }
 
-impl<R: HostRegisters> GlobalFrame<Concrete> for HostFrame<'_, R> {}
+impl<R: HostRegisters> GlobalFrame<Concrete<Arenas>> for HostFrame<'_, R> {}
 
-impl<R: HostRegisters> EnvironmentFrame<Concrete> for HostFrame<'_, R> {}
+impl<R: HostRegisters> EnvironmentFrame<Concrete<Arenas>> for HostFrame<'_, R> {}
 
-impl<R: HostRegisters> PropertyFrame<Concrete> for HostFrame<'_, R> {
+impl<R: HostRegisters> PropertyFrame<Concrete<Arenas>> for HostFrame<'_, R> {
     type Plans = NoPlans;
 
     fn plans(&self) -> NoPlans {
@@ -341,16 +342,16 @@ impl<R: HostRegisters> PropertyFrame<Concrete> for HostFrame<'_, R> {
     }
 }
 
-impl<R: HostRegisters> crate::staged::ElementFrame<Concrete> for HostFrame<'_, R> {}
+impl<R: HostRegisters> crate::staged::ElementFrame<Concrete<Arenas>> for HostFrame<'_, R> {}
 
 /// The host frame proves no Number: its registers hold tagged words it does not decode, so a Number
 /// row takes the VM's general operator in place, whose result is a tagged value (`Fact` is `()`).
-impl<R: HostRegisters> crate::staged::AllocationFrame<Concrete> for HostFrame<'_, R> {}
+impl<R: HostRegisters> crate::staged::AllocationFrame<Concrete<Arenas>> for HostFrame<'_, R> {}
 
-impl<R: HostRegisters> ArithFrame<Concrete> for HostFrame<'_, R> {
+impl<R: HostRegisters> ArithFrame<Concrete<Arenas>> for HostFrame<'_, R> {
     fn int_operand(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         _operand: Operand,
         _miss: (),
     ) -> Option<crate::staged::Int32<u64>> {
@@ -359,7 +360,7 @@ impl<R: HostRegisters> ArithFrame<Concrete> for HostFrame<'_, R> {
 
     fn number_operand(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         _operand: Operand,
         _miss: (),
     ) -> Option<crate::staged::Float64<u64>> {
@@ -368,7 +369,7 @@ impl<R: HostRegisters> ArithFrame<Concrete> for HostFrame<'_, R> {
 
     fn prove_number(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         _register: Register,
         _miss: (),
     ) -> Option<()> {
@@ -382,7 +383,7 @@ impl<R: HostRegisters> ArithFrame<Concrete> for HostFrame<'_, R> {
     /// The VM's unary operator of the register `source`. A raise is stashed for the runner.
     fn general_unary(
         &mut self,
-        stage: &mut Concrete,
+        stage: &mut Concrete<Arenas>,
         operator: u32,
         source: Register,
     ) -> Option<(u64, ())> {
@@ -394,7 +395,7 @@ impl<R: HostRegisters> ArithFrame<Concrete> for HostFrame<'_, R> {
     /// The VM's binary operator of its operands. A raise is stashed for the runner.
     fn general_binary(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         binary: GeneralBinary,
     ) -> Option<(u64, ())> {
         let [left, right] = self.binary_operands(binary);
@@ -405,7 +406,7 @@ impl<R: HostRegisters> ArithFrame<Concrete> for HostFrame<'_, R> {
     /// The truth of the VM's binary operator of its operands. A raise is stashed for the runner.
     fn general_decision(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         binary: GeneralBinary,
     ) -> Option<(u64, ())> {
         let [left, right] = self.binary_operands(binary);
@@ -418,7 +419,7 @@ impl<R: HostRegisters> ArithFrame<Concrete> for HostFrame<'_, R> {
     /// The VM's numeric update of the register `source`. A raise is stashed for the runner.
     fn general_update(
         &mut self,
-        stage: &mut Concrete,
+        stage: &mut Concrete<Arenas>,
         update: crate::staged::NumericUpdate,
         source: Register,
     ) -> Option<(u64, ())> {
@@ -429,7 +430,7 @@ impl<R: HostRegisters> ArithFrame<Concrete> for HostFrame<'_, R> {
 
     /// The host's registers hold tagged words, so an int32 a row computes is written as its
     /// tagged int (`IntCaseIndex`'s slot, which the branch table after it reads as an int).
-    fn int_result(&mut self, _stage: &mut Concrete, word: u64) -> u64 {
+    fn int_result(&mut self, _stage: &mut Concrete<Arenas>, word: u64) -> u64 {
         Value::integer(word as u32 as i32).to_bits()
     }
     fn miss(&self) {}
@@ -437,4 +438,4 @@ impl<R: HostRegisters> ArithFrame<Concrete> for HostFrame<'_, R> {
     fn number_fact(&self) {}
 }
 
-impl<R: HostRegisters> NumericFrame<Concrete> for HostFrame<'_, R> {}
+impl<R: HostRegisters> NumericFrame<Concrete<Arenas>> for HostFrame<'_, R> {}

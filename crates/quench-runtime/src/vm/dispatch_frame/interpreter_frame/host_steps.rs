@@ -2,14 +2,15 @@
 //! at the frame's site.
 
 use super::*;
+use crate::staged::Arenas;
 
-impl crate::staged::HostStepFrame<Concrete> for InterpreterFrame<'_> {
+impl crate::staged::HostStepFrame<Concrete<Arenas>> for InterpreterFrame<'_> {
     /// A name's read, `typeof` and write at the frame's site; a script-top-level lexical binding is left to
     /// the VM's own call path.
     #[inline(always)]
     fn global_name(
         &mut self,
-        stage: &mut Concrete,
+        stage: &mut Concrete<Arenas>,
         name: GlobalName,
         source: Option<Register>,
     ) -> Option<(u64, InterpreterFact)> {
@@ -25,7 +26,7 @@ impl crate::staged::HostStepFrame<Concrete> for InterpreterFrame<'_> {
     /// The VM's read of a call's name at the frame's site: the callee and its `this`.
     fn name_call(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         atom: u32,
         site: u16,
     ) -> Option<[(u64, InterpreterFact); 2]> {
@@ -42,7 +43,7 @@ impl crate::staged::HostStepFrame<Concrete> for InterpreterFrame<'_> {
     /// The VM's step over the frame's locals and `arguments` by their binding rules, at the frame's site.
     fn local_step(
         &mut self,
-        stage: &mut Concrete,
+        stage: &mut Concrete<Arenas>,
         step: LocalStep,
         operand: Option<Register>,
     ) -> Option<(u64, InterpreterFact)> {
@@ -56,7 +57,7 @@ impl crate::staged::HostStepFrame<Concrete> for InterpreterFrame<'_> {
     #[inline(always)]
     fn protocol(
         &mut self,
-        stage: &mut Concrete,
+        stage: &mut Concrete<Arenas>,
         step: Protocol,
         operands: [Option<Register>; 2],
     ) -> Option<(u64, InterpreterFact)> {
@@ -66,7 +67,7 @@ impl crate::staged::HostStepFrame<Concrete> for InterpreterFrame<'_> {
     #[inline(always)]
     fn for_in_next(
         &mut self,
-        stage: &mut Concrete,
+        stage: &mut Concrete<Arenas>,
         state: Register,
     ) -> Option<(u64, InterpreterFact)> {
         let state = Value::from_bits(self.read(stage, state));
@@ -83,7 +84,7 @@ impl crate::staged::HostStepFrame<Concrete> for InterpreterFrame<'_> {
     #[inline(always)]
     fn property_key(
         &mut self,
-        stage: &mut Concrete,
+        stage: &mut Concrete<Arenas>,
         source: Register,
     ) -> Option<(u64, InterpreterFact)> {
         let value = Value::from_bits(self.read(stage, source));

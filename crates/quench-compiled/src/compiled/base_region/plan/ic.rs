@@ -24,7 +24,7 @@ pub(super) fn ic_plan(
         return Ok(site);
     };
     let receiver = receiver_word(decoded, homes, heap, a_hole);
-    let proof = (!decoded.completes)
+    let proof = proofs::surviving_receiver(decoded).is_some()
         .then(|| proof_row(receiver, pc))
         .transpose()?;
     if !decoded.takes_ic_row() {

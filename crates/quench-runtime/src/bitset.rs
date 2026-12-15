@@ -214,7 +214,6 @@ impl BitSet {
     }
 
     /// Removes every member of `other`.
-    #[cfg(test)]
     pub(crate) fn subtract(&mut self, other: &Self) {
         for (word, other) in self.words.iter_mut().zip(&other.words) {
             *word &= !other;

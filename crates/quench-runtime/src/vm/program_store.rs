@@ -24,7 +24,7 @@ mod wasm_tier;
 pub(super) use wasm_tier::WasmTierState;
 
 use crate::vm::tier_policy::{
-    JIT_MAX_ARTIFACTS, JIT_MAX_MAPPED_BYTES, JS_JIT_MAX_FUNCTIONS, JS_JIT_MAX_MAPPED_BYTES,
+    JIT_MAX_ARTIFACTS, JIT_MAX_MAPPED_BYTES,
     WASM_JIT_MAX_BASELINE_MAPPED_BYTES, WASM_JIT_MAX_TIER_MAPPED_BYTES,
     WASM_JIT_MAX_TIER_ROOTS, WASM_JIT_MODULE_CLOCK_INTERVAL, WASM_MODULE_MIN_COVERAGE,
     WASM_MODULE_WEIGHED_FUNCTIONS,
@@ -63,8 +63,6 @@ pub use tier_managers::*;
 // independent compiled-artifact or executable-memory budgets.
 const JS_JIT_MAX_TRACKED_FUNCTIONS: usize = 2048;
 const JS_JIT_MAX_DIAGNOSTIC_FUNCTIONS: usize = 4096;
-const JS_JIT_MAX_REJECTED_FUNCTIONS: usize = 4096;
-const JS_JIT_REJECTION_DIAGNOSTIC_ENTRIES: u64 = 32;
 /// When a Wasm module running under `--jit` compiles whole (`WasmModuleTier`). It starts in
 /// the interpreter with its hot roots promoted, so a module used briefly pays only for them;
 /// one that runs long gets the code eager compilation would have made at its first entry.
@@ -144,10 +142,10 @@ struct ProgramEntry {
     regexp_literals: Vec<Option<Rc<crate::heap::RegExpMeta>>>,
     /// The one object each receiver-only literal site evaluates to while it cannot escape
     /// (`RegExpLiteralSite::receiver`, `Vm::regexp_literal_receiver`).
-    regexp_receivers: Vec<Option<Value>>,
+    regexp_receivers: Vec<Option<crate::vm::cache_dependents::HeldCache<Value>>>,
     /// The one object each callee-argument literal site shares while it cannot escape
     /// (`Vm::regexp_literal_argument_of`).
-    regexp_arguments: Vec<Option<RegExpArgumentShare>>,
+    regexp_arguments: Vec<Option<crate::vm::cache_dependents::HeldCache<RegExpArgumentShare>>>,
     module_environment: Option<Value>,
     import_meta: Option<Value>,
     module_imports: Vec<(u16, ModuleImport)>,
@@ -322,7 +320,6 @@ pub struct ProgramStore {
     /// VM-local bounds for the optional JavaScript tier cache.
     js_jit_tracked_functions: usize,
     js_jit_tracking_exhaustions: u64,
-    js_jit_rejected_functions: usize,
     /// Shared JS/Wasm executable-code cache admission and accounting.
     jit_code_cache: JitCodeCacheBudget,
     /// When a selective Wasm module compiles whole (`WasmModuleTier`).
@@ -380,7 +377,6 @@ impl Default for ProgramStore {
             no_entry_facts: Rc::default(),
             js_jit_tracked_functions: 0,
             js_jit_tracking_exhaustions: 0,
-            js_jit_rejected_functions: 0,
             jit_code_cache: JitCodeCacheBudget::default(),
             wasm_module_compile: initial_wasm_module_compile(),
             js_jit_diagnostics: crate::trace::Channel::JsJit.on().then(FxHashMap::default),

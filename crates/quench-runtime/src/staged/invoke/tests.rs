@@ -1,7 +1,8 @@
+use crate::staged::tests::ArenaInterpreter as Concrete;
 use super::*;
 use crate::Value;
 use crate::bytecode::FieldLookup;
-use crate::staged::{Bound, Callee, Concrete, Edge, Identity, NoPlans, Receiver};
+use crate::staged::{Bound, Callee, Edge, Identity, NoPlans, Receiver};
 mod direct_calls;
 mod native_and_bound_calls;
 
@@ -226,7 +227,7 @@ pub(super) fn site(receiver: Receiver) -> Invocation {
 }
 
 pub(super) fn call(probe: &mut Probe, site: Invocation) -> Option<u64> {
-    match invoke(&mut Concrete::new(std::ptr::null()), probe, (), site) {
+    match invoke(&mut crate::staged::tests::stage(), probe, (), site) {
         Step::Value(word) => Some(word),
         _ => None,
     }

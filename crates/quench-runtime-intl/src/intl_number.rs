@@ -84,13 +84,11 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         self.ensure_intl_intrinsics(p)?;
-        let constructor = self
-            .realm
-            .intrinsics
-            .intl_number_format_constructors
-            .get(&self.realm.globals)
-            .copied()
-            .ok_or_else(|| JsError("Intl.NumberFormat intrinsic is not installed".into()))?;
+        let constructor = self.realm.intrinsics.intl_required(
+            self.realm.globals,
+            IntlIntrinsic::NumberFormatConstructor,
+            "Intl.NumberFormat",
+        )?;
         let formatter = self.construct_value(p, constructor, args)?;
         let format_atom = self.intern_atom("format");
         let format = self.get_property(p, formatter, format_atom)?;
@@ -273,9 +271,7 @@ impl Vm {
             let Some(symbol) = vm
                 .realm
                 .intrinsics
-                .intl_number_format_fallback_symbols
-                .get(&vm.realm.globals)
-                .copied()
+                .intl(vm.realm.globals, IntlIntrinsic::NumberFormatFallbackSymbol)
             else {
                 return vm.intl_number_format_construct_native(p, args);
             };
@@ -313,8 +309,11 @@ impl Vm {
         if !self.is_object_like(receiver) {
             return Ok(false);
         }
-        let constructor =
-            self.realm.intrinsics.intl_number_format_constructors[&self.realm.globals];
+        let constructor = self.realm.intrinsics.intl_required(
+            self.realm.globals,
+            IntlIntrinsic::NumberFormatConstructor,
+            "Intl.NumberFormat",
+        )?;
         self.ordinary_has_instance(p, constructor, receiver)
     }
 
@@ -334,7 +333,11 @@ impl Vm {
             {
                 return Ok(receiver);
             }
-            let symbol = vm.realm.intrinsics.intl_number_format_fallback_symbols[&vm.realm.globals];
+            let symbol = vm.realm.intrinsics.intl_required(
+                vm.realm.globals,
+                IntlIntrinsic::NumberFormatFallbackSymbol,
+                "Intl.NumberFormat fallback symbol",
+            )?;
             vm.get_symbol_property_with_receiver(p, receiver, symbol, receiver)
         })
     }

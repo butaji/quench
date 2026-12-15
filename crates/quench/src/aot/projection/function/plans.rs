@@ -18,7 +18,7 @@ impl Definer<'_, '_, '_> {
         let mut tickets = ClosedProofs::default();
         let target = self.proven(|proofs| proofs.target_at(self.index, pc));
         let (field, store) = self.field_plans(pc, instruction, &mut tickets)?;
-        let (element_read, element_store, element_write) = self.element_plans(pc, &mut tickets)?;
+        let (element_read, element_store, element_write) = self.element_plans(pc, &mut tickets).map_err(Missing::Storage)?;
         let made = self.making(pc)?;
         let environment = self.environment_plan(self.proven(|proofs| proofs.environment_at(self.index, pc)), &mut tickets)?;
         let truncated_sum = self.signature.wraps.proof_at(pc).map(|proof| tickets.wraps.push(proof));
@@ -53,7 +53,7 @@ impl Definer<'_, '_, '_> {
     fn making(&mut self, pc: usize) -> Result<Option<Emitted>, Missing> {
         Ok(match self.proven(|proofs| proofs.making_at(self.index, pc)) {
             Some(Making::Record(site)) => Some(self.record(self.proof_of(site))),
-            Some(Making::Array(site)) => Some(self.allocate_array(site)?),
+            Some(Making::Array(site)) => Some(self.allocate_array(site).map_err(Missing::Storage)?),
             None => None,
         })
     }

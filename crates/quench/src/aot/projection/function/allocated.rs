@@ -14,10 +14,9 @@ use super::super::refusal::Missing;
 use super::Definer;
 use quench_layers::engine::closed::{Rep, AllocatedRecord};
 use quench_layers::engine::closed_code::{self as code, ir, ir::types};
-use quench_runtime::bytecode::Register;
-use quench_runtime::staged::lifetime::{
-    self, Alloc, Heap, HeldLifetime, Holds, Lifetime, Placed, Region, Static,
-};
+use quench_runtime::bytecode::{Operand, Register};
+use quench_runtime::staged::lifetime::{self, Alloc, Heap, HeldLifetime, Holds, Lifetime, Placed, Region, Static};
+use quench_facts::held::{StoredProof, StoredValue};
 use quench_runtime::staged::proofs::{RowFacts, Site};
 use std::marker::PhantomData;
 

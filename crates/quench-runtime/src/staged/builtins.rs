@@ -9,7 +9,7 @@
 //! prototype chain holding no index, which is a dependency, not a per-call test.
 
 use super::elements::{
-    Backing, append_element, array_backing, from_values, other, recount, resizable_backing,
+    Backing, append_element, array_backing, from_values, other, recount, writable_backing,
 };
 use crate::heap::{ELEMENT_RUN_LEN_OFFSET, ELEMENT_RUN_OTHERS_OFFSET};
 use super::math::FloatUnary;
@@ -17,8 +17,8 @@ use super::numeric::{Domain, NumericStage};
 use super::region::Region;
 use super::{Concrete, Stage};
 use crate::Value;
-use crate::heap::ArrayObject;
 use crate::vm::operations::{NumberArithmetic, NumberRelation};
+use crate::staged::ArenaStage;
 
 /// The storage width of a flat string's units, a property of the string's form.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -39,7 +39,7 @@ const INT32_MAX: u64 = i32::MAX as u64;
 /// against a length rejects it.
 #[inline(always)]
 fn int32_payload<S: Stage>(stage: &mut S, bits: S::Word, miss: S::Miss) -> Option<S::Word> {
-    let is_int = super::value::is_int(stage, bits);
+    let is_int = super::value::is_kind(stage, bits, super::value::Kind::Int32);
     stage.guard(is_int, miss)?;
     Some(stage.and_imm(bits, u64::from(u32::MAX)))
 }
@@ -154,14 +154,14 @@ const PUSH_FROM_MAX: u64 = INT32_MAX - 1;
 /// refuse. The caller proves the prototype chain holds no index (`Vm::chain_holds_no_index`),
 /// a dependency, and that the store of `value` passes the write barrier unlogged.
 #[inline(always)]
-pub fn array_push_one<S: Stage>(
+pub fn array_push_one<S: ArenaStage>(
     stage: &mut S,
     backing: Backing<S::Word>,
     room: S::Word,
     value: S::Word,
     miss: S::Miss,
 ) -> Option<S::Word> {
-    resizable_backing(stage, backing, miss)?;
+    writable_backing(stage, backing, miss)?;
     let past = stage.ugt_imm(backing.length, PUSH_FROM_MAX);
     let within = stage.not(past);
     stage.guard(within, miss)?;
@@ -182,7 +182,7 @@ pub fn array_push_one<S: Stage>(
 /// heap logs (`Heap::record_array_store_mut`).
 #[inline(always)]
 pub fn unreferenced<S: Stage>(stage: &mut S, value: S::Word, miss: S::Miss) -> Option<()> {
-    let reference = super::value::is_heap(stage, value);
+    let reference = super::value::is_kind(stage, value, super::value::Kind::Heap);
     let plain = stage.not(reference);
     stage.guard(plain, miss)
 }
@@ -246,15 +246,15 @@ fn pop_present<S: Stage>(
 }
 
 /// `pop()` of the dense array `backing` (`pop_last`), where its backing is resizable
-/// (`elements::resizable_backing`): the generic steps' Set of `length` is then one store. The
+/// (`elements::writable_backing`): the generic steps' Set of `length` is then one store. The
 /// caller retires the array storage proofs a shrinking backing falsifies.
 #[inline(always)]
-pub fn array_pop<S: Stage>(
+pub fn array_pop<S: ArenaStage>(
     stage: &mut S,
     backing: Backing<S::Word>,
     miss: S::Miss,
 ) -> Option<S::Word> {
-    resizable_backing(stage, backing, miss)?;
+    writable_backing(stage, backing, miss)?;
     pop_last(stage, backing.values, backing.length, miss)
 }
 
@@ -273,7 +273,7 @@ pub enum ArrayNative<W> {
 /// The value word `native` answers on the dense array `backing`: the one step of an array
 /// native, on any stage. `None` (leaving at `miss`, before any write) where its row leaves.
 #[inline(always)]
-pub fn step_array_native_of<S: Stage>(
+pub fn step_array_native_of<S: ArenaStage>(
     stage: &mut S,
     native: ArrayNative<S::Word>,
     backing: Backing<S::Word>,
@@ -285,19 +285,18 @@ pub fn step_array_native_of<S: Stage>(
     }
 }
 
-/// `Array.isArray` of an ordinary array: `true` where `value` is a direct array among the array records at
-/// `record_base` whose record holds no extras (an arguments object always holds extras, its brand being one).
+/// `Array.isArray` of an ordinary array: `true` where `value` is a direct array among the array records
+/// whose record holds no extras (an arguments object always holds extras, its brand being one).
 /// Any other value leaves at `miss`, before anything is written, where the native's own steps answer it
 /// (`Vm::steady_is_array`: a plain object, a proxy). The b-jit's builtin row and the u-jit's lowering run this one step.
 #[inline(always)]
-pub fn is_plain_array<S: Stage>(
+pub fn is_plain_array<S: ArenaStage>(
     stage: &mut S,
-    record_base: S::Word,
     value: S::Word,
     miss: S::Miss,
 ) -> Option<S::Word> {
-    let edge = super::FactEdge::core_check_debt();
-    super::proof::ArrayRecord::guard(stage, record_base, value, miss, &edge)?
+    let edge = quench_facts::fact_edge::FactEdge::core_check_debt();
+    super::proof::ArrayRecord::guard(stage, value, miss, &edge)?
         .plain_header(stage, miss, &edge)?;
     Some(stage.constant(Value::boolean(true).to_bits()))
 }
@@ -326,7 +325,7 @@ pub(crate) fn concrete_number_predicate(
     native: super::call_native::NumberNative,
     value: Value,
 ) -> bool {
-    let mut stage = Concrete::new(std::ptr::null());
+    let mut stage = Concrete::new();
     let answer =
         super::call_native::step_number_native_of(&mut stage, native, &[value.to_bits()], ());
     answer == Some(Value::boolean(true).to_bits())
@@ -336,7 +335,7 @@ pub(crate) fn concrete_number_predicate(
 /// when either is no Number.
 #[inline(always)]
 pub(crate) fn concrete_same_number(left: Value, right: Value) -> Option<bool> {
-    let mut stage = Concrete::new(std::ptr::null());
+    let mut stage = Concrete::new();
     let answer = super::call_native::step_number_native_of(
         &mut stage,
         super::call_native::NumberNative::SameValue,
@@ -347,16 +346,17 @@ pub(crate) fn concrete_same_number(left: Value, right: Value) -> Option<bool> {
 }
 
 /// The interpreter's `push` of `array` (`step_array_native_of`), a direct array among the records at
-/// `record_base` whose backing has room for `room` values: the new length.
+/// of `heap` whose backing has room for `room` values: the new length.
+#[cfg(not(stencil_build))]
 #[inline(always)]
 pub(crate) fn concrete_array_push(
-    record_base: *const ArrayObject,
+    heap: &crate::heap::Heap,
     array: Value,
     room: usize,
     value: Value,
 ) -> Option<Value> {
-    let mut stage = Concrete::new(std::ptr::null());
-    let backing = array_backing(&mut stage, record_base as u64, array.to_bits(), ())?;
+    let mut stage = Concrete::reading(heap);
+    let backing = array_backing(&mut stage, array.to_bits(), ())?;
     step_array_native_of(
         &mut stage,
         ArrayNative::Push {
@@ -369,11 +369,12 @@ pub(crate) fn concrete_array_push(
     .map(Value::from_bits)
 }
 
-/// The interpreter's `pop` of `array` (`step_array_native_of`), a direct array among the records at `record_base`.
+/// The interpreter's `pop` of `array` (`step_array_native_of`), a direct array among the records of `heap`.
+#[cfg(not(stencil_build))]
 #[inline(always)]
-pub(crate) fn concrete_array_pop(record_base: *const ArrayObject, array: Value) -> Option<Value> {
-    let mut stage = Concrete::new(std::ptr::null());
-    let backing = array_backing(&mut stage, record_base as u64, array.to_bits(), ())?;
+pub(crate) fn concrete_array_pop(heap: &crate::heap::Heap, array: Value) -> Option<Value> {
+    let mut stage = Concrete::reading(heap);
+    let backing = array_backing(&mut stage, array.to_bits(), ())?;
     step_array_native_of(&mut stage, ArrayNative::Pop, backing, ()).map(Value::from_bits)
 }
 

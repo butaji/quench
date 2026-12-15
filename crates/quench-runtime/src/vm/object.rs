@@ -1,3 +1,4 @@
+use quench_edge::Lattice;
 use super::dispatch_frame::this_is_fixed;
 pub use super::field_cache::FieldCacheProbe;
 use super::property_key::PropertyKey;
@@ -58,7 +59,7 @@ mod shape_storage;
 #[path = "object/this_binding.rs"]
 mod this_binding;
 pub(super) use mru_chain::MRU_CHAIN_END;
-use mru_chain::record_mru_entry;
+use mru_chain::{MruEntry, mru_index_of, record_mru_entry};
 const PRIVATE_NAME_PREFIX: &str = "\0quench:private:"; // AUDIT(TOD-2540 #69) open work order (do it, then delete this comment; never delete it unfixed): Replace the NUL-prefix binding kind with an atom-kind column set at intern, then delete this prefix const.
 
 /// Bit set of facts derived from an atom's text; `DERIVED` marks the set as computed.
@@ -173,15 +174,6 @@ impl PolymorphicHit {
     }
 }
 
-/// What a walk of an inherited entry's chain proved (`Vm::prove_inherited_chain`).
-#[derive(Clone, Copy)]
-struct InheritedChainProof {
-    index: u32,
-    prototype: Value,
-    holder: Value,
-    depth: u8,
-}
-
 enum FieldCacheRead {
     Proxy,
     Generic,
@@ -287,20 +279,12 @@ impl Vm {
     ) -> Option<Value> {
         debug_assert!(self.specialized_operations_enabled(p));
         debug_assert!(self.field_cache_index(site) < self.field.caches.len());
-        let (entries, records) = (
-            self.active.field_entries as u64,
-            self.heap.object_record_base()? as u64,
-        );
+        let entries = self.active.field_entries as u64;
         let offset = usize::from(site) as u64 * super::NATIVE_FIELD_CACHE_LAYOUT.entry_size as u64;
         // SAFETY: `active_field_entries` is the running program's table (`field_cache_entry`), the
         // site one of its sites, and the record table and arena the heap's own; the read ends here.
         let value = unsafe {
-            crate::staged::concrete_site_own_read(
-                self.heap.property_tables(),
-                (entries, records),
-                object,
-                offset,
-            )
+            crate::staged::concrete_site_own_read(&self.heap, entries, object, offset)
         }?;
         Some(value)
     }
@@ -315,17 +299,14 @@ impl Vm {
         (first, second): (u16, u16),
     ) -> Option<Value> {
         debug_assert!(self.specialized_operations_enabled(p));
-        let (entries, records) = (
-            self.active.field_entries as u64,
-            self.heap.object_record_base()? as u64,
-        );
+        let entries = self.active.field_entries as u64;
         let offset =
             |site: u16| u64::from(site) * super::NATIVE_FIELD_CACHE_LAYOUT.entry_size as u64;
         // SAFETY: as `primary_own_field_hit`, for both sites.
         let value = unsafe {
             crate::staged::concrete_site_own_chain(
-                self.heap.property_tables(),
-                (entries, records),
+                &self.heap,
+                entries,
                 base,
                 (offset(first), offset(second)),
             )

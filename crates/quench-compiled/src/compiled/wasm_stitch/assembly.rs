@@ -37,7 +37,7 @@ pub fn stitch_naming(
         (&entry, &entry_holes),
         &[&trap],
         &placed,
-        Behind::Routine(0),
+        Behind::External(stitcher::Routine(0)),
     )
     .ok()?;
     // The rows follow the entry and the trap routine (`stitch_behind`).

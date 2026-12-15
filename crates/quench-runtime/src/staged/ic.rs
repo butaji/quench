@@ -3,7 +3,7 @@
 //! native tiers through `Emit`. A tier records a site's state as its op list instead of
 //! writing the read again.
 
-use super::Stage;
+use super::ArenaStage;
 use super::object::{
     Form, PackedAccess, formed_own_layout, object_record_at, proto_link, proto_object_record_id,
     read_slot, recorded_shape,
@@ -13,7 +13,6 @@ use super::region::Region;
 pub use super::ic_read::*;
 use crate::heap::NATIVE_OBJECT_LAYOUT as OBJECT;
 use crate::typed_ir::Representation;
-use super::string_layout::StringBases;
 
 // The concrete wrappers bind live VM property tables. Stencils project the operations below.
 #[cfg(not(stencil_build))]
@@ -24,12 +23,10 @@ mod ops;
 
 use ops::run_op;
 
-#[cfg(all(test, not(stencil_build)))]
-pub(crate) use concrete::concrete_site_read;
 #[cfg(not(stencil_build))]
 pub use concrete::{
     concrete_global_field_hit, concrete_hinted_own_field_hit, concrete_own_field_hit,
-    concrete_site_own_chain, concrete_site_own_read, concrete_site_store,
+    concrete_site_own_chain, concrete_site_own_read, concrete_site_read, concrete_site_store,
 };
 
 /// One step of a proved property read, over the record the read has reached.
@@ -55,16 +52,17 @@ pub enum IcOp<'a> {
     /// `key` (`ImageWord::Layout`): a construction's exact shape, a plain arena run and its
     /// prototype link, proved by one compare, so the `LoadSlot` after it reads the run untested.
     GuardImageLayout(u32),
-    /// The read of the one object whose record is at `record` as `value`, while `watch` holds
-    /// (`own_constant_read`): an own constant, as an enum member or a namespace export. A plan
-    /// that starts from the receiver's word compares the word with the object's own instead.
-    OwnConstant { record: u64, watch: u64, value: u64 },
+    /// The read of the one object whose record is at `record` as `value` (`own_constant_read`): an
+    /// own constant, as an enum member or a namespace export. A plan that starts from the
+    /// receiver's word compares the word with the object's own instead. Its site rests on the
+    /// object's shape, so a write to its values retires the read.
+    OwnConstant { record: u64, value: u64 },
     /// A direct array's `length` from the receiver's word, its record among the array records
-    /// at `records` (`elements::array_length`); any other receiver or form misses.
-    ArrayLength { records: u64 },
+    /// (`elements::array_length`); any other receiver or form misses.
+    ArrayLength,
     /// A flat string's `length` from the receiver's word, its record among the string records
-    /// in `strings` (`string_length::string_length`); any other receiver or form misses.
-    StringLength { strings: StringBases<u64> },
+    /// (`string_length::string_length`); any other receiver or form misses.
+    StringLength,
     /// The read moves to the record's prototype, an object record, else misses.
     Prototype,
     /// The value at `slot` of the record, whose guarded shapes keep at least `storage_len`
@@ -88,23 +86,23 @@ pub enum IcOp<'a> {
     /// the holder's prototype-value watch, so the read loads neither the holder nor its slot.
     HolderConstant(u32),
     /// The value a prototype hint recorded (`holder::holder_read`): the record's layout is
-    /// `guard` (its exact shape, storage form and prototype link at once) and the watch at
-    /// `watch` on the prototype's values still holds, else the read misses. It ends the read.
-    Held { guard: u64, watch: u64, value: u64 },
+    /// `guard` (its exact shape, storage form and prototype link at once), else the read misses.
+    /// The site rests on the prototype's shape, which a write to its values retires. It ends the read.
+    Held { guard: u64, value: u64 },
     /// The value `String.prototype` answered for a string receiver's read (`string_read`): the
     /// reached word is a direct string, whose one prototype stands for the shape and link
-    /// guards, and the watch at `watch` on the prototype's values still holds, else the read
-    /// misses. The read starts from the receiver's word, not an object record. It ends the read.
-    HeldString { watch: u64, value: u64 },
+    /// guards. The site rests on `String.prototype`'s shape. The read starts from the receiver's
+    /// word, not an object record. It ends the read.
+    HeldString { value: u64 },
     /// The value `Number.prototype` answered for a number primitive's read (`number_read`): the
     /// reached word is a Number (an int32 or a double), whose one prototype stands for the shape
-    /// and link guards, and the watch at `watch` on the prototype's values still holds, else the
-    /// read misses. The read starts from the receiver's word, not an object record. It ends the read.
-    HeldNumber { watch: u64, value: u64 },
+    /// and link guards. The site rests on `Number.prototype`'s shape. The read starts from the
+    /// receiver's word, not an object record. It ends the read.
+    HeldNumber { value: u64 },
     /// The own field at `slot` of the record, which a getter's hint returned for a receiver of
-    /// layout `guard` (`getter_own_read`): the record's layout is `guard` and the watch at `watch`
-    /// on its prototype's values still holds, else the read misses. It ends the read.
-    GetterOwn { guard: u64, watch: u64, slot: u16 },
+    /// layout `guard` (`getter_own_read`): the record's layout is `guard`, else the read misses.
+    /// The site rests on the getter's prototype's shape. It ends the read.
+    GetterOwn { guard: u64, slot: u16 },
 }
 
 /// The record a read starts from, with the facts its caller already holds for it: its
@@ -143,19 +141,18 @@ impl<W, C> Reached<W, C> {
 }
 
 #[cfg_attr(feature = "test-support", quench_macros::test_visible)]
-/// The value `ops` read from `start`, prototypes found in the record table at `records`, or
+/// The value `ops` read from `start`, prototypes found in the object record table, or
 /// `miss` where a guard fails. `None` where the stage leaves at `miss`, or the list ends
 /// before a load.
 #[inline(always)]
-pub(crate) fn run<S: Stage>(
+pub(crate) fn run<S: ArenaStage>(
     stage: &mut S,
     ops: &[IcOp<'_>],
     mut at: Reached<S::Word, S::Cond>,
-    records: Option<S::Word>,
     miss: S::Miss,
 ) -> Option<S::Word> {
     for op in ops {
-        if let core::ops::ControlFlow::Break(read) = run_op(stage, op, &mut at, records, miss) {
+        if let core::ops::ControlFlow::Break(read) = run_op(stage, op, &mut at, miss) {
             return read;
         }
     }
@@ -168,11 +165,10 @@ pub(crate) fn run<S: Stage>(
 /// there kept every arm and counted holes at run time. Only that site unrolls: inlined at every
 /// `run`, the copies tripled the compile time of a heap shard.
 #[inline(always)]
-pub(crate) fn run_unrolled<S: Stage>(
+pub(crate) fn run_unrolled<S: ArenaStage>(
     stage: &mut S,
     ops: &[IcOp<'_>],
     mut at: Reached<S::Word, S::Cond>,
-    records: Option<S::Word>,
     miss: S::Miss,
 ) -> Option<S::Word> {
     // The first ops one by one, then any rest in a loop: a stencil row's list is a constant of at most
@@ -181,7 +177,7 @@ pub(crate) fn run_unrolled<S: Stage>(
     macro_rules! step {
         ($index:expr) => {
             let op = ops.get($index)?;
-            if let core::ops::ControlFlow::Break(read) = run_op(stage, op, &mut at, records, miss) {
+            if let core::ops::ControlFlow::Break(read) = run_op(stage, op, &mut at, miss) {
                 return read;
             }
         };
@@ -191,7 +187,7 @@ pub(crate) fn run_unrolled<S: Stage>(
     step!(2);
     step!(3);
     for op in ops.get(UNROLLED..).unwrap_or(&[]) {
-        if let core::ops::ControlFlow::Break(read) = run_op(stage, op, &mut at, records, miss) {
+        if let core::ops::ControlFlow::Break(read) = run_op(stage, op, &mut at, miss) {
             return read;
         }
     }
@@ -200,7 +196,7 @@ pub(crate) fn run_unrolled<S: Stage>(
 
 /// The auxiliary word of the object record at `record`: its exact shape and storage-form bits.
 #[inline(always)]
-fn auxiliary_word<S: Stage>(stage: &mut S, record: S::Word) -> S::Word {
+fn auxiliary_word<S: ArenaStage>(stage: &mut S, record: S::Word) -> S::Word {
     super::object::header_u32(
         stage,
         Region::ShapeWord.mutable(),
@@ -214,7 +210,7 @@ fn auxiliary_word<S: Stage>(stage: &mut S, record: S::Word) -> S::Word {
 /// alike. The auxiliary word proves the shape and, by its storage-form bits, where the values live, so a flat
 /// run is one test away; `None`, leaving at `miss`, for another shape.
 #[inline(always)]
-pub(crate) fn own_field<S: Stage>(
+pub(crate) fn own_field<S: ArenaStage>(
     stage: &mut S,
     record: S::Word,
     shape: u32,
@@ -249,7 +245,7 @@ pub(crate) fn own_field<S: Stage>(
 /// The own field of a record whose shape is `expected` but whose storage form is not the exact-shape word's, read through its formed layout.
 #[cfg_attr(not(stencil_build), cold, inline(never))]
 #[cfg_attr(stencil_build, inline(always))]
-fn own_field_miss<S: Stage>(
+fn own_field_miss<S: ArenaStage>(
     stage: &mut S,
     record: S::Word,
     word: S::Word,

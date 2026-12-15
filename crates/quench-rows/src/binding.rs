@@ -1,8 +1,8 @@
 //! Binding times as types. A value known when the code is built is `Static`; one known while a dependency holds is
 //! `Stable`; anything else is `Dyn`. Lifting goes down freely (`Static` to `Stable` to `Dyn`). Promotion goes up only
-//! through a `Proven` fact, which only an edge makes: there is no `From<Dyn<T>>` for `Static<T>` or `Stable<T, D>`.
+//! through a `Proven` fact, which only an edge's prover (`quench_edge::prove_*`) makes: there is no `From<Dyn<T>>` for `Static<T>` or `Stable<T, D>`.
 
-use core::marker::PhantomData;
+pub use quench_edge::{Fact, Proven};
 
 /// A value fixed when the code is built: a specializer folds it into the residual.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -27,8 +27,8 @@ pub trait Dependency: Copy {
     fn id(self) -> u64;
 }
 
-/// An owner space: one kind of dependency, whose owners are dense numbers within it (`Dep::owner`). The fixed spaces
-/// are named here; the runtime names its own owner spaces, numbered from 3, where it defines them.
+/// An owner space: one kind of dependency, whose owners are dense numbers within it (`Dep::owner`). Every space of
+/// the thread is named here once: the fixed ones, then the runtime's owner spaces, numbered from 3.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Space(pub u8);
 
@@ -39,6 +39,41 @@ impl Space {
     pub const SHAPE: Space = Space(1);
     /// A prototype object's identity and contents.
     pub const PROTOTYPE: Space = Space(2);
+    /// A slot owner's type (`ValueArena::slot_owner`), retired by a write that widens it.
+    pub const SLOT: Space = Space(3);
+    /// A heap subject's layout (`heap::Dependencies`), retired by a change of the subject.
+    pub const LAYOUT: Space = Space(4);
+    /// A program's written-once root constants (`ProgramStore::subscribe_root_constant`), by program.
+    pub const ROOT_CONSTANT: Space = Space(5);
+    /// A global table's cell, by index (`heap::cell::global_values`): a slot, and a binding apart.
+    pub const GLOBAL_SLOT: Space = Space(6);
+    pub const GLOBAL_BINDING: Space = Space(7);
+    /// A global table's object layout, by table.
+    pub const GLOBAL_LAYOUT: Space = Space(8);
+    /// The lane's trusted `this` (`heap::this_holders`): one owner.
+    pub const THIS_HOLDER: Space = Space(9);
+    /// The typed views held (`heap::view_holders`): one owner.
+    pub const VIEW_HOLDER: Space = Space(10);
+    /// A prototype's values, by holder shape (`heap::cell::prototype_values`).
+    pub const PROTOTYPE_VALUE: Space = Space(11);
+    /// Code whose prototype chain names no subject: one owner (`prototype_values`).
+    pub const PROTOTYPE_LAYOUT: Space = Space(12);
+    /// A site's operand feedback, by the site's owner (`SpecializedRegion::site_owner`), unique across the thread's
+    /// views: a feedback byte gaining a bit retires the code that read it (`retire_site_feedback`).
+    pub const SITE_FEEDBACK: Space = Space(13);
+    /// A field cache site's shape set (`Vm::field_cache_index`, unique across the VM), by its lattice step: the code that
+    /// read the site's set retires when the set steps up a rung (`retire_field_cache`).
+    pub const FIELD_CACHE: Space = Space(14);
+    /// An element store row's proof that its records keep ordinary elements (`Heap::holds_ordinary_elements`): one
+    /// owner, retired by every edge that breaks the fact (`retire_integrity`). Spaces 15 and 16 are the fuse and for-in
+    /// spaces of the interpreter's branch; the ids match it so the two branches name one space.
+    pub const INTEGRITY: Space = Space(17);
+    /// The heap's finished collections, one owner (`retire_collection`): every cache that was valid for the collection
+    /// count it read at its fill retires here.
+    pub const COLLECTION: Space = Space(18);
+    /// The field cache table's mapping, one owner (`retire_field_table`): every pointer into it retires when the table
+    /// grows or is replaced.
+    pub const FIELD_TABLE: Space = Space(19);
 }
 
 /// A dependency as the registry names it: the concrete `Dependency` snapshots and registries share. Its space is part
@@ -181,6 +216,11 @@ impl<T, D: Dependency> Stable<T, D> {
     pub fn generation(&self) -> Generation {
         self.generation
     }
+    /// A value fixed while `dependency` holds, taken from a proof: its value is the subject the edge checked, so a
+    /// `Dyn` becomes `Stable` only with the proof that it holds. The proof is consumed.
+    pub fn proved<F: Fact<Subject = T>>(proof: Proven<F>, dependency: D, generation: Generation) -> Self {
+        Self { value: proof.into_subject(), dependency, generation }
+    }
 }
 
 /// A value known only when the code runs: a residual computes it.
@@ -200,81 +240,17 @@ impl<T> Dyn<T> {
     }
 }
 
-/// A fact about a subject: a type, a shape, a range. Checking it is the edge's job, once.
-pub trait Fact: Copy {
-    type Subject;
-    /// Whether `subject` has this fact; run only by `Edge::check`.
-    fn holds(self, subject: &Self::Subject) -> bool;
-}
-
-/// The point where a fact is checked: an entry, a mutation, a call boundary. Facts proven here travel with values.
-pub struct Edge<'edge> {
-    _scope: PhantomData<&'edge mut ()>,
-}
-
-impl<'edge> Edge<'edge> {
-    /// Runs `body` with an edge: the proofs it makes cannot leave it (`'edge`).
-    pub fn scope<R>(body: impl for<'e> FnOnce(&Edge<'e>) -> R) -> R {
-        body(&Edge { _scope: PhantomData })
-    }
-    /// Promote exactly the subject checked at this edge. The proof can also
-    /// enter a snapshot, but cannot be reused to promote a different value.
-    pub fn promote<F: Fact, D: Dependency>(
-        &self,
-        fact: F,
-        value: Dyn<F::Subject>,
-        dependency: D,
-        generation: Generation,
-    ) -> Result<(Stable<F::Subject, D>, Proven<'edge, F>), Dyn<F::Subject>> {
-        let Some(proof) = self.check(fact, value.get()) else {
-            return Err(value);
-        };
-        Ok((Stable { value: value.0, dependency, generation }, proof))
-    }
-
-    /// Checks `fact` of `subject` here, once: the proof is the only way to promote the subject's binding time.
-    pub fn check<F: Fact>(&self, fact: F, subject: &F::Subject) -> Option<Proven<'edge, F>> {
-        fact.holds(subject).then_some(Proven { fact, _edge: PhantomData })
-    }
-}
-
-/// A fact an edge proved. It has no public constructor: holding one is the proof.
-#[derive(Clone, Copy)]
-pub struct Proven<'edge, F: Fact> {
-    fact: F,
-    _edge: PhantomData<&'edge ()>,
-}
-
-impl<F: Fact> Proven<'_, F> {
-    pub fn fact(&self) -> F {
-        self.fact
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[derive(Clone, Copy)]
-    struct Int32;
-    impl Fact for Int32 {
-        type Subject = f64;
-        fn holds(self, subject: &f64) -> bool {
-            f64::from(*subject as i32) == *subject
-        }
-    }
+    use quench_edge::{Observed, SiteFact, prove_site};
 
     #[test]
-    fn promotion_needs_an_edge_proof() {
-        Edge::scope(|edge| {
-            let value = Dyn::new(3.0);
-            let (stable, _) = edge.promote(Int32, value, Dep::owner(Space(9), 7), Generation::INITIAL)
-                .expect("3 is an int32");
-            assert_eq!(*stable.get(), 3.0);
-            assert_eq!(stable.dependency(), Dep::owner(Space(9), 7));
-            assert_eq!(stable.generation(), Generation::INITIAL);
-            let rejected = edge.promote(Int32, Dyn::new(0.5), Dep::owner(Space(9), 7), Generation::INITIAL);
-            assert_eq!(*rejected.err().expect("fraction").get(), 0.5);
-        });
+    fn a_stable_value_is_the_subject_its_proof_holds_of() {
+        let dep = Dep::owner(Space(9), 7);
+        let proof = prove_site(SiteFact::Target(7), Observed::Target(7)).expect("target 7 is 7");
+        let stable = Stable::proved(proof, dep, Generation::INITIAL);
+        assert_eq!(*stable.get(), Observed::Target(7));
+        assert!(prove_site(SiteFact::Target(7), Observed::Target(8)).is_none());
     }
 }

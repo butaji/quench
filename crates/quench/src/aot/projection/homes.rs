@@ -206,7 +206,7 @@ impl Registers<'_> {
     }
 
     /// The home holding `register`'s value before the step: the one its slot's class names, read from its `facts`.
-    fn home(&self, register: Register, facts: RegisterFacts) -> Option<(Variable, Rep)> {
+    fn home(&self, register: Register, facts: &RegisterFacts) -> Option<(Variable, Rep)> {
         let at = usize::from(register);
         if self.wraps(register) {
             return var_for(self.vars.get(at)?, Rep::Int32);
@@ -219,7 +219,7 @@ impl Registers<'_> {
     }
 
     /// The representation of `register`'s home, given its `facts`: `Static` where it has none.
-    fn fact_of(&self, register: Register, facts: RegisterFacts) -> Rep {
+    fn fact_of(&self, register: Register, facts: &RegisterFacts) -> Rep {
         self.home(register, facts).map_or(Rep::Static, |(_, rep)| rep)
     }
 
@@ -230,7 +230,7 @@ impl Registers<'_> {
         &self,
         builder: &mut Builder<'_>,
         register: Register,
-        facts: RegisterFacts,
+        facts: &RegisterFacts,
     ) -> Option<Option<(ir::Value, Rep)>> {
         let home = self.fact_of(register, facts);
         if let Some(absent) = facts.absent() {
@@ -263,7 +263,7 @@ impl Homes for Registers<'_> {
     fn string_address(
         &self,
         builder: &mut Builder<'_>,
-        text: quench_runtime::staged::program_set::TextId,
+        text: quench_facts::ids::TextId,
     ) -> Option<ir::Value> {
         Some(super::module::data_address(builder, self.module.string_data(text)?))
     }
@@ -294,7 +294,7 @@ impl Homes for Registers<'_> {
     }
 
     fn fact(&self, register: Register) -> Rep {
-        self.fact_of(register, self.facts(register))
+        self.fact_of(register, &self.facts(register))
     }
 
     fn fit(&self, register: Register) -> Fit {
@@ -314,10 +314,10 @@ impl Homes for Registers<'_> {
             OperandKind::Register => {
                 let register = operand.payload();
                 let facts = self.facts(register);
-                if let Some(held) = self.held(builder, register, facts) {
+                if let Some(held) = self.held(builder, register, &facts) {
                     return held;
                 }
-                let (variable, rep) = self.home(register, facts)?;
+                let (variable, rep) = self.home(register, &facts)?;
                 Some((builder.use_var(variable), rep))
             }
             OperandKind::Constant => self.constant(builder, usize::from(operand.payload())),

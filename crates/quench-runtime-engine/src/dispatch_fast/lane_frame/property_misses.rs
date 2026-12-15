@@ -76,25 +76,24 @@ const fn held_miss_of<const OP: u16, const ACC: u8, const FLAG: u8>(this: bool) 
     // A direct object's miss; the read of any other receiver's object part.
     if crate::dispatch_fast::held_site(FLAG) && !crate::dispatch_fast::held_other_site(FLAG) {
         return Some(if this {
-            lane_row!(generated_row; OP, ACC, crate::dispatch_fast::HELD_OTHER_THIS)
+            lane_row!(generated_row; OP, ACC, crate::dispatch_fast::HELD_OTHER_THIS, false)
         } else {
-            lane_row!(generated_row; OP, ACC, crate::dispatch_fast::HELD_OTHER_REGISTER)
+            lane_row!(generated_row; OP, ACC, crate::dispatch_fast::HELD_OTHER_REGISTER, false)
         });
     }
-    // A string's read refreshes its hint; a Number's, and a name the view's geometry does not answer
-    // (a shadowed or ordinary one), take the general read.
+    // A string's and a number's read refreshes its hint; a name the view's geometry does not answer
+    // (a shadowed or ordinary one) takes the general read.
     match FLAG {
         crate::dispatch_fast::STRING_SITE => return Some(lane_row!(row_get_field_string_refresh)),
-        crate::dispatch_fast::NUMBER_SITE | crate::dispatch_fast::GEOMETRY_SITE => {
-            return Some(lane_row!(general_step_in_lane));
-        }
+        crate::dispatch_fast::NUMBER_SITE => return Some(lane_row!(row_get_field_number_refresh)),
+        crate::dispatch_fast::GEOMETRY_SITE => return Some(lane_row!(general_step_in_lane)),
         // A receiver the host read does not answer: an array's or a string's length is the array row's.
         crate::dispatch_fast::TYPED_LENGTH_SITE => {
             return Some(lane_row!(
                 generated_row;
                 OP,
                 ACC,
-                crate::dispatch_fast::ARRAY_LENGTH_SITE
+                crate::dispatch_fast::ARRAY_LENGTH_SITE, false
             ));
         }
         _ => {}
@@ -137,14 +136,14 @@ const fn receiver_miss_of<const OP: u16, const ACC: u8, const FLAG: u8>(this: bo
         && !crate::dispatch_fast::inherited_other_site(FLAG)
     {
         return if this {
-            lane_row!(generated_row; OP, ACC, crate::dispatch_fast::INHERITED_OTHER_THIS)
+            lane_row!(generated_row; OP, ACC, crate::dispatch_fast::INHERITED_OTHER_THIS, false)
         } else {
-            lane_row!(generated_row; OP, ACC, crate::dispatch_fast::INHERITED_OTHER_REGISTER)
+            lane_row!(generated_row; OP, ACC, crate::dispatch_fast::INHERITED_OTHER_REGISTER, false)
         };
     }
     // The inherited chain walk (`INHERITED_WALK_SITE`) answers what the record's hint did not.
     if crate::dispatch_fast::inherited_other_site(FLAG) {
-        return lane_row!(generated_row; OP, ACC, crate::dispatch_fast::INHERITED_WALK_SITE);
+        return lane_row!(generated_row; OP, ACC, crate::dispatch_fast::INHERITED_WALK_SITE, false);
     }
     if FLAG == crate::dispatch_fast::HELD_CELL_REGISTER {
         return lane_row!(row_get_field_holder_cell_refresh);

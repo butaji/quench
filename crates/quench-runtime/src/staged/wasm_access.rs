@@ -8,6 +8,7 @@
 //! the hand handler of the op (or the general step) runs and raises.
 
 use super::register_frame::WasmRep;
+use crate::staged::Arenas;
 use super::wasm_machine::{ConcreteBytes, ConcreteMemory};
 use super::wasm_memory::{self, Access};
 use super::{Concrete, DecodeContext, Fields, Operation, Step, WasmFrame};
@@ -243,8 +244,8 @@ const fn index_representation(wide: bool) -> WasmRep {
 /// Run `operation` on `frame`: a load's value, or a store's value; `Unresolved` where the frame
 /// leaves it, including an out-of-bounds access, which the general step traps.
 #[inline(always)]
-pub(crate) fn step<F: WasmFrame<Concrete>>(
-    stage: &mut Concrete,
+pub(crate) fn step<F: WasmFrame<Concrete<Arenas>>>(
+    stage: &mut Concrete<Arenas>,
     frame: &mut F,
     operation: WasmAccessOperation,
 ) -> Step<u64, F::Control> {

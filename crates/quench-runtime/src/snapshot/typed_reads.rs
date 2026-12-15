@@ -10,7 +10,7 @@ impl<'a> Reader<'a> {
 
     #[inline]
     pub(crate) fn bool(&mut self) -> SnapshotResult<bool> {
-        Ok(self.bools::<1>()?[0])
+        Ok(self.flag_bits::<1>()? != 0)
     }
 
     #[inline]

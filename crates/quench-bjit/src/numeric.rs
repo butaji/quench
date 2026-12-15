@@ -138,6 +138,10 @@ row_kinds! {
     NullishNe = NULLISH_NE,
     BoolTrue = BOOL_TRUE,
     BoolFalse = BOOL_FALSE,
+    /// Truth tests under the nullish-or-false rule.
+    JumpTrueNullishOrFalse = JUMP_TRUE_NF,
+    JumpFalseNullishOrFalse = JUMP_FALSE_NF,
+    NotNullishOrFalse = NOT_NF,
 }
 
 impl Kind {
@@ -170,7 +174,15 @@ impl Kind {
             | Kind::Shr => Some(0),
             Kind::Mul => Some(1),
             Kind::And => Some(-1),
-            _ => None,
+            Kind::Move | Kind::Const | Kind::Div | Kind::UShr | Kind::Lt | Kind::Le => None,
+            Kind::JumpTrueNullishOrFalse | Kind::JumpFalseNullishOrFalse | Kind::NotNullishOrFalse => None,
+            Kind::Gt | Kind::Ge | Kind::Eq | Kind::Ne | Kind::Jump | Kind::JumpPoll => None,
+            Kind::Guard | Kind::Unbox | Kind::UnboxInt | Kind::TagInit | Kind::Spill => None,
+            Kind::JumpWatch | Kind::Poll | Kind::JumpTrue | Kind::JumpFalse | Kind::Not => None,
+            Kind::Neg | Kind::Rem | Kind::Sqrt | Kind::Floor | Kind::Ceil | Kind::Trunc => None,
+            Kind::Abs | Kind::Round | Kind::Fround | Kind::Sign | Kind::Min | Kind::Max => None,
+            Kind::Imul | Kind::Clz32 | Kind::IntCase | Kind::BitTest | Kind::NullishEq => None,
+            Kind::NullishNe | Kind::BoolTrue | Kind::BoolFalse => None,
         }
     }
 
@@ -272,8 +284,23 @@ pub fn supernode_stencil(nodes: [supernodes::Node; supernodes::NODES]) -> Option
 }
 
 #[cfg(test)]
-mod supernode_tests {
-    use super::{supernode_stencil, supernodes};
+mod tests {
+    use super::{library::*, supernode_stencil, supernodes};
+
+    #[test]
+    fn double_pins_select_the_domain_after_unused_places_are_removed() {
+        let row = |kind, d, a, b| canonical((kind, d, a, b, true));
+        for places in [[PINF, MEM, MEM], [MEM, PINF, MEM], [MEM, MEM, PINF]] {
+            let [d, a, b] = places;
+            assert!(double_row(ADD, places));
+            assert!(!row(ADD, d, a, b).4);
+            assert!(!double_row(AND, places));
+            assert!(row(AND, d, a, b).4);
+        }
+        assert_eq!(row(LT, PINF, PIN, MEM), row(LT, MEM, PIN, MEM));
+        assert!(row(LT, PINF, PIN, MEM).4);
+        assert!(!row(LT, MEM, PIN, PINF).4);
+    }
 
     /// Every supernode the library names was built, and has the successors a row chains by.
     #[test]

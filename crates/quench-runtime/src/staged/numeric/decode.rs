@@ -57,7 +57,7 @@ pub fn binary_operation(
             destination,
             [left, right],
             Domain::Float64,
-            false,
+            None,
         ));
     }
     if operator == binary_operator::Remainder || operator == BINARY_OP_FLOOR_REMAINDER {
@@ -117,7 +117,7 @@ fn binary64_bitwise_value<S: NumericStage>(
     right: NumberOf<S>,
     miss: S::Miss,
 ) -> Option<S::Word> {
-    let edge = super::super::FactEdge::core_check_debt();
+    let edge = quench_facts::fact_edge::FactEdge::core_check_debt();
     let (left, right) = (
         Int32::truncating(stage, left, miss, &edge)?,
         Int32::truncating(stage, right, miss, &edge)?,
