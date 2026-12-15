@@ -13,12 +13,11 @@ const MAX_HOUR_INCREMENT: f64 = 24.0;
 const MAX_MINUTE_INCREMENT: f64 = 60.0;
 const MAX_SECOND_INCREMENT: f64 = 60.0;
 const MAX_SUBSECOND_INCREMENT: f64 = 1_000.0;
-const TIME_UNIT_COUNT: usize = 6;
 
 use crate::temporal_date_arithmetic::{
     DAYS_PER_WEEK, DURATION_DAYS_FIELD, DURATION_HOURS_FIELD, DURATION_MONTHS_FIELD,
     DURATION_RECORD_FIELDS, DURATION_WEEKS_FIELD, DURATION_YEARS_FIELD, NANOS_PER_DAY,
-    TIME_UNIT_NANOSECOND_SCALES,
+    TIME_UNIT_NANOSECOND_SCALES, join_time_nanos, split_time_nanos,
 };
 use crate::temporal_date_difference::MONTHS_PER_YEAR;
 
@@ -237,12 +236,7 @@ impl Vm {
             quench_temporal::round_temporal_nanoseconds(total, quantum, options.rounding_mode)
                 * quantum;
         let sign = rounded.signum();
-        let mut remainder = rounded.unsigned_abs() as i128;
-        let mut values = [0_i128; TIME_UNIT_COUNT];
-        for (index, scale) in TIME_UNIT_NANOSECOND_SCALES.into_iter().enumerate() {
-            values[index] = remainder / scale;
-            remainder %= scale;
-        }
+        let mut values = split_time_nanos(rounded.unsigned_abs() as i128);
         let first_unit = unit_rank(options.largest) - unit_rank("hour");
         if first_unit > 0 {
             values[first_unit] += values[..first_unit]
@@ -321,15 +315,8 @@ fn unit_nanos(unit: &str) -> i128 {
     }
 }
 
-fn time_nanos(time: [u32; 6]) -> i128 {
-    time.iter()
-        .zip(TIME_UNIT_NANOSECOND_SCALES)
-        .map(|(value, scale)| i128::from(*value) * scale)
-        .sum()
-}
-
 fn datetime_nanos(date: IsoDate, time: [u32; 6]) -> i128 {
-    i128::from(temporal_date::days_from_iso_date(date)) * NANOS_PER_DAY + time_nanos(time)
+    i128::from(temporal_date::days_from_iso_date(date)) * NANOS_PER_DAY + join_time_nanos(time)
 }
 
 fn shift_months_clamped(date: IsoDate, months: i128) -> Option<IsoDate> {
