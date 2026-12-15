@@ -162,9 +162,6 @@ impl Vm {
             builtin_answers,
             answer: InheritedFieldAnswer::Absent,
             layout: crate::heap::NO_INHERITED_LAYOUT.raw(),
-            holder: Value::UNDEFINED,
-            constant: Value::UNDEFINED,
-            constant_shape: ShapeId::from_raw(0),
             next: NO_INHERITED_FIELD,
         }
     }

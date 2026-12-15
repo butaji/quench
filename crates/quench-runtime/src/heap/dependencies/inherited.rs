@@ -3,7 +3,6 @@
 use quench_edge::ShapeId;
 
 use super::*;
-use crate::Value;
 use crate::heap::ProtoLink;
 
 /// Prototypes an inherited field load may traverse to its holder, or to the end of the chain
@@ -36,13 +35,6 @@ pub struct InheritedFieldCache {
     /// its header word holds the receiver shape and the prototype link, so a receiver of that layout
     /// matches both on one compare.
     pub layout: u32,
-    /// The prototype whose data slot answers, for a `Slot` answer.
-    pub holder: Value,
-    /// The answer: the holder's slot value read when the entry was recorded, or `undefined` for an absent name.
-    pub constant: Value,
-    /// The exact shape of the holder of a `Slot` answer: the holder shape of the entry's fact, and the dependency
-    /// (`Dep::prototype`) an inherited hint's site rests on.
-    pub constant_shape: ShapeId,
     /// The site's next older entry, or `NO_INHERITED_FIELD`: a site keeps up to
     /// `INHERITED_FIELD_CACHE_WAYS` receiver shapes, newest first.
     pub next: u32,

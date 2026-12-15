@@ -191,14 +191,11 @@ impl Vm {
     pub fn inherited_hint_dependency(&self, index: u16) -> Option<quench_rows::Dep> {
         let tables = self.field.tables.borrow();
         let cache = tables.inherited.get(usize::from(index))?;
-        match cache.answer {
-            InheritedFieldAnswer::Absent => None,
-            InheritedFieldAnswer::Slot { .. } => Some(quench_rows::Dep::prototype(cache.constant_shape.raw())),
-        }
+        cache.answer.holder_shape().map(|shape| quench_rows::Dep::prototype(shape.raw()))
     }
 
     /// The value inherited entry `index` answers for `object`, where the entry is live for `object`'s shape and
-    /// prototype: its constant (`InheritedFieldCache::constant`), which the entry's fact keeps current. The receiver's
+    /// prototype: its answer (`InheritedFieldCache::answer`), which the entry's fact keeps current. The receiver's
     /// layout is adopted on its first use.
     #[inline(always)]
     fn proved_inherited_entry_value(&self, index: u32, object: Value) -> Option<Value> {
@@ -222,7 +219,7 @@ impl Vm {
         (cache.receiver == receiver.shape().raw() && cache.prototype == receiver.proto_link())
             .then_some(())?;
         cache.layout = receiver.layout_id().raw();
-        Some(cache.constant)
+        Some(cache.answer.value())
     }
 
     /// The entry tier of a single-read site, tested in order: an accessor, the megamorphic
