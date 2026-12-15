@@ -60,7 +60,12 @@ fn enter_released(stage: &mut Abstract, set: &ProgramSet<'_>, calls: &mut Calls)
     };
     for released in stage.take_released() {
         stage.observe_call(released, None);
-        let mut any = entered(stage, set, calls, (Slot::ANY, &anything), released, None);
+        let mut any = entered(
+            stage,
+            (set.record(released), released),
+            (Slot::ANY, &anything),
+            |_, _, value| value,
+        );
         stage.callback_entry(released, &mut any);
         calls.enter(stage, set, released, any);
         calls.pass_extras(stage, set, released, &anything);

@@ -419,12 +419,3 @@ fn unambiguous_by_pc(mut entries: Vec<(u32, Placed)>) -> Vec<(u32, Placed)> {
     }
     kept
 }
-
-/// A private sequence needs the same containment proof as any other
-/// activation allocation. The open solve cannot promote it to registers.
-pub(super) fn activation(stage: &Abstract, solved: &[Option<Solved>], site: Site) -> Option<RegionProof> {
-    match plans(None, stage, solved, &|_, _| false).placed(site) {
-        Placed::Region(proof) => Some(proof),
-        _ => None,
-    }
-}
