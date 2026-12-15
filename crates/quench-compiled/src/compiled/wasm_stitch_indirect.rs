@@ -20,7 +20,6 @@ use crate::compiled::{Plan, Slot};
 use quench_bjit::padded_holes;
 use quench_bjit::wasm as codes;
 use quench_runtime::bytecode::WideInstruction;
-use quench_runtime::staged::wasm_call::Call;
 use quench_runtime::staged::wasm_step::Step;
 use quench_runtime::tier_surface::{TableTarget, TableWords};
 
@@ -42,10 +41,7 @@ const _: () = assert!(CONTEXT_MEMORY_LENGTH as usize == codes::CONTEXT_MEMORY_LE
 
 /// Whether `instruction` is a `Call::Reference`.
 fn is_reference(instruction: WideInstruction) -> bool {
-    matches!(
-        Step::of(instruction.op(), instruction.imm()),
-        Some(Step::Call(Call::Reference))
-    )
+    Step::of(instruction.op(), instruction.imm()).is_some_and(Step::is_reference_call)
 }
 
 /// Whether `instruction` loads a constant: the lowering places the call's signature constant
@@ -83,10 +79,7 @@ fn call_of(pc: usize, instructions: &[WideInstruction]) -> Option<usize> {
 
 /// Whether `instruction` is a `Call::IndirectTarget`.
 fn is_target(instruction: WideInstruction) -> bool {
-    matches!(
-        Step::of(instruction.op(), instruction.imm()),
-        Some(Step::Call(Call::IndirectTarget))
-    )
+    Step::of(instruction.op(), instruction.imm()).is_some_and(Step::is_indirect_target)
 }
 
 /// The rows of the indirect target at `pc` (`Call::IndirectTarget`): a move of its element index

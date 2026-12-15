@@ -6,6 +6,7 @@
 # IR_GATE_SAVE=FILE keeps this run's measurement there.
 set -e
 Q=$1; ROOT=$(cd "$(dirname "$0")/.." && pwd)
+LIB="$ROOT/tools/lib"; . "$LIB/clean-env.sh"; clean_env
 V8_V7=$(python3 "$ROOT/tools/lib/benches.py" v8-v7); TIERS=$(python3 "$ROOT/tools/lib/tiers.py" names)
 # Canonical inputs only (2026-12-01, a census run without the V8 sources recorded checks 142 instead of ~12,000):
 # the binary is an experiment-profile build (target/experiment/quench from `cargo quench`), and the V8 v7 sources the

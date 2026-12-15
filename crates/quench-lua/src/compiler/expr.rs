@@ -298,22 +298,12 @@ impl Compiler {
     }
 
     fn try_fold_neg(&mut self, expr: &Expr, dst: Register) -> bool {
-        let c = match expr {
-            Expr::Int(v, _) => self.prog.const_exact_int(v.wrapping_neg()),
-            Expr::Float(f, _) => self.prog.const_float(-*f),
-            Expr::Nil(..)
-            | Expr::Bool(..)
-            | Expr::Str(..)
-            | Expr::Vararg(..)
-            | Expr::Name(..)
-            | Expr::Paren(..)
-            | Expr::Unary { .. }
-            | Expr::Binary { .. }
-            | Expr::Table { .. }
-            | Expr::Function(..)
-            | Expr::Call(..)
-            | Expr::Field { .. }
-            | Expr::Index { .. } => return false,
+        let c = if let Expr::Float(f, _) = expr {
+            self.prog.const_float(-*f)
+        } else if let Some(v) = expr.as_const_int() {
+            self.prog.const_exact_int(v.wrapping_neg())
+        } else {
+            return false;
         };
         self.fn_mut().code.emit_load_const(dst, c);
         true
@@ -341,7 +331,8 @@ impl Compiler {
             return (Operand::register(dst), range);
         }
         let operand = self.compile_operand(expr);
-        let range = super::loops_num_scan::signed_int_literal(expr)
+        let range = expr
+            .as_const_int()
             .and_then(|n| i32::try_from(n).ok())
             .map(IntRange::singleton)
             .or_else(|| {
@@ -511,10 +502,7 @@ pub(super) fn bounded_operator(
     let Some((a, b)) = left.zip(right) else {
         return (code, None);
     };
-    if IntRange::may_make_negative_zero(op, a, b) {
-        return (code, None);
-    }
-    match IntRange::arithmetic(op, a, b).filter(IntRange::fits_int32) {
+    match IntRange::integer_arithmetic(op, a, b).filter(IntRange::fits_int32) {
         Some(range) => (ArithmeticMode::Canonical.binary_operator(op), Some(range)),
         None => (code, None),
     }

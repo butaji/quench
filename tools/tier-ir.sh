@@ -6,6 +6,7 @@
 # rises when a predicated select turns back into an unpredictable branch while Ir falls (P1, 2026-11-30).
 set -e
 LIB="$(dirname "$0")/lib"; CG="$LIB/callgrind.py"
+. "$LIB/clean-env.sh"; clean_env
 Q=$1; JS=${2:-/tmp/claude-0/s1/rn.js}; shift 2 2>/dev/null || shift $#
 MODES=${*:-$(python3 "$LIB/tiers.py" names)}
 W=$(mktemp -d)

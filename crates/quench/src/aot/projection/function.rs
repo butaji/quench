@@ -270,8 +270,7 @@ impl<'f> Definer<'_, '_, 'f> {
             if !before.returns() {
                 return Err(Missing::NoReturnValue);
             }
-            let returnable = self.returned_value()?;
-            self.ret(instruction.result_register(), returnable, before)?;
+            self.complete_return(instruction.result_register(), before)?;
             return Ok(false);
         }
         Ok(falls)

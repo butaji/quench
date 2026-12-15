@@ -6,6 +6,7 @@ use super::{Guided, GuidedWord};
 use crate::staged::Stage;
 use crate::staged::abstract_stage::AbstractValue;
 use crate::staged::abstract_word::AbstractCond;
+use crate::staged::stage::choose_decided;
 use std::cell::Cell;
 
 impl<S: Stage> Guided<S> {
@@ -16,33 +17,34 @@ impl<S: Stage> Guided<S> {
         then: impl FnOnce(&mut Self) -> GuidedWord<S>,
         otherwise: impl FnOnce(&mut Self) -> GuidedWord<S>,
     ) -> GuidedWord<S> {
-        match decided.known() {
-            Some(true) => return then(self),
-            Some(false) => return otherwise(self),
-            None => {}
-        }
-        let (facts, inner) = self.halves();
-        let arms = [
-            Cell::new(AbstractValue::BOTTOM),
-            Cell::new(AbstractValue::BOTTOM),
-        ];
-        let word = {
-            inner.choose(
-                cond,
-                |inner| {
-                    let (word, value) = Self::arm(inner, facts, then);
-                    arms[0].set(value);
-                    word
-                },
-                |inner| {
-                    let (word, value) = Self::arm(inner, facts, otherwise);
-                    arms[1].set(value);
-                    word
-                },
-            )
-        };
-        let joined = self.abstract_op(|stage| stage.join(arms[0].get(), arms[1].get()));
-        (word, joined)
+        choose_decided(
+            self,
+            decided.known(),
+            then,
+            otherwise,
+            |this, then, otherwise| {
+                let (facts, inner) = this.halves();
+                let arms = [
+                    Cell::new(AbstractValue::BOTTOM),
+                    Cell::new(AbstractValue::BOTTOM),
+                ];
+                let word = inner.choose(
+                    cond,
+                    |inner| {
+                        let (word, value) = Self::arm(inner, facts, then);
+                        arms[0].set(value);
+                        word
+                    },
+                    |inner| {
+                        let (word, value) = Self::arm(inner, facts, otherwise);
+                        arms[1].set(value);
+                        word
+                    },
+                );
+                let joined = this.abstract_op(|stage| stage.join(arms[0].get(), arms[1].get()));
+                (word, joined)
+            },
+        )
     }
 
     /// `effect_if` of the product: the decided arm alone, else the inner stage's layout of both.

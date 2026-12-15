@@ -164,15 +164,43 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         self.ensure_intl_intrinsics(p)?;
-        let constructor = self.realm.intrinsics.intl_required(
-            self.realm.globals,
-            IntlIntrinsic::NumberFormatConstructor,
-            "Intl.NumberFormat",
-        )?;
-        let formatter = self.construct_value(p, constructor, args)?;
+        let formatter = if args.is_empty() {
+            self.default_number_format(p)?
+        } else {
+            let constructor = self.realm.intrinsics.intl_required(
+                self.realm.globals,
+                IntlIntrinsic::NumberFormatConstructor,
+                "Intl.NumberFormat",
+            )?;
+            self.construct_value(p, constructor, args)?
+        };
         let format_atom = self.intern_atom("format");
         let format = self.get_property(p, formatter, format_atom)?;
         self.call_value(p, format, formatter, &[value])
+    }
+
+    /// The realm's `Intl.NumberFormat()` formatter, made on first use and kept in the realm's
+    /// intrinsics: its locale and options come from no arguments, so no guest code runs and
+    /// the formatter never differs between calls.
+    fn default_number_format(&mut self, p: &ResidualProgram) -> Result<Value, JsError> {
+        let realm = self.realm.globals;
+        if let Some(formatter) = self
+            .realm
+            .intrinsics
+            .intl(realm, IntlIntrinsic::NumberFormatDefault)
+        {
+            return Ok(formatter);
+        }
+        let constructor = self.realm.intrinsics.intl_required(
+            realm,
+            IntlIntrinsic::NumberFormatConstructor,
+            "Intl.NumberFormat",
+        )?;
+        let formatter = self.construct_value(p, constructor, &[])?;
+        self.realm
+            .intrinsics
+            .set_intl(realm, IntlIntrinsic::NumberFormatDefault, formatter);
+        Ok(formatter)
     }
 
     pub(super) fn intl_number_format_construct(

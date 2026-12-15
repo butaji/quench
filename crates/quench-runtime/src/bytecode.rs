@@ -131,9 +131,9 @@ pub(crate) fn local_name_read_by_name(
 }
 #[allow(unused_imports)]
 pub use control_flow::{
-    Algebra, ControlEdge, Dataflow, Successors, branch_table_entries, entered_only_by_fallthrough,
+    Algebra, ControlEdge, PcEdges, Successors, branch_table_entries, entered_only_by_fallthrough,
     falls_into_next, fold, fold_code, for_each_instruction_successor, instruction_successors,
-    jump_edge, may_repeat, reachable_from, solve,
+    jump_edge, may_repeat, reachable_from,
 };
 pub use instruction::Instr;
 pub use instruction::WideInstruction;

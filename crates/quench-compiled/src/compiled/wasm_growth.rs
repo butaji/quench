@@ -13,23 +13,7 @@
 
 use quench_runtime::bitset::BitSet;
 use quench_runtime::bytecode::ResidualProgram;
-use quench_runtime::staged::wasm_call::Call;
-use quench_runtime::staged::wasm_memory::Memory;
 use quench_runtime::staged::wasm_step::Step;
-
-/// Whether a step by itself may grow the memory: a memory growth, a reference call, or a step that
-/// may reach a VM callout. A direct call's growth is its callee's (`growing_functions`).
-fn grows_directly(step: Step) -> bool {
-    matches!(
-        step,
-        Step::Memory(Memory::Grow)
-            | Step::Call(Call::Reference)
-            | Step::Table(_)
-            | Step::Gc(_)
-            | Step::Exception(_)
-            | Step::Atomic(_)
-    )
-}
 
 /// The defined functions `0..count` of `code` that may grow the memory (see the module's docs).
 /// `shared` says the memory is shared between threads, which makes every function one that may.
@@ -47,10 +31,10 @@ pub fn growing_functions(code: &ResidualProgram, count: usize, shared: bool) -> 
             let Some(step) = Step::of(instruction.op(), instruction.imm()) else {
                 continue;
             };
-            if grows_directly(step) {
+            if step.may_grow_memory() {
                 grows.insert(index);
             }
-            if let Step::Call(Call::Known) = step {
+            if step.is_known_call() {
                 match callers.get_mut(usize::from(instruction.known_function_index())) {
                     Some(list) => list.push(index),
                     None => {

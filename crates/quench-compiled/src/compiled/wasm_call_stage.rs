@@ -37,10 +37,7 @@ use quench_runtime::staged::{
 /// after which the function returns (nothing follows it on its path).
 pub fn is_tail_call(instruction: WideInstruction) -> bool {
     instruction.returns_from_frame()
-        && matches!(
-            Step::of(instruction.op(), instruction.imm()),
-            Some(Step::Call(_))
-        )
+        && Step::of(instruction.op(), instruction.imm()).is_some_and(Step::is_call)
 }
 
 impl Emitter<'_, '_> {

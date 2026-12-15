@@ -7,9 +7,10 @@
 //! int32 here. A function with exception handlers, a generator or async state, a dynamic scope or an
 //! aliasing `arguments` object proves none: the analysis does not model the states those reach.
 
+use super::super::region_facts::replay_facts;
 use super::*;
-use quench_runtime::bytecode::{Constant, Function};
 use quench_runtime::bitset::BitSet;
+use quench_runtime::bytecode::{Constant, Function};
 
 /// The no-overflow kind of an int32 `+` or `-`: the row whose overflow test a proof removed.
 pub fn exact_kind(kind: Kind) -> Option<Kind> {
@@ -49,22 +50,26 @@ pub fn checked(kind: Kind) -> Kind {
     }
 }
 
-/// The PCs of `function`'s instructions whose int32 arithmetic is exact in every state the analysis reaches
 /// The ascending PCs of `function`'s instructions whose int32 arithmetic is exact in every state the analysis reaches
 /// from pc 0 with every register unknown; `None` where the analysis models less than the function does: handlers,
 /// a generator or async state resumed at a saved PC, a dynamic scope (`eval`), or an `arguments` object that may alias a register.
 fn exact_pcs(function: &Function, constants: &[Constant]) -> Option<Box<[u32]>> {
+    if !super::call_args::is_modelled(function) {
+        return None;
+    }
+    let instructions: Vec<WideInstruction> = function.instructions().collect();
     let initial = vec![Type::ANY; usize::from(function.registers)];
-    super::call_args::analyze_unseeded(
-        function,
-        constants,
-        &initial,
-        BitSet::new,
-        |exact, pc, instruction, point| {
-            if point.overflow_free(constants, instruction) {
-                exact.insert(pc);
-            }
-        },
+    let mut exact: BitSet = BitSet::new(instructions.len());
+    replay_facts(&instructions, constants, &initial, |pc, point| {
+        if point.overflow_free(constants, instructions[pc]) {
+            exact.insert(pc);
+        }
+    });
+    Some(
+        (0..instructions.len())
+            .filter(|&pc| exact.contains(pc))
+            .map(|pc| pc as u32)
+            .collect(),
     )
     .map(|exact| exact.iter().map(|pc| pc as u32).collect())
 }

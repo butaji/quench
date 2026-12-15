@@ -4,8 +4,8 @@
 //! (`entry_pins`: int32s and doubles), which every entry checks before pc 0 runs. A call's argument is proven where its register holds a Number at the call on every path. The analysis is an
 //! invariant of the bytecode, as `exact.rs` relies on: a region or resume stub enters only in states it covers.
 
-use super::super::facts::{self, Observed, Point, Seeds, Text};
-use super::super::region_facts::{leaders, writes};
+use super::super::facts::Point;
+use super::super::region_facts::replay_facts;
 use super::call_plan::{CallForm, CallShape};
 use super::link::INT32_BIT;
 use super::plan::Homes;
@@ -73,33 +73,17 @@ pub(super) fn analyze_unseeded<R>(
         return None;
     }
     let instructions: Vec<WideInstruction> = function.instructions().collect();
-    let blocks = leaders(&instructions);
-    let text = Text {
-        entry: 0,
-        instructions: &instructions,
-        leaders: &blocks,
-        constants,
-        written: &writes,
-        own_shape: &|_| None,
-        native_calls: true,
-        raises: &[],
-    };
-    let seeds = unseeded();
-    let mut state = init(instructions.len());
-    facts::analyze_text(&text, initial, seeds).replay(&text, seeds, |pc, point| {
-        visit(&mut state, pc, instructions[pc], point);
+    let initial = initial_types(function, numbers, ints);
+    let mut masks = vec![0u64; instructions.len()];
+    replay_facts(&instructions, constants, &initial, |pc, point| {
+        let instruction = instructions[pc];
+        if CallForm::of(instruction) != Some(CallForm::Plain) {
+            return;
+        }
+        let shape = CallShape::of(pc as u32, instruction, CallForm::Plain);
+        masks[pc] = argument_mask(&shape, point);
     });
     Some(state)
-}
-
-fn unseeded() -> Seeds<'static> {
-    Seeds {
-        contracts: &[],
-        observed: Observed::NONE,
-        entering: &[],
-        model: None,
-        signless: &[],
-    }
 }
 
 /// Whether the analysis models `function` in full: no handler, generator, async body, dynamic scope access or

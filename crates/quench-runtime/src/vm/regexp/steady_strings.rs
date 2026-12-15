@@ -125,18 +125,14 @@ impl Vm {
         native: Native,
     ) -> Option<bool> {
         let realm = self.realm.globals;
-        let prototype = self.object_data(proto)?;
-        let prototype_shape = prototype.shape();
+        let prototype_shape = self.object_data(proto)?.shape();
+        let found =
+            self.symbol_layout_position(symbol, realm, proto, (receiver_shape, prototype_shape))?;
         // The layout last proven here is kept last, where the search starts: a program's
-        // steady string method calls meet it at the first compare.
+        // steady string method calls meet it at the first compare. Moving it last keeps the
+        // others' order, so the first entry is still the one least recently met, which
+        // `remember_shape_proof` evicts.
         let layouts = &mut self.regexp.symbol_layouts;
-        let found = layouts.iter().rposition(|layout| {
-            layout.method.symbol == symbol
-                && layout.matches(realm, proto, receiver_shape)
-                && layout.prototype == prototype_shape
-        })?;
-        // Moving it last keeps the others' order, so the first entry is still the one least
-        // recently met, which `remember_shape_proof` evicts.
         layouts[found..].rotate_left(1);
         let position = layouts.len() - 1;
         let layout = &self.regexp.symbol_layouts[position];

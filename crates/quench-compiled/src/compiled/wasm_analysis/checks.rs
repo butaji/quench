@@ -35,6 +35,7 @@ impl Analysis<'_> {
         if self
             .transfer(
                 function,
+                pc,
                 instruction,
                 state,
                 callable,
