@@ -81,14 +81,8 @@ lifetimes!(
 /// region or a register. No impl makes `Register` a value's lifetime, since a register-kept record has no word.
 pub trait Holds<D: Lifetime>: Lifetime {}
 
-impl Holds<Static> for Static {}
-impl Holds<Region> for Static {}
-impl Holds<Register> for Static {}
-impl Holds<Heap> for Static {}
-impl Holds<Static> for Heap {}
-impl Holds<Region> for Heap {}
-impl Holds<Register> for Heap {}
-impl Holds<Heap> for Heap {}
+impl<D: Lifetime> Holds<D> for Static {}
+impl<D: Lifetime> Holds<D> for Heap {}
 impl Holds<Region> for Region {}
 impl Holds<Register> for Region {}
 

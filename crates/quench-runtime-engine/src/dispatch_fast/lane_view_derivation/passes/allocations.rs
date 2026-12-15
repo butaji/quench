@@ -3,22 +3,22 @@
 use super::*;
 use crate::dispatch_fast::rewrite;
 use quench_runtime::staged::lifetime::Placed;
-use quench_runtime::vm::allocation_forms::{ALLOCATION_FORMS, form_index, placement_entry};
+use quench_runtime::vm::allocation_forms::AllocationForms;
 use crate::dispatch_fast::lane_frame::FLAG_PLACED;
 
 /// The forms of opcode `$op`'s row (its object allocation): the collector's generic row, then the placed row. The placed
 /// row is selected by form only; its placement's action is the record's proof (`LaneView::placed_at`).
 macro_rules! forms_of {
     ($op:expr) => {
-        [
-            lane_row!(generated_row; $op as u16, ACC_NONE, FLAG_UNREAD, false),
-            lane_row!(generated_row; $op as u16, ACC_NONE, FLAG_PLACED, false),
-        ]
+        AllocationForms {
+            collector: lane_row!(generated_row; $op as u16, ACC_NONE, FLAG_UNREAD, false),
+            placed: lane_row!(generated_row; $op as u16, ACC_NONE, FLAG_PLACED, false),
+        }
     };
 }
 
 /// The forms of the object allocation opcode `op` (`MakeObject`, `MakeObject2`, `MakeObjectLiteral`), `None` for any other.
-fn allocation_forms_of(op: quench_runtime::bytecode::Op) -> Option<[LaneRow; ALLOCATION_FORMS]> {
+fn allocation_forms_of(op: quench_runtime::bytecode::Op) -> Option<AllocationForms> {
     use quench_runtime::bytecode::{OBJECT_LITERAL_ROW, OBJECT_PAIR, OBJECT_ROW};
     if op == OBJECT_ROW {
         Some(forms_of!(OBJECT_ROW))
@@ -48,12 +48,14 @@ impl<'a, 'live> Lane<'a, 'live> {
                 continue;
             };
             let record = &mut self.scanned.records[pc];
-            if record.kind() != forms[0].kind() {
+            if record.kind() != forms.collector.kind() {
                 continue;
             }
-            rewrite::draft(record, forms[form_index(placed(pc as u32))], rewrite::Rule::Quicken);
-            self.spec.allocations.push((pc as u32, forms));
-            if let Some(entry) = placement_entry(pc as u32, placed) {
+            let pc = pc as u32;
+            let (row, entry) = forms.select(pc, placed(pc));
+            rewrite::draft::<rewrite::Quicken>(record, row, rewrite::UNCONDITIONAL);
+            self.spec.allocations.push((pc, forms));
+            if let Some(entry) = entry {
                 self.spec.placements.push(entry);
             }
         }

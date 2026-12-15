@@ -6,49 +6,46 @@
 
 use crate::staged::lifetime::{Placed, PlacementColumns};
 use crate::vm::engine_types::{LaneRow, LaneView};
-use crate::vm::rewrite::{self, Rule};
+use crate::vm::rewrite::{self, Quicken, UNCONDITIONAL};
 use crate::vm::{ProgramId, Vm};
 use quench_rows::{Dep, Global};
 
-/// The forms an allocating record takes, in `form_index` order: the collector's, which places nothing, and the placed
-/// one, which places by the record's proof (`LaneView::placed_at`). The form selects the row only; the proof is the action.
-pub const ALLOCATION_FORMS: usize = 2;
+/// The two rows available to an allocation site, before and after placement.
+pub struct AllocationForms {
+    pub collector: LaneRow,
+    pub placed: LaneRow,
+}
+
+impl AllocationForms {
+    /// Select the row and mint its evidence from the same observation.
+    /// A collector row has no entry in the view's placement table.
+    #[inline]
+    pub fn select(&self, pc: u32, proof: Option<&Placed>) -> (LaneRow, Option<(u32, Placed)>) {
+        match proof {
+            None | Some(Placed::Heap(_)) => (self.collector, None),
+            Some(proof @ (Placed::Region(_) | Placed::Register(_) | Placed::Static(_))) => {
+                (self.placed, Some((pc, proof.mint())))
+            }
+        }
+    }
+}
 
 /// The dependency the placement forms rest on: a publication of a function's placements retires it.
 pub(in crate::vm) const PLACEMENTS: Dep = Dep::global(Global::Placements);
-
-/// The index of the form a site's proof names in a record's `ALLOCATION_FORMS`: `None` (no proof) and `Heap` take the
-/// collector's form, every other proof the placed form.
-pub fn form_index(placed: Option<&Placed>) -> usize {
-    match placed {
-        None | Some(Placed::Heap(_)) => 0,
-        Some(Placed::Region(_) | Placed::Register(_) | Placed::Static(_)) => 1,
-    }
-}
-
-/// The table entry of the allocation at `pc` under `placed`: a copy minted from its proof, and nothing where the site is
-/// the collector's (`None`, `Heap`). A lane view keeps these entries, so its literal rows place each allocation by them.
-pub fn placement_entry<'p>(pc: u32, placed: &dyn Fn(u32) -> Option<&'p Placed>) -> Option<(u32, Placed)> {
-    match placed(pc) {
-        None | Some(Placed::Heap(_)) => None,
-        Some(proof) => Some((pc, proof.mint())),
-    }
-}
 
 impl LaneView {
     /// Re-forms each allocating record of this view under the placement `placed` names for its pc, and re-mints the
     /// table of proofs the records place by. A record whose row is none of its forms (fused, or rewritten by another
     /// rule) keeps its row.
     pub(in crate::vm) fn reform_allocations<'p>(&self, placed: &dyn Fn(u32) -> Option<&'p Placed>) {
-        for (pc, forms) in self.allocations.iter() {
+        let table: Box<[(u32, Placed)]> = self.allocations.iter().filter_map(|(pc, forms)| {
+            let (row, entry) = forms.select(*pc, placed(*pc));
             let current = self.records.kind(*pc as usize);
-            if forms.iter().any(|form| form.kind() == current) {
-                let row: LaneRow = forms[form_index(placed(*pc))];
-                rewrite::region(&self.records, *pc as usize, row, Rule::Quicken);
+            if current == forms.collector.kind() || current == forms.placed.kind() {
+                rewrite::region::<Quicken>(&self.records, *pc as usize, row, UNCONDITIONAL);
             }
-        }
-        let table: Box<[(u32, Placed)]> =
-            self.allocations.iter().filter_map(|(pc, _)| placement_entry(*pc, placed)).collect();
+            entry
+        }).collect();
         // SAFETY: a publication runs at a lane exit, where no lane run holds the view's proofs (`placed_at`).
         unsafe { *self.placements.get() = table };
     }

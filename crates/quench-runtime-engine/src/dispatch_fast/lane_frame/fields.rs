@@ -151,7 +151,7 @@ pub(crate) use quench_runtime::staged::helpers::requicken::FLAG_LOCAL_RESULT;
 /// `FLAG` of an element write record whose row rests on the ordinary-elements proof of its array
 /// (`Proved<OrdinaryElements>`, `space::INTEGRITY`): the row also adds elements (`ElementFrame::rests_on_ordinary`).
 pub(crate) const FLAG_ORDINARY: u8 = 152;
-/// `FLAG` keying the placed row form of an object allocation record (`allocation_forms::form_index` 1). The placement's
+/// `FLAG` keying the placed row form of an object allocation record. The placement's
 /// action is not a flag: the row reads the record's proof from its view (`LaneView::placed_at`) and applies it through
 /// `Vm::place_allocated`. Past every own-site value (at most 120) and below the comparison flags (200).
 pub(crate) const FLAG_PLACED: u8 = 150;
