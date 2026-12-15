@@ -153,14 +153,7 @@ impl ProgramStore {
         id: ProgramId,
         function: u32,
         may_loop: impl FnOnce(&crate::bytecode::Function) -> bool,
-        derive: impl FnOnce(
-            &crate::bytecode::Function,
-            &[Value],
-            crate::bytecode::ProgramKind,
-            bool,
-            &dyn Fn() -> Option<&'s std::rc::Rc<crate::compile::liveness::RegisterMasks>>,
-            &[crate::bytecode::FieldSite],
-        ) -> crate::vm::engine_types::LaneView,
+        derive: impl FnOnce(LaneViewInput<'_, 's>) -> crate::vm::engine_types::LaneView,
     ) -> Option<*const crate::vm::engine_types::LaneView> {
         let entry = self.entry_in_lane(id)?;
         let view = entry
@@ -214,14 +207,7 @@ impl ProgramStore {
         &'s self,
         id: ProgramId,
         function: u32,
-        derive: impl FnOnce(
-            &crate::bytecode::Function,
-            &[Value],
-            crate::bytecode::ProgramKind,
-            bool,
-            &dyn Fn() -> Option<&'s std::rc::Rc<crate::compile::liveness::RegisterMasks>>,
-            &[crate::bytecode::FieldSite],
-        ) -> crate::vm::engine_types::LaneView,
+        derive: impl FnOnce(LaneViewInput<'_, 's>) -> crate::vm::engine_types::LaneView,
     ) -> Option<*const crate::vm::engine_types::LaneView> {
         let entry = self.entry_in_lane(id)?;
         let code = entry.residual.function_get(function as usize)?;
@@ -239,14 +225,7 @@ impl ProgramStore {
         &'s self,
         id: ProgramId,
         function: u32,
-        derive: impl FnOnce(
-            &crate::bytecode::Function,
-            &[Value],
-            crate::bytecode::ProgramKind,
-            bool,
-            &dyn Fn() -> Option<&'s std::rc::Rc<crate::compile::liveness::RegisterMasks>>,
-            &[crate::bytecode::FieldSite],
-        ) -> crate::vm::engine_types::LaneView,
+        derive: impl FnOnce(LaneViewInput<'_, 's>) -> crate::vm::engine_types::LaneView,
     ) -> Option<(
         crate::vm::engine_types::LaneView,
         Option<&'s crate::vm::engine_types::LaneView>,

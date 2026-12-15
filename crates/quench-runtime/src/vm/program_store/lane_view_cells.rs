@@ -95,6 +95,17 @@ pub fn derived_lane_view(cell: &LaneViewCell) -> Option<&crate::vm::engine_types
     cell.get().map(|view| unsafe { view.as_ref() })
 }
 
+/// The inputs a lane view is derived from: one function's code, with its program's constants,
+/// kind, typed key rule, field sites, and register masks (`live`, which only a loop tier reads).
+pub struct LaneViewInput<'a, 's> {
+    pub code: &'a crate::bytecode::Function,
+    pub constants: &'a [Value],
+    pub kind: crate::bytecode::ProgramKind,
+    pub typed: bool,
+    pub live: &'a dyn Fn() -> Option<&'s std::rc::Rc<crate::compile::liveness::RegisterMasks>>,
+    pub sites: &'a [crate::bytecode::FieldSite],
+}
+
 impl ProgramEntry {
     /// `function`'s lane view made from its `code` by `derive`, over this entry's constants, kind,
     /// key rule, field sites and register masks.
@@ -102,25 +113,18 @@ impl ProgramEntry {
         &'s self,
         function: u32,
         code: &crate::bytecode::Function,
-        derive: impl FnOnce(
-            &crate::bytecode::Function,
-            &[Value],
-            crate::bytecode::ProgramKind,
-            bool,
-            &dyn Fn() -> Option<&'s std::rc::Rc<crate::compile::liveness::RegisterMasks>>,
-            &[crate::bytecode::FieldSite],
-        ) -> crate::vm::engine_types::LaneView,
+        derive: impl FnOnce(LaneViewInput<'_, 's>) -> crate::vm::engine_types::LaneView,
     ) -> crate::vm::engine_types::LaneView {
         // Only a loop tier reads the masks; a collection derives them otherwise.
         let live = || self.residual.shared_register_root_masks(function);
-        derive(
+        derive(LaneViewInput {
             code,
-            &self.constants,
-            self.residual.kind,
-            self.residual.key_rule == crate::bytecode::KeyRule::TypedValue,
-            &live,
-            &self.residual.field_sites,
-        )
+            constants: &self.constants,
+            kind: self.residual.kind,
+            typed: self.residual.key_rule == crate::bytecode::KeyRule::TypedValue,
+            live: &live,
+            sites: &self.residual.field_sites,
+        })
     }
 }
 
@@ -130,14 +134,7 @@ pub(super) fn store_lane_view<'s>(
     function: u32,
     code: &crate::bytecode::Function,
     view: &LaneViewCell,
-    derive: impl FnOnce(
-        &crate::bytecode::Function,
-        &[Value],
-        crate::bytecode::ProgramKind,
-        bool,
-        &dyn Fn() -> Option<&'s std::rc::Rc<crate::compile::liveness::RegisterMasks>>,
-        &[crate::bytecode::FieldSite],
-    ) -> crate::vm::engine_types::LaneView,
+    derive: impl FnOnce(LaneViewInput<'_, 's>) -> crate::vm::engine_types::LaneView,
 ) -> *const crate::vm::engine_types::LaneView {
     view.get_or_init(|| {
         entry.residual.pin_tier0(function as usize);

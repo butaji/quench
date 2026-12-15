@@ -144,12 +144,8 @@ fn derive_lane_view<'a>(vm: &mut Vm, program: ProgramId, function: u32) -> &'a L
         .is_some_and(|code| vm.holds_ahead_image(program, code));
     let Some(view_in_lane) =
         vm.programs
-            .view_in_lane(program, function, |code, constants, kind, typed, live, sites| {
-                crate::ahead_runner::view_in_lane(
-                    vm, function, code, constants, kind, typed, live, sites, image,
-                    &|pc| vm.site_placed(program, function, pc),
-                    &|columns| vm.queue_placements(program, function, columns),
-                )
+            .view_in_lane(program, function, |input| {
+                crate::ahead_runner::view_in_lane(vm, program, function, image, input)
             })
     else {
         unreachable!("an inline Wasm frame runs a function of its program");
