@@ -125,7 +125,7 @@ fn write_module_and_stack(
 ) -> SnapshotResult<()> {
     writer.len(module_bindings.len());
     for (atom, program, slot) in module_bindings {
-        writer.u32(*atom);
+        atom.snap(writer)?;
         writer.u32(program.raw());
         writer.u16(*slot);
     }
@@ -206,7 +206,7 @@ fn read_module_and_stack(
 )> {
     let module_bindings = read_list(reader, |reader| {
         Ok((
-            reader.u32()?,
+            Atom::unsnap(reader)?,
             ProgramId::from_raw(reader.u32()?),
             reader.u16()?,
         ))

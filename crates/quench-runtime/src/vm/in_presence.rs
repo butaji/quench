@@ -25,7 +25,7 @@ pub struct InPresence {
     pub present: bool,
     /// The exact shape of the receiver's prototype (its own where it has none): the holder whose values a code holding
     /// the answer subscribes to (`heap::record_prototype_values`).
-    pub holder: u32,
+    pub holder: ShapeId,
     /// The prototypes from `link` to the chain's end, all the answer read: a code holding it holds their layouts
     /// (`Heap::record_prototype_chain`).
     pub depth: u8,
@@ -33,7 +33,7 @@ pub struct InPresence {
 
 /// The `Vm::in_presences` entry a receiver of `shape` asked about `atom` takes.
 fn presence_index(shape: ShapeId, atom: Atom) -> usize {
-    (shape ^ atom) as usize % IN_PRESENCES
+    (shape.index() ^ atom.index()) % IN_PRESENCES
 }
 
 impl Vm {
@@ -76,7 +76,7 @@ impl Vm {
     }
 
     /// Whether the memo entry at `index` already holds the answer `(atom, shape, link, present)`.
-    fn presence_memoized(&self, index: usize, answer: (Atom, u32, u32, bool)) -> bool {
+    fn presence_memoized(&self, index: usize, answer: (Atom, ShapeId, u32, bool)) -> bool {
         self.proof.in_presences.borrow()[index]
             .as_ref()
             .is_some_and(|(entry, _)| {
@@ -84,14 +84,14 @@ impl Vm {
             })
     }
 
-    /// The holder, depth and cell of an answer about a receiver of `shape` whose prototype is
+    /// The holder and depth of an answer about a receiver of `shape` whose prototype is
     /// `proto`. Every link to the chain's end is a record a shape names exactly, so the chain's
     /// cell covers all the answer read; marking a link that was no prototype yet changes no layout.
     fn presence_chain(
         &mut self,
         proto: Value,
         shape: ShapeId,
-    ) -> Option<(u32, u8, crate::heap::ChainCell)> {
+    ) -> Option<(ShapeId, u8)> {
         let holder = self
             .heap
             .object_record(proto)

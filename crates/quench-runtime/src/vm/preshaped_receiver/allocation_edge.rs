@@ -80,7 +80,7 @@ impl Vm {
     /// The layout of `this` and the header of its receivers over a run, where it is a receiver
     /// template: inline storage, no properties, no extras or exotic access, outside dictionary
     /// storage.
-    pub(super) fn template_headers(&mut self, this: Value) -> Option<(u32, InlineObjectHeader)> {
+    pub(super) fn template_headers(&mut self, this: Value) -> Option<(LayoutId, InlineObjectHeader)> {
         let data = self.object_data(this)?;
         let (prototype, shape, layout) = (data.proto(), data.shape(), data.layout_id());
         if data.inline_properties(self.heap.extras_arena()).is_none()

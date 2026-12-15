@@ -189,7 +189,7 @@ fn string_sweep_run(on_worker: bool) -> (usize, usize) {
         alloc_string_round(&mut heap, i, &shared, &wide, &mut kept, &mut dead);
     }
     for (atom, &value) in dead.iter().chain(&kept).enumerate() {
-        heap.record_string_atom(value, atom as u32);
+        heap.record_string_atom(value, crate::bytecode::Atom::from_raw(atom as u32));
     }
     let texts: Vec<String> = kept
         .iter()
