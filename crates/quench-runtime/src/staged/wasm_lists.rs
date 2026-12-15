@@ -5,7 +5,7 @@
 //!
 //! The scalar machine operators live in `wasm_scalar_lists.rs`. Only the Wasm rows need
 //! these vector and memory lists. Each callback consumes the columns it needs and
-//! the runtime checks the tag order in `vm/compiled/wasm_codes_check.rs`.
+//! the runtime's enums expand the same lists, so the tag order is shared by construction.
 
 #![allow(unused_macros, unused_imports)]
 
@@ -302,8 +302,8 @@ macro_rules! scalar_access_list {
     };
 }
 
-/// The log2 of a Wasm page, which the runtime and the b-jit both name. `wasm_layout.rs` expands it;
-/// the runtime asserts its own `WASM_PAGE_BITS` equal (`vm/compiled/wasm_codes_check.rs`).
+/// The log2 of a Wasm page, which the runtime and the b-jit both name. `wasm_layout.rs` and the runtime's
+/// `memory.rs` expand it, so their `WASM_PAGE_BITS` are equal by construction.
 macro_rules! wasm_page_bits {
     ($callback:ident) => {
         $callback! { 16 }

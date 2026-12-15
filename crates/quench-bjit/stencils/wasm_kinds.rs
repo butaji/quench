@@ -5,9 +5,8 @@
 //! is written once and no code is typed by hand. The kinds are numbered here (`kind_codes`);
 //! `wasm_families.rs` builds `ROW_FAMILIES` from the same table (`row_families`).
 //!
-//! Operator tags and counts that the runtime defines are asserted equal to the runtime's values in
-//! `quench-runtime/src/vm/compiled/wasm_codes_check.rs`, because this crate (compiled alone as the
-//! stencil build) cannot see them.
+//! Operator tags and counts are the runtime's too: both expand the operator lists of `quench-runtime`'s
+//! `staged/wasm_lists.rs` and `staged/wasm_scalar_lists.rs` in declaration order, so they agree by construction.
 //!
 //! The contexts include only the files they read: the stencil crate (`rows.rs`) includes this file
 //! and `wasm_layout.rs`, the build script (`build.rs`) includes this file and `wasm_families.rs`
