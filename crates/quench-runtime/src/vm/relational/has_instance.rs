@@ -25,8 +25,6 @@ impl Vm {
         Some(self.object_property_slot(constructor, prototype)?.1)
     }
 
-    /// Whether `holder`'s `@@hasInstance` is the native `Function.prototype[@@hasInstance]`
-    /// as a data property; remembers a holder whose property can never change.
     /// Whether the `@@hasInstance` a constructor with prototype `holder` inherits is the
     /// native one held as data (`verify_has_instance_holder`): the first object on the chain
     /// with an own `@@hasInstance` holds it, and no proxy precedes it. A subclass constructor
@@ -87,6 +85,11 @@ impl Vm {
             held.map(|held| (holder, depth, held));
     }
 
+    /// Whether `holder`'s `@@hasInstance` is the native `Function.prototype[@@hasInstance]` as a data
+    /// property, and remembers `holder` when that property can never change. The realm's
+    /// `Function.prototype` is proved by the `FunctionHasInstance` fuse. Any other holder is proved only
+    /// by a read-only, non-configurable method, whose identity is checked once here and then remembered;
+    /// a writable or configurable method is not proved, so `instanceof` takes the general path, which reads it.
     pub(super) fn verify_has_instance_holder(&mut self, holder: Value) -> bool {
         let Some(symbol) = self.well_known_symbols.get(WellKnownSymbol::HasInstance) else {
             return false;
@@ -94,18 +97,20 @@ impl Vm {
         let Some(attributes) = self.property_attributes(holder, PropertyKey::symbol(symbol)) else {
             return false;
         };
-        // The realm's `Function.prototype` proves its intrinsic `@@hasInstance` by the fuse; any
-        // other holder is checked by the native identity of its method.
+        let permanent = !attributes.writable && !attributes.configurable;
         let native = !attributes.accessor
-            && ((holder == self.proto.function
-                && self.fuse_intact(IntactFuse::FunctionHasInstance))
-                || self.symbol_property(holder, symbol).is_some_and(|method| {
-                    matches!(
-                        self.heap.function(method),
-                        Some(record) if matches!(record.kind(), FunctionKind::Native(Native::FunctionPrototypeHasInstance))
-                    )
-                }));
-        if native && !attributes.writable && !attributes.configurable {
+            && if holder == self.proto.function {
+                self.fuse_intact(IntactFuse::FunctionHasInstance)
+            } else {
+                permanent
+                    && self.symbol_property(holder, symbol).is_some_and(|method| {
+                        matches!(
+                            self.heap.function(method),
+                            Some(record) if matches!(record.kind(), FunctionKind::Native(Native::FunctionPrototypeHasInstance))
+                        )
+                    })
+            };
+        if native && permanent {
             self.set_instanceof_has_instance_holder(holder);
         }
         native
@@ -229,26 +234,8 @@ impl Vm {
     /// `prototype` that is an object record.
     #[inline(always)]
     fn steady_instanceof_target(&self, constructor: Value) -> Option<ProtoLink> {
-        let record = self.heap.function(constructor)?;
-        let object = &record.object;
-        if record.kind() == FunctionKind::Native(Native::FunctionBoundCall) {
-            return None;
-        }
-        let (shape, slot) =
-            self.proof.instanceof_constructor_layouts[instanceof_layout_index(object.shape())]?;
-        if shape != object.shape()
-            || object.proto_link() != self.proof.instanceof_has_instance_link
-                && !self.remembers_inheriting_holder(object.proto())
-        {
-            return None;
-        }
-        // SAFETY: the memo names the slot of `prototype` in the shape it holds, which is
-        // never a dictionary's, so the slot exists.
-        let prototype = unsafe { self.heap.property_get_shaped(object, slot.index()) }?;
-        if prototype.is_deleted() {
-            return None;
-        }
-        ProtoLink::object_record(prototype.direct_object_index()?)
+        self.proved_constructor(constructor)
+            .map(|(_, link, _)| link)
     }
 
     /// The link of `constructor`'s `prototype` that a held instanceof proof names, while the proof
