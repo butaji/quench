@@ -6,10 +6,6 @@ use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::handle_state::RefState;
 use super::broadcast_channel::*;
 use super::*;
-use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
-use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
-use crate::modules::handle_state::RefState;
-use crate::modules::handle_state::RefState;
 use crate::modules::node_errors_shared_vm::{ErrorClass, throw_coded};
 
 /// The port id of `value`, when it is a MessagePort of this VM.

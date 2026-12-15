@@ -3,7 +3,6 @@
 use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::host::NodeHost;
-use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use crate::modules::js::{get, node_state};
 
 use quench_runtime::{BuiltinData, NativeContext, RootId, RootedError};

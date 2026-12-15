@@ -3,8 +3,6 @@ use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::stored::stored_key_method;
 use super::*;
-use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
-use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
 
 /// The index of `KeyObjectHandle.init`'s format argument.

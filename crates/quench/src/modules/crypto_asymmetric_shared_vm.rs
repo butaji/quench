@@ -18,8 +18,6 @@ use super::{
     crypto_secret_material::Material,
 };
 use crate::modules::codes;
-use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
-use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use crate::modules::js::{
     Context, FIFTH_ARGUMENT, FOURTH_ARGUMENT, SIXTH_ARGUMENT, THIRD_ARGUMENT, get,
 };

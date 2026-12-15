@@ -8,7 +8,6 @@ use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::async_hooks_state::{JobContext, StoreContext};
 use super::host_members::leading;
 use crate::host::NodeHost;
-use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use crate::{
     modules::js::node_state,
     modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded},

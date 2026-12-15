@@ -46,9 +46,6 @@ const SOCKET_METHODS: &[Member] = &[
     table_method("_reset", marked_operation!("netSocketReset")),
 ];
 
-/// The `Socket` class as the net table's member.
-const EXPORTED_SOCKET: [Member; 1] = [Member::Data(Key::Name("Socket"), DataValue::Capture(0))];
-
 /// The socket's own function members, each the transport operation it is named after.
 const SOCKET_FUNCTIONS: &[Member] = &[
     Member::Data(Key::Name("_read"), DataValue::Capture(0)),
@@ -81,7 +78,7 @@ pub(super) fn build_class(
     let duplex_prototype = get(c, operations.duplex, "prototype")?;
     c.set_prototype_rooted(prototype, duplex_prototype)?;
     c.set_prototype_rooted(socket, operations.duplex)?;
-    install_members(c, table, &EXPORTED_SOCKET, Attrs::of(&[]), &[socket])?;
+    define_data(c, table, &[(Key::Name("Socket"), socket)], Attrs::of(&[]))?;
     install_members(c, prototype, SOCKET_METHODS, Attrs::HIDDEN, &[table])?;
     install_members(
         c,

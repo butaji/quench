@@ -13,10 +13,7 @@ use crate::modules::event_target_shared_vm::{Attrs, Key, Member, install_members
 use super::state;
 use crate::host::shared_vm::{MarkedOperation, marked_operation};
 use crate::modules::event_target_shared_vm as events;
-use crate::modules::event_target_shared_vm::{Accessor, AccessorName, Attr, MethodData};
-use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use crate::modules::js::{Context, arg, call_method, get, node_state, put};
-use crate::modules::node_errors_shared_vm::codes::Code;
 use crate::modules::util_shared_vm::{argument_type_error, argument_type_error_with_expected};
 use quench_runtime::{RootId, RootedError, ValueType};
 

@@ -6,7 +6,6 @@ use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attrs, Key, Member, install_members};
 use super::trace_state::EnabledTracing;
 use crate::host::shared_vm::{MarkedOperation, marked_operation};
-use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use crate::modules::js::{
     FIFTH_ARGUMENT, FOURTH_ARGUMENT, THIRD_ARGUMENT, call_method, get, is_undefined, node_state,
 };

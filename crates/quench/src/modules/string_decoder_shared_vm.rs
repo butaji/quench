@@ -311,8 +311,7 @@ pub(crate) fn construct(
         .unwrap_or_default() as u8;
     let state = super::buffer_shared_vm::from_bytes(c, &bytes)?;
     let key = state_symbol(c)?;
-    let state_member = Member::Data(Key::Rooted(key), DataValue::Capture(0));
-    install_members(c, this, &[state_member], Attrs::ENUMERABLE, &[state])?;
+    define_data(c, this, &[(Key::Rooted(key), state)], Attrs::ENUMERABLE)?;
     Ok(if called { c.undefined() } else { this })
 }
 

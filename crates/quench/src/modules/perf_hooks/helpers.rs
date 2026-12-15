@@ -1,7 +1,8 @@
 //! `perf_hooks`' shared helpers: the group's shared data, private-slot and receiver checks,
 //! the errors, the class, method and getter definers, and the monotonic clock.
 use crate::modules::host_members::define_data;
-use crate::modules::event_target_shared_vm::{Attrs, Key as TableKey};
+use crate::modules::event_target_shared_vm::{Attrs, Key as TableKey, Member};
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_coded};
 use super::*;
 use crate::host::shared_vm::MarkedOperation;
 
