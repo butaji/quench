@@ -1,0 +1,179 @@
+//! The representations of a reached function's registers, settled by the one fixpoint the u-jit runs
+//! (`base_region::repr::fixpoint`). The closed world supplies the facts: each row's writers from the solver's answers
+//! (`Proofs::rep_at` at each successor, `rep_returned` at a return), the handlers' bound payloads and the parameters
+//! the entry holds (the entries), and the wrapping sums' int32 results (`staged::demand`).
+use super::super::homes::{self, Reps};
+use super::super::module::Unit;
+use super::super::refusal::{Missing, Refused};
+use super::{catch, proven, source_of};
+use quench_compiled::compiled::base_region::repr::fixpoint::{RepFacts, fixpoint, raise};
+use quench_layers::engine::closed::Rep;
+use quench_runtime::bytecode::{Operand, Register, WideInstruction, instruction_successors};
+use quench_runtime::staged::demand::Wraps;
+use quench_runtime::staged::proofs::HeldClass;
+
+/// The closed world's facts of one reached function: its entries and its rows' writers.
+struct Closed<'m> {
+    module: &'m Unit<'m>,
+    index: u32,
+    source: u32,
+    code: Vec<WideInstruction>,
+    /// Each register's entry representation: a handler's bound payload, then a parameter the entry holds.
+    entries: Vec<Option<Reps>>,
+    /// The rows (pcs) whose wrapping sum takes `Int32` in the register it defines.
+    wrapping: Vec<usize>,
+}
+
+impl<'m> Closed<'m> {
+    /// The facts of reached function `index`, with its handlers' bound payloads as entries.
+    fn new(module: &'m Unit<'m>, index: u32) -> Result<Self, Refused> {
+        let source = source_of(module, index)?;
+        let function = module.set.record(source);
+        let mut entries = vec![None; usize::from(function.registers)];
+        for (register, rep) in catch::bind_reps(module, index, &function.handlers)? {
+            raise(&mut entries[usize::from(register)], Some(Reps::of(rep)))?;
+        }
+        let code = module.set.instructions(source);
+        Ok(Self { module, index, source, code, entries, wrapping: Vec::new() })
+    }
+
+    /// The parameters' entries, for a function its calls enter (the root is entered by the runtime).
+    fn parameters(&mut self) -> Result<(), Refused> {
+        let module = self.module;
+        if module.is_root(self.index) || !proven(module, |proofs| proofs.reached(self.index, 0)) {
+            return Ok(());
+        }
+        let function = module.set.record(self.source);
+        for (_, home) in quench_runtime::bytecode::unfold::parameter_homes(function) {
+            let at = usize::from(home);
+            let rep = homes::proven_rep(proven(module, |proofs| proofs.rep_at(self.index, 0, home)))
+                .map_err(|why| Missing::Parameter { at, why: Box::new(why) })?;
+            raise(&mut self.entries[at], rep.map(Reps::of))?;
+        }
+        Ok(())
+    }
+
+    /// The representation register `register` takes on entry to successor `next`: the solve's proof, or `Static`
+    /// where the register is dead there.
+    fn successor(&self, next: usize, register: Register) -> Result<Option<Rep>, Missing> {
+        let module = self.module;
+        homes::proven_rep(proven(module, |proofs| proofs.rep_at(self.index, next, register))).or_else(|why| {
+            let (program, local) = module.set.function(self.source);
+            let masks = program.register_root_masks(local);
+            if masks.is_some_and(|live| !live.is_live(next, register)) {
+                Ok(Some(Rep::Static))
+            } else {
+                Err(why)
+            }
+        })
+    }
+
+    /// The representations the instruction at `pc` gives the value it defines: the return's, or each successor's.
+    fn produced(&self, pc: usize, instruction: WideInstruction) -> Result<Vec<Option<Rep>>, Missing> {
+        let (row, returning) = instruction.split_return();
+        let Some(register) = row.defined_register() else {
+            return Ok(Vec::new());
+        };
+        if returning {
+            let returned = proven(self.module, |proofs| proofs.rep_returned(self.index));
+            return Ok(vec![homes::proven_rep(returned)?]);
+        }
+        instruction_successors(pc, instruction)
+            .into_iter()
+            .map(|next| self.successor(next, register))
+            .collect()
+    }
+
+    /// Row `pc`'s definition raises the register it defines to each of its `produced` representations.
+    fn definitions(&self, pc: usize, reprs: &mut [Option<Reps>]) -> Result<bool, Refused> {
+        let instruction = self.code[pc];
+        let op = instruction.op();
+        let (row, _) = instruction.split_return();
+        let Some(register) = row.defined_register() else {
+            return Ok(false);
+        };
+        if !proven(self.module, |proofs| proofs.reached(self.index, pc)) {
+            return Ok(false);
+        }
+        let produced = self.produced(pc, instruction).map_err(|why| Refused::at_instruction(pc, op, why))?;
+        let mut moved = false;
+        for rep in produced {
+            let slot = &mut reprs[usize::from(register)];
+            moved |= raise(slot, rep.map(Reps::of)).map_err(|why| Refused::at_instruction(pc, op, why))?;
+        }
+        Ok(moved)
+    }
+
+    /// The wrapping sum at `pc` raises the register it defines to `Int32`.
+    fn wrap(&self, pc: usize, reprs: &mut [Option<Reps>]) -> Result<bool, Refused> {
+        let instruction = self.code[pc];
+        let Some(register) = instruction.defined_register() else {
+            return Ok(false);
+        };
+        let int32 = Reps::of(Rep::Int32);
+        raise(&mut reprs[usize::from(register)], Some(int32))
+            .map_err(|why| Refused::at_instruction(pc, instruction.op(), why))
+    }
+}
+
+impl RepFacts for Closed<'_> {
+    type Value = Reps;
+    type Refusal = Refused;
+
+    fn webs(&self) -> usize {
+        self.entries.len()
+    }
+
+    fn rows(&self) -> usize {
+        self.code.len()
+    }
+
+    fn entry(&self, web: usize) -> Result<Option<Reps>, Refused> {
+        Ok(self.entries[web])
+    }
+
+    fn settle(&self, pc: usize, reprs: &mut [Option<Reps>]) -> Result<bool, Refused> {
+        let mut moved = self.definitions(pc, reprs)?;
+        if self.wrapping.contains(&pc) {
+            moved |= self.wrap(pc, reprs)?;
+        }
+        Ok(moved)
+    }
+}
+
+/// The settled representation of each register: a register no writer reaches keeps the empty `Reps`.
+fn settled(reprs: Vec<Option<Reps>>) -> Vec<Reps> {
+    reprs.into_iter().map(Option::unwrap_or_default).collect()
+}
+
+/// The representations of reached function `index`'s registers, and its wrapping sums. The definitions and handlers
+/// settle first, which the wrapping sums' operands read; the parameters and the wrapping sums' `Int32` then join into
+/// the same fixpoint, which is the union of all of them.
+pub(super) fn representations(module: &Unit<'_>, index: u32) -> Result<(Vec<Reps>, Wraps), Refused> {
+    let mut facts = Closed::new(module, index)?;
+    let before = settled(fixpoint(&facts)?);
+    let wraps = match module.set.record(facts.source).handlers.is_empty() {
+        true => wrapped(module, index, &facts.code, &before),
+        false => Wraps::default(),
+    };
+    facts.wrapping = wraps.wrapping_proofs().map(|proof| proof.pc()).collect();
+    facts.parameters()?;
+    Ok((settled(fixpoint(&facts)?), wraps))
+}
+
+/// The wrapping sums of the function's `code` (`staged::demand`): its operands are int32 where the solve proves them
+/// so and their homes keep them so.
+fn wrapped(module: &Unit<'_>, index: u32, code: &[WideInstruction], reps: &[Reps]) -> Wraps {
+    let Some(source) = proven(module, |proofs| proofs.source_of(index)) else {
+        return Wraps::default();
+    };
+    let (program, _) = module.set.function(source);
+    let int32 = |pc: usize, operand: Operand| match operand.register_index() {
+        Some(register) => {
+            proven(module, |proofs| proofs.holds_int32(index, pc, register))
+                && reps[usize::from(register)].at(HeldClass::Int32) == Some(Rep::Int32)
+        }
+        None => homes::constant_is_int32(program, operand),
+    };
+    proven(module, |proofs| proofs.wraps_of(index, code, reps.len(), int32)).unwrap_or_default()
+}

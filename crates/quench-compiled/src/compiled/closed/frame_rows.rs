@@ -75,7 +75,7 @@ impl<H: Homes> staged::Frame<Emit<'_, '_>> for ClosedFrame<'_, '_, H> {
         let operand = self.operand(stage, Operand::register(register))?;
         if operand.1 == Rep::Word {
             let ty = self.homes.proven_type(register)?;
-            return Some(text::word_truth(stage, operand.0, text_word(ty)));
+            return Some(staged::closed_words::truth(stage, operand.0, text_word(ty)));
         }
         truthy(stage, operand)
     }
@@ -94,7 +94,7 @@ impl<H: Homes> staged::Frame<Emit<'_, '_>> for ClosedFrame<'_, '_, H> {
             return Some(closed_code::constant(stage.builder, ir::types::I8, 1));
         }
         match self.operand(stage, Operand::register(register))? {
-            (word, Rep::Word) => Some(text::word_truth(stage, word, false)),
+            (word, Rep::Word) => Some(staged::closed_words::truth(stage, word, false)),
             (word, Rep::Byte) => Some(word),
             (word, Rep::Optional) => Some(closed_code::optional_present(stage.builder, word)),
             (word, Rep::MaybeNumber) => Some(closed_code::maybe_present(stage.builder, word)),

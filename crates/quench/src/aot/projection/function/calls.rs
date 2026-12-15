@@ -2,7 +2,6 @@
 //! is and how its callee leaves are the solve's sealed answers (`Proofs::target_at`, `Proofs::exit_of`). A call passes
 //! each argument, and its receiver, only with the `Passable` proof that the value may leave the activation
 //! (`HeldLifetime::passable`).
-use super::super::module::Edge;
 use super::super::refusal::Missing;
 use super::allocated::Emitted;
 use quench_layers::engine::closed::MessageWrite;
@@ -11,12 +10,11 @@ use super::Signature;
 use quench_layers::engine::closed::{AllocatedRecord, Rep};
 use quench_layers::engine::closed_code::{self as code, ir};
 use quench_runtime::bytecode::{Operand, Register};
-use quench_runtime::staged::edge_checks::EdgeTest;
 use quench_runtime::staged::closed_numbers::Absent;
-use quench_runtime::staged::error_class::CLASS_WORD;
-use quench_runtime::staged::sealed::{Held, Place};
-use quench_runtime::staged::lifetime::{Passable, Proven, passable};
-use quench_runtime::staged::proofs::{BodyExit, RepResult, RowFacts, Target};
+use quench_runtime::staged::lifetime::{Passable, Placed, Proven, passable};
+use quench_facts::held::{StoredValue};
+use quench_runtime::staged::proofs::RowFacts;
+use quench_runtime::staged::proofs::{BodyExit, Site, Target};
 use quench_facts::thrown::Thrown;
 use quench_runtime::staged::{Invocation, Receiver};
 
@@ -27,13 +25,11 @@ struct Declared {
     exit: BodyExit,
 }
 
-/// An argument register with the proof its value may be passed to the callee, and the representation the solve proves
-/// it takes before the call (`RegisterFacts::rep`), which the callee's edge test reads. Linear: its `passable` is spent
-/// by the one word the call passes.
+/// An argument register with the proof its value may be passed to the callee. Linear: its `passable` is spent by the one
+/// word the call passes.
 struct Passed {
     register: Register,
     passable: Passable,
-    rep: RepResult,
 }
 
 /// A word a call passes its callee. An argument or a constructed or register receiver carries the `Passable` its value
@@ -103,98 +99,7 @@ impl Definer<'_, '_, '_> {
             .ok_or(Missing::CalleeNotReached)?;
         let declared = Declared { number, signature, exit };
         let arguments = self.passables(arguments)?;
-        if !self.edge_tests(pc, &arguments, before)? {
-            return Ok(false);
-        }
         self.invoke(pc, site, declared, arguments, before)
-    }
-
-    /// Emits the one test the closed solve proves of the call at `pc` (`EdgeCheck`): the tested argument must hold its
-    /// declared languages, else a cold path raises the TypeError. The callee emits nothing. Returns whether control
-    /// falls into the call: a test that always raises ends the row.
-    fn edge_tests(&mut self, pc: usize, passed: &[Passed], before: &RowFacts) -> Result<bool, Missing> {
-        let Some(check) = self.proven(|proofs| proofs.edge_check_at(self.index, pc)) else {
-            return Ok(true);
-        };
-        let argument = check.argument();
-        let edge = passed.get(usize::from(argument)).ok_or(Missing::UnpassedParameter)?;
-        let register = edge.register;
-        let rep = edge
-            .rep
-            .map_err(|why| Missing::Representation(why.to_string()))?
-            .ok_or(Missing::UntestedEdge { argument })?;
-        match check.test(rep) {
-            EdgeTest::Holds => Ok(true),
-            EdgeTest::Never => {
-                self.raise_type_error();
-                Ok(false)
-            }
-            EdgeTest::WordIn(words) => {
-                let word = self.operand(Operand::register(register), Rep::Word, before)?;
-                self.test_word(word, &words);
-                Ok(true)
-            }
-            EdgeTest::ClassIn { nullish, classes } => {
-                let word = self.operand(Operand::register(register), Rep::Word, before)?;
-                self.test_class(word, &nullish, &classes);
-                Ok(true)
-            }
-            EdgeTest::Untested => Err(Missing::UntestedEdge { argument }),
-        }
-    }
-
-    /// Continues where the word `word` is one of `words`, else on a cold path that raises the TypeError.
-    fn test_word(&mut self, word: ir::Value, words: &[i64]) {
-        let pass = self.builder.create_block();
-        let fail = code::cold_block(self.builder);
-        self.branch_word_in(word, words, (pass, fail));
-        self.builder.switch_to_block(fail);
-        self.raise_type_error();
-        self.builder.switch_to_block(pass);
-    }
-
-    /// Continues where the word `word` is one of `nullish`, or a record whose class word is one of `classes`, else on a
-    /// cold path that raises the TypeError. A record is read only past the null test, so its class word is in memory.
-    fn test_class(&mut self, word: ir::Value, nullish: &[i64], classes: &[i64]) {
-        let pass = self.builder.create_block();
-        let fail = code::cold_block(self.builder);
-        let (records, absent) = (self.builder.create_block(), self.builder.create_block());
-        code::branch_on_nullish(self.builder, word, records, absent);
-        self.builder.switch_to_block(absent);
-        self.branch_word_in(word, nullish, (pass, fail));
-        self.builder.switch_to_block(records);
-        let class_word = code::field_read(self.builder, word, Place::word(CLASS_WORD, Held::Word));
-        let arms: Vec<(u32, ir::Block)> = classes.iter().map(|&class| (class as u32, self.builder.create_block())).collect();
-        code::dispatch(self.builder, class_word, &arms, fail);
-        for (_, arm) in arms {
-            self.builder.switch_to_block(arm);
-            code::jump(self.builder, pass, &[]);
-        }
-        self.builder.switch_to_block(fail);
-        self.raise_type_error();
-        self.builder.switch_to_block(pass);
-    }
-
-    /// Branches to `pass` where `word` is one of `words` (a chain of compares, the last one to `fail`), else to `fail`.
-    fn branch_word_in(&mut self, word: ir::Value, words: &[i64], (pass, fail): (ir::Block, ir::Block)) {
-        let Some((last, rest)) = words.split_last() else {
-            code::jump(self.builder, fail, &[]);
-            return;
-        };
-        for &bits in rest {
-            let is = code::word_is(self.builder, word, bits);
-            let next = self.builder.create_block();
-            code::branch(self.builder, is, pass, next);
-            self.builder.switch_to_block(next);
-        }
-        let is = code::word_is(self.builder, word, *last);
-        code::branch(self.builder, is, pass, fail);
-    }
-
-    /// Raises the TypeError of a failed edge test: the type-error edge, which never returns.
-    fn raise_type_error(&mut self) {
-        self.edge(Edge::TypeError, &[]);
-        code::unreachable(self.builder);
     }
 
     /// The call of a declared function, passed by its signature, whose result the call's site takes.
@@ -300,8 +205,7 @@ impl Definer<'_, '_, '_> {
         let mut passed = Vec::new();
         for (position, register) in registers.enumerate() {
             let passable = self.passable_at(position + 1, register)?;
-            let rep = self.proven(|proofs| proofs.register_facts(self.index, self.row, register)).rep();
-            passed.push(Passed { register, passable, rep });
+            passed.push(Passed { register, passable });
         }
         Ok(passed)
     }

@@ -9,7 +9,9 @@ use quench_runtime::ResidualProgram;
 use quench_runtime::bytecode::{Operand, OperandKind, Register};
 use quench_runtime::staged::proofs::{Fit, HeldClass, RegisterFacts, RepResult, RowFacts};
 
-use quench_layers::engine::closed::{convert, join};
+use quench_compiled::compiled::base_region::repr::fixpoint::Lattice;
+use quench_layers::engine::closed::convert;
+use quench_runtime::staged::proofs::join_reps;
 use super::refusal::Missing;
 
 /// The closed layer's representation of the solver's proof of a value (`Proofs::rep_at` and its siblings), or the
@@ -64,17 +66,29 @@ pub(super) struct Reps {
     held: bool,
 }
 
-impl Reps {
-    /// These with a definition of representation `rep` added.
-    pub(super) fn with(mut self, rep: Option<Rep>) -> Result<Self, Missing> {
-        match rep.map(|rep| (rep, class(rep))) {
-            None => {}
-            Some((_, None)) => self.held = true,
-            Some((rep, Some(at))) => {
-                self.classes[at] = join(self.classes[at], Some(rep)).map_err(Missing::Representation)?;
-            }
+/// The representations of one definition: the join is per class (`join_reps`), and a value the build holds whole joins
+/// into `held`. The shared fixpoint (`repr::fixpoint`) settles a register's `Reps` from its writers.
+impl Lattice for Reps {
+    type Refusal = Missing;
+
+    fn join(self, other: Self) -> Result<Self, Missing> {
+        let mut classes = [None; CLASSES];
+        for (at, slot) in classes.iter_mut().enumerate() {
+            *slot = join_reps(self.classes[at], other.classes[at]).map_err(Missing::Representation)?;
         }
-        Ok(self)
+        Ok(Self { classes, held: self.held || other.held })
+    }
+}
+
+impl Reps {
+    /// The representations of a definition of representation `rep`.
+    pub(super) fn of(rep: Rep) -> Self {
+        let mut reps = Self::default();
+        match class(rep) {
+            Some(at) => reps.classes[at] = Some(rep),
+            None => reps.held = true,
+        }
+        reps
     }
 
     /// The register's one representation: its one home's, or `Static` where the build holds every value it is
