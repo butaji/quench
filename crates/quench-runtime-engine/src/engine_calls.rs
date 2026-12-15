@@ -324,14 +324,11 @@ fn quench_engine_fn_names_dead_callee(
 const _: quench_runtime::vm::engine_calls::signatures::quench_engine_fn_names_dead_callee =
     quench_engine_fn_names_dead_callee;
 #[unsafe(no_mangle)]
-fn quench_engine_fn_candidate_rejection_reason(
-    program: &ResidualProgram,
-    function_id: u32,
-) -> &'static str {
-    crate::js_compiled::candidate_rejection_reason(program, function_id)
+fn quench_engine_fn_jit_wasm_selective_enabled() -> bool {
+    crate::compiled::jit_wasm_selective_enabled()
 }
-const _: quench_runtime::vm::engine_calls::signatures::quench_engine_fn_candidate_rejection_reason =
-    quench_engine_fn_candidate_rejection_reason;
+const _: quench_runtime::vm::engine_calls::signatures::quench_engine_fn_jit_wasm_selective_enabled =
+    quench_engine_fn_jit_wasm_selective_enabled;
 #[unsafe(no_mangle)]
 fn quench_engine_fn_settle_name_record(view: &LaneView, pc: usize, op: Op, lands: bool) {
     crate::dispatch_fast::name_probe::settle_name_record(view, pc, op, lands)

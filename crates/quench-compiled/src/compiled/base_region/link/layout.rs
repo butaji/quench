@@ -42,15 +42,11 @@ pub struct Layout<'a> {
     pub proven_args: &'a super::call_args::ProvenArgs<'a>,
     /// The Number guards a Mem slot's entry keeps, by row (`numbers::entry_reads`).
     pub entry_reads: &'a super::numbers::EntryReads,
-    /// The entry tests of the declared parameters the function never writes (`declared::entry_guards`).
-    pub guards: Vec<EntryGuard>,
     /// The declared Number parameters the function never writes, which the entry's Number guards prove
     /// (`declared::entry_numbers`).
     pub numbers: Vec<Register>,
-    /// The facts the body's callers prove of its arguments: the key this variant was compiled for (`BodySpec::key`). The body's
-    /// entry drops the tests the key guarantees (`entry::guard_object_rows`), at its own entry only.
-    pub key: super::arg_facts::ArgFacts,
-    /// The class-typed parameters the function never writes, with the prototype each entry checks (`declared::class_prototypes`).
+    /// The class-typed parameters the function never writes and its key guarantees, with the prototype the proofs seed
+    /// (`declared::class_prototypes`); no entry row tests them.
     pub prototypes: Vec<super::function::ClassProto>,
     /// The loop-invariant receivers whose exact shape the entry checks, and the proofs seed (`Known::shapes`, `Heap::Shape`).
     pub shapes: Vec<super::function::ShapeProto>,

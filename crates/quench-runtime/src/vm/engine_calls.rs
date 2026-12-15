@@ -70,13 +70,6 @@ crate::vm::layer_hooks::engine_hooks! {
         id: u32,
         window: crate::bytecode::RegisterWindow,
     ) -> Option<Result<Value, JsError>>;
-    safe fn quench_engine_vm_js_jit_compiled_call(
-        this: &mut Vm,
-        program: &ResidualProgram,
-        arg1: (ProgramId, u32),
-        returns: bool,
-        arguments: &[Value],
-    ) -> Option<Value>;
     safe fn quench_engine_vm_admits_in_lane(
         this: &Vm,
         program: ProgramId,
@@ -116,11 +109,6 @@ crate::vm::layer_hooks::engine_hooks! {
         executing: &mut crate::vm::dispatch_frame::ExecutingProgram,
         inline_calls: bool,
     ) -> usize;
-    safe fn quench_engine_vm_js_tier_frame_entry(
-        this: &mut Vm,
-        program: &ResidualProgram,
-        frame: usize,
-    ) -> Option<usize>;
     safe fn quench_engine_vm_trap_result_error(
         this: &mut Vm,
         p: &ResidualProgram,
@@ -258,10 +246,7 @@ crate::vm::layer_hooks::engine_hooks! {
         direct: &[DirectCallee],
         live: &dyn Fn(Value) -> bool,
     ) -> bool;
-    safe fn quench_engine_fn_candidate_rejection_reason(
-        program: &ResidualProgram,
-        function_id: u32,
-    ) -> &'static str;
+    safe fn quench_engine_fn_jit_wasm_selective_enabled() -> bool;
     safe fn quench_engine_fn_settle_name_record(
         view: &LaneView,
         pc: usize,
@@ -323,8 +308,8 @@ pub fn names_dead_callee(
 }
 
 #[inline(always)]
-pub fn candidate_rejection_reason(program: &ResidualProgram, function_id: u32) -> &'static str {
-    quench_engine_fn_candidate_rejection_reason(program, function_id)
+pub fn jit_wasm_selective_enabled() -> bool {
+    quench_engine_fn_jit_wasm_selective_enabled()
 }
 
 #[inline(always)]

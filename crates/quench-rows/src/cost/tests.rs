@@ -50,7 +50,8 @@ fn the_seeds_skip_the_stencil_when_the_full_depth_is_allowed() {
     // 2 x 13535 >= 7300: a body with 7300 entries goes straight to full facts (n = 100).
     let (table, prices) = seeds();
     let unit = Unit::body(100, DependencyClass::Shape);
-    let next = |runs, cap| next_depth(&table, &prices, unit, Depth::Zero, runs, cap);
+    let gate = Gate::of(&table, &prices, unit);
+    let next = |runs, cap| gate.next(Depth::Zero, runs, cap);
     assert_eq!(next(7299, DepthCap(Depth::Full)), Depth::Zero);
     assert_eq!(next(7300, DepthCap(Depth::Full)), Depth::Full);
 }
@@ -59,7 +60,8 @@ fn the_seeds_skip_the_stencil_when_the_full_depth_is_allowed() {
 fn a_cap_below_full_keeps_the_stencil_step() {
     let (table, prices) = seeds();
     let unit = Unit::body(100, DependencyClass::Shape);
-    let next = |runs| next_depth(&table, &prices, unit, Depth::Zero, runs, DepthCap::B_JIT);
+    let gate = Gate::of(&table, &prices, unit);
+    let next = |runs| gate.next(Depth::Zero, runs, DepthCap::B_JIT);
     assert_eq!(next(13534), Depth::Zero);
     assert_eq!(next(13535), Depth::Stencil);
 }
@@ -68,7 +70,8 @@ fn a_cap_below_full_keeps_the_stencil_step() {
 fn a_stencil_moves_to_full_at_its_own_threshold() {
     let (table, prices) = seeds();
     let unit = Unit::body(1000, DependencyClass::Shape);
-    let next = |runs| next_depth(&table, &prices, unit, Depth::Stencil, runs, DepthCap::DEFAULT);
+    let gate = Gate::of(&table, &prices, unit);
+    let next = |runs| gate.next(Depth::Stencil, runs, DepthCap::DEFAULT);
     assert_eq!(next(16172), Depth::Stencil);
     assert_eq!(next(16173), Depth::Full);
 }

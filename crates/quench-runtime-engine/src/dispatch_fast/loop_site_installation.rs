@@ -234,12 +234,12 @@ fn new_loop_site(
         declines: Default::default(),
         skipped_entries: std::cell::Cell::new(0),
         tiers,
-        tier: std::cell::RefCell::default(),
+        counters: LoopSiteCounters::default(),
+        tier: std::cell::RefCell::new(quench_runtime::vm::engine_types::LoopTier::start()),
         body: std::cell::RefCell::new(LoopBody::initial(tiers)),
         body_seen: std::cell::Cell::new(0),
         body_wait: std::cell::Cell::new(0),
         body_offered: std::cell::Cell::new(false),
-        refusal: no_refusal(),
         enclosed: std::cell::Cell::new(true),
     }
 }

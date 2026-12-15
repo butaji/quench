@@ -275,15 +275,6 @@ impl Vm {
         if self.refuses_record::<STOPS>(s, p, entry) {
             return Err(self.native_execution_rejected(p, s.frame, s.pc));
         }
-        if crate::vm::tier_policy::tiers_enter(STOPS)
-            && self.call.coroutines.active.is_empty()
-            && entry.fresh()
-            && s.pc == 0
-            && let Some(return_pc) = self.js_tier_frame_entry(p, s.frame)
-        {
-            s.pc = return_pc;
-            return Ok(Flow::Next);
-        }
         if self.call.coroutines.active.is_empty()
             && entry.fresh()
             && Self::enters_in_lane(s.cursor.lane, s.pc, entry.after_lane_exit)

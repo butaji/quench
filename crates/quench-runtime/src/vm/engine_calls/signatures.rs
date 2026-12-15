@@ -40,9 +40,6 @@ pub type quench_engine_vm_run_offered = fn(
     crate::bytecode::RegisterWindow,
 ) -> Option<Result<Value, JsError>>;
 #[allow(non_camel_case_types)]
-pub type quench_engine_vm_js_jit_compiled_call =
-    fn(&mut Vm, &ResidualProgram, (ProgramId, u32), bool, &[Value]) -> Option<Value>;
-#[allow(non_camel_case_types)]
 pub type quench_engine_vm_admits_in_lane = fn(&Vm, ProgramId, &ResidualProgram) -> bool;
 #[allow(non_camel_case_types)]
 pub type quench_engine_vm_may_run_in_lane = fn(&Vm, ProgramId, &ResidualProgram) -> bool;
@@ -70,9 +67,6 @@ pub type quench_engine_vm_run_fast_lane = unsafe fn(
     &mut crate::vm::dispatch_frame::ExecutingProgram,
     bool,
 ) -> usize;
-#[allow(non_camel_case_types)]
-pub type quench_engine_vm_js_tier_frame_entry =
-    fn(&mut Vm, &ResidualProgram, usize) -> Option<usize>;
 #[allow(non_camel_case_types)]
 pub type quench_engine_vm_trap_result_error =
     fn(&mut Vm, &ResidualProgram, &PendingGeneralCall, usize, Value) -> Option<(u32, JsError)>;
@@ -185,7 +179,7 @@ pub type quench_engine_fn_retire_read_memos = fn(&mut Vec<ReadMemo>) -> ();
 pub type quench_engine_fn_names_dead_callee =
     fn(&[InlinedCall], &[DirectCallee], &dyn Fn(Value) -> bool) -> bool;
 #[allow(non_camel_case_types)]
-pub type quench_engine_fn_candidate_rejection_reason = fn(&ResidualProgram, u32) -> &'static str;
+pub type quench_engine_fn_jit_wasm_selective_enabled = fn() -> bool;
 #[allow(non_camel_case_types)]
 pub type quench_engine_fn_settle_name_record = fn(&LaneView, usize, Op, bool) -> ();
 #[allow(non_camel_case_types)]
@@ -214,7 +208,6 @@ const _: signatures::quench_engine_vm_wasm_instance_address =
 const _: signatures::quench_engine_vm_running_owner = quench_engine_vm_running_owner;
 const _: signatures::quench_engine_vm_offer_compiled = quench_engine_vm_offer_compiled;
 const _: signatures::quench_engine_vm_run_offered = quench_engine_vm_run_offered;
-const _: signatures::quench_engine_vm_js_jit_compiled_call = quench_engine_vm_js_jit_compiled_call;
 const _: signatures::quench_engine_vm_admits_in_lane = quench_engine_vm_admits_in_lane;
 const _: signatures::quench_engine_vm_may_run_in_lane = quench_engine_vm_may_run_in_lane;
 const _: signatures::quench_engine_vm_entry_lane_view = quench_engine_vm_entry_lane_view;
@@ -224,7 +217,6 @@ const _: signatures::quench_engine_vm_tier_may_run = quench_engine_vm_tier_may_r
 const _: signatures::quench_engine_vm_view_any_in_lane = quench_engine_vm_view_any_in_lane;
 const _: signatures::quench_engine_vm_runs_in_lane = quench_engine_vm_runs_in_lane;
 const _: signatures::quench_engine_vm_run_fast_lane = quench_engine_vm_run_fast_lane;
-const _: signatures::quench_engine_vm_js_tier_frame_entry = quench_engine_vm_js_tier_frame_entry;
 const _: signatures::quench_engine_vm_trap_result_error = quench_engine_vm_trap_result_error;
 const _: signatures::quench_engine_vm_completed_call_value = quench_engine_vm_completed_call_value;
 const _: signatures::quench_engine_vm_record_native_execution_rejection =
@@ -284,8 +276,8 @@ const _: signatures::quench_engine_fn_retire_running_lane_context =
     quench_engine_fn_retire_running_lane_context;
 const _: signatures::quench_engine_fn_retire_read_memos = quench_engine_fn_retire_read_memos;
 const _: signatures::quench_engine_fn_names_dead_callee = quench_engine_fn_names_dead_callee;
-const _: signatures::quench_engine_fn_candidate_rejection_reason =
-    quench_engine_fn_candidate_rejection_reason;
+const _: signatures::quench_engine_fn_jit_wasm_selective_enabled =
+    quench_engine_fn_jit_wasm_selective_enabled;
 const _: signatures::quench_engine_fn_settle_name_record = quench_engine_fn_settle_name_record;
 const _: signatures::quench_engine_fn_native_js_lane_helpers =
     quench_engine_fn_native_js_lane_helpers;

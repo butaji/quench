@@ -217,7 +217,6 @@ impl Vm {
     #[inline]
     pub(in crate::vm) fn recycle_frame(frame: &mut Frame) {
         frame.context = CallContext::Internal;
-        frame.js_jit_interpreter_started = None;
         frame.original_arguments.clear();
         frame.with_objects.clear();
         frame.dynamic_bindings.clear();

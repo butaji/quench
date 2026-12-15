@@ -388,7 +388,6 @@ fn suspended_frame(
         function: 0,
         pc: 0,
         pc_is_resume: true,
-        js_jit_skip_entry_once: false,
         source_field: None,
         binding_site_pc: None,
         env: objects.env,
@@ -402,7 +401,6 @@ fn suspended_frame(
         active_iterators: suspended_iterators(),
         with_objects: Vec::new(),
         with_base: 0,
-        js_jit_interpreter_started: None,
         fixed_this: false,
         region_base: 0,
     }

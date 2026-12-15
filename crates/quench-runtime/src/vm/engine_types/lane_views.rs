@@ -17,6 +17,9 @@ pub struct LaneView {
     pub entries: Box<[u64]>,
     /// The thresholds its VM's tier controllers read, as the VM held them when the view was derived.
     pub tiers: &'static Tiers,
+    /// The depth cap of the run the view was derived under, resolved once from the process's `DepthCap`
+    /// (`CapFor::of`): every promotion of the view's bodies is decided and installed under it.
+    pub cap: quench_rows::depth_state::CapFor,
     pub memory_register: Option<u16>,
     /// How a lane call activates the function without a frame; `None`
     /// when its activation needs a frame (locals outside registers).
@@ -53,9 +56,6 @@ pub struct LaneView {
     /// The tier prologue (the tier prologue row (`PrologueFrame::tier_prologue`)), outside the records so the function's PCs
     /// stay its records'; written when the tier may claim the function.
     pub prologue: std::cell::UnsafeCell<LaneInstruction>,
-    /// The prologue's direct run of the compiled body, once the tier compiled it
-    /// (`Vm::direct_tier_entry`).
-    pub tier_direct: std::cell::Cell<Option<DirectTierEntry>>,
     /// The lane-body tier's state of this function (`LaneTier`), made when the tier first
     /// looks at it: a view the tier never touches (every view under `--no-jit`, most views
     /// otherwise) keeps one word instead of about 540 bytes.
@@ -170,14 +170,22 @@ impl LaneView {
         self.tier.get_or_init(Box::default)
     }
 
+    /// The installed residual of its body, if one is installed (`tier_machine::live`): the published body and its runs.
+    #[inline]
+    pub fn installed(&self) -> Option<&LaneResidual> {
+        // SAFETY: the memo is read here only; no transition runs while the borrow is held.
+        super::tier_machine::live(unsafe { &*self.tier().memo.get() })
+    }
+
     /// The name of its body's state, for the diagnostics report (`LaneBodyStats::report`).
     #[inline]
     pub fn body_state_in_lane(&self) -> &'static str {
-        // SAFETY: as `lane_body`.
-        match unsafe { &*self.tier().tier_lane.get() } {
-            LaneBody::Unspecialized { .. } => "unspecialized",
-            LaneBody::Specialized { .. } => "specialized",
-            LaneBody::Declined => "declined",
+        if self.installed().is_some() {
+            "specialized"
+        } else if self.tier().history.get().declined {
+            "declined"
+        } else {
+            "unspecialized"
         }
     }
 
@@ -186,11 +194,11 @@ impl LaneView {
     /// (`QUENCH_LANE_STATE`).
     #[inline]
     pub fn body_detail_in_lane(&self) -> (&'static str, Option<u32>, bool, bool) {
-        // SAFETY: as `lane_body`.
-        let entries = match unsafe { &*self.tier().tier_lane.get() } {
-            LaneBody::Unspecialized { entries, .. } => Some(*entries),
-            _ => None,
-        };
+        let entries = self.warming().then(|| {
+            // SAFETY: as `lane_body`; read only.
+            let body = unsafe { &*self.tier().tier_lane.get() };
+            u32::try_from(body.entries).unwrap_or(u32::MAX)
+        });
         (
             self.body_state_in_lane(),
             entries,
@@ -336,14 +344,10 @@ fn osr_site_diagnostics(
 }
 
 impl LaneView {
-    /// Whether it has no body yet and counts entries toward one, its first or a next.
+    /// Whether it has no body installed and counts entries toward one, its first or a next.
     #[inline]
     pub fn warming(&self) -> bool {
-        // SAFETY: as `lane_body`.
-        matches!(
-            unsafe { &*self.tier().tier_lane.get() },
-            LaneBody::Unspecialized { .. }
-        )
+        self.installed().is_none() && !self.tier().history.get().declined
     }
 
     #[inline]
@@ -366,26 +370,23 @@ impl LaneView {
 }
 
 impl LaneView {
-    /// Replaces the specialized `body` with `next`: its entry's handler runs no more, its entry
-    /// cell takes the stub, and its code waits for the callers that still name it.
-    pub fn retire_body(&self, body: &mut LaneBody, next: LaneBody) {
-        let body_state = body.tier_state();
-        let LaneBody::Specialized { tier_prologue, .. } = body else {
-            unreachable!()
-        };
-        self.credit_runs();
-        let event = if matches!(next, LaneBody::Declined) {
-            TierEvent::Decline
-        } else {
-            TierEvent::Demote
-        };
-        // SAFETY: as `claim_for_tier`; the prologue's handler runs no more for this entry.
-        unsafe { self.restore_prologue(*tier_prologue) };
-        let LaneBody::Specialized { method, .. } = std::mem::replace(body, next) else {
-            unreachable!()
-        };
-        super::tier_machine::withdraw(&self.entry, body_state, event);
-        self.tier().retired.borrow_mut().push(method);
+    /// Withdraws the installed body (`tier_machine::withdraw`), which the view keeps (`retired`) for the direct callers
+    /// still running it. Its entries restart at zero; `declined` marks a body retired for a refused compile.
+    pub fn withdraw_installed(&self, declined: bool) {
+        // SAFETY: as `lane_body`; no lane body runs while the memo transitions.
+        let memo = unsafe { &mut *self.tier().memo.get() };
+        let residual = super::tier_machine::withdraw(memo, &self.entry);
+        // SAFETY: as `lane_body`.
+        unsafe { (*self.tier().tier_lane.get()).entries = 0 };
+        let history = self.tier().history.get();
+        self.tier().history.set(LaneBodyHistory {
+            declined,
+            unit: residual.as_ref().map(|residual| residual.unit).or(history.unit),
+            ..history
+        });
+        if let Some(residual) = residual {
+            self.tier().retired.borrow_mut().push(residual.method);
+        }
     }
 
     /// Whether a body compiled a call of this function (`note_caller`): native callers want its
@@ -395,19 +396,23 @@ impl LaneView {
         !self.tier().callers.borrow().is_empty() || self.tier().history.get().demanded
     }
 
-    /// Start warming again after a lifecycle edge. Specialization reads current site feedback.
-    pub fn drop_body(&self, body: &mut LaneBody) {
-        if !matches!(body, LaneBody::Specialized { .. }) {
+    /// A body that went at a lifecycle edge warms again from the start, keeping where it and its predecessors left,
+    /// and its recompiles, as its successor's feedback: a call site's behavior outlives the shape ids the edge
+    /// renumbered. One no run of which completed counts as wasted (`LaneBodyHistory`).
+    pub fn drop_body(&self) {
+        let Some(leaves_at) = self.installed().map(|live| live.leaves_at.get()) else {
             return;
-        }
+        };
         self.credit_runs();
         let history = self.tier().history.get();
         self.tier().history.set(LaneBodyHistory {
             lifetimes: history.lifetimes.saturating_add(1),
             ..history
         });
-        super::tier_machine::withdraw(&self.entry, body.tier_state(), TierEvent::Demote);
-        *body = LaneBody::Unspecialized { entries: 0 };
+        self.withdraw_installed(false);
+        // SAFETY: as `lane_body`; the body's leaves join its successor's feedback.
+        let body = unsafe { &mut *self.tier().tier_lane.get() };
+        body.stuck = body.stuck.union(leaves_at);
     }
 }
 

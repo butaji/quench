@@ -59,7 +59,6 @@ fn push_frame(vm: &mut Vm, registers: super::super::register_file::RegisterFile,
         function: 0,
         pc: 0,
         pc_is_resume: true,
-        js_jit_skip_entry_once: false,
         source_field: None,
         binding_site_pc: None,
         env: Value::NULL,
@@ -73,7 +72,6 @@ fn push_frame(vm: &mut Vm, registers: super::super::register_file::RegisterFile,
         active_iterators: vec![],
         with_objects: Vec::new(),
         with_base: 0,
-        js_jit_interpreter_started: None,
         fixed_this: false,
         region_base: 0,
     }));
@@ -154,7 +152,6 @@ fn pooled_test_frame() -> super::super::Frame {
         function: 0,
         pc: 0,
         pc_is_resume: true,
-        js_jit_skip_entry_once: false,
         source_field: None,
         binding_site_pc: None,
         env: Value::NULL,
@@ -171,7 +168,6 @@ fn pooled_test_frame() -> super::super::Frame {
         active_iterators: vec![],
         with_objects: vec![Value::heap(16)],
         with_base: 0,
-        js_jit_interpreter_started: None,
         fixed_this: false,
         region_base: 0,
     }
@@ -212,91 +208,8 @@ fn wasm_retirement_invalidates_register_reuse_after_shrinking() {
     );
 }
 
-/// A function the tier claims stays a frameless lane target: its activations start at the
-/// tier prologue (the tier prologue row (`PrologueFrame::tier_prologue`)), which enters the compiled body and completes the
-/// activation at its `Return`.
-#[test]
-#[cfg(not(quench_profiled))]
-fn js_jit_enters_compiled_callees_from_frameless_lane_activations() {
-    let program = frameless_entry_program();
-    let add = function_named(&program, "add");
-    for lane_methods in [false, true] {
-        let mut vm = Vm::new(TestHost::default());
-        if lane_methods {
-            vm.programs.enable_js_lane_methods();
-        }
-        vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-        vm.execute(&program).unwrap();
-        assert_numeric_callee_entered(&vm, add, lane_methods);
-        // A loop-free callee shorter than a native entry's overhead stays a frameless activation
-        // (`JS_TIER_LANE_ENTRY_RECORDS`).
-        let plus = function_named(&program, "plus");
-        let native = match vm
-            .programs
-            .js_tier(super::super::program_store::ProgramId::MAIN, plus)
-        {
-            Some(super::super::program_store::JsTierState::Compiled(compiled)) => {
-                compiled.native_entries()
-            }
-            _ => 0,
-        };
-        assert!(
-            native < 500,
-            "a short loop-free callee should run in the lane, got {native} native entries"
-        );
-    }
-}
-
-/// The index of the program's function named `name`.
-fn function_named(program: &quench_runtime::ResidualProgram, name: &str) -> u32 {
-    program
-        .functions
-        .iter()
-        .position(|function| {
-            function
-                .header()
-                .name
-                .is_some_and(|atom| &program.atoms[atom as usize] == name)
-        })
-        .unwrap() as u32
-}
-
-fn frameless_entry_program() -> quench_runtime::ResidualProgram {
-    Engine::compile(quench_runtime::ExecutionRequest::script(
-        r#"
-          function add(left, right) { let t = left + right; t = t * 1; t = t + 0; t = t * 1; t = t + 0; t = t * 1; t = t + 0; t = t * 1; t = t + 0; t = t * 1; t = t + 0; t = t * 1; t = t + 0; t = t * 1; t = t + 0; t = t * 1; t = t + 0; t = t * 1; t = t + 0; t = t * 1; t = t + 0; t = t * 1; t = t + 0; t = t * 1; t = t + 0; return t; }
-          function plus(left, right) { return left + right; }
-          function drive(count) {
-            let sum = 0;
-            for (let index = 0; index < count; index++) sum = plus(add(sum, index), 0);
-            return sum;
-          }
-          for (let round = 0; round < 4; round++) {
-            if (drive(200) !== 19900) throw Error('frameless tier result');
-          }
-        "#,
-        "js-jit-frameless-entry.js",
-    ))
-    .unwrap()
-}
-
-fn assert_numeric_callee_entered(vm: &Vm, add: u32, lane_methods: bool) {
-    // Lane units may inline `add` into `drive` instead of compiling its entry.
-    if !lane_methods {
-        let Some(super::super::program_store::JsTierState::Compiled(compiled)) = vm
-            .programs
-            .js_tier(super::super::program_store::ProgramId::MAIN, add)
-        else {
-            panic!("the numeric callee should be compiled");
-        };
-        assert!(
-            compiled.native_entries() >= 500,
-            "the lane's frameless calls should enter native code, got {}",
-            compiled.native_entries()
-        );
-    }
-}
-
+/// A function the tier claims stays a frameless lane target: its activations start at the tier prologue (the tier
+/// prologue row (`PrologueFrame::tier_prologue`)), and a lane caller continues after the callee returns.
 #[cfg(not(quench_profiled))]
 #[test]
 fn lane_callers_continue_after_a_callee_returns() {

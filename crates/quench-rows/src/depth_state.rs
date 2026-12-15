@@ -1,12 +1,12 @@
-//! Depth as typestate: a unit's depth is a type, and the one decision that moves it is `cost::next_depth`.
+//! Depth as typestate: a unit's depth is a type, and the one decision that moves it is `Gate::next`.
 //!
 //! - `DepthLevel` (sealed) is implemented by the depth markers `Zero`, `Stencil`, `Full` and `Closed`.
 //! - `CapLevel` (sealed) is implemented by the cap markers `NoJit`, `BJit`, `UJit` and `Compile`. `Capped<C>` is a
 //!   run's cap as a type; `CapFor` is a run's cap resolved once from its `DepthCap` by one match and stored.
 //!   `Admits<C>` says a depth is at most cap `C`.
 //! - `At<Zero>` is a unit with no installed residual: the state every unit starts in. It carries no cost unit; the
-//!   promotion takes the `Unit` it prices with, so a unit's cost is named where it is decided.
-//! - `At::promote` decides the next depth with `next_depth` and names the outcome in the type. A `Stencil` residual
+//!   promotion takes the `Gate` of the unit it prices with, so a unit's cost is named where it is decided.
+//! - `At::promote` decides the next depth with a `Gate` (the unit's cached thresholds) and names the outcome in the type. A `Stencil` residual
 //!   that is installed keeps its unit through `Live<Stencil, R>::promote`, which can keep the stencil residual under
 //!   the full one (`Layered`), so a retired full residual falls back to the stencil it still has.
 //! - `Pending<D>` is a decided promotion, not yet installed. `install` consumes it with a residual and a cap that
@@ -18,7 +18,7 @@
 
 use core::marker::PhantomData;
 
-use crate::cost::{CostTable, Prices, Unit, next_depth};
+use crate::cost::Gate;
 use crate::depth::{Depth, DepthCap};
 
 mod sealed {
@@ -147,9 +147,9 @@ pub enum FromZero {
 /// A promotion decided from an installed stencil: the unit keeps its stencil residual, or it moves to full facts
 /// and keeps the stencil under them (`Layered`).
 #[derive(Debug)]
-pub enum FromStencil<R> {
-    Stay(Live<Stencil, R>),
-    Full(Pending<Full>, Live<Stencil, R>),
+pub enum FromStencil<S> {
+    Stay(Live<Stencil, S>),
+    Full(Pending<Full>, Live<Stencil, S>),
 }
 
 /// A promotion decided and not yet installed: the unit's code at depth `D` is to be compiled.
@@ -165,18 +165,18 @@ pub struct Live<D: DepthLevel, R> {
     _depth: PhantomData<D>,
 }
 
-/// An installed full residual with the stencil residual below it, kept while the full one is installed: retiring the
-/// full residual leaves the unit at the stencil where the stencil is still valid.
+/// An installed full residual (`F`) with the stencil residual (`S`) below it, kept while the full one is installed:
+/// retiring the full residual leaves the unit at the stencil where the stencil is still valid.
 #[derive(Debug)]
-pub struct Layered<R> {
-    full: Live<Full, R>,
-    stencil: Option<Live<Stencil, R>>,
+pub struct Layered<S, F> {
+    full: Live<Full, F>,
+    stencil: Option<Live<Stencil, S>>,
 }
 
 /// Where a retired full residual leaves its unit: at the stencil it kept, or at zero facts.
 #[derive(Debug)]
-pub enum Retired<R> {
-    Stencil(Live<Stencil, R>),
+pub enum Retired<S> {
+    Stencil(Live<Stencil, S>),
     Zero(At<Zero>),
 }
 
@@ -192,17 +192,9 @@ impl At<Zero> {
         Self { _depth: PhantomData }
     }
 
-    /// The one decision from `Zero` after `runs` entries, under cap `C` (`next_depth`, skip rule included), priced as
-    /// `unit`.
-    pub fn promote<C: CapLevel>(
-        self,
-        table: &CostTable,
-        prices: &Prices,
-        unit: Unit,
-        runs: u64,
-        cap: Capped<C>,
-    ) -> FromZero {
-        match next_depth(table, prices, unit, Depth::Zero, runs, cap.cap()) {
+    /// The one decision from `Zero` after `runs` entries, under cap `C` (`Gate::next`, skip rule included).
+    pub fn promote<C: CapLevel>(self, gate: &Gate, runs: u64, cap: Capped<C>) -> FromZero {
+        match gate.next(Depth::Zero, runs, cap.cap()) {
             Depth::Stencil => FromZero::Stencil(Pending::new()),
             Depth::Full => FromZero::Full(Pending::new()),
             Depth::Zero | Depth::Closed => FromZero::Stay(self),
@@ -220,32 +212,25 @@ where
     Live { residual, _depth: PhantomData }
 }
 
-impl<R> Live<Stencil, R> {
-    /// The one decision from an installed stencil after `runs` entries, under cap `C`, priced as `unit`. A promotion to
-    /// full facts keeps this stencil residual under the pending one.
-    pub fn promote<C: CapLevel>(
-        self,
-        table: &CostTable,
-        prices: &Prices,
-        unit: Unit,
-        runs: u64,
-        cap: Capped<C>,
-    ) -> FromStencil<R> {
-        match next_depth(table, prices, unit, Depth::Stencil, runs, cap.cap()) {
+impl<S> Live<Stencil, S> {
+    /// The one decision from an installed stencil after `runs` entries, under cap `C`. A promotion to full facts keeps
+    /// this stencil residual under the pending one.
+    pub fn promote<C: CapLevel>(self, gate: &Gate, runs: u64, cap: Capped<C>) -> FromStencil<S> {
+        match gate.next(Depth::Stencil, runs, cap.cap()) {
             Depth::Full => FromStencil::Full(Pending::new(), self),
             Depth::Zero | Depth::Stencil | Depth::Closed => FromStencil::Stay(self),
         }
     }
 
     /// Retires the stencil residual: it is handed back, and the unit is at zero facts, to be decided again from there.
-    pub fn retire(self) -> (R, At<Zero>) {
+    pub fn retire(self) -> (S, At<Zero>) {
         (self.residual, At::start())
     }
 }
 
-impl<R> Live<Full, R> {
+impl<F> Live<Full, F> {
     /// Installs the full residual over `stencil`, the residual it was promoted from (`FromStencil::Full`), if any.
-    pub fn over(self, stencil: Option<Live<Stencil, R>>) -> Layered<R> {
+    pub fn over<S>(self, stencil: Option<Live<Stencil, S>>) -> Layered<S, F> {
         Layered { full: self, stencil }
     }
 }
@@ -262,15 +247,15 @@ impl<D: DepthLevel, R> Live<D, R> {
     }
 }
 
-impl<R> Layered<R> {
+impl<S, F> Layered<S, F> {
     /// The installed full residual.
-    pub fn residual(&self) -> &R {
+    pub fn residual(&self) -> &F {
         self.full.residual()
     }
 
     /// Retires the full residual: it is handed back, and the unit is at the deepest depth still valid for the facts
     /// that remain (the kept stencil), or at zero facts where none remain.
-    pub fn retire(self) -> (R, Retired<R>) {
+    pub fn retire(self) -> (F, Retired<S>) {
         let residual = self.full.into_residual();
         match self.stencil {
             Some(stencil) => (residual, Retired::Stencil(stencil)),
@@ -282,7 +267,7 @@ impl<R> Layered<R> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::cost::{CALIBRATED, DependencyClass, PER_MILLE, Prices};
+    use crate::cost::{CALIBRATED, DependencyClass, Gate, PER_MILLE, Prices, Unit};
 
     fn prices() -> Prices {
         Prices { lambda_milli: 43 * PER_MILLE, mu_milli: PER_MILLE, p_permille: [0; DependencyClass::COUNT] }
@@ -300,7 +285,7 @@ mod tests {
         let unit = Unit::body(10, DependencyClass::Shape);
         let stencil = install(Pending::<Stencil>::new(), 3u32, Capped::<BJit>::new());
         let FromStencil::Full(pending, stencil) =
-            stencil.promote(&CALIBRATED, &prices(), unit, u64::MAX, Capped::<UJit>::new())
+            stencil.promote(&Gate::of(&CALIBRATED, &prices(), unit), u64::MAX, Capped::<UJit>::new())
         else {
             panic!("a stencil with many runs promotes to full facts");
         };
@@ -321,9 +306,10 @@ mod tests {
     #[test]
     fn the_cost_layer_decides_the_outcome_under_the_cap() {
         let unit = Unit::body(100, DependencyClass::Callee);
-        let stays = At::<Zero>::start().promote(&CALIBRATED, &prices(), unit, 0, Capped::<UJit>::new());
+        let gate = Gate::of(&CALIBRATED, &prices(), unit);
+        let stays = At::<Zero>::start().promote(&gate, 0, Capped::<UJit>::new());
         assert!(matches!(stays, FromZero::Stay(_)));
-        let stencil = At::<Zero>::start().promote(&CALIBRATED, &prices(), unit, u64::MAX, Capped::<BJit>::new());
+        let stencil = At::<Zero>::start().promote(&gate, u64::MAX, Capped::<BJit>::new());
         assert!(matches!(stencil, FromZero::Stencil(_)));
     }
 }

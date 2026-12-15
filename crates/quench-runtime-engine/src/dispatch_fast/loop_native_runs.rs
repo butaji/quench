@@ -126,6 +126,9 @@ fn continuation_attempt(
             inlined_attempt(cx, r, region, entry, header, site, frame, pc)
         }
         LoopContinuation::Recovered(resumed) => loop_body::loop_attempt(cx, record, resumed),
+        LoopContinuation::Retired { pc, value } => {
+            loop_body::loop_attempt(cx, record, retired_left_in_lane(cx, r, pc as usize, value))
+        }
         LoopContinuation::Safepoint => {
             LoopAttempt::Leave(safepoint_at(record, header, Slot::unset()))
         }
@@ -256,9 +259,10 @@ pub(super) fn loop_retire_in_lane(cx: *mut LaneContext, ip: Ip, site: &LoopSite)
 
 /// Retires a hot loop no region runs, when its function is worth a body past the entry warm-up: its calls have run,
 /// so their sites have linked, and its next entry runs the loop natively. A body still warming after the loop's
-/// trips asked for it is refused under the body's epoch (`refuse_jump_in_lane`): its back edge is a plain jump until
-/// the body's state moves (`relink_refused_jumps`), so a refused site costs no per-edge check. `true` where the site refused.
-fn refuse_warming_loop(cx: *mut LaneContext, ip: Ip, site: &LoopSite) -> bool {
+/// trips asked for it is refused (`LoopSite::refuse_warming`, the memo's `Pays::No`): its back edges are plain jumps,
+/// so a function whose entries do not advance costs no per-edge checks.
+/// `true` where the site refused them.
+fn refuse_warming_loop(cx: *mut LaneContext, site: &LoopSite) -> bool {
     // SAFETY: the program's views outlive the lane run.
     if !unsafe { vm(cx) }.programs.js_jit_lane_methods_enabled() {
         return false;
@@ -280,7 +284,7 @@ fn refuse_warming_loop(cx: *mut LaneContext, ip: Ip, site: &LoopSite) -> bool {
     // A body the model priced with the loop's work and found unpaid gains nothing from the loop asking
     // again: the loop retires to its plain jump, which costs no countdown per back edge (TOD-2062).
     if own.warming() && !own.body_unpaid() {
-        refuse_jump_in_lane(cx, ip, site, own);
+        site.refuse_warming();
         return true;
     }
     false
@@ -392,6 +396,7 @@ pub(super) fn count_continuation(cx: *mut LaneContext, continuation: &LoopContin
         | LoopContinuation::Recovered(_)
         | LoopContinuation::Safepoint
         | LoopContinuation::Callee
+        | LoopContinuation::Retired { .. }
         | LoopContinuation::Threw(_) => (Region::Left, Some(Event::OsrLeft)),
         LoopContinuation::Resume(_) | LoopContinuation::Completed(..) => {
             (Region::Entered, Some(Event::OsrEntered))

@@ -4,7 +4,6 @@ use quench_emit::{Builder, FunctionBuilderContext, Variable};
 use std::rc::Rc;
 use crate::compiled::LaneHelper;
 use crate::compiled::base_region::call_plan::DirectFacts;
-use crate::compiled::base_region::declared::EntryGuard;
 use crate::compiled::base_region::*;
 use crate::compiled_ext_traits::*;
 use quench_bjit::{HOLES, call, padded_holes};

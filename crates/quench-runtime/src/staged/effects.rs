@@ -6,6 +6,7 @@
 
 pub use super::region::Region;
 use super::{Allocation, CallOperation, Operation};
+use quench_rows::effects::CallEffects;
 
 /// A set of regions, one bit each, so a fact's invalidation is a mask intersection.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -36,6 +37,23 @@ impl RegionSet {
     const fn includes(self, other: Self) -> bool {
         self.0 & other.0 == other.0
     }
+
+    const fn intersects(self, other: Self) -> bool {
+        self.0 & other.0 != 0
+    }
+
+    /// The regions whose writes change an object's shape, form or prototype link, or the storage they point into: the
+    /// layout word, the payload and records words, and array elements (their storage form).
+    const SHAPE: Self = Self::of(Region::ShapeWord)
+        .with(Region::Payload)
+        .with(Region::Records)
+        .with(Region::Elements);
+
+    /// The regions whose writes change a property or environment slot's value in place: object slots, captured cells,
+    /// and array elements.
+    const SLOTS: Self = Self::of(Region::ObjectSlots)
+        .with(Region::Cells)
+        .with(Region::Elements);
 }
 
 /// An operation's effect row. `may_collect` is separate from `may_alloc`: an allocation whose
@@ -125,6 +143,18 @@ impl Effects {
     /// Whether the row may write memory other than the frame.
     pub(crate) const fn writes_heap(self) -> bool {
         self.writes.0 & RegionSet::HEAP.0 != 0
+    }
+
+    /// What a call of a body whose rows sum to this effect may do to a caller's proofs (`CallEffects`): guest code it may
+    /// run is unknown, else the regions its writes reach decide.
+    pub(crate) const fn call_effects(self) -> CallEffects {
+        if self.may_call_js {
+            return CallEffects::UNKNOWN;
+        }
+        CallEffects {
+            reshapes: self.writes.intersects(RegionSet::SHAPE),
+            writes_slots: self.writes.intersects(RegionSet::SLOTS),
+        }
     }
 
     pub(super) const fn reads(region: Region) -> Self {

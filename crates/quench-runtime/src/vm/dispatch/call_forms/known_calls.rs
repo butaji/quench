@@ -4,7 +4,7 @@ use super::*;
 
 impl Vm {
     /// A call of the function the record names (`Callee::Known`), with no receiver: a wasm program's call
-    /// compiled or pushed as its frame, else the function's JIT entry, else the user call (or its tail call).
+    /// compiled or pushed as its frame, else the user call (or its tail call).
     pub(super) fn call_known_form(
         &mut self,
         p: &ResidualProgram,
@@ -18,10 +18,6 @@ impl Vm {
             && !i.returns_from_frame()
         {
             return self.call_known_wasm_frame(p, f, i, pc);
-        }
-        if let Some(value) = self.known_jit_call(p, f, i) {
-            self.write(f, i.result_register(), value);
-            return Ok(StepResult::Continue);
         }
         self.known_user_call(p, f, i, pc, allow_inline_calls)
     }
@@ -100,33 +96,6 @@ impl Vm {
             CallContext::Internal,
         )?;
         Ok(StepResult::TailCall)
-    }
-
-    /// The value of a known call the function's JIT entry runs over the caller's window, or `None` when the
-    /// interpreter makes the call.
-    fn known_jit_call(
-        &mut self,
-        p: &ResidualProgram,
-        f: usize,
-        i: WideInstruction,
-    ) -> Option<Value> {
-        if !self.call.coroutines.active.is_empty() {
-            return None;
-        }
-        let window = i.call_window();
-        let argument_start = usize::from(window.base);
-        let argument_end = argument_start + usize::from(window.count);
-        let call_arguments: *const [Value] =
-            &self.frames[f].registers[argument_start..argument_end];
-        // SAFETY: the window lies in the caller frame, which the tier's direct call
-        // only reads.
-        let value = self.js_jit_compiled_call(
-            p,
-            (self.active.program, u32::from(i.known_function_index())),
-            i.returns_from_frame(),
-            unsafe { &*call_arguments },
-        )?;
-        Some(value)
     }
 
     /// Whether the known call at `pc` made by frame `f` is a proper tail call: its program permits the tail,

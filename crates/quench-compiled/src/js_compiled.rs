@@ -9,31 +9,6 @@ use quench_runtime::bytecode::{Function, LazyFlag, ResidualProgram, Traits};
 use crate::compiled::tier_policy::{JS_COMPILED_MAX_INSTRUCTIONS, JS_COMPILED_MAX_REGISTERS};
 const MAX_PARAMETERS: usize = 8;
 
-pub fn candidate_rejection_reason(
-    program: &ResidualProgram,
-    function_id: u32,
-) -> &'static str {
-    let Some(function) = program.function_get(function_id as usize) else {
-        return "invalid-function-id";
-    };
-    if function.code.is_empty() {
-        return "empty-function";
-    }
-    if function.code.len() > JS_COMPILED_MAX_INSTRUCTIONS {
-        return "bytecode-limit";
-    }
-    if usize::from(function.registers) > JS_COMPILED_MAX_REGISTERS {
-        return "register-limit";
-    }
-    if usize::from(function.params) > MAX_PARAMETERS {
-        return "parameter-limit";
-    }
-    if !eligible(function, program) {
-        return "unsupported-activation-or-function-kind";
-    }
-    "unsupported-lowering-shape-or-codegen-failure"
-}
-
 pub fn function_candidate(function: &Function, program: &ResidualProgram) -> bool {
     function.lazy_flag(LazyFlag::JsTierCandidate, || {
         scanned_function_candidate(function, program)

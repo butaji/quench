@@ -2,18 +2,6 @@
 
 use super::*;
 
-/// A compiled body a frameless activation runs directly (`Vm::direct_tier_entry`): the
-/// artifact, held weakly so that the tier retiring it ends the direct run,
-/// and the `Return` its result completes. The artifact owns the input signature.
-pub struct DirectTierEntry {
-    pub compiled: std::rc::Weak<CompiledJsFunction>,
-    pub return_pc: usize,
-    pub return_register: crate::bytecode::Register,
-    /// The function the entry runs, whose entries the diagnostics report counts.
-    pub function: (ProgramId, u32),
-    pub params: u16,
-}
-
 /// The store sites a general store has called a setter at, one bit each by the site's cache
 /// index modulo the set's width: the lane looks for a setter only at such a site, so a store
 /// that meets none pays no lookup. Sites sharing a bit only make that lookup.

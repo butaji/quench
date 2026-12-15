@@ -25,9 +25,8 @@ impl FrameCall<'_> {
 
 /// `frame_call_in_lane`'s call of `callee`, resolved to the in-loop `target`, with receiver
 /// `this` and the call window's values past its first `skip` (a forwarded call's own
-/// arguments, `Vm::forwarded_call`): entered directly when the JavaScript tier promoted it, else
-/// activated in the lane where the lane has a frameless target, else pushed as the general loop's
-/// in-loop call pushes it.
+/// arguments, `Vm::forwarded_call`): activated in the lane where the lane has a frameless target, else pushed as
+/// the general loop's in-loop call pushes it.
 #[allow(clippy::too_many_arguments)]
 #[inline(never)]
 pub(in crate::dispatch_fast) fn push_frame_call_in_lane(
@@ -53,9 +52,6 @@ pub(in crate::dispatch_fast) fn push_frame_call_in_lane(
     let vm = unsafe { vm(cx) };
     if !frame_target_admitted(cx, vm, (target.0, target.1)) {
         return Resumed::Exit(exit(cx, LaneExit::At((ip) as usize)));
-    }
-    if let Some(resumed) = enter_promoted_call_in_lane(&call, vm) {
-        return resumed;
     }
     if let Some(resumed) = activate_frame_call_in_lane(&call) {
         return resumed;
@@ -182,23 +178,6 @@ fn frame_target_admitted(
         && vm.call_may_derive_in_lane(program, function)
 }
 
-/// Enters a callee the JavaScript tier promoted directly, as the general loop's in-loop call enters
-/// it (`Vm::js_jit_compiled_call`). `None` leaves the call to the lane activation or the frame: a guard
-/// miss, or a call that returns its callee's completion.
-fn enter_promoted_call_in_lane(call: &FrameCall, vm: &mut Vm) -> Option<Resumed> {
-    // SAFETY: the context's program outlives the lane run.
-    let code = unsafe { &*(*call.cx).code };
-    let arguments = direct_call_arguments(call.r, call.i, call.passed);
-    let (program, function, _) = call.target;
-    let value = vm.js_jit_compiled_call(code, (program, function), call.returns(), arguments)?;
-    call.r.set(call.i.a, value);
-    Some(Resumed::At(
-        call.r,
-        following(call.ip),
-        Carried::script(call.cx),
-    ))
-}
-
 /// The values a promoted callee is entered with directly: the call window's values past its first
 /// `skip` (a forwarded call's own arguments), or the applied list.
 pub(in crate::dispatch_fast) fn direct_call_arguments<'a>(
@@ -313,10 +292,6 @@ fn enter_pushed_frame_in_lane(cx: *mut LaneContext, vm: &mut Vm, caller: usize) 
     vm.lane_stack.refresh_activation_limit();
     // A native result continues at the `Return` that completes the frame.
     let callee_frame = caller + 1;
-    // SAFETY: the context's program, now the callee's, outlives the lane run.
-    if let Some(return_pc) = vm.js_tier_frame_entry(unsafe { &*(*cx).code }, callee_frame) {
-        vm.frames[callee_frame].pc = return_pc;
-    }
     enter_script_frame_in_lane(cx, callee_frame)
 }
 

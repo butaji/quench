@@ -43,14 +43,21 @@ pub fn call(
             .inlined_call(sites.targets, region, &mut sites.context, &shape)
         {
             Some(site) => vec![What::Site(site)],
-            None => vec![What::Row(Decoded::step(
-                Step::Call(shape),
-                Some(shape.result),
-            ))],
+            None => vec![What::Row(called_row(sites, pc, shape))],
         },
     };
     let completion = shape.returning.then(|| What::Row(returned(shape.result)));
     first.into_iter().chain(completion).collect()
+}
+
+/// The step row of a call the interpreter or the call chain makes, with what its callees may do to the caller's proofs
+/// (`Decoded::call`).
+pub fn called_row(sites: &Sites, pc: u32, shape: CallShape) -> Decoded {
+    Decoded {
+        call: sites.callees.call_effects(pc as usize),
+        returns: sites.callees.call_returns(pc as usize),
+        ..Decoded::step(Step::Call(shape), Some(shape.result))
+    }
 }
 
 /// A method call (`o.m(x)`) whose callee inlines: the site read of the method into the shape's scratch register

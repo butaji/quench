@@ -345,6 +345,7 @@ fn image_spec<'a>(
         fields: None,
         globals: None,
         classes: &[],
+        guards: &[],
         shapes: &[],
     };
     BodySpec {

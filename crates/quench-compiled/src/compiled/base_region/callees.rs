@@ -14,6 +14,11 @@ use super::call_plan::builtin::{self, BuiltinCall};
 use super::call_plan::inline::{Callee, Context, InlineSite};
 use super::call_plan::{CallForm, CallShape, DirectFacts};
 use super::*;
+
+#[path = "callees/effects.rs"]
+mod effects;
+use quench_rows::call_facts::ReturnFact;
+use quench_rows::effects::CallEffects;
 use quench_runtime::bytecode::Function;
 use quench_runtime::staged::row_facts::RowFacts;
 use quench_runtime::compile::liveness::RegisterMasks;
@@ -138,6 +143,10 @@ pub struct Callees {
     /// the one a stitch may inline, every one a direct row of the call's chain calls.
     at: Vec<Option<std::ops::Range<usize>>>,
     bodies: Vec<Option<InlineBody>>,
+    /// What each owned callee's body may do to its caller's proofs, aligned with `owned` (`Function::call_effects`).
+    effects: Vec<CallEffects>,
+    /// What each owned callee's published body proves of its returned value, aligned with `owned` (`LaneMethod::returns`).
+    returns: Vec<ReturnFact>,
     /// By PC, what holds the callee its call site recorded (`Vm::stable_callees`).
     stable: Vec<Option<Held>>,
     /// By PC, the native function the call site's callee register holds, where a field read defines it
@@ -226,6 +235,8 @@ impl Callees {
         code: &[WideInstruction],
         candidates: &[DirectCandidates],
         body_of: &dyn Fn(&DirectCallee) -> Option<InlineBody>,
+        effects_of: &dyn Fn(&DirectCallee) -> CallEffects,
+        returns_of: &dyn Fn(&DirectCallee) -> ReturnFact,
         stable: Vec<Option<Held>>,
         natives: Vec<
             Option<(
@@ -247,10 +258,14 @@ impl Callees {
             })
             .collect();
         let bodies = owned.iter().map(body_of).collect();
+        let effects = owned.iter().map(effects_of).collect();
+        let returns = owned.iter().map(returns_of).collect();
         Self {
             owned: owned.into_boxed_slice(),
             at,
             bodies,
+            effects,
+            returns,
             stable,
             natives,
             proven: Vec::new(),

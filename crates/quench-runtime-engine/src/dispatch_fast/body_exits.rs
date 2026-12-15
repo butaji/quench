@@ -114,6 +114,7 @@ pub(super) fn frames_resumed_in_lane(
         }
         // SAFETY: the record that completes the activation is one of its function's.
         crate::compiled::LaneExit::Returned { pc, value } => LaneBodyLeft::Completed(unsafe { base.add(pc) }, value),
+        crate::compiled::LaneExit::Retired { pc, value } => retired_left_in_lane(cx, r, pc, value),
     })
 }
 
@@ -194,6 +195,22 @@ pub(super) fn raised_exit_in_lane(cx: *mut LaneContext, record: Ip) -> Ip {
         vm.materialize_deferred_lane();
     }
     exit(cx, LaneExit::At((record) as usize))
+}
+
+/// Where the lane continues an activation whose body was retired during its call at record `pc` (`LaneExit::Retired`):
+/// the callee's `value` is written to the register the call names, and the activation resumes at the record after the
+/// call on registers `r`, through the lens of its view (`body_resume_at_in_lane`): the residual for the current facts,
+/// else the interpreter at that record (spec(p, ∅)). The running activation is the retired caller, the lane's innermost.
+pub(super) fn retired_left_in_lane(cx: *mut LaneContext, r: Registers, pc: usize, value: Value) -> LaneBodyLeft {
+    // SAFETY: the running activation's records start at the context's base, and `pc` is a call record of its function.
+    let call = unsafe { (*cx).base.add(pc) };
+    let register = usize::from(unsafe { (*call).a } & quench_runtime::bytecode::REGISTER_MASK);
+    // SAFETY: the call names a register of its activation's window.
+    unsafe { r.0.add(register).write(value) };
+    // SAFETY: the context's views outlive the lane run, and the running function's view is derived.
+    let own = unsafe { own_view_in_lane(cx, running_function_in_lane(cx)) }
+        .expect("a retired caller's activation runs in its own view");
+    body_resume_at_in_lane(cx, r, own, pc + 1)
 }
 
 /// Where the lane continues after a body left at `pc` of `own`'s function on registers `r`: the

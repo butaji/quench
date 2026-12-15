@@ -161,4 +161,16 @@ impl super::LoopSite {
         self.needed.set(required);
         true
     }
+
+    /// Refuses the site's compile: a loop whose body is still warming after its trips asked for one has no compile
+    /// that pays (`Pays::No`, `LoopTier::refuse`), so its back edges stay plain jumps.
+    pub(crate) fn refuse_warming(&self) {
+        self.tier.borrow_mut().refuse();
+    }
+
+    /// Whether this back edge is a refused site's plain jump (`Pays::No`).
+    #[inline(always)]
+    pub(crate) fn refused_now(&self) -> bool {
+        self.tier.borrow().memo.is_refused()
+    }
 }

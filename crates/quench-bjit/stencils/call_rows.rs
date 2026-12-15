@@ -49,7 +49,7 @@
 use crate::codes::{LAST_INT_PIN, PIN, PINF};
 use crate::direct_frame::{DirectFrame, LEXICAL, SLOPPY, STRICT};
 use crate::layout::call_record::{
-    DirectHole, HelperHole, Leave, Outcome, helper_outcome,
+    DirectHole, HelperHole, LANE_BODY_RETIRED, Leave, Outcome, helper_outcome,
 };
 use crate::layout::{JS_STEP_LANE_CONTEXT, JS_STEP_RESIDUAL, JS_STEP_VM};
 use crate::stage::bound_stage;
@@ -198,7 +198,14 @@ macro_rules! direct_row {
                         leave_by(&s, Leave::Raised, payload(&s), hole64::<{ DirectHole::CallPc as u8 }>())
                     )
                 }
-                CallOutcome::Frame(pc) => {
+                CallOutcome::Retired { value, .. } => {
+                    core::hint::cold_path();
+                    // The call's record is named first (`step_leave_of`), then the callee's value leaves with the status.
+                    let pc = hole64::<{ DirectHole::CallPc as u8 }>();
+                    step_leave_of(&mut StencilStage::from_hole(0), Leave::Retired, payload(&s) as u64, pc);
+                    go!(HOLE_EXIT0, leaving(&s, LANE_BODY_RETIRED, value))
+                }
+                leaves => {
                     core::hint::cold_path();
                     go!(HOLE_EXIT0, leaving(&s, return_status(pc), 0))
                 }

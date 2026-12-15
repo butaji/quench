@@ -1,20 +1,20 @@
 //! TypeScript's declared parameter types (`Function::declared_parameters`) as a body's entry facts.
-//! A declared type is no proof (TypeScript is unsound): the entry checks each declared parameter
-//! once and every row after it trusts the check. A word the declaration lies about fails the
-//! entry (`LaneExit::Entry`): the body is not entered and the interpreter runs the activation, so
-//! a lie costs an entry, never a wrong result.
+//! A declared type is no proof (TypeScript is unsound), so the body takes it only where the argument
+//! facts its callers prove (`ArgFacts`, the body's key) guarantee it: a generic body tests no declared
+//! parameter at entry and folds on none, and each row reads it as any unproven value.
 //!
 //! A declared Number enters as a double (`seen`) where nothing observed it an int, so the existing
 //! Number guard of its home (`link::entry_rows`) proves it and the rows of its entry web read it
 //! unboxed; its first write starts a web of its own (`repr::representations`), so the fact lasts
 //! until then. The other sets a tag alone decides are `EntryGuard`s, kept for parameters the
-//! function never writes, which hold the fact at every row.
+//! function never writes and the key guarantees, which hold the fact at every row.
 
 use super::super::declared_checks::{
     ARRAY, BASE_TESTED, EntryCheck, OBJECT_PLAIN, STRING, entry_checks,
 };
 use super::super::region_facts::parameter_register;
-use super::function::ClassProto;
+use super::arg_facts::{ArgFacts, ExactShape};
+use super::function::{ClassProto, ShapeProto};
 use super::*;
 use quench_runtime::ValueType;
 use quench_runtime::bytecode::{Function, Operand};
@@ -145,10 +145,9 @@ pub struct EntryGuard {
     pub param: usize,
 }
 
-/// The entry tests of `function`'s declared parameters that are no Number and that the function
-/// never writes, so the fact holds at every row: what `link::entry_rows` emits after the
-/// Number guards (`Heap::Declared`).
-pub fn entry_guards(function: &Function) -> Vec<EntryGuard> {
+/// The declared language sets of `function`'s parameters that are no Number, that the function never writes, and
+/// that the caller's `key` guarantees: the facts that hold at every row, which no entry row tests (the caller did).
+pub fn entry_guards(function: &Function, key: &ArgFacts) -> Vec<EntryGuard> {
     let written = written(function);
     declared(function)
         .filter(|(_, register, _)| !written.contains(usize::from(*register)))
@@ -160,6 +159,7 @@ pub fn entry_guards(function: &Function) -> Vec<EntryGuard> {
                 param,
             }),
         })
+        .filter(|guard| key.guarantees_languages(guard.param, guard.languages))
         .collect()
 }
 
@@ -179,26 +179,68 @@ pub fn entry_numbers(function: &Function) -> Vec<Register> {
 /// each class-typed receiver of `classes` (`class_prototypes`, a direct object the entry tests). `proofs::prove`
 /// starts from them, so the inline-cache rows on them take the known-shape form (`Heap::IcKnownGet`,
 /// `Heap::IcKnownSet`), whose record indexing assumes a plain object.
-pub fn exact_objects(function: &Function, classes: &[ClassProto]) -> Vec<Register> {
-    let guards = entry_guards(function)
-        .into_iter()
+pub fn exact_objects(guards: &[EntryGuard], classes: &[ClassProto]) -> Vec<Register> {
+    let plain = guards
+        .iter()
         .filter(|guard| guard.languages == OBJECT_PLAIN)
         .map(|guard| guard.register);
-    guards
+    plain
         .chain(classes.iter().map(|proto| proto.register))
         .collect()
 }
 
-/// The prototypes the entry checks for a class-typed parameter (`DeclaredTypes::declared_parameter_class`): each
+/// The shapes of the receivers that are no argument, and the argument receivers whose exact shape (and flat form, where
+/// it holds) `key` guarantees: the shapes the proofs seed (`ShapeProto`).
+pub fn shape_protos(key: &ArgFacts, shapes: &[ShapeProto]) -> Vec<ShapeProto> {
+    shapes
+        .iter()
+        .filter(|proto| {
+            proto.param.is_none_or(|param| {
+                key.guarantees_shape(
+                    param,
+                    ExactShape {
+                        shape: proto.shape,
+                        link: None,
+                        flat: proto.flat,
+                    },
+                )
+            })
+        })
+        .copied()
+        .collect()
+}
+
+/// The prototypes a class-typed parameter's caller guarantees (`DeclaredTypes::declared_parameter_class`): each
 /// of `resolved` (`VM::class_prototypes`, observed where the body was compiled) whose parameter the function
-/// never writes, so the receiver it entered with holds the fact until a row may change it (`proofs::prove`, which
-/// seeds the entry's proof of each receiver's shape and link).
-pub fn class_prototypes(function: &Function, resolved: &[ClassProto]) -> Vec<ClassProto> {
+/// never writes and whose receiver shape and link `key` guarantees, so the receiver it entered with holds the
+/// fact until a row may change it (`proofs::prove`). The flat form is kept only where `key` guarantees it too.
+pub fn class_prototypes(function: &Function, key: &ArgFacts, resolved: &[ClassProto]) -> Vec<ClassProto> {
     let written = written(function);
     resolved
         .iter()
         .filter(|proto| !written.contains(usize::from(proto.register)))
-        .cloned()
+        .filter(|proto| {
+            key.guarantees_shape(
+                proto.param,
+                ExactShape {
+                    shape: proto.shape,
+                    link: Some(proto.link),
+                    flat: false,
+                },
+            )
+        })
+        .map(|proto| ClassProto {
+            flat: proto.flat
+                && key.guarantees_shape(
+                    proto.param,
+                    ExactShape {
+                        shape: proto.shape,
+                        link: None,
+                        flat: true,
+                    },
+                ),
+            ..proto.clone()
+        })
         .collect()
 }
 
@@ -244,7 +286,7 @@ pub fn class_member_read(
 /// exactly a direct object or array (`OBJECT_PLAIN` and `ARRAY` only: `typeof` of each is `'object'`): the
 /// entry test admits no other word, and no instruction writes the register, so the test is that Boolean,
 /// written to the destination as a constant. `None` for any other row.
-pub fn typeof_fold(function: &Function, instruction: WideInstruction) -> Option<Decoded> {
+pub fn typeof_fold(guards: &[EntryGuard], instruction: WideInstruction) -> Option<Decoded> {
     if instruction.result_flags() != 0 {
         return None;
     }
@@ -252,7 +294,7 @@ pub fn typeof_fold(function: &Function, instruction: WideInstruction) -> Option<
         quench_runtime::staged::meaning_facts::typeof_test_parts(
             crate::compiled::decoded(instruction).as_ref(),
         )?;
-    let name = language_typeof_index(guard_languages(function, source)?)?;
+    let name = language_typeof_index(guard_languages(guards, source)?)?;
     let holds = (index == name) != negated;
     Some(Decoded::number(
         Kind::Move,
@@ -263,11 +305,11 @@ pub fn typeof_fold(function: &Function, instruction: WideInstruction) -> Option<
     ))
 }
 
-/// The language set the entry test of `register` admits, where the register is a declared parameter
-/// the function never writes (`entry_guards`): the set holds at every row.
-fn guard_languages(function: &Function, register: Register) -> Option<u16> {
-    entry_guards(function)
-        .into_iter()
+/// The language set of `register` where it is a declared parameter the function never writes and its caller
+/// guarantees (`entry_guards`): the set holds at every row.
+fn guard_languages(guards: &[EntryGuard], register: Register) -> Option<u16> {
+    guards
+        .iter()
         .find(|guard| guard.register == register)
         .map(|guard| guard.languages)
 }
@@ -306,7 +348,7 @@ fn nullish_language(constants: &[Value], operand: Operand) -> Option<u16> {
 /// set decides it. A loose test is equal to `null` and `undefined` alone (a direct object is no IsHTMLDDA
 /// object, which a heap cell would be).
 fn nullish_result(
-    function: &Function,
+    guards: &[EntryGuard],
     constants: &[Value],
     instruction: WideInstruction,
 ) -> Option<bool> {
@@ -319,7 +361,7 @@ fn nullish_result(
             nullish_language(constants, other)?,
         ))
     })?;
-    let languages = guard_languages(function, tested)?;
+    let languages = guard_languages(guards, tested)?;
     let nullish = language(ValueType::Null) | language(ValueType::Undefined);
     let target = if strict { expected } else { nullish };
     let equal = if languages & !target == 0 {
@@ -337,7 +379,7 @@ fn nullish_result(
 /// the register's truthiness (`constant_truth`) and the equality jumps `??`, `?.` and `== null` take
 /// (`JumpBinaryFalse`, `nullish_result`). `None` for any other row, or where the entry does not decide it.
 pub fn branch_fold(
-    function: &Function,
+    guards: &[EntryGuard],
     constants: &[Value],
     pc: u32,
     instruction: WideInstruction,
@@ -349,9 +391,9 @@ pub fn branch_fold(
         if truth != quench_runtime::staged::TruthRule::Coercive {
             return None;
         }
-        constant_truth(guard_languages(function, register)?)? == taken
+        constant_truth(guard_languages(guards, register)?)? == taken
     } else if RowFacts::of(instruction).compare_jump {
-        !nullish_result(function, constants, instruction)?
+        !nullish_result(guards, constants, instruction)?
     } else {
         return None;
     };

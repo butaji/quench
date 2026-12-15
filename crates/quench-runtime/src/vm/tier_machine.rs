@@ -1,145 +1,126 @@
-//! The per-function tier state machine: the one place that names a function's tier states, the
-//! events that move it, and the table of legal transitions. Entry-cell publication
-//! (`EntryCell::publish`/`withdraw`) happens only here, as the effect of a transition.
-//!
-//! Whether a tier may run at all is a separate fact with one home: `tier_policy::tier_may_run`
-//! (memory policy and JIT mode). The machine reads the mode half of it (`jit_mode::tiers_allowed`)
-//! to admit `Compile` and `Publish`.
+//! The lane body's tier machine: the effects of a body's depth moves. The depth is typed (`quench_rows::depth_state`)
+//! and lives in the view's `LaneMemo` (`memo_entry`); the cost layer decides each move (`MemoEntry::decide`). This
+//! module names the two effects a move has on the entry cell native callers read: a closed body's publication and
+//! its withdrawal.
 //!
 //! ```text
-//! from        event            to
-//! Interpreter Warm             Warming
-//! Warming     Compile          Compiling
-//! Compiling   Publish(tier)    BJit | UJit             (mode admits the tier)
-//! Compiling   Abandon          Warming                 (a compile a lifecycle edge outran)
-//! published   Demote           Warming                 (respecialize, lifecycle edge, leaves)
-//! published   Retire           Retired                 (rejected: waits for a retry)
-//! Retired     Rewarm           Warming
-//! any live    Decline          Declined                (terminal)
+//! memo          move                      effect
+//! Zero          decide: Stencil | Full    Compiling
+//! Compiling     install(residual, cap)    Stencil | Full (the cell publishes where native code calls the body)
+//! Stencil|Full  retire                    Zero            (the cell withdraws)
 //! ```
 //!
-//! Existing states map onto it: `LaneBody` Unspecialized/Compiling/Specialized/Declined
-//! (`LaneBody::tier_state`), and loop sites (`LoopBody` Idle/Compiling/Ready/Declined) the same way, and `JsTierState` (`js_tier_state`): Hot, PromotionPending and GeneralPromotionPending are
-//! Warming, GeneralCompileDue is Compiling, Compiled is UJit, Rejected is Retired, Unsupported
-//! is Declined. BaseJIT regions are BJit.
-use super::engine_types::EntryCell;
-use super::program_store::JsTierState;
-use crate::jit_mode::{Tier, tiers_allowed};
-use crate::vm::engine_types::PublishedLaneMethod;
+//! Whether a tier may run at all is a separate fact with one home: `tier_policy::tier_may_run`. The run's cap
+//! (`CapFor`) is the mode half: it admits a depth or it does not, so no mode check is made here.
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TierState {
-    Interpreter,
-    Warming,
-    Compiling,
-    BJit,
-    UJit,
-    Retired,
-    Declined,
-}
+use super::engine_types::{EntryCell, LaneMemo, LaneResidual};
+use super::memo_entry::{DepthState, Residual};
+use crate::trace::Channel;
+use quench_rows::cost::{CostTable, Prices, Unit, entry_saving, threshold};
+use quench_rows::depth::Depth;
+use quench_rows::depth_state::CapFor;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TierEvent {
-    Warm,
-    Compile,
-    Publish(Tier),
-    Abandon,
-    Demote,
-    Retire,
-    Rewarm,
-    Decline,
-}
-
-use TierEvent::*;
-use TierState::*;
-
-/// Every legal transition, as data: `(from, event, to)`.
-const TRANSITIONS: &[(TierState, TierEvent, TierState)] = &[
-    (Interpreter, Warm, Warming), // AUDIT(TOD-2542 #45) open work order (do it, then delete this comment; never delete it unfixed): make this the one table for JS, lane, loop and Wasm tiers; fix its doc to name only real states; drop JsTierState.
-    (Warming, Compile, Compiling),
-    (Compiling, Publish(Tier::Base), BJit),
-    (Compiling, Publish(Tier::Ahead), UJit),
-    (Compiling, Abandon, Warming),
-    (BJit, Demote, Warming),
-    (UJit, Demote, Warming),
-    (BJit, Retire, Retired),
-    (UJit, Retire, Retired),
-    (Retired, Rewarm, Warming),
-    (Warming, Decline, Declined),
-    (Compiling, Decline, Declined),
-    (BJit, Decline, Declined),
-    (UJit, Decline, Declined),
-    (Retired, Decline, Declined),
-];
-
-/// Whether the process's mode admits `event`: a compile or publication of a tier the mode allows.
-fn admitted(event: TierEvent) -> bool {
-    match event {
-        Compile => tiers_allowed(Tier::ANY),
-        Publish(tier) => tiers_allowed(&[tier]),
-        _ => true,
+/// Moves the body's memo by the cost layer's decision after `runs` entries, priced as `unit`, under `cap`
+/// (`MemoEntry::decide`). The memo is taken out of its slot for the move. A decision that newly compiles the body at
+/// full depth is reported (`report_install`).
+pub fn decide(slot: &mut LaneMemo, table: &CostTable, prices: &Prices, unit: Unit, runs: u64, cap: CapFor) {
+    let memo = std::mem::replace(slot, LaneMemo::start());
+    let was_optimizing = optimizing(&memo);
+    let decided = match cap {
+        CapFor::NoJit(cap) => memo.decide(table, prices, unit, runs, cap),
+        CapFor::BJit(cap) => memo.decide(table, prices, unit, runs, cap),
+        CapFor::UJit(cap) => memo.decide(table, prices, unit, runs, cap),
+        CapFor::Compile(cap) => memo.decide(table, prices, unit, runs, cap),
+    };
+    let memo = decided.started();
+    if !was_optimizing && optimizing(&memo) {
+        report_install(table, prices, unit, runs);
     }
+    *slot = memo;
 }
 
-/// The state `event` takes `from` to, or `None` where the table has no such transition or the
-/// mode does not admit it.
-pub(super) fn transition(from: TierState, event: TierEvent) -> Option<TierState> {
-    if !admitted(event) {
-        return None;
+/// `QUENCH_TRACE=laws`: an optimizing install the decision admitted, on `runs` entries. Its threshold is the Ir the
+/// promotion must repay: the entries `cost::threshold` names, at the saving an entry makes (`cost::entry_saving`).
+#[cold]
+#[inline(never)]
+fn report_install(table: &CostTable, prices: &Prices, unit: Unit, runs: u64) {
+    if !Channel::Laws.on() {
+        return;
     }
-    TRANSITIONS
-        .iter()
-        .find(|(state, on, _)| *state == from && *on == event)
-        .map(|row| row.2)
+    let saving = u64::try_from(entry_saving(table, unit, Depth::Stencil, Depth::Full)).unwrap_or(0);
+    let repaid = match threshold(table, prices, unit, Depth::Stencil, Depth::Full) {
+        u64::MAX => "never".to_owned(),
+        entries => entries.saturating_mul(saving).to_string(),
+    };
+    eprintln!("QUENCH_INSTALL unit={} runs={runs} saving={saving} threshold={repaid}", unit.ops);
 }
 
-/// Publishes `method`, a body of `tier`, to `cell` as the effect of `Publish` from `from`; the new state, or
-/// `None` (nothing published) where the machine does not take the transition.
-pub fn publish(
-    cell: &EntryCell,
-    from: TierState,
-    tier: Tier,
-    method: &PublishedLaneMethod,
-) -> Option<TierState> {
-    let to = transition(from, Publish(tier))?;
-    cell.publish(method);
-    Some(to)
-}
-
-/// Withdraws the entry cell's body as the effect of `event` (`Demote`, `Retire` or `Decline`)
-/// from the published state `from`; the new state.
-pub fn withdraw(cell: &EntryCell, from: TierState, event: TierEvent) -> TierState {
-    let to = transition(from, event);
-    debug_assert!(to.is_some(), "no transition from {from:?} on {event:?}");
-    cell.withdraw();
-    to.unwrap_or(Warming)
-}
-
-/// A JavaScript function tier state's place in the machine.
-pub fn js_tier_state(state: Option<&JsTierState>) -> TierState {
-    match state {
-        None => Interpreter,
-        Some(JsTierState::Compiled(_)) => UJit,
-        Some(JsTierState::Rejected { .. }) => Retired,
-        Some(JsTierState::Unsupported) => Declined,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_table_is_deterministic() {
-        for (i, a) in TRANSITIONS.iter().enumerate() {
-            assert!(
-                TRANSITIONS[i + 1..]
-                    .iter()
-                    .all(|b| (a.0, a.1) != (b.0, b.1)),
-                "{a:?}"
-            );
+/// Installs `residual` as the depth the memo's compile decided (`MemoEntry::install_stencil`, `install_full`), where
+/// `cap` admits that depth. Otherwise the residual is handed back and nothing moves.
+pub fn install(slot: &mut LaneMemo, residual: LaneResidual, cap: CapFor) -> Result<(), LaneResidual> {
+    let memo = std::mem::replace(slot, LaneMemo::start());
+    let compiling = match memo.state() {
+        DepthState::Compiling(compiling) => Some(compiling.is_full()),
+        _ => None,
+    };
+    let installed = match (cap, compiling) {
+        (CapFor::BJit(cap), Some(false)) => memo.install_stencil(residual, cap),
+        (CapFor::UJit(cap), Some(false)) => memo.install_stencil(residual, cap),
+        (CapFor::Compile(cap), Some(false)) => memo.install_stencil(residual, cap),
+        (CapFor::UJit(cap), Some(true)) => memo.install_full(residual, cap),
+        (CapFor::Compile(cap), Some(true)) => memo.install_full(residual, cap),
+        _ => Err((memo, residual)),
+    };
+    match installed {
+        Ok(memo) => {
+            *slot = memo;
+            Ok(())
         }
-        assert_eq!(transition(Interpreter, Warm), Some(Warming));
-        assert_eq!(transition(Declined, Warm), None);
+        Err((memo, residual)) => {
+            *slot = memo;
+            Err(residual)
+        }
     }
+}
+
+/// Publishes an installed body's method to the entry cell where native code calls it.
+pub fn publish(cell: &EntryCell, residual: &LaneResidual) {
+    cell.publish(&residual.method);
+}
+
+/// Retires the body's installed residual (`MemoEntry::retire`), and withdraws the entry cell's body with it. The
+/// residual handed back is the body's last, which its frame leaves through; a full residual's retirement may leave
+/// its stencil installed, which the memo keeps.
+pub fn withdraw(slot: &mut LaneMemo, cell: &EntryCell) -> Option<LaneResidual> {
+    cell.withdraw();
+    let memo = std::mem::replace(slot, LaneMemo::start());
+    match memo.retire() {
+        Ok((residual, memo)) => {
+            *slot = memo;
+            Some(match residual {
+                Residual::Stencil(residual) | Residual::Full(residual) => residual,
+            })
+        }
+        Err(memo) => {
+            *slot = memo;
+            None
+        }
+    }
+}
+
+/// Gives up the compile the memo began, where its outcome publishes no body (`MemoEntry::abandon`): the body is at
+/// the depth it held before, zero facts or the stencil a full compile kept, and the next decision is made from there.
+pub fn abandon(slot: &mut LaneMemo) {
+    let memo = std::mem::replace(slot, LaneMemo::start());
+    *slot = memo.abandon();
+}
+
+/// Whether the memo holds a decided compile that has not run (`Compiling`).
+pub fn compiling(memo: &LaneMemo) -> bool {
+    matches!(memo.state(), DepthState::Compiling(_))
+}
+
+/// Whether the memo decided the optimizing compile of an installed stencil: a full residual over the stencil it keeps.
+pub fn optimizing(memo: &LaneMemo) -> bool {
+    matches!(memo.state(), DepthState::Compiling(compiling) if compiling.is_full())
 }

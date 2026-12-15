@@ -2,7 +2,7 @@
 //!
 //! Every builder of the b-jit path (`base_region`, `base_body`) answers `Result<_, Refusal>`; a
 //! refusal names its cause and, where one instruction caused it, that instruction's opcode, so the
-//! site that asked for the code records it (`LoopTier::refused`) and the reports count refusals by
+//! site that asked for the code records it (`LoopTier::refuse`) and the reports count refusals by
 //! cause and opcode instead of dropping a message. A refusal is `Copy` and allocates nothing.
 
 use quench_emit::jit_backend::NativeCompileRejection;

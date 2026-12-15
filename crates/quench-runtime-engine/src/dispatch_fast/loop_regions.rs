@@ -41,8 +41,7 @@ pub(super) fn loop_ready_in_lane(
             return Err(site.declined(RegionDecline::Views));
         }
         loop_tier_ready_in_lane(cx, r, site, region, &mut tier)?;
-        tier.code
-            .as_ref()
+        tier.code()
             .and_then(|publication| publication.lease())
             .expect("compiled above")
     };
@@ -76,7 +75,7 @@ fn declined_entry(site: &LoopSite, reason: RegionDecline) -> LoopContinuation {
     site.declined(reason)
 }
 
-/// Compiles the region of `site` into `tier` when it has no published code.
+/// Compiles the region of `site` into `tier` when it has no published code and its memo decides the compile.
 /// Returns `Compiling` where the code it starts has not published yet.
 fn loop_tier_ready_in_lane(
     cx: *mut LaneContext,
@@ -90,7 +89,10 @@ fn loop_tier_ready_in_lane(
         if !tier.may_run(site.tiers, unsafe { vm(cx) }.heap_reads().memory_policy()) {
             return Err(site.declined(RegionDecline::NoCompile));
         }
-        loop_compile_in_lane(cx, r, site, region, tier);
+        let Some(promotion) = tier.decide(site) else {
+            return Err(site.declined(RegionDecline::NoCompile));
+        };
+        loop_compile_in_lane(cx, r, site, region, tier, promotion);
         if !tier.is_published() {
             if tier.pending.is_none() {
                 return Err(site.declined(RegionDecline::NoCompile));
@@ -208,6 +210,7 @@ fn loop_exit_in_lane(
         LaneExit::Callee => LoopContinuation::Callee,
         LaneExit::Returned { pc, value } => LoopContinuation::Completed(pc as u32, value),
         LaneExit::Threw { pc } => LoopContinuation::Threw(pc as u32),
+        LaneExit::Retired { pc, value } => LoopContinuation::Retired { pc: pc as u32, value },
         LaneExit::Entry | LaneExit::Stub | LaneExit::Terminated => {
             unreachable!("handled before the run paid")
         }

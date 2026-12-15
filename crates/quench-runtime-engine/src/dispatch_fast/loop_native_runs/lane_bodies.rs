@@ -14,7 +14,7 @@ pub(in crate::dispatch_fast) fn specialize_in_lane(
 ) -> bool {
     serve_keyed_demands(cx, own, function);
     let vm = unsafe { vm(cx) };
-    if !now && own.counted_between_attempts(false, vm.specializations()) {
+    if !now && own.counted_warming_entry() {
         return true;
     }
     // SAFETY: the context's program outlives the lane run.
@@ -45,12 +45,12 @@ fn body_on_jit_routes(
     };
     let published = own.entry_published();
     let warming = if now {
-        own.specialize_lane_body_now(body_entry_row(), looped.is_some(), specialize, unsafe { vm(cx) }.specializations());
+        own.specialize_lane_body_now(body_entry_row(), looped.is_some(), specialize);
         own.body_view_in_lane().is_some()
     } else {
-        own.specialize_lane_body(body_entry_row(), false, specialize, unsafe { vm(cx) }.specializations())
+        own.specialize_lane_body(body_entry_row(), false, specialize)
     };
-    // Every cell body is published here (`tier_machine::publish` from `specialized`): the
+    // Every cell body is published here (`tier_machine::publish` from `pin_native_entry`): the
     // proved calls of the view, which skip the cell body, lose their proof.
     if !published && own.entry_published() {
         unsafe { super::vm(cx) }.unprove_view_entries(own);

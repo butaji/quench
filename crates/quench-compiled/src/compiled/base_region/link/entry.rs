@@ -1,5 +1,3 @@
-use super::super::arg_facts::{ArgFacts, ExactShape};
-use super::super::declared::EntryGuard;
 use super::*;
 use crate::compiled::Refusal;
 use quench_rows::guard::{Assumes, Shape, Unassumed};
@@ -114,17 +112,10 @@ fn number_guard(
 /// slot is checked (or, dead there, tagged), and each other Number register live there is checked, so a loop whose
 /// values are no Numbers is never entered. The guards come first so a body's proven-arguments entry starts past them
 /// (`EntryRow::number`); the rest only test or write slots no Number guard reads, so their order does not change what
-/// they check. Then each declared parameter's entry test (`layout.guards`), and each class-typed parameter's receiver
-/// test (`layout.prototypes`: exact shape and prototype link).
+/// they check. Then the loop receivers' shape checks and the object rows (`object_rows`): no argument is tested here.
 /// `at` is the row the entry enters at (0 for the body's entry, a stub's PC for a resume stub): a Mem
-/// slot's Number guard is emitted only where `layout.entry_reads` says a row reads its entry value. `key` is the argument
-/// facts the object tests may drop: the layout's for the body's entry, none for a resume stub, which the interpreter enters.
-pub fn entry_rows(
-    layout: &Layout,
-    entered: &[usize],
-    at: usize,
-    key: ArgFacts,
-) -> Result<Vec<EntryRow>, Refusal> {
+/// slot's Number guard is emitted only where `layout.entry_reads` says a row reads its entry value.
+pub fn entry_rows(layout: &Layout, entered: &[usize], at: usize) -> Result<Vec<EntryRow>, Refusal> {
     let mut rows = Vec::new();
     if let Some(realm) = layout.realm {
         let row = HeapRow {
@@ -144,7 +135,7 @@ pub fn entry_rows(
         });
     }
     rows.extend(number_rows(layout, entered, at)?);
-    rows.extend(object_rows(layout, key)?);
+    rows.extend(object_rows(layout)?);
     let (mut numbers, rest): (Vec<EntryRow>, Vec<EntryRow>) =
         rows.into_iter().partition(EntryRow::guards);
     numbers.extend(rest);
@@ -232,40 +223,23 @@ fn home_slot(layout: &Layout, web: Register) -> u64 {
     u64::from(layout.homes.orig[usize::from(web)]) * SLOT
 }
 
-/// The entry rows of the body's objects: the declared guards, the prototypes and shapes it checks, its stores word, and the
-/// captured identities it tests, less the ones `key` guarantees.
-fn object_rows(layout: &Layout, key: ArgFacts) -> Result<Vec<EntryRow>, Refusal> {
-    let mut rows = guard_object_rows(layout, &key)?;
+/// The entry rows of the body's objects: the loop receivers' shape checks, its stores word, and the captured identities it
+/// tests. No argument's facts are tested here: a declared parameter, a class-typed receiver or an argument receiver is
+/// proved by the caller's key or not at all (`declared::entry_guards`, `declared::class_prototypes`), so its reads take
+/// the site's ordinary edge.
+fn object_rows(layout: &Layout) -> Result<Vec<EntryRow>, Refusal> {
+    let mut rows = loop_shape_rows(layout)?;
     rows.extend(stores_identity_rows(layout)?);
     Ok(rows)
 }
 
-/// The declared guards of the body's parameters, then the prototype and shape receivers it checks. `key` drops each test
-/// its arguments' facts guarantee (`ArgFacts::guarantees_languages`, `ArgFacts::guarantees_shape`).
-fn guard_object_rows(layout: &Layout, key: &ArgFacts) -> Result<Vec<EntryRow>, Refusal> {
+/// The entry shape checks of the loop receivers (`Heap::Shape`, `Heap::ShapeFlat`): the receivers that are no argument
+/// (`ShapeProto::param`); an argument's shape is seeded only where its caller guarantees it (`declared::shape_protos`).
+fn loop_shape_rows(layout: &Layout) -> Result<Vec<EntryRow>, Refusal> {
     let mut rows = Vec::new();
-    for EntryGuard {
-        register,
-        languages,
-        param,
-    } in &layout.guards
-    {
-        if key.guarantees_languages(*param, *languages) {
-            continue;
-        }
-        rows.push(object_row(
-            Heap::Declared,
-            [u64::from(*register) * SLOT, u64::from(*languages), 0],
-        )?);
-    }
     // The entry is where the body's shapes are first checked: no guard before it assumes one, so its tokens are minted here.
     let entry = Assumes::NONE;
-    rows.extend(prototype_rows(layout, key)?);
-    for proto in &layout.shapes {
-        let wanted = ExactShape { shape: proto.shape, link: None, flat: proto.flat };
-        if guaranteed(key, proto.param, wanted) {
-            continue;
-        }
+    for proto in layout.shapes.iter().filter(|proto| proto.param.is_none()) {
         let heap = if proto.flat {
             Heap::ShapeFlat
         } else {
@@ -280,50 +254,7 @@ fn guard_object_rows(layout: &Layout, key: &ArgFacts) -> Result<Vec<EntryRow>, R
     Ok(rows)
 }
 
-/// Whether the key guarantees the parameter `param` (where a receiver is one) has the `wanted` exact shape.
-fn guaranteed(key: &ArgFacts, param: Option<usize>, wanted: ExactShape) -> bool {
-    param.is_some_and(|k| key.guarantees_shape(k, wanted))
-}
-
-/// The entry rows of the class-typed receivers: each prototype check (`Heap::Prototype`), then the flat form check
-/// (`Heap::ShapeFlat`) of an instance the observation found flat (`ClassProto::flat`), which the proofs seed as flat. `key`
-/// drops each check its argument's facts guarantee.
-fn prototype_rows(layout: &Layout, key: &ArgFacts) -> Result<Vec<EntryRow>, Refusal> {
-    let mut rows = Vec::new();
-    for proto in &layout.prototypes {
-        let offset = u64::from(proto.register) * SLOT;
-        let param = Some(proto.param);
-        let linked = ExactShape {
-            shape: proto.shape,
-            link: Some(proto.link),
-            flat: false,
-        };
-        if !guaranteed(key, param, linked) {
-            let receiver =
-                u64::from(proto.shape) | (u64::from(proto.link) << numeric::site_bits::HELD_LINK_AT);
-            rows.push(shape_row(
-                Heap::Prototype,
-                [offset, receiver, 0],
-                Assumes::NONE.check::<Shape>(),
-            )?);
-        }
-        let flat = ExactShape {
-            shape: proto.shape,
-            link: None,
-            flat: true,
-        };
-        if proto.flat && !guaranteed(key, param, flat) {
-            rows.push(shape_row(
-                Heap::ShapeFlat,
-                [offset, u64::from(proto.shape), 0],
-                Assumes::NONE.check::<Shape>(),
-            )?);
-        }
-    }
-    Ok(rows)
-}
-
-/// The entry row of a shape check (`Heap::Prototype`, `Heap::Shape`, `Heap::ShapeFlat`): `object_row` of the heap, which only
+/// The entry row of a shape check (`Heap::Shape`, `Heap::ShapeFlat`): `object_row` of the heap, which only
 /// an unassumed shape's token lets a row test (`Assumes::check`), so a check of a shape a residual assumes does not type.
 fn shape_row<const N: usize>(
     heap: Heap,

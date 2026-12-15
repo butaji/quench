@@ -95,6 +95,7 @@ impl Vm {
                 &[]
             },
             shapes: &[],
+            guards: &[],
         };
         self.build_known_body((function, registers), known, inputs)
     }

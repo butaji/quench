@@ -76,6 +76,7 @@ fn known(program: &ResidualProgram) -> Known<'_> {
         fields: None,
         globals: None,
         classes: &[],
+        guards: &[],
         shapes: &[],
     }
 }

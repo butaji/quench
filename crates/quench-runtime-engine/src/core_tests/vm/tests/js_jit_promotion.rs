@@ -39,7 +39,7 @@ fn js_jit_leaves_profiling_builds_on_the_instrumented_dispatcher() {
     vm.execute(&program).unwrap();
     assert!(
         vm.programs
-            .js_tier(super::super::program_store::ProgramId::MAIN, 1)
+            .js_tier_ref(super::super::program_store::ProgramId::MAIN, 1)
             .is_none()
     );
 }

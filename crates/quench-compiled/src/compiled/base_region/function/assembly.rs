@@ -2,6 +2,7 @@
 //! (`place_rows`), and the body they make (`body_of`).
 
 use super::*;
+use quench_rows::call_facts::ReturnFact;
 use quench_runtime::vm::pinned::Pinned;
 
 /// The proved rows a body places: the decoded rows with their kinds and reprs, the rows its span reaches, and the
@@ -16,6 +17,8 @@ struct Rows {
     reprs: Reprs,
     reached: Bits,
     scratch: usize,
+    /// What the body's completing rows prove of its return value (`proofs::prove`).
+    returns: ReturnFact,
 }
 
 /// What a body's layout takes from its proofs and sites, owned, so that the layout borrows the rest.
@@ -67,8 +70,6 @@ pub(super) fn assemble(
         facts_fresh: &inputs.facts.facts_fresh,
         entry_reads: &inputs.facts.entry_reads,
         proven_args: &inputs.proven_args,
-        key: spec.key,
-        guards: inputs.facts.guards,
         numbers: inputs.facts.numbers,
         prototypes: inputs.prototypes,
         shapes: inputs.shapes,
@@ -95,8 +96,9 @@ fn prepare<'a, 'b: 'a>(
     let span = Span::of(region, stitched.rows.len(), &stitched.live);
     let (rows, reached) = reached_rows(&mut stitched.rows, &span, sites.ending, helpers)?;
     let (prototypes, shapes) = (sites.known.classes.to_vec(), sites.known.shapes.to_vec());
+    let guards = sites.known.guards.to_vec();
     let proofs = proofs_of(region, spec, sites, &stitched, &span, &reached);
-    let proof = analyse(&proofs, rows, (&prototypes, &shapes), helpers)?;
+    let proof = analyse(&proofs, rows, (&prototypes, &shapes, &guards), helpers)?;
     let proven_args = argument_proofs(sites, spec, &proof, &span);
     let inlined_sites = callee_sites(&stitched);
     let rows = Rows {
@@ -108,6 +110,7 @@ fn prepare<'a, 'b: 'a>(
         reprs: proof.reprs,
         reached,
         scratch,
+        returns: proof.returns,
     };
     let inputs = Inputs {
         homes: proof.homes,
@@ -296,6 +299,7 @@ fn body_of(layout: &Layout, placed: Placed, rows: Rows, sites: &Sites, spec: &Bo
         entries: placed.linked.entries.into(),
         generic: placed.generic,
         sites: rows.inlined_sites,
+        returns: rows.returns,
     }
 }
 

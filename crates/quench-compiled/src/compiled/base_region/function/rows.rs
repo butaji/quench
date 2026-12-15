@@ -59,7 +59,7 @@ fn called(
         returning,
         ..CallShape::of(pc, instruction, form)
     });
-    Decoded::step(Step::Call(shape), Some(shape.result))
+    super::calls::called_row(sites, pc, shape)
 }
 
 /// The register a `Return` without result flags returns, where it is one of the function's own.
@@ -224,8 +224,8 @@ pub fn decode_facts(
 
 /// The row of `instruction` at `pc` where a fold of its type or branch decides it.
 fn folded_row(sites: &Sites, pc: u32, instruction: WideInstruction) -> Option<Decoded> {
-    super::declared::typeof_fold(sites.function, instruction).or_else(|| {
-        super::declared::branch_fold(sites.function, sites.known.constants, pc, instruction)
+    super::declared::typeof_fold(sites.known.guards, instruction).or_else(|| {
+        super::declared::branch_fold(sites.known.guards, sites.known.constants, pc, instruction)
     })
 }
 

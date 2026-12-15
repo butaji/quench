@@ -84,6 +84,7 @@ fn known_pending(
         globals: facts.globals.as_ref(),
         stitch: &input.tiers.stitch,
         classes: &[],
+        guards: &[],
         shapes: &facts.shapes,
     };
     let _unit_calls = std::mem::take(&mut input.calls.direct);
