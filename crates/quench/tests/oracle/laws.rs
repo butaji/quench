@@ -58,8 +58,9 @@ pub const LAWS: &[(Law, Check)] = &[
     (Law::Pays, pays),
 ];
 
-/// The trace records the laws read. `QUENCH_BJIT_EXITS` is printed once per installed body or region
-/// (`compiled/checks_certificate.rs`); the other two are not printed yet (see `only_changed` and `pays`).
+/// The trace records the laws read, all under `QUENCH_TRACE=jones,laws`. `QUENCH_BJIT_EXITS` is printed once per
+/// installed body or region (`compiled/checks_certificate.rs`); `QUENCH_RETIRE` once per retirement, after its
+/// generation bump (`code_dependencies/readers.rs`); `QUENCH_INSTALL` once per optimizing install (`tier_model.rs`).
 const INSTALL: &str = "QUENCH_BJIT_EXITS";
 const RETIRE_RECORD: &str = "QUENCH_RETIRE";
 const INSTALL_RECORD: &str = "QUENCH_INSTALL";
@@ -85,7 +86,7 @@ fn judge(law: Law, program: &Program, breaches: Vec<String>) -> Result<Verdict, 
     })
 }
 
-/// Runs `source` under `flag` with `QUENCH_TRACE=jones` and the synchronous compile, so every install is in the trace.
+/// Runs `source` under `flag` with `QUENCH_TRACE=jones,laws` and the synchronous compile, so every install is traced.
 fn traced_run(flag: &str, source: Source<'_>) -> Traced {
     let path = source_path(&format!("traced{}", flag.trim_start_matches('-')), source);
     std::fs::write(&path, source.text).expect("write program");
@@ -94,7 +95,7 @@ fn traced_run(flag: &str, source: Source<'_>) -> Traced {
         .arg(&path)
         .arg(ARGUMENT)
         .env_remove("NODE_OPTIONS")
-        .env("QUENCH_TRACE", "jones")
+        .env("QUENCH_TRACE", "jones,laws")
         .env("QUENCH_DEV", "sync-compile")
         .output()
         .expect("run quench");
@@ -117,9 +118,14 @@ fn installs(trace: &[String]) -> usize {
     trace.iter().filter(|line| line.starts_with(INSTALL)).count()
 }
 
-/// The number after `key` in a trace line's whitespace-separated tokens.
+/// The value after `key` in a trace line's whitespace-separated tokens.
+fn token<'a>(line: &'a str, key: &str) -> Option<&'a str> {
+    line.split_whitespace().find_map(|token| token.strip_prefix(key))
+}
+
+/// The number after `key` in a trace line.
 fn field(line: &str, key: &str) -> Option<u64> {
-    line.split_whitespace().find_map(|token| token.strip_prefix(key)?.parse().ok())
+    token(line, key)?.parse().ok()
 }
 
 fn same_answer(program: &Program) -> Result<Verdict, Violation> {
@@ -210,26 +216,30 @@ fn only_changed(program: &Program) -> Result<Verdict, Violation> {
     }
     let retires: Vec<&String> = traced.trace.iter().filter(|line| line.starts_with(RETIRE_RECORD)).collect();
     if retires.is_empty() {
-        return Ok(Verdict::Unverified(
-            "code is installed but no QUENCH_RETIRE line is printed (lifecycle::invalidate)",
-        ));
+        return Ok(Verdict::NotApplicable("nothing is retired"));
     }
     judge(Law::OnlyChanged, program, unchanged_retires(&retires))
 }
 
-/// Each `QUENCH_RETIRE dep=D generation=G` follows a bump of dependency `D` to a generation above its last one. A
-/// retirement that names no advance (or a malformed line) breaks the law.
+/// The `<space>:<owner>` a `QUENCH_RETIRE` line's `dep=` names.
+fn dependency(line: &str) -> Option<(u64, u64)> {
+    let (space, owner) = token(line, "dep=")?.split_once(':')?;
+    Some((space.parse().ok()?, owner.parse().ok()?))
+}
+
+/// Each `QUENCH_RETIRE dep=S:O generation=G` follows a bump of dependency `(S, O)` to a generation above its last
+/// one. A retirement that names no advance (or a malformed line) breaks the law.
 fn unchanged_retires(retires: &[&String]) -> Vec<String> {
-    let mut last: BTreeMap<u64, u64> = BTreeMap::new();
+    let mut last: BTreeMap<(u64, u64), u64> = BTreeMap::new();
     let mut breaches = Vec::new();
     for line in retires {
-        let (Some(dep), Some(generation)) = (field(line, "dep="), field(line, "generation=")) else {
+        let (Some(dep), Some(generation)) = (dependency(line), field(line, "generation=")) else {
             breaches.push(format!("malformed retirement: {line}"));
             continue;
         };
         let previous = last.insert(dep, generation).unwrap_or(0);
         if generation <= previous {
-            breaches.push(format!("dep {dep} retired at generation {generation} after {previous}: no change"));
+            breaches.push(format!("dep {dep:?} retired at generation {generation} after {previous}: no change"));
         }
     }
     breaches
@@ -242,23 +252,28 @@ fn pays(program: &Program) -> Result<Verdict, Violation> {
         return Ok(if installs(&traced.trace) == 0 {
             Verdict::NotApplicable("nothing is installed")
         } else {
-            Verdict::Unverified("installs carry no run count, saving or threshold (no QUENCH_INSTALL line)")
+            Verdict::Unverified("installs are not traced as QUENCH_INSTALL (no admission decision printed)")
         });
     }
     let breaches = records.into_iter().filter_map(|line| unpaid(line)).collect();
     judge(Law::Pays, program, breaches)
 }
 
-/// An install record that does not cover its threshold: `remaining x saving < threshold`, all in Ir.
+/// An install record that does not cover its threshold: `runs x saving < threshold`, all in Ir. `threshold=never`
+/// is covered by no run count.
 fn unpaid(line: &str) -> Option<String> {
-    let (Some(remaining), Some(saving), Some(threshold)) =
-        (field(line, "remaining="), field(line, "saving="), field(line, "threshold="))
-    else {
+    let (Some(runs), Some(saving)) = (field(line, "runs="), field(line, "saving=")) else {
         return Some(format!("malformed install: {line}"));
     };
-    let gained = u128::from(remaining) * u128::from(saving);
+    if token(line, "threshold=") == Some("never") {
+        return Some(format!("{runs} runs toward a threshold of never"));
+    }
+    let Some(threshold) = field(line, "threshold=") else {
+        return Some(format!("malformed install: {line}"));
+    };
+    let gained = u128::from(runs) * u128::from(saving);
     (gained < u128::from(threshold))
-        .then(|| format!("{remaining} runs x {saving} saving = {gained} < threshold {threshold}"))
+        .then(|| format!("{runs} runs x {saving} saving = {gained} < threshold {threshold}"))
 }
 
 /// Every law over every program, all violations reported together. Unverified laws are summarized once per reason.

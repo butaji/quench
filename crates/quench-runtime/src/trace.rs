@@ -90,6 +90,9 @@ setting! {
         /// their split by row kind (`QUENCH_BJIT_EXIT_KINDS`, `compiled/checks_certificate.rs`), and the
         /// AOT image's per-function report (`aot/projection/residual_report.rs`).
         Jones = "jones",
+        /// The laws' records (`oracle/laws.rs`): each retirement (`QUENCH_RETIRE`, after its generation bump) and each
+        /// install a plan's admission decides (`QUENCH_INSTALL`).
+        Laws = "laws",
     }
 }
 
