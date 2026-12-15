@@ -16,7 +16,6 @@ pub type JsMemo = MemoEntry<Infallible, Infallible>;
 pub(super) enum JitTierManager {
     #[default]
     Empty,
-    JavaScript(Vec<Option<JsMemo>>),
     Wasm(WasmTiers),
 }
 
@@ -134,50 +133,20 @@ impl JitTierManager {
         }
     }
 
-    pub(super) fn js(&self, function: u32) -> Option<&JsMemo> {
-        match self {
-            Self::JavaScript(functions) => functions.get(function as usize)?.as_ref(),
-            Self::Empty | Self::Wasm(_) => None,
-        }
-    }
-
-    pub(super) fn js_mut(&mut self, function: u32) -> Option<&mut JsMemo> {
-        match self {
-            Self::JavaScript(functions) => functions.get_mut(function as usize)?.as_mut(),
-            Self::Empty | Self::Wasm(_) => None,
-        }
-    }
-
-    pub(super) fn js_insert(&mut self, function: u32, state: JsMemo) -> bool {
-        if matches!(self, Self::Empty) {
-            *self = Self::JavaScript(Vec::new());
-        }
-        match self {
-            Self::JavaScript(functions) => {
-                let slot = grown_slot(functions, function as usize);
-                if slot.is_none() {
-                    *slot = Some(state);
-                    true
-                } else {
-                    false
-                }
-            }
-            Self::Empty | Self::Wasm(_) => false,
-        }
+    /// The JavaScript memo of `function`. No JavaScript memo is installed in this build (the JS tier is
+    /// deleted), so every function has none.
+    pub(super) fn js(&self, _function: u32) -> Option<&JsMemo> {
+        None
     }
 
     pub(super) fn js_values(&self) -> impl Iterator<Item = &JsMemo> {
-        let functions = match self {
-            Self::JavaScript(functions) => Some(functions),
-            Self::Empty | Self::Wasm(_) => None,
-        };
-        functions.into_iter().flatten().flatten()
+        std::iter::empty()
     }
 
     pub(super) fn wasm(&self, function: u32) -> Option<&WasmTierState> {
         match self {
             Self::Wasm(tiers) => tiers.functions.get(function as usize)?.as_ref(),
-            Self::Empty | Self::JavaScript(_) => None,
+            Self::Empty => None,
         }
     }
 
@@ -190,7 +159,7 @@ impl JitTierManager {
                 grown_slot(&mut tiers.functions, function as usize)
                     .get_or_insert_with(WasmTierState::default),
             ),
-            Self::Empty | Self::JavaScript(_) => None,
+            Self::Empty => None,
         }
     }
 
@@ -207,7 +176,7 @@ impl JitTierManager {
     pub(super) fn wasm_values(&self) -> impl Iterator<Item = &WasmTierState> {
         let functions = match self {
             Self::Wasm(tiers) => Some(&tiers.functions),
-            Self::Empty | Self::JavaScript(_) => None,
+            Self::Empty => None,
         };
         functions.into_iter().flatten().flatten()
     }
@@ -218,7 +187,7 @@ impl JitTierManager {
         }
         match self {
             Self::Wasm(tiers) => Some(tiers),
-            Self::Empty | Self::JavaScript(_) => None,
+            Self::Empty => None,
         }
     }
 
@@ -266,7 +235,6 @@ impl JitTierManager {
         match self {
             Self::Wasm(tiers) => matches!(tiers.module, WasmModuleTier::Selective { .. }),
             Self::Empty => true,
-            Self::JavaScript(_) => false,
         }
     }
 
@@ -277,7 +245,7 @@ impl JitTierManager {
     pub(super) fn claim_wasm_module_escalation(&mut self) -> Option<(usize, usize)> {
         let tiers = match self {
             Self::Wasm(tiers) => tiers,
-            Self::Empty | Self::JavaScript(_) => return None,
+            Self::Empty => return None,
         };
         if matches!(
             tiers.module,
@@ -299,7 +267,7 @@ impl JitTierManager {
     }
 
     pub(super) fn is_javascript(&self) -> bool {
-        matches!(self, Self::JavaScript(_))
+        false
     }
 
 }

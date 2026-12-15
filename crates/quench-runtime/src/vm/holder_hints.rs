@@ -34,7 +34,6 @@ const GETTER_HINT_REMAKES: u8 = 2;
 pub(super) struct GetterHint {
     guard: u64,
     atom: Atom,
-    pub(super) holder: Value,
     slot: u16,
     /// The holder's exact shape when the hint was taken (`HolderHint::shape`).
     pub(super) shape: u32,
@@ -138,7 +137,6 @@ impl Vm {
         let hint = GetterHint {
             guard,
             atom,
-            holder: prototype,
             slot,
             shape,
         };

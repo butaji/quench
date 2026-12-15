@@ -62,16 +62,12 @@ fn shared_jit_cache_enforces_each_tier_limit() {
 #[test]
 fn jit_tier_manager_rejects_cross_frontend_state_for_one_program() {
     let mut tiers = super::JitTierManager::default();
-    assert!(tiers.js_insert(3, super::JsMemo::start().refuse()));
     assert!(tiers.wasm_mut_or_default(3).is_none());
     assert!(tiers.wasm_mut_or_default(4).is_none());
-    assert!(tiers.js(3).is_some_and(super::JsMemo::is_refused));
-    assert_eq!(tiers.js_values().count(), 1);
     assert_eq!(tiers.wasm_values().count(), 0);
 
     let mut wasm_tiers = super::JitTierManager::default();
     assert!(wasm_tiers.wasm_mut_or_default(4).is_some());
-    assert!(!wasm_tiers.js_insert(3, super::JsMemo::start().refuse()));
     assert_eq!(wasm_tiers.wasm_values().count(), 1);
 }
 
