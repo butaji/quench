@@ -14,7 +14,7 @@ view_handler! {
         let cx: *mut LaneContext = row_context::<OP>(cx);
         if LaneFields::<OP, FLAG>::FLAG_ROLE && FLAG == FLAG_UNREAD {
             let flagged: LaneRow = if i.imm() != 0 { lane_row!(generated_row; OP, ACC, FLAG_SET) } else { lane_row!(generated_row; OP, ACC, FLAG_CLEAR) };
-            requicken(cx, ip, flagged, rewrite::Rule::Quicken);
+            requicken(cx, ip, flagged);
             sibling!(flagged.dispatch(), r, ip, view)
         }
         // Where a planned named read misses (`property_miss_of`): the own read past its record's hint,

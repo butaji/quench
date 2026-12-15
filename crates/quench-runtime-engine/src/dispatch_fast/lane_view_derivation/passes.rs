@@ -85,9 +85,9 @@ impl<'a, 'live> Lane<'a, 'live> {
             }
             .into_boxed_slice();
         for region in &regions {
-            rewrite::draft(
+            rewrite::draft::<rewrite::Install>(
                 &mut self.scanned.records[region.first()],
-                vector_region::region_handler(), rewrite::Rule::Install,
+                vector_region::region_handler(), rewrite::UNCONDITIONAL,
             );
             self.scanned.records[region.first()].operand = LaneOperand { region };
         }
@@ -104,7 +104,7 @@ impl<'a, 'live> Lane<'a, 'live> {
                 && quench_runtime::bytecode::branch_table_entries(pc, instruction)
                     .any(|entry| self.scanned.exits.contains(entry))
             {
-                rewrite::draft(&mut self.scanned.records[pc], lane_row!(exit_lane), rewrite::Rule::Install);
+                rewrite::draft::<rewrite::Install>(&mut self.scanned.records[pc], lane_row!(exit_lane), rewrite::UNCONDITIONAL);
                 self.scanned.exits.insert(pc);
                 self.scanned.accumulator_registers[pc] = NO_ACCUMULATOR;
             }
@@ -268,7 +268,7 @@ impl<'a, 'live> Lane<'a, 'live> {
                 continue;
             };
             if let Some(plain) = handler_in_lane(backward, ACC_NONE, usize::from(op)) {
-                rewrite::draft(&mut self.scanned.records[pc], plain.handler, rewrite::Rule::Install);
+                rewrite::draft::<rewrite::Install>(&mut self.scanned.records[pc], plain.handler, rewrite::UNCONDITIONAL);
             }
         }
     }

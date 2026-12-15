@@ -12,14 +12,6 @@ pub trait Requicken: Stage {
     type Record: Copy;
     /// The row a switch takes: the interpreter's `LaneRow`; a compiled stage names none.
     type Row;
-    /// The rule a switch is justified by: the interpreter's `Rule`; a compiled stage names none.
-    type Rule;
-    /// Switches `record` to `to`, justified by `rule`. `None` leaves through the stage's miss edge.
-    fn requicken(
-        &mut self,
-        record: Self::Record,
-        to: Self::Row,
-        rule: Self::Rule,
-        miss: Self::Miss,
-    ) -> Option<()>;
+    /// Switches `record` to `to`. `None` leaves through the stage's miss edge.
+    fn requicken(&mut self, record: Self::Record, to: Self::Row, miss: Self::Miss) -> Option<()>;
 }

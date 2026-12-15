@@ -36,7 +36,7 @@ pub(super) fn specialize_environment_window(
     let counts = function.arguments_slot.filter(|_| reads_passed);
     for (pc, row, imm) in window_replacements(function, (decoded, records), scoped, counts)? {
         if let Some(row) = row {
-            rewrite::draft(&mut records[pc], row, rewrite::Rule::Install);
+            rewrite::draft::<rewrite::Install>(&mut records[pc], row, rewrite::UNCONDITIONAL);
         }
         records[pc].operand = LaneOperand { imm };
     }
@@ -134,7 +134,7 @@ pub(super) fn specialize_captures(records: &mut [RecordDraft]) {
         } else {
             continue;
         };
-        rewrite::draft(record, row, rewrite::Rule::Install);
+        rewrite::draft::<rewrite::Install>(record, row, rewrite::UNCONDITIONAL);
     }
 }
 
@@ -163,7 +163,7 @@ pub(super) fn specialize_register_operands(records: &mut [RecordDraft]) {
                     row.kind(),
                 )
             });
-            rewrite::draft(record, pair.unwrap_or(row), rewrite::Rule::Fuse);
+            rewrite::draft::<rewrite::Fuse>(record, pair.unwrap_or(row), rewrite::UNCONDITIONAL);
         }
     }
 }
@@ -211,7 +211,7 @@ pub(super) fn specialize_frame_locals(
         ) {
             continue;
         }
-        rewrite::draft(record, frame_local_row(load), rewrite::Rule::Quicken);
+        rewrite::draft::<rewrite::Quicken>(record, frame_local_row(load), rewrite::UNCONDITIONAL);
     }
 }
 
@@ -272,7 +272,7 @@ pub(super) fn specialize_returning_operator(
     let Some(handler) = returning_operator_handler(instruction, constant.as_int().is_some()) else {
         return;
     };
-    rewrite::draft(record, handler, rewrite::Rule::Install);
+    rewrite::draft::<rewrite::Install>(record, handler, rewrite::UNCONDITIONAL);
     record.b = left;
     record.operand = LaneOperand { constant };
 }

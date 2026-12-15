@@ -140,10 +140,9 @@ crate::projection!(StencilStage => StencilStage);
 impl crate::staged::requicken_trait::Requicken for StencilStage {
     type Record = ();
     type Row = ();
-    type Rule = ();
 
     #[inline(always)]
-    fn requicken(&mut self, _record: (), _to: (), _rule: (), _miss: ()) -> Option<()> {
+    fn requicken(&mut self, _record: (), _to: (), _miss: ()) -> Option<()> {
         None
     }
 }

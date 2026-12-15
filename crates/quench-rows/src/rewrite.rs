@@ -17,18 +17,25 @@ pub trait Rewrite {
     /// What it rewrites, at effect signature `E` and epochs `S`.
     type Input<E: EffectSet, S: Epoch>;
 
+    /// Whether the proofs cover this input's own subject, beyond the set's discharge. A rewrite whose facts name no
+    /// subject (an int32 range) is covered by any discharge.
+    fn covers<E: EffectSet, S: Epoch>(&self, _input: &Self::Input<E, S>, _proofs: &[Proven<SiteFact>]) -> bool {
+        true
+    }
+
     fn apply<E: EffectSet, S: Epoch>(&self, input: Self::Input<E, S>, proof: Assumes<Self::Needs>) -> Term<E, S, S>;
 }
 
-/// Applies `rule` to `input` where `proofs` discharge its needs. Without them the input comes back as the error.
+/// Applies `rule` to `input` where `proofs` discharge its needs and cover its subject. Otherwise the input comes back
+/// as the error.
 pub fn run<R: Rewrite, E: EffectSet, S: Epoch>(
     rule: &R,
     input: R::Input<E, S>,
     proofs: &[Proven<SiteFact>],
 ) -> Result<Term<E, S, S>, R::Input<E, S>> {
     match <R::Needs as Discharge>::discharge(proofs) {
-        Some(proof) => Ok(rule.apply(input, proof)),
-        None => Err(input),
+        Some(proof) if rule.covers(&input, proofs) => Ok(rule.apply(input, proof)),
+        _ => Err(input),
     }
 }
 
@@ -53,6 +60,13 @@ pub struct ElideShapeCheck;
 impl Rewrite for ElideShapeCheck {
     type Needs = Cons<Shape, Nil>;
     type Input<E: EffectSet, S: Epoch> = Guarded<E, S, S>;
+
+    /// The guard tests the shape a proof holds of: its fact is the proven shape.
+    fn covers<E: EffectSet, S: Epoch>(&self, input: &Guarded<E, S, S>, proofs: &[Proven<SiteFact>]) -> bool {
+        proofs
+            .iter()
+            .any(|proof| matches!(proof.fact(), SiteFact::Shape(shape) if shape == input.fact()))
+    }
 
     fn apply<E: EffectSet, S: Epoch>(&self, input: Guarded<E, S, S>, _proof: Assumes<Cons<Shape, Nil>>) -> Term<E, S, S> {
         input.into_body()
@@ -91,9 +105,10 @@ mod tests {
 
     #[test]
     fn a_shape_check_elides_only_under_a_shape_proof() {
-        let guarded = || Guarded::new(9, Term::<Reads>::leaf(RowRef::new(4, 0), &Table).expect("a read"));
-        assert!(run(&ElideShapeCheck, guarded(), &[int32_proof()]).is_err());
-        let body = run(&ElideShapeCheck, guarded(), &[shape_proof()]).expect("a shape proof");
+        let guarded = |fact| Guarded::new(fact, Term::<Reads>::leaf(RowRef::new(4, 0), &Table).expect("a read"));
+        assert!(run(&ElideShapeCheck, guarded(7), &[int32_proof()]).is_err());
+        assert!(run(&ElideShapeCheck, guarded(9), &[shape_proof()]).is_err());
+        let body = run(&ElideShapeCheck, guarded(7), &[shape_proof()]).expect("a shape proof of the guarded shape");
         assert_eq!(body.into_combinator().effects(&Table), Effects::READS_HEAP);
     }
 

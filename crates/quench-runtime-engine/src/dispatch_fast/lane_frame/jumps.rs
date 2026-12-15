@@ -98,13 +98,13 @@ macro_rules! row_jump_body {
             // A register tested against a constant `null` or `undefined`: its tag decides it (`Comparison::Nullish`).
             if decodes_so && Operand(i.b).kind() == Some(quench_runtime::bytecode::OperandKind::Register)
                 && let Some(handler) = constant.and_then(|constant| nullish_jump_row::<BACKWARD>(operator, constant)) {
-                requicken(cx, ip, handler, rewrite::Rule::Quicken);
+                requicken(cx, ip, handler);
                 sibling!(handler.dispatch(), r, ip, view)
             }
             // A register tested against a constant Boolean (`x === true`, `x !== false`): identity decides it (`Comparison::Boolean`).
             if decodes_so && Operand(i.b).kind() == Some(quench_runtime::bytecode::OperandKind::Register)
                 && let Some(handler) = constant.and_then(|constant| boolean_jump_row::<BACKWARD>(operator, constant)) {
-                requicken(cx, ip, handler, rewrite::Rule::Quicken);
+                requicken(cx, ip, handler);
                 sibling!(handler.dispatch(), r, ip, view)
             }
             if decodes_so && formable && let Some(handler) = compare_jump_row::<BACKWARD>(operator, Operand(i.b), right) {
@@ -112,7 +112,7 @@ macro_rules! row_jump_body {
                     // SAFETY: `ip` is this record of the running view, whose handler changes with it here.
                     unsafe { (*ip.cast_mut()).mode = constant.to_bits() };
                 }
-                requicken(cx, ip, handler, rewrite::Rule::Quicken);
+                requicken(cx, ip, handler);
                 sibling!(handler.dispatch(), r, ip, view)
             }
         }
@@ -211,7 +211,7 @@ macro_rules! row_jump_body {
             if notes && operator.feedback.is_none() && !matches!(step, Step::Unresolved)
                 && unsafe { crate::dispatch_fast::operand_feedback::form_noted(cx, ip, false) }
             {
-                requicken(cx, ip, lane_row!(row_jump_noted; OP, BACKWARD, FLAG), rewrite::Rule::Quicken);
+                requicken(cx, ip, lane_row!(row_jump_noted; OP, BACKWARD, FLAG));
             }
             step
         } else {

@@ -7,8 +7,8 @@ use super::words::{inner, int_pair, number_pair, top, top_cond};
 use crate::bytecode::{Operand, Register};
 use crate::staged::abstract_stage::AbstractValue;
 use crate::staged::{
-    ArithFrame, Frame, GeneralBinary, IntOf, NamedStore, NumberOf, NumberOperation, NumericFrame,
-    NumericStage, NumericUpdate, Stage,
+    ArithFrame, Frame, GeneralBinary, IntOf, NamedStore, NumberOf, NumberOperation, NumberProof,
+    NumericFrame, NumericStage, NumericUpdate, Stage,
 };
 use crate::typed_ir::Type;
 
@@ -24,8 +24,18 @@ impl<F> GuidedFrame<'_, F> {
     }
 }
 
+/// The inner stage's Number proof, paired with the abstract value of the register it proves.
+pub struct GuidedNumber<N>(N, AbstractValue);
+
+impl<S: Stage, N: NumberProof<S>> NumberProof<Guided<S>> for GuidedNumber<N> {
+    #[inline(always)]
+    fn word(self, stage: &mut Guided<S>) -> GuidedWord<S> {
+        (self.0.word(stage.inner()), self.1)
+    }
+}
+
 impl<S: Stage, F: ArithFrame<S>> ArithFrame<Guided<S>> for GuidedFrame<'_, F> {
-    type Number = <F as ArithFrame<S>>::Number;
+    type Number = GuidedNumber<<F as ArithFrame<S>>::Number>;
     fn int_operand(
         &mut self,
         stage: &mut Guided<S>,
@@ -72,7 +82,8 @@ impl<S: Stage, F: ArithFrame<S>> ArithFrame<Guided<S>> for GuidedFrame<'_, F> {
         register: Register,
         miss: S::Miss,
     ) -> Option<Self::Number> {
-        self.inner.prove_number(stage.inner(), register, miss)
+        let number = self.inner.prove_number(stage.inner(), register, miss)?;
+        Some(GuidedNumber(number, self.slot_value(register)))
     }
     fn miss(&self) -> S::Miss {
         self.inner.miss()

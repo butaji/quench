@@ -88,6 +88,11 @@ impl<E: EffectSet, Pre: Epoch, Post: Epoch> Guarded<E, Pre, Post> {
         Self { fact, body }
     }
 
+    /// The fact the guard tests (a shape id for a shape guard).
+    pub fn fact(&self) -> u32 {
+        self.fact
+    }
+
     /// The body, without its exit: the caller holds the proof of the fact the guard tested.
     pub fn into_body(self) -> Term<E, Pre, Post> {
         self.body

@@ -23,7 +23,7 @@ fn samples() -> Vec<Combinator> {
         Combinator::kernel(0, 10, leaf(3)),
         Combinator::branch(Test::Pure, leaf(1), leaf(3)),
         Combinator::loop_(Trip::Fixed(3), leaf(4)),
-        Combinator::call(FunctionId(1)),
+        Combinator::call(FunctionId::from_raw(1)),
         Combinator::seq(leaf(4), leaf(3)),
     ]
 }
@@ -100,7 +100,7 @@ impl Algebra for Run {
         Box::new(move |word| (0..trip.estimate()).fold(word, |word, _| body(word)))
     }
     fn call(&mut self, function: FunctionId) -> Self::Code {
-        let callee = function.0 as u64;
+        let callee = function.raw() as u64;
         Box::new(move |word| word ^ callee)
     }
 }
@@ -197,7 +197,7 @@ fn a_kernel_is_one_loop_step_and_a_call_one_opaque_step() {
     let kernel = Combinator::kernel(0, 10, body).trace(&Table);
     let loop_effects = Effects::WRITES_HEAP.join(Effects::READS_HEAP).join(Effects::CONTROL);
     assert_eq!(kernel.steps(), &[Step::Loop(loop_effects)]);
-    let call = Combinator::call(FunctionId(1)).trace(&Table);
+    let call = Combinator::call(FunctionId::from_raw(1)).trace(&Table);
     assert!(matches!(call.steps(), [Step::Opaque(_)]));
 }
 
@@ -243,7 +243,7 @@ fn a_term_admitted_at_its_signature_and_epoch_only() {
     let write = Term::<Writes, Start, Next<Start>>::moving_leaf(RowRef::new(3, 0), &Table).expect("a write moves");
     let both = read.seq(write);
     assert_eq!(both.into_combinator().effects(&Table), Effects::READS_HEAP | Effects::WRITES_HEAP);
-    let call = Term::<CallSig, Start, Next<Start>>::call(FunctionId(1));
+    let call = Term::<CallSig, Start, Next<Start>>::call(FunctionId::from_raw(1));
     assert_eq!(call.into_combinator().effects(&Table), CallSig::EFFECTS);
     let looped = Term::<Reads>::leaf(RowRef::new(4, 0), &Table).map(|body| Term::loop_(Trip::Fixed(2), body));
     assert_eq!(looped.expect("loop").into_combinator().effects(&Table), Effects::READS_HEAP | Effects::CONTROL);

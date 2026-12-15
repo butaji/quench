@@ -3,7 +3,7 @@ use super::frame::ClosedFrame;
 use super::*;
 
 impl<H: Homes> staged::ArithFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
-    type Number = ();
+    type Number = staged::Proven<ir::Value>;
     /// A constant operand's value, as the caller's decode context types it (`DecodeContext::constant_at`): the row
     /// folds it as the stage's own constant (`i32_constant`, `f64_constant`), so the facts of a guard on it are exact.
     fn constant_operand(&mut self, operand: Operand) -> Option<quench_runtime::Value> {
@@ -145,11 +145,11 @@ impl<H: Homes> staged::ArithFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
     }
     fn prove_number(
         &mut self,
-        _stage: &mut Emit<'_, '_>,
-        _register: Register,
+        stage: &mut Emit<'_, '_>,
+        register: Register,
         _miss: ir::Block,
-    ) -> Option<()> {
-        Some(())
+    ) -> Option<Self::Number> {
+        Some(staged::Proven::of(self.read(stage, register)))
     }
     fn held_int(&mut self, stage: &mut Emit<'_, '_>, operand: Operand) -> Option<Int32<ir::Value>> {
         let (word, rep) = self.operand(stage, operand)?;

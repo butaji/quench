@@ -75,7 +75,7 @@ impl LaneView {
             unsafe {
                 let prologue = &mut *self.prologue.get();
                 let previous = prologue.handler();
-                rewrite::detached(prologue, entry.handler(), rewrite::Rule::Install);
+                rewrite::detached::<rewrite::Install>(prologue, entry.handler(), rewrite::UNCONDITIONAL);
                 previous
             }
         } else {

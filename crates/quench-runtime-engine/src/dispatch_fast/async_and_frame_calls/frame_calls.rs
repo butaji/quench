@@ -128,7 +128,7 @@ fn started_call_in_lane(
     super::start_async_call_in_lane(cx, r, ip, i, callee)
         .or_else(|| generator_windows::start_called_generator(cx, r, ip, i, callee))
         .unwrap_or_else(|| {
-            requicken(cx, ip, script_call_handler(i.imm()), rewrite::Rule::Widen);
+            requicken(cx, ip, script_call_handler(i.imm()));
             Resumed::Exit(exit(ip))
         })
 }
@@ -140,7 +140,7 @@ pub(in crate::dispatch_fast) fn frame_call_form(
     i: &LaneInstruction,
 ) -> Option<LaneRow> {
     let row = frame_call_row(cx, i)?;
-    requicken(cx, ip, row, rewrite::Rule::Quicken);
+    requicken(cx, ip, row);
     Some(row)
 }
 

@@ -428,13 +428,11 @@ impl Stage for Emit<'_, '_> {
 impl quench_runtime::staged::helpers::requicken::Requicken for Emit<'_, '_> {
     type Record = ();
     type Row = quench_runtime::vm::engine_types::LaneRow;
-    type Rule = quench_runtime::vm::rewrite::Rule;
 
     fn requicken(
         &mut self,
         _record: (),
         _to: quench_runtime::vm::engine_types::LaneRow,
-        _rule: quench_runtime::vm::rewrite::Rule,
         _miss: ir::Block,
     ) -> Option<()> {
         None

@@ -123,7 +123,7 @@ impl ArithmeticMode {
 
 #[path = "numeric/frame.rs"]
 mod frame;
-pub use frame::{ArithFrame, NumericFrame};
+pub use frame::{ArithFrame, NumberProof, NumericFrame, Proven};
 #[path = "numeric/operation.rs"]
 mod operation;
 pub use operation::{

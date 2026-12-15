@@ -181,7 +181,7 @@ pub use names::{GlobalLexicalAccess, global_lexical_access};
 pub use names::{GlobalName, LocalStep, Protocol};
 #[allow(unused_imports)]
 pub use numeric::{
-    ArithFrame, ArithmeticMode, Domain, NegativeZero, NumberOperation, NumericFrame, NumericStage,
+    ArithFrame, ArithmeticMode, Domain, NegativeZero, NumberOperation, NumberProof, NumericFrame, NumericStage, Proven,
     OperandObservation, Overflow,
 };
 pub use spread::{GatheredCall, OperandValues, Passing};

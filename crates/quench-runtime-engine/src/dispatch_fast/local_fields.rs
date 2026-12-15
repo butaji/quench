@@ -58,6 +58,6 @@ pub(super) fn bind_local_field_hint(cx: *mut LaneContext, ip: Ip, object: Value,
             quench_runtime::staged::GET_FIELD_ROW,
             ACC_NONE,
             LOCAL_FIELD_SITE
-        ), rewrite::Rule::Quicken,
+        ),
     );
 }

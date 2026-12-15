@@ -3,6 +3,7 @@
 use super::super::{
     AllocationFrame, CallFrame, ElementFrame, EnvironmentFrame, GeneralBinary, HostStepFrame, GlobalFrame, IntOf, NamedStore, NumberOf, NumericUpdate, PropertyFrame,
 };
+use super::super::{Concrete, Float64};
 use super::*;
 
 /// Machine primitives for the two Number representations: int32 words hold the unsigned
@@ -42,8 +43,9 @@ pub trait ArithFrame<S: Stage>: Frame<S> {
         None
     }
     /// The proof that a register holds a Number: `Value<Number>` where the frame's words are real values, the
-    /// stage's token where they are staged (`Emit`, `Stencil`, `Abstract`).
-    type Number;
+    /// stage's token where they are staged (`Emit`, `Stencil`, `Abstract`). It carries the word it proves, which
+    /// its consumer reads through `NumberProof::word`.
+    type Number: NumberProof<S>;
     /// Continue where `register` holds a Number; `None` where it does not, so nothing runs
     /// past it. A specializer may prove a narrower representation its facts favor (an
     /// untyped register taken for an int32), leaving at `miss` for the rest.
@@ -233,6 +235,49 @@ pub trait ArithFrame<S: Stage>: Frame<S> {
     #[cfg(not(stencil_build))]
     fn identity_typed(&mut self, _stage: &mut S, _operands: [Operand; 2]) -> bool {
         false
+    }
+}
+
+/// A proof that a register holds a Number, read as the word of the stage that proved it.
+pub trait NumberProof<S: Stage>: Sized {
+    /// The proved Number's word in `stage`.
+    fn word(self, stage: &mut S) -> S::Word;
+}
+
+/// A Number proof a staged stage holds as its own word (`Emit`, `Abstract`): the token carries the word it
+/// was proven from, so no consumer re-reads the register.
+#[derive(Clone, Copy, Debug)]
+pub struct Proven<W>(W);
+
+impl<W> Proven<W> {
+    /// The proof of a Number the word `word` holds.
+    #[inline(always)]
+    pub const fn of(word: W) -> Self {
+        Proven(word)
+    }
+}
+
+impl<S: Stage> NumberProof<S> for Proven<S::Word> {
+    #[inline(always)]
+    fn word(self, _stage: &mut S) -> S::Word {
+        self.0
+    }
+}
+
+/// The interpreter's Number proof: a tagged value a `Value<Number>` checked, its word.
+#[cfg(not(stencil_build))]
+impl NumberProof<Concrete> for quench_edge::Value<quench_edge::Number> {
+    #[inline(always)]
+    fn word(self, _stage: &mut Concrete) -> u64 {
+        self.word()
+    }
+}
+
+/// The b-jit place proof: a binary64 the place holds, its IEEE bits.
+impl NumberProof<Concrete> for Float64<u64> {
+    #[inline(always)]
+    fn word(self, _stage: &mut Concrete) -> u64 {
+        self.word()
     }
 }
 

@@ -54,7 +54,7 @@ script_handler! {
         let argc = call_argument_count::<ARGC>(i);
         let returns = i.returns_from_frame();
         if let Some(form) = entry_call_form(target.entry, argc, returns) {
-            requicken(cx, ip, form, rewrite::Rule::Quicken);
+            requicken(cx, ip, form);
             sibling!(form.dispatch(), r, ip, Carried::script_in(cx, view))
         }
         if returns && !returning_call_admitted(cx) {
@@ -148,7 +148,7 @@ script_handler! {
         }
         if target.entry == CallEntry::Environment {
             // The site calls its environment target's form directly from now on.
-            requicken(cx, ip, call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::ENVIRONMENT as u16 }>(), rewrite::Rule::Quicken);
+            requicken(cx, ip, call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::ENVIRONMENT as u16 }>());
             sibling!(script_call_environment_miss, r, ip, Carried::script_in(cx, view))
         }
         if target.settles() {
@@ -189,7 +189,7 @@ script_handler! {
             if target.entry == CallEntry::ForwardsRead
                 && let Some(row) = simplify_forwarding_call(vm, target, i, argc, returns)
             {
-                requicken(cx, ip, row, rewrite::Rule::Quicken);
+                requicken(cx, ip, row);
             }
             // SAFETY: the call's window of `r` holds its `argc` values.
             let passed = unsafe { r.0.add(usize::from(arguments)).cast_const() };
@@ -256,7 +256,7 @@ script_handler! {
         let target = unsafe { &*target };
         if target.entry != CallEntry::Environment {
             // A site this form serves calls the full form once its callee's target differs.
-            requicken(cx, ip, call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::FULL as u16 }>(), rewrite::Rule::Widen);
+            requicken(cx, ip, call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::FULL as u16 }>());
             sibling!(script_call_full_miss, r, ip, Carried::script_in(cx, view))
         }
         let Some(this) = call_this_in_lane(vm, target, r.get(i.c)) else {
@@ -289,7 +289,7 @@ script_handler! {
             .filter(|_| !constructing_in_lane(vm, callee));
         // SAFETY: as `Vm::script_call_entry`; the target is copied before anything allocates.
         let Some(target) = target.map(|target| unsafe { *target }).filter(ScriptCallTarget::settles) else {
-            requicken(cx, ip, call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::FULL as u16 }>(), rewrite::Rule::Widen);
+            requicken(cx, ip, call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::FULL as u16 }>());
             sibling!(script_call_full_miss, r, ip, Carried::script_in(cx, view))
         };
         let Some(this) = call_this_in_lane(vm, &target, r.get(i.c)) else {

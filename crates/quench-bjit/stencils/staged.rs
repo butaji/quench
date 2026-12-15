@@ -68,8 +68,8 @@ pub(crate) use crate::layout::string_layout;
 pub(crate) mod strings;
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
 pub(crate) use numeric::{
-    ArithFrame, ArithmeticMode, Domain, NegativeZero, NumberOperation, NumericFrame, NumericStage,
-    Overflow,
+    ArithFrame, ArithmeticMode, Domain, NegativeZero, NumberOperation, NumberProof, NumericFrame,
+    NumericStage, Overflow,
 };
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
 #[path = "../../quench-runtime/src/staged/add.rs"]

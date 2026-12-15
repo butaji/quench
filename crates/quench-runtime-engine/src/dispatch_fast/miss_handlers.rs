@@ -169,7 +169,7 @@ script_handler! {
         // A walk that settles on a root binding requickens the record to its root row (`FLAG_ROOT`),
         // which reads the binding through the same reads the walk takes.
         if capture_settles_on_root(cx, depth) {
-            requicken(cx, ip, lane_row!(generated_row; quench_runtime::staged::LOAD_CAPTURE_ROW, ACC_NONE, FLAG_ROOT), rewrite::Rule::Quicken);
+            requicken(cx, ip, lane_row!(generated_row; quench_runtime::staged::LOAD_CAPTURE_ROW, ACC_NONE, FLAG_ROOT));
         }
         r.set(i.a, value);
         next!(cx, r, following(ip), Carried::script_in(cx, view))
@@ -206,7 +206,7 @@ script_handler! {
             if !matches!(probe, OwnConstantProbe::Ordinary) {
                 if let OwnConstantProbe::Constant(index) = probe {
                     set_record_hint(cx, ip, OWN_CONSTANT_HINT, index);
-                    requicken(cx, ip, lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, OWN_CONSTANT_REGISTER), rewrite::Rule::Quicken);
+                    requicken(cx, ip, lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, OWN_CONSTANT_REGISTER));
                 }
                 r.set(i.a, value);
                 next!(cx, r, following(ip), Carried::script_in(cx, view))
@@ -218,7 +218,7 @@ script_handler! {
             } else {
                 lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, GENERAL_REGISTER)
             };
-            requicken(cx, ip, general, rewrite::Rule::Widen);
+            requicken(cx, ip, general);
             r.set(i.a, value);
             next!(cx, r, following(ip), Carried::script_in(cx, view))
         }
@@ -233,7 +233,7 @@ script_handler! {
         // The hit is the read's value: the record only moves to the receiver's layout, with no
         // step (receivers of one shape under two prototypes alternate layouts at one site).
         set_field_hint(cx, ip, hint);
-        requicken(cx, ip, own_formed_handler::<THIS>(Some(hint.receiver)), rewrite::Rule::Quicken);
+        requicken(cx, ip, own_formed_handler::<THIS>(Some(hint.receiver)));
         resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
     }
 }

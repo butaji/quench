@@ -185,7 +185,7 @@ pub(crate) fn install_math_field_call(cx: *mut LaneContext, call_ip: Ip, native:
         requicken(
             cx,
             field_ip,
-            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, MATH_CALL_SITE), rewrite::Rule::Quicken,
+            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, MATH_CALL_SITE),
         );
     }
 }
@@ -262,6 +262,6 @@ fn install_math_field_call2(cx: *mut LaneContext, call_ip: Ip) {
         } else {
             lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, MATH_CALL2_SITE)
         };
-        requicken(cx, field_ip, row, rewrite::Rule::Quicken);
+        requicken(cx, field_ip, row);
     }
 }

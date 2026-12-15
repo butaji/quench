@@ -91,7 +91,7 @@ script_handler! {
     /// retires a formed instance to `NESTED_SITE`, and a hit re-chooses the instance from the hops read
     /// (`requicken_nested`).
     pub(crate) fn get_field_nested_miss<>(cx, r, ip, i, view) {
-        requicken(cx, ip, lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, NESTED_SITE), rewrite::Rule::Quicken);
+        requicken(cx, ip, lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, NESTED_SITE));
         let Some(value) = (unsafe { nested_hit_in_lane(cx, r, ip, i) }) else {
             resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
         };

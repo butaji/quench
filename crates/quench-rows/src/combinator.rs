@@ -218,7 +218,7 @@ mod tests {
     fn linear_runs_stop_at_effect_and_control_boundaries() {
         let parts = [
             leaf(1), leaf(2), Combinator::guard(9, leaf(3)), leaf(4),
-            Combinator::call(FunctionId(1)), leaf(5), leaf(6), leaf(7),
+            Combinator::call(FunctionId::from_raw(1)), leaf(5), leaf(6), leaf(7),
         ];
         let left = parts.clone().into_iter().fold(Combinator::id(), Combinator::seq);
         let right = parts.into_iter().rfold(Combinator::id(), |tail, row| Combinator::seq(row, tail));

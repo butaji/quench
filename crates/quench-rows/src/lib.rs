@@ -75,6 +75,7 @@ pub use depth::{Depth, DepthCap};
 pub use dependencies::Dependencies;
 pub use effects::Effects;
 pub use image::{RowImage, Shape};
+pub use quench_edge::{Id, IdFamily, id};
 pub use lattice::Lattice;
 pub use projection::{Exits, JonesOptimal, Projection, ResidualExits, Tier, certify};
 pub use region::{BlockId, FunctionId, Instr, Point, Program, Region};

@@ -140,7 +140,7 @@ fn mark_unit_calls(
         // SAFETY: the marker is a record of the view, which no run has entered yet.
         let record = unsafe { &mut *std::cell::UnsafeCell::raw_get(&derived.records[marker]) };
         let row = mark_call(record, frame, code);
-        rewrite::region(&derived.records, marker, row, rewrite::Rule::Install);
+        rewrite::region::<rewrite::Install>(&derived.records, marker, row, rewrite::UNCONDITIONAL);
     }
 }
 

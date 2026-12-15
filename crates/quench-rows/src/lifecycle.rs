@@ -56,7 +56,7 @@ impl<R> Plan<Pending, R> {
 /// use quench_rows::lifecycle::{Entry, Live};
 /// use quench_rows::registry::FrameId;
 /// fn forge(entry: Entry<Live, u32>) -> Entry<Live, u32> {
-///     Entry { frame: FrameId(0), residual: 1, ..entry }
+///     Entry { frame: FrameId::from_raw(0), residual: 1, ..entry }
 /// }
 /// ```
 #[derive(Debug)]
@@ -217,10 +217,11 @@ mod tests {
     use crate::abstraction::Proofs;
     use crate::projection::Facts;
     use crate::binding::{Dyn, Space};
+    use quench_edge::ShapeId;
     use crate::testing::{Relabel, leaf, observed, program};
     use crate::dependencies::Dependencies;
 
-    const DEP: Dep = Dep::owner(Space(9), 7);
+    const DEP: Dep = Dep::owner(Space::from_raw(9), 7);
 
     #[test]
     fn a_plan_built_for_generation_one_goes_stale_after_a_bump() {
@@ -251,7 +252,7 @@ mod tests {
     fn publication_keeps_single_evidence_inline_and_group_order_intact() {
         let mut registry = Dependencies::new();
         let first = Stamp { dependency: DEP, generation: Generation::INITIAL };
-        let second = Stamp { dependency: Dep::shape(1), generation: Generation::INITIAL };
+        let second = Stamp { dependency: Dep::shape(ShapeId::from_raw(1)), generation: Generation::INITIAL };
         let one = publish((), &[first], &mut registry).expect("one stamp");
         assert!(matches!(one.evidence, Evidence::One(stamp) if stamp == first));
         for stamps in [&[][..], &[first, second, first]] {

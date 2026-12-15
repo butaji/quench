@@ -38,7 +38,7 @@ mod tests {
 
     #[test]
     fn proofs_abstract_the_facts_an_edge_proved() {
-        let snapshot = observed(Dep::owner(Space(9), 7), Generation::INITIAL);
+        let snapshot = observed(Dep::owner(Space::from_raw(9), 7), Generation::INITIAL);
         let facts = Proofs.abstract_(&snapshot);
         assert!(facts.holds(1));
         assert!(!facts.holds(2));

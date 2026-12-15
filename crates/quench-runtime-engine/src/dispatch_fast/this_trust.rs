@@ -151,12 +151,12 @@ pub(super) fn note_frame_this(cx: *mut LaneContext, vm: &Vm, frame: usize, this:
 pub(crate) fn retire_this_trust(vm: &Vm) {
     vm.lane.this_trust.set(THIS_RETIRED);
     quench_runtime::tier_surface::retire_this_holders();
-    rewrite::every_view(&vm.programs, &|kind| {
+    rewrite::every_view::<rewrite::Retire>(&vm.programs, &|kind| {
         TRUSTED_THIS_ROWS
             .iter()
             .find(|(_, trusted)| trusted.kind() == kind)
             .map(|(plain, _)| *plain)
-    }, rewrite::Rule::Retire);
+    }, rewrite::UNCONDITIONAL);
 }
 const _: [fn(&quench_runtime::vm::Vm); 2] = [retire_this_trust, crate::compiled::lane_interface::retire_this_trust];
 

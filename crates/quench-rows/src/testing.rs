@@ -51,12 +51,12 @@ impl Facts for NoFacts {
 
 /// A one-function program whose only region is `rows`.
 pub fn program(rows: Combinator) -> Program {
-    Program { regions: vec![Region::straight(rows)], entry: FunctionId(0) }
+    Program { regions: vec![Region::straight(rows)], entry: FunctionId::from_raw(0) }
 }
 
 /// The one straight-line block of a residual made by `Relabel::project`.
 pub fn body(residual: &Program) -> Combinator {
-    residual.region(FunctionId(0)).blocks[0].clone()
+    residual.region(FunctionId::from_raw(0)).blocks[0].clone()
 }
 
 /// The algebra that renames every leaf's opcode and keeps every composition form: a functor over `Combinator`.
@@ -111,7 +111,7 @@ impl Projection for Relabel {
         Ok(program(relabel(rows)))
     }
     fn project_region(&mut self, region: &Region, _: &impl Facts) -> Result<Program, Infallible> {
-        Ok(Program { regions: vec![relabel_region(region)], entry: FunctionId(0) })
+        Ok(Program { regions: vec![relabel_region(region)], entry: FunctionId::from_raw(0) })
     }
     fn project_program(&mut self, program: &Program, _: &impl Facts) -> Result<Program, Infallible> {
         let regions = program.regions.iter().map(relabel_region).collect();

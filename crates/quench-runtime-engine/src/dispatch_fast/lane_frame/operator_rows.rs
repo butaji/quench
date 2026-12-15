@@ -216,7 +216,7 @@ script_handler! {
                 sibling!(lane_row!(operator_row::<OP, ACC, OPERATOR, OPERANDS_PROVEN>; OP, ACC, OPERATOR, OPERANDS_PROVEN).dispatch(), r, ip, view)
             }
             let general = lane_row!(operator_row::<OP, ACC, OPERATOR, OPERANDS_REGISTERS>; OP, ACC, OPERATOR, OPERANDS_REGISTERS);
-            requicken(cx, ip, general, rewrite::Rule::Widen);
+            requicken(cx, ip, general);
             sibling!(general.dispatch(), r, ip, view)
         }
         let (left, right) = (Operand(i.b), Operand(i.c));
@@ -226,7 +226,7 @@ script_handler! {
             quench_runtime::staged::numeric::binary_operation(OPERATOR as u32, i.a, left, right)
         };
         let Some(number) = number else {
-            requicken(cx, ip, generic, rewrite::Rule::Widen);
+            requicken(cx, ip, generic);
             sibling!(generic.dispatch(), r, ip, view)
         };
         let mut stage = Concrete::new(std::ptr::null());
@@ -275,7 +275,7 @@ script_handler! {
                         } else {
                             lane_row!(operator_row::<OP, ACC, OPERATOR, NOTED_ANY>; OP, ACC, OPERATOR, NOTED_ANY)
                         };
-                        requicken(cx, ip, twin, rewrite::Rule::Quicken);
+                        requicken(cx, ip, twin);
                     }
                 }
                 next!(cx, r, following(ip), Carried { acc: Slot::of(Value::from_bits(value)), ..view })
@@ -297,7 +297,7 @@ script_handler! {
                     // A pair the pure binary leaves too runs guest code: this execution takes the general step.
                     resume!(cx, general_step(cx, r, ip, view))
                 };
-                requicken(cx, ip, widened, rewrite::Rule::Widen);
+                requicken(cx, ip, widened);
                 sibling!(widened.dispatch(), r, ip, view)
             }
         }

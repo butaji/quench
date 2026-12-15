@@ -267,7 +267,7 @@ impl staged::ElementFrame<Emit<'_, '_>> for EmitNumberFrame {}
 impl staged::AllocationFrame<Emit<'_, '_>> for EmitNumberFrame {}
 
 impl staged::ArithFrame<Emit<'_, '_>> for EmitNumberFrame {
-    type Number = ();
+    type Number = staged::Proven<ir::Value>;
     fn int_operand(
         &mut self,
         stage: &mut Emit<'_, '_>,
@@ -299,10 +299,11 @@ impl staged::ArithFrame<Emit<'_, '_>> for EmitNumberFrame {
     fn prove_number(
         &mut self,
         _stage: &mut Emit<'_, '_>,
-        _register: Register,
+        register: Register,
         _miss: ir::Block,
-    ) -> Option<()> {
-        Some(())
+    ) -> Option<Self::Number> {
+        let (word, _) = self.operand(Operand::register(register));
+        Some(staged::Proven::of(word))
     }
     /// An int32 register is a proven int32 (only `IntCase`, a row of the static predictor, asks).
     fn held_int(

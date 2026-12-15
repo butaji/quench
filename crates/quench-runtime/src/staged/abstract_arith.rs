@@ -255,7 +255,7 @@ impl Abstract {
 }
 
 impl super::ArithFrame<Abstract> for AbstractFrame {
-    type Number = ();
+    type Number = super::Proven<AbstractValue>;
     fn general_operators(&self) -> bool {
         true
     }
@@ -362,11 +362,16 @@ impl super::ArithFrame<Abstract> for AbstractFrame {
         let word = super::NumericStage::to_int32(stage, number, miss)?;
         Some(Int32::by_fact(word, IntFact::int32_home()))
     }
-    fn prove_number(&mut self, _stage: &mut Abstract, register: Register, _miss: ()) -> Option<()> {
-        self.slot(register)
-            .ty
+    fn prove_number(
+        &mut self,
+        _stage: &mut Abstract,
+        register: Register,
+        _miss: (),
+    ) -> Option<Self::Number> {
+        let slot = self.slot(register);
+        slot.ty
             .is_subtype(Type::NUMBER)
-            .then_some(())
+            .then(|| super::Proven::of(slot.value))
     }
     fn miss(&self) {}
     fn int_fact(&self) -> Type {

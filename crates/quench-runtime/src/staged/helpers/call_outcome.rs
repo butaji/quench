@@ -4,7 +4,7 @@
 //! (the status word a lane body or entry returns) decide the same things: dispatch a
 //! sibling, switch a record's row, return a frame, leave the lane, continue with a value, resume,
 //! complete with a value, end by an exception, find the callee unentered, or terminate. This file is
-//! that one enum. A tier names its payloads through `CallProtocol`: the interpreter its row, rule,
+//! that one enum. A tier names its payloads through `CallProtocol`: the interpreter its row,
 //! leave, value, resumption and frame pointer; the compiled tiers `Word`, whose status word is the
 //! outcome's discriminant (`LaneStatus`, the one table of the status numbers).
 //!
@@ -15,8 +15,6 @@
 pub trait CallProtocol {
     /// A row a sibling dispatch or a requicken names (the interpreter's `LaneRow`).
     type Row;
-    /// The rule a requicken is justified by (the interpreter's `Rule`).
-    type Rule;
     /// A leave from the lane (the interpreter's `LaneExit`; a compiled tier's stop word).
     type Exit;
     /// A call's value (the interpreter's `Value`; a compiled tier's word).
@@ -40,8 +38,8 @@ pub enum Then<Row> {
 pub enum CallOutcome<P: CallProtocol> {
     /// Dispatch the row as a sibling, carrying the view the handler names.
     Sibling(P::Row),
-    /// Set the record to the row by the rule, then continue as `Then` says.
-    Requicken(P::Row, P::Rule, Then<P::Row>),
+    /// Set the record to the row, then continue as `Then` says.
+    Requicken(P::Row, Then<P::Row>),
     /// Return the frame's record: a frame call's record, or the record a native activation returned at.
     Frame(P::Frame),
     /// Leave the lane for this reason.
@@ -63,14 +61,13 @@ pub enum CallOutcome<P: CallProtocol> {
     Terminated,
 }
 
-/// The compiled tiers' protocol: no rows, rules or resumptions; a leave is the stop word, a value a
+/// The compiled tiers' protocol: no rows or resumptions; a leave is the stop word, a value a
 /// word, and a frame a record PC.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Word;
 
 impl CallProtocol for Word {
     type Row = ();
-    type Rule = ();
     type Exit = u64;
     type Value = u64;
     type Resumed = ();
