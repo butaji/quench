@@ -1,7 +1,8 @@
 //! Node's internal bindings over the shared VM: `util`, `symbols` and `types`.
 
+use crate::modules::host_members::define_data;
 use super::*;
-use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::js::functions;
 use quench_runtime::BuiltinBrand;
 
@@ -195,22 +196,10 @@ fn define_private_symbols(
     for &(name, description) in PRIVATE_SYMBOL_PROPERTIES {
         let key = context.string_rooted(name);
         let symbol = context.private_symbol_rooted(Some(description));
-        install_members(
-            context,
-            symbols,
-            &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
-            Attrs::ENUMERABLE,
-            &[symbol],
-        )?;
+        define_data(context, symbols, &[(Key::Rooted(key), symbol)], Attrs::ENUMERABLE)?;
     }
     let key = context.string_rooted("privateSymbols");
-    install_members(
-        context,
-        binding,
-        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[symbols],
-    )?;
+    define_data(context, binding, &[(Key::Rooted(key), symbols)], Attrs::ENUMERABLE)?;
     Ok(())
 }
 
@@ -223,22 +212,10 @@ fn define_key_constants(
     for &(name, number) in KEY_CONSTANTS {
         let key = context.string_rooted(name);
         let value = context.number(f64::from(number));
-        install_members(
-            context,
-            constants,
-            &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
-            Attrs::ENUMERABLE,
-            &[value],
-        )?;
+        define_data(context, constants, &[(Key::Rooted(key), value)], Attrs::ENUMERABLE)?;
     }
     let key = context.string_rooted("constants");
-    install_members(
-        context,
-        binding,
-        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[constants],
-    )?;
+    define_data(context, binding, &[(Key::Rooted(key), constants)], Attrs::ENUMERABLE)?;
     Ok(())
 }
 
@@ -255,22 +232,10 @@ fn build_symbols_binding(context: &mut NativeContext<'_>) -> Result<RootId, Root
     let binding = context.object_rooted()?;
     let owner = crate::modules::net_reference_shared_vm::owner_symbol(context)?;
     let key = context.string_rooted("owner_symbol");
-    install_members(
-        context,
-        binding,
-        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[owner],
-    )?;
+    define_data(context, binding, &[(Key::Rooted(key), owner)], Attrs::ENUMERABLE)?;
     let key = context.string_rooted("async_id_symbol");
     let async_id = context.symbol_rooted(Some("async_id_symbol"));
-    install_members(
-        context,
-        binding,
-        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[async_id],
-    )?;
+    define_data(context, binding, &[(Key::Rooted(key), async_id)], Attrs::ENUMERABLE)?;
     for name in [
         "messaging_deserialize_symbol",
         "messaging_transfer_symbol",
@@ -279,13 +244,7 @@ fn build_symbols_binding(context: &mut NativeContext<'_>) -> Result<RootId, Root
     ] {
         let key = context.string_rooted(name);
         let symbol = context.symbol_rooted(Some(name));
-        install_members(
-            context,
-            binding,
-            &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
-            Attrs::ENUMERABLE,
-            &[symbol],
-        )?;
+        define_data(context, binding, &[(Key::Rooted(key), symbol)], Attrs::ENUMERABLE)?;
     }
     Ok(binding)
 }
@@ -354,12 +313,6 @@ fn define_native_predicate(
         data,
     )?;
     let key = context.string_rooted(name);
-    install_members(
-        context,
-        types,
-        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[predicate],
-    )?;
+    define_data(context, types, &[(Key::Rooted(key), predicate)], Attrs::ENUMERABLE)?;
     Ok(())
 }
