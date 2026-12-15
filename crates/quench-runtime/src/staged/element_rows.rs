@@ -201,7 +201,7 @@ fn read<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
     if let Some(atom) = frame.named_key(key) {
         let miss = frame.miss();
         let base = crate::bytecode::FieldBase::register(base);
-        return super::property::get_field(stage, frame, base, named_lookup(base, Atom::from_raw(atom)), miss);
+        return super::property::get_field(stage, frame, base, named_lookup(base, atom), miss);
     }
     #[cfg(not(stencil_build))]
     if let Some(word) = frame.planned_element(stage, base, key) {

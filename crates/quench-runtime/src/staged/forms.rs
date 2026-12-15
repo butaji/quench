@@ -12,8 +12,6 @@
 use crate::bytecode::Atom;
 #[cfg(not(stencil_build))]
 use super::DecodeContext;
-#[cfg(stencil_build)]
-use quench_edge::FunctionId;
 use crate::bytecode::{Register, RegisterWindow};
 #[cfg(not(stencil_build))]
 use crate::bytecode::{
@@ -71,7 +69,7 @@ impl Arguments {
     /// The first register past a window; a list's registers are the call records' to name.
     pub(crate) const fn window_end(self) -> u32 {
         match self {
-            Self::Window { first, count } => first.raw() as u32 + count as u32,
+            Self::Window { first, count } => RegisterWindow { base: first, count }.end(),
             Self::List(_) => 0,
         }
     }

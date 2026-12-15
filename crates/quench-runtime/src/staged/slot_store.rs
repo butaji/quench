@@ -52,15 +52,15 @@ fn admitted_hint<S: ArenaStage>(
 ) -> Option<S::Word> {
     let id = super::ic::layout_id(stage, record);
     let same = {
-        let shape = stage.site(u64::from(layout.raw()));
-        stage.eq_imm(id, shape)
+        let expected = stage.site(u64::from(layout.raw()));
+        stage.eq_imm(id, expected)
     };
     stage.guard(same, miss)?;
     // A hint of a narrow run admits no store here: the form is the id's fact, read once the
     // id matched (a cleared hint names no layout). Values behind extras are a flat run the
     // caller addresses through the extras (`store::own_store`, `proved_own_layout`), unless
     // the registry has readers of them (`object::values_unobserved`): the VM's store retires them.
-    let form = super::ic::layout_form(layout);
+    let form = super::ic::layout_form(layout.raw());
     if form & (OBJECT.narrow_form | OBJECT.extras_form) != 0 {
         let admitted = if form & OBJECT.narrow_form != 0 {
             let never = stage.constant(0);

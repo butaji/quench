@@ -217,7 +217,7 @@ fn single_atom(atoms: &[Atom]) -> Option<Atom> {
     }
 }
 
-impl<T: AbstractHalf> super::ElementFrame<T> for AbstractFrame {
+impl<T: AbstractHalf + super::ArenaStage> super::ElementFrame<T> for AbstractFrame {
     fn general_stores(&self) -> bool {
         true
     }
