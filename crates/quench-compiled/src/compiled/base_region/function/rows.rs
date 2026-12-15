@@ -303,11 +303,11 @@ pub fn row_kinds(
         .map(|origin| match origin {
             Origin::Caller(pc) => specializations
                 .get((*pc - region.header) as usize)
-                .map(OperandKinds::of_specialization),
+                .and_then(OperandKinds::of_specialization),
             Origin::Inlined { frame, pc } => frames[*frame]
                 .kinds
                 .get(*pc as usize)
-                .map(OperandKinds::of_specialization),
+                .and_then(OperandKinds::of_specialization),
         })
         .collect()
 }
