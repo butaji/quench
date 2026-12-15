@@ -4,7 +4,7 @@ pub(super) const CHILD_RESULT_OWNER: &str = "set child_process result ";
 
 use crate::host::NodeHost;
 use crate::{
-    modules::js::{is_nullish, node_state, set_checked, set_checked_string},
+    modules::js::{is_null, is_nullish, is_undefined, node_state, set_checked, set_checked_string},
     modules::node_errors_shared_vm::{throw_plain_coded, Plain},
 };
 use quench_runtime::{NativeContext, RootId, RootedError};
@@ -141,18 +141,6 @@ fn number_arg(context: &NativeContext<'_>, args: &[RootId], index: usize) -> Opt
     args.get(index)
         .and_then(|root| context.rooted_value(*root))
         .and_then(quench_runtime::Value::as_number)
-}
-
-fn is_null_root(context: &NativeContext<'_>, root: RootId) -> bool {
-    context
-        .rooted_value(root)
-        .is_some_and(|value| value.is_null())
-}
-
-fn is_undefined_root(context: &NativeContext<'_>, root: RootId) -> bool {
-    context
-        .rooted_value(root)
-        .is_some_and(|value| value.is_undefined())
 }
 
 /// The extra input stream of a child at `index`.

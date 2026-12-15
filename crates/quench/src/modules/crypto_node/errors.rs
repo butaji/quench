@@ -415,6 +415,17 @@ pub(crate) fn openssl(c: &mut Context<'_>, stack: openssl::error::ErrorStack) ->
     crate::modules::crypto_error_shared_vm::decorated(c, stack)
 }
 
+/// An OpenSSL call's failure, thrown as the realm's error (`openssl`).
+pub(crate) trait OpenSslResult<T> {
+    fn ossl(self, c: &mut Context<'_>) -> Result<T, RootedError>;
+}
+
+impl<T> OpenSslResult<T> for Result<T, openssl::error::ErrorStack> {
+    fn ossl(self, c: &mut Context<'_>) -> Result<T, RootedError> {
+        self.map_err(|stack| openssl(c, stack))
+    }
+}
+
 /// The value a thrown error carries, for a callback or a rejection.
 pub(crate) fn caught(error: RootedError) -> Result<RootId, RootedError> {
     match error {

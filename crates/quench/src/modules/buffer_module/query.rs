@@ -151,7 +151,7 @@ pub(crate) fn concat(
         });
     }
     bytes.resize(total, 0);
-    from_bytes(c, bytes)
+    crate::modules::buffer_shared_vm::from_vec(c, bytes)
 }
 
 /// The Uint8Array of each buffer in a `Buffer.concat` list, read in place later.

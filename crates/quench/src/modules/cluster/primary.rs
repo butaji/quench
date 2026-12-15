@@ -1,7 +1,7 @@
 //! The primary side (Node's `internal/cluster/primary`): `fork`, the workers map, worker
 //! lifecycle events, and the servers it listens on for its workers.
 use super::{
-    assign, function, next_tick, number, process, route, send, text, with_state, Pending,
+    assign, function, next_tick, number_option, process, route, send, text, with_state, Pending, worker_id,
     ListenState, SharedServer, FORWARDED_ARGUMENTS, SCHED_NONE, SCHED_RR,
 };
 use crate::host::shared_vm::{marked_operation, MarkedOperation};
@@ -114,7 +114,7 @@ fn freeze_policy(c: &mut Context<'_>, cluster: RootId) -> Result<(), RootedError
     let first = with_state(c, |state| !std::mem::replace(&mut state.initialized, true));
     if first {
         let policy = get(c, cluster, "schedulingPolicy")?;
-        let policy = number(c, policy).unwrap_or(SCHED_RR);
+        let policy = number_option(c, policy).unwrap_or(SCHED_RR);
         with_state(c, |state| state.policy_frozen = Some(policy));
     }
     Ok(())
@@ -277,8 +277,7 @@ fn register_worker(
 /// The worker a listener was made for (its data), and its id.
 fn worker(c: &mut Context<'_>) -> Result<(u32, RootId), RootedError> {
     let worker = c.host_function_data()?;
-    let id = get(c, worker, "id")?;
-    Ok((number(c, id).unwrap_or_default() as u32, worker))
+    Ok((worker_id(c, worker)?, worker))
 }
 
 /// A worker's `message`, re-emitted on the cluster with the worker first.

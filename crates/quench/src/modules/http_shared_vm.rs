@@ -24,7 +24,7 @@ pub(crate) use slots::{class, set_class, slot, Class, Intrinsics, Slot};
 pub(crate) use state::State;
 
 use crate::modules::js::{
-    arg, call_method, get, is_nullish, is_undefined, node_state, Context, Outcome,
+    arg, call_method, first_args, get, is_nullish, is_undefined, node_state, Context, Outcome,
 };
 use crate::modules::node_errors_shared_vm::codes::Code;
 use crate::modules::node_errors_shared_vm::{plain_text_coded, Plain};
@@ -172,22 +172,22 @@ fn entry_member(c: &mut Context<'_>, member: EntryMember, this: RootId, args: &[
 fn header_member(c: &mut Context<'_>, member: HeaderMember, args: &[RootId]) -> Outcome {
     match member {
         HeaderMember::ValidateHeaderName => {
-            let [name, label] = arguments(c, args);
+            let [name, label] = first_args(c, args);
             outgoing::validate_header_name(c, name, label)?;
             Ok(c.undefined())
         }
         HeaderMember::ValidateHeaderValue => {
-            let [name, value] = arguments(c, args);
+            let [name, value] = first_args(c, args);
             outgoing::validate_header_value(c, name, value)?;
             Ok(c.undefined())
         }
         HeaderMember::CheckInvalidHeaderChar => {
-            let [name] = arguments(c, args);
+            let [name] = first_args(c, args);
             let invalid = outgoing::has_invalid_header_char(c, name)?;
             Ok(c.boolean(invalid))
         }
         HeaderMember::CheckIsHttpToken => {
-            let [name] = arguments(c, args);
+            let [name] = first_args(c, args);
             let token = outgoing::is_token(c, name)?;
             Ok(c.boolean(token))
         }
@@ -198,7 +198,7 @@ fn header_member(c: &mut Context<'_>, member: HeaderMember, args: &[RootId]) -> 
 fn parser_member(c: &mut Context<'_>, member: ParserMember, args: &[RootId]) -> Outcome {
     match member {
         ParserMember::FreeParser => {
-            let [parser, request, socket] = arguments(c, args);
+            let [parser, request, socket] = first_args(c, args);
             let request = if is_nullish(c, request) {
                 None
             } else {
@@ -216,17 +216,11 @@ fn parser_member(c: &mut Context<'_>, member: ParserMember, args: &[RootId]) -> 
             Ok(c.boolean(lenient))
         }
         ParserMember::PrepareError => {
-            let [error, _, raw] = arguments(c, args);
+            let [error, _, raw] = first_args(c, args);
             c.assign_named_property_rooted(error, "rawPacket", raw)?;
             Ok(c.undefined())
         }
     }
-}
-
-/// The first `N` arguments of a call, `undefined` where the call gave fewer.
-fn arguments<const N: usize>(c: &mut Context<'_>, args: &[RootId]) -> [RootId; N] {
-    let undefined = c.undefined();
-    std::array::from_fn(|index| args.get(index).copied().unwrap_or(undefined))
 }
 
 /// The module's settings: the parser cap, the header size and the global agent.

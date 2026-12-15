@@ -12,7 +12,7 @@ use crate::host::shared_vm::{MarkedOperation, marked_operation};
 use crate::modules::event_target_shared_vm::{
     Attrs, Member, Method, MethodData, install_members,
 };
-use crate::modules::js::{Context, call_method, get, node_state, set};
+use crate::modules::js::{Context, call_method, get, node_state, number_option, set};
 use quench_runtime::{RootId, RootedError};
 use std::collections::{BTreeMap, HashMap, VecDeque};
 
@@ -95,10 +95,6 @@ fn function(
     data: RootId,
 ) -> Result<RootId, RootedError> {
     c.host_function_named_with_data(operation, name, data)
-}
-
-fn number(c: &mut Context<'_>, value: RootId) -> Option<f64> {
-    c.rooted_value(value).and_then(|value| value.as_number())
 }
 
 fn process(c: &mut Context<'_>) -> Result<RootId, RootedError> {
@@ -214,7 +210,7 @@ pub(crate) fn worker_construct(
     };
     set(c, receiver, "state", state)?;
     let id = option_field(c, options, undefined, "id")?;
-    let id = number(c, id).map_or(0.0, |id| f64::from(id as i32));
+    let id = number_option(c, id).map_or(0.0, |id| f64::from(id as i32));
     let id = c.number(id);
     set(c, receiver, "id", id)?;
     let process = option_field(c, options, undefined, "process")?;
@@ -403,11 +399,17 @@ fn route(
         return Ok(None);
     }
     let ack = get(c, message, "ack")?;
-    let pending = match number(c, ack) {
+    let pending = match number_option(c, ack) {
         Some(ack) => with_state(c, |state| state.pending.remove(&(ack as u32))),
         None => None,
     };
     Ok(Some((message, args.get(1).copied(), pending)))
+}
+
+/// A worker's `id` property, the key the primary's tables index it by (`0` when not a number).
+pub(crate) fn worker_id(c: &mut Context<'_>, worker: RootId) -> Result<u32, RootedError> {
+    let id = get(c, worker, "id")?;
+    Ok(number_option(c, id).unwrap_or_default() as u32)
 }
 
 fn text(c: &mut Context<'_>, object: RootId, name: &str) -> Result<Option<String>, RootedError> {

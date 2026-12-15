@@ -15,12 +15,8 @@ pub(crate) fn create_hash(
     job: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let missing = c.undefined();
-    let [mode_arg, name_arg, input_arg, length_arg]: [RootId; 4] = arguments(args, missing);
-    let mode = uint(c, mode_arg)?;
-    if mode > WEBCRYPTO {
-        return Err(fail(c, "Invalid crypto job mode"));
-    }
+    let [mode_arg, name_arg, input_arg, length_arg]: [RootId; 4] = first_args(c, args);
+    let mode = job_mode(c, mode_arg)?;
     let request = hash_request(c, mode, name_arg, input_arg, length_arg, args)?;
     // Async/WebCrypto native jobs own the constructor-time snapshot. Sync jobs
     // retain their original BufferSource and read it when run synchronously.

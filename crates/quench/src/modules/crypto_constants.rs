@@ -4,7 +4,7 @@
 use crate::modules::event_target_shared_vm::{
     Attr, Attrs, DataValue, Key, Member, install_members,
 };
-use crate::modules::js::node_state;
+use crate::modules::js::{memo, node_state};
 use quench_runtime::{NativeContext, RootId, RootedError};
 // node_constants.cc retains this historical ABI when OpenSSL removes its macro.
 const RSA_SSLV23_PADDING: i32 = 2;
@@ -165,24 +165,18 @@ const CONSTANTS: &[Member] = &[
 ];
 
 pub(crate) fn binding(c: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
-    let shared = node_state(c);
-    if let Some(root) = shared.borrow().apis.builtin_cache.get(CACHE).copied() {
-        return Ok(root);
-    }
+    memo(c, CACHE, build_binding)
+}
+
+fn build_binding(c: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     let object = c.null_object_rooted()?;
     install_members(c, object, CONSTANTS, Attrs::of(&[Attr::Enumerable]), &[])?;
-    let cli_options = shared.borrow().config.cli.clone();
+    let cli_options = node_state(c).borrow().config.cli.clone();
     let cipher_list = cli_options
         .string_value("--tls-cipher-list")
         .filter(|value| !value.is_empty())
         .unwrap_or(super::tls_shared_vm::DEFAULT_CIPHER_LIST);
     define_cipher_lists(c, object, cipher_list)?;
-    let root = c.retain(object)?;
-    shared
-        .borrow_mut()
-        .apis
-        .builtin_cache
-        .insert(CACHE.into(), root);
     Ok(object)
 }
 

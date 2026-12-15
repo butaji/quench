@@ -193,9 +193,9 @@ pub(crate) fn module(context: &mut NativeContext<'_>) -> Result<RootId, RootedEr
             let data = context.string_rooted(flavor.name());
             let operation = method.operation_name().id();
             let function = context.host_function_with_data(operation, data)?;
-            set(context, namespace, method.name(), function)?;
+            set_checked(context, namespace, method.name(), function, "install Path property ")?;
             if matches!(method, Method::ToNamespacedPath) {
-                set(context, namespace, "_makeLong", function)?;
+                set_checked(context, namespace, "_makeLong", function, "install Path property ")?;
             }
         }
         set_text(context, namespace, "sep", flavor.separator())?;
@@ -205,10 +205,10 @@ pub(crate) fn module(context: &mut NativeContext<'_>) -> Result<RootId, RootedEr
     let [posix, win32] = namespaces.as_slice() else {
         return Err(RootedError::host("invalid Path namespace table"));
     };
-    set(context, *posix, "posix", *posix)?;
-    set(context, *posix, "win32", *win32)?;
-    set(context, *win32, "posix", *posix)?;
-    set(context, *win32, "win32", *win32)?;
+    set_checked(context, *posix, "posix", *posix, "install Path property ")?;
+    set_checked(context, *posix, "win32", *win32, "install Path property ")?;
+    set_checked(context, *win32, "posix", *posix, "install Path property ")?;
+    set_checked(context, *win32, "win32", *win32, "install Path property ")?;
 
     let platform = if cfg!(windows) { *win32 } else { *posix };
     let retained = context.retain(platform)?;
@@ -424,23 +424,7 @@ fn set_text(
     value: &str,
 ) -> Result<(), RootedError> {
     let value = context.string_rooted(value);
-    set(context, object, name, value)
+    set_checked(context, object, name, value, "install Path property ")
 }
 
-fn set(
-    context: &mut NativeContext<'_>,
-    object: RootId,
-    name: &str,
-    value: RootId,
-) -> Result<(), RootedError> {
-    let key = context.string_rooted(name);
-    if context.set_property_rooted(object, key, value, object)? {
-        Ok(())
-    } else {
-        Err(RootedError::host(format!(
-            "cannot install Path property {name}"
-        )))
-    }
-}
-
-use crate::modules::js::{get, node_state};
+use crate::modules::js::{get, node_state, set_checked};

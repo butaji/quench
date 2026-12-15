@@ -1,6 +1,6 @@
 use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attrs, Key, Member, install_members};
-use crate::modules::js::{call_method, get, node_state};
+use crate::modules::js::{call_method, get, node_state, set_checked};
 use quench_runtime::{NativeContext, RootId, RootedError};
 use std::path::{Path, PathBuf};
 
@@ -48,9 +48,9 @@ pub(crate) fn module(context: &mut NativeContext<'_>) -> Result<RootId, RootedEr
     )?;
     name_function(context, module, "Module")?;
     crate::host::shared_vm::commonjs::attach_module_cache(context, module)?;
-    set(context, module, "Module", module)?;
+    set_checked(context, module, "Module", module, "install module.")?;
     let module_extensions = extensions(context)?;
-    set(context, module, "_extensions", module_extensions)?;
+    set_checked(context, module, "_extensions", module_extensions, "install module.")?;
     let prototype = get(context, module, "prototype")?;
     install_prototype_accessors(context, module, prototype, parents)?;
     install_prototype_methods(context, prototype)?;
@@ -61,10 +61,10 @@ pub(crate) fn module(context: &mut NativeContext<'_>) -> Result<RootId, RootedEr
     install_path_hooks(context, module)?;
     let resolve_filename =
         context.host_function(crate::host::shared_vm::operation!("_resolveFilename"))?;
-    set(context, module, "_resolveFilename", resolve_filename)?;
+    set_checked(context, module, "_resolveFilename", resolve_filename, "install module.")?;
     let find_package_json =
         context.host_function(crate::host::shared_vm::operation!("findPackageJSON"))?;
-    set(context, module, "findPackageJSON", find_package_json)?;
+    set_checked(context, module, "findPackageJSON", find_package_json, "install module.")?;
     super::source_map_shared_vm::install(context, module, true)?;
     Ok(module)
 }
@@ -114,9 +114,9 @@ pub(crate) fn construct(
         .copied()
         .filter(|id| !context.rooted_value(*id).is_some_and(|v| v.is_undefined()))
         .unwrap_or_else(|| context.string_rooted(""));
-    set(context, receiver, "id", id)?;
+    set_checked(context, receiver, "id", id, "install module.")?;
     let path = crate::modules::path_shared_vm::host_dirname(context, id)?;
-    set(context, receiver, "path", path)?;
+    set_checked(context, receiver, "path", path, "install module.")?;
     let exports = context.object_rooted()?;
     // Exports is an own data property even when a derived prototype defines a setter.
     let key = context.string_rooted("exports");
@@ -126,11 +126,11 @@ pub(crate) fn construct(
     call_method(context, parents, "set", &[receiver, parent])?;
     register_child(context, receiver, parent)?;
     let filename = context.null();
-    set(context, receiver, "filename", filename)?;
+    set_checked(context, receiver, "filename", filename, "install module.")?;
     let loaded = context.boolean(false);
-    set(context, receiver, "loaded", loaded)?;
+    set_checked(context, receiver, "loaded", loaded, "install module.")?;
     let children = context.array_rooted(&[])?;
-    set(context, receiver, "children", children)?;
+    set_checked(context, receiver, "children", children, "install module.")?;
     Ok(context.undefined())
 }
 
@@ -388,20 +388,6 @@ pub(crate) fn create_require(
     crate::host::shared_vm::commonjs::create_require(context, &filename)
 }
 
-fn set(
-    context: &mut NativeContext<'_>,
-    object: RootId,
-    name: &str,
-    value: RootId,
-) -> Result<(), RootedError> {
-    let key = context.string_rooted(name);
-    if context.set_property_rooted(object, key, value, object)? {
-        Ok(())
-    } else {
-        Err(RootedError::host(format!("cannot install module.{name}")))
-    }
-}
-
 fn process_env(context: &mut NativeContext<'_>, name: &str) -> Result<Option<String>, RootedError> {
     let global = context.global_root()?;
     let process = get(context, global, "process")?;
@@ -433,16 +419,16 @@ pub(crate) fn parent_deprecated(
         || process_env(context, "NODE_PENDING_DEPRECATION")?.as_deref() == Some("1");
     if pending && !context.has_own_property_rooted(warned, "done")? {
         let yes = context.boolean(true);
-        set(context, warned, "done", yes)?;
+        set_checked(context, warned, "done", yes, "install module.")?;
         let global = context.global_root()?;
         let process = get(context, global, "process")?;
         let emit = get(context, process, "emitWarning")?;
         let message = context.string_rooted("module.parent is deprecated due to accuracy issues. Please use require.main to find program entry point instead.");
         let options = context.object_rooted()?;
         let kind = context.string_rooted("DeprecationWarning");
-        set(context, options, "type", kind)?;
+        set_checked(context, options, "type", kind, "install module.")?;
         let code = context.string_rooted("DEP0144");
-        set(context, options, "code", code)?;
+        set_checked(context, options, "code", code, "install module.")?;
         context.call_rooted(emit, process, &[message, options])?;
     }
     let target = get(context, data, "target")?;

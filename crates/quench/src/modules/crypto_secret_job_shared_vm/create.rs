@@ -6,18 +6,14 @@ pub(crate) fn create(
     job: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let missing = c.undefined();
     let [
         mode_arg,
         bits_arg,
         algorithm_arg,
         usages_arg,
         extractable_arg,
-    ]: [RootId; 5] = arguments(args, missing);
-    let mode = uint(c, mode_arg)?;
-    if mode > WEBCRYPTO {
-        return Err(fail(c, "Invalid crypto job mode"));
-    }
+    ]: [RootId; 5] = first_args(c, args);
+    let mode = job_mode(c, mode_arg)?;
     uint(c, bits_arg)?;
     let fields = [
         ("mode", mode_arg),
@@ -41,8 +37,7 @@ pub(crate) fn create_random(
     job: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let missing = c.undefined();
-    let [mode_arg, destination_arg, offset_arg, size_arg]: [RootId; 4] = arguments(args, missing);
+    let [mode_arg, destination_arg, offset_arg, size_arg]: [RootId; 4] = first_args(c, args);
     let mode = uint(c, mode_arg)?;
     if mode != ASYNC && mode != SYNC {
         return Err(fail(c, "Invalid random bytes job mode"));

@@ -11,7 +11,6 @@ pub(crate) fn create_hkdf(
     job: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let missing = c.undefined();
     let [
         mode_arg,
         digest_arg,
@@ -19,11 +18,8 @@ pub(crate) fn create_hkdf(
         salt_arg,
         info_arg,
         length_arg,
-    ]: [RootId; 6] = arguments(args, missing);
-    let mode = uint(c, mode_arg)?;
-    if mode > WEBCRYPTO {
-        return Err(fail(c, "Invalid crypto job mode"));
-    }
+    ]: [RootId; 6] = first_args(c, args);
+    let mode = job_mode(c, mode_arg)?;
     let (request, is_key_handle) = hkdf_request(
         c,
         mode,
@@ -124,7 +120,7 @@ fn key_material(
 fn check_hkdf_sizes(c: &mut Context<'_>, sizes: [(&str, usize); 3]) -> Result<(), RootedError> {
     for (name, length) in sizes {
         if length > i32::MAX as usize {
-            return Err(out_of_range(c, &format!("{name} is too big")));
+            return Err(throw_out_of_range(c, &format!("{name} is too big")));
         }
     }
     Ok(())
@@ -134,7 +130,6 @@ pub(crate) fn create_pbkdf2(
     job: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let missing = c.undefined();
     let [
         mode_arg,
         password_arg,
@@ -142,11 +137,8 @@ pub(crate) fn create_pbkdf2(
         iterations_arg,
         length_arg,
         digest_arg,
-    ]: [RootId; 6] = arguments(args, missing);
-    let mode = uint(c, mode_arg)?;
-    if mode > WEBCRYPTO {
-        return Err(fail(c, "Invalid crypto job mode"));
-    }
+    ]: [RootId; 6] = first_args(c, args);
+    let mode = job_mode(c, mode_arg)?;
     let (request, handle) = pbkdf2_request(
         c,
         mode,
@@ -219,7 +211,7 @@ fn pbkdf2_request(
 fn check_pbkdf2_sizes(c: &mut Context<'_>, sizes: [(&str, usize); 2]) -> Result<(), RootedError> {
     for (name, length) in sizes {
         if length > i32::MAX as usize {
-            return Err(out_of_range(c, &format!("{name} is too large")));
+            return Err(throw_out_of_range(c, &format!("{name} is too large")));
         }
     }
     Ok(())
@@ -227,7 +219,7 @@ fn check_pbkdf2_sizes(c: &mut Context<'_>, sizes: [(&str, usize); 2]) -> Result<
 fn check_pbkdf2_counts(c: &mut Context<'_>, counts: [(&str, u32); 2]) -> Result<(), RootedError> {
     for (name, value) in counts {
         if value > i32::MAX as u32 {
-            return Err(out_of_range(c, &format!("{name} must be <= {}", i32::MAX)));
+            return Err(throw_out_of_range(c, &format!("{name} must be <= {}", i32::MAX)));
         }
     }
     Ok(())
@@ -237,8 +229,7 @@ pub(crate) fn create_argon2(
     job: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let missing = c.undefined();
-    let [mode_arg]: [RootId; 1] = arguments(args, missing);
+    let [mode_arg]: [RootId; 1] = first_args(c, args);
     let request = argon2_request(c, args)?;
     register(
         c,
@@ -251,7 +242,6 @@ pub(crate) fn create_argon2(
 /// The validated Argon2 request: its message, salt, cost parameters, secret and associated data.
 /// The fields are written in the order their arguments are read.
 fn argon2_request(c: &mut Context<'_>, args: &[RootId]) -> Result<Argon2Request, RootedError> {
-    let missing = c.undefined();
     let [
         mode_arg,
         message_arg,
@@ -263,11 +253,8 @@ fn argon2_request(c: &mut Context<'_>, args: &[RootId]) -> Result<Argon2Request,
         secret_arg,
         data_arg,
         algorithm_arg,
-    ]: [RootId; 10] = arguments(args, missing);
-    let mode = uint(c, mode_arg)?;
-    if mode > WEBCRYPTO {
-        return Err(fail(c, "Invalid crypto job mode"));
-    }
+    ]: [RootId; 10] = first_args(c, args);
+    let mode = job_mode(c, mode_arg)?;
     Ok(Argon2Request {
         message: argon2_message(c, message_arg)?,
         nonce: argon2_bytes(c, nonce_arg, "Argon2 salt must be a BufferSource")?,

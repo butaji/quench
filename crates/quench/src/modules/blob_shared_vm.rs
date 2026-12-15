@@ -370,6 +370,12 @@ fn file_state(c: &mut Context<'_>, this: RootId) -> Outcome {
 fn random_uuid() -> String {
     let mut bytes = [0u8; UUID_BYTES];
     fill_random(&mut bytes);
+    uuid_v4_text(bytes)
+}
+
+/// The text of the version 4 UUID that `bytes` (random) makes: its version and variant bits set,
+/// grouped as RFC 4122 writes it.
+pub(crate) fn uuid_v4_text(mut bytes: [u8; UUID_BYTES]) -> String {
     bytes[UUID_VERSION_BYTE] = (bytes[UUID_VERSION_BYTE] & UUID_VERSION_MASK) | UUID_VERSION_4;
     bytes[UUID_VARIANT_BYTE] =
         (bytes[UUID_VARIANT_BYTE] & UUID_VARIANT_MASK) | UUID_VARIANT_RFC4122;

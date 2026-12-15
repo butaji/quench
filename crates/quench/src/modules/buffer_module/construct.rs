@@ -128,7 +128,7 @@ fn from_string(
         let units = c.string_code_units(string)?.unwrap_or_default();
         codec::encode_units(&units, encoding)
     };
-    from_bytes(c, bytes)
+    crate::modules::buffer_shared_vm::from_vec(c, bytes)
 }
 
 /// `fromArrayBuffer(buffer, byteOffset, length)`: a view sharing the buffer's memory.
@@ -171,7 +171,7 @@ fn from_array_buffer(
 fn from_object(c: &mut Context<'_>, value: RootId) -> Result<Option<RootId>, RootedError> {
     if is_uint8_array(c, value)? {
         let bytes = c.view_bytes_rooted(value).unwrap_or_default();
-        return from_bytes(c, bytes).map(Some);
+        return crate::modules::buffer_shared_vm::from_vec(c, bytes).map(Some);
     }
     let length = get(c, value, "length")?;
     let backing = get(c, value, "buffer")?;

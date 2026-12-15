@@ -61,7 +61,7 @@ pub(crate) use readline_class::{
 };
 pub(crate) use tty_write::tty_write;
 
-use crate::modules::js::{arg, get, get_slot, node_state, put, Context, Outcome};
+use crate::modules::js::{arg, first_args, get, get_slot, node_state, put, Context, Outcome};
 use crate::modules::node_errors_shared_vm::{plain_text_coded, Plain};
 use quench_runtime::{RootId, RootedError, ValueType};
 
@@ -128,11 +128,6 @@ fn call_slot(c: &mut Context<'_>, object: RootId, which: Slot, args: &[RootId]) 
 
 fn text(c: &mut Context<'_>, value: &str) -> RootId {
     c.string_rooted(value)
-}
-
-/// The first `N` arguments of a call; a missing one reads as `undefined`.
-fn arguments<const N: usize>(c: &mut Context<'_>, args: &[RootId]) -> [RootId; N] {
-    std::array::from_fn(|index| arg(c, args, index))
 }
 
 fn units_of(c: &mut Context<'_>, value: RootId) -> Result<Vec<u16>, RootedError> {

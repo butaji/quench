@@ -3,15 +3,14 @@ use super::string_decoder_codec::{DecoderState, ENCODINGS, Layout, StringTooLong
 use crate::modules::event_target_shared_vm::{
     Accessor, AccessorName, Attrs, DataValue, Key, Member, Method, MethodData, install_members,
 };
-use crate::modules::js::{Context, node_state};
+use crate::modules::js::{Context, memo, node_state};
 use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
 use quench_runtime::{RootId, RootedError};
 pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    const CACHE_KEY: &str = "\0binding:string_decoder";
-    let shared = node_state(c);
-    if let Some(value) = shared.borrow().apis.builtin_cache.get(CACHE_KEY).copied() {
-        return Ok(value);
-    }
+    memo(c, "\0binding:string_decoder", build_binding)
+}
+
+fn build_binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let binding = c.object_rooted()?;
     define_layout(c, binding)?;
     let encodings = ENCODINGS
@@ -27,12 +26,6 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         &[encodings],
     )?;
     install_members(c, binding, &DECODER_FUNCTIONS, Attrs::ENUMERABLE, &[])?;
-    let retained = c.retain(binding)?;
-    shared
-        .borrow_mut()
-        .apis
-        .builtin_cache
-        .insert(CACHE_KEY.to_owned(), retained);
     Ok(binding)
 }
 
