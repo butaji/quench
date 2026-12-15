@@ -5,8 +5,7 @@ use super::{
 };
 use crate::ext_traits::*;
 use crate::test_oracle::{
-    Expect, Form, PROGRAM_FORMS, Tier, assert_outcomes_agree_after, assert_tier_agrees,
-    printed_runs,
+    Expect, Form, Tier, assert_outcomes_agree_after, assert_tier_agrees, printed_runs,
 };
 use quench_runtime::test_host::{TestHost, printed, printed_program};
 use quench_runtime::vm::tier_events::Event;

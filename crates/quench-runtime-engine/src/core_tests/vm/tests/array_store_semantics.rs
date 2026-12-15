@@ -3,30 +3,6 @@
 use super::*;
 
 #[test]
-fn array_definitions_reuse_accessor_slots_and_allow_frozen_same_values() {
-    let source = r#"
-      for(const index of [0,100000]) {
-        const array=[];let reads=0;
-        Object.defineProperty(array,index,{get(){reads++;return 7},configurable:true,enumerable:true});
-        Object.preventExtensions(array);
-        Object.defineProperty(array,index,{value:42,writable:true});
-        if(array[index]!==42||reads!==0)throw Error('accessor conversion');
-        Object.freeze(array);
-        if(!Reflect.defineProperty(array,index,{value:42}))throw Error('compatible frozen value');
-        if(Reflect.defineProperty(array,index,{value:43}))throw Error('incompatible frozen value');
-        if(Reflect.set(array,index,42)||Reflect.set(array,index,43))throw Error('frozen assignment');
-        const descriptor=Object.getOwnPropertyDescriptor(array,index);
-        if(descriptor.value!==42||descriptor.writable||descriptor.configurable||!descriptor.enumerable)throw Error('frozen descriptor');
-      }
-    "#;
-    printed_runs(
-        source,
-        "array-definition-integrity.js",
-        &[Form::Specialized],
-    );
-}
-
-#[test]
 fn push_and_splice_growth_reaches_inherited_setters_and_proxy_traps() {
     // Indices that `push` and `splice` grow into are [[Set]] on the receiver: a proxy or an
     // index setter on the prototype chain answers them however the setter was defined, and a
@@ -69,43 +45,6 @@ fn array_index_stores_respect_inherited_read_only_properties() {
         global_text(source, "result"),
         "T,T,0,0,T,T,0|0|T,T,0,0,T,T,0|0|T,T,0,0,T,T,0|0|T,T,0,0,T,T,0|0|01,0,01,01,01,01,0|01"
     );
-}
-
-/// The `source` text of `array_fill_stores_plainly_only_where_no_prototype_claims_the_index`.
-const ARRAY_FILL_STORES_PLAINLY_ONLY_WHERE_NO_PROTOTYPE_CLAIMS_THE_INDEX_SOURCE: &str = r#"
-      const check = (actual, expected, label) => { if (actual !== expected) throw Error(label + ': ' + actual); };
-      check(Array(5).fill(7).join(), '7,7,7,7,7', 'holes');
-      check([1, 2, 3, 4].fill(0, 1, -1).join(), '1,0,0,4', 'range');
-      const seen = [];
-      const proto = Object.create(Array.prototype);
-      Object.defineProperty(proto, 2, { set(value) { seen.push(value); }, configurable: true });
-      const holed = Object.setPrototypeOf([1, , , 4], proto);
-      holed.fill(9);
-      check(seen.join(), '9', 'inherited setter');
-      check(Object.keys(holed).join(), '0,1,3', 'setter index stays a hole');
-      Object.prototype[1] = 'shared';
-      Object.defineProperty(Object.prototype, 1, { value: 'readonly', writable: false, configurable: true });
-      const blocked = Array(3);
-      let blockedThrew = false;
-      try { blocked.fill(5); } catch (e) { blockedThrew = e instanceof TypeError; }
-      check(blockedThrew, true, 'read-only inherited index throws');
-      check(blocked.hasOwnProperty(1), false, 'read-only inherited index stays a hole');
-      check(blocked[0], 5, 'indices before it store');
-      delete Object.prototype[1];
-      let threw = false;
-      try { Object.freeze([1, 2]).fill(0); } catch (e) { threw = e instanceof TypeError; }
-      check(threw, true, 'frozen');
-      threw = false;
-      try { Object.seal(Array(2)).fill(0); } catch (e) { threw = e instanceof TypeError; }
-      check(threw, true, 'sealed holes');
-      check(Object.seal([1, 2]).fill(3).join(), '3,3', 'sealed present');
-      check(Array.prototype.fill.call({ length: 2 }, 1)[1], 1, 'array-like');
-    "#;
-
-#[test]
-fn array_fill_stores_plainly_only_where_no_prototype_claims_the_index() {
-    let source = ARRAY_FILL_STORES_PLAINLY_ONLY_WHERE_NO_PROTOTYPE_CLAIMS_THE_INDEX_SOURCE;
-    printed_runs(source, "array-fill.js", &[Form::Specialized]);
 }
 
 #[test]

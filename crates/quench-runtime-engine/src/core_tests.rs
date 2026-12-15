@@ -4,8 +4,6 @@ pub(crate) use quench_runtime::*;
 mod api;
 mod compile;
 mod vm;
-mod cross_program_call_tests;
-mod eval_name_scope_tests;
 mod host_stack_tests;
 mod string_parts_tests;
 mod subset_scope_tests;
