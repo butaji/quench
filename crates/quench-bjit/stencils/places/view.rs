@@ -23,8 +23,6 @@ pub(crate) trait View: Sized {
 
     /// The frame's type-level call facts (`CallFrame`'s consts).
     const NATIVE_CALLEES: bool = true;
-    const THIS_PATHS: bool = true;
-    const METHOD_CALLEES: bool = true;
 
     /// The word `Frame::read` answers for `register` instead of the places.
     #[inline(always)]

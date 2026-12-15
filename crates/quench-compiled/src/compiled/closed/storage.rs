@@ -199,12 +199,6 @@ impl Storage {
         Some(bytes)
     }
 
-    /// The place of environment slot `slot` in this file's cells, bounds-checked: `None` where the slot keeps no word,
-    /// or lies past the cells the solve proved.
-    pub fn cell_place(&self, slot: u16) -> Option<Place> {
-        self.cells.get(usize::from(slot)).copied().flatten()
-    }
-
     /// The access to environment cell `cell`: its place and representation as the solve proves them. Request an address
     /// only for a cell that needs residual storage.
     pub fn cell(
