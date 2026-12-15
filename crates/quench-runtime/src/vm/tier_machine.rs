@@ -23,7 +23,8 @@ use quench_rows::depth_state::{AnyDepth, Admits, CapFor, CapLevel, Capped, Full,
 use quench_rows::lifecycle::{self, Change, Entry};
 use quench_rows::memo::Memo;
 use quench_rows::residual::Certificate;
-use quench_rows::{Dep, Dependencies, FunctionId, Space, Stamp};
+use quench_rows::binding::spaces;
+use quench_rows::{Dep, Dependencies, FunctionId, Stamp};
 use std::hash::Hash;
 use std::rc::Rc;
 
@@ -86,8 +87,6 @@ pub struct Residuals<K, R> {
     registry: Dependencies,
 }
 
-/// The one space of a residual memo's registry: every dependency in it is an owner.
-const OWNER_SPACE: Space = Space::from_raw(0);
 
 impl<K: Hash + Eq + Clone, R> Residuals<K, R> {
     /// An empty residual memo.
@@ -138,7 +137,7 @@ impl<K: Hash + Eq + Clone, R> Residuals<K, R> {
 
 /// The dependency of `owner`'s residuals in its memo's registry.
 fn owner_dependency(owner: FunctionId) -> Dep {
-    Dep::owner(OWNER_SPACE, owner.raw())
+    Dep::owner(spaces::RESIDUAL, owner.raw())
 }
 
 /// The depth of the installed residual the memo stands at, if any: a full residual's, or a stencil's.
