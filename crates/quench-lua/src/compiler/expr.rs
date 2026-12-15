@@ -287,11 +287,9 @@ impl Compiler {
     }
 
     fn compile_short_circuit(&mut self, on_true: bool, left: &Expr, right: &Expr, dst: Register) {
-        self.compile_expr_single(left, dst);
-        let jump_pc = self.fn_mut().code.jump_if(dst, LUA_TRUTH_FLAG, on_true, Pc::UNPATCHED);
+        let exits = conditions::Selected::new(self, dst).condition_exits(left, on_true);
         self.compile_expr_single(right, dst);
-        let end_pc = self.fn_mut().code.pc();
-        self.fn_mut().code.patch_jump(jump_pc, end_pc);
+        self.patch_exits(&exits);
     }
 
     /// Carry the range alongside the operand as it is emitted. A register may

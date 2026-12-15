@@ -62,3 +62,39 @@ impl ConditionCompiler<Expr> for Compiler {
         }
     }
 }
+
+/// A short-circuit exit carries the selected operand in the destination.
+/// Route nested tests before merging values with different truth outcomes.
+pub(super) struct Selected<'a> {
+    compiler: &'a mut Compiler,
+    dst: Register,
+}
+
+impl<'a> Selected<'a> {
+    pub(super) fn new(compiler: &'a mut Compiler, dst: Register) -> Self {
+        Self { compiler, dst }
+    }
+}
+
+impl ConditionCompiler<Expr> for Selected<'_> {
+    fn test_form(value: &Expr) -> Test<'_, Expr> {
+        match Compiler::test_form(value) {
+            // Negation produces a boolean, so keep the operation itself.
+            Test::Not(_) => Test::Leaf,
+            form => form,
+        }
+    }
+
+    fn patch_test(&mut self, jump: Pc) {
+        self.compiler.patch_test(jump);
+    }
+
+    fn unconditional_jump(&mut self) -> Pc {
+        self.compiler.unconditional_jump()
+    }
+
+    fn truth_jump(&mut self, value: &Expr, when: bool) -> Pc {
+        self.compiler.compile_expr_single(value, self.dst);
+        self.compiler.fn_mut().code.jump_if(self.dst, LUA_TRUTH_FLAG, when, Pc::UNPATCHED)
+    }
+}

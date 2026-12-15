@@ -192,3 +192,17 @@ fn trigonometric_rows_keep_float_results_and_signed_zero() {
         )));
     }
 }
+
+#[test]
+fn logical_choices_keep_only_the_selected_operands() {
+    use quench_runtime::typed_ir::IntRange;
+    for (expr, minimum) in [
+        ("(x == y) and 0 or ((x < y) and -1 or 1)", -1),
+        ("(not x and 0) or 1", 0),
+        ("((x or y) and 0) or 1", 0),
+    ] {
+        let bodies = project(&format!("local x,y = arg[1],arg[2] return {expr}"));
+        let expected = Slot::of_ints(IntRange::bounds(minimum, 1).unwrap());
+        assert_eq!(bodies[0].as_ref().unwrap().returned.ty, expected.ty, "{expr}");
+    }
+}
