@@ -19,7 +19,6 @@ mod probe;
 #[path = "main/records.rs"]
 mod records;
 mod residuals;
-#[path = "main/stats.rs"]
 mod stats;
 mod sub_scores;
 mod subcommand;

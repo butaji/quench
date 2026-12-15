@@ -5,12 +5,13 @@ Interpreter and default modes require both Lua 5.4 and LuaJIT (respectively -jof
 Every run must match the expected output. Quench must meet the speed, peak RSS and startup
 targets against each rival. AOT retains the native AWFY comparison and the original Lua suite targets.
 """
-import argparse, glob, os, shutil, statistics, subprocess, sys, tempfile, time
+import argparse, glob, os, shutil, statistics, subprocess, sys, tempfile
 from collections import namedtuple
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools", "lib"))
-from board import CLEAN_ENV, launcher, run
+from board import CLEAN_ENV
+from proc import launcher, run
 from tiers import TIERS
 LUA_DIR = os.path.join(ROOT, "quench-bench", "lua")
 AWFY_DIR = os.path.join(LUA_DIR, "awfy")
@@ -97,10 +98,10 @@ def expected_for(suite, script, iterations):
 
 def compile_aot(quench, script, image):
     """Compiles `script` into `image` with `quench`, cold, once. None, or the row's FAIL cell naming the refusal."""
-    proc = subprocess.run([quench, "compile", script, "-o", image], capture_output=True, env=cold_env())
-    if proc.returncode == 0:
+    done = run([quench, "compile", script, "-o", image], env=cold_env())
+    if done.status == 0:
         return None
-    lines = proc.stderr.decode(errors="replace").strip().splitlines()
+    lines = done.err.strip().splitlines()
     return f"FAIL (refused: {(lines[-1] if lines else '')[:REASON_CHARS]})"
 
 
@@ -166,24 +167,20 @@ def measure(engine, runs, startup=False):
     walls, sizes = [], []
     for _ in range(runs):
         argv, env = invocation(engine)
-        began = time.perf_counter()
-        out, status, peak = run(argv, env)
-        wall = time.perf_counter() - began
-        if reason := engine.check(out, status):
+        done = run(argv, env=env, merge=True, peak=True)
+        if reason := engine.check(done.out, done.status):
             return failed(reason)
-        if peak <= 0:
+        if done.peak <= 0:
             return failed("FAIL (peak RSS unavailable)")
         # The RSS launcher and tracer take longer than a small script. Time a
         # separate fresh process directly for startup and validate both runs.
         if startup:
             argv, env = invocation(engine)
-            began = time.perf_counter()
-            proc = subprocess.run(argv, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-            wall = time.perf_counter() - began
-            if reason := engine.check(proc.stdout.decode(errors="replace"), proc.returncode):
+            done = run(argv, env=env, merge=True)
+            if reason := engine.check(done.out, done.status):
                 return failed(reason)
-        walls.append(wall)
-        sizes.append(peak / KIB_PER_MB)
+        walls.append(done.seconds)
+        sizes.append(done.peak / KIB_PER_MB)
     return {"ok": True, "ms": statistics.median(walls) * MS_PER_S, "mb": statistics.median(sizes), "fail": None}
 
 

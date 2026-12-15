@@ -7,7 +7,7 @@ Ir per run = (Ir(hi) - Ir(lo)) / (hi - lo) for the image (K runs), and / ((hi - 
 (iterations, each with its inner loop), so setup and startup cancel. Writes WORK/BENCH-breakdown.md and prints it.
 It ends with the typed Jones verdict; --strict exits 3 when that verdict fails (the exit is 0 otherwise).
 """
-import argparse, os, re, subprocess, sys, tempfile, time
+import argparse, os, re, subprocess, sys, tempfile
 from collections import namedtuple
 from concurrent.futures import ThreadPoolExecutor
 
@@ -17,6 +17,7 @@ sys.path.insert(0, os.path.join(ROOT, "tools", "lib"))
 import callgrind
 from board import C_DIR, CLEAN_ENV, fresh_copy, js_program, profile_run
 import census
+from proc import run
 from callgrind import CallgrindError
 PROFILE_JOBS = 2
 Verdict = namedtuple("Verdict", "residue typing j failures")
@@ -64,11 +65,10 @@ def c_inner(text):
 
 def timed(cmd, env, what):
     """Wall seconds of one build step; exits with its output when it fails."""
-    began = time.perf_counter()
-    done = subprocess.run(cmd, env=env, capture_output=True, text=True)
-    if done.returncode:
-        fail(f"{what} failed (exit {done.returncode})", done.stdout + done.stderr)
-    return time.perf_counter() - began
+    done = run(cmd, env=env)
+    if done.status:
+        fail(f"{what} failed (exit {done.status})", done.out + done.err)
+    return done.seconds
 
 
 def compile_quench(quench, prog, image, work):

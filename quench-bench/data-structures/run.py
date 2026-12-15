@@ -3,25 +3,25 @@
 
 Like upstream, each (structure, case) cell is one process: `driver <case> <n> <reps> <warmup>`,
 the median of the timed repetitions is kept, and a structure's time is the geometric mean of
-its ten cases. Peak RSS comes from wait4 on that process. Every engine's checksum and verify
+its ten cases. Peak RSS comes from the launcher of tools/lib/proc.py on that process. Every engine's checksum and verify
 values must equal C's for the same n.
 
 usage: run.py [--engines c,node,bun,q-no-jit,q-b-jit,q-default] [--ds btree,...]
               [--scale 1.0] [--reps 2] [--warmup 1] [--quench PATH] [--tag NAME]
 Writes results/<tag>.jsonl (one line per cell) and prints a per-structure table.
 """
-import argparse, json, math, os, subprocess, sys, time
+import argparse, json, math, os, sys, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 SUITE = HERE / "suite"
-RSS_EXEC = HERE / "rss_exec"  # cc -O2 -o rss_exec rss_exec.c
 # Upstream sizes (https://ben-chmarks.com/gemini-neon/).
 SIZES = {"btree": 4_000_000, "dlist": 3_000_000, "hashmap": 2_000_000, "heap": 3_000_000,
          "radix": 1_500_000, "rbtree": 1_500_000, "rtree": 400_000, "skiplist": 1_250_000,
          "unionfind": 4_000_000}
 JSFLAGS = ["--expose-gc", "--max-old-space-size=4096"]
 sys.path.insert(0, str(HERE.parents[1] / "tools" / "lib"))
+import proc  # noqa: E402
 from tiers import TIERS  # noqa: E402
 
 # Quench's tier modes in this suite; engine q-<mode> runs the mode with its flags from tools/lib/tiers.py.
@@ -58,24 +58,16 @@ def run_cell(engine, ds, case, n, reps, warmup, quench):
         cache.mkdir(parents=True, exist_ok=True)
         env.update(XDG_CACHE_HOME=str(cache), QUENCH_STARTUP_SNAPSHOT="off",
                    QUENCH_COMPILE_CACHE="")
-    t0 = time.monotonic()
-    rss_file = HERE / "results" / ".rss"
-    rss_file.unlink(missing_ok=True)
-    env["RSS_OUT"] = str(rss_file)
-    p = subprocess.Popen([str(RSS_EXEC), *argv], cwd=cwd, env=env, stdout=subprocess.PIPE,
-                         stderr=subprocess.PIPE, text=True)
-    out, err = p.communicate()
-    wall = time.monotonic() - t0
-    rss = rss_file.read_text().strip() if rss_file.exists() else ""
-    rss_kib = int(rss) if rss else None
+    done = proc.run(argv, cwd=cwd, env=env, peak=True)
+    out, err = done.out, done.err
     rows = []
     for line in out.splitlines():
         if line.startswith("{"):
             rows.append(json.loads(line))
     timed = [r for r in rows if not r["warmup"]]
-    cell = {"engine": engine, "ds": ds, "case": case, "n": n, "wall_s": round(wall, 3),
-            "rss_kib": rss_kib, "exit": p.returncode}
-    if p.returncode != 0 or not timed:
+    cell = {"engine": engine, "ds": ds, "case": case, "n": n, "wall_s": round(done.seconds, 3),
+            "rss_kib": done.peak, "exit": done.status}
+    if done.status != 0 or not timed:
         cell["error"] = (err or out)[-600:]
         return cell
     ns = sorted(r["ns"] for r in timed)
@@ -101,6 +93,7 @@ def main():
     a = ap.parse_args()
     engines = a.engines.split(",")
     (HERE / "results").mkdir(exist_ok=True)
+    proc.launcher(str(HERE / "results"))
     out = open(HERE / "results" / f"{a.tag}.jsonl", "a")
     ref = {}
     table = {}

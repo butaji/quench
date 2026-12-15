@@ -21,7 +21,8 @@ import argparse, os, re, statistics, subprocess, sys, tempfile, time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools", "lib"))
 from benches import V8_V7
-from board import C_DIR, CLEAN_ENV, STOCK_RUNNER, SUITE, compile_image, fresh_copy, launcher, run
+from board import C_DIR, CLEAN_ENV, STOCK_RUNNER, SUITE, compile_image, fresh_copy
+from proc import launcher, run
 from tiers import TIERS
 WORK = None  # the run's work dir, set by main; fresh caches and image copies are made under it
 
@@ -81,14 +82,12 @@ def measure(argv, score_of, env, runs, fresh_cache=False, fresh_copy_of=None):
     for _ in range(runs):
         run_argv = [fresh_copy(fresh_copy_of, WORK)] + argv[1:] if fresh_copy_of else argv
         run_env = fresh_env(env) if fresh_cache else env
-        began = time.perf_counter()
-        out, status, peak = run(run_argv, run_env)
-        wall = time.perf_counter() - began
-        s = score_of(out) if score_of else (0.0 if status == 0 else None)
-        if status != 0 or s is None:
-            notes.add(f"exit {status}" if status else "no score")
+        done = run(run_argv, env=run_env or CLEAN_ENV, merge=True, peak=True)
+        s = score_of(done.out) if score_of else (0.0 if done.status == 0 else None)
+        if done.status != 0 or s is None:
+            notes.add(f"exit {done.status}" if done.status else "no score")
             continue
-        scores.append(s); rss.append(peak / 1024); walls.append(wall)
+        scores.append(s); rss.append(done.peak / 1024); walls.append(done.seconds)
     med = lambda xs: statistics.median(xs) if xs else None
     return med(scores), med(rss), med(walls), ", ".join(sorted(notes))
 

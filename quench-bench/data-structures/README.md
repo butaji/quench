@@ -8,7 +8,6 @@ Quench runs the Node solution, the same source Node runs. Linear: TOD-2275.
 
     ./fetch.sh                                  # suite/, then build each suite/*/c/driver:
     for d in suite/*/c; do (cd $d && cc -std=c17 -O3 -march=native -flto -o driver *.c); done
-    cc -O2 -o rss_exec rss_exec.c
     ./run.py --scale 0.1 --quench ../../target/experiment/quench   # wall time + peak RSS
     python3 ../../tools/lib/callgrind.py self /tmp/cg.out.2 ...    # self Ir per function
     ./gate.py OUT --runs results/A.jsonl                             # inputs of the gate step
@@ -22,7 +21,7 @@ never slower beyond 5%; TOD-2152) against ds_tier_order.txt
     QUENCH_DS_SWEEP=OUT QUENCH_DS_COMPARATORS=OUT/comparators.txt quench-gate --only ds-budgets
 
 `run.py`: one process per (structure, case) like upstream, median of the timed reps, geometric
-mean of the 10 cases per structure, peak RSS through `rss_exec` (wait4), checksum and verify
+mean of the 10 cases per structure, peak RSS through tools/lib/proc.py, checksum and verify
 compared with C. Upstream sizes are `SIZES`; `--scale` multiplies them.
 
 Target (user, 2026-11-25): in no-jit, b-jit and default, time <= 1/1.5 and peak RSS <= 0.5x

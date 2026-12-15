@@ -21,6 +21,7 @@
 set -euo pipefail
 root_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$root_dir"
+source tools/lib/layout.sh
 start_only=0
 [ "${1:-}" = --start-only ] && { start_only=1; shift; }
 target="${CARGO_TARGET_DIR:-$root_dir/target}"
@@ -40,25 +41,9 @@ if [ "$start_only" = 1 ]; then
     sed '1,/^quench_start_text_end$/d' "$order" >"$work/hashed.order"
 else
 rm -rf "$corpus" "$profiles" "$work/homes"
-mkdir -p "$corpus" "$profiles" "$packages"
-
-printf '{"type": "commonjs"}\n' >"$corpus/package.json"
-printf 'console.log(1)\n' >"$corpus/000-print.cjs"
-cp quench-bench/deegen-curriculum/[0-9]*.js "$corpus/"
-cp tools/layout-corpus/rt-*.js tools/layout-corpus/npm-*.js "$corpus/"
-cp quench-bench/micros/payload.js "$corpus/micro-payload.js"
-for micro in quench-bench/micros/[0-9]*.js; do cp "$micro" "$corpus/micro-$(basename "$micro")"; done
-index=0
-for module in path _http_server _http_outgoing repl buffer fs net internal/modules/esm/loader \
-    internal/modules/cjs/loader internal/util/inspect internal/readline/interface internal/http2/core \
-    internal/url internal/crypto/webcrypto internal/crypto/keys; do
-    index=$((index + 1))
-    [ -f "tests/node/lib/$module.js" ] || continue
-    { printf 'function __compileOnly() {\n'; cat "tests/node/lib/$module.js"; printf '\n}\nconsole.log(typeof __compileOnly);\n'; } \
-        >"$corpus/$(printf 'c-compile-%02d.js' "$index")"
-done
-cp tools/layout-corpus/package.json tools/layout-corpus/package-lock.json "$packages/"
-(cd "$packages" && npm ci --ignore-scripts --silent)
+mkdir -p "$corpus" "$profiles"
+layout_copy_corpus "$corpus"
+layout_install_packages "$packages"
 
 export binary corpus profiles work
 export QUENCH_LAYOUT_NODE_MODULES="$packages/node_modules"
