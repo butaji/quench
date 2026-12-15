@@ -152,8 +152,7 @@ impl CliScan {
                 if option.starts_with("--env-file=")
                     || option.starts_with("--env-file-if-exists=") =>
             {
-                self.exec_argv.push(args[index].clone());
-                Ok(Some(Scanned::Next(1)))
+                self.keep_flag(args, index)
             }
             _ => Ok(None),
         }
@@ -163,8 +162,7 @@ impl CliScan {
         match args[index].as_str() {
             "--interactive" | "-i" => {
                 self.interactive = true;
-                self.exec_argv.push(args[index].clone());
-                Ok(Some(Scanned::Next(1)))
+                self.keep_flag(args, index)
             }
             "--test" => {
                 // The full Node test coordinator is a separate execution
@@ -190,13 +188,11 @@ impl CliScan {
         match args[index].as_str() {
             "--input-type=module" => {
                 self.input_type_module = true;
-                self.exec_argv.push(args[index].clone());
-                Ok(Some(Scanned::Next(1)))
+                self.keep_flag(args, index)
             }
             "--input-type=commonjs" => {
                 self.input_type_module = false;
-                self.exec_argv.push(args[index].clone());
-                Ok(Some(Scanned::Next(1)))
+                self.keep_flag(args, index)
             }
             "--input-type" => {
                 let Some(value) = args.get(index + 1) else {
@@ -216,11 +212,16 @@ impl CliScan {
         }
     }
 
+    /// Keeps the one-argument flag at `index` in the execution argv.
+    fn keep_flag(&mut self, args: &[String], index: usize) -> Result<Option<Scanned>, String> {
+        self.exec_argv.push(args[index].clone());
+        Ok(Some(Scanned::Next(1)))
+    }
+
     fn valued_flag(&mut self, args: &[String], index: usize) -> Result<Option<Scanned>, String> {
         match args[index].as_str() {
             "--experimental-vfs" | "--no-experimental-vfs" | crate::host::hmr::FLAG => {
-                self.exec_argv.push(args[index].clone());
-                Ok(Some(Scanned::Next(1)))
+                self.keep_flag(args, index)
             }
             option if crate::modules::cli_options::takes_string_value(option) => {
                 self.exec_argv.extend(option_with_value(args, index)?);
@@ -356,8 +357,7 @@ impl CliScan {
         if !args[index].starts_with('-') {
             return Ok(None);
         }
-        self.exec_argv.push(args[index].clone());
-        Ok(Some(Scanned::Next(1)))
+        self.keep_flag(args, index)
     }
 
     /// The first non-option argument names the file the entry runs; the rest are its arguments.

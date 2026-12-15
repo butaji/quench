@@ -372,7 +372,7 @@ fn main_args(c: &mut Context<'_>, op: Operations) -> Result<RootId, RootedError>
         .ok_or_else(|| RootedError::host("process is not initialized"))?;
     let argv = get(c, process, "argv")?;
     // Read the normalized startup fact, independent of public argv metadata.
-    let eval = node_host(c).eval_source_nonempty;
+    let eval = node_host(c).input.eval_source_nonempty();
     let start = c.number(if eval { 1.0 } else { SCRIPT_ARGV_START });
     op.call(c, "arraySlice", argv, &[start])
 }
