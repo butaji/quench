@@ -29,3 +29,5 @@ mod calls;
 pub use calls::call;
 mod memory;
 pub use memory::{data_address, record_slot, slot_address};
+/// The field access of a sealed record: the one load and store the closed rows make (`closed::field_read`, `field_write`).
+pub use super::closed::{field_read, field_write};

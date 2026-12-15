@@ -151,6 +151,10 @@ fn realm_construction(stage: &mut Abstract, call: &Call, (made, passed): (Made, 
             stage.definite_fields(record, &[TIME_VALUE]);
             record
         }
+        // A construction (`new Error(message)`) makes the record; a call that binds a receiver (`Error(message)`, or a
+        // `super(message)` of a subclass, which initializes its `this`) is released, since its record is not one of its own.
+        Made::Error(class) if call.this.is_none() => stage.error_construction(record, class, passed.at(0)),
+        Made::Error(_) => released(stage, call, passed),
         Made::Wraps | Made::Opaque => record,
     }
 }
@@ -396,7 +400,7 @@ pub(super) fn entered(
         let index = usize::from(parameter);
         let value = if index < function.fixed_parameters() {
             match edge {
-                Some(at) => parameter_entry(calls, set, callee, (parameter, passed.at(index)), at),
+                Some(at) => parameter_entry(stage, calls, set, callee, (parameter, passed.at(index)), at),
                 None => passed.at(index),
             }
         } else if function.rest_view() {

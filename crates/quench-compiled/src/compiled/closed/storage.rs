@@ -4,9 +4,10 @@
 //! packing rule.
 use super::{SlotAt, closed_code, ir};
 use quench_runtime::staged::closed_numbers::{Absent, absent_bytes, absent_number_bits};
+use quench_runtime::staged::error_class::{CLASS_WORD, ErrorClass, MESSAGE_WORD, RECORD_WORDS};
 use quench_runtime::staged::proofs::{EnvironmentCell, RepProof, Site};
 use quench_runtime::staged::sealed::{FIELD_BYTES, Held, Place};
-use quench_runtime::staged::storage_facts::{SiteFacts, StorageFacts, held_of};
+use quench_runtime::staged::storage_facts::{ErrorSite, SiteFacts, StorageFacts, held_of};
 
 #[derive(Default)]
 pub struct Storage {
@@ -26,6 +27,8 @@ struct Record {
     elements: Option<Place>,
     /// How many elements each record holds, the site's dense length (`StorageFacts`) where `elements` is set.
     length: usize,
+    /// The class an Error record holds in its class word (`error_class::CLASS_WORD`), `None` for any other record.
+    class: Option<ErrorClass>,
 }
 
 impl Storage {
@@ -48,16 +51,26 @@ impl Storage {
         }
     }
 
-    /// Lays out `site`'s record: its field words in property order, then its element word.
+    /// Lays out `site`'s record: its field words in property order, then its element word. An Error record's first words
+    /// are its class word and its message word (`error_class`); its other fields follow them.
     fn lay_out(&mut self, site: Site, facts: &SiteFacts) {
         let index = site as usize;
         if self.records.len() <= index {
             self.records.resize(index + 1, Record::default());
         }
+        let error = facts.error();
         let record = &mut self.records[index];
         record.first = self.fields.len();
+        record.class = error.map(ErrorSite::class);
+        if error.is_some() {
+            record.words = RECORD_WORDS;
+        }
+        let message = error.map(ErrorSite::message);
         for &(atom, rep) in facts.fields() {
-            let place = pack(&mut record.words, rep, Some(atom));
+            let place = match Some(atom) == message {
+                true => Some(Place::word(MESSAGE_WORD, Held::Word)),
+                false => pack(&mut record.words, rep, Some(atom)),
+            };
             record.count += 1;
             self.fields.push((atom, place));
         }
@@ -129,12 +142,26 @@ impl Storage {
             .collect()
     }
 
+    /// The class of the Error record `site` names, where it is one.
+    pub fn error_class(&self, site: Site) -> Option<ErrorClass> {
+        self.records.get(site as usize)?.class
+    }
+
+    /// The place an Error record's message is held at, where `site` names one.
+    pub fn error_message(&self, site: Site) -> Option<Place> {
+        self.error_class(site).map(|_| Place::word(MESSAGE_WORD, Held::Word))
+    }
+
     /// Heap records and captured cells have the same initial value, `undefined` (`initial`).
     /// Zero-filled memory would encode an explicit null in a pointer slot, and 0 in a binary64 one.
     pub fn initialize(&self, builder: &mut super::Builder<'_>, site: Site, address: ir::Value) {
         let Some(fields) = self.fields_of(site) else {
             return;
         };
+        if let Some(class) = self.error_class(site) {
+            let word = closed_code::constant(builder, ir::types::I64, class.word() as i64);
+            super::field_write(builder, address, Place::word(CLASS_WORD, Held::Word), word);
+        }
         for place in fields.iter().filter_map(|(_, place)| *place) {
             if let Some(value) = initial_word(builder, place.held) {
                 super::field_write(builder, address, place, value);

@@ -11,6 +11,8 @@ use quench_layers::engine::closed::{AllocatedRecord, Rep};
 use quench_layers::engine::closed_code::{self as code, ir};
 use quench_runtime::bytecode::{Operand, Register};
 use quench_runtime::staged::edge_checks::EdgeTest;
+use quench_runtime::staged::error_class::CLASS_WORD;
+use quench_runtime::staged::sealed::{Held, Place};
 use quench_runtime::staged::lifetime::Passable;
 use quench_runtime::staged::proofs::RowFacts;
 use quench_runtime::staged::proofs::{Exit, RepProof, Target};
@@ -48,9 +50,9 @@ impl Definer<'_, '_, '_> {
                 let value = self.edge(Edge::TimeValue, &[])[0];
                 self.complete_call(site, None, Some((value, Rep::Float64)), before)
             }
-            // An `Array` construction with a dense length: its record is the storage's, its holes undefined.
-            Target::Allocated(elements) => {
-                let record = self.allocate_array(elements).map_err(Missing::Storage)?;
+            // An `Array` construction with a dense length, or an Error record: its record is the storage's.
+            Target::Allocated(made) => {
+                let record = self.allocate_made(made, arguments, before)?;
                 self.complete_call(site, Some(record), None, before)
             }
             // A finite set of closures is not one body the projection lowers: it refuses as before.
@@ -104,6 +106,11 @@ impl Definer<'_, '_, '_> {
                 self.test_word(word, &words);
                 Ok(true)
             }
+            EdgeTest::ClassIn { nullish, classes } => {
+                let word = self.operand(Operand::register(register), Rep::Word, before)?;
+                self.test_class(word, &nullish, &classes);
+                Ok(true)
+            }
             EdgeTest::Untested => Err(Missing::UntestedEdge { argument }),
         }
     }
@@ -119,6 +126,28 @@ impl Definer<'_, '_, '_> {
         let pass = self.builder.create_block();
         let fail = code::cold_block(self.builder);
         self.branch_word_in(word, words, (pass, fail));
+        self.builder.switch_to_block(fail);
+        self.raise_type_error();
+        self.builder.switch_to_block(pass);
+    }
+
+    /// Continues where the word `word` is one of `nullish`, or a record whose class word is one of `classes`, else on a
+    /// cold path that raises the TypeError. A record is read only past the null test, so its class word is in memory.
+    fn test_class(&mut self, word: ir::Value, nullish: &[i64], classes: &[i64]) {
+        let pass = self.builder.create_block();
+        let fail = code::cold_block(self.builder);
+        let (records, absent) = (self.builder.create_block(), self.builder.create_block());
+        code::branch_on_nullish(self.builder, word, records, absent);
+        self.builder.switch_to_block(absent);
+        self.branch_word_in(word, nullish, (pass, fail));
+        self.builder.switch_to_block(records);
+        let class_word = code::field_read(self.builder, word, Place::word(CLASS_WORD, Held::Word));
+        let arms: Vec<(u32, ir::Block)> = classes.iter().map(|&class| (class as u32, self.builder.create_block())).collect();
+        code::dispatch(self.builder, class_word, &arms, fail);
+        for (_, arm) in arms {
+            self.builder.switch_to_block(arm);
+            code::jump(self.builder, pass, &[]);
+        }
         self.builder.switch_to_block(fail);
         self.raise_type_error();
         self.builder.switch_to_block(pass);

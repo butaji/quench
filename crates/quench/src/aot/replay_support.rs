@@ -79,6 +79,10 @@ mod site_layout;
 #[allow(dead_code)]
 mod thrown_kind;
 /// Where a throw resumes (one definition with the process's own residual run).
+/// The Error classes and the record layout (one definition with the solver's `staged::error_class`).
+#[path = "../../../quench-runtime/src/staged/error_class.rs"]
+#[allow(dead_code)]
+mod error_class;
 #[path = "unwind.rs"]
 #[allow(dead_code)]
 mod unwind;

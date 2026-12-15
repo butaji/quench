@@ -95,6 +95,13 @@ pub(super) fn constructed_effect(
     {
         return Effect::TimeRecord(result);
     }
+    // An Error record a construction makes is one fresh site, its message held at it (`Target::Allocated`).
+    if matches!(effect, Effect::Callee(slot) if matches!(stage.made(slot), Some(Made::Error(_))))
+        && let &[made] = stage.sites(result.value)
+        && stage.error_class(made).is_some()
+    {
+        return Effect::Allocated(made);
+    }
     // An array a construction makes with a dense length is one fresh site, its elements held at it.
     if matches!(effect, Effect::Callee(slot) if stage.made(slot) == Some(Made::Elements))
         && let &[made] = stage.sites(result.value)

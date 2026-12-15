@@ -13,9 +13,12 @@ use super::super::refusal::Missing;
 use super::Definer;
 use quench_layers::engine::closed::{Rep, AllocatedRecord};
 use quench_layers::engine::closed_code::{self as code, ir, ir::types};
-use quench_runtime::bytecode::Register;
-use quench_runtime::staged::lifetime::{self, Heap, HeldLifetime, Holds, Lifetime, Placed, Region, Static};
-use quench_runtime::staged::proofs::RowFacts;
+use quench_runtime::bytecode::{Operand, Register};
+use quench_runtime::staged::lifetime::{
+    self, Heap, HeldLifetime, Holds, Lifetime, Placed, Placement, Region, Static,
+};
+use quench_runtime::staged::proofs::{RowFacts, Site};
+use quench_runtime::staged::sealed::Place;
 use std::marker::PhantomData;
 
 /// A record the lowering emitted at lifetime `L`: the word its site's records are addressed by, and the lifetime the
@@ -104,6 +107,33 @@ impl Definer<'_, '_, '_> {
         };
         self.module.storage.initialize(self.builder, site, emitted.record().word());
         emitted
+    }
+
+    /// The record a construction the solve proves makes at `site` (`Target::Allocated`). An Error record holds the call's
+    /// message, its first argument, at the place the storage gives it; an array keeps its elements (`allocate_array`).
+    pub(super) fn allocate_made(
+        &mut self,
+        site: Site,
+        mut arguments: impl Iterator<Item = Register>,
+        before: &RowFacts,
+    ) -> Result<Emitted, Missing> {
+        if self.module.storage.error_class(site).is_none() {
+            return self.allocate_array(site).map_err(Missing::Storage);
+        }
+        let no_message = || Missing::Storage("an Error record built with no message".into());
+        let message = arguments.next().ok_or_else(no_message)?;
+        // The message is held by the record, so it must outlive the activation the record is built in.
+        self.returnable_at(message)?;
+        let place: Place = self.module.storage.error_message(site).ok_or_else(no_message)?;
+        let proof = self.proof_of(site);
+        // A record kept in registers has no memory for its message word, so its message cannot be stored.
+        if proof.placement() == Placement::Register {
+            return Err(Missing::Storage("an Error record kept in registers".into()));
+        }
+        let emitted = self.record(proof);
+        let word = self.operand(Operand::register(message), Rep::Word, before)?;
+        code::field_write(self.builder, emitted.record().word(), place, word);
+        Ok(emitted)
     }
 
     /// Stores `value` into `dest`, a home of lifetime `D`. The bound `V: Holds<D>` is the rule: a value may be held only

@@ -201,7 +201,7 @@ impl<'a> Proofs<'a> {
     pub fn exit_of(&self, function: u32) -> Option<Exit> {
         let exits = self.body(function)?.exits;
         Some(match (exits.abrupt, exits.normal) {
-            (Some(thrown), _) => Exit::Throws(Thrown::of(thrown)),
+            (Some(thrown), _) => Exit::Throws(Thrown::of(self.stage, thrown)),
             (None, Some(_)) => Exit::Returns,
             (None, None) => Exit::NoReturn,
         })
@@ -212,7 +212,7 @@ impl<'a> Proofs<'a> {
     pub fn thrown_at(&self, function: u32, pc: usize, register: Register) -> Thrown {
         match self.effect(function, pc) {
             Some(Effect::Abrupt) => Thrown::Other,
-            _ => self.slot(function, pc, register).map_or(Thrown::Other, Thrown::of),
+            _ => self.slot(function, pc, register).map_or(Thrown::Other, |slot| Thrown::of(self.stage, slot)),
         }
     }
 

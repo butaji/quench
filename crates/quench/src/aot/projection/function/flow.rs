@@ -51,6 +51,11 @@ impl Definer<'_, '_, '_> {
                 code::number_bits(self.builder, number)
             }
             Thrown::Text | Thrown::Other => self.operand(Operand::register(register), Rep::Word, before)?,
+            // An Error record leaves the activation with the throw, so its lifetime must allow it, as a return's does.
+            Thrown::ErrorRecord => {
+                self.returnable_at(register)?;
+                self.operand(Operand::register(register), Rep::Word, before)?
+            }
         };
         let kind = code::constant(self.builder, types::I32, i64::from(kind));
         self.edge(Edge::Throw, &[word, kind]);

@@ -2,6 +2,7 @@
 //! and what the abstract realm (`staged::abstract_realm`) reads, stated once.
 
 use super::Holder;
+use crate::staged::error_class::ErrorClass;
 
 /// The value properties of `Math` (non-writable, non-configurable), in the order Node lists them.
 pub const MATH_CONSTANTS: [(&str, f64); 8] = [
@@ -26,12 +27,14 @@ pub enum Global {
 /// What constructing a realm constructor makes, as far as running no guest code: a fresh record
 /// of its prototype holding its arguments as elements, or a lone Number's holes (`Array`), its object argument or else a
 /// fresh record (`Object`), a fresh record of its prototype holding a time value, a Number (`Date`;
-/// called, it answers a String), or what code the abstract solve does not see makes.
+/// called, it answers a String), a record of an Error class holding its message (`Error` and its siblings), or what
+/// code the abstract solve does not see makes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Made {
     Elements,
     Wraps,
     Time,
+    Error(ErrorClass),
     Opaque,
 }
 

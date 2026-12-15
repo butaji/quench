@@ -7,6 +7,7 @@ use super::abstract_flow::Solved;
 use super::abstract_frame::{Access, Effect, Slot, Snapshot};
 use super::abstract_stage::{Abstract, Site};
 use super::closed_numbers::NumberHeld;
+use super::error_class::ErrorClass;
 use super::proofs::{RepProof, join_reps, rep_of_slot};
 use super::sealed::Held;
 
@@ -20,11 +21,32 @@ pub struct StorageFacts {
 }
 
 /// What the solve proves of one site's records: its named fields in atom order, each with the representation it keeps
-/// (`None`: a field with no word), and the word its elements keep.
+/// (`None`: a field with no word), the word its elements keep, and, for an Error record, its class.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SiteFacts {
     fields: Vec<(u32, Option<RepProof>)>,
     elements: Option<Elements>,
+    error: Option<ErrorSite>,
+}
+
+/// The layout facts of an Error record (`error_class`): its class, and the atom of its message, which the record holds
+/// at `error_class::MESSAGE_WORD` whatever the other fields are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ErrorSite {
+    class: ErrorClass,
+    message: u32,
+}
+
+impl ErrorSite {
+    /// The class the record's class word names.
+    pub fn class(self) -> ErrorClass {
+        self.class
+    }
+
+    /// The atom of the record's message field.
+    pub fn message(self) -> u32 {
+        self.message
+    }
 }
 
 /// The one word every element of a site's arrays keeps, and how many elements each record holds (`Abstract::dense_at`).
@@ -55,6 +77,11 @@ impl SiteFacts {
     /// The element word the site's arrays keep, where the solve proves one.
     pub fn elements(&self) -> Option<Elements> {
         self.elements
+    }
+
+    /// The Error record facts of the site, where it is an Error record.
+    pub fn error(&self) -> Option<ErrorSite> {
+        self.error
     }
 
     /// The representation field `atom` keeps; `None` outside the fields, and `Some(None)` for a field with no word.
@@ -114,6 +141,24 @@ impl StorageFacts {
             let (site, atom) = group[0].0;
             let rep = group.iter().try_fold(None, |known, &(_, rep)| join_reps(known, rep))?;
             self.site_mut(site).fields.push((atom, rep));
+        }
+        Ok(())
+    }
+
+    /// Each Error record's site holds its class and its message field, at the place `error_class` gives it: the message
+    /// field is a word, whatever stores name it (a store of another representation is refused).
+    fn mark_errors(&mut self, stage: &Abstract) -> Result<(), String> {
+        let message = stage.objects.message;
+        for (site, class) in stage.error_sites() {
+            let facts = self.site_mut(site);
+            match facts.fields.binary_search_by_key(&message, |field| field.0) {
+                Ok(at) if facts.fields[at].1 != Some(RepProof::Word) => {
+                    return Err("an Error record's message kept at a non-word representation".into());
+                }
+                Ok(_) => {}
+                Err(at) => facts.fields.insert(at, (message, Some(RepProof::Word))),
+            }
+            facts.error = Some(ErrorSite { class, message });
         }
         Ok(())
     }
@@ -204,6 +249,7 @@ impl Collect {
         let mut facts = StorageFacts { cells, sites: Vec::new() };
         facts.join_fields(self.fields)?;
         facts.join_elements(stage, self.elements, &self.unplaced);
+        facts.mark_errors(stage)?;
         Ok(facts)
     }
 }

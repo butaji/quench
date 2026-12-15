@@ -5,7 +5,9 @@
 
 use super::abstract_frame::Slot;
 use super::abstract_program::Calls;
+use super::abstract_stage::Abstract;
 use super::declared_checks::{ARRAY, BOOLEAN, FUNCTION, NULL, NUMBER, OBJECT, OBJECT_PLAIN, STRING, UNDEFINED};
+use super::error_class::{ErrorClass, ErrorClasses};
 use super::program_set::ProgramSet;
 use super::proofs::RepProof;
 use super::value_encoding::ValueLayout;
@@ -30,12 +32,15 @@ pub struct EdgeCheck {
     pc: u32,
     argument: u16,
     declared: Type,
+    /// The Error classes of every record the argument may hold, where it may hold only Error records.
+    records: Option<ErrorClasses>,
 }
 
 /// The test a call edge's argument word takes against its declared languages, decided from the argument's
 /// representation (`EdgeCheck::test`). The driver emits it: `Holds` emits nothing, `Never` raises unconditionally,
-/// `WordIn` passes where the word is one of its constants, and `Untested` names a test the closed encoding does not
-/// make yet, which refuses the call.
+/// `WordIn` passes where the word is one of its constants, `ClassIn` passes where the word is one of the constants
+/// `nullish` or a record whose class word is one of `classes` (the record's first word, `error_class::CLASS_WORD`), and
+/// `Untested` names a test the closed encoding does not make, which refuses the call.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EdgeTest {
     /// The representation proves the declared languages: nothing is tested.
@@ -44,14 +49,17 @@ pub enum EdgeTest {
     Never,
     /// The word is one of these constants: `null` (0) and `undefined` (`UNDEFINED_WORD`) in a word home.
     WordIn(Vec<i64>),
-    /// A test the closed word encoding does not make yet: a record's class, or a static value.
+    /// A word that is a record of Error classes, or one of the `nullish` constants: a record passes where its class word
+    /// is one of `classes`.
+    ClassIn { nullish: Vec<i64>, classes: Vec<i64> },
+    /// A test the closed word encoding does not make: a static value, or a record whose class is not known.
     Untested,
 }
 
 impl EdgeCheck {
     /// The test an argument held at `rep` takes against this check's declared languages.
     pub fn test(&self, rep: RepProof) -> EdgeTest {
-        test_of(self.declared.language_bits().unwrap_or(0), rep)
+        test_of(self.declared.language_bits().unwrap_or(0), rep, self.records)
     }
 
     /// The global function whose call this tests.
@@ -100,28 +108,67 @@ fn possible_languages(rep: RepProof) -> Option<u16> {
 }
 
 /// The test of a value held at `rep` against the declared languages `bits`: `Holds` where every language it may hold is
-/// declared, `Never` where none is, and else the word test of its home.
-fn test_of(bits: u16, rep: RepProof) -> EdgeTest {
+/// declared, `Never` where none is, and else the word test of its home. `records` are the Error classes of the records
+/// it may hold, where it may hold only Error records (`error_records`).
+fn test_of(bits: u16, rep: RepProof, records: Option<ErrorClasses>) -> EdgeTest {
     match possible_languages(rep) {
         None => EdgeTest::Untested,
         Some(possible) if possible & !bits == 0 => EdgeTest::Holds,
         Some(possible) if possible & bits == 0 => EdgeTest::Never,
-        Some(_) => word_test(bits, rep),
+        Some(_) => word_test(bits, rep, records),
     }
 }
 
-/// The test of a value that is partly declared, in its home: only a word home has one (its `null` and `undefined`
-/// words), and only where no record language is declared, since a record's class is not tested yet.
-fn word_test(bits: u16, rep: RepProof) -> EdgeTest {
-    if rep != RepProof::Word || bits & RECORDS != 0 {
-        return EdgeTest::Untested;
-    }
-    let words: Vec<i64> = [(NULL, NULL_WORD), (UNDEFINED, UNDEFINED_WORD)]
+/// The constant words of the `null` and `undefined` languages `bits` declares, in a word home.
+fn nullish_words(bits: u16) -> Vec<i64> {
+    [(NULL, NULL_WORD), (UNDEFINED, UNDEFINED_WORD)]
         .into_iter()
         .filter(|&(language, _)| bits & language != 0)
         .map(|(_, word)| word)
-        .collect();
+        .collect()
+}
+
+/// The test of a value that is partly declared, in its home: only a word home has one. Its `null` and `undefined` words
+/// are constants; a record is tested by its class where its Error classes are known (`error_test`), and an unknown
+/// record's class is not tested yet.
+fn word_test(bits: u16, rep: RepProof, records: Option<ErrorClasses>) -> EdgeTest {
+    if rep != RepProof::Word {
+        return EdgeTest::Untested;
+    }
+    match records {
+        Some(classes) => error_test(bits, classes),
+        None if bits & RECORDS != 0 => EdgeTest::Untested,
+        None => words_test(nullish_words(bits)),
+    }
+}
+
+/// The test of a word that is `null`, `undefined` or one of the constants `words`: `Never` where there are none.
+fn words_test(words: Vec<i64>) -> EdgeTest {
     if words.is_empty() { EdgeTest::Never } else { EdgeTest::WordIn(words) }
+}
+
+/// The test of a word that is `null`, `undefined` or a record of the Error classes `classes`. An Error record is an
+/// object, so the declared object language accepts every class; a declared plain object alone is not decided here.
+fn error_test(bits: u16, classes: ErrorClasses) -> EdgeTest {
+    if bits & OBJECT_PLAIN != 0 && bits & OBJECT == 0 {
+        return EdgeTest::Untested;
+    }
+    let accepted = if bits & OBJECT != 0 { classes } else { ErrorClasses::default() };
+    let nullish = nullish_words(bits);
+    if nullish.is_empty() && accepted == ErrorClasses::default() {
+        return EdgeTest::Never;
+    }
+    let class_words: Vec<i64> = accepted.classes().map(|class: ErrorClass| class.word() as i64).collect();
+    EdgeTest::ClassIn { nullish, classes: class_words }
+}
+
+/// The Error classes of the records `argument` may hold, where it holds records and every one is an Error record.
+fn error_records(stage: &Abstract, argument: Slot) -> Option<ErrorClasses> {
+    let sites = stage.sites(argument.value);
+    if sites.is_empty() {
+        return None;
+    }
+    sites.iter().try_fold(ErrorClasses::default(), |set, &site| Some(set.with(stage.error_class(site)?)))
 }
 
 /// The relation of `argument` to the declared language set `bits`. `retain_languages` is the meet of a type with a
@@ -147,6 +194,7 @@ fn declared_bits(set: &ProgramSet<'_>, global: u32, parameter: u16) -> Option<u1
 /// passes `argument`. A proven or disjoint argument enters as passed. An overlapping one enters met with the declared
 /// type, and the edge records the test that makes the meet hold.
 pub(super) fn parameter_entry(
+    stage: &Abstract,
     calls: &mut Calls,
     set: &ProgramSet<'_>,
     callee: u32,
@@ -165,6 +213,7 @@ pub(super) fn parameter_entry(
                 pc: at.1,
                 argument: parameter,
                 declared,
+                records: error_records(stage, argument),
             };
             calls.record_edge_check(check);
             Slot { ty: met, ..argument }
