@@ -108,7 +108,7 @@ impl Vm {
         self.shape.array_iteration = None;
         self.shape.collection_iteration = None;
         self.proof.array_species = None;
-        self.proof.concat_spreadable = None;
+        self.proof.concat_spreadable.take();
         self.shape.for_in.forget_snapshot();
         self.proof.species_slot.set(None);
         self.proof.iterator_absence.set(None);
@@ -197,7 +197,7 @@ impl Vm {
         self.proof.instanceof_inheriting_holders = [None; INSTANCEOF_CONSTRUCTOR_LAYOUTS];
         self.proof.instanceof =
             std::array::from_fn(|_| (Value::UNDEFINED, crate::heap::ProtoLink::NULL, None));
-        self.proof.in_presences = [None; in_presence::IN_PRESENCES];
+        *self.proof.in_presences.borrow_mut() = [None; in_presence::IN_PRESENCES];
         self.shape.closure = Default::default();
         self.shape.function_name.clear();
         self.call.closure_templates.clear();

@@ -31,7 +31,7 @@ pub struct ShapeLayouts {
     /// (`json::JsonPlainCache`).
     pub(super) json_plain: json::JsonPlainCache,
     /// The `then` a resolution read from promises of one layout (`Vm::memoized_resolution_then`).
-    pub(super) promise_then_memo: std::cell::RefCell<Option<promise::PromiseThenMemo>>,
+    pub(super) promise_then_memo: std::rc::Rc<std::cell::RefCell<Option<promise::PromiseThenMemo>>>,
     pub(super) enumerable_keys: enumerable_key_memo::EnumerableKeyMemo,
     /// Each shape's own enumerable string keys: their atoms (`Vm::own_enumerable_keys_cached`)
     /// and, once made, their string values (`Vm::own_enumerable_key_values_of_shape`).

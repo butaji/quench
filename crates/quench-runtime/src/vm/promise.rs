@@ -10,34 +10,28 @@ const PROMISE_CAPABILITY_REJECT: &str = "\0quench:promise-capability-reject";
 use crate::{ModuleSource, module_identity::ModuleIdentity};
 
 /// That SpeciesConstructor(promise, %Promise%) answers the realm's `%Promise%` for receivers
-/// of one shape and prototype (`Vm::promise_species_proved`), held as a dependency: the walk
-/// that proved it found `constructor` in a data slot of a prototype and the constructor's own
-/// `@@species` holding the intrinsic getter, and both objects are watched prototypes whose
-/// values it watches (`heap::watch_prototype_values`, holder then constructor): a write to their
-/// slots retires a watch, and a change to the layout of a prototype up to the holder, or of the
-/// constructor, retires one of its cells (`Vm::chain_cell`); either retires it, as does a
-/// collection that frees one. A use reads no slot: a layout id, two watches and two cells.
+/// of one shape and prototype (`Vm::promise_species_proved`). The walk that proved it found
+/// `constructor` in a data slot of a prototype and the constructor's own `@@species` holding the
+/// intrinsic getter. The entry rests on the values of the holder and the constructor and on the
+/// layouts of the chain up to the holder and of the constructor: `_dependent` clears the slot at
+/// the write or layout change that breaks one. A use reads no slot: a layout id and the realm.
 pub(super) struct PromiseSpeciesProof {
     layout: u32,
-    /// The cells of the chain from the receiver's prototype to the holder, and of the
-    /// constructor, whose own `@@species` the proof read.
-    cells: [crate::heap::ChainCell; 2],
     realm: Value,
-    /// The holder's and the constructor's values the proof read: published while they hold.
-    watches: [crate::heap::PrototypeValueWatch; 2],
+    /// Held for its lifetime: the dependent that clears the slot.
+    _dependent: std::rc::Rc<ClearOnRetire>,
 }
 
 /// That promises of one layout read `then` as plain data inherited from their prototype,
-/// holding `then`: the receiver's layout fixes its own keys and prototype link, the
-/// prototype's cell its layout (`Vm::chain_cell`), and the watch on the prototype's values
-/// (`heap::watch_prototype_values`) those values, which a write to them retires.
+/// holding `then`: the receiver's layout fixes its own keys and prototype link. The entry rests
+/// on the holder's values, `then` among them, and on the prototype's layout: `_dependent` clears
+/// the memo at the write or layout change that breaks one.
 pub(super) struct PromiseThenMemo {
     layout: u32,
-    /// The holder's values, `then` among them: published while they hold.
-    watch: crate::heap::PrototypeValueWatch,
-    cell: crate::heap::ChainCell,
     realm: Value,
     then: Value,
+    /// Held for its lifetime: the dependent that clears the memo.
+    _dependent: std::rc::Rc<crate::vm::cache_dependents::ClearOnRetire>,
 }
 
 /// Immutable arities derived from the same builtin definitions used for installation.
