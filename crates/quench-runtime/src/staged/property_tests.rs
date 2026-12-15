@@ -318,7 +318,12 @@ fn run(answers: bool, operation: Operation<u64, ()>) -> (Option<u64>, Vec<&'stat
     let mut frame = Host::new(0, &plans, vec![Value::integer(1).to_bits(); 4]);
     frame.answers = answers;
     let mut stage = crate::staged::tests::stage();
-    let word = match step(&mut stage, &mut frame, operation) {
+    // Bind the same row family as the decoder before evaluating the host plan.
+    let result = match operation {
+        Operation::Delete { .. } => step_keyed(&mut stage, &mut frame, operation),
+        _ => step_property(&mut stage, &mut frame, operation),
+    };
+    let word = match result {
         Step::Value(word) => Some(word),
         Step::Unresolved => None,
         Step::Control(_) => panic!("a property operation transfers no control"),
