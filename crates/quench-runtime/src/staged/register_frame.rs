@@ -328,8 +328,8 @@ pub trait Frame<S: Stage> {
         None
     }
 
-    /// Store `value` to the capture `slot`, `depth` scopes out; `None` where the binding does
-    /// not take the direct store (a `const`, an uninitialized `let`).
+    /// Store `value`, carrying `fact` (the fact its tagged word holds, as `write` takes it), to the capture `slot`,
+    /// `depth` scopes out; `None` where the binding does not take the direct store (a `const`, an uninitialized `let`).
     #[inline]
     fn store_capture(
         &mut self,
@@ -337,6 +337,7 @@ pub trait Frame<S: Stage> {
         _depth: u16,
         _slot: u16,
         _value: S::Word,
+        _fact: Self::Fact,
     ) -> Option<()> {
         None
     }

@@ -189,7 +189,7 @@ impl Definer<'_, '_, '_> {
             };
             let variable = self.builder.declare_var(ty);
             if let Some(value) = initial_word(self.builder, place.held) {
-                self.builder.def_var(variable, value);
+                self.define_field(variable, StoredValue::with(value, StoredProof::Scalar));
             }
             self.fields.insert((site, atom), (variable, rep));
         }
@@ -219,15 +219,23 @@ impl Definer<'_, '_, '_> {
             Access::Store(source) => {
                 // The field's variable takes the value only with the proof that its lifetime may live in a register home.
                 let proof = self.stored(pc, atom)?;
-                let (builder, mut homes) = self.registers(before);
-                let (word, held) = homes
-                    .read(builder, Operand::register(source))
-                    .ok_or(Missing::NoWordOperand)?;
-                let converted = convert(builder, word, held, rep).map_err(|held| Missing::Conversion { held, rep })?;
-                builder.def_var(variable, StoredValue::with(converted, proof).word());
+                let converted = {
+                    let (builder, mut homes) = self.registers(before);
+                    let (word, held) = homes
+                        .read(builder, Operand::register(source))
+                        .ok_or(Missing::NoWordOperand)?;
+                    convert(builder, word, held, rep).map_err(|held| Missing::Conversion { held, rep })?
+                };
+                self.define_field(variable, StoredValue::with(converted, proof));
             }
         }
         Ok(true)
+    }
+
+    /// Defines the variable of a register-kept field with the word it takes: the word leaves its store only with the proof
+    /// its `StoredValue` carries, as a sealed store's does (`sealed::write`).
+    fn define_field(&mut self, variable: Variable, value: StoredValue<ir::Value>) {
+        self.builder.def_var(variable, value.word());
     }
 
     /// The proof that the field store at `pc` may hold its value in its object's home (`Proofs::store_proof`): a

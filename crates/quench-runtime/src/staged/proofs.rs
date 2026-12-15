@@ -386,9 +386,14 @@ impl<'a> Proofs<'a> {
         let Effect::Field { base, access: Access::Store(value), .. } = self.effect(function, pc)? else {
             return None;
         };
-        let held = self.lifetime_at(function, pc, value);
         let home = self.sites_lifetime(self.stage.sites(base.value));
-        StoredProof::new(held, home)
+        StoredProof::new(self.lifetime_at(function, pc, value), home)
+    }
+
+    /// The proof that register `value`, before row `pc` of `function`, may be stored into a home naming `sites` (the
+    /// rule `store_proof` applies to a field store, for a store the row makes into records of `sites` itself).
+    pub fn store_into(&self, function: u32, pc: usize, value: Register, sites: &[Site]) -> Option<StoredProof> {
+        StoredProof::new(self.lifetime_at(function, pc, value), self.sites_lifetime(sites))
     }
 
     /// The class of the value register `register` holds before row `pc` of `function`.

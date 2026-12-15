@@ -14,9 +14,9 @@ use quench_runtime::staged::edge_checks::EdgeTest;
 use quench_runtime::staged::closed_numbers::Absent;
 use quench_runtime::staged::error_class::CLASS_WORD;
 use quench_runtime::staged::sealed::{Held, Place};
-use quench_runtime::staged::lifetime::{Passable, Placement, Proven};
+use quench_runtime::staged::lifetime::{Passable, Placement, Proven, StoredValue};
 use quench_runtime::staged::proofs::RowFacts;
-use quench_runtime::staged::proofs::{Exit, RepProof, Site, Target};
+use quench_runtime::staged::proofs::{Exit, RepResult, Site, Target};
 use quench_runtime::staged::thrown::Thrown;
 use quench_runtime::staged::{Invocation, Receiver};
 
@@ -27,8 +27,14 @@ struct Declared {
     exit: Exit,
 }
 
-/// An argument register with the proof its value may be passed to the callee.
-type Passed = (Register, Passable);
+/// An argument register with the proof its value may be passed to the callee, and the representation the solve proves
+/// it takes before the call (`RegisterFacts::rep`), which the callee's edge test reads.
+#[derive(Clone, Copy)]
+struct Passed {
+    register: Register,
+    passable: Passable,
+    rep: RepResult,
+}
 
 /// A word a call passes its callee. An argument or a constructed or register receiver carries the `Passable` its value
 /// may leave the activation under. The function's own `this` and an absent receiver carry none: the solve has no
@@ -112,8 +118,12 @@ impl Definer<'_, '_, '_> {
             return Ok(true);
         };
         let argument = check.argument();
-        let (register, _) = *passed.get(usize::from(argument)).ok_or(Missing::UnpassedParameter)?;
-        let rep = self.edge_rep(pc, register)?.ok_or(Missing::UntestedEdge { argument })?;
+        let edge = *passed.get(usize::from(argument)).ok_or(Missing::UnpassedParameter)?;
+        let register = edge.register;
+        let rep = edge
+            .rep
+            .map_err(|why| Missing::Representation(why.to_string()))?
+            .ok_or(Missing::UntestedEdge { argument })?;
         match check.test(rep) {
             EdgeTest::Holds => Ok(true),
             EdgeTest::Never => {
@@ -132,12 +142,6 @@ impl Definer<'_, '_, '_> {
             }
             EdgeTest::Untested => Err(Missing::UntestedEdge { argument }),
         }
-    }
-
-    /// The representation the solve proves of register `register` at `pc`; `None` where no path reaches the row.
-    fn edge_rep(&self, pc: usize, register: Register) -> Result<Option<RepProof>, Missing> {
-        self.proven(|proofs| proofs.rep_at(self.index, pc, register))
-            .map_err(|why| Missing::Representation(why.to_string()))
     }
 
     /// Continues where the word `word` is one of `words`, else on a cold path that raises the TypeError.
@@ -270,8 +274,9 @@ impl Definer<'_, '_, '_> {
             .storage
             .error_message(record)
             .ok_or_else(|| Missing::Storage("an Error record with no message place".into()))?;
+        let stored = self.message_proof(message, record)?;
         let word = self.message_word(message, before)?;
-        code::field_write(self.builder, this, place, word);
+        code::field_write(self.builder, this, place, StoredValue::with(word, stored));
         self.write(site.result, this, Rep::Word, before)?;
         Ok(true)
     }
@@ -312,7 +317,9 @@ impl Definer<'_, '_, '_> {
     fn passables(&self, registers: impl Iterator<Item = Register>) -> Result<Vec<Passed>, Missing> {
         let mut passed = Vec::new();
         for (position, register) in registers.enumerate() {
-            passed.push((register, self.passable_at(position + 1, register)?));
+            let passable = self.passable_at(position + 1, register)?;
+            let rep = self.proven(|proofs| proofs.register_facts(self.index, self.row, register)).rep();
+            passed.push(Passed { register, passable, rep });
         }
         Ok(passed)
     }
@@ -356,7 +363,7 @@ impl Definer<'_, '_, '_> {
         for ((&(parameter, _), &rep), &ty) in
             signature.homes.iter().zip(&signature.passed).zip(params)
         {
-            let &(argument, passable) = arguments
+            let &Passed { register: argument, passable, .. } = arguments
                 .get(usize::from(parameter))
                 .ok_or(Missing::UnpassedParameter)?;
             let word = self.operand(Operand::register(argument), rep, before)?;

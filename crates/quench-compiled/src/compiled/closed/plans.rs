@@ -121,8 +121,16 @@ impl Absent {
     }
 }
 
+/// The write of an environment cell (`SlotAt::Sealed`): the cell's proven representation, which decides how a value
+/// enters it, and the proof its value may live in the cell's home (`EnvironmentCell::store`).
+#[derive(Debug, Clone, Copy)]
+pub struct CellWrite {
+    pub rep: Option<staged::proofs::RepProof>,
+    pub store: staged::lifetime::StoredProof,
+}
+
 /// A slot of an environment record (`ClosedPlans::slot`): the record `links` parent links out from `record` (each
-/// link the record's word 0) holds it at `place`, a stored int32 widening to the binary64 it holds where `widen`;
+/// link the record's word 0) holds it at `place`, and a write carries the `CellWrite` its value enters the cell by;
 /// `Known` where every value the slot holds is one the build holds whole, so nothing is read or written.
 #[derive(Debug, Clone, Copy)]
 pub enum SlotAt {
@@ -130,7 +138,7 @@ pub enum SlotAt {
         record: ir::Value,
         links: u16,
         place: staged::sealed::Place,
-        widen: bool,
+        write: Option<CellWrite>,
     },
     Known,
 }

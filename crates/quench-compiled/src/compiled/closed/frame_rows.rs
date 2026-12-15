@@ -154,8 +154,9 @@ impl<H: Homes> staged::Frame<Emit<'_, '_>> for ClosedFrame<'_, H> {
         _depth: u16,
         _slot: u16,
         value: ir::Value,
+        fact: Rep,
     ) -> Option<()> {
-        self.slot_write(stage, value)
+        self.slot_write(stage, value, fact)
     }
     /// A frame local is the caller's frame slot (`Homes::local_load`), as an environment local is.
     fn load_local(
@@ -288,8 +289,8 @@ impl<H: Homes> staged::EnvironmentFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
             return Some(());
         }
         if self.plans.slot.is_some() {
-            let value = self.word(stage, source);
-            return self.slot_write(stage, value);
+            let (value, from) = self.word_rep(stage, source);
+            return self.slot_write(stage, value, from);
         }
         if !self.plans.environment {
             return None;

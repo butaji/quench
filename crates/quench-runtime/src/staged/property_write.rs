@@ -101,7 +101,7 @@ fn emit_sealed_store<S: Stage>(
     value: StoredValue<S::Word>,
 ) -> S::Word {
     let word = value.word();
-    super::sealed::write(stage, record, place, word);
+    super::sealed::write(stage, record, place, value);
     word
 }
 

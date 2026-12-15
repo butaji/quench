@@ -40,12 +40,13 @@ pub fn field_read(
     staged::sealed::read(&mut stage(builder), record, place)
 }
 
-/// Writes `value` to the field at `place` of the sealed record `record` (`staged::sealed::write`).
+/// Writes `value`, with the proof its store carries, to the field at `place` of the sealed record `record`
+/// (`staged::sealed::write`).
 pub fn field_write(
     builder: &mut Builder<'_>,
     record: ir::Value,
     place: staged::sealed::Place,
-    value: ir::Value,
+    value: staged::lifetime::StoredValue<ir::Value>,
 ) {
     staged::sealed::write(&mut stage(builder), record, place, value)
 }
