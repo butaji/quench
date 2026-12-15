@@ -39,7 +39,7 @@ pub(crate) fn watch_construct_plan(vm: &mut Vm, index: usize, objects: &[Value])
             .map(|data| data.exact_shape());
         if !shape.is_some_and(|shape| {
             quench_runtime::tier_surface::subscribe_stamps(
-                &[quench_runtime::tier_surface::record_prototype_values(shape)],
+                &[quench_runtime::tier_surface::record_prototype_values(shape.raw())],
                 &code,
             )
         }) {

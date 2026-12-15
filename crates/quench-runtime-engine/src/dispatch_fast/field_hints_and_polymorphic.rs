@@ -1,7 +1,5 @@
 //! dispatch_fast: field hints and polymorphic.
 #![allow(unused_imports)]
-use quench_rows::ShapeId;
-
 use super::*;
 use quench_edge::ShapeId;
 use super::quickening::{FieldSite, PROGRAM_TEXT};
@@ -13,7 +11,7 @@ use quench_runtime::vm::Rests;
 /// `NO_CALL_LINK`, a held one's shape a recorded one.
 #[inline(always)]
 pub(super) fn set_field_hint(cx: *mut LaneContext, ip: Ip, entry: quench_runtime::vm::FieldCache) {
-    set_record_hint(cx, ip, entry.receiver, entry.staged_slot());
+    set_record_hint(cx, ip, ShapeId::from_raw(entry.receiver), entry.staged_slot());
 }
 
 /// Makes inherited entry `index` the hint of the `GetField` record at `ip`
@@ -28,7 +26,7 @@ pub(super) fn set_inherited_hint(cx: *mut LaneContext, ip: Ip, index: u32) {
         // SAFETY: the context's VM outlives the lane run.
         let vm = unsafe { &*(*cx).vm };
         let dependency = vm.inherited_hint_dependency(index).unwrap_or(PROGRAM_TEXT);
-        set_target_hint(cx, ip, INHERITED_HINT, index, dependency);
+        set_target_hint(cx, ip, ShapeId::from_raw(INHERITED_HINT), index, dependency);
     }
 }
 
@@ -43,12 +41,12 @@ pub(super) fn set_prototype_hint(cx: *mut LaneContext, ip: Ip, hold: impl FnOnce
     }
     // SAFETY: `ip` is a `GetField` record of a live view.
     let i = unsafe { &*ip };
-    let owned = (unsafe { i.operand.field.shape } == HOLDER_HINT).then(|| i.call_link.get());
+    let owned = (unsafe { i.operand.field.shape } == ShapeId::from_raw(HOLDER_HINT)).then(|| i.call_link.get());
     if let Some(index) = hold(owned) {
         // SAFETY: the context's VM outlives the lane run.
         let vm = unsafe { &*(*cx).vm };
         if let Some(dependency) = vm.holder_hint_dependency(index) {
-            set_target_hint(cx, ip, HOLDER_HINT, index, dependency);
+            set_target_hint(cx, ip, ShapeId::from_raw(HOLDER_HINT), index, dependency);
         }
     }
 }
@@ -96,7 +94,7 @@ fn write_hint(cx: *mut LaneContext, ip: Ip, shape: ShapeId, link: u16, publish: 
 pub(super) fn holds_loop_site(ip: Ip) -> bool {
     // SAFETY: `ip` is a field read/store record of a live view.
     let i = unsafe { &*ip };
-    (unsafe { i.operand.field.shape }) == quench_runtime::vm::NO_FIELD_RECEIVER
+    (unsafe { i.operand.field.shape }) == ShapeId::from_raw(quench_runtime::vm::NO_FIELD_RECEIVER)
         && i.call_link.get() != NO_CALL_LINK
 }
 
@@ -110,12 +108,12 @@ pub(super) fn hold_primitive_answer(cx: *mut LaneContext, ip: Ip, i: &LaneInstru
     let vm = unsafe { vm(cx) };
     let mut index = None;
     set_prototype_hint(cx, ip, |owned| {
-        index = vm.hold_primitive_hint(owned, i.imm(), holder, value, NO_CALL_LINK);
+        index = vm.hold_primitive_hint(owned, Atom::from_raw(i.imm()), holder, value, NO_CALL_LINK);
         index
     });
     let Some(index) = index else { return };
     // SAFETY: `ip` is the primitive record; a write of its hint leaves its link at the index held.
-    if i.call_link.get() != index || unsafe { i.operand.field.shape } != HOLDER_HINT {
+    if i.call_link.get() != index || unsafe { i.operand.field.shape } != ShapeId::from_raw(HOLDER_HINT) {
         return;
     }
     let Some(rests) = vm.primitive_rests(holder) else { return };
@@ -135,7 +133,7 @@ pub(super) fn hold_primitive_answer(cx: *mut LaneContext, ip: Ip, i: &LaneInstru
 /// is `index` is baked. `layout` `None` bakes nothing.
 #[cold]
 #[inline(never)]
-pub(super) fn bake_hint_answer(cx: *mut LaneContext, ip: Ip, marker: u32, index: u16, layout: Option<u32>, rests: Rests, answer: u64, refresh: LaneRow) {
+pub(super) fn bake_hint_answer(cx: *mut LaneContext, ip: Ip, marker: ShapeId, index: u16, layout: Option<quench_edge::LayoutId>, rests: Rests, answer: u64, refresh: LaneRow) {
     let Some(layout) = layout else { return };
     // SAFETY: `ip` is a field record of a live view.
     let i = unsafe { &*ip };
@@ -150,7 +148,7 @@ pub(super) fn bake_hint_answer(cx: *mut LaneContext, ip: Ip, marker: u32, index:
     }
     // SAFETY: as `requicken`; the answer is written with the layout the held row compares.
     unsafe {
-        (*ip.cast_mut()).operand.field.shape = layout;
+        (*ip.cast_mut()).operand.field.shape = ShapeId::from_raw(layout.raw());
         (*ip.cast_mut()).mode = answer;
     }
 }
@@ -163,11 +161,11 @@ pub(super) fn hold_holder_answer(cx: *mut LaneContext, ip: Ip, i: &LaneInstructi
     let vm = unsafe { vm(cx) };
     let mut index = None;
     set_prototype_hint(cx, ip, |owned| {
-        index = vm.hold_holder_hint(owned, i.imm(), object, value, NO_CALL_LINK);
+        index = vm.hold_holder_hint(owned, Atom::from_raw(i.imm()), object, value, NO_CALL_LINK);
         index
     });
     if let Some(index) = index && let Some(rests) = vm.holder_rests(object) {
-        bake_hint_answer(cx, ip, HOLDER_HINT, index, vm.receiver_layout_hint(object), rests, value.to_bits(), refresh);
+        bake_hint_answer(cx, ip, ShapeId::from_raw(HOLDER_HINT), index, vm.receiver_layout_hint(object), rests, value.to_bits(), refresh);
     }
 }
 
@@ -229,7 +227,7 @@ pub(super) fn polymorphic_entry(cx: *mut LaneContext, ip: Ip, object: Value) -> 
 #[inline(always)]
 fn holds_arms(i: &LaneInstruction) -> bool {
     // SAFETY: the view writes `field` for every `GetField` record, the only records whose handlers read it.
-    (unsafe { i.operand.field.shape }) == ARMS_HINT
+    (unsafe { i.operand.field.shape }) == ShapeId::from_raw(ARMS_HINT)
 }
 
 /// The span of `LaneView::baked_arms` the record's mode names, while it holds arms.
@@ -250,8 +248,8 @@ fn baked_arm_hit(cx: *mut LaneContext, vm: &Vm, ip: Ip, object: Value) -> Option
     // SAFETY: `ip` is a live `GetField` record.
     let span = arms_span(unsafe { &*ip })?;
     let layout = vm.receiver_layout_hint(object)?;
-    let arms = field_site_at(cx, ip).view()?.baked_arms.borrow();
-    arms.get(span)?.iter().find(|arm| arm.0 == layout).map(|arm| Value::from_bits(arm.1))
+    let arms = crate::dispatch_fast::quickening::field_site_at(cx, ip).view()?.baked_arms.borrow();
+    arms.get(span)?.iter().find(|arm| arm.0 == layout.raw()).map(|arm| Value::from_bits(arm.1))
 }
 
 /// The arms the polymorphic record at `ip` holds, copied out, so a new arm can join them in the table.
@@ -268,15 +266,15 @@ fn held_arms(view: &quench_runtime::vm::engine_types::LaneView, ip: Ip) -> Vec<(
 #[inline(never)]
 fn bake_arm(cx: *mut LaneContext, vm: &mut Vm, ip: Ip, object: Value, value: Value) {
     let Some((layout, shape)) = vm.arm_holder(object) else { return };
-    let site = field_site_at(cx, ip);
+    let site = crate::dispatch_fast::quickening::field_site_at(cx, ip);
     let Some(view) = site.view() else { return };
-    let mut arms: Vec<(u32, u64)> = held_arms(view, ip).into_iter().filter(|arm| arm.0 != layout).collect();
-    arms.push((layout, value.to_bits()));
+    let mut arms: Vec<(u32, u64)> = held_arms(view, ip).into_iter().filter(|arm| arm.0 != layout.raw()).collect();
+    arms.push((layout.raw(), value.to_bits()));
     if arms.len() > BAKED_ARMS {
         return;
     }
     let Some(rests) = vm.holder_rests(object) else { return };
-    let dependency = quench_rows::Dep::prototype(shape);
+    let dependency = quench_rows::Dep::prototype(shape.raw());
     if !(site.publish_target(view.baked_arms.borrow().len() as u32, dependency)
         && site.subscribe_rests(vm, rests)
         && site.bake_hint(lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, POLYMORPHIC_SITE, false)))
@@ -291,7 +289,7 @@ fn bake_arm(cx: *mut LaneContext, vm: &mut Vm, ip: Ip, object: Value, value: Val
     // SAFETY: as `requicken`; the span is written before the shape that names it.
     unsafe {
         (*ip.cast_mut()).mode = u64::from(start) | (count << ARM_COUNT_SHIFT);
-        (*ip.cast_mut()).operand.field.shape = ARMS_HINT;
+        (*ip.cast_mut()).operand.field.shape = ShapeId::from_raw(ARMS_HINT);
     }
 }
 
@@ -332,7 +330,7 @@ pub(super) fn inherited_entry(cx: *mut LaneContext, ip: Ip, object: Value) -> Op
     set_inherited_hint(cx, ip, entry);
     if let Ok(index) = u16::try_from(entry) && let Some(rests) = vm.inherited_rests(entry) {
         let refresh = lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, INHERITED_WALK_SITE, false);
-        bake_hint_answer(cx, ip, INHERITED_HINT, index, vm.receiver_layout_hint(object), rests, value.to_bits(), refresh);
+        bake_hint_answer(cx, ip, ShapeId::from_raw(INHERITED_HINT), index, vm.receiver_layout_hint(object), rests, value.to_bits(), refresh);
     }
     Some(value)
 }

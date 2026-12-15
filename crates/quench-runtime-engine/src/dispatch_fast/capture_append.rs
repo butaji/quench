@@ -11,7 +11,7 @@ const RESULT_PC: usize = 4;
 const RETURN_PC: usize = RESULT_PC + 1;
 
 /// The parameter the recognized body appends: its register is the parameter's own.
-const CHUNK_PARAMETER: u16 = 0;
+const CHUNK_PARAMETER: Register = Register::from_raw(0);
 
 /// Whether `body` is `null !== chunk && (binding += chunk); return true;` over its first
 /// parameter and one capture of its own environment, as each instruction's role says.
@@ -105,7 +105,7 @@ pub(crate) unsafe fn run(
     target: &ScriptCallTarget,
     arguments: ReadArguments,
 ) -> Option<Value> {
-    let chunk = arguments.get(0).unwrap_or(Value::UNDEFINED);
+    let chunk = arguments.get(CHUNK_PARAMETER).unwrap_or(Value::UNDEFINED);
     if chunk.is_null() {
         return Some(Value::TRUE);
     }

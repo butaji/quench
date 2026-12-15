@@ -8,10 +8,10 @@
 use quench_edge::ShapeId;
 
 use quench_rows::lifecycle::{Subject, specialize};
-use quench_rows::snapshot::Snapshot;
+use quench_rows::snapshot::{ProvenFact, Snapshot};
 use quench_rows::projection::Facts;
-use quench_rows::specialization::{Observed, SiteFact, Specialization};
-use quench_rows::{Combinator, Dep, Global, GuardedLeaf, Program, Projection, Region, RowRef, Space, Tier};
+use quench_rows::specialization::{Observation, Observed, SiteFact, Specialization};
+use quench_rows::{Combinator, Dep, Global, GuardedLeaf, Program, Projection, Region, RowRef, Tier};
 use quench_runtime::code_dependencies::{DependentCode, subscribe_prototype_hint};
 use quench_runtime::vm::engine_types::{Ip, LaneContext, LaneRow};
 use quench_runtime::vm::{Rests, Vm};
@@ -54,6 +54,11 @@ impl<'s> SiteEdge<'s> {
 
     /// The specialization of the site at `pc` to `fact`, where what it saw (`seen`) has it, resting on `dependency`.
     pub(super) fn observe(self, pc: usize, dependency: Dep, fact: SiteFact, seen: Observed) -> Option<Specialization> {
+        self.observation(pc, dependency, fact, seen).map(Observation::into_specialization)
+    }
+
+    /// The observation of the site at `pc` to `fact`, which publishes the fact (`Specializations::publish_fact`).
+    pub(super) fn observation(self, pc: usize, dependency: Dep, fact: SiteFact, seen: Observed) -> Option<Observation> {
         let site = quench_runtime::vm::specializations::instr_site(self.function, pc)?;
         self.specializations.borrow().observe(site, dependency, (fact, seen))
     }
@@ -107,7 +112,8 @@ impl Subject<Quickening> for GuardedLeaf {
 
 impl Quickening {
     fn select(&self, request: GuardedLeaf, facts: &impl Facts) -> Result<LaneRow, NoForm> {
-        if !facts.holds(request.fact) {
+        let fact = SiteFact::from_id(request.fact).ok_or(NoForm)?;
+        if !facts.holds(ProvenFact::Site(fact)) {
             return Err(NoForm);
         }
         (self.candidate.kind().quickened_leaf() == Some(request))
@@ -157,7 +163,7 @@ impl FieldSite {
     /// Publishes the site's shape fact (`SiteFact::Shape`) at receiver `shape`: the fact resting on `Dep::shape`,
     /// which the registry retires with the shape. `false` where the edge refuses it or the stamp is stale.
     pub(super) fn publish_shape(self, shape: ShapeId) -> bool {
-        self.publish(Dep::shape(shape), SiteFact::Shape(shape), Observed::Shape(shape))
+        self.publish(Dep::shape(shape), SiteFact::Shape(shape.raw()), Observed::Shape(shape.raw()))
     }
 
     /// Publishes the site's target fact (`SiteFact::Target`) naming hint entry `index`, for a hint whose encoding is
@@ -170,7 +176,7 @@ impl FieldSite {
     /// Makes the record's hint a dependent of the prototype `dependency` names (`Dep::prototype`): a write to it
     /// resets this record to a generic hint (`RecordHint`), at the write. A hint that reads no prototype needs none.
     pub(super) fn subscribe_hint(self, dependency: Dep) -> bool {
-        if dependency.space() != Space::PROTOTYPE {
+        if dependency.space() != quench_rows::binding::spaces::PROTOTYPE {
             return true;
         }
         self.record_hint().is_some_and(|hint| subscribe_prototype_hint(dependency.index(), &hint))
@@ -224,10 +230,10 @@ impl FieldSite {
             return false;
         };
         let edge = SiteEdge::new(vm.specializations(), function);
-        let Some(specialization) = edge.observe(self.pc, dependency, fact, seen) else {
+        let Some(observation) = edge.observation(self.pc, dependency, fact, seen) else {
             return false;
         };
-        vm.specializations().borrow_mut().publish_fact(&specialization)
+        vm.specializations().borrow_mut().publish_fact(observation)
     }
 }
 

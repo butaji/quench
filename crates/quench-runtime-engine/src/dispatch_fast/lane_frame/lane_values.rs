@@ -45,7 +45,7 @@ unsafe fn lane_object_allocation(
             site,
             first,
             second,
-        } => Some(object_pair_in_lane(cx, r, site, [first, second])),
+        } => Some(object_pair_in_lane(cx, r, site, [first.raw(), second.raw()])),
         Allocation::ObjectLiteral { site, window } => {
             Some(object_literal_value_in_lane(cx, r, site, window))
         }

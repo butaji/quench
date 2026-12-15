@@ -13,10 +13,10 @@ fn hinted_private_read(cx: *mut LaneContext, ip: Ip, i: &LaneInstruction, object
     // receiver's shape names the private key with that class's home, so it proves the brand. The
     // record's hint holds the field's shape and slot (`hint_private_field`).
     let vm = unsafe { vm(cx) };
-    if let Some(value) = vm.hinted_private_field(i.field_hint(), object, i.imm()) {
+    if let Some(value) = vm.hinted_private_field(i.field_hint(), object, Atom::from_raw(i.imm())) {
         return Some(PrivateRead::Value(value));
     }
-    if vm.private.classes.unique_name(i.imm())
+    if vm.private.classes.unique_name(Atom::from_raw(i.imm()))
         && let Some(element) = vm.private.site_homes.unique_element(ip.addr(), vm.object_data(object)?.shape())
     {
         return Some(private_element_read(element, object));
@@ -31,10 +31,10 @@ fn private_read(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction)
     if let Some(read) = hinted_private_read(cx, ip, i, object) {
         return Some(read);
     }
-    if let Some(value) = hinting_private_field(cx, ip, code, object, i.imm()) {
+    if let Some(value) = hinting_private_field(cx, ip, code, object, Atom::from_raw(i.imm())) {
         return Some(PrivateRead::Value(value));
     }
-    let brand = private_brand_in_lane(cx, ip, code, i.imm())?;
+    let brand = private_brand_in_lane(cx, ip, code, Atom::from_raw(i.imm()))?;
     let vm = unsafe { vm(cx) };
     match vm.private_field(object, brand) {
         Some(value) => Some(PrivateRead::Value(value)),
@@ -46,7 +46,7 @@ fn private_read(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction)
             // the home is the class's that owns the name.
             if let Some(shape) = vm.object_data(object).map(|data| data.shape())
                 && vm.private_shape_cacheable(shape)
-                && vm.private.classes.register(i.imm(), brand.home)
+                && vm.private.classes.register(Atom::from_raw(i.imm()), brand.home)
             {
                 vm.private.site_homes.record_brand_shape(ip.addr(), brand.home, shape);
             }
@@ -99,7 +99,7 @@ fn field_store_resumed<const OP: u16, const THIS: bool, const TYPED: bool>(cx: *
     let vm = unsafe { vm(cx) };
     // A table's `nil` store to a key it lacks writes nothing; the site stays as it is.
     let receiver = if THIS { r.this() } else { r.get(Register::from_raw(i.b)) };
-    if TYPED && vm.typed_nil_store_writes_nothing(receiver, i.imm(), r.get(Register::from_raw(i.a))) {
+    if TYPED && vm.typed_nil_store_writes_nothing(receiver, Atom::from_raw(i.imm()), r.get(Register::from_raw(i.a))) {
         return Resumed::At(r, following(ip), Carried::script_in(cx, view));
     }
     if let Some((handler, proof)) = proof::derivation::observed_store::<OP, THIS, TYPED>(cx, r, i) {
@@ -121,7 +121,7 @@ pub(super) fn store_site_row<const OP: u16, const THIS: bool, const TYPED: bool>
     // A private field's store takes the private element path (`row_set_field_miss_path`).
     if vm.is_private_name(Atom::from_raw(i.imm())) {
         Some(lane_row!(generated_row; OP, ACC_NONE, GENERAL_SITE, TYPED))
-    } else if adds && !polymorphic && vm.field_add_atom_eligible(i.imm()) {
+    } else if adds && !polymorphic && vm.field_add_atom_eligible(Atom::from_raw(i.imm())) {
         Some(lane_row!(generated_row; OP, ACC_NONE, ADD_SITE, TYPED))
     } else if polymorphic && !cell_receiver {
         Some(lane_row!(generated_row; OP, ACC_NONE, POLY_SITE, TYPED))
@@ -225,7 +225,7 @@ fn loop_header_resumed(cx: *mut LaneContext, r: Registers, ip: Ip, view: Carried
     // SAFETY: a record runs this handler only while a site holds it.
     let site = unsafe { &*header_site_in_lane(ip) };
     let mut frame = LaneFrame::<ACC_NONE>::new(r, Carried::script_in(cx, view)).at_loop_edge(cx, ip, EdgeAt::Header(site));
-    loop_edge_step(cx, &mut frame);
+    loop_edge_step(&mut frame);
     // Nothing ran natively (`None`, `Declined`): the header record runs as the interpreter's.
     if let Some(resumed) = frame.loop_turn().and_then(|attempt| attempt.resumed(cx, r)) {
         return Some(resumed);

@@ -361,9 +361,11 @@ fn pend_materialized_call(
             caller: ret.caller,
             caller_cursor: None,
             call_pc: ret.call_pc as u32,
-            destination: quench_runtime::bytecode::Register::from_raw(ret.result & quench_runtime::bytecode::REGISTER_MASK),
+            destination: quench_runtime::bytecode::Register::from_raw(
+                ret.result.raw() & quench_runtime::bytecode::REGISTER_MASK,
+            ),
             completion,
-            returns: quench_runtime::vm::engine_types::returns_from_frame_bits(ret.result),
+            returns: quench_runtime::vm::engine_types::returns_from_frame_bits(ret.result.raw()),
             call_guard,
             caller_program,
         },

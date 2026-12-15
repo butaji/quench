@@ -96,7 +96,7 @@ miss_projection! {
         // Any other name's scope is a runtime fact, which the general path's read settles
         // (`name_probe_miss`). The probe is the row's miss at `FLAG_PROBE` (`name_probe`), which
         // settles the record after.
-        when !unsafe { vm(cx) }.atom_class(i.imm()).contains(AtomClass::INTERNAL)
+        when !unsafe { vm(cx) }.atom_class(Atom::from_raw(i.imm())).contains(AtomClass::INTERNAL)
             => requicken name_row::<{ lane_frame::FLAG_PROBE }>(load), (Why::WIDEN) then resume;
         step requicken(cx, ip, lane_row!(exit_lane), Why::WIDEN);
         exit
@@ -133,7 +133,7 @@ fn store_name_first_outcome(cx: *mut LaneContext, r: Registers, ip: Ip, i: &Lane
     let code = unsafe { &*(*cx).code };
     let vm = unsafe { vm(cx) };
     let function = running_function_in_lane(cx);
-    let global = !vm.atom_class(i.imm()).contains(AtomClass::INTERNAL)
+    let global = !vm.atom_class(Atom::from_raw(i.imm())).contains(AtomClass::INTERNAL)
         && code.function_get(function as usize).is_some_and(|function| function.names_resolve_statically(code))
         && vm.programs.names_are_global(unsafe { (*cx).program });
     if global {
@@ -169,19 +169,19 @@ fn global_name_refresh_outcome<const KIND: u8, const SCOPED: bool>(cx: *mut Lane
     let vm = unsafe { vm(cx) };
     let atom = Atom::from_raw(i.imm());
     // A read the general path found past a scope holds only until some scope declares the name.
-    if SCOPED && vm.scope.names.declared(i.imm()) {
+    if SCOPED && vm.scope.names.declared(atom) {
         requicken(cx, ip, lane_row!(exit_lane), Why::RETIRE);
         return NameMiss::Resumed(general_step(cx, r, ip, Carried::script_in(cx, view)));
     }
     // SAFETY: the context's program outlives the lane run.
-    match vm.global_name_read(unsafe { &*(*cx).code }, i.imm(), i.c) {
+    match vm.global_name_read(unsafe { &*(*cx).code }, atom, i.c) {
         quench_runtime::vm::field_cache::GlobalNameRead::Value(_, hint) => {
             if let Some(hint) = hint {
                 set_field_hint(cx, ip, hint);
             } else if !SCOPED && let Some((index, proof)) = prove_declared_binding(vm, atom) {
                 // A declared name's read names its binding by index (`FLAG_NAME_LEXICAL`'s row),
                 // which the global lexical bindings never move.
-                set_field_hint(cx, ip, quench_runtime::vm::FieldCache::own(atom, quench_rows::SlotIndex::from_word(u32::from(index))));
+                set_field_hint(cx, ip, quench_runtime::vm::FieldCache::own(quench_edge::ShapeId::from_raw(atom.raw()), quench_rows::SlotIndex::from_word(u32::from(index))));
                 let load = name_load_of(KIND);
                 requicken(cx, ip, name_row::<FLAG_NAME_LEXICAL>(load), Why::quicken(proof));
             }

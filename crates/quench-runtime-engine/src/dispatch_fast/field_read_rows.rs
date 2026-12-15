@@ -229,7 +229,7 @@ fn length_info_row(at: FieldSite, i: &LaneInstruction) -> LaneRow {
 /// The row of a `GetField` miss whose base is a proxy, a geometry view or a primitive, which
 /// the base's own read takes; `None` for any other base, whose tier decides (`tier_miss_row`).
 pub(super) fn base_miss_row(cx: *mut LaneContext, at: FieldSite, i: &LaneInstruction, base: Option<Value>) -> Option<LaneRow> {
-    let geometry_base = base.is_some_and(|base| geometry_read_in_lane(unsafe { vm(cx) }, base, i.imm()).is_some());
+    let geometry_base = base.is_some_and(|base| geometry_read_in_lane(unsafe { vm(cx) }, base, Atom::from_raw(i.imm())).is_some());
     let proxy_base = base.is_some_and(|base| (unsafe { vm(cx) }).proxy_parts(base).is_some());
     if proxy_base {
         // A proxy's read is its `get` trap's activation on the lane (`read_get_trap`), as a getter's is.
@@ -255,7 +255,7 @@ fn primitive_miss_row(cx: *mut LaneContext, at: FieldSite, i: &LaneInstruction, 
     let code = unsafe { &*(*cx).code };
     let string_base = base.is_some_and(|base| (unsafe { vm(cx) }).heap_reads().is_string(base));
     let number_base = base.is_some_and(|base| base.as_number().is_some());
-    if string_base && (unsafe { vm(cx) }).string_field_site_cacheable(code, i.imm()) {
+    if string_base && (unsafe { vm(cx) }).string_field_site_cacheable(code, Atom::from_raw(i.imm())) {
         // A string primitive reads `String.prototype`, whatever tier its entries name, where the
         // site admits that read.
         Some(single_base_handler(
@@ -266,7 +266,7 @@ fn primitive_miss_row(cx: *mut LaneContext, at: FieldSite, i: &LaneInstruction, 
         ))
     } else if string_base {
         Some(general_handler(at, FieldBase(i.b)))
-    } else if number_base && (unsafe { vm(cx) }).number_field_site_cacheable(code, i.imm()) {
+    } else if number_base && (unsafe { vm(cx) }).number_field_site_cacheable(code, Atom::from_raw(i.imm())) {
         // A number primitive reads `Number.prototype` where the site admits that read, as the
         // string arm does; a `this` or nested base takes the general read.
         Some(single_base_handler(
@@ -318,8 +318,8 @@ fn own_cell_row(cx: *mut LaneContext, ip: Ip, at: FieldSite, i: &LaneInstruction
     let vm = unsafe { vm(cx) };
     match vm.cell_own_hint(object, i.c) {
         Some((layout, slot)) if !holds_loop_site(ip) => {
-            set_record_hint(cx, ip, layout, slot);
-            Some(cell_layout_row(FieldBase(i.b), layout, at))
+            set_record_hint(cx, ip, quench_edge::ShapeId::from_raw(layout), slot);
+            Some(cell_layout_row(FieldBase(i.b), quench_edge::LayoutId::from_raw(layout), at))
         }
         // A site that cached nothing yet (its first read, before the general read below records an
         // entry) keeps its record: the next miss decides by the entry, a prototype's method

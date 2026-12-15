@@ -1,7 +1,7 @@
 //! dispatch_fast: field sites.
 use super::*;
 use quench_runtime::vm::engine_types::LeafRow;
-use quench_edge::LayoutId;
+use quench_edge::{LayoutId, ShapeId};
 
 #[path = "field_sites/own_forms.rs"]
 mod own_forms;
@@ -44,7 +44,7 @@ pub(super) fn own_entry_hit(
     let entry = vm.field_cache_entry(site);
     let receiver = vm.heap_reads().record_object_value(object)?;
     if entry.holder != quench_runtime::vm::NO_FIELD_HOLDER
-        || receiver.exact_shape() != entry.receiver
+        || receiver.exact_shape() != ShapeId::from_raw(entry.receiver)
     {
         return None;
     }
@@ -291,7 +291,7 @@ pub(crate) fn general_field_read(
     } else {
         None
     };
-    quick.or_else(|| field_step_in_lane(cx, record, code, object, atom, site))
+    quick.or_else(|| field_step_in_lane(cx, record, code, object, Atom::from_raw(atom), site))
 }
 
 /// Whether the nested site `i` reads two ordinary own entries, which `NESTED_SITE`'s row runs; a

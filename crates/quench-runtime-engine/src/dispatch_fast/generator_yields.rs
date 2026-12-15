@@ -48,7 +48,7 @@ fn suspension_row_in_lane(
     let mut stage = read_stage(cx);
     let mut frame = LaneFrame::<ACC_NONE>::suspending(cx, r, ip, (kind, suspender));
     let destination = quench_runtime::bytecode::Register::from_raw(i.a & quench_runtime::bytecode::REGISTER_MASK);
-    match quench_runtime::staged::step_suspension_of(&mut stage, &mut frame, kind, destination, i.b)
+    match quench_runtime::staged::step_suspension_of(&mut stage, &mut frame, kind, destination, quench_runtime::bytecode::Register::from_raw(i.b))
     {
         Step::Value(_) => Resumed::At(r, following(ip), Carried::script(cx)),
         Step::Control(LaneControl::Suspend(suspending)) => {

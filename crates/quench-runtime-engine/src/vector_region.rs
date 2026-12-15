@@ -225,6 +225,8 @@ impl staged::ElementFrame<staged::Concrete<Arenas>> for RegionFrame<'_> {}
 impl staged::AllocationFrame<staged::Concrete<Arenas>> for RegionFrame<'_> {}
 
 impl staged::ArithFrame<staged::Concrete<Arenas>> for RegionFrame<'_> {
+    type Number = quench_edge::Value<quench_edge::Number>;
+
     fn int_operand(
         &mut self,
         _stage: &mut staged::Concrete<Arenas>,
@@ -246,7 +248,7 @@ impl staged::ArithFrame<staged::Concrete<Arenas>> for RegionFrame<'_> {
         _stage: &mut staged::Concrete<Arenas>,
         _register: Register,
         _miss: (),
-    ) -> Option<quench_edge::Value<quench_edge::Number>> {
+    ) -> Option<Self::Number> {
         None
     }
     fn miss(&self) {}
@@ -285,7 +287,7 @@ impl VectorRegion {
         for &register in &self.spills[leave.start as usize..leave.end as usize] {
             // SAFETY: a leaving set names registers the bank holds there.
             let bits = unsafe { bank[usize::from(register)].assume_init() };
-            r.set(register, vm.allocate_v128(bits.to_le_bytes()));
+            r.set(Register::from_raw(register), vm.allocate_v128(bits.to_le_bytes()));
         }
         note_allocation(vm);
     }
@@ -331,7 +333,7 @@ impl VectorRegion {
             I32Right::Register(register) => r.i32(register),
             I32Right::Immediate(value) => value,
         };
-        looping.comparison.evaluate(r.i32(looping.left), right) == Ok(1) && !below_floor()
+        looping.comparison.evaluate(r.i32(Register::from_raw(looping.left)), right) == Ok(1) && !below_floor()
     }
 }
 
@@ -355,7 +357,7 @@ lane_handler! {
             // SAFETY: `at` is a record of the run.
             resume!(cx, crate::dispatch_fast::general_step(cx, r, unsafe { ip.add(at as usize) }, view))
         }
-        let acc = if region.acc == NO_ACCUMULATOR { view.acc } else { Slot::of(r.get(region.acc)) };
+        let acc = if region.acc == NO_ACCUMULATOR { view.acc } else { Slot::of(r.get(Register::from_raw(region.acc))) };
         // SAFETY: a run ends before its function's terminator.
         next!(cx, r, unsafe { ip.add(region.records) }, Carried { acc, ..view })
     }

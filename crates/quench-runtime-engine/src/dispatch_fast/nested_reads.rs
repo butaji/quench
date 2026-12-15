@@ -161,7 +161,7 @@ pub(super) unsafe fn requicken_nested(
     let Some((second_layout, slot)) = nested_hinted_hop(cx, i, cache, first) else {
         return;
     };
-    let Some((handler, proof)) = (unsafe { crate::dispatch_fast::proof::sites::prove_nested_formed(cx, r, ip, site.base, second_layout) })
+    let Some((handler, proof)) = (unsafe { crate::dispatch_fast::proof::sites::prove_nested_formed(cx, r, ip, site.base, second_layout.raw()) })
     else {
         return;
     };
@@ -179,14 +179,14 @@ fn nested_hinted_hop(
     i: &LaneInstruction,
     cache: u16,
     first: Value,
-) -> Option<(u32, u16)> {
+) -> Option<(quench_edge::LayoutId, u16)> {
     let machine = unsafe { vm(cx) };
     let entry = machine.field_cache_entry(cache);
     let hint = i.field_hint();
     let record = machine.heap_reads().record_object_value(first)?;
     if hint.receiver == quench_runtime::vm::NO_FIELD_RECEIVER
         || entry.holder != quench_runtime::vm::NO_FIELD_HOLDER
-        || entry.receiver != record.exact_shape()
+        || entry.receiver != record.exact_shape().raw()
     {
         return None;
     }

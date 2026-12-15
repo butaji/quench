@@ -93,7 +93,7 @@ impl AccessorCall {
     ) -> Option<(usize, Value)> {
         let vm = unsafe { vm(self.cx) };
         let site = vm.field_cache_index(i.c);
-        Some((site, vm.cached_field_getter(base, i.imm(), site)?))
+        Some((site, vm.cached_field_getter(base, Atom::from_raw(i.imm()), site)?))
     }
 
     /// The hint of the `GetField` record `ip` for `getter`, which answers `base` with its own field
@@ -111,7 +111,9 @@ impl AccessorCall {
         let slot = self.getter_field_slot(getter, base).filter(|_| {
             !vm.is_private_name(Atom::from_raw(i.imm())) && vm.cached_accessor_on_prototype(base, Atom::from_raw(i.imm()), site)
         });
-        if !slot.is_some_and(|slot| set_getter_hint(self.cx, vm, ip, site, i.imm(), base, slot)) {
+        if !slot.is_some_and(|slot| {
+            set_getter_hint(self.cx, vm, ip, site, Atom::from_raw(i.imm()), base, slot)
+        }) {
             requicken(
                 self.cx,
                 ip,
@@ -146,10 +148,9 @@ impl AccessorCall {
         let receiver = vm
             .heap_reads()
             .object_record_by_id(base.direct_object_index()?);
-        (quench_runtime::bytecode::FieldBase(field_base)
-            == quench_runtime::bytecode::FieldBase::THIS
+        (field_base == quench_runtime::bytecode::FieldBase::THIS
             && entry.holder == NO_FIELD_HOLDER
-            && entry.receiver == receiver.exact_shape())
+            && quench_edge::ShapeId::from_raw(entry.receiver) == receiver.exact_shape())
         .then_some(entry.staged_slot())
     }
 

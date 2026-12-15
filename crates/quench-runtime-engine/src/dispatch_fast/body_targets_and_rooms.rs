@@ -344,7 +344,7 @@ fn push_inlined_callee(
     record: Ip,
     target: &ScriptCallTarget,
     call: crate::compiled::InlinedCall,
-    parent: u16,
+    parent: Register,
 ) -> Registers {
     let this = call_this_in_lane(vm, target, registers.get(rebased(call.receiver, parent)))
         .expect("a direct-object receiver binds itself");
@@ -369,7 +369,7 @@ fn resolve_inlined_target(
     code: &ResidualProgram,
     callee: Value,
     index: usize,
-    parent: u16,
+    parent: Register,
     call: crate::compiled::InlinedCall,
     frames: &[crate::compiled::InlinedCall],
 ) -> ScriptCallTarget {
@@ -377,7 +377,7 @@ fn resolve_inlined_target(
         // SAFETY: copy the current cache row before any cache mutation.
         .map(|target| unsafe { *target })
         .or_else(|| vm.resolve_call_target_in_lane(code, callee, true))
-        .unwrap_or_else(|| panic!("an inlined callee resolves: {:#x} (frame {index} of {}, callee register {}, parent {parent}, function {}, call {})",
+        .unwrap_or_else(|| panic!("an inlined callee resolves: {:#x} (frame {index} of {}, callee register {:?}, parent {parent:?}, function {}, call {})",
             callee.to_bits(), frames.len(), call.callee_register, call.target.function, call.call))
 }
 
@@ -430,8 +430,8 @@ fn inlined_frame_map(
 /// What an activation carries into the record at `pc` of its function's `view`: the script
 /// state, and the accumulator where the record reads one.
 /// The register `register` of a window whose first register is `base` (a callee's register of its parent's file).
-pub(super) fn rebased(register: Register, base: u16) -> Register {
-    Register::from_raw(register.raw() - base)
+pub(super) fn rebased(register: Register, base: Register) -> Register {
+    Register::from_raw(register.raw() - base.raw())
 }
 
 pub(super) fn carried_at_in_lane(
@@ -445,7 +445,7 @@ pub(super) fn carried_at_in_lane(
     if let Some(&register) = unsafe { &*view }.accumulator_registers.get(pc as usize)
         && register != NO_ACCUMULATOR
     {
-        carried.acc = Slot::of(registers.get(register));
+        carried.acc = Slot::of(registers.get(Register::from_raw(register)));
     }
     carried
 }

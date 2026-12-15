@@ -48,6 +48,8 @@ macro_rules! lane_arith_frame {
         }
 
         impl<const ACC: u8> ArithFrame<Concrete<Arenas>> for $frame<ACC> {
+            type Number = Float64<u64>;
+
             /// The lane's unary operator of the register `source`, by the running lane's pure operator, called out of line
             /// with the operand's value, so no call takes the frame.
             #[inline(always)]
@@ -133,10 +135,10 @@ macro_rules! lane_arith_frame {
                     && let Some(register) = operand.register_index()
                 {
                     if self.operands_int() {
-                        return Some(Int32::by_fact(
+                        return Some(Int32::by_fact(quench_edge::Held::pinned(
                             u64::from(self.registers.get(register).to_bits() as u32),
-                            IntFact::int32_home(),
-                        )); // The operand form fixed int32 homes.
+                            quench_edge::Pinned::int32(),
+                        ))); // The operand form fixed int32 homes.
                     }
                     return self.registers.int(register, &edge); // The staged guard, lowered to the register's two dwords.
                 }
@@ -197,8 +199,8 @@ macro_rules! lane_arith_frame {
                 _stage: &mut Concrete<Arenas>,
                 register: Register,
                 _miss: (),
-            ) -> Option<()> {
-                self.read_value(register).as_number().map(|_| ())
+            ) -> Option<Float64<u64>> {
+                Float64::checked(self.read_value(register), &FactEdge::at(EdgeEvent::Miss))
             }
 
             #[inline(always)]

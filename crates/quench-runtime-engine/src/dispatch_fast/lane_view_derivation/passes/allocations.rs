@@ -51,7 +51,7 @@ impl<'a, 'live> Lane<'a, 'live> {
             if record.kind() != forms[0].kind() {
                 continue;
             }
-            rewrite::draft(record, forms[form_index(placed(pc as u32))], rewrite::Rule::Quicken);
+            rewrite::draft(record, forms[form_index(placed(pc as u32))], quench_runtime::vm::rewrite::Rule::Quicken);
             self.spec.allocations.push((pc as u32, forms));
             if let Some(entry) = placement_entry(pc as u32, placed) {
                 self.spec.placements.push(entry);

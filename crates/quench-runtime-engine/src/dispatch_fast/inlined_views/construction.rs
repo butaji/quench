@@ -107,7 +107,7 @@ fn store_inlined_view(
         .register_masks(code, function)
         .map(|masks| std::rc::Rc::new(masks.into_owned()));
     let synthetic = body.with_unit_code(&unit.instructions, unit.registers)?;
-    let proper_tail_calls = vm.execution.proper_tail_calls;
+    let proper_tail_calls = vm.profile.proper_tail_calls;
     let (heap, tiers, specializations) =
         (vm.heap_reads(), vm.programs.tiers(), vm.specializations());
     let view = vm.programs.store_extra_lane_view(
@@ -126,7 +126,7 @@ fn store_inlined_view(
                 proper_tail_calls,
                 typed,
                 tiers,
-                &|_| quench_runtime::staged::lifetime::Placement::Collector,
+                &|_| None,
                 // A unit's columns name its own pcs, not the function's: nothing is published.
                 &|_| {},
             ))
@@ -211,12 +211,12 @@ fn mark_call(
             let fill = code
                 .entry_fill(callee)
                 .clamp(passed as u16, frame.registers);
-            record.a = frame.callee_register;
-            record.b = frame.window;
-            record.c = frame.base;
+            record.a = frame.callee_register.raw();
+            record.b = frame.window.raw();
+            record.c = frame.base.raw();
             record.operand.imm = passed as u32
                 | u32::from(fill) << FILL_SHIFT
-                | u32::from(frame.receiver) << RECEIVER_SHIFT;
+                | u32::from(frame.receiver.raw()) << RECEIVER_SHIFT;
             record.mode = identity.to_bits();
             lane_row!(inlined_call_marker)
         }
@@ -321,7 +321,7 @@ fn rewrite_inlined_this_stores(unit: &mut crate::compiled::lane_unit::Unit) -> O
             unit.instructions[pc] = quench_runtime::bytecode::WideInstruction::new(
                 op,
                 instruction.a(),
-                unit.frames[frame].receiver,
+                unit.frames[frame].receiver.raw(),
                 instruction.c(),
                 instruction.imm(),
             );

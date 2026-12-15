@@ -338,10 +338,10 @@ pub(crate) fn in_place_site(
     i: &LaneInstruction,
 ) -> quench_runtime::staged::call_native::InPlaceCall {
     quench_runtime::staged::call_native::InPlaceCall {
-        callee: i.b,
-        receiver: i.c,
+        callee: Register::from_raw(i.b),
+        receiver: Register::from_raw(i.c),
         arguments: ImmediateLayout::call_window_base(i.imm()),
-        result: i.a,
+        result: Register::from_raw(i.a),
     }
 }
 
@@ -415,7 +415,7 @@ pub(crate) fn native_call_handler(
     i: &LaneInstruction,
     length_only: impl FnOnce() -> bool,
 ) -> LaneRow {
-    if concrete_returns_callee_completion(i.a) {
+    if concrete_returns_callee_completion(Register::from_raw(i.a)) {
         return call_row::<
             { protocol_family::NATIVE_CALL | protocol_misses::native_call::NATIVE as u16 },
         >();
@@ -455,7 +455,7 @@ fn reflect_get_resumed(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstr
     let vm = unsafe { vm(cx) };
     // SAFETY: the window is registers of the running function, read before anything runs.
     let window = unsafe { call_window_in_lane(r, i) };
-    if concrete_returns_callee_completion(i.a) && !returning_call_admitted(cx) {
+    if concrete_returns_callee_completion(Register::from_raw(i.a)) && !returning_call_admitted(cx) {
         return Resumed::Exit(exit(cx, LaneExit::At((ip) as usize)));
     }
     let read = match window {

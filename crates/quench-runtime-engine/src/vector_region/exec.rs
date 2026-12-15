@@ -92,13 +92,13 @@ impl<'a> Exec<'a> {
                 let left = self.place(b);
                 let right = c.map_or(0, |c| self.place(c));
                 let bits = kernel.apply_bits(left, right, lane);
-                self.r.set(a, self.integers.encode(bits as u32 as i32));
+                self.r.set(Register::from_raw(a), self.integers.encode(bits as u32 as i32));
             }
             Step::VectorMove { a, b } => {
                 let bits = self.read_bank(b);
                 self.write_bank(a, bits);
             }
-            Step::Constant { a, value } => self.r.set(a, value),
+            Step::Constant { a, value } => self.r.set(Register::from_raw(a), value),
             Step::VectorConstant { a, bits } => self.write_bank(a, bits),
             _ => unreachable!("a compute step is a lane operator, a move or a constant"),
         }
@@ -108,7 +108,7 @@ impl<'a> Exec<'a> {
     fn place(&self, place: Place) -> u128 {
         match place {
             Place::Bank(register) => self.read_bank(register),
-            Place::I32(register) => u128::from(self.r.i32(register) as u32),
+            Place::I32(register) => u128::from(self.r.i32(Register::from_raw(register)) as u32),
         }
     }
 
@@ -128,7 +128,7 @@ impl<'a> Exec<'a> {
     }
 
     /// A register's vector enters the bank, or the run leaves where its heap cell is no vector.
-    fn unbox(&mut self, register: u16, at: u32, leave: Leave) -> Result<(), u32> {
+    fn unbox(&mut self, register: Register, at: u32, leave: Leave) -> Result<(), u32> {
         let bytes = self.vm.heap_reads().v128(self.r.get(register));
         match bytes {
             Some(bytes) => {
@@ -191,7 +191,7 @@ impl<'a> Exec<'a> {
     /// The vector at the address register `address` holds, when its bytes lie in the memory.
     fn admitted_vector(&self, address: u16) -> Option<*mut [u8; quench_runtime::wasm::V128_BYTES]> {
         self.r
-            .get(address)
+            .get(Register::from_raw(address))
             .bits64()
             .and_then(|address| vector_bytes(self.memory, address))
     }

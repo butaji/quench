@@ -46,10 +46,8 @@ impl quench_runtime::staged::wasm_activation::WasmExportCall for LaneExportCall 
         // SAFETY: the call's window is registers of the running function, read before any
         // activation becomes a frame.
         let args = unsafe { call_window_in_lane(r, i) };
-        self.call = vm.wasm_export_frame_call(r.get(Register::from_raw(i.b)), args);
-        let &Some((program, function, ..)) = &self.call else {
-            return None;
-        };
+        let (program, function, instance, encoded, result) =
+            vm.wasm_export_frame_call(r.get(Register::from_raw(i.b)), args)?;
         let callee_code = vm.programs.get(program)?;
         if !vm.admits_in_lane(program, &callee_code)
             || !vm.call_may_derive_in_lane(program, function)

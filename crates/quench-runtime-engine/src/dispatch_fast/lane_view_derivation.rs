@@ -37,7 +37,7 @@ pub(crate) fn derive_lane_view<'live, 'p>(
     lane.specialize_operators(function_id, publish);
     let fused = lane.fuse_records();
     lane.fall_back_hazards(fused);
-    lane.specialize_allocations(placement);
+    lane.specialize_allocations(placed);
     lane.specialize_tail(super::quickening::SiteEdge::new(specializations, function_id));
     lane.run_entries();
     lane.into_view(heap, sites, tiers, function_id)

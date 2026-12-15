@@ -357,7 +357,7 @@ pub(super) fn specialize_script_calls(
 ) {
     let general = script_call_row(ANY_ARGC, false, false).kind();
     for record in records.iter_mut().filter(|record| record.kind() == general) {
-        let plain = undefined.is_some_and(|register| register == record.c);
+        let plain = undefined.is_some_and(|register| register == quench_runtime::bytecode::Register::from_raw(record.c));
         let returns = admits_returns && record.returns_from_frame();
         let argc = ImmediateLayout::argument_count(record.imm());
         const _: () = assert!(FIXED_ARGUMENT_COPIES == COPY_COUNT_ASSERTED);

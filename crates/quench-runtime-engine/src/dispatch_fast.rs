@@ -38,9 +38,9 @@ use crate::engine_prelude::*;
 use quench_runtime::bytecode::{Atom, FieldBase, Register};
 use quench_runtime::bytecode::{
     FieldLayout, FieldStore, Function, ImmediateLayout, ImmediateRole, InstructionField,
-    RegisterList, StoreReceiver, Traits, WideInstruction,
+    RegisterList, Traits, WideInstruction,
 };
-use quench_runtime::staged::{Concrete, Form, Step, op_kind::kind_types::BackEdge_, step_back_edge_of};
+use quench_runtime::staged::{Concrete, Form, Step, step_back_edge_of};
 use quench_runtime::tier_surface::InlineObjectHeader;
 use quench_runtime::value_vec::INLINE_PROPERTY_COUNT;
 use quench_runtime::vm::dispatch_frame::{CallRecord, FrameHandle, Live, PendingGeneralCall};

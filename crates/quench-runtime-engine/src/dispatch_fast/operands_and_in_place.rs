@@ -84,7 +84,7 @@ pub(super) fn plain_local_operand(cx: *mut LaneContext, slot: u16) -> Option<Val
             return None;
         }
         // SAFETY: the running function's registers, which its window's locals follow.
-        let value = unsafe { (*cx).registers }.get(body.registers + WINDOW_LOCALS + slot);
+        let value = unsafe { (*cx).registers }.get(Register::from_raw(body.registers + WINDOW_LOCALS + slot));
         return (!value.is_deleted()).then_some(value);
     }
     // SAFETY: its frame is the running one.

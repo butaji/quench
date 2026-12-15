@@ -353,7 +353,7 @@ unsafe fn body_read_answer(
     let values = unsafe { call.values() };
     let passed = ReadArguments {
         registers: Registers(values.as_ptr().cast_mut()),
-        base: 0,
+        base: Register::from_raw(0),
         passed: call.argc(),
     };
     unsafe { read_answer_in_lane(cx, target, passed, this) }

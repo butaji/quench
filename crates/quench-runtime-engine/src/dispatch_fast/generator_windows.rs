@@ -37,7 +37,7 @@ impl Activation {
             Some(script) if script.completion == Completion::Delegates => {
                 (ImmediateLayout::register_pair(call.imm()).0, Resume::At(pc))
             }
-            _ => (call.a, Resume::After(pc)),
+            _ => (Register::from_raw(call.a), Resume::After(pc)),
         }
     }
 }
@@ -118,7 +118,7 @@ pub(crate) fn resume_called_generator(
 ) -> Option<Resumed> {
     let (method, generator) = (r.get(Register::from_raw(i.b)), r.get(Register::from_raw(i.c)));
     if native != Native::GeneratorNext
-        || !quench_runtime::staged::call_iteration::resumes_at_site(i.a)
+        || !quench_runtime::staged::call_iteration::resumes_at_site(Register::from_raw(i.a))
         || !unsafe { hosts_script_calls_in_lane(cx) }
         || !unsafe { vm(cx) }.steps_as_generator(generator, method)
     {

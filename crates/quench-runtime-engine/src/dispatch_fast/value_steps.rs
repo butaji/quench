@@ -281,7 +281,7 @@ unsafe fn set_field_in_lane<S: Strictness>(
     r: Registers,
     object: Option<quench_runtime::bytecode::Register>,
     value: quench_runtime::bytecode::Register,
-    (atom, site): (u32, u16),
+    (atom, site): (Atom, u16),
 ) -> Option<u64> {
     let receiver = match object {
         Some(register) => r.get(register),
@@ -321,7 +321,7 @@ unsafe fn activation_field_write(
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };
     let decoded = Operation::<(), ()>::decode(instruction, DecodeContext::of(code));
-    let (value, object, atom, site) =
+    let (value, object, atom, site, _) =
         quench_runtime::staged::meaning_fast::set_field_store(decoded.as_ref())?;
     let r = unsafe { (*cx).registers };
     if instruction.op().is_strict_store() {
@@ -455,8 +455,8 @@ unsafe fn activation_element_step(
             key,
             destination,
         } => unsafe { element_read_in_lane(cx, ip, r, base, key.0, destination) },
-        ElementAccess::Write { value, base, key } => {
-            if instruction.op().is_strict_store() {
+        ElementAccess::Write { value, base, key, strict } => {
+            if strict {
                 unsafe { element_write_in_lane::<Strict>(cx, ip, r, value, base, key) }
             } else {
                 unsafe { element_write_in_lane::<Sloppy>(cx, ip, r, value, base, key) }

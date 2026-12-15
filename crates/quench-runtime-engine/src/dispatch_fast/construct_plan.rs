@@ -336,7 +336,7 @@ pub(crate) fn initialize_stores_in_lane(
 /// as a derived class's `this.k` over its parent's, leaves no plan.
 struct PlanDraft {
     plan: Option<ConstructPlan>,
-    stored: smallvec::SmallVec<[u32; CONSTRUCT_PLAN_FIELDS]>,
+    stored: smallvec::SmallVec<[Atom; CONSTRUCT_PLAN_FIELDS]>,
 }
 
 impl PlanDraft {

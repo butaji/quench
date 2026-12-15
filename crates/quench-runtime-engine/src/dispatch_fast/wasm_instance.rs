@@ -10,7 +10,7 @@ fn instance_binding_step(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneIns
     let mut frame = lane_frame::LaneFrame::<ACC_NONE>::instance_state(cx, r, view);
     let mut stage = read_stage(cx);
     let quench_runtime::staged::Step::Value(value) =
-        quench_runtime::staged::step_instance_binding_of(&mut stage, &mut frame, i.a, i.imm())
+        quench_runtime::staged::step_instance_binding_of(&mut stage, &mut frame, Register::from_raw(i.a), i.imm())
     else {
         return None;
     };

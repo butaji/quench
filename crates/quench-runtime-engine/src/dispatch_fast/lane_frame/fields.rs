@@ -53,16 +53,16 @@ impl<const OP: u16, const FLAG: u8> quench_runtime::staged::Fields for LaneField
         Self::OPCODE
     }
     #[inline]
-    fn result_register(self) -> u16 {
-        self.0.a
+    fn result_register(self) -> Register {
+        Register::from_raw(self.0.a)
     }
     #[inline]
-    fn register_a(self) -> u16 {
-        self.0.a
+    fn register_a(self) -> Register {
+        Register::from_raw(self.0.a)
     }
     #[inline]
-    fn register_b(self) -> u16 {
-        self.0.b
+    fn register_b(self) -> Register {
+        Register::from_raw(self.0.b)
     }
     #[inline(always)]
     fn boolean_field(self, field: quench_runtime::bytecode::InstructionField) -> Option<bool> {

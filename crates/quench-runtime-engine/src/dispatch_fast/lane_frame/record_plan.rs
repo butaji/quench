@@ -43,7 +43,7 @@ pub(crate) struct RecordPlan {
     pub(super) entry: Option<quench_runtime::staged::property::EntryLookup>,
     /// An own read of the hint's `(layout, slot)` held by value (`FieldPlan::Own`), in place of
     /// `ops`, so the row's plan never lives in a list it addresses; `None` for every other plan.
-    pub(super) own: Option<(u32, u16, Option<u32>)>,
+    pub(super) own: Option<(LayoutId, u16, Option<u32>)>,
 }
 
 impl RecordPlan {
@@ -60,7 +60,7 @@ impl RecordPlan {
     /// A read the VM's entry lookup of `kind` answers alone.
     #[inline(always)]
     pub(crate) fn entry(kind: quench_runtime::staged::property::EntryLookup) -> Self {
-        let none = quench_runtime::staged::ic::IcOp::GuardLayout(0);
+        let none = quench_runtime::staged::ic::IcOp::GuardLayout(LayoutId::from_raw(0));
         Self {
             ops: [none, none],
             len: 0,
@@ -221,7 +221,7 @@ impl RecordPlan {
         use quench_runtime::staged::property::{StoreJoin, StorePlan};
         let none = IcOp::GuardLayout(layout);
         let store = StorePlan::Layout {
-            id: layout,
+            id: layout.raw(),
             slot,
             join: StoreJoin::Host,
         };
@@ -245,7 +245,7 @@ impl RecordPlan {
     pub(crate) fn own_hinted(layout: LayoutId, slot: u16, narrow: bool) -> Self {
         use quench_runtime::staged::property::{StoreJoin, StorePlan};
         let store = StorePlan::Hinted {
-            id: layout,
+            id: layout.raw(),
             slot,
             narrow,
             join: StoreJoin::Host,
@@ -260,7 +260,7 @@ impl RecordPlan {
     /// receiver's object part reached through the VM (`other`), as the cell read reaches it.
     #[inline(always)]
     pub(crate) fn cell_store(layout: LayoutId, slot: u16, heap: *const Vm) -> Self {
-        let store = quench_runtime::staged::property::StorePlan::Cell { id: layout, slot };
+        let store = quench_runtime::staged::property::StorePlan::Cell { id: layout.raw(), slot };
         Self {
             store: Some(store),
             other: Some(heap),
@@ -272,7 +272,7 @@ impl RecordPlan {
     /// (`StorePlan::Polymorphic`).
     #[inline(always)]
     pub(crate) fn own_polymorphic(layout: LayoutId, slot: u16) -> Self {
-        let store = quench_runtime::staged::property::StorePlan::Polymorphic { id: layout, slot };
+        let store = quench_runtime::staged::property::StorePlan::Polymorphic { id: layout.raw(), slot };
         Self {
             store: Some(store),
             ..Self::own_store(layout, slot)
@@ -285,7 +285,7 @@ impl RecordPlan {
     pub(crate) fn general_store() -> Self {
         Self {
             store: Some(quench_runtime::staged::property::StorePlan::Host),
-            ..Self::own_store(0, 0)
+            ..Self::own_store(LayoutId::from_raw(0), 0)
         }
     }
 
@@ -295,7 +295,7 @@ impl RecordPlan {
     pub(crate) fn own_add() -> Self {
         Self {
             store: Some(quench_runtime::staged::property::StorePlan::Add),
-            ..Self::own_store(0, 0)
+            ..Self::own_store(LayoutId::from_raw(0), 0)
         }
     }
 

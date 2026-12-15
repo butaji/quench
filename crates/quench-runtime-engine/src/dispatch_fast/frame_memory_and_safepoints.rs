@@ -34,7 +34,7 @@ pub(crate) fn frame_memory_view(
         return MemoryView::script(cx);
     }
     view.memory_register.map_or(MemoryView::NONE, |register| {
-        resolve_memory(cx, registers.get(register))
+        resolve_memory(cx, registers.get(Register::from_raw(register)))
     })
 }
 

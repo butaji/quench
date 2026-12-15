@@ -13,7 +13,7 @@ fn replace_length_step(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstr
     }
     // SAFETY: the site's next record is the `GetField` that reads this result.
     let read = unsafe { &*following(ip) };
-    let site = InPlaceCall { result: read.a, ..in_place_site(i) };
+    let site = InPlaceCall { result: Register::from_raw(read.a), ..in_place_site(i) };
     let mut body = ReplaceLength { cx, i, raised: None };
     let registers = r.0.expose_provenance() as u64;
     let length = step_in_place_call_of(&mut read_stage(cx), &mut body, registers, callee.to_bits(), site, ());

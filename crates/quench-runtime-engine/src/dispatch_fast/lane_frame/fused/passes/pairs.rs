@@ -294,7 +294,7 @@ fn raw_pair_reads(
     let (producer, consumer) = (&records[pc], &records[pc + 1]);
     let reads = [consumer.b, consumer.c]
         .into_iter()
-        .any(|field| Operand(field).register_index() == Some(producer.a));
+        .any(|field| Operand(field).register_index() == Some(Register::from_raw(producer.a)));
     reads
         && (consumer.a == producer.a
             || live

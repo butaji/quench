@@ -403,8 +403,8 @@ pub(super) fn carried_value<const ACC: u8>(
     accumulated: u16,
     register: Register,
 ) -> Value {
-    if register != accumulated {
+    if register.raw() != accumulated {
         return registers.get(register);
     }
-    read::<ACC, ACC_B>(registers, register, view)
+    read::<ACC, ACC_B>(registers, register.raw(), view)
 }

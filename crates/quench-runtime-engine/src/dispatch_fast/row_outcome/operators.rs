@@ -45,7 +45,7 @@ fn guarded_outcome<const OP: u16, const ACC: u8, const OPERATOR: u8>(r: Register
         (Operand(i.b).register_index().unwrap_unchecked(), Operand(i.c).register_index().unwrap_unchecked())
     };
     let edge = FactEdge::at(EdgeEvent::Miss);
-    if r.int(Register::from_raw(left), &edge).is_some() && r.int(Register::from_raw(right), &edge).is_some() {
+    if r.int(left, &edge).is_some() && r.int(right, &edge).is_some() {
         return RowOutcome::Sibling(lane_row!(operator_row::<OP, ACC, OPERATOR, OPERANDS_PROVEN>; OP, ACC, OPERATOR, OPERANDS_PROVEN));
     }
     let general = lane_row!(operator_row::<OP, ACC, OPERATOR, OPERANDS_REGISTERS>; OP, ACC, OPERATOR, OPERANDS_REGISTERS);
@@ -144,7 +144,7 @@ fn number_frame<const OP: u16, const ACC: u8, const FORM: u8>(
         frame.reads = frame.reads.with_immediate(Value::integer(i.mode as u32 as i32));
     }
     // The view's int32 kinds proved each register operand an int32 (`int_kinds`).
-    if const { form_facts(FORM).proven } {
+    if const { form_facts(FORM).proven() } {
         frame.operands_int = true;
     }
     frame
@@ -155,9 +155,9 @@ fn number_frame<const OP: u16, const ACC: u8, const FORM: u8>(
 fn number_operation<const OPERATOR: u8, const FORM: u8>(i: &LaneInstruction) -> Option<NumberOperation> {
     let (left, right) = (Operand(i.b), Operand(i.c));
     if const { form_facts(FORM).int32_operation } {
-        quench_runtime::staged::numeric::int32_binary_operation(OPERATOR as u32, i.a, left, right)
+        quench_runtime::staged::numeric::int32_binary_operation(OPERATOR as u32, Register::from_raw(i.a), left, right)
     } else {
-        quench_runtime::staged::numeric::binary_operation(OPERATOR as u32, i.a, left, right)
+        quench_runtime::staged::numeric::binary_operation(OPERATOR as u32, Register::from_raw(i.a), left, right)
     }
 }
 
@@ -173,7 +173,7 @@ pub(crate) fn resolve_operator_row_full<const OP: u16, const ACC: u8, const OPER
     view: Carried,
 ) -> RowOutcome {
     assert_form_operands::<FORM>(i);
-    if const { form_facts(FORM).guarded } {
+    if const { form_facts(FORM).guarded() } {
         return guarded_outcome::<OP, ACC, OPERATOR>(r, i);
     }
     let Some(number) = number_operation::<OPERATOR, FORM>(i) else {

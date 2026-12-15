@@ -72,7 +72,7 @@ view_handler! {
         // A private read of a class evaluated once answers in the row from the record's hint
         // (`Vm::hinted_private_field`), which the slow row's hit leaves (`hinting_private_field`).
         if property && const { crate::dispatch_fast::private_field_site(FLAG) }
-            && let Some(value) = unsafe { vm(view.memory.bytes.cast::<LaneContext>()) }.hinted_private_field(i.field_hint(), if const { crate::dispatch_fast::own_site_this(FLAG) } { r.this() } else { r.get(Register::from_raw(i.b)) }, i.imm()) {
+            && let Some(value) = unsafe { vm(view.memory.bytes.cast::<LaneContext>()) }.hinted_private_field(i.field_hint(), if const { crate::dispatch_fast::own_site_this(FLAG) } { r.this() } else { r.get(Register::from_raw(i.b)) }, Atom::from_raw(i.imm())) {
             r.set(Register::from_raw(i.a), value);
             next!(view.memory.bytes.cast::<LaneContext>(), r, following(ip), Carried::script_in(view.memory.bytes.cast::<LaneContext>(), view))
         }
@@ -87,7 +87,7 @@ view_handler! {
             if receiver.is_deleted() { property_miss!() }
             // SAFETY: the context's program outlives the lane run.
             let code = unsafe { &*(*script).code };
-            let read = LaneFrame::<ACC>::cached_read(script, code, receiver, i.imm(), i.c, 0);
+            let read = LaneFrame::<ACC>::cached_read(script, code, receiver, Atom::from_raw(i.imm()), i.c, 0);
             match read {
                 Some(value) => {
                     r.set(Register::from_raw(i.a), value);
@@ -109,7 +109,7 @@ view_handler! {
         // instantiation holds its one decoder (a `match` on a constant compiles every arm).
         // A superinstruction's pair decodes from its parts in the program's table (`super_parts_in_lane`).
         let decoded = (if const { quench_runtime::staged::super_const_array_family(LaneFields::<OP, FLAG>::OPCODE) } {
-            Operation::decode_literal_with(quench_runtime::staged::Fields::wide(fields), unsafe { crate::dispatch_fast::super_parts_in_lane(cx, i.imm() as usize) }, ())
+            Operation::decode_literal_with(quench_runtime::staged::Fields::wide(fields), unsafe { crate::dispatch_fast::super_parts_in_lane(cx, i.imm() as usize) }, || ())
         } else {
             fields.decode()
         })
@@ -127,7 +127,7 @@ view_handler! {
         // general step.
         let local = if const { local_result_site(OP, FLAG) } {
             let register = quench_runtime::bytecode::Register::from_raw(i.a & quench_runtime::bytecode::REGISTER_MASK);
-            let Some(slot) = (unsafe { crate::dispatch_fast::numeric_local_slot(cx, register) }) else {
+            let Some(slot) = (unsafe { crate::dispatch_fast::numeric_local_slot(cx, register.raw()) }) else {
                 sibling!(general_step_in_lane, r, ip, view)
             };
             Some((register, slot, r.get(register)))
@@ -160,7 +160,7 @@ view_handler! {
                 if bound == 0 || hint.receiver == quench_runtime::vm::NO_FIELD_RECEIVER {
                     sibling!(crate::dispatch_fast::local_field_miss, r, ip, Carried::script_in(script, view))
                 }
-                frame.plan = Some(RecordPlan::own_word(hint.receiver, hint.staged_slot(), None));
+                frame.plan = Some(RecordPlan::own_word(LayoutId::from_raw(hint.receiver), hint.staged_slot(), None));
             } else if const { crate::dispatch_fast::inherited_site(FLAG) } {
                 // A read through the record's inherited hint (`IcOp::Held` over the layout its proof
                 // last answered); at the other site, of any receiver's object part.
@@ -213,7 +213,7 @@ view_handler! {
             } else if const { crate::dispatch_fast::cached_field_site(FLAG) } {
                 // The cached read of the site's atom, which the VM answers (`FieldPlan::Host`).
                 if const { crate::dispatch_fast::own_site_this(FLAG) } { frame.this = r.this(); }
-                frame.plan = Some(RecordPlan::host_read(quench_runtime::staged::property::FieldPlan::Host { atom: i.imm(), site: i.c }));
+                frame.plan = Some(RecordPlan::host_read(quench_runtime::staged::property::FieldPlan::Host { atom: Atom::from_raw(i.imm()), site: i.c }));
             } else if const { crate::dispatch_fast::returning_field_site(FLAG) } {
                 // A returning own read of the record's hint (`RecordPlan::own`); the lane's unbound
                 // object records are the miss's to bind.
@@ -221,7 +221,7 @@ view_handler! {
                 if bound == 0 { property_miss!() }
                 if const { crate::dispatch_fast::own_site_this(FLAG) } { frame.this = r.this(); }
                 let hint = i.field_hint();
-                frame.plan = Some(RecordPlan::own_word(hint.receiver, hint.staged_slot(), None));
+                frame.plan = Some(RecordPlan::own_word(LayoutId::from_raw(hint.receiver), hint.staged_slot(), None));
             } else if const { crate::dispatch_fast::cell_own_site(FLAG) } {
                 // A receiver outside the object records (a function) by its layout id; a direct
                 // object, should the site meet one, through the bound records.
@@ -232,9 +232,9 @@ view_handler! {
                 // A fixed form is the hint layout's own (the decision chose the row by it).
                 let form = const { crate::dispatch_fast::own_site_form(FLAG) };
                 frame.plan = Some(if form == HINTED_FORM {
-                    RecordPlan::own_other(hint.receiver, hint.staged_slot(), std::ptr::from_ref::<Vm>(machine))
+                    RecordPlan::own_other(LayoutId::from_raw(hint.receiver), hint.staged_slot(), std::ptr::from_ref::<Vm>(machine))
                 } else {
-                    RecordPlan::own_other_formed(hint.receiver, form & !quench_runtime::staged::TAGGED_SLOTS, hint.staged_slot(), std::ptr::from_ref::<Vm>(machine))
+                    RecordPlan::own_other_formed(LayoutId::from_raw(hint.receiver), form & !quench_runtime::staged::TAGGED_SLOTS, hint.staged_slot(), std::ptr::from_ref::<Vm>(machine))
                 });
             } else if const { crate::dispatch_fast::own_constant_site(FLAG) } {
                 // One object's own constant: its record's address, then its value.
@@ -257,7 +257,7 @@ view_handler! {
                 frame.plan = Some(RecordPlan::host_read(if const { FLAG == crate::dispatch_fast::TYPED_LENGTH_SITE } {
                     quench_runtime::staged::property::FieldPlan::Length
                 } else {
-                    quench_runtime::staged::property::FieldPlan::Geometry { atom: i.imm() }
+                    quench_runtime::staged::property::FieldPlan::Geometry { atom: Atom::from_raw(i.imm()) }
                 }));
             } else if const { crate::dispatch_fast::getter_site(FLAG) } {
                 // A read that met a getter whose hint returns an own field of the receiver
@@ -282,7 +282,7 @@ view_handler! {
                 frame.entries = Some(EntryReads::of(script, ip));
                 frame.plan = Some(if const { FLAG == crate::dispatch_fast::POLYMORPHIC_SITE } {
                     let hint = i.field_hint();
-                    RecordPlan::polymorphic(hint.receiver, hint.staged_slot())
+                    RecordPlan::polymorphic(LayoutId::from_raw(hint.receiver), hint.staged_slot())
                 } else {
                     RecordPlan::entry(const { crate::dispatch_fast::entry_kind(FLAG) })
                 });
@@ -315,7 +315,7 @@ view_handler! {
             let fixed = (form != HINTED_FORM).then_some(form & !quench_runtime::staged::TAGGED_SLOTS);
             // A fixed form is the hint's layout's own (`own_formed_handler` chose the row by it): the
             // plan carries it, so the read takes it as a constant, not from the layout table.
-            frame.plan = Some(RecordPlan::own_word(hint.receiver, hint.staged_slot(), fixed));
+            frame.plan = Some(RecordPlan::own_word(LayoutId::from_raw(hint.receiver), hint.staged_slot(), fixed));
             }
         }
         // An arithmetic row completes a double, an int32 overflow and a `% 0` itself, so no miss sees them: it

@@ -85,7 +85,7 @@ fn private_field<const LEAF: u8>(
     let code = unsafe { &*(*cx).code };
     let value = unsafe { field_base_in_lane(cx, r, quench_runtime::bytecode::FieldBase(i.b)) }
         .and_then(|object| {
-            lane_frame::LaneFrame::<ACC_NONE>::private_value(cx, ip.addr(), code, object, i.imm())
+            lane_frame::LaneFrame::<ACC_NONE>::private_value(cx, ip.addr(), code, object, Atom::from_raw(i.imm()))
         });
     value.ok_or_else(plain_field_miss::<LEAF>)
 }

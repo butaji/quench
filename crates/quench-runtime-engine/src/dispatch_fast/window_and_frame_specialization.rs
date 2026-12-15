@@ -265,7 +265,7 @@ pub(super) fn specialize_returning_operator(
         return;
     };
     rewrite::draft(record, handler, crate::dispatch_fast::rewrite::Why::INSTALL.rule());
-    record.b = left;
+    record.b = left.raw();
     record.operand = LaneOperand { constant };
 }
 

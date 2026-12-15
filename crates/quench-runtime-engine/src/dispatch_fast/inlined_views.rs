@@ -111,7 +111,7 @@ fn inlined_binding(
 /// registers `callee`, the call's own registers past its base.
 fn copy_inlined_values(callee: super::Registers, caller: super::Registers, call: &InlinedCall) {
     for register in 0..call.registers {
-        callee.set(register, caller.get(call.base + register));
+        callee.set(Register::from_raw(register), caller.get(call.base.offset(register)));
     }
 }
 

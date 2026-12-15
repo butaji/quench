@@ -219,7 +219,8 @@ fn retire_returned_frame_in_lane(
     call: &mut CallRecord,
     value: Value,
 ) -> Value {
-    let completed = callee.retire(&mut vm.frames);
+    debug_assert_eq!(vm.frames.len(), callee.index() + 1);
+    let completed = vm.frames.pop().expect("a live frame is on the stack");
     // Checked above: the returned object, else the `this` binding `super(...)` made.
     let value = if matches!(call.completion, CallCompletion::DerivedConstructor)
         && !vm.is_object_like(value)

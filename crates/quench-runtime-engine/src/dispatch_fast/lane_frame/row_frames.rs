@@ -95,7 +95,7 @@ pub(super) fn accumulated_register<const OP: u16, const ACC: u8>(i: &LaneInstruc
             quench_runtime::bytecode::Operand(i.b).register_index()
         }
         L::FieldBase => quench_runtime::bytecode::FieldBase(i.b).register_index(),
-        _ => Some(i.b),
+        _ => Some(Register::from_raw(i.b)),
     }
     .unwrap_or(NO_ACCUMULATOR)
 }

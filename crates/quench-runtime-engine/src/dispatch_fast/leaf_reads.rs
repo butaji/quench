@@ -139,7 +139,7 @@ impl LeafRead {
             LeafReadClass::FieldNested => Some(Self::Nested { site: entry.imm() }),
             LeafReadClass::FieldPrivate => Some(Self::Private {
                 base: FieldBase(entry.b),
-                atom: entry.imm(),
+                atom: Atom::from_raw(entry.imm()),
                 site: std::ptr::from_ref(entry).addr(),
                 environment: target.env,
                 function: target.function,
@@ -250,7 +250,7 @@ fn element_read(
     arguments: ReadArguments,
 ) -> Option<Value> {
     let array = field.run(vm, code, object)?;
-    vm.direct_dense_element(array, arguments.get(index)?)
+    vm.direct_dense_element(array, arguments.get(Register::from_raw(index))?)
 }
 
 /// The nested own read of field site `site` of the running program.

@@ -82,7 +82,7 @@ macro_rules! finish_row {
             $crate::dispatch_fast::row_outcome::RowOutcome::Exit(reason) => return exit($cx, reason),
             $crate::dispatch_fast::row_outcome::RowOutcome::Next(value) => {
                 if !$i.returns_from_frame() {
-                    $r.set($i.a, value);
+                    $r.set(quench_runtime::bytecode::Register::from_raw($i.a), value);
                     next!($cx, $r, following($ip), $carried);
                 }
                 lane_return_value!($cx, $ip, value, $leaf)

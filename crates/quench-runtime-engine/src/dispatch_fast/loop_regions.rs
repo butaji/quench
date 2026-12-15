@@ -2,6 +2,7 @@
 #![allow(unused_imports)]
 use super::*;
 use quench_runtime::execution_interrupt::ExecutionInterrupt;
+use crate::compiled::lane_words::code_memo;
 
 /// Compiles `site`'s region if it has no current code, for the element `views` its entry
 /// proved, then runs it on `r` with `entry`. A representation an outcome shows wrong is
@@ -168,7 +169,7 @@ pub(super) fn loop_run_left_in_lane(
     }
     crate::compiled::admission::retire_after_native(unsafe { vm(cx) }, || {
         int_steps::native_handed_doubles(cx, site, exit, |register| {
-            r.get(register).as_int().is_some()
+            r.get(Register::from_raw(register)).as_int().is_some()
         })
     });
     unsafe { vm(cx) }.refresh_body_bases(); // the region reloaded only its own payload's bases, not a body frame's below it

@@ -213,7 +213,7 @@ impl LoopSite {
 impl IndirectSlot {
     const NONE: Self = Self {
         next: std::ptr::null(),
-        register: 0,
+        register: Register::from_raw(0),
         reference: 0,
         entry: 0,
         instance: 0,

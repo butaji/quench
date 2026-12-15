@@ -226,7 +226,7 @@ fn keeping_form_entry_in_lane(
     r: Registers,
     ip: Ip,
     target: &ScriptCallTarget,
-    arguments: u16,
+    arguments: quench_runtime::bytecode::Register,
     this: Value,
     constructs: bool,
 ) -> Result<(Registers, Ip), Ip> {

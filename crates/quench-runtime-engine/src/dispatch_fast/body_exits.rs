@@ -273,7 +273,7 @@ pub(super) fn body_resume_at_in_lane(
         |pc| {
             let mut carried = Carried::script(cx);
             if let Some(register) = loop_resume::accumulator_at(own, pc) {
-                carried.acc = Slot::of(r.get(register));
+                carried.acc = Slot::of(r.get(Register::from_raw(register)));
             }
             // SAFETY: the body leaves at a PC of the function, whose records are contiguous.
             LaneBodyLeft::Resume(r, unsafe { (*cx).base.add(pc) }, carried)

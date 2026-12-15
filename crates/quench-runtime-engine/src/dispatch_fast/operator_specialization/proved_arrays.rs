@@ -78,7 +78,7 @@ unsafe fn proved_span(
     // SAFETY: the context's proofs and its VM are distinct, both live for the run.
     let (proofs, vm) = unsafe { (&mut (*cx).proofs, vm(cx)) };
     // A slot that proves `base` already proves no in-place store of it: nothing to prove again.
-    if proofs.holds(register.raw(), base) || !vm.prove_array_storage(proofs, register.raw(), base) {
+    if proofs.holds(register.raw(), base) || !vm.prove_array_storage(proofs, register, base) {
         return None;
     }
     proofs.span(register.raw(), base, writable)
@@ -144,7 +144,7 @@ fn proved_candidates(
                 .min_by_key(|(_, body)| body.end() - body.start())?;
             decoded[loops[index].clone()]
                 .iter()
-                .all(|instruction| instruction.defined_register() != Some(base))
+                .all(|instruction| instruction.defined_register() != Some(Register::from_raw(base)))
                 .then_some((pc, proved, base, index))
         })
         .collect()

@@ -113,12 +113,12 @@ impl Builder<'_> {
     fn closing_loop(&mut self, jump: WideInstruction, start: usize) -> Option<RegionLoop> {
         let (comparison, right) = loop_comparison(jump)?;
         let left = jump.a();
-        let in_bank = |register: u16| {
+        let in_bank = |register: Register| {
             usize::from(register) < BANK_REGISTERS && register_in(self.bank, usize::from(register))
         };
         let right_in_bank = matches!(right, I32Right::Register(register) if in_bank(register));
         if jump.jump_target() as usize != start
-            || in_bank(left)
+            || in_bank(Register::from_raw(left))
             || right_in_bank
             || self.unboxed & !self.bank != RegisterSet::default()
             || self.unboxed & self.scalar_written != RegisterSet::default()
@@ -149,7 +149,7 @@ impl Builder<'_> {
         if !register_in(self.bank, usize::from(register)) {
             let leave = self.leave(pc);
             self.steps.push(Step::Unbox {
-                register,
+                register: Register::from_raw(register),
                 at: self.at(pc),
                 leave,
             });

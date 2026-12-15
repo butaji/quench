@@ -209,11 +209,11 @@ fn own_refresh_resumed<const THIS: bool>(cx: *mut LaneContext, r: Registers, ip:
     // The own hit already produced the value. The probe selects only the next row.
     if !THIS && !holds_loop_site(ip) {
         use quench_runtime::vm::OwnConstantProbe;
-        let probe = vm.probe_own_constant(i.c, i.imm(), id, value, NO_CALL_LINK);
+        let probe = vm.probe_own_constant(i.c, quench_runtime::bytecode::Atom::from_raw(i.imm()), id, value, NO_CALL_LINK);
         if !matches!(probe, OwnConstantProbe::Ordinary) {
             if let Some((index, proof)) = crate::dispatch_fast::proof::sites::prove_own_constant(probe) {
                 if let Some(dependency) = vm.own_constant_dependency(index) {
-                    set_target_hint(cx, ip, OWN_CONSTANT_HINT, index, dependency);
+                    set_target_hint(cx, ip, quench_edge::ShapeId::from_raw(OWN_CONSTANT_HINT), index, dependency);
                 }
                 requicken(cx, ip, lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, OWN_CONSTANT_REGISTER, false), crate::dispatch_fast::rewrite::Why::quicken(proof));
             }

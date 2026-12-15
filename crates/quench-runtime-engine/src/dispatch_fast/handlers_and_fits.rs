@@ -150,7 +150,7 @@ pub(crate) fn operand_in_lane(
         _ if holds_field_hint(instruction.op()) => LaneOperand {
             field: FieldOperand {
                 imm: instruction.imm(),
-                shape: quench_runtime::vm::NO_FIELD_RECEIVER,
+                shape: quench_edge::ShapeId::from_raw(quench_runtime::vm::NO_FIELD_RECEIVER),
             },
         },
         _ if instruction.op().makes_script_call() => LaneOperand {
@@ -336,7 +336,7 @@ pub(super) fn for_of_step_in_lane(decoded: &[WideInstruction], pc: usize) -> Opt
         record(offset).is_some_and(|read| {
             quench_runtime::staged::reads_named_field(read.op())
                 && read.result_flags() == 0
-                && read.b() == result
+                && read.register_b() == result
         })
     };
     record(FOR_OF_REQUIRE_RESULT).filter(|require| {
@@ -345,7 +345,7 @@ pub(super) fn for_of_step_in_lane(decoded: &[WideInstruction], pc: usize) -> Opt
     let done = record(FOR_OF_DONE_READ)
         .filter(|_| reads_result(FOR_OF_DONE_READ))?
         .result_register();
-    let test = record(FOR_OF_DONE_TEST).filter(|test| test.a() == done)?;
+    let test = record(FOR_OF_DONE_TEST).filter(|test| test.register_a() == done)?;
     let form = match quench_runtime::staged::truth_jump(test.op())? {
         false => ForOfTest::Emitted,
         true => ForOfTest::Threaded,

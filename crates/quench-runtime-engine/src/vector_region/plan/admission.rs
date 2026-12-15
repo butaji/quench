@@ -71,7 +71,7 @@ pub(super) fn admit(
 pub(super) fn loop_comparison(jump: WideInstruction) -> Option<(I32BinaryOperator, I32Right)> {
     let op = jump.op();
     match I32BinaryOperator::from_jump_op(op) {
-        Some(comparison) => Some((comparison, I32Right::Register(jump.b()))),
+        Some(comparison) => Some((comparison, I32Right::Register(quench_runtime::bytecode::Register::from_raw(jump.b())))),
         None => Some((
             I32BinaryOperator::from_immediate_jump_op(op)?,
             I32Right::Immediate(i32::from(jump.b() as i16)),

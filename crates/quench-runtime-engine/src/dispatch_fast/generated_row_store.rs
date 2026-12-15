@@ -32,13 +32,13 @@ macro_rules! store_plan { ($op:ident, $flag:ident, $cx:ident, $r:ident, $ip:iden
                 RecordPlan::general_store()
             } else if const { $flag == crate::dispatch_fast::POLY_SITE } {
                 let hint = $i.field_hint();
-                RecordPlan::own_polymorphic(hint.receiver, hint.staged_slot())
+                RecordPlan::own_polymorphic(LayoutId::from_raw(hint.receiver), hint.staged_slot())
             } else if const { $flag == crate::dispatch_fast::CELL_STORE_SITE } {
                 let hint = $i.field_hint();
-                RecordPlan::cell_store(hint.receiver, hint.staged_slot(), std::ptr::from_ref::<Vm>(unsafe { vm(script) }))
+                RecordPlan::cell_store(LayoutId::from_raw(hint.receiver), hint.staged_slot(), std::ptr::from_ref::<Vm>(unsafe { vm(script) }))
             } else if const { $flag == crate::dispatch_fast::TRACKED_SITE || $flag == crate::dispatch_fast::NARROW_SITE } {
                 let hint = $i.field_hint();
-                RecordPlan::own_hinted(hint.receiver, hint.staged_slot(), const { $flag == crate::dispatch_fast::NARROW_SITE })
+                RecordPlan::own_hinted(LayoutId::from_raw(hint.receiver), hint.staged_slot(), const { $flag == crate::dispatch_fast::NARROW_SITE })
             } else {
                 let hint = $i.field_hint();
                 // A store instance's form is its hint layout's own: the requicken that chose the row proved it
@@ -47,9 +47,9 @@ macro_rules! store_plan { ($op:ident, $flag:ident, $cx:ident, $r:ident, $ip:iden
                     if hint.receiver == quench_runtime::vm::NO_FIELD_RECEIVER {
                         store_miss!($op, $flag, $r, $ip, $view, $this_store)
                     }
-                    unsafe { std::hint::assert_unchecked(quench_runtime::staged::ic::layout_form(hint.receiver) == const { crate::dispatch_fast::own_site_form($flag) }) }
+                    unsafe { std::hint::assert_unchecked(quench_runtime::staged::ic::layout_form(LayoutId::from_raw(hint.receiver)) == const { crate::dispatch_fast::own_site_form($flag) }) }
                 }
-                RecordPlan::own_store(hint.receiver, hint.staged_slot())
+                RecordPlan::own_store(LayoutId::from_raw(hint.receiver), hint.staged_slot())
             });
 }} }
 
@@ -57,7 +57,7 @@ macro_rules! store_plan { ($op:ident, $flag:ident, $cx:ident, $r:ident, $ip:iden
 macro_rules! store_completed { ($op:ident, $flag:ident, $cx:ident, $r:ident, $ip:ident, $i:ident, $view:ident, $frame:ident, $this_store:ident) => {{
             // The value stored is noted as an element is (`note_element`): the store's feedback byte holds its kinds, which
             // the body that stores it reads (`repr::settle_stored`). A store's value is its `a` register, which it leaves in place.
-            unsafe { crate::dispatch_fast::operand_feedback::note_element($cx, $ip, OperandKinds::NONE, $r.get($i.a)) };
+            unsafe { crate::dispatch_fast::operand_feedback::note_element($cx, $ip, OperandKinds::NONE, $r.get(Register::from_raw($i.a))) };
                 let script: *mut LaneContext = $view.memory.bytes.cast();
                 // The form the VM's own-field store left for the record (`field_store_host`).
                 if let Some(hint) = $frame.stored {
@@ -86,12 +86,12 @@ macro_rules! store_completed { ($op:ident, $flag:ident, $cx:ident, $r:ident, $ip
                     // An array's own field the VM stored (a Lua table with named keys): the cell store row
                     // makes it from now on (`CELL_STORE_SITE`), which no in-row store of the plain row proves.
                     // Its hint is the array's layout id (`cell_own_hint`), as the cell read's is.
-                    let cell = crate::dispatch_fast::proof::sites::prove_cell_store(script, $ip, $r.get($i.b), $i.c, $frame.stored.is_some(), $this_store);
+                    let cell = crate::dispatch_fast::proof::sites::prove_cell_store(script, $ip, $r.get(Register::from_raw($i.b)), $i.c, $frame.stored.is_some(), $this_store);
                     if let Some(((layout, slot), proof)) = cell {
-                        set_record_hint($cx, $ip, layout, slot);
+                        set_record_hint($cx, $ip, quench_edge::ShapeId::from_raw(layout), slot);
                         requicken($cx, $ip, lane_row!(generated_row; $op, ACC_NONE, crate::dispatch_fast::CELL_STORE_SITE, TYPED), crate::dispatch_fast::rewrite::Why::quicken(proof));
                     } else {
-                        crate::dispatch_fast::requicken_store_form::<$op>(script, $ip, layout, $frame.stored.is_none());
+                        crate::dispatch_fast::requicken_store_form::<$op>(script, $ip, LayoutId::from_raw(layout), $frame.stored.is_none());
                     }
                 }
                 if const { crate::dispatch_fast::store_formed_site($flag) } && $frame.stored.is_some() {

@@ -298,7 +298,7 @@ pub(crate) fn invoke_getter(
     let function = u16::try_from(target.function).ok()?;
     let mut frame = super::lane_frame::getter_frame(cx, r, ip, target, base, getter_activation);
     // SAFETY: `ip` is the read record of the running view.
-    let result = unsafe { (*ip).a };
+    let result = Register::from_raw(unsafe { (*ip).a });
     match step_getter_invoke_of(
         &mut read_stage(cx),
         &mut frame,
@@ -478,7 +478,7 @@ pub(crate) fn set_getter_hint(cx: *mut LaneContext, vm: &mut Vm, ip: Ip, site: u
     }
     // SAFETY: `ip` is a `GetField` record of a live view.
     let i = unsafe { &*ip };
-    let owned = (unsafe { i.operand.field.shape } == GETTER_HINT).then(|| i.call_link.get());
+    let owned = (unsafe { i.operand.field.shape } == quench_edge::ShapeId::from_raw(GETTER_HINT)).then(|| i.call_link.get());
     let Some(rests) = vm.accessor_rests(base, atom, site) else {
         return false;
     };
@@ -488,8 +488,8 @@ pub(crate) fn set_getter_hint(cx: *mut LaneContext, vm: &mut Vm, ip: Ip, site: u
     let Some(dependency) = vm.getter_hint_dependency(index) else {
         return false;
     };
-    set_target_hint(cx, ip, GETTER_HINT, index, dependency);
+    set_target_hint(cx, ip, quench_edge::ShapeId::from_raw(GETTER_HINT), index, dependency);
     let refresh = lane_row!(row_get_field_getter_refresh);
-    bake_hint_answer(cx, ip, GETTER_HINT, index, vm.receiver_layout_hint(base), rests, u64::from(slot), refresh);
+    bake_hint_answer(cx, ip, quench_edge::ShapeId::from_raw(GETTER_HINT), index, vm.receiver_layout_hint(base), rests, u64::from(slot), refresh);
     true
 }

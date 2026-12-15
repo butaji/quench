@@ -1,6 +1,7 @@
 //! Lane metadata made only once a reader needs it: interpreted execution keeps what the
 //! interpreter reads, not what a tier it never runs would.
 use super::*;
+use crate::compiled::lane_words::code_memo;
 
 #[quench_macros::ext(DispatchFastOnDemandMetadataVm)]
 impl Vm {
@@ -142,7 +143,7 @@ fn late_callee_in_loops(
     if direct_callee_in_lane(vm, caller, function, 0, argc, *target).is_none() {
         return false;
     }
-    caller.respecialize(unsafe { code_memo(cx) });
+    caller.respecialize();
     let (pc, region) = (
         unsafe { pc_in_view(caller.records(), ip) } as u32,
         unsafe { (*cx).region_payload } != 0,

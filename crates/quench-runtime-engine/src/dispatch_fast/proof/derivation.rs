@@ -72,7 +72,7 @@ pub(crate) fn one_argument_field(
     let move_kind = lane_row!(generated_row; quench_runtime::bytecode::index::MOVE, ACC_NONE, FLAG_UNREAD, false).kind();
     edge::prove_one_argument_field(ArgumentShape {
         one_argument: ImmediateLayout::argument_count(call.imm()) == 1
-            && ImmediateLayout::call_window_base(call.imm()) == copy.a,
+            && ImmediateLayout::call_window_base(call.imm()).raw() == copy.a,
         copies: kind_in(base, copy_ip) == move_kind,
         reads_callee: field.a == call.b && runs_callee_read(base, field_ip),
         distinct: copy.a != field.a,
@@ -99,7 +99,7 @@ pub(crate) fn two_argument_field(
 ) -> Option<(LaneRow, Proven<Found<TwoArgumentTable>>)> {
     // SAFETY: the records precede the call in the same view, as the caller checked.
     let (call, second, first) = unsafe { (&*call_ip, &*second_ip, &*first_ip) };
-    let window = ImmediateLayout::call_window_base(call.imm());
+    let window = ImmediateLayout::call_window_base(call.imm()).raw();
     let copy_kind = lane_row!(generated_row; quench_runtime::bytecode::index::MOVE, ACC_NONE, FLAG_UNREAD, false).kind();
     let load_kind =
         lane_row!(generated_row; quench_runtime::bytecode::index::LOAD_CONST, ACC_NONE, FLAG_UNREAD, false).kind();

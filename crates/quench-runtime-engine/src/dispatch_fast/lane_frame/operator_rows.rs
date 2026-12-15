@@ -39,7 +39,7 @@ script_handler! {
         let destination = quench_runtime::bytecode::Register::from_raw(i.a & quench_runtime::bytecode::REGISTER_MASK);
         // The register's payload and the one constant the record holds (`Reads::of_jump`'s immediate),
         // stated as such, so the step decodes neither operand's kind.
-        let left = Operand::register(i.b & Operand::PAYLOAD_MASK);
+        let left = Operand::register(Register::from_raw(i.b & Operand::PAYLOAD_MASK));
         let right = Operand::constant(0).expect("constant index 0 fits an operand");
         let number = if INT32 {
             // A relation to an int32 constant compares int32s: any other left operand leaves at the miss.
@@ -89,7 +89,7 @@ fn returned_in_lane<const LEAF: u8>(cx: *mut LaneContext, ip: Ip, value: Value) 
 /// The miss of a returning constant-right `Binary`: its completion, or the exit where the pure operator leaves.
 fn returning_operator_miss_step<const OPERATOR: u32, const LEAF: u8>(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction, view: Carried) -> Resumed {
     let destination = quench_runtime::bytecode::Register::from_raw(i.a & quench_runtime::bytecode::REGISTER_MASK);
-    let left = Operand::register(i.b & Operand::PAYLOAD_MASK);
+    let left = Operand::register(Register::from_raw(i.b & Operand::PAYLOAD_MASK));
     let right = Operand::constant(0).expect("constant index 0 fits an operand");
     let Some(number) = quench_runtime::staged::numeric::binary_operation(OPERATOR, destination, left, right) else {
         return Resumed::Exit(exit(cx, LaneExit::At((ip) as usize)));
@@ -143,7 +143,7 @@ miss_projection! { @raw
 
 /// The steady entry's Number operation over the record's operands, or `None` where `operator_row_full` takes the record.
 fn steady_number<const ACC: u8, const OPERATOR: u8, const FORM: u8>(r: Registers, i: &LaneInstruction) -> Option<NumberOperation> {
-    if const { ACC != ACC_NONE || !(form_facts(FORM).int32_constant || form_facts(FORM).proven || form_facts(FORM).guarded) } {
+    if const { ACC != ACC_NONE || !(form_facts(FORM).int32_constant || form_facts(FORM).proven() || form_facts(FORM).guarded()) } {
         return None;
     }
     // Every steady form's left operand is a register (`specialize_plain_operators`), and the register pairs' right
@@ -160,10 +160,10 @@ fn steady_number<const ACC: u8, const OPERATOR: u8, const FORM: u8>(r: Registers
     let (left, right) = (Operand(i.b).payload(), Operand(i.c).payload());
     // A guarded pair of int32s runs the proven body here, its operands already decoded.
     let edge = quench_facts::fact_edge::FactEdge::at(quench_facts::fact_edge::EdgeEvent::Miss);
-    if const { form_facts(FORM).guarded } && (r.int(Register::from_raw(left), &edge).is_none() || r.int(Register::from_raw(right), &edge).is_none()) {
+    if const { form_facts(FORM).guarded() } && (r.int(Register::from_raw(left), &edge).is_none() || r.int(Register::from_raw(right), &edge).is_none()) {
         return None;
     }
-    if const { form_facts(FORM).int32_constant && !form_facts(FORM).proven } && r.int(Register::from_raw(left), &edge).is_none() {
+    if const { form_facts(FORM).int32_constant && !form_facts(FORM).proven() } && r.int(Register::from_raw(left), &edge).is_none() {
         return None;
     }
     let (left, right) = (Operand::new(OperandKind::Register, left), Operand::new(right_kind, right));
@@ -172,9 +172,9 @@ fn steady_number<const ACC: u8, const OPERATOR: u8, const FORM: u8>(r: Registers
             || (OPERATOR as u32 >= quench_runtime::vm::operations::BINARY_OP_EXACT_ADD
                 && OPERATOR as u32 != quench_runtime::vm::operations::BINARY_OP_FLOAT_DIV)
     } {
-        quench_runtime::staged::numeric::int32_binary_operation(OPERATOR as u32, i.a, left, right)
+        quench_runtime::staged::numeric::int32_binary_operation(OPERATOR as u32, Register::from_raw(i.a), left, right)
     } else {
-        quench_runtime::staged::numeric::binary_operation(OPERATOR as u32, i.a, left, right)
+        quench_runtime::staged::numeric::binary_operation(OPERATOR as u32, Register::from_raw(i.a), left, right)
     }
 }
 

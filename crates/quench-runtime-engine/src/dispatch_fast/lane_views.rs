@@ -12,7 +12,7 @@ impl ActivationShape {
             .map(|parameters| Self {
                 registers: function.registers,
                 locals: function.locals,
-                parameters,
+                parameters: parameters.raw(),
                 params: function.params,
                 initial: function.initial_register.value(),
                 fill: entry_fill_known(function),
@@ -169,7 +169,7 @@ impl LaneView {
             && !method.is_published()
         {
             // SAFETY: as `claim_for_tier`; the prologue's handler runs no more for this entry.
-            unsafe { rewrite::detached(&mut *self.prologue.get(), *tier_prologue, Why::RETIRE.rule()) };
+            unsafe { rewrite::detached(&mut *self.prologue.get(), *tier_prologue, rewrite::Why::RETIRE.rule()) };
             self.drop_body(body);
         }
     }
@@ -192,7 +192,7 @@ impl LaneView {
         }
         // SAFETY: each listed record's operand is `field` (`holds_field_hint`).
         let shape = unsafe { (*self.records[pc as usize].get()).operand.field.shape };
-        (shape < FIRST_HINT_SHAPE).then_some(shape)
+        (shape.raw() < FIRST_HINT_SHAPE).then_some(shape.raw())
     }
 
     /// How many of its records hold an own-field hint. Profiled builds derive no lane views,

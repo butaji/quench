@@ -61,7 +61,7 @@ impl<const FULL: bool> PlannedConstruct<Concrete<Arenas>> for LanePlannedConstru
     fn finish(&mut self, _stage: &mut Concrete<Arenas>, this: u64) {
         // Allocating the receiver can make a collection due.
         note_allocation(unsafe { vm(self.cx) });
-        self.r.set(unsafe { (*self.i).a }, Value::from_bits(this));
+        self.r.set(Register::from_raw(unsafe { (*self.i).a }), Value::from_bits(this));
     }
 }
 

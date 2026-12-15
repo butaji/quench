@@ -35,7 +35,7 @@ pub(crate) fn completed_value(
         Completion::Assigns | Completion::AssignsTrapped => {
             quench_runtime::staged::call_complete::concrete_call_result(
                 frame.caller_registers().0.expose_provenance() as u64,
-                unsafe { (*frame.call()).a },
+                quench_runtime::bytecode::Register::from_raw(unsafe { (*frame.call()).a }),
             )
         }
         // The instance initializer's result is discarded: the caller keeps the `this` it bound.

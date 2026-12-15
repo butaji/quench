@@ -22,7 +22,7 @@ pub(crate) fn activate_passed_in_lane(
     }
     if target.entry == CallEntry::Environment {
         return quench_runtime::staged::call_activation::step_activation_of(
-            &mut quench_runtime::staged::Concrete::new(std::ptr::null()),
+            &mut read_stage(cx),
             &mut LaneEnvironmentCall {
                 cx,
                 r,
@@ -49,13 +49,13 @@ pub(crate) fn native_complete_in_lane(
     value: Option<Value>,
 ) -> Resumed {
     let Some(value) = value else {
-        return Resumed::Exit(exit(ip));
+        return Resumed::Exit(exit(cx, LaneExit::At(ip as usize)));
     };
     let mut call = lane_native_calls::LaneCompleted { cx, ip };
     quench_runtime::staged::call_complete::step_call_completed_of(
-        &mut quench_runtime::staged::Concrete::new(std::ptr::null()),
+        &mut read_stage(cx),
         &mut call,
-        i.a,
+        Register::from_raw(i.a),
         value.to_bits(),
     )
 }
@@ -63,10 +63,10 @@ pub(crate) fn native_complete_in_lane(
 /// The staged `BackEdge` row over a frame at a loop's edge (`LaneFrame::at_loop_edge`), which the loop
 /// handlers of this module's children share: whether the edge continues plainly.
 #[inline]
-pub(crate) fn loop_edge_step(frame: &mut lane_frame::LaneFrame<ACC_NONE>) -> bool {
-    let stage = &mut Concrete::new(std::ptr::null());
+pub(crate) fn loop_edge_step(cx: *mut LaneContext, frame: &mut lane_frame::LaneFrame<ACC_NONE>) -> bool {
+    let stage = &mut read_stage(cx);
     matches!(
-        step_back_edge_of::<BACK_EDGE, _, _>(stage, frame, ()),
+        step_back_edge_of::<BackEdge_, _, _>(stage, frame, ()),
         Step::Value(_)
     )
 }

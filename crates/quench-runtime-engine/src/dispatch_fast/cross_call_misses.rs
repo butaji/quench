@@ -95,7 +95,7 @@ fn native_call_form(cx: *mut LaneContext, ip: Ip, i: &LaneInstruction, callee: V
         let handler = native_call_handler(native, i, || regexp_calls::length_read(cx, ip, i));
         requicken(cx, ip, handler, Why::quicken(proof));
         // A returning call keeps the general native row (`native_call_handler`), which no fused field read runs.
-        if !quench_runtime::staged::call_complete::concrete_returns_callee_completion(i.a) {
+        if !quench_runtime::staged::call_complete::concrete_returns_callee_completion(Register::from_raw(i.a)) {
             native_calls::install_math_field_call(cx, ip, native);
         }
     }

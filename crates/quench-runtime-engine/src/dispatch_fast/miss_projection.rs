@@ -198,7 +198,7 @@ macro_rules! miss_projection {
             $vis fn $name<$($param: $ty),*>($cx, $r, $ip, $i, $view) {
                 $(let $pro = $init;)*
                 if let Some($value) = $test {
-                    $r.set($i.a, $value);
+                    $r.set(Register::from_raw($i.a), $value);
                     next!($cx, $r, following($ip), Carried { acc: Slot::of($value), ..Carried::script_in($cx, $view) })
                 }
                 miss_fallback!($cx, $r, $ip, $view, $carry $(, $sibling)?)
@@ -223,7 +223,7 @@ macro_rules! miss_projection {
             $vis fn $name<$($param: $ty),*>($cx, $r, $ip, $i, $view) {
                 $(let $pro = $init;)*
                 if let Some($value) = $test {
-                    $r.set($i.a, $value);
+                    $r.set(Register::from_raw($i.a), $value);
                     next!($cx, $r, following($ip), Carried::script_in($cx, $view))
                 }
                 miss_fallback!($cx, $r, $ip, $view, $carry $(, $sibling)?)
@@ -261,7 +261,7 @@ macro_rules! miss_projection {
                 $(let $pro = $init;)*
                 if let Some($value) = $test {
                     $($after)*
-                    $r.set($i.a, $value);
+                    $r.set(Register::from_raw($i.a), $value);
                     next!($cx, $r, following($ip), Carried { acc: Slot::of($value), ..Carried::script_in($cx, $view) })
                 }
                 miss_fallback!($cx, $r, $ip, $view, script_in)

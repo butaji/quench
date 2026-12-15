@@ -56,9 +56,9 @@ pub(crate) fn owe_invariants(
                 .atom_class(atom)
                 .contains(quench_runtime::vm::object::AtomClass::ARRAY_INDEX));
     let layout = if by_layout {
-        vm.object_data(target).map_or(0, |data| data.layout_id())
+        vm.object_data(target).map_or(quench_edge::LayoutId::from_raw(0), |data| data.layout_id())
     } else {
-        0
+        quench_edge::LayoutId::from_raw(0)
     };
     let check = TrapCheck {
         target,
@@ -86,7 +86,7 @@ pub(crate) fn trap_result_needs_general_path(vm: &Vm, payload: SidePayload, valu
         TrapAccess::Store | TrapAccess::StrictStore if !vm.truthy(value) => false,
         // A target whose layout the trap left as it was leaves the key unconstrained still.
         _ => {
-            !(check.layout != 0
+            !(check.layout != quench_edge::LayoutId::from_raw(0)
                 && vm
                     .object_data(check.target)
                     .is_some_and(|data| data.layout_id() == check.layout))

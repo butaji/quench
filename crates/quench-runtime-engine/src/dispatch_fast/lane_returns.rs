@@ -55,7 +55,7 @@ miss_projection! { @lane @raw
     /// returns to far more often than to a script caller; any other takes
     /// `return_general_in_lane`'s order.
     pub(super) fn lane_return_wasm<>(cx, r, ip, i, view)
-        let lane = &mut LaneReturn { cx, ip: std::ptr::null() };
+        let lane = LaneReturn::live(cx);
         => let Some(resumed) = quench_runtime::staged::wasm_activation::step_wasm_return_of(lane, r.get(Register::from_raw(i.a))), resume, else sibling!(return_general_in_lane)
 }
 

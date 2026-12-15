@@ -1,7 +1,6 @@
 //! Element arrays a loop region reads: the array loads its entry takes and the sampling that types them.
 
 use super::*;
-use quench_runtime::heap::mutation::WideView;
 use std::ptr::NonNull;
 
 /// The element views of `region`'s arrays on entry (`ElementViews`), each pushed to `entry`:
@@ -130,7 +129,12 @@ pub(super) fn push_dense_array(
     if vm.dense_array_length(value).is_none() || !vm.prototypes_hold_no_index(value) {
         return None;
     }
-    vm.record_array_wide_view(value, |view| push_wide_view(entry, view))?
+    vm.record_array_wide_view(value, |view| {
+        // SAFETY: the loop region stores through this base only while the view's edge is alive, which
+        // the region's entry guarantees: a change that retires the proofs ends the entry first.
+        let base = unsafe { view.base() };
+        push_run(entry, base, view.len(), view.capacity())
+    })?
 }
 
 /// Pushes the indexed store of the record object `value`, which is no array: read in place, or
@@ -147,15 +151,13 @@ fn push_object_elements(
         let (elements, length) = vm.object_elements_view(value)?;
         return Some(push_run(entry, elements, length, length));
     }
-    vm.object_elements_store_view(value, |view| push_wide_view(entry, view))
-}
-
-/// Pushes a writable wide view of an exclusive backing to `entry`, as its raw run.
-fn push_wide_view(entry: &mut LoopEntry, view: WideView<'_>) -> Option<()> {
-    // SAFETY: the loop region stores through this base only while the view's edge is alive, which
-    // the region's entry guarantees: a change that retires the proofs ends the entry first.
-    let base = unsafe { view.base() };
-    push_run(entry, base, view.len(), view.capacity())
+    // Pushes a writable wide view of an exclusive backing to `entry`, as its raw run.
+    vm.object_elements_store_view(value, |view| {
+        // SAFETY: the loop region stores through this base only while the view's edge is alive, which
+        // the region's entry guarantees: a change that retires the proofs ends the entry first.
+        let base = unsafe { view.base() };
+        push_run(entry, base, view.len(), view.capacity())
+    })
 }
 
 /// Pushes the raw run of `len` values at `elements`, with `capacity`, to `entry`.

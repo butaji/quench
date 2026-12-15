@@ -119,7 +119,7 @@ fn complete_trapped_read_in_lane(cx: *mut LaneContext, ip: Ip, value: Value) -> 
         return Some(Resumed::Exit(frame_return(vm, ip, value)));
     }
     // SAFETY: the call record belongs to the caller's live view.
-    if concrete_returns_callee_completion(unsafe { (*top?.call()).a }) {
+    if concrete_returns_callee_completion(Register::from_raw(unsafe { (*top?.call()).a })) {
         return None;
     }
     let frame = vm.lane_stack.pop_activation()?;
@@ -365,7 +365,7 @@ pub(crate) fn resume_after_call_in_lane(
     value: Value,
 ) -> Resumed {
     // SAFETY: the call record belongs to the caller's live view.
-    let result = unsafe { (*frame.call()).a };
+    let result = Register::from_raw(unsafe { (*frame.call()).a });
     resume_at_in_lane(
         frame,
         memory,

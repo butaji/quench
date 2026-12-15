@@ -24,7 +24,7 @@ pub(super) fn binding_step_in_lane(decoded: &[WideInstruction], pc: usize) -> bo
         && moves_done_flag(flag, done, result)
         && tests_done_flag(test, done, pc)
         && value.result_register() != done
-        && value.result_register() != flag.a()
+        && value.result_register() != Register::from_raw(flag.a())
         && pc + BINDING_VALUE_READ + 1 < decoded.len()
 }
 

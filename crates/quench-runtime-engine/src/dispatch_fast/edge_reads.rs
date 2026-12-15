@@ -1,7 +1,7 @@
 //! The engine's answers to the edge's read facts: each `Reads` query is the VM query the old provers made, answered in
 //! plain data. The edge mints the proofs; this file only states what the runtime holds.
 
-use quench_edge::Reads;
+use quench_edge::{LayoutId, Reads};
 use quench_runtime::value::Value;
 use quench_runtime::vm::Vm;
 use crate::ext_traits::*;
@@ -66,7 +66,7 @@ impl Reads for EdgeReads<'_> {
         self.0.arguments_object_length(receiver).is_some() || self.0.plain_function_length(receiver).is_some()
     }
 
-    fn is_narrow_layout(&self, layout: u32) -> bool {
+    fn is_narrow_layout(&self, layout: LayoutId) -> bool {
         let form = quench_runtime::tier_surface::layouts::auxiliary(layout) & quench_runtime::value_vec::STORAGE_FORM;
         form == quench_runtime::value_vec::NARROW_FORM
     }

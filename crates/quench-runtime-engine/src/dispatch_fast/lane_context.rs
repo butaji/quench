@@ -462,7 +462,7 @@ pub(super) fn read<const ACC: u8, const FIELD: u8>(
         // that set it.
         unsafe { view.acc.get() }
     } else {
-        r.get(register)
+        r.get(Register::from_raw(register))
     }
 }
 

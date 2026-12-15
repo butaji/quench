@@ -20,6 +20,7 @@ use quench_edge::{
 use quench_edge::{CellStore, ImmediateFlag, LengthInfo, NarrowLayout, OrdinaryElements, OwnFirstRead,
     PrivateFirstRead, StringLength, TrackedRepresentations, TypedLength, HashedSite, NameLands};
 use quench_runtime::bytecode::{FieldBase, Function, WideInstruction};
+use quench_edge::LayoutId;
 use quench_runtime::vm::OwnConstantProbe;
 
 /// The site's entries moved to the hash (`row_polymorphic_miss`).
@@ -96,7 +97,7 @@ pub(crate) fn prove_name_table(
     load: quench_runtime::staged::NameLoad,
 ) -> Option<(LaneRow, Proven<Found<NameTable>>)> {
     let row = name_table_row(crate::dispatch_fast::script_call_rows::name_resolution(cx, atom), load);
-    prove_found(atom, row)
+    prove_found(atom.raw(), row)
 }
 
 /// The running function keeps a window scope (`holds_window_scope`).
@@ -116,7 +117,7 @@ pub(crate) fn prove_declared_binding(
     atom: Atom,
 ) -> Option<(u16, Proven<Found<DeclaredBindingTable>>)> {
     let index = u16::try_from(vm.realm.binding_index(atom)?).ok().filter(|&index| index != NO_CALL_LINK);
-    prove_found(atom, index)
+    prove_found(atom.raw(), index)
 }
 
 /// A by-name read whose name lands on the global object (`settle_name_record`).
@@ -256,7 +257,9 @@ pub(crate) unsafe fn prove_nested_formed(
     base: FieldBase,
     second_layout: u32,
 ) -> Option<(LaneRow, Proven<Found<NestedTable>>)> {
-    let row = unsafe { crate::dispatch_fast::nested_reads::formed_nested_handler(cx, r, ip, base, second_layout) };
+    let row = unsafe {
+        crate::dispatch_fast::nested_reads::formed_nested_handler(cx, r, ip, base, LayoutId::from_raw(second_layout))
+    };
     prove_found(second_layout, row)
 }
 

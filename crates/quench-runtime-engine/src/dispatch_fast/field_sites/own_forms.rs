@@ -35,7 +35,7 @@ pub(crate) const fn own_site_form(site: u8) -> u32 {
 
 /// The `OWN_FORMS` index of the storage form layout id `hint` names (`0`, the hinted form, for none).
 /// A narrow run's hint names neither inline values nor extras, so those tests fold away.
-pub(crate) fn own_form_index(hint: Option<u32>) -> usize {
+pub(crate) fn own_form_index(hint: Option<LayoutId>) -> usize {
     use quench_runtime::value_vec::{EXTRAS_FORM, INLINE_FORM, NARROW_FORM};
     // The hint is a layout id; its form bits are its entry's (`layouts::auxiliary`).
     match hint.map(quench_runtime::tier_surface::layouts::auxiliary) {
@@ -53,7 +53,7 @@ pub(crate) fn own_form_index(hint: Option<u32>) -> usize {
 /// The generated own-field read (`generated_row` at an `own_site`) for the base `THIS` names and the
 /// storage form the layout id `hint`'s form bits name (`own_form_index`): an arena run, extras or packed
 /// inline values, whose layout it then reads untested; `None` for the form of no particular hint.
-pub(crate) fn own_formed_handler<const THIS: bool>(hint: Option<u32>) -> LaneRow {
+pub(crate) fn own_formed_handler<const THIS: bool>(hint: Option<LayoutId>) -> LaneRow {
     macro_rules! row {
         ($site:expr) => {
             lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, $site, false)

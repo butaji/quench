@@ -240,7 +240,7 @@ pub(super) fn literal_window_in_lane(
     i: &LaneInstruction,
 ) -> quench_runtime::bytecode::RegisterWindow {
     quench_runtime::bytecode::RegisterWindow {
-        base: i.b,
+        base: Register::from_raw(i.b),
         count: i.c,
     }
 }
@@ -320,8 +320,8 @@ pub(super) fn object_pair_in_lane(
     let value = vm.object_pair(
         unsafe { &*(*cx).code },
         site as usize,
-        r.get(first),
-        r.get(second),
+        r.get(Register::from_raw(first)),
+        r.get(Register::from_raw(second)),
     );
     note_allocation(vm);
     value

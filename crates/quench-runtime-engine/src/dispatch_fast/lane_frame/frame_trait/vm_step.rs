@@ -4,7 +4,7 @@
 use quench_runtime::staged::Arenas;
 use super::*;
 
-impl<const ACC: u8, const MODE: u8> LaneFrame<ACC, MODE> {
+impl<const ACC: u8> LaneFrame<ACC> {
     /// `frame_protocol` out of line (`Frame::out_of_line`).
     #[inline(never)]
     pub(super) fn out_of_line_protocol(

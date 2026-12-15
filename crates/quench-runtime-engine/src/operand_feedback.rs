@@ -275,14 +275,14 @@ fn operand_specialization(
     let kinds = u16::from(region_kinds(region, pc).0);
     let site = quench_runtime::vm::specializations::instr_site(function, pc)
         .expect("a region's pc fits a site");
-    *specializations
+    specializations
         .observe(
             site,
             OPERAND_FEEDBACK,
             (SiteFact::Operands(kinds), Observed::Operands(kinds)),
         )
         .expect("a region's pc and operand kinds fit a site fact")
-        .specialization()
+        .into_specialization()
 }
 
 fn region_kinds(region: Option<&SpecializedRegion>, pc: usize) -> OperandKinds {
@@ -302,12 +302,13 @@ const NUMBER_LANGUAGES: u16 =
 /// holds at entry, when it is exactly String or exactly Number.
 fn declared_parameter_languages(
     function: &quench_runtime::bytecode::Function,
-    register: u16,
+    register: quench_runtime::bytecode::Register,
 ) -> Option<u16> {
     let index = match function.parameter_registers {
-        Some(base) => register
-            .checked_sub(base)
-            .filter(|index| *index < function.params)?,
+        Some(base) => {
+            let offset = register.index().checked_sub(base.index())?;
+            u16::try_from(offset).ok().filter(|index| *index < function.params)?
+        }
         None => {
             function
                 .local_registers
@@ -372,7 +373,7 @@ fn declared_operand_kinds(
     else {
         return OperandKinds::NONE;
     };
-    let languages = |register: Option<u16>| {
+    let languages = |register: Option<quench_runtime::bytecode::Register>| {
         register.and_then(|register| declared_parameter_languages(function, register))
     };
     let (Some(left), Some(right)) = (

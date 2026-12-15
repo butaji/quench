@@ -11,7 +11,7 @@ fn field_read_slow_step<const OP: u16, const ACC: u8, const FLAG: u8>(r: Registe
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*script).code };
     let read = if const { crate::dispatch_fast::private_field_site(FLAG) } {
-        crate::dispatch_fast::hinting_private_field(script, ip, code, receiver, i.imm())
+        crate::dispatch_fast::hinting_private_field(script, ip, code, receiver, Atom::from_raw(i.imm()))
     } else {
         crate::dispatch_fast::general_field_read(script, ip.addr(), const { !crate::dispatch_fast::own_site_this(FLAG) }, receiver, i.imm(), i.c)
     };
@@ -66,6 +66,6 @@ fn typed_key_store_misses<const TYPED: bool>(
             return false;
         }
         let receiver = if this_store { r.this() } else { r.get(Register::from_raw(i.b)) };
-        vm(script).typed_store_needs_general(receiver, i.imm(), r.get(Register::from_raw(i.a)), is_add_site)
+        vm(script).typed_store_needs_general(receiver, Atom::from_raw(i.imm()), r.get(Register::from_raw(i.a)), is_add_site)
     }
 }

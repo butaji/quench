@@ -10,8 +10,8 @@ use quench_runtime::vm::operations::NumberUnary;
 fn fixed_unary_step<const OP: u16, const OPERATOR: u8>(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction, view: Carried) -> Option<Resumed> {
     if let Some(operation) = NumberUnary::from_operator(OPERATOR as u32) {
         let number = NumberOperation::Unary(UnaryOperation {
-            destination: i.a,
-            source: Operand::register(i.b & Operand::PAYLOAD_MASK),
+            destination: Register::from_raw(i.a),
+            source: Operand::register(Register::from_raw(i.b & Operand::PAYLOAD_MASK)),
             operation,
             domain: quench_runtime::staged::Domain::Int32,
         });
