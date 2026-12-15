@@ -5,7 +5,7 @@ use super::super::module::{Edge, Image, import};
 use super::super::refusal::Missing;
 use super::Definer;
 use quench_layers::engine::closed::{CallEmitter, Callee, EdgeEmitter, Rep};
-use quench_layers::engine::closed_code::frontend::Builder;
+use quench_layers::engine::closed_code::Builder;
 use quench_layers::engine::closed_code::{self as code, ir};
 
 use quench_runtime::staged::proofs::{Host, Input, RowFacts};

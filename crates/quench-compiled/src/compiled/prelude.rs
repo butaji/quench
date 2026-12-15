@@ -35,7 +35,7 @@ pub(crate) use crate::compiled::lane_helpers::*;
 pub(crate) use crate::compiled::lane_helpers::{define_lane_helper_symbols, native_js_lane_helpers};
 pub(crate) use crate::compiled::lane_method_ext::*;
 pub(crate) use crate::compiled::lane_method_facts::*;
-pub(crate) use crate::compiled::lane_statuses::*;
+pub(crate) use crate::compiled::{LANE_BODY_RETIRED, LANE_BODY_RETURNED, LANE_BODY_THREW, LANE_CALL_BRANCHED, LANE_CALL_COMPLETED, LANE_CALL_HOLDS, LANE_CALL_LEFT, LANE_CALL_MISSED, LANE_CALL_RETIRED, LANE_CALL_TERMINATED};
 pub(crate) use crate::compiled::lane_unit::{CallTarget, CalleeBinding, InlinedCall};
 pub(crate) use crate::compiled::lane_words::{frame_word, set_frame_word};
 pub(crate) use crate::compiled::numeric_runs::*;

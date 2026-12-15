@@ -241,9 +241,13 @@ pub fn on_worker_stack<R: Send>(run: impl FnOnce() -> R + Send) -> R {
 
 /// The lines `source` prints, run to completion under a host that writes them.
 pub fn printed(source: &str, file: &str) -> Vec<String> {
+    printed_program(&crate::Engine::specialize(source, file).unwrap())
+}
+
+/// The lines `program` prints, run to completion under a host that writes them.
+pub fn printed_program(program: &crate::bytecode::ResidualProgram) -> Vec<String> {
     let lines = Rc::new(RefCell::new(Vec::new()));
     let mut vm = crate::vm::Vm::new(TestHost::writing_to(lines.clone()));
-    let program = crate::Engine::specialize(source, file).unwrap();
-    vm.execute(&program).unwrap();
+    vm.execute(program).unwrap();
     lines.take()
 }

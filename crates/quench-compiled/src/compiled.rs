@@ -121,7 +121,7 @@ pub use region_facts::RelocKind;
 pub mod admission;
 #[path = "compiled/ahead_images.rs"]
 pub mod ahead_images;
-pub mod declared_checks;
+pub use quench_runtime::staged::declared_checks;
 #[path = "compiled/emit_machine.rs"]
 pub mod emit_machine;
 #[path = "compiled/entry_cell.rs"]
@@ -313,9 +313,12 @@ pub use lane_body_context::*;
 #[path = "compiled/lane_method_facts.rs"]
 pub mod lane_method_facts;
 pub use lane_method_facts::*;
-#[path = "compiled/lane_statuses.rs"]
-pub mod lane_statuses;
-pub use lane_statuses::*;
+/// The lane body's completion and exception statuses, and the statuses of its native calls, defined
+/// once in `quench_facts::call_record`.
+pub use quench_facts::call_record::{
+    LANE_BODY_RETIRED, LANE_BODY_RETURNED, LANE_BODY_THREW, LANE_CALL_BRANCHED, LANE_CALL_COMPLETED,
+    LANE_CALL_HOLDS, LANE_CALL_LEFT, LANE_CALL_MISSED, LANE_CALL_RETIRED, LANE_CALL_TERMINATED,
+};
 #[path = "compiled/pending_units.rs"]
 pub mod pending_units;
 pub use pending_units::*;

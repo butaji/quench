@@ -1,4 +1,4 @@
-use crate::{Engine, ExecutionMode, Runtime, bytecode::Op, test_host::TestHost};
+use crate::{Engine, Runtime, bytecode::Op, test_host::TestHost};
 
 #[test]
 fn a_rejected_construct_in_a_lazily_parsed_body_fails_at_load() {
@@ -71,22 +71,7 @@ fn lazily_parsed_typed_bodies_run() {
 }
 
 fn run_typescript(source: &str) -> Vec<String> {
-    let mut outputs = Vec::new();
-    for mode in [ExecutionMode::Interpreted, ExecutionMode::Compiled] {
-        let program = Engine::specialize_typescript(source, "admitted.cts").unwrap();
-        let host = TestHost::default();
-        let view = host.clone();
-        let mut runtime = Runtime::new(host);
-        runtime.set_execution_mode(mode);
-        runtime.execute(&program).unwrap();
-        outputs.push(view.lines().join("|"));
-    }
-    assert_eq!(outputs[0], outputs[1]);
-    outputs
-        .swap_remove(0)
-        .split('|')
-        .map(str::to_owned)
-        .collect()
+    super::lines_in_both_modes(|| Engine::specialize_typescript(source, "admitted.cts").unwrap())
 }
 
 #[test]

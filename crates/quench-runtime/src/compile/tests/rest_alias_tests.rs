@@ -1,17 +1,6 @@
 //! Rest lists compiled as their function's `arguments` binding (`compile::rest_alias`): each read
 //! answers as the rest array would, and an escaping, written or captured rest list stays one.
-use crate::Engine;
-
-fn printed(source: &str) -> Vec<String> {
-    use crate::test_host::TestHost;
-    use crate::vm::Vm;
-    use std::{cell::RefCell, rc::Rc};
-    let program = Engine::specialize(source, "rest-alias.js").unwrap();
-    let output = Rc::new(RefCell::new(Vec::new()));
-    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.execute(&program).unwrap();
-    output.take()
-}
+use crate::test_host::printed;
 
 #[test]
 fn rest_reads_answer_as_the_rest_array() {
@@ -27,7 +16,7 @@ fn rest_reads_answer_as_the_rest_array() {
                   print(apply(4, 5));\n\
                   print(kind(1));";
     assert_eq!(
-        printed(source),
+        printed(source, "rest-alias.js"),
         ["0,3", "2:undefined:1", "1-2-3,", "4-5", "false"]
     );
 }
@@ -45,5 +34,5 @@ fn rest_lists_that_escape_or_are_written_stay_arrays() {
                   print(shadow(1, 2));\n\
                   print(late(1, 2));\n\
                   print(escape.length + ',' + write.length);";
-    assert_eq!(printed(source), ["true,2", "11", "3", "4", "4", "0,0"]);
+    assert_eq!(printed(source, "rest-alias.js"), ["true,2", "11", "3", "4", "4", "0,0"]);
 }

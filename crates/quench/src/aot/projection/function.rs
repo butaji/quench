@@ -25,9 +25,7 @@ use std::collections::HashMap;
 use super::module::{Edge, FIRST_FILE, Unit};
 use super::refusal::{Missing, Refused};
 use quench_layers::engine::closed::{self, ClosedPlans, ClosedProofs, Rep, Stepped};
-use quench_layers::engine::closed_code::frontend::{
-    Builder, FunctionBuilderContext, Variable,
-};
+use quench_layers::engine::closed_code::{Builder, FunctionBuilderContext, Variable};
 use quench_layers::engine::closed_code::{self as code, ir, ir::types};
 use quench_layers::engine::NATIVE_FUNCTION_NAMESPACE;
 use quench_runtime::bytecode::{

@@ -52,14 +52,12 @@ pub enum ValidationRule {
 
 impl fmt::Display for ValidationRule {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
+        f.write_str(match self {
             Self::DescriptorSubtype => {
-                f.write_str("sub type with descriptor does not match super type without descriptor")
+                "sub type with descriptor does not match super type without descriptor"
             }
-            Self::BranchHintTarget => {
-                f.write_str("@metadata.code.branch_hint annotation: invalid target")
-            }
-        }
+            Self::BranchHintTarget => "@metadata.code.branch_hint annotation: invalid target",
+        })
     }
 }
 
@@ -96,25 +94,24 @@ pub enum UnsupportedReason {
 
 impl fmt::Display for UnsupportedReason {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Lowering(failure) => fmt::Display::fmt(failure, f),
-            Self::TypedBoundary => f.write_str("function requires the typed Wasm boundary"),
-            Self::UnknownFunctionExport(name) => write!(f, "unknown function export: {name}"),
-            Self::GlobalType => f.write_str("unsupported Wasm global type"),
-            Self::SharedGlobal => f.write_str("unsupported shared Wasm global"),
-            Self::ValueType => f.write_str("unsupported Wasm value type"),
-            Self::ImportKind => f.write_str("unsupported shared Wasm import kind"),
-            Self::TooManyImports => f.write_str("too many Wasm imports"),
-            Self::TooManyLocals => f.write_str("too many locals"),
-            Self::StatefulSection => {
-                f.write_str("module requires state, imports, or an unsupported section")
+        let text = match self {
+            Self::Lowering(failure) => return fmt::Display::fmt(failure, f),
+            Self::UnknownFunctionExport(name) => {
+                return write!(f, "unknown function export: {name}");
             }
-            Self::UnknownDataMemory => f.write_str("unknown data memory"),
-            Self::ReferenceInitializerType => {
-                f.write_str("unsupported Wasm reference initializer type")
-            }
-            Self::UnknownElementTable => f.write_str("unknown element table"),
-        }
+            Self::TypedBoundary => "function requires the typed Wasm boundary",
+            Self::GlobalType => "unsupported Wasm global type",
+            Self::SharedGlobal => "unsupported shared Wasm global",
+            Self::ValueType => "unsupported Wasm value type",
+            Self::ImportKind => "unsupported shared Wasm import kind",
+            Self::TooManyImports => "too many Wasm imports",
+            Self::TooManyLocals => "too many locals",
+            Self::StatefulSection => "module requires state, imports, or an unsupported section",
+            Self::UnknownDataMemory => "unknown data memory",
+            Self::ReferenceInitializerType => "unsupported Wasm reference initializer type",
+            Self::UnknownElementTable => "unknown element table",
+        };
+        f.write_str(text)
     }
 }
 

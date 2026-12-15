@@ -8,7 +8,7 @@ use super::Definer;
 use quench_layers::engine::closed::{
     ClosedProofs, ElementAt, ElementStore, ElementWrite, FieldAt, Rep, StoreAt, held_rep, initial_word,
 };
-use quench_layers::engine::closed_code::frontend::Variable;
+use quench_layers::engine::closed_code::Variable;
 use quench_layers::engine::closed_code::{self as code, ir, ir::types};
 use quench_runtime::bytecode::{Atom, Register};
 use quench_runtime::staged::lifetime::Placed;
