@@ -162,6 +162,11 @@ impl LookupNative {
 }
 
 impl Vm {
+    /// Whether `native` is a collection native: a member of one of the families above.
+    pub(in crate::vm) fn is_collection_native(native: Native) -> bool {
+        CollectionCall::of(native).is_some()
+    }
+
     #[quench_macros::test_visible]
     pub(in crate::vm) fn call_collection_native(
         &mut self,
