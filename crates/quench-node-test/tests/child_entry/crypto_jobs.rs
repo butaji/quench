@@ -7,8 +7,7 @@ regression!(native_internal_key_filters_and_raw_engine_binding_match_node);
 #[test]
 fn global_crypto_is_installed_before_commonjs_entry_and_preloads() {
     let directory = tempfile::tempdir().unwrap();
-    let source = r#"const descriptor=Object.getOwnPropertyDescriptor(globalThis,'crypto');
-console.log(JSON.stringify([typeof globalThis.crypto,descriptor.enumerable,descriptor.configurable,typeof descriptor.get,globalThis.crypto===require('crypto').webcrypto]));"#;
+    let source = child_source!("global_crypto_is_installed_before_commonjs_entry_and_preloads.cjs");
     std::fs::write(directory.path().join("preload.cjs"), source).unwrap();
     std::fs::write(directory.path().join("entry.cjs"), source).unwrap();
     for arguments in [

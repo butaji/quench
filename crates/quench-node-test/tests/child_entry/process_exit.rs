@@ -105,17 +105,6 @@ fn fatal_before_exit_errors_retain_diagnostics_and_final_exit_status() {
     }
 }
 
-const FATAL_PROMISE_REJECTIONS_PRESERVE_ORIGINAL_STACK_AND_INTRINSIC_WRAPPER_SOURCE: &str = r#"
-const OriginalError=Error,assert=require('assert');
-globalThis.Error=function(){throw 'constructor-poison'};
-process.on('uncaughtException',(error,origin)=>{
- assert(error instanceof OriginalError);
- assert.strictEqual(origin,'unhandledRejection');
- console.log(JSON.stringify([error.name,error.code,error.message,Object.keys(error)]));
-});
-Promise.reject('primitive-rejection-marker');
-"#;
-
 fn assert_fatal_rejection(executable: &str, mode: &str, primitive: bool) {
     let source = if primitive {
         "globalThis.Error=function(){throw 'constructor-poison'};Promise.reject('primitive-rejection-marker');"
@@ -166,7 +155,7 @@ fn fatal_promise_rejections_preserve_original_stack_and_intrinsic_wrapper() {
                 "--unhandled-rejections=throw",
                 "--no-warnings",
                 "-e",
-                FATAL_PROMISE_REJECTIONS_PRESERVE_ORIGINAL_STACK_AND_INTRINSIC_WRAPPER_SOURCE,
+                child_source!("fatal_promise_rejections_preserve_original_stack_and_intrinsic_wrapper.js"),
             ]);
         },
         Duration::from_secs(10),

@@ -33,7 +33,7 @@ fn application_internal_module_names_do_not_receive_node_bootstrap_transforms() 
         "const p={};console.log(JSON.stringify(['crypto/util','per_context/primordials','bootstrap/realm'].map(name=>require(p+'/internal/'+name+'.js'))));",
         serde_json::to_string(&directory.path().to_string_lossy()).unwrap()
     );
-    compare_node_stream_source(&source);
+    compare_node_source(&source, &[], Duration::from_secs(15));
 }
 
 node_test! { missing_internal_bindings_throw_native_module_errors_with_original_descriptors, "test-internal-binding-missing-error.js", &["--no-warnings", "--expose-internals"] }

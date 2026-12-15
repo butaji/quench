@@ -10,8 +10,7 @@ regression!(native_timer_refresh_reactivates_original_slots_and_repeat_transitio
 
 #[test]
 fn native_internal_timer_require_and_resolution_obey_exposure_flag() {
-    let source = r#"for(const operation of [()=>require('internal/timers').setUnrefTimeout,()=>require.resolve('internal/timers')]){try{const value=operation();console.log(JSON.stringify([typeof value,typeof value==='string'?value:value.name]));}catch(error){console.log(JSON.stringify([error.name,error.code,error.message.split('\n')[0]]));}}
-"#;
+    let source = child_source!("native_internal_timer_require_and_resolution_obey_exposure_flag.js");
     for expose in [false, true] {
         compare_node_command(
             |command| {

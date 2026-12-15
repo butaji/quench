@@ -6,14 +6,7 @@ regression!(tcp_write_completion_retains_buffers_and_applies_backpressure);
 #[test]
 #[cfg(unix)]
 fn child_stdio_specs_match_node_pipe_ignore_inherit_and_descriptors() {
-    let source = r#"const {spawn}=require('child_process');const results=[];
-const cases=[['pipe','pipe','pipe'],['inherit','pipe','ignore'],[0,'pipe','ignore'],[{fd:0},'pipe','ignore'],'ignore'];
-let index=0;function next(){if(index===cases.length){console.log(JSON.stringify(results));return;}
-const stdio=cases[index++];const child=spawn(process.execPath,['-e',`let input='';process.stdin.setEncoding('utf8');process.stdin.on('data',chunk=>input+=chunk);process.stdin.on('end',()=>console.log('input:'+input));`],{stdio});
-const record=[child.stdin===null,child.stdout===null,child.stderr===null,child.stdio.map(stream=>stream===null)];let output='';
-child.stdout?.on('data',chunk=>output+=chunk);if(child.stdin)child.stdin.end('piped');
-child.on('error',error=>{throw error});child.on('close',(code,signal)=>{record.push(code,signal,output);results.push(record);next()});}next();
-"#;
+    let source = child_source!("child_stdio_specs_match_node_pipe_ignore_inherit_and_descriptors.js");
     compare_node_command(
         |command| {
             command.args(["-e", source]);
@@ -29,51 +22,17 @@ child.on('error',error=>{throw error});child.on('close',(code,signal)=>{record.p
 
 #[test]
 fn readable_pipe_matches_node_stdio_lifetime_and_captured_end_option() {
-    let source = r#"const {Readable,Writable}=require('stream');const events=[];
-const stdoutEnd=process.stdout.end,stdoutDestroy=process.stdout.destroy;
-process.stdout.end=()=>events.push('stdout-end');process.stdout.destroy=()=>events.push('stdout-destroy');
-const stderrEnd=process.stderr.end,stderrDestroy=process.stderr.destroy;
-process.stderr.end=()=>events.push('stderr-end');process.stderr.destroy=()=>events.push('stderr-destroy');
-const out=Readable.from(['stdio-pipe\n']),err=Readable.from(['stderr-pipe\n']);out.pipe(process.stdout);err.pipe(process.stderr);
-let content='';const target=new Writable({autoDestroy:false,write(chunk,encoding,callback){content+=chunk;callback()}});
-const options={get end(){events.push('option');return false}};const input=Readable.from(['kept']);input.pipe(target,options);
-Object.defineProperty(options,'end',{value:true});
-setImmediate(()=>setImmediate(()=>{events.push(['target',content,target.writableEnded,target.destroyed]);
-process.stdout.end=stdoutEnd;process.stdout.destroy=stdoutDestroy;process.stderr.end=stderrEnd;process.stderr.destroy=stderrDestroy;
-console.log(JSON.stringify(events));}));"#;
-    let observations = compare_node_source_within(source, &[], Duration::from_secs(5));
+    let source = child_source!("readable_pipe_matches_node_stdio_lifetime_and_captured_end_option.js");
+    let observations = compare_node_source(source, &[], Duration::from_secs(5));
     assert_eq!(observations[0].stderr, observations[1].stderr);
 }
-
-const CHILD_STDIO_STREAM_FORWARDING_MATCHES_NODE_PIPE_OWNERSHIP_SOURCE: &str = r#"
-const assert=require('assert'),{spawn}=require('child_process');
-const sink=spawn('cat',{stdio:['pipe','pipe','inherit']});
-const first=spawn('cat',{stdio:['pipe',sink.stdin,'inherit']});
-const second=spawn('cat',{stdio:['pipe',sink.stdin,'inherit']});
-let output='';sink.stdout.setEncoding('utf8');
-sink.stdout.once('data',chunk=>{assert.strictEqual(chunk,'first\n');output+=chunk;
-second.stdin.end('second\n');sink.stdout.once('data',chunk=>{assert.strictEqual(chunk,'second\n');output+=chunk;
-sink.stdin.end('direct\n');sink.stdout.once('data',chunk=>{assert.strictEqual(chunk,'direct\n');output+=chunk;});});});
-sink.on('close',code=>{assert.strictEqual(code,0);assert.strictEqual(output,'first\nsecond\ndirect\n');console.log('complete');});
-first.stdin.end('first\n');
-"#;
-
-const CHILD_STDIO_STREAM_FORWARDING_MATCHES_NODE_PIPE_OWNERSHIP_SOURCE_2: &str = r#"
-const assert=require('assert'),{spawn}=require('child_process');
-const source=spawn('cat',{stdio:['pipe','pipe','inherit']});
-const head=spawn('head',['-n1'],{stdio:[source.stdout,'pipe','inherit']});
-let first='',rest='';head.stdout.setEncoding('utf8');head.stdout.on('data',chunk=>first+=chunk);
-head.on('exit',()=>{source.stdout.setEncoding('utf8');source.stdout.on('data',chunk=>rest+=chunk);source.stdin.end('rest\n');source.stdout.resume();});
-source.on('close',code=>{assert.strictEqual(code,0);assert.strictEqual(first,'first\n');assert.strictEqual(rest,'rest\n');console.log('complete');});
-source.stdin.write('first\n');
-"#;
 
 #[cfg(unix)]
 #[test]
 fn child_stdio_stream_forwarding_matches_node_pipe_ownership() {
     const SOURCES: [&str; 2] = [
-        CHILD_STDIO_STREAM_FORWARDING_MATCHES_NODE_PIPE_OWNERSHIP_SOURCE,
-        CHILD_STDIO_STREAM_FORWARDING_MATCHES_NODE_PIPE_OWNERSHIP_SOURCE_2,
+        child_source!("child_stdio_stream_forwarding_matches_node_pipe_ownership.js"),
+        child_source!("child_stdio_stream_forwarding_matches_node_pipe_ownership_2.js"),
     ];
     for source in SOURCES {
         for executable in ["node", env!("CARGO_BIN_EXE_run-parallel")] {
@@ -115,20 +74,10 @@ fn write_sync_reports_partial_nonblocking_pipe_progress_and_kernel_errors() {
             .success()
     );
     let source = format!(
-        r#"
-const fs=require('node:fs'),assert=require('node:assert'),fd=fs.openSync({},fs.constants.O_RDWR|fs.constants.O_NONBLOCK);
-try {{
- const buffer=Buffer.alloc(1024*1024,90),count=fs.writeSync(fd,buffer);
- assert(count>0&&count<buffer.length);
- let failure;try{{fs.writeSync(fd,buffer)}}catch(error){{failure=error;}}
- assert.strictEqual(failure.code,'EAGAIN');assert.strictEqual(failure.syscall,'write');assert.strictEqual(failure.path,undefined);
- const result=Buffer.alloc(count);assert.strictEqual(fs.readSync(fd,result,0,count,null),count);assert(result.every(value=>value===90));
- console.log('partial',typeof count,failure.code,failure.syscall,result.length===count);
-}}finally{{fs.closeSync(fd)}}
-"#,
+        child_source!("write_sync_reports_partial_nonblocking_pipe_progress_and_kernel_errors.js"),
         serde_json::to_string(&fifo.to_string_lossy()).unwrap()
     );
-    compare_node_stream_source(&source);
+    compare_node_source(&source, &[], Duration::from_secs(15));
 }
 
 #[cfg(unix)]
@@ -146,19 +95,10 @@ fn filesystem_errors_use_platform_errno_names_for_loops_long_names_and_empty_pip
             .success()
     );
     let source = format!(
-        r#"
-const fs=require('node:fs'),path=require('node:path'),out=[];
-const directory={},loopPath=path.join(directory,'loop'),longPath=path.join(directory,'x'.repeat(300));
-for(const file of [loopPath,longPath])for(const operation of [()=>fs.statSync(file),()=>fs.openSync(file,'r'),()=>fs.readFileSync(file,'utf8')]){{
- try{{operation();out.push('unexpected')}}catch(error){{out.push([error.name,error.code,error.errno,error.syscall,error.message.replaceAll(directory,'<directory>')]);}}
-}}
-const fd=fs.openSync(path.join(directory,'pipe'),fs.constants.O_RDWR|fs.constants.O_NONBLOCK);
-try {{try{{fs.readSync(fd,Buffer.alloc(1),0,1,null)}}catch(error){{out.push([error.name,error.code,error.errno,error.syscall,error.message]);}}}}finally{{fs.closeSync(fd)}}
-console.log(JSON.stringify(out));
-"#,
+        child_source!("filesystem_errors_use_platform_errno_names_for_loops_long_names_and_empty_pipes.js"),
         serde_json::to_string(&directory.path().to_string_lossy()).unwrap()
     );
-    compare_node_stream_source(&source);
+    compare_node_source(&source, &[], Duration::from_secs(15));
 }
 
 node_test! { native_zlib_streaming_counts_bytes_pending_close_and_iterable_pipelines_match_node, "test-native-zlib-streaming.js", &["--no-warnings", "--expose-internals", "--experimental-stream-iter"] }
