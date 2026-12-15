@@ -214,7 +214,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
         Some((
             heap.array_record_base()? as u64,
             heap.object_record_base()? as u64,
-            heap.collection_epoch(),
+            quench_runtime::tier_surface::for_in_valid_base(),
         ))
     }
 

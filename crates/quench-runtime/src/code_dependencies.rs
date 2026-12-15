@@ -277,6 +277,8 @@ pub(crate) mod space {
     /// An intact-intrinsic fuse's proof, by fuse (`IntactFuse`): the code that rests on the proof retires when the fuse
     /// pops, drops, changes layout, or is proved for another holder (`retire_fuse`).
     pub(crate) const FUSE: Space = Space(15);
+    /// The for-in states' valid flags, by the one owner 0: retired when a collection finishes (`vm::for_in_valid::collected`).
+    pub(crate) const FOR_IN_GC: Space = Space(16);
 }
 
 /// Subscribes `code` to a prototype's dependency (`Dep::prototype(holder)`): a write to the prototype's values or layout,

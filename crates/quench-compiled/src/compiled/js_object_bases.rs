@@ -111,7 +111,7 @@ impl JsStepDispatch {
         let (directory, pages) = vm.heap_reads().typed_view_directory();
         (self.typed_view_directory, self.typed_view_pages) = (directory.addr(), pages);
         self.buffer_relocations = quench_runtime::tier_surface::buffer_relocations_address().addr();
-        self.epoch = vm.heap_reads().collection_epoch();
+        self.epoch = quench_runtime::tier_surface::for_in_valid_base();
         let (blocks, count) = vm.heap_reads().native_object_mark_blocks();
         (self.object_mark_blocks, self.object_mark_block_count) = (blocks as usize, count);
         let (blocks, count) = vm.heap_reads().native_function_mark_blocks();

@@ -52,8 +52,8 @@ pub struct JsStepHead<V> {
     pub lane_values_end: usize,
     pub lane_activations_top: usize,
     pub lane_frames_end: usize,
-    /// The heap's collection epoch as of the last refresh, which a for-in step compares to the
-    /// epoch its state's snapshot was listed in (`staged::iteration::for_in_next`).
+    /// The for-in valid-flag table's base as of the last refresh, which a for-in step reads its state's flag
+    /// at (`staged::iteration::for_in_next`, `vm::for_in_valid`).
     pub epoch: u64,
     /// The string record reservation, whose records' flat units a string row reads in place
     /// (`staged::strings::flat_string`); zero where absent. A callout may reserve it, so it is

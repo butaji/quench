@@ -192,6 +192,7 @@ impl Vm {
             slot_words,
             slots,
             prototype,
+            valid: std::cell::RefCell::new(None),
             stepped: Default::default(),
         };
         self.shape.for_in.own_keys = HeldCache::hold(listed, |dependent| {
