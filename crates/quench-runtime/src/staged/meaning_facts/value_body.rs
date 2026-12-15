@@ -108,7 +108,7 @@ fn frame_value_step(operation: Operation<(), ()>) -> ValueStep {
         Operation::RequireObjectCoercible { .. } | Operation::RequireIteratorResult { .. } |
         Operation::LogicalNot { .. } | Operation::TypeofIndex { .. } |
         Operation::TypeofTest { .. } | Operation::TypeofString { .. } |
-        Operation::IndexWrite { .. } | Operation::AddSite { .. } | Operation::NamingSite { .. } |
+        Operation::IndexWrite { .. } | Operation::AddSite { .. } |
         Operation::InstanceOf { .. } | Operation::DirectArray { .. } |
         Operation::ArrayLength { .. } | Operation::TypedLength { .. } |
         Operation::ArrayAppend { .. } | Operation::Allocate { .. } |

@@ -50,6 +50,7 @@ mod abstract_prefix;
 pub mod demand;
 #[cfg(not(stencil_build))]
 mod abstract_arith;
+pub(crate) mod operation_types;
 #[cfg(not(stencil_build))]
 mod abstract_calls;
 #[cfg(not(stencil_build))]
@@ -86,6 +87,8 @@ pub mod solved_fold;
 pub mod lifetime;
 #[cfg(not(stencil_build))]
 pub mod abstract_word;
+#[macro_use]
+mod forward;
 #[cfg(not(stencil_build))]
 pub mod guided;
 pub mod sem_cost;

@@ -6,6 +6,7 @@
 //! `Vm::wasm_table_op`, the operation the interpreter's arms run through `Vm::wasm_table_step`,
 //! so the two tiers share the rule (`staged::wasm_table_ops`).
 
+use super::wasm_table_walk::{TableSink, table};
 use super::{CallContext, Emitter, Kind, Slot, Vm, finish_callout};
 use crate::compiled::wasm_stitch::{REQUEST_IMM_SHIFT, REQUEST_SECOND_SHIFT};
 use quench_emit::codegen::ir::{self, MemFlagsData};
@@ -144,10 +145,16 @@ impl Emitter<'_, '_> {
     }
 
     /// Lowers a table or segment step as the VM callout `table_op_callout`, whose status
-    /// propagates. The step's result (a get's reference, a size or a grow) is read back from the
-    /// callout's out word.
-    pub fn table_op(&mut self, pc: usize, instruction: WideInstruction, op: TableOp) {
-        let request = self.table_request(pc, instruction, op);
+    /// propagates. `first` is the request's first binding, its environment slot. Returns the
+    /// callout's result word, read back from its out word.
+    fn table_callout(
+        &mut self,
+        pc: usize,
+        instruction: WideInstruction,
+        op: TableOp,
+        first: u64,
+    ) -> ir::Value {
+        let request = self.table_request(pc, op, first);
         let [w0, w1, w2] = op.words(instruction);
         let a = self.table_word(w0);
         let b = self.table_word(w1);
@@ -166,34 +173,12 @@ impl Emitter<'_, '_> {
         let status = wasm_table_rules::call_leaf(self.machine(), target, &[context, request, a, b, c, value, out]);
         self.unroot(roots);
         self.propagate(status);
-        let result = wasm_table_rules::load_word(self.machine(), Width::I64, MemFlagsData::trusted(), out, 0);
-        self.write_callout_result(instruction, op, result);
+        wasm_table_rules::load_word(self.machine(), Width::I64, MemFlagsData::trusted(), out, 0)
     }
 
-    /// The stack word a callout writes its result to, and its address.
-    fn result_slot(&mut self) -> ir::Value {
-        let slot = self
-            .body
-            .core
-            .builder
-            .create_sized_stack_slot(ir::StackSlotData::new(
-                ir::StackSlotKind::ExplicitSlot,
-                WORD,
-                WORD.trailing_zeros() as u8,
-            ));
-        wasm_table_rules::slot_address(self.machine(), slot, 0)
-    }
-
-    /// The request word of table operation `op` at `pc`: its tag, and the environment slots of
-    /// its bindings.
-    fn table_request(&self, pc: usize, instruction: WideInstruction, op: TableOp) -> u64 {
-        let first = match op {
-            TableOp::SegmentDrop => instruction.imm() as u64,
-            _ => match self.plan.operand(pc) {
-                Slot::Binding(slot) => u64::from(slot),
-                _ => unreachable!("planned table operations name a binding"),
-            },
-        };
+    /// The request word of table operation `op` at `pc`: its tag, its first binding's environment
+    /// slot `first`, and the environment slot of its second binding.
+    fn table_request(&self, pc: usize, op: TableOp, first: u64) -> u64 {
         let second = match self.plan.seconds[pc] {
             Some(Slot::Binding(slot)) => u64::from(slot),
             _ => 0,
@@ -201,21 +186,36 @@ impl Emitter<'_, '_> {
         op.tag() | (first << REQUEST_IMM_SHIFT) | (second << REQUEST_SECOND_SHIFT)
     }
 
-    /// Writes the callout's result word `result` of `op` to instruction `instruction`'s result: a
-    /// get's reference, or a size or grow as an `I32`.
-    fn write_callout_result(
-        &mut self,
-        instruction: WideInstruction,
-        op: TableOp,
-        result: ir::Value,
-    ) {
-        match op {
-            TableOp::Get => self.write(instruction.register_a(), Kind::Reference, result),
-            TableOp::Size | TableOp::Grow => {
-                let wrapped = self.convert(Conversion::WrapI64, result);
-                self.write(instruction.register_a(), Kind::I32, wrapped);
-            }
-            _ => {}
-        }
+    /// Lowers a table or segment step through the walk `wasm_table_walk` makes.
+    pub fn table(&mut self, pc: usize, instruction: WideInstruction, op: TableOp) {
+        table(self, pc, instruction, op);
+    }
+}
+
+/// The u-jit's table and segment operations: each one a callout, and the result it writes, the
+/// walk `wasm_table_walk` makes.
+impl TableSink for Emitter<'_, '_> {
+    type Out = ();
+
+    fn drop_segment(&mut self, pc: usize, instruction: WideInstruction, op: TableOp) {
+        self.table_callout(pc, instruction, op, instruction.imm() as u64);
+    }
+
+    fn get(&mut self, pc: usize, instruction: WideInstruction, op: TableOp) {
+        let first = u64::from(self.binding_slot(pc));
+        let result = self.table_callout(pc, instruction, op, first);
+        self.write(instruction.register_a(), Kind::Reference, result);
+    }
+
+    fn size_or_grow(&mut self, pc: usize, instruction: WideInstruction, op: TableOp) {
+        let first = u64::from(self.binding_slot(pc));
+        let result = self.table_callout(pc, instruction, op, first);
+        let wrapped = self.convert(Conversion::WrapI64, result);
+        self.write(instruction.register_a(), Kind::I32, wrapped);
+    }
+
+    fn update(&mut self, pc: usize, instruction: WideInstruction, op: TableOp) {
+        let first = u64::from(self.binding_slot(pc));
+        self.table_callout(pc, instruction, op, first);
     }
 }

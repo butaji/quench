@@ -33,15 +33,6 @@ pub fn cell_bump(
     staged::bump::cell_bump(&mut stage(builder), record, run, cell, size)
 }
 
-/// The field at `place` of the sealed record `record` (`optic::PlaceLens`).
-pub fn field_read(
-    builder: &mut Builder<'_>,
-    record: ir::Value,
-    place: staged::sealed::Place,
-) -> ir::Value {
-    place.field_lens().get(&mut stage(builder), record)
-}
-
 /// Writes `value`, with the proof its store carries, to the field at `place` of the sealed record `record`
 /// (`optic::PlaceLens`).
 pub fn field_write(

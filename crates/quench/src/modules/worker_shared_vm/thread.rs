@@ -4,7 +4,7 @@
 //! code with any fatal exception.
 
 use super::ports::{Endpoint, Message};
-use crate::shared_run::{EntryGoal, SharedCompletion, SharedInput};
+use crate::shared_run::{EntryGoal, ImageExit, SharedInput};
 use crate::{host::NodeHost, modules::js::node_state};
 use quench_runtime::{NativeContext, RootId, RootedError, SerializedValue, Value};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -135,16 +135,16 @@ impl WorkerControl {
         }
     }
 
-    fn finish(&self, outcome: Result<SharedCompletion, String>) {
+    fn finish(&self, outcome: Result<ImageExit, String>) {
         let mut state = self.lock();
         let failure = match &mut state.lifecycle {
             Lifecycle::Starting { failure } | Lifecycle::Online { failure } => failure.take(),
             Lifecycle::Exited { .. } => None,
         };
         let (code, error) = match outcome {
-            Ok(SharedCompletion::Completed) => (0, None),
-            Ok(SharedCompletion::GuestExit { code }) => (code, None),
-            Ok(SharedCompletion::PendingTopLevelAwait) => (
+            Ok(ImageExit::Completed) => (0, None),
+            Ok(ImageExit::GuestExit { code }) => (code, None),
+            Ok(ImageExit::PendingTopLevelAwait) => (
                 i32::from(quench_runtime::UNSETTLED_TOP_LEVEL_AWAIT_EXIT),
                 None,
             ),

@@ -6,6 +6,9 @@
 use super::abstract_frame::{AbstractFrame, Effect, Slot, TextPart};
 use super::abstract_stage::{Abstract, AbstractValue};
 use super::abstract_word::AbstractCond;
+use super::operation_types::{
+    binary_result_type, primitive, unary_result_type, update_result_type,
+};
 use super::{Float64, GeneralBinary, Int32, IntOf, NumberOf, NumericUpdate};
 use crate::ValueType;
 use crate::bytecode::{Operand, Register};
@@ -13,71 +16,6 @@ use crate::staged::abstract_half::AbstractHalf;
 use crate::typed_ir::{IntRange, Lattice, Reals, Type};
 use crate::vm::operations::{BINARY_OP_CONCAT, binary_operator as op, unary_operator as unary};
 use quench_edge::{int32_of_type, number_of_type};
-
-/// A Number or a BigInt: what an arithmetic operator answers on primitives.
-fn numeric() -> Type {
-    Type::NUMBER.join(Type::language(ValueType::BigInt))
-}
-
-/// Whether no value of `ty` is of the language type `kind`.
-fn lacks(ty: Type, kind: ValueType) -> bool {
-    ty.retain_languages(Type::language(kind).language_bits().unwrap_or(0)) == Type::languages(0)
-}
-
-/// Whether the ToNumeric of a value of `ty` may be a BigInt: `ty` may hold a BigInt, or an object
-/// or function whose conversion to a primitive may answer one. A Number, `null`, `undefined`, a
-/// Boolean, a string or a symbol never converts to a BigInt.
-fn may_be_bigint(ty: Type) -> bool {
-    !lacks(ty, ValueType::BigInt)
-        || !lacks(ty, ValueType::Object)
-        || !lacks(ty, ValueType::Function)
-}
-
-/// What a numeric operator answers on operands of `types`, one rule for every operator. A BigInt is
-/// the answer only where every operand may be one: a BigInt beside a Number raises, so any other
-/// operand mix answers a Number (NaN included, which is no int32 claim).
-fn numeric_of(types: &[Type]) -> Type {
-    if types.iter().all(|&ty| may_be_bigint(ty)) {
-        numeric()
-    } else {
-        Type::NUMBER
-    }
-}
-
-/// What the VM's binary `operator` answers on operands of the primitive types `left` and `right`
-/// (`Type::ANY` for an object whose conversion the solve does not see).
-fn binary_type(operator: u32, [left, right]: [Type; 2]) -> Type {
-    let string = Type::language(ValueType::String);
-    match operator {
-        op::Equality..=op::GreaterEqualThan | op::In | op::Instanceof => {
-            Type::language(ValueType::Boolean)
-        }
-        op::Addition if left.is_subtype(Type::NUMBER) && right.is_subtype(Type::NUMBER) => {
-            Type::NUMBER
-        }
-        // A string operand makes `+` a concatenation, whatever the other converts to.
-        op::Addition if left.is_subtype(string) || right.is_subtype(string) => string,
-        // A string may be one operand: the answer is a string, or the numeric answer of the operands.
-        op::Addition if !lacks(left, ValueType::String) || !lacks(right, ValueType::String) => {
-            numeric_of(&[left, right]).join(string)
-        }
-        op::ShiftRightZeroFill => Type::NUMBER,
-        _ => numeric_of(&[left, right]),
-    }
-}
-
-/// What the VM's unary `operator` (an oxc `UnaryOperator`) answers on an operand of `operand`:
-/// `!` and `delete` a Boolean, `typeof` a String, `void` `undefined`, `+` a Number, `-` and `~` a
-/// Number, or a BigInt where the operand may be one.
-fn unary_type(operator: u32, operand: Type) -> Type {
-    match operator {
-        unary::UnaryNegation | unary::BitwiseNot => numeric_of(&[operand]),
-        unary::UnaryPlus => Type::NUMBER,
-        unary::LogicalNot | unary::Delete => Type::language(ValueType::Boolean),
-        unary::Typeof => Type::language(ValueType::String),
-        _ => Type::language(ValueType::Undefined),
-    }
-}
 
 /// Text and absence are represented by text addresses and reserved sentinels.
 pub fn text_word(ty: Type) -> bool {
@@ -218,7 +156,7 @@ impl AbstractFrame {
             return self.sequence_concat(stage, binary, operands);
         }
         let types = stage.converted_types(binary.operator, operands);
-        let ty = binary_type(binary.operator, types);
+        let ty = binary_result_type(binary.operator, types);
         if operands
             .iter()
             .zip(types)
@@ -231,10 +169,6 @@ impl AbstractFrame {
         }
         (AbstractValue::TOP, ty)
     }
-}
-
-fn primitive(ty: Type) -> bool {
-    ty.is_subtype(Type::IMMEDIATE.join(Type::language(ValueType::String)))
 }
 
 impl Abstract {
@@ -368,7 +302,7 @@ impl<T: AbstractHalf> super::ArithFrame<T> for AbstractFrame {
     ) -> Option<(AbstractValue, Type)> {
         let stage = stage.abstract_half();
         let operand = self.slot(source);
-        let ty = numeric_of(&[operand.ty]);
+        let ty = update_result_type(operand.ty);
         stage.converted([operand]);
         Some((AbstractValue::TOP, ty))
     }
@@ -387,7 +321,7 @@ impl<T: AbstractHalf> super::ArithFrame<T> for AbstractFrame {
                 .map_or(AbstractValue::TOP, super::abstract_stage::int_value);
             return Some((value, ty));
         }
-        let ty = unary_type(operator, operand.ty);
+        let ty = unary_result_type(operator, operand.ty);
         if operator == unary::UnaryPlus && text_word(operand.ty) {
             self.effect = Some(Effect::TextNumber(Operand::register(source)));
         }

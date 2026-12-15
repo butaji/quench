@@ -56,7 +56,9 @@ impl Vm {
         // The dense body of `with` (`plain_array_with`) first, unless the in-place attempt declined it.
         if native == Native::ArrayWith
             && self.call.declined_fast.take() != Some(Native::ArrayWith)
-            && let Some(with) = self.plain_array_with(this, args)
+            && let Some(with) = self
+                .prove_dense(this)
+                .and_then(|proof| self.plain_array_with(proof, args))
         {
             return Ok(with);
         }

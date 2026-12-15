@@ -32,7 +32,7 @@ pub fn require_iterator_result_operand(instruction: WideInstruction) -> Option<R
         Operation::RequireObjectCoercible { .. } | Operation::LogicalNot { .. } |
         Operation::TypeofIndex { .. } | Operation::TypeofTest { .. } |
         Operation::TypeofString { .. } | Operation::IndexWrite { .. } |
-        Operation::AddSite { .. } | Operation::NamingSite { .. } | Operation::InstanceOf { .. } |
+        Operation::AddSite { .. } | Operation::InstanceOf { .. } |
         Operation::DirectArray { .. } | Operation::ArrayLength { .. } |
         Operation::TypedLength { .. } | Operation::ArrayAppend { .. } |
         Operation::Allocate { .. } | Operation::SuperConstArrayObject2 { .. } |
@@ -112,7 +112,7 @@ pub fn direct_feedback<W, P>(
         Operation::LoadCallee { .. } | Operation::Number { .. } |
         Operation::RequireObjectCoercible { .. } | Operation::RequireIteratorResult { .. } |
         Operation::TypeofTest { .. } | Operation::TypeofString { .. } |
-        Operation::IndexWrite { .. } | Operation::AddSite { .. } | Operation::NamingSite { .. } |
+        Operation::IndexWrite { .. } | Operation::AddSite { .. } |
         Operation::InstanceOf { .. } | Operation::DirectArray { .. } |
         Operation::ArrayLength { .. } | Operation::TypedLength { .. } |
         Operation::ArrayAppend { .. } | Operation::Allocate { .. } |
@@ -206,7 +206,7 @@ pub fn run_direct<W, P>(operation: &Operation<W, P>, arms: &mut impl DirectArms)
         Operation::LoadCallee { .. } | Operation::Number { .. } |
         Operation::RequireObjectCoercible { .. } | Operation::RequireIteratorResult { .. } |
         Operation::TypeofTest { .. } | Operation::TypeofString { .. } |
-        Operation::IndexWrite { .. } | Operation::AddSite { .. } | Operation::NamingSite { .. } |
+        Operation::IndexWrite { .. } | Operation::AddSite { .. } |
         Operation::InstanceOf { .. } | Operation::DirectArray { .. } |
         Operation::ArrayLength { .. } | Operation::TypedLength { .. } |
         Operation::ArrayAppend { .. } | Operation::Allocate { .. } |

@@ -4,10 +4,11 @@ use super::*;
 use crate::vm::memo_entry::MemoEntry;
 use crate::vm::pinned::Pinned;
 use quench_rows::cost::{DependencyClass, Unit};
-use quench_edge::ShapeId;
+use quench_rows::Dep;
 
 #[path = "lane_methods/inputs.rs"]
 mod inputs;
+pub(super) use inputs::record_departures;
 #[path = "lane_methods/leaves.rs"]
 mod leaves;
 pub use leaves::LaneLeaves;
@@ -191,10 +192,14 @@ pub struct LaneTier {
 /// holder's (prototype's) layout is read without a guard, so its departures are dependencies too.
 #[derive(Default)]
 pub struct LaneDependencies {
+    /// The slot observations. Not a `Dep`: a slot's owner is the arena's at record time, and the record refuses an
+    /// observation whose type or layout has moved on, so the observation itself is the key.
     pub slots: Vec<crate::code_dependencies::SlotDependency>,
-    pub departure_shapes: Vec<ShapeId>,
-    /// The field cache sites whose shape sets the loads read (`NativeFieldLoad::cache`): a step of one retires the code.
-    pub field_caches: Vec<u32>,
+    /// The shapes the holders' departures retire the code at (`Dep::shape`).
+    pub departure_shapes: Vec<Dep>,
+    /// The field cache sites whose shape sets the loads read (`NativeFieldLoad::cache`), as their owners
+    /// (`Dep::owner` in `spaces::FIELD_CACHE`): a step of one retires the code.
+    pub field_caches: Vec<Dep>,
     /// The direct callees' bodies, whose entries the code calls: a change of a Stable fact one of
     /// them folded retires it, and so the code that would still enter it.
     pub callees: Vec<Rc<LaneMethod>>,

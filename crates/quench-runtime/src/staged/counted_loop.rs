@@ -8,24 +8,25 @@
 //! the row to the VM's exact path (`vm::counted_loop`), which raises Lua's errors. So does a zero step, a NaN, and a
 //! magnitude at or past `I32_BOUND`: the VM's general path runs every loop Lua's integer arithmetic makes exact,
 //! with an unsigned count of any size, and the row's boxed words are exact only inside the `i32` range.
-//! A static-range prepare (the front end proved its bounds are small integers) skips that operand check.
+//! A prepare whose operands the frame's type facts prove small integers skips that operand check.
 
 use crate::staged::ArenaStage;
 use super::math::FloatUnary;
-use super::register_frame::Row;
+use super::register_frame::{Frame, Row};
 use super::value::{Kind, is_kind};
-use super::{Domain, NumericFrame, NumericStage, Step};
+use super::{Domain, NumericFrame, NumericStage, Stage, Step};
 pub(crate) use crate::bytecode::LoopWindow;
 #[cfg(not(stencil_build))]
-use crate::bytecode::{InstructionField, Op, WideInstruction};
+use crate::bytecode::{Op, WideInstruction};
 use crate::bytecode::{Operand, Register};
+use crate::typed_ir::IntRange;
 use crate::vm::operations::{NumberArithmetic, NumberRelation};
 
-/// A preparation can carry a proof of the bounds. Only the step writes a visible register.
+/// Only the step writes a visible register.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum LoopPhase {
     /// `CountedLoopPrep`: prepares the window and skips the loop where it runs no iteration.
-    Prep { static_range: bool },
+    Prep,
     /// `CountedLoopStep`: advances the counter at the end of the body and continues at the head.
     Step { register: Register },
 }
@@ -44,6 +45,13 @@ pub const MODE_REM: f64 = 2.0;
 /// continues with is boxed as the integer Lua holds (`Value::number_inline`).
 const I32_BOUND: f64 = 2_147_483_648.0;
 
+/// The largest magnitude of a loop bound whose type facts prove it small: the counter, limit and count stay well
+/// inside the `i32` range the staged row boxes exactly.
+const PROVEN_LIMIT: i64 = 1_i64 << 29;
+/// The largest magnitude of a step whose type facts prove it small. A proven step is also nonzero.
+const PROVEN_STEP: i64 = 1_i64 << 28;
+const _: () = assert!(PROVEN_LIMIT + PROVEN_STEP <= i32::MAX as i64);
+
 /// The staged row and exact VM fallback use the same decoded edge.
 #[derive(Clone, Copy, Debug)]
 pub struct CountedLoop {
@@ -59,10 +67,7 @@ impl CountedLoop {
     #[inline(always)]
     pub(crate) fn decode(instruction: WideInstruction) -> Option<Self> {
         let (base, phase) = match instruction.op() {
-            Op::CountedLoopPrep => (
-                instruction.register_a(),
-                LoopPhase::Prep { static_range: instruction.boolean_field(InstructionField::C)? },
-            ),
+            Op::CountedLoopPrep => (instruction.register_a(), LoopPhase::Prep),
             Op::CountedLoopStep => (
                 instruction.register_b(),
                 LoopPhase::Step { register: instruction.register_a() },
@@ -97,7 +102,7 @@ pub(crate) fn step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
         return result;
     }
     match edge.phase {
-        LoopPhase::Prep { static_range } => prepare(stage, frame, edge.window, static_range),
+        LoopPhase::Prep => prepare(stage, frame, edge.window),
         LoopPhase::Step { register } => advance(stage, frame, register, edge.window),
     }
 }
@@ -228,14 +233,35 @@ fn remaining_count<S: NumericStage>(
     stage.select(counted, floor, zero)
 }
 
+/// The integer range the frame's type facts give `register`, where it keeps them.
+#[inline(always)]
+fn int_range<S: Stage, F: Frame<S>>(frame: &F, register: Register) -> Option<IntRange> {
+    frame.register_type(register)?.int_range()
+}
+
+/// Whether the frame's type facts prove the window's counter and limit within `PROVEN_LIMIT` and its step within
+/// `PROVEN_STEP` and nonzero. Then the exact operand check cannot leave the row.
+#[inline(always)]
+fn proven_bounds<S: Stage, F: Frame<S>>(frame: &F, window: LoopWindow) -> bool {
+    let within = |register, bound: i64| {
+        int_range::<S, F>(frame, register)
+            .is_some_and(|range| range.min >= -bound && range.max <= bound)
+    };
+    let nonzero_step =
+        int_range::<S, F>(frame, window.step()).is_some_and(|range| range.min > 0 || range.max < 0);
+    within(window.counter(), PROVEN_LIMIT)
+        && within(window.limit(), PROVEN_LIMIT)
+        && within(window.step(), PROVEN_STEP)
+        && nonzero_step
+}
+
 /// `CountedLoopPrep`: the window's counter, mode and count from its counter, limit and step. The edge goes to the
-/// skip target where the loop runs no iteration. A static-range prepare skips the operand check.
+/// skip target where the loop runs no iteration. Operands the frame proves small skip the operand check.
 #[inline(always)]
 fn prepare<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     window: LoopWindow,
-    static_range: bool,
 ) -> Step<S::Word, F::Control> {
     let miss = frame.miss();
     let (Some(counter), Some(bound), Some(step)) = (
@@ -246,7 +272,7 @@ fn prepare<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
         return Step::Unresolved;
     };
     let operands = [counter, bound, step];
-    if !static_range && exact_operands(stage, miss, operands).is_none() {
+    if !proven_bounds::<S, F>(frame, window) && exact_operands(stage, miss, operands).is_none() {
         return Step::Unresolved;
     }
     let counted = integer_loop(stage, frame, window);
@@ -414,7 +440,7 @@ const STEP_INPUTS: usize = 5;
 #[cfg(not(stencil_build))]
 pub(crate) fn inputs(instruction: WideInstruction) -> Option<impl Iterator<Item = Register>> {
     let edge = CountedLoop::decode(instruction)?;
-    let count = if matches!(edge.phase, LoopPhase::Prep { .. }) { PREP_INPUTS } else { STEP_INPUTS };
+    let count = if matches!(edge.phase, LoopPhase::Prep) { 3 } else { 5 };
     Some(edge.window.registers().into_iter().take(count))
 }
 
@@ -425,11 +451,13 @@ fn refine_counter<S: NumericStage, F: super::ArithFrame<S>>(
     phase: LoopPhase,
     window: LoopWindow,
 ) {
-    let range = |reg| frame.register_type(reg).and_then(|ty| ty.int_range());
-    if let (Some(start), Some(limit)) = (range(window.counter()), range(window.limit())) {
+    if let (Some(start), Some(limit)) = (
+        int_range::<S, F>(frame, window.counter()),
+        int_range::<S, F>(frame, window.limit()),
+    ) {
         let interval = crate::typed_ir::Type::int(start.join(limit));
         match phase {
-            LoopPhase::Prep { .. } => frame.refine(window.counter(), interval, super::Edge::Following),
+            LoopPhase::Prep => frame.refine(window.counter(), interval, super::Edge::Following),
             LoopPhase::Step { register } => {
                 frame.refine(window.counter(), interval, super::Edge::Target);
                 frame.refine(register, interval, super::Edge::Target);

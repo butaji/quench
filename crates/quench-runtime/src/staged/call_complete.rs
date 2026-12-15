@@ -22,14 +22,12 @@ pub fn returns_callee_completion<S: Stage>(stage: &mut S, call: S::Word) -> S::C
     stage.ne_imm(bit, 0u64)
 }
 
-/// `returns_callee_completion` on machine words, for the interpreter's call records.
-#[inline(always)]
-pub fn concrete_returns_callee_completion(result: Register) -> bool {
-    returns_callee_completion(
-        &mut super::Concrete::new(),
-        u64::from(result.raw()),
-    )
-}
+concrete_projection!(
+    /// `returns_callee_completion` on machine words, for the interpreter's call records.
+    #[inline(always)]
+    pub fn concrete_returns_callee_completion(result: Register as u64::from(result.raw())) -> bool
+        => returns_callee_completion
+);
 
 /// The caller's result register `result` takes `value` in the window at `registers`: the call's
 /// value, which the caller resumes with. Writes one word of the frame region; reads nothing else.
@@ -80,16 +78,11 @@ pub fn step_call_completed_of<S: Stage, C: CallCompleted<S>>(
     call.following(stage)
 }
 
-/// `write_call_result` on machine words: `registers` is the caller's window address.
-#[inline(always)]
-pub fn concrete_write_call_result(registers: u64, result: Register, value: Value) {
-    write_call_result(
-        &mut super::Concrete::new(),
-        registers,
-        result,
-        value.to_bits(),
-    );
-}
+concrete_projection!(
+    /// `write_call_result` on machine words: `registers` is the caller's window address.
+    #[inline(always)]
+    pub fn concrete_write_call_result(registers: u64, result: Register, value: Value as value.to_bits()) => write_call_result
+);
 
 /// The value the caller's result register `result` holds in the window at `registers`: a
 /// setter's store yields it (`Completion::Assigns`), the value its caller stored. Reads one word.
@@ -102,15 +95,11 @@ pub(crate) fn call_result<S: Stage>(
     stage.load_u64(Region::Frame.readonly(), registers, word_offset(result))
 }
 
-/// `call_result` on machine words.
-#[inline(always)]
-pub fn concrete_call_result(registers: u64, result: Register) -> Value {
-    Value::from_bits(call_result(
-        &mut super::Concrete::new(),
-        registers,
-        result,
-    ))
-}
+concrete_projection!(
+    /// `call_result` on machine words.
+    #[inline(always)]
+    pub fn concrete_call_result(registers: u64, result: Register) -> Value => call_result, map Value::from_bits
+);
 
 /// The receiver of the frame returning from the window at `window`, its `this` context word
 /// (`frame::CONTEXT_THIS`): what a construction yields for a non-object, a body's construct
@@ -124,14 +113,11 @@ pub(crate) fn returning_this<S: Stage>(stage: &mut S, window: S::Word) -> S::Wor
     )
 }
 
-/// `returning_this` on a machine word.
-#[inline(always)]
-pub fn concrete_returning_this(window: u64) -> Value {
-    Value::from_bits(returning_this(
-        &mut super::Concrete::new(),
-        window,
-    ))
-}
+concrete_projection!(
+    /// `returning_this` on a machine word.
+    #[inline(always)]
+    pub fn concrete_returning_this(window: u64) -> Value => returning_this, map Value::from_bits
+);
 
 /// Whether the return of a frame whose packed word is `packed` into the call record whose
 /// result word is `destination` is the header's plain return (`protocol::pop_plain`, then

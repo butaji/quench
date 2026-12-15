@@ -326,3 +326,31 @@ fn absence_proofs_break_when_the_key_is_added_and_pop_when_it_is_found() {
     );
     assert_eq!(fuses.intact(fuse, holder), Some(false));
 }
+
+#[test]
+fn plain_object_to_primitive_fuses_pop_on_their_own_bits_past_the_sixteenth() {
+    let (holder, subject) = (crate::Value::TRUE, 4);
+    let mut fuses = Fuses::default();
+    fuses.prove(IntactFuse::ObjectToString, holder, subject, Found::Slot(1));
+    fuses.prove(IntactFuse::ObjectValueOf, holder, subject, Found::Slot(2));
+    fuses.prove(
+        IntactFuse::ObjectToStringTagAbsent,
+        holder,
+        subject,
+        Found::Absent,
+    );
+    assert_eq!(
+        fuses.note_slot_write(subject, 2),
+        1 << IntactFuse::ObjectValueOf as u32,
+        "the fuse past the sixteenth keeps its own bit in the retirement mask"
+    );
+    assert_eq!(fuses.intact(IntactFuse::ObjectValueOf, holder), Some(false));
+    assert_eq!(fuses.intact(IntactFuse::ObjectToString, holder), Some(true));
+    assert_ne!(
+        fuses.note_layout_change(subject),
+        0,
+        "a @@toStringTag added to the prototype"
+    );
+    assert_eq!(fuses.intact(IntactFuse::ObjectToStringTagAbsent, holder), None);
+    assert_eq!(fuses.intact(IntactFuse::ObjectToString, holder), None);
+}

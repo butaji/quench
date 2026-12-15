@@ -108,7 +108,10 @@ impl Vm {
             // Proved for the realm's RegExp constructor (`Vm::regexp_literal_argument_of`,
             // through `fuse_intact_at`); proved for the prototype it only answers `false`.
             IntactFuse::RegExpSpecies => self.proto.regexp,
-            IntactFuse::ObjectToPrimitiveAbsent => self.proto.object,
+            IntactFuse::ObjectToPrimitiveAbsent
+            | IntactFuse::ObjectToString
+            | IntactFuse::ObjectValueOf
+            | IntactFuse::ObjectToStringTagAbsent => self.proto.object,
             IntactFuse::FunctionHasInstance => self.proto.function,
         }
     }
@@ -140,6 +143,9 @@ impl Vm {
             }
             FuseKey::HasInstanceSymbol => {
                 PropertyKey::symbol(self.well_known_symbols.get(WellKnownSymbol::HasInstance)?)
+            }
+            FuseKey::ToStringTagSymbol => {
+                PropertyKey::symbol(self.well_known_symbols.get(WellKnownSymbol::ToStringTag)?)
             }
         };
         Some((key, expect))
@@ -218,32 +224,6 @@ impl Vm {
                 .heap
                 .property_get(data, slot.index())
                 .is_some_and(|value| self.is_current_realm_native(value, native))
-    }
-
-    /// Whether ToPrimitive finds no `@@toPrimitive` on `value` without reading any property: an
-    /// ordinary object whose prototype is this realm's `Object.prototype`, which keeps none
-    /// (`IntactFuse::ObjectToPrimitiveAbsent`), with no own `@@toPrimitive` in its layout and no
-    /// side descriptors that could hold one.
-    pub(super) fn to_primitive_absent(&mut self, value: Value) -> bool {
-        let Some(symbol) = self.well_known_symbols.get(WellKnownSymbol::ToPrimitive) else {
-            return false;
-        };
-        if matches!(self.heap.get(value), Some(Cell::Proxy { .. })) {
-            return false;
-        }
-        let Some(object) = self.heap.object(value) else {
-            return false;
-        };
-        let (proto, shape) = (object.proto(), object.shape());
-        if proto != self.proto.object
-            || object.has_side_descriptors(&self.heap.extras_arena)
-            || self
-                .property_shape_slot(shape, PropertyKey::symbol(symbol))
-                .is_some()
-        {
-            return false;
-        }
-        self.fuse_intact(IntactFuse::ObjectToPrimitiveAbsent)
     }
 
     /// Whether GetIterator on `source` calls the realm's intrinsic `Array.prototype.values`

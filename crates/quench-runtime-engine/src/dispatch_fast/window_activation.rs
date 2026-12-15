@@ -126,16 +126,30 @@ impl<const GENERAL: bool> ActivationCall<Concrete<Arenas>> for LaneWindowCall<'_
         Ok((self.argc, ()))
     }
 
-    fn room(&mut self, _stage: &mut Concrete<Arenas>, _argc: u16) -> [(u64, u64); 2] {
-        lane_room(unsafe { vm(self.cx) }, self.room)
+    fn room(&mut self, _stage: &mut Concrete<Arenas>, argc: u16) -> [(u64, u64); 2] {
+        self.room_in_lane(argc)
     }
 
-    fn no_room(&mut self, _argc: u16) -> Ip {
-        script_call_frame_in_lane(self.ip, self.room)
+    fn no_room(&mut self, argc: u16) -> Ip {
+        self.no_room_in_lane(argc)
     }
 
     fn entry(&mut self) -> &mut Self {
         self
+    }
+}
+
+impl<const GENERAL: bool> LaneActivation for LaneWindowCall<'_, GENERAL> {
+    fn cx(&self) -> *mut LaneContext {
+        self.cx
+    }
+
+    fn call_ip(&self) -> Ip {
+        self.ip
+    }
+
+    fn room_words(&self, _argc: u16) -> usize {
+        self.room
     }
 }
 

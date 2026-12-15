@@ -84,15 +84,14 @@ pub(crate) fn admits_target_program<S: Stage>(
     stage.eq_imm(differs, 0u64)
 }
 
-/// `admits_target_program` on machine words.
-#[inline(always)]
-pub fn concrete_admits_target_program(target_program: u32, running_program: u32) -> bool {
-    admits_target_program(
-        &mut super::Concrete::new(),
-        u64::from(target_program),
-        u64::from(running_program),
-    )
-}
+concrete_projection!(
+    /// `admits_target_program` on machine words.
+    #[inline(always)]
+    pub fn concrete_admits_target_program(
+        target_program: u32 as u64::from(target_program),
+        running_program: u32 as u64::from(running_program),
+    ) -> bool => admits_target_program
+);
 
 #[cfg(test)]
 mod tests {

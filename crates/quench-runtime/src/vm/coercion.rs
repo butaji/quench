@@ -6,6 +6,8 @@ use oxc_ast::ast::UnaryOperator;
 mod strict_equality;
 #[path = "switch_selection.rs"]
 mod switch_selection;
+#[path = "coercion/to_primitive_proofs.rs"]
+mod to_primitive_proofs;
 #[path = "coercion/unary_operators.rs"]
 mod unary_operators;
 
@@ -352,6 +354,9 @@ impl Vm {
         value: Value,
         hint: &str,
     ) -> Result<Value, JsError> {
+        if self.plain_object_to_primitive_intact(value) {
+            return Ok(self.heap.alloc_string("[object Object]".into()));
+        }
         let names = if hint == "string" {
             ["toString", "valueOf"]
         } else {

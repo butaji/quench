@@ -1,7 +1,7 @@
 //! Shared-VM worker adapter for the inventory-driven compatibility runner.
 
 use quench_stack::verdict::Verdict;
-use quench::shared_run::{execute_shared, EntryGoal, SharedCompletion, SharedInput};
+use quench::shared_run::{execute_shared, EntryGoal, ImageExit, SharedInput};
 use std::path::Path;
 
 pub fn run_file(path: &Path) -> Verdict {
@@ -41,11 +41,11 @@ fn run_shared_file(path: &Path, goal: EntryGoal) -> Verdict {
         },
         vec![executable, script],
     ) {
-        Ok(SharedCompletion::Completed) => Verdict::Pass,
-        Ok(SharedCompletion::PendingTopLevelAwait) => Verdict::Fail {
+        Ok(ImageExit::Completed) => Verdict::Pass,
+        Ok(ImageExit::PendingTopLevelAwait) => Verdict::Fail {
             reason: "shared VM has unsettled top-level await (exit status 13)".into(),
         },
-        Ok(SharedCompletion::GuestExit { code }) => Verdict::GuestExit { code },
+        Ok(ImageExit::GuestExit { code }) => Verdict::GuestExit { code },
         Err(reason) => Verdict::Fail { reason },
     }
 }

@@ -16,7 +16,10 @@ pub enum Test<'a, E> {
 
 pub trait ConditionCompiler<E> {
     fn test_form(value: &E) -> Test<'_, E>;
-    fn comparison_exit(&mut self, value: &E) -> Option<Pc>;
+    /// The exit of a comparison the front end fuses with its jump, or `None` where it does not.
+    fn comparison_exit(&mut self, _value: &E) -> Option<Pc> {
+        None
+    }
     fn truth_jump(&mut self, value: &E, when: bool) -> Pc;
     fn unconditional_jump(&mut self) -> Pc;
     fn patch_test(&mut self, jump: Pc);

@@ -52,7 +52,7 @@ pub use plans::{
     FieldAt, MessageWrite, SlotAt, StepAt, StoreAt, StoredTicket,
 };
 pub use sealed::{
-    cell_bump, cell_next, element, element_read, element_write, field_read, field_write, record_or,
+    cell_bump, cell_next, element, element_read, element_write, field_write, record_or,
     suffix, unit_or_nan, wide_unit,
 };
 pub use step::{Stepped, step};

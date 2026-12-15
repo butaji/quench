@@ -204,7 +204,7 @@ impl Drop for Table {
 /// dependencies and compiled code), to retire once
 /// the table is no longer borrowed.
 #[must_use]
-struct Retired(Vec<Rc<dyn DependentCode>>, u16);
+struct Retired(Vec<Rc<dyn DependentCode>>, u32);
 
 impl Retired {
     fn retire(self) {

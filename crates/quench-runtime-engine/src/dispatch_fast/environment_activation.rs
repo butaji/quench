@@ -55,15 +55,29 @@ impl ActivationCall<Concrete<Arenas>> for LaneEnvironmentCall<'_> {
     }
 
     fn room(&mut self, _stage: &mut Concrete<Arenas>, argc: u16) -> [(u64, u64); 2] {
-        lane_room(unsafe { vm(self.cx) }, environment_room(self.target, argc))
+        self.room_in_lane(argc)
     }
 
     fn no_room(&mut self, argc: u16) -> Ip {
-        script_call_frame_in_lane(self.ip, environment_room(self.target, argc))
+        self.no_room_in_lane(argc)
     }
 
     fn entry(&mut self) -> &mut Self {
         self
+    }
+}
+
+impl LaneActivation for LaneEnvironmentCall<'_> {
+    fn cx(&self) -> *mut LaneContext {
+        self.cx
+    }
+
+    fn call_ip(&self) -> Ip {
+        self.ip
+    }
+
+    fn room_words(&self, argc: u16) -> usize {
+        environment_room(self.target, argc)
     }
 }
 

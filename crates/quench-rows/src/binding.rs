@@ -87,6 +87,9 @@ pub mod spaces {
     /// A heap subject's chain cells (`heap::Dependencies::chain_cell`), by subject: a change to the subject retires the
     /// cells of the chains through it, and `retire_cells` retires them all.
     pub const CHAIN_CELL: Space = Space::from_raw(20);
+    /// A residual memo's own registry (`tier_machine::Residuals`), not the thread's: one owner per function, so its
+    /// owner numbers never name the thread's global facts (`GLOBAL`).
+    pub const RESIDUAL: Space = Space::from_raw(22);
 }
 
 /// A property slot: the index of a property in an object's property storage, as shape lookup returns it. Register,

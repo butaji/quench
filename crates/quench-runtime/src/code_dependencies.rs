@@ -339,11 +339,6 @@ pub fn retire_field_cache(site: u32) {
     retire(space::FIELD_CACHE, site);
 }
 
-/// The stamp a field cache site's shape set rests on: its step retires the code that holds it (`retire_field_cache`).
-pub fn field_cache_stamp(site: u32) -> Stamp {
-    current_stamp(Dep::owner(space::FIELD_CACHE, site))
-}
-
 /// The one owner of `space::INTEGRITY`: an edge that breaks an element record's fact (an integrity bit, an element
 /// fact, a collection) does not name the record, so every enrolled store row retires together.
 const ANY_ORDINARY_ELEMENTS: u32 = 0;
@@ -389,7 +384,7 @@ pub(crate) fn retire_fuse(fuse: IntactFuse) {
 }
 
 /// Retires the code enrolled on each fuse of `broken`, a mask of fuse bits (`Fuses::note_slot_write`).
-pub(crate) fn retire_fuses(broken: u16) {
+pub(crate) fn retire_fuses(broken: u32) {
     for index in 0..IntactFuse::COUNT {
         if broken >> index & 1 != 0 {
             retire(space::FUSE, index as u32);

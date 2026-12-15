@@ -316,11 +316,17 @@ fn array_building_value(
     match native {
         Native::ArrayFrom => vm.plain_array_from(receiver, args),
         Native::ArrayOf => vm.plain_array_of(receiver, args),
-        Native::ArrayLastIndexOf => vm.plain_array_last_index_of(receiver, args),
+        Native::ArrayLastIndexOf => vm
+            .prove_dense(receiver)
+            .and_then(|proof| vm.plain_array_last_index_of(proof, args)),
         Native::ArrayReverse => vm.plain_array_reverse(receiver, args),
-        Native::ArrayToReversed => vm.plain_array_to_reversed(receiver, args),
+        Native::ArrayToReversed => vm
+            .prove_dense(receiver)
+            .and_then(|proof| vm.plain_array_to_reversed(proof, args)),
         Native::ArrayWith => {
-            let with = vm.plain_array_with(receiver, args);
+            let with = vm
+                .prove_dense(receiver)
+                .and_then(|proof| vm.plain_array_with(proof, args));
             vm.fast_declined(native, with)
         }
         _ => None,

@@ -107,7 +107,7 @@ def plan(out=sys.stdout):
 
 
 def read_table(path):
-    """The table's current values by kind."""
+    """The table's current values by kind: the kinds are the table's own lines, in its order."""
     values = {}
     with open(path, encoding="utf-8") as table:
         for line in table:
@@ -136,7 +136,10 @@ def value_of(kind, micro, runs, current):
 def calibrate(runs, current):
     """{kind: new value} for the kinds measured, and {kind: reason} for the rest."""
     values, skipped = {}, {}
-    for kind, micro in MICROS.items():
+    for kind in current:
+        micro = MICROS.get(kind)
+        if micro is None:
+            continue
         result = value_of(kind, micro, runs, current)
         if isinstance(result, str):
             skipped[kind] = result
@@ -174,6 +177,9 @@ def main():
         plan()
         return 0
     current = read_table(a.table)
+    unknown = sorted(set(MICROS) - set(current))
+    if unknown:
+        sys.exit(f"{a.table} has no row for {', '.join(unknown)}")
     values, skipped = calibrate(parse_runs(a.runs), current)
     for kind, reason in skipped.items():
         print(f"keep {kind} = {current[kind]}: {reason}", file=sys.stderr)

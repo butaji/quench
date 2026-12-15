@@ -92,7 +92,7 @@ macro_rules! linked_module_assets {
 pub fn execute_native(
     host: NodeHost,
     program: &quench_runtime::NativeJsProgram,
-) -> Result<crate::shared_run::SharedCompletion, String> {
+) -> Result<crate::shared_run::ImageExit, String> {
     execute_native_with_teardown(
         host,
         program,
@@ -102,33 +102,82 @@ pub fn execute_native(
     )
 }
 
-pub fn execute_native_process_entry_with_support(
-    host: NodeHost,
-    program: &quench_runtime::NativeJsProgram,
+/// The Node host a linked image's entry runs on: the arguments and embedded modules its driver
+/// reads, its capabilities, and the support, optional layers and startup snapshot its driver selects.
+pub struct NodeImage {
+    argv: Vec<String>,
+    assets: &'static EmbeddedModules,
+    capabilities: crate::host::HostCapabilities,
     support: NativeImageSupport,
-) -> Result<crate::shared_run::SharedCompletion, String> {
-    execute_native_with_teardown(
-        host,
-        program,
-        crate::shared_run::Teardown::ProcessExit,
-        support,
-        None,
-    )
+    reaches_intl: bool,
+    runs_wasm: bool,
+    bootstrap: Option<&'static [u8]>,
 }
 
-pub fn execute_native_process_entry_with_bootstrap(
-    host: NodeHost,
-    program: &quench_runtime::NativeJsProgram,
-    support: NativeImageSupport,
-    bootstrap: &'static [u8],
-) -> Result<crate::shared_run::SharedCompletion, String> {
-    execute_native_with_teardown(
-        host,
-        program,
-        crate::shared_run::Teardown::ProcessExit,
-        support,
-        Some(bootstrap),
-    )
+impl NodeImage {
+    /// The image's host: `argv` and `assets` as its process has them, `capabilities` as its
+    /// program reaches them, and the layer flags its build recorded.
+    pub fn new(
+        argv: Vec<String>,
+        assets: &'static EmbeddedModules,
+        capabilities: crate::host::HostCapabilities,
+        support: NativeImageSupport,
+        reaches_intl: bool,
+        runs_wasm: bool,
+        bootstrap: Option<&'static [u8]>,
+    ) -> Self {
+        Self {
+            argv,
+            assets,
+            capabilities,
+            support,
+            reaches_intl,
+            runs_wasm,
+            bootstrap,
+        }
+    }
+}
+
+impl quench_runtime::native_link::ImageHost for NodeImage {
+    fn execute(
+        self,
+        entry: &quench_runtime::NativeJsProgram,
+        resolver: impl Fn(
+            &str,
+            &[&str],
+        ) -> Result<
+            Option<quench_runtime::NativeJsProgram>,
+            quench_runtime::NativeSourceError,
+        > + 'static,
+    ) -> Result<crate::shared_run::ImageExit, String> {
+        let host = NodeHost::with_capabilities(self.argv, self.capabilities)
+            .with_exec_argv(Vec::new())?
+            .with_embedded_modules(self.assets)
+            .with_native_programs(resolver);
+        enable_optional_layers(self.support, self.reaches_intl, self.runs_wasm);
+        execute_native_with_teardown(
+            host,
+            entry,
+            crate::shared_run::Teardown::ProcessExit,
+            self.support,
+            self.bootstrap,
+        )
+    }
+}
+
+/// Installs the optional layers an image links, each only where its program can reach it: the
+/// source frontend, wherever the support allows dynamic source, so the program may compile what it
+/// loads; the Intl and Temporal layer; the WebAssembly frontend.
+fn enable_optional_layers(support: NativeImageSupport, reaches_intl: bool, runs_wasm: bool) {
+    if support.allows_dynamic_source() {
+        crate::host::enable_dynamic_source();
+    }
+    if reaches_intl {
+        quench_runtime::install_intl();
+    }
+    if runs_wasm {
+        crate::host::enable_wasm();
+    }
 }
 
 /// Runs an image's process, which its driver's C `main` calls in place of std's runtime start,
@@ -188,7 +237,7 @@ fn execute_native_with_teardown(
     teardown: crate::shared_run::Teardown,
     support: NativeImageSupport,
     bootstrap: Option<&'static [u8]>,
-) -> Result<crate::shared_run::SharedCompletion, String> {
+) -> Result<crate::shared_run::ImageExit, String> {
     let bootstrap = bootstrap.filter(|_| host.accepts_native_bootstrap());
     let mut runtime = crate::shared_run::EntryRuntime::new(
         Runtime::new(host),
@@ -212,7 +261,7 @@ fn finish_native(
     mut runtime: crate::shared_run::EntryRuntime,
     program: &quench_runtime::NativeJsProgram,
     execution: Result<(), quench_runtime::JsError>,
-) -> Result<crate::shared_run::SharedCompletion, String> {
+) -> Result<crate::shared_run::ImageExit, String> {
     let completion =
         crate::shared_run::finish_shared_execution(&mut runtime, program.residual(), execution)?;
     let rejected = runtime.native_execution_rejections();

@@ -67,8 +67,6 @@ const fn keyed_family(kind: u8) -> Family {
             | THIS_ADD_PACKED_ROW
             | THIS_ADD_ARENA_ROW
             | THIS_ADD_EITHER_ROW
-            | NAME_EITHER_ROW
-            | NAME_ARENA_ROW
     ) {
         Family::Name
     } else if matches!(

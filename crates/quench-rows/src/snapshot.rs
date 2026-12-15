@@ -4,6 +4,7 @@
 
 use crate::binding::{Dep, Dyn, Evidence, Fact, Proven, Stable, Stamp, Static};
 use crate::projection::Facts;
+use crate::spec::Extends;
 use crate::specialization::{SiteFact, Specialization};
 use quench_edge::ClosedWorld;
 
@@ -117,4 +118,13 @@ impl Facts for Snapshot {
     fn holds(&self, fact: ProvenFact) -> bool {
         self.proofs().iter().any(|proof| proof.fact() == fact)
     }
+}
+
+/// Zero facts is the interpreter's depth: every snapshot extends the empty one, which holds nothing to fold.
+impl Extends<()> for Snapshot {
+    fn embed((): ()) -> Self {
+        Self::new(Vec::new(), Vec::new(), Vec::new(), Vec::new())
+    }
+
+    fn forget(self) {}
 }

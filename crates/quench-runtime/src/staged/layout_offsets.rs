@@ -197,8 +197,6 @@ pub(crate) const JS_STEP_FUNCTION_MARK_BLOCK_COUNT: usize = core::mem::offset_of
     super::js_step_head::JsStepHead<u8>,
     function_mark_block_count
 );
-pub(crate) const JS_STEP_EMPTY_STRING: usize =
-    core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, empty_string);
 /// The function record reservation's base (`JsStepDispatch::function_record_base`).
 pub(crate) const JS_STEP_FUNCTION_RECORD_BASE: usize =
     core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, function_record_base);

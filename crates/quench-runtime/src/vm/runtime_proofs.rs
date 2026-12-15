@@ -44,6 +44,11 @@ pub struct RuntimeProofs {
     /// Direct-mapped by the holder.
     pub(super) instanceof_inheriting_holders:
         [Option<(Value, u8, HeldCache<()>)>; INSTANCEOF_CONSTRUCTOR_LAYOUTS],
+    /// Holders proved to hold the native `Function.prototype[@@hasInstance]` as their own writable or
+    /// configurable data property (`Vm::remember_own_holder`), each held on its values, so a write to
+    /// any of them empties the proof. Direct-mapped by the holder.
+    pub(super) instanceof_own_holders:
+        [Option<(Value, HeldCache<()>)>; INSTANCEOF_CONSTRUCTOR_LAYOUTS],
     /// Per constructor, direct-mapped by its value, the link of its `prototype` object, held on
     /// the constructor's values and on the chain it inherits `@@hasInstance` through
     /// (`Vm::proved_instanceof`).
@@ -74,7 +79,8 @@ impl RuntimeProofs {
             instanceof_constructor_layouts: [None; INSTANCEOF_CONSTRUCTOR_LAYOUTS],
             in_presences: std::rc::Rc::new(std::cell::RefCell::new(std::array::from_fn(|_| None))),
             instanceof_inheriting_holders: std::array::from_fn(|_| None),
-            instanceof: std::array::from_fn(|_| None),
+            instanceof_own_holders: std::array::from_fn(|_| None),
+            instanceof:std::array::from_fn(|_| None),
             instanceof_has_instance_holder: Value::NULL,
             instanceof_has_instance_link: crate::heap::ProtoLink::NULL,
         }

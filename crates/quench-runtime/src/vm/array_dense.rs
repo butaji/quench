@@ -7,7 +7,55 @@ use crate::vm::cache_dependents::HeldCache;
 /// The prototype links from `Array.prototype` to `Object.prototype`, whose layouts the proof holds.
 const OBJECT_PROTOTYPE_CHAIN_DEPTH: u8 = 2;
 
+/// A receiver `Vm::prove_dense` checked once: a plain array whose indices are all own data elements
+/// of its backing, with its length. Only `prove_dense` makes one, so a native that takes it needs
+/// no receiver check of its own. It holds the array's value rather than a borrow of its elements,
+/// so it can be passed to a native that takes `&mut Vm`; it is used in the call that proved it,
+/// with no guest code run in between.
+#[derive(Clone, Copy)]
+pub struct DenseReceiver {
+    array: Value,
+    length: usize,
+}
+
+impl DenseReceiver {
+    /// The array the proof is about.
+    pub(in crate::vm) fn array(self) -> Value {
+        self.array
+    }
+
+    /// The array's length, which is the count of its elements.
+    pub(in crate::vm) fn length(self) -> usize {
+        self.length
+    }
+}
+
 impl Vm {
+    /// Proves `receiver` a plain dense array: `Some` where `array_search_elements` reads its
+    /// indices in place and `own_array_length` gives its length. The proof checks no more than
+    /// that; a native that needs writable or ordinary elements checks those itself.
+    pub fn prove_dense(&self, receiver: Value) -> Option<DenseReceiver> {
+        self.array_search_elements(receiver)?;
+        let length = self.own_array_length(receiver)?;
+        Some(DenseReceiver {
+            array: receiver,
+            length,
+        })
+    }
+
+    /// The element backing of the array `proof` is about. `prove_dense` checked the backing's
+    /// layout, so this is the array's own lookup and reads no flags again.
+    pub(in crate::vm) fn proven_elements(
+        &self,
+        proof: DenseReceiver,
+    ) -> Option<&crate::heap::ArrayElements> {
+        Some(
+            self.heap
+                .array(proof.array)?
+                .elements(&self.heap.extras_arena),
+        )
+    }
+
     /// IsConcatSpreadable of `item`, `symbol` being `@@isConcatSpreadable`.
     pub(super) fn concat_item_spreadable(
         &mut self,
@@ -35,10 +83,9 @@ impl Vm {
     /// ArrayCreate, bounds that are undefined or immediate numbers (their ToNumber runs no
     /// guest code), and a range of present own data elements. The result is one new array
     /// of those values; `None` leaves every other call to `array_slice_native`.
-    pub fn plain_array_slice(&mut self, receiver: Value, args: &[Value]) -> Option<Value> {
-        let length = self.own_array_length(receiver)?;
-        let range = crate::staged::array_slice::dense_range(args, length)?;
-        if !self.array_species_is_array_create(receiver) {
+    pub fn plain_array_slice(&mut self, receiver: DenseReceiver, args: &[Value]) -> Option<Value> {
+        let range = crate::staged::array_slice::dense_range(args, receiver.length())?;
+        if !self.array_species_is_array_create(receiver.array()) {
             return None;
         }
         self.array_of_dense_range(receiver, range)
@@ -49,14 +96,14 @@ impl Vm {
     /// own data element.
     pub(super) fn array_of_dense_range(
         &mut self,
-        source: Value,
+        source: DenseReceiver,
         range: std::ops::Range<usize>,
     ) -> Option<Value> {
         if range.is_empty() {
             return Some(self.array_of(&[]));
         }
         let elements = self
-            .array_search_elements(source)
+            .proven_elements(source)
             .filter(|elements| range.end <= elements.len(&self.heap.element_arena))?;
         if let Some(values) = elements.wide_values(&self.heap.element_arena) {
             let values = &values[range];
@@ -80,7 +127,7 @@ impl Vm {
             return Some(unsafe { self.array_of_narrow_words(words.as_ptr(), words.len()) });
         }
         let mut values = smallvec::SmallVec::<[Value; 16]>::new();
-        self.extend_present_dense(source, range, &mut values)
+        self.extend_present_dense(source.array(), range, &mut values)
             .then(|| self.array_of(&values))
     }
 

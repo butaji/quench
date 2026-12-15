@@ -38,8 +38,7 @@ fn specializing_a_counted_row_preserves_edges_and_registers() {
         let words = [first, limit, stride, 0, 0, 0].map(|n| Value::integer(n).to_bits());
         let mut general = frame(&words);
         let mut specialized = frame(&words);
-        let mut flow = frame(&words);
-        let prep = LoopPhase::Prep { static_range: false };
+        let prep = LoopPhase::Prep;
         let advance = LoopPhase::Step { register: Register::from_raw(5) };
         for phase in [prep, advance, advance] {
             let op = Operation::CountedLoop(CountedLoop {
@@ -87,12 +86,7 @@ fn relocating_a_counted_edge_preserves_the_row_and_its_window() {
     };
     let window = LoopWindow::from_base(Register::from_raw(7));
     for target in [0, 1, 1024] {
-        for static_range in [false, true] {
-            assert_eq!(
-                decode(Op::CountedLoopPrep, 7, 0, u16::from(static_range), target),
-                (LoopPhase::Prep { static_range }, window)
-            );
-        }
+        assert_eq!(decode(Op::CountedLoopPrep, 7, 0, 0, target), (LoopPhase::Prep, window));
         assert_eq!(
             decode(Op::CountedLoopStep, 12, 7, 0, target),
             (LoopPhase::Step { register: Register::from_raw(12) }, window)
