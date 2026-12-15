@@ -26,9 +26,25 @@ static long peak_kb(pid_t pid) {
     if (f) fclose(f);
     return kb;
 }
+#ifdef RSS_MAPS
+static void copy_maps(pid_t pid) {
+    char path[64], buf[8192];
+    snprintf(path, sizeof path, "/proc/%d/smaps", pid);
+    FILE *f = fopen(path, "r");
+    if (!f) return;
+    size_t n;
+    while ((n = fread(buf, 1, sizeof buf, f))) fwrite(buf, 1, n, stdout);
+    fclose(f);
+}
+#endif
 int main(int argc, char **argv) {
     pid_t pid = fork();
-    if (pid == 0) { ptrace(PTRACE_TRACEME, 0, 0, 0); execvp(argv[2], argv + 2); _exit(127); }
+    if (pid == 0) {
+#ifdef RSS_MAPS
+        dup2(STDERR_FILENO, STDOUT_FILENO);
+#endif
+        ptrace(PTRACE_TRACEME, 0, 0, 0); execvp(argv[2], argv + 2); _exit(127);
+    }
     int status; long kb = -1;
     waitpid(pid, &status, 0);  /* the stop at execve */
     if (WIFSTOPPED(status)) {
@@ -36,7 +52,13 @@ int main(int argc, char **argv) {
         ptrace(PTRACE_CONT, pid, 0, 0);
         while (waitpid(pid, &status, 0) == pid && WIFSTOPPED(status)) {
             int sig = WSTOPSIG(status);
-            if (status >> 8 == (SIGTRAP | (PTRACE_EVENT_EXIT << 8))) { kb = peak_kb(pid); sig = 0; }
+            if (status >> 8 == (SIGTRAP | (PTRACE_EVENT_EXIT << 8))) {
+                kb = peak_kb(pid);
+#ifdef RSS_MAPS
+                copy_maps(pid);
+#endif
+                sig = 0;
+            }
             else if (sig == SIGTRAP) sig = 0;
             ptrace(PTRACE_CONT, pid, 0, sig);
         }
