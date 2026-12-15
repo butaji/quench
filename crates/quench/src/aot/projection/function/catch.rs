@@ -3,6 +3,10 @@
 //! unwinder (`aot::unwind`) resumes there with that word in the payload register. The catch block binds the word to
 //! the handler's register and continues at the handler's target. A thrown Number is refused: its word is bits, and a
 //! catch cannot tell it from a pointer, so the bound register would be read as the wrong class.
+//!
+//! A `finally` needs no completion-kind dispatch: the compiler emits its body as copies (`try_statement.rs`), one on
+//! normal fallthrough, one at the catch-all target that rethrows the error local, and one inline before each abrupt
+//! exit. The only dynamic entry is a generator's `return()` resumed at a suspension (`resumed_by_suspension`).
 use super::super::homes::{self, Reps};
 use super::super::refusal::{Missing, Refused};
 use super::Definer;
@@ -64,7 +68,7 @@ impl Definer<'_, '_, '_> {
     /// One catch block's body (`catch_bodies`).
     fn catch_body(&mut self, handler: Handler, block: ir::Block) -> Result<(), Missing> {
         let target = handler.target as usize;
-        if handler.return_target.is_some() || handler.with_depth != 0 {
+        if handler.with_depth != 0 || self.resumed_by_suspension(handler) {
             return Err(Missing::Finally);
         }
         let Some(next) = self.blocks[target] else {
@@ -80,6 +84,20 @@ impl Definer<'_, '_, '_> {
         }
         code::jump(self.builder, next, &[]);
         Ok(())
+    }
+
+    /// Whether a generator's `return()` can resume the handler's `finally` at its return path
+    /// (`Handler::return_target`). The resume enters the path from a suspension inside the handler's range alone
+    /// (`innermost_return_handler`), so a range with none reaches the path only by the body's own return jumps, which
+    /// are ordinary control flow. An unreadable range refuses.
+    fn resumed_by_suspension(&self, handler: Handler) -> bool {
+        if handler.return_target.is_none() {
+            return false;
+        }
+        let code = self.module.set.instructions(self.source);
+        let range = handler.start as usize..handler.end as usize;
+        code.get(range)
+            .is_none_or(|row| row.iter().any(|instruction| instruction.op().suspends()))
     }
 
     /// Stores the thrown `payload` in the handler's `slot`, where the solve proves the register holds the word at the

@@ -41,8 +41,9 @@ pub enum Missing {
     /// A throw of a Number, or a call of a callee that may throw one, inside a try: the catch would bind the number's
     /// bits as a word, and no catch tells the two apart.
     NumberInTry,
-    /// A handler a `finally` resumes (`return_target`) or one that unwinds `with` scopes (`with_depth`): exception flow
-    /// the image does not lower.
+    /// A handler whose `finally` a generator's `return()` resumes inside the handler's range (`return_target` with a
+    /// suspension in range), or one that unwinds `with` scopes (`with_depth`): dynamic exception flow the image does
+    /// not lower.
     Finally,
     /// A catch whose binding the solve does not prove a word where the handler enters, or that binds a frame local.
     CatchBinding,
@@ -110,7 +111,7 @@ impl fmt::Display for Missing {
             Self::NoReturnValue => f.write_str("a fused return without a normal result"),
             Self::ThrowOf(kind) => write!(f, "a throw of a {kind:?}, which no throw edge prints"),
             Self::NumberInTry => f.write_str("a throw of a Number, or a call that may throw one, inside a try"),
-            Self::Finally => f.write_str("a handler a finally resumes, or one that unwinds with scopes"),
+            Self::Finally => f.write_str("a finally a generator resumes at a suspension, or a handler that unwinds with scopes"),
             Self::CatchBinding => f.write_str("a catch binding the solve does not prove a word at its handler"),
             Self::CatchTarget => f.write_str("a catch whose target no block starts"),
             Self::BranchTable => f.write_str("a branch table"),
