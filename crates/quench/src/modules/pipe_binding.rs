@@ -9,7 +9,7 @@ use super::{
 };
 use crate::host::NodeHost;
 use crate::modules::handle_state::{Liveness, RefState};
-use crate::modules::js::{functions, get, node_state, Context};
+use crate::modules::js::{accessor, functions, get, node_state, Context, ENUMERABLE_CONFIGURABLE};
 use crate::handle_table::HandleTable;
 use quench_runtime::dense_map::FlatMap;
 use quench_runtime::{HostWeakRoot, RootId, RootedError, Runtime};
