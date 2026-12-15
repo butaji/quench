@@ -197,6 +197,8 @@ pub use api::{
 #[cfg(any(test, feature = "test-support"))]
 #[doc(hidden)]
 pub mod test_host;
+#[cfg(test)]
+mod fixture_tests;
 
 pub mod owned_clone;
 

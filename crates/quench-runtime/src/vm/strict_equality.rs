@@ -30,7 +30,3 @@ impl Vm {
         }
     }
 }
-
-#[cfg(test)]
-#[path = "strict_equality_tests.rs"]
-mod tests;
