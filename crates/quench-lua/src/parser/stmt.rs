@@ -218,10 +218,9 @@ impl Parser {
         }
         let (attr, _) = self.expect_ident()?;
         self.expect_punct(Punct::Gt)?;
-        match attr.as_str() {
-            "const" => Ok(LocalAttr::Const),
-            "close" => Ok(LocalAttr::Close),
-            _ => Err(self.error_here(LuaErrorKind::UnknownAttribute(attr))),
+        match LocalAttr::from_name(&attr) {
+            Some(local_attr) => Ok(local_attr),
+            None => Err(self.error_here(LuaErrorKind::UnknownAttribute(attr))),
         }
     }
 

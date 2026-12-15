@@ -92,18 +92,30 @@ pub fn run_cli(args: &[String]) -> Result<ExitCode, String> {
         )?;
     }
     if entry.is_some() || evals.is_empty() {
-        let path = entry.map_or("-", |(path, _)| path.as_str());
-        execute_file(path, script_args.to_vec(), mode)?;
+        let file = entry.map_or(ChunkFile::Stdin, |(path, _)| ChunkFile::from_arg(path));
+        execute_file(file, script_args.to_vec(), mode)?;
     }
     Ok(ExitCode::SUCCESS)
 }
 
-fn execute_file(path: &str, script_args: Vec<String>, mode: ExecutionMode) -> Result<(), String> {
-    let bytes = read_source_bytes(path)?;
-    let source_name = if path == "-" {
-        "=stdin".to_owned()
-    } else {
-        file_chunk_name(path)
+/// Where a script's source is read from: standard input (the argument `-`) or a file.
+#[derive(Clone, Copy)]
+enum ChunkFile<'a> {
+    Stdin,
+    Path(&'a str),
+}
+
+impl<'a> ChunkFile<'a> {
+    fn from_arg(arg: &'a str) -> Self {
+        if arg == "-" { Self::Stdin } else { Self::Path(arg) }
+    }
+}
+
+fn execute_file(file: ChunkFile<'_>, script_args: Vec<String>, mode: ExecutionMode) -> Result<(), String> {
+    let bytes = read_source_bytes(file)?;
+    let source_name = match file {
+        ChunkFile::Stdin => "=stdin".to_owned(),
+        ChunkFile::Path(path) => file_chunk_name(path),
     };
     execute_chunk(
         &bytes,
@@ -114,15 +126,19 @@ fn execute_file(path: &str, script_args: Vec<String>, mode: ExecutionMode) -> Re
     )
 }
 
-fn read_source_bytes(path: &str) -> Result<Vec<u8>, String> {
-    if path == "-" {
-        let mut buf = Vec::new();
-        std::io::stdin()
-            .read_to_end(&mut buf)
-            .map_err(|e| format!("cannot read stdin: {e}"))?;
-        return Ok(buf);
+fn read_source_bytes(file: ChunkFile<'_>) -> Result<Vec<u8>, String> {
+    match file {
+        ChunkFile::Stdin => {
+            let mut buf = Vec::new();
+            std::io::stdin()
+                .read_to_end(&mut buf)
+                .map_err(|e| format!("cannot read stdin: {e}"))?;
+            Ok(buf)
+        }
+        ChunkFile::Path(path) => {
+            std::fs::read(path).map_err(|e| format!("cannot open {path}: {e}"))
+        }
     }
-    std::fs::read(path).map_err(|e| format!("cannot open {path}: {e}"))
 }
 
 /// Borrow source and arguments until a chunk actually needs an owned host.

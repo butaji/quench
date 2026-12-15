@@ -1,15 +1,16 @@
 //! Scope management, `<close>` unwinding helpers, and `goto`/label tracking.
 
 use super::Compiler;
-use super::scope::{LabelDef, PendingGoto};
+use super::scope::{LabelDef, PendingGoto, ScopeKind};
+use super::stmt::Flow;
 use crate::ast::Span;
 use crate::error::{LuaError, LuaErrorKind};
 use quench_runtime::bytecode::{Emit as _, Operations as _};
 use quench_runtime::bytecode::{Pc, Register};
 
 impl Compiler {
-    pub(super) fn push_scope(&mut self, loop_scope: bool) {
-        self.fn_mut().push_scope(loop_scope);
+    pub(super) fn push_scope(&mut self, kind: ScopeKind) {
+        self.fn_mut().push_scope(kind);
     }
 
     pub(super) fn pop_scope(&mut self) {
@@ -39,14 +40,14 @@ impl Compiler {
         }
     }
 
-    pub(super) fn close_root_scope(&mut self, terminated: bool) {
+    pub(super) fn close_root_scope(&mut self, flow: Flow) {
         let close_slots = std::mem::take(&mut self.fn_mut().scopes[0].close_slots);
         let starts = std::mem::take(&mut self.fn_mut().scopes[0].close_try_starts);
         if close_slots.is_empty() {
             return;
         }
         let end_pc = self.fn_mut().code.pc();
-        if !terminated {
+        if flow == Flow::Falls {
             let close_rev: Vec<u16> = close_slots.iter().copied().rev().collect();
             self.emit_close_list(&close_rev);
             let normal_done = self.fn_mut().code.jump(0);
