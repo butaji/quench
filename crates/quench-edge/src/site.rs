@@ -3,6 +3,7 @@
 
 use crate::fact::{Int32, Number};
 use crate::id::ShapeId;
+use crate::lattice::Lattice;
 use crate::value::Value;
 use crate::proof::{Fact, Holds, sealed::Sealed};
 
@@ -35,14 +36,6 @@ impl ArgFactBits {
         })
     }
 
-    /// The kinds both hold: the bits every observation of a site made, which a widened observation keeps.
-    pub const fn widen(self, seen: Self) -> Self {
-        Self {
-            numbers: self.numbers & seen.numbers,
-            int32s: self.int32s & seen.int32s,
-        }
-    }
-
     /// Whether argument `k` is observed a Number.
     pub const fn number(self, k: usize) -> bool {
         k < ARG_SLOTS && self.numbers >> k & 1 == 1
@@ -51,6 +44,26 @@ impl ArgFactBits {
     /// Whether argument `k` is observed an int32.
     pub const fn int32(self, k: usize) -> bool {
         k < ARG_SLOTS && self.int32s >> k & 1 == 1
+    }
+}
+
+/// The bits of every argument position, the domain of `ArgFactBits::BOTTOM`.
+const SLOT_MASK: u32 = (1 << ARG_SLOTS) - 1;
+
+/// The kinds of a call's arguments as a lattice: more bits is a lower fact, so observations join by intersection (the
+/// bits every observation made) and meet by union.
+impl Lattice for ArgFactBits {
+    /// Nothing proved: no argument position holds any kind.
+    const TOP: Self = Self::NONE;
+    /// Every kind at every position: the unit of `join`, so a first observation narrows nothing.
+    const BOTTOM: Self = Self { numbers: SLOT_MASK, int32s: SLOT_MASK };
+
+    fn join(self, other: Self) -> Self {
+        Self { numbers: self.numbers & other.numbers, int32s: self.int32s & other.int32s }
+    }
+
+    fn meet(self, other: Self) -> Self {
+        Self { numbers: self.numbers | other.numbers, int32s: self.int32s | other.int32s }
     }
 }
 
