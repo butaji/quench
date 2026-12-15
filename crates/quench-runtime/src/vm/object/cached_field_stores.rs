@@ -1,5 +1,7 @@
 //! Cached field stores: hits on recorded store entries and their writable-slot proofs.
 
+use quench_rows::ShapeId;
+
 use super::*;
 
 impl Vm {
@@ -73,7 +75,7 @@ impl Vm {
 
     /// The slot an own store of site index `index` writes for a receiver of `shape`: the site's
     /// primary entry when it names the shape, else the megamorphic own slot, inline or hashed.
-    fn own_store_slot(&self, index: usize, shape: u32) -> Option<u16> {
+    fn own_store_slot(&self, index: usize, shape: ShapeId) -> Option<u16> {
         // SAFETY: the active program's layout reserves every compiler-emitted site.
         let cache = unsafe { self.field.caches.get_unchecked(index) };
         if cache.receiver == shape && cache.holder == NO_FIELD_HOLDER {
@@ -183,7 +185,7 @@ impl Vm {
     /// is writable. Integrity changes can update descriptor attributes without changing the
     /// receiver's shape, so `cached_own_writable_slot` rechecks the current own descriptor before
     /// bypassing the ordinary SetField path, which must observe read-only and accessor semantics.
-    fn own_slot_writable_now(&self, object: Value, shape: u32, atom: Atom, slot: usize) -> bool {
+    fn own_slot_writable_now(&self, object: Value, shape: ShapeId, atom: Atom, slot: usize) -> bool {
         self.property_shape_slot(shape, PropertyKey::string(atom)) == Some(slot)
             && self
                 .property_attributes(object, PropertyKey::string(atom))

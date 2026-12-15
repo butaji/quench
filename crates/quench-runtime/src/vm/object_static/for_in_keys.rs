@@ -2,6 +2,8 @@
 //! `ForInNext` steps through it (`Vm::for_in_next`), and the shape memo that lets a step
 //! skip its key's lookup (`ForInOwnKeys`).
 
+use quench_rows::ShapeId;
+
 use super::*;
 use crate::heap::ArrayElements;
 use crate::code_dependencies::{DependentCode, space, subscribe};
@@ -90,7 +92,7 @@ impl ForInMemo {
 /// over such a receiver needs no lookup (`Vm::for_in_snapshot_current`). No script reaches
 /// the array, so loops share it.
 struct ForInOwnKeys {
-    shape: u32,
+    shape: ShapeId,
     epoch: u64,
     keys: Value,
     /// The array of each snapshot key's slot in `shape` (`staged::iteration::FOR_IN_SLOTS`): an int,
@@ -115,7 +117,7 @@ struct ForInOwnKeys {
 
 impl ForInOwnKeys {
     /// The snapshot array, while it holds the keys of `shape` in `epoch`.
-    fn keys(&self, shape: u32, epoch: u64) -> Option<Value> {
+    fn keys(&self, shape: ShapeId, epoch: u64) -> Option<Value> {
         (self.shape == shape && self.epoch == epoch).then_some(self.keys)
     }
 
@@ -211,7 +213,7 @@ impl Vm {
     /// The memo of the listed snapshot's valid slot while it is current; otherwise a new slot, held on the listed
     /// `shape`'s departure, the collection event and the chain from `prototype` (`hold_chain_to_end`), which
     /// retire it at the write that breaks the listing. `None` where a reader table is full.
-    fn listed_valid_memo(&mut self, shape: u32, prototype: Value) -> Option<u64> {
+    fn listed_valid_memo(&mut self, shape: ShapeId, prototype: Value) -> Option<u64> {
         let current = self.shape.for_in.own_keys.as_ref()?.with(|listed| {
             listed
                 .valid

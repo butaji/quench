@@ -1,5 +1,7 @@
 //! dispatch_fast: field hints and polymorphic.
 #![allow(unused_imports)]
+use quench_rows::ShapeId;
+
 use super::*;
 use super::quickening::{FieldSite, PROGRAM_TEXT};
 use quench_runtime::vm::Rests;
@@ -55,7 +57,7 @@ pub(super) fn set_prototype_hint(cx: *mut LaneContext, ip: Ip, hold: impl FnOnce
 /// registry retires with it. A hint whose site refuses the fact is not written; the record keeps
 /// its generic hint.
 #[inline(always)]
-pub(super) fn set_record_hint(cx: *mut LaneContext, ip: Ip, shape: u32, link: u16) {
+pub(super) fn set_record_hint(cx: *mut LaneContext, ip: Ip, shape: ShapeId, link: u16) {
     write_hint(cx, ip, shape, link, |site| site.publish_shape(shape));
 }
 
@@ -63,7 +65,7 @@ pub(super) fn set_record_hint(cx: *mut LaneContext, ip: Ip, shape: u32, link: u1
 /// header. Its site's fact rests on `dependency`: the prototype shape the hint read through (`Dep::prototype`), and
 /// the record subscribes to it, so a write to that shape resets the record's hint at the write (`RecordHint`).
 #[inline(always)]
-pub(super) fn set_target_hint(cx: *mut LaneContext, ip: Ip, shape: u32, link: u16, dependency: quench_rows::Dep) {
+pub(super) fn set_target_hint(cx: *mut LaneContext, ip: Ip, shape: ShapeId, link: u16, dependency: quench_rows::Dep) {
     write_hint(cx, ip, shape, link, |site| {
         site.publish_target(u32::from(link), dependency) && site.subscribe_hint(dependency)
     });
@@ -72,7 +74,7 @@ pub(super) fn set_target_hint(cx: *mut LaneContext, ip: Ip, shape: u32, link: u1
 /// The one writer of a field record's hint: `publish` publishes the site's fact first, so the registry retires the
 /// hint with the assumption it rests on. A refused fact writes nothing.
 #[inline(always)]
-fn write_hint(cx: *mut LaneContext, ip: Ip, shape: u32, link: u16, publish: impl FnOnce(FieldSite) -> bool) {
+fn write_hint(cx: *mut LaneContext, ip: Ip, shape: ShapeId, link: u16, publish: impl FnOnce(FieldSite) -> bool) {
     if holds_loop_site(ip) {
         return;
     }

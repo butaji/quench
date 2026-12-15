@@ -1,4 +1,6 @@
 //! Closure creation from a shared function layout and the prototype required by the declaration.
+use quench_rows::ShapeId;
+
 use super::*;
 
 /// What a closure of function `id` in `realm` is made of apart from its environment.
@@ -18,7 +20,7 @@ struct ClosureParts {
 /// Shapes for the function and, when present, its prototype's constructor backlink.
 #[derive(Clone, Copy)]
 struct ClosureLayout {
-    shape: u32,
+    shape: ShapeId,
     backlink: Option<u32>,
 }
 
@@ -272,7 +274,7 @@ impl Vm {
         plan: &crate::bytecode::FunctionHeader,
         parts: &ClosureParts,
         constructor: Option<u32>,
-        shape: u32,
+        shape: ShapeId,
     ) {
         if plan
             .parent

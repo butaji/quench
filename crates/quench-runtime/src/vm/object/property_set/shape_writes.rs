@@ -1,6 +1,8 @@
 //! Writes that create or overwrite a shape-backed own property: the checked store of an existing
 //! slot, and the data and accessor adds that extend the object's shape.
 
+use quench_rows::ShapeId;
+
 use super::*;
 
 impl Vm {
@@ -84,7 +86,7 @@ impl Vm {
     pub(in crate::vm) fn add_shape_data_slot(
         &mut self,
         object: Value,
-        shape: u32,
+        shape: ShapeId,
         key: PropertyKey,
         value: Value,
         attributes: DataAttributes,
@@ -136,11 +138,11 @@ impl Vm {
     /// attributes its slot value is made from.
     fn accessor_add_transition(
         &mut self,
-        shape: u32,
+        shape: ShapeId,
         key: PropertyKey,
         attributes: PropertyAttributes,
     ) -> (u32, ShapeAttributes) {
-        let slot = u32::try_from(self.shapes[shape as usize].storage_len())
+        let slot = u32::try_from(self.shapes[shape.index()].storage_len())
             .expect("object property index exceeds u32");
         let added = self.transition_data_property_shape(shape, key, DEFAULT_DATA_ATTRIBUTES);
         let recorded = ShapeAttributes::record(attributes, &mut self.shape.accessors);

@@ -1,5 +1,7 @@
 //! Property read cache entries: the field and accessor entries, and their site tables.
 
+use quench_rows::ShapeId;
+
 use super::*;
 
 #[derive(Clone, Copy, PartialEq, Eq)] // AUDIT(TOD-2541 #71c) open work order (do it, then delete this comment; never delete it unfixed): Measure this AoS against column-per-field, then split it into one column per field if the measurement wins.
@@ -141,7 +143,7 @@ pub(in crate::vm) const NO_ACCESSOR_FIELD: u32 = object::MRU_CHAIN_END;
 /// (`Vm::field_fact_dependent`) retires when any of them changes, and then empties the entries resting on it.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(in crate::vm) struct FieldKey {
-    holder_shape: u32,
+    holder_shape: ShapeId,
     link: ProtoLink,
     depth: u8,
 }
@@ -153,7 +155,7 @@ impl FieldKey {
     }
 
     /// The fact of an accessor on a holder of `holder_shape`, `depth` prototypes above a receiver whose prototype is `link`.
-    pub(in crate::vm) fn holder(holder_shape: u32, link: ProtoLink, depth: u8) -> Self {
+    pub(in crate::vm) fn holder(holder_shape: ShapeId, link: ProtoLink, depth: u8) -> Self {
         Self { holder_shape, link, depth }
     }
 

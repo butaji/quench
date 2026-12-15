@@ -1,5 +1,7 @@
 //! RegExp builtins: last index access.
 
+use quench_rows::ShapeId;
+
 use super::*;
 
 impl Vm {
@@ -51,7 +53,7 @@ impl Vm {
     pub(super) fn regexp_last_index_slot_miss(
         &mut self,
         receiver: Value,
-        shape: u32,
+        shape: ShapeId,
     ) -> Option<usize> {
         let key = PropertyKey::string(self.atom.runtime.last_index);
         let (_, slot) = self.object_property_slot(receiver, key)?;

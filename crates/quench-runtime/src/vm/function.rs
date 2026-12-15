@@ -1,3 +1,5 @@
+use quench_rows::ShapeId;
+
 use super::*;
 
 /// The forwarding layers `Vm::forwarded_call` peels from one call: an uncurried builtin is
@@ -42,7 +44,7 @@ impl Vm {
     /// read observing nothing. `None` for an accessor, an absent name or any other object.
     pub fn plain_own_data(&self, object: Value, atom: Atom) -> Option<Value> {
         let data = self.object_data(object)?;
-        if data.has_side_descriptors(&self.heap.extras_arena) || self.shapes[data.shape() as usize].facts.slot_getters() {
+        if data.has_side_descriptors(&self.heap.extras_arena) || self.shapes[data.shape().index()].facts.slot_getters() {
             return None;
         }
         let slot = self.shape_slot(data.shape(), atom)?;
@@ -181,7 +183,7 @@ impl Vm {
 
     /// The slots of a bound function's three words in `shape`'s layout: the layout
     /// `bound_parts_layout` keeps when it is `shape`'s, else found by name once per shape.
-    fn bound_parts_slots(&self, shape: u32) -> Option<[u16; 3]> {
+    fn bound_parts_slots(&self, shape: ShapeId) -> Option<[u16; 3]> {
         match self.shape.bound_parts_layout.get() {
             Some((layout, slots)) if layout == shape => Some(slots),
             _ => {

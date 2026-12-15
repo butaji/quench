@@ -1,5 +1,7 @@
 //! The property rows on the concrete stage, against the heap's own object model.
 
+use quench_rows::ShapeId;
+
 use super::ic::IcOp;
 use super::property::{
     Arm, FieldPlan, Owner, PlanSource, StoreArm, StoreJoin, StorePlan, read_with,
@@ -245,7 +247,7 @@ fn ops(list: Vec<IcOp<'static>>) -> &'static [IcOp<'static>] {
 }
 
 /// An own read of `slot` of an object of `shape` that keeps `len` values.
-fn own(shape: u32, slot: u16, len: usize) -> FieldPlan<'static> {
+fn own(shape: ShapeId, slot: u16, len: usize) -> FieldPlan<'static> {
     FieldPlan::Ops(ops(vec![
         IcOp::GuardShape(shape),
         IcOp::LoadSlot {
@@ -263,7 +265,7 @@ const NO_STORE: StorePlan<'static> = StorePlan::Host;
 fn heap_of(count: u32) -> Heap {
     let mut heap = Heap::new();
     for shape in 1..=count {
-        heap.register_property_shape(shape, shape as usize, None);
+        heap.register_property_shape(shape, shape.index(), None);
     }
     heap
 }

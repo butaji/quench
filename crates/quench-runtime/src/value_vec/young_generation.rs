@@ -1,5 +1,7 @@
 //! Value arena storage: young generation.
 
+use quench_rows::ShapeId;
+
 use super::*;
 
 impl ValueArena {
@@ -27,7 +29,7 @@ impl ValueArena {
         self.values[vector.start() + len] = value;
     }
 
-    pub(crate) fn with_values(&mut self, shape: u32, values: &[Value]) -> ValueVec {
+    pub(crate) fn with_values(&mut self, shape: ShapeId, values: &[Value]) -> ValueVec {
         self.assert_shape_length(shape, values.len());
         let mut vector = ValueVec {
             start: EMPTY_START,
@@ -52,7 +54,7 @@ impl ValueArena {
         &mut self,
         source: ValueVec,
         len: usize,
-        shape: u32,
+        shape: ShapeId,
     ) -> Option<ValueVec> {
         debug_assert!(len > 0 && source.has_compact_range() && !source.is_narrow());
         debug_assert_eq!(self.len(source), len);

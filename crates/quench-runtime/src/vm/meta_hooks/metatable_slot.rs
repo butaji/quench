@@ -46,7 +46,7 @@ impl Vm {
     /// `null` after the metatable was removed, which every reader treats as none.
     #[inline(always)]
     pub(in crate::vm) fn has_metatable(&self, data: &Object) -> bool {
-        let shape = &self.shapes[data.shape() as usize];
+        let shape = &self.shapes[data.shape().index()];
         shape.facts.metatable()
             || (shape.facts.is_dictionary() && self.own_metatable_slot(data).is_some())
     }

@@ -1,5 +1,7 @@
 //! In-place fast paths for `Object.keys` and `Object.assign` on plain objects: each completes
 //! the call with no guest code and no raised error, or answers `None` so the general path runs.
+use quench_rows::ShapeId;
+
 use super::super::object_symbols::{PLAIN_COPY_INLINE_PROPERTIES, PropertyCopyKind};
 use super::super::*;
 
@@ -85,7 +87,7 @@ impl Vm {
         &mut self,
         target: Value,
         source: Value,
-        shape: u32,
+        shape: ShapeId,
         slots: &super::super::enumerable_key_memo::EnumerableSlots,
     ) -> bool {
         let Some(source_data) = self.heap.object_record(source) else {
@@ -111,7 +113,7 @@ impl Vm {
             && !data.has_side_descriptors(&self.heap.extras_arena)
             && !data.was_used_as_prototype(&self.heap.extras_arena)
             && !self.shape_is_dictionary(data.shape())
-            && self.shapes[data.shape() as usize].storage_len() == 0
+            && self.shapes[data.shape().index()].storage_len() == 0
     }
 
     /// `Object.assign(target, ...sources)` where every copy is a plain one

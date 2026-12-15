@@ -1,4 +1,6 @@
 //! An object's inline property values leaving their payload word for the arena.
+use quench_rows::ShapeId;
+
 use super::cell::Object;
 use super::extras_arena::ExtrasArena;
 use super::{ElementArena, Heap, ValueArena};
@@ -39,7 +41,7 @@ pub(super) fn widen_inline_storage(
     properties: &mut ValueArena,
     extras: &mut ExtrasArena,
     elements: &mut ElementArena,
-    shape: u32,
+    shape: ShapeId,
     length: usize,
     slot: usize,
     value: Value,

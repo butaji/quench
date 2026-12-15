@@ -1,5 +1,7 @@
 //! Inherited field records: the fill of an inherited entry, and the lookup of a site's entries.
 
+use quench_rows::ShapeId;
+
 use super::*;
 
 impl Vm {
@@ -229,7 +231,7 @@ impl Vm {
     /// `holder` is no object record, holds no such field, holds it as an accessor, is a module
     /// namespace, or keeps its properties as a dictionary. An ahead
     /// image's guessed prototype read resolves its holder guard by it (`aot_image::symbols`).
-    pub fn holder_data_field(&self, holder: Value, atom: Atom) -> Option<(u32, usize)> {
+    pub fn holder_data_field(&self, holder: Value, atom: Atom) -> Option<(ShapeId, usize)> {
         self.heap.object_record(holder)?;
         let record = self.shape_property_lookup(holder, atom)?;
         if record.is_module_namespace(&self.heap.extras_arena) {

@@ -1,5 +1,7 @@
 //! `instanceof` against a constructor's `Symbol.hasInstance`: the holder cache, the native `@@hasInstance` check, and the ordinary `OrdinaryHasInstance` walk.
 
+use quench_rows::ShapeId;
+
 use super::*;
 use crate::vm::cache_dependents::{ClearOnRetire, HeldCache, hold_values};
 
@@ -372,7 +374,7 @@ impl Vm {
     /// The `prototype` value of `constructor`, of layout `shape`: read at the slot the layout memo
     /// names where the memo holds for `shape`, else at the slot found now and remembered unless
     /// `shape` is a dictionary's.
-    fn instanceof_prototype(&mut self, constructor: Value, shape: u32) -> Option<Value> {
+    fn instanceof_prototype(&mut self, constructor: Value, shape: ShapeId) -> Option<Value> {
         let remembered = self.proof.instanceof_constructor_layouts[instanceof_layout_index(shape)]
             .filter(|(cached, _)| *cached == shape)
             .map(|(_, slot)| slot);

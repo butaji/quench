@@ -1,5 +1,7 @@
 //! Accessor field cache: recording getters and setters for a site and answering them.
 
+use quench_rows::ShapeId;
+
 use super::*;
 
 use super::super::symbol_load_proof::{KIND_GETTER, KIND_GETTER_PAIR, KIND_GETTER_SLOT};
@@ -299,7 +301,7 @@ impl Vm {
     /// Where `shape` keeps the getter of the accessor at `slot` (`SlotAccessor`).
     pub(in crate::vm) fn slot_accessor(
         &self,
-        shape: u32,
+        shape: ShapeId,
         slot: usize,
     ) -> super::super::SlotAccessor {
         match self.shape_slot_attributes(shape, slot) {

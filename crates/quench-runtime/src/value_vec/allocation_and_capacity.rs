@@ -1,5 +1,7 @@
 //! Value arena storage: allocation and capacity.
 
+use quench_rows::ShapeId;
+
 use super::*;
 
 impl ValueArena {
@@ -159,9 +161,9 @@ impl ValueArena {
     }
 
     #[inline]
-    pub(crate) fn assert_shape_length(&self, shape: u32, length: usize) {
+    pub(crate) fn assert_shape_length(&self, shape: ShapeId, length: usize) {
         debug_assert_eq!(
-            length, self.shape_lengths[shape as usize] as usize,
+            length, self.shape_lengths[shape.index()] as usize,
             "property values must match shape"
         );
     }

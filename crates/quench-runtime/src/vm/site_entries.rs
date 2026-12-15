@@ -1,5 +1,7 @@
 //! Per-site entries for property adds, field sets and method calls, and their site tables.
 
+use quench_rows::ShapeId;
+
 use super::*;
 
 /// One cached property-add transition: an extensible ordinary object of `source_shape` whose
@@ -12,8 +14,8 @@ use super::*;
 #[derive(Clone, Copy)]
 pub(in crate::vm) struct FieldAddCache {
     pub(in crate::vm) atom: Atom,
-    pub(in crate::vm) source_shape: u32,
-    pub(in crate::vm) target_shape: u32,
+    pub(in crate::vm) source_shape: ShapeId,
+    pub(in crate::vm) target_shape: ShapeId,
     pub(in crate::vm) slot: u16,
     /// The layouts of the receiver that recorded the add and of the record it moves to
     /// (`Transition::layouts`), which the staged rows guard and store.
@@ -112,7 +114,7 @@ impl FieldAddCacheSet {
         first.into_iter().chain(self.rest())
     }
     #[inline(always)]
-    pub(in crate::vm) fn find(&self, source_shape: u32, atom: Atom) -> Option<FieldAddCache> {
+    pub(in crate::vm) fn find(&self, source_shape: ShapeId, atom: Atom) -> Option<FieldAddCache> {
         let matches =
             |cache: &&FieldAddCache| cache.source_shape == source_shape && cache.atom == atom;
         if self.len > 0 && matches(&&self.first) {
@@ -127,7 +129,7 @@ impl FieldAddCacheSet {
     #[inline(always)]
     pub(in crate::vm) fn find_for(
         &self,
-        source_shape: u32,
+        source_shape: ShapeId,
         atom: Atom,
         link: ProtoLink,
     ) -> Option<(FieldAddCache, bool)> {
@@ -161,7 +163,7 @@ impl FieldAddCacheSet {
     /// prototype chain the site recorded.
     pub(in crate::vm) fn matching(
         &self,
-        source_shape: u32,
+        source_shape: ShapeId,
         atom: Atom,
     ) -> impl Iterator<Item = usize> + '_ {
         self.entries()
@@ -250,7 +252,7 @@ pub(in crate::vm) struct FieldCacheSet {
 #[quench_macros::test_visible]
 #[derive(Clone)]
 pub(in crate::vm) struct MethodCache {
-    pub(in crate::vm) shape: u32,
+    pub(in crate::vm) shape: ShapeId,
     pub(in crate::vm) atom: Atom,
     pub(in crate::vm) proto: Value,
     pub(in crate::vm) callee: Value,

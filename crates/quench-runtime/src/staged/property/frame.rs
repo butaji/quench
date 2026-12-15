@@ -2,6 +2,8 @@
 //! values, the records and layouts it holds, and the VM's own reads and stores. Every default
 //! declines, which leaves the operation to the host path.
 
+use quench_rows::ShapeId;
+
 use super::super::ic::Reached;
 use super::super::object::Layout;
 use super::super::{Frame, ShapeFact, Shaped, Stage, register_frame};
@@ -100,7 +102,7 @@ pub trait PropertyFrame<S: Stage>: Frame<S> {
 
     /// The layout proved of `owner`'s object of exact `shape`, which a read reuses.
     #[inline]
-    fn kept_layout(&self, _owner: Owner, _shape: u32) -> Option<Layout<S::Word, S::Cond>> {
+    fn kept_layout(&self, _owner: Owner, _shape: ShapeId) -> Option<Layout<S::Word, S::Cond>> {
         None
     }
 
@@ -117,7 +119,7 @@ pub trait PropertyFrame<S: Stage>: Frame<S> {
     /// Holds the values of the prototypes of exact shape `shape` as constants, under a code
     /// dependency. A frame that takes none answers `None`.
     #[inline]
-    fn hold_prototype(&mut self, _stage: &mut S, _shape: u32, _miss: S::Miss) -> Option<()> {
+    fn hold_prototype(&mut self, _stage: &mut S, _shape: ShapeId, _miss: S::Miss) -> Option<()> {
         None
     }
 

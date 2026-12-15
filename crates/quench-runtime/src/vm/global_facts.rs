@@ -1,6 +1,8 @@
 //! The global scope's values as Stable facts (`heap::global_value_fact`): the cell a by-name
 //! read of the global scope resolves to now, which a lane body folds under a dependency, and
 //! the global lexical assignments and declarations that retire the code holding one.
+use quench_rows::ShapeId;
+
 use super::{Atom, Value, Vm};
 use crate::code_dependencies::SlotDependency;
 use crate::heap::{GlobalCell, GlobalFact, GlobalLayoutFact};
@@ -60,7 +62,7 @@ pub enum ReceiverLink {
     Array(u32),
     /// A Map or Set of the exact shape and prototype link the read's cache observed, whose prototype
     /// holds the member.
-    Collection { shape: u32, link: u32 },
+    Collection { shape: ShapeId, link: u32 },
 }
 
 /// What a lane body's by-name global read takes when it is compiled (`Vm::lane_global_reads`).

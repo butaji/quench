@@ -1,5 +1,7 @@
 //! Field add fills: defining a field through a cached add and recording its prototype proof.
 
+use quench_rows::ShapeId;
+
 use super::*;
 
 impl Vm {
@@ -47,7 +49,7 @@ impl Vm {
         atom: Atom,
         value: Value,
         site: usize,
-        shape: u32,
+        shape: ShapeId,
         function: u32,
     ) -> Result<(), JsError> {
         let key = PropertyKey::string(atom);
@@ -75,12 +77,12 @@ impl Vm {
 
     /// The slot a define of `atom` appends when it takes `shape` to `target_shape`, where neither
     /// shape is a dictionary and the new slot is the one `shape` appends; `None` otherwise.
-    fn appended_class_field_slot(&self, shape: u32, target_shape: u32, atom: Atom) -> Option<u16> {
+    fn appended_class_field_slot(&self, shape: ShapeId, target_shape: ShapeId, atom: Atom) -> Option<u16> {
         if self.shape_is_dictionary(shape) || self.shape_is_dictionary(target_shape) {
             return None;
         }
         let slot = self.shape_slot(target_shape, atom)?;
-        if slot != self.shapes[shape as usize].storage_len() {
+        if slot != self.shapes[shape.index()].storage_len() {
             return None;
         }
         u16::try_from(slot).ok()
@@ -94,7 +96,7 @@ impl Vm {
     pub(super) fn prove_field_add_chain(
         &mut self,
         set: usize,
-        shape: u32,
+        shape: ShapeId,
         atom: Atom,
         link: ProtoLink,
     ) -> bool {
@@ -185,7 +187,7 @@ impl Vm {
     pub(super) fn try_cached_field_store(
         &mut self,
         object: Value,
-        shape: u32,
+        shape: ShapeId,
         value: Value,
         site: usize,
     ) -> bool {

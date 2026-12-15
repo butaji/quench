@@ -88,7 +88,7 @@ impl Vm {
             || data.has_extras()
             || data.has_exotic_access()
             || self.shape_is_dictionary(shape)
-            || self.shapes[shape as usize].storage_len() != 0
+            || self.shapes[shape.index()].storage_len() != 0
         {
             return None;
         }

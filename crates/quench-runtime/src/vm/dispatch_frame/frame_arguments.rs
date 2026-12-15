@@ -385,7 +385,7 @@ impl Vm {
             self.object_property_slot(arguments, property_key::PropertyKey::string(callee))?;
         let (_, iterator_slot) =
             self.object_property_slot(arguments, property_key::PropertyKey::symbol(iterator))?;
-        if self.shapes[shape as usize].storage_len() != ARGUMENTS_OBJECT_PROPERTY_COUNT {
+        if self.shapes[shape.index()].storage_len() != ARGUMENTS_OBJECT_PROPERTY_COUNT {
             return None;
         }
         Some((shape, length_slot, callee_slot, iterator_slot))

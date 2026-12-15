@@ -1,6 +1,8 @@
 //! The visit of one value by a parallel marker: the kinds it marks inline (objects, arrays,
 //! functions and strings), and the state a visit writes to (`Visit`).
 
+use quench_rows::ShapeId;
+
 use super::*;
 use crate::heap::trace_walk::{self, MarkVisitor, VisitParts};
 
@@ -62,7 +64,7 @@ pub(super) fn object_roots_sink<'a>(
     parallel: Option<&'a ParallelObjectRootTrace<'_>>,
     deferred: &'a mut Vec<(Value, u32, bool)>,
 ) -> impl FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>) + 'a {
-    move |kind: GcTraceKind, owner: Value, shape: u32, prototype: bool, roots: &mut Vec<Value>| {
+    move |kind: GcTraceKind, owner: Value, shape: ShapeId, prototype: bool, roots: &mut Vec<Value>| {
         match parallel {
             Some(trace) => trace.append(kind, owner, shape, prototype, roots),
             None => deferred.push((owner, shape, prototype)),

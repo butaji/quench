@@ -3,6 +3,8 @@
 //! native tiers through `Emit`. A tier records a site's state as its op list instead of
 //! writing the read again.
 
+use quench_rows::ShapeId;
+
 use super::ArenaStage;
 use super::object::{
     Form, PackedAccess, formed_own_layout, object_record_at, proto_link, proto_object_record_id,
@@ -213,7 +215,7 @@ fn auxiliary_word<S: ArenaStage>(stage: &mut S, record: S::Word) -> S::Word {
 pub(crate) fn own_field<S: ArenaStage>(
     stage: &mut S,
     record: S::Word,
-    shape: u32,
+    shape: ShapeId,
     slot: u16,
     miss: S::Miss,
 ) -> Option<S::Word> {

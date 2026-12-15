@@ -389,7 +389,7 @@ impl Vm {
             }
             let Some(len) = self
                 .shapes
-                .get(shape as usize)
+                .get(shape.index())
                 .map(|shape| shape.storage_len())
             else {
                 return;

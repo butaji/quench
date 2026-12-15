@@ -1,15 +1,17 @@
 //! How an object's shape changes: a property added, redefined or deleted moves it along the shape
 //! transition tree (`transition_shape`), and deleting the property it just added returns it to the
 //! shape it had.
+use quench_rows::ShapeId;
+
 use super::*;
 
 impl Vm {
     #[quench_macros::test_visible]
-    pub(in crate::vm) fn transition_shape(&mut self, shape: u32, atom: Atom) -> u32 {
+    pub(in crate::vm) fn transition_shape(&mut self, shape: ShapeId, atom: Atom) -> u32 {
         self.transition_property_shape(shape, PropertyKey::string(atom))
     }
     #[quench_macros::test_visible]
-    pub(in crate::vm) fn transition_property_shape(&mut self, shape: u32, key: PropertyKey) -> u32 {
+    pub(in crate::vm) fn transition_property_shape(&mut self, shape: ShapeId, key: PropertyKey) -> u32 {
         self.transition_data_property_shape(shape, key, DEFAULT_DATA_ATTRIBUTES)
     }
     /// Out of line and of plain values: a lane construct that inlined it would otherwise pass
@@ -18,7 +20,7 @@ impl Vm {
     #[inline(never)]
     pub fn transition_data_property_shape(
         &mut self,
-        shape: u32,
+        shape: ShapeId,
         key: PropertyKey,
         attributes: DataAttributes,
     ) -> u32 {
@@ -28,7 +30,7 @@ impl Vm {
         );
         let transition = ShapeTransition::Add {
             key,
-            slot: u32::try_from(self.shapes[shape as usize].storage_len())
+            slot: u32::try_from(self.shapes[shape.index()].storage_len())
                 .expect("object property index exceeds u32"),
             attributes,
         };
@@ -36,7 +38,7 @@ impl Vm {
     }
     pub(in crate::vm) fn append_cached_shape_transition(
         &mut self,
-        shape: u32,
+        shape: ShapeId,
         transition: ShapeTransition,
     ) -> u32 {
         if let Some(next) = self.owned_dictionary_edit(shape, transition) {
@@ -50,23 +52,23 @@ impl Vm {
             return next;
         }
         let next_storage_len =
-            transition_storage_len(transition, self.shapes[shape as usize].storage_len());
+            transition_storage_len(transition, self.shapes[shape.index()].storage_len());
         self.append_transition_shape(shape, key, transition, next_storage_len)
     }
     /// The shape an object of `shape` had before `shape` added `key` at `slot`, its last slot,
     /// when deleting `key` can return the object to it: a plain add from an ordinary shape,
     /// then only redefinitions of that slot (an accessor is added as data, then given its
     /// descriptor).
-    fn shape_before_last_add(&self, shape: u32, key: PropertyKey, slot: usize) -> Option<u32> {
+    fn shape_before_last_add(&self, shape: ShapeId, key: PropertyKey, slot: usize) -> Option<u32> {
         let mut added_shape = shape;
         while let ShapeTransition::Descriptor {
             slot: redefined, ..
-        } = self.shapes[added_shape as usize].transition
+        } = self.shapes[added_shape.index()].transition
         {
-            let parent = self.shapes[added_shape as usize].parent;
+            let parent = self.shapes[added_shape.index()].parent;
             if redefined as usize != slot
-                || self.shapes[parent as usize].storage_len()
-                    != self.shapes[added_shape as usize].storage_len()
+                || self.shapes[parent.index()].storage_len()
+                    != self.shapes[added_shape.index()].storage_len()
             {
                 return None;
             }
@@ -76,11 +78,11 @@ impl Vm {
             key: added,
             slot: added_slot,
             ..
-        } = self.shapes[added_shape as usize].transition
+        } = self.shapes[added_shape.index()].transition
         else {
             return None;
         };
-        let parent = self.shapes[added_shape as usize].parent;
+        let parent = self.shapes[added_shape.index()].parent;
         (added == key
             && added_slot as usize == slot
             && self.shape_appends_one_slot(parent, added_shape))
@@ -93,7 +95,7 @@ impl Vm {
         let data = self
             .object_data(object)
             .expect("object survived property deletion");
-        let kept = self.shapes[parent as usize].storage_len();
+        let kept = self.shapes[parent.index()].storage_len();
         if !crate::value_vec::ValueArena::drops_last_in_place(
             data.properties(&self.heap.extras_arena),
             kept + 1,

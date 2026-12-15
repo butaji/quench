@@ -1,5 +1,7 @@
 //! Changing the attributes of an existing own property: redescribing slots, accessor slot storage, and removal.
 
+use quench_rows::ShapeId;
+
 use super::*;
 
 impl Vm {
@@ -56,7 +58,7 @@ impl Vm {
     pub(super) fn redescribe_slot(
         &mut self,
         object: Value,
-        shape: u32,
+        shape: ShapeId,
         slot: usize,
         current: PropertyAttributes,
         attributes: PropertyAttributes,

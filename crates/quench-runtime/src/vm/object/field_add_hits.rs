@@ -1,5 +1,7 @@
 //! Field add hits: proved adds, transitions into a new shape and wide run layouts.
 
+use quench_rows::ShapeId;
+
 use super::*;
 use crate::staged::Form;
 
@@ -372,7 +374,7 @@ impl Vm {
     fn adopt_wide_run_add_layouts(
         &mut self,
         site: usize,
-        shape: u32,
+        shape: ShapeId,
         atom: Atom,
         link: Option<ProtoLink>,
         layout: u32,

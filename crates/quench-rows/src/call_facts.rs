@@ -3,6 +3,8 @@
 //! variant keyed by these facts drops those rows; a caller whose facts change retires its own link and re-plans it, so no
 //! run-time check is added. The key is data both the runtime (`DirectCallee`) and the compiled tier name, so it lives here.
 
+use crate::binding::ShapeId;
+
 use quench_bjit::call_record::MAX_DIRECT_ARGC;
 pub use quench_edge::ArgFactBits;
 use crate::specialization::{Specialization, SiteFact};
@@ -14,7 +16,7 @@ pub const UNKNOWN_LANGUAGES: u16 = u16::MAX;
 /// proof names one (`None`: the shape alone), and whether its values are in flat form.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ExactShape {
-    pub shape: u32,
+    pub shape: ShapeId,
     pub link: Option<u32>,
     pub flat: bool,
 }

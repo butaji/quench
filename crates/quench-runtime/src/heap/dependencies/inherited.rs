@@ -1,5 +1,7 @@
 //! The inherited field cache entries: a field load answered by a prototype above its receiver. An entry rests on its
 //! fact (`FieldKey`, `vm::field_entries`), so it names no chain shapes; the entries live with the field tables.
+use quench_rows::ShapeId;
+
 use super::*;
 use crate::Value;
 use crate::heap::ProtoLink;
@@ -40,7 +42,7 @@ pub struct InheritedFieldCache {
     pub constant: Value,
     /// The exact shape of the holder of a `Slot` answer: the holder shape of the entry's fact, and the dependency
     /// (`Dep::prototype`) an inherited hint's site rests on.
-    pub constant_shape: u32,
+    pub constant_shape: ShapeId,
     /// The site's next older entry, or `NO_INHERITED_FIELD`: a site keeps up to
     /// `INHERITED_FIELD_CACHE_WAYS` receiver shapes, newest first.
     pub next: u32,

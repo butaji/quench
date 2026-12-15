@@ -1,5 +1,7 @@
 //! Object symbol-keyed property: property copy.
 
+use quench_rows::ShapeId;
+
 use super::*;
 use crate::api::DescriptorFields;
 
@@ -11,9 +13,9 @@ mod memo;
 /// no excluded key).
 #[derive(Clone, Copy)]
 struct PlainCopyShapes {
-    target_shape: u32,
+    target_shape: ShapeId,
     target_proto: Value,
-    source_shape: u32,
+    source_shape: ShapeId,
     memoizes: bool,
 }
 
@@ -241,7 +243,7 @@ impl Vm {
     fn plain_copy_shapes_of(
         &self,
         target_data: &Object,
-        source_shape: u32,
+        source_shape: ShapeId,
         excluded: &[Value],
     ) -> PlainCopyShapes {
         let target_shape = target_data.shape();
@@ -250,7 +252,7 @@ impl Vm {
             target_proto: target_data.proto(),
             source_shape,
             memoizes: excluded.is_empty()
-                && self.shapes[target_shape as usize].storage_len() == 0
+                && self.shapes[target_shape.index()].storage_len() == 0
                 && !target_data.was_used_as_prototype(self.heap.extras_arena()),
         }
     }
@@ -337,7 +339,7 @@ impl Vm {
         target: Value,
         source: Value,
         slots: &EnumerableSlots,
-        shape: u32,
+        shape: ShapeId,
     ) -> bool {
         let Some(data) = self.object_data(source) else {
             return false;

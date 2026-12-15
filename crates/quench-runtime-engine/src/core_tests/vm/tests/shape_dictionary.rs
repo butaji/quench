@@ -91,7 +91,7 @@ fn assert_dictionary_triggers(vm: &mut Vm, mode: &str) {
         let shape = vm.object_data(object).expect("object value").shape();
         assert!(vm.shape_is_dictionary(shape), "{mode}: {name}");
         assert_eq!(
-            vm.shapes[shape as usize].dictionary_trigger(),
+            vm.shapes[shape.index()].dictionary_trigger(),
             Some(trigger),
             "{mode}: {name} trigger"
         );
@@ -166,7 +166,7 @@ fn dictionary_shape_starts_when_property_slots_exceed_cache_encoding() {
     let shape = vm.transition_property_shape(0, key);
     assert!(vm.shape_is_dictionary(shape));
     assert_eq!(
-        vm.shapes[shape as usize].dictionary_trigger(),
+        vm.shapes[shape.index()].dictionary_trigger(),
         Some(super::super::DictionaryTrigger::PropertyCount)
     );
     assert_eq!(
@@ -174,7 +174,7 @@ fn dictionary_shape_starts_when_property_slots_exceed_cache_encoding() {
         Some(super::super::object::FIELD_CACHE_SLOT_CAPACITY)
     );
     assert_eq!(
-        vm.shapes[shape as usize].storage_len(),
+        vm.shapes[shape.index()].storage_len(),
         super::super::object::FIELD_CACHE_SLOT_CAPACITY + 1
     );
 }

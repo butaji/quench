@@ -2,6 +2,8 @@
 //! a value at a slot, whichever of the two plain storage forms it keeps its values in. The
 //! interpreter runs it on `Concrete`; a specializer emits it from the same rows.
 
+use quench_rows::ShapeId;
+
 use super::{ArenaStage, Stage};
 use super::narrow::{narrow_form, packed_form, storable_form};
 use super::object::{HALF_BYTES, inline_storage};
@@ -29,7 +31,7 @@ pub(crate) fn own_store<S: ArenaStage>(
     stage: &mut S,
     record: S::Word,
     record_id: S::Word,
-    shape: u32,
+    shape: ShapeId,
     hinted: bool,
     slot: u16,
     (value, fact): (S::Word, Type),
@@ -234,7 +236,7 @@ pub(crate) fn slot_holds<S: Stage>(stage: &mut S, bits: S::Word, holds: Type) ->
 pub(crate) unsafe fn concrete_own_store(
     heap: &mut crate::heap::Heap,
     record_id: u32,
-    shape: u32,
+    shape: ShapeId,
     hinted: bool,
     slot: u16,
     value: crate::Value,
@@ -265,7 +267,7 @@ fn staged_own_store(
     heap: &mut crate::heap::Heap,
     record: *mut crate::heap::Object,
     record_id: u32,
-    shape: u32,
+    shape: ShapeId,
     slot: u16,
     value: crate::Value,
 ) -> bool {
@@ -295,7 +297,7 @@ fn staged_own_store(
 #[inline(always)]
 pub(crate) fn recorded_fact(
     heap: &crate::heap::Heap,
-    shape: u32,
+    shape: ShapeId,
     slot: u16,
     class: &Proven<SlotClass>,
 ) -> Type {
@@ -321,7 +323,7 @@ unsafe fn hinted_own_store(
     heap: &mut crate::heap::Heap,
     record: *mut crate::heap::Object,
     record_id: u32,
-    shape: u32,
+    shape: ShapeId,
     slot: u16,
     value: crate::Value,
 ) -> bool {
@@ -359,7 +361,7 @@ fn packed_own_store(
     heap: &mut crate::heap::Heap,
     record: *mut crate::heap::Object,
     record_id: u32,
-    shape: u32,
+    shape: ShapeId,
     slot: u16,
     value: crate::Value,
 ) -> bool {
@@ -419,7 +421,7 @@ unsafe fn arena_own_store(
 pub(crate) unsafe fn concrete_narrow_store(
     heap: &mut crate::heap::Heap,
     record_id: u32,
-    shape: u32,
+    shape: ShapeId,
     slot: u16,
     value: crate::Value,
 ) -> bool {

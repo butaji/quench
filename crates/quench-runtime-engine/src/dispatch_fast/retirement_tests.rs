@@ -1,5 +1,7 @@
 //! A retired shape or slot binding unlinks the native code that relied on it, and the code stays
 //! alive while a caller or recovery still holds it.
+use quench_rows::ShapeId;
+
 use super::*;
 
 /// The published OSR regions of the main program's loops whose code depends on the receiver
@@ -7,7 +9,7 @@ use super::*;
 #[cfg(test)]
 fn osr_publications_on_shape(
     vm: &Vm,
-    shape: u32,
+    shape: ShapeId,
 ) -> Vec<
     Rc<
         quench_runtime::code_dependencies::PublishedCode<

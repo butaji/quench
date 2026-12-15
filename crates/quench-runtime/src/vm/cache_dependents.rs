@@ -4,6 +4,8 @@
 //! (`code_dependencies::readers`), so the cache that owns the dependent holds it strongly, and the dependent holds
 //! what it clears weakly or by value, so no cycle forms.
 
+use quench_rows::ShapeId;
+
 use super::{FieldKey, FieldRest, NO_FIELD_RECEIVER, Value, Vm};
 use crate::code_dependencies::{DependentCode, IntactFuse, PrototypeChain};
 use crate::heap::ProtoLink;
@@ -58,7 +60,7 @@ impl DependentCode for ClearOnRetire {
 
 /// Holds `dependent` on the values of the prototypes of exact shape `shape`: it retires when one of them changes a
 /// value (`heap::subscribe_prototype_values`). `false` where the reader table is full.
-pub(crate) fn hold_values(dependent: &Rc<ClearOnRetire>, shape: u32) -> bool {
+pub(crate) fn hold_values(dependent: &Rc<ClearOnRetire>, shape: ShapeId) -> bool {
     let code: Rc<dyn DependentCode> = dependent.clone();
     crate::heap::subscribe_prototype_values(shape, &code)
 }

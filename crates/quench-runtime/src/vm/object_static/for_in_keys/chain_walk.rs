@@ -1,6 +1,8 @@
 //! for-in's walk over an ordinary receiver's prototype chain: the key snapshot `shape_for_in_keys`
 //! takes from the chain's shapes, and the shadowing rule that keeps each name once.
 
+use quench_rows::ShapeId;
+
 use super::*;
 use crate::bitset::BitSet;
 use crate::vm::cache_dependents::HeldCache;
@@ -205,7 +207,7 @@ impl Vm {
 
     /// The array of each of `slots`' slot in `shape` as an int, or `undefined` where a slot read
     /// does not answer its key: an index key, or a shape with accessors (`enumerated_key_get`).
-    fn enumerated_slot_words(&mut self, shape: u32, slots: &EnumerableSlots) -> Value {
+    fn enumerated_slot_words(&mut self, shape: ShapeId, slots: &EnumerableSlots) -> Value {
         let accessors = self.shape_may_have_accessors(shape);
         let words: Vec<Value> = slots
             .iter()

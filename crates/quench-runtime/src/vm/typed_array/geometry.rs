@@ -1,5 +1,7 @@
 //! TypedArray builtins: geometry.
 
+use quench_rows::ShapeId;
+
 use super::*;
 
 impl Vm {
@@ -58,7 +60,7 @@ impl Vm {
     pub(super) fn prove_geometry_getter(
         &mut self,
         layout: u32,
-        shape: u32,
+        shape: ShapeId,
         prototype: Value,
         atom: Atom,
     ) -> Option<Native> {

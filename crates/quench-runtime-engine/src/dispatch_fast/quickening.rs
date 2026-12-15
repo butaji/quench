@@ -5,6 +5,8 @@
 //! `specialize` builds from this projection: the row whose image is that combinator (`RowKind::quickened_leaf`).
 //! Every quickened-form choice (operator forms, field-site forms) goes through `SiteEdge::quicken`.
 
+use quench_rows::ShapeId;
+
 use quench_rows::lifecycle::{Subject, specialize};
 use quench_rows::snapshot::Snapshot;
 use quench_rows::projection::Facts;
@@ -154,7 +156,7 @@ impl FieldSite {
 
     /// Publishes the site's shape fact (`SiteFact::Shape`) at receiver `shape`: the fact resting on `Dep::shape`,
     /// which the registry retires with the shape. `false` where the edge refuses it or the stamp is stale.
-    pub(super) fn publish_shape(self, shape: u32) -> bool {
+    pub(super) fn publish_shape(self, shape: ShapeId) -> bool {
         self.publish(Dep::shape(shape), SiteFact::Shape(shape), Observed::Shape(shape))
     }
 

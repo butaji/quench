@@ -1,5 +1,7 @@
 //! The reads `GetField` records keep as their hints beside the site caches: a prototype's
 //! method (`HolderHint`) and a getter's own-field return (`GetterHint`).
+use quench_rows::ShapeId;
+
 use super::*;
 #[cfg(any(test, feature = "test-support"))]
 use crate::staged::holder::concrete_own_constant_read;
@@ -21,7 +23,7 @@ pub(super) struct HolderHint {
     pub(super) value: Value,
     /// The holder's exact shape when the hint was taken: the dependency (`Dep::prototype`) the site
     /// that installs the hint rests on, so a write to that shape retires the hint's record.
-    pub(super) shape: u32,
+    pub(super) shape: ShapeId,
 }
 
 /// How many times a record's `GetterHint` is made again before its site is left to the general
@@ -37,7 +39,7 @@ pub(super) struct GetterHint {
     pub(super) holder: Value,
     slot: u16,
     /// The holder's exact shape when the hint was taken (`HolderHint::shape`).
-    pub(super) shape: u32,
+    pub(super) shape: ShapeId,
 }
 
 /// A getter hint's entry in its record's table. `remakes` counts the times the record made its

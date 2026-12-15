@@ -1,3 +1,5 @@
+use quench_rows::ShapeId;
+
 use super::*;
 
 /// Keys an object lists, held inline up to a count most objects stay within, so listing
@@ -24,13 +26,13 @@ pub(super) struct ShapeKeyTable {
 }
 
 impl ShapeKeyTable {
-    fn get(&self, shape: u32) -> Option<&ShapeKeys> {
-        self.entries.get(shape as usize)?.as_ref()
+    fn get(&self, shape: ShapeId) -> Option<&ShapeKeys> {
+        self.entries.get(shape.index())?.as_ref()
     }
 
     /// Records `atoms` as `shape`'s keys, with no values made yet.
-    fn insert(&mut self, shape: u32, atoms: std::rc::Rc<[Atom]>) {
-        let index = shape as usize;
+    fn insert(&mut self, shape: ShapeId, atoms: std::rc::Rc<[Atom]>) {
+        let index = shape.index();
         if self.entries.len() <= index {
             self.entries.resize_with(index + 1, || None);
         }
@@ -41,8 +43,8 @@ impl ShapeKeyTable {
     }
 
     /// Records the string values of `shape`'s keys, which `insert` recorded first.
-    fn set_values(&mut self, shape: u32, values: std::rc::Rc<[Value]>) {
-        if let Some(Some(keys)) = self.entries.get_mut(shape as usize) {
+    fn set_values(&mut self, shape: ShapeId, values: std::rc::Rc<[Value]>) {
+        if let Some(Some(keys)) = self.entries.get_mut(shape.index()) {
             keys.values = Some(values);
         }
     }
@@ -209,7 +211,7 @@ impl Vm {
     pub(in crate::vm) fn own_enumerable_key_values_of_shape(
         &mut self,
         object: Value,
-        shape: u32,
+        shape: ShapeId,
     ) -> Option<std::rc::Rc<[Value]>> {
         if self.holds_index_keys(object) {
             return None;
@@ -265,7 +267,7 @@ impl Vm {
             .filter(|&(atom, slot)| self.own_slot_enumerable(object, atom, slot))
             .map(|(atom, slot)| Some((atom, u32::try_from(slot).ok()?)))
             .collect::<Option<Vec<(Atom, u32)>>>()?;
-        let storage_len = self.shapes[shape as usize].storage_len();
+        let storage_len = self.shapes[shape.index()].storage_len();
         let slots = super::enumerable_key_memo::EnumerableSlots::new(entries.into(), storage_len);
         self.shape.enumerable_keys.record(shape, slots.clone());
         Some(slots)

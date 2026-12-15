@@ -1,3 +1,5 @@
+use quench_rows::ShapeId;
+
 use super::*;
 mod retain;
 mod table;
@@ -450,7 +452,7 @@ impl MethodCache {
     /// Whether this entry answers a lookup of `atom` on a receiver of `shape` whose prototype
     /// is `proto` (or that is itself the recorded prototype).
     #[inline(always)]
-    fn serves(&self, shape: u32, atom: Atom, proto: Value, this: Value) -> bool {
+    fn serves(&self, shape: ShapeId, atom: Atom, proto: Value, this: Value) -> bool {
         self.shape == shape
             && self.atom == atom
             && (self.proto == proto || self.proto == this)

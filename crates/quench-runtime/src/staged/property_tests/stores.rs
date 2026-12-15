@@ -1,5 +1,7 @@
 //! Staged property tests: stores.
 
+use quench_rows::ShapeId;
+
 use super::*;
 
 #[test]
@@ -97,7 +99,7 @@ fn a_widening_arm_stores_the_values_its_type_admits_in_place_and_leaves_the_rest
 }
 
 /// An arm that stores `slot` of `shape` in place, with no type test and no layout to prove.
-fn plain_arm(shape: u32, slot: u16) -> StoreArm {
+fn plain_arm(shape: ShapeId, slot: u16) -> StoreArm {
     StoreArm {
         shape,
         slot,

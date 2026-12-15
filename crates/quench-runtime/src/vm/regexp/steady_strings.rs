@@ -1,5 +1,7 @@
 //! String methods that call a RegExp's well-known symbol (`match`, `replace`) made in place,
 //! in the lane, when the symbol method, `exec`, the flags and `lastIndex` are the builtins'.
+use quench_rows::ShapeId;
+
 use super::ascii::AsciiReplace;
 use crate::vm::cache_dependents::{HeldCache, hold_values};
 use super::replacement::{ReplaceResult, has_substitution};
@@ -117,7 +119,7 @@ impl Vm {
     fn steady_layouts_proven(
         &mut self,
         proto: Value,
-        receiver_shape: u32,
+        receiver_shape: ShapeId,
         symbol: Value,
         native: Native,
     ) -> Option<bool> {

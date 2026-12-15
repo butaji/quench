@@ -2,6 +2,8 @@
 //! prototype answers take, the layout guards and their slot reads, and the decoding of a layout id. Each is generic over
 //! `Stage`, so the interpreter (`Concrete`) and the native tiers (`Emit`, the stencils) run the one definition.
 
+use quench_rows::ShapeId;
+
 use super::Shaped;
 use super::{ArenaStage, Stage};
 use super::ic::Reached;
@@ -141,7 +143,7 @@ pub(crate) fn number_read<S: Stage>(
 pub fn guard_shape<S: ArenaStage>(
     stage: &mut S,
     at: &Reached<S::Word, S::Cond>,
-    shape: u32,
+    shape: ShapeId,
     miss: S::Miss,
 ) -> Option<Shaped<S::Word>> {
     let exact = shape_word(stage, at);
@@ -160,7 +162,7 @@ pub fn guard_shape<S: ArenaStage>(
 pub(super) fn guard_shape_formed<S: ArenaStage>(
     stage: &mut S,
     at: &Reached<S::Word, S::Cond>,
-    shape: u32,
+    shape: ShapeId,
     miss: S::Miss,
 ) -> Option<Shaped<S::Word>> {
     let word = at.auxiliary.unwrap_or_else(

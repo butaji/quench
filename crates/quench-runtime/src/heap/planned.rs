@@ -1,3 +1,5 @@
+use quench_rows::ShapeId;
+
 use super::*;
 use crate::typed_ir::Referent;
 
@@ -97,7 +99,7 @@ impl Heap {
     #[inline(always)]
     fn inline_referents(
         &self,
-        shape: u32,
+        shape: ShapeId,
         inline: [Value; INLINE_PROPERTY_COUNT],
     ) -> [Referent; INLINE_PROPERTY_COUNT] {
         let tracked = self.properties.tracks();
@@ -239,7 +241,7 @@ impl Heap {
         record_id: u32,
         slot: usize,
         value: Value,
-        shape: u32,
+        shape: ShapeId,
     ) -> bool {
         let referent = self.stored_referent_at(shape, slot, value);
         self.append_unlogged(record_id, value, |data, properties, extras| {

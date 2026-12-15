@@ -121,7 +121,7 @@ impl Abstract {
         let Allocation::ObjectLiteral { site: shape, .. } = self.allocation(site) else {
             return None;
         };
-        let &[key] = self.objects.literals.get(shape as usize)?.as_slice() else {
+        let &[key] = self.objects.literals.get(shape.index())?.as_slice() else {
             return None;
         };
         if self.objects.modified.contains(site as usize)

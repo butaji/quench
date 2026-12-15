@@ -2,6 +2,8 @@
 //! own slot reads through the layout the frame kept or proves and keeps it, and a direct
 //! receiver's arena slot forms through its own word.
 
+use quench_rows::ShapeId;
+
 use super::super::Shaped;
 use super::super::Stage;
 use super::super::ic::{self, IcOp, Reached};
@@ -19,7 +21,7 @@ pub(in crate::staged) fn guard_receiver_shape<S: ArenaStage, F: PropertyFrame<S>
     frame: &mut F,
     (owner, direct): (Owner, bool),
     at: &Reached<S::Word, S::Cond>,
-    shape: u32,
+    shape: ShapeId,
     miss: S::Miss,
 ) -> Option<Shaped<S::Word>> {
     if let Some((proven, fact)) = frame.proven_shape(stage, owner)

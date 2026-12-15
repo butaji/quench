@@ -1,5 +1,7 @@
 //! The mark callback's visit of one object's shape (`ParallelShapeTrace::append`).
 
+use quench_rows::ShapeId;
+
 use super::*;
 
 impl ParallelShapeTrace<'_> {
@@ -10,12 +12,12 @@ impl ParallelShapeTrace<'_> {
         &self,
         trace_kind: GcTraceKind,
         owner: Value,
-        shape: u32,
+        shape: ShapeId,
         prototype: bool,
         roots: &mut Vec<Value>,
     ) {
         let (word, mask) = (
-            shape as usize / u64::BITS as usize,
+            shape.index() / u64::BITS as usize,
             1_u64 << (shape % u64::BITS),
         );
         if !prototype
@@ -33,14 +35,14 @@ impl ParallelShapeTrace<'_> {
         &self,
         trace_kind: GcTraceKind,
         owner: Value,
-        shape: u32,
+        shape: ShapeId,
         prototype: bool,
         roots: &mut Vec<Value>,
     ) {
         // The constructor bit follows the shape bit for every shape: set, a non-prototype
         // holder has nothing to add, so a shape already seen costs one load.
         let (word, mask) = (
-            shape as usize / u64::BITS as usize,
+            shape.index() / u64::BITS as usize,
             1_u64 << (shape % u64::BITS),
         );
         if prototype

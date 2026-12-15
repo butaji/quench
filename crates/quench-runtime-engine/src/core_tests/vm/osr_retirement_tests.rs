@@ -1,6 +1,8 @@
 //! OSR facts that change between entries: a receiver field use guards the shape it reads, so
 //! its departure falls out there, and only a shape compaction retires embedded shape IDs.
 
+use quench_rows::ShapeId;
+
 use super::super::Vm;
 use crate::ext_traits::*;
 use quench_runtime::test_host::TestHost;
@@ -42,7 +44,7 @@ fn sum_and_objects(vm: &mut Vm) -> (Value, Value, Value) {
     (get("sum"), get("anchor"), get("list"))
 }
 
-fn depart(vm: &mut Vm, anchor: Value, shape: u32, round: i32) -> u32 {
+fn depart(vm: &mut Vm, anchor: Value, shape: ShapeId, round: i32) -> u32 {
     let atom = vm.intern_atom(&format!("extra-{round}"));
     let next = vm.transition_shape(shape, atom);
     vm.heap.property_add(anchor, Value::integer(round), next);

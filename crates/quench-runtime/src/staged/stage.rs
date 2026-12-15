@@ -2,6 +2,8 @@
 //! stencil build (`quench-bjit/build.rs`) compiles the same trait the interpreter and the
 //! specializers use.
 
+use quench_rows::ShapeId;
+
 #[path = "stage/arena.rs"]
 mod arena;
 #[path = "stage/table.rs"]
@@ -45,7 +47,7 @@ pub trait Stage: Machine + crate::projection::Sealed {
     /// lowering a shape id tagged `ic::SYMBOLIC_SHAPE` names the image's shape recipe of that
     /// number, which the Cranelift stage emits as the symbol its loader resolves.
     #[inline(always)]
-    fn shape_site(&mut self, shape: u32) -> Self::Imm {
+    fn shape_site(&mut self, shape: ShapeId) -> Self::Imm {
         self.site(u64::from(shape))
     }
     /// A word of an ahead image's link (`ImageWord`) for holder guard key `key`, as this stage's

@@ -59,7 +59,7 @@ mod laws;
 mod testing;
 
 pub use admission::{Admission, Admitted, CodeBudget, Declined, admit};
-pub use binding::{Dep, Dyn, Fact, Generation, Global, Proven, Space, Stable, Stamp, Static};
+pub use binding::{Dep, Dyn, Fact, Generation, Global, Proven, ShapeId, Space, Stable, Stamp, Static};
 pub use combinator::{Combinator, GuardedLeaf, compose};
 pub use cost::Cost;
 pub use depth::{Depth, DepthCap};

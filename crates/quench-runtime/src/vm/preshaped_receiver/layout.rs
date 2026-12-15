@@ -33,7 +33,7 @@ impl Vm {
         else {
             return none;
         };
-        if self.shape_is_dictionary(start) || self.shapes[start as usize].storage_len() != 0 {
+        if self.shape_is_dictionary(start) || self.shapes[start.index()].storage_len() != 0 {
             return none;
         }
         let fields = {
@@ -71,7 +71,7 @@ impl Vm {
             }
             shape = self.transition_shape(shape, atom);
             if self.shape_is_dictionary(shape)
-                || self.shapes[shape as usize].storage_len() != slot + 1
+                || self.shapes[shape.index()].storage_len() != slot + 1
             {
                 return None;
             }

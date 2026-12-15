@@ -1,6 +1,8 @@
 //! `PropertyFrame` and `ElementFrame` of the product. The generic hooks that take the row's closures
 //! (`probed`, `entried`, `stored`, `element_probed`) keep the trait's defaults; see `frame.rs`.
 
+use quench_rows::ShapeId;
+
 use super::super::{Guided, GuidedCond, GuidedWord};
 use super::GuidedFrame;
 use super::words::{
@@ -77,7 +79,7 @@ impl<S: Stage, F: PropertyFrame<S>> PropertyFrame<Guided<S>> for GuidedFrame<'_,
     fn kept_layout(
         &self,
         owner: Owner,
-        shape: u32,
+        shape: ShapeId,
     ) -> Option<Layout<GuidedWord<S>, GuidedCond<S>>> {
         self.inner
             .kept_layout(owner, shape)
@@ -95,7 +97,7 @@ impl<S: Stage, F: PropertyFrame<S>> PropertyFrame<Guided<S>> for GuidedFrame<'_,
             map_layout(layout, inner::<S>, inner_cond::<S>),
         )
     }
-    fn hold_prototype(&mut self, stage: &mut Guided<S>, shape: u32, miss: S::Miss) -> Option<()> {
+    fn hold_prototype(&mut self, stage: &mut Guided<S>, shape: ShapeId, miss: S::Miss) -> Option<()> {
         self.inner.hold_prototype(stage.inner(), shape, miss)
     }
     fn local_base(

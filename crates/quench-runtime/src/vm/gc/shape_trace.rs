@@ -1,6 +1,8 @@
 //! The shape trace of a collection: the mark callback's read-only view of the shape table, the
 //! attributes and roots of each shape's chain, and the mark bits set per shape.
 
+use quench_rows::ShapeId;
+
 use super::*;
 
 /// Parallel GC readers need only the immutable shape transition metadata.
@@ -55,12 +57,12 @@ impl ParallelShapeTrace<'_> {
     pub(super) fn append_shape_edges(
         &self,
         trace_kind: GcTraceKind,
-        shape: u32,
+        shape: ShapeId,
         prototype: bool,
         roots: &mut Vec<Value>,
     ) {
         let (index, verify, mask) = (
-            shape as usize,
+            shape.index(),
             trace_kind == GcTraceKind::VerifyFull,
             1_u64 << (shape % u64::BITS),
         );
@@ -85,17 +87,17 @@ impl ParallelShapeTrace<'_> {
 
 pub(super) fn chain_shape_attributes(
     shapes: &[Shape],
-    shape: u32,
+    shape: ShapeId,
 ) -> Vec<Option<(property_key::PropertyKey, ShapeAttributes)>> {
     // Both vectors are sized exactly: collections call this for every rooted shape.
-    let ancestors = || std::iter::successors(Some(shape), |&id| shapes[id as usize].parent());
+    let ancestors = || std::iter::successors(Some(shape), |&id| shapes[id.index()].parent());
     let mut chain = Vec::with_capacity(ancestors().count());
     chain.extend(ancestors());
     chain.reverse();
 
-    let mut entries = Vec::with_capacity(shapes[shape as usize].storage_len());
+    let mut entries = Vec::with_capacity(shapes[shape.index()].storage_len());
     for id in chain {
-        match shapes[id as usize].transition {
+        match shapes[id.index()].transition {
             ShapeTransition::Add {
                 key, attributes, ..
             } => {
@@ -126,7 +128,7 @@ pub(super) fn chain_shape_attributes(
 fn append_shape_roots(
     shapes: &[Shape],
     accessors: &[ShapeAccessors],
-    shape: u32,
+    shape: ShapeId,
     roots: &mut Vec<Value>,
 ) {
     roots.extend(

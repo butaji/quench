@@ -1,3 +1,5 @@
+use quench_rows::ShapeId;
+
 mod collection_boundary;
 use super::*;
 use super::{module::ModuleRecord, promise::PromiseState};
@@ -60,7 +62,7 @@ fn shape_reclaim_threshold_met(shape_count: usize, unreachable: usize) -> bool {
 
 pub(super) fn active_shape_attributes(
     shapes: &[Shape],
-    shape: u32,
+    shape: ShapeId,
 ) -> Vec<Option<(property_key::PropertyKey, ShapeAttributes)>> {
     shape_lookup::owned_slots(shapes, shape)
         .unwrap_or_else(|| chain_shape_attributes(shapes, shape))
@@ -135,7 +137,7 @@ fn collect_traced_heap(
 ) -> (Vec<(Value, Value)>, Vec<u32>) {
     let parallel_trace = |trace_kind: GcTraceKind,
                           owner: Value,
-                          shape: u32,
+                          shape: ShapeId,
                           prototype: bool,
                           roots: &mut Vec<Value>| {
         shape_trace.append(trace_kind, owner, shape, prototype, roots);

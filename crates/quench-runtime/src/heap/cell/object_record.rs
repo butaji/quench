@@ -1,5 +1,7 @@
 //! Ordinary object and array records: their header, storage forms and native layout facts.
 
+use quench_rows::ShapeId;
+
 use super::*;
 
 /// The header words of an object with prototype `proto` and inline storage of `shape`, as
@@ -48,7 +50,7 @@ impl InlineObjectHeader {
     pub(crate) const EMPTY: Self = Self { layout: 0 };
 
     #[inline]
-    pub fn of(proto: Value, shape: u32) -> Self {
+    pub fn of(proto: Value, shape: ShapeId) -> Self {
         // Undefined values are narrow, so inline storage of them has no extras or arena to make.
         let object = Object::with_inline_values(proto, shape, &[])
             .expect("undefined inline values are narrow");
@@ -61,7 +63,7 @@ impl InlineObjectHeader {
     /// arena run (`Object::from_run_header`), as `Object::with_property_storage` sets them
     /// apart from the run's position.
     #[inline]
-    pub fn of_run(proto: Value, shape: u32, extras: &mut ExtrasArena, elements: &mut ElementArena) -> Self {
+    pub fn of_run(proto: Value, shape: ShapeId, extras: &mut ExtrasArena, elements: &mut ElementArena) -> Self {
         Self::of_storage(proto, ValueVec::from_parts(0, shape), extras, elements)
     }
 

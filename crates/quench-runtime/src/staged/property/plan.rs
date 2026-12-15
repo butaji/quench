@@ -1,6 +1,8 @@
 //! The proved plans a named read or store site runs: `FieldPlan` and `StorePlan` as static data,
 //! the arms and joins they hold, and the `PlanSource` a frame answers them from.
 
+use quench_rows::ShapeId;
+
 use super::super::Form;
 use super::super::ic::IcOp;
 use super::super::sealed::Place;
@@ -95,7 +97,7 @@ pub enum FieldPlan<'a> {
     /// A receiver of exact `shape` whose prototype holds the values `constants` pair with the
     /// receiver's prototype link; `proof` says what holds that link to the folded holder.
     Inherited {
-        shape: u32,
+        shape: ShapeId,
         constants: &'a [(u32, u64)],
         proof: PrototypeProof,
     },
@@ -139,7 +141,7 @@ pub enum FieldPlan<'a> {
 /// the VM, which joins the slot's type.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct StoreArm {
-    pub(crate) shape: u32,
+    pub(crate) shape: ShapeId,
     pub(crate) slot: u16,
     pub holds: Option<Type>,
     /// Whether `shape` is an ahead image's layout id of a plain arena run (`ImageWord::Layout`):

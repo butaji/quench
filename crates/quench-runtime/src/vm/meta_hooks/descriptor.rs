@@ -190,7 +190,7 @@ impl Vm {
         let Some(data) = self.object_data(target) else {
             return SmallVec::new();
         };
-        let facts = self.shapes[data.shape() as usize].facts;
+        let facts = self.shapes[data.shape().index()].facts;
         if !facts.slot_getters()
             && !facts.accessor_pairs()
             && !self.heap.may_hold_undefined_value(data)

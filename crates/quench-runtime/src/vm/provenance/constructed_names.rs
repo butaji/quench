@@ -1,10 +1,12 @@
 //! Constructed names: what a construction by a constructor names the object it makes.
+use quench_rows::ShapeId;
+
 use super::*;
 
 impl Vm {
     fn constructed_shape(
         &mut self,
-        shape: u32,
+        shape: ShapeId,
         constructor: Value,
         new_target_is_base: bool,
     ) -> u32 {
@@ -29,7 +31,7 @@ impl Vm {
 
     fn derive_constructed_shape(
         &mut self,
-        shape: u32,
+        shape: ShapeId,
         constructor: Value,
         new_target_is_base: bool,
     ) -> u32 {
@@ -51,7 +53,7 @@ impl Vm {
     /// runs (`capture_constructed_name`, `new.target` the constructor itself): an ahead image's
     /// shape recipe of a constructed object starts there (`aot_image::symbols::shape`).
     #[inline]
-    pub fn constructed_root_shape(&mut self, shape: u32, constructor: Value) -> u32 {
+    pub fn constructed_root_shape(&mut self, shape: ShapeId, constructor: Value) -> u32 {
         self.constructed_shape(shape, constructor, true)
     }
 

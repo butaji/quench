@@ -1,4 +1,6 @@
 //! The store barrier's gate, as the staged store reads it.
+use quench_rows::ShapeId;
+
 use super::heap_state::HeapFlags;
 use super::{Heap, Object};
 use crate::Value;
@@ -84,7 +86,7 @@ impl Heap {
     /// observation: slot values are tracked and the slot's observed type already holds the value's
     /// class and the value's referent (`ValueArena::slot_observation`), so `note_shape_value` would widen nothing.
     #[inline(always)]
-    pub(crate) fn add_observation_holds(&self, shape: u32, slot: usize, value: Value) -> bool {
+    pub(crate) fn add_observation_holds(&self, shape: ShapeId, slot: usize, value: Value) -> bool {
         self.properties.tracks()
             && !value.is_deleted()
             && slot < self.properties.shape_length(shape)

@@ -1,3 +1,5 @@
+use quench_rows::ShapeId;
+
 use super::wtf16::FlatUnits;
 use super::*;
 use crate::code_dependencies::IntactFuse;
@@ -125,7 +127,7 @@ impl ExecProofs {
     /// The proof for RegExps of `shape` that still stands. A held proof names the builtin exec: its
     /// RegExpExec fuse and its prototype's layout empty it at the write (`HeldCache`).
     #[inline(always)]
-    pub(super) fn find(&self, shape: u32) -> Option<RegExpExecProof> {
+    pub(super) fn find(&self, shape: ShapeId) -> Option<RegExpExecProof> {
         self.entries.iter().find_map(|entry| {
             let entry = entry.borrow();
             entry
@@ -170,7 +172,7 @@ impl ExecProofs {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct RegExpExecProof {
-    pub(super) shape: u32,
+    pub(super) shape: ShapeId,
     exec_slot: usize,
 }
 

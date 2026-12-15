@@ -1,5 +1,7 @@
 //! Native field loads: the descriptors generated code reads from inline or arena storage.
 
+use quench_rows::ShapeId;
+
 use super::*;
 use quench_rows::Dep;
 use quench_rows::specialization::{Observed, Site, SiteFact, Specialization};
@@ -276,7 +278,7 @@ impl Vm {
 
     /// The specialization of cache site `site` to receiver `shape` (`SiteFact::Shape`), resting on that shape
     /// (`Dep::shape`), which the native loads of the site carry; `None` where `observe` refuses it.
-    fn field_shape_specialization(&self, site: u16, shape: u32) -> Option<Specialization> {
+    fn field_shape_specialization(&self, site: u16, shape: ShapeId) -> Option<Specialization> {
         self.specializations().borrow().observe(
             Site::cache(self.active.program.raw(), u32::from(site)),
             Dep::shape(shape),
@@ -288,7 +290,7 @@ impl Vm {
     /// an ahead image's guessed field read is (`aot_image::symbols::guarded_shape`): `None` where no
     /// store has typed the slot yet. A type within Number is a dependency of the reader (`SlotDependency`).
     #[inline]
-    pub fn tagged_slot_type(&self, shape: u32, slot: u16) -> Option<crate::typed_ir::Type> {
+    pub fn tagged_slot_type(&self, shape: ShapeId, slot: u16) -> Option<crate::typed_ir::Type> {
         let ty = self.heap.slot_type(shape, usize::from(slot));
         (ty != crate::typed_ir::Type::NEVER).then_some(ty)
     }

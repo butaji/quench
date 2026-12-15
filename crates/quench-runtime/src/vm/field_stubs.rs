@@ -10,6 +10,8 @@
 //! The table is owned by `Specializations`. Each entry is a reader of its receiver's shape
 //! (`Dep::shape`) in the one registry, so a shape's retirement evicts the entries that rested
 //! on it; any other retirement, and a program reset, clears the whole table.
+use quench_rows::ShapeId;
+
 use super::object::PolymorphicHit;
 use super::shape_memo::shape_key_index;
 use super::*;
@@ -46,7 +48,7 @@ const _: () = assert!(std::mem::size_of::<FieldStub>() == 20);
 #[derive(Clone, Copy)]
 struct Resident {
     slot: u32,
-    shape: u32,
+    shape: ShapeId,
 }
 
 /// The table (`Specializations::stubs`): empty until its first entry, and `written` while any
@@ -62,7 +64,7 @@ pub(super) struct FieldStubs {
 impl FieldStubs {
     /// The entry recorded for a read of `atom` from a receiver of exact shape `shape`, if any.
     #[inline(always)]
-    pub(super) fn get(&self, shape: u32, atom: Atom) -> Option<FieldCache> {
+    pub(super) fn get(&self, shape: ShapeId, atom: Atom) -> Option<FieldCache> {
         // An empty table has no entry at any index, so the probe needs no test of its own.
         let stub = self
             .entries

@@ -1,5 +1,7 @@
 //! The object record's state: its brand, structured-serialization policy, boxed and stack data, and its constant marks.
 
+use quench_rows::ShapeId;
+
 use super::*;
 use crate::bitset::BitSet;
 use crate::heap::mutation::Integrity;
@@ -247,15 +249,15 @@ impl Object {
 
     /// Both shape departures and in-place changes invalidate a stored layout.
     /// Withdraw the fact before notifying readers, including any active frames.
-    pub(crate) fn retire_shape_layout(shape: u32) {
+    pub(crate) fn retire_shape_layout(shape: ShapeId) {
         LAYOUT_UNSTABLE.with(|set| {
-            set.borrow_mut().insert_growing(shape as usize);
+            set.borrow_mut().insert_growing(shape.index());
         });
         crate::code_dependencies::retire(crate::code_dependencies::space::SHAPE, shape);
     }
 
-    pub(crate) fn layout_unstable(shape: u32) -> bool {
-        LAYOUT_UNSTABLE.with(|set| set.borrow().contains(shape as usize))
+    pub(crate) fn layout_unstable(shape: ShapeId) -> bool {
+        LAYOUT_UNSTABLE.with(|set| set.borrow().contains(shape.index()))
     }
 
     /// Whether code holds this object's values as constants (`value_vec::CONSTANT_FORM`).
@@ -295,7 +297,7 @@ impl Object {
     #[inline(always)]
     pub(crate) fn set_shape(
         &mut self,
-        shape: u32,
+        shape: ShapeId,
         arena: &mut ValueArena,
         extras: &mut ExtrasArena,
     ) {

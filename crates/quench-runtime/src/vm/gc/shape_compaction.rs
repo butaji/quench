@@ -1,5 +1,7 @@
 //! Garbage collection: shape compaction.
 
+use quench_rows::ShapeId;
+
 use super::*;
 
 impl Vm {
@@ -81,7 +83,7 @@ fn rebuild_live_shapes(
     let mut transitions = super::super::shape_transitions::ShapeTransitionIndex::default();
     let mut accessors = Vec::new();
     for old_shape in live_shapes {
-        let mapping_entry = &mut mapping[old_shape as usize];
+        let mapping_entry = &mut mapping[old_shape.index()];
         if *mapping_entry == u32::MAX {
             *mapping_entry = rebuild_shape(
                 old_shapes,
@@ -112,9 +114,9 @@ pub(super) fn append_compacted_shape(
     let shape = u32::try_from(shapes.len()).expect("object shape table exhausted");
     let dictionary_trigger = match transition {
         ShapeTransition::Dictionary { trigger } => Some(trigger),
-        _ => shapes[parent as usize].dictionary_trigger(),
+        _ => shapes[parent.index()].dictionary_trigger(),
     };
-    let parent_facts = shapes[parent as usize].facts;
+    let parent_facts = shapes[parent.index()].facts;
     shapes.push(Shape::child(
         Some(parent),
         transition,
@@ -133,7 +135,7 @@ pub(super) fn append_compacted_shape(
 pub(super) fn rebuild_shape(
     old_shapes: &[Shape],
     old_accessors: &[ShapeAccessors],
-    old_shape: u32,
+    old_shape: ShapeId,
     shapes: &mut Vec<Shape>,
     accessors: &mut Vec<ShapeAccessors>,
     transitions: &mut super::super::shape_transitions::ShapeTransitionIndex,
@@ -156,13 +158,13 @@ pub(super) fn rebuild_shape(
     for slot in old_slots.into_iter().enumerate() {
         parent = append_compacted_slot(shapes, transitions, parent, old_accessors, accessors, slot);
     }
-    if let Some(trigger) = old_shapes[old_shape as usize].dictionary_trigger() {
+    if let Some(trigger) = old_shapes[old_shape.index()].dictionary_trigger() {
         parent = append_compacted_shape(
             shapes,
             transitions,
             parent,
             ShapeTransition::Dictionary { trigger },
-            old_shapes[old_shape as usize].storage_len(),
+            old_shapes[old_shape.index()].storage_len(),
         );
     }
     parent

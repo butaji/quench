@@ -1,5 +1,7 @@
 //! Field store paths: polymorphic, uncached and cached [[Set]] of a named field.
 
+use quench_rows::ShapeId;
+
 use super::*;
 
 impl Vm {
@@ -213,7 +215,7 @@ impl Vm {
         object: Value,
         atom: Atom,
         added: bool,
-        shape: u32,
+        shape: ShapeId,
         layout: u32,
         add_prototype_guard: Option<AddPrototypeGuard>,
     ) {
@@ -279,7 +281,7 @@ impl Vm {
     ) {
         if added
             && data_shape != shape
-            && slot == self.shapes[shape as usize].storage_len()
+            && slot == self.shapes[shape.index()].storage_len()
             && !self.shape_is_dictionary(shape)
             && let Some(prototype_guard) = add_prototype_guard
         {
@@ -299,7 +301,7 @@ impl Vm {
         &mut self,
         object: Value,
         atom: Atom,
-        shape: u32,
+        shape: ShapeId,
         link: ProtoLink,
         value: Value,
         site: usize,
@@ -324,7 +326,7 @@ impl Vm {
             self.apply_cached_field_add(object, atom, shape, target_shape, slot, value);
             return true;
         };
-        debug_assert_eq!(slot as usize, self.shapes[shape as usize].storage_len());
+        debug_assert_eq!(slot as usize, self.shapes[shape.index()].storage_len());
         self.add_by_transition(object, record_id, atom, transition, value);
         true
     }
@@ -335,7 +337,7 @@ impl Vm {
     pub(in crate::vm) fn field_add_entry(
         &self,
         site: usize,
-        shape: u32,
+        shape: ShapeId,
         atom: Atom,
     ) -> Option<(usize, FieldAddCache)> {
         // SAFETY: compiler-produced sites index exactly-sized cache vectors; every non-sentinel
@@ -355,7 +357,7 @@ impl Vm {
     pub(super) fn field_add_entry_for(
         &self,
         site: usize,
-        shape: u32,
+        shape: ShapeId,
         atom: Atom,
         link: ProtoLink,
     ) -> Option<(usize, FieldAddCache, bool)> {
@@ -376,12 +378,12 @@ impl Vm {
         &mut self,
         object: Value,
         atom: Atom,
-        shape: u32,
-        target_shape: u32,
+        shape: ShapeId,
+        target_shape: ShapeId,
         slot: u16,
         value: Value,
     ) {
-        debug_assert_eq!(slot as usize, self.shapes[shape as usize].storage_len());
+        debug_assert_eq!(slot as usize, self.shapes[shape.index()].storage_len());
         let before = self.prototype_mutations_before_add();
         self.heap
             .record_property_add_at(object, usize::from(slot), value, target_shape);

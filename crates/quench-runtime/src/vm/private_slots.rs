@@ -6,6 +6,8 @@
 //! object), which no field read finds. Private keys appear in no key list: every key walk
 //! takes string and symbol keys only, and integrity levels change those alone.
 
+use quench_rows::ShapeId;
+
 use super::property_key::PropertyKey;
 use super::{Atom, DataAttributes, FieldCache, ResidualProgram, Value, Vm};
 use crate::heap::PrivateBrand;
@@ -134,7 +136,7 @@ impl Vm {
     }
 
     /// Adds private `key` with `value` to `object` of `shape`, which lacks it.
-    pub(in crate::vm) fn append_private_slot(&mut self, object: Value, shape: u32, key: PropertyKey, value: Value) {
+    pub(in crate::vm) fn append_private_slot(&mut self, object: Value, shape: ShapeId, key: PropertyKey, value: Value) {
         let next = self.transition_data_property_shape(shape, key, PRIVATE_ATTRIBUTES);
         self.heap.property_add(object, value, next);
     }
@@ -173,7 +175,7 @@ impl Vm {
         site: usize,
         (environment, function, frame): (Value, u32, bool),
         object: Value,
-        shape: u32,
+        shape: ShapeId,
         atom: Atom,
     ) -> Option<usize> {
         let brand = self.site_private_brand(code, site, environment, function, frame, atom)?;
@@ -203,7 +205,7 @@ impl Vm {
 
     /// Whether a site may record `shape` for a private slot: a shape no edit in place
     /// changes, so its slots stay.
-    pub fn private_shape_cacheable(&self, shape: u32) -> bool {
+    pub fn private_shape_cacheable(&self, shape: ShapeId) -> bool {
         !self.shape_is_dictionary(shape) && !self.owned_shape_edits_in_place(shape)
     }
 

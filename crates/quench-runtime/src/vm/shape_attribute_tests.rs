@@ -1,6 +1,8 @@
 //! Property attributes read through shapes: every attribute change, accessor and data
 //! redefinition, deletion, freezing, prototype shadowing, dictionary mode and proxied `in` keeps
 //! the answers Node gives, in each execution mode, and a shape that is read long earns its index.
+use quench_rows::ShapeId;
+
 use super::*;
 use crate::Engine;
 use crate::test_host::TestHost;
@@ -194,7 +196,7 @@ fn long_attribute_walks_earn_the_shape_a_lookup_index_with_the_same_answers() {
     let name = vm.intern_atom("o");
     let object = vm.own_property(vm.realm.globals, name).unwrap();
     let shape = vm.object_data(object).unwrap().shape();
-    assert!(vm.shapes[shape as usize].lookup_index.get().is_none());
+    assert!(vm.shapes[shape.index()].lookup_index.get().is_none());
     let walked = walk_probed_attributes(&mut vm, object, shape);
     assert_eq!(
         walked,
@@ -215,7 +217,7 @@ fn long_attribute_walks_earn_the_shape_a_lookup_index_with_the_same_answers() {
 }
 
 /// The writable, enumerable and configurable flags of the property `name` in `shape`.
-fn attributes_of(vm: &mut Vm, object: Value, shape: u32, name: &str) -> (bool, bool, bool) {
+fn attributes_of(vm: &mut Vm, object: Value, shape: ShapeId, name: &str) -> (bool, bool, bool) {
     let atom = vm.intern_atom(name);
     let (_, slot) = vm
         .object_property_slot(object, PropertyKey::string(atom))
@@ -229,7 +231,7 @@ fn attributes_of(vm: &mut Vm, object: Value, shape: u32, name: &str) -> (bool, b
 }
 
 /// The attributes of the probed properties p0, p1, p2 and p8, in that order.
-fn walk_probed_attributes(vm: &mut Vm, object: Value, shape: u32) -> Vec<(bool, bool, bool)> {
+fn walk_probed_attributes(vm: &mut Vm, object: Value, shape: ShapeId) -> Vec<(bool, bool, bool)> {
     ["p0", "p1", "p2", "p8"]
         .iter()
         .map(|name| attributes_of(vm, object, shape, name))

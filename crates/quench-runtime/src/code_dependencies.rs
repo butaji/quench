@@ -2,6 +2,8 @@
 //! `quench_rows::Dependencies`, the thread's (`readers`), each owner a `Dep` of its space (`space`). These notifications
 //! do not turn observations into unchecked read permissions.
 
+use quench_rows::ShapeId;
+
 use crate::{
     folded_roots::{FoldedRoots, RootedCode},
     typed_ir::Type,
@@ -187,7 +189,7 @@ impl<T: 'static> RootedCode for PublishedCode<T> {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SlotDependency {
-    pub shape: u32,
+    pub shape: ShapeId,
     pub slot: u16,
     pub ty: Type,
     /// The layout every value of the slot is a direct object of, where the code relies on one.
@@ -216,7 +218,7 @@ pub struct PrototypeChain {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct InstanceofFact {
     pub link: u32,
-    pub shape: u32,
+    pub shape: ShapeId,
     pub(crate) slot: u16,
     pub holder: u32,
     pub chain: PrototypeChain,

@@ -1,5 +1,7 @@
 //! RegExp builtins: the recorded layout of exec results and their initialization.
 
+use quench_rows::ShapeId;
+
 use super::*;
 
 impl Vm {
@@ -74,7 +76,7 @@ impl Vm {
         else {
             return Ok(());
         };
-        if self.shapes[shape as usize].storage_len() != REGEXP_RESULT_PROPERTY_COUNT {
+        if self.shapes[shape.index()].storage_len() != REGEXP_RESULT_PROPERTY_COUNT {
             return Ok(());
         }
         self.record_result_template(result, shape, [index_slot, input_slot, groups_slot]);
@@ -83,7 +85,7 @@ impl Vm {
 
     /// Makes an anchor object of `result`'s prototype and `shape`, and records it with the
     /// `index`, `input` and `groups` slots as the realm's result template.
-    fn record_result_template(&mut self, result: Value, shape: u32, slots: [usize; 3]) {
+    fn record_result_template(&mut self, result: Value, shape: ShapeId, slots: [usize; 3]) {
         let globals = self.realm.globals;
         let [index_slot, input_slot, groups_slot] = slots;
         let proto = self

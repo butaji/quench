@@ -1,5 +1,7 @@
 //! Property writes: narrow runs, value slots, and the logged, hinted and arena stores.
 
+use quench_rows::ShapeId;
+
 use super::*;
 use crate::typed_ir::Referent;
 use quench_edge::{Proven, SlotClass, class_of};
@@ -29,7 +31,7 @@ impl Heap {
 
     /// The referent a store of `value` at `slot` of `shape` joins (`joined_referent`).
     #[inline(always)]
-    pub(super) fn stored_referent_at(&self, shape: u32, slot: usize, value: Value) -> Referent {
+    pub(super) fn stored_referent_at(&self, shape: ShapeId, slot: usize, value: Value) -> Referent {
         joined_referent(&self.object_records, &self.properties, shape, slot, value)
     }
 
@@ -53,7 +55,7 @@ impl Heap {
     #[inline]
     pub(super) fn stored_referents(
         &self,
-        shape: u32,
+        shape: ShapeId,
         values: &[Value],
     ) -> SmallVec<[Referent; INLINE_PROPERTY_COUNT]> {
         let direct = values
@@ -367,7 +369,7 @@ impl Heap {
     pub(crate) unsafe fn held_arena_store(
         &mut self,
         record_id: u32,
-        shape: u32,
+        shape: ShapeId,
         slot: u16,
         value: Value,
     ) -> bool {
@@ -403,7 +405,7 @@ impl Heap {
 pub(super) fn joined_referent(
     records: &ObjectRecordSpace,
     arena: &ValueArena,
-    shape: u32,
+    shape: ShapeId,
     slot: usize,
     value: Value,
 ) -> Referent {

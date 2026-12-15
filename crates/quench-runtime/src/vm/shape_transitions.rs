@@ -40,7 +40,7 @@ fn home(hash: u64, mask: usize) -> usize {
 /// add shape below it when a property-count dictionary transition followed that add.
 fn origin<'a>(shapes: &'a [Shape], shape: &'a Shape) -> &'a Shape {
     match (shape.transition, shape.parent()) {
-        (ShapeTransition::Dictionary { .. }, Some(parent)) => &shapes[parent as usize],
+        (ShapeTransition::Dictionary { .. }, Some(parent)) => &shapes[parent.index()],
         _ => shape,
     }
 }
@@ -54,7 +54,7 @@ fn hash(parent: u32, key: ShapeTransitionKey) -> u64 {
 /// Whether `child` is the cached transition from `parent` by `key`.
 #[inline]
 fn is_transition(shapes: &[Shape], child: u32, parent: u32, key: ShapeTransitionKey) -> bool {
-    let origin = origin(shapes, &shapes[child as usize]);
+    let origin = origin(shapes, &shapes[child.index()]);
     if origin.parent != parent {
         return false;
     }
@@ -80,7 +80,7 @@ impl ShapeTransitionIndex {
         parent: u32,
         key: ShapeTransitionKey,
     ) -> Option<u32> {
-        let entry = &shapes[parent as usize];
+        let entry = &shapes[parent.index()];
         let last = entry.last_child.get();
         if last == NO_LAST_CHILD {
             return None;
@@ -124,7 +124,7 @@ impl ShapeTransitionIndex {
         child: u32,
     ) {
         debug_assert!(self.get(shapes, parent, key).is_none());
-        let entry = &mut shapes[parent as usize];
+        let entry = &mut shapes[parent.index()];
         let previous = entry.last_child.replace(child);
         let children = entry.facts.children();
         if previous == NO_LAST_CHILD {
@@ -133,7 +133,7 @@ impl ShapeTransitionIndex {
         }
         if children == 1 {
             entry.facts = entry.facts.with_children(ShapeFacts::CHILDREN_MANY);
-            let first = origin(shapes, &shapes[previous as usize]);
+            let first = origin(shapes, &shapes[previous.index()]);
             let first_key = first.transition.cache_key().expect("shared transition");
             self.index_branch(parent, first_key, previous);
         }
@@ -244,7 +244,7 @@ mod tests {
             facts,
         ));
         let dictionary = shapes.len() as u32;
-        let facts = shapes[added as usize].facts;
+        let facts = shapes[added.index()].facts;
         shapes.push(Shape::child(
             Some(added),
             ShapeTransition::Dictionary {

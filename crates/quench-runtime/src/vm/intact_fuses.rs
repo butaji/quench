@@ -2,6 +2,8 @@
 //! a use reads one fuse bit; the first use for a realm's holder, and the first after a layout
 //! change of it, proves the fuse by one lookup.
 
+use quench_rows::ShapeId;
+
 use super::property_key::PropertyKey;
 use super::*;
 use crate::code_dependencies::{FuseKey, IntactFuse};
@@ -197,7 +199,7 @@ impl Vm {
     /// Whether arrays of layout `shape` iterate by their elements: the shape lacks an own
     /// `@@iterator`, and both the array iterator and its `next` are intact. The answer for a shape
     /// is kept under those two fuses (`HeldCache`), so a use reads the memo and no fuse.
-    fn shape_iteration_intact(&mut self, shape: u32) -> bool {
+    fn shape_iteration_intact(&mut self, shape: ShapeId) -> bool {
         let memoized = self
             .shape
             .array_iteration
@@ -210,7 +212,7 @@ impl Vm {
     /// properties (no dictionary) and both fuses are recorded.
     #[cold]
     #[inline(never)]
-    fn prove_shape_iteration(&mut self, shape: u32) -> bool {
+    fn prove_shape_iteration(&mut self, shape: ShapeId) -> bool {
         const FUSES: [IntactFuse; 2] = [IntactFuse::ArrayIterator, IntactFuse::ArrayIteratorNext];
         if !self.array_shape_lacks_iterator(shape) || !self.fresh_array_iteration_intact() {
             return false;
@@ -280,7 +282,7 @@ impl Vm {
     }
 
     /// Whether array shape `shape` has no own `@@iterator`.
-    fn array_shape_lacks_iterator(&mut self, shape: u32) -> bool {
+    fn array_shape_lacks_iterator(&mut self, shape: ShapeId) -> bool {
         let Some(symbol) = self.well_known_symbols.get(WellKnownSymbol::Iterator) else {
             return false;
         };

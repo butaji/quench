@@ -2,6 +2,8 @@
 //! owns their reader tables, and the prototype chains it read through, held in the dependency
 //! table by their prototypes' subjects.
 
+use quench_rows::ShapeId;
+
 use crate::code_dependencies::{DependentCode, PrototypeChain, SlotDependency};
 use crate::heap::{Heap, INHERITED_FIELD_CACHE_MAX_DEPTH, ProtoLink};
 use crate::value::Value;
@@ -11,7 +13,7 @@ use std::rc::Rc;
 pub(crate) type ChainSubjects = smallvec::SmallVec<[u32; INHERITED_FIELD_CACHE_MAX_DEPTH]>;
 
 impl Heap {
-    pub fn subscribe_shape(&mut self, shape: u32, code: &Rc<dyn DependentCode>) -> bool {
+    pub fn subscribe_shape(&mut self, shape: ShapeId, code: &Rc<dyn DependentCode>) -> bool {
         self.properties.subscribe_shape(shape, code)
     }
 
