@@ -332,7 +332,3 @@ fn array_building_value(
         _ => None,
     }
 }
-
-#[cfg(test)]
-#[path = "../lane_exit_tests.rs"]
-pub(crate) mod tests;

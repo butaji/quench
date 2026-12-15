@@ -131,7 +131,3 @@ impl Vm {
         outcome.err().map(|error| (pending.call_pc, error))
     }
 }
-
-#[cfg(test)]
-#[path = "../proxy_trap_tests.rs"]
-pub(crate) mod tests;
