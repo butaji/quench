@@ -1,6 +1,10 @@
 // JS-only interpreter modules share one scope with the scalar machine in staged_root.rs.
 /// The words shared with the host, where the staged files name them (`super::shared_words`).
-pub(crate) use crate::layout::shared_words;
+pub(crate) use crate::layout::{shared_words, value_encoding};
+#[path = "../../quench-runtime/src/staged/concrete_projection.rs"]
+mod concrete_projection;
+#[path = "../../quench-runtime/src/staged/closed_words.rs"]
+pub(crate) mod closed_words;
 #[path = "../../quench-runtime/src/staged/stage.rs"]
 mod stage;
 // The call outcome and its status discriminant table: every call row decides and returns by it.

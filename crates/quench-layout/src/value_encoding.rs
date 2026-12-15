@@ -281,7 +281,7 @@ pub fn number_bits(value: f64, integer: i32) -> u64 {
     let back = integer as f64;
     // Ordered and unequal (`fcmp one`): a non-integral double, never NaN. `!=` would be unordered-or-unequal
     // (`fcmp une`) and store a NaN's own bits, which may be a tag word.
-    if value.partial_cmp(&back).is_some_and(core::cmp::Ordering::is_ne) {
+    if back < value || value < back {
         return value.to_bits();
     }
     if value.is_nan() {
@@ -374,4 +374,17 @@ impl NarrowLayout {
     pub const INDEX_SHIFT: u32 = NARROW_INDEX_SHIFT;
     pub const INDEX_BITS: u32 = NARROW_INDEX_BITS;
     pub const DIRECT_OBJECT_UPPER: u64 = DIRECT_OBJECT_UPPER;
+}
+
+#[test]
+fn number_boxing_distinguishes_unordered_values_from_fractions() {
+    for bits in [TAG_UNDEFINED, TAG_NULL, TAG_BOOL, TAG_HEAP, TAG_INT, TAG_DELETED] {
+        assert_eq!(number_bits(f64::from_bits(bits), 0), CANONICAL_NAN);
+    }
+    for value in [-0.0, -0.5, 0.5, f64::INFINITY, f64::NEG_INFINITY] {
+        assert_eq!(number_bits(value, value as i32), value.to_bits());
+    }
+    for integer in [i32::MIN, 0, i32::MAX] {
+        assert_eq!(number_bits(f64::from(integer), integer), int_bits(integer));
+    }
 }

@@ -7,12 +7,9 @@ use quench_edge::{LayoutId, Lattice, ShapeId};
 
 pub use quench_edge::ArgFactBits;
 
-/// The most arguments a direct-call row passes (`call_direct_a0` .. `call_direct_a6` in quench-bjit); a call with more
-/// takes the helper row. The one definition: the planner, the rows and the facts all read it from here.
-pub const MAX_DIRECT_ARGC: usize = 6;
-
-
-
+#[path = "direct_args.rs"]
+mod direct_args;
+pub use direct_args::{DirectArgs, MAX_DIRECT_ARGC};
 
 /// The Number language bit (`ValueType::Number`), the bit an int32 refines.
 pub const NUMBER_LANGUAGE: u16 = 1 << 3;

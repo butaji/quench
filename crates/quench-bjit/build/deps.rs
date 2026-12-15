@@ -94,7 +94,27 @@ fn compile(
 ) -> PathBuf {
     let rlib = dir.join(format!("lib{name}.rlib"));
     let deps = rlib.with_extension("d");
-    let root = crate_dir.join("src/lib.rs");
+    let mut command = library_command(name, crate_dir, flags, dir, linked);
+    command
+        .arg(format!("--emit=link,dep-info={}", deps.display()))
+        .arg("-o")
+        .arg(&rlib)
+        .arg(crate_dir.join("src/lib.rs"));
+    let sources = Product::Library { linked, output: &rlib }
+        .resolve(&deps, files, command)
+        .unwrap_or_else(|| panic!("failed to build {name} or read {}", deps.display()));
+    watch(&sources);
+    println!("cargo::rerun-if-changed={}", crate_dir.join("Cargo.toml").display());
+    rlib
+}
+
+fn library_command(
+    name: &str,
+    crate_dir: &Path,
+    flags: &[String],
+    dir: &Path,
+    linked: &[(&'static str, PathBuf)],
+) -> Command {
     let manifest_text = fs::read_to_string(crate_dir.join("Cargo.toml"))
         .unwrap_or_else(|e| panic!("read {}: {e}", crate_dir.display()));
     let mut command = Command::new(rustc());
@@ -106,17 +126,8 @@ fn compile(
         .args(linked.iter().flat_map(|(dep, path)| {
             ["--extern".to_string(), format!("{dep}={}", path.display())]
         }))
-        .args(["-L", &format!("dependency={}", dir.display())])
-        .arg(format!("--emit=link,dep-info={}", deps.display()))
-        .arg("-o")
-        .arg(&rlib)
-        .arg(&root);
-    let sources = Product::Library { linked, output: &rlib }
-        .resolve(&deps, files, command)
-        .unwrap_or_else(|| panic!("failed to build {name} or read {}", deps.display()));
-    watch(&sources);
-    println!("cargo::rerun-if-changed={}", crate_dir.join("Cargo.toml").display());
-    rlib
+        .args(["-L", &format!("dependency={}", dir.display())]);
+    command
 }
 
 /// The edition a crate's `Cargo.toml` names.

@@ -18,6 +18,9 @@ mod bytes;
 #[path = "build/cache.rs"]
 mod cache;
 use cache::EnvFile;
+#[path = "../quench-facts/src/direct_args.rs"]
+mod direct_args;
+use direct_args::DirectArgs;
 #[path = "src/call_name.rs"]
 mod call_name;
 #[path = "build/call_rows.rs"]

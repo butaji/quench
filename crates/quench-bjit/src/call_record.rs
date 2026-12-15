@@ -23,11 +23,10 @@ pub use lane_protocol::{
     Outcome, helper_outcome,
 };
 
+pub use quench_facts::call_facts::MAX_DIRECT_ARGC;
+
 /// The leading arguments a direct-call row may take from a pinned register rather than the caller's
 /// window slot (`CallRecord::argument_places`); the rest are always read from the window.
-/// The most arguments a direct-call row passes (`call_direct_a0` .. `call_direct_a6`); a call
-/// with more takes the helper row.
-pub const MAX_DIRECT_ARGC: usize = 6;
 pub const PLACED_ARGUMENTS: usize = 2;
 
 /// The value holes of a helper call row (`CallRow::Helper`), by position. The planner
