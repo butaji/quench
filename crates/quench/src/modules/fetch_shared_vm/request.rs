@@ -179,20 +179,6 @@ pub(crate) fn create(c: &mut Context<'_>, input: RootId, init: RootId) -> Outcom
     Ok(object)
 }
 
-fn consume(c: &mut Context<'_>, this: RootId, kind: Consume) -> Outcome {
-    let state = match private_slot::read(c, this, Slot::Request)? {
-        Some(state) => state,
-        None => {
-            let error = super::illegal_invocation(c);
-            let error = crate::modules::webstreams_shared_vm::caught(error)?;
-            return crate::modules::webstreams_shared_vm::rejected(c, error);
-        }
-    };
-    let body = get(c, state, BODY)?;
-    let headers_state = get(c, state, HEADERS_STATE)?;
-    body::consume(c, body, headers_state, kind)
-}
-
 /// The request state `clone` copies: its fields, a copied header list and a following signal.
 /// The body is cloned by the caller.
 fn copy_state(c: &mut Context<'_>, state: RootId) -> Result<RootId, RootedError> {
@@ -430,12 +416,12 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
         return get(c, state, name);
     }
     match member {
-        Member::Blob => consume(c, this, Consume::Blob),
-        Member::ArrayBuffer => consume(c, this, Consume::ArrayBuffer),
-        Member::Text => consume(c, this, Consume::Text),
-        Member::Json => consume(c, this, Consume::Json),
-        Member::FormData => consume(c, this, Consume::FormData),
-        Member::Bytes => consume(c, this, Consume::Bytes),
+        Member::Blob => body::consume_slot(c, this, Slot::Request, Consume::Blob),
+        Member::ArrayBuffer => body::consume_slot(c, this, Slot::Request, Consume::ArrayBuffer),
+        Member::Text => body::consume_slot(c, this, Slot::Request, Consume::Text),
+        Member::Json => body::consume_slot(c, this, Slot::Request, Consume::Json),
+        Member::FormData => body::consume_slot(c, this, Slot::Request, Consume::FormData),
+        Member::Bytes => body::consume_slot(c, this, Slot::Request, Consume::Bytes),
         Member::Construct
         | Member::Method
         | Member::Url

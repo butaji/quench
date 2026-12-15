@@ -56,22 +56,13 @@ fn set_phase(c: &mut Context<'_>, state: RootId, phase: Phase) -> Result<(), Roo
     put(c, state, PHASE, code)
 }
 
-/// `{ value, done }`.
-fn iteration_result(c: &mut Context<'_>, value: RootId, done: bool) -> Result<RootId, RootedError> {
-    let result = c.object_rooted()?;
-    put(c, result, "value", value)?;
-    let done = c.boolean(done);
-    put(c, result, "done", done)?;
-    Ok(result)
-}
-
 fn settle(
     c: &mut Context<'_>,
     promise: RootId,
     value: RootId,
     done: bool,
 ) -> Result<(), RootedError> {
-    let result = iteration_result(c, value, done)?;
+    let result = crate::modules::stream_shared_vm::iterator_result(c, value, done)?;
     c.resolve_promise_rooted(promise, result)
 }
 

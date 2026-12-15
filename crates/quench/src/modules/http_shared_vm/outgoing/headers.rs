@@ -2,7 +2,7 @@
 //! `removeHeader`, trailers, and the header members the `Member` dispatch routes here.
 
 use super::*;
-use crate::modules::http_protocol::{is_http_token_char, valid_header_unit};
+use crate::modules::http_protocol::{is_tchar, valid_header_unit};
 use crate::modules::keys::CRLF;
 
 /// The header mutators: `_storeHeader`, the `setHeader` family, `appendHeader`,
@@ -197,7 +197,7 @@ pub(crate) fn is_token(c: &mut Context<'_>, name: RootId) -> Result<bool, Rooted
         !units.is_empty()
             && units
                 .iter()
-                .all(|&unit| char::from_u32(u32::from(unit)).is_some_and(is_http_token_char))
+                .all(|&unit| is_tchar(unit))
     }))
 }
 

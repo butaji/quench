@@ -59,6 +59,16 @@ pub(crate) const NON_REPEATABLE_HEADERS: &[&str] = &[
     "expires",
 ];
 
+/// Whether `unit` is an HTTP token character (RFC 9110 "tchar").
+pub(crate) fn is_tchar(unit: u16) -> bool {
+    char::from_u32(u32::from(unit)).is_some_and(is_http_token_char)
+}
+
+/// Whether `text` is a nonempty HTTP token: every code unit is a tchar.
+pub(crate) fn is_token(text: &str) -> bool {
+    !text.is_empty() && text.encode_utf16().all(is_tchar)
+}
+
 pub(crate) fn is_http_token_char(character: char) -> bool {
     character.is_ascii_alphanumeric()
         || matches!(
